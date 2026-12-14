@@ -152,9 +152,9 @@ test("RAC-483 a project whose Feed went after Inbox judged one of its items stil
     const caller: ActionCallContext = { actor_id: "owner", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
     const actions = host.actionClient(reference);
     await actions.discover(caller); // the project's plugins start, and the Inbox scene's rule is written when its scene registers
-    const entry = await host.withProject(reference, runtime => {
+    const entry = await host.withProject(reference, async runtime => {
       const feed = createLocalFeedApplication(runtime.store.db);
-      const source = createLocalFeedSourceService(runtime.store.db, runtime.project_id).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "feed-absent" }).source;
+      const source = (await createLocalFeedSourceService(runtime.store.db, runtime.project_id).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "feed-absent" } })).source;
       const item = feed.ingestItem({ source, externalId: "article-1", title: "核对发布说明", summary: "尚未确认", body: "原文内容", occurredAt: new Date().toISOString(), attention: false }).item;
       return feed.ensureInboxEntryForFeedItem(runtime.project_id, item.item_id, "manual").entry;
     });

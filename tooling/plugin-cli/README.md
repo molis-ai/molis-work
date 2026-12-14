@@ -63,7 +63,7 @@ A successful pack exits with status 0 and reports the plugin UUID and output fil
 
 `create <directory> [--name <name>] [--source <id>]` creates a plugin with a new UUID in a new or empty directory. `pack <directory> [<output.json>]` checks and assembles its manifest, entry point, client and language files; without an output it writes `<directory-name>.json` in the current directory. It refuses links and existing output files.
 
-A directory with `pack-content.json` (`plugin_uuid`, `name`, `publisher_id`, optional `summary`, `locales`, `scope`) and `skills/` packs into a content package. Each Skill folder provides a `SKILL.md`, declared resources and translations.
+A directory with `pack-content.json` (`plugin_uuid`, `name`, `publisher_id`, optional `summary`, `locales`, `scope`) and `skills/` packs into a content package. Each Skill folder provides one `SKILL.md` and its resources. Use [the SDK frontmatter fields](../../docs/platform/PLUGIN-DEVELOPMENT.md#skill-frontmatter). Put translated display words in the package locale files. The CLI rejects alternate bodies.
 
 Packs shipped with the app are built by `packBundledContent` from the same `pack-content.json`; the release lists the UUID and digest. `install <directory | package.json> [<project-id>]` installs in one step through the resident Host (the command is the person's intent; without a project it installs into the personal space). A source directory is packed in memory first. Identical content under the same UUID reuses the installation. Changed content uses the ordinary confirmation and carries over data, permissions and existing connections. The package supplies the displayed author label.
 

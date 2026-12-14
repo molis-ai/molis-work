@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { createTestSourcePull, completedSourcePull } from "./fixtures/source-pull.js";
+import { withMaterials, createTestSourcePull, completedSourcePull } from "./fixtures/source-pull.js";
 import type { ActionExecutionContext, SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { createFeedContentHandlers } from "@molis-ai/molis-work-plugin-feed";
@@ -38,22 +38,22 @@ const MATERIAL = {
   },
 } as const;
 
-function harness() {
+async function harness() {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-feed-item-tags-"));
   const path = join(directory, "project.sqlite");
   seedDemoBoard(path);
   const store = new LocalProjectDatabase(path);
-  const runtimeFactory = (db: typeof store.db) => {
-    const client = createTestSourcePull({ db });
-    return { ...client, pull: (request, options) => completedSourcePull(client, request, options,
-      [{ ...MATERIAL, provenance: { ...MATERIAL.provenance, operationId: request.operation_id } }]) } satisfies typeof client;
+  const runtimeFactory = () => {
+    const client = createTestSourcePull();
+    return withMaterials(client, (request, options) => completedSourcePull(client, request, options,
+      [{ ...MATERIAL, provenance: { ...MATERIAL.provenance, operationId: request.operation_id } }]));
   };
   const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, runtimeFactory);
-  const source = service.register({ kind: "custom_rss", feed_url: "https://example.com/tags-feed.xml" }).source;
+  const source = (await service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://example.com/tags-feed.xml" } })).source;
   return { directory, store, service, source };
 }
 
-function close(data: ReturnType<typeof harness>): void {
+function close(data: Awaited<ReturnType<typeof harness>>): void {
   data.store.close();
   rmSync(data.directory, { recursive: true, force: true });
 }
@@ -61,7 +61,7 @@ function close(data: ReturnType<typeof harness>): void {
 // RAC-1185 BL-096: a pull writes the source kind into the stored tags and nothing else — no feed-source: marker reaches the database, so
 // the stored value itself is what the snapshot and a direct read show.
 test("RAC-1185 a pulled Feed item's stored tags carry its source kind and no source marker tag", async () => {
-  const data = harness();
+  const data = await harness();
   try {
     const synced = await data.service.sync(data.source.source_id, { idempotencyKey: "feed-item-tags-pull-0001" });
     assert.equal(synced.created, 1);
@@ -72,9 +72,9 @@ test("RAC-1185 a pulled Feed item's stored tags carry its source kind and no sou
     const stored = data.store.db.prepare("SELECT tags_json FROM feed_items WHERE item_id = ?")
       .get(item.item_id) as { tags_json: string } | undefined;
     assert.ok(stored, "the item is stored");
-    assert.deepEqual(JSON.parse(stored.tags_json), ["custom_rss"], "the stored tags are exactly the source kind");
-    assert.deepEqual(item.tags, ["custom_rss"], "the snapshot reads the source kind alone");
-    assert.deepEqual(data.service.feed.getFeedItem(DEMO_PROJECT_ID, item.item_id).tags, ["custom_rss"], "getFeedItem returns the same tags");
+    assert.deepEqual(JSON.parse(stored.tags_json), ["rss"], "the stored tags are exactly the source kind");
+    assert.deepEqual(item.tags, ["rss"], "the snapshot reads the source kind alone");
+    assert.deepEqual(data.service.feed.getFeedItem(DEMO_PROJECT_ID, item.item_id).tags, ["rss"], "getFeedItem returns the same tags");
   } finally {
     close(data);
   }
@@ -83,7 +83,7 @@ test("RAC-1185 a pulled Feed item's stored tags carry its source kind and no sou
 // RAC-1186 BL-096: the read does not rewrite tags any more. A person's tag that happens to start with the old marker prefix comes back as it
 // was written, in the same order, from all three reads.
 test("RAC-1186 Feed reads keep a person's tag that starts with the old marker prefix exactly as written", async () => {
-  const data = harness();
+  const data = await harness();
   try {
     const human = data.service.feed.ingestItem({
       source: data.source,
@@ -107,7 +107,7 @@ test("RAC-1186 Feed reads keep a person's tag that starts with the old marker pr
 
 // RAC-1187 BL-096: the detail page renders the tags a person may see; the pulled item shows its source kind and no marker.
 test("RAC-1187 the rendered detail of a pulled item shows the source kind and no marker", async () => {
-  const data = harness();
+  const data = await harness();
   try {
     const synced = await data.service.sync(data.source.source_id, { idempotencyKey: "feed-item-tags-detail-0001" });
     assert.equal(synced.created, 1);
@@ -116,7 +116,7 @@ test("RAC-1187 the rendered detail of a pulled item shows the source kind and no
     const html = renderPersistedFeedItemDetail(item);
     assert.doesNotMatch(html, new RegExp(MARKER));
     assert.match(html, /<section class="feed-detail-tags"/);
-    assert.match(html, /custom_rss/);
+    assert.match(html, /rss/);
   } finally {
     close(data);
   }
@@ -125,7 +125,7 @@ test("RAC-1187 the rendered detail of a pulled item shows the source kind and no
 // RAC-1187 BL-096: the search summary is built from the tags a person may see; the visible pieces stay and an item with no marker keeps
 // exactly the summary it has today.
 test("RAC-1187 the search summary of a pulled item keeps the visible parts and no marker", async () => {
-  const data = harness();
+  const data = await harness();
   try {
     const synced = await data.service.sync(data.source.source_id, { idempotencyKey: "feed-item-tags-search-0001" });
     assert.equal(synced.created, 1);
@@ -148,7 +148,7 @@ test("RAC-1187 the search summary of a pulled item keeps the visible parts and n
     // kind as the one visible tag. A dropped author (or any dropped piece) changes this string, so it cannot hide behind the projection.
     assert.equal(
       entry.summary,
-      [MATERIAL.preview, data.source.name, MATERIAL.source_name, "custom_rss"].join(" · "),
+      [MATERIAL.preview, data.source.name, MATERIAL.source_name, "rss"].join(" · "),
       "the summary keeps the preview, source name, author and visible tag",
     );
     assert.doesNotMatch(entry.summary, new RegExp(MARKER));

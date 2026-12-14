@@ -35,12 +35,9 @@ export function editorTyping(c: WritingContext) {
   }
 
   function updateBodyCount(w: Workshop): void {
-    const count = countOf(w.fields.body, c.limits);
+    const count = countOf(w.fields.body);
     const shown = root.querySelector<HTMLElement>("[data-au-count] .mw-text-count__n");
-    if (shown) {
-      shown.textContent = count.text;
-      shown.toggleAttribute("data-over", count.over);
-    }
+    if (shown) shown.textContent = count;
   }
 
   function typedField(w: Workshop, target: HTMLInputElement | HTMLTextAreaElement): void {

@@ -1,8 +1,9 @@
-import type { PluginSourceVocabulary } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
+import type { PluginConnectorSourceClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
+import { accountSyncKind } from "./integration-key.js";
 import type { FeedSourceCatalogView } from "./projection.js";
 
-/** The public feeds a person can register, as the Feed page lists them: the platform's catalog (`services.sourcePull.vocabulary`), enabled ones only. */
-export function feedSourceCatalog(vocabulary: Pick<PluginSourceVocabulary, "catalog">): FeedSourceCatalogView[] {
-  return vocabulary.catalog().filter(entry => entry.enabled).map(entry => ({ id: entry.source_id, name: entry.name, kind: "rss" as const,
-    feed_url: entry.feed_url, category: entry.category, category_label: entry.category_label, limitations: [...entry.limitations] }));
+export async function feedSourceCatalog(connector: Pick<PluginConnectorSourceClient, "catalog">): Promise<FeedSourceCatalogView[]> {
+  return (await connector.catalog())
+    .filter(entry => entry.setup || accountSyncKind(entry.service_id, entry.integration_id) !== "connector")
+    .map(entry => ({ id: entry.integration_id, name: entry.title!, setup: entry.setup, presentation: entry.presentation }));
 }

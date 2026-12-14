@@ -1,5 +1,3 @@
-import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-
 /**
  * The app's Window menu, when it has one (specs/computer-use §9, CU-G09). macOS lists the app's open windows there;
  * choosing one with the existing typed `menu` action makes it the window the next look reads. Only titles that match
@@ -18,9 +16,5 @@ export async function windowMenuHint(helper: Helper, pid: number, menus: readonl
   const items = (opened?.items ?? [])
     .filter((item): item is { title: string; enabled?: boolean } => item.enabled !== false && Boolean(item.title && titles.has(item.title)));
   if (items.length === 0) return "";
-  // The menu path is matched exactly, so a window title in the example must not be shortened.
-  const named = items.map(item => item.title);
-  return "\n\n" + uiText.text("workbench.computer-record.windows", {
-    menu, names: listArg(named), example: JSON.stringify([menu, named[0]]),
-  });
+  return "\n" + JSON.stringify({ window_menu: menu, windows: items.map(item => item.title) });
 }

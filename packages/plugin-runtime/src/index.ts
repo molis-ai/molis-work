@@ -1,7 +1,7 @@
 import { declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { randomUUID } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-export { definitionOrigin, isFrozenRegisteredManifest, platformDefinition } from "./platform-definitions.js";
+export { definitionOrigin, isFrozenRegisteredManifest, platformDefinition, freezeCatalogManifest } from "./platform-definitions.js";
 import { lifecycleGuarded } from "./lifecycle-machine.js";
 import { assertContributionMatchesManifest, offeredManifest, undeliveredStateMachines, type PluginStartNotice } from "./contribution.js";
 import { definitionOrigin, platformDefinition } from "./platform-definitions.js";
@@ -17,8 +17,8 @@ import { outsidePluginAction } from "./action-scope.js";
 import { OfferedContributions } from "./offered-contributions.js";
 import { MemoryPluginRuntimeRepository } from "./memory-repository.js";
 import { NativePluginExecutor } from "./native-executor.js";
-import { assertRecoverableState, cloneRecord, definitionKey, installedContent, installIdentity, normalizeErrorCode, requireDefinition, requireInstall, runtimeFailureCodes, safeErrorCode, safeVersionDetails, sameStrings, selectedEntrypoint, startedInstall, validateManifest } from "./runtime-rules.js";
-import { captureStartControl, createActivationContext, releaseRejectedActivation, releaseUnrecorded, type PluginServicePermits } from "./activation-context.js";
+import { assertRecoverableState, cloneRecord, definitionKey, installedContent, installIdentity, normalizeErrorCode, requireDefinition, requireInstall, runtimeFailureCodes, safeErrorCode, safeVersionDetails, sameStrings, selectedEntrypoint, startedInstall, startRefusal, validateManifest } from "./runtime-rules.js";
+import { captureStartControl, createActivationContext, releaseUnrecorded, stopActivation, type PluginServicePermits } from "./activation-context.js";
 export type { PluginServicePermits, PluginServiceUse } from "./activation-context.js";
 export { pluginHoldsNow, requirePluginReadGrant } from "./activation-context.js";
 import type { PluginContributionSource } from "./lifecycle.js";
@@ -84,6 +84,8 @@ export class PluginRuntime implements PluginRuntimeApi {
       installationChanged?: () => void;
       /** The Host's permission service for the platform services a plugin uses (batch 113 P3). None given (a test's bare Runtime), the installation's grants answer. */
       servicePermits?: PluginServicePermits;
+      /** Register the activation's services before publishing it. A refusal fails this start. */
+      registerIntegrations?: (definition: PluginDefinition, activation: PluginStartContext) => void;
       actions?: PluginRuntimeActions },
   ) {
     if (!options?.owners) throw pluginErrors.state_invalid("Runtime 需要宿主明确给出随构建发布的插件及其主人");
@@ -342,7 +344,12 @@ export class PluginRuntime implements PluginRuntimeApi {
   }
 
   reportCrash(installId: string, errorCode = "plugin.process_crashed"): Promise<PluginLifecycleReceipt> {
-    return this.locks.run(installId, () => this.reportCrashOnce(installId, errorCode));
+    const activation = this.contexts.get(installId);
+    return this.locks.run(installId, () => {
+      // A failure queued behind a replacement belongs to the instance that reported it.
+      if (activation && this.contexts.get(installId) !== activation) throw pluginErrors.state_invalid("Plugin activation changed");
+      return this.reportCrashOnce(installId, errorCode);
+    });
   }
 
   recover(installId: string, options: { release_quarantine?: boolean } = {}): Promise<PluginLifecycleReceipt> {
@@ -378,19 +385,16 @@ export class PluginRuntime implements PluginRuntimeApi {
       if (beforeEffect) await beforeEffect();
       assertCurrent?.();
       const updated = startedInstall(current, this.now());
-      this.repository.save(updated, definition.manifest);
-      if (handle) this.contributions.set(installId, handle.contribution, definition.manifest);
+      this.publish(definition, updated, handle?.contribution);
       return this.receipt("start", updated, false);
     } catch (error) {
       // A stop revokes the context first and waits for the lock: a start it interrupted is cancelled, not crashed.
       const cancelled = !isIdentityFailure(error) && this.contexts.get(installId)?.revoked() === true;
       this.revokeContext(installId);
-      try {
-        if (beforeEffect) await beforeEffect();
-        assertCurrent?.();
-      } catch (interrupted) {
-        return await releaseRejectedActivation(startedContext ? { context: startedContext, definition } : undefined, this.executor, interrupted);
-      }
+      // Let the activation go before anything is written: a write that fails must not leave it running.
+      await stopActivation(startedContext ? { context: startedContext, definition } : undefined, this.executor);
+      if (beforeEffect) await beforeEffect();
+      assertCurrent?.();
       if (cancelled) throw pluginErrors.state_invalid("启动被停用打断，没有记为崩溃");
       const updated = {
         ...current,
@@ -399,10 +403,7 @@ export class PluginRuntime implements PluginRuntimeApi {
         updated_at: this.now(),
       };
       this.repository.save(updated);
-      // A structured contract failure already says what the author must fix; only an
-      // opaque entrypoint error is reduced to a safe generic message.
-      if (error instanceof ActionError && Object.hasOwn(runtimeFailureCodes, error.code)) throw error;
-      throw pluginErrors.executor_failed("Plugin entrypoint 启动失败，已记录为 crashed", safeVersionDetails(error));
+      throw startRefusal(error);
     }
   }
 
@@ -432,12 +433,12 @@ export class PluginRuntime implements PluginRuntimeApi {
       this.repository.save(updated);
       return this.receipt("stop", updated, false);
     }
-    const definition = requireDefinition(this.definitions, current);
-    const live = this.liveContext(installId);
+    // The instance stops with the definition it was started with: the record may already name another release another runtime moved to.
+    const activation = this.contexts.get(installId);
     // Cleanup may await user code; withdraw the activation before yielding to it.
     this.revokeContext(installId);
     try {
-      if (live) await outsidePluginAction(() => this.executor.stop(definition, live));
+      if (activation) await outsidePluginAction(() => this.executor.stop(activation.definition, activation.context));
     } catch (error) {
       this.contributions.delete(installId);
       if (externallyClosed) throw pluginErrors.executor_failed("Plugin 停止失败");
@@ -470,11 +471,10 @@ export class PluginRuntime implements PluginRuntimeApi {
     if (current.state !== "running") {
       throw pluginErrors.state_invalid("只有运行中的 Plugin 能报告 crash");
     }
-    if (this.hasLiveInstance(installId)) {
-      const definition = requireDefinition(this.definitions, current);
-      const live = this.liveContext(installId);
+    const activation = this.hasLiveInstance(installId) ? this.contexts.get(installId) : undefined;
+    if (activation) {
       try {
-        if (live) await outsidePluginAction(() => this.executor.stop(definition, live));
+        await outsidePluginAction(() => this.executor.stop(activation.definition, activation.context));
       } catch {
         // A crashed executor may already be unavailable; lifecycle state is still authoritative.
       }
@@ -498,20 +498,25 @@ export class PluginRuntime implements PluginRuntimeApi {
     assertPresentationAdmitted(definition.manifest, this.options.assertPresentation, { retained: current });
     assertStartable(definition.manifest, current);
     const recoveryCount = current.recovery_count + 1;
+    let startedContext: PluginStartContext | null = null;
     try {
       assertStartIdentity(definition, this.options.owners, this.options.inProcess, this.options.releaseIds, current.package_digest);
       // Explicit release admits this attempt's start-time jobs; a failed start below restores quarantine.
       if (releaseQuarantine) this.repository.save({ ...current, state: "crashed", updated_at: this.now() });
       const handle = declaresOnly(definition.manifest) ? undefined : await outsidePluginAction(() => this.executor.start(definition, this.activateContext(current, definition)));
-      if (handle) await this.redeem(definition, current, handle.contribution, handle.actor_id);
+      if (handle) {
+        await this.redeem(definition, current, handle.contribution, handle.actor_id);
+        startedContext = this.liveContext(installId);
+      }
       const updated = startedInstall(current, this.now(), 0);
-      this.repository.save(updated);
-      if (handle) this.contributions.set(installId, handle.contribution, definition.manifest);
+      this.publish(definition, updated, handle?.contribution);
       return this.receipt("recover", updated, false);
     } catch (error) {
       // Interrupted by a stop, the recovery is cancelled: no attempt is counted, and a release puts the quarantine back as it was.
       const cancelled = !isIdentityFailure(error) && this.contexts.get(installId)?.revoked() === true;
       this.revokeContext(installId);
+      // Let the activation go before anything is written: a write that fails must not leave it running.
+      await stopActivation(startedContext ? { context: startedContext, definition } : undefined, this.executor);
       if (cancelled && releaseQuarantine) this.repository.save({ ...current, updated_at: this.now() });
       if (cancelled) throw pluginErrors.state_invalid("恢复被停用打断，没有记为崩溃");
       const quarantined = !isIdentityFailure(error) && (releaseQuarantine || recoveryCount >= maxAttempts);
@@ -524,7 +529,9 @@ export class PluginRuntime implements PluginRuntimeApi {
       };
       this.repository.save(updated);
       if (isIdentityFailure(error)) throw error;
-      throw (quarantined ? pluginErrors.quarantined : pluginErrors.executor_failed)(quarantined ? "Plugin 多次恢复失败，已隔离" : "Plugin 恢复失败，可以在策略上限内重试", safeVersionDetails(error));
+      const refusal = !quarantined && startedContext && error instanceof ActionError && Object.hasOwn(runtimeFailureCodes, error.code) ? error
+        : (quarantined ? pluginErrors.quarantined : pluginErrors.executor_failed)(quarantined ? "Plugin 多次恢复失败，已隔离" : "Plugin 恢复失败，可以在策略上限内重试", safeVersionDetails(error));
+      throw refusal;
     }
   }
 
@@ -551,11 +558,10 @@ export class PluginRuntime implements PluginRuntimeApi {
     const replayed = current.state === "uninstalled" && !pending && (!restore || restore.installation_generation === current.installation_generation);
     if (replayed && host && !pendingOwnerFiles(current)) return this.receipt("uninstall", current, true);
     if (current.state === "running" && this.hasLiveInstance(installId)) {
-      const definition = requireDefinition(this.definitions, current);
-      const live = this.liveContext(installId);
+      const activation = this.contexts.get(installId);
       this.revokeContext(installId);
       try {
-        if (live) await outsidePluginAction(() => this.executor.stop(definition, live));
+        if (activation) await outsidePluginAction(() => this.executor.stop(activation.definition, activation.context));
       } catch (error) {
         this.revokeContext(installId);
         this.repository.save({ ...current, state: "crashed", last_error_code: safeErrorCode(error), updated_at: this.now() });
@@ -637,6 +643,14 @@ export class PluginRuntime implements PluginRuntimeApi {
       }
       throw error;
     }
+  }
+
+  /** No yield between admitting the services and making this start visible. */
+  private publish(definition: PluginDefinition, record: PluginInstanceRecord, contribution?: PluginContribution): void {
+    const activation = this.liveContext(record.install_id);
+    if (activation) this.options.registerIntegrations?.(definition, activation);
+    this.repository.save(record, definition.manifest);
+    if (contribution) this.contributions.set(record.install_id, contribution, definition.manifest);
   }
 
   private hasLiveInstance(installId: string): boolean {

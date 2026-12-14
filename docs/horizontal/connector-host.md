@@ -1,13 +1,9 @@
-# Connector Host
+# 服务连接
 
-**提供：** connection create/test/refresh/revoke、Secret reference 解析、插件连接槽绑定、health 和标准化 Connector Receipt。
+[宿主](../../apps/local-host/src/connectors/) 保存服务登记、账号、授权和插件连接槽绑定，处理登录、连通检查、令牌刷新与撤销。凭据由宿主保管。卸载带来服务的插件时，已有账号的服务仍保留。
 
-**技术状态：** connection 记录、连接槽绑定、provider health（最近一次连通检查）、短期 token refresh 状态；Secret 正文只在安全 Adapter 中出现。
+插件在 Manifest 的 `connection_services` 声明自带的服务，在 `integrations` 声明来源和读取能力。调用方使用哪个账号由本人授权。宿主按分区查找运行实例，隔离进程在 `start` 中按 `service_id` 提供账号检查，按 `integration_id` 提供来源、文档、最近邮件、网站和网页搜索实现。接口见 [plugin-readers](../../packages/contracts/src/platform/plugin-readers.ts)。
 
-**不拥有：** Source desired state、Signal、Feed、Action 或 Provider-specific 业务规则。GitHub/Gmail 等协议实现跟随各自 Integration Plugin。
+拉取来源时，宿主核对调用方、授权与地址。插件通过本次调用的 `control.account.request` 请求账号数据，宿主在发出请求时附加凭据，再把响应交给插件解析。宿主沿用调用方的取消信号，返回标准回执。来源配置、信号和 Feed 进度由各自的模块保存。
 
-**调用关系：** Sources 保存用户期望；Listener/Actions 请求连接；Connector Host 调用获准 Driver 并返回 Receipt。
-
-**当前实现与 Goal：** Connector Host 提供通用连接技术能力，Integration Plugin 拥有 Provider/OAuth/scope，Native Feed 组合账号与同步用例；FD1/FD3/Cutover 已退出旧连接目录。
-
-**当前实现：** 原独立包 `@molis-ai/molis-work-service-connector-host` 已于 `SLIM-09` 退场并入宿主 `apps/local-host/src/connectors/`（继续提供连接与凭据引用存储、插件连接槽绑定、OAuth 协议记录和连通检查）；宿主拉取来源时直接以本次调用的控制调用 driver 并包成标准 Receipt，不另加墙钟时限。各官方集成包（GitHub、Gmail、目录连接器、RSS）通过各自的 `./drivers` 导出 `IntegrationDrivers` 驱动，经生成清单由宿主统一装配进连接器登记；宿主源码不直接导入任何 provider 实现。
+构建从工作区插件包的 `./registration` 生成目录和隔离入口。运行时只读目录里的声明和资源。新增服务只需在插件里[声明并实现](../platform/PLUGIN-DEVELOPMENT.md#给服务写动作)。

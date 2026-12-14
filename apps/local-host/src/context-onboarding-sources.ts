@@ -2,12 +2,11 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { codeRootFile, contextFileSkip } from "@molis-ai/molis-work-contracts/services/materials";
 import { connectorAccountControl } from "./connectors/oauth.js";
 import { Buffer } from "node:buffer";
-import { withConnectorConnections } from "./connectors/store.js";
-import { resolveApiConnection } from "./connectors/access.js";
-import { withConnectorRequest } from "./connectors/store.js";
+import { listConnectorConnectionViews, resolveApiConnection, supportsAccountSource, withAccount } from "./connectors/access.js";
+import { withConnectorConnections, withConnectorRequest } from "./connectors/store.js";
 import type { ContextJourney, ContextSource, ContextSourceKind, ImportFile, ContextFileMetadata } from "./context-onboarding-store.js";
 import { isStagedDigest } from "./context-onboarding-staging.js";
-import { builtinMailboxDrivers, mailboxDriver } from "./builtin-drivers.js";
+import { homeIntegrationRegistry } from "./integration-registry.js";
 
 const CONTEXT_DIRECTORY_KINDS = ["downloads", "documents", "desktop", "custom"] as const;
 const KINDS: ContextSourceKind[] = ["files", "directory", ...CONTEXT_DIRECTORY_KINDS, "browser", "mail", "chat", "sessions"];
@@ -135,13 +134,13 @@ export function contextSources(value: unknown): ContextSource[] {
     return result;
   });
 }
-export async function readContextSource(home: string, source: ContextSource, signal?: AbortSignal): Promise<{ name: string; locator: string; files: ImportFile[] }> {
+export async function readContextSource(home: string, source: ContextSource, signal?: AbortSignal): Promise<{ name: string; locator: string; files: ImportFile[]; current?(): void }> {
   signal?.throwIfAborted();
   if (source.kind === "browser") {
     if (!source.text?.trim()) throw invalidInput("请粘贴要整理的网页正文");
     return { name: "浏览器内容", locator: "upload", files: [{ path: "网页内容.md", bytes: Buffer.from(`# 网页内容\n\n${source.url ? `原网址：${source.url}\n\n` : ""}${source.text}`) }] };
   }
-  if (source.kind === "mail") return readOnboardingMail(home, source, fetch, signal);
+  if (source.kind === "mail") return readOnboardingMail(home, source, signal);
   // Read through the round's project, as its AI: the service passes the reader its own client (context-onboarding-sessions.ts).
   if (source.kind === "sessions") throw invalidInput("这里读不了外部会话");
   const derivedFiles = !source.files?.length && source.staged_digests && source.metadata
@@ -152,49 +151,61 @@ export async function readContextSource(home: string, source: ContextSource, sig
   return { name: source.kind === "chat" ? "聊天记录导出" : "本地文件", locator: "upload", files };
 }
 
-/** Recent mail through the mailbox driver: the Host holds the connection, refreshes its token once and checks it is unchanged around every request. */
-export async function readOnboardingMail(home: string, source: ContextSource, fetcher: typeof fetch = fetch, outerSignal?: AbortSignal): Promise<{ name: string; locator: string; files: ImportFile[] }> {
+/** A selected connection identifies its service. Without one, only a single connected account is unambiguous. */
+export async function readOnboardingMail(home: string, source: ContextSource, outerSignal?: AbortSignal) {
   outerSignal?.throwIfAborted();
+  const registry = await homeIntegrationRegistry(home);
+  const mailboxes = registry.mailboxes();
   const serviceId = source.service_id?.trim();
-  const driver = serviceId ? mailboxDriver(serviceId) : builtinMailboxDrivers()[0];
-  if (!driver) throw invalidInput(serviceId ? `找不到邮箱服务 ${serviceId}` : "当前没有可用的邮箱服务");
-  if (!source.connection_id) throw invalidInput(`请先连接 ${driver.account_title}，或跳过 ${driver.title}`);
-  const id = source.connection_id;
+  const eligible = mailboxes.filter(box => !serviceId || box.service_id === serviceId);
+  if (!eligible.length) throw invalidInput(serviceId ? `找不到邮箱服务 ${serviceId}` : "当前没有可用的邮箱服务");
+  const accounts = listConnectorConnectionViews(home).filter(row => supportsAccountSource(row) && row.state === "connected"
+    && eligible.some(box => box.service_id === row.service_id));
+  const selected = source.connection_id ? accounts.find(row => row.connection_id === source.connection_id)
+    : accounts.length === 1 ? accounts[0] : undefined;
+  if (!selected) {
+    if (source.connection_id) throw invalidInput("所选连接不可用，请在连接器设置中重新授权");
+    if (!accounts.length && eligible.length === 1) throw invalidInput(`请先连接 ${eligible[0]!.account_title}，或跳过 ${eligible[0]!.title}`);
+    throw invalidInput("请选择要使用的邮箱连接");
+  }
+  const { connection_id: id, service_id } = selected;
+  const box = eligible.find(item => item.service_id === service_id)!;
+  const provider = registry.accountRead("recent_mail", box.integration_id);
+  const revision = withConnectorConnections(home, store => store.require(id, service_id).updated_at, "required");
+  const current = () => {
+    outerSignal?.throwIfAborted();
+    provider.current();
+    const latest = withConnectorConnections(home, store => {
+      const row = store.require(id, service_id);
+      return store.state(row) === "connected" && row.updated_at === revision;
+    }, "required");
+    if (!latest) throw new ActionError("actions.conflict", `${box.title} 连接已改变，请重新执行`);
+  };
   return withConnectorRequest(home, id, outerSignal, async signal => {
-    const control = connectorAccountControl(home, id, { signal });
-    let access = await resolveApiConnection(home, id, control, driver.service);
-    const connection = access.connection;
-    const assertConnection = () => {
-      signal.throwIfAborted();
-      const latest = withConnectorConnections(home, store => store.require(id, driver.service), "required");
-      if (!latest.enabled || latest.disconnected_at || latest.updated_at !== connection.updated_at) throw new ActionError("actions.conflict", `${driver.title} 连接已改变，请重新执行`);
-    };
-    let refreshed = false;
-    const get = async (url: string): Promise<Record<string, unknown>> => {
-      if (!url.startsWith(driver.origin)) throw new ActionError("actions.forbidden", `${driver.title} 只能读取它声明的地址`);
-      const dispatch = async () => {
-        assertConnection();
-        const response = await fetcher(url, {
-          headers: { Authorization: `Bearer ${access.token}` }, signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]), redirect: "error" });
-        assertConnection();
-        return response;
-      };
-      let response = await dispatch();
-      if (response.status === 401 && connection.auth_method === "oauth" && !refreshed) {
-        refreshed = true; assertConnection();
-        access = await resolveApiConnection(home, id, control, driver.service, true);
-        assertConnection(); response = await dispatch();
+    const control = connectorAccountControl(home, id, { signal, current });
+    const access = await resolveApiConnection(home, id, control, service_id);
+    const days = source.days === 7 ? 7 : 30;
+    try {
+      const read = await withAccount(home, provider.service.declaration, { kind: "recent_mail", access }, provider.scope,
+        control, call => provider.reader.read({ days }, call));
+      const files: ImportFile[] = read.map(file => {
+        const path = contextFilePath(file.path);
+        if (typeof file.text === "string") return { path, bytes: Buffer.from(file.text) };
+        if (typeof file.reason !== "string") throw invalidInput("文件内容无效，请重新选择这份文件");
+        return { path, reason: file.reason };
+      });
+      current();
+      return { name: `${box.title} · ${selected.account_label ?? selected.display_name}`, locator: "upload", files, current };
+    } catch (error) {
+      current();
+      if (error instanceof ActionError) {
+        if (error.code === "connector.plugin_requests.origin_refused") throw new ActionError("actions.forbidden", `${box.title} 只能读取它声明的地址`);
+        if (error.code === "connector.plugin_requests.too_large") throw invalidInput("邮件内容过大，请缩小范围");
+        const status = error.details?.status;
+        if (status === 401 || status === 403) throw new ActionError("actions.forbidden", `${box.title} 无读取权限，请重新连接 ${box.account_title}`);
+        if (typeof status === "number") throw new ActionError("actions.unavailable", `${box.title} 暂时无法读取（${status}），请重试`);
       }
-      if (!response.ok) throw response.status === 401 || response.status === 403
-        ? new ActionError("actions.forbidden", `${driver.title} 无读取权限，请重新连接 ${driver.account_title}`)
-        : new ActionError("actions.unavailable", `${driver.title} 暂时无法读取（${response.status}），请重试`);
-      const text = await response.text(); assertConnection();
-      if (text.length > 4_000_000) throw invalidInput("邮件内容过大，请缩小范围");
-      return JSON.parse(text) as Record<string, unknown>;
-    };
-    const read = await driver.readRecent(get, { days: source.days === 7 ? 7 : 30, account: connection.account_label ?? "" });
-    const files: ImportFile[] = read.map(file => file.text === undefined ? { path: file.path, reason: file.reason ?? "" } : { path: file.path, bytes: Buffer.from(file.text) });
-    assertConnection();
-    return { name: `${driver.title} · ${connection.account_label ?? connection.display_name}`, locator: "upload", files };
+      throw error;
+    }
   });
 }

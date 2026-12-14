@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { after, before, test } from "node:test";
+import { after, before, test, type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
@@ -184,6 +184,106 @@ async function builtDraft(title: string, source: string, declared: Record<string
   await drafts.build(draft.build_uuid);
   return { draft, where: { build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid, build: folders.build, locale: null } };
 }
+
+function sandboxWorkers(t: TestContext, hooks: { start?(): Promise<void>; stop?(): Promise<void> } = {}) {
+  const live = new Set<string>();
+  t.mock.method(host, "running", (key: string) => live.has(key));
+  t.mock.method(host, "unload", async (key: string) => { live.delete(key); });
+  const load = t.mock.method(host, "load", async (key: string) => {
+    live.add(key);
+    return { start: async () => { await hooks.start?.(); return { actions: [], views: [] }; }, stop: hooks.stop };
+  });
+  return { live, load };
+}
+
+for (const stop of ["reset", "close"] as const) {
+  test(`SLIM-17 sandbox ${stop} cancels queued starts, calls and previews before they stage a build`, async t => {
+    const { live, load } = sandboxWorkers(t);
+    const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+    const { draft, where } = await builtDraft("Queued build", NOTES_PLUGIN);
+    const pending = Promise.all([sandbox.start(where), sandbox.invoke(where, { capability_id: "notes.list", input: {} }), sandbox.preview(where)]);
+    if (stop === "reset") await sandbox.reset(draft.build_uuid);
+    else await closePluginStudioSandbox(home);
+    const results = await pending;
+    try {
+      assert.equal(load.mock.callCount(), 0);
+      assert.equal(live.size, 0);
+      assert.deepEqual(results.map(result => result.ok), [false, false, false]);
+      assert.deepEqual(files(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, draft.build_uuid)), []);
+      assert.deepEqual(files(data).filter(path => path.includes(draft.build_uuid)), []);
+    } finally {
+      if (results.some(result => result.ok)) await sandbox.reset(draft.build_uuid);
+    }
+  });
+}
+
+test("SLIM-17 sandbox reset invalidates a replacement waiting for the previous worker to stop", async t => {
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const { live } = sandboxWorkers(t, { stop: async () => { entered.resolve(); await release.promise; } });
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+  const { draft, where } = await builtDraft("Replacing build", NOTES_PLUGIN);
+  assert.equal((await sandbox.start(where)).ok, true);
+  const replacing = sandbox.start(where);
+  await entered.promise;
+  await sandbox.reset(draft.build_uuid);
+  release.resolve();
+  try {
+    assert.equal((await replacing).ok, false);
+    assert.equal(live.size, 0);
+    assert.deepEqual(files(data).filter(path => path.includes(draft.build_uuid)), []);
+    assert.equal((await sandbox.start(where)).ok, true);
+    assert.equal(live.size, 1);
+  } finally { await sandbox.reset(draft.build_uuid); }
+});
+
+test("SLIM-17 sandbox close waits for a replacement to release the previous worker and its folders", async t => {
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const { live, load } = sandboxWorkers(t, { stop: async () => { entered.resolve(); await release.promise; } });
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+  const { draft, where } = await builtDraft("Closing during replacement", NOTES_PLUGIN);
+  assert.equal((await sandbox.start(where)).ok, true);
+  const code = join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, draft.build_uuid);
+  const library = files(data).find(path => path.includes(draft.build_uuid) && path.endsWith(`libraries/${draft.plugin_uuid}.db`));
+  assert.ok(library);
+  const replacing = sandbox.start(where);
+  await entered.promise;
+  let closed = false;
+  const closing = closePluginStudioSandbox(home).then(() => { closed = true; });
+  await new Promise(resolve => setImmediate(resolve));
+  const duringStop = { closed, workers: live.size, code: existsSync(code), library: existsSync(join(data, library)) };
+  release.resolve();
+  const [report] = await Promise.all([replacing, closing]);
+  assert.deepEqual(duringStop, { closed: false, workers: 1, code: true, library: true });
+  assert.equal(report.ok, false);
+  assert.equal(load.mock.callCount(), 1);
+  assert.equal(live.size, 0);
+  assert.equal(existsSync(code), false);
+  assert.equal(existsSync(join(data, library)), false);
+});
+
+test("SLIM-17 cancelling the wait leaves an unfinished sandbox start for reset to collect", async t => {
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const { live, load } = sandboxWorkers(t, { start: async () => { entered.resolve(); await release.promise; } });
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+  const { draft, where } = await builtDraft("Cancelled wait", NOTES_PLUGIN);
+  const caller = new AbortController();
+  const start = sandbox.start(where, caller.signal);
+  const queued = sandbox.invoke(where, { capability_id: "notes.list", input: {} }, caller.signal);
+  await entered.promise;
+  caller.abort();
+  try {
+    await assert.rejects(start, { code: "actions.cancelled" });
+    await assert.rejects(queued, { code: "actions.cancelled" });
+    assert.equal(live.size, 1);
+    assert.ok(files(data).some(path => path.includes(draft.build_uuid)));
+    await sandbox.reset(draft.build_uuid);
+    assert.equal(live.size, 0);
+    assert.deepEqual(files(data).filter(path => path.includes(draft.build_uuid)), []);
+  } finally { release.resolve(); }
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(load.mock.callCount(), 1);
+  assert.equal(live.size, 0);
+});
 
 test("SLIM-17 a reset that is still stopping an earlier sandbox never removes a sandbox started after it", async () => {
   const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });

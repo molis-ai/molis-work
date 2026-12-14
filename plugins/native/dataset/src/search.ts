@@ -6,8 +6,8 @@ import { fixedDatasetContent, fixedDatasetCsv, type DatasetStore } from "./store
 import { datasetErrors } from "./error.js";
 
 const searchKinds = [{ kind: "dataset", title: "数据表", surface: DATASET_PLUGIN_ID, glyph: "database" }];
-const subjectReader = defineSubjectContextAction("dataset.subject.read", "dataset", "数据表", ["dataset:read"]);
-const entries = defineSearchEntriesAction("dataset.search.entries", searchKinds, "数据表", ["dataset:read"]);
+const subjectReader = defineSubjectContextAction("dataset.subject.read", "dataset", "table", ["dataset:read"]);
+const entries = defineSearchEntriesAction("dataset.search.entries", searchKinds, "tables", ["dataset:read"]);
 
 /** Dataset's part in the system search: table name, description, column names and cell text. */
 export const datasetSearchActions = {

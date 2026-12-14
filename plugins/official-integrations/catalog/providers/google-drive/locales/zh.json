@@ -3,6 +3,14 @@
   "owner": "edecb1ed-0d50-4b19-934e-6c615cb09397",
   "locale": "zh",
   "messages": {
+    "google-drive.file.upload.help": "将选中的文件按原文件名上传到 Google 云端硬盘。",
+    "google-drive.file.upload": "上传文件到 Google 云端硬盘",
+    "google-drive.file.search": "搜索 Google 云端硬盘文件",
+    "google-drive.file.search.description": "搜索 Google 云端硬盘中的文件名和内容，排除文件夹和回收站。",
+    "google-drive.file.read": "读取 Google 云端硬盘文件",
+    "google-drive.file.read.description": "把文件保存为资料。Google 文档、表格和幻灯片请选择 PDF。",
+    "google-drive.file.rename": "重命名 Google 云端硬盘文件",
+    "google-drive.file.rename.description": "修改通过本应用创建或打开的文件名。",
     "google-drive.connection.auth-help": "查看列表可使用 drive.metadata.readonly；导入 Google Docs 正文需要 drive.readonly 或 drive.file。",
     "google-drive.connection.inbound": "项目资料可读 Drive 文件",
     "google-drive.connection.summary": "Drive、Docs、Sheets、Slides。",
@@ -15,7 +23,8 @@
     "google-drive.setup.create-oauth-client": "创建 OAuth 客户端",
     "google-drive.setup.enable-drive-api": "启用 Drive API",
     "google-drive.setup.get-a-token-in-oauth-playground": "在 OAuth Playground 获取令牌",
-    "google-drive.permission.network.reason": "读取 Google Drive 账号信息与最新动态",
+    "google-drive.permission.network.reason": "读取 Google 云端硬盘 文件，经授权后上传和重命名文件",
+    "google-drive.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
     "google-drive.permission.secret.reason": "使用已安全保存的 Google Drive 连接凭据"
   }
 }

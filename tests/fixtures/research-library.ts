@@ -1,4 +1,13 @@
 import { createHash } from "node:crypto";
+import dns from "node:dns/promises";
+import { syncBuiltinESMExports } from "node:module";
+import type { TestContext } from "node:test";
+
+export function repositoryDns(t: TestContext, ...addresses: string[]) {
+  const lookup = t.mock.method(dns, "lookup", async () => addresses.map(address => ({ address, family: 4 })));
+  syncBuiltinESMExports();
+  t.after(() => { lookup.mock.restore(); syncBuiltinESMExports(); });
+}
 
 /** A research library as Git would hold it, for the reader's `git` seam: one repository at one immutable revision. */
 export const RESEARCH_REVISION = "0123456789abcdef0123456789abcdef01234567";
@@ -17,15 +26,15 @@ export function publishLibrary(files: Map<string, string>, options: { enabled?: 
   return { manifest_sha256: sha(manifest) };
 }
 
-/** The `git` the reader runs: answers `ls-tree`, `rev-parse` and `show` from `files`, and records what it was asked. */
+/** The `git` the reader runs: answers `ls-tree`, `rev-parse` and `cat-file` from `files`, and records what it was asked. */
 export function libraryGit(files: Map<string, string>, calls: Array<readonly string[]> = [], onShow?: () => void) {
   return async (_directory: string, args: readonly string[]) => {
     calls.push([...args]);
-    if (args[0] === "ls-tree") return [...files.keys()].join("\n") + "\n";
+    if (args[0] === "ls-tree") return [...files].map(([name, body]) => "100644 blob " + "a".repeat(40) + " " + Buffer.byteLength(body) + "\t" + name + "\0").join("");
     if (args[0] === "rev-parse") return RESEARCH_REVISION + "\n";
-    if (args[0] === "show") {
+    if (args[0] === "cat-file") {
       onShow?.();
-      const name = String(args[1]).slice(RESEARCH_REVISION.length + 1), text = files.get(name);
+      const name = String(args[2]).slice(RESEARCH_REVISION.length + 1), text = files.get(name);
       if (text === undefined) throw new Error(`fatal: path '${name}' does not exist`);
       return text;
     }

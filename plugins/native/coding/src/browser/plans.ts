@@ -9,7 +9,7 @@ import type { PagePorts } from "./types.js";
 export interface PlanDraft {
   readonly revision: number;
   readonly content: CodingPlanContent;
-  readonly source: { readonly run_id: string; readonly task: string };
+  readonly source: { readonly run_id: string; readonly task: string; readonly notes?: readonly string[] };
   readonly confirmed: ArtifactReference | null;
 }
 
@@ -343,7 +343,17 @@ function drawPlan(state: Plans, plan: PlanDraft, active: boolean) {
   region.append(el("p", uiText.text("coding.board.revision", { revision: plan.revision }) + " · " + (plan.confirmed ? uiText.text("coding.board.plan.confirmed") : uiText.text("coding.board.plan.unconfirmed"))));
   describe(region, plan.content);
   const origin = el("details");
-  origin.append(el("summary", uiText.text("coding.plan.source")), el("p", plan.source.task));
+  origin.append(el("summary", uiText.text("coding.plan.source")));
+  const paragraph = (text: string) => {
+    const words = el("p", text);
+    words.style.whiteSpace = "pre-wrap";
+    origin.append(words);
+  };
+  paragraph(plan.source.task);
+  if (plan.source.notes?.length) {
+    origin.append(el("strong", uiText.text("coding.plan.notes")));
+    plan.source.notes.forEach(paragraph);
+  }
   region.append(origin, button(state, uiText.text("coding.plan.view-adjust"), () => edit(state), state.busy));
   drawProgress(state, plan, active);
   region.append(el("p", uiText.text("coding.plan.confirm-note")));

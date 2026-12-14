@@ -64,7 +64,7 @@ function feedSource(t: TestContext, home: string, secrets: SecretStore, fetch: (
   seedDemoBoard(databasePath);
   const store = new LocalProjectDatabase(databasePath);
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
-  return createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, db => createTestSourcePull({ db, home, secretStore: secrets, fetch }));
+  return createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, () => createTestSourcePull({ home, secretStore: secrets, fetch }));
 }
 
 test("BL-1065: Feed sync with a lost key and old bodies pauses before fetching, says why and does not blame the source", async t => {
@@ -74,7 +74,7 @@ test("BL-1065: Feed sync with a lost key and old bodies pauses before fetching, 
   const before = homeStorageTree(h.home);
   const fetched: string[] = [];
   const service = feedSource(t, h.home, h.secrets, async input => { fetched.push(String(input)); return new Response("", { status: 503 }); });
-  const source = service.register({ kind: "custom_rss", feed_url: "https://example.com/bl1065.xml" }).source;
+  const source = (await service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://example.com/bl1065.xml" } })).source;
   for (const attempt of [1, 2, 3]) {
     await assert.rejects(service.sync(source.source_id, { idempotencyKey: `bl1065-feed-000${attempt}` }), (error: Error & { code?: string }) => {
       assert.equal(error.code, "feed.source_sync_interrupted");
@@ -112,7 +112,7 @@ test("P1-F4: a corrupted evidence key reports missing and is never overwritten; 
         { status: 200, headers: { "content-type": "application/rss+xml" } },
       );
     });
-    const source = service.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }).source;
+    const source = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
     await assert.rejects(
       service.sync(source.source_id, { idempotencyKey: "p1f4-mid-pull-0001" }),
       (error: Error & { code?: string }) => error.code === "feed.source_sync_interrupted",

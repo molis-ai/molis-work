@@ -15,9 +15,16 @@
     "bitbucket.guide.mcp-note": "The Bitbucket workspace must be linked to an Atlassian organization. Molis Work hasn’t integrated this service yet.",
     "bitbucket.guide.oauth-link": "View Bitbucket OAuth 2.0",
     "bitbucket.guide.token-note": "Bitbucket app passwords have been retired. Use an API token or an OAuth user access token.",
-    "bitbucket.oauth.note": "Configure account, repository and pullrequest read permissions in the consumer.",
+    "bitbucket.oauth.note": "Set account, repository and pullrequest in the consumer. To post comments through this connection, also select pullrequest:write.",
     "bitbucket.setup.create-atlassian-api-token": "Create Atlassian API token",
-    "bitbucket.permission.network.reason": "Read your Bitbucket account info and latest updates",
-    "bitbucket.permission.secret.reason": "Use your securely stored Bitbucket connection credentials"
+    "bitbucket.permission.network.reason": "Read Bitbucket account data and perform the external actions you approve",
+    "bitbucket.permission.connections.reason": "Use the account you choose to run actions you request",
+    "bitbucket.permission.secret.reason": "Use your securely stored Bitbucket connection credentials",
+    "bitbucket.pull.list": "Bitbucket · List pull requests",
+    "bitbucket.pull.list.help": "List open pull requests in a Bitbucket repository.",
+    "bitbucket.pull.read": "Bitbucket · Read a pull request",
+    "bitbucket.pull.read.help": "Read a Bitbucket pull request with its description and comments.",
+    "bitbucket.pull.comment": "Bitbucket · Comment on a pull request",
+    "bitbucket.pull.comment.help": "Post a comment on the specified Bitbucket pull request."
   }
 }

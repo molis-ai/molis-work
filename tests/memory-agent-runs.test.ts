@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -25,7 +26,7 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
 const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...MEMORY_PERMISSIONS] };
 
 test("an Agent run receives the Host memory recipe frozen into its role; no recipe when the Host declines", async () => {
-  const host = new AgentHost({ permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   const captured: unknown[] = [];
   const capabilities = Object.fromEntries(["session.create", "session.read", "run.start", "run.observe", "run.control"].map(key => [key, "supported"]));
   host.register({

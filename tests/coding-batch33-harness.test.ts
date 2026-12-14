@@ -1,3 +1,4 @@
+import { requestData } from "./coding-request-data.js";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import test from "node:test";
@@ -243,6 +244,7 @@ test("CHO-11, CHO-12, BL-222: round 4-section digest reports stale checks, unkno
         { call_id: "c0", name: "run-command", target: "pnpm test:baseline", state: "completed", command_end: 1, output: "exit 1\nbaseline red" },
         { call_id: "c1", name: "run-command", target: "pnpm test:unit", state: "completed", command_end: 0, output: "exit 0\npass" },
         { call_id: "c2", name: "edit", target: "src/app.ts", state: "completed" },
+        { call_id: "c3", name: "start-command", target: "pnpm watch", state: "completed" },
       ],
       turn_changes: [{ turn: 1, sequence: 1, files: [{ path: "src/app.ts", byte_length: 42, digest: "d1", checkpoint_id: "cp-1" }] }],
     }, 0, true, false);
@@ -251,6 +253,7 @@ test("CHO-11, CHO-12, BL-222: round 4-section digest reports stale checks, unkno
     assert.ok(staleHtml.includes("data-coding-round-digest"), "renders round digest attribute");
     assert.ok(staleHtml.includes("e8b410c"), "renders code revision badge on verified check");
     assert.ok(staleHtml.includes("data-coding-rerun-checks=\"r-stale\""), "offers rerun-checks button on stale verification");
+    assert.ok(staleHtml.includes('data-coding-check-call="c1"'), "a later background call without a receipt is not the passed check");
     assert.match(staleHtml, /结果已过期/);
     assert.match(staleHtml, /改代码前跑过，改后未重跑/);
     assert.match(staleHtml, /开始前已红/);
@@ -269,6 +272,26 @@ test("CHO-11, CHO-12, BL-222: round 4-section digest reports stale checks, unkno
     assert.ok(unknownHtml.includes("data-mw-state=\"verify\""), "unknown command end marks verify ring instead of done (BL-222)");
     assert.ok(!unknownHtml.includes("data-tone=\"done\""), "round with unknown command receipt never claims done");
     assert.match(unknownHtml, /结果未知/);
+    assert.ok(!unknownHtml.includes("data-coding-rerun-checks"));
+
+    const succeeded = { call_id: "passed", name: "run-command", target: "pnpm check", state: "completed", command_end: 0 };
+    const newer = { ...succeeded, call_id: "newer", name: "start-command", target: "pnpm test" };
+    const failed = { ...newer, call_id: "failed", command_end: 1 };
+    const changed = { call_id: "edited", name: "edit", target: "app.ts", state: "completed" };
+    for (const [activity, expected] of [
+      [[failed, changed], undefined],
+      [[succeeded, changed, failed], "passed"],
+      [[succeeded, newer, changed, failed], "newer"],
+      [[succeeded, changed, newer], undefined],
+      [[succeeded, { ...newer, target: "" }, changed], undefined],
+      [[succeeded, { ...newer, call_id: "passed" }, changed], undefined],
+    ] as const) {
+      const caseBlock = makeFakeBlock();
+      timeline.renderFooter(caseBlock, { ref: { run_id: "mixed" }, phase: "completed", activity: [...activity] }, 2, true, false);
+      const html = caseBlock.lastElementChild!.innerHTML;
+      if (expected) assert.ok(html.includes(`data-coding-check-call="${expected}"`));
+      else assert.ok(!html.includes("data-coding-rerun-checks"));
+    }
   });
 });
 
@@ -344,9 +367,10 @@ test("B1, B5 & B7: withPinnedKnowledgeRevision gateway pinning, client progress 
       activity: [{ name: "knowledge.read@1", read_material_id: "mat-pdf", state: "completed" }],
     });
     assert.match(afterHtml, /已接着读/);
+    const unrelatedAction = { name: "molis-action-gateway-0123456789ab", target: baseFrozen.text_materials[0]!.source_version_uuid, state: "completed" };
     const unrelatedToolHtml = buildRoundMaterialsHtml({
       frozen: baseFrozen,
-      activity: [{ name: "molis-action-gateway-0123456789ab", target: baseFrozen.text_materials[0]!.source_version_uuid, state: "completed" }],
+      activity: [unrelatedAction],
     });
     assert.equal(unrelatedToolHtml, beforeHtml, "mentioning an artifact without a completed material read leaves it unread");
   });
@@ -392,9 +416,10 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
         delivery: "clipped" as const,
       }],
     };
+    const workspaceRead = { name: "read-capability", target: "knowledge.read", output: "page:p-short@rev1: go", state: "completed" };
     const workspaceReadHtml = buildRoundMaterialsHtml({
       frozen: frozenShort,
-      activity: [{ name: "read-capability", target: "knowledge.read", output: "page:p-short@rev1: go", state: "completed" }],
+      activity: [workspaceRead],
     });
     assert.doesNotMatch(workspaceReadHtml, /已接着读/, "workspace read tool and 2-char title must not false-positive continued read");
 
@@ -413,6 +438,7 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
     ended_at: "2026-11-15T00:01:00.000Z",
     usage: { tokens: { input: 10, output: 10 } },
     awaiting_input: [],
+    original_input: { ref: { session_id: "s-audit", input_id: "initial", version: 1 }, written_by: "person", text: "验证历史摘要与断点续接", occurred_at: "2026-11-15T00:00:00.000Z" },
     turns: [{ turn_id: "t1", kind: "user", text: "验证历史摘要与断点续接", at: null }],
     activity: [
       { call_id: "sc-ok", name: "start-command", target: "pnpm build", state: "completed", summary: "", at: null, command_end: 0, output: "exit 0\nbuilt" },
@@ -439,9 +465,10 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
 
   const cont = codingContinuation({ number: 1, run: sampleRun, reviews: [], commands: [] });
   assert.ok(cont, "stopped run produces continuation");
-  assert.match(cont.task, /「未知结果叶步」（step-2）：需核对（结果未知）/, "continuation treats unknown_outcome leaf as needing reconciliation");
-  assert.doesNotMatch(cont.task, /父分组/, "continuation excludes parent container steps");
-  assert.match(cont.task, /「用户跳过步」（step-3）：已取消/, "continuation preserves skipped step cancellation notice so model does not redo it");
+  const resumedSteps = requestData(cont.task, "continuation").steps.items as Array<{ id: string; state: string; title: string }>;
+  assert.deepEqual(resumedSteps.find(step => step.id === "step-2"), { id: "step-2", title: "未知结果叶步", state: "unknown" });
+  assert.ok(!resumedSteps.some(step => step.id === "epic-1"), "continuation excludes parent container steps");
+  assert.deepEqual(resumedSteps.find(step => step.id === "step-3"), { id: "step-3", title: "用户跳过步", state: "cancelled" });
 
   // CodingRecordedMaterial (material_id = kind:id@rev, material_ref = undefined) pins both inline and overflow subjects.
   const knowledgeReadRef = { provider_id: KNOWLEDGE_PROVIDER_ID, capability_id: knowledgeActions.read.capability_id };

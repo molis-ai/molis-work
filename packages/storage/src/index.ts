@@ -1,12 +1,10 @@
 export { SQLITE_BUSY_TIMEOUT_MS } from "./sqlite-defaults.js";
 /** Local SQLite technical owner. */
 export { readSqliteKeysetPage } from "./sqlite-keyset-page.js";
-export { prepareOpaqueBlobStatements } from "./opaque-blob-statements.js";
 export { openSqliteConnection, sqliteErrorName, type SqliteAuthorizer } from "./sqlite-connection.js";
 export { readSqlStatementShape } from "./sqlite-statement-shape.js";
 export { LocalSqliteJournal, LocalSqliteStorage, LOCAL_JOURNAL_SCHEMA_SQL, PLUGIN_JOURNAL_SCHEMA_SQL, onEventAppended, type JournalSqliteDatabase, type SqliteDatabase } from "./sqlite.js";
 
-export { LOCAL_OPAQUE_BLOB_SCHEMA_SQL } from "./schema.js";
 export { catalogSchemaVersion,LocalCatalogMetadata,catalogOwner,inspectCatalogFile } from "./catalog-metadata.js";
 
 export { atomicWriteFileSync, syncPath } from "./adapters/atomic-write.js";
@@ -104,5 +102,5 @@ export {
 export { rollbackPreservingError } from "./transaction-errors.js";
 
 export { openExistingBaselineHomeSqlite } from "./sqlite-baseline.js";
-export { heldHomeSqlite, onHeldHomeSqliteReleased, releaseHeldHomeSqlite, withHeldHomeSqlite, type ReleasedHomes } from "./sqlite-baseline.js";
+export { readHomeSqliteSnapshot, heldHomeSqlite, onHeldHomeSqliteReleased, releaseHeldHomeSqlite, withHeldHomeSqlite, type ReleasedHomes } from "./sqlite-baseline.js";
 export { PROJECT_JOURNAL_EVENT_COLUMNS, PROJECT_JOURNAL_RECEIPT_COLUMNS, clearProjectJournalFamilies, insertProjectJournalEvent, insertProjectJournalReceipt, projectJournalEventOwner, readProjectJournalEvents, readProjectJournalReceipts, setProjectJournalEventPayload, type ProjectJournalFamilies } from './project-journal-rows.js';

@@ -388,20 +388,23 @@ test("P1-01 129-5 workflows accept UUID stations, propagate plugin_uuid on step 
 
   drawRun(makePage(
     { plugin: "unknown-drafts", status: "current", item: { plugin: "unknown-drafts", plugin_uuid: PLUGIN_UUID, item_id: "d-1", title: "Draft" } },
-    [{ plugin: "unknown-drafts", plugin_uuid: PLUGIN_UUID, label: "Drafts", icon: "file-text" }],
+    [{ plugin: "unknown-drafts", plugin_uuid: PLUGIN_UUID, supported: true, provider: { kind: "plugin", provider_id: PLUGIN_UUID, plugin_id: PLUGIN_UUID }, label: "Drafts", icon: "file-text" }],
+    PLUGIN_UUID,
   ));
   drawRun(makePage(
     { plugin: "unknown-drafts", status: "current", item: { plugin: "unknown-drafts", item_id: "d-2", title: "Draft without item uuid" } },
-    [{ plugin: "unknown-drafts", plugin_uuid: PLUGIN_UUID, label: "Drafts", icon: "file-text" }],
+    [{ plugin: "unknown-drafts", plugin_uuid: PLUGIN_UUID, supported: true, provider: { kind: "plugin", provider_id: PLUGIN_UUID, plugin_id: PLUGIN_UUID }, label: "Drafts", icon: "file-text" }],
+    PLUGIN_UUID,
   ));
   drawRun(makePage(
     { plugin: "unknown-drafts", status: "current", item: { plugin: "unknown-drafts", item_id: "d-3", title: "Draft with bound provider uuid" } },
-    [{ plugin: "unknown-drafts", label: "Drafts", icon: "file-text" }],
+    [{ plugin: "unknown-drafts", supported: true, provider: { kind: "plugin", provider_id: PLUGIN_UUID, plugin_id: PLUGIN_UUID }, label: "Drafts", icon: "file-text" }],
     PLUGIN_UUID,
   ));
   drawRun(makePage(
     { plugin: "artifacts", status: "current", item: { plugin: "artifacts", item_id: "a-1", title: "Artifact" } },
-    [{ plugin: "artifacts", label: "Artifacts", icon: "file-text" }],
+    [{ plugin: "artifacts", supported: true, provider: { kind: "system", provider_id: "system.artifacts" }, label: "Artifacts", icon: "file-text" }],
+    "system.artifacts",
   ));
   assert.deepEqual(embeds, [
     { surface: PLUGIN_UUID, itemId: "d-1" },

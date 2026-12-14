@@ -3,6 +3,14 @@
   "owner": "3fd46833-bbea-4274-a1c2-4c08bbb163c7",
   "locale": "en",
   "messages": {
+    "salesforce.record.search": "Search records",
+    "salesforce.record.search.description": "Search one Salesforce object by keyword and select fields by API name.",
+    "salesforce.record.read": "Read a record",
+    "salesforce.record.read.description": "Read a Salesforce record by object API name and record ID.",
+    "salesforce.record.create": "Create a record",
+    "salesforce.record.create.description": "Create one Salesforce CRM record with the supplied fields.",
+    "salesforce.record.update": "Update a record",
+    "salesforce.record.update.description": "Update the supplied fields of one Salesforce CRM record by ID.",
     "salesforce.connection.auth-help": "Enter instanceUrl|accessToken. Use an instance URL such as https://yourorg.my.salesforce.com. If you omit https://, it is added for you.",
     "salesforce.connection.inbound": "Feed retrieves CRM records",
     "salesforce.connection.summary": "CRM objects and records.",
@@ -18,7 +26,8 @@
     "salesforce.guide.token-note": "Enter the Salesforce instance URL and access token.",
     "salesforce.oauth.login-origin": "Salesforce sign-in address",
     "salesforce.setup.view-salesforce-connected-app-guide": "View Salesforce Connected App guide",
-    "salesforce.permission.network.reason": "Read your Salesforce account info and latest updates",
+    "salesforce.permission.network.reason": "Look up Salesforce records and, with your confirmation, create and update records",
+    "salesforce.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "salesforce.permission.secret.reason": "Use your securely stored Salesforce connection credentials"
   }
 }

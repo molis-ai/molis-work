@@ -87,7 +87,8 @@
     "issues.list.title": "我的 Issue",
     "issues.models-link": "模型设置",
     "issues.naming.connect-text-model": "请先在「模型设置」里连接文字模型",
-    "issues.naming.incomplete-answer": "模型没有给出可用的标题和类型，点开补全后保存",
+    "issues.naming.incomplete-answer": "模型没有给出可用的标题和类型，你可以手动补全后保存。",
+    "issues.naming.reply": "模型原文",
     "issues.naming.screenshots-unread": "当前模型已设为不能看图，截图没有发给模型；请补充文字说明再整理，或在「设置 › 模型」里为这个模型开启看图能力并保存",
     "issues.review.changed": "内容已变化，请重新整理。",
     "issues.review.done": "已重新整理，确认后保存。",
@@ -157,8 +158,8 @@
     "issues.actions.create.title": "记录问题",
     "issues.actions.create.description": "新建一条个人问题记录，保留你的原话，类型分为 Bug、体验问题或功能需求。",
     "issues.actions.update.title": "修改问题",
-    "issues.actions.update.description": "更新问题的标题、描述、类型或截图，只改给出的字段。",
+    "issues.actions.update.description": "只更新这次提交的字段。同一个字段先后改了两次，以后保存的内容为准。",
     "issues.actions.delete.title": "删除问题",
-    "issues.actions.delete.description": "删除一条个人问题记录，删除后无法恢复。"
+    "issues.actions.delete.description": "永久删除这条问题记录，包括打开后又保存的改动。"
   }
 }

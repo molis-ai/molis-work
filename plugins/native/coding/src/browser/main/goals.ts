@@ -48,7 +48,7 @@ export function renderGoalPreview(page: Page) {
   const missing = sections.filter(item => !item[1]).map(item => item[0]);
   if (missing.length) region.append(el("p", uiText.text("coding.goal.missing-fields", { fields: listArg(missing) })));
   const details = el("details");
-  details.append(el("summary", uiText.text("coding.goal.fixed-context", { cursor: choice.snapshot.state.goal_event_cursor })), el("pre", choice.material.text));
+  details.append(el("summary", uiText.text("coding.goal.fixed-context", { cursor: choice.snapshot.state.goal_event_cursor })), el("pre", JSON.stringify(choice.snapshot, null, 2)));
   region.append(details);
 }
 

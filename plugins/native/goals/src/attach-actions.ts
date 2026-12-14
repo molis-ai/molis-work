@@ -29,15 +29,15 @@ const part = (title: string, description: string, permission: "goals:read" | "go
  */
 export const goalsAttachActions = {
   list: definePlacementRelationAction(GOALS_ATTACH_RELATION, "list", "goals.attach.list", 
-    { ...part("资料挂在哪些目标上", "读取一个对象此刻挂在哪些目标上；只读。", "goals:read"), target: { kind: GOAL, noun: "Goal", noun_text: { key: "goals.attach.noun" }, open_view: "work" } }),
+    { ...part("资料挂在哪些目标上", "Lists which goals an item is currently attached to. Read-only.", "goals:read"), target: { kind: GOAL, noun: "Goal", noun_text: { key: "goals.attach.noun" }, open_view: "work" } }),
   bind: usingServices(authored(definePlacementRelationAction(GOALS_ATTACH_RELATION, "bind", "goals.attach.bind", 
-    part("挂到目标", "把一个对象挂到一个目标上，作为它的输入；不复制、不移动原对象，重复挂接不另加一条。", "goals:write"))), [CONTEXT_LEDGER_WRITE_PERMISSION, ARTIFACTS_READ_PERMISSION]),
+    part("挂到目标", "Attaches an item to a goal as an input without copying or moving it. Already attached items aren’t duplicated.", "goals:write"))), [CONTEXT_LEDGER_WRITE_PERMISSION, ARTIFACTS_READ_PERMISSION]),
   release: authored(definePlacementRelationAction(GOALS_ATTACH_RELATION, "release", "goals.attach.release", 
-    part("从目标取下", "把一个对象从一个目标的输入里取下；原对象不变。", "goals:write"))),
+    part("从目标取下", "Detaches an item from a goal’s inputs while leaving the original untouched.", "goals:write"))),
   candidates: definePlacementRelationAction(GOALS_ATTACH_RELATION, "candidates", "goals.attach.candidates", 
-    part("可以挂接的目标", "列出这里可以把对象挂上去的目标，已挂上的在前；只读。", "goals:read")),
+    part("可以挂接的目标", "Lists goals you can attach this item to, with already attached ones first. Read-only.", "goals:read")),
   create: affectsGoalSlices(authored(definePlacementRelationAction(GOALS_ATTACH_RELATION, "create", "goals.attach.create", 
-    part("建成目标", "用一个对象新建一个目标并把它挂上去；给了读到的内容时，开头一段作为目标的结果描述。", "goals:write"))), "home", "search", "mainline"),
+    part("建成目标", "Creates a new goal with this item attached as input, using its opening text as the initial outcome when provided.", "goals:write"))), "home", "search", "mainline"),
 } as const;
 
 const asGoal = (goalId: string): ActionSubject => ({ kind: GOAL, id: goalId });

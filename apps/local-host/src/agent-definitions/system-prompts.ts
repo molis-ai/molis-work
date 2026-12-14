@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { definePlatformPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { definePlatformPrompt, internalPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 
 const promptBody = (id: string) => readFileSync(new URL(`../../prompts/${id}.md`, import.meta.url), "utf8").trimEnd();
 
@@ -30,6 +30,9 @@ export const SKILL_DRAFT = definePlatformPrompt({
 });
 
 /** Settings › 能力包 › a Skill being written › 试用: one entry's replay of the form or the Skill in effect against a known answer. Model only, no tools. */
+export const TRIAL_ASSISTANT = internalPrompt("system:skills", "skills.trial.assistant",
+  "Help the person with everyday work. Deliver a usable result directly to them, such as a draft, list, table or message.");
+
 export const SKILL_TRIAL = definePlatformPrompt({
   owner_id: "system:skills", prompt_id: "skills.trial", kind: "instruction", class: "editable", reply_language: "follow",
   title: { key: "workbench.agent-skills-prompt.skills-trial.title" }, purpose: { key: "workbench.agent-skills-prompt.skills-trial.purpose" },

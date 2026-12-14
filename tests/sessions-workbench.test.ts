@@ -1,3 +1,5 @@
+import { homePrompts } from "@molis-ai/molis-work-app-local-host";
+import { allowedEditor } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -60,6 +62,43 @@ test("QEA-29: real HTTP scope withdrawal during Host model preparation refuses d
     assert.equal(recovered.suggestions[0]?.suggestion.status, "ready");
     assert.equal(dispatched, 1);
   } finally { release.resolve(); }
+});
+
+test("Sessions reuses only a suggestion generated with the prompt in force, including after restore", { timeout: 60_000 }, async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "sessions-effective-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const source = path.join(root, ".claude", "projects", "fixture");
+  await mkdir(source, { recursive: true });
+  await writeFile(path.join(source, "original.jsonl"), JSON.stringify({ sessionId: "original", timestamp: "2026-11-10T10:00:00Z",
+    message: { role: "user", content: "Review the milestone" } }) + "\n");
+  const requests: string[] = [];
+  const home = await openTestHome(t, { host: { sessions: { homeRoot: root, env: {}, textGeneration: () => async (_data, request) => {
+    assert.ok(request?.beforeDispatch);
+    await request.beforeDispatch();
+    requests.push(JSON.stringify(request.system));
+    return { value: "{}", structured: { items: [{ group: 0, project: 0, alternatives: [], reason: `Match ${requests.length}`, evidence: [] }] },
+      run_ref: { kind: "run", id: `fixture-${requests.length}`, revision: 1 } as never, state: "completed", configuredModel: "fixture",
+      reportedModels: [], usage: [], validateResult() {} };
+  } } } });
+  await home.createProject("Milestones");
+  await home.web.post("/api/sessions/scope", { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] });
+  await home.host.sessions!.service.waitForDiscoveryIdle();
+  const key = (await home.web.get<ExternalSessionListOutput>("/api/sessions/list?view=unfiled")).sessions[0]!.session_key;
+  const register = homePrompts(home.home), editor = allowedEditor("web-user");
+  const id = "system:sessions/sessions.attribution.suggest", rewrite = "プロジェクト名で判断して。";
+  const check = async (count: number) => {
+    const result = await home.web.post<ExternalSessionAttributionSuggestOutput>("/api/sessions/suggest", { session_keys: [key] });
+    assert.equal(result.suggestions[0]?.suggestion.reason, `Match ${count}`);
+    assert.equal(requests.length, count);
+    assert.equal(register.uses(id).length, count, "a cache hit records no use");
+  };
+  await check(1); await check(1);
+  register.save(id, rewrite, editor);
+  await check(2); await check(2);
+  assert.ok(requests[1]!.includes(rewrite));
+  register.reset(id, editor);
+  await check(3); await check(3);
+  assert.equal(requests[2], requests[0]);
 });
 
 test("decision 70: a suggestion that came back out of shape, cut off or in prose is kept whole as its reason; nothing is dug out of the text (decision Q7)", { timeout: 60_000 }, async t => {

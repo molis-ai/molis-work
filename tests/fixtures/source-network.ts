@@ -110,22 +110,29 @@ function researchPage(seen: { calls: string[]; connections: number }, url: URL, 
 }
 
 /** Script custom RSS at the DNS/HTTPS boundary; the production pinned request, parser, plan and persistence still run. */
-export function scriptRssNetwork(t: test.TestContext, bodies: ReadonlyMap<string, string>, fetched: string[]): void {
+export function scriptRssNetwork(t: test.TestContext, bodies: ReadonlyMap<string, string>, fetched: string[],
+  respond?: (url: string, headers: Headers, signal: AbortSignal | undefined) => Promise<{ status: number; body: string; etag?: string }>): void {
   t.mock.method(dns, "lookup", async (host: string) => {
-    assert.equal(host, "example.com");
+    assert.ok([...bodies.keys()].some(url => new URL(url).hostname === host));
     return [{ address: "1.1.1.1", family: 4 }];
   });
   t.mock.method(https, "request", (options: https.RequestOptions, receive: (response: http.IncomingMessage) => void) => {
-    assert.equal(options.hostname, "example.com");
+    assert.ok([...bodies.keys()].some(url => new URL(url).hostname === options.hostname));
     assert.equal(options.rejectUnauthorized, true);
     const url = "https://" + options.hostname + options.path;
     const request: FakeRequest = Object.assign(new EventEmitter(), { end() {
       fetched.push(url);
-      const body = bodies.get(url), bytes = Buffer.from(body ?? "missing");
-      const response = Object.assign(Readable.from([bytes]), { statusCode: body ? 200 : 404, headers: {
-        "content-type": "application/rss+xml", "content-length": String(bytes.length),
-      } });
-      queueMicrotask(() => receive(response as http.IncomingMessage));
+      const answer = async () => {
+        const body = bodies.get(url);
+        const result = await respond?.(url, new Headers(options.headers as Record<string, string>), options.signal);
+        const bytes = Buffer.from(result?.body ?? body ?? "missing");
+        const response = Object.assign(Readable.from([bytes]), { statusCode: result?.status ?? (body ? 200 : 404), headers: {
+          ...(result?.etag ? { etag: result.etag } : {}),
+          "content-type": "application/rss+xml", "content-length": String(bytes.length),
+        } });
+        receive(response as http.IncomingMessage);
+      };
+      void answer().catch(error => request.emit("error", error));
     }, destroy() { queueMicrotask(() => request.emit("close")); } });
     if (!isClientRequest(request)) throw new Error("the scripted request must stand in for a ClientRequest");
     return request;

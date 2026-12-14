@@ -1,48 +1,63 @@
+import type { SelectPrompt } from "../model-dispatch.js";
+import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
+import { textPageForModel } from "./prologue-text-reader.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { createConservativeCounter, DEFAULT_CONTEXT_WINDOW_TOKENS, type DynamicTool } from "@prologue/sdk";
+import { createConservativeCounter, createPrologueError, DEFAULT_CONTEXT_WINDOW_TOKENS, type DynamicTool } from "@prologue/sdk";
 import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { reservedOutputTokens } from "./prologue-run-params.js";
+import { ROLE_POINTER } from "../run-prompts.js";
+import { composePrompt, fillPrompt, instructionBudgetText, type InstructionPart } from "@molis-ai/molis-work-service-prompts";
+import { defaultPagingOutputReserve } from "./prologue-run-params.js";
 
-export type InstructionPart = { body: string; on_demand_id?: string };
 export const READ_ROLE_PROMPT = "read-role-prompt";
 
-export function promptInstruction(prompt: Pick<AgentPromptText, "body" | "prompt_id" | "user_revision">): InstructionPart {
-  return { body: prompt.body, ...(prompt.user_revision !== undefined ? { on_demand_id: prompt.prompt_id } : {}) };
+export function promptInstruction(prompt: Pick<AgentPromptText, "body" | "prompt_id" | "owner_id">): InstructionPart {
+  return { body: prompt.body, on_demand_id: prompt.owner_id ? `${prompt.owner_id}/${prompt.prompt_id}` : prompt.prompt_id };
 }
 
-/** Keep instructions in their original order and page the person's frozen text when it would overflow. */
-export function rolePromptDelivery(parts: readonly InstructionPart[], windowTokens = DEFAULT_CONTEXT_WINDOW_TOKENS, context: readonly string[] = [], defer = false, budgets = DEFAULT_ASSISTANT_BUDGETS) {
+/** Page the largest documents first, leaving short rules and host constraints in place and in order. */
+export function rolePromptDelivery(parts: readonly InstructionPart[], windowTokens = DEFAULT_CONTEXT_WINDOW_TOKENS, context: readonly string[] = [], defer = false, budgets = DEFAULT_ASSISTANT_BUDGETS, outputTokens = defaultPagingOutputReserve(windowTokens)) {
   const originals = new Map<string, string>();
   const materials: AgentTextMaterial[] = [];
-  const inline = () => parts.map(part => part.body).join("\n\n");
-  if (!parts.some(part => part.on_demand_id)) return { instructions: inline(), originals, materials };
-  const units = parts.reduce((sum, part) => sum + part.body.length, Math.max(0, parts.length - 1) * "\n\n".length);
-  if (!defer && units <= budgets.instructionChars) {
-    const instructions = inline(), counter = createConservativeCounter();
-    const tokens = context.reduce((sum, text) => sum + counter.count(text).tokens, counter.count(instructions).tokens);
-    if (tokens < windowTokens - reservedOutputTokens(windowTokens)) return { instructions, originals, materials };
-  }
+  const bodies = parts.map(part => part.body);
+  const delivered = () => ({ instructions: composePrompt("", ...bodies), originals, materials });
+  if (!parts.some(part => part.on_demand_id)) return delivered();
+  const counter = createConservativeCounter();
+  const available = windowTokens - outputTokens - context.reduce((sum, text) => sum + counter.count(text).tokens, 0);
+  const budget = parts.map(instructionBudgetText);
+  let units = budget.reduce((sum, text) => sum + text.length, Math.max(0, parts.length - 1) * 2);
+  if (!defer && units <= budgets.instructionChars && counter.count(budget.join("\n\n")).tokens < available) return delivered();
 
-  const instructions = parts.map(part => {
-    const id = part.on_demand_id;
-    if (!id) return part.body;
+  // A prompt id is local to its owner. Two different owners may have chosen the same id.
+  const candidates = parts.flatMap(({ body, on_demand_id: id }, index) => id ? [{ body, id, index, tokens: counter.count(body).tokens }] : []);
+  let tokens = candidates.reduce((total, part) => total + part.tokens, counter.count(parts.filter(p => !p.on_demand_id).map(instructionBudgetText).join("\n\n")).tokens + 2 * parts.length);
+  for (const part of candidates.sort((a, b) => b.tokens - a.tokens)) {
+    const id = originals.has(part.id) ? `${part.id} [${part.index + 1}]` : part.id;
+    const pointer = fillPrompt(ROLE_POINTER.body, { reader: READ_ROLE_PROMPT, id: JSON.stringify(id) });
+    if (part.body.length <= pointer.length) continue;
     originals.set(id, part.body);
-    const pointer = `Read this role instruction using ${READ_ROLE_PROMPT} with prompt ${JSON.stringify(id)}, starting at offset 0 and following next_offset.`;
+    bodies[part.index] = pointer;
+    units += pointer.length - part.body.length;
+    tokens += counter.count(pointer).tokens - part.tokens;
     materials.push({ material_id: `role-prompt:${id}`, title: id, text: pointer, delivery: "on-demand" });
-    return pointer;
-  }).join("\n\n");
-  return { instructions, originals, materials };
+    if (!defer && units <= budgets.instructionChars && tokens < available) break;
+  }
+  const result = delivered();
+  // The runtime can fit just the pointers before it knows about the next tool reply. They are
+  // unusable if the fixed prefix and output reserve already leave no room to read a page.
+  if (originals.size && counter.count(result.instructions).tokens + outputTokens >= windowTokens) {
+    throw createPrologueError("CONTEXT_BUDGET_EXCEEDED", TOOL_PROMPTS.pageBudget.body);
+  }
+  return result;
 }
 
 /** Only this session's frozen originals are addressable. Offset is the UTF-16 cursor returned by the preceding read. */
-export function rolePromptReader(originals: ReadonlyMap<string, string>, session: string, assertCurrent: () => void, windowTokens = DEFAULT_CONTEXT_WINDOW_TOKENS, budgets = DEFAULT_ASSISTANT_BUDGETS): DynamicTool {
-  const counter = createConservativeCounter();
-  const inputTokens = Math.max(1, windowTokens - reservedOutputTokens(windowTokens));
+export function rolePromptReader(originals: ReadonlyMap<string, string>, session: string, assertCurrent: () => void | Promise<void>, windowTokens = DEFAULT_CONTEXT_WINDOW_TOKENS, budgets = DEFAULT_ASSISTANT_BUDGETS,
+  select?: (id: string) => void, selectPrompt?: SelectPrompt, outputTokens = defaultPagingOutputReserve(windowTokens)): DynamicTool {
+  const pageForModel = textPageForModel(budgets, windowTokens, selectPrompt, outputTokens);
   return {
     registration: {
-      name: READ_ROLE_PROMPT, description: "Read the next part of a role instruction attached to this run. Follow next_offset until null.",
+      name: READ_ROLE_PROMPT, description: TOOL_PROMPTS.readRole.body,
       parameters: { type: "object", additionalProperties: false, required: ["prompt", "offset", "characters"], properties: {
         prompt: { type: "string" }, offset: { type: "integer", minimum: 0 },
         // The caller chooses a page that fits its window; the existing material and tool observation budgets bound a single reply.
@@ -51,23 +66,17 @@ export function rolePromptReader(originals: ReadonlyMap<string, string>, session
     },
     run: async ({ args, origin, signal }) => {
       signal?.throwIfAborted();
-      assertCurrent();
-      const body = origin?.session === session && typeof args.prompt === "string" ? originals.get(args.prompt) : undefined;
-      if (body === undefined) throw new Error("The requested role instruction is unavailable in this session.");
-      const { offset, characters: count } = args;
-      if (typeof offset !== "number" || typeof count !== "number" || !Number.isSafeInteger(offset) || offset < 0 || offset > body.length || !Number.isSafeInteger(count) || count < 1 || count > budgets.untrustedChars)
-        throw new Error("Invalid role instruction page.");
-      // Not a cut: the offset is refused when it falls inside one character (the unit before it starts a surrogate pair).
-      if (offset > 0 && body.codePointAt(offset - 1)! > 0xFFFF) throw new Error("The offset splits a character.");
-      // Page the actual encoded observation. Escaping, Unicode and the model window affect how much fits on a page.
-      let characters = count;
-      for (;;) {
-        const text = cutCharacters(body.slice(offset, offset + 2 * characters), characters);
-        const next = offset + text.length;
-        const page = JSON.stringify({ text, next_offset: next < body.length ? next : null });
-        if (characters === 1 || (page.length <= budgets.untrustedChars && Buffer.byteLength(page) <= budgets.observationBytes && counter.count(page).tokens <= inputTokens)) return page;
-        characters = Math.max(1, Math.floor(characters / 2));
-      }
+      const checked = assertCurrent();
+      if (checked) await checked;
+      signal?.throwIfAborted();
+      const { prompt, offset, characters } = args;
+      if (typeof prompt !== "string" || origin?.session !== session) throw new Error(toolReply(TOOL_PROMPTS.roleMissing, selectPrompt));
+      const body = originals.get(prompt);
+      if (body === undefined) throw new Error(toolReply(TOOL_PROMPTS.roleMissing, selectPrompt));
+      if (typeof offset !== "number" || typeof characters !== "number") throw new Error(toolReply(TOOL_PROMPTS.rolePage, selectPrompt));
+      const { page, end } = pageForModel(body, offset, characters, (text, next_offset) => JSON.stringify({ text, next_offset }));
+      if (end > offset) select?.(prompt);
+      return page;
     },
   };
 }

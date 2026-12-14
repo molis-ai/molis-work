@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { MolisWorkLocalHost, connectorSetupAction, connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createFileSecretStore, readSecretsFileMeta, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { tokenCard } from "./fixtures/integration-plugins.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { openTestHome, serveTestHost, type TestHome } from "./fixtures/test-home.js";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
@@ -67,10 +68,12 @@ test("ASC-18 ASC-20: the Host expires private protocol material while completed 
 
 test("ASC-03 ASC-07 ASC-08 ASC-19 ASC-37: prepare before any project, reuse this session's request, then save through the protected form exactly once", async t => {
   const home = await openTestHome(t);
+  const card = await tokenCard(home.home, "github");
   // The key is checked with GitHub before it is saved (§13.6 ④d): a stand-in GitHub accepts it, and nothing leaves the machine.
-  const realFetch = globalThis.fetch;
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => String(input) === "https://api.github.com/user"
-    ? Response.json({ login: "fixture-octocat", id: 7 }) : realFetch(input, init));
+  oauthNetwork(t, url => {
+    assert.equal(url, "https://api.github.com/user");
+    return Response.json({ login: "fixture-octocat", id: 7 });
+  });
   const existing = withConnectorConnections(home.home, store => store.createToken({ serviceId: "github", displayName: "Personal", token: "fixture-personal-setup" }));
   const [first, repeated] = await Promise.all([prepare(home), prepare(home)]);
   assert.equal(first.authorization_id, repeated.authorization_id);
@@ -89,15 +92,15 @@ test("ASC-03 ASC-07 ASC-08 ASC-19 ASC-37: prepare before any project, reuse this
   assert.equal(await setupCode({ ...setupInput, token: "fixture-forbidden-secret" }), await setupCode(setupInput));
   assertWrittenNowhere(home.home, "fixture-forbidden-secret");
   await assert.rejects(prepare(home, "github", "token", { ...caller, permissions: [CONNECTOR_MANAGEMENT_READ] }), { code: "actions.forbidden" });
-  await assert.rejects(home.web.post("/api/settings/connectors/connections", { service_id: "asana", display_name: "Wrong service", token: "fixture-work-setup", setup_id: first.authorization_id }), { status: 400 });
+  await assert.rejects(home.web.post("/api/settings/connectors/connections", { ...await tokenCard(home.home, "asana"), display_name: "Wrong service", token: "fixture-work-setup", setup_id: first.authorization_id }), { status: 400 });
   assert.equal((await status(home, first.authorization_id)).status, "prepared");
   const saved = await home.web.post<{ connection: { connection_id: string } }>("/api/settings/connectors/connections",
-    { service_id: "github", display_name: "Work account", token: "fixture-work-setup", setup_id: first.authorization_id });
+    { ...card, display_name: "Work account", token: "fixture-work-setup", setup_id: first.authorization_id });
   assert.equal((await status(home, first.authorization_id)).connection_id, saved.connection.connection_id);
   assert.equal((await status(home, first.authorization_id)).status, "connected");
-  await assert.rejects(home.web.post("/api/settings/connectors/connections", { service_id: "github", display_name: "Duplicate", token: "fixture-work-setup", setup_id: first.authorization_id }), { status: 400 });
+  await assert.rejects(home.web.post("/api/settings/connectors/connections", { ...card, display_name: "Duplicate", token: "fixture-work-setup", setup_id: first.authorization_id }), { status: 400 });
   await cancel(home, other.authorization_id, { ...caller, runtime_session_id: "independent-session" });
-  await assert.rejects(home.web.post("/api/settings/connectors/connections", { service_id: "github", display_name: "Cancelled", token: "fixture-work-setup", setup_id: other.authorization_id }), { status: 400 });
+  await assert.rejects(home.web.post("/api/settings/connectors/connections", { ...card, display_name: "Cancelled", token: "fixture-work-setup", setup_id: other.authorization_id }), { status: 400 });
   assert.equal(withConnectorConnections(home.home, store => store.list()).length, 2);
   assert.equal(withConnectorConnections(home.home, store => store.resolveToken(existing.connection_id, "github")), "fixture-personal-setup");
   assert.doesNotMatch(JSON.stringify(await status(home, first.authorization_id)), /fixture-work-setup|fixture-personal-setup|state_hash/);
@@ -221,8 +224,8 @@ test("S-37 ASC-35 ASC-36: cancelling a device request before its first poll: the
   const started = await home.web.post<{ state: string }>("/api/settings/connectors/methods/device/start", { service_id: "github", client_id: "fixture-app", display_name: "Work", setup_id: request.authorization_id });
   await cancel(home, request.authorization_id);
   const now = Date.now(); t.mock.method(Date, "now", () => now + 6000);
-  // Reading a discarded session throws an uncoded store error before the poll. Only the Host's generic failure may leave the route.
-  await assert.rejects(home.web.post("/api/settings/connectors/methods/device/poll", { state: started.state }), { status: 500, code: "actions.execution_failed" });
+  // Reading a discarded session throws a typed connector.connection.invalid refusal before any poll is sent.
+  await assert.rejects(home.web.post("/api/settings/connectors/methods/device/poll", { state: started.state }), { status: 400, code: "connector.connection.invalid" });
   assert.equal(requests, 0, "a cancelled authorization is not asked again");
   assert.equal((await status(home, request.authorization_id)).status, "cancelled");
   assert.deepEqual(withConnectorConnections(home.home, store => store.list()), []);

@@ -9,6 +9,7 @@
     "brave-search.connection.token-label": "Brave Search API Key",
     "brave-search.setup.open-brave-search-api-keys": "Brave Search API キーを開く",
     "brave-search.permission.network.reason": "Brave Search でのウェブ検索とアカウント確認に使用します",
+    "brave-search.permission.connections.reason": "選択したアカウントでウェブを検索します",
     "brave-search.permission.secret.reason": "安全に保存された Brave Search の接続資格情報を使用します"
   }
 }

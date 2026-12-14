@@ -1,5 +1,4 @@
 import { tint } from "./chain.js";
-import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { arrive, calm, fill, ico, kindName, required, settle, when } from "./dom.js";
@@ -173,12 +172,18 @@ function syncFrame(page: WorkflowsPage, slot: HTMLElement, run: Run, index: numb
     settle(slot.firstElementChild);
     return;
   }
-  const boundProvider = station?.content?.provider_id;
-  const surface = step.item.plugin_uuid
-    || stnMeta(page, step.item.plugin).plugin_uuid
-    || (boundProvider && isUuid(boundProvider) ? boundProvider : undefined)
-    || step.item.plugin;
-  const src = surface + ":" + step.item.item_id;
+  // Station id, action provider and UI surface are distinct. Never open a replacement provider's item.
+  const item = step.item, binding = station?.content;
+  const info = binding && page.ui.stations.find(row => (row.plugin === item.plugin || row.plugin_uuid === item.plugin || row.provider?.plugin_id === item.plugin) && row.provider?.provider_id === binding.provider_id);
+  const provider = info?.supported && station?.availability?.available !== false ? info.provider : undefined;
+  const surface = provider?.kind === "system" ? info?.plugin : provider?.kind === "plugin" ? provider.plugin_id : undefined;
+  if (!surface) {
+    delete slot.dataset.src;
+    slot.className = "wf-stage__frame is-empty";
+    slot.textContent = uiText.text("workflows.content-client.station-unavailable");
+    return;
+  }
+  const src = surface + ":" + item.item_id;
   if (slot.dataset.src === src) return;
   slot.dataset.src = src;
   slot.classList.remove("is-empty");
@@ -186,7 +191,7 @@ function syncFrame(page: WorkflowsPage, slot: HTMLElement, run: Run, index: numb
   region.style.cssText = "width:100%;height:100%";
   slot.replaceChildren(region);
   slot.classList.add("is-loading", "is-cold");
-  const embedded = page.host.view.embed(region, { surface, itemId: step.item.item_id, title: step.item.title || label(page, step.plugin) });
+  const embedded = page.host.view.embed(region, { surface, itemId: item.item_id, title: item.title || label(page, step.plugin) });
   embedded.ready.then(() => {
     if (slot.dataset.src === src) slot.classList.remove("is-loading", "is-cold");
   }).catch((error) => {

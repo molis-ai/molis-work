@@ -26,6 +26,7 @@ export function samplePluginActions(pluginId: string): ActionDefinition[] {
     required: ["version_uuid", "version", "payload"] };
   const define = (name: string, title: string, description: string, permissions: string[], output_schema: Record<string, unknown>, command = false, external = false, result_view?: ActionDefinition["action"]["result_view"]): ActionDefinition => ({
     capability_id: `${pluginId}.${name}`, operation: command ? "command" : "query", action: {
+      ...(name === "results.read" || name === "results.publish" ? { owner_only: true } : {}),
       title, description, kind: command ? "operation" : "query", effect: command ? "local_write" : "read", scope: "project", audiences: external ? ["user", "workflow", "mcp"] : ["user"],
       permissions, subject_kinds: [], input_schema: { type: "object", properties: {} }, output_schema, ...(result_view ? { result_view } : {}),
     },

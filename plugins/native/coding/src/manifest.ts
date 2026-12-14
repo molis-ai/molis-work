@@ -58,7 +58,7 @@ export const codingManifest: PluginManifest = {
   plugin_uuid: CODING_PLUGIN_ID,
   name: "Coding", name_text: { key: "coding.directory.name" },
   sync: codingSync,
-  summary: "与 Agent 协作编写代码，完整记录每一轮。", summary_text: { key: "coding.directory.summary" },
+  summary: "Plan, implement, and review code changes in an authorized workspace. Keep a record of each turn.", summary_text: { key: "coding.directory.summary" },
   memory_scene: "coding",
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
@@ -142,7 +142,7 @@ export const codingManifest: PluginManifest = {
   // Redeemed by this Runtime instance and bound to the person who owns the sessions; their routes forward to them.
   presentation: codingPresentation,
   // 可承接上手材料 (batch12-design §7): onboarding hands Coding the person's code folder through this action, never by name.
-  actions: [memoryLearningActions.run, ...CODING_ACTIONS, ...codingPresentationActions, ...Object.values(codingExecutorActions), codingOnboardingTake, codingArtifactPreview, codingResultDocument, codingBackgroundTasks, codingWorkEventsAction],
+  actions: [{ ...memoryLearningActions.run, action: { ...memoryLearningActions.run.action, owner_only: true } }, ...CODING_ACTIONS, ...codingPresentationActions, ...Object.values(codingExecutorActions), codingOnboardingTake, codingArtifactPreview, codingResultDocument, codingBackgroundTasks, codingWorkEventsAction],
   routes: [
     { route_id: "coding.read-subtask-conversation", method: "GET", path: "/sessions/:sessionId/runs/:runId/subagents/:childId/conversation" },
     { route_id: "coding.wait-subtask-conversation", method: "GET", path: "/sessions/:sessionId/runs/:runId/subagents/:childId/conversation/live" },

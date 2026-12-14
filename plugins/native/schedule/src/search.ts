@@ -4,11 +4,11 @@ import { ActionError, defineSearchEntriesAction, bindActionHandler, defineSubjec
 import { scheduleErrors } from "./error.js";
 import type { ScheduleConversationTaskView } from "./tasks.js";
 
-const subjectReader = defineSubjectContextAction("schedule.subject.read", "schedule_task", "定时任务", ["schedule:read"]);
+const subjectReader = defineSubjectContextAction("schedule.subject.read", "schedule_task", "scheduled task", ["schedule:read"]);
 
 /** Schedule's part in the system search: the person's conversation tasks, their instructions and what each run reported. */
 export const scheduleSearchActions = {
-  entries: defineSearchEntriesAction("schedule.search.entries", [{ kind: "schedule_task", title: "定时任务", surface: SCHEDULE_PLUGIN_ID, glyph: "workflow" }], "定时任务", ["schedule:read"]),
+  entries: defineSearchEntriesAction("schedule.search.entries", [{ kind: "schedule_task", title: "定时任务", surface: SCHEDULE_PLUGIN_ID, glyph: "workflow" }], "scheduled tasks", ["schedule:read"]),
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
 };
 const revisionOf = (task: ScheduleConversationTaskView) => searchRevisionOf([task.updated_at, String(task.turns.length), task.turns.at(-1)?.turn_id ?? ""]);

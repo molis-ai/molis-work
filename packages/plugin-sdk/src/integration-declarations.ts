@@ -1,11 +1,15 @@
-import { isRecord } from "./json-value.js";
+import { isGraphqlRead, CREDENTIAL_HEADERS, HEADER_NAME, HEADER_VALUE_INVALID, TRANSPORT_HEADERS, METHOD_OVERRIDE_HEADERS } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
+import { ACCOUNT_READ_AUDIENCES, type ActionAccount, SERVICE_SEND_FAILURES, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isStartupCodeVariable } from "@molis-ai/molis-work-contracts/platform/local-process";
+import { isSafeOAuthPattern } from "./oauth-pattern.js";
+import { isRecord } from "./json-value.js";
 import { isLocalOnlyHostname, isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import {
   CONNECTION_SERVICE_CATEGORIES,
   CONNECTOR_DISPLAY_GROUPS,
   connectorRequestServiceFrom,
   INTEGRATION_KINDS,
+  type PluginConnectionServiceDeclaration,
   type ConnectorRequestCredential,
   type ConnectorRequestService,
   type ConnectorRequestTenant,
@@ -29,20 +33,134 @@ const METHOD_KINDS = new Set(["oauth", "cli", "token", "mcp"]);
 const FULFILLMENTS = new Set(["live", "unfulfilled"]);
 const SERVICE_FIELDS = new Set([
   "service_id", "title", "group_id", "summary", "auth_kind", "auth", "auth_help", "capabilities",
-  "outbound_note", "setup_links", "origins", "account_origins", "tenant", "request_credential", "refresh",
+  "outbound_note", "setup_links", "additional_scopes", "scope_upgrade", "account_reader", "origins", "account_origins", "tenant", "request_credential", "parameter_headers", "refresh",
   "categories", "category", "ui_kind", "mark", "project_hints", "card", "guides",
 ]);
 const CARD_FIELDS = new Set(["purpose", "provider", "preferred_method", "credential", "own_app", "client_note"]);
-const CREDENTIAL_FIELDS = new Set(["label", "type", "placeholder"]);
+const CREDENTIAL_FIELDS = new Set(["label", "type", "placeholder", "role"]);
 const CREDENTIAL_TYPES = new Set(["text", "email", "url", "password"]);
-const INTEGRATION_FIELDS = new Set(["integration_id", "kind", "service_id", "document_source", "title", "connection_methods", "read_methods", "max_query_characters"]);
+const INTEGRATION_FIELDS = new Set(["integration_id", "kind", "service_id", "document_source", "title", "connection_methods", "read_methods", "max_query_characters", "setup", "presentation", "hosts"]);
 const SOURCE_READ_METHODS = new Set(["GET", "HEAD", "POST"]);
 const CREDENTIAL_SCHEMES = new Set(["bearer", "bot", "bare", "basic"]);
 const FORBIDDEN_CREDENTIAL_HEADERS = new Set(["host", "cookie", "content-length", "content-type", "transfer-encoding", "connection", "proxy-authorization"]);
 const HEADER_TOKEN = /^[a-z0-9][a-z0-9-]{0,63}$/u;
 const TOKEN_FIELDS = new Set(["kind", "label", "placeholder"]);
 
-export function integrationDeclarationProblems(manifest: { plugin_uuid?: unknown; ui?: { locales?: unknown }; connection_services?: unknown; integrations?: unknown; source_presentations?: unknown }): string[] {
+function actionHeader(credential: unknown) {
+  const reserved = new Set([...CREDENTIAL_HEADERS, ...TRANSPORT_HEADERS, ...METHOD_OVERRIDE_HEADERS,
+    "x-original-url", "x-rewrite-url", "forwarded", "content-encoding",
+    "set-cookie", "x-api-key", "x-auth-token", "x-access-token", "proxy-authenticate", "www-authenticate", "link", "location", "content-type"]);
+  for (const scheme of Object.values(isRecord(credential) ? credential : {})) {
+    if (isRecord(scheme) && typeof scheme.header === "string") reserved.add(scheme.header.toLowerCase());
+  }
+  return (key: unknown) => typeof key === "string" && HEADER_NAME.test(key.toLowerCase()) &&
+    !reserved.has(key.toLowerCase()) && !key.toLowerCase().startsWith("x-forwarded-");
+}
+
+function validActionTransport(account: ActionAccount, service: PluginConnectionServiceDeclaration) {
+  const header = actionHeader(service.request_credential);
+  const parameter = (name: string) => Array.isArray(service.parameter_headers) &&
+    service.parameter_headers.some(key => typeof key === "string" && key.toLowerCase() === name.toLowerCase());
+  const { headers, cursor, response, response_header } = account;
+  if (headers !== undefined && (!isRecord(headers) || !Object.entries(headers).every(([key, value]) =>
+    header(key) && !parameter(key) && typeof value === "string" && !HEADER_VALUE_INVALID.test(value)))) return false;
+  const argument = account.send?.upload?.json_header ?? (account.post?.graphql === undefined ? account.post?.json_header : undefined);
+  if (argument !== undefined && (!header(argument) || !parameter(argument))) return false;
+  if (response_header !== undefined && !header(response_header)) return false;
+  if (cursor !== undefined && (!isRecord(cursor) || Object.keys(cursor).length !== 1 ||
+    !("link" in cursor ? text(cursor.link) : header(cursor.header)))) return false;
+  return response === undefined || response === "text" || response === "empty" ||
+    isRecord(response) && text(response.material) && !/[\\/\p{Cc}]/u.test(response.material) && ![".", ".."].includes(response.material);
+}
+
+function fixedPath(path: unknown): path is string {
+  return typeof path === "string" && /^\/(?!\/)[^?#\\\s\p{Cc}]+$/u.test(path) &&
+    !path.split("/").some(segment => /^(?:\.|%2e){1,2}$/iu.test(segment));
+}
+
+function validPost(post: NonNullable<ActionAccount["post"]>, query: unknown) {
+  if (!Array.isArray(post.parameters) ||
+    !post.parameters.every(name => typeof name === "string" && /^[_a-zA-Z][_a-zA-Z0-9]*$/u.test(name))) return false;
+  if (post.graphql !== undefined) {
+    return post.fixed === undefined && isGraphqlRead(post.graphql);
+  }
+  if (post.cursor_path !== undefined && (!fixedPath(post.cursor_path) || /[{}]/u.test(post.cursor_path) ||
+    post.cursor_path === post.path || post.json_header !== undefined)) return false;
+  if (post.cursor_parameter !== undefined && (post.cursor_path !== undefined || typeof post.cursor_parameter !== "string" ||
+    !/^\w+(?:\.\w+)?$/u.test(post.cursor_parameter) || !post.parameters.includes(post.cursor_parameter.split(".")[0]!))) return false;
+  // C-08: a search term or filter must come from the action input, never a worker-supplied document.
+  if (post.parameters.includes("query") && (!isRecord(query) || query.type !== "string" && query.type !== "object")) return false;
+  return isRecord(post.fixed) && !Object.hasOwn(post.fixed, "query") && post.parameters.every(key => !Object.hasOwn(post.fixed, key)) &&
+    [...Object.keys(post.fixed), ...post.parameters].every(key => !["operationName", "extensions", "_method"].includes(key));
+}
+
+/** Only a service's own plugin can provide its account actions. Writes identify the reviewed request up front. */
+export function validServiceAction(definition: ActionDefinition, services: readonly PluginConnectionServiceDeclaration[] | undefined) {
+  const { account, input_schema: input, permissions, effect, scheduling, delegation } = definition.action;
+  if (!account || !Array.isArray(services) || !Array.isArray(permissions) || !permissions.includes("connections:use") || scheduling !== "concurrent") return false;
+  const service: PluginConnectionServiceDeclaration | undefined = services.find(entry => entry?.service_id === account.service_id);
+  if (!service || service.auth_kind === "none" || !service.origins?.length && !service.tenant) return false;
+  if (!Array.isArray(account.methods) || !account.methods.length || account.methods.some((method: unknown) =>
+    method !== "oauth" && method !== "token" || service.request_credential && !service.request_credential[method])) return false;
+  if (input?.type !== "object" || !isRecord(input.properties) || !isRecord(input.properties.account) ||
+    input.properties.account.type !== "string" || Array.isArray(input.required) && input.required.includes("account")) return false;
+  const declared = new Set<string>(Array.isArray(service.additional_scopes) ? service.additional_scopes : []);
+  for (const method of Array.isArray(service.auth?.methods) ? service.auth.methods : []) {
+    if (method?.kind !== "oauth" || !Array.isArray(method.scopes)) continue;
+    for (const value of method.scopes) if (typeof value === "string") for (const scope of value.split(/[,\s]+/u)) declared.add(scope);
+  }
+  if (account.scopes !== undefined && (!Array.isArray(account.scopes) || account.scopes.some(scope => !declared.has(scope)))) return false;
+  if (!validActionTransport(account, service)) return false;
+  const { send, post } = account;
+  const { properties, required } = input;
+  const field = (name: string) => name !== "account" && Object.hasOwn(properties, name) && Array.isArray(required) && required.includes(name);
+  const request = send ?? post;
+  let parts: string[] = [];
+  if (request !== undefined) {
+    if (!isRecord(request) || typeof request.path !== "string" ||
+      request.origin !== undefined && !service.origins?.includes(request.origin)) return false;
+    const [path, query, extra] = request.path.split("?");
+    if (!fixedPath(path) || extra !== undefined) return false;
+    parts = path.split("/");
+    if (query !== undefined) {
+      if (!send) return false;
+      for (const parameter of query.split("&")) {
+        const value = /^[\w.@%~-]+=([^=#\\\s\p{Cc}]+)$/u.exec(parameter)?.[1];
+        if (!value) return false;
+        parts.push(value);
+      }
+    }
+  }
+  for (const part of parts) {
+    if (!/[{}]/u.test(part)) continue;
+    const name = /^\{([a-zA-Z_]\w*)\}$/u.exec(part)?.[1];
+    if (!name || !field(name)) return false;
+    const schema = properties[name];
+    if (!isRecord(schema) || schema.type !== "string" && schema.type !== "integer") return false;
+  }
+  if (!send) return send === undefined && (post === undefined || validPost(post, field("query") && properties.query)) &&
+    effect === "read" && definition.operation === "query" && Array.isArray(definition.action.audiences) &&
+    definition.action.audiences.every(audience => ACCOUNT_READ_AUDIENCES.some(allowed => allowed === audience));
+  if (post !== undefined || !account.scopes || declared.size && !account.scopes.length) return false;
+  if (send.encoding !== undefined && (send.encoding !== "rfc5322" || send.upload !== undefined ||
+    !["to", "subject", "text"].every(field) || Object.hasOwn(properties, "raw") ||
+    Object.values(properties).some(schema => !isRecord(schema) || schema.type !== "string"))) return false;
+  if (Object.keys(send).some(key => !["method", "path", "origin", "encoding", "upload", "definite_failures"].includes(key))) return false;
+  const file = send.upload;
+  if (file !== undefined && (!isRecord(file) || typeof file.field !== "string" || !field(file.field) || typeof file.content_type !== "string" ||
+    !/^[\w.+-]+\/[\w.+-]+$/u.test(file.content_type) ||
+    file.metadata_part !== undefined && (file.json_header !== undefined || (typeof file.metadata_part === "string"
+      ? !/^\w+$/u.test(file.metadata_part) || file.metadata_part === file.field
+      : !isRecord(file.metadata_part) || typeof file.metadata_part.filename !== "string" ||
+        !/^\w+$/u.test(file.metadata_part.filename) || Object.hasOwn(properties, file.metadata_part.filename))) ||
+    file.metadata_part === undefined && file.json_header === undefined && Object.keys(properties).some(name =>
+      name !== "account" && name !== file.field && !parts.includes("{" + name + "}")))) return false;
+  return effect === "external_send" && definition.operation === "command" && delegation === "confirmation-only" &&
+    (send.definite_failures === undefined || isRecord(send.definite_failures) && Object.values(send.definite_failures).every(reason => SERVICE_SEND_FAILURES.includes(reason))) &&
+    ["POST", "PUT", "PATCH"].includes(send.method);
+}
+
+export function integrationDeclarationProblems(manifest: { permissions?: unknown; plugin_uuid?: unknown; ui?: { locales?: unknown }; connection_services?: unknown; integrations?: unknown; source_presentations?: unknown }): string[] {
   const { connection_services: services, integrations, source_presentations: presentations } = manifest;
   if (services === undefined && integrations === undefined && presentations === undefined) return [];
   const problems: string[] = [];
@@ -68,7 +186,27 @@ export function integrationDeclarationProblems(manifest: { plugin_uuid?: unknown
     if (!Array.isArray(integrations) || integrations.length === 0) problems.push("integrations 必须是至少一项的数组");
     else {
       const seen = new Set<string>();
-      for (const integration of integrations) problems.push(...integrationProblems(integration, serviceIds, seen, word));
+      for (const integration of integrations) {
+        problems.push(...integrationProblems(integration, serviceIds, seen, word));
+        if (!isRecord(integration)) continue;
+        const permission = integration.kind === "site_reader" ? "materials:fetch" : integration.kind === "recent_mail" ? "connections:use" : undefined;
+        if (permission && (!Array.isArray(manifest.permissions) || !manifest.permissions.some(item => item?.permission === permission))) {
+          problems.push(`集成 ${integration.integration_id} 须声明 ${permission}`);
+        }
+        if (integration.presentation !== undefined && (integration.kind !== "source" || !Array.isArray(presentations) || !presentations.includes(integration.presentation))) {
+          problems.push("来源的 presentation 必须在 source_presentations 声明");
+        }
+        const service = Array.isArray(services) && services.find(item => item?.service_id === integration.service_id);
+        if (integration.setup !== undefined) {
+          if (integration.kind !== "source" || integration.read_methods !== undefined || service?.auth_kind !== "none" || service.auth?.methods?.length !== 0
+            || !validSetup(integration.setup, service.origins ?? [], word)) problems.push("setup 必须声明无账号来源的字段、预设和请求地址");
+          const permission = isRecord(integration.setup) && isRecord(integration.setup.target) && integration.setup.target.transport === "git" ? "sources:read_repository" : "sources:pull_public_feed";
+          if (!Array.isArray(manifest.permissions) || !manifest.permissions.some(item => item?.permission === permission)) problems.push("来源须声明 " + permission);
+        } else if (integration.kind === "source" && service?.auth_kind === "none" && service.auth?.methods?.length === 0
+          && (service.origins !== undefined || service.tenant !== undefined || integration.read_methods !== undefined)) {
+          problems.push("由宿主代发请求的无账号来源必须声明 setup");
+        }
+      }
     }
   }
   return problems;
@@ -87,6 +225,11 @@ function serviceProblems(value: unknown, seen: Map<string, ReadonlySet<string>>,
   const problems: string[] = [];
   const unknown = Object.keys(value).filter(field => !SERVICE_FIELDS.has(field));
   if (unknown.length > 0) problems.push(`连接服务 ${id} 不认这些字段：${unknown.join("、")}`);
+  if (value.additional_scopes !== undefined || value.scope_upgrade !== undefined) {
+    if (!Array.isArray(value.additional_scopes) || !value.additional_scopes.length ||
+      value.additional_scopes.some(scope => typeof scope !== "string" || !/^[^,\s]+$/u.test(scope)) ||
+      (value.scope_upgrade !== "incremental" && value.scope_upgrade !== "reconnect")) problems.push(`Invalid scope upgrade for ${id}`);
+  }
   if (value.mark !== undefined) {
     if (!isRecord(value.mark)) problems.push(`连接服务 ${id} 的 mark 必须是包内图标 { svg_path }`);
     else problems.push(...uiIconDeclarationProblems(value.mark, `连接服务 ${id} 的 mark`));
@@ -99,10 +242,21 @@ function serviceProblems(value: unknown, seen: Map<string, ReadonlySet<string>>,
   if (value.account_origins !== undefined) problems.push(...originProblems(id, value.account_origins, "account_origins"));
   if (value.tenant !== undefined) problems.push(...tenantProblems(id, value.tenant, value.origins));
   if (value.request_credential !== undefined) problems.push(...requestCredentialProblems(id, value.request_credential));
+  if (value.parameter_headers !== undefined && (!Array.isArray(value.parameter_headers) ||
+    !value.parameter_headers.every(actionHeader(value.request_credential))))
+    problems.push("Invalid parameter headers for " + id);
   if (value.refresh !== undefined && value.refresh !== "host" && value.refresh !== "none") {
     problems.push(`连接服务 ${id} 的 refresh 只能是 host 或 none`);
   }
   const declaredService = validDeclaredRequestService(value);
+  const reader = value.account_reader;
+  if (reader !== undefined) {
+    if (!isRecord(reader) || Object.keys(reader).some(key => key !== "origin" && key !== "read_methods")
+      || (reader.origin !== undefined) === Boolean(declaredService)
+      || reader.read_methods !== undefined && (!Array.isArray(reader.read_methods) || !reader.read_methods.length
+        || reader.read_methods.some(method => !SOURCE_READ_METHODS.has(method)))) problems.push(`Invalid account_reader for ${id}`);
+    else if (reader.origin !== undefined) problems.push(...originProblems(id, [reader.origin], "account_reader.origin"));
+  }
   const declaredAccount = Array.isArray(value.account_origins) && value.account_origins.every((entry): entry is string => typeof entry === "string")
     ? value.account_origins : [];
   problems.push(...methodProblems(id, value.auth, word, { service: declaredService, account: declaredAccount }));
@@ -129,6 +283,15 @@ function serviceProblems(value: unknown, seen: Map<string, ReadonlySet<string>>,
   }
   if (value.project_hints !== undefined) problems.push(...projectHintProblems(id, value.project_hints));
   if (value.card !== undefined) problems.push(...cardProblems(id, value.card, value.auth, word));
+  const form = isRecord(value.card) && value.card.credential;
+  if (isRecord(form) && Array.isArray(form.fields) && form.fields.some(field => isRecord(field) && isRecord(field.role))
+    && (!isRecord(reader) || typeof reader.origin !== "string")) problems.push(`Extra credential header requires the identity origin of ${id}`);
+  if (isRecord(form) && form.exchange !== undefined) {
+    const url = isRecord(form.exchange) && form.exchange.url;
+    const origins = declaredService?.origins ?? (isRecord(reader) ? [reader.origin] : []);
+    if (!isRecord(reader) || typeof url !== "string" || !origins.some(origin => typeof origin === "string" && url.startsWith(origin + "/")))
+      problems.push(`Credential exchange must use the identity origin of ${id}`);
+  }
   return problems;
 }
 
@@ -143,19 +306,28 @@ function cardProblems(id: string, value: unknown, auth: unknown, word: WordCheck
   }
   const methods = isRecord(auth) && Array.isArray(auth.methods) ? auth.methods.flatMap(method => isRecord(method) ? [method.kind] : []) : [];
   const preferred = value.preferred_method;
-  // A client is the Host's fixed table and may stand without a declared `cli` method.
-  if (preferred !== undefined && preferred !== "cli" && (preferred !== "mcp" && preferred !== "token" || !methods.includes(preferred))) {
+  if (preferred !== undefined && (preferred !== "cli" && preferred !== "mcp" && preferred !== "token" || !methods.includes(preferred))) {
     problems.push(`连接服务 ${id} 的 card.preferred_method 必须是 cli，或本服务声明过的 mcp、token`);
   }
   if (value.own_app !== undefined && value.own_app !== true) problems.push(`连接服务 ${id} 的 card.own_app 只可写 true`);
   if (value.credential !== undefined) {
     const credential = value.credential;
     if (!methods.includes("token")) problems.push(`连接服务 ${id} 没有 token 接入方式，不能写 card.credential`);
-    if (!isRecord(credential) || Object.keys(credential).some(key => key !== "separator" && key !== "fields") || credential.separator !== ":" && credential.separator !== "|"
+    if (!isRecord(credential) || Object.keys(credential).some(key => key !== "separator" && key !== "fields" && key !== "exchange") || credential.separator !== ":" && credential.separator !== "|"
       || !Array.isArray(credential.fields) || credential.fields.length < 2 || credential.fields.length > 4) problems.push(`连接服务 ${id} 的 card.credential 必须是 { separator: ":" 或 "|", fields: 2 到 4 项 }`);
     else if (credential.fields.some(field => !isRecord(field) || Object.keys(field).some(key => !CREDENTIAL_FIELDS.has(key)) || !word(field.label)
-      || typeof field.type !== "string" || !CREDENTIAL_TYPES.has(field.type) || field.placeholder !== undefined && !text(field.placeholder))) {
+      || !validRole(field.role) || typeof field.type !== "string" || !CREDENTIAL_TYPES.has(field.type) || field.placeholder !== undefined && !text(field.placeholder))) {
       problems.push(`连接服务 ${id} 的 card.credential 每项要有 label 和 type（text、email、url、password），placeholder 是非空原文`);
+    } else {
+      const roles = credential.fields.map(field => typeof field.role === "string" ? field.role : "header");
+      if (!["site,username,secret", "site,secret", "username,secret", "header,secret"].includes(roles.join())) problems.push(`Invalid credential roles for ${id}`);
+      if (credential.exchange !== undefined) {
+        const exchange = credential.exchange;
+        if (!isRecord(exchange) || roles.join() !== "username,secret" || Object.keys(exchange).some(key => !["url", "username", "secret", "result", "expires_in", "as_query"].includes(key))
+          || ![exchange.username, exchange.secret, exchange.result, exchange.expires_in, exchange.as_query === undefined ? "token" : exchange.as_query].every(key => typeof key === "string" && /^[a-z][a-z0-9_]*$/u.test(key))
+          || exchange.username === exchange.secret || typeof exchange.url !== "string" || !/^https:\/\/[^/]+\/[A-Za-z0-9_/-]+$/u.test(exchange.url))
+          problems.push(`Invalid credential exchange for ${id}`);
+      }
     }
   }
   return problems;
@@ -255,6 +427,11 @@ function tenantProblems(id: string, value: unknown, origins: unknown): string[] 
   return problems;
 }
 
+function validRole(role: unknown): boolean {
+  return role === "site" || role === "username" || role === "secret" || isRecord(role)
+    && Object.keys(role).length === 2 && role.header === "x-api-key" && role.query === "client_id";
+}
+
 function isValidCredentialScheme(value: unknown): value is ConnectorRequestCredential {
   if (typeof value === "string") return CREDENTIAL_SCHEMES.has(value);
   if (isRecord(value) && Object.keys(value).length === 1 && typeof value.header === "string") {
@@ -288,6 +465,55 @@ function validDeclaredRequestService(value: Record<string, unknown>): ConnectorR
   return connectorRequestServiceFrom({ origins, tenant, request_credential, refresh });
 }
 
+const CLI_FIELDS = new Set(["kind", "binary", "install", "login", "setup", "version", "identity", "read", "verify_read", "account",
+  "environment", "login_environment", "powershell_module", "note", "api"]);
+
+function cliProblems(id: string, method: Record<string, unknown>, word: WordCheck): string[] {
+  const problems: string[] = [];
+  const command = (args: unknown) => Array.isArray(args) && args.length > 0 && args.every(arg => typeof arg === "string" && !arg.includes("\0"));
+  const name = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u.test(value);
+  // C-06: module names also appear in the PowerShell command the person copies.
+  if (method.powershell_module !== undefined && !name(method.powershell_module)) problems.push(`the CLI of ${id} declares a PowerShell module that is not a plain module name`);
+  const install = typeof method.install === "string" ? URL.parse(method.install) : null;
+  if (Object.keys(method).some(key => !CLI_FIELDS.has(key)) || !name(method.binary) || install?.protocol !== "https:" || install.username || install.password
+    || !command(method.login) || !command(method.identity) || !command(method.version) || [method.read, method.setup].some(args => args !== undefined && !command(args))
+    || method.verify_read !== undefined && (method.verify_read !== true || !method.read)
+    || method.note !== undefined && !word(method.note)
+    || !Array.isArray(method.account) || !method.account.length || method.account.some(shape => {
+      const field = (value: unknown) => typeof value === "string" && (value.startsWith("/") || value.startsWith("line:"));
+      const fields = (value: unknown) => Array.isArray(value) && value.length && value.every(field);
+      if (!isRecord(shape) || !fields(shape.label) || !Array.isArray(shape.stable)) return true;
+      const follow = shape.follow_up;
+      return Object.keys(shape).some(key => !["when", "label", "stable", "follow_up"].includes(key))
+        || shape.when !== undefined && (!isRecord(shape.when) || Object.entries(shape.when).some(([key, value]) => !field(key) || !["string", "boolean", "number"].includes(typeof value)))
+        || shape.stable.some(part => !isRecord(part) || !fields(part.from) || part.optional !== undefined && part.optional !== true
+          || part.format !== undefined && (typeof part.format !== "string" || !["origin", "lowercase", "digits"].includes(part.format)))
+        || (follow === undefined ? !shape.stable.some(part => !part.optional)
+          : !isRecord(follow) || !command(follow.args) || !field(follow.match) || !field(follow.id));
+    })) {
+    problems.push(`Invalid cli command declaration for ${id}`);
+  }
+  // C-06: a declared child environment cannot reroute requests or replace trusted certificates.
+  const variable = (key: unknown) => typeof key === "string" && /^[A-Z_][A-Z0-9_]*$/u.test(key) && !isStartupCodeVariable(key)
+    && !key.endsWith("_PROXY") && !key.startsWith("SSL_CERT_") && !key.endsWith("_CA_BUNDLE") && key !== "NODE_EXTRA_CA_CERTS"
+    && key !== "PATH" && key !== "SHELL" && !key.startsWith("MOLIS_WORK_");
+  const fields = method.login_environment;
+  if (method.environment !== undefined && (!isRecord(method.environment) || Object.entries(method.environment).some(([key, value]) =>
+    !variable(key) || typeof value !== "string" || value.includes("\0")))
+    || fields !== undefined && (!Array.isArray(fields) || fields.some(field => !isRecord(field) || Object.keys(field).length !== 3
+      || !variable(field.name) || !word(field.label) || typeof field.secret !== "boolean")
+      || new Set(fields.map(field => field.name)).size !== fields.length)) problems.push(`Invalid cli environment for ${id}`);
+  const api = method.api;
+  if (api !== undefined) {
+    if (!isRecord(api) || Object.keys(api).length !== 4 || !Array.isArray(api.paths) || !api.paths.length
+      || !api.paths.every(path => isSafeOAuthPattern(path) && path.startsWith("/"))
+      || !Array.isArray(api.args) || !command(api.args) || !api.args.includes("GET") || !api.args.includes("{path}")
+      || typeof api.params !== "string" || !/^--[a-z-]+$/u.test(api.params)) problems.push(`Invalid cli GET bridge for ${id}`);
+    else problems.push(...originProblems(id, [api.origin], "cli.api.origin"));
+  }
+  return problems;
+}
+
 function methodProblems(
   id: string,
   auth: unknown,
@@ -308,6 +534,7 @@ function methodProblems(
     const slot = method.kind === "oauth" ? `oauth:${method.grant === "device" ? "device" : "authorization_code"}` : method.kind;
     if (kinds.has(slot)) { problems.push(`连接服务 ${id} 的接入方式重复：${slot === "oauth:device" ? "oauth（device）" : method.kind}`); continue; }
     kinds.add(slot);
+    if (method.kind === "cli") { problems.push(...cliProblems(id, method, word)); continue; }
     if (method.kind === "oauth") { problems.push(...oauthMethodProblems(id, method, word, declared)); continue; }
     if (method.kind === "mcp" && Object.keys(method).length > 1) { problems.push(...mcpMethodProblems(id, method)); continue; }
     if (method.kind !== "token") {
@@ -434,9 +661,20 @@ function integrationProblems(value: unknown, serviceIds: ReadonlyMap<string, Rea
   if (typeof value.kind !== "string" || !(INTEGRATION_KINDS as readonly string[]).includes(value.kind)) {
     problems.push(`集成 ${id} 的 kind 必须是 ${INTEGRATION_KINDS.join("、")} 之一`);
   }
-  // A plugin works with its own services; reaching another plugin's account is a grant (S-57), not a declaration.
-  if (typeof value.service_id !== "string" || !serviceIds.has(value.service_id)) {
-    problems.push(`集成 ${id} 的 service_id 必须是本 Manifest 的 connection_services 里声明的服务`);
+  if (value.kind === "site_reader") {
+    if (value.service_id !== undefined || !Array.isArray(value.hosts) || !value.hosts.length || value.hosts.some(host => {
+      if (typeof host !== "string") return true;
+      const name = host.startsWith("*.") ? host.slice(2) : host;
+      return !HOST_NAME.test(name) || IP_LITERAL.test(name) || isLocalOnlyHostname(name) || URL.parse("https://" + name)?.hostname !== name;
+    })) problems.push(`网站读取集成 ${id} 只写公开域名或 *.域名，不写 service_id`);
+  } else if (typeof value.service_id !== "string" || !SERVICE_ID.test(value.service_id)) {
+    problems.push(`集成 ${id} 的 service_id 必须是小写字母开头、只含小写字母、数字和连字符、至多 64 个字符的名字`);
+  } else if (value.kind === "document_import" && !serviceIds.has(value.service_id)) {
+    problems.push(`文档导入集成 ${id} 的 service_id 必须是本 Manifest 的 connection_services 里声明的服务`);
+  }
+  if (value.kind !== "site_reader" && value.hosts !== undefined) problems.push(`集成 ${id} 只有网站读取才写 hosts`);
+  if (value.kind === "recent_mail" && (typeof value.service_id !== "string" || !serviceIds.has(value.service_id))) {
+    problems.push(`最近邮件集成 ${id} 必须使用本插件声明的服务`);
   }
   const documentSource = value.document_source;
   if (value.kind === "document_import") {
@@ -446,7 +684,7 @@ function integrationProblems(value: unknown, serviceIds: ReadonlyMap<string, Rea
   } else {
     if (documentSource !== undefined) problems.push(`集成 ${id} 只有文档导入才写 document_source`);
     if (value.connection_methods !== undefined) problems.push(`集成 ${id} 只有文档导入才写 connection_methods`);
-    if (value.title !== undefined) problems.push(`集成 ${id} 只有文档导入才写 title`);
+    if (value.title !== undefined && (value.kind !== "source" || !word(value.title))) problems.push("只有来源与文档导入可写 title，须为无参短句");
   }
   const limit = value.max_query_characters;
   if (limit !== undefined) {
@@ -464,18 +702,62 @@ function integrationProblems(value: unknown, serviceIds: ReadonlyMap<string, Rea
   return problems;
 }
 
-/**
- * The ways a document import reads with are ways its service declares (BL-690). A client is the Host's fixed table, so `cli` may stand
- * without a declared `cli` method, as a card's `preferred_method` may. An unknown service is reported by the `service_id` check alone.
- */
 function connectionMethodProblems(id: string, value: unknown, declared: ReadonlySet<string> | undefined): string[] {
   if (!Array.isArray(value) || value.length === 0) return [`文档导入集成 ${id} 要写 connection_methods：它能用哪几种接入方式的连接读文档`];
   if (value.some(method => typeof method !== "string" || !METHOD_KINDS.has(method))) return [`文档导入集成 ${id} 的 connection_methods 只能是 oauth、cli、token、mcp`];
   if (new Set(value).size !== value.length) return [`文档导入集成 ${id} 的 connection_methods 有重复`];
-  const undeclared = declared ? value.filter(method => method !== "cli" && !declared.has(method)) : [];
+  const undeclared = declared ? value.filter(method => !declared.has(method)) : [];
   return undeclared.length ? [`文档导入集成 ${id} 的 connection_methods 有服务没声明的接入方式：${undeclared.join("、")}`] : [];
 }
 
 function text(value: unknown): boolean {
   return typeof value === "string" && value.trim().length > 0;
+}
+
+function validSetup(value: unknown, origins: unknown, word: WordCheck): boolean {
+  const only = (item: Record<string, unknown>, ...keys: string[]) => Object.keys(item).every(key => keys.includes(key));
+  if (!isRecord(value) || !only(value, "fields", "presets", "target") || !Array.isArray(value.fields) || !value.fields.length || value.fields.length > 8) return false;
+  const fields = new Map<string, RegExp | undefined>();
+  for (const field of value.fields) {
+    if (!isRecord(field) || !only(field, "key", "label", "pattern", "default", "editable") || !word(field.label)
+      || typeof field.key !== "string" || !/^[a-z][a-z0-9_]{0,31}$/u.test(field.key) || fields.has(field.key)
+      || field.editable !== undefined && typeof field.editable !== "boolean"
+      || field.pattern !== undefined && !isSafeOAuthPattern(field.pattern)) return false;
+    const pattern = field.pattern ? new RegExp(field.pattern, "u") : undefined;
+    if (field.default !== undefined && (typeof field.default !== "string" || !field.default.trim() || pattern && !pattern.test(field.default))) return false;
+    fields.set(field.key, pattern);
+  }
+  const declared = (address: string) => {
+    const url = URL.parse(address);
+    return url !== null && !url.username && !url.password && !url.port && !url.hash && Array.isArray(origins) && origins.includes(url.origin);
+  };
+  const target = value.target;
+  if (!isRecord(target)) return false;
+  if (target.transport === "git") {
+    return only(target, "transport", "origin", "repository_field") && typeof target.origin === "string" && declared(target.origin)
+      && typeof target.repository_field === "string" && fields.has(target.repository_field) && value.presets === undefined;
+  }
+  if (target.transport !== "https") return false;
+  if (typeof target.url_field === "string") {
+    if (!only(target, "transport", "url_field") || !fields.has(target.url_field)) return false;
+  } else {
+    if (!only(target, "transport", "url_template") || typeof target.url_template !== "string" || !declared(target.url_template)) return false;
+    const template = target.url_template.replace(/([/=])\{([a-z0-9_]+)\}(?=[/?&]|$)/gu, (all, prefix, key) => fields.has(key) ? prefix + "x" : all);
+    if (/[{}]/u.test(template)) return false;
+  }
+  if (value.presets === undefined) return true;
+  const ids = new Set<string>();
+  if (!Array.isArray(value.presets)) return false;
+  for (const item of value.presets) {
+    if (!isRecord(item) || !only(item, "id", "label", "values", "group", "limitations") || typeof item.id !== "string"
+      || !/^[a-zA-Z0-9_.-]{1,100}$/u.test(item.id) || ids.has(item.id) || !word(item.label)
+      || item.group !== undefined && !word(item.group) || item.limitations !== undefined && (!Array.isArray(item.limitations) || !item.limitations.every(v => word(v)))
+      || !isRecord(item.values) || Object.keys(item.values).length !== fields.size) return false;
+    ids.add(item.id);
+    for (const [key, pattern] of fields) {
+      const entry = item.values[key];
+      if (typeof entry !== "string" || !entry.trim() || entry.length > 2048 || pattern && !pattern.test(entry) || key === target.url_field && !declared(entry)) return false;
+    }
+  }
+  return true;
 }

@@ -87,28 +87,25 @@ test("real release payload installs offline, preserves vendor sources and ignore
       join(process.cwd(), "apps", "desktop", "tooling", "prepare-runtime-payload.mjs"),
       process.cwd(), payload, process.execPath,
     ], { env: { ...process.env, MOLIS_WORK_RELEASE_PROFILE: "release" } });
-    const provenance = "vendor/intelligence-client/adeptify-intelligence-client-0.2.2.tgz.provenance.json";
-    const sbom = "vendor/intelligence-client/sbom.cdx.json";
+    const provenance = "vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz.provenance.json";
+    const sbom = "vendor/search-evidence-layer/sbom.cdx.json";
     for (const relative of [provenance, sbom, "LICENSE"]) {
       assert.deepEqual(await readFile(join(payload, relative)), await readFile(join(process.cwd(), relative)));
     }
-    for (const [folder, archive] of [
-      ["intelligence-client", "adeptify-intelligence-client-0.2.2.tgz"],
-      ["search-evidence-layer", "adeptify-search-evidence-layer-0.4.1.tgz"],
-    ]) {
-      const vendor = join(payload, "vendor", folder!);
-      const origin = JSON.parse(await readFile(join(vendor, `${archive}.provenance.json`), "utf8"));
-      const bill = JSON.parse(await readFile(join(vendor, "sbom.cdx.json"), "utf8"));
-      // P2-09: bundled vendor packages ship extracted in node_modules with provenance/SBOM, without duplicating `.tgz` source archives.
-      await assert.rejects(stat(join(vendor, archive!)), { code: "ENOENT" });
-      const sourceArchive = await readFile(join(process.cwd(), "vendor", folder!, archive!));
-      assert.equal(createHash("sha256").update(sourceArchive).digest("hex"), origin.artifact.sha256);
-      assert.equal(bill.metadata.component.name, origin.package.name);
-      assert.equal(bill.metadata.component.version, origin.package.version);
-      const extractedPackage = JSON.parse(await readFile(join(payload, "node_modules", ...origin.package.name.split("/"), "package.json"), "utf8"));
-      assert.equal(extractedPackage.name, origin.package.name);
-      assert.equal(extractedPackage.version, origin.package.version);
-    }
+    const folder = "search-evidence-layer", archive = "adeptify-search-evidence-layer-0.4.1.tgz";
+    const vendor = join(payload, "vendor", folder);
+    const origin = JSON.parse(await readFile(join(vendor, `${archive}.provenance.json`), "utf8"));
+    const bill = JSON.parse(await readFile(join(vendor, "sbom.cdx.json"), "utf8"));
+    // P2-09: ship provenance and SBOM without copying the source archives.
+    await assert.rejects(stat(join(vendor, archive)), { code: "ENOENT" });
+    const sourceArchive = await readFile(join(process.cwd(), "vendor", folder, archive));
+    assert.equal(createHash("sha256").update(sourceArchive).digest("hex"), origin.artifact.sha256);
+    assert.equal(bill.metadata.component.name, origin.package.name);
+    assert.equal(bill.metadata.component.version, origin.package.version);
+    const packageDirectory = join(payload, "node_modules", ...origin.package.name.split("/"));
+    const extractedPackage = JSON.parse(await readFile(join(packageDirectory, "package.json"), "utf8"));
+    assert.equal(extractedPackage.name, origin.package.name);
+    assert.equal(extractedPackage.version, origin.package.version);
     const marker = await readFile(join(payload, "release.json"));
     await assertLicenseMaterials(payload);
     await assert.rejects(createMolisWorkRuntimePayload({ sourceDirectory: process.cwd(), destinationDirectory: payload, nodeExecutablePath: process.execPath, desktopDistribution: devDistribution }), /输出已存在/);
@@ -415,7 +412,7 @@ test("AC-T1-03 and AC-T1-04 load without node-pty and report its absence at term
   try {
     // Only resolve this executable; no CLI login process should be spawned.
     await writeFile(join(home, "gh"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
-    await exec(process.execPath, ["--input-type=module", "-e", `
+    await exec(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
       import assert from "node:assert/strict";
       import { registerHooks } from "node:module";
       let loaded = 0;
@@ -447,6 +444,8 @@ test("AC-T1-03 and AC-T1-04 load without node-pty and report its absence at term
       assert.equal(loaded, 1);
 
       const { ConnectorCliError, startCliLogin } = await import("./apps/local-host/dist/connectors/cli.js");
+      const { startService } = await import("./tests/fixtures/integration-plugins.ts");
+      await startService(process.env.MOLIS_WORK_HOME, "github");
       await assert.rejects(startCliLogin(process.env.MOLIS_WORK_HOME, "github"), error => {
         assert.ok(error instanceof ConnectorCliError);
         assert.match(error.message, /缺少终端原生组件.*交互式 CLI 登录/);

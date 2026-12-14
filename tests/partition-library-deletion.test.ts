@@ -9,15 +9,12 @@ import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { createFormPlugin } from "@molis-ai/molis-work-plugin-form";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { MemoryPluginConsentLedger, installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 
 // A plugin's own library in each partition (`databases.partition`, batch 107) lives in the project's directory: the project's deletion
 // removes the file there and runs none of the plugin's code.
-
-const catalog: readonly BuiltinPluginEntry[] = PLATFORM_PLUGIN_REGISTRATIONS;
 
 function withHome(t: TestContext): string {
   const directory = mkdtempSync(join(tmpdir(), "partition-library-deletion-"));
@@ -61,7 +58,7 @@ test("RAC-562 an existing catalog project plugin with a declared deletion owner 
   const home = withHome(t), definition = createFormPlugin(), platform = partitionPlatform(t, home, definition.manifest);
   // Forms keeps a library in each partition (batch 107): its deletion step is declared on that library and runs for the partition.
   const schema = t.mock.method(DatabaseSync.prototype, "exec"), library = definition.manifest.databases!.partition!;
-  assert.ok(catalog.some(entry => entry.manifest === definition.manifest), "the deletion owner reads this same Manifest object");
+  assert.deepEqual(library, PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === definition.manifest.plugin_uuid)?.manifest.databases?.partition);
   assert.deepEqual((await platform.start([{ definition: registerHostCode(definition) }])).running, [definition.manifest.plugin_uuid]);
   assert.ok(schema.mock.calls.some(call => call.arguments[0] === library.schema), "a supported real startup exercises the observed schema exec");
   assert.ok(existsSync(partitionLibraryFile(home, DEMO_PROJECT_ID, definition.manifest.plugin_uuid)));

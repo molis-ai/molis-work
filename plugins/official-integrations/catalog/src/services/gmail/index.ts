@@ -1,4 +1,6 @@
-import { providerLocale } from "../../provider-locale.js";
+import { gmailRecentMail } from "./recent-mail.js";
+import { services } from "../../service-actions.js";
+import { gmailAccountReader } from "../../accounts.js";
 import { connectionGuide, connectionLinks } from "./connection-guide.js";
 import type {
   IntegrationProviderPort,
@@ -27,20 +29,25 @@ export const gmailIntegrationManifest = {
   name: "Gmail",
   publisher: { publisher_id: "io.adeptify" },
   source_presentations: ["gmail-scope"],
+  runtime: { scope: "home" },
   entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
   permissions: [
-    { permission: "network:googleapis.com", reason: "读取 Gmail 账号信息与收件箱邮件", reason_text: { key: "gmail.permission.network.reason" } },
+    { permission: "network:googleapis.com", reason: "读取 Gmail 邮件，经授权后保存草稿、发送和回复邮件", reason_text: { key: "gmail.permission.network.reason" } },
     { permission: "secret:gmail", reason: "使用按账号隔离保存的 Gmail 连接凭据", reason_text: { key: "gmail.permission.secret.reason" } },
-    { permission: "connections:use", reason: "通过本人选好的 Gmail 账号读取收件箱邮件" },
+    { permission: "connections:use", reason: "使用你选择的账号读取来源更新，并执行你请求的操作", reason_text: { key: "gmail.permission.connections.reason" } },
   ],
   capabilities: {
     provides: ["connector.driver.gmail.v1", "signal.adapter.gmail.v1"],
   },
   artifacts: { produces: [], consumes: [] },
   ui: { contributions: ["settings.integration.gmail"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "gmail" } },
+  actions: services.get("gmail")?.actions.map(action => action.definition),
   connection_services: [{
     guides: connectionGuide,
     service_id: "gmail",
+    additional_scopes: services.get("gmail")?.additional_scopes,
+    scope_upgrade: services.get("gmail")?.scope_upgrade,
+    account_reader: {},
     mark: { svg_path: "assets/marks/gmail.svg" },
     title: "Gmail",
     group_id: "mail",
@@ -59,7 +66,7 @@ export const gmailIntegrationManifest = {
     }, { kind: "mcp", endpoint: "https://gmailmcp.googleapis.com/mcp/v1", auth: "either", registration: "manual" }] },
     capabilities: [
       { label: { key: "gmail.connection.inbound" }, fulfillment: "live" },
-      { label: { key: "gmail.connection.send-mail" }, fulfillment: "unfulfilled" },
+      { label: { key: "gmail.connection.send-mail" }, fulfillment: "live" },
     ],
     outbound_note: { key: "gmail.connection.outbound" },
     setup_links: connectionLinks,
@@ -68,19 +75,22 @@ export const gmailIntegrationManifest = {
     request_credential: { token: "bearer", oauth: "bearer" },
     refresh: "host",
   }],
-  integrations: [{ integration_id: "gmail", kind: "source", service_id: "gmail" }],
+  integrations: [{ integration_id: "gmail", kind: "source", service_id: "gmail", title: { key: "gmail.source.endpoint" }, presentation: "gmail-scope" },
+    { integration_id: "gmail-recent", kind: "recent_mail", service_id: "gmail" }],
 } as const satisfies PluginManifest;
 
 export function createGmailIntegrationPlugin(input: {
-  /** The provider for one source's binding; the Host decides where the credential comes from. */
   providerFor(binding: IntegrationBinding): IntegrationProviderPort;
   now?: () => Date;
 }) {
   const manifest = gmailIntegrationManifest;
-  const definition = definePlugin({
+  return definePlugin({
     manifest,
     async start(context) {
       return {
+        actions: services.get("gmail")?.actions.map(action => action.handler),
+        accounts: { gmail: gmailAccountReader },
+        recent_mail: { "gmail-recent": gmailRecentMail },
         presentSource: gmailSourcePresentation,
         sources: { gmail: pollingSource({
           manifest, now: input.now,
@@ -94,5 +104,4 @@ export function createGmailIntegrationPlugin(input: {
       };
     },
   });
-  return { ...definition, connectionText: { readLocale: (path: string) => providerLocale("gmail", path) } };
 }

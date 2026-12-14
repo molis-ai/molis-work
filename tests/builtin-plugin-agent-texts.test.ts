@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
-import { BUILTIN_DEFINITIONS } from "./fixtures/builtin-definitions.js";
+import { projectRuntimeDeclarations } from "../apps/local-host/dist/plugin-registry.js";
+import { BUILTIN_DEFINITIONS, SHIPPED_PARTS } from "./fixtures/builtin-definitions.js";
 
 /**
  * A Manifest names its prompts and methods; the plugin's definition ships their bodies beside it (`prompt_bodies`, `agent_skills`,
@@ -10,14 +11,25 @@ import { BUILTIN_DEFINITIONS } from "./fixtures/builtin-definitions.js";
  */
 
 test("RAC-192 the built-in definitions are the whole catalog", () => {
+  for (const { definition, manifest } of SHIPPED_PARTS) {
+    assert.equal(definition.manifest.plugin_uuid, manifest.plugin_uuid);
+    assert.deepEqual(definition.manifest.prompts, manifest.prompts, manifest.plugin_uuid);
+    assert.deepEqual(definition.manifest.agent, manifest.agent, manifest.plugin_uuid);
+    assert.deepEqual(definition.manifest.methods, manifest.methods, manifest.plugin_uuid);
+  }
   // A platform part the runtime hosts (`system.*`, Shelf since 44B) ships a definition too, but is no catalog entry.
   const listed = BUILTIN_DEFINITIONS.map(definition => definition.manifest.plugin_uuid)
     .filter(id => !id.startsWith("system.")).sort();
-  assert.deepEqual(listed, BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest.plugin_uuid).sort(), "a new built-in plugin is added to tests/fixtures/builtin-definitions.ts");
+  const catalog = projectRuntimeDeclarations();
+  assert.deepEqual(listed, catalog.map(entry => entry.manifest.plugin_uuid).sort(), "include plugins without a workbench surface");
+  assert.deepEqual(catalog.filter(entry => entry.workbench).map(entry => entry.manifest.plugin_uuid).sort(),
+    BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest.plugin_uuid).sort(), "the workbench and Host agree on every surface");
 });
 
 test("RAC-192 every built-in Agent declaration's definition ships a body for each prompt and method it names", () => {
-  assert.ok(BUILTIN_DEFINITIONS.filter(definition => definition.manifest.agent !== undefined).length >= 3, "Coding, Schedule and Todo declare Agents");
+  const roles = projectRuntimeDeclarations().filter(row => row.manifest.agent).map(row => row.manifest.plugin_uuid).sort();
+  assert.deepEqual(BUILTIN_DEFINITIONS.filter(row => row.manifest.agent && !row.manifest.plugin_uuid.startsWith("system."))
+    .map(row => row.manifest.plugin_uuid).sort(), roles);
   const declaring = BUILTIN_DEFINITIONS.filter(definition => definition.manifest.prompts?.length || definition.manifest.agent);
   for (const definition of declaring) {
     const declared = definition.manifest.agent, id = definition.manifest.plugin_uuid;

@@ -1,4 +1,4 @@
-import { listBuiltInProtocols } from "@prologue/sdk";
+import { DEFAULT_CONTEXT_WINDOW_TOKENS, listBuiltInProtocols } from "@prologue/sdk";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentReasoningEffort, AgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ModelThinking } from "@molis-ai/molis-work-contracts/modules/model-providers";
@@ -50,7 +50,15 @@ export function replyTokens(input: { protocol?: string; thinking?: ModelThinking
   return runModelParams({ protocol: input.protocol, thinking: input.thinking, max_output_tokens: input.max_output_tokens }, input.budget).maxOutputTokens ?? ANSWER_TOKENS;
 }
 
-/** Output room reserved when sizing input/compaction against a context window, capped at half the window so input stays positive. */
+/** Output room reserved when sizing compaction against a context window, capped at half the window so input stays positive. */
 export function reservedOutputTokens(windowTokens: number, input: { protocol?: string; thinking?: ModelThinking; max_output_tokens?: number; budget?: AgentRunBudget | null } = {}): number {
   return Math.min(replyTokens(input), Math.floor(windowTokens / 2));
+}
+
+/**
+ * Local headroom reserved for model output when deciding whether prompts/inputs move to on-demand paging.
+ * Never sent on the wire as `max_output_tokens` (Ruling A2); capped at half the window and half the default window.
+ */
+export function defaultPagingOutputReserve(windowTokens: number): number {
+  return Math.max(1, Math.min(Math.floor(windowTokens / 2), Math.floor(DEFAULT_CONTEXT_WINDOW_TOKENS / 2)));
 }

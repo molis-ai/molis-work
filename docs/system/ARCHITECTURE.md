@@ -123,10 +123,12 @@ AP3 已把稳定文档 Shell、命名 Slot、mount 校验、浏览器资产和�
 
 ## 9. 端到端例子
 
+构建把所有随附插件的声明、词典和图标写到 `dist/builtin-plugins/catalog.json`，每个 UUID 目录存放代码入口和 `meta.json`。项目和个人空间都按这份清单与已确认的安装记录判断成员关系。声明个人范围的插件可以在单个分区关闭。每个分区中，服务和动作都由同一个运行实例提供。
+
 以 Gmail 新邮件进入 Feed 为例：
 
 ```text
-Gmail 插件（`plugins/official-integrations/catalog`）
+Gmail 插件在 Feed 所在分区的实例（`plugins/official-integrations/catalog`）
 → Local Host 连接服务（`apps/local-host/src/connectors/`，原 `horizontal/connector-host` 已并入宿主）建立授权连接
 → Feed 插件独立分区库（`databases.partition`）里的监听记录（`ListenerHost.run`）保存 cursor/lease
 → Gmail Adapter 生成 Signal Draft

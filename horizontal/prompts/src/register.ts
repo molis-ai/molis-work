@@ -1,10 +1,11 @@
+import { PromptSelection } from "./selection.js";
 import { randomUUID } from "node:crypto";
 import type { openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
-import { promptDeclarationProblems, type PromptDefinition, type PromptUse, type ResolvedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { MATERIALS_NOTICE, validMaterialNotices, type MaterialNotices, type MaterialText, type OwnedPrompt, promptDeclarationProblems, type PromptDefinition, type PromptUse, type ResolvedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { promptErrors, type PromptOwnerRegistration, type PromptUseRecord, type PromptView } from "@molis-ai/molis-work-contracts/services/prompts";
 import { isPromptEditBody, PromptEdits, type PromptEdit } from "./edits.js";
-import { composePrompt, fillPrompt, promptHash, replyLanguageLine } from "./text.js";
+import { type InstructionPart, REPLY_LANGUAGE, composePrompt, fillPrompt, promptHash, replyLanguageLine } from "./text.js";
 
 /** The Home SQLite handle, as the storage package opens it. */
 export type PromptDatabase = ReturnType<typeof openHomeBlockDatabase>;
@@ -46,7 +47,7 @@ export interface PromptInForce {
   readonly use: PromptUse;
 }
 
-export interface PromptRequest {
+export interface PromptRequest extends MaterialNotices {
   readonly owner_id: string;
   readonly prompt_id: string;
   readonly data: string;
@@ -54,6 +55,8 @@ export interface PromptRequest {
   readonly caller: string;
   /** The reply language's own name (`languages.json`), used when the prompt follows the person's language. */
   readonly language: string;
+  /** Internal clauses selected by Host code, never by a plugin's input. */
+  readonly internal?: readonly OwnedPrompt[];
   /** More of the same owner's instruction prompts, sent first, in order. */
   readonly before?: readonly string[];
   /** Values the program computes for the bodies' `{{name}}` places. */
@@ -65,9 +68,30 @@ export interface PromptRequest {
   readonly declared?: readonly PromptDefinition[];
 }
 
+/** A reader reports only the final, nonempty range returned to the model. Delivery still waits for dispatch. */
+export interface PromptPageSelection {
+  instruction(key: string): void;
+  material(id: string, start: number, end: number): void;
+}
+
 /** A resolved call, and the record of it: written once, when the caller says the call was dispatched. */
 export interface PreparedPrompt extends ResolvedPrompt {
-  recordUse(): void;
+  /** Separate editable instruction pages from short immutable directives and the language tail. */
+  instructionParts(): readonly InstructionPart[];
+  /** Hold the originals behind references until the next send actually includes one of their pages. */
+  deferPages(instructions: Iterable<string>, taskId?: string, attachments?: readonly (MaterialText & { material_id: string })[]): PromptPageSelection;
+  /** Record a fixed clause used by an adapter without appending a second copy to system. */
+  selectInternal(prompt: OwnedPrompt): void;
+  /** Add a fixed runtime clause before the language tail, on the same dispatch. */
+  withInternal(prompt: OwnedPrompt, params?: PromptRequest["params"]): string;
+  /** Buffer the revisions actually sent. Only the confirmed recipient may commit them. */
+  holdForRecipient(): () => void;
+  recordUse(call_id?: string): void;
+}
+
+interface PromptScope {
+  current: PromptOwnerRegistration | undefined;
+  concurrent: readonly PromptDefinition[];
 }
 
 /**
@@ -77,7 +101,8 @@ export interface PreparedPrompt extends ResolvedPrompt {
  */
 export class PromptRegister {
   private readonly owners = new Map<string, PromptOwnerRegistration>();
-  private readonly scopes = new Map<string, Map<string, PromptOwnerRegistration>>();
+  // One visible declaration per installation. Older contents can still be running for another project.
+  private readonly scopes = new Map<string, Map<string, PromptScope>>();
   private readonly hashes = new WeakMap<object, string>();
   private readonly words: PromptWords;
   private readonly edits: PromptEdits;
@@ -94,7 +119,7 @@ export class PromptRegister {
   }
 
   /** Renew one owner's declaration. An installation registers in its own scope, so another one cannot withdraw it. */
-  register(registration: PromptOwnerRegistration, scope = ""): void {
+  register(registration: PromptOwnerRegistration, scope = "", concurrent: readonly PromptDefinition[] = []): void {
     const problems: string[] = [], ids = new Set<string>();
     const origin = registration.source.kind === "plugin" ? "plugin" : "platform";
     for (const prompt of registration.prompts) {
@@ -104,31 +129,37 @@ export class PromptRegister {
       ids.add(prompt.prompt_id);
     }
     if (problems.length) throw promptErrors.invalid(`${registration.owner_id}: ${problems.join("; ")}`, { owner_id: registration.owner_id });
-    const scopes = this.scopes.get(registration.owner_id) ?? new Map<string, PromptOwnerRegistration>();
-    scopes.set(scope, registration);
-    this.scopes.set(registration.owner_id, scopes);
-    this.refresh(registration.owner_id);
+    this.refresh(registration.owner_id, scope, registration, concurrent);
   }
 
-  unregister(ownerId: string, scope = ""): void {
-    this.scopes.get(ownerId)?.delete(scope);
-    this.refresh(ownerId);
+  /** A replacement can declare nothing while another project still uses a previously registered default. */
+  unregister(ownerId: string, scope = "", concurrent: readonly PromptDefinition[] = []): void {
+    this.refresh(ownerId, scope, undefined, concurrent);
   }
 
-  /** Settings share one editable key across installations: the running ones' declarations come first, then whatever only a stopped one has. */
-  private refresh(ownerId: string): void {
+  /** Settings share one editable key across installations. Running declarations take precedence over stopped ones. */
+  private refresh(ownerId: string, scope: string, current: PromptOwnerRegistration | undefined, concurrent: readonly PromptDefinition[]): void {
+    const held = this.scopes.get(ownerId) ?? new Map<string, PromptScope>();
+    if (current || concurrent.length) held.set(scope, { current, concurrent });
+    else held.delete(scope);
+    if (held.size) this.scopes.set(ownerId, held);
+    else this.scopes.delete(ownerId);
     this.generation = randomUUID();
-    const declared = [...(this.scopes.get(ownerId)?.values() ?? [])];
-    if (!declared.length) { this.scopes.delete(ownerId); this.owners.delete(ownerId); return; }
+    const scopes = [...held.values()];
+    const declared = scopes.flatMap(scope => scope.current ? [scope.current] : []);
+    if (!declared.length) { this.owners.delete(ownerId); return; }
     const running = declared.filter(owner => owner.source.kind !== "plugin" || owner.source.state !== "disabled");
     const preferred = running.length ? running : declared, prompts = new Map<string, PromptDefinition>();
     for (const owner of [...declared, ...preferred]) {
       for (const prompt of owner.prompts) {
         const existing = prompts.get(prompt.prompt_id);
-        // Decision 74 ①: an editable scope may never overwrite an internal prompt across scopes.
+        // Decision 74 ①: an editable scope or second installation may never overwrite an internal prompt across scopes.
         if (existing?.class === "internal" && prompt.class !== "internal") continue;
         prompts.set(prompt.prompt_id, prompt);
       }
+    }
+    for (const { concurrent } of scopes) for (const prompt of concurrent) {
+      if (prompt.class === "internal" && prompts.has(prompt.prompt_id)) prompts.set(prompt.prompt_id, prompt);
     }
     this.owners.set(ownerId, { ...preferred.at(-1)!, prompts: [...prompts.values()] });
   }
@@ -150,7 +181,12 @@ export class PromptRegister {
   /** Whether no edit of this prompt may be kept or shown. One not registered here is not known to be. */
   isInternal(key: string): boolean {
     const [ownerId, promptId] = this.split(key);
-    return this.find(ownerId, promptId)?.class === "internal";
+    const visible = this.find(ownerId, promptId);
+    if (visible) return visible.class === "internal";
+    for (const { concurrent } of this.scopes.get(ownerId)?.values() ?? []) {
+      if (concurrent.some(prompt => prompt.prompt_id === promptId && prompt.class === "internal")) return true;
+    }
+    return false;
   }
 
   /** Every prompt a person may edit, whoever declares it; internal ones are not among them. */
@@ -196,10 +232,13 @@ export class PromptRegister {
    * installation's text is sent, and never stands in for registering. No use is recorded.
    */
   inForce(ownerId: string, promptId: string, declared?: PromptDefinition): PromptInForce {
-    const key = promptKey(ownerId, promptId), registered = this.find(ownerId, promptId), prompt = declared ?? registered;
-    if (!registered || !prompt) throw promptErrors.not_found("没有登记这段 Prompt", { key });
+    const key = promptKey(ownerId, promptId);
+    const prompt = declared ? this.registeredDefault(ownerId, promptId, declared) : this.find(ownerId, promptId);
+    if (!prompt) {
+      throw promptErrors.not_found("没有登记这段 Prompt", { key });
+    }
     // Internal by either account: an installation cannot open to edits what another one of the same owner keeps closed, nor the reverse.
-    const closed = prompt.class === "internal" || registered.class === "internal";
+    const closed = prompt.class === "internal" || (declared !== undefined && this.isInternal(key));
     const edited = closed ? null : this.edit(key);
     return { body: edited?.body ?? prompt.body, use: { key, hash: this.hashOf(prompt), user_revision: edited?.revision ?? null } };
   }
@@ -216,30 +255,90 @@ export class PromptRegister {
       if (prompt.kind !== "instruction") throw promptErrors.invalid("这段 Prompt 不是模型调用的指令", { key: promptKey(request.owner_id, promptId) });
       return { prompt, text: this.inForce(request.owner_id, promptId, declared) };
     };
-    const before = (request.before ?? []).map(read), own = read(request.prompt_id);
-    const parts = [...before, own];
-    // Always validate and fill `{{placeholder}}` markers even when `params` is omitted so unfilled placeholders never leak to models.
-    const bodies = parts.map(part => fillPrompt(part.text.body, request.params ?? {}));
-    const system = composePrompt("", ...bodies, ...(own.prompt.reply_language === "follow" ? [replyLanguageLine(request.language)] : []));
-    let recorded = false;
-    return { system, user: request.data, use: own.text.use, recordUse: () => {
-      // The hook that calls this may be asked more than once (a retried dispatch): one call, one use.
-      if (recorded) return;
-      recorded = true;
-      for (const part of parts) this.recordUse(part.text.use, request.caller);
-    } };
+    const own = read(request.prompt_id);
+    const parts = [...(request.internal ?? []).map(prompt => {
+      if (prompt.class !== "internal") throw promptErrors.invalid("Only internal clauses may cross owners");
+      return { prompt, text: this.inForce(prompt.owner_id, prompt.prompt_id, prompt) };
+    }), ...(request.before ?? []).map(read), own];
+    const uses = new PromptSelection();
+    for (const { text } of parts) {
+      if (!uses.add(text.use)) throw promptErrors.invalid("A prompt cannot appear twice in one call");
+    }
+    const selectInternal = (prompt: OwnedPrompt, params?: PromptRequest["params"]) => {
+      if (prompt.class !== "internal") throw promptErrors.invalid("Only internal clauses may cross owners");
+      const { body, use } = this.inForce(prompt.owner_id, prompt.prompt_id, prompt);
+      const text = params ? fillPrompt(body, params) : body;
+      uses.add(use);
+      return { key: use.key, body: text };
+    };
+    const offsets = request.material_notice_offsets ?? [];
+    if (!validMaterialNotices(request.data, offsets)) throw promptErrors.invalid("The request does not contain the declared material notices.");
+    const notice = offsets.length ? selectInternal(MATERIALS_NOTICE) : undefined;
+    const deferPages: PreparedPrompt["deferPages"] = (instructions, taskId, attachments) => {
+      for (const key of instructions) uses.defer(key);
+      const pages = new Map<string, readonly number[]>();
+      if (taskId && notice) pages.set(taskId, offsets);
+      for (const material of attachments ?? []) {
+        const positions = material.material_notice_offsets;
+        if (!validMaterialNotices(material.text, positions)) throw promptErrors.invalid("The attachment does not contain the declared material notices.");
+        if (positions?.length) pages.set(material.material_id, positions);
+      }
+      // All of the attachments and the task share one clause. An inline occurrence is already
+      // present on the first send, even if a second copy is waiting behind a reader.
+      const clause = notice ?? (pages.size ? selectInternal(MATERIALS_NOTICE) : undefined);
+      if (clause && (taskId || !notice)) uses.defer(clause.key);
+      return {
+        instruction: key => uses.include(key),
+        material(id, start, end) {
+          if (clause && end > start && pages.get(id)?.some(at => start < at + clause.body.length && end > at)) uses.include(clause.key);
+        },
+      };
+    };
+    // Always validate and fill `{{placeholder}}` markers on shipped defaults even when `params` is omitted so unfilled
+    // placeholders never leak to models, while leaving user-edited text untouched.
+    const instructions = parts.map(({ prompt, text }) => ({
+      body: text.use.user_revision === null ? fillPrompt(text.body, request.params ?? {}) : text.body,
+      ...(prompt.class !== "internal" ? { on_demand_id: text.use.key } : {}),
+    }));
+    const tail: InstructionPart[] = [];
+    if (own.prompt.reply_language === "follow") {
+      const { use } = this.inForce(REPLY_LANGUAGE.owner_id, REPLY_LANGUAGE.prompt_id, REPLY_LANGUAGE);
+      uses.add(use);
+      tail.push({ prompt_id: REPLY_LANGUAGE.prompt_id, position: "round_tail", body: replyLanguageLine(request.language) });
+    }
+    const additional = new Map<string, string>();
+    const instructionParts = () => [...instructions, ...[...additional.values()].map(body => ({ body })), ...tail];
+    const systemText = () => composePrompt("", ...instructionParts().map(part => part.body));
+    const withInternal = (prompt: OwnedPrompt, params: PromptRequest["params"] = {}) => {
+      const { body, key } = selectInternal(prompt, params);
+      if (!parts.some(part => part.text.use.key === key)) additional.set(key, body);
+      return systemText();
+    };
+    // Overflow can introduce a reader after the first send. Bill only the new clause under this same logical call.
+    let firstDispatch: string | undefined;
+    let held: PromptUse[] | undefined;
+    const record = (use: PromptUse) => this.recordUse(use, request.caller, firstDispatch);
+    const holdForRecipient = () => {
+      const dispatched = held ??= [];
+      return () => { dispatched.splice(0).forEach(record); };
+    };
+    const recordUse = (call_id?: string) => {
+      firstDispatch ??= call_id ?? randomUUID();
+      uses.sent(use => { if (held) held.push(use); else record(use); });
+    };
+    return { system: systemText(), withInternal, selectInternal, instructionParts, deferPages, user: request.data, use: own.text.use, holdForRecipient, recordUse };
   }
 
-  recordUse(use: PromptUse, caller: string): void {
+  recordUse(use: PromptUse, caller: string, call_id: string = randomUUID()): void {
     try {
-      this.db.prepare("INSERT INTO prompt_calls(key,at,hash,user_revision,caller) VALUES (?,?,?,?,?)").run(use.key, this.now().toISOString(), use.hash, use.user_revision, caller);
+      this.db.prepare("INSERT INTO prompt_calls(key,at,hash,user_revision,caller,call_id) VALUES (?,?,?,?,?,?)").run(use.key, this.now().toISOString(), use.hash, use.user_revision, caller, call_id);
       this.db.prepare("DELETE FROM prompt_calls WHERE key = ? AND rowid NOT IN (SELECT rowid FROM prompt_calls WHERE key = ? ORDER BY at DESC, rowid DESC LIMIT ?)").run(use.key, use.key, PROMPT_USES_KEPT);
     } catch (error) { this.useUnrecorded(use.key, error); }
   }
 
   uses(key: string, limit = 20): PromptUseRecord[] {
-    return this.db.prepare("SELECT key, hash, user_revision, caller, at FROM prompt_calls WHERE key = ? ORDER BY at DESC, rowid DESC LIMIT ?").all(key, limit).map(row => ({
-      key: String(row.key), hash: String(row.hash), user_revision: row.user_revision === null ? null : Number(row.user_revision), caller: String(row.caller), at: String(row.at) }));
+    return this.db.prepare("SELECT key, hash, user_revision, caller, call_id, at FROM prompt_calls WHERE key = ? ORDER BY at DESC, rowid DESC LIMIT ?").all(key, limit).map(row => ({
+      key: String(row.key), call_id: String(row.call_id), hash: String(row.hash), user_revision: row.user_revision === null ? null : Number(row.user_revision), caller: String(row.caller), at: String(row.at) }));
   }
 
   /** How many uses each prompt has on record and the last one, by key: one read for a whole list. */
@@ -279,6 +378,19 @@ export class PromptRegister {
 
   private find(ownerId: string, promptId: string): PromptDefinition | undefined {
     return this.owners.get(ownerId)?.prompts.find(prompt => prompt.prompt_id === promptId);
+  }
+
+  /** Return only a Host registration. The visible version can omit a key that
+   * still belongs to an active project. A caller's own declaration never suffices. */
+  private registeredDefault(owner: string, id: string, selected: PromptDefinition): PromptDefinition | undefined {
+    if (selected.prompt_id !== id) return undefined;
+    const matches = (p: PromptDefinition) => p.prompt_id === id && p.kind === selected.kind && p.body === selected.body
+      && p.layer === selected.layer && p.reply_language === selected.reply_language && p.role_id === selected.role_id && p.class === selected.class;
+    for (const { current, concurrent } of this.scopes.get(owner)?.values() ?? []) {
+      const held = current?.prompts.find(matches) ?? concurrent.find(matches);
+      if (held) return held;
+    }
+    return undefined;
   }
 
   private hashOf(prompt: PromptDefinition): string {

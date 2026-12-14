@@ -2,6 +2,8 @@
 
 # Connector permissions and web search
 
+> [Batch 129-1](../post-anticorruption-roadmap/reference/batches/129.md#batch-129-1-plain) replaced `host-drivers.cjs` with plugin declarations and handlers running in ExtensionHost.
+
 The batch 113 review identified four issues still present at origin/main 1c574f3ae3. The Home integration registry already starts bundled source contributions in ExtensionHost. Its account guard still reads a frozen list. Web search lists live declarations but selects executable code from the auxiliary host bundle. The anonymous search adapter rewrites excerpts, and the search action, source pull and Feed registration refuse single-character queries.
 
 ## Behaviour

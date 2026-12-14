@@ -2,9 +2,10 @@ import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/p
 import { sparkPublication } from "./publication.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { randomUUID } from "node:crypto";
-import { ActionError, bindActionHandler, FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type FragmentActionOffer, type FragmentOffersInput, type ActionAvailability, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { planPromptMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PluginModelRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { actionAvailabilityForCaller, ActionError, bindActionHandler, FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type FragmentActionOffer, type FragmentOffersInput, type ActionAvailability, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createInput, id, listInput, sourceInput, sourceSchema, text, updateInput, uploadInput, type MaterialSource, type MaterialUpload } from "./action-schema.js";
 import { LINGGUANG_PLUGIN_ID, type LingguangSpark, type LingguangSparkSummary } from "./contract.js";
@@ -43,28 +44,28 @@ const declaring = <I, O>(definition: ActionDefinition<I, O>, extra: Partial<Acti
  * The offers query below computes its whole input from the selection without a model; it shows nothing on the bar by itself.
  */
 const LINGGUANG_INTAKE = { intake_id: "capture", item_kind: "lingguang_spark", title: "灵光", verb: "记下灵光", verb_text: { key: "lingguang.intake.capture.verb" }, material_field: "body",
-  describe: "一个想法或一闪而过的念头，先记下、稍后再想；不是要去做的事，也不是要留存的资料",
-  examples: ["也许可以让新人先看一遍历史讨论", "周报能不能自动生成", "试试把评审改到周四"], prepare: { capability_id: "lingguang.fragment.offers" },
+  describe: "Capture a passing thought or tentative idea for later reflection. Use other destinations for a task to complete or a reference to keep.",
+  examples: ["Maybe new teammates could start by reading earlier discussions.", "Could weekly reports be generated automatically?", "What if we moved reviews to Thursday?"], prepare: { capability_id: "lingguang.fragment.offers" },
   // The project home's starting point (contract-design §2.4), on the same entry.
   start: { title: "记下一点灵感", hint: "还没想清楚，也可以先留下。", title_text: { key: "lingguang.directory.start-title" }, hint_text: { key: "lingguang.directory.start-hint" } } } as const;
 
 export const lingguangActions = {
-  list: define<Page<LingguangSparkSummary>>()("list", "灵光列表", "按游标列出当前项目尚未丢弃的灵光。每条带标题与正文的第一行（summary），正文用 get 读", "query", listInput, object({ items: { type: "array", items: sparkSummary }, next_cursor: { type: ["string", "null"] } }), read),
-  get: define<{ spark: LingguangSpark }>()("get", "读取灵光", "读取当前项目的一条灵光，包括已丢弃记录", "query", object({ id }), object({ spark }), read),
+  list: define<Page<LingguangSparkSummary>>()("list", "灵光列表", "List active sparks in this space by cursor. Each summary previews the first line. Use lingguang.get for the full text.", "query", listInput, object({ items: { type: "array", items: sparkSummary }, next_cursor: { type: ["string", "null"] } }), read),
+  get: define<{ spark: LingguangSpark }>()("get", "读取灵光", "Read one spark in the current space, including a discarded spark.", "query", object({ id }), object({ spark }), read),
   // Noting a spark is taken back by discarding it (kept as a discarded record, not erased), only while it is as it was noted:
   // A replay keeps created_at even after edits, so it cannot bless a later revision for undo.
-  create: declaring(define<{ spark: LingguangSpark }>()("create", "记下灵光", "在当前项目保存一条灵光；带同一 request_id 重试同样的内容时返回第一次保存的那条，同一 request_id 换了内容会被拒绝", "local_write",
+  create: declaring(define<{ spark: LingguangSpark }>()("create", "记下灵光", "Save an idea in this space. Retry with the same content and request_id to get the original spark. Different content under the same request_id is rejected.", "local_write",
     createInput, object({ spark }), write), { intake: LINGGUANG_INTAKE,
     undo: { capability_id: "lingguang.revert", input: { id: "spark.id", expected_updated_at: "spark.created_at" } } }),
-  update: define<{ spark: LingguangSpark; previous: LingguangSpark }>()("update", "修改灵光", "修改当前项目灵光；以最后写入为准，返回修改前的内容供撤销", "local_write",
+  update: define<{ spark: LingguangSpark; previous: LingguangSpark }>()("update", "修改灵光", "Edit an active spark and return its previous contents. Later saves replace the supplied fields.", "local_write",
     updateInput, object({ spark, previous: spark }), write),
-  discard: define<{ ok: true }>()("discard", "丢弃灵光", "全部对象校验通过后将所选灵光移出列表，保留原数据；按灵光 id 提供读取时的 updated_at 可防止丢掉别处刚写了字的那条，其中任何一条已变化则整批不丢",
+  discard: define<{ ok: true }>()("discard", "丢弃灵光", "Remove selected sparks from the active list while retaining their contents. Supply expected_updated_at by spark ID to reject the whole batch if a checked spark changed.",
     "local_write", object({ ids, expected_updated_at: { type: "object", additionalProperties: text } }, ["ids"]), object({ ok: { const: true } }), write),
-  revert: define<{ ok: true }>()("revert", "撤销记下灵光", "撤销刚记下的一条灵光：移出列表、保留原数据；记下之后在别处改过就拒绝，不丢也不改", "local_write",
+  revert: define<{ ok: true }>()("revert", "撤销记下灵光", "Remove a newly recorded spark from the list while retaining its contents. Pass the original created_at as expected_updated_at. The action refuses to remove the spark if this value differs from its current updated_at.", "local_write",
     object({ id, expected_updated_at: text }), object({ ok: { const: true } }), write),
-  openConversation: define<LingguangConversationState>()("conversation.open", "打开灵光对话", "为所选灵光打开或恢复原有对话与历史，不调用模型", "local_write", object({ spark_ids: ids }), conversationState, [...read, ...write]),
-  getConversation: define<LingguangConversationState>()("conversation.get", "读取灵光对话", "读取当前项目的一场对话、关联灵光和历史消息", "query", object({ id }), conversationState, read),
-  message: define<LingguangConversationState>()("conversation.message", "继续灵光对话", "结合所选灵光和历史生成回复；需要文字模型，失败保留原会话且不生成占位回复", "local_write",
+  openConversation: define<LingguangConversationState>()("conversation.open", "打开灵光对话", "Start or reopen a conversation for the selected sparks, including its history, without calling a model.", "local_write", object({ spark_ids: ids }), conversationState, [...read, ...write]),
+  getConversation: define<LingguangConversationState>()("conversation.get", "读取灵光对话", "Read a conversation, its associated sparks and its message history in this space.", "query", object({ id }), conversationState, read),
+  message: define<LingguangConversationState>()("conversation.message", "继续灵光对话", "Use the configured text model to continue a conversation based on the selected sparks and previous messages. A failed or cancelled call leaves no partial turn.", "local_write",
     object({ id, body: { type: "string", minLength: 1, pattern: "\\S" } }), conversationState, [...read, ...write, "model:invoke"], { cost: "metered" }),
   searchEntries: lingguangSearchActions.entries,
   subject: lingguangSearchActions.subject,
@@ -75,9 +76,9 @@ export const lingguangActions = {
   placementExport: defineObjectExportAction("lingguang.placement.export", ["lingguang_spark"], "灵光", read),
   placementPut: declaring(defineObjectPutAction("lingguang.placement.put", ["lingguang_spark"], "灵光", [...read, ...write]), { invalidates: sparkTopics, result_subject: { id: "subject.id" } }),
   placementRemove: declaring(defineObjectRemoveAction("lingguang.placement.remove", ["lingguang_spark"], "灵光", [...read, ...write]), { invalidates: sparkTopics }),
-  readFile: define<LingguangMaterial>()("material.read", "读取文件内容", "提取上传文件的文字（含图片里的文字），不保存灵光；音视频不转写", "local_write",
+  readFile: define<LingguangMaterial>()("material.read", "读取文件内容", "Extract text from an uploaded file, including text in images, without saving a spark. Audio and video are not transcribed.", "local_write",
     uploadInput, material, [...write, "materials:read"]),
-  readSource: define<LingguangMaterial>()("source.read", "读取链接内容", "读取网页、文档或视频字幕中的文字。在工作台粘贴的链接也可以指向内网或本机。", "local_write",
+  readSource: define<LingguangMaterial>()("source.read", "读取链接内容", "Read text from a web page, a document or video captions without saving a spark. The host checks access to the submitted URL.", "local_write",
     sourceInput, material, [...write, "materials:fetch"]),
   fragmentOffers: defineFragmentOffersAction("lingguang.fragment.offers", [FRAGMENT_ANY_OBJECT], "选中的内容可以记下", read, []),
 };
@@ -104,7 +105,7 @@ export interface LingguangActionPorts extends LingguangStores {
   /** Reading files and public pages, where this machine can. */
   readFile?(input: MaterialUpload, caller: ActionExecutionContext): Promise<LingguangHostMaterial>;
   readSource?(input: MaterialSource, caller: ActionExecutionContext): Promise<LingguangHostMaterial>;
-  completeText?(prompt: PromptCall, options: { signal?: AbortSignal; beforeDispatch?: () => Promise<void>; onText?: (delta: string) => void }): Promise<string>;
+  completeText?(prompt: PromptCall, options: Pick<PluginModelRequest, "signal" | "onText" | "text_materials"> & { beforeDispatch?: () => Promise<void> }): Promise<string>;
   modelAvailability(): ActionAvailability;
 }
 
@@ -157,17 +158,23 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
       const snapshot = ports.read(store => store.conversation(input.id));
       if (snapshot.sparks.some(spark => spark.status !== "inbox")) throw lingguangErrors.invalid("关联灵光已丢弃，不能继续这场对话");
       if (!ports.completeText) throw new ActionError("actions.connection_required", "请先配置文字模型，再继续对话");
-      const prompt = conversationPrompt(snapshot, input.body);
+      const { materials, text_materials } = conversationMaterials(snapshot);
+      const conversationPrompt = {
+        prompt_id: "lingguang.conversation",
+        data: JSON.stringify({ message: input.body }),
+        materials,
+      } satisfies PromptCall;
       caller.signal?.throwIfAborted();
       caller.on_progress?.({ stage: "waiting", progress: 0 });
       // What the model writes reaches the page as a preview; the whole reply is saved once it is back, after whatever the
       // conversation holds by then. Cancelling (the signal, or `beforeEffect` in `ports.write`) still saves nothing (C-09).
-      const reply = (await ports.completeText(prompt, { signal: caller.signal, beforeDispatch: caller.beforeEffect,
+      const reply = (await ports.completeText(conversationPrompt, {
+        text_materials, signal: caller.signal, beforeDispatch: caller.beforeEffect,
         ...(caller.on_progress ? { onText: (delta: string) => caller.on_progress!({ stage: "writing", progress: 0, text_delta: delta }) } : {}) })).trim();
       caller.signal?.throwIfAborted();
       if (!reply) throw lingguangErrors.empty_reply("模型没有返回正文，输入已保留，可重试");
       return ports.write(caller, store => store.addReply(input.id, input.body, reply));
-    }, { availability: () => ports.modelAvailability() }),
+    }, { availability: caller => actionAvailabilityForCaller(caller, ports.modelAvailability()) }),
     ...createLingguangSearchHandlers(ports.read),
   ];
 }
@@ -179,10 +186,11 @@ function keptMaterial(read: LingguangHostMaterial): LingguangMaterial {
   return { text: read.text, ...(read.title ? { title: read.title } : {}), ...(read.file_name ? { file_name: read.file_name } : {}),
     ...(read.source_url ? { source_url: read.source_url } : {}), ...(read.status !== undefined ? { status: read.status } : {}), ...(coverage.status && coverage.status !== "sufficient" ? { partial: true } : {}), ...(coverage.issues.length ? { issues: coverage.issues } : {}) };
 }
-function conversationPrompt(state: LingguangConversationState, body: string): PromptCall {
-  // The person may rewrite the instruction, so the untrusted-materials notice belongs to the fixed fence below, not to the instruction (S-13).
-  // Every spark goes whole: the text model has no size limit of its own; the chosen model and its provider answer for what they accept.
-  const material = { sparks: state.sparks.map(({ title, body }) => ({ title, body })),
-    history: state.messages.filter(message => message.role !== "stub").map(({ role, body }) => ({ role, body })), message: body };
-  return { prompt_id: "lingguang.conversation", data: fencedMaterials(material, "MATERIALS_" + randomUUID()) };
+/** The current message is the task. Only selected ideas and previous turns belong to this evidence snapshot. */
+function conversationMaterials(state: LingguangConversationState) {
+  return planPromptMaterials({
+    source: "lingguang-conversation",
+    sparks: state.sparks.map(({ title, body }) => ({ title, body })),
+    history: state.messages.filter(row => row.role !== "stub").map(({ role, body }) => ({ role, body })),
+  }, "Selected sparks and conversation", AGENT_TEXT_MATERIAL_CHARS);
 }

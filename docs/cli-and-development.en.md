@@ -73,11 +73,11 @@ packages/                    Foundation packages; contracts declares public subp
 server/                      Chat and continuation facts, classified as a Module
 modules/                     Business-fact owners; current packages and future target paths are in SSOT-MATRIX §5
 horizontal/                  Runtime services and platform product services (Memory, Placement, Search, Knowledge)
-plugins/                     Native and official integration plugins, listed by the registry
-packages/plugin-runtime/     FD3 local Plugin lifecycle reference implementation
-packages/plugin-sdk/         FD3 Manifest and Integration Plugin definition API
+plugins/                     Preinstalled plugins listed by the registry
+packages/plugin-runtime/     Local plugin lifecycle
+packages/plugin-sdk/         Manifest, plugin action and service declaration APIs
 plugins/official-integrations/
-                             Official Manifests, Provider adapters, and install packages
+                             Service declarations, actions and sources
 apps/workbench/              Workbench shell: bottom bar, plugin picker, Manifest-derived navigation, and plugin page wiring
 apps/desktop/                AP4 Desktop shell, panels, menu bar, and Tauri native adapter
 apps/cli/                    Current management command parsing, Host invocation, and output
@@ -91,7 +91,7 @@ tooling/plugin-cli/          Plugin CLI boundary; DV3 implements the real develo
 scripts/workspace-packages.mjs
                              Package inventory, manifest, entrypoint, README, and Contract wiring check
 apps/desktop/launchers/mcp/server.ts            MCP launcher; protocol in apps/mcp, composition in Local Host
-apps/desktop/launchers/web/server.ts            Web launcher; Host owns HTTP/resources, Workbench/Native Plugins own pages
+apps/desktop/launchers/web/server.ts            Web launcher; Host owns HTTP/resources, the Workbench and plugins own pages
 apps/desktop/               Desktop platform and native adapters; old src/desktop removed
 apps/local-host/src/installer/
                              Sole implementation of installation, Runtime integration, service and uninstall

@@ -25,7 +25,7 @@ test("a workflow step runs any registered action — even one the Host never hea
   const served = await serveTestHost(t, { home, host });
   const { project_id: PROJECT, database_path: dbPath, reference } = await served.createProject("工作流动作步骤", ["feed", "workflows"].map(builtinPluginUuid));
   const seed = new LocalProjectDatabase(dbPath);
-  const source = createLocalFeedSourceService(seed.db, PROJECT).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "twitter-ai-observation" }).source;
+  const source = (await createLocalFeedSourceService(seed.db, PROJECT).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "twitter-ai-observation" } })).source;
   createLocalFeedApplication(seed.db).ingestItem({ source, externalId: "bug", title: "导出失败", summary: "客户反馈", body: "客户的周报导出一直失败。", occurredAt: new Date().toISOString(), attention: false });
   seed.close();
 

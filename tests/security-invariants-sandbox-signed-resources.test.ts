@@ -362,12 +362,12 @@ test("109-3 user decision (3): an integration package's sources belong to its in
   await r.install(pkg, 1);
   assert.ok(membersOf(r.h.home, second).includes(pluginId));
   assert.ok((await binds(second)).connector_driver, "enabled in the second partition, its instance there answers for that partition's pulls");
-  const declarer = registry.connectionDeclarer("example-feed");
-  assert.equal(declarer?.plugin_id, pluginId, "one installation declares the service, whichever partition runs it");
+  const declarer = registry.connectionService("example-feed")?.owner;
+  assert.equal(declarer, pluginId, "one installation declares the service, whichever partition runs it");
   await r.control("disable", undefined, pluginId);
   await assert.rejects(binds(first), { code: "plugin.integration_unavailable" }, "switched off in the first partition, its pulls there stop");
   assert.ok((await binds(second)).connector_driver, "the second partition's instance keeps the installation's sources");
-  assert.deepEqual(registry.connectionDeclarer("example-feed"), declarer, "and the installation still declares them");
+  assert.deepEqual(registry.connectionService("example-feed")?.owner, declarer, "and the installation still declares them");
 });
 
 // S-95 (C7) in the real ExtensionHost: the account a source call hands an installed integration crosses into its worker as functions of

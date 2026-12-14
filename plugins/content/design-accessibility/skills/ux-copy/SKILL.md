@@ -1,81 +1,81 @@
 ---
 name: ux-copy
-description: 写和改界面文字：按钮、标题、空状态、错误、确认、提示、加载、权限请求和引导。按「说清发生了什么、接下来能做什么」来写，用词前后一致，中英文各守各的写法，不拼半句、不把数量硬塞进句子。用户要写或改界面文案、觉得某处说法别扭或看不懂、要统一一个功能里的用词，或要给界面文字配英文时使用。
-when_to_use: 有具体的界面或文字要写、要改、要检查，包括一整个流程的文字统一和中英文对照。
-when_not_to_use: 写营销文章、长篇帮助文档或公告；评整体设计（用 design-critique）；查无障碍（用 accessibility-review，那里会顺带指出名称和错误提示的问题）。
+description: "Write and revise interface text: buttons, headings, empty states, errors, confirmations, notices, loading, permission requests and onboarding. Write to say what happened and what can be done next, keep the same words throughout, follow each language’s own conventions in Chinese and English, and never join half-sentences or force a count into a sentence. Use it when someone writes or revises interface copy, finds a phrase awkward or unclear, wants the words in one feature made consistent, or needs English for interface text."
+when_to_use: "There is specific interface text or a specific interface to write for, revise or check, including making a whole flow’s words consistent and pairing Chinese with English."
+when_not_to_use: "Writing marketing articles, long help documents or announcements; judging the overall design (use design-critique); checking accessibility (use accessibility-review, which also points out problems with names and error messages)."
+argument_hint: "Interface text to write or revise, or the screen it appears on"
 applies_to: both
-argument_hint: "<要写或要改的界面文字，或所在的界面>"
 ---
 
-# 界面文字
+# UX copy
 
-界面文字的任务是让人不用想就知道：这是什么、现在怎样、我能做什么、做了会怎样。好的界面文字读起来像一个可靠的同事在旁边说了一句话。
+UI copy should tell people without effort: what this is, where things stand, what they can do, and what happens next. Good interface copy reads like a dependable colleague speaking plainly.
 
-## 先弄清
+## Clarify first
 
-- **谁在读、在什么时刻。** 第一次来、正在赶时间、刚出错、要做一个不可撤销的决定，各要不同的长度和语气。
-- **这处文字要让人做什么。** 看懂状态、做一个选择、修好一个错误、放心继续。
-- **已有的说法。** 项目的用词表（术语表、产品词典）、同一功能里别处的说法。已有的词照用，不另起同义词；觉得旧词不好，单独提出来，不悄悄换。
-- **长度限制。** 按钮、标签、表头的宽度；另一种语言会更长。
+- **Who is reading, and when.** First visit, mid-task rush, just hit an error, or confirming an irreversible action — each calls for different length and tone.
+- **What the copy should help them do.** Understand status, make a choice, fix an error, or proceed with confidence.
+- **Established terms.** Check the project's glossary and neighboring screens. Reuse existing terms rather than inventing synonyms; if an existing term is poor, flag it explicitly instead of silently renaming it.
+- **Space limits.** Width of buttons, tabs, and headers — remember another language may be much longer.
 
-## 原则
+## Principles
 
-1. **具体。** 说哪一个、多少、到哪里。「已删除 3 条记录」好过「操作成功」。
-2. **先说结果，再说原因。** 「没能保存：网络断开了」，而不是先铺一段背景。
-3. **按钮用动词，说出会发生什么。** 「删除项目」「发送邀请」，不是「确定」「好的」。一组按钮里，取消和确认各自一眼看得出。
-4. **一致。** 同一件事全程同一个词；同一个动作的按钮、菜单项、成功提示用同一个动词（按钮「归档」，提示「已归档」）。
-5. **不怪人。** 写发生了什么和怎么办，不写「你输入错误」「非法操作」。
-6. **说人话。** 不露内部名字、错误码、字段名、技术术语；诊断用的编号可以放在一旁供复制。
-7. **说真话。** 做不了就说做不了和原因，不用「敬请期待」掩饰；演示数据要说明是演示。
-8. **短，但不省掉必要的信息。** 删掉客套和重复，保留对象、数量和后果。
+1. **Be specific.** Name what, how many, and where. "Deleted 3 items" beats "Operation succeeded".
+2. **Lead with the outcome, then the reason.** "Couldn't save: connection lost" beats a paragraph of background.
+3. **Start buttons with a verb that names the effect.** "Delete project" or "Send invite", not "OK" or "Confirm". In a button pair, cancel and confirm must be unmistakable at a glance.
+4. **Stay consistent.** One concept, one term throughout; match verbs across buttons, menu items, and confirmation toasts ("Archive" button → "Archived").
+5. **Never blame the user.** State what happened and how to proceed instead of "Invalid input" or "Illegal action".
+6. **Speak human.** Keep internal identifiers, error codes, field keys, and jargon out of copy; offer copyable diagnostic IDs separately when needed.
+7. **Be honest.** If something is unavailable, say why instead of "Coming soon"; label demo data clearly as demo data.
+8. **Be concise without dropping essentials.** Cut pleasantries and filler; keep the object, count, and impact.
 
-## 常见位置怎么写
+## Patterns by UI element
 
-| 位置 | 要回答的 | 写法 |
+| Element | Must answer | How to write |
 | --- | --- | --- |
-| 按钮 | 点了会怎样 | 动词加对象，2～4 个字或一两个英文词；不用「点击这里」 |
-| 页面或区域标题 | 这是什么 | 名词，用产品里的正式叫法 |
-| 空状态 | 为什么空、从哪开始 | 一句说明加一个真实能做的操作；区分「还没有」「筛选后没有」「被清空了」 |
-| 加载 | 在做什么、要多久 | 超过一两秒才显示；长的说在做哪一步，能取消就给取消 |
-| 错误 | 发生了什么、为什么、怎么办 | 三句以内；告诉人下一步（重试、改哪一项、联系谁）；已输入的内容保留 |
-| 字段错误 | 哪一项、要怎样 | 写在字段旁：「请填写 6 位以上」，不只写「格式错误」 |
-| 确认（危险操作） | 删的是什么、能不能恢复 | 标题带对象名；正文写后果；确认按钮用具体动词，例如「删除项目」，不用「确定」 |
-| 成功提示 | 结果是什么、还能做什么 | 「已归档 2 个项目」，必要时带「撤销」或「去查看」 |
-| 权限请求 | 为什么要、给了会怎样、不给会怎样 | 先说用途，再请求；不给也要能继续用其他部分 |
-| 不可用 | 为什么不能、怎样才能 | 「先连接日历才能同步」，并给去连接的入口 |
-| 引导 | 第一步做什么 | 一次只教一件事，放在用到的地方，而不是开场一大段 |
+| Button | What clicking does | Verb + object, 1–3 words; never "Click here" |
+| Page / section heading | What this is | Noun using the product's established term |
+| Empty state | Why it is empty, where to start | One plain sentence + one real action; distinguish "none yet", "no filter match", and "cleared" |
+| Loading | What is happening, how long | Show only past ~1–2s; name the step for long work and offer Cancel if supported |
+| Error | What happened, why, what next | Under 3 sentences; give the next step (retry, which field to edit, who to contact) and preserve input |
+| Field error | Which field, what it expects | Place beside the field: "Use at least 6 characters", not just "Invalid format" |
+| Destructive confirmation | What is affected, whether reversible | Name the item in the title, state the consequence in the body, and use a specific action verb ("Delete project") |
+| Success toast | What changed, next option | "Archived 2 projects", with "Undo" or "View" when applicable |
+| Permission request | Why needed, impact of allowing/denying | Explain purpose before asking; keep other features usable if declined |
+| Unavailable state | Why disabled, how to unlock | "Connect a calendar to sync" with a direct link to connect |
+| Onboarding / hint | What to do first | Teach one thing where it is used, not an opening wall of text |
 
-## 数量、变量和拼接
+## Counts, variables, and concatenation
 
-- **整句带数量。** 数量要放进一句完整的话里，由一条文字配好不同数量的说法；英文的名词要跟数量一致（1 file、2 files）。不要用「共」「个」把数字和词拼起来，也不要写「file(s)」。
-- **不拼半句。** 不把两段翻译好的文字和一个变量拼成一句：换了语言，语序就错了。整句作为一条文字，变量用占位符放进去。
-- **变量要有边界。** 名字可能很长、可能为空、可能是另一种语言，写的时候想好极端情况下句子是否还通。
-- **时间与日期。** 跟着界面语言的格式；近的用相对时间（「3 分钟前」），远的用日期。
+- **Whole sentences with counts.** Put the number inside a complete localized message with proper plural forms (`1 file`, `2 files`, `No files`). Never glue fragments together or write `file(s)`.
+- **Never concatenate sentence fragments.** Word order changes across languages; keep each full sentence as one message with placeholders.
+- **Guard variable boundaries.** Ensure sentences still read cleanly when a name is very long, empty, or in another language.
+- **Dates and times.** Follow the interface locale; use relative time for recent events ("3 min ago") and formatted dates for older ones.
 
-## 中文和英文
+## Chinese and English
 
-两种语言各有写法，不是逐字对译。要点在 [references/zh-en-style.md](references/zh-en-style.md)：标点、空格、大小写、语气和长度。要给中文配英文、或者检查英文时读它。
+Each language follows its own conventions rather than word-for-word translation. Read [references/zh-en-style.md](references/zh-en-style.md) for punctuation, spacing, casing, tone, and expansion guidelines when writing or reviewing bilingual copy.
 
-## 交付的样子
+## Deliverable format
 
-改文字时，用对照表：
+Use a comparison table when revising copy:
 
-| 位置 | 现在 | 建议 | 为什么 |
+| Location | Current | Suggested | Why |
 | --- | --- | --- | --- |
-| 删除确认的按钮 | 确定 | 删除项目 | 用具体动词，读到按钮就知道后果 |
+| Delete confirmation button | OK | Delete project | Specific verb tells the user the consequence before clicking |
 
-- 同一类问题出现多次，合成一条并列出所有位置。
-- 涉及用词统一的，最后给一张词表：用哪个词、不用哪些词、为什么。
-- 新写一整个流程时，按界面顺序给出全部文字，包括空、出错和成功之后的。
-- 有英文时，中英两列并排，按 zh-en-style 的写法。
+- Merge repeated instances of the same issue into one row listing all locations.
+- For terminology alignment, end with a short glossary (preferred term, avoided terms, reason).
+- When drafting a full flow, list all copy in screen order including empty, error, and post-action states.
+- For bilingual copy, show Chinese and English side by side following `zh-en-style`.
 
-## 检查清单
+## Checklist
 
-- 每个按钮读出来都知道会发生什么；
-- 每个错误都说了怎么办，且没有怪人；
-- 危险操作的确认写出了对象和后果；
-- 同一件事全程同一个词；
-- 没有露出内部名字或错误码；
-- 有数量的句子在 0、1、很多时都通；
-- 没有拼接出来的半句；
-- 最长的变量和另一种语言下不溢出、不截断关键信息。
+- Every button tells you what happens when you click it;
+- Every error explains the next step without blaming the user;
+- Destructive confirmations name the item and its consequence;
+- One concept uses one term everywhere;
+- No internal IDs or raw error codes leak into copy;
+- Sentences with counts read naturally for 0, 1, and many;
+- No concatenated sentence halves;
+- Longest variables and translated strings fit without truncating essential meaning.

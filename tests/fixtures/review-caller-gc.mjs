@@ -7,7 +7,7 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { LocalProjectDatabase, MolisWorkLocalHost, PluginHostExecutor, composeAgentHost, hostDependencyCheck,
+import { homePrompts, LocalProjectDatabase, MolisWorkLocalHost, PluginHostExecutor, composeAgentHost, hostDependencyCheck,
   molisWorkHostProjectReference, observeReviewSettlements } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { runsOutsideSupervisors } from "./outside-supervisors.ts";
@@ -24,7 +24,7 @@ git("init", "-q"); git("add", "README.md"); git("commit", "-q", "-m", "fixture")
 const workspace = { workspace_id: "main", canonical_path: repo, display_name: "Fixture", realpath_verified: true };
 const host = new MolisWorkLocalHost({ completeText: null });
 const reference = molisWorkHostProjectReference({ databasePath: join(root, "project.sqlite"), projectId: "project" });
-const composition = composeAgentHost({ localHost: host, homeDirectory: root, workspaceFor: () => workspace, workspacesFor: async () => [workspace],
+const composition = composeAgentHost({ prompts: homePrompts(root), localHost: host, homeDirectory: root, workspaceFor: () => workspace, workspacesFor: async () => [workspace],
   prologue: { storageRoot: join(root, "runtime"), resolveCredential: () => "fixture-only",
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "http://127.0.0.1:1/v1/messages", model: "fixture", credential_ref: "fixture" }) } });
 const store = new LocalProjectDatabase(join(root, "plugins.sqlite"));

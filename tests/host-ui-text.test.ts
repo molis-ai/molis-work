@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiContribution, UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, PluginHostExecutor, seedDemoBoard, captureHostLog, hostTextProblems, type HostLogEntry, installHostUiText, runBackgroundWork, runDevelopmentText, runWithLocale, runWithPluginText } from "@molis-ai/molis-work-app-local-host";
+import { PLATFORM_PLUGIN_REGISTRATIONS, registeredBuiltinText, DEMO_PROJECT_ID, LocalProjectDatabase, PluginHostExecutor, seedDemoBoard, captureHostLog, hostTextProblems, type HostLogEntry, installHostUiText, runBackgroundWork, runDevelopmentText, runWithLocale, runWithPluginText } from "@molis-ai/molis-work-app-local-host";
 import { pluginTextReader, registerPluginText } from "@molis-ai/molis-work-ui-host";
 import { renderStagePage } from "@molis-ai/molis-work-app-workbench";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -28,6 +28,21 @@ const reader = (owner: string, packs: readonly UiLocalePack[]) => ({ owner, text
 const later = <T>(read: () => T) => new Promise<T>((resolve, reject) => setTimeout(() => { try { resolve(read()); } catch (error) { reject(error); } }, 5));
 const SAVE = "workbench.env.save";
 const PROBE = "workbench";
+test("the Host can read every declared language from the build and never lends it to a different declaration", () => {
+  for (const { manifest } of PLATFORM_PLUGIN_REGISTRATIONS) {
+    if (!manifest.ui.locales) continue;
+    const reader = registeredBuiltinText(manifest);
+    assert.ok(reader, manifest.plugin_uuid);
+    for (const tag of manifest.ui.locales.available) {
+      const words = reader.pack(tag);
+      assert.ok(words, JSON.stringify(reader.problems()));
+      assert.equal(words.locale, tag);
+      assert.equal(words.owner, manifest.plugin_uuid);
+    }
+    assert.equal(registeredBuiltinText({ ...manifest, name: manifest.name + " (replacement)" }), null);
+  }
+});
+
 test("FSS-69 one context for every Host a process opens: installing it again changes nothing", () => {
   const installed = Reflect.get(globalThis, Symbol.for("molis.work.ui-text.v1"));
   installHostUiText();

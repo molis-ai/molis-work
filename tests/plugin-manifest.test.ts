@@ -1,3 +1,4 @@
+import { declaredRule, declaredScene } from "./fixtures/declared-rules.js";
 import { ActionError, intakeMaterial } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -6,7 +7,7 @@ import { assertManifest, inspectActionDeclarations, parsePluginManifest } from "
 import type { ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, ONBOARDING_TAKE_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
-import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
+import { agentPrompt, declarationsOf, instructionPrompt } from "./fixtures/agent-prompts.js";
 import { declarationManifest } from "./fixtures/declaration-manifest.js";
 
 // An earlier import of the package root can hide an initialization cycle in these handlers.
@@ -329,4 +330,15 @@ test("A1 DOC-10 S-105 parsePluginManifest rejects unknown top-level fields and u
       assert.throws(() => validate(extra), { code: "plugin.manifest_invalid", details: { reason: "unknown_field", field } });
     }
   }
+});
+
+test("a scene's default rule cannot share its instruction identity with a second declaration", () => {
+  const scene = declaredScene("fixture.route", declaredRule("example_next"));
+  const input = declarationManifest({
+    permissions: ["fixture:read", "fixture:write"].map(permission => ({ permission, reason: "Route the selected item" })),
+    action_scenes: [scene],
+  });
+  const withPrompt = (id: string) => ({ ...input, prompts: declarationsOf([instructionPrompt(id, "")]) });
+  assert.doesNotThrow(() => parsePluginManifest(withPrompt("judgment.unrelated")));
+  assert.throws(() => parsePluginManifest(withPrompt("judgment.example-next")), { code: "plugin.declaration_invalid" });
 });

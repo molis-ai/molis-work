@@ -36,7 +36,7 @@ async function fixture() {
   const host = createMolisWorkLocalHost({ homeDirectory });
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const seed = new LocalProjectDatabase(project.database_path);
-  const source = createLocalFeedSourceService(seed.db, project.project_id).register({ kind: "web_query", query: "Review external input" }).source;
+  const source = (await createLocalFeedSourceService(seed.db, project.project_id).register({ kind: "web_query", query: "Review external input" })).source;
   const item = createLocalFeedApplication(seed.db).ingestItem({ source, externalId: "mcp-promotion", title: "MCP promotion", summary: "s", body: "b",
     priority: "high", occurredAt: "2026-09-08T00:00:00.000Z", attention: false }).item;
   seed.close();

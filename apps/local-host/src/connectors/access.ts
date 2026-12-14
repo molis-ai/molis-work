@@ -1,10 +1,11 @@
-import { catalogLabel } from "../integration-declarations.js";
+import { acceptsAccounts, catalogLabel } from "../integration-declarations.js";
 import { randomUUID } from "node:crypto";
 import { setTimeout as pause } from "node:timers/promises";
-import { ActionError, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, defineErrorCodes, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { WebSearchDriverResult } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
-import { PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionDescription, type PluginConnectionMethod, type PluginConnectionRequest, type PluginConnectionResponse } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
-import type { IntegrationSourceBinding, IntegrationSourceReadMethod } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import { ActionError, type ActionAccount, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, defineErrorCodes, requireSynchronous, serviceOutcomeUnknown } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { WebSearchReaderResult } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
+import { isGraphqlRead, CREDENTIAL_HEADERS, HEADER_NAME, HEADER_VALUE_INVALID, TRANSPORT_HEADERS, METHOD_OVERRIDE_HEADERS,
+  PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionDescription, type PluginConnectionMethod, type PluginConnectionRequest, type PluginConnectionResponse } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
+import { connectorRequestServiceFrom, type IntegrationSourceBinding, type IntegrationSourceReadMethod, type PluginConnectionServiceDeclaration, type PluginConnectionCredentialDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { ConnectorPullReceipt } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { type ConnectorCallControl, type ConnectorCheckObservation, type ConnectorConnectionRecord, type ConnectorRequestService, type SourceAccountClient, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { isMaterialProxyConfigurationError } from "@molis-ai/molis-work-contracts/services/materials";
@@ -12,27 +13,28 @@ import type { ObservationOwnerSourceClass } from "@molis-ai/molis-work-contracts
 import { type WebSearchQueryResponse, type WebSearchSettingsView, type WebSearchSourceView } from "@molis-ai/molis-work-contracts/services/web-search";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
 import { type PluginConnectionDispatch, type PluginConnectionTarget, type PluginConnectionsPort, type PluginConnectorPort, type SourceAccountPort, assertSourceAccountMethod, createSourceAccountClient, currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
-import { controlledConnectorFetch, createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
+import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { overviewReaderKind } from "@molis-ai/molis-work-service-search";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { agentMcpEndpoint } from "../agent-connector-ports.js";
 import { onHomePermissionRevoked } from "../permission-host.js";
-import { accountDriver } from "../builtin-drivers.js";
+import { type AccountIdentity, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { hostLog } from "../host-log.js";
-import { type IntegrationRegistry, type RegisteredWebSearch, declaredRequestService, homeIntegrationRegistry } from "../integration-registry.js";
+import { type IntegrationRegistry, type RegisteredWebSearch, declaredRequestService, integrationRegistryFor, syncIntegrationRegistry, homeIntegrationRegistry } from "../integration-registry.js";
 import { liveObservation } from "../observation-live.js";
-import { type PublicHttpsFailure, type PublicHttpsTestServer, type PublicLookup, sendPublicHttps } from "../public-https.js";
-import { readWebSearchDefault, readWebSearchLastUse, writeWebSearchDefault, writeWebSearchLastUse } from "../web-search-store.js";
+import { DOCUMENT_RESPONSE_BYTES, type PublicHttpsFailure, type PublicHttpsTestServer, type PublicLookup, sendPublicHttps } from "../public-https.js";
+import { type WebSearchDefault, readWebSearchDefault, readWebSearchLastUse, writeWebSearchDefault, writeWebSearchLastUse } from "../web-search-store.js";
 import type { ManagedConnectorView } from "./actions.js";
+import { accountText, credentialEcho } from "./account-identity.js";
 import { cliConnectionApi, inspectCliConnection } from "./cli.js";
 import type { ConnectorSetupCheckScope } from "./directory.js";
 import { type StoredMcpConfiguration, closeProjectMcpSessions, inspectMcpConnection } from "./mcp-transport.js";
 import { ApiOAuthError, type OAuthNetwork, apiOAuthConnectionId, apiOAuthContext, connectorAccountControl, oauthRefreshGuard, readApiOAuthAccount, resolveApiOAuthToken } from "./oauth.js";
 import type { ConnectorMcpDirectory } from "./outbound-mcp.js";
-import { CUSTOM_MCP_SERVICE, type ConnectionUse, type ConnectorConnectionStore, REPLACED_OAUTH_NOTE, SEARCH_AUTH_REFUSED, clearRefreshRefused, hasConnectorsStore, inRun, lastConnectorCheck, markRefreshRefused, pluginBindingScope, recordConnectionUse, refreshRefused, rememberConnectorCheck, replacedOAuthShape, shownState, useOfError, useOfStatus, withConnectorConnections, withConnectorObservations, withConnectorProtocols, withConnectorRequest } from "./store.js";
-import { connectionTenantOrigin, credentialHeader, gatewayUrl, serviceTenant } from "./oauth.js";
+import { CUSTOM_MCP_SERVICE, type ConnectionUse, type ConnectorConnectionStore, REPLACED_OAUTH_NOTE, SEARCH_AUTH_REFUSED, clearRefreshRefused, connectorHomeKey, hasConnectorsStore, onConnectorResourcesClose, subscribeConnectorChanges, inRun, lastConnectorCheck, markRefreshRefused, pluginBindingScope, recordConnectionUse, refreshRefused, rememberConnectorCheck, replacedOAuthShape, shownState, useOfError, useOfStatus, withConnectorConnections, withConnectorObservations, withConnectorProtocols, withConnectorRequest } from "./store.js";
+import { connectionTenantOrigin, credentialHeader, gatewayUrl, serviceTenant, tokenParts } from "./oauth.js";
 
 // ---------------------------------------------------------------------------
 // connector-access.ts
@@ -75,6 +77,7 @@ export function connectorReadFailure(result: { message: string; failure?: string
 
 interface ApiConnectionAccess {
   connection: ConnectorConnectionRecord;
+  cliAccount?: { login: string; account_id: string };
   token: string;
   authExtras: Record<string, string> | undefined;
   fetchImpl: typeof fetch | undefined;
@@ -109,9 +112,9 @@ export async function resolveApiConnection(home: string, id: string, control: Co
     if (forceRefresh === "if_available" && (connection.auth_method !== "oauth" || !connection.refresh_ref
       || !createFileSecretStore().get(connection.refresh_ref))) return null;
     if (connection.auth_method === "cli") {
-      const api = cliConnectionApi(home, id, connection.service_id);
-      await inspectCliConnection(home, id);
-      return { connection, ...api, authExtras: undefined };
+      const api = await cliConnectionApi(home, id, connection.service_id);
+      const { verified_account } = await inspectCliConnection(home, id, false, control.signal, control.beforeEffect);
+      return { connection, ...api, authExtras: undefined, cliAccount: verified_account };
     }
     const oauthId = apiOAuthConnectionId(connection.credential_ref ?? undefined);
     if (oauthId) {
@@ -126,56 +129,263 @@ export async function resolveApiConnection(home: string, id: string, control: Co
   });
 }
 
-/** What a preview reads with the connection once its account is checked: the service's first page, if its reader has one. */
-async function previewRead(home: string, service: string, access: ApiConnectionAccess, fetchImpl: typeof fetch, control: ConnectorCallControl,
-  signal: AbortSignal, beforeRead?: () => void | Promise<void>): Promise<{ record_count?: number; items?: unknown[] }> {
-  const driver = accountDriver(service);
-  const provider = runWithMolisWorkHome(home, () => driver?.source?.({ token: access.token, context: access.authExtras, fetch: fetchImpl }));
-  if (!provider) return {};
-  await beforeRead?.(); signal.throwIfAborted();
-  const read = await provider.sync({ cursor: null }, control);
-  if (!read.ok) throw connectorReadFailure(read);
-  return { record_count: read.items.length, items: read.items };
+/** A worker gets a call-bound port. Neither a connection selector nor a key travels over the bridge. */
+type AccountTarget = { kind: "candidate"; token: string; scopes?: string[] } | { kind: "saved"; connection: ConnectorConnectionRecord };
+interface AccountAction {
+  readonly declaration: ActionAccount;
+  /** A confirmed request may be dispatched just once, even if the provider returns 401. */
+  onDelivery?(): void;
+  readonly upload?: Uint8Array;
+  scopeRefused?(): never;
+  readonly material?: (bytes: Buffer) => Promise<unknown>;
+}
+
+type AccountScope = Pick<SourceAccountCall, "readMethods" | "requestService"> &
+  (Pick<SourceAccountCall, "granted"> & { identity?: true; action?: never } | { action: AccountAction; identity?: never });
+
+/** The action has already bound its method, destination and payload to the reviewed proposal. */
+export function actionAccountRequest(home: string, service: PluginConnectionServiceDeclaration, connection: ConnectorConnectionRecord,
+  requestService: ConnectorRequestService, caller: ConnectorCallControl, request: PluginConnectionRequest, action: AccountAction) {
+  return withConnectorRequest(home, connection.connection_id, caller.signal, signal => withAccount(home, service, { kind: "saved", connection },
+    { requestService, action },
+    { ...caller, signal }, call => call.account!.request(request)));
+}
+
+/** Hold the same provider through the caller's last wait before writing a check or an observation. */
+export function accountProviderGuard(registry: IntegrationRegistry, connection: ConnectorConnectionRecord, preview = false) {
+  const { service_id: id, auth_method: method } = connection;
+  const reader = method === "cli" || method === "token" && registry.connectionService(id)?.declaration.account_reader
+    ? registry.accountProvider(id) : undefined;
+  const source = preview && method !== "cli" ? registry.accountSource(id) : undefined;
+  const scope = source && registry.sourceAccount(source.integration_id);
+  return () => {
+    if (reader) {
+      if (method === "cli") reader.current();
+      else requireAccountGrant(reader);
+    }
+    if (scope) requireAccountGrant(scope);
+  };
+}
+
+type ReaderTarget = { kind: "document_import" | "recent_mail"; access: ApiConnectionAccess };
+
+export async function withAccount<T>(home: string, declaration: PluginConnectionServiceDeclaration, target: AccountTarget | ReaderTarget, scope: AccountScope,
+  caller: ConnectorCallControl, read: (control: ConnectorCallControl) => Promise<T>): Promise<T> {
+  const id = declaration.service_id;
+  const reader = "access" in target ? target.kind : undefined;
+  let access = "access" in target ? target.access : undefined;
+  const connection = target.kind === "saved" ? target.connection : access?.connection;
+  const exchange = declaration.card?.credential?.exchange;
+  const service = scope.requestService;
+  const action = scope.action, delivery = action?.declaration.send;
+  const identity = scope.identity;
+  if (!service) throw pluginRequestErrors.service_unknown("服务没有声明账号请求地址");
+  const method = connection?.auth_method ?? "token";
+  const cli = reader === "document_import" && method === "cli" && access?.fetchImpl;
+  let refreshed = false;
+  const scheme = method === "token" || method === "oauth" ? service.credential[method] : undefined;
+  if (!cli && !scheme) throw pluginRequestErrors.connection_unavailable("服务不支持这个账号的凭据");
+  const pinned = target.kind === "candidate" ? connectionTenantOrigin(id, { token: target.token }, home)
+    : withConnectorConnections(home, store => store.targetOrigin(connection!.connection_id), "required");
+  const current = () => { lifetime.assertActive(); caller.current(); if ("granted" in scope) requireAccountGrant(scope); };
+  const lifetime = createExecutionLifetime({ signal: caller.signal, watch: { check: current, subscribe: changed => onHomePermissionRevoked(home, changed) } });
+  const control = { signal: lifetime.signal, current, beforeEffect: async () => { current(); await caller.beforeEffect(); current(); } };
+  const port: SourceAccountPort = {
+    describe: () => ({ bound: true, ...(pinned ? { origin: pinned } : {}),
+      ...(reader === "recent_mail" ? { display_name: connection?.account_label ?? "" } : {}) }),
+    async request(dispatch) {
+      const origin = reachable(service, dispatch.url, "检查账号");
+      if ((service.tenant || pinned) && pinned !== origin) throw pluginRequestErrors.origin_refused("请求地址与账号的站点不符");
+      refuseCredentialHeaders(service, dispatch);
+      const read = connection && !delivery && !action?.declaration.post;
+      const checkRead = read ? checkAccountRead(home, { service_id: id, readMethods: scope.readMethods }, connection, dispatch) : undefined;
+      if (cli) {
+        const response = await cli(dispatch.url, { method: dispatch.method, signal: dispatch.signal });
+        const body = await response.text();
+        if (Buffer.byteLength(body) > DOCUMENT_RESPONSE_BYTES) throw pluginRequestErrors.too_large("文档超过 2 MB 导入上限，请拆分后导入。");
+        return { status: response.status, body, headers: {}, authenticated: true };
+      }
+      const sendWith = async ({ token, authExtras }: { token: string; authExtras?: Record<string, string> }) => {
+        current();
+        const url = service.tenant?.gateway && method === "oauth" ? gatewayUrl(service.tenant, id, dispatch.url, origin, authExtras) : dispatch.url;
+        if (!url) throw pluginRequestErrors.origin_refused("请求地址与账号的站点不符");
+        const parts = method === "token" ? tokenParts(id, token, home) : { token };
+        let exchanged: string | undefined;
+        if (method === "token" && exchange) {
+          const result = await exchangeCredential(home, connection?.connection_id, dispatch, exchange, parts.username!, parts.token, reader);
+          if ("status" in result) {
+            if (delivery) throw pluginRequestErrors.connection_unavailable("Application credential exchange failed");
+            return result;
+          }
+          if (identity && !exchange.as_query) return { status: 200, body: JSON.stringify({ login: parts.username }), headers: {}, authenticated: true };
+          exchanged = result.token;
+          current();
+        }
+        const headers = exchanged && exchange?.as_query
+          ? queryCredential(url, exchange.as_query, exchanged)
+          : credentialHeader(scheme!, exchanged ? { token: exchanged } : parts);
+        if (parts.header) {
+          const { header, query, value } = parts.header;
+          if (Object.hasOwn(dispatch.headers, header) || url.searchParams.has(query)) throw new ActionError("plugin.connections_request_invalid", "凭据只来自人绑定的账号");
+          headers[header] = value;
+          url.searchParams.set(query, value);
+        }
+        const secrets = exchanged ? [parts.token, exchanged] : [parts.token];
+        const signal = reader === "recent_mail" ? AbortSignal.any([dispatch.signal, AbortSignal.timeout(20_000)]) : dispatch.signal;
+        // Only GET/HEAD actions may follow. Identity checks and declared POSTs stay at their exact destination.
+        const redirect = action && read ? followWithin(service, pinned, url, "Service action", checkRead) : undefined;
+        action?.onDelivery?.();
+        const reply = await sendOnce({ ...dispatch, url, signal }, headers, redirect, {}, secrets, reader, action);
+        if (identity && exchange?.as_query && reply.status === 200) {
+          let result;
+          try { result = JSON.parse(reply.body); } catch { return { ...reply, status: 502, body: "" }; }
+          if (!result || typeof result !== "object" || Array.isArray(result)) return { ...reply, status: 502, body: "" };
+          return { ...reply, body: JSON.stringify({ ...result, login: parts.username }) };
+        }
+        if (target.kind === "candidate" && declaration.additional_scopes && reply.status >= 200 && reply.status < 300) {
+          const listed = reply.headers["x-oauth-scopes"]?.split(/[,\s]+/u);
+          if (listed) target.scopes = declaration.additional_scopes.filter(scope => listed.includes(scope));
+        }
+        return reply;
+      };
+      if (target.kind === "candidate") return sendWith(target);
+      const connectionId = connection!.connection_id;
+      const first = await sendWith(access ?? await resolveApiConnection(home, connectionId, control, id));
+      // A document restarts the entire read on a structured refusal. Mail retries one request in the whole call.
+      if (action?.onDelivery || first.status !== 401 || service.refresh !== "host" || method !== "oauth" || reader === "document_import" || refreshed) return first;
+      refreshed = reader === "recent_mail";
+      const next = await resolveApiConnection(home, connectionId, control, id, "if_available");
+      if (!next) return first;
+      if (reader) access = next;
+      return sendWith(next);
+    },
+  };
+  try {
+    await lifetime.wait(control.beforeEffect());
+    const account = createDeclaredSourceAccountClient(port, control, delivery ? [delivery.method] : action?.declaration.post ? ["POST"] : scope.readMethods ?? ["GET", "HEAD"], Boolean(service.tenant));
+    try { return await lifetime.wait(read({ ...control, account })); }
+    finally { await control.beforeEffect(); }
+  } finally { lifetime.dispose(); }
+}
+
+function queryCredential(url: URL, field: string, token: string): Record<string, string> {
+  if (url.searchParams.has(field)) throw pluginRequestErrors.origin_refused("The Host supplies the account credential");
+  url.searchParams.set(field, token);
+  return {};
+}
+
+// Only saved connections can reuse a tenant token. The credential and its exchange reply stay in this process.
+const tenantTokens = new Map<string, { home: string; url: string; token: string; until: number; drop(): void }>();
+onConnectorResourcesClose(async home => {
+  for (const entry of tenantTokens.values()) if (entry.home === home) entry.drop();
+});
+
+function holdTenantToken(home: string, id: string, key: string, url: string, token: string, until: number) {
+  tenantTokens.get(key)?.drop();
+  const drop = () => {
+    clearTimeout(timer);
+    unsubscribe();
+    revoke();
+    tenantTokens.delete(key);
+  };
+  const timer = setTimeout(drop, until - Date.now()).unref();
+  const unsubscribe = subscribeConnectorChanges(home, changed => { if (changed === id) drop(); });
+  const revoke = onHomePermissionRevoked(home, drop);
+  tenantTokens.set(key, { home, url, token, until, drop });
+}
+
+/** An application credential proves the application id. Neither the exchange reply nor its temporary key belongs to the reader. */
+async function exchangeCredential(home: string, connectionId: string | undefined, dispatch: PluginConnectionDispatch, exchange: NonNullable<PluginConnectionCredentialDeclaration["exchange"]>,
+  username: string, secret: string, reader?: ReaderTarget["kind"]): Promise<PluginConnectionResponse | { token: string }> {
+  const url = new URL(exchange.url);
+  if (url.origin !== dispatch.url.origin) throw pluginRequestErrors.origin_refused("换取凭据的地址与账号不符");
+  const name = connectorHomeKey(home);
+  const key = connectionId && JSON.stringify([name, connectionId]);
+  const stored = key ? tenantTokens.get(key) : undefined;
+  const start = Date.now();
+  if (stored && stored.url === exchange.url && stored.until > start) return { token: stored.token };
+  const fields = { [exchange.username]: username, [exchange.secret]: secret };
+  if (exchange.as_query) url.search = new URLSearchParams(fields).toString();
+  const response = await sendOnce({ ...dispatch, url, headers: exchange.as_query ? {} : { "content-type": "application/json" },
+    method: exchange.as_query ? "GET" : "POST", body: exchange.as_query ? undefined : JSON.stringify(fields) }, {}, undefined, {}, [], reader);
+  const answer = (status: number, body = "") => ({ status, body, headers: {}, authenticated: true });
+  if (response.status !== 200) return answer(response.status);
+  let result;
+  try { result = JSON.parse(response.body); } catch { return answer(502); }
+  const token = result?.[exchange.result];
+  if (reader === "document_import" && (typeof token !== "string" || !token || typeof result.code === "number" && result.code !== 0)) {
+    // Only the service's numeric refusal may reach the worker. Keep the exchange body and token here.
+    throw pluginRequestErrors.connection_unavailable("Application credential exchange failed", {
+      exchange_refused: true, ...typeof result?.code === "number" ? { provider_code: result.code } : {},
+    });
+  }
+  if (typeof token !== "string" || !token) return answer(401);
+  dispatch.current();
+  const seconds = result[exchange.expires_in];
+  // Leave a minute for clock skew and transit. No reported lifetime means no reuse.
+  if (key && connectionId && Number.isFinite(seconds) && seconds > 60) {
+    holdTenantToken(name, connectionId, key, exchange.url, token, start + (seconds - 60) * 1000);
+  }
+  return { token };
+}
+
+export async function readPluginIdentity(home: string, service: string, target: AccountTarget, control: ConnectorCallControl): Promise<AccountIdentity | null> {
+  const registry = await homeIntegrationRegistry(home);
+  const declaration = registry.connectionService(service)?.declaration;
+  if (!declaration?.account_reader) return null;
+  const scope = registry.accountProvider(service);
+  const reader = scope.current().accounts?.[service];
+  if (!reader) throw pluginErrors.integration_unavailable("Account reader is unavailable");
+  const { origin, read_methods } = declaration.account_reader;
+  const requestService = connectorRequestServiceFrom(origin ? { origins: [origin], request_credential: declaration.request_credential } : declaration);
+  const result: AccountIdentity = await withAccount(home, declaration, target, { identity: true, granted: scope.granted, readMethods: read_methods, requestService },
+    control, async call => {
+      try { return await reader.identity(call); }
+      catch { return { ok: false as const, failure: "network", message: "无法读取账号" }; }
+    });
+  if (result?.ok !== true) return { ok: false, failure: result?.failure ?? "provider", message: "无法读取账号",
+    http_status: result?.http_status, retryAfterAt: result?.retryAfterAt };
+  const { login, account_id, scopes } = result;
+  if (!accountText(login) || account_id !== undefined && !accountText(account_id) || "label" in result && !accountText(result.label)
+    || scopes !== undefined && (!Array.isArray(scopes) || scopes.some(value => typeof value !== "string")))
+    throw connectorReadErrors.unreachable("账号身份无效");
+  return { ok: true, login, account_id, scopes };
+}
+
+async function previewRead(home: string, connection: ConnectorConnectionRecord, control: ConnectorCallControl): Promise<{ record_count?: number; items?: unknown[] }> {
+  const registry = await homeIntegrationRegistry(home);
+  const service = connection.service_id, source = registry.accountSource(service);
+  if (!source) return {};
+  const scope = registry.sourceAccount(source.integration_id)!;
+  const bound = await registry.bind(source.integration_id, "source", bindingOf(connection, "preview", undefined));
+  const read = await withAccount(home, registry.connectionService(service)!.declaration, { kind: "saved", connection }, scope,
+    control, call => bound.connector_driver.poll({ cursor: null }, call));
+  assertProviderEvents(read);
+  if (!read.ok) throw connectorReadFailure({ ...read, message: "无法读取账号的记录", retryAfterAt: read.retry_after_at });
+  return { record_count: read.events.length, items: read.events.map(event => event.payload) };
 }
 
 /** `oauthFetch` is for tests only: how an OAuth connection's identity request is sent, `sendPublicHttps` otherwise. */
 export async function inspectApiConnection(home: string, id: string, preview = false, signal?: AbortSignal, beforeRead?: () => void | Promise<void>,
   oauthFetch?: typeof fetch, assertCurrent?: () => void) {
   return withConnectorRequest(home, id, signal, async signal => {
-  const control = connectorAccountControl(home, id, { signal, beforeEffect: beforeRead, current: assertCurrent });
-  let access = await resolveApiConnection(home, id, control);
-  const fetchImpl: typeof fetch = controlledConnectorFetch((input, init) => (access.fetchImpl ?? globalThis.fetch)(input, init), control);
-  const service = access.connection.service_id;
-  // An OAuth connection of the generic flow is read by its declaration, the way its authorization read it (W5-11 §2.2).
-  if (apiOAuthConnectionId(access.connection.credential_ref ?? undefined)) {
-    const account = await readApiOAuthAccount(home, id, control, async refresh => {
-      if (refresh) access = await resolveApiConnection(home, id, control, service, true);
-      return access.token;
-    }, { fetchImpl: oauthFetch });
-    const verified = { ok: true, account: account.label, verified_account: { login: account.label, account_id: account.account_id }, checked_at: new Date().toISOString() };
-    if (!preview) return verified;
-    return { ...verified, ...await previewRead(home, service, access, fetchImpl, control, signal, beforeRead) };
-  }
-  const driver = accountDriver(service), identity = driver?.check === "identity" ? driver.identity : undefined;
-  if (identity) {
-    let result = await identity({ token: access.token, context: access.authExtras, fetch: fetchImpl });
-    await control.beforeEffect(); control.current();
-    if (!result.ok && result.http_status === 401 && access.connection.auth_method === "oauth") {
-      access = await resolveApiConnection(home, id, control, service, true);
-      result = await identity({ token: access.token, context: access.authExtras, fetch: fetchImpl });
-      await control.beforeEffect(); control.current();
+    const control = connectorAccountControl(home, id, { signal, beforeEffect: beforeRead, current: assertCurrent });
+    const connection = withConnectorConnections(home, store => store.require(id), "required");
+    const service = connection.service_id;
+    let verified_account: { login: string; account_id?: string };
+    if (apiOAuthConnectionId(connection.credential_ref ?? undefined)) {
+      const account = await readApiOAuthAccount(home, id, control, async refresh =>
+        (await resolveApiConnection(home, id, control, service, refresh)).token, { fetchImpl: oauthFetch });
+      verified_account = { login: account.label, account_id: account.account_id };
+    } else {
+      const result = await readPluginIdentity(home, service, { kind: "saved", connection }, control);
+      if (!result) throw connectorErrors["connector.connection.invalid"]("请在使用此连接的功能里运行一次，验证目标服务");
+      if (!result.ok) throw connectorReadFailure(result);
+      verified_account = { login: result.login, ...(result.account_id ? { account_id: result.account_id } : {}) };
     }
-    if (!result.ok) throw connectorReadFailure(result);
-    const verified = { ok: true, account: result.login, verified_account: { login: result.login, ...(result.account_id ? { account_id: result.account_id } : {}) }, checked_at: new Date().toISOString() };
-    if (!preview) return verified;
-    return { ...verified, ...await previewRead(home, service, access, fetchImpl, control, signal, beforeRead) };
-  }
-  const provider = runWithMolisWorkHome(home, () => driver?.source?.({ token: access.token, fetch: fetchImpl }));
-  if (!provider) throw connectorErrors["connector.connection.invalid"]("请在使用此连接的功能里运行一次，验证目标服务");
-  const health = await provider.health(control);
-  if (!health.ok) throw connectorReadFailure(health);
-  if (!preview) return { ...health, checked_at: new Date().toISOString() };
-  return { ...health, ...await previewRead(home, service, access, fetchImpl, control, signal, beforeRead), checked_at: new Date().toISOString() };
+    const records = preview ? await previewRead(home, connection, control) : {};
+    control.current();
+    return { ok: true, account: verified_account.login, verified_account, checked_at: new Date().toISOString(), ...records };
   });
 }
 
@@ -194,20 +404,20 @@ export async function inspectApiConnection(home: string, id: string, preview = f
 export interface CandidateTarget { connectionId: string; expectedRevision: string }
 
 /** What a passed check read, kept with the connection once it is saved (the first check of that version, §13.2). */
-export interface CandidateCheck { checked_at: string; account?: { login: string; account_id?: string } }
+export interface CandidateCheck { checked_at: string; scopes?: string[]; account?: { login: string; account_id?: string } }
 
 /**
  * Where a replacement key may go (S-connector-candidate-key): a tenant's service is pinned to the site its connection was made for (BL-595), and a candidate
  * naming another site is refused here, before any request carries it. Read before the check sends anything.
  */
 function assertCandidateDestination(home: string, serviceId: string, token: string, target: CandidateTarget | undefined): void {
-  if (!target || !serviceTenant(serviceId)) return;
+  if (!target || !serviceTenant(serviceId, home)) return;
   const pinned = withConnectorConnections(home, store => {
     const row = store.require(target.connectionId, serviceId);
     if (row.updated_at !== target.expectedRevision) throw connectorErrors["connector.connection.invalid"]("原连接已变化，请刷新后再换密钥");
     return store.targetOrigin(row.connection_id);
   });
-  const named = connectionTenantOrigin(serviceId, { token });
+  const named = connectionTenantOrigin(serviceId, { token }, home);
   if (!named) throw connectorErrors["connector.connection.invalid"]("无法确认账号所属的站点，请在「服务连接」里重新连接");
   if (pinned && pinned !== named) throw connectorErrors["connector.connection.service_mismatch"](`这条连接是 ${pinned} 的；要连 ${named}，请新增连接`);
 }
@@ -220,8 +430,6 @@ function assertCandidateDestination(home: string, serviceId: string, token: stri
 export async function checkCandidateKey(home: string, input: { serviceId: string; token: string; target?: CandidateTarget },
   caller: { signal?: AbortSignal } = {}): Promise<CandidateCheck | null> {
   const { serviceId, token, target } = input;
-  const driver = accountDriver(serviceId);
-  if (!driver) return null;
   assertCandidateDestination(home, serviceId, token, target);
   const signal = caller.signal ?? new AbortController().signal;
   // A replacement stops when its connection changes (removed, renamed, another key put in) while the service is asked.
@@ -232,20 +440,12 @@ export async function checkCandidateKey(home: string, input: { serviceId: string
     }
   };
   const control: ConnectorCallControl = { signal, current, beforeEffect: async () => current() };
-  const fetchImpl: typeof fetch = controlledConnectorFetch((request, init) => globalThis.fetch(request, init), control);
-  const checked_at = () => new Date().toISOString();
-  if (driver.check === "identity" && driver.identity) {
-    const result = await driver.identity({ token, fetch: fetchImpl });
-    current();
-    if (!result.ok) throw connectorReadFailure(result);
-    return { checked_at: checked_at(), account: { login: result.login, ...(result.account_id ? { account_id: result.account_id } : {}) } };
-  }
-  const provider = runWithMolisWorkHome(home, () => driver.source?.({ token, fetch: fetchImpl }));
-  if (!provider) throw connectorErrors["connector.connection.invalid"]("这个服务的密钥要在使用它的地方检查");
-  const health = await provider.health(control);
+  const candidate: AccountTarget = { kind: "candidate", token };
+  const result = await readPluginIdentity(home, serviceId, candidate, control);
   current();
-  if (!health.ok) throw connectorReadFailure(health);
-  return { checked_at: checked_at(), ...(health.account ? { account: health.account } : {}) };
+  if (!result) return null;
+  if (!result.ok) throw connectorReadFailure(result);
+  return { checked_at: new Date().toISOString(), ...(candidate.scopes ? { scopes: candidate.scopes } : {}), account: { login: result.login, ...(result.account_id ? { account_id: result.account_id } : {}) } };
 }
 
 /**
@@ -253,7 +453,9 @@ export async function checkCandidateKey(home: string, input: { serviceId: string
  * nothing awaited in between, so the version read is the one the check passed for.
  */
 export function rememberCandidateCheck(home: string, connectionId: string, check: CandidateCheck) {
-  const revision = withConnectorConnections(home, store => store.get(connectionId), true)?.updated_at;
+  const saved = withConnectorConnections(home, store => store.get(connectionId), true);
+  if (saved?.auth_method === "token" && check.scopes) withConnectorProtocols(home, store => store.save({ connectionId, protocol: "token", serviceId: saved.service_id, grantedScopes: check.scopes }));
+  const revision = saved?.updated_at;
   if (!revision || !rememberConnectorCheck(home, connectionId, { at: check.checked_at, revision, outcome: "connected", authorization: "verified",
     ...(check.account ? { account: check.account } : {}) })) return undefined;
   return { available: true as const, result: { connection_id: connectionId, ok: true, ...check } };
@@ -274,15 +476,18 @@ export async function checkConnectorConnection(home: string, id: string, remembe
   // when it fails for another reason; it answers that the account needs logging in again.
   if (row.auth_method === "oauth" && refreshRefused(home, row)) throw new ApiOAuthError("这个账号的登录已失效，请重新登录", row.service_id, true);
   const signal = control.signal;
+  const provider = row.auth_method === "token" || row.auth_method === "cli" ? accountProviderGuard(await homeIntegrationRegistry(home), row) : undefined;
+  const current = () => { requireSynchronous(control.assertCurrent?.()); signal?.throwIfAborted(); provider?.(); };
+  current();
   let result: Awaited<ReturnType<typeof inspectMcpConnection | typeof inspectCliConnection | typeof inspectApiConnection>>;
   try {
     result = row.auth_method === "mcp"
       ? await inspectMcpConnection(home, id, { signal, beforeDispatch: control.beforeEffect, assertCurrent: control.assertCurrent })
       : row.auth_method === "cli"
         ? await inspectCliConnection(home, id, false, signal, control.beforeEffect)
-        : await inspectApiConnection(home, id, false, signal, control.beforeEffect, undefined, control.assertCurrent);
+        : await inspectApiConnection(home, id, false, signal, control.beforeEffect, undefined, current);
   } catch (error) {
-    await control.beforeEffect?.(); requireSynchronous(control.assertCurrent?.()); control.signal?.throwIfAborted();
+    await control.beforeEffect?.(); current();
     // A refused refresh stays as it is whatever else went wrong: `rememberConnectorCheck` writes nothing over it (S-70).
     const retry_at = error instanceof ActionError && error.code === "connector.check.rate_limited" && typeof error.details?.retry_at === "string" ? error.details.retry_at : undefined;
     rememberConnectorCheck(home, id, { at: new Date().toISOString(), revision: row.updated_at, outcome: "failed",
@@ -290,7 +495,7 @@ export async function checkConnectorConnection(home: string, id: string, remembe
       ...(error instanceof ActionError ? { code: error.code } : {}), ...(retry_at ? { retry_at } : {}) });
     throw error;
   }
-  await control.beforeEffect?.(); requireSynchronous(control.assertCurrent?.()); control.signal?.throwIfAborted();
+  await control.beforeEffect?.(); current();
   // A request elsewhere may have had its refresh refused while this check ran. `rememberConnectorCheck` below would already keep the mark;
   // asking again here is only so the person is told to log in again rather than seeing "检查期间连接已变化".
   if (row.auth_method === "oauth" && refreshRefused(home, row)) throw new ApiOAuthError("这个账号的登录已失效，请重新登录", row.service_id, true);
@@ -298,7 +503,7 @@ export async function checkConnectorConnection(home: string, id: string, remembe
   const protocol = row.auth_method === "mcp" ? withConnectorProtocols(home, store => store.get<StoredMcpConfiguration>(id), true) : null;
   if (!rememberConnectorCheck(home, id, { at: checked_at, revision: row.updated_at, outcome: "connected",
     authorization: row.auth_method === "none" || protocol?.mode === "none" ? "not-required" : "verified",
-    ...("verified_account" in result ? { account: result.verified_account } : "account" in result && typeof result.account === "object" ? { account: result.account } : {}) })) throw connectorErrors["connector.connection.invalid"]("检查期间连接已变化，请重新检查");
+    ...("verified_account" in result ? { account: result.verified_account } : {}) })) throw connectorErrors["connector.connection.invalid"]("检查期间连接已变化，请重新检查");
   if ("tools" in result) remember(id, result.tools, result.resources);
   return { connection_id: id, checked_at, ...result };
 }
@@ -369,7 +574,7 @@ export interface PluginConnectionsPortOptions {
 /**
  * Requests reach only the slot's service origins, exactly; a tenant's service only the origin its bound connection was pinned to when it was
  * made (BL-595), never unbound. An unbound slot sends nothing but what the plugin wrote; a bound slot whose account is gone, disabled,
- * disconnected, of another service, made for another package's installation (T-134), pinned to another origin (or, for a tenant's service, to none), or of a kind whose secret the Host
+ * disconnected, of another service, awaiting confirmation, pinned to another origin (or, for a tenant's service, to none), or of a kind whose secret the Host
  * cannot send, is refused rather than sent without it. The person's credential is added here and nowhere else, written as the registry
  * says for the kind of connection. A redirect is followed only where the request itself may go (`followWithin`), every hop checked again,
  * and the credential stays behind once a hop leaves the origin; one to anywhere else comes back as it is, unfollowed.
@@ -384,11 +589,12 @@ export function createPluginConnectionsPort(home: string, options: PluginConnect
       const service = options.resolveService ? options.resolveService(target.service_id) : declaredRequestService(target.service_id, home);
       if (!service) throw pluginRequestErrors.service_unknown(`平台没有登记服务 ${target.service_id} 的请求来源`);
       const what = `连接槽 ${target.slot_id}`, origin = reachable(service, dispatch.url, what);
-      return sendThrough(home, target.service_id, service, boundConnection(home, target, service, origin), dispatch, what, options);
+      const connection = boundConnection(home, target, service, origin);
+      return sendThrough(home, { service_id: target.service_id }, service, connection, dispatch, what, options);
     },
     describe(target) {
       if (target.service_kind === "source") return homeIntegrationRegistry(home).then(registry =>
-        registry.hasSource(target.service_id) ? describeBinding(home, target, options, registry) : { bound: false });
+        registry.hasSource(target.service_id) ? describeBinding(home, target, options) : { bound: false });
       return describeBinding(home, target, options);
     },
     release(target) {
@@ -407,8 +613,7 @@ export interface SourceAccountCall {
   readonly origins?: readonly string[];
   /** Manifest-declared read-only HTTP methods allowed on this source (`GET` | `HEAD` | `POST`; defaults to `["GET", "HEAD"]`). */
   readonly readMethods?: readonly IntegrationSourceReadMethod[];
-  /** The installation the call runs as; a connection pinned to another is refused (T-134). */
-  readonly install_id: string | undefined;
+  readonly install_id: string;
   granted(permission: string): boolean;
 }
 
@@ -422,7 +627,7 @@ function requireAccountGrant(scope: Pick<SourceAccountCall, "granted">): void {
  * began; nothing is looked up by slot and nothing is bound. The service's allowed origins, tenant domain, credential format and refresh
  * policy come exclusively from the declaring integration's Manifest (C-04). Everything else is a slot's rule: only declared origins,
  * only public addresses, redirects followed only where the request itself may go, and a connection that is gone, disabled, disconnected,
- * of another service or pinned to another installation refused rather than sent without its credential. The integration's installation
+ * of another service or awaiting confirmation is refused. The integration's installation
  * must hold `connections:use`, asked on every use.
  */
 export function sourceAccountRequests(home: string, call: SourceAccountCall, options: PluginConnectionsPortOptions = {}): SourceAccountPort {
@@ -432,7 +637,6 @@ export function sourceAccountRequests(home: string, call: SourceAccountCall, opt
       ?? (call.origins?.length ? { origins: [...call.origins], credential: { token: "bearer" }, refresh: "none" } : undefined);
   const allowedMethods = call.readMethods?.length ? new Set<string>(call.readMethods) : null;
   const granted = () => requireAccountGrant(call);
-  const install_id = call.install_id ?? "";
   return {
     async request(dispatch) {
       granted();
@@ -445,7 +649,7 @@ export function sourceAccountRequests(home: string, call: SourceAccountCall, opt
       const what = "来源的账号", origin = reachable(service, dispatch.url, what);
       // A Home that has never saved an account has no connection to name; reading must not create its registry.
       if (!hasConnectorsStore(home)) throw pluginRequestErrors.connection_unavailable("来源的账号已不可用，请在来源上重新选择");
-      const connection = withConnectorConnections(home, store => usableConnection(home, store, call.connection_id, call.service_id, service, origin, install_id));
+      const connection = withConnectorConnections(home, store => usableConnection(home, store, call.connection_id, call.service_id, service, origin));
       // The integration stopping (its instance let go, its permission turned off) is the call losing its authority, asked again at every
       // check the request makes after this, so a refresh still out when it stops keeps nothing of the answer (RAC-2463).
       const checked: PluginConnectionDispatch = { ...dispatch, current: () => { dispatch.current(); granted(); },
@@ -453,7 +657,7 @@ export function sourceAccountRequests(home: string, call: SourceAccountCall, opt
       const lifetime = createExecutionLifetime({ signal: checked.signal,
         watch: { check: granted, subscribe: changed => onHomePermissionRevoked(home, changed) } });
       try {
-        const response = await lifetime.wait(sendThrough(home, call.service_id, service, connection, { ...checked, signal: lifetime.signal }, what, options));
+        const response = await lifetime.wait(sendThrough(home, call, service, connection, { ...checked, signal: lifetime.signal }, what, options));
         lifetime.assertActive();
         checked.current();
         return response;
@@ -464,7 +668,7 @@ export function sourceAccountRequests(home: string, call: SourceAccountCall, opt
       if (!hasConnectorsStore(home)) return { bound: true, state: "disconnected" };
       return withConnectorConnections(home, store => {
         const connection = store.get(call.connection_id);
-        if (!connection || pinnedToAnother(store, connection.connection_id, install_id)) return { bound: true, state: "disconnected" as const };
+        if (!connection || store.addressChange(connection)) return { bound: true, state: "disconnected" as const };
         const matchesService = connection.service_id === call.service_id;
         const state = matchesService ? shownState(home, connection, store.state(connection), lastConnectorCheck(store, connection.connection_id)) : "disconnected";
         const origin = matchesService && service?.tenant ? store.targetOrigin(connection.connection_id) : null;
@@ -504,42 +708,90 @@ function reachable(service: ConnectorRequestService, url: URL, what: string): st
   return origin;
 }
 
+export function matchesDeliveryPath(template: string, url: URL): boolean {
+  const segments = (path: string) => {
+    try { return decodeURIComponent(path).replace(/\/$/u, "").split("/"); }
+    catch { throw new ActionError("plugin.connections_read_only", "Invalid request path", { text_key: "common.service.forbidden" }); }
+  };
+  const parts = segments(url.pathname);
+  // C-08: a different query cannot turn a delivery endpoint into a read.
+  const expected = segments(template.split("?", 1)[0]!);
+  return parts.length === expected.length && expected.every((segment, i) => segment.startsWith("{") || segment === parts[i]);
+}
+
+type AccountReader = Pick<SourceAccountCall, "service_id" | "readMethods">;
+
+/** Identity and feed readers can share a GraphQL endpoint with actions. A slot has no reader grant. */
+function readerQuery(reader: AccountReader, dispatch: PluginConnectionDispatch) {
+  if (dispatch.method !== "POST" || !reader.readMethods?.includes("POST") || !dispatch.body) return false;
+  let query: unknown;
+  try { query = JSON.parse(dispatch.body)?.query; } catch { return false; }
+  return isGraphqlRead(query) && dispatch.body === JSON.stringify({ query });
+}
+
+/** Slots cannot use an upgraded grant or a pasted token of unknown scope to write. */
+function checkAccountRead(home: string, reader: AccountReader, connection: Pick<ConnectorConnectionRecord, "connection_id" | "auth_method">,
+  dispatch: PluginConnectionDispatch) {
+  const service = integrationRegistryFor(home).connectionService(reader.service_id);
+  if (!service) return;
+  const write = dispatch.method !== "GET" && dispatch.method !== "HEAD";
+  const additional = service.declaration.additional_scopes;
+  const tokenWrite = write && !reader.readMethods && connection.auth_method === "token";
+  if (!additional?.length && !write) return;
+  const granted = withConnectorProtocols(home, store => store.get(connection.connection_id)?.grantedScopes, true);
+  const restricted = granted === undefined ? tokenWrite : granted.some(scope => additional?.includes(scope));
+  if (!restricted && (!write || readerQuery(reader, dispatch))) return;
+  const check = (url: URL) => {
+    const delivery = service.sendRequests.some(({ method, path }) => method === dispatch.method && matchesDeliveryPath(path, url));
+    if (restricted && write || delivery) {
+      throw new ActionError("plugin.connections_read_only", "Use a confirmed action to write with this account", { text_key: "common.service.forbidden" });
+    }
+  };
+  check(dispatch.url);
+  return check;
+}
+
 /**
  * Where a redirect of a request sent to `sentTo` may lead (a refusal here means the redirect comes back as it is, unfollowed): for a tenant's service, or an account pinned to its site, nowhere but that same
  * origin (a gateway's included), so a redirect never widens the pin; otherwise any origin the service may reach.
  */
-function followWithin(service: ConnectorRequestService, pinned: string | null, sentTo: URL, what: string): (next: URL) => void {
+function followWithin(service: ConnectorRequestService, pinned: string | null, sentTo: URL, what: string, checkRead?: (url: URL) => void): (next: URL) => void {
   return next => {
+    checkRead?.(next);
     if (service.tenant || pinned !== null) {
       if (next.origin !== sentTo.origin) throw pluginRequestErrors.origin_refused(`${what}只能请求 ${sentTo.origin}`);
     } else reachable(service, next, what);
   };
 }
 
-/** Sends with the connection's credential (refreshed once on a 401 the Host can refresh), or as the plugin wrote it when there is none. */
-async function sendThrough(home: string, service_id: string, service: ConnectorRequestService, connection: UsableConnection | null,
-  dispatch: PluginConnectionDispatch, what: string, options: PluginConnectionsPortOptions): Promise<PluginConnectionResponse> {
+function refuseCredentialHeaders(service: ConnectorRequestService, dispatch: PluginConnectionDispatch) {
   // Refuse plugin-supplied headers matching any custom `{ header }` credential scheme declared on this service, even on unbound
   // slots or alongside OAuth (C-02, S-57, S-69, S-95).
-  const declaredCredentialHeaders = new Set<string>();
+  // A caller cannot change the method the Host approved for this credential.
+  const reserved = new Set(METHOD_OVERRIDE_HEADERS);
   for (const scheme of Object.values(service.credential)) {
     if (scheme && typeof scheme === "object" && "header" in scheme) {
-      declaredCredentialHeaders.add(scheme.header.toLowerCase());
+      reserved.add(scheme.header.toLowerCase());
     }
   }
-  if (declaredCredentialHeaders.size > 0) {
-    for (const name of Object.keys(dispatch.headers)) {
-      if (declaredCredentialHeaders.has(name.toLowerCase())) {
-        throw new ActionError("plugin.connections_request_invalid", `请求头 ${name} 由宿主决定：凭据只来自人绑定的账号`);
-      }
-    }
+  for (const name of Object.keys(dispatch.headers)) {
+    if (reserved.has(name.toLowerCase())) throw new ActionError("plugin.connections_request_invalid", `请求头 ${name} 由宿主决定`);
   }
+}
+
+/** Sends with the connection's credential (refreshed once on a 401 the Host can refresh), or as the plugin wrote it when there is none. */
+async function sendThrough(home: string, reader: AccountReader, service: ConnectorRequestService, connection: UsableConnection | null,
+  dispatch: PluginConnectionDispatch, what: string, options: PluginConnectionsPortOptions): Promise<PluginConnectionResponse> {
+  refuseCredentialHeaders(service, dispatch);
+  const { service_id } = reader;
   const origin = dispatch.url.origin, tenant = service.tenant;
   if (connection === null) {
     if (tenant) throw pluginRequestErrors.origin_refused(`${what}要先由人选好账号，才知道请求哪个站点`);
-    return send(dispatch, undefined, followWithin(service, null, dispatch.url, what), options);
+    return send(dispatch, undefined, followWithin(service, null, dispatch.url, what), options, []);
   }
   const { connection_id, auth_method, revision, pinned } = connection, scheme = service.credential[auth_method]!;
+  const checkRead = checkAccountRead(home, reader, connection, dispatch);
+  const exchange = auth_method === "token" && integrationRegistryFor(home).connectionService(service_id)?.declaration.card?.credential?.exchange;
   return withConnectorRequest(home, connection_id, dispatch.signal, async signal => {
     // The token, refreshed or not, stays here: a refusal names no credential, and the refreshed token is not in the answer.
     const current = () => { signal.throwIfAborted(); dispatch.current(); };
@@ -556,10 +808,21 @@ async function sendThrough(home: string, service_id: string, service: ConnectorR
     // An OAuth connection to a gateway service goes to the gateway of the site it was authorized for; the credential as its scheme writes it.
     const sendWith = async ({ token, authExtras }: { token: string; authExtras?: Record<string, string> }) => {
       const url = tenant?.gateway && auth_method === "oauth" ? gatewayUrl(tenant, service_id, dispatch.url, origin, authExtras) : dispatch.url;
-      let header: Record<string, string>;
-      try { if (!url) throw new Error("no gateway"); header = credentialHeader(scheme, service_id, auth_method, token); }
-      catch { throw pluginRequestErrors.connection_unavailable("所绑定的账号缺少发请求要用的信息，请在设置里重新连接"); }
-      return send({ ...dispatch, ...control, url }, header, followWithin(service, pinned, url, what), options);
+      if (exchange) {
+        const parts = tokenParts(service_id, token, home);
+        const result = await exchangeCredential(home, connection_id, { ...dispatch, ...control }, exchange, parts.username!, parts.token);
+        if ("status" in result) return result;
+        const target = new URL(dispatch.url);
+        const header = exchange.as_query ? queryCredential(target, exchange.as_query, result.token) : credentialHeader(scheme, { token: result.token });
+        return sendOnce({ ...dispatch, ...control, url: target }, header, undefined, options, [parts.token, result.token]);
+      }
+      let header: Record<string, string>, parts: ReturnType<typeof tokenParts>;
+      try {
+        if (!url) throw new Error("no gateway");
+        parts = auth_method === "token" ? tokenParts(service_id, token, home) : { token };
+        header = credentialHeader(scheme, parts);
+      } catch { throw pluginRequestErrors.connection_unavailable("所绑定的账号缺少发请求要用的信息，请在设置里重新连接"); }
+      return send({ ...dispatch, ...control, url }, header, followWithin(service, pinned, url, what, checkRead), options, [parts.token]);
     };
     const answer = async (): Promise<PluginConnectionResponse> => {
       const first = await sendWith(await access(resolveApiConnection(home, connection_id, control, service_id, false, options)));
@@ -603,14 +866,13 @@ async function noteRequest(home: string, connection_id: string, revision: string
  * Whether the slot has an account, its name and how it stands, and for a tenant's service the origin its requests go to; never the
  * connection's id or anything about its credential.
  */
-function describeBinding(home: string, target: PluginConnectionTarget, options: PluginConnectionsPortOptions = {}, sourceRegistry?: IntegrationRegistry): PluginConnectionDescription {
+function describeBinding(home: string, target: PluginConnectionTarget, options: PluginConnectionsPortOptions = {}): PluginConnectionDescription {
   if (!hasConnectorsStore(home)) return { bound: false };
   const service = options.resolveService ? options.resolveService(target.service_id) : declaredRequestService(target.service_id, home);
   return withConnectorConnections(home, store => {
     const connection = store.binding(targetScope(target), target.plugin_id, target.slot_id);
     if (!connection) return { bound: false };
-    const accountOwner = sourceRegistry ? sourceRegistry.connectionDeclarer(target.service_id)?.install_id : target.install_id;
-    if (pinnedToAnother(store, connection.connection_id, accountOwner)) return { bound: true, state: "disconnected" };
+    if (store.addressChange(connection)) return { bound: true, state: "disconnected" };
     const state = connection.service_id === target.service_id ? shownState(home, connection, store.state(connection), lastConnectorCheck(store, connection.connection_id)) : "disconnected";
     const origin = service?.tenant ? store.targetOrigin(connection.connection_id) : null;
     const needsReconnect = state === "connected" && !origin && Boolean(service?.tenant);
@@ -642,24 +904,14 @@ function boundConnection(home: string, target: PluginConnectionTarget, service: 
   if (!hasConnectorsStore(home)) return null;
   return withConnectorConnections(home, store => {
     const binding = store.binding(targetScope(target), target.plugin_id, target.slot_id);
-    return binding ? usableConnection(home, store, binding.connection_id, target.service_id, service, origin, target.install_id) : null;
+    return binding ? usableConnection(home, store, binding.connection_id, target.service_id, service, origin) : null;
   }, true) ?? null;
 }
 
-/** A connection bound to a plugin UUID may be used only by that installation (S-104). */
-export function pinnedToAnother(store: ConnectorConnectionStore, connection_id: string, install_id: string | undefined): boolean {
-  const pin = store.declarers.get(connection_id);
-  return pin !== null && pin.install_id !== install_id;
-}
-
-/**
- * A connection that can send to `origin` for `service_id` as it is, to the installation `install_id` the request runs as; any other is
- * refused, not sent without its credential. A pin to another installation is refused before anything of the credential is read (S-104).
- */
-function usableConnection(home: string, store: ConnectorConnectionStore, connection_id: string, service_id: string, service: ConnectorRequestService, origin: string, install_id: string)
+/** A bound account awaiting the person's confirmation cannot even send an anonymous request. */
+function usableConnection(home: string, store: ConnectorConnectionStore, connection_id: string, service_id: string, service: ConnectorRequestService, origin: string)
   : UsableConnection {
   const connection = store.get(connection_id);
-  if (connection && pinnedToAnother(store, connection.connection_id, install_id)) throw pluginRequestErrors.connection_unavailable("所绑定的账号不是为这个插件建的，请在设置里为它新建连接");
   const usable = connection && connection.service_id === service_id && shownState(home, connection, store.state(connection), lastConnectorCheck(store, connection.connection_id)) === "connected"
     && (connection.auth_method === "token" || connection.auth_method === "oauth") && service.credential[connection.auth_method] !== undefined;
   if (!usable) throw pluginRequestErrors.connection_unavailable("所绑定的账号已不可用，请在设置里重新选择或解除绑定");
@@ -685,12 +937,12 @@ const TRANSIENT_STATUS = new Set([502, 503, 504]);
 const TRANSIENT_FAILURE = new Set(["connector.plugin_requests.timeout", "connector.plugin_requests.upstream", "actions.outcome_unknown"]);
 
 async function send(dispatch: PluginConnectionDispatch, credential: Record<string, string> | undefined, check: (next: URL) => void,
-  options: PluginConnectionsPortOptions): Promise<PluginConnectionResponse> {
+  options: PluginConnectionsPortOptions, secrets: string[]): Promise<PluginConnectionResponse> {
   const resendable = dispatch.method === "GET" || dispatch.method === "HEAD";
   for (let attempt = 0; ; attempt++) {
     const wait = resendable ? RESEND_AFTER_MS[attempt] : undefined;
     try {
-      const response = await sendOnce(dispatch, credential, check, options);
+      const response = await sendOnce(dispatch, credential, check, options, secrets);
       if (wait === undefined || !TRANSIENT_STATUS.has(response.status)) return response;
     } catch (error) {
       if (wait === undefined || !(error instanceof ActionError && TRANSIENT_FAILURE.has(error.code))) throw error;
@@ -699,17 +951,47 @@ async function send(dispatch: PluginConnectionDispatch, credential: Record<strin
   }
 }
 
-async function sendOnce(dispatch: PluginConnectionDispatch, credential: Record<string, string> | undefined, check: (next: URL) => void,
-  options: PluginConnectionsPortOptions): Promise<PluginConnectionResponse> {
+async function sendOnce(dispatch: PluginConnectionDispatch, credential: Record<string, string> | undefined, check: ((next: URL) => void) | undefined,
+  options: PluginConnectionsPortOptions, secrets: string[], reader?: ReaderTarget["kind"], action?: AccountAction): Promise<PluginConnectionResponse> {
   const headers = { "user-agent": "Molis-Work", ...dispatch.headers, ...credential };
-  const response = await sendPublicHttps({ url: dispatch.url, method: dispatch.method, headers, ...(dispatch.body === undefined ? {} : { body: dispatch.body }),
-    signal: dispatch.signal, beforeEffect: dispatch.beforeEffect, current: dispatch.current, redirect: { check, credentials: Object.keys(credential ?? {}) },
+  const body = action?.upload ?? dispatch.body;
+  const response = await sendPublicHttps({ url: dispatch.url, method: dispatch.method, headers, body,
+    signal: dispatch.signal, beforeEffect: dispatch.beforeEffect, current: dispatch.current, redirect: check ? { check, credentials: Object.keys(credential ?? {}) } : "manual",
     ...(options.lookup ? { lookup: options.lookup } : {}),
     ...(options.allowAddress ? { allowAddress: options.allowAddress } : {}), ...(options.testServer ? { testServer: options.testServer } : {}),
-    failure: (reason, detail, outcome) => outcome === 'unknown' ? new ActionError('actions.outcome_unknown', detail + '；请求已发出，结果尚未确认，请先核对再决定是否重试') : FAILURES[reason](detail) });
+    failure: (reason, detail, outcome) => {
+      if (outcome === "unknown" && (check || dispatch.method !== "GET" && dispatch.method !== "HEAD")) {
+        return check ? new ActionError("actions.outcome_unknown", detail + "；请求已发出，结果尚未确认，请先核对再决定是否重试")
+          : serviceOutcomeUnknown();
+      }
+      return FAILURES[reason](check ? detail : "账号请求失败");
+    } }, action?.material ? "material" : reader);
+  const declaration = action?.declaration;
+  const cursor = declaration?.cursor;
+  const cursorHeader = cursor && "header" in cursor ? cursor.header.toLowerCase() : undefined;
   const visible: Record<string, string> = {};
-  for (const [name, value] of Object.entries(response.headers)) if (typeof value === "string" && visibleHeader(name)) visible[name] = value;
-  return { status: response.status, headers: visible, body: response.body, authenticated: credential !== undefined };
+  for (const [name, value] of Object.entries(response.headers)) if (typeof value === "string" && (visibleHeader(name) || !check && name === "x-oauth-scopes" || name === declaration?.response_header?.toLowerCase() || name === cursorHeader)) visible[name] = value;
+  const sent = [...secrets, ...Object.values(credential ?? {}).map(value => value.replace(/^(?:Basic|Bearer|Bot) /u, ""))];
+  if (sent.some(secret => [response.body, ...Object.values(visible)].some(value => credentialEcho(value, secret))))
+    throw pluginRequestErrors.upstream("服务响应包含凭据");
+  // RFC 6750 §3.1. A generic 403 alone says nothing about the missing grant.
+  if (response.status === 403 && action?.scopeRefused) {
+    const challenge = response.headers["www-authenticate"];
+    if (typeof challenge === "string" && /^Bearer\s/iu.test(challenge) && /(?:\s|,)error="insufficient_scope"(?:\s|,|$)/u.test(challenge)) action.scopeRefused();
+  }
+  let result = response.body;
+  if (response.status >= 200 && response.status < 300) {
+    if (action?.material) {
+      // Only a complete download is an original. A pending or partial response is not a file.
+      if (response.status !== 200) throw pluginRequestErrors.upstream("Expected a complete file");
+      result = JSON.stringify(await action.material(response.bytes!));
+    } else if (declaration?.response === "text") result = JSON.stringify(result);
+    else if (declaration?.response === "empty") {
+      if (result) throw pluginRequestErrors.upstream("Expected an empty response");
+      result = "null";
+    }
+  }
+  return { status: response.status, headers: visible, body: result, authenticated: credential !== undefined };
 }
 
 // ---------------------------------------------------------------------------
@@ -726,10 +1008,9 @@ export const connectorSourcePullErrors = defineErrorCodes("connector.source_pull
   provider_failed: "unavailable", provider_invalid: "invalid" });
 
 export interface ConnectorSourcePortOptions {
+  readonly partitionId?: string;
   readonly home: string;
   readonly registry: () => Promise<IntegrationRegistry>;
-  /** Each service's name as the person reads it (the service directory's titles); a service without one is named by its id. */
-  readonly titles?: () => Promise<ReadonlyMap<string, string>>;
   /** Only for tests: how the source account's requests resolve names and which local server they may reach. */
   readonly requests?: PluginConnectionsPortOptions;
 }
@@ -743,33 +1024,40 @@ const noAccount = (source_id: string): IntegrationSourceBinding => ({ source_id,
 /** Names the platform reads from the account; the Runtime client refuses them, and a Host asked anyway drops them. */
 const RESERVED = new Set(["token_refs", "connection_id", "credential_ref", "config"]);
 
-export function createConnectorSourcePort(options: ConnectorSourcePortOptions): PluginConnectorPort {
+export function accountSources(options: ConnectorSourcePortOptions): Omit<PluginConnectorPort, "configure" | "pullConfigured"> {
   const { home } = options;
   const requireSource = (registry: IntegrationRegistry, integration_id: string, service_id: string) => {
     const entry = registry.integration(integration_id);
-    if (!entry || entry.declaration.kind !== "source" || entry.declaration.service_id !== service_id) {
+    if (!entry || entry.declaration.kind !== "source" || entry.declaration.setup || entry.declaration.service_id !== service_id
+      || !acceptsAccounts(registry.connectionService(service_id))) {
       throw connectorSourcePullErrors.integration_unavailable(`集成 ${integration_id} 不是连接槽所用服务 ${service_id} 的账号来源`);
     }
   };
   return {
     async catalog() {
       const registry = await options.registry();
-      return registry.listIntegrations("source").flatMap(({ declaration: { integration_id, service_id } }) => {
+      return registry.listIntegrations("source", options.partitionId).flatMap(({ declaration: { integration_id, service_id, setup, title, presentation } }) => {
         const service = registry.connectionService(service_id);
-        return service ? [{ ...catalogLabel(service), service_id, integration_id, category: service.declaration.category }] : [];
+        if (!service || (!setup && !acceptsAccounts(service))) return [];
+        const { word } = service;
+        return [{ ...catalogLabel(service), service_id, integration_id, category: service.declaration.category, presentation,
+          title: word(title ?? service.declaration.title),
+          ...(setup ? { setup: { target: setup.target, fields: setup.fields.map(field => ({ ...field, label: word(field.label) })),
+            presets: setup.presets?.map(item => ({ id: item.id, values: item.values, label: word(item.label),
+              group: item.group && word(item.group), limitations: item.limitations?.map(word) })) } } : {}) }];
       });
     },
     async open(service_id, integration_id) {
       const registry = await options.registry();
       requireSource(registry, integration_id, service_id);
-      return (await registry.bind(integration_id, "source", noAccount("-"))).signal_adapter.adapter;
+      return (await registry.bind(integration_id, "source", noAccount("-"), undefined, options.partitionId)).signal_adapter.adapter;
     },
     async pull(target, request, run) {
       const registry = await options.registry(), source_id = target.record_key!;
       requireSource(registry, request.integration_id, target.service_id);
       run.current();
       const source = pullClass(request.cursor, request.intent);
-      const account = accountOf(home, target, registry);
+      const account = accountOf(home, target);
       if (!account) {
         const receipt = refusal(request.integration_id);
         recordPull(home, target, null, request.integration_id, source, receipt);
@@ -784,7 +1072,7 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
         const current = () => {
           signal.throwIfAborted(); run.current();
           requireSource(registry, request.integration_id, target.service_id);
-          const now = accountOf(home, target, registry);
+          const now = accountOf(home, target);
           if (!now || markerOf(now) !== marker) throw connectorSourcePullErrors.connection_changed("账号连接已断开或改变，请重新确认来源账号后拉取");
         };
         const integration = await registry.bind(request.integration_id, "source", bindingOf(account, source_id, request.settings), run.retainProvider, target.project_id ?? undefined);
@@ -862,20 +1150,25 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
       return adapter.toSignalDraft(event, { project_id: target.project_id!, source_id: target.record_key! });
     },
     async accounts(service_ids) {
-      const [registry, titles] = await Promise.all([options.registry(), options.titles?.() ?? Promise.resolve(new Map<string, string>())]);
-      const pullable = new Set(registry.listIntegrations("source").map(entry => entry.declaration.service_id));
+      const registry = await options.registry();
+      const pullable = new Set(registry.listIntegrations("source", options.partitionId)
+        .filter(({ declaration }) => !declaration.setup && acceptsAccounts(registry.connectionService(declaration.service_id)))
+        .map(entry => entry.declaration.service_id));
       const bound = hasConnectorsStore(home)
         ? withConnectorConnections(home, store => new Set(service_ids.filter(id => pullable.has(id) && store.list(id).some(row => row.enabled
-          && supportsAccountSource(row) && !pinnedToAnother(store, row.connection_id, registry.connectionDeclarer(id)?.install_id)
+          && supportsAccountSource(row)
           && shownState(home, row, store.state(row), lastConnectorCheck(store, row.connection_id)) === "connected"))), true) ?? new Set<string>()
         : new Set<string>();
-      return Object.fromEntries(service_ids.map(id => [id, { bound: bound.has(id), pullable: pullable.has(id), title: titles.get(id) ?? id }]));
+      return Object.fromEntries(service_ids.map(id => {
+        const service = registry.connectionService(id);
+        return [id, { bound: bound.has(id), pullable: pullable.has(id), title: service ? service.word(service.declaration.title) : id }];
+      }));
     },
   };
 }
 
 /** A provider's events are plugin code's output: each must name itself and its times and carry an object, or the whole pull is not taken. */
-function assertProviderEvents(result: ConnectorPullReceipt["result"]): void {
+export function assertProviderEvents(result: ConnectorPullReceipt["result"]): void {
   if (!result || typeof result !== "object") throw connectorSourcePullErrors.provider_invalid("来源没有返回可用的结果，这次拉取没有采用");
   if (!result.ok) return;
   const text = (value: unknown) => typeof value === "string" && value.trim().length > 0;
@@ -887,7 +1180,7 @@ function assertProviderEvents(result: ConnectorPullReceipt["result"]): void {
 }
 
 /** The pending call, or the signal's reason as soon as it is aborted. */
-function untilAborted<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
+export function untilAborted<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
   pending.catch(() => undefined);
   if (signal.aborted) return Promise.reject(signal.reason);
   let onAbort!: () => void;
@@ -923,12 +1216,11 @@ function recordPull(home: string, target: PluginConnectionTarget, connectionId: 
 }
 
 /** The connection bound to this record's slot, when it can be used as it is: of the slot's service, enabled, connected. */
-function accountOf(home: string, target: PluginConnectionTarget, registry: IntegrationRegistry): ConnectorConnectionRecord | null {
+function accountOf(home: string, target: PluginConnectionTarget): ConnectorConnectionRecord | null {
   // A Home that has never saved an account has bound nothing; reading must not create its registry.
   if (!hasConnectorsStore(home)) return null;
   return withConnectorConnections(home, store => {
     const connection = store.binding(targetScope(target), target.plugin_id, target.slot_id);
-    if (connection && target.service_kind === "source" && pinnedToAnother(store, connection.connection_id, registry.connectionDeclarer(target.service_id)?.install_id)) return null;
     return connection && connection.service_id === target.service_id && connection.enabled && !connection.disconnected_at
       && supportsAccountSource(connection)
       && shownState(home, connection, store.state(connection), lastConnectorCheck(store, connection.connection_id)) === "connected" ? connection : null;
@@ -949,11 +1241,6 @@ function refusal(integration_id: string): ConnectorPullReceipt {
   return { receipt_id: `connector-receipt-${randomUUID()}`, driver_id: integration_id, started_at: at, completed_at: at,
     result: { ok: false, mode: "live", failure: "needs_auth", message: "这个来源还没有选好可用的账号连接", action: "请在设置的“服务连接”里为这个来源选择账号" } };
 }
-
-const SOURCE_CREDENTIAL_HEADERS = new Set(["authorization", "proxy-authorization", "cookie", "private-token", "x-figma-token"]);
-const SOURCE_TRANSPORT_HEADERS = new Set(["host", "connection", "content-length", "transfer-encoding", "upgrade", "keep-alive", "te", "trailer", "proxy-connection", "expect"]);
-const SOURCE_HEADER_NAME = /^[a-z0-9!#$%&'*+.^_`|~-]{1,128}$/u;
-const SOURCE_HEADER_VALUE_INVALID = /[^\t\x20-\x7e\x80-\xff]/u;
 
 /**
  * Builds the Host-confined `SourceAccountClient` (`control.account`) for one call of `integrationId` against `connectionId`,
@@ -1001,7 +1288,7 @@ function sourceAccountClientForScope(
 function createDeclaredSourceAccountClient(
   port: SourceAccountPort,
   call: ConnectorCallControl,
-  readMethods: readonly IntegrationSourceReadMethod[],
+  readMethods: readonly PluginConnectionMethod[],
   includeOrigin: boolean,
 ): SourceAccountClient {
   const allowed = new Set<string>(readMethods);
@@ -1024,9 +1311,9 @@ function createDeclaredSourceAccountClient(
       if (entries.length > 32) throw new ActionError("plugin.connections_request_invalid", "请求头至多 32 个");
       for (const [name, value] of entries) {
         const key = name.toLowerCase();
-        if (SOURCE_CREDENTIAL_HEADERS.has(key)) throw new ActionError("plugin.connections_request_invalid", `请求头 ${name} 由宿主决定：凭据只来自人绑定的账号`);
-        if (SOURCE_TRANSPORT_HEADERS.has(key) || !SOURCE_HEADER_NAME.test(key)) throw new ActionError("plugin.connections_request_invalid", `不能设置请求头 ${name}`);
-        if (typeof value !== "string" || value.length > 8 * 1024 || SOURCE_HEADER_VALUE_INVALID.test(value)) {
+        if (CREDENTIAL_HEADERS.has(key)) throw new ActionError("plugin.connections_request_invalid", `请求头 ${name} 由宿主决定：凭据只来自人绑定的账号`);
+        if (TRANSPORT_HEADERS.has(key) || !HEADER_NAME.test(key)) throw new ActionError("plugin.connections_request_invalid", `不能设置请求头 ${name}`);
+        if (typeof value !== "string" || value.length > 8 * 1024 || HEADER_VALUE_INVALID.test(value)) {
           throw new ActionError("plugin.connections_request_invalid", `请求头 ${name} 的值无效`);
         }
         headers[key] = value;
@@ -1067,7 +1354,10 @@ function connectionViews(homeDirectory: string, rows: (store: ConnectorConnectio
     const protocol = row.auth_method === "mcp" ? readProtocol<StoredMcpConfiguration>(row.connection_id) : null;
     const endpoint = agentMcpEndpoint(protocol);
     const custom = protocol?.protocol === "mcp" && protocol.transport !== "stdio" && protocol.serviceId === CUSTOM_MCP_SERVICE && row.service_id === CUSTOM_MCP_SERVICE ? protocol : undefined;
-    const view = { ...store.view(row), state: shownState(homeDirectory, row, store.state(row), observations.read(row.connection_id).check ?? null), ...(row.auth_method === "mcp" ? { agent_available: Boolean(endpoint), ...(endpoint ? { mcp_endpoint: endpoint } : {}) } : {}),
+    const granted = readProtocol(row.connection_id)?.grantedScopes;
+    const service = row.auth_method === "oauth" ? syncIntegrationRegistry(homeDirectory)?.connectionService(row.service_id)?.declaration : undefined;
+    const missing = row.auth_method === "token" && !granted ? undefined : service?.additional_scopes?.filter(scope => !granted?.includes(scope));
+    const view = { ...store.view(row), ...(missing?.length ? { missing_scopes: missing, scope_upgrade: service?.scope_upgrade } : {}), state: shownState(homeDirectory, row, store.state(row), observations.read(row.connection_id).check ?? null), ...(row.auth_method === "mcp" ? { agent_available: Boolean(endpoint), ...(endpoint ? { mcp_endpoint: endpoint } : {}) } : {}),
       ...(custom ? { mcp_authentication: custom.mode, mcp_endpoint: custom.endpoint } : {}),
       ...(replacedOAuthShape(row) ? { reauth_note: REPLACED_OAUTH_NOTE } : {}) };
     if (row.source !== "external" || !row.enabled || row.disconnected_at) return view;
@@ -1110,20 +1400,20 @@ interface SearchSource {
   readonly provider: RegisteredWebSearch;
 }
 
-function searchSources(home: string, registry: IntegrationRegistry, chosen: string, partitionId?: string): SearchSource[] {
+function searchSources(home: string, registry: IntegrationRegistry, chosen: WebSearchDefault | null, partitionId?: string): SearchSource[] {
   const sources: SearchSource[] = [];
   const accounts = listConnectorConnectionViews(home).filter(row => row.auth_method === "token" || row.auth_method === "oauth");
   for (const provider of registry.webSearchProviders(partitionId)) {
     const { id, title } = provider;
     if (!provider.account) {
-      sources.push({ provider, view: { source_id: id, kind: "builtin", title, state: "ready", is_default: chosen === id } });
+      sources.push({ provider, view: { source_id: id, kind: "builtin", title, state: "ready", is_default: chosen?.source_id === id } });
       continue;
     }
     const rows = accounts.filter(row => row.service_id === id);
     for (const row of rows) {
       const label = row.display_name !== id && row.display_name !== title ? row.display_name : row.account_label;
       sources.push({ provider, view: { source_id: row.connection_id, kind: "connection", service_id: id, title, account_label: label ?? null,
-        state: row.enabled && row.state === "connected" ? "ready" : "needs_attention", is_default: chosen === row.connection_id } });
+        state: row.enabled && row.state === "connected" ? "ready" : "needs_attention", is_default: chosen?.source_id === row.connection_id && chosen.install_id === provider.account.install_id } });
     }
     if (!rows.length) sources.push({ provider, view: { source_id: `service:${id}`, kind: "service", service_id: id, title, state: "not_connected", is_default: false } });
   }
@@ -1134,16 +1424,16 @@ export async function webSearchSettings(home: string, partitionId?: string): Pro
   const registry = await homeIntegrationRegistry(home);
   const chosen = readWebSearchDefault(home);
   const sources = searchSources(home, registry, chosen, partitionId).map(entry => entry.view);
-  return { default_source: chosen, default_unusable: !sources.some(view => view.is_default && view.state === "ready"), sources, last_use: readWebSearchLastUse(home) };
+  return { default_source: chosen.source_id, default_unusable: !sources.some(view => view.is_default && view.state === "ready"), sources, last_use: readWebSearchLastUse(home) };
 }
 
 export async function setWebSearchDefault(home: string, sourceId: string, beforeEffect: () => Promise<void>, partitionId?: string): Promise<WebSearchSettingsView> {
   const registry = await homeIntegrationRegistry(home);
   await beforeEffect();
-  const source = searchSources(home, registry, sourceId, partitionId).find(({ view }) => view.is_default)?.view;
+  const source = searchSources(home, registry, null, partitionId).find(({ view }) => view.kind !== "service" && view.source_id === sourceId);
   if (!source) throw webSearchErrors.source_unknown("这个来源不能设为默认：先连上它的账号");
-  if (source.state !== "ready") throw webSearchErrors.source_unusable("这个账号现在用不了，先在服务连接里修好再设为默认");
-  writeWebSearchDefault(home, sourceId);
+  if (source.view.state !== "ready") throw webSearchErrors.source_unusable("这个账号现在用不了，先在服务连接里修好再设为默认");
+  writeWebSearchDefault(home, { source_id: sourceId, install_id: source.provider.account?.install_id ?? null });
   return webSearchSettings(home, partitionId);
 }
 
@@ -1199,7 +1489,7 @@ export async function runWebSearch(home: string, input: { query: string; count?:
           throw error;
         }
       } };
-      let outcome: WebSearchDriverResult;
+      let outcome: WebSearchReaderResult;
       try {
         outcome = await lifetime.wait(driver.search({ query, count: input.count ?? 5 }, { ...control, ...(account ? { account } : {}) }));
       } catch (error) {
@@ -1233,7 +1523,7 @@ export async function runWebSearch(home: string, input: { query: string; count?:
   return provider.account ? withConnectorRequest(home, source.source_id, call.signal, search) : search(call.signal);
 }
 
-function searchFailure(source: WebSearchSourceView, failure: Extract<WebSearchDriverResult, { ok: false }>) {
+function searchFailure(source: WebSearchSourceView, failure: Extract<WebSearchReaderResult, { ok: false }>) {
   if (failure.kind === "needs_auth") {
     return webSearchErrors.needs_auth(`${source.title} 拒绝了这把密钥，请在服务连接里换一把`);
   }
@@ -1270,7 +1560,7 @@ export function connectorReadyChecker(read: ReadConnections): Checker {
     return row;
   };
   return { id: "molis.connection-ready", version: "1", params,
-    checkParams: input => validParams(input) ? undefined : "需要所选连接、真实账号或空值，以及任务所需的精确能力引用",
+    checkParams: input => validParams(input) ? undefined : params.required.map(field => `$.${field}`).join(", "),
     authorize: async (scope, input) => {
       if (!connection(scope, (await read(scope)).connections, input as ReadyParams)) throw new ActionError("actions.forbidden", "当前工作无法核实所选连接");
     },

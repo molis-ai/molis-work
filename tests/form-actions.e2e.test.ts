@@ -1,3 +1,5 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { pageText } from "./fixtures/page-text.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -355,4 +357,68 @@ test("BSH-01 Form reads its only fixed version after losing the committed HTTP r
   assert.equal(await evaluate("document.querySelector('[data-form-note]').hidden"), true);
   assert.deepEqual(versions(), stored);
   assert.deepEqual(read(), form);
+});
+
+test("Form keeps the answer on a refused card in the current language until the person explicitly starts again", { timeout: 100_000 }, async t => {
+  let generation = 0;
+  const browser = await openGoalBrowser(t, "user", undefined, async (_prompt, options) => {
+    assert.equal(options?.structured?.name, "form_draft");
+    if (++generation === 1) return JSON.stringify({ status: "needs_input",
+      questions: [{ prompt: "Who will answer?", options: [{ label: "Visitors" }, { label: "Members" }] }] });
+    if (generation === 2) throw new ActionError("actions.configuration_changed", "fixture binding changed");
+    return JSON.stringify({ status: "done", questions: [{ type: "text", title: "New connection" }] });
+  }, undefined, undefined, { chrome, projectPlugins: ["form"] });
+  if (!browser?.projectId) return;
+  const { origin, sessionId, command, navigate } = browser;
+  const { waitFor, click, evaluate, frameCommand } = await pluginFrameBrowser(t, browser, FORM_PLUGIN_ID);
+  const page = encodeURIComponent(`/projects/${browser.projectId}/?openPlugin=${FORM_PLUGIN_ID}`);
+  const idle = () => waitFor("document.querySelector('[data-form=workbench]')?.getAttribute('aria-busy') === 'false'");
+  const card = "[data-form-draft-ask]", submit = card + " [data-ix-action=answer]";
+  const note = "document.querySelector('[data-form-note]')";
+  const request = "Survey  回答者  ご意見";
+  for (const [locale, width] of [["zh", 1440], ["en", 390], ["ja", 1024]] as const) {
+    generation = 0;
+    await browser.setViewport(width, 920);
+    await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=${locale}&next=${page}` }, sessionId));
+    await browser.surfaceReady(FORM_PLUGIN_ID);
+    await click("[data-form-new]");
+    await idle();
+    await click("[data-form-ai-prompt]");
+    await frameCommand("Input.insertText", { text: request });
+    await click("[data-form-generate-ai]");
+    await waitFor("document.querySelector('[data-form-draft-ask] [data-ix-question]')");
+    await click(card + " [data-ix-option='1']");
+    await click(submit);
+    const reason = pageText(locale, "form")("form.ai.binding-changed");
+    await waitFor(note + "?.checkVisibility() && " + note + ".textContent === " + JSON.stringify(reason));
+    for (const theme of ["light", "dark"]) {
+      await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, sessionId);
+      await waitFor("document.documentElement.dataset.resolvedTheme === " + JSON.stringify(theme));
+      const words = pageText(locale, "form");
+      const prompt = await evaluate<string>("document.querySelector('[data-form-draft-ask]').innerText");
+      assert.ok(prompt.includes(words("form.ai.ask-title")), prompt);
+      assert.ok(prompt.includes(words("form.ai.answer-note")), prompt);
+      assert.ok(prompt.includes("Who will answer?"), "the model's question remains in its own words");
+      assert.equal(await evaluate("document.querySelector('[data-form-ai-prompt]').value"), request);
+      const colors = await evaluate<string[]>(`Array.from(document.querySelectorAll("[data-form-draft-ask] [role=radio]"),
+        option => getComputedStyle(option).backgroundColor)`);
+      assert.equal(colors.length, 2);
+      assert.notEqual(colors[0], colors[1], "the card distinguishes the selected option even without focus");
+      assert.equal(await evaluate("document.querySelector('[data-form-draft-ask] [aria-checked=true]')?.textContent.trim()"), "Members");
+      assert.ok(await evaluate(note + ".scrollWidth <= " + note + ".clientWidth"));
+      assert.equal(await evaluate("document.querySelectorAll('[data-form-question]').length"), 0);
+      if (process.env.BL_SCREENSHOT_DIR) {
+        await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+        const shot = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
+        await writeFile(`${process.env.BL_SCREENSHOT_DIR}/form-${locale}-${theme}.png`, Buffer.from(shot.data, "base64"));
+      }
+    }
+    await click(submit);
+    await idle();
+    assert.equal(generation, 2);
+    assert.equal(await evaluate(note + ".textContent"), reason);
+    await click("[data-form-generate-ai]");
+    await waitFor("document.querySelector('[data-question-title]')?.value === 'New connection'");
+    assert.equal(generation, 3);
+  }
 });

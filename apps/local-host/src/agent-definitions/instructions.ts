@@ -40,21 +40,29 @@ export function promptEditor(caller: ActionCallContext, permissions: UnifiedPerm
  * Reading the text for comparison or a cache lookup never records a use.
  */
 export function preparePrompt(homeDirectory: string, request: Omit<PromptRequest, "language" | "caller"> & { caller?: string; locale?: WebLocale }): PreparedPrompt {
-  const { owner_id, prompt_id, data, before, params, declared, locale = modelRoundLocale(homeDirectory), caller = prompt_id } = request;
-  return homePrompts(homeDirectory).prepare({ owner_id, prompt_id, data, caller, language: replyLanguage(locale).name,
-    ...(before ? { before } : {}), ...(params ? { params } : {}), ...(declared ? { declared } : {}) });
+  const { locale = modelRoundLocale(homeDirectory), caller = request.prompt_id, ...call } = request;
+  return homePrompts(homeDirectory).prepare({ ...call, caller, language: replyLanguage(locale).name });
 }
 
-/** The same for one of the Host's own prompts. */
+/** The Host hands the notice and original data to the model in the user channel. The record identifies the notice, never the data. */
+export function materialPrompt(homeDirectory: string, prompt: OwnedPrompt, data: string, caller = prompt.prompt_id, locale?: WebLocale): PreparedPrompt {
+  return preparePrompt(homeDirectory, { ...prompt, data, caller, material_notice_offsets: [0], ...(locale ? { locale } : {}) });
+}
+
+/** Resolve platform text without a materials envelope, for example when choosing the rules of a judgment. */
 export function platformPrompt(homeDirectory: string, prompt: OwnedPrompt, data: string, caller = prompt.prompt_id, locale?: WebLocale): PreparedPrompt {
   return preparePrompt(homeDirectory, { owner_id: prompt.owner_id, prompt_id: prompt.prompt_id, data, caller, ...(locale ? { locale } : {}) });
 }
 
 /** The instruction travels with its use. A retry checks authority again, but the prepared prompt counts only once. */
 export function promptRequest(prompt: PreparedPrompt, options: HostTextRequestOptions = {}) {
-  return { ...options, system: prompt.system, beforeDispatch: modelDispatch(() => options.beforeDispatch?.(), () => {
+  return { ...options, system: prompt.system, prepared: prompt, beforeDispatch: modelDispatch(() => options.beforeDispatch?.(), () => {
     options.signal?.throwIfAborted();
     prompt.recordUse();
+  }, clause => {
+    if (!("body" in clause)) throw new TypeError("A one-shot request cannot select a session supplement.");
+    prompt.selectInternal(clause);
+    return undefined;
   }) };
 }
 

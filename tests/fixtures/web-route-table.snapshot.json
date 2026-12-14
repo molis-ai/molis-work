@@ -443,6 +443,7 @@
     "type": "application/json",
     "keys": [
       "demo",
+      "pinned_plugins",
       "plugin_directory",
       "plugin_overlays",
       "plugin_panels",
@@ -958,6 +959,7 @@
     "type": "application/json",
     "keys": [
       "demo",
+      "pinned_plugins",
       "plugin_directory",
       "plugin_overlays",
       "plugin_panels",

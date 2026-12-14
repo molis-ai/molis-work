@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONTENT_PACKAGE_FILES, type PluginDeclarationProblem } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { MAX_SKILL_BODY_CHARS, SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { inspectDeclarationsOnly, parseContentPackage, parsePluginManifest, skillDeclarationFromFrontmatter } from "@molis-ai/molis-work-plugin-sdk";
 import { declarationManifest } from "./fixtures/declaration-manifest.js";
 
@@ -270,14 +270,13 @@ test("SKC-03: a body missing from the package is refused, pointing at the Skill 
   assert.deepEqual(problems, [{ skill_id: SKILL, path: BODY_PATH, reason: "包里找不到" }]);
 });
 
-test("SKC-03: a body over Prologue's character budget or empty is refused; >500 lines passes (A7)", () => {
-  const chars = "字".repeat(MAX_SKILL_BODY_CHARS + 1);
-  for (const [body, reason] of [[chars, `正文超过 ${MAX_SKILL_BODY_CHARS} 字`], ["  \n", "正文是空的"]] as const) {
-    const problems = refused(() => parseContentPackage(contentPackage(contentManifest(), [file(CONTENT_PACKAGE_FILES.manifest, JSON.stringify(contentManifest())), file(BODY_PATH, body), file(TEMPLATE_PATH, TEMPLATE)])));
-    assert.deepEqual(problems, [{ skill_id: SKILL, path: BODY_PATH, reason }]);
-  }
-  // Over 500 lines within bodyChars passes cleanly after A7 removed non-L5 bodyLines cap.
-  parseContentPackage(contentPackage(contentManifest(), [file(CONTENT_PACKAGE_FILES.manifest, JSON.stringify(contentManifest())), file(BODY_PATH, "行\n".repeat(520)), file(TEMPLATE_PATH, TEMPLATE)]));
+test("SKC-03: empty Skill bodies are refused and long documents survive package parsing intact", () => {
+  const parse = (body: string) => parseContentPackage(contentPackage(contentManifest(), [
+    file(CONTENT_PACKAGE_FILES.manifest, JSON.stringify(contentManifest())), file(BODY_PATH, body), file(TEMPLATE_PATH, TEMPLATE),
+  ]));
+  assert.deepEqual(refused(() => parse("  \n")), [{ skill_id: SKILL, path: BODY_PATH, reason: "正文是空的" }]);
+  const body = "行\n".repeat(36_000) + "附录终";
+  assert.equal(parse(body).skills[0]?.body, body);
 });
 
 test("SKC-03: long description/when_to_use/argument_hint are accepted (A7); empty values remain refused", () => {

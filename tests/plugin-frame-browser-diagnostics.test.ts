@@ -1941,14 +1941,16 @@ test("a plugin frame's focus report with a 100,000-character selection reaches t
   const { frameContext } = sandbox.frameContextMod as { frameContext(...args: unknown[]): (message: unknown) => Promise<void> };
   const reported: unknown[] = [];
   const root = { dispatchEvent: (event: Custom) => { reported.push(JSON.parse(JSON.stringify(event.init.detail))); return true; }, getAttribute: () => null };
-  const frame = { getBoundingClientRect: () => ({ left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600 }) };
+  const frame = { getBoundingClientRect: () => ({ left: 25, top: 40, right: 825, bottom: 640, width: 800, height: 600 }) };
   const scope = { alive: true, visible: true, own() {}, listen() { return () => undefined; } };
   const receive = frameContext({ postMessage() {} }, scope, root, frame, "plugin-a", "page-1");
   const selected = "选中的原文".repeat(20_000);
-  const focus = { context_id: "c1", activity: "selecting", granularity: "range", object: { kind: "doc", id: "d1" }, targets: [{ kind: "text_range", text: selected }] };
+  const focus = { context_id: "c1", activity: "selecting", granularity: "range", object: { kind: "doc", id: "d1" },
+    targets: [{ kind: "text_range", text: selected }], screen: { rect: { left: 12, right: 905, top: 90, bottom: 114 } } };
   await receive({ type: "context-report", report: "focus", value: focus });
   assert.equal(reported.length, 1, "the report reaches the workbench");
-  const got = reported[0] as { plugin_id: string; targets: Array<{ text: string }> };
+  const got = reported[0] as { plugin_id: string; targets: Array<{ text: string }>; screen: { rect: unknown } };
+  assert.deepEqual(got.screen.rect, { left: 37, right: 825, top: 130, bottom: 154 }, "the selection keeps its height and stays in the frame");
   assert.equal(got.targets[0]!.text, selected, "the whole selection arrives");
   assert.equal(got.plugin_id, "plugin-a", "the plugin is the frame's own, whatever the page says");
 });

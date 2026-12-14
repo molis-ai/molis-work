@@ -1,5 +1,5 @@
 import { hostWorkTitler } from "./assistant-work-title.js";
-import { assistantAttachmentImage, assistantAttachments } from "./assistant-attachments.js";
+import { ASSISTANT_ATTACHMENT_OWNER, assistantAttachmentImage, assistantAttachments } from "./assistant-attachments.js";
 import type { AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginPageRequest } from "../plugin-page-authority.js";
@@ -37,7 +37,8 @@ import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, bindActionClient, pinProvide
 import { MEMORY_PROVIDER_ID, MEMORY_WRITE_PERMISSION, memoryActions as memoryContract } from "@molis-ai/molis-work-contracts/services/memory";
 import { responseAbortSignal, webEntryDoor, webEntryProvider, type WebEntryCall } from "../web-entry-actions.js";
 import { assistantCandidate } from "./assistant-memory-tools.js";
-import { assistantRoundActions, assistantProjectPrompts } from "./assistant-round-actions.js";
+import { projectPrompts } from "../project-guidance-actions.js";
+import { assistantRoundActions } from "./assistant-round-actions.js";
 import { registerWorkAuthority } from "../agent-work-authority.js";
 import { assistantSettingActions, assistantSettingOwner } from "./assistant-settings-actions.js";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
@@ -133,7 +134,7 @@ function watchTaskReports(ports: AssistantHttpPorts, tableOf: (projectId: string
     // Told in the project it ended in, while that project is open: one closing in between waits until it is open again.
     report: async report => {
       const reference = openNow(report.project_id);
-      return reference ? rounds.report(report, reference) : "later";
+      return reference ? runBackgroundWorkIn(ports.homeDirectory, () => rounds.report(report, reference)) : "later";
     },
     table: async projectId => {
       // Checked and entered in the same turn: a project closing is not read, and reading never reopens one.
@@ -216,15 +217,15 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
       void memoryHostFor(ports.localHost)?.learnLater({ actor_id: WEB_ACTOR, work_id: work.work_id, run_id, session_id: work.session_id, sources })
         .catch(error => hostLog.warn("memory", "learning_not_queued", error));
     },
-    authority: async (work, origin, locale, namedSkills, autoSkills, categories) => work.reply_target ? { manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS, authorizedDirectories: [], beforeDispatch: () => threads.authorize(work), assertBeforeDispatch: () => threads.assertAuthority(work) } : ({ ...assistantRoundActions(ports.localHost, work, () => store.disabledActions(WEB_ACTOR), (offer, views, signal) => service.offers.recordOffer(work, offer, views, undefined, () => signal?.throwIfAborted()),
+    authority: async (work, origin, locale, namedSkills, autoSkills, categories, files) => work.reply_target ? { manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS, authorizedDirectories: [], beforeDispatch: () => threads.authorize(work), assertBeforeDispatch: () => threads.assertAuthority(work) } : ({ ...assistantRoundActions(ports.localHost, work, () => store.disabledActions(WEB_ACTOR), (offer, views, signal) => service.offers.recordOffer(work, offer, views, undefined, () => signal?.throwIfAborted()),
       (view, input, output) => service.outcomes.recordResult(work, view, input, output, origin?.source !== "card"), service.delegation(work),
-      (view, call) => service.dispatcher.trackUnsettled(work, `${view.provider.title} · ${view.action.title}`, call), service.memory.memoryTools(work, origin?.source === "host"), () => store.confirmAlways(WEB_ACTOR),
+      (view, call) => service.dispatcher.trackUnsettled(work, view, call), service.memory.memoryTools(work, origin?.source === "host"), () => store.confirmAlways(WEB_ACTOR),
       view => service.dispatcher.noteDispatched(work, view), () => {
         const snapshot = currentRoundPageContext(store.rounds(work.work_id).at(-1)?.context);
         return snapshot ? { url: null, title: snapshot.source.title ?? snapshot.source.surface, provenance: "client_reported" } : undefined;
       }, locale, namedSkills, service.delivery(work), autoSkills, (key, automatic) => store.policies.hold(WEB_ACTOR, key, automatic),
-      assistantWorkConnections(ports.homeDirectory, store, work, categories)),
-      project_prompts: await assistantProjectPrompts(ports.localHost, work), attachmentImage: assistantAttachmentImage(servicePorts.attachments!),
+      assistantWorkConnections(ports.homeDirectory, store, work, categories), files && { owner: ASSISTANT_ATTACHMENT_OWNER, refs: files }),
+      project_prompts: await projectPrompts(ports.localHost, workReference(work)), attachmentImage: assistantAttachmentImage(servicePorts.attachments!),
       assertBeforeDispatch: () => { if (ports.localHost.lifecycle() !== "running") throw assistantErrors.state("运行环境已经关闭"); },
       // The platform memory, under the Assistant's switch: re-read and injected by the runtime as data.
       memory: task => service.memory.memoryForRound(work, task),
@@ -237,23 +238,22 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     personalSpace: () => ports.projectReference(PERSONAL_SPACE_PROJECT_ID),
     // Role material from the Home's registry of Agent definitions; Skills from the shared catalog, read as the person.
     methods: {
-      roles: async project => {
+      roles: async (project, view) => {
         // One read of each record source for every role offered (09 §3.4), never one per role.
         const projectRows = await ports.localHost.withProject(project, runtime => pluginInstallRecords(runtime.store.db));
         const homeRows = () => [...(ports.localHost.shelf?.records() ?? [])];
-        return scopedRoles(project.project_id, projectRows, homeRows, definitions().offeredRoles(),
+        return scopedRoles(project.project_id, projectRows, homeRows, definitions().offeredRoles(view === "model" ? "en" : undefined),
           () => assistantErrors.invalid("这个角色已不再提供，请重新选择"));
       },
       readRole: (install, pluginId, roleId) => definitions().roleMaterial(install, pluginId, roleId),
-      recordRoleUse: (material, caller) => definitions().recordRoleUse(material, caller),
       recordSkillUse: use => definitions().skills.recordUse(use),
-      skills: async project => (await skillReader(project, [])).invoke(skillCatalogActions.list, { applies_to: "assistant", states: ["auto", "manual"] }).then(found => found.skills),
+      skills: async (project, view) => (await skillReader(project, [])).invoke(skillCatalogActions.list, { ...(view ? { view } : {}), applies_to: "assistant", states: ["auto", "manual"] }).then(found => found.skills),
       readSkills: (work, refs, categories) => readWorkSkills(store, work, categories, async () =>
         (await skillReader(work.project_ref, refs)).invoke(skillCatalogActions.readBodies, { refs: [...refs] }).then(read => read.results)) },
     // The person's own actions in the work's project, as the page there would use them. A dispatch, a follow-up's round among them,
     // binds the person's client anew when it acts, never the snapshot the reads share: what was granted or withdrawn by then counts.
     personActions: async (work, use, handed, executorPluginId) => {
-      if (handed?.original || handed?.skills?.length) {
+      if (handed) {
         if (!executorPluginId) throw assistantErrors.scope("交给执行方的内容没有明确的执行方");
         return executorInputActions(ports.localHost, work.project_ref, LOCAL_OWNER_PERMISSIONS, handed, executorPluginId);
       }
@@ -811,8 +811,6 @@ function checkSendRequest(body: Record<string, unknown>): void {
         if (body.written_by !== undefined && body.written_by !== "page") throw assistantErrors.invalid("written_by 只能是 page");
         if (body.target !== undefined && body.target !== "answer" && body.target !== "steer") throw assistantErrors.invalid("target 只能是 answer 或 steer");
         if (body.auto_skills !== undefined && body.auto_skills !== false) throw assistantErrors.invalid("auto_skills 只能是 false（这一轮不用自动技能）");
-        // A re-ask names a closed question of an existing work, and is not an answer: refused before any work is made or touched.
-        if (body.reask !== undefined && (!body.work_id || body.target === "answer" || body.about !== undefined)) throw assistantErrors.invalid("重新问只能用在已有的工作上，不能同时作为回答或指向一条输入");
         // A correction names the input it corrects, in a work that has one; it is a supplement, never an answer. Only the id's
         // shape is checked: the runtime keeps `about` as a pointer without looking it up (D34), so an id that is not one of this
         // session's inputs names nothing, and the receipt shows 「更早的一条」.

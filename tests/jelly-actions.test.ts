@@ -378,6 +378,18 @@ test("an occurrence moved before its series' first date still shows in the range
   assert.deepEqual((await f.month()).items.map(entry => [entry.id, entry.start_date, entry.end_date]), [[`${series.id}@2026-10-05`, "2026-09-25", "2026-09-25"]]);
 });
 
+test("an agent changing a line retains a concurrent append without reviving the replaced line", async t => {
+  const f = fixture(t);
+  const base = "# 要点\n\n- 订会议室";
+  const { note } = await f.bound.invoke(a.saveNote, { title: "会议", body: base });
+  const read = { id: note.id, read_title: note.title, read_revision: note.revision, read_body: base };
+  await f.bound.invoke(a.saveNote, { ...read, body: base + "\n- 带投影" });
+  await f.service.invoke({ ...f.caller, audience: "agent" }, a.saveNote, { ...read, body: "# 要点（周一）\n\n- 订大会议室" });
+  const { note: merged } = await f.bound.invoke(a.note, { id: note.id });
+  assert.equal(merged.body, "# 要点（周一）\n\n- 订大会议室\n- 带投影");
+  assert.deepEqual(merged.body_marks, []);
+});
+
 test("notes keep plain text or Markdown, pin to a day, list by day or words, merge a stale save by line and come back after delete", async t => {
   const f = fixture(t);
   const calendarBeforeNotes = await f.month();
@@ -398,22 +410,27 @@ test("notes keep plain text or Markdown, pin to a day, list by day or words, mer
   assert.deepEqual([...first.items, ...next.items].map(row => row.title).sort(), ["周一", "随想"]);
   assert.equal(next.next_cursor, null);
   const read = note.body;
-  const saved = (await f.bound.invoke(a.saveNote, { id: note.id, read_revision: 1, read_body: read, body: "# 要点\n\n- 订小会议室\n- 带投影" })).note;
-  assert.deepEqual([saved.title, saved.body, saved.day, saved.revision, saved.body_marks], ["周一", "# 要点\n\n- 订小会议室\n- 带投影", "2026-09-07", 2, []]);
-  // #75 (was: refused as jelly.conflict): a save on revision 1 lands on revision 2. A line only the other side changed takes
-  // theirs; the line both changed keeps the person's with the other's right after it, marked; nothing goes into the title.
+  const saved = (await f.bound.invoke(a.saveNote, { id: note.id, read_revision: 1, read_body: read, body: "# 要点\n\n- 订会议室\n- 带投影" })).note;
+  assert.deepEqual([saved.title, saved.body, saved.day, saved.revision, saved.body_marks], ["周一", "# 要点\n\n- 订会议室\n- 带投影", "2026-09-07", 2, []]);
+  // #75: appending a line after the room did not change the room. Keep the new wording and the addition once each.
   const merged = (await f.bound.invoke(a.saveNote, { id: note.id, read_revision: 1, read_body: read, body: "# 要点（周一）\n\n- 订大会议室" })).note;
-  assert.equal(merged.body, "# 要点（周一）\n\n- 订大会议室\n- 订小会议室\n- 带投影");
-  assert.deepEqual([merged.revision, merged.body_marks, merged.other_title], [3, [{ start: 3, text: "- 订小会议室\n- 带投影" }], null]);
+  assert.equal(merged.body, "# 要点（周一）\n\n- 订大会议室\n- 带投影");
+  assert.deepEqual([merged.revision, merged.body_marks, merged.other_title], [3, [], null]);
+  // A second editor of revision 2 really did change the same line. Only the other version of that line is marked.
+  const conflict = (await f.bound.invoke(a.saveNote, { id: note.id, read_revision: saved.revision, read_body: saved.body, body: "# 要点\n\n- 订小会议室\n- 带投影" })).note;
+  assert.equal(conflict.body, "# 要点（周一）\n\n- 订小会议室\n- 订大会议室\n- 带投影");
+  assert.deepEqual([conflict.revision, conflict.body_marks, conflict.other_title], [4, [{ start: 3, text: "- 订大会议室\n" }], null]);
   // Without the read text the lines both share stand in for it: nothing either side holds is lost.
-  const unread = (await f.bound.invoke(a.saveNote, { id: note.id, read_revision: 2, body: "# 要点（周一）\n\n- 另起一行" })).note;
-  assert.equal(unread.body, "# 要点（周一）\n\n- 另起一行\n- 订大会议室\n- 订小会议室\n- 带投影");
+  const unread = (await f.bound.invoke(a.saveNote, { id: note.id, read_revision: merged.revision, body: "# 要点（周一）\n\n- 另起一行" })).note;
+  assert.equal(unread.body, "# 要点（周一）\n\n- 另起一行\n- 订小会议室\n- 订大会议室\n- 带投影");
+  assert.deepEqual(unread.body_marks, [{ start: 3, text: "- 订小会议室\n- 订大会议室\n- 带投影" }]);
   // A title both sides changed differently keeps the person's and shows the other beside it until the next title save.
-  await f.service.invoke({ ...f.caller, audience: "agent" }, a.saveNote, { id: note.id, read_revision: 4, read_title: "周一", title: "周一例会" });
-  const titled = (await f.bound.invoke(a.saveNote, { id: note.id, read_revision: 4, read_title: "周一", title: "周一晨会" })).note;
+  await f.service.invoke({ ...f.caller, audience: "agent" }, a.saveNote, { id: note.id, read_revision: unread.revision, read_title: "周一", title: "周一例会" });
+  const titled = (await f.bound.invoke(a.saveNote, { id: note.id, read_revision: unread.revision, read_title: "周一", title: "周一晨会" })).note;
   assert.deepEqual([titled.title, titled.other_title, titled.body], ["周一晨会", "周一例会", unread.body]);
   // Marks follow the text: lines the person later changes or deletes are no longer marked.
-  const edited = (await f.bound.invoke(a.saveNote, { id: note.id, read_revision: 6, read_body: titled.body, body: "前言\n" + titled.body.replace("- 订小会议室\n", "") })).note;
+  const edited = (await f.bound.invoke(a.saveNote, { id: note.id, read_revision: titled.revision, read_body: titled.body, body: "前言\n" + titled.body.replace("- 订大会议室\n", "") })).note;
+  assert.equal(edited.body, "前言\n# 要点（周一）\n\n- 另起一行\n- 订小会议室\n- 带投影");
   assert.deepEqual(edited.body_marks, [], "the marked run lost a line, so it is no longer the other side's text");
   assert.equal(edited.other_title, "周一例会", "a save that leaves the title keeps the other one shown");
   // No read revision is an intended whole replacement: written as given, no merge.
@@ -544,16 +561,16 @@ test("B112-01 editing a recurring series from an exception only propagates field
   };
   const listeners = new Map<string, Array<(event: unknown) => void>>();
   const view = {
-    get innerHTML() { return html; },
-    set innerHTML(next: string) { html = next; parseFormFields(next); },
+    // The form becomes visible only when the client installs the template fragment.
     firstElementChild: null,
     ownerDocument: {
-      createElement() {
-        const tpl = { innerHTML: "", content: { firstElementChild: null, html: () => tpl.innerHTML } };
-        return tpl;
+      createElement(tag: string) {
+        assert.equal(tag, "template");
+        return { innerHTML: "", get content() { return { firstElementChild: null, markup: this.innerHTML }; } };
       },
     },
-    replaceChildren(node: { html?: () => string }) { const next = node?.html?.() ?? ""; html = next; parseFormFields(next); },
+    get innerHTML() { return html; },
+    replaceChildren(fragment: { markup: string }) { html = fragment.markup; parseFormFields(html); },
     addEventListener(type: string, fn: (event: unknown) => void) { (listeners.get(type) ?? listeners.set(type, []).get(type)!).push(fn); },
     contains: () => false,
     querySelector: (selector: string) => {

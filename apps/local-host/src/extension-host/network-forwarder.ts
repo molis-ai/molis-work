@@ -47,6 +47,8 @@ export interface ForwarderStart {
 }
 
 export interface NetworkForwarderOptions {
+  /** A listening forwarder ended; its port and socket can no longer be used by the Home's network tiers. */
+  readonly onExit?: () => void;
   /** Host-only option to listen on a Unix socket as well, for Linux sandboxes; it lives under `forwarderSocketRoot()`. */
   readonly unixSocket?: boolean;
   /**
@@ -54,8 +56,6 @@ export interface NetworkForwarderOptions {
    * never passes it, and nothing a plugin reaches can: it is an argument of the forwarder's own process, set when the Host starts it.
    */
   readonly testRoutes?: Readonly<Record<string, number>>;
-  /** Called once when the forwarder child process exits or errors after listening, so callers can invalidate cached handles. */
-  readonly onExit?: () => void;
 }
 
 /**
@@ -118,15 +118,12 @@ export async function startNetworkForwarder(options: NetworkForwarderOptions = {
     throw error;
   });
 
-  let notifiedExit = false;
   const fail = (error: Error) => {
-    ended ??= error;
+    if (ended) return;
+    ended = error;
     for (const answer of waiting.values()) answer({ t: "failed", error: error.message });
     waiting.clear();
-    if (!notifiedExit) {
-      notifiedExit = true;
-      options.onExit?.();
-    }
+    options.onExit?.();
   };
   child.on("message", (reply: ForwarderReply) => {
     if (!("id" in reply)) {
@@ -138,7 +135,10 @@ export async function startNetworkForwarder(options: NetworkForwarderOptions = {
     answer?.(reply);
   });
   child.on("error", error => fail(forwarderUnavailable(error.message)));
-  child.on("exit", () => fail(forwarderUnavailable("its process ended")));
+  const exited = new Promise<void>(done => child.once("exit", () => {
+    done();
+    fail(forwarderUnavailable("its process ended"));
+  }));
 
   const ask = <T extends ForwarderReply["t"]>(request: ForwarderRequest, expected: T) => new Promise<Extract<ForwarderReply, { t: T }>>((resolve, reject) => {
     if (ended) { reject(ended); return; }
@@ -149,11 +149,15 @@ export async function startNetworkForwarder(options: NetworkForwarderOptions = {
     child.send(request);
   });
 
-  // A forwarder that is gone, or is closing, takes every connection with it: nothing is left to revoke.
+  // If IPC can no longer confirm revocation, only the child's exit confirms that every connection ended.
   const revoke = async (token: string): Promise<void> => {
     if (closing) return closing;
-    if (ended) return;
-    try { await ask({ t: "revoke", id: nextId++, token }, "revoked"); } catch (error) { if (!ended) throw error; }
+    if (ended) return exited;
+    try { await ask({ t: "revoke", id: nextId++, token }, "revoked"); }
+    catch (error) {
+      if (!ended) throw error;
+      return exited;
+    }
   };
 
   return {
@@ -170,10 +174,10 @@ export async function startNetworkForwarder(options: NetworkForwarderOptions = {
     revoke,
     close: () => closing ??= (async () => {
       accepting = false;
-      if (ended) return;
-      const exited = new Promise<void>(done => child.once("exit", () => done()));
-      await ask({ t: "close", id: nextId++ }, "closed").catch(() => undefined);
-      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+      // An IPC error ends requests before the child itself has necessarily exited.
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      if (!ended) await ask({ t: "close", id: nextId++ }, "closed").catch(() => undefined);
+      if (child.exitCode === null && child.signalCode === null) child.kill(ended ? "SIGTERM" : "SIGKILL");
       await exited;
     })(),
   };

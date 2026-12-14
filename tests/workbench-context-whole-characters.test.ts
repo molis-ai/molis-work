@@ -1,4 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 // RAC-2170–2174: what the workbench's context script hands on. The passage the person selected goes on whole, every paragraph of it
 // (决定 91); the headings naming its location also travel whole. The text a card carries
@@ -267,7 +268,7 @@ const pagesDefinition: ActionDefinition = { capability_id: pagesAction.capabilit
 async function assistantHost(t: { after(fn: () => unknown): void }) {
   const db = new DatabaseSync(":memory:"), local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   t.after(async () => { await local.close(); db.close(); });
-  const host = new AgentHost({ permissions: testPermissionService() }), project = { project_id: "p", storage_key: "memory:bl-976" };
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }), project = { project_id: "p", storage_key: "memory:bl-976" };
   local.actionRegistry(project).registerProvider({ provider: { provider_id: pagesAction.provider_id, kind: "plugin", title: "Pages" }, definitions: [pagesDefinition],
     handlers: [{ ...pagesDefinition, async handle() { return { saved: true }; } }] });
   const store = new AssistantStore(db);

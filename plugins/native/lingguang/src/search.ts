@@ -6,8 +6,8 @@ import type { LingguangStore } from "./store.js";
 import { lingguangErrors } from "./error.js";
 
 const searchKinds = [{ kind: "lingguang_spark", title: "灵光", surface: LINGGUANG_PLUGIN_ID, glyph: "idea" }];
-const subjectReader = defineSubjectContextAction("lingguang.subject.read", "lingguang_spark", "灵光", ["lingguang:read"]);
-const entries = defineSearchEntriesAction("lingguang.search.entries", searchKinds, "灵光", ["lingguang:read"]);
+const subjectReader = defineSubjectContextAction("lingguang.subject.read", "lingguang_spark", "Lingguang idea", ["lingguang:read"]);
+const entries = defineSearchEntriesAction("lingguang.search.entries", searchKinds, "Lingguang ideas", ["lingguang:read"]);
 
 /** 灵光's part in the system search: sparks that are still kept. A discarded spark is no longer searchable or readable here. */
 export const lingguangSearchActions = {

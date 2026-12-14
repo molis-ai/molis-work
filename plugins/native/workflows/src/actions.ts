@@ -9,7 +9,7 @@ import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import {
   applyFunctionRule, linkReadiness, parseChain, reopenHeldInstance, withPendingLinks,
   isActionStation, sameUndo, WORKFLOW_PAYLOAD_FIELDS, WORKFLOWS_PLUGIN_ID,
-  type Workflow, type WorkflowChain, type WorkflowInstance, type WorkflowInstanceSummary, type WorkflowStep, type WorkflowStepItem, type WorkflowLink, type WorkflowPayload, type WorkflowStation,
+  type WorkflowStationInfo, type Workflow, type WorkflowChain, type WorkflowInstance, type WorkflowInstanceSummary, type WorkflowStep, type WorkflowStepItem, type WorkflowLink, type WorkflowPayload, type WorkflowStation,
 } from "./model.js";
 import { continueInput, createInput, id, text, updateInput } from "./action-schema.js";
 import type { WorkflowSummary, WorkflowsStore, WorkflowsStores } from "./store.js";
@@ -42,21 +42,7 @@ function undoErrorText(error: unknown): OwnedTextRef {
   return { owner: WORKFLOWS_PLUGIN_ID, key: "workflows.result.undo-owner-unknown" };
 }
 
-/** A plugin as the chain editor sees it. Only plugins the Host can read from and hand to may join a chain. */
-export interface WorkflowStationInfo {
-  readonly plugin: string;
-  /** The owning plugin's `plugin_uuid`, when a plugin provides this station (absent for system stations such as `artifacts`). */
-  readonly plugin_uuid?: string;
-  readonly label: string;
-  readonly icon: string;
-  readonly supported: boolean;
-  /** Why an unsupported plugin cannot join yet. */
-  readonly reason?: string;
-  /** Starting a run here can begin from an empty item instead of an existing one. */
-  readonly can_start_blank: boolean;
-  /** False for a station that only starts a run: it stands first and is never handed content. */
-  readonly receives?: boolean;
-}
+export type { WorkflowStationInfo } from "./model.js";
 
 /** Cross-plugin content, bound per call to the caller's own authority. */
 export interface WorkflowContentPorts {
@@ -107,7 +93,7 @@ const instance = { type: "object", properties: { instance_id: text, workflow_id:
 const payload = { type: "object", required: ["title", "body"] };
 const read = ["workflows:read"], write = ["workflows:write"];
 const instancesInput = object({ id: { type: "string", minLength: 1, maxLength: 200 }, ...pageFields }, ["id"]);
-const undoStepInput = object({ id: { type: "string", minLength: 1, maxLength: 200 }, step: { type: "integer", minimum: 0 }, retry: { type: "boolean", description: "上次撤销已经发出、还没确认结果时，确认原处还没撤回后再发一次" } }, ["id", "step"]);
+const undoStepInput = object({ id: { type: "string", minLength: 1, maxLength: 200 }, step: { type: "integer", minimum: 0 }, retry: { type: "boolean", description: "Retry a sent undo with an unknown outcome only after confirming at the original destination that the action has not been undone." } }, ["id", "step"]);
 type Declared = Partial<Pick<ActionDefinition["action"], "audiences" | "execution" | "invalidates" | "result_subject">>;
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema,
   permissions: readonly string[], declared: Declared = {}) => {
@@ -122,52 +108,52 @@ const runWrite: Declared = { result_subject: { id: "instance.workflow_id" } };
 
 export const workflowsActions = {
   list: define<Page<WorkflowSummary> & { stations: readonly WorkflowStationInfo[]; ai_available: boolean }>()("list", "工作流程列表",
-    "按最近改动分页列出本项目的流程、每站当前可用性，以及可以串进流程的插件", "query", object(pageFields, []),
+    "List project workflows by most recent edit, one page at a time, with step availability and the plugins that can join a workflow.", "query", object(pageFields, []),
     object({ ...pageOutput(workflow), stations: { type: "array" }, ai_available: { type: "boolean" } }), read),
-  get: define<{ workflow: Workflow; ai_available: boolean }>()("get", "读取工作流程", "读取一条流程（它的运行用「一条流程的运行」分页读；每步收到的内容与返回值用「读取一次运行」读）",
+  get: define<{ workflow: Workflow; ai_available: boolean }>()("get", "读取工作流程", "Read a workflow and its step availability. Use workflows.instances.list for runs and workflows.instances.get for each step's inputs and results.",
     "query", object({ id }), object({ workflow, ai_available: { type: "boolean" } }), read),
   instances: define<Page<WorkflowInstanceSummary> & { total: number }>()("instances.list", "一条流程的运行",
-    "按开始时间从新到旧分页列出一条流程的每一次运行（只含进度）和总次数", "query", instancesInput,
+    "List a workflow's run progress by start time, newest first, with pagination and a total count.", "query", instancesInput,
     object({ ...pageOutput(instance), total: { type: "integer" } }), read),
-  create: define<{ workflow: Workflow }>()("create", "新建工作流程", "按站点与交接方式新建流程；站点固定到当时授权的提供方和能力标识",
+  create: define<{ workflow: Workflow }>()("create", "新建工作流程", "Create a workflow from the selected steps and handoff modes. Save the chosen provider and action references. Each run checks availability and permissions again.",
     "local_write", createInput, object({ workflow }), write, workflowWrite),
   update: define<{ workflow: Workflow; previous?: Workflow }>()("update", "修改工作流程",
-    "保存工作流程的标题或站点编排内容，后保存的为准", "local_write", updateInput,
+    "Update the workflow title or steps. The last save wins. Include the revision you read to receive the previous workflow if another save intervened.", "local_write", updateInput,
     object({ workflow, previous: workflow }, ["workflow"]), write, workflowWrite),
-  delete: define<{ ok: true }>()("delete", "删除工作流程", "从列表移除流程；已有运行的历史保留", "destructive", object({ id }), object({ ok: { const: true } }), write,
+  delete: define<{ ok: true }>()("delete", "删除工作流程", "Remove a workflow from the list and retain its run history.", "destructive", object({ id }), object({ ok: { const: true } }), write,
     { invalidates: ["self", "search"] }),
   stationItems: define<Page<WorkflowStartItem> & { can_start_blank: boolean }>()("stations.items", "起点可选内容",
-    "按游标分页列出第一站可以用来开始一次运行的已有内容", "query", object({ plugin: { type: "string", pattern: `${UUID_PATTERN}|^[a-z][a-z0-9-]{1,40}$` }, ...pageFields }, ["plugin"]),
+    "List existing items at the first step by cursor and report whether a run can start with a blank item.", "query", object({ plugin: { type: "string", pattern: `${UUID_PATTERN}|^[a-z][a-z0-9-]{1,40}$` }, ...pageFields }, ["plugin"]),
     object({ items: { type: "array" }, next_cursor: pageFields.cursor, can_start_blank: { type: "boolean" } }), read),
   start: define<{ instance: WorkflowInstance }>()("instances.start", "开始一次运行",
-    "从第一站的已有内容或空白内容开始一次运行", "local_write", object({ id, item_id: { type: "string", maxLength: 200 }, title: text }, ["id"]),
+    "Start a run with an existing item at the first step, or a blank item if supported.", "local_write", object({ id, item_id: { type: "string", maxLength: 200 }, title: text }, ["id"]),
     object({ instance }), write, runWrite),
   instance: define<{ instance: WorkflowInstance; workflow_title: string; ai_available: boolean }>()("instances.get", "读取一次运行",
-    "读取运行进度、每一步的交接记录和站点可用性", "query", object({ id }), object({ instance, workflow_title: text, ai_available: { type: "boolean" } }), read),
+    "Read a run's progress, handoff records, step results and availability.", "query", object({ id }), object({ instance, workflow_title: text, ai_available: { type: "boolean" } }), read),
   preview: define<{ from: number; link: WorkflowLink; readiness: { ready: boolean; reason: string }; input: WorkflowPayload; output: WorkflowPayload | null }>()(
-    "instances.preview", "预览交接", "读取当前一步交出去前的内容；模板转换会给出交接后的样子，不调用模型、不写入", "query",
+    "instances.preview", "预览交接", "Read the current step's input and preview the output of a configured template without calling a model or saving anything.", "query",
     object({ id, from: { type: "integer", minimum: 0 } }, ["id"]),
     object({ from: { type: "integer" }, link: { type: "object" }, readiness: { type: "object" }, input: payload, output: { anyOf: [payload, { type: "null" }] } }), read),
   continue: define<{ instance: WorkflowInstance }>()("instances.continue", "交给下一站",
-    "按这一段的交接方式（判断规则、模板转换、AI 整理或人工交接）把内容交给下一站；下一站是动作时按字段映射执行。同一步重试只交付一次；动作结果未确认时需明确 retry_action 才会重新执行", "local_write",
+    "Hand off content using a judgment rule, template, AI or manual edits. An action step runs with its mapped inputs. Retries reuse a prepared handoff. Set retry_action only to explicitly rerun an action whose outcome is unknown.", "local_write",
     continueInput,
     object({ instance }), [...write, "model:invoke"], { ...runWrite, execution: { cost: "metered" } }),
   // Started by the person only: a run a judgment stopped stays stopped until they ask, and then runs that station's handoff again.
   retry: define<{ instance: WorkflowInstance }>()("instances.retry", "重试这一站",
-    "这一次被判断规则拦下停住时，由本人让它回到进行中，并在停下的那一站按原来的交接方式再交一次；判断与权限和平常交给下一站相同", "local_write",
+    "Only the person can resume a run held by a judgment rule. Retry that step's handoff under the same judgment and permission checks.", "local_write",
     object({ id, updated_at: text }, ["id"]), object({ instance }), [...write, "model:invoke"], { ...runWrite, audiences: ["user"], execution: { cost: "metered" } }),
   actionSteps: define<Page<WorkflowActionChoice> & { fields: readonly string[] }>()("steps.actions", "可放进流程的动作",
-    "按游标分页列出可以作为一步执行的已注册动作，按提供方分组，并给出每个输入字段；交过来的标题、正文、来源、链接和日期可以映射进去", "query", object(pageFields, []),
+    "Page through registered workflow actions and their input fields by provider. Map the incoming title, body, source, URL or date to a field. Destructive actions and external sends cannot run as workflow steps.", "query", object(pageFields, []),
     object({ items: { type: "array" }, next_cursor: pageFields.cursor, fields: { type: "array", items: text } }), read),
   judgments: define<Page<WorkflowJudgmentChoice>>()("judgments.list", "可用的判断规则",
-    "按游标分页列出可以放在一段交接上的 Choice 判断规则及其可选结果", "query", object(pageFields, []),
+    "Page through Choice judgment rules and the outcomes each can return for a handoff.", "query", object(pageFields, []),
     object({ items: { type: "array" }, next_cursor: pageFields.cursor }), read),
   /** Saved references to a capability: action steps, judgment links and pinned content stations. */
   usages: defineActionUsagesAction("workflows.usages", "流程里的使用位置", read),
-  stop: define<{ instance: WorkflowInstance }>()("instances.stop", "结束一次运行", "取消当前尚未提交的步骤；已发生的外部结果保留，未知结果不自动重派", "local_write",
+  stop: define<{ instance: WorkflowInstance }>()("instances.stop", "结束一次运行", "Cancel the current uncommitted step. Keep effects already applied and do not automatically retry an action with an unknown outcome.", "local_write",
     object({ id }), object({ instance }), write, runWrite),
   undoStep: define<{ instance: WorkflowInstance }>()("runs.undo-step", "撤销一步",
-    "用这一步所调动作的主人自己的撤销命令，撤回这一步做的事；后面的步骤不受影响", "local_write",
+    "Use the action provider's own undo command to reverse one step's effect. Later steps are unaffected.", "local_write",
     undoStepInput, object({ instance }), write, runWrite),
   searchEntries: workflowsSearchActions.entries,
   subject: workflowsSearchActions.subject,

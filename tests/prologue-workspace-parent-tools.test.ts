@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 // Stage 3e-0b of specs/ai-input-receipts: the parent that hands its children their own directories (Coding's writers) may
 // say how it handles a supplement. It holds the writing tools only to hand them to its children (its own directory is read-only
 // in the runtime; tests/prologue-writer-authority.test.ts asserts those refusals) and still holds no other tool that runs anything.
@@ -39,7 +40,7 @@ test("RCPT-365, 3e-0b: the writers parent cannot hold a tool beyond reading, dis
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "70a89833-37c4-44a8-b376-35b33453a053", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   t.after(async () => { await adapter.close?.(); await rm(root, { recursive: true, force: true }); });
-  const host = new AgentHost({ reviews: queue }); host.register(adapter);
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
   const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: parent, realpath_verified: true };
   const request = async () => ({ ...owner, session: await adapter.createSession({ ...owner, directory, title: "Parallel" }), directory, role_id: "writers", task: "Two changes.",
     subagent_workspaces: [{ worktree_id: "writer-a", directory: { canonical_path: child, realpath_verified: true } }] });

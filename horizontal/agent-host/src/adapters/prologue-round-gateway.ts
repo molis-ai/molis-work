@@ -1,10 +1,14 @@
+import { feedbackFor } from "../gateway-feedback.js";
+import { modelActionFailure, roundReadResults } from "./prologue-action-invocation.js";
 import { ActionError, requireSynchronous, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { EffectOrigin } from "@prologue/sdk";
+import { GATEWAY_TOOLS } from "../gateway-prompts.js";
 import { gatewayProblem, prologueActionGateway } from "./prologue-action-gateway.js";
+import { accountPostQuery } from "./prologue-gateway-declared.js";
 import { PrologueActionReviews } from "./prologue-action-reviews.js";
 import { pinnedMaterialRevisions, prologueActionTools, SUGGEST_HOST_TOOL } from "./prologue-action-tools.js";
-import { prepareRoundExtensions, type PreparedRoundExtension, type RoundExtension } from "./prologue-round-extension.js";
+import { prepareRoundExtensions, type PreparedRoundExtension, type RoundExtension, type RoundExtensionPrepareContext } from "./prologue-round-extension.js";
 import type { RunDeps } from "./prologue-run.js";
 import type { RoundMcp } from "./prologue-round-mcp.js";
 import { actionWorkVerdict, workToolVerdict, type PrologueWorkDelegation } from "./prologue-delegations.js";
@@ -20,7 +24,7 @@ type Memory = RoundState["memoryRounds"] extends Map<string, infer M> ? M : neve
  */
 export function roundGateway(
   deps: Pick<RunDeps, "state" | "runtime" | "options" | "index">,
-  input: Pick<PrologueStartInput, "action_gateway" | "actions" | "assertBeforeDispatch" | "character" | "root_path" | "session_id" | "text_materials">,
+  input: RoundExtensionPrepareContext["input"] & Pick<PrologueStartInput, "assertBeforeDispatch" | "text_materials"> & Partial<Pick<PrologueStartInput, "provenance">>,
   none: boolean,
   stopping: () => boolean,
   work: PrologueWorkDelegation | undefined,
@@ -28,6 +32,7 @@ export function roundGateway(
   extensions: readonly RoundExtension[] = [],
 ) {
   const { state, runtime } = deps;
+  const feedback = feedbackFor(input.selectPrompt);
   // A Host refusal is stored by call id when it happens (its label and its code), so the step never reads it back from its words.
   const recordRefusal = async (origin: EffectOrigin | undefined, refusal: { reason?: AgentToolActivity["failure_reason"] | null; code?: string }) => {
     if (origin?.session !== input.session_id || !origin.run || !origin.toolCall || !await deps.index.read(input.session_id)) return;
@@ -46,9 +51,9 @@ export function roundGateway(
   };
   const actionController = new AbortController();
   const reviews = new PrologueActionReviews(input.session_id, () => {
-    if (stopping()) throw new Error("原轮次正在停止");
+    if (stopping()) throw new Error("The original round is stopping.");
     actionController.signal.throwIfAborted(); requireSynchronous(input.assertBeforeDispatch?.(), "最终授权检查必须同步完成");
-  }, work);
+  }, refusedInTool, work);
   state.actionReviews.set(input.session_id, reviews);
   // A business round the person gave no memory (switched off) keeps nothing, so any claim of keeping is held too.
   const memory = input.action_gateway?.client.memory;
@@ -57,7 +62,7 @@ export function roundGateway(
   const client = input.action_gateway?.client;
   const changesDone = client ? { client, invoked: [] as ExactActionReference[] } : undefined;
   if (changesDone) state.changeRounds.set(input.session_id, changesDone); else state.changeRounds.delete(input.session_id);
-  const gatewayForRun = input.action_gateway && client ? { ...input.action_gateway, client: { ...client,
+  const gatewayForRun = input.action_gateway && client ? { ...input.action_gateway, feedback, client: { ...client,
     ...(work && work.permission.mode !== "original" ? { direct: undefined } : {}),
     invoke: async (...args: Parameters<typeof client.invoke>) => { const result = await client.invoke(...args); changesDone!.invoked.push(args[0]); return result; },
     ...(memory ? { memory: {
@@ -69,14 +74,34 @@ export function roundGateway(
     } } : {}),
   } } : input.action_gateway;
   const pinnedRevisions = none ? undefined : pinnedMaterialRevisions(input.text_materials);
-  const gatewayTools = none || !gatewayForRun ? undefined : prologueActionGateway(gatewayForRun, runtime.tools.limits.maxTimeoutMs, actionController.signal, reviews, pinnedRevisions, refusedInTool);
+  const results = roundReadResults(actionController.signal, deps.options.budgets?.observationBytes, async (id, page, check) => {
+    // Large reads keep only their names and identities beside the SDK ledger. The ledger owns success or failure.
+    const origin = callOrigins.get(page.call_id);
+    if (!origin?.run || origin.session !== input.session_id) throw new Error("Missing catalog read origin.");
+    await deps.index.update(input.session_id, saved => {
+      // Both the session queue and the read of its index can outlast a tool or its authority.
+      check();
+      const active = state.activeRuns.get(origin.run!);
+      if (!active) throw new Error("The original catalog read ended.");
+      active.assertAuthority();
+      const attempt = saved.attempts.find(item => item.run_id === origin.run);
+      if (!attempt) throw new Error("Missing catalog read attempt.");
+      (attempt.skill_read_pages ??= {})[id] = page;
+    });
+  }, feedback, input);
+  const gatewayTools = none || !gatewayForRun ? undefined : prologueActionGateway(gatewayForRun, runtime.tools.limits.maxTimeoutMs, actionController.signal, reviews, pinnedRevisions, refusedInTool, results);
   const extensionContext = { runtime, state, signal: actionController.signal, options: deps.options, input, none, hasGateway: gatewayTools !== undefined };
   const hasExtensionTools = !none && gatewayTools === undefined && extensions.some(extension => extension.contributesTools(extensionContext));
+  // Fixed tools can retry only this round's own queries. No directory or other changes are offered.
+  const execution = input.provenance?.frozen.execution;
+  const queries = input.actions?.tools.filter(accountPostQuery);
+  const queryGateway = input.actions && queries?.length && (execution === "workspace-write" || execution === "operate")
+    ? { operate: true, feedback, client: { ...input.actions.client, discover: async () => queries } } : undefined;
   const actionTools = none ? undefined : gatewayTools ? { ...gatewayTools, scope: "gateway" }
     : prologueActionTools(input.actions, runtime.tools.limits.maxTimeoutMs, actionController.signal, input.character.tools.includes(SUGGEST_HOST_TOOL),
       // Extension tools are part of this pack's identity (the catalog allows one registration per name and `prepare` compares content).
-      hasExtensionTools, reviews, pinnedRevisions);
-  const gateway = gatewayForRun;
+      hasExtensionTools, reviews, pinnedRevisions, results, feedback, queryGateway);
+  const gateway = gatewayForRun && { ...gatewayForRun, declare: gatewayTools?.declare };
   if (gateway) {
     state.gatewayRuns.set(input.session_id, gateway);
     if (gatewayTools) { state.gatewayKnown.set(input.session_id, gatewayTools.known); state.gatewayOffered.set(input.session_id, gatewayTools.offered); }
@@ -96,17 +121,18 @@ export function roundGateway(
           const runId = context.origin?.run;
           const active = runId ? state.activeRuns.get(runId) : undefined;
           if (active) active.assertAuthority();
-          else if (runId && state.sessionRuns.has(runId)) return { kind: "deny" as const, why: "原轮次已结束，不能继续调用工具" };
+          else if (runId && state.sessionRuns.has(runId)) return { kind: "deny" as const, why: feedback("closed") };
           else {
-            if (stopping()) throw new Error("原轮次正在停止");
+            if (stopping()) throw new Error("The original round is stopping.");
             requireSynchronous(input.assertBeforeDispatch?.(), "最终授权检查必须同步完成");
           }
           const verdict = actionTools && "writes" in actionTools && actionTools.writes?.has(context.toolName)
-            ? actionWorkVerdict(work) : workToolVerdict(work, context);
+            ? actionWorkVerdict(work, feedback) : workToolVerdict(work, context, feedback);
           if (verdict?.kind === "deny") return verdict;
           await mcp?.prepare(context.origin, context.toolName, context.input);
           let reason: AgentToolActivity["failure_reason"] | null = null;
-          const problem = gateway ? await gatewayProblem(gateway, context.toolName, context.input, gatewayTools?.known, gatewayTools?.offered, { calls: reviews, origin: context.origin }, value => { reason = value; }) : null;
+          const directory = gateway ?? (context.toolName === GATEWAY_TOOLS.change ? queryGateway : undefined);
+          const problem = directory ? await gatewayProblem(directory, context.toolName, context.input, gatewayTools?.known, gatewayTools?.offered, { calls: reviews, origin: context.origin }, value => { reason = value; }) : null;
           if (problem) { await recordRefusal(context.origin, { reason, code: problem.code }); return { kind: "deny" as const, why: problem.why }; }
           if (actionTools && "prepareReview" in actionTools) await actionTools.prepareReview(context.origin, context.toolName, context.input);
           return verdict ?? { kind: "allow" as const };
@@ -114,7 +140,7 @@ export function roundGateway(
           await recordRefusal(context.origin, { reason: error instanceof ActionError && ["assistant.action_revoked", "actions.missing"].includes(error.code) ? "unavailable" : "not-authorized",
             ...(error instanceof ActionError ? { code: error.code } : {}) });
           // The model reads the code first (as in `gatewayProblem`'s reasons); the step takes its code from the record above, not these words.
-          return { kind: "deny" as const, why: error instanceof ActionError ? `${error.code}: ${error.message}` : error instanceof Error ? error.message : "原能力审查授权不可读取" };
+          return { kind: "deny" as const, why: error instanceof ActionError ? modelActionFailure(error) : feedback("reviewUnavailable") };
         }
       } });
     }
@@ -136,9 +162,10 @@ export function roundGateway(
       augmentedTools = { ...augmentedTools, pack, executors, names };
     }
     return {
-      actionController,
+      actionController, results,
       actionTools: augmentedTools,
       reviews,
+      parameterBranches: gatewayTools?.parameterBranches,
       hookId,
       extensions: preparedExtensions,
       toolOverrides,

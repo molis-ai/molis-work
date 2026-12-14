@@ -77,7 +77,7 @@ export function assembleFeedApplication(ports: FeedAssemblyPorts): FeedApplicati
       listRuns: (projectId, page) => listListenerRuns(sql, projectId, page),
       getRunByOperationId: (projectId, operationId) => getListenerRunByOperationId(sql, projectId, operationId),
       saveRun: run => saveListenerRun(sql, run),
-      recoverInterruptedRuns: () => recoverInterruptedListenerRuns(sql),
+      recoverInterruptedRuns: before => recoverInterruptedListenerRuns(sql, before),
       checkpoint: (projectId, sourceId, at) => readListenerCheckpoint(sql, projectId, sourceId, at),
       writeCursor: (projectId, sourceId, cursor, at) => writeListenerCursor(sql, projectId, sourceId, cursor, at),
       deleteSourceState: (sourceId) => deleteListenerSourceState(sql, sourceId),

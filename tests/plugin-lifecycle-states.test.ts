@@ -1,7 +1,8 @@
 import { registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
+import { ActionService } from "@molis-ai/molis-work-kernel";
 import test from "node:test";
-import type { IntegrationProviderPort, PluginDefinition, PluginExecutor, PluginInstanceRecord, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDefinition, PluginExecutor, PluginInstanceRecord, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   MemoryPluginEventsRepository,
@@ -12,7 +13,7 @@ import {
   PluginSupervisor,
   pluginManifestDigest,
 } from "@molis-ai/molis-work-plugin-runtime";
-import { createGithubIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
+import { servicePlugin } from "./fixtures/integration-plugins.js";
 
 /**
  * Lifecycle states are facts of Plugin Runtime: a switched-off install can be replaced by other content and stays switched off (also
@@ -492,17 +493,13 @@ test("after an uninstall, other content under the same UUID installs as that UUI
 });
 
 test("a Host start follows a bundled upgrade and holds every permission its Manifest declares", async () => {
-  const provider: IntegrationProviderPort = {
-    type: "x", async health() { return { ok: true, status: "connected", message: "ready" }; },
-    async sync() { return { ok: true, mode: "fixture", items: [], cursor: null }; },
-  };
-  const original = createGithubIntegrationPlugin({ providerFor: () => provider });
+  const original = servicePlugin("github");
   const v1: PluginDefinition = { ...original, manifest: { ...original.manifest} };
   const v2: PluginDefinition = { ...original, manifest: { ...original.manifest, summary: "Updated GitHub integration" } };
   assert.notEqual(pluginManifestDigest(v1.manifest), pluginManifestDigest(v2.manifest));
   const repository = new MemoryPluginRuntimeRepository();
   const boot = async (definition: PluginDefinition) => {
-    const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
+    const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS, actions: { registry: new ActionService() } });
     const report = await new PluginSupervisor(runtime).start([{ definition: registerHostCode(definition) }]);
     for (const record of runtime.list()) if (record.state === "running") await runtime.stop(record.install_id, { preserve_enabled: true });
     return { report, runtime };
@@ -959,4 +956,99 @@ test("D11 host-08 same-UUID sandboxed replacement with changed databases.partiti
   assert.equal(secondRuntime.get(installed.install_id).state, "running");
   assert.deepEqual(starts, ["draft-1", "draft-2", "draft-3"]);
   await secondRuntime.stop(installed.install_id);
+});
+
+/** An executor that counts the stops of each revision and can hold one revision's start until released. */
+function countingExecutor(hold?: { readonly version: string; readonly entered: PromiseWithResolvers<void>; readonly release: PromiseWithResolvers<void> }) {
+  const stops: string[] = [];
+  const executor = Object.assign(new NativePluginExecutor(), {
+    async start(definition: PluginDefinition, context: PluginStartContext) {
+      if (hold && definition.manifest.summary === "Revision " + hold.version) { hold.entered.resolve(); await hold.release.promise; }
+      return { actor_id: context.actor_id, contribution: await definition.start(context) };
+    },
+    async stop(definition: PluginDefinition) { stops.push(definition.manifest.summary!.replace("Revision ", "")); },
+  });
+  return { executor, stops };
+}
+
+test("a start whose record cannot be written is let go before the crash is recorded", async () => {
+  let closed = false;
+  // The library closed under the start (a project closed while it ran): no write reaches it.
+  const repository = Object.assign(new MemoryPluginRuntimeRepository(), {});
+  const save = repository.save.bind(repository);
+  repository.save = (record, manifest) => { if (closed) throw new Error("database is closed"); save(record, manifest); };
+  const { executor, stops } = countingExecutor();
+  const runtime = new PluginRuntime(repository, executor, { owners: HOST_CODE_OWNERS });
+  const installId = runtime.install({ definition: probe("1.0.0"), deployment: "local", grants: [] }).install.install_id;
+  await assert.rejects(runtime.start(installId, { assertCurrent: () => {}, beforeEffect: async () => { closed = true; } }), { message: "database is closed" });
+  assert.deepEqual(stops, ["1.0.0"], "the started activation stops although neither running nor crashed could be written");
+});
+
+test("a live instance stops with the code it started with after another runtime moved the shared record to other content", async () => {
+  const repository = new MemoryPluginRuntimeRepository();
+  const { executor, stops } = countingExecutor();
+  const runtime = new PluginRuntime(repository, executor, { owners: HOST_CODE_OWNERS });
+  const installId = runtime.install({ definition: probe("1.0.0"), deployment: "local", grants: [] }).install.install_id;
+  await runtime.start(installId);
+  // Another partition's runtime replaced the content in the Home's one install table; this one never registered that code.
+  repository.save({ ...repository.get(installId)!, manifest_digest: digestOf(probe("2.0.0")) });
+  await runtime.stop(installId, { preserve_enabled: true });
+  assert.deepEqual(stops, ["1.0.0"]);
+  assert.equal(runtime.get(installId).state, "installed");
+});
+
+test("an upgrade under way when its platform closes stops the release it started, kept enabled, and settle waits for that", async () => {
+  const hold = { version: "2.0.0", entered: Promise.withResolvers<void>(), release: Promise.withResolvers<void>() };
+  const { executor, stops } = countingExecutor(hold);
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), executor, { owners: HOST_CODE_OWNERS }), supervisor = new PluginSupervisor(runtime);
+  assert.deepEqual((await supervisor.start([{ definition: probe("1.0.0"), grants: [] }])).failed, []);
+  const installId = supervisor.state(ID)!.install_id!;
+  const upgrading = supervisor.upgrade(ID, probe("2.0.0"));
+  await hold.entered.promise;
+  // A close at this point finds no running record (the old code stopped, the new one has not started) and only revokes.
+  assert.notEqual(runtime.get(installId).state, "running");
+  supervisor.revoke(ID, { preserve_enabled: true });
+  const settled = supervisor.settle(ID);
+  hold.release.resolve();
+  await settled;
+  assert.equal(runtime.get(installId).state, "installed", "the release started for nobody stops, and closing does not switch it off");
+  assert.deepEqual(stops, ["1.0.0", "2.0.0"]);
+  assert.equal((await upgrading).code, "plugin.revoked");
+});
+
+test("a revoke that comes while an enable waits for the gate stands", async () => {
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const starts: string[] = [];
+  const executor = Object.assign(new NativePluginExecutor(), {
+    async stop() { entered.resolve(); await release.promise; },
+  });
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), executor, { owners: HOST_CODE_OWNERS }), supervisor = new PluginSupervisor(runtime);
+  assert.deepEqual((await supervisor.start([{ definition: probe("1.0.0", { starts }), grants: [] }])).failed, []);
+  const installId = supervisor.state(ID)!.install_id!;
+  supervisor.revoke(ID);
+  await entered.promise;
+  const enabling = supervisor.enable(ID);
+  supervisor.revoke(ID);
+  release.resolve();
+  assert.equal((await enabling).code, "plugin.revoked");
+  await supervisor.settle(ID);
+  assert.notEqual(runtime.get(installId).state, "running");
+  assert.deepEqual(starts, ["1.0.0"], "the earlier enable does not start it again");
+});
+
+test("a start the runtime committed stays supervised when its caller turned stale, so a later close still stops it", async () => {
+  const { executor, stops } = countingExecutor();
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), executor, { owners: HOST_CODE_OWNERS }), supervisor = new PluginSupervisor(runtime);
+  // The caller turns stale right after the runtime committed the start (its record reads running).
+  const stale = () => { if (runtime.list().some(record => record.plugin_id === ID && record.state === "running")) throw new ActionError("actions.provider_replaced", "stale"); };
+  let announced = 0;
+  supervisor.observeActivation(() => { announced += 1; });
+  await assert.rejects(supervisor.start([{ definition: probe("1.0.0"), grants: [] }], { assertCurrent: stale }), { code: "actions.provider_replaced" });
+  const installId = supervisor.state(ID)?.install_id;
+  assert.ok(installId, "the supervisor still knows the installation it started");
+  assert.equal(announced, 0, "a start whose caller turned stale is not announced as an activation");
+  supervisor.revoke(ID);
+  await supervisor.settle(ID);
+  assert.notEqual(runtime.get(installId).state, "running");
+  assert.deepEqual(stops, ["1.0.0"]);
 });

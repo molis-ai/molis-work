@@ -46,11 +46,11 @@ import { revokeCachedTeamIm } from "../apps/local-host/dist/cloud-im-client.js";
 import { pendingImDrafts } from "../apps/local-host/dist/team-recovery-drafts.js";
 import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-initialization.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { createOfficialIntegration } from "../plugins/official-integrations/catalog/dist/extension-entry.js";
+import { createPlugin } from "../plugins/official-integrations/catalog/dist/plugin.js";
 import { catalogIntegrationManifest } from "../plugins/official-integrations/catalog/dist/index.js";
-import { catalogPluginUuid } from "../plugins/official-integrations/catalog/dist/plugin-uuids.js";
 import { CATALOG_SERVICE_REQUEST_PROFILES } from "../plugins/official-integrations/catalog/dist/request-profiles.js";
 import { payloadOf } from "./fixtures/code-package.js";
+import { startService } from "./fixtures/integration-plugins.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 
 installHostUiText();
@@ -116,6 +116,7 @@ test("P1-15 sourceAccountRequests and catalog extension-entry preserve non-tenan
   });
 
   const connId = randomUUID();
+  await startService(home, "sentry");
   const secrets = connectorProtocolSecrets(home, connId);
   secrets.put("access", "synthetic-access-val");
   withConnectorConnections(home, store => {
@@ -126,7 +127,7 @@ test("P1-15 sourceAccountRequests and catalog extension-entry preserve non-tenan
       accountLabel: "alice@acme.test",
       accessRef: secrets.reference("access"),
       refreshRef: null,
-    }, undefined, {
+    }, {
       connectionId: connId,
       serviceId: "sentry",
       protocol: "oauth",
@@ -178,12 +179,11 @@ test("P1-15 sourceAccountRequests and catalog extension-entry preserve non-tenan
   const tokenDescribed = await tokenPort.describe();
   assert.deepEqual(tokenDescribed, { bound: true, display_name: "Sentry Token", state: "connected" });
 
-  // Catalog extension-entry for a non-tenant OAuth service (huggingface) uses auth_method=oauth -> /oauth/userinfo
-  const hfUuid = catalogPluginUuid("huggingface");
-  const hfManifest = catalogIntegrationManifest("huggingface");
-  const def = createOfficialIntegration(hfUuid, hfManifest);
+  // Catalog plugin for a non-tenant OAuth service (vercel) preserves auth_context.team_id -> ?teamId=team_42
+  const vercelManifest = catalogIntegrationManifest("vercel");
+  const def = createPlugin(vercelManifest);
   const contribution = await def.start({ requireGrant: () => {} } as never);
-  const sourceIntegration = hfManifest.integrations?.find(entry => entry.kind === "source");
+  const sourceIntegration = vercelManifest.integrations?.find(entry => entry.kind === "source");
   assert.ok(sourceIntegration);
   const sourceFactory = contribution.sources?.[sourceIntegration.integration_id];
   assert.ok(sourceFactory);
@@ -194,22 +194,22 @@ test("P1-15 sourceAccountRequests and catalog extension-entry preserve non-tenan
     connection_id: connId,
     source_id: "src-1",
     project_id: "p1",
-    service_id: "huggingface",
+    service_id: "vercel",
   } as never);
   const health = await source.connector_driver.health({
     signal: new AbortController().signal,
     current: () => {},
     beforeEffect: async () => {},
     account: {
-      describe: async () => described,
+      describe: async () => ({ ...described, auth_context: { ...described.auth_context, team_id: "team_42" } }),
       request: async (req: { url: string }) => {
         requestedUrls.push(req.url);
-        return { status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify({ preferred_username: "alice-hf" }) };
+        return { status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify({ user: { username: "alice-vercel" } }) };
       },
     },
   } as never);
   assert.equal(health.ok, true, JSON.stringify(health));
-  assert.ok(requestedUrls.includes("https://huggingface.co/oauth/userinfo"), `expected OAuth userinfo URL, got ${JSON.stringify(requestedUrls)}`);
+  assert.ok(requestedUrls.includes("https://api.vercel.com/v2/user?teamId=team_42"), `expected teamId from OAuth auth_context, got ${JSON.stringify(requestedUrls)}`);
 });
 
 test("P1-26 C-09 web-connector-connections and web-onboarding refuse writes when accountCurrent rejects before or mid-flight", async t => {

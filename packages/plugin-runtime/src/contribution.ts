@@ -23,14 +23,27 @@ export function viewContributionId(manifest: PluginManifest, viewId: string): st
 
 function integrationProblems(manifest: PluginManifest, contribution: PluginContribution): string[] {
   const problems: string[] = [];
-  for (const kind of ["source", "web_search"] as const) {
+  const expectedAccounts = new Set<string>();
+  for (const service of manifest.connection_services ?? []) {
+    const id = service.service_id;
+    if (!service.account_reader) continue;
+    expectedAccounts.add(id);
+    const reader = contribution.accounts && Object.hasOwn(contribution.accounts, id) ? contribution.accounts[id] : undefined;
+    if (typeof reader?.identity !== "function") problems.push(`Missing or undeclared account reader for ${id}`);
+  }
+  for (const id of Object.keys(contribution.accounts ?? {})) {
+    if (!expectedAccounts.has(id)) problems.push(`Undeclared account reader for ${id}`);
+  }
+  for (const [kind, delivered] of [
+    ["source", contribution.sources], ["web_search", contribution.web_search], ["document_import", contribution.documents],
+    ["recent_mail", contribution.recent_mail], ["site_reader", contribution.site_readers],
+  ] as const) {
     const expected = new Set(manifest.integrations?.filter(entry => entry.kind === kind).map(entry => entry.integration_id));
-    const delivered = kind === "source" ? contribution.sources : contribution.web_search;
     for (const id of Object.keys(delivered ?? {})) {
       if (!expected.has(id)) problems.push(`${kind} ${id} 没有在 Manifest 里声明`);
     }
     for (const id of expected) {
-      const implementation = kind === "source" ? contribution.sources?.[id] : contribution.web_search?.[id]?.search;
+      const implementation = kind === "source" ? delivered?.[id] : kind === "web_search" ? delivered?.[id]?.search : delivered?.[id]?.read;
       if (!delivered || !Object.hasOwn(delivered, id) || typeof implementation !== "function") {
         problems.push(`声明的 ${kind} ${id} 没有兑现`);
       }
@@ -189,14 +202,15 @@ function assertStateMachines(manifest: PluginManifest, contribution: PluginContr
 
 function assertActions(manifest: PluginManifest, contribution: PluginContribution): string[] {
   const problems: string[] = [];
-  const expectedActions = new Set((manifest.actions ?? []).map(d => `${d.capability_id}`));
+  const expectedActions = new Map((manifest.actions ?? []).map(d => [d.capability_id, d.action]));
   const actions = new Set<string>();
   for (const h of contribution.actions ?? []) {
     const key = `${h.capability_id}`;
     if (!expectedActions.has(key) || actions.has(key) || typeof h.handle !== "function") problems.push(`能力 ${key} 未声明、重复或缺少处理器`);
+    if ("owner_only" in h && !expectedActions.get(key)?.owner_only) problems.push(`能力 ${key} 的 owner_only 必须在 Manifest 中声明`);
     actions.add(key);
   }
-  for (const key of expectedActions) if (!actions.has(key)) problems.push(`声明的能力 ${key} 没有兑现`);
+  for (const key of expectedActions.keys()) if (!actions.has(key)) problems.push(`声明的能力 ${key} 没有兑现`);
   const expectedScenes = new Set((manifest.action_scenes ?? []).map(d => `${d.scene_id}@${d.version}`));
   const scenes = new Set<string>();
   for (const h of contribution.action_scenes ?? []) {

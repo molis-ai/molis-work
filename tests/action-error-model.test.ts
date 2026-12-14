@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -859,7 +860,7 @@ test("review fields preserve machine ids and keep localized captions separate fr
 test("GET /api/agent/reviews guarantees stable structured field.key on tool-operation review documents", async () => {
   installHostUiText();
   const queue = new AgentReviewQueue({ permissions: testPermissionService() });
-  const agentHost = new AgentHost({ reviews: queue });
+  const agentHost = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const localHost = new MolisWorkLocalHost();
   const browserDoc = presentToolReview(
     { kind: "tool-operation", tool: "surface-act", summary: "在 https://example.com 向网站上传本机文件" },

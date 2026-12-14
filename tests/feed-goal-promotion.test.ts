@@ -13,7 +13,7 @@ import { goalApplicationOf, seedBoard } from "./fixtures/goal-application.js";
 import { PROJECT, afterGoalsCall, fixture, withFeedText } from "./fixtures/feed-goal-promotion.js";
 
 test("Feed promotion makes the Goal and binds the item through Goals' actions, links the item and reuses an active Goal", async () => {
-  const f = fixture(["Review external input"]);
+  const f = await fixture(["Review external input"]);
   const [item] = f.items;
   try {
     const goals = async () => (await f.person.invoke(goalsActions.list, { limit: 100 })).goals;
@@ -68,7 +68,7 @@ test("promotion saves the requesting caller's language and preserves source text
     { locale: "zh", title: looksConfirmed, person: false },
     { locale: "ja", title, person: false },
   ];
-  const f = fixture(cases.map(row => row.title));
+  const f = await fixture(cases.map(row => row.title));
   try {
     for (const [index, row] of cases.entries()) {
       const caller = bindActionClient(f.client, () => ({ ...(row.person ? f.personContext : f.runtimeContext), locale: row.locale }));
@@ -100,7 +100,7 @@ test("promotion saves the requesting caller's language and preserves source text
 
 test("only a stored item without a title gets the requesting language's untitled label", async () => {
   const literal = "未命名更新";
-  const f = fixture(["", literal]);
+  const f = await fixture(["", literal]);
   const [empty, named] = f.items;
   try {
     assert.equal((await f.person.invoke(feedQueryActions.item, { item_id: empty!.item_id })).item.title, "");
@@ -115,7 +115,7 @@ test("only a stored item without a title gets the requesting language's untitled
 });
 
 test("Feed promotion source survives later notes and a reopen of the Host", async () => {
-  const f = fixture(["购买反馈"]);
+  const f = await fixture(["购买反馈"]);
   const [item] = f.items;
   let reopened: MolisWorkLocalHost | undefined;
   try {
@@ -139,7 +139,7 @@ test("Feed promotion source survives later notes and a reopen of the Host", asyn
 
 test("a project without Goals cannot promote: the action is unavailable, refuses, and nothing is written", async () => {
   let removed = false;
-  const f = fixture(["Review external input"], { disableGoals: () => removed });
+  const f = await fixture(["Review external input"], { disableGoals: () => removed });
   const [item] = f.items;
   try {
     const promote = async () => (await f.host.inspectActions(f.personContext, f.reference)).find(view => view.capability_id === feedItemActions.promote.capability_id)!;
@@ -167,7 +167,7 @@ test("a project without Goals cannot promote: the action is unavailable, refuses
 });
 
 test("a promotion that fails between Goals and Feed leaves one Goal that the retry finishes, never a second", async () => {
-  const f = fixture(["Review external input"]);
+  const f = await fixture(["Review external input"]);
   const [item] = f.items;
   try {
     const goals = async () => (await f.person.invoke(goalsActions.list, { limit: 100 })).goals;
@@ -194,7 +194,7 @@ test("a promotion that fails between Goals and Feed leaves one Goal that the ret
 });
 
 test("a leftover Goal the person has discarded is not taken up again: promoting again makes a fresh Goal and links it", async () => {
-  const f = fixture(["Review external input"]);
+  const f = await fixture(["Review external input"]);
   const [item] = f.items;
   try {
     const goals = async () => (await f.person.invoke(goalsActions.list, { limit: 100 })).goals;
@@ -242,7 +242,7 @@ test("a leftover Goal the person has discarded is not taken up again: promoting 
 
 test("a promotion whose Feed action is withdrawn while Goals worked starts no further write in Goals: no Goal, no input receipt", async () => {
   let withdrawn = false;
-  const f = fixture(["Review external input"], { disableFeed: () => withdrawn });
+  const f = await fixture(["Review external input"], { disableFeed: () => withdrawn });
   const [item] = f.items;
   try {
     const receipts = () => f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list());
@@ -267,7 +267,7 @@ test("a promotion whose Feed action is withdrawn while Goals worked starts no fu
 
 test("a promotion whose Feed action is withdrawn after Goals made the Goal writes no input receipt for it, and the retry finishes with the same Goal", async () => {
   let withdrawn = false;
-  const f = fixture(["Review external input"], { disableFeed: () => withdrawn });
+  const f = await fixture(["Review external input"], { disableFeed: () => withdrawn });
   const [item] = f.items;
   try {
     const receipts = () => f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list());
@@ -294,7 +294,7 @@ test("promotion walks the keys of the item's revision past every Goal that can n
   const store = new LocalProjectDatabase(databasePath);
   try {
     const feed = createLocalFeedApplication(store.db);
-    const source = createLocalFeedSourceService(store.db, PROJECT).register({ kind: "web_query", query: "Review external input" }).source;
+    const source = (await createLocalFeedSourceService(store.db, PROJECT).register({ kind: "web_query", query: "Review external input" })).source;
     const item = feed.ingestItem({ source, externalId: "keys", title: "Keys", summary: "s", body: "b", priority: "low", occurredAt: "2026-09-08T00:00:00.000Z", attention: false }).item;
     const base = `feed-promote-${item.item_id}-r${item.revision}`;
     const keys: string[] = [];

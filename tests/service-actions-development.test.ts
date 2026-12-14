@@ -1,0 +1,313 @@
+import assert from "node:assert/strict";
+import test, { type TestContext } from "node:test";
+import { activateConnectorConnection, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorProtocols } from "../apps/local-host/dist/connectors/store.js";
+import { openTestHome } from "./fixtures/test-home.js";
+import { oauthNetwork } from "./fixtures/oauth-network.js";
+
+test("development and task actions reach the provider through the selected account", { timeout: 180_000 }, async t => {
+  const { home, host, createProject } = await openTestHome(t);
+  await homeIntegrationRegistry(home);
+  const project = await createProject("Connected tools");
+  const client = host.actionClient(project.reference);
+  const person = await host.localPersonContext(project.reference);
+  const catalog = await client.discover(person);
+  function action(id: string) {
+    const row = catalog.find(item => item.capability_id === id);
+    assert.ok(row, id);
+    return row;
+  }
+  function connect(context: TestContext, serviceId: string, origin: string, token = "private-test-key-" + serviceId) {
+    const calls: { method: string; url: string; body?: unknown }[] = [];
+    const replies: unknown[] = [];
+    oauthNetwork(context, (url, init) => {
+      calls.push({ method: init.method, url, ...(init.body && { body: JSON.parse(init.body) }) });
+      const reply = replies.shift();
+      return reply instanceof Response ? reply : Response.json(reply);
+    });
+    const account = activateConnectorConnection(home, { kind: "token", input: { serviceId, displayName: serviceId, token } }).connection_id;
+    const cli = withConnectorConnections(home, store => store.saveCli({ serviceId, displayName: "CLI", externalId: serviceId, accountLabel: "CLI" }));
+    const invoke = (id: string, fields: object, selected = account) => client.invoke(person,
+      { capability_id: id, provider_id: action(id).provider.provider_id }, { account: selected, ...fields });
+    function grant(grantedScopes: string[]) {
+      withConnectorProtocols(home, store => store.save({ connectionId: account, serviceId, protocol: "token", grantedScopes }));
+    }
+    return {
+      invoke, calls, replies,
+      async invalid(id: string, fields: object) {
+        await assert.rejects(invoke(id, fields), { code: "actions.input_invalid" });
+        assert.deepEqual(calls, []);
+      },
+      async read(id: string, input: object, scopes: string[], responses: [string, unknown][], expected: unknown) {
+        grant([]);
+        await assert.rejects(invoke(id, input, cli.connection_id), { code: "service.method_unsupported" });
+        if (scopes.length) await assert.rejects(invoke(id, input), { code: "service.scope_required" });
+        assert.deepEqual(calls, []);
+        grant(scopes);
+        replies.push(...responses.map(([, reply]) => reply));
+        assert.deepEqual(await invoke(id, input), expected);
+        assert.deepEqual(calls.splice(0), responses.map(([path]) => ({ method: "GET", url: origin + path })));
+      },
+      async query(id: string, input: object, scopes: string[], path: string, variables: object, result: object, expected: object) {
+        grant([]);
+        await assert.rejects(invoke(id, input, cli.connection_id), { code: "service.method_unsupported" });
+        if (scopes.length) await assert.rejects(invoke(id, input), { code: "service.scope_required" });
+        grant(scopes);
+        replies.push({ data: result });
+        assert.deepEqual(await invoke(id, input), expected);
+        const body = calls[0]?.body as { query: string };
+        assert.ok(body.query.startsWith("query "));
+        assert.deepEqual(calls.splice(0), [{ method: "POST", url: origin + path, body: { query: body.query, variables } }]);
+      },
+      async send(id: string, path: string, scope: string, fields: object, reply: unknown, receipt: unknown, options?: { method: string; body: object } | string) {
+        const mutation = typeof options === "string" ? options : undefined;
+        grant([]);
+        const properties = action(id).action.input_schema.properties as Record<string, { const: string }>;
+        const input = mutation ? { query: properties.query!.const, variables: fields } : fields;
+        await assert.rejects(invoke(id, input, cli.connection_id), { code: "service.method_unsupported" });
+        await assert.rejects(invoke(id, input), { code: "service.scope_required" });
+        grant([scope]);
+        if (mutation) {
+          assert.ok(properties.query!.const.includes(mutation + "("));
+          await assert.rejects(invoke(id, { ...input, query: "mutation { other }" }), { code: "actions.input_invalid" });
+        }
+        assert.deepEqual(calls, []);
+        const delivery = typeof options === "object" ? options : { method: "POST", body: input };
+        replies.push(reply);
+        assert.deepEqual(await invoke(id, input), receipt);
+        assert.deepEqual(calls.splice(0), [{ ...delivery, url: origin + path }]);
+        replies.push({});
+        await assert.rejects(invoke(id, input), { code: "actions.outcome_unknown" });
+        assert.deepEqual(calls.splice(0), [{ ...delivery, url: origin + path }]);
+        return input;
+      },
+    };
+  }
+
+  await t.test("GitHub reads a pull conversation and posts the full comment", async context => {
+    const github = connect(context, "github", "https://api.github.com");
+    const issue = { number: 9, title: "Fix", state: "open", html_url: "https://github.com/a/b/pull/9", node_id: "PR_9",
+      repository_url: "https://api.github.com/repos/a/b", body: null };
+    const comment = { body: "Ship it", html_url: issue.html_url + "#comment-1" };
+    await github.read("github.issue.read", { owner: "a", repository: "b", number: 9 }, [], [
+      ["/repos/a/b/issues/9", issue], ["/repos/a/b/issues/9/comments?page=1", [{ ...comment, user: { id: 5 } }]],
+    ], { ...issue, comments: [comment], next_cursor: null });
+    await github.send("github.issue.comment", "/graphql", "repo", { subjectId: "PR_9", body: "a  b\n".repeat(3000) },
+      { data: { result: { record: { id: "PR_9" } } } }, { id: "PR_9" }, "addComment");
+  });
+
+  await t.test("GitLab encodes nested file paths and reopens a merge request", async context => {
+    const gitlab = connect(context, "gitlab", "https://gitlab.com");
+    const file = { file_path: "src/a b", blob_id: "abc", content: "YQ==", encoding: "base64" };
+    await gitlab.read("gitlab.file.read", { project: "19", path: file.file_path, ref: "a/b" }, ["read_api"],
+      [["/api/v4/projects/19/repository/files/src%2Fa%20b?ref=a%2Fb", { ...file, size: 1 }]], file);
+    await gitlab.send("gitlab.merge.state", "/api/graphql", "api", { projectPath: "a/b", iid: "4", state: "OPEN" },
+      { data: { result: { errors: [], record: { id: "mr4" } } } }, { id: "mr4" }, "mergeRequestUpdate");
+  });
+
+  await t.test("Bitbucket reads review comments and posts one to the chosen pull request", async context => {
+    const bitbucket = connect(context, "bitbucket", "https://api.bitbucket.org", "user@example.org:private-test-key");
+    const repo = { workspace: "a", repository: "docs" };
+    const path = "/2.0/repositories/a/docs/pullrequests";
+    const pull = { id: 3, title: "Ship", state: "OPEN" };
+    await bitbucket.read("bitbucket.pull.list", repo, ["pullrequest"], [[path + "?page=1", { values: [pull] }]],
+      { items: [pull], next_cursor: null });
+    await bitbucket.read("bitbucket.pull.read", { ...repo, id: 3 }, ["pullrequest"], [
+      [path + "/3", { ...pull, description: "Ready" }],
+      [path + "/3/activity?page=1", { values: [{ approval: {} }, { comment: { id: 5, content: { raw: "Good" } } }] }],
+    ], { ...pull, description: "Ready", comments: [{ id: 5, body: "Good" }], next_cursor: null });
+    const content = { raw: "Thanks!" };
+    const input = { ...repo, id: 3, content };
+    await bitbucket.send("bitbucket.pull.comment", path + "/3/comments", "pullrequest", input,
+      { id: 6, content }, { id: 6 }, { method: "POST", body: { content } });
+    bitbucket.replies.push(new Response(null, { status: 403 }));
+    await assert.rejects(bitbucket.invoke("bitbucket.pull.comment", input), { code: "service.forbidden" });
+    assert.deepEqual(bitbucket.calls, [{ method: "POST", url: "https://api.bitbucket.org" + path + "/3/comments", body: { content } }]);
+  });
+
+  await t.test("Vercel combines build events with a deployment and redeploys it", async context => {
+    const vercel = connect(context, "vercel", "https://api.vercel.com");
+    const deployment = { uid: "dpl_1", name: "site", url: "site.example.org", state: "READY" };
+    await vercel.read("vercel.deployment.list", { projectId: "prj_1" }, [], [
+      ["/v7/deployments?projectId=prj_1", { deployments: [deployment], pagination: { next: null } }],
+    ], { items: [deployment], next_cursor: null });
+    const detail = { id: "dpl_1", name: "site", url: "site.example.org", readyState: "READY" };
+    await vercel.read("vercel.deployment.read", { deploymentId: detail.id, teamId: "t1" }, [], [
+      ["/v13/deployments/dpl_1?teamId=t1", detail],
+      ["/v3/deployments/dpl_1/events?teamId=t1&follow=0&limit=-1", [{ created: 1, type: "stdout", payload: { text: "built" } }]],
+    ], { ...detail, logs: [{ created: 1, type: "stdout", text: "built" }] });
+    const next = { ...detail, id: "dpl_2", readyState: "BUILDING" };
+    const body = { name: "site", deploymentId: "dpl_1" };
+    await vercel.send("vercel.deployment.redeploy", "/v13/deployments?teamId=t1", "read-write:deployment",
+      { ...body, teamId: "t1" }, { ...next, projectSettings: {} }, next, { method: "POST", body });
+  });
+
+  await t.test("Cloudflare lists Workers under the specified account", async context => {
+    const cloudflare = connect(context, "cloudflare", "https://api.cloudflare.com");
+    const zone = { id: "z1", name: "example.org" };
+    await cloudflare.read("cloudflare.zone.list", { accountId: "tenant" }, [], [
+      ["/client/v4/zones?account.id=tenant&page=1", { success: true, result: [zone], result_info: { page: 1, total_pages: 1 } }],
+    ], { items: [zone], next_cursor: null });
+    const worker = { id: "w1", name: "cache" };
+    await cloudflare.read("cloudflare.worker.list", { accountId: "tenant" }, ["workers-scripts.read"], [
+      ["/client/v4/accounts/tenant/workers/workers?page=1", { success: true, result: [worker], result_info: { page: 1, total_pages: 1 } }],
+    ], { items: [worker], next_cursor: null });
+    await cloudflare.invalid("cloudflare.cache.purge", { zone: zone.id, purge_everything: false });
+    await cloudflare.send("cloudflare.cache.purge", "/client/v4/zones/z1/purge_cache", "cache.purge",
+      { zone: zone.id, purge_everything: true }, { success: true, result: { id: zone.id } }, { id: zone.id },
+      { method: "POST", body: { purge_everything: true } });
+  });
+
+  await t.test("Sentry returns stack locations without local variables", async context => {
+    const sentry = connect(context, "sentry", "https://sentry.io");
+    const issue = { id: "7", title: "Crash", status: "unresolved", permalink: "https://sentry.io/issues/7" };
+    const frame = { filename: "main.ts", function: "main", lineNo: 17 };
+    const stacktrace = { frames: [{ ...frame, vars: { local: "private" } }] };
+    await sentry.read("sentry.issue.read", { organization: "org", issue: "7" }, ["event:read"], [
+      ["/api/0/organizations/org/issues/7/", issue],
+      ["/api/0/organizations/org/issues/7/events/latest/", { eventID: "e", entries: [{ type: "exception", data: { values: [{ stacktrace }] } }] }],
+    ], { ...issue, eventID: "e", stacks: [[frame]] });
+    await sentry.send("sentry.issue.status", "/api/0/organizations/org/issues/7/", "event:write",
+      { organization: "org", issue: "7", status: "resolved" }, { ...issue, status: "resolved" },
+      { id: "7", status: "resolved" }, { method: "PUT", body: { status: "resolved" } });
+  });
+
+  await t.test("Supabase reads table definitions without running SQL", async context => {
+    const supabase = connect(context, "supabase", "https://api.supabase.com");
+    const project = { ref: "abcdefghijklmnopqrst", name: "Demo", status: "ACTIVE_HEALTHY", region: "us-east-1" };
+    await supabase.read("supabase.project.list", { organization: "work" }, ["projects:read"], [
+      ["/v1/organizations/work/projects?offset=0", { projects: [project], pagination: { offset: 0, count: 1 } }],
+    ], { items: [project], next_cursor: null });
+    const definitions = { tasks: { properties: { title: { type: "string" } } } };
+    await supabase.read("supabase.table.schema", { ref: "abcdefghijklmnopqrst", schema: "team" }, ["database:read"],
+      [["/v1/projects/abcdefghijklmnopqrst/database/openapi?schema=team", { definitions, paths: {} }]], { definitions });
+  });
+
+  await t.test("Hugging Face reads a dataset card", async context => {
+    const hub = connect(context, "huggingface", "https://huggingface.co");
+    const text = "# Dataset\n\n  Line two\n";
+    await hub.read("huggingface.readme.read", { kind: "datasets", owner: "team", name: "docs" }, [],
+      [["/datasets/team/docs/raw/main/README.md", new Response(text)]], { text });
+    const path = "/api/datasets?search=demo&expand=downloads&expand=likes";
+    hub.replies.push(Response.json([{ id: "team/docs", likes: 1, downloads: 5 }], {
+      headers: { link: '<https://other.example/page?cursor=a%2Bb>; rel="next"' },
+    }));
+    const first = await hub.invoke("huggingface.dataset.search", { query: "demo" }) as { next_cursor: string };
+    assert.ok(first.next_cursor);
+    assert.deepEqual(hub.calls.splice(0), [{ method: "GET", url: "https://huggingface.co" + path }]);
+    await hub.read("huggingface.dataset.search", { query: "demo", cursor: first.next_cursor }, [],
+      [[path + "&cursor=a%2Bb", []]], { items: [], next_cursor: null });
+  });
+
+  await t.test("Linear changes the selected task fields", async context => {
+    const linear = connect(context, "linear", "https://api.linear.app");
+    const task = { id: "abc", identifier: "DEV-1", title: "Test", url: "https://linear.app/abc" };
+    const pageInfo = { hasNextPage: false, endCursor: null };
+    const comment = { id: "123", body: "Ready" };
+    await linear.query("linear.task.search", { query: "Test" }, [], "/graphql", { term: "Test", after: null },
+      { searchIssues: { nodes: [task], pageInfo } }, { items: [task], next_cursor: null });
+    await linear.query("linear.task.read", { id: "abc" }, [], "/graphql", { id: "abc" },
+      { issue: { ...task, comments: { nodes: [comment], pageInfo } } }, { ...task, comments: [comment], next_cursor: null });
+    const variables = { id: "abc", input: { stateId: "done", dueDate: "2027-03-04" } };
+    const update = await linear.send("linear.task.update", "/graphql", "issues:create", variables,
+      { data: { result: { success: true, record: { id: "abc" } } } }, { id: "abc" }, "issueUpdate");
+    for (const [status, code] of [[400, "service.invalid"], [403, "service.forbidden"]] as const) {
+      linear.replies.push(new Response(null, { status }));
+      await assert.rejects(linear.invoke("linear.task.update", update), { code });
+      assert.deepEqual(linear.calls.splice(0), [{ method: "POST", url: "https://api.linear.app/graphql", body: update }]);
+    }
+  });
+
+  await t.test("Jira pins JQL and creation to the connected site", async context => {
+    const jira = connect(context, "jira", "https://work.atlassian.net", "work.atlassian.net|user@example.org|private-test-jira-key");
+    await jira.read("jira.task.search", { jql: "project = DEMO" }, ["read:jira-work"], [
+      ["/rest/api/3/search/jql?jql=project+%3D+DEMO&fields=summary%2Cstatus",
+        { issues: [{ key: "DEMO-1", fields: { summary: "Ship", status: { name: "Ready" } } }] }],
+    ], { items: [{ key: "DEMO-1", summary: "Ship", status: "Ready" }], next_cursor: null });
+    await jira.send("jira.task.create", "/rest/api/3/issue", "write:jira-work",
+      { fields: { project: { id: "10001" }, issuetype: { id: "5" }, summary: "Review" } },
+      { id: "6", key: "DEMO-2", self: "private" }, { id: "6", key: "DEMO-2" });
+    const issue = "DEMO-2", fields = { summary: "Ship", assignee: { accountId: "a1" }, duedate: "2027-03-04" };
+    await jira.invalid("jira.task.update", { issue, fields: { ...fields, status: "done" } });
+    await jira.invalid("jira.task.update", { issue: "DEMO-2/other", fields });
+    await jira.send("jira.task.update", "/rest/api/3/issue/DEMO-2", "write:jira-work", { issue, fields },
+      new Response(null, { status: 204 }), { issue }, { method: "PUT", body: { fields } });
+    const transition = { id: "4" };
+    await jira.send("jira.task.transition", "/rest/api/3/issue/DEMO-2/transitions", "write:jira-work", { issue, transition },
+      new Response(null, { status: 204 }), { issue }, { method: "POST", body: { transition } });
+    await jira.send("jira.task.comment", "/rest/api/2/issue/DEMO-2/comment", "write:jira-work", { issue, body: "Ready" },
+      { id: "7", body: "Ready" }, { id: "7" }, { method: "POST", body: { body: "Ready" } });
+  });
+
+  await t.test("Asana excludes system stories and creates a workspace task", async context => {
+    const asana = connect(context, "asana", "https://app.asana.com");
+    const task = { gid: "1", name: "Doc", completed: false, notes: "Notes" };
+    await asana.read("asana.task.read", { task: "1" }, ["tasks:read", "stories:read"], [
+      ["/api/1.0/tasks/1?opt_fields=name,completed,notes", { data: task }],
+      ["/api/1.0/tasks/1/stories?opt_fields=resource_subtype%2Ctext&limit=100", { data: [
+        { gid: "a", resource_subtype: "assigned", text: "Assigned" }, { gid: "b", resource_subtype: "comment_added", text: "Hi" },
+      ], next_page: null }],
+    ], { ...task, comments: [{ gid: "b", text: "Hi" }], next_cursor: null });
+    await asana.send("asana.task.create", "/api/1.0/tasks", "tasks:write", { data: { workspace: "7", name: "Sketch" } },
+      { data: { gid: "2", name: "Sketch" } }, { gid: "2" });
+    const update = { relative_path: "/tasks/2", method: "put", data: { completed: true } };
+    await asana.invalid("asana.task.update", { data: { actions: [update, update] } });
+    await asana.invalid("asana.task.update", { data: { actions: [{ ...update, method: "delete" }] } });
+    await asana.send("asana.task.update", "/api/1.0/batch", "tasks:write", { data: { actions: [update] } },
+      { data: [{ status_code: 200, body: { data: { gid: "2" } } }] }, { gid: "2" });
+    const comment = { relative_path: "/tasks/2/stories", method: "post", data: { text: "Looks good!" } };
+    await asana.invalid("asana.task.comment", { data: { actions: [{ ...comment, relative_path: "/projects/2" }] } });
+    await asana.send("asana.task.comment", "/api/1.0/batch", "stories:write", { data: { actions: [comment] } },
+      { data: [{ status_code: 201, body: { data: { gid: "3" } } }] }, { gid: "3" });
+    asana.replies.push({ data: [{ status_code: 403, body: { errors: [{ message: "Access denied" }] } }] });
+    await assert.rejects(asana.invoke("asana.task.comment", { data: { actions: [comment] } }), { code: "service.forbidden" });
+    assert.deepEqual(asana.calls, [{ method: "POST", url: "https://app.asana.com/api/1.0/batch", body: { data: { actions: [comment] } } }]);
+  });
+
+  await t.test("ClickUp forwards a tag filter and writes with workspace authorization", async context => {
+    const clickup = connect(context, "clickup", "https://api.clickup.com");
+    const task = { id: "one", name: "One", url: "https://app.clickup.com/t/one" };
+    await clickup.read("clickup.task.search", { workspace: "7", tag: "a & b" }, [], [
+      ["/api/v2/team/7/task?page=0&include_closed=true&tags%5B%5D=a+%26+b", { tasks: [{ ...task, status: { status: "open" } }], last_page: true }],
+    ], { items: [{ ...task, status: "open" }], next_cursor: null });
+    const update = { status: "active", assignees: { add: [7], rem: [8] }, due_date: 1799193600000 };
+    const comment = { comment_text: "Review\n  next", notify_all: false };
+    await clickup.invalid("clickup.task.update", { task_id: "../other", ...update });
+    await assert.rejects(clickup.invoke("clickup.task.update", { task_id: task.id }), { code: "service.invalid" });
+    clickup.replies.push(task, task, { id: 42 });
+    assert.deepEqual(await clickup.invoke("clickup.task.create", { list_id: "7", name: task.name }), { id: task.id });
+    assert.deepEqual(await clickup.invoke("clickup.task.update", { task_id: task.id, ...update }), { id: task.id });
+    assert.deepEqual(await clickup.invoke("clickup.task.comment", { task_id: task.id, ...comment }), { id: "42" });
+    assert.deepEqual(clickup.calls, [
+      { method: "POST", url: "https://api.clickup.com/api/v2/list/7/task", body: { name: task.name } },
+      { method: "PUT", url: "https://api.clickup.com/api/v2/task/one", body: update },
+      { method: "POST", url: "https://api.clickup.com/api/v2/task/one/comment", body: comment },
+    ]);
+  });
+
+  await t.test("monday posts an update to the selected item", async context => {
+    const monday = connect(context, "monday", "https://api.monday.com");
+    const item = { id: "43", name: "Test" }, comment = { id: "4", body: "Check this" };
+    await monday.query("monday.task.search", { board: "1", query: "Test" }, ["boards:read"], "/v2",
+      { board: "1", filter: { rules: [{ column_id: "name", operator: "contains_text", compare_value: ["Test"] }] } },
+      { boards: [{ items_page: { items: [item], cursor: null } }] }, { items: [item], next_cursor: null });
+    await monday.query("monday.task.read", { id: "43" }, ["boards:read", "updates:read"], "/v2", { id: "43", page: 1 },
+      { items: [{ ...item, updates: [comment] }] }, { ...item, comments: [comment], next_cursor: null });
+    await monday.send("monday.task.comment", "/v2", "updates:write", { item: "43", body: "Check this" },
+      { data: { result: { id: "5" } } }, { id: "5" }, "create_update");
+  });
+
+  await t.test("Airtable reads record fields from a named table", async context => {
+    const airtable = connect(context, "airtable", "https://api.airtable.com");
+    const record = { id: "rec1", createdTime: "2026-12-11T00:00:00Z", fields: { "Due date": "2026-12-12", Done: true } };
+    await airtable.read("airtable.record.read", { base: "app1", table: "Notes & tasks", id: "rec1" }, ["data.records:read"],
+      [["/v0/app1/Notes%20%26%20tasks/rec1", record]], record);
+    const target = { base: "app1", table: "Notes & tasks" };
+    const path = "/v0/app1/Notes%20%26%20tasks";
+    await airtable.send("airtable.record.create", path, "data.records:write", { ...target, fields: record.fields },
+      record, { id: record.id }, { method: "POST", body: { fields: record.fields } });
+    const fields = { Done: false };
+    await airtable.send("airtable.record.update", path + "/rec1", "data.records:write", { ...target, id: record.id, fields },
+      { ...record, fields }, { id: record.id }, { method: "PATCH", body: { fields } });
+  });
+});

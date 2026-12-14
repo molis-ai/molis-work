@@ -9,6 +9,7 @@
     "tavily.connection.token-label": "Tavily API Key",
     "tavily.setup.open-tavily-api-keys": "Tavily ダッシュボードを開く",
     "tavily.permission.network.reason": "Tavily でのウェブ検索とアカウント確認に使用します",
+    "tavily.permission.connections.reason": "選択したアカウントでウェブを検索します",
     "tavily.permission.secret.reason": "安全に保存された Tavily の接続資格情報を使用します"
   }
 }

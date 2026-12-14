@@ -1,5 +1,5 @@
 import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, sceneMismatchTextKey, type ActionCallContext, type ActionClient, type ActionReference, type ActionSceneClient, type ActionSceneHandlerBinding, type ActionSceneView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { judgmentViewForCaller, modelReadsAction, actionReasonForModel, ActionError, sceneMismatchTextKey, type ActionCallContext, type ActionClient, type ActionReference, type ActionSceneClient, type ActionSceneHandlerBinding, type ActionSceneView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { FeedApplication } from "./application.js";
 import type { FeedItemRecord } from "./projection.js";
@@ -84,11 +84,12 @@ export function createFeedSceneRuntime(options: FeedSceneRuntimeOptions): { hand
         && (!action.action.subject_kinds.length || action.action.subject_kinds.includes("feed_item")));
       const references = candidates.map(action => ({ capability_id: action.capability_id, provider_id: action.provider.provider_id }));
       const views = await scenes.discoverScenesFor(caller, references);
-      const choices = candidates.map((action, index) => {
+      const choices = candidates.map((candidate, index) => {
+        const action = judgmentViewForCaller(caller, candidate);
         const reference = references[index]!, scene = captureScenes(views[index]!)[0];
         return { reference, title: `${action.action.title} · ${action.provider.title}`, available: Boolean(scene?.compatible && scene.availability.available),
           ...(scene?.mismatch ? { text_key: sceneMismatchTextKey(scene.mismatch), ...(scene.mismatch.choice ? { text_args: { choice: scene.mismatch.choice } } : {}) }
-            : scene && !scene.availability.available ? { reason: scene.availability.reason, ...(scene.availability.text_key ? { text_key: scene.availability.text_key, text_args: scene.availability.text_args } : {}) }
+            : scene && !scene.availability.available ? { reason: modelReadsAction(caller) ? actionReasonForModel(scene.provider, scene.availability) : scene.availability.reason, ...(scene.availability.text_key ? { text_key: scene.availability.text_key, text_args: scene.availability.text_args } : {}) }
               : !scene ? { text_key: "feed.rule-authoring.judgment-unavailable" } : {}) };
       });
       return { choices, usages: (await scenes.usages(caller)).filter(use => use.scene_id === feedCaptureScene.scene_id) };

@@ -8,7 +8,22 @@ import { affectedEntryKeys, patchInboxEntries, replaceInboxStage } from "./refre
 const uiText = globalThis.t;
 
 export type InboxHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "pluginRoute" | "route" | "mount" | "view" | "openItem" | "openPlugin" | "surfaceFor" | "showToast" | "invokeAction" | "onRefresh">;
-interface ComposeDraft { entry_keys: string[]; title: string; instructions: string; request_id: string }
+interface ComposeDraft {
+  entry_keys: string[];
+  title: string;
+  instructions: string;
+  mode?: InboxPagesResult["mode"];
+  request_id: string;
+}
+
+function draftRequirements(draft: ComposeDraft): string {
+  switch (draft.mode) {
+    case "verify": return uiText.text("inbox.client.list-open-questions-available-evidence-missing-evidence-practica");
+    case "compose": return uiText.text("inbox.client.write-concise-synthesis-selected-materials-separate-facts-author");
+    case "synthesize": return uiText.text("inbox.client.combine-documents");
+    default: return draft.instructions;
+  }
+}
 
 /** Inbox draws only its own surface. Every late result is fenced by its mount and current selection. */
 export function inboxClient(host: InboxHost): void {
@@ -29,10 +44,19 @@ export function inboxClient(host: InboxHost): void {
   let draft: ComposeDraft = { entry_keys: [], title: "", instructions: "", request_id: "" };
   try { draft = { ...draft, ...JSON.parse(sessionStorage.getItem(storageKey) || "{}") }; } catch { /* No saved compose draft. */ }
   const saveDraft = () => sessionStorage.setItem(storageKey, JSON.stringify(draft));
-  const remember = () => {
-    const form = q<HTMLFormElement>("[data-inbox-compose] form"); if (!form) return;
-    const next = { entry_keys: all<HTMLInputElement>('input[name="entry_key"]:checked', form).map(input => input.value).sort(), title: q<HTMLInputElement>('[name="title"]', form)?.value || "", instructions: q<HTMLTextAreaElement>('[name="instructions"]', form)?.value || "" };
-    if (JSON.stringify(next) !== JSON.stringify({ entry_keys: draft.entry_keys, title: draft.title, instructions: draft.instructions })) draft = { ...next, request_id: "" }; saveDraft();
+  const remember = (editedRequirements = false) => {
+    const form = q<HTMLFormElement>("[data-inbox-compose] form");
+    if (!form) return;
+    // Once the person has typed, even an exact copy of the displayed suggestion is theirs.
+    const mode = editedRequirements ? undefined : draft.mode;
+    const instructions = mode ? "" : q<HTMLTextAreaElement>('[name="instructions"]', form)?.value ?? "";
+    const title = q<HTMLInputElement>('[name="title"]', form)?.value ?? "";
+    const entry_keys = all<HTMLInputElement>('input[name="entry_key"]:checked', form).map(input => input.value).sort();
+    if (draft.mode !== mode || draft.instructions !== instructions || draft.title !== title ||
+        draft.entry_keys.length !== entry_keys.length || entry_keys.some((key, index) => draft.entry_keys[index] !== key)) {
+      draft = { mode, instructions, title, entry_keys, request_id: "" };
+    }
+    saveDraft();
   };
   const expand = (open: boolean) => { root.dataset.expanded = String(open); const area = q("[data-inbox-stage-workspace]"); if (area) area.hidden = !open; };
   let origin: { element: HTMLElement; dispose(): void } | undefined;
@@ -51,9 +75,14 @@ export function inboxClient(host: InboxHost): void {
   const openPage = (id: string, title: string) => { q<HTMLDialogElement>("[data-inbox-compose]")?.close(); const surface = host.surfaceFor("pages_document"); if (surface) host.openItem(surface, id, title || uiText.text("inbox.client.research-draft")); };
   const resultRow = (result: InboxPagesResult, titles: ReadonlyMap<string, string>) => {
     const row = document.createElement("div"), text = document.createElement("span"), button = document.createElement("button"); row.className = "inbox-compose-result"; row.dataset.inboxComposeRequest = result.request_id;
-    text.textContent = (result.title || uiText.text("inbox.client.research-draft")) + " · " + uiText.text(result.document_id ? "inbox.client.generated" : result.status === "failed" ? "inbox.client.generation-failed-retry-available" : "inbox.client.working") + (result.error ? " · " + result.error : "");
+    const action = result.mode === "verify" ? uiText.text("inbox.ui.verify-first")
+      : result.mode === "compose" ? uiText.text("inbox.ui.create-document")
+      : result.mode === "synthesize" ? uiText.text("inbox.ui.write-materials-pages") : uiText.text("inbox.client.custom-instructions");
+    const label = result.document_id ? result.title || uiText.text("inbox.client.research-draft") : [result.title, action].filter(Boolean).join(" · ");
+    const state = uiText.text(result.document_id ? "inbox.client.generated" : result.status === "failed" ? "inbox.client.generation-failed-retry-available" : "inbox.client.working");
+    text.textContent = [label, state, result.error].filter(Boolean).join(" · ");
     button.type = "button"; button.className = "mw-btn mw-btn--secondary"; button.textContent = uiText.text(result.document_id ? "inbox.client.open-pages" : "inbox.client.resume"); button.disabled = composeBusy;
-    button.onclick = () => { if (result.document_id) openPage(result.document_id, result.title); else if (!composeBusy) { draft = { entry_keys: result.entry_keys.slice().sort(), title: result.title, instructions: result.instructions, request_id: result.request_id }; showComposer(); } }; row.append(text, button);
+    button.onclick = () => { if (result.document_id) openPage(result.document_id, result.title); else if (!composeBusy) { draft = { entry_keys: result.entry_keys.slice().sort(), title: result.title, mode: result.mode, instructions: result.instructions, request_id: result.request_id }; showComposer(); } }; row.append(text, button);
     for (const id of result.entry_keys) {
       const title = titles.get(id); if (title === undefined) continue;
       const back = document.createElement("button"); back.type = "button"; back.className = "mw-btn mw-btn--ghost";
@@ -200,13 +229,26 @@ export function inboxClient(host: InboxHost): void {
     if (!dialog || !form) return;
     if (entryKey && !composeBusy && !draft.entry_keys.includes(entryKey)) { draft.entry_keys.push(entryKey); draft.entry_keys.sort(); draft.request_id = ""; }
     updateMaterials();
-    const title = q<HTMLInputElement>('[name="title"]', form), instructions = q<HTMLTextAreaElement>('[name="instructions"]', form); if (title) title.value = draft.title; if (instructions) instructions.value = draft.instructions;
-    if (!dialog.open) dialog.showModal(); const check = guard(); void results().catch(failure => { try { check(); error(failure, q("[data-inbox-compose-status]", form)); } catch { /* The composer is no longer current. */ } });
+    const title = q<HTMLInputElement>('[name="title"]', form), instructions = q<HTMLTextAreaElement>('[name="instructions"]', form); if (title) title.value = draft.title; if (instructions) instructions.value = draftRequirements(draft);
+    saveDraft();
+    if (!composeBusy) {
+      const status = q("[data-inbox-compose-status]", form);
+      if (status) status.textContent = "";
+    }
+    if (!dialog.open) {
+      dialog.showModal();
+      q(".mw-form__body", form)?.scrollTo(0, 0);
+    }
+    const check = guard(); void results().catch(failure => { try { check(); error(failure, q("[data-inbox-compose-status]", form)); } catch { /* The composer is no longer current. */ } });
   };
   const off = host.onRefresh?.(({ signal, target }) => refresh({ signal, target }).catch(failure => { if (!signal.aborted) error(failure); }));
   if (off) scope.own(off);
   listen("molis-work:select-item", event => { const detail = (event as CustomEvent<{ itemId?: string | null }>).detail; if (typeof detail?.itemId === "string") { event.preventDefault(); select(detail.itemId); } else if (detail?.itemId === null) collapse(); });
-  listen("input", event => { if (event.target instanceof Element && event.target.closest("[data-inbox-compose]")) remember(); });
+  listen("input", event => {
+    if (event.target instanceof Element && event.target.closest("[data-inbox-compose]")) {
+      remember(event.target.matches('textarea[name="instructions"]'));
+    }
+  });
   listen("cancel", () => remember());
   listen("click", event => {
     const target = event.target instanceof Element ? event.target : null; if (!target) return;
@@ -217,7 +259,17 @@ export function inboxClient(host: InboxHost): void {
       const original = target.closest<HTMLElement>("[data-inbox-open-original]");
       if (original?.dataset.inboxOpenOriginal && original.dataset.originalId) { host.openItem(original.dataset.inboxOpenOriginal, original.dataset.originalId); return; }
       const feed = target.closest<HTMLElement>("[data-inbox-open-feed]"); if (feed?.dataset.inboxOpenFeed) { host.openItem(FEED_PLUGIN_ID, feed.dataset.inboxOpenFeed); return; }
-      const compose = target.closest<HTMLElement>("[data-inbox-compose-open]"); if (compose) { const id = compose.dataset.inboxComposeOpen, mode = compose.dataset.inboxComposeMode; if (mode && id && !composeBusy && !draft.entry_keys.length && !draft.title && !draft.instructions) draft = { entry_keys: [id], request_id: "", title: "", instructions: uiText.text(mode === "verify" ? "inbox.client.list-open-questions-available-evidence-missing-evidence-practica" : "inbox.client.write-concise-synthesis-selected-materials-separate-facts-author") }; showComposer(id); return; }
+      const compose = target.closest<HTMLElement>("[data-inbox-compose-open]");
+      if (compose) {
+        const id = compose.dataset.inboxComposeOpen, mode = compose.dataset.inboxComposeMode;
+        const fresh = !draft.entry_keys.length && !draft.title && !draft.instructions;
+        const otherPreset = draft.mode && draft.mode !== mode && draft.entry_keys.length === 1 && draft.entry_keys[0] === id;
+        if ((mode === "compose" || mode === "verify") && id && !composeBusy && (fresh || otherPreset)) {
+          draft = { ...draft, entry_keys: [id], request_id: "", mode, instructions: "" };
+        }
+        showComposer(id);
+        return;
+      }
       if (target.closest("[data-inbox-compose-close]")) { remember(); q<HTMLDialogElement>("[data-inbox-compose]")?.close(); return; }
       const action = target.closest<HTMLButtonElement>("[data-inbox-action],[data-inbox-evaluate]");
       if (action) {

@@ -26,7 +26,7 @@ import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 /**
  * W4-02 (decision #18): the methods a Runtime or installed plugin's Manifest declares take effect as a built-in Plugin's do. The Host
  * registers them, with the bodies the definition ships, when the plugin starts, so other Agents (the Assistant, a Character) list and
- * read them by id and version; they are withdrawn when it is disabled or uninstalled, and an upgrade registers the new version's.
+ * read them by installation and id; they are withdrawn when it is disabled or uninstalled, and an upgrade registers the new version's.
  */
 
 const PLUGIN_ID = "b92afcb7-f449-4fcc-8278-8b2cd8d3f9c7";
@@ -145,7 +145,7 @@ test("W4-02-04 RAC-192 RAC-194 a built-in plugin's methods come with its running
       assert.equal(own.started(), 1);
       const meetingNotes = pagesManifest.methods?.find(method => method.skill_id === "meeting-notes");
       assert.ok(meetingNotes);
-      assert.match(registeredBody(home, "94020ba8-1177-4976-a21a-f2ee58b702e2", pages.installId("94020ba8-1177-4976-a21a-f2ee58b702e2"), "meeting-notes") ?? "", /待定问题/, "the current body its definition ships");
+      assert.equal(registeredBody(home, "94020ba8-1177-4976-a21a-f2ee58b702e2", pages.installId("94020ba8-1177-4976-a21a-f2ee58b702e2"), "meeting-notes"), pagesSkills.find(skill => skill.skill_id === meetingNotes.skill_id)!.body, "the current body its definition ships");
     } finally { pages.store.close(); }
     // The studio's identity is the platform's own (PG-051 Q2): a definition naming that owner does not start. (Its Agents and instructions
     // went with the old studio in 113-5 K1, so there is no registration of its to compare.)

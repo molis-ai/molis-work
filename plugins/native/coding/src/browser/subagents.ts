@@ -1,6 +1,6 @@
 import { listArg, format, renderTaskAttemptBudget, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { AgentRunUsage, AgentSubagentBudgetView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentRunUsage, AgentSubagentBudgetView, AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { el, errorMessage } from "./dom.js";
 import type { PagePorts } from "./types.js";
 import { subtaskDescription } from "./subtask-words.js";
@@ -19,6 +19,7 @@ export interface Child {
   readonly workspace_path?: string;
   readonly state: string;
   readonly task: string;
+  readonly continuation_task?: AgentSubagentView["continuation_task"];
   readonly host_tools?: readonly string[];
   readonly activity?: readonly Activity[];
   readonly usage?: ChildUsage;

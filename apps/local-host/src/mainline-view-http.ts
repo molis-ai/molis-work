@@ -15,7 +15,8 @@ import { bindLocalWebActions } from "./local-web-actions.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { readErrorWord } from "./ui-error-words.js";
-import { projectActionLocaleReaders, resolveActionLibraryWords } from "./web-capabilities.js";
+import { projectActionLocaleReaders } from "./web-capabilities.js";
+import { resolveActionLibraryWords } from "./action-words.js";
 import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
 
 /** Live display projection of one work item; titles of source-backed items are read fresh from their owners (MLN-11, MLN-12). */

@@ -12,6 +12,8 @@ Local Host 是本地产品的“总装配间”。以前 Web、CLI、MCP 各自�
 
 ## 当前真实实现
 
+项目和个人空间都经 `PartitionPluginHost` 启动插件。全局设置在没有项目打开时使用个人空间的实例，列出服务无需加载插件代码。`IntegrationRegistry` 记录运行中的声明与各分区实例，`bind`、网页搜索和来源展示只选择调用所在分区的实例。实例停止时立即撤下，构建清单里的插件和服务 ID 仍不可被安装包占用。
+
 - `@molis-ai/molis-work-contracts/platform/app-host`（源码 `packages/contracts/src/platform/app-host.ts`）定义 versioned Capability、Project reference、Host Client 和状态类型。
 - `packages/kernel` 提供 Provider-neutral `CapabilityRegistry`；它只做注册、查找和调用，不保存业务事实。
 - `apps/local-host` 按 `storage_key` 发现 Project Runtime。并发连接同一 Project 只调用一次 factory，Capability 调用按 Project 串行，关闭会等待正在使用的 Runtime。
@@ -78,7 +80,7 @@ AP2 保证一个 Local Host 实例内，每个 Project storage key 只有一份 
 | `<插件>-actions.ts`、`<插件>-native-plugin-http.ts` | 构建期组合的旧装配，第 44B 批起已没有（`tests/builtin-plugin-assembly-gate.test.ts` 的 `APPROVED_BUILD_TIME_EXCEPTIONS` 为空，最后一个 `alchemist-native-plugin-http.ts` 随旧炼金术士删除）。**不再新增**：新的内置插件经 Plugin Runtime 装配（`project-plugins.ts` 的监督器条目），HTTP 由 Manifest 声明、挂在 `/api/plugins/<plugin_id>/`，宿主里不再为它写 `<插件>-native-plugin-http.ts` 和 `<插件>-actions.ts`（下一行的舞台渲染和端口文件今天仍要写）。业务规则留在插件包里。`artifact-actions.ts`、`artifact-library-http.ts` 是平台成果库的文件（PG-077），不是插件的，HTTP 文件已按平台职责命名（T-382）。 |
 | `project-plugin-stages.ts` | 项目页上运行中的插件的舞台：按 Manifest 声明从运行中的实例画（W5-06），每个插件严格在各自独立的 `srcdoc` 帧渲染（`C-10`，旧 `ui.embedded_plugins` 跨插件 HTML 注入已彻底清除）；不认识任何插件。`coding-surface.ts` 已删 |
 | `characters-host.ts`、`characters-http.ts` | Characters 不是插件（CHR-1，2026-10-22），宿主自己提供它：`characters-host.ts` 为每个项目注册 Characters 的动作提供方（`charactersActionProvider`），开一轮时由 Agent 宿主调用的 `resolveRoleCharacter`（本轮取当前内容）与 `readCurrentRole`（派发前按主人、项目、成员及原件复核，移出或删除后拒绝）也在这里；`characters-http.ts` 的 `handleCharactersHttp` 是两个角色页（设置 › 角色、项目设置 › 角色）的地址（`/api/platform/characters/…`）的门，由 `web-request.ts` 转来，每个地址按本人身份调用一个 Characters 动作；助理的角色选择器（`GET /api/assistant/characters`）同样不读成果库记录，`assistant/assistant-characters.ts` 的 `assistantRoleCatalog` 以本人的动作客户端调 `characters.roles.list`（原件、本项目的角色、两层默认与当前生效的角色，一次读齐），新工作没有自己的选择时调 `characters.roles.resolve`；助理与 Coding 只交稳定引用，起跑时由 Agent 宿主经上面两个宿主函数读取本轮内容并复核角色归属（`assistant-http.ts` 的 `roleResolvers`），宿主不为助理反向 import 任何插件的类型 |
-| `connector-*`、`<服务>-oauth.ts`、`<服务>-connector.ts` | 服务连接、凭据、OAuth 与连接器驱动 |
+| `connectors/`、`integration-registry.ts` | 服务连接、凭据与 OAuth，按分区登记和调用插件提供的服务能力 |
 | `agent-*`、`system-agent-service.ts`、`prologue-inference-host.ts`、`host-complete-text.ts`、`configured-models.ts` | Agent Host 装配、Home 推理绑定、模型选择 |
 | `web-*` | Web 入口：请求路由、页面视图投影、设置页 |
 | `installer/`、`plugin-builder/`、`judgment-rules-http/` | 自成体系的子系统 |

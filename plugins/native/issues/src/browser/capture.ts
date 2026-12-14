@@ -1,7 +1,7 @@
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { codeOf, isAbort, statusOf } from "./dom.js";
-import { issueNote, type IssueNote } from "./note.js";
-import type { CreatedIssue, Issue, IssuesHost, IssuesPage, PageReport, Pending, QuestionResult, SavedResult, StructureInvalidResult, TitledResult } from "./types.js";
+import { invalidNamingNote, issueNote, type IssueNote } from "./note.js";
+import type { CreatedIssue, Issue, IssuesHost, IssuesPage, PageReport, Pending, QuestionResult, SavedResult, TitledResult } from "./types.js";
 
 const t = globalThis.t;
 
@@ -28,11 +28,12 @@ const stored = (): Stored[] => {
 };
 // Why naming did not work, as the person reads it on the row; the words and pictures are kept either way. A refusal with
 // its own reason (a picture over the limit, too many unsaved captures, a model reply Issue cannot use) says it in its own
-// words, including the model's whole reply when naming failed.
+// words. The editor also shows the model's whole reply when naming failed.
 const failureText = (error: unknown) => {
   const code = codeOf(error);
   if (code && MODEL_DOWN.includes(code)) return issueNote("issues.capture.model-down", { models: true });
   if (code === "actions.timeout") return issueNote("issues.capture.timed-out");
+  if (code === "issues.model_reply_invalid") return invalidNamingNote(error);
   return code && !NO_WORDS_OF_OURS.includes(code) ? messageOf(error) : issueNote("issues.capture.failed");
 };
 
@@ -104,11 +105,9 @@ export function installCapture(page: IssuesPage): void {
     const live = () => scope.alive && item.state === "organizing" && state.pending.includes(item);
     try {
       await page.api("prepare", { draft_id: item.id, description: item.text, images: item.images, ...(item.page ? { page: item.page } : {}) });
-      const result = await page.api<SavedResult | QuestionResult | TitledResult | StructureInvalidResult>("name-draft", { draft_id: item.id });
+      const result = await page.api<SavedResult | QuestionResult | TitledResult>("name-draft", { draft_id: item.id });
       if (!live()) return;
-      if ("kept" in result) {
-        attention(item, `${t.text("issues.naming.incomplete-answer")}\n${result.raw_text}`);
-      } else if (result.status === "saved") saved(item, result.issue);
+      if (result.status === "saved") saved(item, result.issue);
       else if (result.status === "needs_type") { item.card = { title: result.title, type: "" }; attention(item, issueNote("issues.capture.pick-type")); }
       else attention(item, issueNote("issues.review.need-more", { question: result.question }), "question");
     } catch (error) {

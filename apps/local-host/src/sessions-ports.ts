@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -35,8 +35,9 @@ import {
   type SessionsPorts,
 } from "@molis-ai/molis-work-service-sessions";
 import { SESSIONS_SUGGEST } from "./agent-definitions/system-prompts.js";
-import { platformPrompt, promptFingerprint, promptRequest } from "./agent-definitions/instructions.js";
-import { CONNECTOR_CLIS, connectorCli } from "./connectors/cli.js";
+import { materialPrompt, promptFingerprint, promptRequest } from "./agent-definitions/instructions.js";
+import { integrationRegistryFor } from "./integration-registry.js";
+import { cliCall, connectorCli, ConnectorCliError, readCliIdentity } from "./connectors/cli.js";
 import { withConnectorConnections } from "./connectors/store.js";
 import { withConnectorProtocols, type ConnectorProtocolConfiguration } from "./connectors/store.js";
 import { refreshRefused } from "./connectors/store.js";
@@ -247,20 +248,9 @@ async function runExecFileCapture(
   }
 }
 
-function cliServiceForBinary(binary: string): string | null {
-  for (const [serviceId, spec] of Object.entries(CONNECTOR_CLIS)) {
-    if (spec.binary === binary) return serviceId;
-  }
-  return null;
-}
-
-function computeCliFingerprint(serviceId: string, parsedIdentity: unknown): string | null {
-  if (!parsedIdentity || typeof parsedIdentity !== "object" || Array.isArray(parsedIdentity)) return null;
-  const obj = parsedIdentity as Record<string, unknown>;
-  const data = (obj.data && typeof obj.data === "object" && !Array.isArray(obj.data) ? obj.data : obj) as Record<string, unknown>;
-  const stable = data.id ?? data.user_id ?? data.login ?? data.username ?? data.email;
-  if (!stable || (typeof stable === "string" && !stable.trim())) return null;
-  return createHash("sha256").update(JSON.stringify([serviceId, stable])).digest("hex");
+function cliServiceForBinary(home: string, binary: string): string | null {
+  const matches = integrationRegistryFor(home).connectionServices().filter(service => connectorCli(service)?.binary === binary);
+  return matches.length === 1 ? matches[0]!.declaration.service_id : null;
 }
 
 function createHostConnectionsPort(
@@ -279,7 +269,7 @@ function createHostConnectionsPort(
     choices(tool: ExternalToolEntry): { choices: ExternalSessionConnectionChoice[]; connect_service_id: string | null } {
       const route = externalSessionConnectionRoute(tool);
       if (!route) return { choices: [], connect_service_id: null };
-      const serviceId = route.via === "service" ? route.service_id : cliServiceForBinary(route.program);
+      const serviceId = route.via === "service" ? route.service_id : cliServiceForBinary(homeDirectory, route.program);
       if (!serviceId) return { choices: [], connect_service_id: null };
       const rows = withConnectorConnections(
         homeDirectory,
@@ -312,29 +302,34 @@ function createHostConnectionsPort(
       if (!config || config.protocol !== "cli") {
         throw sessionSourceFailure("login_expired", "请重新连接官方 CLI", false);
       }
-      const cliSpec = connectorCli(connection.service_id);
+      const cliSpec = connectorCli(integrationRegistryFor(homeDirectory).connectionService(connection.service_id));
+      if (cliServiceForBinary(homeDirectory, config.binary) !== connection.service_id) {
+        throw sessionSourceFailure("read_error", "无法确定此命令行程序对应的服务", false);
+      }
       if (!cliSpec || cliSpec.binary !== config.binary) {
         throw sessionSourceFailure("login_expired", "官方 CLI 连接配置无效", false);
       }
 
+      const call = await cliCall(homeDirectory, connection.service_id);
       const { binary, env } = await resolveVerifiedToolBinary(tool, cliSpec.binary, homeRoot, await searchPath(), sourceEnv, signal);
       const cwd = homeRoot;
 
       const verifyIdentityFingerprint = async (): Promise<void> => {
         const currentConn = withConnectorConnections(homeDirectory, store => store.get(connectionId), true);
         if (!currentConn) throw sessionSourceFailure("connection_removed", "读取期间服务连接已被移除", false);
-        if (!currentConn.enabled || currentConn.disconnected_at || currentConn.updated_at !== connection.updated_at) {
+        if (!currentConn.enabled || currentConn.disconnected_at || currentConn.updated_at !== connection.updated_at
+          || withConnectorConnections(homeDirectory, store => store.addressChange(currentConn), "required")) {
           throw sessionSourceFailure("login_expired", "读取期间服务连接状态已变化", false);
         }
-        const idRes = await runExecFileCapture(binary, cliSpec.identity, cwd, env, signal);
-        if (idRes.exit_code !== 0) throw sessionSourceFailure("login_expired", `${cliSpec.binary} 登录已失效，请重新登录`, false);
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(idRes.stdout);
-        } catch {
-          throw sessionSourceFailure("login_expired", `无法验证 ${cliSpec.binary} 当前登录账号`, false);
-        }
-        const fingerprint = computeCliFingerprint(connection.service_id, parsed);
+        const { fingerprint } = await readCliIdentity(call, signal, undefined, async args => {
+          const result = await runExecFileCapture(binary, args, cwd, env, signal);
+          if (result.exit_code !== 0) throw sessionSourceFailure("login_expired", `${cliSpec.binary} 登录已失效，请重新登录`, false);
+          return result.stdout;
+        }).catch(error => {
+          signal.throwIfAborted();
+          if (error instanceof ConnectorCliError) throw sessionSourceFailure("parse_error", error.message, false);
+          throw error;
+        });
         if (!fingerprint || fingerprint !== config.fingerprint) {
           throw sessionSourceFailure("account_changed", `${cliSpec.binary} 当前登录账号已切换，请重新核对连接`, false);
         }
@@ -420,7 +415,7 @@ export function createHostSessionsSuggester(
         const projectCount = input.project_catalog?.count ?? input.projects.length;
         if (input.groups.length === 0 || projectCount === 0) return { items: [] };
         const outputSchema = buildSuggestionOutputSchema(input.groups.length, projectCount);
-        const prompt = platformPrompt(homeDirectory, SESSIONS_SUGGEST, fencedMaterials({ groups: input.groups, projects: input.project_catalog ?? input.projects }, `MATERIALS_${randomUUID()}`));
+        const prompt = materialPrompt(homeDirectory, SESSIONS_SUGGEST, fencedMaterials({ groups: input.groups, projects: input.project_catalog ?? input.projects }, `MATERIALS_${randomUUID()}`));
         // Waits until cancelled by the caller's signal (Decision 88 / D8); the reply is sized by the model's window (D-30).
         const result = await generate(prompt.user, promptRequest(prompt, {
           structured: { name: "session_attribution_suggestions", schema: outputSchema },

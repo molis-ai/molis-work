@@ -199,7 +199,7 @@ test('RAC-2840: an unrelated Goal write advances cursor with zero host refresh b
     assert.equal(after.menuOpen, true, 'RAC-2840: unrelated Goal write must preserve the current source menu');
     assert.equal(after.expanded, 'true'); assert.equal(after.railOpen, 'true');
     await native(b, railAdd); await child(b).waitFor('!window.__feedMenuTest.snapshot().dialogHidden && !window.__feedMenuTest.snapshot().choicesHidden');
-    await native(b, '[data-feed-choose-kind=custom_rss]'); await child(b).waitFor('!window.__feedMenuTest.snapshot().setupHidden && window.__feedMenuTest.snapshot().choicesHidden');
+    await native(b, '[data-feed-choose-kind="source:custom-rss"]'); await child(b).waitFor('!window.__feedMenuTest.snapshot().setupHidden && window.__feedMenuTest.snapshot().choicesHidden');
     await native(b, '[data-feed-sources-close]'); await child(b).waitFor('window.__feedMenuTest.snapshot().dialogHidden');
     assert.equal((await snapshot(b)).menuOpen, false); assert.equal(gate.count(), 0); gate.check();
   } catch (error) { failures.push(error); try { await shot(b, 'refresh-failed'); } catch (captureError) { failures.push(captureError); } }
@@ -220,7 +220,7 @@ test('RAC-2840: an unrelated Goal write advances cursor with zero host refresh b
 test('RAC-2841: explicitly reselecting all, selecting a source and reselecting that source close the menu', { timeout: 60_000 }, async t => {
   const b = await browser(t), failures: unknown[] = [];
   try {
-    const result = await http(b).post<{ source: { source_id: string } }>(`/projects/${b.projectId}/api/plugins/${builtinPluginUuid("feed")}/sources`, { kind: 'custom_rss', feed_url: 'https://example.com/feed.xml', name: 'Menu source' });
+    const result = await http(b).post<{ source: { source_id: string } }>(`/projects/${b.projectId}/api/plugins/${builtinPluginUuid("feed")}/sources`, { kind: 'configured', integration_id: 'custom-rss', values: { feed_url: 'https://example.com/feed.xml' }, name: 'Menu source' });
     await page(b, t);
     for (const id of ['all', result.source.source_id, result.source.source_id]) {
       await native(b, 'summary'); await child(b).waitFor('window.__feedMenuTest.snapshot().menuOpen');
@@ -243,7 +243,7 @@ test('T405-17B5-UI-01: a real Feed refresh preserves retained menu focus and nev
   };
   const refresh = async (whilePending?: () => Promise<void>) => {
     // Feed redraws only when its read brings a change: a source is added in the store first (the page has received no change notice yet).
-    createLocalFeedSourceService(b.store.db, b.projectId!).register({ kind: 'web_query', query: 'refresh ' + randomUUID() });
+    await createLocalFeedSourceService(b.store.db, b.projectId!).register({ kind: 'web_query', query: 'refresh ' + randomUUID() });
     await child(b).evaluate('window.__feedMenuTest.refresh()');
     await child(b).waitFor('window.__feedMenuTest.refreshState().held', limits.hold);
     const held = await state(); assert.equal(held.reads, 1); assert.equal(held.pending, 1); assert.equal(held.replaced, false);
@@ -292,8 +292,8 @@ test('#2475 M2 C-08 a source page asks before deleting local history, a cancel d
   const b = await openGoalBrowser(t, 'seeded', seedBoard, null, undefined, undefined, { chrome }); if (!b) return;
   const projectId = b.projectId; assert.ok(projectId);
   const sources = createLocalFeedSourceService(b.store.db, projectId);
-  const kept = sources.register({ kind: 'web_query', query: 'm2-keep-history', name: 'M2 keep history' }).source;
-  const dropped = sources.register({ kind: 'web_query', query: 'm2-drop-history', name: 'M2 drop history' }).source;
+  const kept = (await sources.register({ kind: 'web_query', query: 'm2-keep-history', name: 'M2 keep history' })).source;
+  const dropped = (await sources.register({ kind: 'web_query', query: 'm2-drop-history', name: 'M2 drop history' })).source;
   const lifecycle = (id: string) => {
     const row = feedDatabaseOf(b.store.db, projectId).prepare('SELECT status, config_json FROM feed_sources WHERE source_id = ?').get(id) as { status: string; config_json: string } | undefined;
     return row && { status: row.status, decision: (JSON.parse(row.config_json) as { _molis_work_lifecycle?: { history_decision?: string } })._molis_work_lifecycle?.history_decision ?? null };

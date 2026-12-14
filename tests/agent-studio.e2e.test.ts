@@ -34,11 +34,14 @@ import {
 import type { AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
   ensureSystemAgentService,
+  homePrompts,
   molisWorkHostProjectReference,
   PluginPackageStore,
 } from "@molis-ai/molis-work-app-local-host";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import {
+  PLUGIN_STUDIO_AGENT_OWNER,
+  PLUGIN_STUDIO_STANDARDS_PROMPT_ID,
   PLUGIN_STUDIO_PROVIDER_ID,
   StudioDrafts,
   type StudioDraft,
@@ -245,6 +248,7 @@ test("SLIM-17 Plugin Studio renders workbench surface, enforces C-05 Advanced Se
 
   const requests: ModelRequest[] = [];
   let buildUuidForModel = "";
+  let readFrom: number | undefined;
   let turn = 0;
 
   const modelServer = createServer(async (request, response) => {
@@ -262,7 +266,10 @@ test("SLIM-17 Plugin Studio renders workbench surface, enforces C-05 Advanced Se
       const sandboxTestTool = toolNames.find(name => name.endsWith(`-${sandboxTestSuffix}`));
       const listTool = toolNames.find(name => name === "list");
       const current = turn++;
-      if (current === 0 && listTool) {
+      if (readFrom !== undefined && toolNames.includes("read-role-prompt")) {
+        result = cogniaScriptedResponse({ name: "read-role-prompt", input: { prompt: PLUGIN_STUDIO_STANDARDS_PROMPT_ID, offset: readFrom, characters: 256 } });
+        readFrom = undefined;
+      } else if (current === 0 && listTool) {
         result = cogniaScriptedResponse({ name: listTool, input: { path: "." } });
       } else if (current === 1 && buildTool) {
         result = cogniaScriptedResponse({ name: buildTool, input: { build_uuid: buildUuidForModel } });
@@ -375,6 +382,18 @@ test("SLIM-17 Plugin Studio renders workbench surface, enforces C-05 Advanced Se
   assert.ok(!systemText.includes("both light and dark appearance"), "disabled Advanced Setting omitted from live Coding Agent prompt");
   assert.ok(JSON.stringify(firstRequest.messages ?? "").includes(draft.build_uuid), "draft build_uuid passed to model as data material");
 
+  const registry = homePrompts(browser.homeDirectory);
+  const shipped = registry.inForce(PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_STANDARDS_PROMPT_ID);
+  const receipts = () => registry.uses(shipped.use.key);
+  for (const request of requests) {
+    const instructions = JSON.stringify(request.system);
+    assert.equal(instructions.split(customRule).length, 2, "each tool continuation carries the chosen rule once");
+    assert.ok(!instructions.includes("both light and dark appearance"));
+  }
+  assert.equal(receipts().length, 1, "tool continuations share one dispatch");
+  assert.equal(receipts()[0]!.hash, shipped.use.hash);
+  assert.equal(receipts()[0]!.user_revision, null);
+
   const exposedTools = (firstRequest.tools ?? []).map(tool => tool.name);
   assert.ok(exposedTools.some(name => name.endsWith(`-${buildSuffix}`)), "Studio round exposes plugin_builder.build");
   assert.ok(exposedTools.some(name => name.endsWith(`-${sandboxTestSuffix}`)), "Studio round exposes plugin_builder.sandbox.test");
@@ -408,10 +427,42 @@ test("SLIM-17 Plugin Studio renders workbench surface, enforces C-05 Advanced Se
     );
   }
 
+  const nextRound = async (locale: "zh" | "ja") => {
+    const before = requests.length;
+    const next = await studioCall<typeof started>("plugin_builder.session.send", {
+      build_uuid: draft.build_uuid, text: "Review the settings.",
+    }, { ...homePersonCaller(), locale });
+    assert.equal(next.session_id, started.session_id);
+    const phase = await pollUntil(async () => {
+      const { session } = await studioCall<{ session: AgentSessionView | null }>("plugin_builder.session.get", { build_uuid: draft.build_uuid });
+      const run = session?.latest_run;
+      return run?.ref.run_id === next.run_id && ["completed", "failed", "cancelled"].includes(run.phase) ? run.phase : undefined;
+    }, "next Studio settings round");
+    assert.equal(phase, "completed");
+    return requests.slice(before);
+  };
+  const end = "最後一行 🧩 {{language}}";
+  const long = await studioCall<StudioSettingsView>("plugin_builder.settings.save", {
+    settings: { custom_instructions: ["line\n".repeat(15_000) + end] },
+  });
+  readFrom = long.prompt.indexOf(end);
+  assert.ok(readFrom > 64_000);
+  const paged = await nextRound("ja");
+  assert.equal(paged.length, 2);
+  assert.ok(!JSON.stringify(paged[0]!.system).includes(end));
+  assert.ok(JSON.stringify(paged[1]!.messages).includes(end), "the model read the final line of the selected standards");
+  assert.equal(receipts().length, 2);
   // Reset Advanced Settings back to built-in defaults.
   const reset = await studioCall<StudioSettingsView>("plugin_builder.settings.reset", {});
   assert.ok(reset.prompt.includes("both light and dark appearance"), "reset restores built-in standards");
   assert.ok(!reset.prompt.includes(customRule), "reset clears custom instructions");
+  const restored = await nextRound("zh");
+  assert.equal(restored.length, 1);
+  const after = JSON.stringify(restored[0]!.system);
+  assert.ok(after.includes("both light and dark appearance") && !after.includes(customRule) && !after.includes(end));
+  assert.equal(new Set(receipts().map(use => use.call_id)).size, 3);
+  assert.ok(receipts().every(use => use.hash === shipped.use.hash && use.user_revision === null));
+  assert.ok(!JSON.stringify(receipts()).includes(end));
 });
 
 test("SLIM-17 3b Studio UI builds, runs live srcdoc sandbox_preview, resets (C-09), then installs via real Studio package button & install sheet", { timeout: 120_000 }, async t => {

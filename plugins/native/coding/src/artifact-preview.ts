@@ -7,7 +7,7 @@ import { codingReportPreview } from "./report.js";
  * identity does not match its own session and round is not previewed.
  */
 const rawCodingArtifactPreview = defineArtifactPreviewAction("coding.artifacts.preview", "Coding 执行报告", ["artifact:read"]);
-export const codingArtifactPreview = { ...rawCodingArtifactPreview, action: { ...rawCodingArtifactPreview.action, title_text: { key: "coding.action.artifacts-preview.title" }, description_text: { key: "coding.action.artifacts-preview.description" } } };
+export const codingArtifactPreview = { ...rawCodingArtifactPreview, action: { ...rawCodingArtifactPreview.action, title_text: { key: "coding.action.artifacts-preview.title" }, description: "Preview the Markdown body of a saved Coding run report.", description_text: { key: "coding.action.artifacts-preview.description" } } };
 export const codingArtifactPreviewHandler = bindArtifactPreview(codingArtifactPreview, CODING_REPORT_TYPE, artifact => {
   const report = codingReportPreview(artifact);
   if (!report) throw new ActionError("actions.input_invalid", "这份报告与它的会话和轮次对不上，不能预览");

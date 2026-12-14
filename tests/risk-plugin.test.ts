@@ -340,6 +340,29 @@ test("RISK-07 a risk's review is a one-off Schedule task about it: scheduled, mo
   assert.deepEqual(await as(riskReviewActions.get, { risk_id: risk.risk_id }), { state: "ok", review: null }, "closing a risk deletes its review");
   assert.equal(await code(as(scheduleActions.subject, { subject_id: rescheduled.review.task_id })), "schedule.task_not_found", "closing a risk permanently deletes the Schedule task");
   assert.equal(await code(as(riskReviewActions.schedule, { risk_id: risk.risk_id, at })), "risk.closed");
+
+  // Risk write access alone cannot see or delete a Schedule task. Check both callers after the close.
+  const other = await as<{ risk: RiskRecord }>(riskActions.create, { title: "Unverified review", statement: "Check delivery", impact: "low", likelihood: "medium" });
+  const target = { risk_id: other.risk.risk_id };
+  const scheduled = await as<{ review: RiskReview }>(riskReviewActions.schedule, { ...target, at });
+  const restricted = await call<{ risk: RiskRecord; review_left?: unknown }>(riskActions.setStatus, { ...target, status: "closed" });
+  assert.equal(restricted.risk.status, "closed");
+  assert.equal(restricted.review_left, undefined, "no task was visible to the closing caller");
+  assert.equal((await call<{ risk: RiskRecord }>(riskActions.get, target)).risk.status, "closed");
+  assert.deepEqual(await call(riskReviewActions.get, target), { state: "unavailable", review: null });
+  assert.deepEqual(await as(riskReviewActions.get, target), { state: "ok", review: scheduled.review });
+  assert.equal(await code(call(riskReviewActions.cancel, target)), "risk.review_unavailable");
+  await call(riskActions.setStatus, { ...target, status: "closed" });
+  assert.deepEqual(await as(riskReviewActions.get, target), { state: "ok", review: scheduled.review }, "closing again cannot gain access");
+  assert.deepEqual(await as(riskReviewActions.cancel, target), { ...target, cancelled: true });
+  assert.deepEqual(await as(riskReviewActions.get, target), { state: "ok", review: null });
+  await as(riskActions.setStatus, { ...target, status: "open" });
+  const retry = await as<{ review: RiskReview }>(riskReviewActions.schedule, { ...target, at });
+  await call(riskActions.setStatus, { ...target, status: "closed" });
+  assert.deepEqual(await as(riskReviewActions.get, target), { state: "ok", review: retry.review });
+  await as(riskActions.setStatus, { ...target, status: "closed" });
+  assert.equal(await code(as(scheduleActions.subject, { subject_id: retry.review.task_id })), "schedule.task_not_found",
+    "the authorized repeat cleans up the review left by the earlier caller");
 });
 
 test("RISK-07 two concurrent schedule calls keep one task for the risk", { timeout: 60_000 }, async t => {
@@ -374,6 +397,7 @@ test("RISK-08 a review that found nothing new, one that failed, and one paused b
   assert.equal(failed.failure, error.text);
   const pausedAfterFailure = toRiskReview({ ...failedTask, run_at: "2026-11-01T02:00:00.000Z" }, now);
   assert.equal(pausedAfterFailure.state, "paused", "an earlier failure cannot count as a run of the rescheduled review");
+  assert.equal(pausedAfterFailure.failure, failed.failure);
   const paused = toRiskReview({ ...base, run_at: "2026-11-03T01:00:00.000Z", enabled: false, last_run_at: null, turns: [] }, now);
   assert.equal(paused.state, "paused");
   const pausedPast = toRiskReview({ ...base, run_at: "2026-11-01T01:00:00.000Z", enabled: false, last_run_at: null, turns: [] }, now);
@@ -564,12 +588,16 @@ test("RISK-07 isolated harness: cancel (destructive) and close both delegate irr
 
   const first = await harness.boundActions.invoke(riskReviewActions.schedule, { risk_id: risk.risk_id, at }) as { review: RiskReview };
   assert.equal(first.review.state, "scheduled");
+  assert.equal(tasks.get(first.review.task_id)?.instructions, risk.statement);
   const cancelled = await harness.boundActions.invoke(riskReviewActions.cancel, { risk_id: risk.risk_id }) as { cancelled: boolean };
   assert.equal(cancelled.cancelled, true);
   assert.deepEqual(deletedIds, [first.review.task_id], "risk.review.cancel invokes schedule.tasks.delete@1");
   assert.deepEqual(await harness.boundActions.invoke(riskReviewActions.get, { risk_id: risk.risk_id }), { state: "ok", review: null });
 
-  const second = await harness.boundActions.invoke(riskReviewActions.schedule, { risk_id: risk.risk_id, at }) as { review: RiskReview };
+  const focus = "改期时  保留原文\n確認する点  🟢";
+  const second = await harness.boundActions.invoke(riskReviewActions.schedule, { risk_id: risk.risk_id, at, focus }) as { review: RiskReview };
+  assert.equal(tasks.get(second.review.task_id)?.instructions, focus);
+  assert.equal(second.review.focus, focus);
   const closed = await harness.boundActions.invoke(riskActions.setStatus, { risk_id: risk.risk_id, status: "closed" }) as { risk: RiskRecord; review_left?: unknown };
   assert.equal(closed.risk.status, "closed");
   assert.equal(closed.review_left, undefined);

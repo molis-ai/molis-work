@@ -1,7 +1,7 @@
 import path from "node:path";
 import type { ShelfItemRecord, ShelfMaterialPorts } from "./contract.js";
 import { publicItem, requireItem, saveCatalog, sha256, type ShelfCatalogAccess } from "./catalog.js";
-import { SHELF_TEXT_MAX_CHARACTERS } from "./clipboard.js";
+import { SHELF_TEXT_MAX_CHARACTERS } from "./action-schema.js";
 import { removeShelfTree, safeInside, safeShelfChild, within } from "./copy-tree.js";
 import { readShelfCopy, shelfErrors } from "./errors.js";
 import { diskName, isEditableShelfItem, mimeFor, previewFor } from "./item-names.js";

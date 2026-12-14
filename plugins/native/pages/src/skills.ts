@@ -1,24 +1,21 @@
-import readNativeMarkdown from "./native-markdown.js";
+import { methodBody } from "./native-markdown.js";
 import type { PluginMethodDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-
-const methodBody = (id: string) => readNativeMarkdown("methods", id, ["en"]);
-
 
 /**
  * Methods Pages offers to other Agents (the Assistant, a Character) for business work. Each is declared in the
- * Manifest's `methods` with the same id, version, name, summary, tools, description, when_to_use, when_not_to_use and applies_to;
+ * Manifest's `methods` with the same id, name, summary, tools, description, when_to_use, when_not_to_use and applies_to;
  * the Host registers the body from here. `applies_to` is "assistant": it works through the business tools Coding's roles lack.
  */
 export const pagesSkills: readonly PluginMethodDefinition[] = [
   {
     skill_id: "meeting-notes",
-    name: "会议纪要整理",
-    summary: "把一段会议记录或一篇会议文档整理成结论、待办（谁、做什么、何时）和待定问题，每条注明依据；用户要时写成 Pages 文档。",
+    name: "Organize meeting notes",
+    summary: "Use to turn raw meeting notes into actionable conclusions, tasks with owners and dates, and open questions, each grounded in the source. Create a document when requested.",
     tools: ["find-capabilities", "read-capability", "change-capability"],
-    description: "用户给了一段会议记录或一篇会议文档，要整理成一份能照着执行的纪要时用：结论、待办（谁、做什么、何时）和待定问题，每条注明原文依据；用户要时再写成文档。",
-    when_to_use: "手上有会议的原始记录、转写或笔记，要整理成结论、待办和待定问题。",
-    when_not_to_use: "要把会议里的待办直接加进待办列表（用“整理待办”）；要写的不是会议纪要，或只想总结一篇普通文章。",
+    description: "Use to turn raw meeting notes into actionable conclusions, tasks with owners and dates, and open questions, each grounded in the source. Create a document when requested.",
+    when_to_use: "Raw meeting notes, a transcript, or personal notes need to become conclusions, tasks, and open questions.",
+    when_not_to_use: "Use the task organizer to add tasks directly to a list. Use this method only for meeting notes, never for general summaries.",
     applies_to: "assistant",
-    ...methodBody("meeting-notes"),
+    body: methodBody("meeting-notes"),
   },
 ];

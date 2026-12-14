@@ -151,7 +151,7 @@ export interface CopyGrantsOptions {
 export type PermissionSyncOp =
   | { readonly kind: "toggle"; readonly input: Parameters<UnifiedPermissionService["patchToggle"]>[1] }
   | { readonly kind: "revoke"; readonly grantId: string }
-  | { readonly kind: "store"; readonly input: PermissionGrantInput; readonly effect?: "allow" | "deny"; readonly grantId?: string; readonly liftsDeny?: boolean; readonly ifAbsent?: boolean };
+  | { readonly kind: "store"; readonly input: PermissionGrantInput; readonly effect?: "allow" | "deny"; readonly grantId?: string; readonly liftsDeny?: boolean; readonly ifAbsent?: () => boolean };
 
 export type LocalPermissionService = UnifiedPermissionService & {
   copyGrantsFrom(caller: PermissionCaller, fromPluginUuid: PluginUuid, toPluginUuid: PluginUuid, options?: CopyGrantsOptions): Promise<number>;
@@ -473,6 +473,12 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
   function applySync(caller: PermissionCaller, ops: readonly PermissionSyncOp[]): void {
     requirePerson(caller);
     if (ops.length === 0) return;
+    const decided = (db: DatabaseSync, { scope, subjectKey, capability }: PermissionGrantInput) =>
+      db.prepare("SELECT 1 FROM permission_grants WHERE scope_key = ? AND subject_key = ? AND capability = ?")
+        .get(permissionScopeKey(scope), subjectKey, capability);
+    // A start can find all its decisions already recorded by the partition. Only a write needs a transaction.
+    if (ops.every(op => op.kind === "store" && op.ifAbsent) &&
+      withDb(db => ops.every(op => op.kind === "store" && decided(db, op.input)))) return;
     const transient = new Map<string, RevokedGrant>();
     const dbOps: PermissionSyncOp[] = [];
     for (const op of ops) {
@@ -490,10 +496,8 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
         for (const op of dbOps) {
           if (op.kind === "toggle") applyToggleInTx(db, op.input);
           else if (op.kind === "store") {
-            const { scope, subjectKey, capability } = op.input;
             // C-09: an install or enable preserves either decision, including one just committed by another Home writer.
-            if (op.ifAbsent && db.prepare("SELECT 1 FROM permission_grants WHERE scope_key = ? AND subject_key = ? AND capability = ?")
-              .get(permissionScopeKey(scope), subjectKey, capability)) continue;
+            if (op.ifAbsent && (decided(db, op.input) || op.ifAbsent() !== true)) continue;
             store(db, op.input, op.effect ?? op.input.effect ?? "allow", op.liftsDeny, op.grantId);
           } else applyRevokeInTx(db, op.grantId);
         }

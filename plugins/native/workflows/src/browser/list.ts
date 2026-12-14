@@ -19,10 +19,13 @@ export function chainText(page: WorkflowsPage, chain: WorkflowChain) {
   }).join("");
 }
 
-/** Picks up to three enabled content stations dynamically from the project's live station list (never hardcoding builtin plugin IDs). */
+/** Picks up to three enabled content stations dynamically from the project's live station list (preferring the canonical feed -> inbox -> pages example when all three are enabled). */
 export function exampleStations(stations: readonly StationInfo[]): StationInfo[] {
   const supported = stations.filter((info) => info.supported);
   if (!supported.length) return [];
+  const byId = (id: string) => supported.find((info) => info.plugin === id);
+  const classic = [byId("feed"), byId("inbox"), byId("pages")];
+  if (classic.every((info): info is StationInfo => Boolean(info))) return classic;
   const first = supported.find((info) => info.receives === false) ?? supported[0]!;
   const receivers = supported.filter((info) => info.plugin !== first.plugin && info.receives !== false);
   if (receivers.length >= 2) return [first, receivers[0]!, receivers[1]!];
@@ -32,10 +35,10 @@ export function exampleStations(stations: readonly StationInfo[]): StationInfo[]
 
 function examplePreviewHtml(picked: readonly StationInfo[]): string {
   if (picked.length >= 3) {
-    return `<p class="wf-example"><b>${esc(picked[0]!.label)}</b><i>${esc(uiText.text("workflows.kind.manual"))}</i><b>${esc(picked[1]!.label)}</b><i>AI</i><b>${esc(picked[2]!.label)}</b></p>`;
+    return `<p class="wf-example"><b>${esc(picked[0]!.label)}</b><i>${esc(kindName("function"))}</i><b>${esc(picked[1]!.label)}</b><i>${esc(kindName("ai"))}</i><b>${esc(picked[2]!.label)}</b></p>`;
   }
   if (picked.length === 2) {
-    return `<p class="wf-example"><b>${esc(picked[0]!.label)}</b><i>AI</i><b>${esc(picked[1]!.label)}</b></p>`;
+    return `<p class="wf-example"><b>${esc(picked[0]!.label)}</b><i>${esc(kindName("ai"))}</i><b>${esc(picked[1]!.label)}</b></p>`;
   }
   if (picked.length === 1) {
     return `<p class="wf-example"><b>${esc(picked[0]!.label)}</b></p>`;

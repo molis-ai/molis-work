@@ -160,8 +160,7 @@ export function listListenerRuns(
       where.push("(started_at < ? OR (started_at = ? AND run_id > ?))"); args.push(started, started, id);
     }
     return (db.all(`SELECT run_id,source_id,operation_id,phase,outcome,empty,error_code,
-    CASE WHEN json_extract(receipt_json,'$.rss_http.status') IS NULL THEN json_object('retry_after_at',json_extract(receipt_json,'$.retry_after_at'))
-      ELSE json_object('retry_after_at',json_extract(receipt_json,'$.retry_after_at'),'rss_http',json_object('status',json_extract(receipt_json,'$.rss_http.status'))) END AS receipt_json,
+    json_object('retry_after_at',json_extract(receipt_json,'$.retry_after_at'),'http_status',json_extract(receipt_json,'$.http_status')) AS receipt_json,
     created_count,deduped_count,recovery_count,started_at,completed_at,updated_at FROM
     feed_source_runs${where.length ? " WHERE " + where.join(" AND ") : ""} ORDER BY started_at DESC, run_id LIMIT ?`, ...args, page.limit) as Row[]).map(row => mapRun(row, projectId));
   }
@@ -211,15 +210,15 @@ export function recoverInterruptedListenerRuns(
   const result = db.run(`
     UPDATE feed_source_runs
     SET phase = 'interrupted', error_code = 'listener.process_interrupted', updated_at = ?
-    WHERE phase = 'running'
-  `, at);
+    WHERE phase = 'running' AND started_at <= ?
+  `, at, at);
   db.run(`
     UPDATE listener_instances
     SET state = 'retry_wait', attempt = attempt + 1,
         last_error_code = 'listener.process_interrupted', lease_owner = NULL,
         lease_expires_at = NULL, updated_at = ?
-    WHERE state = 'listening'
-  `, at);
+    WHERE state = 'listening' AND updated_at <= ?
+  `, at, at);
   for (const source of sources) db.changed?.("source", source.source_id, ["self"]);
   return Number(result.changes);
 }

@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
@@ -33,7 +34,7 @@ async function until<T>(read: () => Promise<T | undefined>, what: string): Promi
 // W3-09-1-01: only the model response is scripted; the SDK, gateway, review, Host, owner and operation log are real.
 test("W3-09-1-01 T1/T2 assistant: approved Schedule changes and owner refusals retain the original round's diagnostic number", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("Assistant cross entry", [builtinPluginUuid("schedule")]);
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), agent = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), agent = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "02c544e8-8776-4387-ad86-0499e451bde4", appVersion: "1.0.0" }, storageRoot: join(home.home, "assistant-sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   agent.register(adapter);
@@ -92,9 +93,21 @@ test("W3-09-1-01 T1/T2 assistant: approved Schedule changes and owner refusals r
   assert.deepEqual([refused[0]!.ok, refused[0]!.code, refused[0]!.refused, refused[0]!.actor_id, refused[0]!.audience], [false, subject.missing.code, undefined, "web-user", "agent"]);
   assert.deepEqual(home.host.callLog!.find(refusedId.slice(0, 8)), home.host.callLog!.find(refusedId));
   assert.ok(isCrossEntryObject(network[3]));
-  // GATEWAY-MODEL-CODE-01: the real SDK model sees the same owner code and reason as the Host row.
-  assert.match(JSON.stringify(network[3]), /schedule\.task_not_found/u);
-  assert.match(JSON.stringify(network[3]), /定时任务不存在/u);
+  // GATEWAY-MODEL-CODE-01: the last tool result must report the owner's refusal code.
+  // The keyed diagnostic belongs to the original action, never to the model's next turn.
+  const messages = network[3].messages;
+  assert.ok(Array.isArray(messages));
+  const last = messages.at(-1);
+  assert.ok(isCrossEntryObject(last) && Array.isArray(last.content));
+  const receipt = last.content.find((block: unknown) => isCrossEntryObject(block) && block.type === "tool_result");
+  assert.ok(isCrossEntryObject(receipt));
+  const request = messages.at(-2);
+  assert.ok(isCrossEntryObject(request) && Array.isArray(request.content));
+  const tool = request.content.find((block: unknown) => isCrossEntryObject(block) && block.type === "tool_use");
+  assert.ok(isCrossEntryObject(tool) && tool.name === "change-capability" && typeof tool.id === "string");
+  assert.equal(receipt.tool_use_id, tool.id);
+  assert.equal(receipt.content, `HOST_RESPONSE_INVALID: ${subject.missing.code}`);
+  assert.ok(!JSON.stringify(network[3]).includes(subject.missing.message));
   assert.deepEqual(await home.web.get(subject.path(project.project_id)), facts, "the owner refusal leaves every persisted task unchanged");
   assert.equal(changed.mock.calls.filter(call => call.arguments[0] === "4bf2ba62-9fbf-4992-afb8-a439d8224336" && call.arguments[1] === project.project_id).length, 1);
 });
@@ -105,7 +118,7 @@ for (const failure of ["disabled", "invalid"] as const) test(`W3-09-2-01 assista
   const offered = await home.host.inspectActions({ actor_id: "web-user", audience: "agent", principal: { kind: "assistant" }, project_id: project.project_id, permissions: ["schedule:write"] }, project.reference);
   const create = offered.find(view => view.capability_id === subject.create.capability_id); assert.ok(create);
   if (failure === "disabled") await home.web.delete(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: builtinPluginUuid("schedule"), expected_revision: await projectPluginRevision(home.web, project.project_id) });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), agent = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), agent = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: `d8a16355-fdbf-4d3a-92f4-5fed89e74624${failure}`, appVersion: "1.0.0" }, storageRoot: join(home.home, "preflight-sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   agent.register(adapter);

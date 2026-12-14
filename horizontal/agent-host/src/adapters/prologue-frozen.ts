@@ -3,7 +3,7 @@ import { DEFAULT_ASSISTANT_BUDGETS, type AssistantBudgets } from "@molis-ai/moli
 import { createConservativeCounter, DEFAULT_CONTEXT_WINDOW_TOKENS } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
 import { promptIncludesCache } from "../inference.js";
-import { reservedOutputTokens } from "./prologue-run-params.js";
+import { defaultPagingOutputReserve, reservedOutputTokens } from "./prologue-run-params.js";
 import type { ModelThinking } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import { randomUUID } from "node:crypto";
@@ -36,7 +36,7 @@ export function effectiveContextWindow(
 /** Estimate whether the input and reserved output fit the selected model's window. */
 export function fitsModelInput(contextTokens: number | undefined, outputTokens: number | undefined, messages: readonly string[]): boolean {
   const window = contextTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS;
-  const reserve = outputTokens ?? reservedOutputTokens(window);
+  const reserve = outputTokens ?? defaultPagingOutputReserve(window);
   const counter = createConservativeCounter();
   return messages.reduce((tokens, text) => tokens + counter.count(text).tokens, reserve) < window;
 }
@@ -95,6 +95,7 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
       ...(role.ending_review.prompt.user_revision !== undefined ? { user_revision: role.ending_review.prompt.user_revision } : {}) } } : {}),
     prompts: role.prompts.map((prompt) => ({
       prompt_id: prompt.prompt_id,
+      ...(prompt.owner_id ? { owner_id: prompt.owner_id } : {}),
       hash: prompt.hash,
       layer: promptLayerOf(prompt),
       ...(prompt.user_revision !== undefined ? { user_revision: prompt.user_revision } : {}),
@@ -156,7 +157,7 @@ export function validateRunAttachments(request: AgentStartRequest, supportsImage
   let taskMaterialId: string | undefined;
   if (request.task.length > budgets.untrustedChars) {
     taskMaterialId = "round-task-" + randomUUID();
-    textMaterials.push({ material_id: taskMaterialId, title: "本轮请求", text: request.task, read_by_range: true,
+    textMaterials.push({ material_id: taskMaterialId, title: "Current request", text: request.task, read_by_range: true,
       delivery: "on-demand", total_chars: request.task.length, delivered_chars: 0 });
   }
   const ids = new Set<string>();

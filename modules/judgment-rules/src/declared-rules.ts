@@ -1,3 +1,4 @@
+import { internalPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { DatabaseSync } from "node:sqlite";
 import { FUNCTIONS_DEFAULT_MODEL, type JudgmentRuleSceneMap } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { ActionSceneBinding, ActionSceneDefaultRule } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -138,3 +139,6 @@ export function forgetDeclaredRules(db: DatabaseSync, declarer: string, projectI
   for (const key of removed) db.prepare("DELETE FROM functions WHERE function_key = ?").run(key);
   return { removed, kept, bindings: mine.length };
 }
+
+export const HOME_DOCK_INSTRUCTIONS = internalPrompt("system:judgment-rules", "home.dock",
+  "Use the original event text and currently available actions to recommend completing or dismissing it. Leave execution to the person.");

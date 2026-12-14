@@ -1,12 +1,14 @@
 import { workReference } from "./assistant-service-shared.js";
-import { type ActionCallContext, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionReasonForModel, type ActionCallContext, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDeepStrictEqual } from "node:util";
 import type { PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AgentDelegationActionChoice, AgentDelegationCandidate, AgentDelegationOperationScope, AgentDelegationScope } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { canonicalJsonText, isRecord, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
-import { type ManifestTextResolver, providerTextOwner, type TextOwner, tryOwnedTextRef, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { type ManifestTextResolver, providerTextOwner, type TextOwner, t, tryOwnedTextRef, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { MolisWorkLocalHost } from "../project-host.js";
+import { resolveActionLibraryWords } from "../action-words.js";
+import { projectActionLocaleReaders } from "../web-capabilities.js";
 import { directoryWordResolver } from "../ui-text-provider.js";
 import { assistantActionOwners } from "./assistant-action-delegation.js";
 import { actionKey, actionReference, assistantActionContext, assistantActionRows, assistantActionScope } from "./assistant-round-actions.js";
@@ -20,7 +22,23 @@ type TargetValue = DisplayOperation["targets"][number]["values"][number];
 type ScopeWord = (value?: TextRef) => string | undefined;
 type Binding = { scope: AgentDelegationScope; operations?: readonly DisplayOperation[]; word?: ScopeWord };
 type Candidate = Pick<AgentDelegationCandidate, "action" | "title" | "provider_title">;
-type CandidateResolution = { candidate: Candidate; binding: Binding } | { unavailable: AgentDelegationCandidate };
+const explanations = {
+  "scope-unavailable": () => t.text("workbench.authorization.candidate.scope-unavailable"),
+  "incomplete-scope": () => t.text("workbench.authorization.candidate.incomplete-scope"),
+  "invalid-target": () => t.text("workbench.authorization.candidate.invalid-target"),
+  "separate-selection": () => t.text("workbench.authorization.candidate.separate-selection"),
+  "unknown-target": () => t.text("workbench.authorization.candidate.unknown-target"),
+  "action-unavailable": () => t.text("workbench.authorization.candidate.action-unavailable"),
+  "confirmation-required": () => t.text("workbench.authorization.candidate.confirmation-required"),
+  "unverified-parameters": () => t.text("workbench.authorization.candidate.unverified-parameters"),
+  "sensitive-parameters": () => t.text("workbench.authorization.candidate.sensitive-parameters"),
+  "connection-unverified": () => t.text("workbench.authorization.candidate.connection-unverified"),
+  "provider-unverified": () => t.text("workbench.authorization.candidate.provider-unverified"),
+  "declared-scope-required": () => t.text("workbench.authorization.candidate.declared-scope-required"),
+};
+type Refusal = { reason: string; explain: () => string };
+const refusal = (reason: keyof typeof explanations): Refusal => ({ reason, explain: explanations[reason] });
+type CandidateResolution = { candidate: Candidate } & ({ binding: Binding } | Refusal);
 type Target = { kind: string; id: string; field: string; assign(label: string): void };
 
 class CandidateTargets {
@@ -70,24 +88,24 @@ class CandidateTargets {
 }
 
 function objectBinding(view: ActionView, choice: Extract<AgentDelegationActionChoice, { kind: "objects" }>, targets: CandidateTargets,
-  identity: Omit<Extract<AgentDelegationScope, { kind: "action-objects" }>, "kind" | "operations">, word: ScopeWord): Binding | string {
+  identity: Omit<Extract<AgentDelegationScope, { kind: "action-objects" }>, "kind" | "operations">, word: ScopeWord): Binding | Refusal {
   const declaration = view.action.delegation;
-  if (!declaration || declaration === "confirmation-only") return "这项操作没有可选的对象范围";
+  if (!declaration || declaration === "confirmation-only") return refusal("scope-unavailable");
   const operations: AgentDelegationOperationScope[] = [], display: DisplayOperation[] = [];
   const reads: Array<[Owner, Target[]]> = [];
   const targetByKey = new Map(declaration.targets.map(target => [target.key, target]));
   for (const row of choice.operations) {
     const operation = declaration.operations.find(item => item.key === row.key);
-    if (!operation || row.targets.length !== operation.targets.length || new Set(row.targets.map(target => target.key)).size !== row.targets.length) return "范围必须完整列出这项操作的目标";
+    if (!operation || row.targets.length !== operation.targets.length || new Set(row.targets.map(target => target.key)).size !== row.targets.length) return refusal("incomplete-scope");
     const resolved: Array<[string, AgentDelegationOperationScope["targets"][string]]> = [], shown: DisplayOperation["targets"][number][] = [];
     for (const { key, ids } of row.targets) {
       const target = targetByKey.get(key);
-      if (!target || !operation.targets.includes(key) || !ids.length || ids.some(id => id !== id.trim() || id === "*" || target.allowed_values && !target.allowed_values.includes(id))) return "这项操作不能授权给所选目标";
+      if (!target || !operation.targets.includes(key) || !ids.length || ids.some(id => id !== id.trim() || id === "*" || target.allowed_values && !target.allowed_values.includes(id))) return refusal("invalid-target");
       const empty = ids.length === 1 && ids[0] === "";
-      if (!empty && ids.includes("")) return "根目录或不关联需要单独选择";
+      if (!empty && ids.includes("")) return refusal("separate-selection");
       const emptyTitle = empty ? target.empty_title : undefined;
       const owner = empty ? undefined : targets.owner(target.kind), field = owner?.titleField();
-      if (empty ? !word(emptyTitle) : !owner || !field) return "无法确认目标归属或名称";
+      if (empty ? !word(emptyTitle) : !owner || !field) return refusal("unknown-target");
       const values: Array<{ id: string; label: TargetValue["label"] }> = ids.map(id => ({ id, label: emptyTitle ?? "" }));
       if (owner && field) reads.push([owner, values.map(value => ({ kind: target.kind, id: value.id, field, assign: label => { value.label = label; } }))]);
       resolved.push([key, { owner: owner?.identity ?? null, ids }]);
@@ -124,7 +142,7 @@ export async function resolveAssistantDelegationChoices(host: MolisWorkLocalHost
   caller: ActionExecutionContext, choices: readonly AgentDelegationActionChoice[]) {
   const checks = new Set<() => void>(), scopes: AgentDelegationScope[] = [];
   const assertCurrent = () => { for (const check of checks) check(); };
-  if (!choices.length) return { candidates: [], scopes, assertCurrent, displayCandidates: () => [] };
+  if (!choices.length) return { candidates: [], scopes, assertCurrent, displayCandidates: async () => [], modelCandidates: () => [] };
   const permissions = host.permissions?.service;
   if (!permissions) throw assistantErrors.authority("权限服务尚未装配，无法解析助理授权候选项");
   const base = assistantActionContext(work, { call_id: caller.call_id, locale: caller.locale, signal: caller.signal });
@@ -137,16 +155,18 @@ export async function resolveAssistantDelegationChoices(host: MolisWorkLocalHost
   const confirmation = store.confirmAlways(work.actor_id);
   const resolve = async (choice: AgentDelegationActionChoice): Promise<CandidateResolution> => {
     const view = asked.get(actionKey(choice.action));
-    const candidate = { action: choice.action, title: view?.action.title ?? "原操作", provider_title: view?.provider.title ?? "" };
-    const unavailable = (reason: string): AgentDelegationCandidate => ({ ...candidate, state: "unavailable", reason });
-    if (!view || view.operation !== "command" || view.action.effect === "read") return { unavailable: unavailable("这项改动目前无法授权给助理") };
-    if (!view.availability.available) return { unavailable: unavailable(view.availability.reason) };
-    if (confirmation.has(actionKey(choice.action)) || view.action.delegation === "confirmation-only") return { unavailable: unavailable("这项操作需要本人确认") };
+    const candidate = { action: choice.action, title: view?.action.title ?? choice.action.capability_id, provider_title: view?.provider.title ?? "" };
+    if (!view || view.operation !== "command" || view.action.effect === "read") return { candidate, ...refusal("action-unavailable") };
+    if (!view.availability.available) {
+      const blocked = view.availability;
+      return { candidate, reason: actionReasonForModel(view.provider, blocked), explain: () => blocked.reason };
+    }
+    if (confirmation.has(actionKey(choice.action)) || view.action.delegation === "confirmation-only") return { candidate, ...refusal("confirmation-required") };
     let inputJson: string | undefined;
     if (choice.kind === "exact" && view.action.delegation === undefined) {
       inputJson = canonicalJsonText(choice.input);
-      if (!inputJson || !isDeepStrictEqual(JSON.parse(inputJson), choice.input)) return { unavailable: unavailable("无法核对完整操作参数") };
-      if (redactSecrets(inputJson) !== inputJson) return { unavailable: unavailable("参数包含敏感内容，这项操作需要本人逐次确认") };
+      if (!inputJson || !isDeepStrictEqual(JSON.parse(inputJson), choice.input)) return { candidate, ...refusal("unverified-parameters") };
+      if (redactSecrets(inputJson) !== inputJson) return { candidate, ...refusal("sensitive-parameters") };
       try {
         const mcp = await host.connectorMcp?.holdTool(view);
         if (mcp) {
@@ -159,10 +179,10 @@ export async function resolveAssistantDelegationChoices(host: MolisWorkLocalHost
           });
           return { candidate, binding: { scope: { ...mcp.scope, input_json: inputJson } } };
         }
-      } catch { return { unavailable: unavailable("无法核对原连接与工具的授权范围") }; }
+      } catch { return { candidate, ...refusal("connection-unverified") }; }
     }
     const provider = owners.installation(view.provider);
-    if (!provider) return { unavailable: unavailable("无法确认原能力提供方的安装") };
+    if (!provider) return { candidate, ...refusal("provider-unverified") };
     const identity = { action: actionReference(view) };
     const assertPolicy = store.policies.hold(work.actor_id, actionKey(identity.action), true);
     const registered = () => {
@@ -174,21 +194,21 @@ export async function resolveAssistantDelegationChoices(host: MolisWorkLocalHost
       if (store.disabledActions(work.actor_id).has(actionKey(identity.action)) || store.confirmAlways(work.actor_id).has(actionKey(identity.action))) throw assistantErrors.action_revoked("这项操作已关闭或改为每次确认");
       provider.assertCurrent();
     };
-    let binding: Binding | string;
+    let binding: Binding | Refusal;
     if (choice.kind === "objects") {
       const source = await provider.text();
       const word = scopeWords(providerTextOwner(view.provider), directoryWordResolver(source?.reader ?? null, caller.locale));
       binding = objectBinding(view, choice, targets, identity, word);
     }
-    else if (inputJson === undefined) binding = "请使用这项操作声明的范围";
+    else if (inputJson === undefined) binding = refusal("declared-scope-required");
     else {
       try {
         const held = host.prepareActionReview({ ...context, permissions: view.action.permissions }, view, choice.input, project);
         checks.add(held.assertCurrent);
         binding = { scope: { kind: "action-exact", ...identity, input_json: inputJson } };
-      } catch (error) { binding = error instanceof Error ? error.message : "无法核对完整操作参数"; }
+      } catch (error) { binding = error instanceof Error ? { reason: "unverified-parameters", explain: () => error.message } : refusal("unverified-parameters"); }
     }
-    if (typeof binding === "string") return { unavailable: unavailable(binding) };
+    if ("reason" in binding) return { candidate, ...binding };
     checks.add(fence);
     return { candidate, binding };
   };
@@ -196,9 +216,9 @@ export async function resolveAssistantDelegationChoices(host: MolisWorkLocalHost
   await targets.read(host, context, work);
   checks.add(() => targets.assertCurrent());
   const candidates = resolved.map((row): AgentDelegationCandidate => {
-    if ("unavailable" in row) return row.unavailable;
+    if ("reason" in row) return { ...row.candidate, state: "unavailable", reason: row.reason };
     if (row.binding.operations?.some(operation => operation.targets.some(target => target.values.some(value => value.label === "")))) {
-      return { ...row.candidate, state: "unavailable", reason: "对象已删除或当前无法核对" };
+      return { ...row.candidate, state: "unavailable", reason: "target-unavailable" };
     }
     scopes.push(row.binding.scope);
     const { scope, operations } = row.binding;
@@ -206,12 +226,29 @@ export async function resolveAssistantDelegationChoices(host: MolisWorkLocalHost
       ...(scope.kind === "action-exact" || scope.kind === "mcp-exact" ? { exact_parameters: scope.input_json } : {}) };
   });
   assertCurrent();
-  // The proposal digest uses the declaration and current object names. Localize those declarations only for display.
-  const displayCandidates = () => candidates.map((candidate, index) => {
-    const row = resolved[index]!;
-    return candidate.operations && "binding" in row && row.binding.word
-      ? { ...candidate, operations: displayOperations(candidate.operations, row.binding.word) }
-      : candidate;
-  });
-  return { candidates, scopes, assertCurrent, displayCandidates };
+  // Hash the same owner declarations, original object names and parameter data for both audiences.
+  // Neither display translations nor the model projection may redefine the grant.
+  const views = candidates.map(({ action }) => asked.get(actionKey(action)));
+  const displayCandidates = async (): Promise<AgentDelegationCandidate[]> => {
+    const selected = [...new Set(views.filter(view => view !== undefined))];
+    const words = resolveActionLibraryWords(selected, { host, projectReaders: await projectActionLocaleReaders(host, project), locale: caller.locale });
+    assertCurrent();
+    return candidates.map((candidate, index) => {
+      const row = resolved[index]!, view = views[index];
+      const title = view ? words.titles.get(view) ?? candidate.title : t.text("workbench.authorization.candidate.original-action");
+      const provider_title = view ? words.providers.get(view) ?? candidate.provider_title : candidate.provider_title;
+      if (candidate.state === "unavailable") return { ...candidate, title, provider_title,
+        reason: "explain" in row ? row.explain() : t.text("workbench.authorization.candidate.target-unavailable") };
+      return { ...candidate, title, provider_title, ...(candidate.operations && "binding" in row && row.binding.word
+        ? { operations: displayOperations(candidate.operations, row.binding.word) } : {}) };
+    });
+  };
+  const modelCandidates = (): AgentDelegationCandidate[] => candidates.map(({ action, state, reason, operations }, index) => ({
+    action, state, title: views[index]?.action.description ?? action.capability_id, provider_title: action.provider_id,
+    ...(reason !== undefined ? { reason } : {}),
+    ...(operations ? { operations: operations.map(({ key, title, targets }) => ({
+      key, title, targets: targets.map(({ key, title, values }) => ({ key, title, values })),
+    })) } : {}),
+  }));
+  return { candidates, scopes, assertCurrent, displayCandidates, modelCandidates };
 }

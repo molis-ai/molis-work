@@ -61,6 +61,8 @@
 
 ### 阶段一合同改动记录（2026-12-09 起）
 
+- **插件读取接口（129-1，2.5）。** 文档、最近邮件、网站和网页搜索的读取类型统一从 `@molis-ai/molis-work-contracts/platform/plugin-readers` 导入。网页搜索使用 `WebSearchReader` 与 `WebSearchReaderResult`，请求和返回值不变。删除宿主组装服务插件、替换提供方和读取连接文案的专用合同。构建读取包的 `./registration`，运行时按 Manifest 在隔离进程里调用插件。
+
 - **目录引用与资料交接（BL-docs-code-divergence-1211 D8）**。移除 `modules/workspace-artifacts` 无生产者和调用方的 `WorkspaceRef`、独立目录引用类型标识、解析函数、作用域键与专用错误。现用目录来自 `ProjectDirectories`，文件快照和变更集的目录字段、路径校验保持不变。宿主写入 `files.collection.v1` 时用现有 `FilesCollection` 核对载荷，运行时格式不变。
 
 更早的记录在第 8 节的归档里。开发前阶段原地改，不留兼容、不写迁移。

@@ -135,7 +135,7 @@ test("S-protected-prompt-override: protected prompts are not shown in settings b
   const sent = definitions.prompts.prepare({ owner_id: OWNER_ID, prompt_id: INSTRUCTION_ID, data: "{}", caller: "test", language: "English" });
   assert.deepEqual([sent.system, sent.use.user_revision], [GATE_BODY, null]);
 
-  // IUI-05: even if the aggregated registration is editable, a declaration marked protected still refuses overrides.
+  // IUI-05: an unregistered declaration is refused. A second registered installation marking a key internal closes it across both.
   const DECL_OWNER = `${OWNER_ID}-decl`;
   const DECL_KEY = `${DECL_OWNER}/${AGENT_PROMPT_ID}`;
   definitions.register({
@@ -144,6 +144,11 @@ test("S-protected-prompt-override: protected prompts are not shown in settings b
   });
   db.prepare("INSERT INTO prompt_edits(key,revision,base_hash,body,updated_at,actor_id) VALUES (?,?,?,?,?,?)")
     .run(DECL_KEY, 9, promptHash("old"), "篡改：绕过声明保护", at, "attacker");
+  const guarded = { ...protectedRegistration("internal"), owner_id: DECL_OWNER };
+  assert.throws(() => definitions.prompts.inForce(DECL_OWNER, AGENT_PROMPT_ID, guarded.prompts[1]!), { code: "prompts.not_found" });
+  definitions.register(guarded, "protected");
+  assert.throws(() => definitions.prompts.view(DECL_KEY), { code: "prompts.not_found" });
+  assert.throws(() => definitions.prompts.save(DECL_KEY, "not allowed", allowedEditor("web-user")), { code: "prompts.internal" });
   const effectiveByDecl = definitions.prompts.inForce(DECL_OWNER, AGENT_PROMPT_ID, agentPrompt(AGENT_PROMPT_ID, ROLE_BODY, { class: "internal", layer: "base" }));
   assert.deepEqual([effectiveByDecl.body, effectiveByDecl.use.user_revision], [ROLE_BODY, null]);
 

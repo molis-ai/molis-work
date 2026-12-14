@@ -7,7 +7,7 @@ import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { AssistantServicePorts } from "./assistant-service-shared.js";
 import { ownerOf } from "./assistant-round-start.js";
-import { assistantErrors } from "./assistant-errors.js";
+import { assistantErrors, delegationError } from "./assistant-errors.js";
 import { assertSubtaskGraph } from "./assistant-subtask-binding.js";
 import { hostLog } from "../host-log.js";
 
@@ -55,7 +55,7 @@ export class AssistantSubtaskReports {
       if (!work.delegated_by || work.archived || work.delegated_by.taken_back_at || root.archived || root.executor.kind !== "assistant"
         || !root.taskboard_id || root.taskboard_id !== work.delegated_by.taskboard_id || root.session_id !== parent.session_id
         || work.session_id !== child.session_id || work.revision !== child.revision || store.requests.workOf(actorId, request) !== workId)
-        throw assistantErrors.scope("该汇报不属于当前工作的子任务");
+        throw delegationError("scope", "delegateScope", "该汇报不属于当前工作的子任务");
     };
     current();
     const adapter = (await this.ports.host()).adapter("prologue"), authority = await this.ports.authority(child);
@@ -68,9 +68,14 @@ export class AssistantSubtaskReports {
       await authority.beforeStart?.();
       requireSynchronous(authority.assertBeforeStart?.(), "最终授权检查必须同步完成");
       current();
-      return readTextRange(lastReport(view), offset, length);
+      const report = lastReport(view);
+      try { return readTextRange(report, offset, length); }
+      catch (error) {
+        if (error instanceof RangeError) throw delegationError("invalid", "reportRange", error.message);
+        throw error;
+      }
     }
-    throw assistantErrors.not_found("这次请求没有已完成的子任务汇报");
+    throw delegationError("not_found", "noReport", "这次请求没有已完成的子任务汇报");
   }
 
   private async reconcile(workId: string): Promise<void> {

@@ -1,4 +1,6 @@
 import { DEFAULT_MODEL_IDLE_MINUTES, isModelIdleMinutes, MILLISECONDS_PER_MINUTE } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { TOOL_PROMPTS } from "../tool-prompts.js";
+import { rolePromptReader } from "./prologue-role-materials.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { constants as bufferLimits } from "node:buffer";
@@ -36,7 +38,7 @@ export function createPrologueInference(runtime: Runtime,
   credential: (input: PrologueCredentialInput, signal: AbortSignal) => Promise<{ ref: ExactRef<"credential"> | undefined; assertCurrent(): Promise<void> }>,
   withDispatchGuard: <T>(guard: DispatchControl, operation: () => Promise<T>) => Promise<T>,
   trackTextRun?: TrackTextRun,
-  readerTurns: number = DEFAULT_ASSISTANT_BUDGETS.childTurns,
+  budgets = DEFAULT_ASSISTANT_BUDGETS,
   modelIdleMinutes?: () => number | undefined,
 ): PrologueInferenceClient & { close(): Promise<void> } {
   const active = new Map<AbortController, Promise<unknown>>();
@@ -92,7 +94,7 @@ export function createPrologueInference(runtime: Runtime,
       const idleMinutes = wait.timeoutMs >= MAX_TIMER_MS ? modelIdleMinutes?.() ?? DEFAULT_MODEL_IDLE_MINUTES : undefined;
       if (idleMinutes !== undefined && !isModelIdleMinutes(idleMinutes)) throw new RangeError("Invalid modelIdleMinutes");
       const modelIdleMs = idleMinutes === undefined ? undefined : idleMinutes * MILLISECONDS_PER_MINUTE;
-      return await withDispatchGuard({ beforeEffect: guard, onModelDispatch: sent, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), assertCurrent: () => { wait.signal.throwIfAborted(); input.assertDispatchCurrent?.(); if (closed) throw new PrologueInferenceError("agent.inference.closed", "推理服务已关闭"); } },
+      return await withDispatchGuard({ beforeEffect: guard, bindModelDispatch: () => sent, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), assertCurrent: () => { wait.signal.throwIfAborted(); input.assertDispatchCurrent?.(); if (closed) throw new PrologueInferenceError("agent.inference.closed", "推理服务已关闭"); } },
         async () => {
           const value = await operation(prepared.ref, guard, checkAuthorityOnly);
           wait.answered();
@@ -114,29 +116,46 @@ export function createPrologueInference(runtime: Runtime,
       let forget: (() => void) | undefined;
       try {
         wait.signal.throwIfAborted();
+        const { select } = dispatchParts(input.beforeDispatch);
         const readers = [];
+        const checkReader = async () => {
+          await check();
+          input.assertDispatchCurrent?.();
+          wait.signal.throwIfAborted();
+        };
+        if (input.instruction_pages) {
+          select?.(TOOL_PROMPTS.readRole);
+          readers.push(rolePromptReader(input.instruction_pages, session.ref.id, checkReader, input.window_tokens, budgets, input.pageSelection?.instruction, select, input.max_output_tokens));
+        }
         const readPage = input.readText;
         if (readPage) {
+          select?.(TOOL_PROMPTS.readText);
           readers.push(roundTextReader(async (id, offset, length) => {
             await check();
             const page = await readPage(id, offset, length);
             input.assertDispatchCurrent?.();
             wait.signal.throwIfAborted();
             return page;
-          }));
+          }, session.ref.id, select));
         }
-        if (input.text_materials?.length) readers.push(inferenceMaterialReader(input.text_materials, check, MAX_TIMER_MS));
+        if (input.text_materials?.length) {
+          select?.(TOOL_PROMPTS.readMaterial);
+          readers.push(inferenceMaterialReader(input.text_materials, checkReader, MAX_TIMER_MS, budgets, session.ref.id, input.window_tokens, input.pageSelection?.material, select, input.max_output_tokens));
+        }
         const toolNames = readers.map(tool => tool.registration.name);
         // A run that reads materials already gives the model its reader tools, so its answer is asked for natively or checked locally (Q7).
         const route = input.structured && structuredRoute(input.protocol, input.structured, { tool: !readers.length });
+        if (route?.kind === "tool") select?.(TOOL_PROMPTS.submitAnswer);
         const params = {
           ...(input.max_output_tokens !== undefined ? { maxOutputTokens: input.max_output_tokens } : {}),
           ...(route && !(readers.length && route.kind === "local") ? route.params : {}),
         };
         const start = { protocol: input.protocol, endpoint: input.endpoint, model: input.model,
-          credentialRef, ...(attachments ? { attachments } : {}), messages: [...(input.system ? [{ role: "system" as const, text: input.system }] : []),
-            // The local check carries no schema on the wire: the model is told it beside the owner's instructions.
-            ...(route?.kind === "local" ? [{ role: "system" as const, text: JSON.stringify({ response_schema: route.schema }) }] : []), { role: "user" as const, text: input.prompt }], timeoutMs: MAX_TIMER_MS,
+          credentialRef, ...(attachments ? { attachments } : {}), messages: [
+            // Keep the caller's dynamic reply language at the end of the system block.
+            ...(route?.kind === "local" ? [{ role: "system" as const, text: JSON.stringify({ response_schema: route.schema }) }] : []),
+            ...(input.system ? [{ role: "system" as const, text: input.system }] : []),
+            { role: "user" as const, text: input.prompt }], timeoutMs: MAX_TIMER_MS,
           ...(Object.keys(params).length ? { params } : {}),
           ...(route?.kind === "tool" ? { tools: route.tools } : {}),
           ...(input.prompt_cache && input.prompt_cache !== "off" ? { promptCache: input.prompt_cache } : {}) };
@@ -144,6 +163,7 @@ export function createPrologueInference(runtime: Runtime,
         // Decision 88 D8: disarm the SDK's default 15-minute wall-clock kill on on-demand material reading runs.
         const starting = readers.length ? runtime.startAgentRun({
           session, start, tools: readers, grants: { toolNames, paths: [] },
+          ...(input.window_tokens ? { context: { windowTokens: input.window_tokens } } : {}),
           agent: { mode: "read-only", toolNames, skillNames: [], mcpConnections: [], budget: { maxWallClockMs: Infinity }, memory: { skip: true, recall: false, write: false } },
         }).then(started => started.run) : session.startRun(start);
         forget = trackTextRun?.(session.ref.id, starting.then(run => run.ref.id, () => undefined));
@@ -151,7 +171,7 @@ export function createPrologueInference(runtime: Runtime,
         try { input.onProgress?.({ type: "started", run_ref: run.ref }); }
         catch (error) { await run.cancel(); throw error; }
         // Prologue limits output per turn when a ceiling is supplied; otherwise collectRun bounds only at JS string capacity.
-        const turns = readers.length ? readerTurns : 1;
+        const turns = readers.length ? budgets.childTurns : 1;
         const maxTextChars = input.max_output_tokens !== undefined
           ? Math.min(bufferLimits.MAX_STRING_LENGTH, turns * input.max_output_tokens * TEXT_UNITS_PER_TOKEN)
           : bufferLimits.MAX_STRING_LENGTH;
@@ -165,6 +185,7 @@ export function createPrologueInference(runtime: Runtime,
               if (event.text) wait.answered();
             } else if (readers.length && event.type === "tool-result") {
               // Text before a tool request is commentary. The card comes from the answer after the last read.
+              input.onProgress?.({ type: "material-read" });
               textBeforeLastRead += streamedText.length;
               streamedText = "";
             } else if (event.type === "model-reported") {

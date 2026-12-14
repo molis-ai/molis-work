@@ -1,6 +1,6 @@
 import { codeOf, isAbort } from "./dom.js";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { IssuesPage, NamedResult, QuestionResult, ReviewJob, StructureInvalidResult } from "./types.js";
+import { invalidNamingNote, issueNote } from "./note.js";
+import type { IssuesPage, NamedResult, QuestionResult, ReviewJob } from "./types.js";
 
 const t = globalThis.t;
 
@@ -28,22 +28,21 @@ export function installReview(page: IssuesPage): void {
     $<HTMLButtonElement>("redo").disabled = true;
     page.flag(t.text("issues.review.working"));
     const active = () => state.review === job && state.current === job.target && state.editing && scope.alive;
-    let result: NamedResult | QuestionResult | StructureInvalidResult;
+    let result: NamedResult | QuestionResult;
     try {
-      result = await page.api<NamedResult | QuestionResult | StructureInvalidResult>("suggest-name", { description: data.description, images: data.images, ...(reported ? { page: { url: reported.url, title: reported.title } } : {}) });
+      result = await page.api<NamedResult | QuestionResult>("suggest-name", { description: data.description, images: data.images, ...(reported ? { page: { url: reported.url, title: reported.title } } : {}) });
     } catch (error) {
       if (isAbort(error) || !active()) return;
       await page.stopReview();
       const code = codeOf(error);
-      if (code === "issues.model_reply_invalid") { page.flag(messageOf(error)); return; }
-      const models = Boolean(code && MODEL_DOWN.includes(code));
-      page.flag(t.text(models ? "issues.review.model-down" : "issues.review.failed"), models);
+      if (code === "issues.model_reply_invalid") page.flag(invalidNamingNote(error));
+      else if (code && MODEL_DOWN.includes(code)) page.flag(issueNote("issues.review.model-down", { models: true }));
+      else page.flag(t.text("issues.review.failed"));
       return;
     }
     if (!active()) return;
     await page.stopReview();
     if (JSON.stringify(page.values()) !== JSON.stringify(data) || state.importing) { page.flag(t.text("issues.review.changed")); return; }
-    if ("kept" in result) { page.flag(`${t.text("issues.naming.incomplete-answer")}\n${result.raw_text}`); return; }
     if (result.status === "named") { page.fill({ ...data, title: result.title, type: result.type ?? data.type }); page.flag(t.text("issues.review.done")); }
     else page.flag(t.text("issues.review.need-more", { question: result.question }));
   };

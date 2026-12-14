@@ -19,21 +19,6 @@ export function tokenContext(raw: string, extra: Record<string, string> = {}): C
   return { raw, accessToken: raw.trim(), extra };
 }
 
-export function splitParts(raw: string, separator: string, count: number, labels: string[]): CatalogAuthContext {
-  const parts = raw.split(separator);
-  if (parts.length < count || parts.slice(0, count - 1).some((part) => !part.trim()) || !parts.slice(count - 1).join(separator).trim()) {
-    throw new CatalogLiveError("configuration", undefined, `请按 ${labels.join(separator)} 填写`);
-  }
-  const extra: Record<string, string> = {};
-  for (let index = 0; index < count - 1; index += 1) extra[labels[index]!] = parts[index]!.trim();
-  extra[labels[count - 1]!] = parts.slice(count - 1).join(separator).trim();
-  return {
-    raw,
-    accessToken: extra[labels[count - 1]!] ?? "",
-    extra,
-  };
-}
-
 export function bearer(ctx: CatalogAuthContext, extra: Record<string, string> = {}): Record<string, string> {
   return {
     Authorization: `Bearer ${ctx.accessToken}`,

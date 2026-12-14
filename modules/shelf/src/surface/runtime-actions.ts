@@ -19,7 +19,7 @@ const ACTION_TEXT = {
 const define = <O>() => <const S extends ActionSchema>(name: keyof typeof ACTION_TEXT, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema,
   permissions: readonly string[], audiences: readonly ActionAudience[] = SHARED, scope: "home" | "project" = "project") => {
   const [titleKey, descriptionKey] = ACTION_TEXT[name];
-  return createActionDefinition<InferActionInput<S>, O>(`shelf.${name}`, operation, { title, description,
+  return createActionDefinition<InferActionInput<S>, O>(`shelf.${name}`, operation, { owner_only: true, title, description,
     title_text: { key: titleKey }, description_text: { key: descriptionKey },
     scope, scheduling: "concurrent", audiences, permissions, subject_kinds: ["shelf_item", "artifact"], input_schema: input, output_schema: output });
 };
@@ -27,9 +27,9 @@ const define = <O>() => <const S extends ActionSchema>(name: keyof typeof ACTION
 /** Results of the caller's project offered to Shelf (those their producers mark `copy_out`): read for the project each call is for (44B). */
 export const shelfRuntimeActions = {
   results: define<{ results: { reference: ArtifactReference; version: number; title: string }[] }>()("results.list", "可接收的项目成果",
-    "列出本项目可放进 Shelf 的成果与过程项", "query", object({}),
+    "List project artifacts and intermediate results that can be added to the Shelf.", "query", object({}),
     object({ results: { type: "array", items: object({ reference, version: { type: "integer", minimum: 1 }, title: text }) } }), ["artifact:read"]),
-  preview: define<ShelfArtifactPreview>()("results.preview", "预览项目成果", "读取一份固定版本成果将放进 Shelf 的正文与指纹",
+  preview: define<ShelfArtifactPreview>()("results.preview", "预览项目成果", "Preview the text and fingerprint of a pinned artifact version before copying it to the Shelf.",
     "query", object({ reference }), preview, ["artifact:read"]),
   // The answer repaints the personal panel, clipboard history included, so only that panel receives.
   receive: define<{ item: ShelfItemRecord; snapshot: ShelfSnapshot }>()("results.receive", "把项目成果放进 Shelf",

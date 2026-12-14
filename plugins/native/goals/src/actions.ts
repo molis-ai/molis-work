@@ -49,12 +49,12 @@ export const goalSearchKinds = [{ kind: "goal", title: "目标", surface: GOALS_
 const withSearchRefresh = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> =>
   ({ ...definition, action: { ...definition.action, search_source: { kinds: goalSearchKinds, refresh: { revalidate_on_visible: true } } } });
 
-const goalSubjectReader = defineSubjectContextAction("goals.subject.read", "goal", "目标上下文", ["goals:read"]);
+const goalSubjectReader = defineSubjectContextAction("goals.subject.read", "goal", "goal", ["goals:read"]);
 
 export const goalsActions = {
   subject: { ...goalSubjectReader, action: { ...goalSubjectReader.action, execution: { cost: "none" as const } } },
   /** System search: every current Goal with the same revision its context reader reports. */
-  searchEntries: withSearchRefresh(defineSearchEntriesAction("goals.search.entries", goalSearchKinds, "目标", ["goals:read"])),
+  searchEntries: withSearchRefresh(defineSearchEntriesAction("goals.search.entries", goalSearchKinds, "goals", ["goals:read"])),
   /** What part of anything the person has in hand can do for Goals (specs/archive/contextual-interaction). */
   fragmentOffers: goalsFragmentOffersAction,
   fragmentSplit: goalEntryActions.fragmentSplit,
@@ -103,20 +103,20 @@ export const goalsActions = {
   state: goalPluginActions.state,
   states: goalsStatesAction,
   directoryItem: goalEntryActions.directoryItem,
-  events: action<GoalEventListPage>()("goals.events.list", "读取目标事件", "按记录顺序读取事件原文；after_cursor 为上次事件分页游标", "query",
+  events: action<GoalEventListPage>()("goals.events.list", "读取目标事件", "Read original events in recorded order. Continue with the previous page's after_cursor.", "query",
     eventsInput, goalEventPageSchema),
-  latestEvents: action<GoalEventHistoryPage>()("goals.events.latest", "读取最近目标事件", "从新到旧读取事件原文；before_cursor 为上次倒序分页游标", "query",
+  latestEvents: action<GoalEventHistoryPage>()("goals.events.latest", "读取最近目标事件", "Read original events newest first. Continue with the previous page's before_cursor.", "query",
     latestEventsInput, goalEventPageSchema),
-  timeline: action<GoalEventTimelinePage>()("goals.timeline.list", "读取目标事件时间线", "从新到旧读取当前事件的紧凑索引；使用事件数字游标，不含 Goals 日志里的建立、更新、确认和关系记录（完整历史见 goals.history.list）", "query",
+  timeline: action<GoalEventTimelinePage>()("goals.timeline.list", "读取目标事件时间线", "Read a compact newest-first event index using numeric cursors. For the full journal including creation, updates, decisions and relationships, use goals.history.list.", "query",
     latestEventsInput, goalTimelineSchema),
-  event: action<GoalWorkEventRecord>()("goals.events.read", "读取目标事件正文", "读取指定目标下的原始事件，包括完整报告字段、类型版本和审计作者", "query",
+  event: action<GoalWorkEventRecord>()("goals.events.read", "读取目标事件正文", "Reads the full content, type version, and author of a specific goal event.", "query",
     object({ goal_id: identifier, event_id: identifier }), goalEventSchema),
-  history: action<GoalHistoryTimelinePage>()("goals.history.list", "读取完整目标历史", "合并当前事件与 Goals 日志里的建立、更新、确认和关系记录；使用返回的字符串游标继续读取", "query",
+  history: action<GoalHistoryTimelinePage>()("goals.history.list", "读取完整目标历史", "Read events plus creation, updates, decisions and relationships from the goal journal. Continue with the returned string cursor.", "query",
     historyInput, goalHistoryPageSchema),
-  historyItem: action<GoalHistoryReadResult | null>()("goals.history.read", "读取目标历史正文", "读取完整历史列表中的条目及可展示正文；标明来自事件还是 Goals 日志，不存在时返回 null", "query",
+  historyItem: action<GoalHistoryReadResult | null>()("goals.history.read", "读取目标历史正文", "Reads one entry from a goal’s full history along with its source, returning empty if not found.", "query",
     object({ goal_id: identifier, item_id: identifier }), nullable(object({ item: goalHistoryItemSchema, html: text }))),
   create: goalEntryActions.create,
-  note: affectsGoalSlices(action<GoalEventMutationResult>()("goals.note", "记录目标便笺", "将正文记到指定目标的历史；便笺不会推进状态或代替用户决定。重试须保留相同 idempotency_key", "local_write",
+  note: affectsGoalSlices(action<GoalEventMutationResult>()("goals.note", "记录目标便笺", "Add a note to goal history without changing status or making a decision. Reuse idempotency_key on retry.", "local_write",
     noteInput,
     object({ event_id: text, observed_event_cursor: count, replayed: boolean, recorded: { const: true } })), "search"),
 } as const;

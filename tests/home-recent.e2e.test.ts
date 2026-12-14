@@ -30,7 +30,10 @@ test("BL-home-recent-coverage Home shows a completed Coding round at desktop and
     await sessions.create(noEffect, { project_id: project, session_id: id, title, runtime_id: "prologue", at });
     const session = await adapter.createSession({ ...owner, title, workspace: "none", role_id: "recent-fixture" });
     await sessions.setRuntimeSession(noEffect, project, id, session.session_id, at);
-    const run = await adapter.start({ ...owner, session, task, workspace: "none", role_id: "recent-fixture", model_selection: { provider_id: "fixture", model_id: "fixture" },
+    // Simulate the host's accepted original. The model also sees context that must never be attributed to the person.
+    const run = await adapter.start({ ...owner, session, task: `HOST_ONLY_CONTEXT\n${task}`,
+      original_input: { input_id: `input-${id}`, text: task, written_by: "person", occurred_at: at },
+      workspace: "none", role_id: "recent-fixture", model_selection: { provider_id: "fixture", model_id: "fixture" },
       role: { role_id: "recent-fixture", workspace: "none", execution: "read-only", prompts: [], host_tools: [] } });
     for (const deadline = Date.now() + 20_000;;) {
       const view = await adapter.read(run.ref);
@@ -55,6 +58,7 @@ test("BL-home-recent-coverage Home shows a completed Coding round at desktop and
   await b.evaluate(`[...document.querySelectorAll("[data-home-recent] [data-home-control]")].find(button => button.textContent.includes("首页最近验收")).click()`);
   await child.waitFor(`document.querySelector('[data-coding-session="recent-session"]')?.getAttribute("aria-current") === "true"`);
   await child.waitFor("document.body.innerText.includes('打开并核实这一轮原文')");
+  assert.equal(await child.evaluate("document.body.innerText.includes('HOST_ONLY_CONTEXT')"), false);
   assert.equal(await child.evaluate("document.body.innerText.includes('这是用来排除的会话')"), false);
   await b.waitFor(`Boolean(document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("coding")}"]'))`, 20_000);
   assert.equal(await b.evaluate(`document.querySelector('[data-work-surface="${builtinPluginUuid("coding")}"]')?.hidden === false || Boolean(document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("coding")}"]')?.getClientRects().length)`), true);

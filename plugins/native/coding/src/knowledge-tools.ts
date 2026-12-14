@@ -1,7 +1,10 @@
+import { codingData } from "./model-data.js";
+import english from "../locales/en.json" with { type: "json" };
+import { knowledgeCatalogId } from "./material-labels.js";
 import type { ActionExecutionContext, ActionView, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { MATERIALS_PROVIDER_ID, materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { planTextMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { KNOWLEDGE_CATALOG_RELATED, KNOWLEDGE_CATALOG_WHOLE_PIECES, KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeCatalogText, knowledgeCatalogWhole } from "@molis-ai/molis-work-contracts/services/knowledge";
 
 const key = (ref: ExactActionReference) => JSON.stringify([ref.capability_id, ref.provider_id]);
@@ -43,7 +46,8 @@ export async function knowledgeCatalogMaterial(actions: Pick<PluginActionClient,
     const whole = knowledgeCatalogWhole(first);
     const pieces = whole ? first.pieces : first.pieces.slice(0, KNOWLEDGE_CATALOG_RELATED);
     if (!pieces.length) return null;
-    return { material_id: "knowledge-catalog", title: "项目资料目录", text: knowledgeCatalogText({ total: first.total, whole, pieces }) };
+    return planTextMaterial({ material_id: knowledgeCatalogId, title: english.messages["coding.material.knowledge-catalog"],
+      ...codingData("knowledge_catalog", knowledgeCatalogText({ total: first.total, whole, pieces })) });
   } catch (error) {
     if (control?.signal?.aborted) throw error;
     return null;

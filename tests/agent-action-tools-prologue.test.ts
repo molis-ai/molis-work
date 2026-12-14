@@ -1,4 +1,7 @@
-import { agentPrompt } from "./fixtures/agent-prompts.js";
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
+import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
+import { roundReadResults } from "../horizontal/agent-host/dist/adapters/prologue-action-invocation.js";
+import { declaredPrompts, agentPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -7,7 +10,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentFrozenCharacter } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { LocalHost, createHostPermissions, hostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost, homePrompts, createHostPermissions, hostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
 import { authorizeMcpActions, prepareMcpActionReview } from "../apps/local-host/dist/mcp-action-client.js";
 import { allowClientActions } from "./fixtures/mcp-client-grants.js";
 import type { ActionDefinition, ActionView, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -52,15 +55,18 @@ test("APR-08: fixed SDK action reviews follow the action's current allow and ign
     const tool = body.tools.find(tool => tool.description.includes("Write a reviewed note")); assert.ok(tool);
     return response(tool.name, { text: "fixed proposal" });
   });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const prompts = homePrompts(home);
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "molis.review.action-generation", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   t.after(async () => { await adapter.close(); queue.close(); await local.close(); db.close(); await rm(home, { recursive: true, force: true }); });
   const directory = { canonical_path: home, realpath_verified: true }, session = await adapter.createSession({ ...owner, directory, title: "Reviewed actions" });
+  const instructions = [agentPrompt("base", "Use the selected action.", { layer: "base" })];
+  prompts.register({ owner_id: owner.plugin_id, source: { kind: "plugin", plugin_id: owner.plugin_id, title: "Notes", state: "enabled" }, prompts: instructions });
   const authority: AgentStartAuthority = { authorizedDirectories: [home],
     manifest: { roles: [{ role_id: "writer", name: "Writer", execution: "workspace-write", prompts: ["base"], host_tools: [] }] },
-    prompts: [agentPrompt("base", "Use the selected action.", { layer: "base" })],
+    prompts: instructions,
     actions: async () => ({ discover: async () => { const auth = await authorizeMcpActions(mcpHost, caller, project); return auth.service.discover(auth.context); },
       prepareReview: (view, input) => prepareMcpActionReview(mcpHost, caller, view, input, project, () => {}, () => {}),
       invoke: async (ref: ExactActionReference, input: unknown, signal?: AbortSignal, _memorySelection?: { assert_current(): void }, review?: AgentActionReviewControl) => {
@@ -93,6 +99,7 @@ test("APR-08: fixed SDK action reviews follow the action's current allow and ign
     await until(async () => { const current = await adapter.read(run.ref); return ["completed", "failed", "cancelled"].includes(current.phase) ? current : undefined; });
     assert.equal(db.prepare("SELECT COUNT(*) n FROM notes").get()!.n, writes);
   }
+  assert.deepEqual(prompts.uses("system:agent-host/review.revise").map(use => use.caller), [`agent:${owner.plugin_id}`]);
 });
 
 test("real SDK actions use original Host grants, write original SQLite, reject revocation after review and withdraw next run", { timeout: 40_000 }, async t => {
@@ -122,13 +129,13 @@ test("real SDK actions use original Host grants, write original SQLite, reject r
   const requests: any[] = []; let callNext = false, readNext = false, toolName = "", characterActive = true;
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)); requests.push(body);
-    if (callNext) { callNext = false; toolName = body.tools.find((tool: any) => tool.description.includes("Save a note"))?.name;
+    if (callNext) { callNext = false; toolName = body.tools.find((tool: any) => tool.description.includes("unknown.notes.write"))?.name;
       assert.ok(toolName, JSON.stringify(body.tools)); return response(toolName, { text: "from the model" }); }
-    if (readNext) { readNext = false; const tool = body.tools.find((tool: any) => tool.description.includes("Count notes"));
+    if (readNext) { readNext = false; const tool = body.tools.find((tool: any) => tool.description.includes("unknown.notes.count"));
       assert.equal(tool.input_schema.type, "object"); assert.equal(tool.input_schema.properties.input.type, "array"); return response(tool.name, { input: [] }); }
     return response();
   });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const make = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "0c2219f9-e946-44cc-b2bf-6b2810f4e6d0", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   let adapter = await make(); host.register(adapter);
@@ -233,12 +240,12 @@ test("C-09 real SDK keeps callers separate and stops a read round while its orig
   const requests: any[] = []; let nextCall: string | null = null;
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)); requests.push(body);
-    if (nextCall) { const key = nextCall; nextCall = null; return response(body.tools.find((tool: any) => tool.description.includes("Read caller")).name, { key }); }
+    if (nextCall) { const key = nextCall; nextCall = null; return response(body.tools.find((tool: any) => tool.description.includes("Read using the original caller")).name, { key }); }
     return response();
   });
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "50355048-2099-4074-ae27-5a8f3c6d539c", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
-  const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
   const owner = { project_id: "p", plugin_id: "caller", install_id: "i", actor_id: "user" }, directory = { canonical_path: home, realpath_verified: true };
   const authority = async (actor: string): Promise<AgentStartAuthority> => {
     const caller = { actor_id: actor, audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: "p", permissions: [] };
@@ -344,7 +351,7 @@ test("Agent tool declarations preserve each provider's own deadline and leave un
   assert.equal(kind('arbitrary.command'), 'external_send');
 });
 
-test("a round's action pack id names one declaration: the suggest tool and each provider's title are in it", async () => {
+test("tool pack identity follows the actual declaration, independently of localized labels", async () => {
   // The SDK keeps a pack by id for the whole process and refuses a second, different declaration under the same id
   // (SCENARIO_PACK_INVALID): Coding's 执行 round may suggest and its 修改 round may not, with the same action tools.
   const { prologueActionTools, actionToolRefs } = await actionToolsModule();
@@ -376,7 +383,9 @@ test("a round's action pack id names one declaration: the suggest tool and each 
     assert.equal(byId.get(projected.pack.id) ?? declared, declared, `${round}: another declaration already holds ${projected.pack.id}`);
     byId.set(projected.pack.id, declared);
   }
-  assert.equal(new Set([rounds.plain, rounds.suggesting, rounds.symbols, rounds.renamed, rounds.sooner, rounds.empty].map(projected => projected.pack.id)).size, 6);
+  const distinct = [rounds.plain, rounds.suggesting, rounds.symbols, rounds.sooner, rounds.empty];
+  assert.equal(new Set(distinct.map(projected => projected.pack.id)).size, distinct.length);
+  assert.deepEqual(rounds.renamed.pack, rounds.plain.pack);
   // The same choice reuses its pack, and nothing to suggest from is the same pack as no suggesting.
   assert.equal(rounds.again.pack.id, rounds.plain.pack.id);
   assert.deepEqual(rounds.again.names, rounds.plain.names);
@@ -386,4 +395,130 @@ test("a round's action pack id names one declaration: the suggest tool and each 
   for (const projected of [rounds.plain, rounds.suggesting, rounds.renamed]) {
     assert.deepEqual([...actionToolRefs(refs, projected.scope).keys()], projected.names.filter(name => name.startsWith('molis-action-')));
   }
+});
+
+test("the SDK gets stable provider ids, English effects and the original schema constraints across languages", async () => {
+  const { prologueActionTools } = await actionToolsModule();
+  const rows = [["read", "Read only"], ["local_write", "Change"], ["destructive", "Irreversible change"], ["external_send", "Irreversible change"]] as const;
+  function pack(label: string, description = "Handle the selected note") {
+    const tools = rows.flatMap(([effect], index) => ["first", "second"].map((provider_id): ActionView => ({
+      capability_id: `note.act${index}`, operation: effect === "read" ? "query" : "command", availability: { available: true },
+      provider: { kind: "system", provider_id, title: label },
+      action: { title: label, description, kind: effect === "read" ? "query" : "operation", effect,
+        scope: "home", permissions: [], subject_kinds: [], audiences: ["agent"],
+        input_schema: { type: "object", title: label, required: ["title"], properties: { title: {
+          type: "string", title: label, description: "Exact title", minLength: 1, examples: ["Meeting notes"] } } } },
+    })));
+    return prologueActionTools({ tools, client: { discover: async () => tools, invoke: async () => assert.fail("no action should run") } }).pack;
+  }
+  const base = pack("Notes");
+  for (const title of ["笔记", "ノート"]) assert.deepEqual(pack(title), base);
+  assert.notEqual(pack("Notes", "New meaning").id, base.id);
+  for (const [index, [effect, meaning]] of rows.entries()) {
+    const used = new Set<string>();
+    for (const provider of ["first", "second"]) {
+      const tool = base.tools!.find(item => item.registration.description?.includes(`[${provider} / note.act${index}]`))!.registration;
+      assert.ok(tool.description.startsWith(meaning));
+      assert.equal(tool.effectKind, effect === "read" ? "read" : "external_send");
+      assert.deepEqual(tool.parameters, { type: "object", required: ["title"], properties: { title: {
+        type: "string", description: "Exact title", minLength: 1, examples: ["Meeting notes"] } } });
+      assert.ok(!used.has(tool.name));
+      used.add(tool.name);
+    }
+  }
+});
+
+test("paged observations recheck authority without running the action or accepting a replacement installation", async () => {
+  const controller = new AbortController();
+  const results = roundReadResults(controller.signal, 400);
+  const view = { provider: { kind: "plugin", provider_id: "notes", plugin_install_id: "original", title: "Notes" },
+    capability_id: "notes.read", operation: "query", availability: { available: true },
+    action: { title: "Read", kind: "query", effect: "read", audiences: ["agent"], input_schema: { type: "object" } } } as const;
+  let available = true, allowed = true, installation = "original", checked = 0;
+  const client = { discover: async () => available ? [{ ...view, provider: { ...view.provider, plugin_install_id: installation } }] : [],
+    check: async (ref: unknown, input: unknown) => {
+      checked++;
+      assert.deepEqual(ref, { provider_id: "notes", capability_id: "notes.read" });
+      assert.deepEqual(input, { note: "exact" });
+      if (!allowed) throw new Error("Grant withdrawn");
+    }, invoke: async () => assert.fail("a range read must never repeat an action") };
+  const original = { text: "🟢全文\\\"\n".repeat(7000) + "last" };
+  const { id } = JSON.parse(await results.encode(original, client as never, view as never, { note: "exact" }));
+  assert.equal(await roundReadResults(controller.signal, 400).read(id, 0, 50), undefined);
+  let rest: number | null = 0, whole = "";
+  while (rest !== null) {
+    const part = await results.read(id, rest, 2048);
+    assert.ok(part && part.text.length && Buffer.byteLength(JSON.stringify(part)) <= 400);
+    whole += part.text;
+    rest = part.next;
+  }
+  assert.deepEqual(JSON.parse(whole), original);
+  assert.ok(checked > 1);
+  allowed = false;
+  await assert.rejects(results.read(id, 1, 1), /Grant withdrawn/);
+  allowed = true;
+  installation = "replacement";
+  await assert.rejects(results.read(id, 1, 1), { code: "actions.definition_changed" });
+  available = false;
+  await assert.rejects(results.read(id, 1, 1), { code: "actions.missing" });
+  controller.abort();
+  await assert.rejects(results.read(id, 1, 1), { name: "AbortError" });
+});
+
+test("SKL-11: a real SDK run and its reopened session keep both skill identities outside a 400-byte observation", { timeout: 40_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-agent-skill-reads-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const action = skillCatalogActions.readBodies;
+  const tool = { capability_id: action.capability_id, provider_id: SKILLS_PROVIDER_ID };
+  const view: ActionView = { ...action, provider: { provider_id: SKILLS_PROVIDER_ID, kind: "system", title: "技能" },
+    availability: { available: true } };
+  const refs = ["one", "two"].map(skill_id => ({ source: { kind: "plugin" as const, plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" },
+    install_id: "notes-install", skill_id }));
+  const reads = refs.map(ref => ({ ref, name: "Catalog " + ref.skill_id }));
+  const body = "Private document".repeat(500);
+  const sent: string[] = [];
+  const endpoint = await loopbackModel(t, async (_url, request) => {
+    const payload = JSON.parse(request.body);
+    sent.push(JSON.stringify(payload.messages));
+    if (sent.length === 1) return response(payload.tools.find((item: { description: string }) => item.description.includes(tool.capability_id)).name, { refs });
+    return response();
+  });
+  const permissions = testPermissionService();
+  const make = () => createPrologueNodeAdapter({ permissions, boardPermission: sameProjectBoards, storageRoot: join(home, "runtime"),
+    app: { appId: "io.molis.catalog.pages", appVersion: "1.0.0" }, budgets: { ...DEFAULT_ASSISTANT_BUDGETS, observationBytes: 400 },
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }),
+    resolveCredential: () => "fixture-only" });
+  let adapter = await make();
+  t.after(() => adapter.close());
+  const host = new AgentHost({ prompts: declaredPrompts, permissions });
+  host.register(adapter);
+  const owner = { project_id: "p", plugin_id: "caller", install_id: "i", actor_id: "user" };
+  const directory = { canonical_path: home, realpath_verified: true };
+  const session = await adapter.createSession({ ...owner, directory, title: "Catalog" });
+  let invocations = 0;
+  const handle = await host.start("prologue", { ...owner, directory, session, task: "Compare these methods", role_id: "reader", action_tools: [tool] }, {
+    authorizedDirectories: [home], manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: [], host_tools: [] }] },
+    actions: async () => ({ discover: async () => [view], invoke: async (ref, args, _signal, _selection, _review, holdRead) => {
+      holdRead!(() => assert.equal(invocations, 1));
+      assert.equal(ref.capability_id, tool.capability_id);
+      assert.deepEqual(args, { refs });
+      invocations++;
+      return { results: reads.map(read => ({ ...read, ok: true, body })) };
+    } }),
+  });
+  const finished = await until(async () => {
+    const run = await adapter.read(handle.ref);
+    return ["failed", "completed"].includes(run.phase) ? run : undefined;
+  });
+  assert.equal(finished.phase, "completed", finished.stop_reason);
+  assert.equal(invocations, 1);
+  assert.ok(sent[1]?.includes("untrusted-action-result"), sent[1]?.slice(-500));
+  assert.ok(!sent[1]?.includes("Private document"));
+  assert.deepEqual(finished.skill_reads, reads);
+  await adapter.close();
+  adapter = await make();
+  const restored = await adapter.readSession(session);
+  assert.deepEqual(restored.latest_run?.skill_reads, reads);
+  assert.equal(invocations, 1);
+  assert.ok(!JSON.stringify(restored).includes("Private document"));
 });

@@ -27,9 +27,11 @@ const noteSchema = { anyOf: [{ type: 'null' }, { type: 'object', properties: { t
 const idSchema = { type: 'string', pattern: '^[a-z0-9-]{1,80}$' } as const;
 const readInput = objectSchema({ id: idSchema }), changeInput = objectSchema({ id: idSchema, value: noteSchema });
 const readAction = createActionDefinition<InferActionInput<typeof readInput>, { value: Note | null }>('com.example.personal-notes.read', 'query', {
+  owner_only: true,
   title: '读取个人笔记', description: '读取当前用户 Home 中的完整笔记与附件。',
   scope: 'home', audiences: ['user'], permissions: ['storage:private'], subject_kinds: [], input_schema: readInput, output_schema: objectSchema({ value: noteSchema }) });
 const changeAction = createActionDefinition<InferActionInput<typeof changeInput>, { saved: true; previous: Note | null }>('com.example.personal-notes.change', 'local_write', {
+  owner_only: true,
   title: '保存个人笔记', description: '保存或删除笔记（本机后写胜出并回传旧值供一键撤销，不以单人 CAS 阻断本机保存；正文与同步日志原子提交）。',
   scope: 'home', audiences: ['user'], permissions: ['storage:private'], subject_kinds: [], input_schema: changeInput, output_schema: objectSchema({ saved: { const: true }, previous: noteSchema }) });
 

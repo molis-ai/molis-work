@@ -326,7 +326,7 @@ test("S-64 RAC-356 each installation has its own folder, and a platform with no 
   const project = ownerFilesProject(home, { withoutHome: true });
   t.after(async () => { await project.close(); rmSync(home, { recursive: true, force: true }); });
   const { install } = project.platform.runtime.install({ definition: probe.definition, deployment: "local", grants: probe.permissions });
-  await assert.rejects(project.platform.runtime.start(install.install_id), { code: "plugin.executor_failed" });
+  await assert.rejects(project.platform.runtime.start(install.install_id), { code: "plugin.declaration_invalid" });
   assert.equal(project.platform.runtime.get(install.install_id).last_error_code, pluginErrors.declaration_invalid("x").code);
   assert.equal(probe.contexts.length, 0, "its code never ran");
 });

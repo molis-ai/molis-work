@@ -10,7 +10,28 @@ export type { ConnectorUsage, ConnectorUsagesInput, ConnectorUsagesSwitchInput, 
 /** The provider id the Host registers the person's own connection actions under: one name, shared by the Host and the AI kit's reporter table (`services/kit`). */
 export const CONNECTOR_PROVIDER_ID = "system.connectors";
 
+export interface SourceMaterial {
+  readonly text: string;
+  readonly content_type: string;
+  readonly provenance: Record<string, unknown>;
+  readonly published_at?: string;
+}
+
+export interface PollDetails {
+  readonly outcome: "completed" | "partial" | "failed" | "cancelled" | "reconciliation_required";
+  readonly requirement_met: boolean;
+  readonly receipts: readonly Record<string, unknown>[];
+  readonly budget: Record<string, unknown>;
+  readonly warnings: readonly string[];
+  readonly error_code?: string;
+  readonly recovery?: "fix_configuration" | "retry";
+}
+
 export interface ConnectorRawEvent {
+  material?: SourceMaterial;
+  version?: string;
+  /** Set only by the Host after holding and sealing the body. */
+  evidence?: import("../platform/plugin-source-pull.js").SourcePullMaterial;
   raw_event_id: string;
   provider_dedupe_id: string;
   /** Provider event time. A poll without source time still has an observation timestamp. */
@@ -39,7 +60,7 @@ export type ConnectorFailureKind =
   | "rate_limited"
   | "stale_history";
 
-export type ConnectorPollResult =
+export type ConnectorPollResult = { details?: PollDetails } & (
   | {
       ok: true;
       mode: "live" | "fixture";
@@ -54,23 +75,36 @@ export type ConnectorPollResult =
       action?: string;
       http_status?: number;
       retry_after_at?: string;
-    };
+      cursor_after?: unknown;
+    });
 
 /** One Host-issued call, passed as an argument through drivers, providers and credential refresh. Never serialized as plugin input. */
+export interface SourceResponse {
+  readonly status: number;
+  readonly final_url: string;
+  readonly content_type?: string;
+  readonly etag?: string;
+  readonly last_modified?: string;
+  readonly body: string;
+}
+
 export interface ConnectorCallControl {
+  readonly limits?: import("../platform/plugin-source-pull.js").SourcePullLimits;
+  snapshot?(): Promise<{ readonly revision: string; readText(path: string): Promise<string> }>;
+  request?(validators?: { etag?: string; last_modified?: string }): Promise<SourceResponse>;
   readonly signal: AbortSignal;
   beforeEffect(): Promise<void>;
   /** Synchronous check after the last wait and immediately before dispatch or persistence. */
   current(): void;
   /**
-   * The account selected for this source or web search, for this call only. The Host attaches its credential after checking the
+   * The account selected for this read, for this call only. The Host attaches its credential after checking the
    * current grant, declared read method and public destination. The functions stop working when the call ends.
    */
   readonly account?: SourceAccountClient;
 }
 
 /**
- * Read-only requests through the account behind one source call. No slot, no record key, no connection id, no credential, and no signal
+ * Read-only requests through the account behind one call. No slot, no record key, no connection id, no credential, and no signal
  * of the integration's own: the call's signal ends every request (an integration in the ExtensionHost could not hand one across anyway).
  */
 export interface SourceAccountClient {
@@ -200,13 +234,25 @@ export interface ConnectorConnectionRecord {
   readonly updated_at: string;
 }
 
+/** Public declaration fields only. No account values, saved client settings or credentials. */
+export interface ConnectorAddressFacts {
+  readonly origins: readonly string[];
+  readonly account_origins: readonly string[];
+  readonly tenant: readonly string[];
+  readonly credential: readonly string[];
+  readonly oauth: readonly string[];
+  readonly mcp: readonly string[];
+}
+
 /** Safe for settings and plugin selectors. */
 export type ConnectorConnectionView = Pick<ConnectorConnectionRecord,
   "connection_id" | "service_id" | "display_name" | "account_label" | "auth_method" | "source" | "enabled"> & {
     readonly state: ConnectorConnectionState;
     readonly target_origin?: string;
-    /** The installed package a connection for its service was made for, and only it may use (T-134); none for a built-in or platform service. */
-    readonly declared_by?: { readonly plugin_id: string; readonly title: string };
+    readonly missing_scopes?: readonly string[];
+    readonly scope_upgrade?: "incremental" | "reconnect";
+    /** Only settings can accept the displayed service addresses, for this revision and service generation. */
+    readonly confirmation?: { readonly revision: string; readonly generation: string; readonly previous: ConnectorAddressFacts | null; readonly current: ConnectorAddressFacts };
     readonly mcp_endpoint?: string;
     readonly mcp_authentication?: "oauth" | "bearer" | "none";
     readonly agent_available?: boolean;

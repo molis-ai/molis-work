@@ -42,14 +42,14 @@ const metadata = (kinds: readonly string[], title: string, permissions: readonly
  */
 export function defineObjectMoveAction(capabilityId: string, kinds: readonly string[], title: string, permissions: readonly string[]): ActionDefinition<PlacementMoveInput, PlacementResult> {
   return { capability_id: capabilityId, operation: "command", action: { ...metadata(kinds, title, permissions),
-    description: `把${title}移到另一个位置（个人空间或项目）；同一份内容，身份不变。`, effect: "local_write",
+    description: "Move the object to personal space or a different project, keeping its identity and contents.", effect: "local_write",
     input_type: PLACEMENT_MOVE_INPUT_TYPE, output_type: PLACEMENT_MOVE_OUTPUT_TYPE, input_schema: inputSchemaFor<PlacementMoveInput>()(PLACEMENT_MOVE_INPUT_SCHEMA), output_schema: PLACEMENT_RESULT_SCHEMA } };
 }
 
 /** Copy makes an independent object in the target partition; the same request_id always returns the same copy. */
 export function defineObjectCopyAction(capabilityId: string, kinds: readonly string[], title: string, permissions: readonly string[]): ActionDefinition<PlacementCopyInput, PlacementResult> {
   return { capability_id: capabilityId, operation: "command", action: { ...metadata(kinds, title, permissions),
-    description: `把${title}复制一份到另一个位置；之后两份互不影响。`, effect: "local_write",
+    description: "Create an independent copy at another location. Later changes to either copy do not affect the other.", effect: "local_write",
     input_type: PLACEMENT_COPY_INPUT_TYPE, output_type: PLACEMENT_COPY_OUTPUT_TYPE, input_schema: inputSchemaFor<PlacementCopyInput>()(PLACEMENT_COPY_INPUT_SCHEMA), output_schema: PLACEMENT_RESULT_SCHEMA } };
 }
 
@@ -92,21 +92,21 @@ export const PLACEMENT_REMOVED_SCHEMA = { type: "object", properties: { subject:
 /** Reads one object as a record to carry to another partition. */
 export function defineObjectExportAction(capabilityId: string, kinds: readonly string[], title: string, permissions: readonly string[]): ActionDefinition<PlacementExportInput, PlacementExport> {
   return { capability_id: capabilityId, operation: "query", action: { ...metadata(kinds, title, permissions), kind: "query",
-    description: `读出一份${title}，好带到另一个位置。`, effect: "read",
+    description: "Read a copy of this object for transfer to another location.", effect: "read",
     input_type: PLACEMENT_EXPORT_INPUT_TYPE, output_type: PLACEMENT_EXPORT_OUTPUT_TYPE, input_schema: inputSchemaFor<PlacementExportInput>()(PLACEMENT_EXPORT_INPUT_SCHEMA), output_schema: PLACEMENT_EXPORT_SCHEMA } };
 }
 
 /** Writes a carried record here: under its own id for a move, as a new object for a copy (the same `request_id` makes the same one). */
 export function defineObjectPutAction(capabilityId: string, kinds: readonly string[], title: string, permissions: readonly string[]): ActionDefinition<PlacementPutInput, PlacementResult> {
   return { capability_id: capabilityId, operation: "command", action: { ...metadata(kinds, title, permissions),
-    description: `把从另一个位置带来的${title}放进这里。`, effect: "local_write",
+    description: "Import the object transferred from a different location.", effect: "local_write",
     input_type: PLACEMENT_PUT_INPUT_TYPE, output_type: PLACEMENT_PUT_OUTPUT_TYPE, input_schema: inputSchemaFor<PlacementPutInput>()(PLACEMENT_PUT_INPUT_SCHEMA), output_schema: PLACEMENT_RESULT_SCHEMA } };
 }
 
 /** Lets an object that went elsewhere go from here, only while it is still the revision that was carried. */
 export function defineObjectRemoveAction(capabilityId: string, kinds: readonly string[], title: string, permissions: readonly string[]): ActionDefinition<PlacementRemoveInput, PlacementRemoved> {
   return { capability_id: capabilityId, operation: "command", action: { ...metadata(kinds, title, permissions),
-    description: `${title}已经移到另一个位置后，从这里去掉原来那份。`, effect: "local_write",
+    description: "Remove the source only after the object has been moved to another location.", effect: "local_write",
     input_type: PLACEMENT_REMOVE_INPUT_TYPE, output_type: PLACEMENT_REMOVE_OUTPUT_TYPE, input_schema: inputSchemaFor<PlacementRemoveInput>()(PLACEMENT_REMOVE_INPUT_SCHEMA), output_schema: PLACEMENT_REMOVED_SCHEMA } };
 }
 

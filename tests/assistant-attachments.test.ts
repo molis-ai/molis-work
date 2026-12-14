@@ -1,19 +1,19 @@
+import { roundMaterial } from "./fixtures/round-parts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import test from "node:test";
 
-// The Assistant words every round's materials in the language it runs in (`format.date`): the process needs the
-// Host's text context installed, as a running Host has it.
+// Only display captions for the person use the language of this page.
 installHostUiText();
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { existsSync } from "node:fs";
-import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, UNMARKED_IMAGES_NOTE } from "@molis-ai/molis-work-service-agent-host";
-import { installHostUiText, LocalHost, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, UNMARKED_IMAGES } from "@molis-ai/molis-work-service-agent-host";
+import { homePrompts, installHostUiText, LocalHost, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { assistantAttachmentImage, assistantAttachments, assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
@@ -39,10 +39,22 @@ test("the same file reads in the page language while what the model reads stays 
     const title = runInNewContext("(" + ASSISTANT_MATERIAL_TITLE + ")", { readText: read, listArg });
     assert.equal(title(file), read("workbench.assistant-attachments.title", { name: file.title, notes }));
   }
-  // What the model reads does not follow the page's language: one header under every page language, with the file name whole.
-  const sent = (["zh", "en", "ja"] as const).map(locale => runWithLocale(locale, () => [formatSentMaterialBlock(file).title, new AssistantInputs().compose("", [file], null)]));
-  assert.ok(sent.every(pair => JSON.stringify(pair) === JSON.stringify(sent[0])), JSON.stringify(sent));
-  assert.ok(sent[0]!.every(text => text.includes(file.title)));
+  // Reuse the same input identity so the evidence fence is deterministic across these requests.
+  const sent = (["zh", "en", "ja"] as const).map(locale => runWithLocale(locale, () => ({
+    block: formatSentMaterialBlock(file),
+    supplement: new AssistantInputs().compose("", [file], null, { key: "same-input" }).text,
+  })));
+  assert.deepEqual(sent[0], sent[1]);
+  assert.deepEqual(sent[0], sent[2]);
+  const { block, supplement } = sent[0]!;
+  assert.equal(block.title, file.title);
+  assert.equal(block.text.split("\n\n").at(-1), file.text);
+  assert.ok(supplement.includes(file.title) && supplement.includes(file.text));
+  for (const text of [block.text, supplement]) {
+    for (const [name, value] of Object.entries({ pages: 3, chunks: 2, truncated: true })) {
+      assert.ok(text.includes(`"${name}":${value}`), text);
+    }
+  }
 });
 
 test("web material source URLs survive round storage independently of localized or misleading text", async () => {
@@ -130,7 +142,9 @@ test("B35-R5 a PDF the person brings is kept as a conversation attachment and re
     const stored = store.rounds(work.work_id)[0]!.materials[0]!;
     assert.equal(stored.title, material.title);
     assert.equal(stored.pages, 1);
-    assert.equal(formatSentMaterialBlock(stored).title, "材料：brief.pdf（1 页）");
+    const sent = formatSentMaterialBlock(stored);
+    assert.equal(sent.title, "brief.pdf");
+    assert.equal(JSON.parse(sent.text.split("\n\n")[0]!).pages, 1);
     assert.match(material.text ?? "", /Q4 plan brief[\s\S]*Weekly sync moves to Wednesday/);
     await assert.rejects(access.readAttachment({ name: "broken.pdf", data: Buffer.from("%PDF-1.4\nnot really a pdf").toString("base64") }), (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid" && /PDF/i.test(error.message), "a damaged PDF says why");
     await assert.rejects(access.readAttachment({ name: "archive.zip", data: Buffer.from([0x50, 0x4b, 0x03, 0x04, 1, 2, 3, 4]).toString("base64") }), (error: unknown) => error instanceof ActionError && error.code === "assistant.unsupported" && /这种文件还读不了/.test(error.message));
@@ -149,7 +163,7 @@ test("a picture the person brings is kept by the platform's attachments and show
     return reply();
   }));
   let vision: boolean | undefined, configured = true;
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-images-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => configured ? { protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", ...(vision === undefined ? {} : { vision }) } : null,
     resolveCredential: () => "fixture-only" });
@@ -172,8 +186,14 @@ test("a picture the person brings is kept by the platform's attachments and show
     const first = requests.at(-1)!;
     assert.ok(first.includes(bytes), "the model call carries the picture itself");
     assert.match(first, /"type":"image"/);
-    assert.ok(first.includes("看不到图片内容就直接说看不到"), "the model is told not to guess");
-    assert.ok(first.includes(UNMARKED_IMAGES_NOTE), "the platform tells an unmarked model too, as it does every caller's round (decision 51)");
+    const register = homePrompts(home);
+    const round = register.inForce("system:assistant", "round.context");
+    const { system } = JSON.parse(first);
+    assert.equal(typeof system, "string");
+    assert.ok(system.includes(round.body), "the round's registered rules about image access reach the model");
+    assert.equal(system.split(UNMARKED_IMAGES.body).length, 2, "an unmarked model gets one request-specific instruction (decision 51)");
+    const visionUses = () => register.uses(`${UNMARKED_IMAGES.owner_id}/${UNMARKED_IMAGES.prompt_id}`);
+    assert.deepEqual(visionUses().map(row => row.call_id), register.uses(round.use.key).map(row => row.call_id));
     assert.equal((await service.read(sent.work.work_id)).rounds[0]!.materials[0]!.kind, "image");
     // The picture can be looked at again from the work (the side panel shows it), exactly as it was brought.
     assert.deepEqual(await service.materialAccess.materialImage(sent.work.work_id, material.material_id), { media_type: "image/png", data: bytes });
@@ -186,13 +206,16 @@ test("a picture the person brings is kept by the platform's attachments and show
     await service.send({ text: "继续说说颜色的含义", request_id: "image-send-2", work_id: sent.work.work_id }, {});
     await until(async () => { const view = await service.read(sent.work.work_id); return view.rounds.length === 2 && view.work.state === "completed"; }, "second round");
     assert.ok(!requests.at(-1)!.includes(bytes), "a later round does not see the picture again");
-    assert.ok(requests.at(-1)!.includes("之前的轮次里用户附过图片（「chart.png」）"), "it is told a picture came earlier, so it does not disown what it saw");
+    assert.ok(!requests.at(-1)!.includes(UNMARKED_IMAGES.body));
+    assert.equal(visionUses().length, 1);
+    assert.deepEqual(roundMaterial(requests.at(-1)!, "situation").previous_images, ["chart.png"], "it is told a picture came earlier, so it does not disown what it saw");
 
     // Marked as not seeing images: nothing is sent, the person hears why, and what they typed is kept.
     vision = false;
     const before = requests.length;
     await assert.rejects(service.send({ text: "再看这张", request_id: "image-send-3", work_id: sent.work.work_id, materials: [material] }, {}), /不支持看图/);
     assert.equal(requests.length, before, "no model call ran");
+    assert.equal(visionUses().length, 1, "a refused image has no usage receipt");
     assert.equal((await service.read(sent.work.work_id)).work.draft, "再看这张");
     // LH4C-1 a refusal of the Host's own, before the round is handed to the runtime, is a known no: the request is let go (not left
     // pending forever) and the same request can be sent again. So is a missing model, with no code of its own in the Assistant now.

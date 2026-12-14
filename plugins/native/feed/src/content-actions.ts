@@ -12,14 +12,14 @@ import { feedItemBody, type FeedHydrate } from "./item-hydration.js";
 export const feedContentActions = defineWorkflowContentActions({ id: "feed", title: "Feed", icon: "rss", subject_kind: "feed_item",
   read_permissions: ["feed:read"], write_permissions: ["feed:write"], receive_scheduling: "concurrent" });
 
-export const feedSubjectAction = defineSubjectContextAction("feed.subject.read", "feed_item", "Feed 材料", ["feed:read"]);
-export const feedSourceSubjectAction = defineSubjectContextAction("feed.source.subject.read", "source", "来源状态", ["feed:read"]);
+export const feedSubjectAction = defineSubjectContextAction("feed.subject.read", "feed_item", "Feed item", ["feed:read"]);
+export const feedSourceSubjectAction = defineSubjectContextAction("feed.source.subject.read", "source", "feed source", ["feed:read"]);
 /**
  * System search: materials by title, summary, source and tags, and sources by name. Retained bodies are encrypted at rest
  * and only this owner decrypts them on request, so they never enter the plain-text index.
  */
 export const feedSearchEntriesAction = defineSearchEntriesAction("feed.search.entries", 
-  [{ kind: "feed_item", title: "Feed 材料", surface: FEED_PLUGIN_ID, glyph: "inbox" }, { kind: "source", title: "来源", surface: FEED_PLUGIN_ID, glyph: "inbox" }], "Feed 材料与来源", ["feed:read"]);
+  [{ kind: "feed_item", title: "Feed 材料", surface: FEED_PLUGIN_ID, glyph: "inbox" }, { kind: "source", title: "来源", surface: FEED_PLUGIN_ID, glyph: "inbox" }], "Feed items and sources", ["feed:read"]);
 
 export function createFeedContentHandlers(feed: FeedApplication, board: string, hydrate: FeedHydrate, readSubject?: (subject: ActionSubject, caller: ActionCallContext) => Promise<ActionSubjectContext>, categories: SourceCategories = async () => new Map()) {
   return [createFeedHomeEventsHandler(feed, board, hydrate, categories, readSubject), feedArtifactPreviewHandler, ...bindWorkflowContentHandlers(feedContentActions, {

@@ -1,3 +1,4 @@
+import { ACTION_QUERY_CHECKER, FILE_PRESENT_CHECKER, matchedState } from "./prologue-checkers.js";
 import type { BackgroundTask, ExactRef, HeldWait, Runtime, WaitCondition } from "@prologue/sdk";
 import type { AgentBackgroundTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentCollaborationCondition, AgentCollaborationControl, AgentCollaborationPort, AgentCollaborationSessionView, AgentCollaborationWait, AgentContinuationView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
@@ -39,11 +40,43 @@ const conditionLabel = async (runtime: Runtime, sessions: WaitSessions, conditio
   if (condition.kind === "pending") return { ref: condition.pending.id, label: "你的回答" };
   return { ref: `${condition.check.checker.id}@${condition.check.checker.version}`, label: condition.check.source ? `${condition.check.source.kind} ${condition.check.source.id}` : "外部检查" };
 };
+
+/** Render a local explanation from the original parameters and the SDK's facts, without sending that explanation back. */
+function observationNote(condition: WaitCondition, seen: HeldWait["observations"][number]): string | undefined {
+  if (condition.kind !== "external") return seen.note;
+  if (seen.checkerError?.code === "CHECKER_FAILED") return "暂时无法读取请求状态，稍后重试";
+  const { checker, params } = condition.check;
+  if (checker.id === FILE_PRESENT_CHECKER.id) {
+    const file = params as { path: string; marker?: string; failed_marker?: string };
+    if (seen.status === "failed") return `出现了失败标记 ${file.failed_marker}`;
+    if (seen.status === "satisfied") return `看到了 ${file.path}${file.marker ? ` 和完成标记 ${file.marker}` : ""}；只说明文件在，不证明内容对，也不证明生成成功`;
+    switch (seen.note) {
+      case "old": return `${file.path} 比登记它的那一轮还旧，不算`;
+      case "empty": return `${file.path} 还是空的`;
+      case "absent": return `还没有 ${file.path}`;
+      case "missing_marker": return `有 ${file.path}，还没有完成标记 ${file.marker}`;
+    }
+  }
+  if (checker.id === ACTION_QUERY_CHECKER.id) {
+    switch (seen.note) {
+      case "unavailable": return "动作暂不可用";
+      case "missing_state": return "动作的回答里没有这个状态";
+      case "unlisted_state": return "动作的回答不在给定的状态里";
+    }
+    const { status } = params as { status: Record<string, string[]> };
+    const state = status[seen.status]?.find((_, index) => matchedState(seen.status, index) === seen.note);
+    if (state !== undefined) return `回答 ${state}`;
+  }
+  if (seen.checkerError?.code === "CHECKER_UNKNOWN") return "暂时无法读取请求状态，稍后重试";
+  return seen.note;
+}
+
 const waitView = async (runtime: Runtime, sessions: WaitSessions, wait: HeldWait): Promise<AgentCollaborationWait> => {
   const conditions: AgentCollaborationCondition[] = [];
   for (const [index, condition] of wait.on.entries()) {
     const seen = wait.observations[index]!, named = await conditionLabel(runtime, sessions, condition);
-    conditions.push({ kind: condition.kind, ...named, last: { status: seen.status, at: iso(seen.atMs), ...(seen.note ? { note: seen.note } : {}), ...(seen.checkerError ? { checker_error: seen.checkerError.code } : {}) } });
+    const note = observationNote(condition, seen);
+    conditions.push({ kind: condition.kind, ...named, last: { status: seen.status, at: iso(seen.atMs), ...(note ? { note } : {}), ...(seen.checkerError ? { checker_error: seen.checkerError.code } : {}) } });
   }
   return { wait_id: wait.ref.id, session_id: wait.session.id, ...(wait.run ? { run_id: wait.run.id } : {}), taskboard_id: wait.scope.board, node_id: wait.scope.node,
     by: wait.by, reason: wait.reason, mode: wait.mode, until: wait.until, on_failure: wait.onFailure, ...(wait.deadlineMs === undefined ? {} : { deadline_at: iso(wait.deadlineMs) }), conditions, state: wait.state,

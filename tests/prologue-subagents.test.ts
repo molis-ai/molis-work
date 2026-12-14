@@ -1,4 +1,4 @@
-import { declaredPrompts } from "./fixtures/agent-prompts.js";
+import { offeredChild, declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { createHash } from "node:crypto";
@@ -55,7 +55,7 @@ test('packed SDK child dispatch uses Host review, frozen roles, actual reads and
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'test-only'});
   let adapter=await make();
   try{
-    const host=new AgentHost({reviews:queue});host.register(adapter);
+    const host=new AgentHost({ prompts: declaredPrompts, reviews:queue});host.register(adapter);
     const owner={project_id:'b',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'i',actor_id:'user'},directory={canonical_path:root,realpath_verified:true};
     const session=await adapter.createSession({...owner,directory,title:'Parent'});
     const handle=await host.start('prologue',{...owner,session,directory,role_id:'coordinator',task:'Delegate one read-only inspection.'},
@@ -98,8 +98,8 @@ test('packed SDK child dispatch uses Host review, frozen roles, actual reads and
 });
 
 // No 'rejected' case: dispatching opens no review to reject (upstream #168: orchestration tools are reads).
-for (const outcome of ['cancelled','failed','refused','cancel-before-send','unknown-role'] as const) test(`packed SDK child ${outcome}: no success substitution or uncontrolled provider continuation`,{timeout:30_000},async t=>{
-  const root=await mkdtemp(join(tmpdir(),'molis-child-control-'));let parentCalls=0,childCalls=0;const childEntered=Promise.withResolvers<void>();
+for (const outcome of ['cancelled','failed','refused','cancel-before-send','unknown-role','admission-denied'] as const) test(`packed SDK child ${outcome}: no success substitution or uncontrolled provider continuation`,{timeout:30_000},async t=>{
+  const root=await mkdtemp(join(tmpdir(),'molis-child-control-'));let parentCalls=0,childCalls=0;let refused=false, afterRefusal='';const childEntered=Promise.withResolvers<void>();
   const modelEndpoint = await loopbackModel(t, async(_url:unknown,init:RequestInit)=>{
     const body=JSON.parse(typeof init.body==='string'?init.body:new TextDecoder().decode(init.body as Uint8Array));
     const child=body.messages.some((message:any)=>message.role==='user'&&(typeof message.content==='string'?message.content.startsWith('CONTROL_CHILD'):Array.isArray(message.content)&&message.content.some((block:any)=>block.type==='text'&&block.text.startsWith('CONTROL_CHILD'))));
@@ -109,6 +109,7 @@ for (const outcome of ['cancelled','failed','refused','cancel-before-send','unkn
     if(parentCalls===1){let character=JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0];assert.ok(character);
       if(outcome==='unknown-role')character=JSON.stringify(body.system).match(/molis-role-[a-z0-9-]+/)?.[0]+'@8';
       return response('',{name:'dispatch-subagent',input:{instruction:'CONTROL_CHILD inspect only',tools:['read','search','context-remaining'],character,idempotencyKey:'child-control',maxTurns:2}});}
+    afterRefusal = JSON.stringify(body.messages);
     return response('Observed child outcome, no acceptance claim.');
   });
   const queue=new AgentReviewQueue({ permissions: testPermissionService() });const adapter=await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,app:{appId:'d4068db1-11f9-4368-b4e4-e15ed63ac01c'+outcome,appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:queue,
@@ -122,6 +123,10 @@ for (const outcome of ['cancelled','failed','refused','cancel-before-send','unkn
     const handle=await host.start('prologue',{...owner,session,directory,role_id:'coordinator',task:'Inspect through a child.'},{
       manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root],
       beforeDispatch: async () => {
+        if (outcome === 'admission-denied' && parentCalls === 1 && !refused) {
+          refused = true;
+          return () => { throw Object.assign(new Error("拒绝派发 /private/operator-file"), { code: "PRIVATE_REASON" }); };
+        }
         if (adapter.activeRunCount() < 2) return;
         if (outcome === 'cancel-before-send') { atFence = true; await release.promise; }
         return () => { if (outcome === 'refused') throw new Error('revoked before child dispatch'); };
@@ -141,7 +146,16 @@ for (const outcome of ['cancelled','failed','refused','cancel-before-send','unkn
       await new Promise(resolve=>setTimeout(resolve,10));
     }
     const children=await adapter.subagents!.list(handle.ref);
-    if(outcome==='unknown-role'){assert.equal(childCalls,0);assert.ok(children.every(child=>child.state!=='completed'));}
+    if (outcome === 'admission-denied') {
+      assert.equal(refused, true);
+      assert.equal(childCalls, 0);
+      assert.equal(parentCalls, 2);
+      assert.ok(children.every(child => child.state !== "completed"));
+      assert.doesNotMatch(afterRefusal, /PRIVATE_REASON|拒绝派发|operator-file/);
+      assert.match(afterRefusal, /TASKBOARD_DISPATCH_REFUSED.*agent\.dispatch_refused.*authority/);
+      assert.deepEqual(uses.filter(key => key === "system:agent-host/tool.child.dispatch"), ["system:agent-host/tool.child.dispatch"]);
+    }
+    else if(outcome==='unknown-role'){assert.equal(childCalls,0);assert.ok(children.every(child=>child.state!=='completed'));}
     else if (outcome === 'refused' || outcome === 'cancel-before-send') {
       assert.equal(childCalls, 0);
       assert.deepEqual(children.map(child => child.state), [outcome === 'refused' ? 'failed' : 'cancelled']);
@@ -156,7 +170,7 @@ for (const outcome of ['cancelled','failed','refused','cancel-before-send','unkn
 test('a named child role brings its own tools: an empty tools list still gives them, and nothing past them or the parent is given (A1)', {timeout:40_000}, async t=>{
   const root=await mkdtemp(join(tmpdir(),'molis-child-tools-'));let parentCalls=0;const childTools:Record<string,string[]>={};let parentTools:string[]=[];
   const prefix = '原文📙'.repeat(20_000), tail = '子角色的最后一行';
-  const readBy = new Set<string>();
+  const readBy = new Set<string>(), uses: string[] = [];
   type ModelRequest={system?:unknown;tools?:Array<{name:string}>;messages:Array<{content:string|Array<{type:string;text?:string}>}>};
   const firstText=(body:ModelRequest)=>{const content=body.messages[0]!.content;return typeof content==='string'?content:content.find(block=>block.type==='text')?.text??'';};
   const modelEndpoint = await loopbackModel(t, async(_url:unknown,init:RequestInit)=>{
@@ -174,11 +188,11 @@ test('a named child role brings its own tools: an empty tools list still gives t
     if(parentCalls===1){
       const system=JSON.stringify(body.system);parentTools=names;
       assert.doesNotMatch(system,/完整 tools 清单|显式提供/,'the host no longer asks the model to restate the role\'s tools');
-      const character=/(molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}): 代码调查/.exec(system)?.[1];assert.ok(character,system);
+      const character = offeredChild(body.system, tools => !tools.includes("run-command"));assert.ok(character,system);
       return response('',{name:'dispatch-subagent',input:{instruction:'TOOLS_CHILD_A: report done.',tools:[],character,idempotencyKey:'tools-a',maxTurns:2}});
     }
     if(parentCalls===2){
-      const character=/(molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}): 代码调查/.exec(JSON.stringify(body.system))![1];
+      const character = offeredChild(body.system, tools => !tools.includes("run-command"));
       // write and edit: the coordinator does not hold them. run-command: it does (for the reviewer), but this role does not declare it.
       return response('',{name:'dispatch-subagent',input:{instruction:'TOOLS_CHILD_B: report done.',tools:['read','write','edit','run-command'],character,idempotencyKey:'tools-b',maxTurns:2}});
     }
@@ -189,7 +203,7 @@ test('a named child role brings its own tools: an empty tools list still gives t
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'test-only'});
   try{
     const host=new AgentHost({reviews:queue, prompts: { inForce: (owner, id, declared) => ({ body: id === 'coding-reader' ? prefix + tail : declared!.body,
-      use: { key: `${owner}/${id}`, hash: 'h', user_revision: id === 'coding-reader' ? 1 : null } }), recordUse: () => {} } });host.register(adapter);
+      use: { key: `${owner}/${id}`, hash: 'h', user_revision: id === 'coding-reader' ? 1 : null } }), recordUse: use => uses.push(use.key) } });host.register(adapter);
     const owner={project_id:'b',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'i',actor_id:'user'},directory={canonical_path:root,realpath_verified:true};
     const session=await adapter.createSession({...owner,directory,title:'Parent'});
     const handle=await host.start('prologue',{...owner,session,directory,role_id:'coordinator',task:'Delegate two inspections.'},
@@ -203,6 +217,7 @@ test('a named child role brings its own tools: an empty tools list still gives t
       await new Promise(resolve=>setTimeout(resolve,10));
     }
     assert.equal(view.phase,'completed',view.stop_reason);
+    assert.equal(uses.filter(key => key === `${owner.plugin_id}/coding-reader`).length, 2, "each child sent its own instruction page");
     const declared=['list','read','search','read-role-prompt'];
     for(const child of ['TOOLS_CHILD_A','TOOLS_CHILD_B']){
       assert.ok(readBy.has(child), `${child} must receive the saved instruction tail`);
@@ -252,7 +267,7 @@ for (const indexed of [false, true]) test(`C3 real Node child exact caller survi
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
   let adapter = await make();
   try {
-    let host = new AgentHost({ reviews: queue }); host.register(adapter);
+    let host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
     const owner = { project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "person" }, directory = { canonical_path: root, realpath_verified: true };
     const manifest = structuredClone(codingAgentManifest);
     manifest.subagents!.roles = manifest.subagents!.roles.filter(role => role.role_id === (indexed ? "coding-reviewer" : "coding-reader"));
@@ -275,7 +290,7 @@ for (const indexed of [false, true]) test(`C3 real Node child exact caller survi
     assert.deepEqual(await adapter.subagents!.list(parent.ref), children, "the original parent's body-free generation fact restores the exact child task");
     assert.equal(requests.length, before);
     if (indexed) {
-      host = new AgentHost({ reviews: queue }); host.register(adapter);
+      host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
       const childSession = { runtime_id: "prologue", session_id: child.child_run!.session_id };
       const next = await host.start("prologue", { ...owner, session: childSession, directory, role_id: "reader", task: "NEXT_CHILD_TASK" }, { manifest, prompts: codingPrompts, authorizedDirectories: [root] });
       for (const deadline = Date.now() + 10000; ;) {
@@ -318,7 +333,7 @@ for (const indexed of [false, true]) test(`C3 real Node child exact caller survi
       assert.ok(conversation.messages.some(turn => turn.notice === "task-unavailable" && turn.text === ""), change);
       assert.ok(conversation.messages.some(turn => turn.kind === "assistant" && turn.text === "CHILD_DONE"), "the child result remains readable");
       if (indexed) {
-        host = new AgentHost({ reviews: queue }); host.register(adapter);
+        host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
         const count = requests.length;
         await assert.rejects(host.start("prologue", { ...owner, session: { runtime_id: "prologue", session_id: child.child_run!.session_id }, directory, role_id: "reader", task: "UNPROVEN_CHILD_FOLLOWUP" },
           { manifest, prompts: codingPrompts, authorizedDirectories: [root] }), (error: unknown) => error instanceof Error && "code" in error && error.code === "agent.capability_unavailable");
@@ -366,7 +381,7 @@ test("a dispatched subagent uses the configured turn budget", { timeout: 60_000 
     resolveCredential: () => "test-only",
   });
   try {
-    const host = new AgentHost({ reviews: queue });
+    const host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
     host.register(adapter);
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
     const directory = { canonical_path: root, realpath_verified: true };
@@ -391,7 +406,8 @@ test("a dispatched subagent uses the configured turn budget", { timeout: 60_000 
     assert.equal(children.length, 1);
     assert.equal((await adapter.read(handle.ref)).frozen.budget?.max_turns, max_turns);
     assert.equal(childCalls, childTurns);
-    assert.equal(children[0]!.budget.max_turns, childTurns);
+    assert.ok(children[0]?.budget);
+    assert.equal(children[0].budget.max_turns, childTurns);
   } finally {
     await adapter.close();
     await rm(root, { recursive: true, force: true });
@@ -463,7 +479,7 @@ test("P1-16 KV-cache stability: deterministic child role id across rounds/restar
         await new Promise(resolve => setTimeout(resolve, 10));
       }
     };
-    const host1 = new AgentHost({ reviews: queue }); host1.register(adapter);
+    const host1 = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host1.register(adapter);
     const run1 = await host1.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Round 1" },
       { manifest, prompts: codingPrompts, authorizedDirectories: [root], reply_language: { locale: "en", name: "English" } });
     assert.equal((await waitSettled(run1.ref)).phase, "completed");
@@ -480,7 +496,7 @@ test("P1-16 KV-cache stability: deterministic child role id across rounds/restar
     await adapter.close();
     queue = new AgentReviewQueue({ permissions: testPermissionService() });
     adapter = await make();
-    const host2 = new AgentHost({ reviews: queue }); host2.register(adapter);
+    const host2 = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host2.register(adapter);
     const run2 = await host2.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Round 2" },
       { manifest, prompts: codingPrompts, authorizedDirectories: [root], reply_language: { locale: "ja", name: "日本語" } });
     assert.equal((await waitSettled(run2.ref)).phase, "completed");

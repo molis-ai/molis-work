@@ -258,7 +258,7 @@ test("route parameters reach the handler as declared", async () => {
 
 test("the bundled catalog reproduces the shell's navigation exactly", async () => {
   const { railEntries, islandEntries, settingsEntries } = await import("@molis-ai/molis-work-app-workbench");
-  const { BUILTIN_PLUGIN_IDS, BUILTIN_PLUGIN_REGISTRY } = await import("@molis-ai/molis-work-app-local-host");
+  const { BUILTIN_PLUGIN_IDS, BUILTIN_PLUGIN_REGISTRY, PLATFORM_PLUGIN_REGISTRATIONS } = await import("@molis-ai/molis-work-app-local-host");
 
   const everything = ["jelly", "goals", "todo", "inbox", "feed", "lingguang", "pages", "form", "dataset", "ppt"].map(builtinPluginUuid);
   assert.deepEqual(
@@ -297,18 +297,12 @@ test("the bundled catalog reproduces the shell's navigation exactly", async () =
     "设置目录同样由 Manifest 决定（Goals 的规划设置页第 41 批随方法库删了）",
   );
 
-  // Coding and the workspace family joined the catalog; all of them are project
-  // scoped like the rest, and Shelf is a platform part. The six migrated Plugins
-  // above still derive unchanged. The roster is asserted rather than derived on
-  // purpose: adding a Plugin gives every project a new navigation entry, which
-  // should be a decision somebody made, not something that arrives with a merge.
-  assert.deepEqual([...BUILTIN_PLUGIN_IDS].sort(),
-    // The workspace Plugin was retired: browsing roots come from project settings actions (action-architecture migration).
-    // Files retired in batch 06: a project's folders are the platform's materials now, not a plugin a project enables.
-    // Batch 107: the six partition-library plugins stopped being personal and are project plugins like the rest; batch 108 did the
-    // same for Todo, Cognia, Issues, Images and Jelly.
-    ["coding", "cognia", "dataset", "diff", "feed", "form", "git", "goals", "images", "inbox", "issues", "jelly", "lingguang", "pages", "ppt", "risk",
-      "schedule", "todo", "work-brief", "workflows"].map(builtinPluginUuid).sort());
+  // A plugin can be enabled without offering anything a person can open.
+  const pages = PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => entry.manifest.ui.views?.length).map(entry => entry.manifest.plugin_uuid);
+  assert.ok(BUILTIN_PLUGIN_IDS.some(id => !pages.includes(id)));
+  assert.deepEqual(railEntries(BUILTIN_PLUGIN_IDS), railEntries(pages));
+  assert.deepEqual(islandEntries(BUILTIN_PLUGIN_IDS), islandEntries(pages));
+  assert.deepEqual(settingsEntries(BUILTIN_PLUGIN_IDS), settingsEntries(pages));
   assert.deepEqual(
     railEntries([builtinPluginUuid("coding")]).map((entry) => [entry.surface, entry.label, entry.glyph]),
     [[builtinPluginUuid("coding"), "Coding", "code"], ["artifacts", "成果", "package"], ["sessions", "外部会话", "history"]],

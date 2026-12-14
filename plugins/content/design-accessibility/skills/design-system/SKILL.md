@@ -1,102 +1,102 @@
 ---
 name: design-system
-description: 在代码里使用、扩展和检查一套设计系统：动手写界面前先找已有的设计变量和组件；确实要新增时按层级起名、把状态、主题和无障碍做全、补上组件板的标本；检查一个代码库偏离设计系统的地方（写死的颜色与尺寸、一次性的组件、系统默认控件）并给出迁移顺序。写或改界面代码、要新增组件或设计变量、要清理界面不一致时使用。
-when_to_use: 在有设计系统（设计变量、组件库、组件板或设计说明）的项目里写界面代码；要决定是用现成的还是新造；要盘点和收拢界面里的不一致。
-when_not_to_use: 评一个界面好不好用（用 design-critique）；查无障碍（用 accessibility-review）；写交付给开发的说明（用 design-handoff）；项目还没有任何设计系统、只是做一次性原型。
+description: "Use, extend and audit a design system in code: look for existing design tokens and components before writing interface code; when something new is truly needed, name it by layer, complete its states, themes and accessibility, and add its specimen to the component board; audit a codebase for drift from the design system (hard-coded colors and sizes, one-off components, operating-system controls) and give an order for migrating. Use it when writing or changing interface code, adding a component or design token, or cleaning up interface inconsistencies."
+when_to_use: "You are writing interface code in a project that has a design system (design tokens, a component library, a component board or a design document); you need to decide between reusing and building new; you want to take stock of and gather up inconsistencies in the interface."
+when_not_to_use: "You want to judge whether an interface is easy to use (use design-critique); you want an accessibility check (use accessibility-review); you are writing a handoff for developers (use design-handoff); the project has no design system yet and this is a one-off prototype."
+argument_hint: "Interface change, component to add or directory to audit"
 applies_to: coding
-argument_hint: "<要做的界面改动、要新增的组件，或要检查的目录>"
 ---
 
-# 设计系统
+# Design system
 
-设计系统的价值在于「一件事只有一种做法」。每多一个写死的颜色、一个差不多的按钮、一个只用一次的组件，下一次改主题、改尺寸、做无障碍就多一处要找。这份做法管三件事：用、扩、查。
+A design system exists so there is one way to build each thing. Every hardcoded color, almost-identical button, or one-off widget creates another place that breaks during theme, spacing, or accessibility updates. This skill covers three jobs: **use**, **extend**, and **audit**.
 
-## 先找到这个项目的设计系统
+## Locate the project's design system first
 
-动手前先找，找不到再问，不要凭印象：
+Inspect before coding — ask if you cannot find it rather than guessing:
 
-- 设计说明（如 `DESIGN.md`、设计规范文档）：定原则、颜色角色、字体层级、间距、动效、焦点样式。
-- 设计变量：颜色、间距、圆角、字号、阴影、时长、缓动，通常在一个样式或数据文件里，有浅色与深色两套。
-- 组件库与组件板（可点开看每个组件、每种状态的页面）：组件的真实样子与用法。
-- 已有的相似界面：同类页面是怎么做的。
+- Design guidelines (e.g., `DESIGN.md` or design spec): principles, color roles, type scale, spacing, motion, focus rings.
+- Design tokens: colors, spacing, radii, typography, shadows, durations, and easings — usually in a single token stylesheet/data file with light and dark values.
+- Component library and specimen catalog (interactive showcase of components and states): real APIs and visuals.
+- Existing sibling screens: how comparable pages are composed.
 
-这几处冲突时，按项目自己写明的优先级；没写的，以组件板和变量文件（代码里真实在用的）为准，并把冲突报告出来。
+If sources conflict, follow the project's documented precedence; otherwise trust the component catalog and live token definitions used in code, and report the discrepancy.
 
-## 用
+## Use
 
-写任何界面代码之前，按这个顺序找：
+Before writing any UI code, walk this ladder in order:
 
-1. **有没有现成的组件能做这件事？** 有就用，连同它的变体。不要因为差一个小样式就复制一份改。
-2. **组件的变体或参数够不够？** 够就用参数。
-3. **都不够，能不能用已有组件组合出来？** 能就组合。
-4. **还不行，才考虑新增**（见「扩」）。
+1. **Does an existing component cover it?** Use it with its variants; do not fork a copy for a tiny visual tweak.
+2. **Do its existing variants or props cover it?** Use them.
+3. **Can existing components compose it?** Compose them.
+4. **Only if none of the above works, consider extending** (see "Extend").
 
-写样式时：
+When styling:
 
-- 颜色只用语义变量（「正文」「次要文字」「主操作」「出错」），不用色值，也不用「蓝 500」这类原始色阶，除非项目只有原始色阶。
-- 间距、圆角、字号、阴影、时长同理，都用变量。
-- 不要用操作系统的默认控件当产品界面：系统下拉、系统颜色选择、系统日期弹窗、浏览器的 `alert`／`confirm`。用组件库里的对应组件；原生元素可以藏在后面保留表单值或键盘行为。
-- 图标只从项目选定的那一套里取，尺寸用规定的几档。
-- 状态（成功、注意、出错、进行中）用状态颜色加文字或图形，不只靠颜色。
-- 动效用规定的时长和缓动变量；「减少动态效果」下去掉位移。
-- 浅色、深色都要看一遍；新加的颜色两套都要有值。
+- Use semantic color tokens (`text-primary`, `text-secondary`, `accent`, `danger`), never raw hex values or palette ramps (`blue-500`) unless the project only exposes raw scales.
+- Use tokens for spacing, border radius, font sizes, shadows, and durations too.
+- Never ship OS-default controls as product UI: native `<select>` popups, system color/date pickers, or browser `alert`/`confirm`. Use the design system's components; native inputs may sit underneath for form semantics and keyboard handling.
+- Pick icons only from the project's chosen icon set at documented sizes.
+- Pair status colors (success, warning, danger, active) with text or shape, never color alone.
+- Use motion tokens and remove spatial travel under `prefers-reduced-motion`.
+- Inspect both light and dark themes; any new color token needs values in every theme.
 
-## 扩
+## Extend
 
-新增设计变量或组件，是在改所有人共用的东西，标准比业务代码高。
+Adding a token or component changes shared infrastructure and carries a higher bar than feature code.
 
-### 什么时候该新增
+### When to add
 
-- 至少两处真实在用（或马上要用），而现有组件用参数和组合都做不到；
-- 或者它代表一个新的、会反复出现的交互方式。
+- At least two real (or immediate) call sites need it and existing variants/composition cannot cover it; or
+- It introduces a genuinely new recurring interaction pattern.
 
-只此一处用的特殊样式，留在业务代码里，并写明为什么不进设计系统。
+Keep single-use styling inside feature code with a brief note explaining why it stays local.
 
-### 设计变量的层级
+### Token layers
 
-1. **原始值：** 色板、间距刻度。只在变量文件里出现。
-2. **语义变量：** 按用途命名（`text-primary`、`surface-raised`、`status-danger`），引用原始值，浅色深色各一套。界面代码只用这一层。
-3. **组件变量（需要时）：** 某个组件专用（`button-primary-bg`），引用语义变量。
+1. **Primitive values:** color ramps and spacing scales — only inside token files.
+2. **Semantic tokens:** named by role (`text-primary`, `surface-raised`, `status-danger`), referencing primitives per theme. Feature code uses this layer only.
+3. **Component tokens (when needed):** scoped to one component (`button-primary-bg`), referencing semantic tokens.
 
-起名按用途，不按样子：叫「出错」不叫「红色」，换了主题名字仍然成立。
+Name by role, not appearance: call it `danger`, not `red`, so theme swaps keep making sense.
 
-### 新组件要带齐
+### Checklist for a new component
 
-- **全部状态：** 默认、悬停、按下、聚焦、选中、禁用、加载中、出错；有数据的还要空、超长、很多条。
-- **键盘与读屏：** 能用键盘完成全部操作；焦点看得见；名称、角色、状态读得出；弹层管理焦点的进出。
-- **主题：** 浅色、深色（高对比如果项目支持），只用语义变量。
-- **尺寸：** 触屏下点击目标够大；放大到 200% 不坏；文字更长的语言不溢出。
-- **文档与标本：** 什么时候用、什么时候不用、和相近组件的区别；在组件板上放可点的标本，覆盖各状态。
-- **测试：** 至少覆盖键盘路径和关键状态；项目有截图对比的话补上。
+- **All states:** default, hover, active, focus, selected, disabled, loading, error; plus empty, overflow, and high-count states for data views.
+- **Keyboard and screen reader:** full keyboard operability, visible focus, exposed name/role/state, and modal focus entry/restore.
+- **Themes:** light and dark (plus high-contrast if supported) via semantic tokens only.
+- **Sizing:** comfortable touch targets, intact at 200% zoom, no overflow with longer localized labels.
+- **Docs and specimens:** when to use vs avoid, differences from similar components, and interactive specimens covering every state.
+- **Tests:** keyboard paths and key states at minimum, plus visual snapshots when the project uses them.
 
-### 改已有组件
+### Modifying an existing component
 
-- 先查哪些地方在用它，改动会影响谁；
-- 改外观要在组件板上对照所有状态；
-- 改行为或参数等于改合同：照项目的变更流程，同一次改完所有用的地方，或保留旧参数一段时间并写明何时删。
+- Audit all consumers first to understand blast radius;
+- Verify visual changes across all states in the component catalog;
+- Treat behavior or prop changes as contract changes: update all call sites in the same change or keep a documented deprecation window.
 
-## 查
+## Audit
 
-检查一个页面、一个目录或整个代码库偏离设计系统的地方。逐项清单在 [references/audit-checklist.md](references/audit-checklist.md)，开始检查时读它。
+Check a screen, directory, or codebase for design-system drift. Read [references/audit-checklist.md](references/audit-checklist.md) before starting an audit.
 
-做法：
+Process:
 
-1. **划范围。** 哪些目录、哪些页面。
-2. **搜。** 用搜索找写死的值和可疑写法（清单里有搜什么），再人工确认，避免误报（例如变量文件本身里的色值）。
-3. **归类。** 每处归到一类：写死的值、重复造的组件、系统默认控件、缺状态、无障碍缺口、主题缺口。
-4. **排序。** 按影响和改动成本排：用户看得见的不一致与无障碍缺口先；一次替换能修很多处的先。
-5. **出结果。**
+1. **Define scope.** Which directories or screens.
+2. **Search.** Scan for hardcoded values and suspicious patterns (see checklist), then verify manually to filter false positives (such as token definitions themselves).
+3. **Categorize.** Hardcoded values, duplicate components, OS-default controls, missing states, accessibility gaps, theme gaps.
+4. **Prioritize.** Rank by user-visible inconsistency, accessibility risk, and blast radius per fix.
+5. **Report:**
 
-| 类别 | 位置 | 现在 | 应该用 | 影响 | 成本 |
+| Category | Location | Current | Should use | Impact | Effort |
 | --- | --- | --- | --- | --- | --- |
-| 写死的颜色 | `settings/panel.css:42` | `#d33` | 语义变量「出错」 | 深色主题下对比不够 | 小 |
+| Hardcoded color | `settings/panel.css:42` | `#d33` | Semantic `status-danger` token | Low contrast in dark theme | Small |
 
-最后给一个迁移顺序：先做哪几批、每批改哪些文件、怎样验证没有改坏（组件板对照、截图对比、键盘走查）。
+Finish with a phased migration plan: batches, target files, and verification checks (catalog review, visual diff, keyboard walkthrough).
 
-## 不要做
+## Avoid
 
-- 为了「统一」一次性大改所有页面而不分批、不验证；
-- 新增一个和已有组件只差一点的组件；
-- 在业务代码里覆盖组件的内部样式来「微调」，这会在组件升级时悄悄坏掉；
-- 在设计系统里加只有一个页面用的东西；
-- 改了变量的值，却不看所有用到它的地方。
+- Big-bang "unification" sweeps across all pages without batching or verification;
+- Adding a near-duplicate component that differs by one minor tweak;
+- Overriding a component's internal classes from feature styles (silently breaks on upgrades);
+- Promoting single-screen widgets into the shared design system;
+- Changing a token value without checking all call sites that consume it.

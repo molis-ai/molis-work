@@ -1,3 +1,11 @@
+import { prepareToolClauses, type ActionLabels } from "./prologue-tool-clauses.js";
+import { modelReceipts } from "./prologue-model-receipts.js";
+import type { ChildPromptDispatch } from "../model-dispatch.js";
+import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
+import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { PRIORITY, hostNote } from "../coordination-prompts.js";
+import { appliedSupplements, stageSupplement, steerNotice } from "./prologue-supplements.js";
+import { CHILD_RETRY, PARKED_ANSWER, ROLE_POINTER } from "../run-prompts.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { DEFAULT_MODEL_IDLE_MINUTES, isModelIdleMinutes, MILLISECONDS_PER_MINUTE } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
@@ -5,7 +13,7 @@ import { matchCommandReceipts, readCommandReceipt } from "./prologue-command-rec
 import { personalContinuationOpenings } from "./prologue-session-opening.js";
 import { bindBusinessSubagent } from "./prologue-business-child.js";
 import { rolePromptReader } from "./prologue-role-materials.js";
-import { childPromptDelivery, childRoleRestorer } from "./prologue-child-setup.js";
+import { childPromptDelivery, childRoleRestorer, childTail } from "./prologue-child-setup.js";
 import { stopSdkRun } from "./prologue-stop-run.js";
 import { parentsFirst, purgeConversations } from "./prologue-session-purge.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
@@ -18,8 +26,8 @@ import { realpath } from "node:fs/promises";
 import { isTerminalEventType, DEFAULT_CONTEXT_WINDOW_TOKENS, createRuntime, type ConditionCheckers, type ExactRef, type ModelRequestObserved, type QueuedTask, type Runtime, type SessionOpeningReader, type SubagentHandle } from "@prologue/sdk";
 import type { TrackTextRun } from "./prologue-inference.js";
 import { type AgentReviewReceipt, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { MAX_SKILL_BODY_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { GATEWAY_TOOLS, HOST_GOVERNED_TOOLS } from "./prologue-action-gateway.js";
+import { GATEWAY_TOOLS } from "../gateway-prompts.js";
+import { HOST_GOVERNED_TOOLS } from "./prologue-action-gateway.js";
 import type { createPrologueCheckpoints } from "./prologue-checkpoints.js";
 import { createCollaborationHost, type ContinuationStarts, type DispatchChecks } from "./prologue-collaboration.js";
 import { createPrologueImageIntake } from "./prologue-images.js";
@@ -41,7 +49,7 @@ import { agentErrors } from "../errors.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { QUESTIONNAIRE_OVERRIDES } from "./prologue-questions.js";
 import { readResource, sameRef, stageTextResource, unexecutedApprovalCallOf, type DispatchControl, type DispatchGuard, type NodeHost, type PrologueNodeAdapterOptions, type RoundState } from "./prologue-node-kit.js";
-import { SESSION_INDEX_SCHEMA, sameSessionOwner, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
+import { SESSION_INDEX_SCHEMA, sameSessionOwner, type ChildAttemptOpening, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
 import type { createPrologueMemoryAuthority } from "./prologue-memory-authority.js";
 import type { ReviewDecisionStore } from "../review-decisions.js";
 
@@ -96,7 +104,7 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: 
     // Images from one folder use one intake batch. Prologue also reads this intake limit when mounting a run's text resources.
     // Decision 88 D8: remove the SDK's default 15-minute wall-clock kill across subagents, memory formation, and on-demand reading;
     // model streams are instead guarded by the user-configurable `modelIdleMinutes` idle watchdog.
-    config: { orchestration: { board: { maxNodes: Number.MAX_SAFE_INTEGER } }, ...(options.memory ? { memory: { ...options.memory.policy, formation: { timeoutMs: UNBOUNDED_WAIT_HORIZON_MS, ...options.memory.policy.formation } } } : {}), delivery: { defaultTtlMs: UNBOUNDED_WAIT_HORIZON_MS, maxPeopleBodyChars: Number.MAX_SAFE_INTEGER }, session: { maxInputOriginalChars: Number.MAX_SAFE_INTEGER }, background: { outliveRun: true, maxPerSession: budgets.backgroundPerSession }, waits: { maxDeadlineMs: UNBOUNDED_WAIT_HORIZON_MS }, agent: { maxTurns: budgets.childTurns, maxWallClockMs: UNBOUNDED_WAIT_HORIZON_MS }, skill: { maxBodyChars: MAX_SKILL_BODY_CHARS }, tool: { deferToolSchemasBeyond: budgets.eagerToolSchemas, maxTimeoutMs: Number.MAX_SAFE_INTEGER, observation: { maxLines: budgets.observationLines, maxBytes: budgets.observationBytes }, questionnaire: QUESTIONNAIRE_OVERRIDES, ...(options.questionTypes?.length ? { askUserQuestionTypes: options.questionTypes } : {}),
+    config: { orchestration: { board: { maxNodes: Number.MAX_SAFE_INTEGER } }, ...(options.memory ? { memory: { ...options.memory.policy, formation: { timeoutMs: UNBOUNDED_WAIT_HORIZON_MS, ...options.memory.policy.formation } } } : {}), delivery: { defaultTtlMs: UNBOUNDED_WAIT_HORIZON_MS, maxPeopleBodyChars: Number.MAX_SAFE_INTEGER }, session: { maxInputOriginalChars: Number.MAX_SAFE_INTEGER }, background: { outliveRun: true, maxPerSession: budgets.backgroundPerSession }, waits: { maxDeadlineMs: UNBOUNDED_WAIT_HORIZON_MS }, agent: { maxTurns: budgets.childTurns, maxWallClockMs: UNBOUNDED_WAIT_HORIZON_MS }, skill: { maxBodyChars: Number.MAX_SAFE_INTEGER }, tool: { deferToolSchemasBeyond: budgets.eagerToolSchemas, maxTimeoutMs: Number.MAX_SAFE_INTEGER, observation: { maxLines: budgets.observationLines, maxBytes: budgets.observationBytes }, questionnaire: QUESTIONNAIRE_OVERRIDES, ...(options.questionTypes?.length ? { askUserQuestionTypes: options.questionTypes } : {}),
       ...(options.referenceKinds?.length && options.questionTypes?.includes("reference") ? { askUserReferenceKinds: options.referenceKinds } : {}) }, context: { maxInstructionChars: budgets.instructionChars, maxUntrustedChars: budgets.untrustedChars }, resource: { publish: { maxBytes: RUN_MATERIAL_BYTES.item, maxTotalBytes: 512 * 1024 * 1024 }, intake: { maxItemsPerBatch: Number.MAX_SAFE_INTEGER, maxItemBytes: RUN_MATERIAL_BYTES.item, maxBatchBytes: RUN_MATERIAL_BYTES.batch } }, model: { images: { maxResponseBytes: 40 * 1024 * 1024, maxImageBytes: 20 * 1024 * 1024, maxImages: budgets.imagesPerResponse } } },
     network: { model: true, mcp: true, loopback: true },
     posture: { sandbox: options.reviewQueue ? "workspace-write" : "read-only" },
@@ -186,12 +194,12 @@ function prioritize(deps: PortDeps): NonNullable<PrologueRuntimePort["messages"]
     const paths = [...new Set(ownOverlaps.flatMap(overlap => overlap.paths))];
     if (!targets.length) return { notified: [], paths: [] };
     // The person's word, said by the Host to each round running now: it is not a letter between the sessions' agents.
-    const text = `（宿主代用户发出）用户把会话「${mine.title}」标成了优先。它要改 ${paths.join("、")}：请让出这些文件——先别再改它们，手头和它们有关的修改先停下，说明你停在哪里；等它做完或用户另行安排再继续。和这些文件无关的部分照常做。（标记人：${actorId}）`;
+    const text = hostNote(PRIORITY, { source: "session-priority", title: mine.title, paths, actor_id: actorId });
     const notified: string[] = [];
     for (const target of targets) {
       const run = state.liveSessions.get(target), active = run ? state.activeRuns.get(run) : undefined;
       if (!active?.live()) continue;
-      await active.steer(text).then(() => notified.push(target), () => undefined);
+      await active.steer(text, PRIORITY).then(() => notified.push(target), () => undefined);
     }
     return { notified, paths };
   };
@@ -335,6 +343,7 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
       return session;
     }),
     restore: id => deps.recovery.restore(id),
+    stageSupplement: (id, identity, facts, check) => stageSupplement(deps.index, id, identity, facts, check),
     originalInput: (id, input) => resolveOriginalInput(deps.index, id, input),
     readOriginalInput: ref => readOriginalInput(deps.index, ref),
     notify: sessionNotifier(deps.runtime, deps.index, deps.effects),
@@ -493,14 +502,36 @@ async function prepareContinuationWorkspace(deps: PortDeps, { child, parentRun, 
   return { childIndex, baseFrozen, directory, directoryProof, rootRef: renewed?.ref ?? currentRoot?.ref, renewedRoot: renewed ? { previous: child.root!, current: renewed.ref } : undefined };
 }
 
-function continuationOpening(child: SubagentHandle, baseTask: string, retryTasks: Readonly<Record<string, string>> | undefined): SessionOpeningReader {
+function childAttempt({ queued, text, source, baseTask, attemptNumber, reason }: ChildContinuation,
+  dispatch?: ReturnType<ChildPromptDispatch>): { opening: ChildAttemptOpening; directive?: string } {
+  if (queued) {
+    dispatch?.select(PARKED_ANSWER);
+    return { opening: { kind: "resume-answer", text: "", source }, directive: PARKED_ANSWER.body };
+  }
+  if (text !== undefined) return { opening: { kind: "continue", text, source } };
+  const feedback = reason?.trim();
+  const evidence = fencedMaterialText({ source: "subagent-retry", cause: source, ...(feedback ? { reason: feedback } : {}) });
+  const task = joinMaterialText(baseTask, "\n\n", evidence);
+  dispatch?.select(CHILD_RETRY);
+  const notice = dispatch?.select(MATERIALS_NOTICE);
+  if (dispatch && notice) for (const at of task.material_notice_offsets ?? []) dispatch.tagMaterial(null, at, at + MATERIALS_NOTICE.body.length, notice);
+  return {
+    opening: { kind: "retry", text: task.text, source, ...(feedback ? { reason: feedback } : {}), task_spans: dispatch?.taskSpans },
+    directive: fillPrompt(CHILD_RETRY.body, { attempt: attemptNumber }),
+  };
+}
+
+function continuationOpening(child: SubagentHandle, baseTask: string, retryTasks: Readonly<Record<string, ChildAttemptOpening>> | undefined,
+  dispatch?: ReturnType<ChildPromptDispatch>): SessionOpeningReader {
   const firstRunId = (child.attempts?.[0] ?? child.run).id;
   const original = { ...retryTasks };
   return async ({ sessionRef, runRef }) => {
     if (!sameRef(sessionRef, child.session) || runRef.kind !== "run" || runRef.revision !== 1) return { status: "unavailable" };
     if (runRef.id === firstRunId) return { status: "original", user: [baseTask] };
     const priorTask = original[runRef.id];
-    return typeof priorTask === "string" ? { status: "original", user: priorTask ? [priorTask] : [] } : { status: "unavailable" };
+    if (typeof priorTask?.text !== "string") return { status: "unavailable" };
+    dispatch?.replay(priorTask.task_spans);
+    return { status: "original", user: priorTask.text ? [priorTask.text] : [] };
   };
 }
 
@@ -509,7 +540,7 @@ async function continueSubagentAttempt(
   input: ChildContinuation,
   restoreRole: ReturnType<typeof childRoleRestorer>,
 ): Promise<AgentRunRef> {
-  const { parentRun, child, baseTask, reason, source, attemptNumber, requestKey, text, queued, execution } = input;
+  const { parentRun, child, baseTask, requestKey, queued, execution } = input;
   const { runtime, state } = deps;
   const parentIndex = await deps.index.read(parentRun.session_id);
   const parentAttempt = parentIndex?.attempts.find(item => item.run_id === parentRun.run_id);
@@ -523,10 +554,6 @@ async function continueSubagentAttempt(
   const credentialRef = await deps.credentials.modelRefFor(model.credential_ref);
   const params = runModelParams(model, parentAttempt.frozen.budget ?? null, parentAttempt.frozen.reasoning_effort);
   const cache = model.prompt_cache === undefined || model.prompt_cache === "off" ? {} : { promptCache: model.prompt_cache };
-  const retryText = queued ? "" : text ?? (reason?.trim()
-    ? `${baseTask}\n\n[第 ${attemptNumber} 次尝试（来源：${source}）补充说明：${reason.trim()}]`
-    : `${baseTask}\n\n[第 ${attemptNumber} 次尝试（来源：${source}）：请先核对前次尝试的结果与失败点，再继续完成任务。]`);
-  const readOpening = continuationOpening(child, baseTask, parentAttempt.subagent_retry_tasks);
   await deps.effects.beforeEffect();
   deps.effects.assertCurrent();
   execution?.assertSubagent?.(role);
@@ -534,18 +561,26 @@ async function continueSubagentAttempt(
   const business = parentAttempt.frozen.workspace === "business";
   const delivery = childPromptDelivery(role, parentAttempt.frozen.model_context?.window_tokens, deps.options.budgets);
   await restoreRole(child.character, role, child, business, delivery);
+  const dispatch = state.childPromptDispatch?.(parentIndex.owner.plugin_id, role);
+  prepareToolClauses(child.tools ?? [], dispatch?.select);
+  const labels = new Map<string, ActionLabels>();
+  if (delivery.materials.length) dispatch?.select(ROLE_POINTER);
+  const { opening, directive } = childAttempt(input, dispatch);
+  const readOpening = continuationOpening(child, baseTask, parentAttempt.subagent_retry_tasks, dispatch);
   const work = await bindExistingWorkDelegation(deps.delegations, execution?.delegation, parentAttempt.frozen.role_id, parentIndex.owner);
   const authority = continuationAuthority(deps, { parentRun, execution }, role, work,
     continuationGrantGuard(deps, parentRun, parentIndex.owner, parentAttempt, directory, directoryProof));
   const { assertCurrent, control, bound } = authority;
-  const reader = delivery.materials.length ? rolePromptReader(delivery.originals, child.session.id, assertCurrent, parentAttempt.frozen.model_context?.window_tokens, deps.options.budgets) : undefined;
+  const reader = delivery.materials.length ? rolePromptReader(delivery.originals, child.session.id, assertCurrent,
+    parentAttempt.frozen.model_context?.window_tokens, deps.options.budgets, dispatch?.deferInstructions(delivery.originals.keys()), dispatch?.select) : undefined;
   if (business) {
     if (!execution?.subagentGateway || !execution.beforeDispatch) throw agentErrors.capability_unavailable("业务子任务接续需要当前宿主动作授权");
     const gateway = await execution.subagentGateway(role, { runtime_id: PROLOGUE_RUNTIME_ID, session_id: child.session.id }).catch(error => { work?.release(); throw error; });
-    await bindBusinessSubagent(deps, child.session, role, gateway, child.tools ?? [], { assertCurrent, stopping: authority.stopping, work,
+    const effects = await bindBusinessSubagent(deps, child.session, role, gateway, child.tools ?? [], { selectPrompt: dispatch?.select, assertCurrent, stopping: authority.stopping, work,
       ...(parentAttempt.frozen.model_context ? { windowTokens: parentAttempt.frozen.model_context.window_tokens } : {}) }, reader).catch(error => { work?.release(); throw error; });
+    labels.set(child.session.id, effects);
     const stopGuard = state.stopGuards.get(child.session.id);
-    if (stopGuard) stopGuard.task = retryText;
+    if (stopGuard) stopGuard.task = opening.text;
   } else if (reader) {
     await runtime.sessions.open(child.session, { tools: [reader] });
   }
@@ -554,8 +589,7 @@ async function continueSubagentAttempt(
     ? deps.options.modelIdleMinutes?.() ?? DEFAULT_MODEL_IDLE_MINUTES : undefined;
   if (idleMinutes !== undefined && !isModelIdleMinutes(idleMinutes)) throw new RangeError("Invalid modelIdleMinutes");
   const modelIdleMs = idleMinutes === undefined ? undefined : idleMinutes * MILLISECONDS_PER_MINUTE;
-  const onModelDispatch = state.childPromptDispatch?.(parentIndex.owner.plugin_id, role);
-  const continued = await deps.dispatchGuards.run({ ...control, onModelDispatch, modelIdleMs }, () => runtime.subagents.continue({
+  const continued = await deps.dispatchGuards.run({ ...control, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), bindModelDispatch: modelReceipts(state, child.session.id, dispatch?.sent, undefined, labels) }, () => runtime.subagents.continue({
     child: child.ref,
     expected: { parent: { session: child.parentSession, run: child.parentRun }, expectedRun: child.run },
     assertBeforeAccept: () => { requireSynchronous(execution?.assertBeforeStart?.()); execution?.assertSubagent?.(role); directoryProof?.assertCurrent(); },
@@ -571,8 +605,8 @@ async function continueSubagentAttempt(
       ...(Object.keys(params).length ? { params } : {}),
       timeoutMs: parentAttempt.frozen.budget?.max_duration_ms ?? MAX_TIMER_MS,
       messages: [
-        ...delivery.tail.map(line => ({ role: "system" as const, zone: "dynamic" as const, text: line })),
-        ...(retryText ? [{ role: "user" as const, text: retryText }] : []),
+        ...(directive ? [{ role: "system" as const, zone: "dynamic" as const, text: directive }] : []),
+        ...childTail(role), ...(opening.text ? [{ role: "user" as const, text: opening.text }] : []),
       ],
       ...cache,
     },
@@ -591,11 +625,11 @@ async function continueSubagentAttempt(
   const childRun = { session_id: child.session.id, run_id: newRunId };
   state.sessionRuns.add(newRunId);
   state.activeRuns.set(newRunId, {
-    live: () => ["prepared", "running"].includes(continued.run.state), policy: continued.policy,
+    selectPrompt: dispatch?.select, live: () => ["prepared", "running"].includes(continued.run.state), policy: continued.policy,
     stop: () => stopSdkRun(continued.run), usePolicy: authority.usePolicy,
     ...(work ? { work, workSelection: work.permission.mode !== "original", useExact: authority.useExact } : {}),
     assertAuthority: assertCurrent,
-    steer: async text => { await continued.control.steer({ text, source: "app" }); },
+    steer: steerNotice(deps.index, parentRun.session_id, continued.control, assertCurrent),
   });
   state.liveSessions.set(child.session.id, newRunId);
   state.runSessions.set(newRunId, child.session.id); state.runRefs.set(newRunId, continued.run.ref);
@@ -623,7 +657,9 @@ async function continueSubagentAttempt(
   };
   let continuedDone = false;
   let unsubContinued: (() => void) | undefined;
+  const observeSupplement = appliedSupplements(deps.index, parentRun.session_id, dispatch?.select, () => continued.control.stop("cancelled"));
   unsubContinued = continued.run.subscribe(event => {
+    observeSupplement(event);
     for (const changed of state.subagentListeners) changed(parentRun.run_id);
     if (isTerminalEventType(event.type)) {
       if (!continuedDone) {
@@ -652,14 +688,12 @@ async function continueSubagentAttempt(
     await deps.index.update(parentRun.session_id, saved => {
       const attempt = saved.attempts.find(item => item.run_id === parentRun.run_id);
       if (!attempt) return;
-      (attempt.subagent_attempt_sources ??= {})[newRunId] = source;
-      if (reason?.trim()) (attempt.subagent_attempt_reasons ??= {})[newRunId] = reason.trim();
-      (attempt.subagent_retry_tasks ??= {})[newRunId] = retryText;
-      if (text !== undefined && !queued) (attempt.subagent_person_continuations ??= []).push(newRunId);
+      (attempt.subagent_retry_tasks ??= {})[newRunId] = opening;
+      if (opening.kind === "continue") (attempt.subagent_person_continuations ??= []).push(newRunId);
     });
     if (childIndex && baseFrozen && (rootRef || baseFrozen.workspace === "business")) {
       await deps.index.update(child.session.id, saved => {
-        saved.attempts.push({ started_at: new Date().toISOString(), task: retryText, run_id: newRunId, ...(rootRef ? { root_ref: rootRef } : {}), frozen: structuredClone(baseFrozen) });
+        saved.attempts.push({ started_at: new Date().toISOString(), task: opening.text, task_spans: opening.task_spans, run_id: newRunId, ...(rootRef ? { root_ref: rootRef } : {}), frozen: structuredClone(baseFrozen) });
       });
     }
     });
@@ -684,8 +718,6 @@ function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePort["sub
         roots: attempt.subagent_roots,
         plan_revision: attempt.plan_revision,
         budgets: attempt.subagent_budgets,
-        attempt_sources: attempt.subagent_attempt_sources,
-        attempt_reasons: attempt.subagent_attempt_reasons,
         person_openings: personalContinuationOpenings(attempts),
         retry_openings: attempts.length === 1 && !attempt.refused ? attempt.subagent_retry_tasks : undefined,
         nodes: attempt.subagent_nodes,

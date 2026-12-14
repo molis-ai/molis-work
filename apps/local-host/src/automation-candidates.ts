@@ -7,7 +7,7 @@ import { openedAgentDefinitions } from "./agent-definitions/agent-definitions.js
 import { observedSkillCatalog } from "./agent-definitions/skill-catalog-host.js";
 import { projectAgentDefinitionEntries } from "./agent-definitions/kit-report.js";
 import { connectorDirectory } from "./connectors/directory.js";
-import { builtinIntegrationDeclarations, existingIntegrationRegistry, type IntegrationDeclarationsView } from "./integration-registry.js";
+import { integrationRegistryFor, type IntegrationDeclarationsView } from "./integration-registry.js";
 import { withConnectorConnections } from "./connectors/store.js";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
 import { observedScopeInstallations, type ScopeInstallation } from "./scope-installations.js";
@@ -82,10 +82,7 @@ export async function automationCandidates(home: string, source: ProjectPluginHo
   projectAllows: (plugin: string) => boolean | undefined) {
   const rows: AutomationCandidate[] = [], gaps: AutomationGap[] = [];
   const locale = caller.locale;
-  const running = existingIntegrationRegistry(home);
-  const registry = await running?.catch(() => undefined);
-  if (running && !registry) gaps.push({ code: "directory-unavailable", category: "connections" });
-  const connectors = connectorCandidates(home, registry ?? builtinIntegrationDeclarations(), locale);
+  const connectors = connectorCandidates(home, integrationRegistryFor(home), locale);
   rows.push(...connectors.rows);
 
   const definitions = openedAgentDefinitions(home);

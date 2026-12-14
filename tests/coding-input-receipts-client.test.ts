@@ -31,6 +31,7 @@ function receipts(reply: (body: Record<string, unknown>) => Promise<Reply>, port
   const setLocale = (locale: Parameters<typeof pageTextScript>[0]) => vm.runInContext(pageTextScript(locale, "coding"), context);
   setLocale("zh");
   const factory = vm.runInContext(`(${CODING_INPUT_RECEIPTS_CLIENT_FACTORY_SCRIPT})`, context) as (ports: object) => {
+    start(id: string, command: Record<string, unknown>): Promise<unknown>;
     steer(id: string, run: string, text: string, mode: string, materials?: readonly unknown[], acknowledge?: () => void): Promise<string>; bubble(id: string, run: { turns: object[] }): Node | null;
     observe(id: string, keys: readonly (string | undefined)[]): void;
     act(id: string, run: string): { withdraw(inputId: string): Promise<string>; correct(about: string, text: string, key: string): Promise<string> };
@@ -210,4 +211,14 @@ test("RCPT-326: from a receipt, the page takes a supplement back and sends a cor
   for (const body of sent.slice(3)) assert.deepEqual(body.original_input, sent[2]!.original_input, "correction retries preserve the original, too");
   assert.ok(paths.every(path => path === "/sessions/s%201/control"));
   assert.equal(refreshed(), 6, "the page reads the round again after each");
+});
+
+test("Only a fresh entered request creates the personal original, never a skill redo or a host attachment", async () => {
+  const { ui, sent } = receipts(() => taken());
+  await ui.start("s", { task: "Read @mine.ts" });
+  await ui.start("s", { task: "Read @mine.ts", repeat_run_id: "r1" });
+  await ui.start("s", { task: "Read @other.ts", material_notice_offsets: [0] });
+  assert.deepEqual(JSON.parse(JSON.stringify(sent[0]!.original_input)), { input_id: "u1", text: "Read @mine.ts" });
+  assert.equal(sent[1]!.original_input, undefined);
+  assert.equal(sent[2]!.original_input, undefined);
 });

@@ -220,7 +220,8 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   assert.match(await text(".au-readonly"), /不是你写的/);
   await page.click(act("skill-copy"));
   await page.wait("document.querySelector('#sk-title')?.innerText.includes('改一份「分析与决策」')", { describe: state });
-  assert.ok((await page.evaluate<string>("document.querySelector('#au-body').value")).length > 100, "the copy starts from the original's body");
+  const originalBody = await page.evaluate<string>("document.querySelector('#au-body').value");
+  assert.ok(originalBody.length > 100, "the copy starts from the original's body");
   assert.equal(await page.evaluate("document.querySelector('[data-sk-turn-off]').checked"), true);
   assert.deepEqual((await mine()).length, 1, "opening a copy saves nothing");
   await page.fill("#au-body", `${await page.evaluate<string>("document.querySelector('#au-body').value")}\n\n结论发到 ~~聊天工具，任务记进 ~~项目管理工具，别改项目进度。`);
@@ -376,4 +377,49 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   await page.wait("getComputedStyle(document.querySelector('.sk-col--edit')).display === 'none' && !!document.querySelector('.sk-try')", { describe: state });
   assert.equal(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), true, "no sideways scroll on the try tab");
   await shot("try-390-dark");
+
+  // Save through the actual editor, then follow installation links in the same Home.
+  // Locale and appearance apply to the controls, never to either body or the author's title.
+  await size(1440, 900);
+  const longBody = "# 私の決め方\n\n" + "按证据核实。Keep the original. 確認する。\n".repeat(820) + "最後の一文を残す。";
+  await page.wait("document.querySelector('#au-body')?.offsetWidth > 0");
+  await page.fill("#au-body", longBody);
+  await page.click(save);
+  await page.wait(noticeHas("已保存，下一次用到时就用新的"), { describe: state });
+  assert.equal(await bodyOf(copy), longBody);
+  const visit = async (lang: string, entry: SkillCatalogEntry, action: string) => {
+    const to = new URL(linkTo(entry));
+    await page.evaluate("globalThis.oldKit = true");
+    await page.command("Page.navigate", { url: `${f.origin}/locale?lang=${lang}&next=${encodeURIComponent(to.pathname + to.search)}` });
+    await page.wait(`!globalThis.oldKit && document.readyState === 'complete' && !!document.querySelector(${JSON.stringify(act(action))})`, { describe: state });
+    await page.click(act(action));
+    await page.wait("!!document.querySelector('#au-body')?.value", { describe: state });
+    return page.evaluate<{ name: string; body: string }>("({ name: document.querySelector('#au-name').value, body: document.querySelector('#au-body').value })");
+  };
+  for (const [lang, name] of [["zh", "分析与决策"], ["en", "Analyze and decide"], ["ja", "分析と意思決定"]] as const) {
+    await size(1440, 900);
+    const shipped = await visit(lang, original, "skill-copy");
+    assert.equal(shipped.name, name);
+    assert.equal(shipped.body, originalBody);
+    const saved = await visit(lang, copy, "skill-edit");
+    assert.deepEqual(saved, { name: copy.name, body: longBody });
+    for (const [theme, width] of [["light", 1440], ["dark", 390]] as const) {
+      await size(width, 890);
+      await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] });
+      await page.wait(`getComputedStyle(document.body).colorScheme.includes(${JSON.stringify(theme)})`);
+      assert.equal(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), true, `${lang} ${theme} ${width}`);
+      await page.evaluate(`(() => {
+        const field = document.querySelector('#au-body');
+        field.scrollIntoView({ block: 'center', behavior: 'instant' });
+        field.scrollTop = field.scrollHeight;
+      })()`);
+      await page.wait(`(() => {
+        const field = document.querySelector('#au-body'), rect = field.getBoundingClientRect();
+        return field.scrollTop + field.clientHeight >= field.scrollHeight - 1 &&
+          document.elementFromPoint(rect.left + 20, rect.bottom - 16) === field;
+      })()`, { describe: state });
+      assert.equal(await page.evaluate("document.querySelector('#au-body').value === " + JSON.stringify(longBody)), true);
+      await shot(`long-${lang}-${theme}-${width}`);
+    }
+  }
 });

@@ -56,10 +56,10 @@ function action<I, O>(name: string, title: string, operation: "command" | "query
     effect: operation === "query" ? "read" : "local_write", input_schema, output_schema: { type: "object" } } };
 }
 export const agentAuthorizationActions = {
-  list: action<AuthorizationFilter, AuthorizationList>("agent.authorizations.list", "查看授权", "query",
+  list: action<AuthorizationFilter, AuthorizationList>("agent.authorizations.list", "List authorizations", "query",
     inputSchemaFor<AuthorizationFilter>()(object({ project_id: { anyOf: [id, { type: "null" }] }, owners: { type: "array", uniqueItems: true, items: owner }, client_id: id }, []))),
-  read: action<AuthorizationKey, AuthorizationDetail>("agent.authorizations.read", "查看授权详情", "query", inputSchemaFor<AuthorizationKey>()(object(key))),
-  change: action<AuthorizationChange, AuthorizationDetail>("agent.authorizations.change", "收紧授权", "command",
+  read: action<AuthorizationKey, AuthorizationDetail>("agent.authorizations.read", "Read authorization details", "query", inputSchemaFor<AuthorizationKey>()(object(key))),
+  change: action<AuthorizationChange, AuthorizationDetail>("agent.authorizations.change", "Restrict an authorization", "command",
     inputSchemaFor<AuthorizationChange>()({ oneOf: [
       object({ ...key, owner: { const: "work-delegation" }, kind: { const: "narrow" }, expected: revision, keep: DELEGATION_KEEP_SCHEMA }),
       mutation({ const: "work-delegation" }, { enum: ["revoke", "confirm", "read-only", "settle"] }),

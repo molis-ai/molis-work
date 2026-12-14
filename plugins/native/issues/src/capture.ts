@@ -11,8 +11,7 @@ import { issueError } from "./errors.js";
 export type IssueNamed =
   | { status: "saved"; issue: CreatedIssue }
   | { status: "needs_input"; question: string }
-  | { status: "needs_type"; title: string }
-  | { kept: "structure_invalid"; raw_text: string };
+  | { status: "needs_type"; title: string };
 interface HeldDraft { input: IssueDraft; saved?: string }
 interface WaiterEntry { readonly id: symbol; readonly caller: ActionExecutionContext }
 const missing = () => issueError("actions.conflict", "issues.error.capture-expired");
@@ -222,12 +221,8 @@ export class IssueCaptures {
             draftId,
             async (signal): Promise<{ value: IssueNamed; committer: symbol | null }> => {
               led = true;
-              const { naming, validate } = await nameIssue(model, held.input, signal);
+              const { naming, validate } = await nameIssue(model, "issue-draft", held.input, signal);
               if (this.drafts.get(draftId) !== held) throw missing();
-              if ("kept" in naming) {
-                signal.throwIfAborted();
-                return { value: naming, committer: null };
-              }
               if (naming.status === "needs_input") {
                 signal.throwIfAborted();
                 return { value: naming, committer: null };
@@ -256,7 +251,7 @@ export class IssueCaptures {
           if (!this.naming.has(draftId) && this.namingCommitter.get(draftId) === outcome.committer) {
             this.namingCommitter.delete(draftId);
           }
-          if (outcome.committer !== waiter.id && "status" in outcome.value && outcome.value.status === "saved") {
+          if (outcome.committer !== waiter.id && outcome.value.status === "saved") {
             return { status: "saved", issue: this.store.read(outcome.value.issue.id) };
           }
           return outcome.value;

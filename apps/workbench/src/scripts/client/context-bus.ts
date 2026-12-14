@@ -126,7 +126,7 @@ export const CONTEXT_BUS_SCRIPT = String.raw`  const bus = {
   // prepared card, which the person sees and confirms there. Anything else is the caller's to hand over, with the prepare
   // call it needs.
   const settle = (focus, candidate, pane) => {
-    bus.recent = [candidate.title, ...bus.recent.filter((title) => title !== candidate.title)].slice(0, 3);
+    bus.recent = [candidate.key, ...bus.recent.filter((key) => key !== candidate.key)].slice(0, 3);
     const prepared = () => post("/api/contextual/prepare", { pane_id: pane, focus, key: candidate.key, request_id: newRequestId() });
     if (candidate.origin === "attach") landing.choose(focus, candidate);
     else if (candidate.origin === "intake") create(focus, candidate);

@@ -1,5 +1,6 @@
-import { randomUUID } from "node:crypto";
-import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { composePrompt, fillPrompt } from "@molis-ai/molis-work-service-prompts";
+import { COMPACTION, KEPT_PROSE_NOTE, SUMMARY_CUT_NOTE } from "../run-prompts.js";
+import { fencedMaterialText, MATERIALS_NOTICE, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createPrologueError, MAX_COMPACTION_SUMMARY_BYTES, utf8ByteLength, wrapGeneratedSummary, type ContextCompactionExcerpt, type ContextCompactionRecord, type ContextCompactor, type Run, type Runtime, type StartRunInput } from "@prologue/sdk";
 import { locallyChecked, structuredRoute, toolFreeInstructions } from "./prologue-structured-answer.js";
 
@@ -28,45 +29,58 @@ function parts(text: string): string[] {
   return result;
 }
 
-/** Copy the real parts named by the checked answer, clamping the end to the last part in the record. */
-export function compactionSelection(answer: SelectionAnswer, older: readonly ContextCompactionRecord[]): { excerpts: ContextCompactionExcerpt[] } {
+type SelectionIssue = { code: "invalid_range" } | { code: "start_out_of_range"; record: number; partCount: number; startPart: number; endPart: number };
+
+/** A repair receives coordinates, never a localized exception or a copy of an unexpected runtime error. */
+function checkSelection(answer: SelectionAnswer, older: readonly ContextCompactionRecord[]): { excerpts: ContextCompactionExcerpt[] } | { error: SelectionIssue } {
   const excerpts: ContextCompactionExcerpt[] = [];
-  let refused: string | undefined;
+  let refused: SelectionIssue | undefined;
   for (const { record, startPart, endPart } of answer.selections) {
     if (record < 0 || record >= older.length || startPart < 1 || !Number.isSafeInteger(endPart) || endPart < startPart) {
-      refused ??= "原文选择范围无效"; continue;
+      refused ??= { code: "invalid_range" }; continue;
     }
     const original = parts(older[record]!.text);
     // An empty record has nothing to keep: a pick on it selects nothing and invents nothing, so it is dropped.
     if (!original.length) continue;
-    if (startPart > original.length) { refused ??= `原文选择超出记录范围：记录 ${record} 只有 ${original.length} 个片段，返回了 ${startPart}–${endPart}`; continue; }
+    if (startPart > original.length) {
+      refused ??= { code: "start_out_of_range", record, partCount: original.length, startPart, endPart };
+      continue;
+    }
     excerpts.push({ record, text: original.slice(startPart - 1, Math.min(endPart, original.length)).join("") });
   }
   // Picks that all name nothing real are no choice of "nothing new to keep".
-  if (!excerpts.length && refused) throw invalid(refused);
-  return { excerpts };
+  return !excerpts.length && refused ? { error: refused } : { excerpts };
+}
+
+/** At the end of the single repair attempt, fail with a diagnostic for the person. */
+export function compactionSelection(answer: SelectionAnswer, older: readonly ContextCompactionRecord[]): { excerpts: ContextCompactionExcerpt[] } {
+  const result = checkSelection(answer, older);
+  if ("excerpts" in result) return result;
+  const { error } = result;
+  throw invalid(error.code === "invalid_range" ? "原文选择范围无效"
+    : `原文选择超出记录范围：记录 ${error.record} 只有 ${error.partCount} 个片段，返回了 ${error.startPart}–${error.endPart}`);
 }
 
 /**
  * An answer in prose instead of a selection: kept as the summary (decision 70), marked as the model's own words, and fitted to what the
  * SDK takes for one (`MAX_COMPACTION_SUMMARY_BYTES` once wrapped; the cut is marked too, as the SDK's own summarizer marks it).
  */
-function keptCompactionSummary(text: string): string {
-  const summary = `${KEPT_PROSE_NOTE}\n${text}`;
+function keptCompactionSummary(text: string, notices?: Set<OwnedPrompt>): string {
+  notices?.add(KEPT_PROSE_NOTE);
+  const summary = `${KEPT_PROSE_NOTE.body}\n${text}`;
   const overhead = utf8ByteLength(wrapGeneratedSummary(""));
   if (overhead + utf8ByteLength(summary) <= MAX_COMPACTION_SUMMARY_BYTES) return summary;
-  const room = MAX_COMPACTION_SUMMARY_BYTES - overhead - utf8ByteLength(SUMMARY_CUT_NOTE);
+  notices?.add(SUMMARY_CUT_NOTE);
+  const suffix = `\n${SUMMARY_CUT_NOTE.body}`;
+  const room = MAX_COMPACTION_SUMMARY_BYTES - overhead - utf8ByteLength(suffix);
   let bytes = 0, cut = 0;
   for (const character of summary) {
     const size = utf8ByteLength(character);
     if (bytes + size > room) break;
     bytes += size; cut += character.length;
   }
-  return `${summary.slice(0, cut)}${SUMMARY_CUT_NOTE}`;
+  return `${summary.slice(0, cut)}${suffix}`;
 }
-
-const KEPT_PROSE_NOTE = "[The compaction model answered in its own words instead of choosing original excerpts; they are kept as given and may leave things out.]";
-const SUMMARY_CUT_NOTE = "\n…[summary truncated]";
 
 function invalid(message: string) { return createPrologueError("CONTEXT_COMPACTION_INVALID", message); }
 
@@ -86,14 +100,19 @@ export function createPrologueCompactor(input: {
   runtime: Pick<Runtime, "sessions">;
   connection: Pick<StartRunInput, "protocol" | "endpoint" | "model" | "credentialRef" | "promptCache">;
   prompt: string;
+  selectPrompt?(prompt: OwnedPrompt): void;
+  /** Prepared for the parent only if the SDK accepts this candidate. */
+  summaryNotices?: Set<OwnedPrompt>;
   /** Optional output token ceiling from the round budget or per-model configuration. Absent leaves sizing to the provider/protocol default. */
   maxOutputTokens?: number;
 }): ContextCompactor {
   // Copy the connection now: later settings changes must not alter this Run.
-  const connection = { ...input.connection }, prompt = input.prompt, maxOutputTokens = input.maxOutputTokens;
+  const connection = { ...input.connection }, maxOutputTokens = input.maxOutputTokens;
+  const prompt = composePrompt(fillPrompt(COMPACTION.body, { bytes: MAX_COMPACTION_SUMMARY_BYTES }), input.prompt);
   const route = structuredRoute(connection.protocol, { schema: SELECTION_SCHEMA, name: "compaction_selection" }, { tool: false });
   const params = { ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}), ...route.params };
   return async request => {
+    input.summaryNotices?.clear();
     const cancelled = () => request.signal?.aborted === true;
     const stopped = () => cancelledCompaction(request.signal?.reason);
     if (cancelled()) throw stopped();
@@ -105,28 +124,35 @@ export function createPrologueCompactor(input: {
     request.signal?.addEventListener("abort", onAbort);
     try {
       if (cancelled()) throw stopped();
-      let repair: { error: string; previous_output: string } | undefined;
+      // Freeze one history payload for both attempts. Its records include untrusted tool output.
+      const history = fencedMaterialText({
+        instructions: request.instructions ?? [], retained: request.retained ?? [],
+        older: request.older.map(({ role, source, origin, text }, record) => {
+          const segments = parts(text);
+          return { record, role, source, origin, partCount: segments.length, parts: segments.map((text, index) => ({ part: index + 1, text })) };
+        }),
+      });
+      let repair: { error: SelectionIssue; previous_output: string } | undefined;
       for (let attempt = 0; attempt < 2; attempt++) {
         if (cancelled()) throw stopped();
         run = undefined; cancelling = undefined;
+        input.selectPrompt?.(COMPACTION);
+        input.selectPrompt?.(MATERIALS_NOTICE);
         run = await session.startRun({ ...connection, ...(Object.keys(params).length ? { params } : {}), messages: [
           ...toolFreeInstructions(prompt, route),
-          { role: "user", text: JSON.stringify({ instructions: request.instructions ?? [], retained: request.retained ?? [],
-            older: request.older.map((record, index) => ({ record: index, role: record.role, source: record.source, origin: record.origin,
-              partCount: parts(record.text).length, parts: parts(record.text).map((text, index) => ({ part: index + 1, text })) })) }) },
+          { role: "user", text: history.text },
           // A repair carries only facts, what the check found and the previous output, as data under the fixed notice (S-13);
           // how to answer one is the registered compaction prompt's.
-          ...(repair ? [{ role: "user" as const, text: fencedMaterials(repair, "MATERIALS_" + randomUUID()) }] : []),
+          ...(repair ? [{ role: "user" as const, text: fencedMaterialText(repair).text }] : []),
         ] });
         if (cancelled()) { await cancel(); throw stopped(); }
         const { text, answer } = await collectSelection(run, request.signal, cancel, request.reportUsage);
         if (cancelled()) throw stopped();
-        if (!answer) return keptCompactionSummary(text);
-        try { return compactionSelection(answer, request.older); }
-        catch (error) {
-          if (attempt === 1) throw error;
-          repair = { error: error instanceof Error ? error.message : "原文坐标无效", previous_output: text };
-        }
+        if (!answer) return keptCompactionSummary(text, input.summaryNotices);
+        if (repair) return compactionSelection(answer, request.older);
+        const choice = checkSelection(answer, request.older);
+        if ("excerpts" in choice) return choice;
+        repair = { error: choice.error, previous_output: text };
       }
       throw invalid("整理结果无法纠正");
     } finally { request.signal?.removeEventListener("abort", onAbort); }

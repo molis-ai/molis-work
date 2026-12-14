@@ -13,6 +13,7 @@ import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/s
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -275,7 +276,7 @@ test("P1-19: subagent initial run, subagent continuation, and on-demand material
   };
 
   // 1. Initial subagent survives past 15 minutes (20 minutes total with 4-minute heartbeats).
-  const agentHost = new AgentHost({ reviews: queue }); agentHost.register(adapter);
+  const agentHost = new AgentHost({ prompts: declaredPrompts, reviews: queue }); agentHost.register(adapter);
   const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install", actor_id: "owner" };
   const directory = { canonical_path: home, realpath_verified: true };
   const manifest = structuredClone(codingAgentManifest);

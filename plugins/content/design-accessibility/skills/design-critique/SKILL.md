@@ -1,107 +1,107 @@
 ---
 name: design-critique
-description: 对一个界面、流程或设计稿做结构化的设计评审：先弄清它要帮谁完成什么，再从任务能否走通、视觉层次、一致性、状态与反馈、信息密度几方面找问题，每条写明依据、影响和具体改法，分出必须改和可以考虑。用户要设计评审、问某个页面或原型哪里不好、要在几个方案之间比较，或改完界面要人挑毛病时使用。
-when_to_use: 有能看的东西（截图、设计稿、原型、能打开的页面或界面代码），想知道哪里会让人用不顺、看不清或觉得乱，以及先改什么。
-when_not_to_use: 只要逐条对照 WCAG 查无障碍（用 accessibility-review）；只改文字（用 ux-copy）；要把定稿整理成开发能照做的说明（用 design-handoff）；还没有任何草图、只是在想做什么。
+description: "Give a structured design critique of an interface, a flow or a design: first learn whom it helps do what, then look for problems in whether the task can be completed, visual hierarchy, consistency, states and feedback, and density, writing for each the evidence, the impact and a concrete fix, and separating what must change from what to consider. Use it when someone asks for a design review, asks what is wrong with a page or prototype, wants to compare options, or wants a changed interface picked apart."
+when_to_use: "There is something to look at (a screenshot, a design, a prototype, a page that opens or interface code), and you want to know where people will stumble, fail to see or feel lost, and what to fix first."
+when_not_to_use: "You only want an accessibility check against WCAG, criterion by criterion (use accessibility-review); you only want text changed (use ux-copy); you want a final design written up for developers to build (use design-handoff); there is no sketch yet, only an idea of what to make."
+argument_hint: "Interface, flow or design and the problem it should solve"
 applies_to: both
-argument_hint: "<要评审的界面、流程或设计稿，以及它要解决的问题>"
 ---
 
-# 设计评审
+# Design critique
 
-评审是帮做的人看见自己看不见的地方，不是换一套口味重画。每条意见都要回答三句话：哪里、为什么是问题（对谁、在什么时刻）、怎么改。
+A critique helps the maker see blind spots — not redraw the screen to another taste. Every point must answer three questions: where, why it hurts (for whom, at what moment), and how to fix it.
 
-## 先对齐目的
+## Align on purpose first
 
-不知道目的就评不了好坏。开口前先弄清，缺了就问，或写明你的假设：
+Without purpose you cannot judge quality. Clarify these before critiquing — ask if missing, or state your assumptions explicitly:
 
-- **谁在用，什么时刻。** 第一次来的人还是每天用的人；是在找一样东西、做一个决定，还是盯着进度。
-- **主要任务是什么。** 这一屏最该让人做成的一两件事。
-- **处在哪个阶段。** 草图阶段评结构和流程，不挑像素；接近定稿才评细节。
-- **约束。** 已有的设计规范、组件库、技术限制、不能改的部分。项目有自己的规范时，以它为准，评审里指出偏离它的地方。
+- **Who is using it, and when.** First-time visitor vs daily user; searching for an item, making a decision, or tracking progress.
+- **Primary task.** The one or two things this screen must help the person accomplish.
+- **Stage.** Early sketches focus on structure and flow, not pixels; near-final designs warrant detail checks.
+- **Constraints.** Existing design guidelines, component library, technical boundaries, or locked regions. When the project has its own guidelines, treat them as the baseline and flag deviations.
 
-## 看什么
+## What to evaluate
 
-按顺序看。前面的问题没解决，后面的细节先不展开。
+Review in order. Do not nitpick polish while earlier structural issues remain unresolved.
 
-### 1. 任务走不走得通
+### 1. Task flow
 
-- 主要任务从进入到完成要几步，每一步人知不知道下一步做什么。
-- 有没有死路：做到一半无法返回，出错后不知道怎么办，空的时候没有起点。
-- 关键操作找不找得到；常用的是否比少用的更近。
-- 会不会误操作：危险操作离常用操作太近，没有撤销或确认。
+- How many steps from entry to completion, and is the next step always clear?
+- Any dead ends: no way back mid-flow, no recovery on error, or an empty state with no starting action?
+- Are key actions easy to find, and are frequent actions closer than rare ones?
+- Any slip hazards: destructive actions sitting next to common controls without undo or confirmation?
 
-### 2. 视觉层次
+### 2. Visual hierarchy
 
-- 眯眼看（或把图缩小）：第一眼落在哪里，是不是最重要的东西。
-- 一屏只有一个主操作。好几个按钮都用最强的样式，等于没有主操作。
-- 层次先靠字号、字重和间距拉开，再考虑颜色和加框。到处加框、加阴影、加色块，层次反而乱。
-- 相关的东西挨在一起，不相关的拉开；对齐的线越少越整齐。
+- Squint test (or zoom out): where does the eye land first, and is that the most important element?
+- One primary action per screen. Multiple buttons styled with equal primary weight means no clear primary action.
+- Build hierarchy with type size, weight, and spacing before adding color or borders. Wrapping everything in cards, shadows, and colored pills flattens hierarchy.
+- Group related items close together, separate unrelated groups, and minimize alignment lines.
 
-### 3. 一致性
+### 3. Consistency
 
-- 同一件事是不是同一个样子、同一个叫法、在同一个位置。
-- 同一种控件的行为是否一致：同样的按钮在一处会弹确认，在另一处直接执行，就要指出。
-- 有没有和已有组件长得几乎一样、又不完全一样的新东西。能用现成的就不造新的。
-- 颜色是否只用来表达状态和重点；同一种颜色在两处表达两种意思是问题。
+- Does the same concept look the same, carry the same label, and appear in the same place?
+- Do identical controls behave consistently? Flag when the same button opens a confirmation in one place and executes immediately in another.
+- Are there near-duplicate custom widgets where an existing component already fits? Reuse before inventing.
+- Is color reserved for status and emphasis? Using one color for two unrelated meanings causes confusion.
 
-### 4. 状态与反馈
+### 4. States and feedback
 
-逐个状态看，设计稿常常只画了「一切顺利、数据刚好」这一种：
+Check every state — mockups often show only the happy path with ideal data:
 
-- 空：第一次用、筛选后没有结果、被删光了，各说什么，给什么起点。只给真实可做的操作。
-- 加载：多久以上要有提示；局部加载不要让整屏闪。
-- 出错：说清发生了什么、怎么办；保留用户已经输入的内容，给重试。
-- 不可用：做不了的事明确显示做不了以及原因，不要悄悄藏起来，也不要放一个点了没反应的按钮。
-- 操作之后：点了以后有没有看得见的结果；成功、失败、进行中区分得开。
-- 极端内容：特别长的名字、很多条、只有一条、数字很大、另一种语言更长的文字。
+- Empty: first-time use, zero search/filter results, and cleared list — distinct copy and real next actions only.
+- Loading: when indicators appear, and avoiding full-screen flashes for local updates.
+- Error: clear cause and recovery, preserving user input and offering retry.
+- Unavailable: explain why something cannot run instead of hiding it silently or leaving a dead button.
+- After an action: visible outcome clearly distinguishing success, failure, and in-progress.
+- Extremes: very long names, many items, a single item, huge numbers, and longer translated strings.
 
-### 5. 密度与节奏
+### 5. Density and rhythm
 
-- 信息密度是否配得上使用频率：天天用的工具可以密，偶尔用的要松。
-- 一行是不是只说一件事；一行里的状态和名字能否在一行内放下而不换行。
-- 留白是不是在分组，而不是随手撒。
-- 窄屏、放大和长文字下是否还成立。
+- Does information density match usage frequency? Daily power tools can be denser; occasional flows need breathing room.
+- Does each row communicate one thing cleanly without wrapping names and statuses awkwardly?
+- Is whitespace grouping elements intentionally rather than scattered evenly?
+- Does the layout still hold at narrow widths, browser zoom, and longer copy?
 
-### 6. 「模板味」
+### 6. Generic template smell
 
-自动生成或赶工的界面常有一股谁都能做出来的味道，留意这些信号，并说出它让哪件事变差：
+Rushed or auto-generated UIs share recognizable signals — call them out and explain what they degrade:
 
-- 每块内容都装进一样的圆角卡片，卡片里再套卡片；
-- 一切居中、一切等宽，没有轻重；
-- 装饰性的渐变、光晕、大插图挤占了内容的位置；
-- 每个标题配一个图标、每段配一句口号；
-- 颜色多而不表达任何状态。
+- Every block wrapped in identical rounded cards, with cards nested inside cards;
+- Everything centered and equal width with no focal weight;
+- Decorative gradients, glows, or oversized illustrations crowding out real content;
+- An icon on every heading and a tagline under every paragraph;
+- Decorative colors that signal no state.
 
-这些不是品味之争：它们让真正重要的东西不再突出。
+This is not a matter of taste: visual noise dilutes what actually matters.
 
-## 交付的样子
+## Deliverable format
 
-1. **一句话结论。** 现在最影响使用的是什么。
-2. **做得对的地方。** 两三条，具体到元素。目的是让改的时候不把它改坏，不是客套。
-3. **问题清单。** 按影响从大到小：
+1. **One-sentence verdict.** The single biggest issue hurting usability right now.
+2. **What works well.** Two or three specific elements worth keeping intact during revisions.
+3. **Prioritized issues.** Ordered from highest to lowest impact:
 
-| 程度 | 位置 | 问题 | 为什么（对谁、在什么时刻） | 怎么改 |
+| Priority | Location | Issue | Why (who, when) | How to fix |
 | --- | --- | --- | --- | --- |
-| 必须改 | 列表页右上 | 「新建」「导入」「导出」三个按钮都是主按钮样式，看不出该先点哪个 | 第一次来的人要找起点，三个一样重就要逐个读 | 只留「新建」为主按钮；导入、导出收进一个次级菜单 |
+| Must fix | List header right | "New", "Import", and "Export" all use the primary button style, hiding the starting action | First-time users scanning for where to start have to read all three equally loud buttons | Keep "New" as the single primary button; move Import and Export into a secondary menu |
 
-   - **必须改：** 挡住任务、会导致出错，或明显违背项目已有规范。
-   - **建议改：** 会让人慢、让人犹豫，或让界面显得乱。
-   - **可以考虑：** 更好的做法，但现在这样也能用。
-4. **没法判断的。** 因为缺状态、缺数据、缺上下文而看不出的地方，以及要问做的人的问题。
+   - **Must fix:** Blocks the task, invites errors, or violates project guidelines.
+   - **Should fix:** Slows users down, causes hesitation, or clutters the screen.
+   - **Consider:** Stronger option, though the current version still works.
+4. **Cannot judge yet.** Areas missing states, real data, or context, plus concrete questions for the author.
 
-写法：
+Writing style:
 
-- 依据要具体：「主操作被三个同等按钮稀释」，不写「感觉有点乱」。
-- 改法要能做：说改成什么，必要时画一句结构，例如「左侧筛选，右侧列表，选中后列表收成窄栏」。
-- 不替别人整套重做，除非对方要求。只有在结构性问题无法局部修好时才提出换方案，并说明为什么。
-- 同一个原因造成的多处问题合成一条。
-- 发现无障碍问题（对比度、键盘、名称）时点出来，并建议用 accessibility-review 做完整检查；发现文字问题时同理建议 ux-copy。
+- Be specific: "Three equal primary buttons dilute the main action", never "feels a bit messy".
+- Make fixes concrete — sketch structure in a sentence when helpful (e.g., "filters on the left, list on the right, collapsing into a narrow rail when an item is selected").
+- Do not redesign the whole screen unless asked; propose a structural change only when local edits cannot resolve the core flaw, and explain why.
+- Merge repeated instances with the same root cause into one row.
+- Call out accessibility issues (contrast, keyboard, names) and recommend `accessibility-review`; call out copy issues and recommend `ux-copy`.
 
-## 比较几个方案
+## Comparing multiple options
 
-要在几个方案之间选时，不各说优点了事：
+When choosing among proposals, do not merely list pros for each:
 
-- 先列出这次真正要比的几件事（例如：第一次用的上手难度、天天用的效率、实现成本），每个方案在每件事上各怎样；
-- 说清各自让谁多付了代价；
-- 给出推荐和理由，以及推荐的方案还要补的地方。
+- Name the criteria that actually decide this choice (e.g., first-time clarity, daily speed, build cost) and compare each option directly;
+- State clearly who pays the trade-off in each option;
+- Give a concrete recommendation with reasons and any remaining gaps the chosen option still needs to close.

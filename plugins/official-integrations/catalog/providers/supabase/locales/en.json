@@ -3,6 +3,11 @@
   "owner": "74a19c1b-b3ed-4089-870a-762768491521",
   "locale": "en",
   "messages": {
+    "supabase.project.list": "Supabase · List projects",
+    "supabase.project.list.help": "List projects, regions and status by Supabase organization slug.",
+    "supabase.table.schema": "Supabase · Read table schemas",
+    "supabase.table.schema.help": "Read table definitions exposed by the Supabase project’s Data API.",
+    "supabase.cli.note": "Supabase CLI 2.118.0 or later is required.",
     "supabase.connection.auth-help": "Use a Supabase Management API access token to list projects.",
     "supabase.connection.inbound": "Feed reads the project list",
     "supabase.connection.summary": "Databases, authentication and storage.",
@@ -13,6 +18,7 @@
     "supabase.oauth.note": "Configure read access in the Supabase OAuth app.",
     "supabase.setup.create-supabase-access-token": "Create Supabase access token",
     "supabase.permission.network.reason": "Read your Supabase account info and latest updates",
+    "supabase.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "supabase.permission.secret.reason": "Use your securely stored Supabase connection credentials"
   }
 }

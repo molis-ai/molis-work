@@ -1,5 +1,5 @@
 // Stages 1c and 3b-1 of specs/ai-input-receipts (§4.6, §7, §11): a supplement is taken once, one that misses the end of its round waits for the next, and the withdraw action reaches only the caller's round.
-import { resolvedPrompt } from "./fixtures/agent-prompts.js";
+import { declaredPrompts, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AgentHost, PrologueAgentAdapter, emptyCapabilityMatrix, registerAgentHostCapabilities, runViewVersion, type PrologueEvent, type PrologueRuntimePort } from "@molis-ai/molis-work-service-agent-host";
@@ -122,7 +122,7 @@ const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97ba
 
 /** `agent.inputs.*` as the Host registers them, over a runtime that records each supplement it is handed or asked to take back. */
 function registered() {
-  const host = new AgentHost({ permissions: testPermissionService() }), handlers = new Map<string, Function>(), sent: AgentInputSend[] = [], withdrawn: string[] = [];
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }), handlers = new Map<string, Function>(), sent: AgentInputSend[] = [], withdrawn: string[] = [];
   let read = false;
   const adapter = { descriptor: { runtime_id: "fixture", display_name: "Fixture", provider_version: "1", capabilities: emptyCapabilityMatrix() },
     async readSession(ref) { return { session: ref, owner, title: "Owned", runs: [{ session_id: "own-session", run_id: "own-run" }], latest_run: null }; },

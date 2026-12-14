@@ -7,7 +7,7 @@ import type {
 
 export type CatalogServiceRequestProfile = Pick<
   PluginConnectionServiceDeclaration,
-  "origins" | "account_origins" | "tenant" | "request_credential" | "refresh"
+  "origins" | "account_origins" | "tenant" | "parameter_headers" | "request_credential" | "refresh"
 >;
 
 const BEARER: { readonly token: ConnectorRequestCredential; readonly oauth: ConnectorRequestCredential } = {
@@ -48,8 +48,8 @@ export const CATALOG_SERVICE_REQUEST_PROFILES: Readonly<Record<string, CatalogSe
   onedrive: bearerHost(["https://graph.microsoft.com"]),
   sharepoint: bearerHost(["https://graph.microsoft.com"]),
   teams: bearerHost(["https://graph.microsoft.com"]),
-  dropbox: bearerHost(["https://api.dropboxapi.com"]),
-  box: bearerHost(["https://api.box.com"]),
+  dropbox: { ...bearerHost(["https://api.dropboxapi.com", "https://content.dropboxapi.com"]), parameter_headers: ["Dropbox-API-Arg"] },
+  box: bearerHost(["https://api.box.com", "https://upload.box.com", "https://dl.boxcloud.com"]),
   notion: bearerHost(["https://api.notion.com"]),
   slack: bearerHost(["https://slack.com"]),
   zoom: bearerHost(["https://api.zoom.us"]),
@@ -113,10 +113,10 @@ export const CATALOG_SERVICE_REQUEST_PROFILES: Readonly<Record<string, CatalogSe
     request_credential: { token: "bare", oauth: "bare" },
     refresh: "host",
   },
-  // OAuth identity-only origins: never exposed as plugin `services.connections` request origins (S-69, RAC-1082).
-  feishu: { account_origins: ["https://open.feishu.cn"] },
-  lark: { account_origins: ["https://open.larksuite.com"] },
-  bitbucket: { account_origins: ["https://api.bitbucket.org"] },
+  feishu: { origins: ["https://open.feishu.cn"], request_credential: BEARER },
+  lark: { origins: ["https://open.larksuite.com"], request_credential: BEARER },
+  wechat: { origins: ["https://qyapi.weixin.qq.com"], request_credential: { token: "bearer" } },
+  bitbucket: { origins: ["https://api.bitbucket.org"], request_credential: { token: "basic", oauth: "bearer" }, refresh: "host" },
   adobe: { account_origins: ["https://ims-na1.adobelogin.com"] },
 };
 

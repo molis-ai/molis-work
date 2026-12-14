@@ -8,32 +8,31 @@ import { join } from "node:path";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { PluginRuntime, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
-import { createGithubIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
+import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { declarationManifest } from "./fixtures/declaration-manifest.js";
 import type { PluginPrivateStorage, PluginDefinition, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+
+const storageManifest = parsePluginManifest(declarationManifest({
+  permissions: [{ permission: "storage:private", reason: "Save drafts" }],
+}));
 
 test("Plugin private storage persists opaque values, isolates installations and rejects revoked or missing grants", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-plugin-private-"));
   const file = join(directory, "private.db");
   let db = openPluginTestDatabase(file);
   let owner = new SqlitePluginPrivateStorage(db);
-  const base = createGithubIntegrationPlugin({ providerFor: () => ({
-    type: "fixture", async health() { return { ok: true, status: "connected", message: "ready" }; },
-    async sync() { return { ok: true, mode: "fixture", items: [], cursor: null }; },
-  }) });
   // Decision 70: an installation is its plugin UUID, so another plugin is the one place private values must not reach.
-  const ORIGINAL = base.manifest.plugin_uuid, OTHER = "7d0c1f4e-2b8a-4c3d-9e6f-5a1b2c3d4e5f";
+  const ORIGINAL = storageManifest.plugin_uuid, OTHER = "7d0c1f4e-2b8a-4c3d-9e6f-5a1b2c3d4e5f";
   async function install(pluginId: string, grant = true) {
     const runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS });
     let storage!: PluginPrivateStorage;
-    const manifest = { ...base.manifest, plugin_uuid: pluginId,
-      permissions: [...base.manifest.permissions,
-        { permission: "storage:private", reason: "Keep personal notes locally" }] };
+    const manifest = { ...storageManifest, plugin_uuid: pluginId };
     const definition: PluginDefinition = { manifest, async start(context) {
       storage = owner.forPlugin(context, manifest);
-      return base.start(context);
+      return {};
     } };
     const result = runtime.install({ definition, deployment: "local",
-      grants: ["network:github.com", "secret:github", ...(grant ? ["storage:private"] : [])] });
+      grants: grant ? ["storage:private"] : [] });
     await runtime.start(result.install.install_id);
     return { runtime, storage, installId: result.install.install_id };
   }
@@ -76,22 +75,16 @@ test("startup never replaces an installation with other content; an explicit rep
   const repository = new MemoryPluginRuntimeRepository();
   const db = openPluginTestDatabase(":memory:");
   const owner = new SqlitePluginPrivateStorage(db);
-  const base = createGithubIntegrationPlugin({ providerFor: () => ({
-    type: "fixture", async health() { return { ok: true, status: "connected", message: "ready" }; },
-    async sync() { return { ok: true, mode: "fixture", items: [], cursor: null }; },
-  }) });
   let storage!: PluginPrivateStorage;
   const make = (content: string): PluginDefinition => {
-    const manifest = { ...base.manifest, summary: content,
-      permissions: [...base.manifest.permissions,
-        { permission: "storage:private", reason: "Save drafts" }] };
+    const manifest = { ...storageManifest, summary: content };
     return {
       manifest,
-      async start(context) { storage = owner.forPlugin(context, manifest); return base.start(context); },
+      async start(context) { storage = owner.forPlugin(context, manifest); return {}; },
     };
   };
   const old = make("first content"), next = make("other content");
-  const grants = ["network:github.com", "secret:github", "storage:private"];
+  const grants = ["storage:private"];
   try {
     const runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS });
     const first = runtime.install({ definition: old, deployment: "local", grants });
@@ -119,30 +112,21 @@ test("failed candidate startup restores private data and leaves the previous ins
   const repository = new MemoryPluginRuntimeRepository();
   const db = openPluginTestDatabase(":memory:");
   const owner = new SqlitePluginPrivateStorage(db);
-  const base = createGithubIntegrationPlugin({ providerFor: () => ({
-    type: "fixture", async health() { return { ok: true, status: "connected", message: "ready" }; },
-    async sync() { return { ok: true, mode: "fixture", items: [], cursor: null }; },
-  }) });
-  const manifestFor = (content: string): PluginManifest => ({
-    ...base.manifest,
-    summary: content,
-    permissions: [...base.manifest.permissions, { permission: "storage:private", reason: "Save drafts" }],
-  });
-  const oldManifest = manifestFor("first content");
+  const oldManifest = { ...storageManifest, summary: "first content" };
   let oldStorage!: PluginPrivateStorage;
   let targetStorage!: PluginPrivateStorage;
   let failStart = true;
   const old: PluginDefinition = { manifest: oldManifest, async start(context) {
     oldStorage = owner.forPlugin(context, oldManifest);
-    return base.start(context);
+    return {};
   } };
-  const targetManifest = manifestFor("other content");
+  const targetManifest = { ...storageManifest, summary: "other content" };
   const target: PluginDefinition = { manifest: targetManifest, async start(context) {
     targetStorage = owner.forPlugin(context, targetManifest);
     if (failStart) {
       throw new Error("target startup failed");
     }
-    return base.start(context);
+    return {};
   } };
   const executor = {
     async start(definition: PluginDefinition, context: PluginStartContext) {
@@ -153,7 +137,7 @@ test("failed candidate startup restores private data and leaves the previous ins
   try {
     const runtime = new PluginRuntime(repository, executor, { owners: ISOLATED_OWNERS });
     const supervisor = new PluginSupervisor(runtime);
-    const grants = ["network:github.com", "secret:github", "storage:private"];
+    const grants = ["storage:private"];
     await supervisor.start([{ definition: old, grants }]);
     const installed = runtime.list()[0]!;
     oldStorage.set("draft:one", "原始草稿");

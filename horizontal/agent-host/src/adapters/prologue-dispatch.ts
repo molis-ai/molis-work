@@ -23,7 +23,7 @@ export function withDispatchControl<T>(guards: DispatchGuards, control: Dispatch
     mcp: control.mcp ?? inherited?.mcp,
     modelIdleMs: control.modelIdleMs ?? inherited?.modelIdleMs,
     // A nested model request has its own prompts, even when both owners must authorize it.
-    onModelDispatch: control.onModelDispatch,
+    bindModelDispatch: control.bindModelDispatch,
     prepareDispatch,
     beforeEffect: async () => {
       const fence = await prepareDispatch();
@@ -37,14 +37,6 @@ export async function prepareDispatchFence(control: DispatchControl | undefined)
   if (control.prepareDispatch) return control.prepareDispatch();
   await control.beforeEffect();
   return () => requireSynchronous(control.assertCurrent());
-}
-
-/** Other effects use the same authority, but only a model send uses the prompts. */
-export async function modelDispatchFence(control: DispatchControl | undefined) {
-  const fence = await prepareDispatchFence(control);
-  const sent = control?.onModelDispatch;
-  if (!sent) return fence;
-  return () => { requireSynchronous(fence?.()); sent(); };
 }
 
 /** NodeHost `beforeCommandDispatch` port: gates foreground, background, and interactive spawns fail-closed with a final sync fence. */

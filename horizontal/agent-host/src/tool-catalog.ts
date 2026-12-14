@@ -110,6 +110,9 @@ export const RUNTIME_TOOLS_NOT_OFFERED: ReadonlyArray<{ runtime_name: string; wh
   { runtime_name: "leave-plan", why: "Plan mode is a role's own round: the person confirms the plan and a new round carries it out." },
   { runtime_name: "command-input", why: "A background command takes no typed input from the model." },
   { runtime_name: "sleep", why: "A round waits on something (board-wait, await-commands), never on time alone." },
+  { runtime_name: "apply_patch", why: "Not offered yet: whether a round edits by patch or by write/edit is settled by the Coding comparison (115-14, decision 98)." },
+  ...["read-resource", "grep-resource"].map(runtime_name => ({ runtime_name,
+    why: "Not offered yet: reading offloaded results by reference is wired with the tool surface in 62-1A (decision 98)." })),
 ];
 
 const BY_NAME = new Map(AGENT_TOOLS.map(entry => [entry.name, entry]));

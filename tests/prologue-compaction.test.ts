@@ -135,11 +135,13 @@ test("compaction copies original Unicode and line endings, keeps every pick that
 test("summary uses the frozen model without tools, retains data provenance and cleans synchronous replay listeners", async () => {
   const f = fixture([{ type: "text-delta", text: '{"selections":[{"record":0,"startPart":2,"endPart":3}]}' }, { type: "completed" }]);
   assert.deepEqual(await f.compact({ older, instructions: ["不要重跑副作用"], retained: [{ role: "user", text: "保留决定" }] }), { excerpts: [{ record: 0, text: "已批准 ≠ 已发生\n尾部青杉渡" }] });
-  assert.equal(f.input().params.structured.mode, "local");
+  assert.equal(f.input().params.structured.mode, "native", "the Anthropic line takes the schema natively (the SDK's structuredOutput)");
   assert.equal(f.input().model, "frozen-model"); assert.equal(f.input().tools, undefined);
   assert.equal(f.input().params.maxOutputTokens, undefined, "default compaction leaves maxOutputTokens unset so the provider/protocol default applies");
   const { messages, params } = f.input();
-  assert.deepEqual(JSON.parse(messages.filter((message: { role: string }) => message.role === "system").at(-1).text).response_schema, params.structured.schema);
+  assert.ok(params.structured.schema, "the schema goes with the request");
+  assert.equal(messages.some((message: { role: string; text: string }) => message.role === "system" && message.text.includes("response_schema")), false,
+    "a native schema travels on the wire, not as words in the prompt");
   const supplied = parseFencedMaterials<{ instructions: string[]; retained: unknown[]; older: { source: string; parts: { text: string }[] }[] }>(messages.at(-1).text);
   assert.deepEqual(supplied.retained, [{ role: "user", text: "保留决定" }]);
   assert.equal(messages.at(-1).role, "user");

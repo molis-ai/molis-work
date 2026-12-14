@@ -14,7 +14,7 @@ import { memoryExtractor, memoryRuntimePolicy, prologueMemoryBackend, type Memor
 import { parseFencedMaterials } from "./fenced-materials.js";
 import { sameProjectBoards } from "./board-permission.js";
 import { testPermissionService } from "./test-permissions.js";
-import { appStore } from "./sdk-app-store.js";
+import { appStore, memoryRowId } from "./sdk-app-store.js";
 
 type Generation = NonNullable<ReturnType<NonNullable<Parameters<typeof memoryExtractor>[1]>>>;
 /** A bounded model response, passed through the production registered prompt, schema and extractor before the real SDK. */
@@ -124,7 +124,7 @@ export async function memoryServiceHome(t: Pick<TestContext, "after" | "mock">, 
     const memoryOwner = `${scope}-${encodeURIComponent(ownerId).replaceAll("%", "_")}`;
     try {
       host = createNodeHost({ storageRoot: join(home, "agent-runtime") });
-      await appStore(host, "io.molis.work").commit({ kind: "memories", id: `owner.${memoryOwner}.${id}.v1`, expectedVersion: 0,
+      await appStore(host, "io.molis.work").commit({ kind: "memories", id: memoryRowId(memoryOwner, id), expectedVersion: 0,
         metadata: { scope: `owner.${memoryOwner}`, rowId: id, version: 1, state: "active", shape: 2 },
         secureBody: new TextEncoder().encode(JSON.stringify({ id, scope, owner: ownerId, version: 1, text, origin: "别处写入", tags: [],
           status: "active", tombstoned: false, meta: {}, createdAtMs: 100, updatedAtMs: 100 })) });

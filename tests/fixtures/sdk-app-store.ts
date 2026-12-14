@@ -23,3 +23,12 @@ export function appStore(host: { readonly storage: HostStorageLike }, appId: str
     readSecure: (input: { kind: string; id: string }) => host.storage.readSecure({ ...input, kind: kind(input.kind) }),
   };
 }
+
+/**
+ * The storage id of a memory row in the SDK's row registry: the registry scope (`owner.<scope>-<owner>`), prefixed by its length
+ * in base 36 so dotted scopes and dotted row ids never run together, then the row id.
+ */
+export function memoryRowId(memoryOwner: string, rowId: string): string {
+  const scope = `owner.${memoryOwner}`;
+  return `${scope.length.toString(36)}.${scope}.${rowId}`;
+}

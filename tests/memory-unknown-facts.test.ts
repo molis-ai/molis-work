@@ -7,7 +7,7 @@ import type { MemoryEvidenceInput } from "@molis-ai/molis-work-contracts/service
 import type { MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
-import { appStore } from "./fixtures/sdk-app-store.js";
+import { appStore, memoryRowId } from "./fixtures/sdk-app-store.js";
 
 const caller = (operation_id: string): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a",
   consumer: "ui", person: true, current_scene: "common", purpose: "management", operation_id });
@@ -24,7 +24,7 @@ async function historical(f: Awaited<ReturnType<typeof memoryServiceHome>>) {
   let host: ReturnType<typeof createNodeHost> | undefined;
   try {
     host = createNodeHost({ storageRoot: join(f.home, "agent-runtime") });
-    await appStore(host, "io.molis.work").commit({ kind: "memories", id: "owner.project-project-a.historical.v1", expectedVersion: 0,
+    await appStore(host, "io.molis.work").commit({ kind: "memories", id: memoryRowId("project-project-a", "historical"), expectedVersion: 0,
       metadata: { scope: "owner.project-project-a", rowId: "historical", version: 1, state: "active", shape: 2 },
       secureBody: new TextEncoder().encode(JSON.stringify({ id: "historical", scope: "project", owner: "project-a", version: 1, status: "active",
         text: "Historical publication convention", origin: "Imported record", tags: [], tombstoned: false,

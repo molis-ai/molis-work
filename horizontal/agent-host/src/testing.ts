@@ -7,6 +7,7 @@ export { attachStartedRound, watchRoundLifecycle } from "./adapters/prologue-run
 export { endedOnPromise, watchRoundFacts } from "./adapters/prologue-stop-guard.js";
 export { createPrologueConditionCheckers } from "./adapters/prologue-checkers.js";
 export { createWorkGraphs } from "./adapters/prologue-work-graphs.js";
+export { createWorkWaits } from "./adapters/prologue-work-waits.js";
 export { waitForRunChange } from "./run-wait.js";
 export { prologueEffects } from "./adapters/prologue-effects.js";
 export type { NodeHost } from "./adapters/prologue-node-kit.js";

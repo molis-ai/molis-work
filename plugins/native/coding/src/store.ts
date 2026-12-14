@@ -398,25 +398,26 @@ export class CodingSessionStore {
   }
 
   /**
-   * A round has started: the session shows as running, and one still named `rename.from` takes `rename.to` as its name. One
+   * A round has started: the session shows as running, and if still untitled takes `renameTo` as its name. One
    * transaction, so the directory never shows the new name beside the old state.
    */
   async roundStarted(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, at: string,
-    rename: { readonly from: string; readonly to: string } | null): Promise<CodingSessionRecord> {
+    renameTo: string | null): Promise<CodingSessionRecord> {
     return this.told(sessionId, this.db.transaction(beforeEffect, tx => {
       const record = sessionIn(tx, projectId, sessionId);
-      if (rename && record.untitled && record.title === rename.from) tx.run("UPDATE coding_sessions SET title = ?, untitled = 0 WHERE session_id = ?", [rename.to, sessionId]);
+      if (renameTo !== null && record.untitled) tx.run("UPDATE coding_sessions SET title = ?, untitled = 0 WHERE session_id = ?", [renameTo, sessionId]);
       tx.run("UPDATE coding_sessions SET state = 'running', updated_at = ? WHERE session_id = ?", [at, sessionId]);
       this.summed(tx, sessionId);
       return sessionIn(tx, projectId, sessionId);
     }));
   }
 
-  /** Names the session; with `from`, only while it is still named that (checked in the write's own transaction), else it is left as it is. */
-  async rename(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, title: string, at: string, from?: string): Promise<CodingSessionRecord> {
+  /** Names the session; with `onlyIfUntitled`, only while it is still untitled (checked in the write's own transaction), else it is left as it is. */
+  async rename(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, title: string, at: string,
+    options?: { readonly onlyIfUntitled?: boolean }): Promise<CodingSessionRecord> {
     return this.told(sessionId, this.db.transaction(beforeEffect, tx => {
       const record = sessionIn(tx, projectId, sessionId);
-      if (from !== undefined && (!record.untitled || record.title !== from)) return record;
+      if (options?.onlyIfUntitled && !record.untitled) return record;
       tx.run("UPDATE coding_sessions SET title = ?, untitled = 0, updated_at = ? WHERE session_id = ?", [title, at, sessionId]);
       this.summed(tx, sessionId);
       return sessionIn(tx, projectId, sessionId);

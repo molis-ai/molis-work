@@ -13,6 +13,7 @@ import { type CodingActivation, selected } from "./route-activation.js";
 import { codingActions, type CodingBeforeWrite } from "./route-entry.js";
 import { bodyOf } from "./route-selections.js";
 import { text } from "./run-inputs.js";
+import { sessionTitleFor } from "./session-title.js";
 import type { CodingSessionRecord } from "./store.js";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -50,7 +51,7 @@ export const roundReport = async (a: CodingActivation, record: CodingSessionReco
     } catch { return { call_id: command.call_id, output: null }; }
   }));
   // The round number keeps two fixed reports of one session apart wherever they are listed.
-  const report = createCodingExecutionReport({ session_id: record.session_id, runtime_id: record.runtime_id, title: `${record.title} · ${codingText("coding.turn.number", { number: snapshot.runs.indexOf(ref) + 1 })}`, run, commands, steps: codingReportSteps(context, record.session_id, run), ...runGoalContext(context, run) });
+  const report = createCodingExecutionReport({ session_id: record.session_id, runtime_id: record.runtime_id, title: `${sessionTitleFor(record)} · ${codingText("coding.turn.number", { number: snapshot.runs.indexOf(ref) + 1 })}`, run, commands, steps: codingReportSteps(context, record.session_id, run), ...runGoalContext(context, run) });
   if (!save) return { report, reference: null, saved_at: null };
   // No asynchronous gap between recheck and publish: concurrent clicks share
   // the existing fixed version, even if their evidence reads finished later.
@@ -103,7 +104,7 @@ const ROUTES: RouteMaker[] = [
       if (saved) return { ...saved, output: context.services!.outputs!.reference("changeset") };
       const result = context.services!.processItems!.record({ artifact_id: codingChangeSetLine(record.session_id, runId), version: 1, artifact_type_id: CODING_CHANGESET_TYPE, schema_version: 1,
         content: { kind: "inline", payload: JSON.parse(JSON.stringify(change)) },
-        metadata: { title: `${record.title} · 第 ${snapshot.runs.indexOf(ref) + 1} 轮固定变更`, session_id: record.session_id, run_id: runId } });
+        metadata: { title: `${sessionTitleFor(record)} · 第 ${snapshot.runs.indexOf(ref) + 1} 轮固定变更`, session_id: record.session_id, run_id: runId } });
       return { change, reference: { version_uuid: result.artifact.version_uuid }, version: result.artifact.version, saved_at: result.artifact.created_at, output: context.services!.outputs!.reference("changeset") };
     }));
   },
@@ -123,7 +124,7 @@ const ROUTES: RouteMaker[] = [
       const record = selected(a, request, execution), runId = text(request.params.runId, "coding.field.run");
       const saved = readCodingChangeSet(context, record.session_id, runId);
       if (!saved) throw codingFailure("coding.server.change-save-for-notes");
-      const source = `${record.title} · 固定变更 v${saved.version} · ${saved.saved_at}`;
+      const source = `${sessionTitleFor(record)} · 固定变更 v${saved.version} · ${saved.saved_at}`;
       return { task: codingChangeFeedback(saved.change, source, bodyOf(request).comments), reference: saved.reference };
     });
   },

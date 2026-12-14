@@ -98,8 +98,8 @@ async function failingEdge(owner: EdgeOwner, t: TestContext) {
 /** Shelf S3: the shelf's routes are its Home instance's, so its failures cross the actual Runtime action and route too. */
 async function failingShelfRuntime(t: TestContext) {
   let failure: unknown;
-  const methods = [t.mock.method(shelfModule.ShelfStore.prototype, "seedSample", async () => { throw failure; }),
-    t.mock.method(shelfModule.ShelfStore.prototype, "runJob", async () => { throw failure; })];
+  const methods = [t.mock.method(shelfModule.ShelfService.prototype, "seedSample", async () => { throw failure; }),
+    t.mock.method(shelfModule.ShelfService.prototype, "runJob", async () => { throw failure; })];
   const f = await serveHomeRuntime(t);
   // A route of the plugin whose handler calls one action first, so the failure comes out of the action and goes through the edge.
   const root = "/api/platform/shelf/sample";

@@ -213,7 +213,7 @@ export function drawBanner(coop: Coop, incoming: Delegation | null) {
   const head = el("div", "", "coding-coop-head");
   head.append(el("strong", uiText.text("coding.coop.incoming")), stateChip(readText, incoming));
   const from = el("p", "", "coding-coop-line");
-  from.append(document.createTextNode(uiText.text("coding.coop.from")), sessionLink(coop, incoming.from), document.createTextNode(" · " + sessionTitle({ title: incoming.title })));
+  from.append(document.createTextNode(uiText.text("coding.coop.from")), sessionLink(coop, incoming.from), document.createTextNode(" · " + sessionTitle({ title: incoming.title, untitled: !incoming.title })));
   const ended = ENDED.includes(incoming.state);
   banner.classList.toggle("is-ended", ended);
   if (ended) {

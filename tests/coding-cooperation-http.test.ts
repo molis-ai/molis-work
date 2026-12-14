@@ -11,7 +11,6 @@ import { fakeKnowledgeReader, pluginActions, withFakeAgentHost } from "./fixture
 import { artifactSubjectId } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { createRequire } from "node:module";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
-import { DEFAULT_SESSION_TITLE } from "@molis-ai/molis-work-plugin-coding";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 // The SDK's own delivery box stands behind the messages capability: its rules, not a copy of them, decide each move.
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
@@ -102,7 +101,7 @@ test("委派与交付走会话间的信：只由对应一方推进，发送即�
     // reason is kept whole on the letter, or refused in so many words where the letter could not keep it whole: never cut (decision 91).
     const untitled = await call("/sessions/A/delegations", "POST", { task: "没写标题的委派" });
     assert.equal(untitled.status, 200, JSON.stringify(untitled.body));
-    assert.deepEqual([untitled.body.session.title, untitled.body.session.delegated], [DEFAULT_SESSION_TITLE, true]);
+    assert.deepEqual([untitled.body.session.title, untitled.body.session.untitled, untitled.body.session.delegated], ["", true, true]);
     const untitledPath = `/sessions/${untitled.body.session.session_id}/delegations/${untitled.body.delegation.delegation_id}`;
     assert.equal((await call(untitledPath, "POST", { action: "reject", reason: "这次不接。".repeat(2_000) })).status, 400, "too long for the letter: refused, not cut");
     const reason = "这次不接，原因写得比较长。".repeat(100);

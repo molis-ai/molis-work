@@ -13,7 +13,7 @@ import {
   syncDocumentFiles,
 } from "@molis-ai/molis-work-app-local-host";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { openShelfStore, SHELF_DOCUMENT_PATH } from "@molis-ai/molis-work-module-shelf";
+import { openShelfService, SHELF_DOCUMENT_PATH } from "@molis-ai/molis-work-module-shelf";
 import {
   createShelfActionHandlers,
   createShelfRouteHandlers,
@@ -134,7 +134,7 @@ test("P1-19 D12 large files are admitted to Shelf as reference_only without copy
     try {
       const root = testShelfRoot(syncHome);
       mkdirSync(root, { recursive: true });
-      const syncStore = openShelfStore(root, openTestShelfFiles(syncHome), {}, undefined, {
+      const syncStore = openShelfService(root, openTestShelfFiles(syncHome), {}, undefined, {
         spaceId: "personal:d12",
         authorize: () => {},
         storage: {
@@ -455,7 +455,7 @@ test("P1-19 D12 C-03 sensitive files are admitted with sensitive flag for the pe
     try {
       const root = testShelfRoot(syncHome);
       mkdirSync(root, { recursive: true });
-      const syncStore = openShelfStore(root, openTestShelfFiles(syncHome), {}, undefined, {
+      const syncStore = openShelfService(root, openTestShelfFiles(syncHome), {}, undefined, {
         spaceId: "personal:d12-sens",
         authorize: () => {},
         storage: {

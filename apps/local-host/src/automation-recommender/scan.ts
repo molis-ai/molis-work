@@ -1,5 +1,6 @@
 import type { WorkspaceFileQuery, WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { AutomationEvidence, AutomationGap, AutomationHint } from "@molis-ai/molis-work-contracts/services/automation-recommender";
+import { EXTERNAL_TOOLS } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import type { PluginServiceProjectHints } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { RUN_MATERIAL_BYTES } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
@@ -16,12 +17,41 @@ const MAX_EVIDENCE = 80;
 const MAX_BYTES = 512 * 1024;
 
 type Entry = Extract<WorkspaceFileResult, { outcome: "directory" }>["entries"][number];
-const instructionFiles = new Set(["AGENTS.md", "CLAUDE.md"]);
-const manifests = new Set(["package.json", "pyproject.toml", "requirements.txt", "Cargo.toml", "go.mod", ".mcp.json", ...instructionFiles]);
+const instructionPaths = new Set<string>();
+const instructionRuleDirs = new Map<string, Set<string>>();
+const instructionTopDirs = new Set<string>();
+for (const tool of EXTERNAL_TOOLS) {
+  for (const file of tool.project_instructions?.files ?? []) {
+    instructionPaths.add(file);
+    const slash = file.indexOf("/");
+    if (slash > 0) instructionTopDirs.add(file.slice(0, slash));
+  }
+  for (const ruleDir of tool.project_instructions?.rule_directories ?? []) {
+    const existing = instructionRuleDirs.get(ruleDir.path) ?? new Set<string>();
+    for (const ext of ruleDir.extensions) existing.add(ext.toLowerCase());
+    instructionRuleDirs.set(ruleDir.path, existing);
+    const slash = ruleDir.path.indexOf("/");
+    instructionTopDirs.add(slash > 0 ? ruleDir.path.slice(0, slash) : ruleDir.path);
+  }
+}
+const rootInstructionFiles = [...instructionPaths].filter(path => !path.includes("/"));
+const manifests = new Set(["package.json", "pyproject.toml", "requirements.txt", "Cargo.toml", "go.mod", ".mcp.json", ...rootInstructionFiles]);
 const GIT_CONFIG = [".git", "config"] as const;
 const configured = new Set(["settings.json", "settings.local.json", "hooks.json", "commands.json", "mcp.json", "skills.json"]);
-const dotDirectories = [".claude", ".molis", ".github"];
+const dotDirectories = [...new Set([".claude", ".molis", ".github", ...instructionTopDirs])];
 const declaredDirectories = new Set(["skills", "agents", "commands", "hooks"]);
+
+function isInstructionFile(entry: Entry): boolean {
+  if (entry.kind !== "file") return false;
+  const relative = entry.path.join("/");
+  if (instructionPaths.has(relative)) return true;
+  if (entry.path.length < 2) return false;
+  const parent = entry.path.slice(0, -1).join("/");
+  const extensions = instructionRuleDirs.get(parent);
+  if (!extensions) return false;
+  const lower = entry.name.toLowerCase();
+  return [...extensions].some(ext => lower.endsWith(ext));
+}
 function jsonRecord(text: string) {
   try { const data: unknown = JSON.parse(text); return isRecord(data) ? data : undefined; }
   catch { return undefined; }
@@ -36,6 +66,7 @@ const rootToolConfig = /^(?:(?:jest|vitest|playwright|pytest)\.config\.|eslint\.
 /** Whether an entry's path is project evidence. File contents for fit are collected separately. */
 function isEvidence(entry: Entry, text: string | undefined): boolean {
   const { name, path } = entry;
+  if (isInstructionFile(entry)) return true;
   if (path[0] === ".claude" || path[0] === ".molis") {
     return path.length === 1 ? entry.kind === "directory"
       : path.length === 2 && (entry.kind === "directory" && declaredDirectories.has(name) || text !== undefined);
@@ -167,7 +198,7 @@ export async function scanProjectAutomation(directories: readonly ScanDirectory[
   };
   const inspect = async (directory: ScanDirectory, entry: Entry) => {
     const relative = entry.path.join("/");
-    const instruction = entry.kind === "file" && entry.path.length === 1 && instructionFiles.has(entry.name);
+    const instruction = isInstructionFile(entry);
     const wanted = entry.kind === "file" && (entry.path.length === 1 && manifests.has(entry.name)
       || entry.path.length === 2 && [".claude", ".molis"].includes(entry.path[0]!) && configured.has(entry.name)
       || services.length > 0 && entry.path.length === 2 && entry.path[0] === GIT_CONFIG[0] && entry.name === GIT_CONFIG[1]);
@@ -175,15 +206,18 @@ export async function scanProjectAutomation(directories: readonly ScanDirectory[
     if (instruction) {
       // L5-16: use the runtime's full-material capacity for instruction files, including the untrusted JSON fence.
       const limit = Math.min(RUN_MATERIAL_BYTES.item, RUN_MATERIAL_BYTES.batch - documentBytes);
-      const tooLarge = () => gaps.push({ code: "document-buffer", workspace: directory.title, path: relative, max_bytes: limit });
-      const found = await request(directory, entry.path, "text", limit);
-      if (found.outcome === "too-large") tooLarge();
-      if (found.outcome === "text") {
-        // C-02: screen secrets on the outgoing copy, before inline or on-demand delivery.
-        const screened = screenModelMaterial(found.text).text;
-        const size = Math.max(Buffer.byteLength(fencedProjectDocument(screened)), RUN_MATERIAL_BYTES.minimumPerResource);
-        if (size > limit) tooLarge();
-        else { document = screened; documentBytes += size; fingerprint = found.fingerprint; }
+      const tooLarge = () => gaps.push({ code: "document-buffer", workspace: directory.title, path: relative, max_bytes: Math.max(0, limit) });
+      if (limit <= 0) tooLarge();
+      else {
+        const found = await request(directory, entry.path, "text", limit);
+        if (found.outcome === "too-large") tooLarge();
+        if (found.outcome === "text") {
+          // C-02: screen secrets on the outgoing copy, before inline or on-demand delivery.
+          const screened = screenModelMaterial(found.text).text;
+          const size = Math.max(Buffer.byteLength(fencedProjectDocument(screened)), RUN_MATERIAL_BYTES.minimumPerResource);
+          if (size > limit) tooLarge();
+          else { document = screened; documentBytes += size; fingerprint = found.fingerprint; }
+        }
       }
     } else if (wanted) {
       if (textReads >= MAX_TEXT_READS || bytes >= MAX_BYTES) budget = true;
@@ -208,7 +242,8 @@ export async function scanProjectAutomation(directories: readonly ScanDirectory[
     if (!(entry.path[0] !== GIT_CONFIG[0] && isEvidence(entry, text)) && !hints.length) return;
     if (evidence.length >= MAX_EVIDENCE) { budget = true; return; }
     // Configured item names stay in this request only. The report can point at the containing folder.
-    if (entry.path.length >= 3) return;
+    // Declared rule directory files (e.g. `.cursor/rules/*.mdc`) remain evidence so fit sees their screened text.
+    if (entry.path.length >= 3 && !instruction) return;
     const row: AutomationEvidence = { workspace_id: directory.id, workspace: directory.title, path: relative, ...(hints.length ? { hints } : {}), ...(fingerprint ? { fingerprint } : {}) };
     evidence.push(row);
     const names = [...declared.npm ?? declared.python ?? []].sort();
@@ -238,8 +273,10 @@ export async function scanProjectAutomation(directories: readonly ScanDirectory[
     if (result.outcome !== "directory") continue;
     for (const entry of result.entries) {
       await inspect(directory, entry);
-      if (entry.path.length === 2 && [".claude", ".molis"].includes(folder.name) && entry.kind === "directory"
-        && declaredDirectories.has(entry.name)) nested.push({ directory, entry });
+      if (entry.kind === "directory" && (
+        entry.path.length === 2 && [".claude", ".molis"].includes(folder.name) && declaredDirectories.has(entry.name)
+        || instructionRuleDirs.has(entry.path.join("/"))
+      )) nested.push({ directory, entry });
     }
   }
   if (budget) gaps.push({ code: "budget" });

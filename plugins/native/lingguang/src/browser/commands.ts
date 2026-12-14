@@ -1,5 +1,4 @@
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { LINGGUANG_PLUGIN_ID } from "../contract.js";
 import { toggleListPick } from "./list.js";
 import type { LingguangPage, Spark } from "./types.js";
 
@@ -131,7 +130,7 @@ export function installCommands(page: LingguangPage): void {
 
   // A tab or a workflow step can ask for one spark; it opens as soon as the list knows it.
   const params = new URLSearchParams(location.search);
-  s.wantedId = params.get("panePlugin") === (page.host.pluginId || LINGGUANG_PLUGIN_ID) ? params.get("paneItem") : null;
+  s.wantedId = params.get("panePlugin") === page.host.pluginId ? params.get("paneItem") : null;
   el.workbench.addEventListener("molis-work:select-item", (event) => {
     // The plugin shown without an item (the workbench also says so while a page loads): nothing new to open, and a
     // spark asked for by link that is still loading is not cancelled by it.

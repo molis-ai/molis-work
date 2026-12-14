@@ -561,6 +561,9 @@ test("BL-knowledge-restore-partial-catalog cards survive an emptied and partly l
 
   // A complete listing still retries a previously locked body, even without a new revision.
   locked.refuse = false;
+  // Search retries a body it could not read once its backoff has passed; a listing before then leaves it as it was.
+  const now = Date.now.bind(Date);
+  t.mock.method(Date, "now", () => now() + 11_000);
   await f.indexAll();
   await organizer.kick("a");
   assert.equal(card(f, "g3").state, "ready");

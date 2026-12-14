@@ -107,7 +107,7 @@ test("QEA-42 QEA-43: a selected fixed material with a long title reaches a real 
   assert.notEqual(other.ref.subject.id, picked.ref.subject.id);
   const changed = await f.call<{ code: string }>(f.project.project_id, s.path + "/control", { ...send, materials: [other] });
   assert.equal(changed.status, 400, JSON.stringify(changed.body));
-  assert.equal(changed.body.code, "RUNTIME_IDEMPOTENCY_CONFLICT");
+  assert.equal(changed.body.code, "agent.input_key_reused", "the runtime's own code stays inside the Host (C-02)");
   assert.deepEqual(await adapter.inputs!.read!(ref), queued, "the refused replacement cannot alter the original receipt or material");
   const remaining = (await s.view()).body.session.queued_inputs;
   assert.equal(remaining.length, 1);

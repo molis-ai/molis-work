@@ -55,7 +55,7 @@ test("Feed sources are managed through registered actions; the Feed page route f
     await assert.rejects(actions.invoke(s.schedule, { source_id: id, mode: "interval", enabled: true, interval_minutes: 1e12 }), { code: "actions.input_invalid" });
     await assert.rejects(actions.invoke(s.schedule, { source_id: id, mode: "interval", enabled: false, interval_minutes: 52_560_001 }), { code: "actions.input_invalid" });
     const paused = (await actions.invoke(s.enabled, { source_id: id, enabled: false })).source as unknown as { enabled: boolean; schedule: { mode: string; interval_minutes?: number } };
-    assert.equal(paused.schedule.interval_minutes, 60, "poisoned schedule was never persisted");
+    assert.equal(paused.schedule.interval_minutes, 1, "the refused values were never persisted: the last accepted schedule stands");
     assert.equal(paused.enabled, false);
     await assert.rejects(actions.invoke(s.disconnect, { source_id: id }), { code: "feed.source_invalid_state" });
 

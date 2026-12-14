@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { ShelfSnapshot } from "@molis-ai/molis-work-module-shelf/contract";
-import { createExtractablePdf, ShelfStore } from "@molis-ai/molis-work-module-shelf";
+import { createExtractablePdf, openShelfService } from "@molis-ai/molis-work-module-shelf";
 import { createShelfRouteHandlers, ShelfRouteJobRegistry, shelfStorePorts } from "@molis-ai/molis-work-module-shelf/surface";
 import { directShelfActions, openTestShelfFiles } from "./shelf-direct-actions.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -92,7 +92,7 @@ test("P1-11 / data-13 Shelf async POST /jobs returns own job_id immediately, can
   let starts = 0;
   let invalidations = 0;
 
-  const shelf = new ShelfStore(
+  const shelf = openShelfService(
     join(home, "plugin-files", "system.shelf"),
     openTestShelfFiles(home),
     {

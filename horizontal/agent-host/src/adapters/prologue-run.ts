@@ -541,7 +541,8 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
   const cache = input.model.prompt_cache === undefined || input.model.prompt_cache === "off" ? {} : { promptCache: input.model.prompt_cache };
   const tools = [parts.reader, parts.submitResult, ...parts.tools].filter(tool => tool !== undefined);
   return {
-    session: deps.effects.session(session),
+    session,
+    onAccepted: deps.effects.acceptance(),
     ...(tools.length ? { tools } : {}),
     ...(parts.binding ? { collaboration: { board: parts.binding.board, ...(parts.binding.node ? { node: parts.binding.node } : {}) } } : {}),
     // A root-free role with a long task can read its own frozen inputs. Its tool names still come solely from this round.

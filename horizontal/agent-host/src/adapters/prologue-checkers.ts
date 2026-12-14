@@ -17,8 +17,8 @@ import { ownedConditionChecks, type OwnedConditionChecker } from "./prologue-own
  * that registered the wait: its own check (its plugin instance, its Character), its actions through the action service,
  * its directory. What the round could not do now is refused, and the SDK stops looking and holds the step for a person.
  */
-export const ACTION_QUERY_CHECKER = { id: "molis.action-query", version: "1" } as const;
-export const FILE_PRESENT_CHECKER = { id: "molis.file-present", version: "1" } as const;
+export const ACTION_QUERY_CHECKER = { id: "molis.action-query" } as const;
+export const FILE_PRESENT_CHECKER = { id: "molis.file-present" } as const;
 
 const REFUSED = agentErrors.collaboration_check_refused("").code;
 const NOT_READ = agentErrors.collaboration_check_not_read("").code;
@@ -243,7 +243,9 @@ function filePresentLook(ports: PrologueCheckPorts, project: (sessionId: string)
   };
 }
 
-const sameScope = (wait: HeldWait, scope: CheckRequest["scope"]) => wait.scope.board === scope.board && wait.scope.node === scope.node && wait.scope.generation === scope.generation;
+// Work arms only step waits; a session-scoped one is never Work's and is refused.
+const sameScope = (wait: HeldWait, scope: CheckRequest["scope"]) => wait.scope.kind === "board-step" && scope.kind === "board-step"
+  && wait.scope.board === scope.board && wait.scope.node === scope.node && wait.scope.generation === scope.generation;
 const REGISTER_HOOK = "molis-external-check-register";
 
 /**
@@ -287,6 +289,7 @@ export function createPrologueConditionCheckers(deps: {
    * read just now is not known yet (the SDK looks again).
    */
   const workRound = async (wait: HeldWait): Promise<Remembered | CheckerResult> => {
+    if (wait.scope.kind !== "board-step") return refused(REFUSED);
     let authority: WorkCheckAuthority | undefined;
     try { authority = await ports.workAuthority?.({ taskboard_id: wait.scope.board, node_id: wait.scope.node }); } catch { return { status: "unknown" }; }
     if (!authority) return refused(REFUSED);
@@ -298,10 +301,9 @@ export function createPrologueConditionCheckers(deps: {
     return { session_id: wait.session.id, ...authority, tools: Promise.resolve(tools), started_at_ms: wait.createdAtMs, anyOtherPending: true };
   };
   const checkers: ConditionCheckers = {
-    list: () => [ACTION_QUERY_CHECKER, FILE_PRESENT_CHECKER, ...[...owned.entries.values()].map(({ id, version }) => ({ id, version }))],
-    describe(id, version) {
-      const expectedVersion = owned.entries.get(id)?.version ?? [ACTION_QUERY_CHECKER, FILE_PRESENT_CHECKER].find(checker => checker.id === id)?.version;
-      const problem = version === expectedVersion ? problems.get(id) : undefined;
+    list: () => [ACTION_QUERY_CHECKER, FILE_PRESENT_CHECKER, ...[...owned.entries.values()].map(({ id }) => ({ id }))],
+    describe(id) {
+      const problem = problems.get(id);
       return problem && { readOnly: true, params: owned.entries.get(id)?.params ?? PARAMS.get(id), checkParams: params => problem(params as unknown) };
     },
     async check(request, signal) {

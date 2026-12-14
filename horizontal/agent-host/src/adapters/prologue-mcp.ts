@@ -27,6 +27,14 @@ function operationControl(options?: AgentMcpOperationControl, signal = options?.
   return { signal, assertCurrent, beforeEffect: async () => { assertCurrent(); await options?.beforeDispatch?.(); assertCurrent(); } };
 }
 const KIND = "molis-mcp";
+/** The project MCP configurations: one App collection of header-only records (no secret goes in a header). */
+function configurations(runtime: Runtime) {
+  if (!runtime.collections.list().some(one => one.id === KIND)) runtime.collections.register({ id: KIND, sensitivity: "header-only" });
+  return runtime.collections.open(KIND);
+}
+/** Writes a configuration at the version it was read at (`0`: it must not exist yet). */
+const saveConfiguration = (runtime: Runtime, id: string, expectedVersion: number, header: Readonly<Record<string, unknown>>) =>
+  expectedVersion === 0 ? configurations(runtime).create({ id, header }) : configurations(runtime).update({ id, expectedVersion, header });
 /** Each configuration has a distinct SDK connection identity; old calls cannot target a replacement. */
 export const mcpConnectionId = (ref: AgentMcpSourceRef) => `${ref.server}@${ref.configuration_version}`;
 /**
@@ -98,10 +106,10 @@ function callAbort(signal: AbortSignal, deadline?: ToolAbort): ToolAbort {
 async function listMcpConfigurations(runtime: Runtime, view: (saved: Saved, version: number) => AgentMcpServerView) {
   const rows: Array<{ owner: AgentSkillOwner; server: AgentMcpServerView }> = [];let cursor: string | undefined;
   for (let page = 0; page < 100; page++) {
-    const listed = await runtime.store.list({ kind: KIND, limit: 100, ...(cursor ? { cursor } : {}) });
-    for (const record of listed.records) {
-      const saved = record.metadata as unknown as Saved;
-      if (!record.tombstoned && !saved.removed) rows.push({ owner: { project_id: saved.project_id, plugin_id: saved.plugin_id }, server: view(saved, record.version) });
+    const listed = await configurations(runtime).list({ limit: 100, ...(cursor ? { cursor } : {}) });
+    for (const record of listed.rows) {
+      const saved = record.header as unknown as Saved;
+      if (!saved.removed) rows.push({ owner: { project_id: saved.project_id, plugin_id: saved.plugin_id }, server: view(saved, record.version) });
     }
     if (!listed.cursor) return rows;cursor = listed.cursor;
   }
@@ -123,9 +131,9 @@ type Held = { saved: Saved; version: number };
 const findConnection = (runtime: Runtime, id: string) => runtime.mcp.list().find(item => item.id === id);
 
 async function heldConfiguration(runtime: Runtime, owner: AgentSkillOwner, id: string): Promise<Held> {
-  const record = await runtime.store.get({ kind: KIND, id });
-  if (!record || record.tombstoned || record.metadata.removed || !sameOwner(record.metadata as unknown as Saved, owner)) throw new Error("当前项目找不到这个 MCP 配置");
-  return { saved: record.metadata as unknown as Saved, version: record.version };
+  const record = await configurations(runtime).get(id);
+  if (!record || record.header.removed || !sameOwner(record.header as unknown as Saved, owner)) throw new Error("当前项目找不到这个 MCP 配置");
+  return { saved: record.header as unknown as Saved, version: record.version };
 }
 
 async function closeConnections(state: Pick<McpState, "runtime" | "transports" | "withDispatchGuard">, id: string, control?: ReviewDecisionControl) {
@@ -471,7 +479,7 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
         // Changing configuration first closes the old transport; a failed save never implies it is still connected.
         try {
           await close(id, commitControl);
-          const committed = await options.withStorageGuard(commitControl, () => runtime.store.commit({ kind: KIND, id, expectedVersion: previous?.version ?? 0, metadata: { ...saved } }));
+          const committed = await options.withStorageGuard(commitControl, () => saveConfiguration(runtime, id, previous?.version ?? 0, { ...saved }));
           return view(saved, committed.version);
         } catch (error) { await discard?.(); throw error; }
       });
@@ -511,7 +519,7 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
           } else if (action === "disconnect") await close(id, dispatch);
           else if (action === "remove") {
             await close(id, dispatch);
-            await options.withStorageGuard(dispatch, () => runtime.store.commit({ kind: KIND, id, expectedVersion: record.version, metadata: { ...record.saved, enabled: false, removed: true } }));
+            await options.withStorageGuard(dispatch, () => saveConfiguration(runtime, id, record.version, { ...record.saved, enabled: false, removed: true }));
           } else throw new Error("不支持这个 MCP 操作");
         } finally { callOptions?.signal?.removeEventListener("abort", cancelled); }
       });

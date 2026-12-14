@@ -26,8 +26,8 @@ const guides = new Map<string, Guide>([
 
 // The SDK owns board-wait itself. The Host contributes only these two parameter schemas.
 const checks = new Map<string, Guide>([
-  [`${ACTION_QUERY_CHECKER.id}@${ACTION_QUERY_CHECKER.version}`, WAIT_QUERY],
-  [`${FILE_PRESENT_CHECKER.id}@${FILE_PRESENT_CHECKER.version}`, WAIT_FILE],
+  [ACTION_QUERY_CHECKER.id, WAIT_QUERY],
+  [FILE_PRESENT_CHECKER.id, WAIT_FILE],
 ]);
 // Provider-facing function names cannot contain the pack's dot. The SDK preserves the
 // scoped suffix and maps it back on invocation. Never count a roster entry without the suffix text.

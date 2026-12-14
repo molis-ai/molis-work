@@ -9,6 +9,20 @@ import { LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, type ActionDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { readyWithin } from "./continuation-ready.js";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
+import { stripSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk";
+import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
+
+/** The bodies of the Skills Coding's roles carry: its own methods and the platform's project-materials method, by Skill id. */
+function roleSkillBodies(): Map<string, { name: string; description: string; body: string }> {
+  const bodies = new Map((createCodingPlugin().methods ?? []).map(method => [method.skill_id, { name: method.name, description: method.description ?? method.summary, body: method.body }]));
+  const materials = readFileSync(fileURLToPath(new URL("../../apps/local-host/methods/project-materials.md", import.meta.url)), "utf8");
+  bodies.set("project-materials", { name: "project-materials", description: "Find project materials and read the original.", body: stripSkillFrontmatter(materials) });
+  return bodies;
+}
 import { sameProjectBoards } from "./board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./test-permissions.js";
@@ -93,7 +107,9 @@ export const LOOKUPS = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot",
   "oscar", "papa", "quebec", "romeo", "sierra", "tango", "uniform", "victor", "whiskey", "xray", "yankee", "zulu"];
 
 export async function externalChecks(t: TestContext, script: (turn: number, messages: string, tools: readonly OfferedTool[]) => ModelReply, live?: LiveModel,
-  more: { readonly lookups?: number; readonly eagerToolSchemas?: number; readonly cancelEffect?: "external_send"; readonly owned?: NonNullable<PrologueNodeAdapterOptions["checks"]>["owned"] } = {}) {
+  more: { readonly lookups?: number; readonly eagerToolSchemas?: number; readonly cancelEffect?: "external_send"; readonly owned?: NonNullable<PrologueNodeAdapterOptions["checks"]>["owned"];
+    /** The Home's Skill catalog for the Skills Coding's roles carry, as the product lists and reads them (the 127-3 eval). */
+    readonly roleSkills?: boolean } = {}) {
   const root = await mkdtemp(join(tmpdir(), "molis-external-checks-"));
   await writeFile(join(root, "README.md"), "sandbox\n");
   // A writers round needs one authorized directory per write subtask, apart from the main one.
@@ -129,6 +145,14 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
     // A query that only reads but asks a model for its answer: it declares model:invoke.
     summary = definition("fixture.jobs.summary", "query", "query", "Summarize job", "read", ["model:invoke"]);
   const lookups = LOOKUPS.slice(0, more.lookups ?? 0).map(word => definition(`fixture.jobs.lookup-${word}`, "query", "query", `Lookup ${word}`));
+  const skills = more.roleSkills ? roleSkillBodies() : undefined;
+  if (skills) local.actionRegistry(project).registerProvider({ provider: { provider_id: SKILLS_PROVIDER_ID, kind: "system" as const, title: "Skills" },
+    definitions: [skillCatalogActions.readBodies], handlers: [{ ...skillCatalogActions.readBodies, handle(_execution: unknown, input: unknown) {
+      return { results: (input as { refs: SkillSelection[] }).refs.map(ref => {
+        const found = skills.get(ref.skill_id);
+        return found ? { ref, ok: true, name: found.name, body: found.body } : { ref, ok: false, reason: "not_current" };
+      }) };
+    } }] });
   local.actionRegistry(project).registerProvider({ provider, definitions: [status, cancel, judge, summary, ...lookups], handlers: [
     { ...status, handle() { calls.status++; if (switches.state instanceof Error) throw switches.state; return { state: switches.state }; } },
     { ...cancel, handle() { calls.cancel++; return { state: "cancelled" }; } },
@@ -138,9 +162,14 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
   ] });
   const ref = (definition: ActionDefinition): ExactActionReference => ({ capability_id: definition.capability_id, provider_id: provider.provider_id });
   // The round holds model:invoke, so only the checker's own rule keeps the model-backed query out.
-  const caller = { actor_id: "agent:prologue", audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: project.project_id, permissions: ["model:invoke"] };
+  const caller = { actor_id: "agent:prologue", audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: project.project_id,
+    permissions: ["model:invoke", ...(skills ? [SKILLS_READ_PERMISSION] : [])] };
   // The round works in the output; its writer works in one of the Host's worktrees of it (plan A).
   const authority: AgentStartAuthority = { manifest: codingAgentManifest, prompts: [...codingPrompts], authorizedDirectories: [root],
+    ...(skills ? { roleSkills: async (_consumer: string, refs: readonly SkillRef[]) => refs.flatMap(ref => {
+      const found = skills.get(ref.skill_id);
+      return found ? [{ ref: { ...ref, install_id: "i" }, name: found.name, description: found.description, resources: [], availability: { available: true }, assembled: true } as unknown as SkillCatalogEntry] : [];
+    }) } : {}),
     worktrees: async () => [{ worktree_id: "writer-0", canonical_path: writer }],
     // The plugin instance that started the round: the real one throws this once the instance stops (apps/local-host/src/plugin-host-services.ts).
     beforeDispatch: async () => { calls.roundChecks++; if (!switches.pluginActive) throw new ActionError("actions.forbidden", "此插件实例已停止，请重新打开"); },

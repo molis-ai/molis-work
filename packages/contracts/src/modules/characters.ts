@@ -1,9 +1,10 @@
 import { parseExactActionReferences, type ActionDefinition, type ActionSchema, type ExactActionReference } from "../platform/actions.js";
+import type { SkillRef } from "../services/agent-definitions.js";
+import { parseSkillRefs, skillRefSchema } from "../services/skill-ref-schema.js";
 import { ACTION_REFERENCE_SCHEMA } from "../platform/action-offers.js";
 import { inputSchemaFor, type InferActionInput } from "../platform/action-input.js";
 import { BLUEPRINT_PART_ORIGIN_SCHEMA, type BlueprintPartOrigin } from "../platform/blueprint-source.js";
 import { objectSchema } from "../platform/object-schema.js";
-import { UUID_PATTERN } from "../platform/uuid.js";
 import { TEXT_REF_SCHEMA, type TextRef } from "../platform/ui-text.js";
 import { parseCharacterImportSnapshot, type CharacterImportSnapshot } from "./character-import.js";
 import {
@@ -84,7 +85,8 @@ export interface RoleTemplate {
   host_tools?: string[] | null;
   /** Omitted or null inherits the explicit run selection. An empty list removes all actions. */
   action_tools?: ExactActionReference[] | null;
-  skills?: Array<{ pack: string; skill_id: string }>;
+  /** The catalog Skills the role works with, named as a role or Character names them. */
+  skills?: SkillRef[];
   materials?: TextRef;
   outputs?: TextRef;
   works_with?: string[];
@@ -109,17 +111,7 @@ export const ROLE_TEMPLATE_SCHEMA = {
       type: ["array", "null"],
       items: { ...ACTION_REFERENCE_SCHEMA, required: ["capability_id", "provider_id"] },
     },
-    skills: {
-      type: "array",
-      items: {
-        type: "object",
-        properties: {
-          pack: { type: "string", pattern: UUID_PATTERN },
-          skill_id: { type: "string", pattern: "^[a-z0-9][a-z0-9-]*$" },
-        },
-        required: ["pack", "skill_id"],
-      },
-    },
+    skills: { type: "array", items: skillRefSchema },
     materials: ROLE_TEXT_REF_SCHEMA,
     outputs: ROLE_TEXT_REF_SCHEMA,
     works_with: { type: "array", items: { type: "string", minLength: 1 }, uniqueItems: true },
@@ -230,6 +222,8 @@ export interface CharacterRecord {
   host_tools: string[] | null;
   /** null/absent inherits the explicit run selection; [] excludes every action. */
   action_tools?: ExactActionReference[] | null;
+  /** Skills from the shared catalog this Character works with; absent: none. */
+  skills?: SkillRef[];
   created_at: string;
   updated_at: string;
   import_snapshot?: CharacterImportSnapshot;
@@ -244,6 +238,8 @@ export interface CharacterPatch {
   host_tools: string[] | null;
   /** null/absent inherits the explicit run selection; [] excludes every action. */
   action_tools?: ExactActionReference[] | null;
+  /** Absent keeps the Skills the Character has; [] removes them all. */
+  skills?: SkillRef[];
 }
 
 export interface CharactersQuery {
@@ -266,6 +262,7 @@ export function parseCharacterContent(value: unknown): CharacterContent {
   return { character_id: x.character_id, title: x.title, instructions: x.instructions,
     host_tools: parseCharacterTools(x.host_tools),
     ...(x.action_tools === undefined ? {} : { action_tools: x.action_tools === null ? null : parseExactActionReferences(x.action_tools) }),
+    ...(x.skills === undefined ? {} : { skills: parseSkillRefs(x.skills) }),
     ...(x.import_snapshot === undefined ? {} : { import_snapshot: parseCharacterImportSnapshot(x.import_snapshot) }) };
 }
 

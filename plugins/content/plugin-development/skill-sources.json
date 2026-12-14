@@ -1,0 +1,70 @@
+[
+  {
+    "source": "skills/molis-plugin-dev/SKILL.md",
+    "name": "plugin-overview",
+    "summary": "Choose how to build or change a Molis Work plugin.",
+    "description": "Start with what the person wants to do. Decide whether the plugin needs actions, views, settings or a service connection.",
+    "when_to_use": "You are starting a plugin or deciding which parts of an existing plugin to change.",
+    "when_not_to_use": "You already know which part to change and need instructions for that part alone.",
+    "applies_to": "assistant"
+  },
+  {
+    "source": "skills/molis-plugin-dev/elements.md",
+    "name": "plugin-manifest",
+    "summary": "Choose the Manifest fields a plugin needs.",
+    "description": "Declare capabilities, permissions and data access. Specify which changes refresh a view and when the plugin should run.",
+    "when_to_use": "You are adding a capability, reviewing a Manifest or tracing a view that shows stale data.",
+    "applies_to": "assistant"
+  },
+  {
+    "source": "skills/molis-plugin-dev/authoring.md",
+    "name": "plugin-authoring",
+    "summary": "Write, test and package a plugin with the SDK and CLI.",
+    "description": "Define action inputs with a single schema, implement handlers and test them in isolation before packaging the plugin.",
+    "when_to_use": "You need to create a plugin project, write an action, run a test or prepare a package for installation.",
+    "applies_to": "assistant"
+  },
+  {
+    "source": "skills/molis-plugin-dev/integrations.md",
+    "name": "plugin-integrations",
+    "summary": "Connect a plugin to an external service.",
+    "description": "Choose how to register a service or use an existing account. Set up authorization, feeds, search or remote MCP tools.",
+    "when_to_use": "A plugin needs data or actions from an external service.",
+    "when_not_to_use": "The plugin only reads local data or calls another plugin's actions.",
+    "applies_to": "assistant"
+  },
+  {
+    "source": "skills/molis-plugin-dev/ui.md",
+    "name": "plugin-views",
+    "summary": "Build a plugin view with the SDK.",
+    "description": "Choose a layout for the task, connect controls to actions and preserve drafts and selection across updates.",
+    "when_to_use": "You are implementing a view or fixing navigation, editing, refresh or error recovery in a plugin.",
+    "when_not_to_use": "You only need to decide how the interface should look and feel.",
+    "applies_to": "assistant"
+  },
+  {
+    "source": "skills/molis-plugin-dev/text-and-appearance.md",
+    "name": "plugin-text-and-appearance",
+    "summary": "Localize plugin text and check readability across themes.",
+    "description": "Translate labels and errors, format dates and lists, and check that text remains readable in each language and theme.",
+    "when_to_use": "You are changing visible text, adding translations or fixing text that is hard to read.",
+    "applies_to": "assistant"
+  },
+  {
+    "source": "skills/molis-plugin-dev/examples.md",
+    "name": "plugin-examples",
+    "summary": "Find an example plugin with a similar task.",
+    "description": "Compare existing plugins to find a useful pattern for handling records, documents, workflows or services.",
+    "when_to_use": "You want a working example before choosing how to structure a plugin.",
+    "applies_to": "assistant"
+  },
+  {
+    "source": "skills/molis-design-ui/SKILL.md",
+    "name": "interface-design",
+    "summary": "Design and review Molis Work interfaces and interactions.",
+    "description": "Trace the person's task, choose a layout and controls, and check navigation, feedback and recovery at different widths.",
+    "when_to_use": "You are planning a screen, prototyping an interaction or reviewing an interface that is difficult to use.",
+    "when_not_to_use": "The change only affects backend code or service connections.",
+    "applies_to": "assistant"
+  }
+]

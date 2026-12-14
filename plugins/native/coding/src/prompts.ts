@@ -1,4 +1,5 @@
 import { autoCatalog } from "./material-labels.js";
+import { CODING_PLUGIN_ID } from "./contract.js";
 import type { PromptDeclaration } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 
 /** Everything Coding tells a model, as its Manifest declares it. Each body is `prompts/<prompt_id>.md`. */
@@ -16,9 +17,6 @@ export const codingPrompts: readonly PromptDeclaration[] = [
     title: { key: "coding.agent-prompt.coding-reviewer.title" } },
   { prompt_id: "coding-builder", kind: "agent", class: "editable", reply_language: "follow",
     title: { key: "coding.agent-prompt.coding-builder.title" } },
-  // Only for a role that holds the background command tools; the builder prompt is shared with a child that does not.
-  { prompt_id: "coding-background", kind: "agent", class: "editable", reply_language: "follow",
-    title: { key: "coding.agent-prompt.coding-background.title" } },
   { prompt_id: "coding-coordinator", kind: "agent", class: "editable", reply_language: "follow",
     title: { key: "coding.agent-prompt.coding-coordinator.title" } },
   { prompt_id: "coding-writers", kind: "agent", class: "editable", reply_language: "follow",
@@ -29,7 +27,8 @@ export const codingPrompts: readonly PromptDeclaration[] = [
     title: { key: "coding.agent-prompt.coding-ending-review.title" }, purpose: { key: "coding.agent-prompt.coding-ending-review.purpose" } },
   { prompt_id: "coding.commit-draft", kind: "instruction", class: "editable", reply_language: "follow",
     title: { key: "coding.agent-prompt.coding-commit-draft.title" }, purpose: { key: "coding.agent-prompt.coding-commit-draft.purpose" },
-    used_by: [{ key: "coding.agent-prompt.coding-commit-draft.used-by-1" }] },
+    used_by: [{ key: "coding.agent-prompt.coding-commit-draft.used-by-1" }],
+    skills: [{ source: { kind: "plugin", plugin_id: CODING_PLUGIN_ID }, skill_id: "commit-messages" }] },
   // Follows the language of the conversation it summarizes.
   { prompt_id: "coding.history-summary", kind: "instruction", class: "editable", reply_language: "none",
     title: { key: "coding.agent-prompt.coding-history-summary.title" }, purpose: { key: "coding.agent-prompt.coding-history-summary.purpose" },

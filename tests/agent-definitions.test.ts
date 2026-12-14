@@ -43,13 +43,13 @@ import { shippedQuestions } from "./fixtures/contextual-prompts.js";
 import { fragmentCandidates } from "@molis-ai/molis-work-kernel/contextual";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { codingManifest, createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
-import { SHELF_RECIPES, SHELF_SHORTCUT_RECIPE } from "@molis-ai/molis-work-module-shelf";
+import { SHELF_BUTTONS } from "@molis-ai/molis-work-module-shelf";
 import { createShelfPart, SHELF_PLUGIN_ID, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 import { AgentDefinitions, agentDeclarationsFor, agentDefinitionsFor, agentRegistration, openedAgentDefinitions } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
 import { builtinAgents, builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { handleContextualHttp, judgmentWording, judgmentWordingRevision } from "../apps/local-host/dist/contextual/contextual-http.js";
-import { bindPrologueInference, hostJudgmentRuleEditPermission, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_PROMPTS } from "../apps/local-host/dist/assistant/assistant-agent.js";
+import { HOST_METHOD_OWNERS, bindPrologueInference, hostJudgmentRuleEditPermission, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_AGENT, ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_PROMPTS } from "../apps/local-host/dist/assistant/assistant-agent.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { rolePromptDelivery, rolePromptReader } from "../horizontal/agent-host/dist/adapters/prologue-role-materials.js";
@@ -440,16 +440,13 @@ test("the ending review runs with the person's version of its instructions, and 
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-test("PMAT-25 PMAT-30 the Assistant's and Coding's base say once when to look in project knowledge, how to search step by step down to the original, and that a card is not the text", () => {
-  const assistant = ASSISTANT_PROMPTS.find(prompt => prompt.prompt_id === "assistant-base")!.body;
-  const coding = codingPrompts.find(prompt => prompt.prompt_id === "coding-base")!.body;
-  for (const [name, body] of Object.entries({ assistant, coding })) {
-    // Every step from the directory down to the source: list, find cards by words, look line by line, inspect the outline, read.
-    for (const step of [/project materials directory/, /\blist\b/, /cards/, /line by line|line search/, /sections?/]) assert.match(body, step, `${name}: ${step}`);
-    assert.match(body, /before (?:answering, quoting or writing|drawing a conclusion)/u, `${name}: a card points the way, the original is what is quoted`);
-    assert.match(body, /by section or (?:matched )?line/u, `${name}: a line found leads to where reading starts`);
-  }
-  for (const id of ["assistant-work", "assistant-delegated"]) assert.doesNotMatch(ASSISTANT_PROMPTS.find(prompt => prompt.prompt_id === id)!.body, /project materials/iu, "said once, in the base");
+test("PMAT-25 PMAT-30 how to search project knowledge is one method, project-materials, that the Assistant's and Coding's working roles carry; their base keeps only the rule to read the original", () => {
+  const carries = (role: { skills?: readonly { source: { plugin_id: string }; skill_id: string }[] }) =>
+    role.skills?.some(ref => ref.source.plugin_id === ASSISTANT_PLUGIN_ID && ref.skill_id === "project-materials") ?? false;
+  assert.deepEqual(ASSISTANT_AGENT.roles.filter(role => !carries(role)).map(role => role.role_id), ["thread-reply"], "every Assistant role that works with materials carries it");
+  assert.deepEqual(codingManifest.agent!.roles.filter(role => !carries(role)).map(role => role.role_id), [], "every Coding role carries it");
+  assert.ok(HOST_METHOD_OWNERS.some(owner => owner.methods.some(method => method.skill_id === "project-materials")), "the platform registers it");
+  for (const id of ["assistant-work", "assistant-delegated"]) assert.doesNotMatch(ASSISTANT_PROMPTS.find(prompt => prompt.prompt_id === id)!.body, /project materials/iu, "not repeated in a role prompt");
 });
 
 
@@ -479,7 +476,9 @@ test("SKC-05: Skill settings isolate scopes, apply latest writes immediately, ad
     const afterReinstall = store.setting("project-a", "install", "review")!.revision;
     assert.ok(afterReinstall > manualSetting.revision, "SKC-05: uninstall and reinstall never reuse the old revision");
     store.set("project-a", "install", "review", "off", "person");
-    assert.equal(store.setting("project-a", "install", "review"), undefined);
+    assert.equal(store.setting("project-a", "install", "review")?.state, "off", "the person's off is kept, never folded into the default");
+    store.set("project-a", "install", "review", "inherit", "person");
+    assert.equal(store.setting("project-a", "install", "review"), undefined, "only inherit removes the setting");
     store.set("project-a", "install", "review", "manual", "person");
     const afterReenable = store.setting("project-a", "install", "review")!.revision;
     assert.ok(afterReenable > afterReinstall, "SKC-05: off and on never reuse the old revision");
@@ -570,7 +569,8 @@ test("CPK-13: the Shelf shows each recipe's usage place in the reader's language
   const home = await serveHomeRuntime(t);
   const definitions = homeAgentDefinitions(resolveConfiguredHome(home.home));
   definitions.register(registration);
-  const recipes = [...SHELF_RECIPES.filter(recipe => recipe.requires_agent), SHELF_SHORTCUT_RECIPE];
+  const recipes = [...SHELF_BUTTONS.filter(button => button.requires_agent),
+    { label: { key: "shelf.recipe.shortcut.title" }, instructions: [{ prompt_id: "shelf.shortcut" }] }];
   for (const lang of ["zh", "en", "ja"]) {
     const pack: ReturnType<NonNullable<typeof reader>["pack"]> = reader.pack(lang);
     assert.ok(pack);
@@ -581,12 +581,10 @@ test("CPK-13: the Shelf shows each recipe's usage place in the reader's language
     const { prompts } = await response.json() as { prompts: PromptView[] };
     const displayed = new Map(prompts.map(prompt => [prompt.key, prompt.used_by]));
     for (const recipe of recipes) {
-      const slug = recipe.recipe.replaceAll("_", "-");
-      const label = pack.messages[`shelf.recipe.${slug}.title`];
+      const label = pack.messages[recipe.label.key];
       assert.ok(typeof label === "string");
       const expected: string[] = [template.replace("{recipe}", label)];
-      const ids = recipe.recipe === "shortcut" ? ["shelf.shortcut"] : recipe.choices.map(choice => `shelf.${slug}.${choice.id}`);
-      for (const id of ids) {
+      for (const { prompt_id: id } of recipe.instructions) {
         const key = `${SHELF_PLUGIN_ID}/${id}`;
         assert.deepEqual(definitions.prompts.view(key, lang).used_by, expected, key);
         assert.deepEqual(displayed.get(key), expected, key);
@@ -594,9 +592,12 @@ test("CPK-13: the Shelf shows each recipe's usage place in the reader's language
     }
   }
   // Remembered declarations do not carry a live reader. The default-language words they took along are still shown.
+  const defaults = recipes.flatMap(recipe => recipe.instructions.map(({ prompt_id }) => {
+    const key = `${SHELF_PLUGIN_ID}/${prompt_id}`;
+    return { key, places: definitions.prompts.view(key, "zh").used_by };
+  }));
   definitions.register(structuredClone(registration));
-  assert.deepEqual(definitions.prompts.view(`${SHELF_PLUGIN_ID}/shelf.summarize.short`, "en").used_by, ["置物架 · 总结文件"]);
-  assert.deepEqual(definitions.prompts.view(`${SHELF_PLUGIN_ID}/shelf.shortcut`, "ja").used_by, [`置物架 · ${SHELF_SHORTCUT_RECIPE.label}`]);
+  for (const { key, places } of defaults) assert.deepEqual(definitions.prompts.view(key, "ja").used_by, places);
 });
 
 test("Declared TypeSafe rules use the registered owner in all three locales. Personal rules keep their text and have no platform charge", { timeout: 120_000 }, async t => {

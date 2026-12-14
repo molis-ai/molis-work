@@ -18,6 +18,9 @@ const action = ({ capability_id }: { capability_id: string }) => ({ capability_i
 const toolOf = (request: CodingProviderRequest, { capability_id }: { capability_id: string }) =>
   request.tools?.find(tool => tool.description.includes(`[${SKILLS_PROVIDER_ID} / ${capability_id}]`));
 
+/** Whether the round lists automatic Skills; a Skill read tool alone does not say so, since a role's own Skills bring it too (127-3). */
+const autoListed = (request: CodingProviderRequest) => request.messages.some(message => JSON.stringify(message.content).includes("coding-auto-skills"));
+
 /** Only the first model request tells the provider which file to request. Its tool input never comes from the test's catalog. */
 function attachedFile(request: CodingProviderRequest, automatic: boolean) {
   const texts = request.messages.flatMap(message => typeof message.content === "string" ? [message.content] :
@@ -45,7 +48,7 @@ test("Coding reads a declared attachment for automatic and selected methods, the
   let attachment: { ref: SkillSelection; path: string };
   const results: string[] = [];
   const f = await codingProductHost(t, request => {
-    const read = toolOf(request, skillCatalogActions.readBodies);
+    const read = autoListed(request) ? toolOf(request, skillCatalogActions.readBodies) : undefined;
     const file = toolOf(request, skillCatalogActions.readResource);
     if (!file) return cogniaModelResponse("No resource tool.");
     const parts = request.messages.at(-1)?.content;
@@ -108,7 +111,7 @@ test("Coding reads a declared attachment for automatic and selected methods, the
   for (const selected of [false, true]) {
     const { url, completed, turns } = await run(selected ? [ref] : [], true);
     assert.ok(toolOf(turns[0]!, skillCatalogActions.readResource));
-    assert.equal(Boolean(toolOf(turns[0]!, skillCatalogActions.readBodies)), !selected);
+    assert.equal(autoListed(turns[0]!), !selected);
     assert.equal(results.length, selected ? 2 : 1);
     assert.equal(results.at(-1), source, "the whole matching file, including its last line, reached the model");
     assert.equal(completed.turns.filter(turn => turn.kind === "assistant").at(-1)?.text, tail);
@@ -147,6 +150,6 @@ test("Coding reads a declared attachment for automatic and selected methods, the
   await client.invoke(person, action(skillCatalogActions.setState), { scope: "project", install_id: ref.install_id, skill_id: ref.skill_id, state: "manual" });
   const unselected = await run([], true);
   assert.ok(!toolOf(unselected.turns[0]!, skillCatalogActions.readResource));
-  assert.ok(!toolOf(unselected.turns[0]!, skillCatalogActions.readBodies));
+  assert.ok(!autoListed(unselected.turns[0]!), "a manual Skill nobody chose is not listed (the read tool left is for the role's own Skills)");
   assert.equal(results.length, 2);
 });

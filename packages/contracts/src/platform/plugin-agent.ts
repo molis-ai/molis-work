@@ -1,4 +1,5 @@
 import type { JsonSchema } from "./json.js";
+import type { SkillRef } from "../services/agent-definitions.js";
 
 /**
  * How far a role may act. Omitting it means read-only. A role can never widen
@@ -44,6 +45,11 @@ export interface AgentRoleDeclaration {
    * not be handed the prompt that tells a writer it may edit files.
    */
   prompts?: string[];
+  /**
+   * Skills from the shared catalog this role works with. Every round of the role lists them and reads one when its task needs it, whatever
+   * the Skill's `applies_to` or default state; one the person turned off stays off. The Plugin's own `agent.skills` are chosen per round instead.
+   */
+  skills?: SkillRef[];
   /** Host tool names this role may call. Implementation and effect class stay with the Host. */
   host_tools?: string[];
   /** Object schema for this role's submit-result tool. Its arguments belong to the calling round. */

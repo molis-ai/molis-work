@@ -4,6 +4,7 @@ import type { CharacterDefaultSelection, CharacterRoleAvailability, CharacterRol
 import type { AssistantCharacter } from "@molis-ai/molis-work-contracts/services/assistant";
 import { listArg, escapeHtml as esc, renderAlert, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { characterActionClient } from "./action-client.js";
+import { characterSkillClient } from "./skill-client.js";
 import { messageOf, pageRequest, partsOf, type CharacterRequest } from "./common.js";
 import { RoleDrawer, type DrawerTarget } from "./drawer.js";
 
@@ -214,8 +215,9 @@ class TaskRolePicker {
     status.className = "roles-hint"; status.setAttribute("role", "status");
     q("drawer-foot").before(status);
     const actions = characterActionClient({ q: find, request, changed: () => drawer.changed() });
+    const skills = characterSkillClient({ q: find, changed: () => drawer.changed() });
     const drawer = new RoleDrawer({
-      q, scope: projectId ? "project" : "personal", request, actions, catalog: () => this.catalog, storage: "molis.characters.drafts:" + roleRoute(projectId),
+      q, scope: projectId ? "project" : "personal", request, actions, skills, catalog: () => this.catalog, storage: "molis.characters.drafts:" + roleRoute(projectId),
       reload: async () => { this.catalog = await this.request("GET", "/roles"); this.emit(); },
       landed: key => { this.taskValue = key.replace(/^original:/u, "personal:").replace(/^member:/u, "project:"); },
       note: message => { status.textContent = message; }, imported: () => {},
@@ -223,6 +225,7 @@ class TaskRolePicker {
     shell.addEventListener("close", () => { holder.remove(); this.render(); this.select()?.focus(); }, { once: true });
     document.body.append(holder);
     void actions.refresh();
+    void skills.refresh();
     await drawer.open(target, opener);
   }
 }

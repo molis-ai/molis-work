@@ -14,7 +14,7 @@ import type { PromptDefinition } from "@molis-ai/molis-work-contracts/platform/m
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import { AgentDefinitions } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
 import { projectRuntimeDeclarations } from "../apps/local-host/dist/plugin-registry.js";
-import { homeAgentDefinitions, pluginAgentRegistration } from "@molis-ai/molis-work-app-local-host";
+import { HOST_METHOD_OWNERS, homeAgentDefinitions, pluginAgentRegistration } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestHome, createPackageProject } from "./fixtures/test-home.js";
 import { packageAuthor } from "./fixtures/code-package.js";
@@ -181,8 +181,10 @@ test("RAC-194 a Plugin's prompts reach the register through its own Manifest, ea
         assert.ok(!ids.includes(prompt_id), "a scene already declares its own instruction");
         assert.equal(definitions.prompts.inForce(owner, prompt_id).body, rule.instructions);
       }
-      const methods = [...(manifest.agent?.skills ?? []), ...(manifest.methods ?? [])];
-      const bodies = [...(definition.agent_skills ?? []), ...(definition.methods ?? [])];
+      // A platform module's methods are registered by their owner (`HOST_METHOD_OWNERS`), not declared in a Manifest (127-3).
+      const hosted = HOST_METHOD_OWNERS.find(item => item.owner_id === owner)?.methods ?? [];
+      const methods = [...(manifest.agent?.skills ?? []), ...(manifest.methods ?? []), ...hosted];
+      const bodies = [...(definition.agent_skills ?? []), ...(definition.methods ?? []), ...hosted];
       assert.deepEqual(bodies.map(row => row.skill_id).sort(), methods.map(row => row.skill_id).sort(), `${owner}: method catalog`);
       const methodPath = join(directory, "methods");
       const filesOnDisk = existsSync(methodPath) ? readdirSync(methodPath, { recursive: true, encoding: "utf8" }).filter(name => name.endsWith(".md")).sort() : [];

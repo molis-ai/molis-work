@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { parseSkillRefs } from "@molis-ai/molis-work-contracts/services/skills";
 import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import type { BlueprintPartOrigin } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -13,7 +14,7 @@ import type { OwnPromptTextStore } from "@molis-ai/molis-work-contracts/services
 import { memberText } from "./repository.js";
 
 /** What a section holds: the way of working, or what it may use. The title always comes from the original. */
-type SectionValue = { work_style: { instructions: string }; capabilities: Pick<CharacterRoleContent, "host_tools" | "action_tools"> };
+type SectionValue = { work_style: { instructions: string }; capabilities: Pick<CharacterRoleContent, "host_tools" | "action_tools" | "skills"> };
 /**
  * A section the member changed, with what the original said at that time (`acknowledged`), to tell when it has moved on since. The member's own way of
  * working is a prompt of the person's: its text is kept by the prompt package (`memberText`), and the original's is only compared, so by hash.
@@ -30,15 +31,18 @@ interface MemberRow { member_id: string; project_id: string; character_id: strin
 
 export const sectionOf = <S extends CharacterRoleSection>(content: CharacterRoleContent, section: S): SectionValue[S] => (section === "work_style"
   ? { instructions: content.instructions }
-  : { host_tools: content.host_tools, ...(content.action_tools === undefined ? {} : { action_tools: content.action_tools }) }) as SectionValue[S];
+  : { host_tools: content.host_tools, ...(content.action_tools === undefined ? {} : { action_tools: content.action_tools }),
+    ...(content.skills?.length ? { skills: content.skills } : {}) }) as SectionValue[S];
 const withSection = (content: CharacterRoleContent, section: CharacterRoleSection, value: SectionValue[CharacterRoleSection]): CharacterRoleContent => {
   if (section === "work_style") return { ...content, instructions: (value as SectionValue["work_style"]).instructions };
-  const { action_tools: _dropped, ...rest } = content, caps = value as SectionValue["capabilities"];
-  return { ...rest, host_tools: caps.host_tools, ...(caps.action_tools === undefined ? {} : { action_tools: caps.action_tools }) };
+  const { action_tools: _dropped, skills: _skills, ...rest } = content, caps = value as SectionValue["capabilities"];
+  return { ...rest, host_tools: caps.host_tools, ...(caps.action_tools === undefined ? {} : { action_tools: caps.action_tools }),
+    ...(caps.skills?.length ? { skills: caps.skills } : {}) };
 };
-export const roleContentOf = (draft: Pick<CharacterRecord, "title" | "instructions" | "host_tools" | "action_tools" | "import_snapshot">): CharacterRoleContent => ({
+export const roleContentOf = (draft: Pick<CharacterRecord, "title" | "instructions" | "host_tools" | "action_tools" | "skills" | "import_snapshot">): CharacterRoleContent => ({
   title: draft.title, instructions: draft.instructions, host_tools: draft.host_tools,
-  ...(draft.action_tools === undefined ? {} : { action_tools: draft.action_tools }), ...(draft.import_snapshot ? { import_snapshot: draft.import_snapshot } : {}) });
+  ...(draft.action_tools === undefined ? {} : { action_tools: draft.action_tools }), ...(draft.skills?.length ? { skills: draft.skills } : {}),
+  ...(draft.import_snapshot ? { import_snapshot: draft.import_snapshot } : {}) });
 
 /** What a member records of the original when it changes a section: the tools as they were, the instructions by their hash. */
 const acknowledgedOf = (content: CharacterRoleContent, section: CharacterRoleSection): unknown =>
@@ -300,8 +304,9 @@ export class CharacterRoles {
     if ("template" in input) {
       const { template } = input;
       if (!("literal" in template.title)) throw characterErrors.invalid("角色标题须先按调用方的语言取出文字");
+      const skills = template.skills ?? [];
       const draft = createOriginal({ title: template.title.literal.trim(), instructions: template.instructions, host_tools: template.host_tools ?? null,
-        ...(template.action_tools === undefined ? {} : { action_tools: template.action_tools }) });
+        ...(template.action_tools === undefined ? {} : { action_tools: template.action_tools }), ...(skills.length ? { skills } : {}) });
       this.recordOrigin(draft.character_id, input.origin);
       role = input.layer === "personal" ? this.personalRole(draft.character_id)! : this.addMember(project!, draft.character_id, input.origin);
     } else {
@@ -366,7 +371,10 @@ export function normalizeMemberSections(values: Partial<SectionValue>): Partial<
         action_tools = values.capabilities.action_tools === null ? null : parseExactActionReferences(values.capabilities.action_tools);
       }
     } catch (error) { throw characterErrors.invalid((error as Error).message); }
-    result.capabilities = { host_tools, ...(action_tools === undefined ? {} : { action_tools }) };
+    let skills: CharacterRoleContent["skills"];
+    try { if (values.capabilities.skills !== undefined) skills = parseSkillRefs(values.capabilities.skills); }
+    catch (error) { throw characterErrors.invalid((error as Error).message); }
+    result.capabilities = { host_tools, ...(action_tools === undefined ? {} : { action_tools }), ...(skills?.length ? { skills } : {}) };
   }
   return result;
 }

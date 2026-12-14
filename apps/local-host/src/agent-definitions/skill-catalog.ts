@@ -14,6 +14,7 @@ import { SKILL_EXCERPT_CHARS, SKILL_SETTINGS_LOCKED_REASONS, skillErrors, type S
 import type { AgentDefinitions } from "./agent-definitions.js";
 import { skillUseKey, USES_KEPT, type SkillSetting } from "./skill-settings.js";
 import { skillSettingReceipt } from "./skill-setting-receipt.js";
+import { hostMethodInstallId } from "./host-methods.js";
 import type { KitReport } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { readWorkbenchText } from "../ui-error-words.js";
 import { DEFAULT_WEB_LOCALE } from "../web-locale.js";
@@ -57,8 +58,12 @@ const scopeOf = (caller: ActionCallContext) => caller.project_id || "home";
  */
 const applicable = (skill: CatalogSkill, caller: ActionCallContext) => {
   const consumer = caller.skill_round?.consumer;
-  return (caller.audience === "user" && !consumer) || skill.declaration.applies_to === "both" || skill.declaration.applies_to === (consumer ?? "agent");
+  return (caller.audience === "user" && !consumer) || skill.declaration.applies_to === "both" || skill.declaration.applies_to === (consumer ?? "agent")
+    || assembled(skill, caller);
 };
+/** The round's role works with this Skill (`skill_round.assembled`): any installation of the same plugin's Skill of that id. */
+const assembled = (skill: CatalogSkill, caller: ActionCallContext) => caller.skill_round?.assembled?.some(ref =>
+  ref.skill_id === skill.ref.skill_id && ref.source.plugin_id === skill.ref.source.plugin_id) ?? false;
 
 /**
  * Whether a catalog list may show one Skill (SKP-03, SKP-10). The person's view and a round's view keep the rules above; a plugin that is
@@ -177,12 +182,17 @@ export class SkillCatalog {
     settings: ReadonlyMap<string, SkillSetting>, scenes: ReadonlyMap<string, ActiveSkillScene>) {
     const scope = scopeOf(caller);
     const latest = this.ports.definitions.skills.latestUses(scope), counted = this.ports.definitions.skills.usesByCaller(scope);
-    const rows = skills.filter(skill => listable(skill, caller, input.applies_to)).map(skill => entry(skill, settings.get(skillUseKey(skill.ref)), scope, input.view === "model" || caller.audience === "agent"))
+    // A Skill the round's role works with is listed for the round whatever its default state or the states asked for, unless the person
+    // turned it off; the same rule lets the round read it (`refusal`).
+    const rows = skills.filter(skill => listable(skill, caller, input.applies_to)).map(skill => {
+      const setting = settings.get(skillUseKey(skill.ref)), row = entry(skill, setting, scope, input.view === "model" || caller.audience === "agent");
+      return assembled(skill, caller) && setting?.state !== "off" ? { ...row, assembled: true as const } : row;
+    })
       .map(row => {
         const used = latest.get(settingKey(row.ref.install_id, row.ref.skill_id)), uses = counted.get(skillUseKey(row.ref));
         return { ...row, ...used ? { last_used: { at: used.at, caller: used.caller, ...(used.run_ref ? { run_ref: used.run_ref } : {}) } } : {}, ...uses ? { recent_uses: uses } : {} };
       })
-      .filter(row => (caller.audience === "user" || row.state !== "off") && (!input.states || input.states.includes(row.state)));
+      .filter(row => row.assembled || ((caller.audience === "user" || row.state !== "off") && (!input.states || input.states.includes(row.state))));
     const listed = this.ports.decorate ? this.ports.decorate(caller, skills, rows) : rows;
     return catalogView(caller) ? { skills: listed, scenes: skillSceneChoicesOf(scenes) } : { skills: listed };
   }
@@ -192,9 +202,12 @@ export class SkillCatalog {
     try { skill.assertCurrent(); } catch { return "not_current"; }
     if (!skill.availability.available && !(skill.availability.reason === "native_only" && caller.skill_round?.engine === "local")) return skill.availability.reason;
     if (!applicable(skill, caller)) return "not_applicable";
+    const named = caller.skill_round?.named.some(item => isDeepStrictEqual(item, ref)) ?? false;
+    // The role's own Skill: only the person turning it off, or asking for this round without automatic Skills, closes it.
+    if (!named && assembled(skill, caller)) return setting?.state === "off" ? "off" : caller.skill_round?.auto === false ? "not_named" : undefined;
     const state = setting?.state ?? skill.default_state ?? "off";
     if (state === "off") return "off";
-    if (caller.skill_round?.named.some(named => isDeepStrictEqual(named, ref))) return undefined;
+    if (named) return undefined;
     // Not named: a `manual` Skill stays closed, and so does every `auto` one in a round the person asked to run without them.
     if (state === "manual" || caller.skill_round?.auto === false) return "not_named";
     return undefined;
@@ -300,8 +313,11 @@ export class SkillCatalog {
           ? { available: true as const } : { available: false as const, reason: skill.availability.reason, ...(skill.availability.detail ? { detail: skill.availability.detail } : {}) },
         usage: used ? { kind: "recent" as const, count: used.count, last_at: used.last_at, kept: { rows_per_key: USES_KEPT } } : { kind: "none" as const },
         export: exportable.has(skill.ref.install_id) ? "package" as const : "reference" as const, skill,
-        source: { kind: "plugin" as const, plugin_id: skill.pack.plugin_id, title: skill.pack.title, install_id: skill.ref.install_id,
-          publisher_label: skill.pack.publisher_label }, pack: `plugin:${skill.ref.install_id}` };
+        // A platform module's own methods are Molis Work's, in its built-in pack; every other Skill is its package's.
+        ...(skill.ref.install_id === hostMethodInstallId(skill.pack.plugin_id)
+          ? { source: { kind: "system" as const, module: skill.pack.plugin_id, title: skill.pack.title }, pack: "system:builtin" as const }
+          : { source: { kind: "plugin" as const, plugin_id: skill.pack.plugin_id, title: skill.pack.title, install_id: skill.ref.install_id,
+            publisher_label: skill.pack.publisher_label }, pack: `plugin:${skill.ref.install_id}` }) };
     }), scenes: active };
   }
 
@@ -346,16 +362,14 @@ export class SkillCatalog {
     if (!availability.available && SKILL_SETTINGS_LOCKED_REASONS.some(reason => reason === availability.reason))
       throw skillErrors.settings_locked("请先恢复技能所在的插件", { reason: availability.reason });
     const store = this.ports.definitions.skills, scope = scopeOf(scoped);
-    // Turning off a shared Skill in one partition must mask its current and future personal setting.
-    const keepOff = skill.default_state !== undefined || scope !== "home";
     const record = skillSettingReceipt(caller, input);
     const previous = record ? store.setting(scope, input.install_id, input.skill_id) : undefined;
-    store.set(scope, input.install_id, input.skill_id, input.state, caller.actor_id, keepOff);
+    store.set(scope, input.install_id, input.skill_id, input.state, caller.actor_id);
     const result = entry(skill, store.effectiveSettings(scope).get(skillUseKey(skill.ref)), scope);
     try { record?.(result, previous?.state); }
     catch (error) {
       // The local write cannot yield between committing its revision, recording it and restoring it on a receipt failure.
-      store.set(scope, input.install_id, input.skill_id, previous?.state ?? "inherit", caller.actor_id, keepOff);
+      store.set(scope, input.install_id, input.skill_id, previous?.state ?? "inherit", caller.actor_id);
       throw error;
     }
     return result;

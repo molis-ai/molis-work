@@ -27,5 +27,6 @@ export { createShelfPart, shelfStorePorts } from "./part.js";
 export { shelfAiPorts } from "./ai.js";
 export { initializeShelfFiles } from "../index.js";
 
-export { shelfPromptId, shelfPrompts } from "./prompts.js";
+export { shelfPrompts } from "./prompts.js";
 export { shelfSurface } from "./surface.js";
+export { shelfMethods } from "./methods.js";

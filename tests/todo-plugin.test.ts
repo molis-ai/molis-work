@@ -125,7 +125,7 @@ test("RAC-130 the actual English Skill catalog translates Todo names and usage g
   const here = await f.project("Skills", [builtinPluginUuid("todo")]);
   const answer = await f.host.actionClient(here.reference).invoke({ ...person(SKILLS_PERMISSIONS, here.project_id), locale: "en" }, skillCatalogActions.list, {}) as { skills: SkillCatalogEntry[] };
   const rows = answer.skills.filter(skill => skill.pack.plugin_id === todoManifest.plugin_uuid);
-  assert.deepEqual(rows.map(skill => [skill.ref.skill_id, skill.name]), [["todo-organize", "Organize todos"], ["todo-advance", "Advance a todo"]]);
+  assert.deepEqual(rows.map(skill => [skill.ref.skill_id, skill.name]), [["todo-organize", "Organize todos"], ["todo-advance", "Advance a todo"], ["todo-find-work", "Find the work in materials"]]);
   assert.equal(rows[0]!.description, "Use when the user wants tasks extracted from mail, files, meeting notes, web pages, or current content, checks for missed tasks, or asks how an email affects plans. Present candidates for confirmation first.");
   assert.equal(rows[1]!.description, "Use when the user asks to move a specific todo forward. Clarify the next step and blockers, draft useful outputs, and propose status changes without applying them unasked.");
   for (const row of rows) {
@@ -181,6 +181,7 @@ test("待办整理师 and both organizing methods are registered with the Host w
   assert.deepEqual(todo[0]!.methods!.map(method => [method.skill_id, method.tools]), [
     ["todo-organize", ["find-capabilities", "read-capability", "change-capability", "ask-user"]],
     ["todo-advance", ["find-capabilities", "read-capability", "change-capability", "ask-user"]],
+    ["todo-find-work", []],
   ]);
   for (const method of todo[0]!.methods!) {
     const shipped = readFileSync(new URL(`../plugins/native/todo/methods/${method.skill_id}.md`, import.meta.url), "utf8");

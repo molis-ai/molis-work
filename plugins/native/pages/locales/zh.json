@@ -560,6 +560,10 @@
     "pages.permission.model-invoke.reason": "在你明确触发 AI 写作或整理材料时调用已配置的文字模型",
     "pages.permission.pages-read.reason": "读取当前项目的文档与文件夹",
     "pages.permission.pages-write.reason": "在当前项目中新建、编辑、整理或删除文档与文件夹",
-    "pages.permission.storage-private.reason": "在这台电脑上保存当前项目的文档、文件夹与编辑记录"
+    "pages.permission.storage-private.reason": "在这台电脑上保存当前项目的文档、文件夹与编辑记录",
+    "pages.skill.pages-writing.name": "文档里的写作命令",
+    "pages.skill.pages-writing.description": "说明改写、翻译、总结、对比、合并、校对、扩写、读者视角、写作指导和反驳等命令各自怎么做。",
+    "pages.skill.pages-writing.when-to-use": "要改写、翻译、总结、对比、合并、校对、扩写或评点文档中的一段文字时。",
+    "pages.skill.pages-writing.when-not-to-use": "根据材料起草整篇新文档；整理会议记录（用「整理会议记录」）。"
   }
 }

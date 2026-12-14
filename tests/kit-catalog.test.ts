@@ -168,7 +168,7 @@ test("an English reader sees where each prompt is used and each platform source'
   assert.ok(prompts.some(row => row.where.includes("Coding commit message")), "a plugin's place, in its own words");
   assert.ok(prompts.some(row => row.source.kind === "system" && row.source.title === "Project onboarding" && row.where.includes("Project onboarding")),
     "a platform source's name and place");
-  assert.ok(prompts.some(row => row.ref.owner_id === "system.shelf" && row.ref.prompt_id === "shelf.summarize.short" && row.where.includes("Shelf · Summarize")),
+  assert.ok(prompts.some(row => row.ref.owner_id === "system.shelf" && row.ref.prompt_id === "shelf.summarize" && row.where.includes("Shelf · Summarize")),
     "Shelf recipe prompt place translates key and recipe arg in English");
   assert.ok(prompts.some(row => row.ref.owner_id === "system.shelf" && row.ref.prompt_id === "shelf.shortcut" && row.where.includes("Shelf · Quick actions")),
     "Shelf shortcut prompt place translates in English");
@@ -178,7 +178,7 @@ test("an English reader sees where each prompt is used and each platform source'
 
   const jaKit = await h.kit({ ...h.person, locale: "ja" });
   const jaPrompts = jaKit.entries.filter(row => row.kind === "prompt");
-  assert.ok(jaPrompts.some(row => row.ref.owner_id === "system.shelf" && row.ref.prompt_id === "shelf.summarize.short" && row.where.includes("Shelf · ファイルを要約")),
+  assert.ok(jaPrompts.some(row => row.ref.owner_id === "system.shelf" && row.ref.prompt_id === "shelf.summarize" && row.where.includes("Shelf · ファイルを要約")),
     "Shelf recipe prompt place translates key and recipe arg in Japanese");
   assert.ok(jaPrompts.some(row => row.ref.owner_id === "system.shelf" && row.ref.prompt_id === "shelf.shortcut" && row.where.includes("Shelf · クイックアクション")),
     "Shelf shortcut prompt place translates in Japanese");
@@ -221,8 +221,8 @@ test("CPK-03: the global kit shows the personal partition's enabled packs and na
   const homeActions = h.f.host.homeActionClient();
   const { skills } = await homeActions.invoke(home, skillCatalogActions.list, {}) as { skills: SkillCatalogEntry[] };
   const todoSkills = skills.filter(skill => skill.pack.plugin_id === TODO);
-  assert.deepEqual(todoSkills.map(skill => skill.ref.skill_id).sort(), ["todo-advance", "todo-organize"]);
-  assert.ok(todoSkills.every(skill => skill.availability.available), "the personal catalog lists both enabled methods");
+  assert.deepEqual(todoSkills.map(skill => skill.ref.skill_id).sort(), ["todo-advance", "todo-find-work", "todo-organize"]);
+  assert.ok(todoSkills.every(skill => skill.availability.available), "the personal catalog lists every enabled method");
   assert.deepEqual(new Set(entriesOf(withTodo, todoPack.skills).map(row => row.kind === "skill" && row.skill)), new Set(todoSkills));
   const refs = todoSkills.map(skill => skill.ref);
   const { results } = await homeActions.invoke(home, skillCatalogActions.readBodies, { refs }) as { results: SkillBodyReadResult[] };

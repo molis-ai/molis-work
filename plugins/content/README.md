@@ -6,6 +6,9 @@
 | --- | --- |
 | `design-accessibility/` | 设计与无障碍（BL-165）：`accessibility-review`、`design-critique`、`design-handoff`、`design-system`、`ux-copy` 五个 Skill |
 | `planning-methods/` | 规划与拆解（第 41 批）：按工作类型、领域、行业、附加约束分的 37 个拆解方法，给个人助理用。**随系统自带**（见下） |
+| `plugin-development/` | 插件开发，涵盖开发选路、Manifest、SDK、外部服务、插件视图、文字与外观、示例和界面设计。8 个 Skill 随系统自带，默认手动使用。 |
+
+`plugin-development/` 的正文只在仓库根目录的 `skills/` 维护。构建时，`scripts/build-bundled-drafts.mjs` 按包内的 `skill-sources.json` 读取原文，在临时目录用声明的文件头替换原文件头，再交给 `packSystemPack` 打包。
 
 两种提供方式（`pack-content.json` 决定，`pnpm build` 里的 `scripts/build-bundled-drafts.mjs` 照它打包）：
 

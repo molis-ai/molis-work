@@ -1,11 +1,12 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk";
-import { SHELF_RECIPES } from "../../../recipes.js";
-import { shelfRecipeText } from "../../recipe-text.js";
+import { SHELF_BUTTONS } from "../../../buttons.js";
 import { refreshSettings } from "./save.js";
 import type { SettingsPage } from "./types.js";
 
 const uiText = globalThis.t;
 const shortcutIdFromSlot = (slot: string): string | null => slot.startsWith("shortcut:") ? slot.slice("shortcut:".length) : null;
+/** A built-in button's title, from the full key its table entry names. */
+const label = (ref: { readonly key: string }) => uiText.text(ref.key);
 
 function buildActionList(page: SettingsPage, list: HTMLElement): void {
   const settings = page.settings;
@@ -14,8 +15,8 @@ function buildActionList(page: SettingsPage, list: HTMLElement): void {
   for (const slot of settings.action_order) {
     const shortcutId = shortcutIdFromSlot(slot);
     const action = shortcutId ? settings.shortcuts.find((entry) => entry.id === shortcutId) : undefined;
-    const recipe = SHELF_RECIPES.find((entry) => entry.recipe === slot);
-    const title = action?.name ?? (recipe && shelfRecipeText(uiText.text, recipe.recipe, "title", recipe.label));
+    const builtIn = shortcutId ? undefined : SHELF_BUTTONS.find(entry => entry.recipe === slot);
+    const title = shortcutId ? action?.name : builtIn && label(builtIn.label);
     if (title === undefined) continue;
     const hidden = settings.hidden_actions.includes(slot);
     const li = document.createElement("li");

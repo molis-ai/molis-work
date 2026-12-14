@@ -832,7 +832,8 @@ async function librarySetup(t: TestContext, home = false) {
   const store = new LocalProjectDatabase(join(directory, "plugins.sqlite"));
   const consumer = callerPlugin("library", {}), other = callerPlugin("library-other", {}), bystander = callerPlugin("library-bystander");
   // A plugin carrying Coding's own agent declaration, `mcp: true` included: what the product's Coding asks the library with.
-  const coder = callerPlugin("library-coding", {}, { block: codingAgentManifest, prompts: codingPrompts });
+  // Coding's roles carry catalog Skills, so a Manifest declaring them declares `skills:read` too (127-3).
+  const coder = callerPlugin("library-coding", { "skills:read": true }, { block: codingAgentManifest, prompts: codingPrompts });
   consumer.definition.manifest.agent = READER;
   const reader = [agentPrompt("reader", "Answer from the supplied context only.", { layer: "role" })];
   for (const { definition } of [consumer, other]) { Object.assign(definition.manifest, { prompts: declarationsOf(reader) }); definition.prompt_bodies = bodiesOf(reader); }

@@ -123,6 +123,8 @@ export interface SkillCatalogEntry {
   excerpt: string;
   pack: { plugin_id: string; title: string; publisher_label: string; authored_here?: true; scope: SkillScope };
   state: SkillState;
+  /** Only on a round's own view: the round's role works with it (`ActionSkillRound.assembled`), so the round may read it. */
+  assembled?: true;
   /** The requested layer's own choice, absent when this entry inherits. */
   local_state?: SkillState;
   /** Revision of the effective setting, or 0 when the pack default applies. */
@@ -499,7 +501,7 @@ export const SKILL_CATALOG_ENTRY_SCHEMA: ActionSchema = object({
   connector_categories: { type: "array", items: text }, runs_scripts: { type: "boolean" }, excerpt: { type: "string", maxLength: SKILL_EXCERPT_CHARS },
   pack: object({ plugin_id: text, title: text, publisher_label: text, authored_here: { const: true }, scope },
     ["plugin_id", "title", "publisher_label", "scope"]),
-  state, local_state: state, settings_revision: count, enabled: object({ at: text, by: text, scope }), availability,
+  state, local_state: state, settings_revision: count, enabled: object({ at: text, by: text, scope }), availability, assembled: { const: true },
   last_used: object({ at: text, caller: pickConsumer, run_ref: text }, ["at", "caller"]),
   recent_uses: { type: "object", propertyNames: pickConsumer, additionalProperties: count },
   based_on: object({ source: sourceRef }),
@@ -665,3 +667,5 @@ export const skillWorkshopActions = {
     input_schema: inputSchemaFor<SkillSourceReadRequest>()(object({ scope, skill_id: skillIdText, ref: skillSelection }, ["scope"])),
     output_schema: object({ fields: object(editingFields, [...authoredRequired]), source: sourceRef, replacements }) } } as ActionDefinition<SkillSourceReadRequest, SkillSourceFields>,
 };
+
+export { parseSkillRefs } from "./skill-ref-schema.js";

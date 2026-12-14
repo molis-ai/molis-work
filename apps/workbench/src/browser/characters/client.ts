@@ -1,5 +1,6 @@
 import type { CharacterRoleCatalog, CharacterRoleContent, PluginRoleTemplate } from "@molis-ai/molis-work-contracts/modules/characters";
 import { characterActionClient, type ActionClient } from "./action-client.js";
+import { characterSkillClient, type SkillClient } from "./skill-client.js";
 import { renderBuiltinRoles } from "./builtin.js";
 import { messageOf, pageRequest, partsOf, type CharacterRecord, type Method, type Part } from "./common.js";
 import { RoleDrawer } from "./drawer.js";
@@ -33,6 +34,7 @@ class RolesPage {
   private readonly scope: "project" | "personal";
   private readonly body: HTMLElement;
   private readonly actions: ActionClient;
+  private readonly skills: SkillClient;
   private readonly drawer: RoleDrawer;
   private readonly imports: ImportClient;
   private catalog: CharacterRoleCatalog | null = null;
@@ -50,7 +52,8 @@ class RolesPage {
     this.scope = root.dataset.characterScope === "personal" ? "personal" : "project";
     this.body = q("body");
     this.actions = characterActionClient({ q: find, request: this.request, changed: () => this.drawer.changed() });
-    this.drawer = new RoleDrawer({ q, scope: this.scope, storage: "molis.characters.drafts:" + this.api, request: this.request, actions: this.actions, catalog: () => this.catalog,
+    this.skills = characterSkillClient({ q: find, changed: () => this.drawer.changed() });
+    this.drawer = new RoleDrawer({ q, scope: this.scope, storage: "molis.characters.drafts:" + this.api, request: this.request, actions: this.actions, skills: this.skills, catalog: () => this.catalog,
       reload: () => this.load(), note: text => this.note(text), landed: key => this.flash(key),
       imported: (record, runnable) => { this.importing = record; this.imports.render(record); q("use-section").hidden = !runnable; } });
     this.imports = characterImportClient({ q, runtimeNames: JSON.parse(root.dataset.characterRuntimeNames ?? "{}") as Record<string, string>, request: this.request,
@@ -63,6 +66,7 @@ class RolesPage {
     this.bind();
     if (this.scope === "personal") void renderBuiltinRoles(this.q);
     void this.actions.refresh();
+    void this.skills.refresh();
     void this.act(() => this.load());
   }
 

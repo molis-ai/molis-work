@@ -1,4 +1,5 @@
 import type { AgentPromptLayer } from "./plugin-agent.js";
+import type { SkillRef } from "../services/agent-definitions.js";
 import type { TextArg, TextRef } from "./ui-text.js";
 
 /**
@@ -51,6 +52,11 @@ export interface PromptDeclaration {
    * assistant, which runs them by default (specs/capability-pack/contract-design.md §4.2).
    */
   readonly role_id?: string;
+  /**
+   * `instruction` only: the Skills whose bodies this call follows. The Host reads each from the catalog and sends it after the instructions,
+   * so the method a button runs and the one an Agent reads are one text (specs/prompt-governance/spec.md §3.14).
+   */
+  readonly skills?: readonly SkillRef[];
 }
 
 /** A declaration with its one body, as an owner hands it to the register. */
@@ -67,6 +73,12 @@ const TOKEN = /^[a-z0-9][a-z0-9.-]*$/u;
 /** A role id as a Manifest declares one; whether the owner declares it is the register's to check, here only its form. */
 const ROLE_TOKEN = /^[a-z0-9][a-z0-9-]*$/u;
 const AGENT_LAYERS: readonly string[] = ["base", "role", "project"];
+
+const isSkillRef = (value: unknown): boolean => {
+  const ref = value as Partial<SkillRef> | null;
+  return typeof ref === "object" && ref !== null && ref.source?.kind === "plugin" && typeof ref.source.plugin_id === "string"
+    && Boolean(ref.source.plugin_id) && typeof ref.skill_id === "string" && Boolean(ref.skill_id);
+};
 
 const isText = (value: unknown): boolean => {
   if (typeof value !== "object" || value === null) return false;
@@ -96,6 +108,9 @@ export function promptDeclarationProblems(value: unknown, owner: "platform" | "p
   }
   if (prompt.role_id !== undefined && (prompt.kind !== "instruction" || typeof prompt.role_id !== "string" || !ROLE_TOKEN.test(prompt.role_id))) {
     say("role_id names the role an instruction works for");
+  }
+  if (prompt.skills !== undefined && (prompt.kind !== "instruction" || !Array.isArray(prompt.skills) || !prompt.skills.every(isSkillRef))) {
+    say("skills names the Skills an instruction follows");
   }
   return problems;
 }

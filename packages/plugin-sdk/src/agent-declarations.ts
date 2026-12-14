@@ -146,6 +146,10 @@ function agentRoleProblems(agent: AgentManifest, role: AgentRoleDeclaration, pro
     try { assertJsonSchema(role.result_schema, (_kind, reason) => { throw new Error(reason); }); }
     catch (error) { problems.push(`角色 ${role.role_id} 的结果格式无效：${error instanceof Error ? error.message : String(error)}`); }
   }
+  if (role.skills !== undefined && (!Array.isArray(role.skills) || !role.skills.every(ref => ref?.source?.kind === "plugin"
+    && typeof ref.source.plugin_id === "string" && Boolean(ref.source.plugin_id) && validToken(ref.skill_id)))) {
+    problems.push(`Agent 角色 ${role.role_id} 的技能需写成 { source: { kind: "plugin", plugin_id }, skill_id }`);
+  }
   if (role.workspace !== undefined && role.workspace !== "required" && role.workspace !== "none" && role.workspace !== "business") {
     problems.push(`Agent 角色 ${role.role_id} 的工作区声明无效`);
   }
@@ -157,9 +161,9 @@ function agentRoleProblems(agent: AgentManifest, role: AgentRoleDeclaration, pro
   if (role.execution === "operate" && role.workspace !== "business") {
     problems.push(`Agent 角色 ${role.role_id} 的 operate 执行方式只用于业务角色`);
   }
-  if (role.workspace === "none" && ((role.execution ?? "read-only") !== "read-only" || role.host_tools?.length
+  if (role.workspace === "none" && ((role.execution ?? "read-only") !== "read-only" || role.host_tools?.length || role.skills?.length
     || role.subagent_workspaces || agent.subagents?.parent_role_ids.includes(role.role_id))) {
-    problems.push(`无工作区角色 ${role.role_id} 必须为不使用工具或子任务的只读推理`);
+    problems.push(`无工作区角色 ${role.role_id} 必须为不使用工具、技能或子任务的只读推理`);
   }
   // A role must resolve to at least one prompt: either the ones it names, or
   // — for a role that names none — a prompt sharing its id. A role running

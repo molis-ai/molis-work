@@ -6,7 +6,7 @@ import { assertActionInput, compileActionSchema } from "@molis-ai/molis-work-ker
 
 const minimalTemplate: RoleTemplate = { title: { literal: "Summarizer" }, instructions: "" };
 const action = { capability_id: "notes.list", provider_id: "system.connectors#mcp:notes" };
-const skill = { pack: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", skill_id: "draft-summary" };
+const skill = { source: { kind: "plugin" as const, plugin_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" }, skill_id: "draft-summary" };
 
 function assertRejected(value: unknown, reason: RegExp): void {
   assert.throws(() => assertActionInput(ROLE_TEMPLATE_SCHEMA, value), { code: "actions.input_invalid", message: reason });
@@ -74,7 +74,7 @@ test("SPC-C06: Skill references and collaborator IDs have their declared shapes"
   assertRejected({ ...minimalTemplate, skills: [{ skill_id: skill.skill_id }] }, /\/skills\/0 required/);
   // A Skill is named by its pack and id and always read at its latest: a version written there is dropped.
   assert.deepEqual(assertActionInput(ROLE_TEMPLATE_SCHEMA, { ...minimalTemplate, skills: [{ ...skill, version: 1 }] }), { ...minimalTemplate, skills: [skill] });
-  assertRejected({ ...minimalTemplate, skills: [{ ...skill, pack: "notes" }] }, /\/skills\/0\/pack pattern/);
+  assertRejected({ ...minimalTemplate, skills: [{ ...skill, source: { kind: "system", plugin_id: "notes" } }] }, /\/skills\/0\/source\/kind/);
   assertRejected({ ...minimalTemplate, skills: [{ ...skill, skill_id: "Draft_Summary" }] }, /\/skills\/0\/skill_id pattern/);
   assertRejected({ ...minimalTemplate, works_with: [""] }, /\/works_with\/0 minLength/);
   assertRejected({ ...minimalTemplate, works_with: ["reviewer", "reviewer"] }, /\/works_with uniqueItems/);

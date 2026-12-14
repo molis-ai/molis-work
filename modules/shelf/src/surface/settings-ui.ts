@@ -1,5 +1,5 @@
 import { SHELF_PLUGIN_ID, DEFAULT_SHORTCUT_KINDS } from "../contract.js";
-import { renderSettingRow, renderSettingsSection, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderSettingRow, renderSettingsSection, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {
   SettingsPageModel,
   UiContribution,
@@ -16,7 +16,7 @@ import type {
   ShelfSnapshot,
 } from "../contract.js";
 import {
-  SHELF_RECIPES,
+  SHELF_BUTTONS,
   chordLabel,
   chordsEqual,
   defaultHotKey,
@@ -25,7 +25,6 @@ import {
   panelKeysEqual,
   shortcutIdFromSlot,
 } from "../index.js";
-import { shelfRecipeText } from "./recipe-text.js";
 import type { ShelfUiPrimitives } from "./ui.js";
 
 export const SHELF_SETTINGS_UI_CONTRIBUTION_ID = "io.molis.work.native.shelf.settings.v1";
@@ -125,8 +124,8 @@ function actionsPane(model: ShelfSettingsUiModel): string {
   const rows = settings.action_order.map((slot) => {
     const shortcutId = shortcutIdFromSlot(slot);
     const action = shortcutId ? settings.shortcuts.find((entry) => entry.id === shortcutId) : undefined;
-    const recipe = SHELF_RECIPES.find((entry) => entry.recipe === slot);
-    const title = action?.name ?? (recipe && shelfRecipeText(uiText.text, recipe.recipe, "title", recipe.label));
+    const recipe = SHELF_BUTTONS.find((entry) => entry.recipe === slot);
+    const title = action?.name ?? (recipe && say.text({ owner: SHELF_PLUGIN_ID, ...recipe.label }));
     if (title === undefined) return "";
     const hidden = settings.hidden_actions.includes(slot);
     return `<li class="shelf-action-row" data-shelf-action-slot="${p.escape(slot)}" draggable="true">

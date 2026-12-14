@@ -5,7 +5,8 @@ export const text = { type: "string" } as const;
 export const id = { type: "string", minLength: 1, maxLength: 200 } as const;
 const exact = object({ capability_id: id, provider_id: id });
 const fields = { title: { type: "string", pattern: "\\S" }, instructions: text, host_tools: { anyOf: [{ type: "array", items: text }, { type: "null" }] },
-  action_tools: { anyOf: [{ type: "array", items: exact }, { type: "null" }] } } as const;
+  action_tools: { anyOf: [{ type: "array", items: exact }, { type: "null" }] },
+  skills: { type: "array", items: object({ source: object({ kind: { const: "plugin" }, plugin_id: id }), skill_id: id }) } } as const;
 const required = ["title", "instructions", "host_tools"] as const;
 
 export const createInput = object(fields, required);

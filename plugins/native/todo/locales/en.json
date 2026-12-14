@@ -478,6 +478,11 @@
     "todo.organize.dates-differ": "“{phrase}” means different days in different materials ({dates}). Please confirm",
     "todo.organize.day-estimated": "“{phrase}” doesn’t name a specific day; {date} is only an estimate",
     "todo.organize.due-guessed": "The original doesn’t state a due date; this one is a guess",
-    "todo.organize.owner-unstated": "The original doesn’t say who is responsible"
+    "todo.organize.owner-unstated": "The original doesn’t say who is responsible",
+    "todo.skill.todo-find-work.name": "Find the work in materials",
+    "todo.skill.todo-find-work.description": "Tell which parts of emails, minutes, files or messages are requests to the person, their own commitments, work they wait on or only background, and read the dates mentioned.",
+    "todo.skill.todo-find-work.when-to-use": "Reading materials to find tasks, commitments, waiting items or due dates, including checking for missed ones.",
+    "todo.skill.todo-find-work.when-not-to-use": "Advancing an existing todo (use Advance a todo); only listing or editing todos.",
+    "todo.permission.skills-read.reason": "The Todo organizer reads the organizing methods it carries when it needs them"
   }
 }

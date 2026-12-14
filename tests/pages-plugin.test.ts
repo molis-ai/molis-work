@@ -6,6 +6,7 @@ import { pageText } from "./fixtures/page-text.js";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import { pagesTestPorts } from "./fixtures/pages-actions.js";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -5214,7 +5215,8 @@ test("写作助手只依据原文：提示词约束事实与长度；BP pages �
   assert.deepEqual(parseFencedMaterials(message), { source: "pages.writing-assistant", text: original });
   const told = pluginPromptBody("pages", "pages.writing-assistant");
   assert.match(told, /Do not add facts, people, dates, times, numbers, requirements or conclusions not present/);
-  assert.match(told, /For a shorter rewrite, the result must actually be shorter/);
+  // How each command works is the writing method the instruction follows (127-3).
+  assert.match(readFileSync(new URL("../plugins/native/pages/methods/pages-writing.md", import.meta.url), "utf8"), /concise, the result must actually be shorter/);
   const shorter = await runPagesAi({ command: "rewrite", style: "concise", text: original }, async () => "会议纪要记录了方案修订、预算、评审会和文案方向的分工与时限。");
   assert.equal(shorter.text, "会议纪要记录了方案修订、预算、评审会和文案方向的分工与时限。");
   assert.equal(shorter.not_shorter, undefined, "a shorter one carries no mark");

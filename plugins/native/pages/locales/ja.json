@@ -580,6 +580,10 @@
     "pages.permission.model-invoke.reason": "AI による執筆や資料整理を明示的に実行したとき、設定済みのテキストモデルを呼び出します",
     "pages.permission.pages-read.reason": "現在のプロジェクトのドキュメントとフォルダを読み取ります",
     "pages.permission.pages-write.reason": "現在のプロジェクトでドキュメントやフォルダを作成・編集・整理・削除します",
-    "pages.permission.storage-private.reason": "現在のプロジェクトのドキュメント・フォルダ・編集履歴をこのパソコンに保存します"
+    "pages.permission.storage-private.reason": "現在のプロジェクトのドキュメント・フォルダ・編集履歴をこのパソコンに保存します",
+    "pages.skill.pages-writing.name": "文書での執筆コマンド",
+    "pages.skill.pages-writing.description": "書き直し・翻訳・要約・比較・統合・校正・展開・読者視点・執筆アドバイス・反論の各コマンドの進め方。",
+    "pages.skill.pages-writing.when-to-use": "文書の一節を書き直す・翻訳する・要約する・比較する・統合する・校正する・展開する・批評するとき。",
+    "pages.skill.pages-writing.when-not-to-use": "資料から新しい文書全体を起草するとき。議事録の整理（「議事録を整理」を使う）。"
   }
 }

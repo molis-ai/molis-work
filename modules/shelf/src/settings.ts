@@ -11,7 +11,7 @@ import type {
   ShelfShortcutAction,
 } from "./contract.js";
 import { defaultShelfHotKeys, normalizeHotKeys, parseHotkeysPatch, SHELF_HOTKEY_SLOTS } from "./hotkeys.js";
-import { SHELF_RECIPE_ORDER } from "./recipes.js";
+import { SHELF_BUTTONS } from "./buttons.js";
 import { newId } from "./ids.js";
 
 export const SETTINGS_EMPTY = "请提供要保存的设置";
@@ -108,7 +108,7 @@ const ITEM_KINDS: readonly ShelfItemKind[] = [
 
 /** Default action bar: the recipes, in DropAgent's order. */
 export function defaultActionOrder(): string[] {
-  return [...SHELF_RECIPE_ORDER].filter((recipe) => recipe !== "shortcut");
+  return SHELF_BUTTONS.map(button => button.recipe);
 }
 
 export function defaultShelfDeviceSettings(): ShelfDeviceSettings {

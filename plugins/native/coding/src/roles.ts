@@ -2,6 +2,12 @@ import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plug
 import { plannerResultSchema } from "./plan-content.js";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { codingSkills } from "./skills.js";
+import { assistantMethod } from "@molis-ai/molis-work-contracts/services/assistant";
+import { CODING_PLUGIN_ID } from "./contract.js";
+
+/** Every Coding role reads project materials the platform's way; the builder also runs and waits on background commands. */
+const ROLE_SKILLS = [assistantMethod("project-materials")];
+const BUILDER_SKILLS = [...ROLE_SKILLS, { source: { kind: "plugin" as const, plugin_id: CODING_PLUGIN_ID }, skill_id: "background-commands" }];
 
 /**
  * Coding's roles and the prompts behind them.
@@ -55,7 +61,7 @@ export const codingAgentManifest: AgentManifest = {
   roles: [
     {
       role_id: CODING_PLANNER_ROLE, name: "规划者", execution: "read-only",
-      prompts: ["coding-base", "coding-planner"],
+      prompts: ["coding-base", "coding-planner"], skills: ROLE_SKILLS,
       result_schema: plannerResultSchema,
       host_tools: [SUBMIT_RESULT_TOOL, "context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "read-file", "list", "search", "find-symbol"],
     },
@@ -63,7 +69,7 @@ export const codingAgentManifest: AgentManifest = {
       role_id: CODING_READER_ROLE,
       name: "阅读者",
       execution: "read-only",
-      prompts: ["coding-base", "coding-reader"],
+      prompts: ["coding-base", "coding-reader"], skills: ROLE_SKILLS,
       // find-symbol: the official coding pack's symbol lookup, answered by the Host's language servers when the person configured one.
       host_tools: ["context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "read-file", "list", "search", "find-symbol"],
     },
@@ -73,7 +79,7 @@ export const codingAgentManifest: AgentManifest = {
       // Reviewing is reading with a different question in mind, so it stays
       // read-only: a reviewer that could edit would be fixing, not reviewing.
       execution: "read-only",
-      prompts: ["coding-base", "coding-reviewer"],
+      prompts: ["coding-base", "coding-reviewer"], skills: ROLE_SKILLS,
       host_tools: ["context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "read-file", "list", "search", "find-symbol"],
     },
     {
@@ -81,7 +87,7 @@ export const codingAgentManifest: AgentManifest = {
       name: "协作",
       // It holds run-command only so its independent reviewer can be given it: a subagent gets no tool its parent lacks.
       execution: "workspace-write",
-      prompts: ["coding-base", "coding-coordinator"],
+      prompts: ["coding-base", "coding-coordinator"], skills: ROLE_SKILLS,
       // session-send: it may ask another session of the project, or answer one (they are neighbours on the project's board), without a review each time (the person's decision).
       // Background commands: started and stopped under review like any command; reading and waiting on them are reads.
       // board-read / board-open / board-report: it takes up its own plan cells, and holds them so its children can report the steps handed to them (a child never holds a tool its parent lacks).
@@ -98,7 +104,7 @@ export const codingAgentManifest: AgentManifest = {
       // its own directory is read-only in the runtime, which refuses them there.
       execution: "read-only",
       subagent_workspaces: "required",
-      prompts: ["coding-base", "coding-writers"],
+      prompts: ["coding-base", "coding-writers"], skills: ROLE_SKILLS,
       host_tools: ["context-remaining", "ask-user", "read-file", "list", "search", "find-symbol", "dispatch-subagent", "await-subagents", "steer-subagent", "board-read", "board-open", "board-plan", "board-report", "session-send", "write", "edit-file", "run-command"],
     },
     {
@@ -107,7 +113,8 @@ export const codingAgentManifest: AgentManifest = {
       // Edits and runs commands. Needs a Runtime that supports both under Host
       // approval, so it stays unavailable until one does.
       execution: "workspace-write",
-      prompts: ["coding-base", "coding-builder", "coding-background"],
+      prompts: ["coding-base", "coding-builder"],
+      skills: BUILDER_SKILLS,
       // board-wait: the step waits on something outside (a result file, a read-only query's state) with the round over; a wait is a read.
       // board-plan: work for another conversation of the project goes onto that conversation's board as a cell for it (a letter does not move steps between boards).
       host_tools: ["suggest-action", "context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "read-file", "list", "search", "find-symbol", "write", "edit-file", "run-command", "start-command", "command-output", "command-stop", "await-commands", "board-read", "board-open", "board-plan", "board-report", "board-wait", "session-send"],
@@ -117,7 +124,7 @@ export const codingAgentManifest: AgentManifest = {
       name: "改写者",
       // File-only work does not request command permission.
       execution: "text-edit",
-      prompts: ["coding-base", "coding-writer"],
+      prompts: ["coding-base", "coding-writer"], skills: ROLE_SKILLS,
       host_tools: ["context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "read-file", "list", "search", "find-symbol", "write", "edit-file", "session-send"],
     },
   ],

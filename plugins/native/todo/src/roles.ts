@@ -1,4 +1,5 @@
 import { methodBody } from "./native-markdown.js";
+import { TODO_PLUGIN_ID } from "./contract.js";
 import { BUSINESS_HOST_TOOLS, type AgentManifest, type PluginMethodDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 
 export const TODO_ORGANIZER_ROLE = "organizer";
@@ -10,7 +11,8 @@ export const TODO_ORGANIZER_ROLE = "organizer";
 export const todoAgentManifest: AgentManifest = {
   roles: [
     { role_id: TODO_ORGANIZER_ROLE, name: "待办整理师", execution: "operate", workspace: "business",
-      prompts: ["todo-organizer"], host_tools: [...BUSINESS_HOST_TOOLS] },
+      prompts: ["todo-organizer"], host_tools: [...BUSINESS_HOST_TOOLS],
+      skills: ["todo-organize", "todo-advance", "todo-find-work"].map(skill_id => ({ source: { kind: "plugin" as const, plugin_id: TODO_PLUGIN_ID }, skill_id })) },
   ],
 };
 
@@ -40,5 +42,15 @@ export const todoSkills: readonly PluginMethodDefinition[] = [
     when_not_to_use: "Don’t use to extract new tasks from material (use Organize todos), or merely to list todos or change status.",
     applies_to: "assistant",
     body: methodBody("todo-advance"),
+  },
+  {
+    skill_id: "todo-find-work", name: "Find the work in materials",
+    summary: "Tell what in a set of materials is the person's to move forward, what they promised, what they wait on and when it is due.",
+    tools: [],
+    description: "Use it to decide which parts of emails, minutes, files or messages are requests to the person, their own commitments, work they wait on or only background, and to read the dates mentioned.",
+    when_to_use: "Reading materials to find tasks, commitments, waiting items or due dates, including checking for missed ones.",
+    when_not_to_use: "Advancing an existing todo (use Advance a todo); only listing or editing todos.",
+    applies_to: "assistant",
+    body: methodBody("todo-find-work"),
   },
 ];

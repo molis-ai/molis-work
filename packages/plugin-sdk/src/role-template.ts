@@ -86,7 +86,10 @@ function inspectSkills(value: unknown): PluginDeclarationProblem[] {
     const path = `$.skills[${index}]`;
     if (!isJsonObject(skill)) { problems.push({ path, reason: "Skill 引用必须是对象" }); continue; }
     problems.push(...unexpectedFields(skill, fields.skills.items.properties, path));
-    if (!isPluginUuid(skill.pack)) problems.push({ path: `${path}.pack`, reason: "pack 必须是插件 UUID" });
+    const source = skill.source;
+    if (!isJsonObject(source) || source.kind !== "plugin" || typeof source.plugin_id !== "string" || !source.plugin_id.trim()) {
+      problems.push({ path: `${path}.source`, reason: "source 必须写成 { kind: \"plugin\", plugin_id }，指向提供这个 Skill 的插件" });
+    } else problems.push(...unexpectedFields(source, fields.skills.items.properties.source.properties, `${path}.source`));
     if (!validToken(skill.skill_id)) problems.push({ path: `${path}.skill_id`, reason: "skill_id 必须是以小写字母或数字开头的 Skill 标识" });
   }
   return problems;

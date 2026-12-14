@@ -68,9 +68,9 @@ test("an Assistant round on the real Host finds the capability, searches unopene
   let turn = 0, compactions = 0;
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
-    // A growing installed directory can trigger real compaction between tool calls. Only select
-    // the search result if the SDK supplies that passage. It must still reach the next foreground turn.
-    const selection = compactionAnswer(body, "供应商准入问卷");
+    // A growing installed directory can trigger real compaction between tool calls. The compactor keeps the passage the next step needs:
+    // the round's capability directory before the search, the search result after it. It must still reach the next foreground turn.
+    const selection = compactionAnswer(body, turn <= 1 ? "search.query" : "供应商准入问卷", { context: true });
     if (selection !== undefined) { compactions++; return reply(undefined, selection); }
     requests.push(body);
     return (script[turn++] ?? (() => reply()))(body);

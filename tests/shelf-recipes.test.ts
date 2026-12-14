@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { SHELF_RECIPES, shelfErrors, shelfRecipeOutputName, type ShelfFailure } from "@molis-ai/molis-work-module-shelf";
+import { SHELF_BUTTONS, shelfErrors, type ShelfFailure } from "@molis-ai/molis-work-module-shelf";
 import { extractMaterial } from "../apps/local-host/dist/material-extraction.js";
 import { materialImageTextAvailable } from "../apps/local-host/dist/material-native.js";
 import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
@@ -46,13 +46,16 @@ test("every AI recipe preserves source identity, uses frozen copies, and stores 
   const original = readFileSync(origin), hash = createHash("sha256").update(original).digest("hex");
   const one = await store.admit({ filename: "报价.md", bytes: original }); registered.add(one.item_id);
   const two = await store.admit({ filename: "补充.md", bytes: Buffer.from("人力 12 万元。") });
-  for (const recipe of SHELF_RECIPES.filter(recipe => recipe.requires_agent)) {
+  for (const recipe of SHELF_BUTTONS.filter(recipe => recipe.requires_agent)) {
     for (const choice of recipe.choices) {
       const out = await store.runJob({ recipe: recipe.recipe, item_ids: recipe.recipe === "combine" ? [one.item_id, two.item_id] : [one.item_id], option_id: choice.id });
       assert.equal(out.job.status, "succeeded"); assert.equal(out.job.runtime, "prologue");
       assert.equal(out.origin_hash, hash); assert.deepEqual(readFileSync(origin), original);
       assert.deepEqual(out.job.execution, shelfTestReceipt);
-      assert.equal(out.result!.name.split(".").at(-1), shelfRecipeOutputName(recipe.recipe, "markdown", choice.id).split(".").at(-1));
+      assert.equal(out.job.option_id, choice.id);
+      const output = recipe.recipe === "extract_structure" && choice.id !== "json" ? "extracted.md" : recipe.output_file;
+      assert.deepEqual(readdirSync(join(home, "plugin-files", "system.shelf", "jobs", out.job.job_id, "output")), [output]);
+      assert.ok(out.result!.name.endsWith(choice.id === "json" ? ".json" : ".md"));
       assert.ok(out.result!.source_item_ids.includes(one.item_id));
       assert.equal(existsSync(join(home, "plugin-files", "system.shelf", "jobs", out.job.job_id, "prompt.txt")), false);
     }
@@ -79,9 +82,9 @@ test("kind and minimum selection checks still precede model dispatch", async () 
   let calls = 0;
   const store = openTestShelfStore(home, materials, shelfTestAi(async () => { calls++; throw new Error("must not dispatch"); }));
   const item = await store.admit({ filename: "材料.md", bytes: Buffer.from("事实") });
-  await assert.rejects(store.runJob({ recipe: "combine", item_ids: [item.item_id] }), /至少要两份/);
+  await assert.rejects(store.runJob({ recipe: "combine", item_ids: [item.item_id] }), { code: "shelf.recipe_unavailable", text_key: "shelf.bar.combine-needs-at-least-two" });
   const image = await store.admit({ filename: "image.png", mime: "image/png", bytes: Buffer.from([1, 2]) });
-  await assert.rejects(store.runJob({ recipe: "translate", item_id: image.item_id }), /不能用/);
+  await assert.rejects(store.runJob({ recipe: "translate", item_id: image.item_id }), { code: "shelf.recipe_unavailable", text_key: "shelf.recipe.unsupported-kind" });
   assert.equal(calls, 0);
 }));
 

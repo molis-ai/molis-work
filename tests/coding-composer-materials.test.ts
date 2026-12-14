@@ -42,7 +42,7 @@ async function session(f: Host, title: string | null = "核对所选材料") {
     assert.equal(result.status, 200, JSON.stringify(result.body));
     return result.body.run.ref;
   };
-  return { path, start, view: () => f.call<{ session: { queued_inputs: AgentQueuedInput[]; runtime_session_id: string | null; state: string; queued: { note?: string } | null }; runs: AgentRunView[] }>(f.project.project_id, path) };
+  return { path, start, view: () => f.call<{ session: { queued_inputs: AgentQueuedInput[]; runtime_session_id: string | null; state: string; queued: { wait_id: string; note?: string } | null }; runs: AgentRunView[] }>(f.project.project_id, path) };
 }
 
 for (const mode of ["next-boundary", "interrupt"] as const) test(`QEA-43: ${mode} reads the selected material before delivering one supplement to a real active Run`, { timeout: 60_000 }, async t => {
@@ -180,6 +180,7 @@ test("QEA-44: a real overlapping round refuses unreadable materials before queue
   const stopped = await untilSetup(async () => { const view = await waiting.view(); return view.body.session.queued?.note ? view.body : undefined; }, "queued round reports its now-unreadable material");
   assert.equal(stopped.runs.length, 0);
   assert.equal(f.requests.length, 1, "revoked queued material starts no model, nor a title for the untitled session it never began");
+  assert.ok(stopped.session.queued?.wait_id);
   assert.equal((await f.call(f.project.project_id, waiting.path + "/queued", { action: "cancel", wait_id: stopped.session.queued.wait_id })).status, 200);
 });
 

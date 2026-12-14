@@ -104,7 +104,7 @@ test("proposal deduplication and the three-candidate limit use only authorized c
   const lookup = { scope: "project" as const, owner: "project-a", candidate_id: hidden[0]!.candidate_id };
   await assert.rejects(env.raw({ ...caller, purpose: "management" }).candidates.get(lookup), { code: "MEMORY_SCOPE_DENIED" });
   assert.equal((await env.raw(person).candidates.get(lookup))?.candidate_id, lookup.candidate_id);
-  await assert.rejects(env.raw(person).candidates.get({ ...lookup, owner: "project-b" }), /候选不属于指定范围/);
+  await assert.rejects(env.raw(person).candidates.get({ ...lookup, owner: "project-b" }), { code: "MEMORY_SCOPE_DENIED" });
   const controller = new AbortController(); controller.abort();
   await assert.rejects(env.raw(person).candidates.get({ ...lookup, signal: controller.signal }), { name: "AbortError" });
 
@@ -210,6 +210,9 @@ for (const damage of ["missing", "corrupt"] as const) test(`a ${damage} canonica
     assert.deepEqual(env.ledger().candidates(person.actor_id).find(note => note.candidate_id === candidate.candidate_id), original);
     assert.deepEqual(await env.raw(person).list("project", "project-a"), []);
     assert.deepEqual((await env.raw(person).candidates.list("project", "project-a")).map(item => item.candidate_id), [next.candidate_id]);
+    const exact = env.raw(person).candidates.get({ scope: "project", owner: "project-a", candidate_id: candidate.candidate_id });
+    if (damage === "corrupt") await assert.rejects(exact, { code: "MEMORY_NOT_ACCEPTED" });
+    else assert.equal(await exact, undefined);
     await env.close(); memory = await env.open();
   }
 });

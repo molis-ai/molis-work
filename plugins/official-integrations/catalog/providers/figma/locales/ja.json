@@ -13,7 +13,14 @@
     "figma.guide.mcp-note": "デスクトップ MCP は Figma 側で有効にする必要があります。クラウド MCP は承認済みクライアント限定です。",
     "figma.guide.oauth-link": "Figma OAuth アプリを見る",
     "figma.setup.open-figma-account-settings": "Figma アカウント設定を開く",
-    "figma.permission.network.reason": "Figma のアカウント情報と最新の更新を読み取ります",
-    "figma.permission.secret.reason": "安全に保存された Figma の接続資格情報を使用します"
+    "figma.permission.network.reason": "Figma のファイルとコメントを読み取り、確認を得てコメントを投稿します",
+    "figma.permission.connections.reason": "選択したアカウントでリクエストした操作を実行します",
+    "figma.permission.secret.reason": "安全に保存された Figma の接続資格情報を使用します",
+    "figma.file.read": "Figma のファイル構造を読む",
+    "figma.file.read.description": "Figma ファイルのドキュメントツリーを取得します。階層の深さも指定できます。",
+    "figma.comment.list": "Figma のコメントを読む",
+    "figma.comment.list.description": "Figma ファイルのコメントを取得します。",
+    "figma.comment.create": "Figma にコメントを投稿",
+    "figma.comment.create.help": "指定した Figma ファイルにコメントを投稿します。"
   }
 }

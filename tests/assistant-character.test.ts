@@ -1,3 +1,6 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { roundEvent, roundMaterial } from "./fixtures/round-parts.js";
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
@@ -16,7 +19,7 @@ import type { CharacterRoleCatalog, CharacterTaskSelection } from "@molis-ai/mol
 installHostUiText();
 import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
-import { AssistantService } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -67,13 +70,13 @@ function roleAuthority(state: () => MemberState, tools: () => string[] | null = 
   return {
     resolveCharacter: (choice: CharacterTaskSelection) => {
       if (choice.kind === "personal" && choice.character_id === "editor") return structuredClone(ORIGINAL);
-      if (choice.kind !== "project" || choice.member_id !== "m-editor" || state() === "removed") throw new Error("角色已移出");
+      if (choice.kind !== "project" || choice.member_id !== "m-editor" || state() === "removed") throw new ActionError("characters.disabled", "角色已移出");
       if (state() === "disabled") throw new Error("所选角色已停用");
       return { ...structuredClone(EDITOR), host_tools: tools() };
     },
     readCharacter: (ref: AgentFrozenCharacter["ref"]) => {
       if (ref.kind === "personal") return structuredClone(ORIGINAL);
-      if (state() === "removed") throw new Error("角色已移出");
+      if (state() === "removed") throw new ActionError("characters.disabled", "角色已移出");
       return { ...structuredClone(EDITOR), host_tools: tools() };
     },
   };
@@ -88,7 +91,7 @@ async function fixture(t: import("node:test").TestContext) {
     requests.push(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)));
     return reply();
   }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-character-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only" });
@@ -195,11 +198,11 @@ test("a plugin handing a result back links it to the work as a result; a reply w
   try {
     const sent = await f.service.send({ text: "起草一份说明", request_id: "req-reply-1" }, { project_ref: f.project });
     await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed", "round");
-    await f.service.outcomes.receiveResult(sent.work.work_id, { object: { kind: "pages_document", id: "doc-7", title: "说明", version: 3 }, source: { surface: "pages", title: "Pages" } });
+    await f.service.outcomes.receiveResult(sent.work.work_id, { object: { kind: "pages_document", id: "doc-7", title: "说明", version: 3 }, source: { surface: builtinPluginUuid("pages"), title: "Pages" } });
     const relations = f.store.relations.forWork({ work_id: sent.work.work_id, project_id: "project" });
     const result = relations.find(row => row.relation === "result");
     assert.deepEqual([result?.object.kind, result?.object.id, result?.object.revision, result?.cause], ["pages_document", "doc-7", "3", "Pages 交回"]);
-    await assert.rejects(f.service.outcomes.receiveResult(sent.work.work_id, { object: { kind: "pages_document" }, source: { surface: "pages" } }), /对象种类、标识和来自哪里/);
+    await assert.rejects(f.service.outcomes.receiveResult(sent.work.work_id, { object: { kind: "pages_document" }, source: { surface: builtinPluginUuid("pages") } }), /对象种类、标识和来自哪里/);
     await assert.rejects(f.service.outcomes.receiveResult(sent.work.work_id, { object: { kind: "pages_document", id: "x" } }), /对象种类、标识和来自哪里/);
     assert.equal((await f.service.read(sent.work.work_id)).work.state, "completed", "receiving a result does not reopen or finish the work by itself");
   } finally { await f.close(); }
@@ -224,17 +227,25 @@ test("with no role chosen, the Assistant hands a part to a professional role by 
   const parentRequests: any[] = [], childRequests: any[] = [];
   let step = 0;
   const script: Array<(body: any) => Response> = [
-    body => { assert.match(JSON.stringify(body.messages), /可委托的专业角色[\s\S]*严格的编辑」（id：project:m-editor）/); return toolReply("delegate-work", { title: "润色开头", brief: "把这句周报开头改得更精炼。", acceptance: "给出一版改写", character: "project:m-editor" }); },
+    body => { assert.deepEqual(roundMaterial(JSON.stringify(body.messages), "roles").find((entry: { id: string }) => entry.id === "project:m-editor"),
+      { id: "project:m-editor", title: "严格的编辑" }); return toolReply("delegate-work", { title: "润色开头", brief: "把这句周报开头改得更精炼。", acceptance: "给出一版改写", character: "project:m-editor" }); },
     () => toolReply("delegate-work", { title: "法务审阅", brief: "审一下。", acceptance: "有结论", character: "法务专员" }),
-    body => { assert.match(JSON.stringify(body.messages), /没有「法务专员」这个专业角色/); return reply("一部分交给了严格的编辑；没有法务角色，法务那部分没有委托。"); },
+    body => {
+      assert.match(JSON.stringify(body.messages.at(-1)), /assistant\.not_found.*exact ID/s);
+      return toolReply("delegate-work", { title: "同名测试", brief: "不应交给译名匹配的角色。", acceptance: "未启动", character: "严格的编辑" });
+    },
+    body => {
+      assert.match(JSON.stringify(body.messages.at(-1)), /assistant\.not_found.*exact ID/s);
+      return reply("一部分交给了严格的编辑；没有法务角色，法务那部分没有委托。");
+    },
   ];
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
-    if (JSON.stringify(body.messages).includes("委托的子任务")) { childRequests.push(body); return reply("改写：本周完成三项交付。"); }
+    if (roundEvent(JSON.stringify(body.messages))?.source === "delegation") { childRequests.push(body); return reply("改写：本周完成三项交付。"); }
     parentRequests.push(body);
     return (script[step++] ?? (() => reply()))(body);
   }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-role-delegation-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -252,7 +263,10 @@ test("with no role chosen, the Assistant hands a part to a professional role by 
     assert.deepEqual(child.rounds[0]!.character, editorChoice, "the sub-task's round says who carried it");
     assert.ok(JSON.stringify(childRequests[0]).includes("每次回答先列出三处可改进的地方"), "the role's instructions reach the sub-task's model");
     assert.deepEqual(child.work.delegated_by?.work_id, sent.work.work_id, "where it came from stays visible");
-    assert.equal(done.delegated!.length, 1, "the role not on offer started nothing");
+    assert.equal(done.delegated!.length, 1, "neither an unknown role nor an exact display name can start another task");
+    assert.equal(step, 4);
+    assert.equal(homePrompts(home).uses("system:agent-host/tool.feedback.delegate-role-missing").length, 1, "two denials in the same round");
+    assert.ok(parentRequests.every(body => !JSON.stringify(body.messages).includes("没有「法务专员」这个专业角色")));
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -268,10 +282,10 @@ test("WLN-40 PWA-158: said to a Character, a new conversation is carried by it; 
   ];
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as { messages: unknown };
-    if (JSON.stringify(body.messages).includes("委托的子任务")) { childRequests.push(body); return reply("改写：本周完成三项交付。"); }
+    if (roundEvent(JSON.stringify(body.messages))?.source === "delegation") { childRequests.push(body); return reply("改写：本周完成三项交付。"); }
     return (script[step++] ?? (() => reply()))();
   }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-character-main-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);

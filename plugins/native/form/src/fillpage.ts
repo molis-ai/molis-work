@@ -1,4 +1,5 @@
 import { NO_FAVICON_LINK, activeUiIntlLocale, activeUiLocale, escapeHtml as esc, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { answerColumn } from "./pagination.js";
 import { questionContent, type FormRecord, type FormSubmissionRecord } from "./contract.js";
 
 function localized(key: string, fallback: string): string {
@@ -26,18 +27,19 @@ function resolveFillHtmlLang(locale?: string): string {
  * (specs/archive/work-placement §6: forms are shared without a hosted collector).
  */
 export function formFillPageHtml(form: FormRecord, locale?: string): string {
-  const data = { format: FORM_ANSWER_FORMAT, form_id: form.id, form_version: form.version, title: form.title, description: form.description, questions: form.questions.map(questionContent) };
+  const displayTitle = form.title || pageWord("form.untitled");
+  const data = { format: FORM_ANSWER_FORMAT, form_id: form.id, form_version: form.version, title: displayTitle, description: form.description, questions: form.questions.map(questionContent) };
   const initialLang = resolveFillHtmlLang(locale);
   // The page speaks the language of the person who exports it, in Form's own words; the page's script reads the same words.
   const words = {
-    title: pageWord("form.page.title"), untitled: pageWord("form.fillpage.untitled"), required: pageWord("form.fillpage.required"), missing: pageWord("form.fillpage.missing"),
+    title: pageWord("form.page.title"), untitled: pageWord("form.fillpage.untitled"), required: pageWord("form.fillpage.required"), missing: data.questions.map(({ title }) => tryUiText("form.fill.missing-required-title", { title }) ?? title),
     file: pageWord("form.fillpage.file"), go: pageWord("form.fillpage.go"), h: pageWord("form.fillpage.hint"), okt: pageWord("form.fillpage.ok-title"),
     okd: pageWord("form.fillpage.ok-text"), again: pageWord("form.fillpage.again"), foot: pageWord("form.fillpage.foot"),
   };
   return `<!doctype html>
 <html${initialLang ? ` lang="${esc(initialLang)}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 ${NO_FAVICON_LINK}
-<title>${esc(form.title)}</title>
+<title>${esc(displayTitle)}</title>
 <style>
 :root{color-scheme:light dark;--ink:#222326;--muted:#6b6f76;--line:#d9dce1;--paper:#fff;--page:#f3f4f5;--accent:#5e6ad2}
 @media (prefers-color-scheme:dark){:root{--ink:#f2f3f5;--muted:#9a9ea6;--line:#34363c;--paper:#18191b;--page:#0f1011;--accent:#8b93f1}}
@@ -95,8 +97,8 @@ h1{font-size:22px;margin:0 0 6px}.lede,.hint{color:var(--muted);margin:0 0 18px}
   form.addEventListener("submit", function(event){
     event.preventDefault();
     var value = answers();
-    var missing = data.questions.filter(function(q){ return q.required && !value[q.id]; });
-    if (missing.length) { error.textContent = say("missing") + missing[0].title; return; }
+    var missing = data.questions.findIndex(function(q){ return q.required && !value[q.id]; });
+    if (missing >= 0) { error.textContent = words.missing[missing]; return; }
     error.textContent = "";
     var answer = { format: data.format, form_id: data.form_id, form_version: data.form_version, answer_id: uuid(), submitted_at: new Date().toISOString(), questions: data.questions, answers: value };
     var blob = new Blob([JSON.stringify(answer, null, 2)], { type: "application/json" });
@@ -115,14 +117,11 @@ export function formFillPageFilename(title: string): string {
   return [...base].slice(0, 80).join("") + localized("form.export.fill-suffix", " · 填写页.html");
 }
 
-/** Responses as a table a spreadsheet opens: one row per response, one column per question (UTF-8 with BOM for Excel). */
-export function formResultsCsv(form: FormRecord, submissions: readonly FormSubmissionRecord[]): string {
+/** Keep column identity and answers independent of the spreadsheet's presentation and safety rules. */
+export function formResultsTable(form: FormRecord, submissions: readonly FormSubmissionRecord[]) {
   const columns = new Map<string, string>();
-  for (const question of form.questions) columns.set(question.id, question.title || question.id);
-  for (const submission of submissions) for (const question of submission.questions) if (!columns.has(question.id)) columns.set(question.id, question.title || question.id);
-  // RFC 4180: a cell with a quote, comma or line break is quoted, so a multi-line answer keeps its line breaks. A cell that a spreadsheet
-  // would run as a formula gets a leading ' in the file only (CSV injection guard, C-05); the stored answer is unchanged.
-  const cell = (value: string) => /[",\r\n]/u.test(value) || /^[=+\-@]/u.test(value) ? '"' + (/^[=+\-@]/u.test(value) ? "'" : "") + value.replaceAll('"', '""') + '"' : value;
+  for (const question of form.questions) columns.set(answerColumn(question), question.title || question.id);
+  for (const submission of submissions) for (const question of submission.questions) columns.set(answerColumn(question), question.title || question.id);
   const source = {
     preview: localized("form.try.label", "试填"),
     fill: localized("form.source.fill", "本机填写页"),
@@ -132,11 +131,23 @@ export function formResultsCsv(form: FormRecord, submissions: readonly FormSubmi
     workflow: localized("form.source.workflow", "工作流提交"),
     plugin: localized("form.source.plugin", "插件提交"),
   } as const;
-  const header = ["request_id", localized("form.csv.submitted-at", "提交时间"), localized("form.csv.source", "来源"), ...columns.values()].map(cell).join(",");
-  const rows = [...submissions].sort((a, b) => a.submitted_at.localeCompare(b.submitted_at)).map(submission => [
-    submission.request_id?.trim() || submission.id, submission.submitted_at, source[submission.source], ...[...columns.keys()].map(id => String(submission.answers[id] ?? "")),
-  ].map(cell).join(","));
-  return "\ufeff" + [header, ...rows].join("\r\n") + "\r\n";
+  const keys = ["request_id", "submitted_at", "source", ...columns.keys()];
+  const header = ["request_id", localized("form.csv.submitted-at", "提交时间"), localized("form.csv.source", "来源"), ...columns.values()];
+  const rows = [...submissions].sort((a, b) => a.submitted_at.localeCompare(b.submitted_at)).map(submission => {
+    const answers = new Map(submission.questions.map(question => [answerColumn(question), submission.answers[question.id] ?? ""]));
+    return [submission.request_id?.trim() || submission.id, submission.submitted_at, source[submission.source],
+      ...[...columns.keys()].map(key => answers.get(key) ?? "")];
+  });
+  return { format: "form-results", keys, header, rows };
+}
+
+/** Responses as a table a spreadsheet opens: one row per response, one column per question (UTF-8 with BOM for Excel). */
+export function formResultsCsv(form: FormRecord, submissions: readonly FormSubmissionRecord[]): string {
+  const { header, rows } = formResultsTable(form, submissions);
+  // RFC 4180: a cell with a quote, comma or line break is quoted, so a multi-line answer keeps its line breaks. A cell that a spreadsheet
+  // would run as a formula gets a leading ' in the file only (CSV injection guard, C-05); the stored answer is unchanged.
+  const cell = (value: string) => /[",\r\n]/u.test(value) || /^[=+\-@]/u.test(value) ? '"' + (/^[=+\-@]/u.test(value) ? "'" : "") + value.replaceAll('"', '""') + '"' : value;
+  return "\ufeff" + [header, ...rows].map(row => row.map(cell).join(",")).join("\r\n") + "\r\n";
 }
 
 export function formResultsCsvFilename(title: string): string {

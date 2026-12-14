@@ -6,7 +6,7 @@ import type { ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modul
 import { ARTIFACT_PRODUCER } from "@molis-ai/molis-work-module-artifacts";
 import { installedReleaseManifest, pluginInstallRecords } from "./plugin-install-records.js";
 import { artifactManifestSource, artifactTypeDeclarationKey, artifactTypeDeclarations, HOST_ARTIFACT_PRODUCERS } from "./artifact-type-registry.js";
-import { builtinPluginByManifestId, pluginSurface } from "./plugin-registry.js";
+import { builtinPluginByManifestId } from "./plugin-registry.js";
 import { installedManifestMatches } from "./installed-stage-identity.js";
 
 type Declares = { artifacts: Pick<PluginManifest["artifacts"], "produces">; process_items?: PluginManifest["process_items"] };
@@ -36,25 +36,29 @@ export function projectArtifactDeclaration(db: PluginRuntimeDatabase, version: A
   const views = [...projectViews.get(db) ?? []].filter(view => view.alive());
   const installation = views.flatMap(view => view.effectiveManifests().filter(m => m.plugin_uuid === id).map(manifest => ({ manifest, provider: view.providerId?.(id) })))[0];
   const known = views.some(view => view.knownPluginIds().includes(id));
-  const manifest = installation?.manifest ?? (known ? undefined : offlineBuildManifest(db, id));
+  const manifest = installation?.manifest ?? (known ? undefined : offlineReadManifest(db, id));
   if (!manifest) return undefined;
-  const source = artifactManifestSource(manifest, pluginSurface(manifest));
+  const source = artifactManifestSource(manifest);
   const declaration = artifactTypeDeclarations([{ ...source, artifacts: { ...source.artifacts, produces: source.artifacts.produces.filter(sameType) } }]).get(artifactTypeDeclarationKey(id, version.artifact_type_id));
   return declaration && { ...declaration, provider_id: installation?.provider ?? id };
 }
 
-/** What this Build declares for a producer that ships with it: a built-in plugin's Manifest, or the Host's own producer's entry (it writes no process items). */
-function offlineBuildManifest(db: PluginRuntimeDatabase, pluginId: string): PluginManifest | undefined {
-  const manifest = builtinPluginByManifestId(pluginId)?.manifest;
-  if (!manifest) return undefined;
+/** Offline read fallback for an already-written version: installed package release first, then built-in manifest when no record shadows it. */
+function offlineReadManifest(db: PluginRuntimeDatabase, pluginId: string): PluginManifest | undefined {
   const record = pluginInstallRecords(db).get(pluginId);
-  return !record || installedManifestMatches(record, manifest) ? manifest : undefined;
+  if (record) {
+    if (record.state === "uninstalled") return undefined;
+    const stored = installedReleaseManifest(db, record) ?? undefined;
+    if (installedManifestMatches(record, stored)) return stored;
+    const builtin = builtinPluginByManifestId(pluginId)?.manifest;
+    return installedManifestMatches(record, builtin) ? builtin : undefined;
+  }
+  return builtinPluginByManifestId(pluginId)?.manifest;
 }
 
-function shippedDeclaration(db: PluginRuntimeDatabase, pluginId: string): Declares | undefined {
-  // The Host's own producer first: the 成果 plugin's shell shares its id and declares no type (PG-077).
-  return HOST_ARTIFACT_PRODUCERS.filter(host => host.plugin_id === pluginId).map(host => ({ artifacts: { produces: host.produces } }))[0]
-    ?? offlineBuildManifest(db, pluginId);
+/** Host-owned platform producers (`ARTIFACTS_HOST_PRODUCER`); plugins always require a live supervisor declaration when writing. */
+function hostProducerDeclaration(pluginId: string): Declares | undefined {
+  return HOST_ARTIFACT_PRODUCERS.filter(host => host.plugin_id === pluginId).map(host => ({ artifacts: { produces: host.produces } }))[0];
 }
 
 /**
@@ -94,7 +98,7 @@ export function projectTypeDeclared(db: PluginRuntimeDatabase, restoring = false
       return `${producer.plugin_id} 在这个项目里装着的情况查不到（${error instanceof Error ? error.message : String(error)}），不能写入${store}`;
     }
     if (known && !installed) return `${producer.plugin_id} 在这个项目里已停用或已卸载，不能写入${store}`;
-    const source: Declares | undefined = installed ?? shippedDeclaration(db, producer.plugin_id);
+    const source: Declares | undefined = installed ?? hostProducerDeclaration(producer.plugin_id);
     if (!source && restoring && !known) return null;
     if (!source) return views.length === 0 ? `${producer.plugin_id} 没有找到这个项目的插件监督器，不能确认它装着，不能写入${store}`
       : known ? `${producer.plugin_id} 在这个项目里已停用或已卸载，不能写入${store}` : `${producer.plugin_id} 不是这个项目里装着的插件，不能写入${store}`;

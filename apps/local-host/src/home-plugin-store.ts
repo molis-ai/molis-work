@@ -8,9 +8,8 @@ import {
 import { createPermissionService, PERMISSIONS_HOME_TABLES, type LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import {
   applySqliteBaseline, homeSqlitePath, onHeldHomeSqliteReleased, openExistingHomeBlockDatabase, openHomeBlockDatabase,
-  openSqliteConnection, withHeldHomeSqlite, withHomeDatabase, type SqliteDatabase,
+  openSqliteConnection, readHomeSqliteSnapshot, withHomeDatabase, type SqliteDatabase,
 } from "@molis-ai/molis-work-storage";
-import { activePermissionService } from "./permission-host.js";
 import { HOME_PLUGIN_RUNTIME_BASELINE, HOME_PLUGIN_RUNTIME_HOME_TABLES } from "./home-table-schemas.js";
 
 export { HOME_PLUGIN_RUNTIME_HOME_TABLES };
@@ -79,24 +78,30 @@ export function withReadOnlyHomePluginStore<T>(
   try { lstatSync(file); }
   catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
-      withHeldHomeSqlite(home, HOME_PLUGIN_RUNTIME_HOME_TABLES.block, HOME_PLUGIN_RUNTIME_BASELINE, () => undefined, { existingOnly: true, allowUnbound: true });
+      readHomeSqliteSnapshot(home, HOME_PLUGIN_RUNTIME_HOME_TABLES.block, HOME_PLUGIN_RUNTIME_BASELINE, () => undefined, { allowUnbound: true });
       return undefined;
     }
     throw error;
   }
   let opened = false;
   try {
-    return withHeldHomeSqlite(home, HOME_PLUGIN_RUNTIME_HOME_TABLES.block, HOME_PLUGIN_RUNTIME_BASELINE, (db, stamp) => {
+    return readHomeSqliteSnapshot(home, HOME_PLUGIN_RUNTIME_HOME_TABLES.block, HOME_PLUGIN_RUNTIME_BASELINE, (db, stamp) => {
       if (!hasInstallsTable(db)) return undefined;
       opened = true;
       return work(db, stamp);
-    }, { existingOnly: true, allowUnbound: true });
+    }, { allowUnbound: true });
   } catch (error) {
     throw opened ? error : namedOpenRefusal(error);
   }
 }
 
 const standaloneConsentServices = new Map<string, { readonly service: LocalPermissionService; readonly stop: () => void }>();
+let readActivePermissionService: ((home: string) => LocalPermissionService | undefined) | undefined;
+
+/** Registered by `permission-host.ts` so `home-plugin-store.ts` stays an acyclic storage leaf. */
+export function registerActivePermissionServiceReader(reader: (home: string) => LocalPermissionService | undefined): void {
+  readActivePermissionService = reader;
+}
 
 function consentHomeKey(home: string): string {
   const resolved = path.resolve(home);
@@ -106,7 +111,7 @@ function consentHomeKey(home: string): string {
 
 function resolveConsentPermissionService(home: string): LocalPermissionService {
   const key = consentHomeKey(home);
-  const live = activePermissionService(home);
+  const live = readActivePermissionService?.(home);
   if (live) {
     const stale = standaloneConsentServices.get(key);
     if (stale) { stale.stop(); standaloneConsentServices.delete(key); }

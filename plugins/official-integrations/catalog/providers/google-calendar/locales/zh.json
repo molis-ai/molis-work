@@ -3,6 +3,14 @@
   "owner": "abf9b8c3-3160-4938-ba0a-ee81c0d1180b",
   "locale": "zh",
   "messages": {
+    "google-calendar.event.list": "查看 Google 日历中的日程",
+    "google-calendar.event.list.description": "查看 Google 主日历中指定时段的日程。起止时间需包含时区偏移量。",
+    "google-calendar.event.read": "读取 Google 日程详情",
+    "google-calendar.event.read.description": "按日程 ID 查看 Google 主日历中的日程详情。",
+    "google-calendar.event.create": "新建 Google 日程",
+    "google-calendar.event.create.description": "在 Google 主日历中新建日程。起止时间需包含 UTC 偏移量。",
+    "google-calendar.event.update": "修改 Google 日历日程",
+    "google-calendar.event.update.description": "只修改 Google 主日历中该日程的指定字段。",
     "google-calendar.connection.auth-help": "使用带 calendar.readonly 的 Google 访问令牌。可与 Gmail 同一 OAuth 客户端，但 scope 要包含日历。",
     "google-calendar.connection.inbound": "Feed 拉日程与会议",
     "google-calendar.connection.summary": "日程与会议。",
@@ -15,7 +23,8 @@
     "google-calendar.setup.create-oauth-client": "创建 OAuth 客户端",
     "google-calendar.setup.enable-calendar-api": "启用 Calendar API",
     "google-calendar.setup.get-a-token-in-oauth-playground": "在 OAuth Playground 获取令牌",
-    "google-calendar.permission.network.reason": "读取 Google Calendar 账号信息与最新动态",
+    "google-calendar.permission.network.reason": "读取 Google 日历日程，经授权后新建和修改日程",
+    "google-calendar.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
     "google-calendar.permission.secret.reason": "使用已安全保存的 Google Calendar 连接凭据"
   }
 }

@@ -7,7 +7,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILLS_PERMISSIONS, skillAuthoringActions, skillCatalogActions, type SkillAuthoredFields, type SkillAuthoredSaveResult, type SkillAuthoredSource,
   type SkillCatalogEntry, type SkillFieldsProposal, type SkillScope } from "@molis-ai/molis-work-contracts/services/skills";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, handlePluginTrustHttp, homeAgentDefinitions, molisWorkHostProjectReference, pluginInstallActions, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
@@ -99,7 +98,7 @@ test("SKL-41-2-AU-01 a Skill the person writes is in use once saved (user decisi
     assert.equal((await h.mine()).filter(skill => skill.name === "Meeting notes").length, 2, "two distinct Skills can share the same display name");
 
     await assert.rejects(h.save({ ...fields("空的", { body: "  \n " }), scope: "project" }), refused("skills.authored_invalid", "body"));
-    // A7 / sweep-16: retired non-L5 line/text caps (>500 lines, >80 name, >500 when_not_to_use, >80 argument_hint) are accepted; bodyChars budget still enforced.
+    // A7 / sweep-16: retired non-L5 line/text caps (>500 lines, >80 name, >500 when_not_to_use, >80 argument_hint) are accepted.
     const manyLines = await h.save({
       ...fields("名".repeat(120), {
         description: "说".repeat(1200),
@@ -110,7 +109,9 @@ test("SKL-41-2-AU-01 a Skill the person writes is in use once saved (user decisi
       scope: "project",
     });
     assert.ok(isAssetUuid(manyLines.skill_id), "skills with >500 lines and long metadata save cleanly after A7");
-    await assert.rejects(h.save({ ...fields("超正文预算", { body: "x".repeat(SKILL_LIMITS.bodyChars + 1) }), scope: "project" }), refused("actions.input_invalid"));
+    const original = "x".repeat(20_000) + "终";
+    const saved = await h.save({ ...fields("超过旧预算", { body: original }), scope: "project" });
+    assert.equal((await h.source((await h.mine()).find(skill => skill.ref.skill_id === saved.skill_id)!)).body, original);
     await assert.rejects(h.save({ ...fields("没有的"), scope: "project", skill_id: "nope" }), refused("skills.authored_unknown"));
     assert.equal((await h.source((await h.mine()).find(skill => skill.ref.skill_id === first.skill_id)!)).body, "改过的做法。", "a refused save leaves the package as it was");
   } finally { await h.close(); }
@@ -179,7 +180,7 @@ test("SKL-41-2-AU-03 a draft is the text model's proposal, kept whole, and write
 
     // Decision 70, D-34: an answer that came back is the person's to look over. Nothing is cut to the form's limits (saving checks them),
     // a missing field stays empty for the person to fill, and an answer that is not the fields as JSON opens as the body, marked.
-    const longName = "名".repeat(120), longBody = "行。\n".repeat(510) + "正".repeat(SKILL_LIMITS.bodyChars);
+    const longName = "名".repeat(120), longBody = "行。\n".repeat(510) + "正".repeat(20_001);
     answers.push(JSON.stringify({ name: longName, description: "用户要写长文时使用。", applies_to: "assistant", body: longBody }));
     const long = await h.post<SkillFieldsProposal>("draft", { intent: "写长文" });
     assert.deepEqual([long.name, long.body], [longName, longBody.trim()], "the draft is not cut to the form's limits");
@@ -227,13 +228,13 @@ test("SKL-41-2-AU-07 reading an authored Skill back keeps a leading horizontal r
     assert.equal(saved.skill_id, read.skill_id);
     assert.equal(read.body, "---\n\n# 正文", "the authored body is not treated as frontmatter");
 
-    // Decision 91: the body is kept as written, its own line ends included, up to its whole limit.
+    // Decision 91: the body is kept as written, its own line ends included, even across a model budget.
     const crlf = "# 周报 🙂\r\n\r\n1. 收集。\r\n2. 汇总。\r3. 发出。";
     const windows = await h.save({ ...fields("换行原样", { body: crlf }), scope: "project" });
     assert.equal((await h.source((await h.mine()).find(skill => skill.ref.skill_id === windows.skill_id)!)).body, crlf);
-    const full = "段落\r\n".repeat(SKILL_LIMITS.bodyChars / 4).trimEnd();
-    const atLimit = await h.save({ ...fields("满额", { body: full }), scope: "project" });
-    assert.equal((await h.source((await h.mine()).find(skill => skill.ref.skill_id === atLimit.skill_id)!)).body, full);
+    const full = "段落\r\n".repeat(17_000) + "长文末句📚";
+    const longForm = await h.save({ ...fields("满额", { body: full }), scope: "project" });
+    assert.equal((await h.source((await h.mine()).find(skill => skill.ref.skill_id === longForm.skill_id)!)).body, full);
   } finally { await h.close(); }
 });
 
@@ -248,5 +249,20 @@ test("SKL-41-2-AU-05 the project's own Skills and the personal space's are two p
     for (const entry of listed) assert.equal((await h.source(entry)).mine, true, entry.name);
     await h.post("remove", { scope: "home", skill_id: atHome.skill_id });
     assert.deepEqual((await h.mine()).map(skill => skill.name), ["项目里的"], "taking the personal one off leaves the project's");
+  } finally { await h.close(); }
+});
+
+test("a body the person wrote that opens like a header is shown and read whole, in the install preview as well", { timeout: 90_000 }, async () => {
+  const h = await harness();
+  try {
+    const written = "---\nOwner: me\nDue: Friday\n---\n\n1. 收集。";
+    // A package under the personal UUID is the person's own Skills (decision 70), here one installed from a file.
+    const bundle = contentBundle(packageAuthor("me"), { pluginId: SKILL_AUTHORED_PLUGIN_UUIDS.project, skills: [{ id: "weekly", body: written }] });
+    const preview = await h.client.invoke(h.person, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string; skills: Array<{ excerpt: string }> };
+    assert.equal(preview.skills[0]!.excerpt, written);
+    await h.client.invoke(h.person, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
+    const [entry] = await h.mine();
+    assert.equal(entry!.excerpt, written);
+    assert.equal((await h.source(entry!)).body, written);
   } finally { await h.close(); }
 });

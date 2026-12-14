@@ -1,3 +1,4 @@
+import { inputSchemaFor } from "../platform/action-input.js";
 import { PERSONAL_SPACE_PROJECT_ID, type PartitionLabel } from "../platform/partition-scope.js";
 import type { Page, PageRequest } from "../platform/refresh.js";
 import type { ActionDefinition, ActionSubject } from "../platform/actions.js";
@@ -12,10 +13,7 @@ export const SEARCH_READ_PERMISSION = "search:read";
 export const SEARCH_MANAGE_PERMISSION = "search:manage";
 export const SEARCH_PERMISSIONS = [SEARCH_READ_PERMISSION, SEARCH_MANAGE_PERMISSION] as const;
 
-/**
- * What a route resolver refuses with when its own route cannot serve this request (the provider is unavailable): the one
- * `SearchError` input the RSS integration's exact route (official-integrations/catalog/src/services/rss/exact-source-routes.ts) throws with.
- */
+/** A route resolver uses this SearchError when its provider cannot serve the request. */
 export const SEARCH_PROVIDER_UNAVAILABLE = {
   code: "provider_unavailable",
   retryable: false,
@@ -127,9 +125,9 @@ export interface SearchRebuildRequest { scope?: SearchScope }
 export interface SearchRebuildResponse { cleared: number; sources: SearchSourceStatus[] }
 
 const text = { type: "string" };
-const nullableText = { type: ["string", "null"] };
-const token = { type: "string", minLength: 1, maxLength: 64, pattern: "^[a-zA-Z0-9_.:-]+$" };
-const scope = { enum: ["project", "personal", "all", "everywhere"] };
+const nullableText = { type: ["string", "null"] } as const;
+const token = { type: "string", minLength: 1, maxLength: 64, pattern: "^[a-zA-Z0-9_.:-]+$" } as const;
+const scope = { enum: ["project", "personal", "all", "everywhere"] } as const;
 const sourceStatus = { type: "object", properties: { plugin_id: text, title: text, scope: { enum: ["project", "personal", "home"] },
   state: { enum: ["ready", "indexing", "stale", "failed", "unavailable", "disabled"] }, reason: nullableText, indexed_at: nullableText, entries: { type: "integer", minimum: 0 } },
   required: ["plugin_id", "title", "scope", "state", "reason", "indexed_at", "entries"] };
@@ -155,31 +153,33 @@ const metadata = {
  * workbench shows the result in its own search palette, so nothing is written and the person opens what they choose.
  */
 export const SEARCH_FRAGMENT_CHOICES: readonly FragmentOfferChoice[] = [
-  { offer_id: "find", title: "在项目里查找", intent: "understand", apply: "result", hint: "在本项目与个人资料里查找这个词还出现在哪里",
+  { offer_id: "find", title: "Find in project", intent: "understand", apply: "result",
+    hint: "Find other occurrences of the selected word in this project and personal materials.",
+    title_text: { key: "workbench.contextual.find.title" }, hint_text: { key: "workbench.contextual.find.hint" },
     action: { capability_id: "search.query" }, granularities: ["word"] },
 ];
 
 /** `search.query` input for a selected word; pure. */
 export function prepareSearchFragmentOffers(input: FragmentOffersInput): FragmentActionOffer[] {
   const word = input.fragment.granularity === "word" ? (input.fragment.targets[0]?.text ?? "").trim() : "";
-  if (!word || word.length > 40) return [];
-  return [{ offer_id: "find", title: "在项目里查找", action: { capability_id: "search.query", provider_id: SEARCH_PROVIDER_ID }, input: { query: word } }];
+  if (!word) return [];
+  return [{ offer_id: "find", title: "Search this project", action: { capability_id: "search.query", provider_id: SEARCH_PROVIDER_ID }, input: { query: word } }];
 }
 
 /** Registered once by the Host as `system.search`; every entry reaches them through the shared directory. */
 export const searchActions = {
-  fragmentOffers: defineFragmentOffersAction("search.fragment.offers", [FRAGMENT_ANY_OBJECT], "选中的词可以查找的地方", [SEARCH_READ_PERMISSION], SEARCH_FRAGMENT_CHOICES, "home"),
+  fragmentOffers: defineFragmentOffersAction("search.fragment.offers", [FRAGMENT_ANY_OBJECT], "Find actions for a selection", [SEARCH_READ_PERMISSION], SEARCH_FRAGMENT_CHOICES, "home"),
   query: { capability_id: "search.query", operation: "query", action: { ...metadata, permissions: [SEARCH_READ_PERMISSION],
-    title: "搜索内容", description: "在当前项目与个人范围里搜索已接入插件的真实内容，返回对象引用、所属插件、摘要与打开位置；只返回调用者当前可读取的来源。",
-    input_schema: { type: "object", properties: { query: { type: "string", minLength: 1, pattern: "\\S" }, scope,
+    title: "Search content", description: "Search actual content from connected plugins within the project and personal scope. Return references, owning plugins, summaries and opening locations only for sources the caller can currently read.",
+    input_schema: inputSchemaFor<SearchQueryRequest>()({ type: "object", properties: { query: { type: "string", minLength: 1, pattern: "\\S" }, scope,
       kinds: { type: "array", items: token }, plugins: { type: "array", items: token }, cursor: nullableText,
-      limit: { type: "integer", minimum: 1 } }, required: ["query"] },
+      limit: { type: "integer", minimum: 1 } }, required: ["query"] }),
     output_schema: { type: "object", properties: { status: { enum: ["complete", "partial", "indexing", "empty_scope"] }, hits: { type: "array", items: hit }, next_cursor: nullableText, sources,
       projects: { type: "array", items: { type: "object", properties: { project_id: text, title: text, searched: { type: "boolean" } }, required: ["project_id", "title", "searched"] } } },
       required: ["status", "hits", "next_cursor", "sources"] } } } as ActionDefinition<SearchQueryRequest, SearchQueryResponse>,
   open: { capability_id: "search.open", operation: "query", action: { ...metadata, permissions: [SEARCH_READ_PERMISSION],
-    title: "打开搜索结果", description: "按原提供方重新核对搜索结果的对象仍存在且可读，返回当前打开位置；对象已删除时说明并移出索引。不修改业务数据。",
-    input_schema: { type: "object", properties: { hit_id: { type: "string", minLength: 1, maxLength: 2000 } }, required: ["hit_id"] },
+    title: "Open a search result", description: "Ask the original provider to check that a search result still exists and remains readable. Return its current destination. Report deleted objects and remove them from the index. Do not change business data.",
+    input_schema: inputSchemaFor<SearchOpenRequest>()({ type: "object", properties: { hit_id: { type: "string", minLength: 1, maxLength: 2000 } }, required: ["hit_id"] }),
     output_schema: { anyOf: [
       { type: "object", properties: { state: { const: "ok" }, hit_id: text, subject: ACTION_SUBJECT_SCHEMA, open: { anyOf: [{ type: "null" }, SEARCH_OPEN_TARGET_SCHEMA] }, title: text, revision: text },
         required: ["state", "hit_id", "subject", "open", "title", "revision"] },
@@ -187,19 +187,19 @@ export const searchActions = {
     ] } } } as ActionDefinition<SearchOpenRequest, SearchOpenResponse>,
   references: { capability_id: "search.references", operation: "query", action: { ...metadata, permissions: [SEARCH_READ_PERMISSION],
     audiences: ["user", "plugin"] as ("user" | "plugin")[],
-    title: "查找可引用的对象", description: "按种类在当前项目里查找调用者现在能读取的对象，供回答需要对象的问题时挑选；每一个都已向对象所属插件重新读取过。只读。",
-    input_schema: { type: "object", properties: { kinds: { type: "array", minItems: 1, uniqueItems: true, items: token },
-      query: { type: "string", minLength: 1, pattern: "\\S" }, limit: { type: "integer", minimum: 1 } }, required: ["kinds", "query"] },
+    title: "Find referenceable objects", description: "Find readable objects by type in the current project for the person to choose when answering a question. Recheck each object with its owning plugin. Read only.",
+    input_schema: inputSchemaFor<SearchReferencesRequest>()({ type: "object", properties: { kinds: { type: "array", minItems: 1, uniqueItems: true, items: token },
+      query: { type: "string", minLength: 1, pattern: "\\S" }, limit: { type: "integer", minimum: 1 } }, required: ["kinds", "query"] }),
     output_schema: { type: "object", properties: { status: { enum: ["complete", "partial", "indexing", "empty_scope"] }, candidates: { type: "array", items: { type: "object",
       properties: { kind: text, id: text, label: text, revision: text, plugin_title: text, snippet: text }, required: ["kind", "id", "label", "revision", "plugin_title", "snippet"] } } },
       required: ["status", "candidates"] } } } as ActionDefinition<SearchReferencesRequest, SearchReferencesResponse>,
   status: { capability_id: "search.status", operation: "query", action: { ...metadata, permissions: [SEARCH_READ_PERMISSION],
-    title: "搜索索引状态", description: "查看当前范围内各插件的索引状态：已就绪、首次索引中、读取失败或已停用。",
-    input_schema: { type: "object", properties: { scope } },
+    title: "View indexing status", description: "Inspect each plugin's indexing state in the current scope, including ready, initial indexing, read failure or disabled.",
+    input_schema: inputSchemaFor<{ scope?: SearchScope }>()({ type: "object", properties: { scope } }),
     output_schema: { type: "object", properties: { sources }, required: ["sources"] } } } as ActionDefinition<{ scope?: SearchScope }, SearchStatusResponse>,
   rebuild: { capability_id: "search.rebuild", operation: "command", action: { ...metadata, kind: "operation" as const, effect: "local_write" as const, audiences: ["user"] as ("user")[],
-    permissions: [SEARCH_MANAGE_PERMISSION], title: "重建搜索索引", description: "删除当前范围的搜索索引并按各插件原数据重新建立；不修改任何业务数据。",
-    input_schema: { type: "object", properties: { scope } },
+    permissions: [SEARCH_MANAGE_PERMISSION], title: "Rebuild the search index", description: "Delete the index for the current scope and rebuild it from plugin sources. Do not change business data.",
+    input_schema: inputSchemaFor<SearchRebuildRequest>()({ type: "object", properties: { scope } }),
     output_schema: { type: "object", properties: { cleared: { type: "integer", minimum: 0 }, sources }, required: ["cleared", "sources"] } } } as ActionDefinition<SearchRebuildRequest, SearchRebuildResponse>,
 };
 
@@ -233,6 +233,8 @@ export interface SearchIndexDocument {
   open: SearchOpenTarget | null;
   /** `context`: content came from the subject reader, so a caller must be able to read that kind to see it. */
   content_policy: "context" | "summary";
+  /** A reader failed for this revision. Keep the summary searchable and retry the context. */
+  context_pending?: true;
   /** The owner supplied only a partial original without a usable continuation. */
   content_truncated?: true;
 }
@@ -265,14 +267,14 @@ export interface SearchIndexQuery {
   limit: number;
 }
 export interface SearchIndexPort {
-  sources(): SearchIndexSourceRecord[];
+  sources(filter?: { project_id?: string | null; provider_id?: string }): SearchIndexSourceRecord[];
   source(sourceKey: string): SearchIndexSourceRecord | null;
   saveSource(record: SearchIndexSourceRecord): void;
   /** Removes the source and every document it indexed. */
   removeSource(sourceKey: string): number;
   removeProject(projectId: string): number;
-  /** `${kind}\u0000${object_id}` → revision, for one source. */
-  revisions(sourceKey: string): Map<string, string>;
+  /** `${kind}\u0000${object_id}` → revision, for one source, null while context is pending. */
+  revisions(sourceKey: string): Map<string, string | null>;
   count(sourceKey: string): number;
   upsert(documents: readonly SearchIndexDocument[]): void;
   remove(sourceKey: string, keys: readonly { kind: string; object_id: string }[]): void;

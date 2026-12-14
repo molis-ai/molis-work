@@ -132,3 +132,23 @@ test("P1-33 localhost-07 C-09: PeriodicTask.run receives an AbortSignal that abo
   assert.equal(errorCountA, 0, "aborting on task removal does not report spurious onError");
   assert.equal(errorCountB, 0, "aborting on stop() does not report spurious onError");
 });
+
+test("stop drains removed runs and an old unsubscribe cannot stop a replacement", async () => {
+  const periodic = createPeriodicTasks(), cleanup = Promise.withResolvers<void>();
+  const task = { id: "index", title: "Index", owner: "test", intervalMs: 60_000 };
+  const remove = periodic.every({ ...task, run: () => cleanup.promise });
+  periodic.wake();
+  remove();
+  let runs = 0;
+  periodic.every({ ...task, run() { runs++; } });
+  remove();
+  periodic.wake();
+  let stopped = false;
+  const stopping = periodic.stop().then(() => { stopped = true; });
+  await new Promise(resolve => setImmediate(resolve));
+  const early = stopped;
+  cleanup.resolve();
+  await stopping;
+  assert.equal(early, false, "the removed run was still cleaning up");
+  assert.equal(runs, 1, "the replacement remained registered");
+});

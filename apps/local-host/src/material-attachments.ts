@@ -227,7 +227,7 @@ export async function keepConversationFile(home: string, owner: AttachmentOwner,
 
 async function publishAttachment(home: string, owner: AttachmentOwner,
   file: { name: string; bytes: Buffer; image: ConversationAttachmentImageType | null; sha256: string },
-  options: AttachmentWrite): Promise<Published> {
+  options: AttachmentWrite, extract = true): Promise<Published> {
   const { name, bytes, image, sha256 } = file;
   const directory = blobsOf(home), target = path.join(directory, sha256);
   const check = async () => { await options.beforeEffect?.(); options.signal?.throwIfAborted(); };
@@ -237,7 +237,7 @@ async function publishAttachment(home: string, owner: AttachmentOwner,
     const current = ownedRow(home, owner, sha256);
     if (current && existsSync(target)) return { attachment: attachmentOf(current), created: false };
   }
-  const read = saved || image ? null : await documentText(name, bytes, options.signal);
+  const read = saved || image || !extract ? null : await documentText(name, bytes, options.signal);
   const row: AttachmentRow = saved ?? { sha256, title: name, kind: image ? "image" : "document", media_type: image ?? mediaTypeOf(name), byte_length: bytes.length,
     text: read?.text ?? null, text_meta: read ? JSON.stringify(read.meta) : null };
   const temporary = path.join(directory, `.${sha256}.${randomUUID()}`);
@@ -277,10 +277,25 @@ function ownedRow(home: string, owner: AttachmentOwner, sha256: string, db?: Ret
   return withStore(home, find);
 }
 
+/** An account read can deliver arbitrary bytes. Keep the original without running a document parser. */
+export async function keepServiceMaterial(home: string, owner: AttachmentOwner, name: string, bytes: Buffer, options: AttachmentWrite) {
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const key = JSON.stringify([home, ...ownerKey(owner), sha256]);
+  return inTurn(key, async () => {
+    const result = await publishAttachment(home, owner, { name, bytes, image: imageTypeOf(bytes), sha256 }, options, false);
+    return result.attachment.ref;
+  });
+}
+
+export function attachmentInfo(home: string, owner: AttachmentOwner, ref: MaterialRef) {
+  const sha256 = digestOf(ref);
+  const row = sha256 && ownedRow(home, owner, sha256);
+  return row && existsSync(path.join(blobsOf(home), sha256)) ? attachmentOf(row) : undefined;
+}
+
 /** Whether this owner still has the attachment, bytes included: what a page asks before it offers to show or send it again. */
 export function holdsConversationAttachment(home: string, owner: AttachmentOwner, ref: MaterialRef): boolean {
-  const sha256 = digestOf(ref);
-  return !!sha256 && !!ownedRow(home, owner, sha256) && existsSync(path.join(blobsOf(home), sha256));
+  return !!attachmentInfo(home, owner, ref);
 }
 
 /** Another owner's, an unknown one, and a reference that is not an attachment are all `not_found`. */
@@ -303,12 +318,6 @@ export async function readConversationAttachment(home: string, owner: Attachment
   if (!ownedRow(home, owner, sha256)) throw attachmentErrors.not_found("找不到这个附件");
   if (createHash("sha256").update(bytes).digest("hex") !== sha256) throw attachmentErrors.unreadable(`附件「${row.title}」已损坏，请重新添加`);
   return request.as === "original" ? { attachment, original: bytes } : { attachment, image: { media_type: row.media_type as ConversationAttachmentImageType, bytes } };
-}
-
-/** A deleted project's attachments, whoever attached them; bytes no other row names go with them. */
-export async function forgetProjectAttachments(home: string, projectId: string): Promise<void> {
-  if (!projectId) return;
-  await forget(home, "project_id = ?", [projectId]);
 }
 
 /** One installation's attachments in one project (or the Home: null), when it is uninstalled or its data dropped. */

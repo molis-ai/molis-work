@@ -43,11 +43,11 @@ function renderReturnAction(row: ExternalSessionRow): { button: string; quietLin
     };
   }
   if (target?.kind === "url" && /^https:\/\//iu.test(target.label)) {
-    const labelKey = /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\//iu.test(target.label)
+    const label = uiText(/^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\//iu.test(target.label)
       ? "workbench.sessions.open-github-pr"
-      : "common.control.open";
+      : "common.control.open");
     return {
-      button: `<a class="mw-btn mw-btn--secondary mw-btn--sm" href="${escapeHtml(target.label)}" target="_blank" rel="noopener noreferrer">${icon("external")}<span>${uiText(labelKey)}</span></a>`,
+      button: `<a class="mw-btn mw-btn--secondary mw-btn--sm" href="${escapeHtml(target.label)}" target="_blank" rel="noopener noreferrer">${icon("external")}<span>${label}</span></a>`,
       quietLine: "",
     };
   }
@@ -139,6 +139,7 @@ export function populateAttributionDialog(
   select.innerHTML = [
     ...projects.map((proj) => `<option value="${escapeHtml(proj.project_id)}"${proj.project_id === currentId ? " selected" : ""}>${escapeHtml(proj.display_name)}</option>`),
     `<option value="__unfiled__"${currentId === "__unfiled__" ? " selected" : ""}>${uiText("workbench.sessions.leave-unfiled-option")}</option>`,
+    row.attribution_revision > 0 ? `<option value="__undo__">${uiText("workbench.sessions.undo-attribution")}</option>` : "",
     `<option value="__clear__">${uiText("workbench.sessions.reset-auto-option")}</option>`,
   ].join("");
 }

@@ -65,7 +65,7 @@ const entry = (packagePath, contract, status = {}) => {
  * in its own package, and nothing here names it. In directory order, which is code-point order. The block may only carry the keys
  * in NATIVE_PLUGIN_BLOCK_KEYS (W5-15): the layer comes from the path, and the contract from NATIVE_PLUGIN_CONTRACT.
  */
-function nativePluginEntries(root) {
+export function nativePluginEntries(root) {
   const directory = path.join(root, NATIVE_PLUGINS);
   if (!fs.existsSync(directory)) return [];
   return fs.readdirSync(directory).sort().flatMap((name) => {
@@ -163,6 +163,7 @@ export const WORKSPACE_PACKAGES = [
     registeredPluginDependencies: true,
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-module-sync-replication",
+      "@molis-ai/molis-work-service-prompts",
       "@molis-ai/molis-work-sync-journal",
       "@molis-ai/molis-work-module-local-collab",
       // The platform's plugin studio (47-1 C): its workflow, drafts and the surface the Host serves.
@@ -215,7 +216,6 @@ export const WORKSPACE_PACKAGES = [
       esbuild: "^0.28.2",
       ws: "^8.23.1",
       "@adeptify/search-evidence-layer": "file:../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz",
-      "@adeptify/intelligence-client": "file:../../vendor/intelligence-client/adeptify-intelligence-client-0.2.2.tgz",
       // Implicitly resolved via createRequire in stdio-mcp-launch.ts for the Feishu/Lark catalog MCP connector (mcp-methods.ts).
       "@larksuiteoapi/lark-mcp": "0.5.1"
     }
@@ -417,6 +417,7 @@ export const WORKSPACE_PACKAGES = [
     ],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-plugin-sdk",
+      "@molis-ai/molis-work-service-prompts",
       "@molis-ai/molis-work-storage"
     ],
     extraDependencies: {
@@ -460,6 +461,10 @@ export const WORKSPACE_PACKAGES = [
     maturity: "slice",
     extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage", "@molis-ai/molis-work-sync-journal"],
   }),
+  entry("horizontal/prompts", "@molis-ai/molis-work-contracts/services/prompts", {
+    maturity: "production",
+    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage", "@molis-ai/molis-work-sync-journal"],
+  }),
   entry("horizontal/evaluation", "@molis-ai/molis-work-contracts/services/evaluation", {
     maturity: "slice",
     capabilities: [
@@ -497,10 +502,7 @@ export const WORKSPACE_PACKAGES = [
       "search.query.v1",
       "search.index.v1"
     ],
-    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage"],
-    extraDependencies: {
-      "@adeptify/search-evidence-layer": "file:../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz"
-    }
+    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage"]
   }),
   entry("horizontal/appearance", "@molis-ai/molis-work-contracts/platform/ui", {
     maturity: "slice",
@@ -586,8 +588,16 @@ export const WORKSPACE_PACKAGES = [
     ],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-plugin-runtime",
-      "@molis-ai/molis-work-plugin-sdk"
-    ]
+      "@molis-ai/molis-work-plugin-sdk",
+      "@molis-ai/molis-work-translation-check"
+    ],
+    extraDependencies: { esbuild: "^0.28.2" }
+  }),
+  entry("tooling/translation-check", "@molis-ai/molis-work-contracts/platform/ui", {
+    maturity: "production",
+    capabilities: ["translation.check.v1"],
+    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk"],
+    extraDependencies: { typescript: "^5.8.0" }
   }),
   entry("tooling/design-board", "@molis-ai/molis-work-contracts/platform/ui", {
     maturity: "production",
@@ -613,6 +623,7 @@ export const WORKSPACE_GLOBS = [
   "plugins/native/*",
   "plugins/official-integrations/*",
   "tooling/plugin-cli",
+  "tooling/translation-check",
   "tooling/design-board",
 ];
 

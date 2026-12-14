@@ -11,7 +11,7 @@ import type { AgentDefinitionSource } from "@molis-ai/molis-work-contracts/servi
 /** Transient UI words from verified registrations; language previews omit prompt bodies and user content. */
 export type AgentDisplayModel = Record<string, { source: AgentDefinitionSource;
   roles: Record<string, { name: string; purpose: string }>;
-  prompts: Record<string, { version: number; title: string; purpose: string; used_by?: string[] }> }>;
+  prompts: Record<string, { hash: string; title: string; purpose: string; used_by?: string[] }> }>;
 export interface WebSettingsProject extends WebProjectNavigation {
   database_path: string;
   source: "created";
@@ -46,6 +46,7 @@ export interface WebPeriodicTask {
 
 /** Settings section discovered dynamically from a running plugin's runtime Manifest (`ui.views[slot="settings"]` or `settings_entries`). */
 export interface DynamicPluginSettingsNavItem {
+  readonly kind?: "entries" | "view";
   readonly section_id: string;
   readonly plugin_id: string;
   readonly label: string;
@@ -83,6 +84,7 @@ export interface MolisWorkSettingsView {
    * `tenant`: a service on each tenant's own origin (BL-595), which sends nothing without an account whose site is pinned.
    */
   plugin_slots?: ReadonlyArray<{ install_id: string; plugin_id: string; plugin_name: string; slot_id: string; service_id: string; reason: string; connection_id: string | null; tenant: boolean }>;
+  can_create_project?: boolean;
   projects: WebSettingsProject[];
   web_service: MolisWorkWebServiceDetection;
   diagnostics: WebInstallationDiagnostics;
@@ -96,6 +98,8 @@ export interface MolisWorkSettingsView {
 }
 
 export interface ConnectorSettingsCardView extends Pick<ConnectorDirectoryEntry, "ui_kind" | "category"> {
+  mark_uri?: string;
+  readonly generation?: string;
   source_available?: boolean;
   connector_id: string;
   title: string;

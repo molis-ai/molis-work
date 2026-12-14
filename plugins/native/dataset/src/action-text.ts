@@ -32,7 +32,6 @@ export const ACTION_TEXT = {
 export const PERMISSION_REASONS = {
   "storage:private": { reason: "在这台电脑上保存当前项目的数据表与历史版本", key: "dataset.permission.storage-private.reason" },
   "artifact:write": { reason: "把数据表保存为成果库里的固定版本", key: "dataset.permission.artifact-write.reason" },
-  "artifact:read": { reason: "读取已固定的数据表版本，用于版本编号或恢复未完成的保存", key: "dataset.permission.artifact-read.reason" },
   "dataset:read": { reason: "查看当前项目的数据表、列、行与历史版本", key: "dataset.permission.dataset-read.reason" },
   "dataset:write": { reason: "新建、编辑、导入、删除数据表，以及保存或恢复历史版本", key: "dataset.permission.dataset-write.reason" },
   "model:invoke": { reason: "在你明确触发 AI 拟列名时调用已配置的文字模型", key: "dataset.permission.model-invoke.reason" },

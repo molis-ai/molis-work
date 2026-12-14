@@ -109,7 +109,7 @@
 - **已有的授权和选择默认长期有效。** 只要有过授权即默认长期有效（跨重启、升级、切分支、插件卸载重装不清理，零人工倒计时 TTL 与环境哈希作废），仅用户显式选「仅允许本次」或主动手动撤销（`C-09`）才失效；不让用户为同一个意图重复确认（产品治理第 3 节、第 6.2 节第 3 条）。
 - **AI 的部分。** 资料、工具和约束各放在 [Prologue 手册](../../../docs/platform/PROLOGUE-AI.md)说的位置。模型能力不够造成的坏效果，不按症状打补丁（手册第 16.3 节）；后果严重的，用事实核对兜住。所有进入模型的指令、角色、题面与技能均须按手册第 13.6 节与[决定 74](decisions.md#decision-74)（修订[决定 67](decisions.md#decision-67)）统一登记：英文单份正文＋平台 `reply_language` 单点注入、正文哈希替代版本号、三类治理（`editable` / `internal` / `user-owned`，其中不面向用户的 `internal`［原 `protected`］不展示不导出且四路拒写）、场景方法收口到 Skill；动态上下文按双缓存域五层冷热拼装，不污染静态系统前缀或轮中改写工具面。
 - **归谁。** 这项能力属于哪个插件或平台服务；以后别的插件也会用的，做成平台能力（第 4 节第 2 项）。
-- **别漏掉的路径。** 设置、空状态、失败与恢复、第一次和第二次进入、中 / 英 / 日三语界面（及 N 语种扩展）。
+- **别漏掉的路径。** 设置、空状态、失败与恢复、第一次和第二次进入、中 / 英 / 日三语界面（及 N 语种扩展）。考虑失败与恢复时，先看用户还能不能继续，再判断[是否需要兜底](../../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#什么时候需要兜底)。
 
 ## 4. 开工前检查
 
@@ -197,6 +197,8 @@
 - **暂不收：** 目前只有一个使用者。写一句理由，写法上留好收的余地（事实主人和合同放对位置），在 spec 里记「第二个使用者出现时收」，不为猜测的使用者先造抽象（第 4 节第 15 项的配套）。
 
 存量里已经写成私有的平台能力，见[平台能力通用化审查](../../../docs/reviews/platform-capability-audit-2026-11-14.md)，每项都分到了批次；碰到这些模块的批次，按审查给的方向收，不再照私有写法扩。
+
+<a id="ui-approval"></a>
 
 ## 5. 界面先定样
 
@@ -338,10 +340,10 @@
    - **无碎尾巴 PR**：除 `main` 红与 `C-01..C-12` 安全缺陷外，严禁另开无意义的 `follow-up` / `快修` / `续` PR。
 2. **三档精准测试（T0 / T1 / T2）与物理隔离**：
    - **T0（编码循环，2–10 s，免全局 `machine-slot`）**：单包构建 `pnpm --filter <pkg> run build`（或 `tsc --noEmit`）+ 单文件单测 `node --test`；新插件/模块单测默认用 `createIsolatedPluginHarness`（零无关内置插件），改到存量插件按童子军法则顺手迁移重型单测。
-   - **T1（定稿提 PR 前仅跑 1 次，2–3 min）**：同步一次 `origin/main` 后跑 `pnpm build` + `node scripts/affected-tests.mjs --run` + `pnpm health:check` + `pnpm boundary:check` + `pnpm secrets:check`（涉及动态 `import()`、字符串拼接路由或运行时反射时显式加跑受影响消费者测试）；顺手跑 1 次 `pnpm dev:efficiency --hours 24`。
+   - **T1（定稿提 PR 前仅跑 1 次，2–3 min）**：同步一次 `origin/main` 后跑 `pnpm t1`（根 `package.json` 的 `t1:steps` 包含 `pnpm lint:ci`）（涉及动态 `import()`、字符串拼接路由或运行时反射时显式加跑受影响消费者测试）；顺手跑 1 次 `pnpm dev:efficiency --hours 24`。
    - **T2（`full-suite.yml` 彻底从日常 PR 摘除）**：仅夜间 `main`、阶段关口（`57`/`76`/`90`）与核心引擎换包（`packages/storage`/`packages/kernel`/`@prologue/sdk`）在 CI 运行（[并行开发第 7 节](../../../docs/system/PARALLEL-DEVELOPMENT.md#7-the-full-suite-in-ci)）；`main` 夜间全量变红由引入泳道在 1 个工作日内修复或带 owner 与 `≤30d` 到期日隔离。
 3. **单轮聚焦评审与去仪式自治**：
-   - 定稿 PR 绿灯后派 1 个只读评审子代理做 **1 轮逐 commit 聚焦评审**，只卡[批次执行手册第六节](batch-runbook.md)的六类硬阻断线（`C-01..C-12` 与由拒变放审批、三问准入、权限单链防嵌套、不干涉与平台零特例、枢纽/冻结合同/零过渡脚手架、功能闭环＋Zero Dead Code 六项清单＋脆测防滑坡），不为风格微瑕反复打回。
+   - 定稿 PR 绿灯后派 1 个只读评审子代理逐 commit 做一轮聚焦评审，阻断范围以[批次执行手册第六节](batch-runbook.md)为准，含测试卫生与 CI 防假绿。风格偏好只作非阻断建议。
    - 取消 `#1743` 手工双记账与 `sleep` + `gh pr checks` 循环轮询；写手会话 PR 完毕即关并清工作树，多泳道统筹会话保持常驻极薄（摘要 + `#seq` + 波次 `/compact`）。
 
 **提前切出独立 PR 的常见情形**（Mode C / 阻塞解除）：① 别的泳道正等待的 Wave 0 极薄共享合同（`<200` 行）；② `main` 红或 `C-01..C-12` 安全热修；③ 固定窗口事项（真实 Home、换 Prologue 包、发版、CI/护栏专 PR）。
@@ -351,7 +353,7 @@
 按决定 85 三档精准验证纪律执行（完整命令见[批次与泳道执行手册第四节](batch-runbook.md)与[并行开发第 5–8 节](../../../docs/system/PARALLEL-DEVELOPMENT.md)）：
 
 - **T0（编码循环，2–10 s，免全局槽）**：单包构建 `pnpm --filter <pkg> run build`（或 `tsc --noEmit`）+ 单文件单测 `node --test`（插件/模块单测默认使用 `@molis-ai/molis-work-test-kit` 的 `createIsolatedPluginHarness` 物理隔离）；会话中段每 ~30 分钟 / 25 次调用或连续 2 次失败后跑 `pnpm dev:efficiency --hours 4` 脉检纠偏。
-- **T1（提 PR 定稿前仅跑 1 次，评审阻断项批量修完后再跑 1 次）**：`pnpm build` + `node scripts/affected-tests.mjs --run`（改到动态 `import()` / 字符串路由 / 反射时主动加跑受影响消费者测试）+ `pnpm health:check`（只看当前工作树，不传旧 `--base`）+ `pnpm boundary:check` + `pnpm secrets:check` + `pnpm dev:efficiency --hours 24`。改了界面、词包或文案，跑 `node scripts/gates/translations.mjs --missing` 与 `node scripts/audit-ui-copy.mjs --strict`；改了样式或客户端脚本按需跑页面资源与首屏检查。
+- **T1（提 PR 定稿前仅跑 1 次，评审阻断项批量修完后再跑 1 次）**：`pnpm t1`（含 `pnpm lint:ci`，健康检查只看当前工作树）+ 动态导入、字符串路由和反射涉及的消费者定向回归 + `pnpm dev:efficiency --hours 24`。改了界面、词包或文案，跑 `node scripts/gates/translations.mjs --missing` 与 `node scripts/audit-ui-copy.mjs --strict`；改了样式或客户端脚本按需跑页面资源与首屏检查。
 - **T2（仅 CI，日常 PR 不跑）**：`.github/workflows/full-suite.yml` 仅夜间 `main`、阶段关口（`57`/`76`/`90`）与核心引擎换包（`packages/storage`/`packages/kernel`/`@prologue/sdk`）触发；本机不跑全量。判断失败是否本 PR 引入，先区分是否为可清理的白盒脆测（防滑坡：严禁触碰 `C-01..C-12` 与公开合同断言，删改须在 PR 说明列理由），其余用干净基线工作树比对。
 - 界面改动：跑受影响的黄金浏览器 E2E（含中 / 英 / 日三语原地切换无残留核对），截浅色、深色，1440、1024、390 三种宽度的图；对照定下的样走一遍真实路径。
 - 分三级记录：工程通过、实操（自动化或人工走查）、用户验收。下一级不能从上一级推出来。人工走查真实界面用本机 dev 环境和测试账号，起法见[开发手册「本机登录测试」](../../../docs/cli-and-development.md#local-login-test)。
@@ -359,8 +361,8 @@
 ## 10. 评审与合并
 
 - PR 按[模板](../../../.github/pull_request_template.md)填，标明 **Mode S / L / P / C**，在「开工前检查」写档位和类型，贴 spec 里的检查、定样决定、预警结论及任何脆测删改清单与理由。
-- 定稿 PR 完成 T1 与 CI 绿灯后执行 **1 轮逐 commit 聚焦评审**，**仅按唯一规范源[批次与泳道执行手册 §6 七类硬阻断线](batch-runbook.md#六单轮聚焦评审与合入1-次定生死)把关**，不为风格微瑕来回打回；阻断项一次批量改完后只重跑 1 次 T1 与 CI 即可入合并队列（`gh pr merge <号> --squash`，不写 `sleep` 轮询）。
-- 共享核心的日常 PR 在最终 head 上完成 T1 与精准 CI 分片即可入队；仅核心引擎换包（`packages/storage`/`packages/kernel`/`@prologue/sdk`）与阶段关口（`57`/`76`/`90`）在最终 head 上跑完 `full-suite`（要求不比 `main` 多红，见[并行开发第 7 节](../../../docs/system/PARALLEL-DEVELOPMENT.md#7-the-full-suite-in-ci)）。
+- 定稿 PR 完成 T1 与 CI 绿灯后执行 **1 轮逐 commit 聚焦评审**，**仅按唯一规范源[批次与泳道执行手册 §6 七类硬阻断线](batch-runbook.md#六单轮聚焦评审与合入1-次定生死)把关**，不为风格微瑕来回打回；阻断项集中修完，重跑 1 次 T1 与 CI，复核受影响部分。按[入队条件](batch-runbook.md#queue-entry)核准当前头提交再入队，不写 `sleep` 轮询。
+- 共享核心的日常 PR 在最终 head 上完成 T1 与精准 CI 分片，入队条件同上；仅核心引擎换包（`packages/storage`/`packages/kernel`/`@prologue/sdk`）与阶段关口（`57`/`76`/`90`）在最终 head 上跑完 `full-suite`（要求不比 `main` 多红，见[并行开发第 7 节](../../../docs/system/PARALLEL-DEVELOPMENT.md#7-the-full-suite-in-ci)）。
 - 路线书泳道/批次 PR 按验收编号列明对应测试或走查，缺一项不合。
 
 <a id="review-quality"></a>

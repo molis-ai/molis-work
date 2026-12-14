@@ -1,3 +1,5 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
+import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -6,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { createConversationBoards } from "@molis-ai/molis-work-service-agent-host/testing";
-import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -97,7 +99,7 @@ test("PA-03: two conversations report at once on their own boards and both land;
   const queue = new AgentReviewQueue({ permissions: testPermissionService() });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "cc7d3161-a175-4231-9069-2fd086f80b27", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
-  const host = new AgentHost({ reviews: queue }); host.register(adapter);
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
   const ended = async (ref: { session_id: string; run_id: string }) => {
     for (const deadline = Date.now() + 30_000; ;) {
       const view = await adapter.read(ref);
@@ -189,10 +191,11 @@ test("the project board keeps a conversation's title and request whole, however 
   const listed = (await boards.project.read("p")).items.find(item => item.session_id === "a")!;
   assert.equal(listed.title, title);
   assert.equal(listed.doing, task);
-  assert.equal(board("molis-project:p").nodes.find(node => node.id === "molis-conversation:a")!.title, title, "its cell on the project board is named by the whole title");
+  assert.equal(board("molis-project:p").nodes.length, 0, "a live round without unfinished tasks occupies no project cell");
 
   const later = `${task}\n再补一句`;
   await boards.project.queueCell("b", { after: "a", task: later, directory: "/w", paths: [], person: "user" });
+  assert.equal(board("molis-project:p").nodes.find(node => node.id === "molis-conversation:a")!.title, title, "its cell on the project board is named by the whole title");
   assert.equal(saved.at(-1)!.b!.task, later, "the queued round's request is kept whole");
   const queued = board("molis-conversation:b").nodes.find(node => node.id.startsWith("queue-"))!;
   assert.ok(queued.title.includes(title) && queued.reports.at(-1)!.note.includes(title), "the conversation it waits for is named whole");

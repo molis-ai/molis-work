@@ -6,14 +6,14 @@ import { join, relative } from "node:path";
 import test, { type TestContext } from "node:test";
 import { defineArtifactPreviewAction, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
+import { createGoalsPlugin, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { pagesManifest } from "@molis-ai/molis-work-plugin-pages";
 import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { readRestoredAssets, registerHostCode, restoreWorkAssets } from "@molis-ai/molis-work-app-local-host";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, artifactActionProvider, artifactLinkKindKey, artifactLinkKinds, artifactProducerSources, artifactTypeDeclarationKey, artifactTypeDeclarations, bindProjectArtifacts, createPluginPlatform, declaredArtifactTypes, heldInstalls, pluginHeldElsewhere, projectArtifactDeclaration, watchPluginManifests, openProjectVersionStores, restoreArtifactVersions, seedDemoBoard, seedSceneRules, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, artifactActionProvider, artifactLinkKindKey, artifactLinkKinds, artifactProducerSources, artifactTypeDeclarationKey, artifactTypeDeclarations, bindProjectArtifacts, createPluginPlatform, declaredArtifactTypes, heldInstalls, pluginHeldElsewhereExcluding, projectArtifactDeclaration, readHolders, watchPluginManifests, openProjectVersionStores, restoreArtifactVersions, seedDemoBoard, seedSceneRules, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
 import { DECLARED_RULE_OPTIONS, declaredRule, declaredScene } from "./fixtures/declared-rules.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -244,7 +244,7 @@ test("RAC-417-R1 S-82 a missing catalog project's library keeps Home install rul
       assert.equal(rule(), null, "the Home's last uninstall without its data releases the rule: B's missing library holds nothing back, so nothing is left orphaned");
     });
   } finally { renameSync(missing, target.database_path); }
-  assert.equal(pluginHeldElsewhere(home, PRODUCER, null), false, "uninstalled from the Home, it holds nothing in any project");
+  assert.equal(pluginHeldElsewhereExcluding(readHolders(home, null), PRODUCER, null, []), false, "uninstalled from the Home, it holds nothing in any project");
 });
 
 test("RAC-415 the registry follows an installed Plugin's Manifest through enable, disable, upgrade and uninstall", async t => {
@@ -277,10 +277,10 @@ test("RAC-415 a built-in Plugin that is not in effect declares nothing, and Goal
   const sources = () => artifactProducerSources(p.projectId, p.home);
   // Goals' declarations (its link kinds, its actions) with the pages and routes it serves left out, so a bare start redeems all it declares.
   // Its presentation goes too (batch 15): its overview opens a stage view, and with no views the Runtime rightly refuses that declaration.
-  // Goals is the Host's own build, so the Host registers it as its own, as the Host starts it.
+  // Goals is the Host's own build, so the Host registers it as its own, as the Host starts it, with the prompt bodies its Manifest declares.
   const { presentation: _shown, databases: _databases, sync: _sync, ...declared } = structuredClone(goalsManifest);
   const manifest = { ...declared, ui: { locales: goalsManifest.ui.locales, contributions: [], views: [] }, routes: [] } as typeof goalsManifest;
-  const report = await p.platform.start([entry(registerHostCode({ manifest, async start() { return { views: [], actions: (manifest.actions ?? []).map(action => ({ ...action, async handle() { return {}; } })) }; } } as PluginDefinition))]);
+  const report = await p.platform.start([entry(registerHostCode({ manifest, prompt_bodies: createGoalsPlugin().prompt_bodies, async start() { return { views: [], actions: (manifest.actions ?? []).map(action => ({ ...action, async handle() { return {}; } })) }; } } as PluginDefinition))]);
   assert.deepEqual(report.failed, []);
   assert.equal(artifactLinkKinds(sources()).has(artifactLinkKindKey(goalsManifest.plugin_uuid, "goal.input")), true);
   p.supervisor.revoke(goalsManifest.plugin_uuid);
@@ -450,15 +450,14 @@ test("RAC-417 S-82 every held installation names its own scope and install, and 
   const held = heldInstalls(home).filter(item => item.record.plugin_id === PRODUCER);
   assert.deepEqual(held.map(item => item.scope), [{ kind: "home" }], "the installation names the Home it lives in");
   assert.equal(held[0]!.record.install_id, ia);
-  const inHome = (installId: string) => ({ scope: { kind: "home" as const }, install_id: installId });
-  const as = (projectId: string, installId: string) => ({ scope: { kind: "project" as const, project_id: projectId }, install_id: installId });
-  assert.equal(pluginHeldElsewhere(home, PRODUCER, inHome(ia)), false, "the installation asking is left out of what others hold");
-  assert.equal(pluginHeldElsewhere(home, PRODUCER, as(pa.projectId, ia)), true, "an install id under another scope is not the installation asking");
-  assert.equal(pluginHeldElsewhere(home, PRODUCER, as(pb.projectId, ia)), true, "nor under another project's");
-  assert.equal(pluginHeldElsewhere(home, PRODUCER, null), true, "the Home's own activation leaves nothing out");
-  assert.equal(pluginHeldElsewhere(home, PRODUCER, inHome("another-install")), true, "an installation in the same scope that is not the one asking is not left out");
+  const holders = readHolders(home, ia);
+  assert.equal(pluginHeldElsewhereExcluding(holders, PRODUCER, ia, [{ kind: "home" }]), false, "the installation asking is left out of what others hold");
+  assert.equal(pluginHeldElsewhereExcluding(holders, PRODUCER, ia, [{ kind: "project", project_id: pa.projectId }]), false, "since batch 109 the Home row is the installation itself across partitions");
+  assert.equal(pluginHeldElsewhereExcluding(holders, PRODUCER, null, []), true, "leaving nothing out sees the live installation");
+  assert.equal(pluginHeldElsewhereExcluding(holders, PRODUCER, "another-install", [{ kind: "home" }]), true, "an installation in the same scope that is not the one asking is not left out");
+  assert.equal(pluginHeldElsewhereExcluding(null, PRODUCER, ia, [{ kind: "home" }]), true, "an unreadable Home fails closed and keeps the plugin held");
   await pb.runtime.uninstall(ib, { retain_private_data: false });
-  assert.equal(pluginHeldElsewhere(home, PRODUCER, null), false, "uninstalled from the Home, it holds nothing in any project");
+  assert.equal(pluginHeldElsewhereExcluding(readHolders(home, null), PRODUCER, null, []), false, "uninstalled from the Home, it holds nothing in any project");
 });
 
 /** A development installation: put in unsigned from a directory, with no release row kept for its Manifest. */
@@ -565,15 +564,15 @@ function rig(t: m_artifact_link_writers_test.TestContext, linkKinds: ReturnType<
   actions.registerProvider({
     provider: { provider_id: ARTIFACTS_PROVIDER_ID, plugin_id: ARTIFACTS_PROVIDER_ID, title: ARTIFACTS_PROVIDER_TITLE, kind: "plugin", project_id: projectId },
     definitions: ARTIFACT_ACTIONS,
-    handlers: createArtifactActionHandlers({ projectId, artifacts, ledger: ledger.query, linkKinds, linkSubjects: async (pluginId, ids) => new Map(ids.map(id => [id, { title: pluginId === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" ? `Goal ${id}` : `Other ${id}`, open: { surface: pluginId === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" ? "goals" : "other", id } }] as const)), importSources: () => ({}),
+    handlers: createArtifactActionHandlers({ projectId, artifacts, ledger: ledger.query, linkKinds, linkSubjects: async (pluginId, ids) => new Map(ids.map(id => [id, { title: pluginId === goalsManifest.plugin_uuid ? `Goal ${id}` : `Other ${id}`, open: { surface: pluginId, id } }] as const)), importSources: () => ({}),
       importDocument: async () => { throw new Error("n/a"); }, openProjectReference: async () => { throw new Error("n/a"); } }),
   });
   return { artifacts, edge, version_uuid, links: () => actions.invoke(person, artifactsActions.links, { reference: { version_uuid } }) };
 }
 
 m_artifact_link_writers_test("RAC-421 S-82 an edge of a link kind is attributed strictly by (plugin_uuid, kind): undeclared writers never count, and two declaring plugins never cross-contaminate", async t => {
-  const goalsId = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
-  const otherSource = { plugin_id: OTHER, name: "Other Goals", surface: "other", actions: [],
+  const goalsId = goalsManifest.plugin_uuid;
+  const otherSource = { plugin_id: OTHER, name: "Other Goals", surface: OTHER, actions: [],
     artifacts: { produces: [], consumes: [], links: [{ kind: "goal.input", role: "output" as const }] } };
   const r = rig(t, m_artifact_link_writers_artifactLinkKinds([...artifactProducerSources(), otherSource]));
   r.edge("io.example", "X1");
@@ -583,14 +582,14 @@ m_artifact_link_writers_test("RAC-421 S-82 an edge of a link kind is attributed 
   const result = await r.links() as { plugins: Array<{ plugin_id: string; plugin_title: string; objects: unknown[] }>; other: number };
   m_artifact_link_writers_assert.equal(result.other, 1);
   m_artifact_link_writers_assert.deepEqual(result.plugins.sort((a, b) => a.plugin_id.localeCompare(b.plugin_id)), [
-    { plugin_id: goalsId, plugin_title: "Goals", objects: [{ id: "G1", title: "Goal G1", role: "input", proposal: false, open: { surface: "goals", id: "G1" } }] },
-    { plugin_id: OTHER, plugin_title: "Other Goals", objects: [{ id: "O1", title: "Other O1", role: "output", proposal: false, open: { surface: "other", id: "O1" } }] },
+    { plugin_id: goalsId, plugin_title: "Goals", objects: [{ id: "G1", title: "Goal G1", role: "input", proposal: false, open: { surface: goalsId, id: "G1" } }] },
+    { plugin_id: OTHER, plugin_title: "Other Goals", objects: [{ id: "O1", title: "Other O1", role: "output", proposal: false, open: { surface: OTHER, id: "O1" } }] },
   ].sort((a, b) => a.plugin_id.localeCompare(b.plugin_id)), "each declaring plugin gets strictly its own edge with its own role and surface");
 });
 
 m_artifact_link_writers_test("RAC-421 S-82 with the owner out of effect its kinds are gone, and the versions it linked stay readable", async t => {
   const r = rig(t, new Map());
-  r.edge("1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "G1");
+  r.edge(goalsManifest.plugin_uuid, "G1");
   m_artifact_link_writers_assert.deepEqual(await r.links(), { plugins: [], other: 1 }, "no kind, so no Goal link and no failure");
   m_artifact_link_writers_assert.equal(r.artifacts.query.getArtifactVersion(projectId, { version_uuid: r.version_uuid })?.artifact_id, "a", "the linked version is still there to read");
 });

@@ -68,9 +68,12 @@ interface ArrivalDocumentOptions {
   scripts: string;
 }
 
+function caption() {
+  return renderCaption({ label: uiText.text("workbench.shell.pause-title-animation"), playLabel: uiText.text("workbench.shell.play-title-animation"), title: uiText.text("workbench.shell.click-pause-play") });
+}
+
 export function createArrivalShell(p: ArrivalShellPrimitives) {
   const { escapeHtml, icon } = p;
-  const caption = () => renderCaption({ label: uiText.text("workbench.shell.pause-title-animation"), playLabel: uiText.text("workbench.shell.play-title-animation"), title: uiText.text("workbench.shell.click-pause-play") });
 
   function tools(options: ArrivalTitlebarOptions, sideStrip: string): string {
     const link = (path: string, glyph: PluginIconName, label: string, aria: string) =>

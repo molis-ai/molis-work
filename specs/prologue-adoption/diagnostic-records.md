@@ -306,7 +306,7 @@ A0 执行记录（下列历史方案记录之后继续）：
 
 **最新完成程度（2026-10-12 00:32 UTC）**：真实 dirty SDK 候选与隔离公开包消费者已通过；Molis 已换包并完成冻结离线安装，整体构建首次失败于安装时丢失 esbuild 可选依赖，环境已修复但尚未重建。新起 CU 基线全量占用后停止重构建，Molis 默认定向/浏览器/全量仍未验；不能据已完成的 Agent Host/Coding 单包编译宣称产品构建通过。D7 未解除。
 
-- SDK 来源仍为 `/Users/yijunwang/code/prologue-a0-integration` 的 `c4b9fde33df465b6f1798ef1c34de85c2b1904f0` + 完整 33 文件 S1 未提交差异，源码/index 未改；构建前后与既存完整源 patch 比较一致。`pnpm --filter @prologue/sdk run build` 通过；`host-storage-concurrency.live`、`steer-receipts-node.live`、`packaged-consumer` 三文件 11 项通过（maxWorkers=1），不重复此前已通过的源码/类型证据。
+- SDK 来源仍为 `<prologue-repo>-a0-integration` 的 `c4b9fde33df465b6f1798ef1c34de85c2b1904f0` + 完整 33 文件 S1 未提交差异，源码/index 未改；构建前后与既存完整源 patch 比较一致。`pnpm --filter @prologue/sdk run build` 通过；`host-storage-concurrency.live`、`steer-receipts-node.live`、`packaged-consumer` 三文件 11 项通过（maxWorkers=1），不重复此前已通过的源码/类型证据。
 - 候选实际为 validationROOT 的 `prologue-sdk-a0-s1.tgz`，1,064,280 字节，SHA-256 `71c25f85f15de3f918107080a468f0dc469e956d2b76b12987d2cf51087fb96b`。provenance 明确 `dirty:true` 和完整 patch，没有宣称正式提交或上游合入。既有 `sdk-consumer` 离线安装后，经 `@prologue/sdk` / `@prologue/sdk/node` 公开入口运行 `steer-receipts-consumer.mjs` 成功：实际回环 HTTP、输入幂等/撤回/读到归属、落盘重启回放且无多余请求。日志为 `sdk-build.log`、`sdk-dist-tests.log`、`sdk-pack.log`、`sdk-consumer-install.log`、`sdk-consumer-s1.log`。
 - 同一 Molis 消费者从 fb8c9dcca 无损前移 `4fb2db83f0d03b7a738b24dc7979215fa7300e3a`，备份在 `advance-fb8c9dcca-to-4fb2db83f/`。三方应用无冲突，42 个 A0 文件与备份字节相同（同步最新 spec 前），62 个主线变更与 HEAD 相同；主线版本单源、TypeSafe 内部绑定、安静重开、触屏/Dock、schedule readiness、页面预算/快照和文档修正均保留。
 - 候选只切到临时消费者的 agent-host 依赖、包登记与锁；旧包和 sidecars 从临时 vendor 移出，原字节备份在 `old-vendor-package/`，Git blob 和来源加入 patch-history，旧重建补丁按既有决定保留。原 A0 实现树的依赖与 SDK 源未换包。正式来源门禁/测试不放宽；它们原来钉住旧包、无补丁干净提交与历史数量，本候选阶段不能称通过，最终正式来源确定后才更新实际包断言。
@@ -345,7 +345,7 @@ A0 执行记录（下列历史方案记录之后继续）：
 
 上一轮开工重新 fetch，`origin/main=385987c6ae3d06a13b4e3b987e6c5c5245c31ec2`（#386 Alchemist 模型可用性/Home 配置、#387 Feed 嵌套 Goals beforeEffect）。原实现树仍是 `9f9bda551402e1bee03f0646f55791e5cb0e31d6`，不是最新主干。两点间主线改动与 A0 42 文件无直接交集，规则/Agent Host/公共合同未变；#388 在途 Goals 输入接受/移除不带入，也不等同于 S1 SDK 输入回执。
 
-独立临时消费树：`/var/folders/m2/tx2tqs290l913y61zqz413dr0000gn/T/molis-a0-package-validation-azs1pyf5/molis-consumer`，detached HEAD 为上述 main，叠本线已审阅 scoped diff 和必要文档快照。本文仍只有本原实现树是可编辑事实源，临时树中的副本仅供安装/文档门禁验证，不另行维护进度。原 A0 的已暂存/未暂存内容保留；SDK 来源仍是 `/Users/yijunwang/code/prologue-a0-integration` 的 c4b9fde3 + 已接受完整 S1，不带题型/CU。准备记录、差异和候选包放在 `/var/folders/m2/tx2tqs290l913y61zqz413dr0000gn/T/molis-a0-package-validation-azs1pyf5`。
+独立临时消费树：`/var/folders/m2/tx2tqs290l913y61zqz413dr0000gn/T/molis-a0-package-validation-azs1pyf5/molis-consumer`，detached HEAD 为上述 main，叠本线已审阅 scoped diff 和必要文档快照。本文仍只有本原实现树是可编辑事实源，临时树中的副本仅供安装/文档门禁验证，不另行维护进度。原 A0 的已暂存/未暂存内容保留；SDK 来源仍是 `<prologue-repo>-a0-integration` 的 c4b9fde3 + 已接受完整 S1，不带题型/CU。准备记录、差异和候选包放在 `/var/folders/m2/tx2tqs290l913y61zqz413dr0000gn/T/molis-a0-package-validation-azs1pyf5`。
 
 本轮先准备再等待资源；复用已有 Claude `build-lock.sh`，只参加同一个构建锁，不新造锁。该包装不能证明未参加者/全量/浏览器空闲，每次重命令前仍查真实进程；有界等待不超过约 10 分钟。SDK 构建、缺 dist 子进程用例、包消费者、离线 S1 消费和 Molis 默认路径按 §6.2 串行验证；结果在本节续记。正式 vendor 的干净来源与上游 main 要求不放宽，dirty 候选仅供临时树验证；合入/安装/真实验收仍各记事实，D7 未解除。
 

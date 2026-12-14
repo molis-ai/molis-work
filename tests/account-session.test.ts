@@ -556,3 +556,88 @@ test("T3 concurrent and delayed 401s rotate only the rejected credential", async
     assert.deepEqual(h.calls.map(call => call.path), ["/api/v1/auth/token"]);
   } finally { await h.manager.close(); }
 });
+
+test("a late session read returns the same newer profile that remains stored", async t => {
+  const h = harness();
+  t.after(() => h.manager.close());
+  await h.login();
+  const entered = deferred<void>(), release = deferred<void>();
+  let held = false;
+  h.setHook(async call => {
+    if (call.path !== "/api/v1/users/me") return;
+    const version = held ? 2 : 1;
+    if (!held) { held = true; entered.resolve(); await release.promise; }
+    return json({ user: { ...h.user, version }, session: h.tokens.session, loginMethods: [], passwordEnabled: false, platformCapabilities: [] });
+  });
+  const first = h.manager.readSession(control());
+  await entered.promise;
+  const second = await h.manager.readSession(control());
+  release.resolve();
+  const late = await first;
+  assert.ok(second.state === "AUTHENTICATED" && late.state === "AUTHENTICATED");
+  assert.equal(second.user.version, 2);
+  assert.equal(late.user.version, 2);
+  assert.equal(h.manager.localOwner()?.version, 2);
+});
+
+test("P1-22 transient network error during refresh recovers cleanly to EXPIRED once Auth is reachable, preserves localOwner, and allows re-login without replaying burned refresh", async () => {
+  const h = harness();
+  await h.login();
+  h.advance(901_000);
+  let online = false;
+  h.setHook(async call => {
+    if (!online) throw new Error("network unreachable");
+    if (call.path === "/api/v1/auth/capabilities") {
+      return json({ methods: ["ACCOUNT_PASSWORD", "EMAIL_CODE"] });
+    }
+    return undefined;
+  });
+
+  // 1. Offline during refresh: returns OFFLINE_CACHED and burns refresh token without replay (UAS-09).
+  assert.deepEqual(await h.manager.readSession(control()), { state: "OFFLINE_CACHED", user: h.user });
+  assert.equal(refreshes(h.calls).length, 1);
+
+  // 2. Still offline on retry: remains OFFLINE_CACHED and never replays the consumed refresh token.
+  assert.deepEqual(await h.manager.readSession(control()), { state: "OFFLINE_CACHED", user: h.user });
+  assert.equal(refreshes(h.calls).length, 1);
+
+  // 3. Network recovers: readSession probes unauthenticated capabilities, transitions to EXPIRED keeping localOwner so UI shows "Sign in again".
+  online = true;
+  assert.deepEqual(await h.manager.readSession(control()), { state: "EXPIRED" });
+  assert.equal(stateOf(h.store.record), "EXPIRED");
+  assert.deepEqual(h.manager.localOwner(), h.user, "localOwner stays intact so local personal space is preserved");
+  assert.equal(refreshes(h.calls).length, 1, "burned refresh token is never replayed");
+
+  // 4. Re-login succeeds cleanly from EXPIRED back to AUTHENTICATED.
+  const freshTokens = tokensAt(h.now);
+  h.replaceTokens(freshTokens);
+  const recovered = await h.manager.completeLogin(h.manager.beginLogin(control()), freshTokens, control());
+  assert.equal(recovered.state, "AUTHENTICATED");
+  assert.equal((await h.manager.readSession(control())).state, "AUTHENTICATED");
+  await h.manager.close();
+
+  // 5. Same recovery works across restart from persisted OFFLINE state.
+  const h2 = harness();
+  await h2.login();
+  h2.advance(901_000);
+  let online2 = false;
+  h2.setHook(async call => {
+    if (!online2) throw new Error("offline");
+    if (call.path === "/api/v1/auth/capabilities") {
+      return json({ methods: ["ACCOUNT_PASSWORD"] });
+    }
+    return undefined;
+  });
+  assert.deepEqual(await h2.manager.readSession(control()), { state: "OFFLINE_CACHED", user: h2.user });
+  await h2.manager.close();
+  const restarted = h2.create();
+  assert.deepEqual(await restarted.readSession(control()), { state: "OFFLINE_CACHED", user: h2.user });
+  online2 = true;
+  assert.deepEqual(await restarted.readSession(control()), { state: "EXPIRED" });
+  assert.deepEqual(restarted.localOwner(), h2.user);
+  assert.equal(refreshes(h2.calls).length, 1);
+  const fresh2 = tokensAt(h2.now);
+  h2.replaceTokens(fresh2);
+  assert.equal((await restarted.completeLogin(restarted.beginLogin(control()), fresh2, control())).state, "AUTHENTICATED");
+  await restarted.close();
+});

@@ -12,7 +12,7 @@ export type Slide = PptSlide;
 export type PptHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "onRefresh" | "actionAvailability" | "download" | "printDocument" | "pluginId" | "projectId" | "pluginRoute" | "confirmBox" | "scope">;
 
 /** A failed request: the Host's plain Error with its `code`. */
-export type Failure = Error & { code?: string };
+export type Failure = Error & { code?: string; body?: { details?: { json_invalid?: unknown; text?: unknown } } };
 
 /** One request to PPT's routes; `path` is under the plugin (`/ppt`, `/ppt/<id>/pptx`). */
 export type PptRequest = <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
@@ -37,7 +37,7 @@ export interface Elements {
   readonly titleEl: HTMLElement;
   readonly statusEl: HTMLElement;
   readonly titleInput: HTMLInputElement;
-  readonly descriptionInput: HTMLInputElement;
+  readonly descriptionInput: HTMLTextAreaElement;
   readonly colorPrimary: HTMLElement;
   readonly colorBackground: HTMLElement;
   readonly colorText: HTMLElement;
@@ -48,8 +48,6 @@ export interface Elements {
   readonly previewEl: HTMLElement;
   readonly note: HTMLElement | null;
   readonly confirmDialog: HTMLDialogElement | null;
-  readonly pendingNote: HTMLElement;
-  readonly artifactBar: HTMLElement | null;
   readonly outBox: HTMLDialogElement | null;
   readonly outlineForm: HTMLFormElement | null;
 }

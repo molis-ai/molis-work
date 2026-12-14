@@ -1,3 +1,4 @@
+import { requestData } from "./coding-request-data.js";
 import { PROJECT_SETTINGS_READS, pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -26,7 +27,8 @@ test("a round that ends waiting on an answer or a background command waits as th
   // The task graph's waits, as the Host serves them. B's model waits in each round it runs: on a request, or a command.
   type Held = { session_id: string; wait: AgentCollaborationWait; continuation: AgentContinuationView };
   const waits: Held[] = [], parks: Array<{ wait_id: string; condition: Omit<AgentCollaborationCondition, "last">; reason: string; until?: "settled"; on_failure?: "continue" }> = [];
-  const starts: Array<{ task: string }> = [], cancels: string[] = [], continued: string[] = [], cancelledWaits: string[] = [];
+  let statusUnavailable = false;
+  const starts: Array<{ task: string; material_notice_offsets?: readonly number[] }> = [], cancels: string[] = [], continued: string[] = [], cancelledWaits: string[] = [];
   const now = () => new Date().toISOString();
   const wait = (park: typeof parks[number], run: string): Held => ({ session_id: "sdk-b",
     wait: { wait_id: park.wait_id, session_id: "sdk-b", run_id: run, taskboard_id: "board-b", node_id: "session", by: "agent", reason: park.reason, mode: "all", until: park.until ?? "success",
@@ -65,6 +67,7 @@ test("a round that ends waiting on an answer or a background command waits as th
     if (id === agent.availableRoles.capability_id) return [{ role_id: "builder", available: true }] as Output;
     if (id === agent.listActions.capability_id) return [] as Output;
     if (id === agent.readSession.capability_id) return { runs: [] } as Output;
+    if (id === agent.readRun.capability_id && input[1].run_id === "rb10") return { ref: input[1], frozen: { role_id: "builder" } } as Output;
     if (id === agent.cancelMessage.capability_id) { cancels.push(input[1]); return undefined as Output; }
     if (id === agent.readBackground.capability_id) return [] as Output;
     if (id === agent.prioritizeSession.capability_id) return { notified: ["sdk-a"], paths: ["src/x.ts"] } as Output;
@@ -79,7 +82,10 @@ test("a round that ends waiting on an answer or a background command waits as th
     if (id === agent.waitRun.capability_id) return { version: "v1", view: { ref: input[1], phase: "completed", frozen: { role_id: "builder", text_materials: [] }, turns: [], activity: [], awaiting_input: [] } } as Output;
     if (id === agent.listRuntimes.capability_id) return [{ runtime_id: "prologue", capabilities: { mcp: "unsupported" } }] as Output;
     if (id === projectSettingsCapabilities.runtime.capability_id) return null as Output;
-    if (id === agent.readSessionStatuses.capability_id) return input[1].map((session_id: string) => ({ session_id, latest_phase: "completed", recovery: false, checkpoint_busy: false })) as Output;
+    if (id === agent.readSessionStatuses.capability_id) {
+      if (statusUnavailable) throw new Error("runtime unavailable");
+      return input[1].map((session_id: string) => ({ session_id, latest_phase: "completed", recovery: false, checkpoint_busy: false })) as Output;
+    }
     throw new Error(`Unexpected capability ${id}`);
   } };
   const host = () => withFakeAgentHost({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions, actorId: "web-user",
@@ -119,17 +125,17 @@ test("a round that ends waiting on an answer or a background command waits as th
     parks.push({ wait_id: "w2", condition: { kind: "command", ref: "bg-0", label: "后台命令 npm test结束" }, reason: "再等一次测试" });
     fire("w1", "satisfied");
     await until("B goes on", () => starts.length === 2);
-    assert.match(starts[1].task, /你之前在等：改完告诉我/);
-    assert.match(starts[1].task, /会话「改接口」的答复已经有了结果/);
-    assert.match(starts[1].task, /请接着完成原来的任务：在调用方用新参数/);
+    assert.equal(requestData(starts[1].task, "resume_event").reason, "改完告诉我");
+    assert.deepEqual(requestData(starts[1].task, "resume_event").conditions, [{ kind: "envelope", ref: "m1", status: "satisfied" }]);
+    assert.ok(starts[1].task.startsWith("在调用方用新参数\n\n"));
     await until("the continuation is taken up", () => waits[0]!.continuation.state === "started");
     // Going on a second time, it still goes on with the person's task, not the text it went on with before.
     await until("B waits again", () => sessions.get(DEMO_PROJECT_ID, "b").state === "queued");
     fire("w2", "satisfied");
     await until("B goes on again", () => starts.length === 3);
-    assert.match(starts[2].task, /请接着完成原来的任务：在调用方用新参数$/);
+    assert.ok(starts[2].task.startsWith("在调用方用新参数\n\n"));
     assert.doesNotMatch(starts[2].task, /改完告诉我/);
-    assert.match(starts[2].task, /后台命令 npm test结束已经有了结果/);
+    assert.deepEqual(requestData(starts[2].task, "resume_event").conditions, [{ kind: "command", ref: "bg-0", status: "satisfied" }]);
     await until("B's round ends", () => sessions.get(DEMO_PROJECT_ID, "b").state === "done");
     // Waiting on a background command until it ends, either way, then the service restarts: still waiting; the
     // command's end lets B go on once, and the round is told it failed.
@@ -142,8 +148,8 @@ test("a round that ends waiting on an answer or a background command waits as th
     assert.deepEqual([after.body.sessions.find((session: any) => session.session_id === "b").queued.waiting_for], ["command"]);
     fire("w3", "failed", "exit 1，2 failing");
     await until("B goes on after the restart", () => starts.length === 5);
-    assert.match(starts[4].task, /后台命令 npm test结束失败了（exit 1，2 failing）/);
-    assert.match(starts[4].task, /请接着完成原来的任务：跑完整测试再修/);
+    assert.deepEqual(requestData(starts[4].task, "resume_event").conditions, [{ kind: "command", ref: "bg-1", status: "failed", note: "exit 1，2 failing" }]);
+    assert.ok(starts[4].task.startsWith("跑完整测试再修\n\n"));
     // The loop's passes run one after another: the Host's word, told twice more, wakes two more reads, and the second begins
     // only once the pass after the start is over. A loop that went on again would have started by then.
     for (let more = 1, base = loopReads; more <= 2; more++) {
@@ -181,7 +187,8 @@ test("a round that ends waiting on an answer or a background command waits as th
     await until("B waits a fourth time", () => sessions.get(DEMO_PROJECT_ID, "b").state === "queued");
     const goOn = await call("/sessions/b/queued", { action: "start", wait_id: "w6" });
     assert.equal(goOn.status, 200, JSON.stringify(goOn.body));
-    assert.match(starts[7].task, /你决定不再等后台命令 npm run build结束，直接接着做/);
+    assert.equal(requestData(starts[7].task, "resume_event").continued_by_person, true);
+    assert.equal(requestData(starts[7].task, "resume_event").conditions[0].ref, "bg-2");
     assert.deepEqual(continued, ["w6"]);
     assert.equal(waits.find(one => one.wait.wait_id === "w6")!.continuation.state, "started");
     // The session asked failed its round without answering, and B said it would deal with that: B goes on and is told so.
@@ -191,6 +198,20 @@ test("a round that ends waiting on an answer or a background command waits as th
     await until("B waits a fifth time", () => sessions.get(DEMO_PROJECT_ID, "b").state === "queued");
     fire("w7", "failed", "收信的会话那一轮失败了，没有答复");
     await until("B goes on when the other round failed", () => starts.length === 10);
-    assert.match(starts[9].task, /会话「改接口」的答复失败了（收信的会话那一轮失败了，没有答复）/);
+    assert.deepEqual(requestData(starts[9].task, "resume_event").conditions, [{ kind: "envelope", ref: "m7", status: "failed", note: "收信的会话那一轮失败了，没有答复" }]);
+    await until("the last answer round ends", () => sessions.get(DEMO_PROJECT_ID, "b").state === "done");
+    const redo = await call("/sessions/b/runs", { ...send("不得换掉原任务"), repeat_run_id: "rb10", auto_skills: false });
+    assert.equal(redo.status, 200, JSON.stringify(redo.body));
+    assert.equal(starts[10]!.task, starts[9]!.task, "the failed-wait outcome travels with its task");
+    assert.deepEqual(starts[10]!.material_notice_offsets, ["第五件事\n\n".length]);
+    await until("the redone wait ends", () => sessions.get(DEMO_PROJECT_ID, "b").state === "done");
+    parks.push({ wait_id: "w8", condition: { kind: "command", ref: "bg-3", label: "后台检查" }, reason: "等检查" });
+    assert.equal((await call("/sessions/b/runs", send("第六件事"))).status, 200);
+    await until("B waits before the runtime becomes unreadable", () => sessions.get(DEMO_PROJECT_ID, "b").state === "queued");
+    statusUnavailable = true;
+    const stopped = await call("/sessions/b/queued", { action: "cancel", wait_id: "w8" });
+    assert.equal(stopped.status, 200);
+    assert.equal(cancelledWaits.at(-1), "w8");
+    assert.equal(sessions.get(DEMO_PROJECT_ID, "b").state, "reconcile-required");
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
 });

@@ -1,7 +1,7 @@
 import type { ActionDefinition, BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginExecutionControl } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ShelfRecipeId, ShelfRunJobInput } from "../contract.js";
-import { isHttpUrl, shelfErrors } from "../index.js";
+import { isHttpUrl, SHELF_BUTTONS, shelfErrors } from "../index.js";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { ShelfRouteJobRegistry } from "./browser-jobs.js";
 import { shelfPreferences } from "./device-preferences.js";
@@ -114,14 +114,34 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
         ? request.body.item_ids.map((value) => String(value).trim()).filter(Boolean)
         : [];
       const itemId = stringValue(request.body.item_id);
-      if (!recipe || (!itemIds.length && !itemId)) return { status: 400, body: { error: "请选择动作和材料" } };
+      const shortcutId = stringValue(request.body.shortcut_id) || null;
+      const failWithShelf = async (error: unknown) => {
+        const failure = actionErrorResponse(error);
+        return { ...failure, body: { ...failure.body, snapshot: await snapshot() } };
+      };
+      // Validate required recipe & materials synchronously BEFORE enqueuing an async job or returning 202.
+      const button = recipe && recipe !== "shortcut" ? SHELF_BUTTONS.find((entry) => entry.recipe === recipe) : undefined;
+      if (!recipe || (recipe !== "shortcut" && !button)) {
+        return failWithShelf(shelfErrors.recipe_unavailable("Unknown Shelf action", undefined, { key: "shelf.recipe.unsupported-kind" }));
+      }
+      if (recipe === "shortcut" && !shortcutId) {
+        return failWithShelf(shelfErrors.recipe_unavailable("这个快捷动作已经不在了"));
+      }
+      const selectedIds = itemIds.length ? itemIds : itemId ? [itemId] : [];
+      if (!selectedIds.length) {
+        return failWithShelf(shelfErrors.empty_selection("请先选择一份材料"));
+      }
+      const minimumCount = button?.minimum_count ?? 1;
+      if (selectedIds.length < minimumCount) {
+        return failWithShelf(shelfErrors.recipe_unavailable(`${recipe} requires at least ${minimumCount} materials`, undefined, { key: "shelf.bar.combine-needs-at-least-two" }));
+      }
       const definition = recipe === "extract_text" ? shelfActions.extract : shelfActions.generate;
       const jobInput: ShelfRunJobInput = {
         recipe,
         ...(itemId ? { item_id: itemId } : {}),
         ...(itemIds.length ? { item_ids: itemIds } : {}),
         option_id: stringValue(request.body.option_id) || null,
-        shortcut_id: stringValue(request.body.shortcut_id) || null,
+        shortcut_id: shortcutId,
       };
       if (request.body.async === true) {
         const invoke = options.invokeBackground ?? ((def, input, control) => options.actions.invoke(def, input, control));
@@ -132,8 +152,7 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
         return await withShelf(await call(definition, jobInput));
       } catch (error) {
         // A failed run leaves a row saying why, so the caller gets the shelf back too, beside the error the SDK answers with.
-        const failure = actionErrorResponse(error);
-        return { ...failure, body: { ...failure.body, snapshot: await snapshot() } };
+        return failWithShelf(error);
       }
     },
     "shelf.job.read": async ({ params }) => {

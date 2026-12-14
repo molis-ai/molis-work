@@ -10,9 +10,10 @@ import { MAINLINE_ARRANGE_PERMISSION, MAINLINE_PLACE_PERMISSION, MAINLINE_READ_P
 import { MAINLINE_HOME_TABLES, MainlineStore } from "@molis-ai/molis-work-service-mainline";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { observationKeys, readRecords, snapshotText } from "@molis-ai/molis-work-service-observation";
-import { projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { MolisWorkLocalHost, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
 import { createLazyFileSecretStore, releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
-import { backgroundPlugin, type BackgroundPlugin } from "./fixtures/home-background-plugin.js";
+import { BACKGROUND_PLUGIN_ID, backgroundPlugin, type BackgroundPlugin } from "./fixtures/home-background-plugin.js";
 import { mainlineRig, notesPlugin } from "./fixtures/mainline-items-plugin.js";
 import { observationBlock, observed } from "./fixtures/observation-block.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
@@ -195,7 +196,7 @@ test("MLC-05 an object becomes an item read as the caller, once; 「建成」 as
 });
 
 const WINDOW = { from: "2026-11-14T00:00:00.000Z", to: "2026-11-21T00:00:00.000Z", now: "2026-11-15T10:00:00.000Z" };
-const SOURCE = { surface: "example", title: "示例", icon: "list" };
+const SOURCE = { surface: BACKGROUND_PLUGIN_ID, title: "示例", icon: "list" };
 const task = (id: string, extra: Record<string, unknown> = {}) => ({ subject: { kind: "homebg_task", id }, title: `任务 ${id}`, state: "running", details: [], waiting: false,
   updated_at: "2026-11-15T08:00:00.000Z", executor: { kind: "plugin", label: "示例" }, serves: [], scope: "project", commands: [], decisions: [], open: null, ...extra });
 const N1 = { kind: "note", id: "n1" }, T1 = { kind: "homebg_task", id: "t1" }, T2 = { kind: "homebg_task", id: "t2" };
@@ -452,6 +453,9 @@ test("MLC-13 a 「建成」 retried under the same request makes one object; two
   try {
     await Promise.race([created.promise, pending.then(() => assert.fail("the source must be held before the arrangement changes"))]);
     assert.equal(notes.state.made.size, beforeConversion + 1);
+    await assert.rejects(me.invoke(mainlineItemActions.rename, { item_id: light.item.item_id, name: "不能假称已保存" }), code("mainline.conflict"));
+    await assert.rejects(me.invoke(mainlineItemActions.convert, { item_id: light.item.item_id, kind: "goal" }), code("mainline.conflict"));
+    assert.equal((await me.invoke(goalsActions.list, {})).goals.length, 0);
     await me.invoke(mainlineItemActions.move, { item_id: light.item.item_id, group_id: "next", index: 0 });
   } finally {
     notes.state.afterCreate = undefined;
@@ -462,6 +466,17 @@ test("MLC-13 a 「建成」 retried under the same request makes one object; two
   assert.equal(notes.state.made.size, beforeConversion + 1, "the note made while the line moved is the one the item became");
   assert.equal(notes.state.notes.get(converted.item.source!.id)!.title, "先记下");
   assert.equal(groupOf(converted.mainline, light.item.item_id), "next", "the move made meanwhile stands");
+
+  for (const nextKey of ["retry", "other"]) {
+    const candidate = await me.invoke(mainlineItemActions.create, { name: "回执丢失" });
+    const before = notes.state.made.size;
+    notes.state.failAfterCreate = true;
+    const request = { kind: "note", item_id: candidate.item.item_id, request_id: "retry" };
+    await assert.rejects(me.invoke(mainlineItemActions.convert, request), code("notes.lost"));
+    const result = await me.invoke(mainlineItemActions.convert, { ...request, request_id: nextKey });
+    assert.equal(notes.state.made.size, before + 1);
+    assert.equal(notes.state.notes.get(result.item.source!.id)?.title, "回执丢失");
+  }
 
   // A next step whose `start` names another provider's action is not shown; the line says so.
   const n1 = (await me.invoke(mainlineItemActions.create, { from: N1 })).item;
@@ -479,6 +494,78 @@ test("MLC-13 a 「建成」 retried under the same request makes one object; two
   const group = read.mainline.groups.find(entry => entry.items.some(item => item.item_id === n1.item_id))!.group_id;
   assert.deepEqual(read.counts!.groups[group], { waiting: 1, running: 1 });
   assert.equal((await me.invoke(mainlineItemActions.read, {})).counts, undefined, "no counts unless asked");
+});
+
+test("MLC-13 after a refusal or a lost answer, restart without the note provider and rename or choose another kind", { timeout: 60_000 }, async t => {
+  const { me, as, projectId, notes, host, home, project } = await rigged(t);
+  const refused = (await me.invoke(mainlineItemActions.create, { name: "被拒绝" })).item.item_id;
+  const uncertain = (await me.invoke(mainlineItemActions.create, { name: "已写入笔记" })).item.item_id;
+  const blocked = as(person(projectId, { validate_authority: target => {
+    if (target.capability_id === "goals.items.create") throw new ActionError("actions.forbidden", "Creation refused before dispatch");
+  } }));
+  await assert.rejects(blocked.invoke(mainlineItemActions.convert, { item_id: refused, kind: "goal" }), code("actions.forbidden"));
+  assert.equal((await me.invoke(goalsActions.list, {})).goals.length, 0);
+  const confirmed = (await me.invoke(mainlineItemActions.create, { name: "已写入目标" })).item.item_id;
+  notes.state.notes.set(N1.id, { id: N1.id, title: "放进去的笔记", status: "open" });
+  await me.invoke(mainlineItemActions.holdsBind, { subject: N1, target: { kind: WORK_ITEM_KIND, id: confirmed } });
+  let dispatched = false;
+  const revoked = as(person(projectId, { validate_authority: target => {
+    if (target.capability_id === "goals.items.create") dispatched = true;
+    if (dispatched && target.capability_id === "mainline.items.convert") throw new ActionError("actions.forbidden", "Final mainline write refused");
+  } }));
+  await assert.rejects(revoked.invoke(mainlineItemActions.convert, { item_id: confirmed, kind: "goal" }), code("actions.forbidden"));
+  const saved = (await me.invoke(goalsActions.list, {})).goals;
+  assert.equal(saved.length, 1);
+  notes.state.failAfterCreate = true;
+  await assert.rejects(me.invoke(mainlineItemActions.convert, { item_id: uncertain, kind: "note" }), code("notes.lost"));
+  await host.close();
+
+  const reopened = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  try {
+    reopened.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
+    const again = bindActionClient(reopened.actionClient(project("A")), () => person(projectId));
+    await assert.rejects(again.invoke(mainlineItemActions.convert, { item_id: uncertain, kind: "note" }), code("mainline.source_unavailable"));
+    await again.invoke(mainlineItemActions.rename, { item_id: confirmed, name: "暂时保留" });
+    await assert.rejects(again.invoke(mainlineItemActions.convert, { item_id: confirmed, kind: "goal" }), code("mainline.conflict"));
+    await again.invoke(mainlineItemActions.rename, { item_id: confirmed, name: "已写入目标" });
+    const recovered = await again.invoke(mainlineItemActions.convert, { item_id: confirmed, kind: "goal", request_id: "after-restart" });
+    assert.equal(recovered.item.source?.id, saved[0]!.goal_id);
+    assert.deepEqual((await again.invoke(mainlineItemActions.contents, { item_id: confirmed })).held, [N1]);
+    for (const [item_id, name] of [[refused, "改过的目标"], [uncertain, "另选目标"]] as const) {
+      await again.invoke(mainlineItemActions.rename, { item_id, name });
+      assert.equal((await again.invoke(mainlineItemActions.subject, { subject_id: item_id })).title, name);
+      const converted = await again.invoke(mainlineItemActions.convert, { item_id, kind: "goal" });
+      assert.equal(converted.item.source?.kind, "goal");
+      assert.equal((await again.invoke(mainlineItemActions.subject, { subject_id: item_id })).title, name);
+    }
+    assert.equal((await again.invoke(goalsActions.list, {})).goals.length, 3);
+    assert.equal(notes.state.creates.length, 1);
+  } finally { await reopened.close(); }
+});
+
+test("MLC-13 a later refusal cannot erase a lost receipt, and a replay cannot overwrite a rename", { timeout: 60_000 }, async t => {
+  const { me, as, projectId, notes } = await rigged(t);
+  const name = "原始请求的名字";
+  const { item_id } = (await me.invoke(mainlineItemActions.create, { name })).item;
+  const convert = { item_id, kind: "note", request_id: "first" };
+  notes.state.failAfterCreate = true;
+  await assert.rejects(me.invoke(mainlineItemActions.convert, convert), code("notes.lost"));
+  const original = notes.state.creates[0]!;
+  const denied = as(person(projectId, { validate_authority: target => {
+    if (target.capability_id === "notes.items.create") throw new ActionError("actions.forbidden", "Retry refused before dispatch");
+  } }));
+  await assert.rejects(denied.invoke(mainlineItemActions.convert, convert), code("actions.forbidden"));
+  await me.invoke(mainlineItemActions.rename, { item_id, name: "保留这个名字" });
+  await assert.rejects(me.invoke(mainlineItemActions.convert, convert), (error: unknown) =>
+    error instanceof ActionError && error.code === "mainline.conflict" && error.details?.original_name === name
+      && error.text_key === "workbench.mainline.error.conversion-renamed" && error.text_args?.name === name);
+  assert.equal((await me.invoke(mainlineItemActions.subject, { subject_id: item_id })).title, "保留这个名字");
+  assert.equal(notes.state.creates.length, 1, "no source call with the wrong name");
+  await me.invoke(mainlineItemActions.rename, { item_id, name });
+  const result = await me.invoke(mainlineItemActions.convert, { ...convert, request_id: "retry" });
+  assert.deepEqual(notes.state.creates, [original, original]);
+  assert.equal(notes.state.made.size, 1);
+  assert.equal(result.item.source?.id, notes.state.made.get(original.request_id));
 });
 
 test("MLC-05 MLC-13 Goals is a source like any other: 「建成目标」 under one request makes one goal, and its next step is read as the caller", { timeout: 60_000 }, async t => {
@@ -521,4 +608,41 @@ test("MLC-16 deleting a project clears every person's mainline rows in that proj
     assert.equal(after[table]!.personal, before[table]!.personal, `${table}: the personal space is kept`);
   }
   assert.equal(withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ writer }) => writer.isTransaction), false, "the purge's transaction ended");
+});
+
+test("P1-15 holdsCandidates preserves user mainline ordering, marks current from actual holds (not mainline.current), and paginates stably", { timeout: 60_000 }, async t => {
+  const { me, notes } = await rigged(t);
+  notes.state.notes.set("n1", { id: "n1", title: "笔记一", status: "open" });
+  const a = (await me.invoke(mainlineItemActions.create, { name: "甲" })).item.item_id;
+  const b = (await me.invoke(mainlineItemActions.create, { name: "乙" })).item.item_id;
+  const c = (await me.invoke(mainlineItemActions.create, { name: "丙" })).item.item_id;
+  const d = (await me.invoke(mainlineItemActions.create, { name: "丁", group_id: "next" })).item.item_id;
+  // Arrange user's custom mainline order: now=[c(pinned), b, a], next=[d], and switch focus to `a` (mainline.current !== held).
+  await me.invoke(mainlineItemActions.move, { item_id: c, group_id: "now", index: 0, pinned: true });
+  await me.invoke(mainlineItemActions.move, { item_id: b, group_id: "now", index: 0 });
+  await me.invoke(mainlineItemActions.switch, { item_id: a });
+  // Only `d` (in next) and `b` (in now) actually hold N1.
+  await me.invoke(mainlineItemActions.holdsBind, { subject: N1, target: { kind: WORK_ITEM_KIND, id: d } });
+  await me.invoke(mainlineItemActions.holdsBind, { subject: N1, target: { kind: WORK_ITEM_KIND, id: b } });
+
+  const all = await me.invoke(mainlineItemActions.holdsCandidates, { subject: N1, page_size: 10 });
+  assert.deepEqual(
+    all.items.map(row => [row.subject.id, row.current]),
+    [[b, true], [d, true], [c, false], [a, false]],
+    "currently holding items come first in mainline order, followed by remaining open items in mainline order; mainline.current is not confused with held",
+  );
+  assert.equal(all.next_cursor, null);
+
+  // Cursor pagination across pages preserves exact mainline order and survives deletion of the anchor item.
+  const page1 = await me.invoke(mainlineItemActions.holdsCandidates, { subject: N1, page_size: 2 });
+  assert.deepEqual(page1.items.map(row => [row.subject.id, row.current]), [[b, true], [d, true]]);
+  assert.ok(page1.next_cursor);
+  const page2 = await me.invoke(mainlineItemActions.holdsCandidates, { subject: N1, page_size: 2, cursor: page1.next_cursor });
+  assert.deepEqual(page2.items.map(row => [row.subject.id, row.current]), [[c, false], [a, false]]);
+  assert.equal(page2.next_cursor, null);
+
+  // Remove the anchor item `d` before requesting page 2: cursor recovers cleanly without duplicating or failing.
+  await me.invoke(mainlineItemActions.remove, { item_id: d });
+  const afterDelete = await me.invoke(mainlineItemActions.holdsCandidates, { subject: N1, page_size: 10, cursor: page1.next_cursor });
+  assert.deepEqual(afterDelete.items.map(row => [row.subject.id, row.current]), [[c, false], [a, false]]);
 });

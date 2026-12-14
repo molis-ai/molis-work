@@ -64,7 +64,7 @@ test("QEA-67 every plugin package that ships a manifest.json passes the same ins
 test("44C-2 PSD-08 the Host names no integration package anywhere (including plugin-registry.generated.ts), and keeps no file of its own for one", () => {
   // No file in apps/local-host/src or apps/workbench/src may name an integration package or compile-time INTEGRATION_DRIVERS hook.
   const file = "apps/local-host/src/connectors/directory.ts";
-  for (const line of ['import { drivers } from "@molis-ai/molis-work-integration-catalog/drivers";', "// see @molis-ai/molis-work-integration-catalog"]) {
+  for (const line of ['import { registration } from "@molis-ai/molis-work-integration-catalog/registration";', "// see @molis-ai/molis-work-integration-catalog"]) {
     assert.ok(checkWith(INTEGRATION, file, `${read(file)}\n${line}\n`).some(error => error.startsWith(`${file}: the Host names an integration package`)), line);
   }
   assert.ok(checkWith(INTEGRATION, file, `${read(file)}\nexport const INTEGRATION_DRIVERS = [];\n`).some(error => error.includes("INTEGRATION_DRIVERS")));
@@ -79,7 +79,7 @@ test("44C-2 PSD-08 the Host names no integration package anywhere (including plu
   }
 });
 
-test("AC-07: an action protocol may import types from its public entry, but a static value cycle reports the path", t => {
+test("ARCV-07: an action protocol may import types from its public entry, but a static value cycle reports the path", t => {
   const root = fs.mkdtempSync(path.join(tmpdir(), "action-contract-cycle-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const dir = path.join(root, "packages/contracts");

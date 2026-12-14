@@ -1,3 +1,4 @@
+import { writeWebTestInstallation } from "./fixtures/web-test-installation.js";
 import { onboardingText } from "./fixtures/onboarding-model.js";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
@@ -749,6 +750,14 @@ test("the update page says what is new, offers one way on, and goes on to the ch
   if (!journey) return;
   const { view, go, evaluate, waitFor, click, navigate, origin } = journey;
   await view(1440);
+  writeWebTestInstallation(journey.homeDirectory, "0.8.2");
+  const status = async () => {
+    const response = await fetch(origin + "/api/onboarding/status");
+    assert.equal(response.status, 200);
+    const data = await response.json() as { current_version: string | null; state: { last_seen_app_version: string | null }; update_required: boolean };
+    return [data.current_version, data.state.last_seen_app_version, data.update_required];
+  };
+  assert.deepEqual(await status(), ["0.8.2", null, true]);
   await go("/onboarding?mode=update");
   await waitFor(screen("update"));
   assert.match(await evaluate<string>("document.querySelector('#onboarding-update-title').textContent"), /Molis Work 已更新/);
@@ -758,8 +767,7 @@ test("the update page says what is new, offers one way on, and goes on to the ch
   // Dismissing records that this version was seen; the page stays the way into the chooser.
   await navigate(() => click("[data-onboarding-dismiss=update]"));
   assert.equal(await evaluate("location.pathname"), "/");
-  const status = await (await fetch(origin + "/api/onboarding/status")).json() as { update_required?: boolean };
-  assert.notEqual(status.update_required, true);
+  assert.deepEqual(await status(), ["0.8.2", "0.8.2", false]);
 });
 
 // RAC-2251 (决定 91): the onboarding's two project-name fields keep every character the person writes or pastes, two-unit characters and

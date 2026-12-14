@@ -1,3 +1,5 @@
+import { shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
+import { pageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -56,6 +58,35 @@ test("releasing a reopened Home attempt cannot release the same request in anoth
     assert.notEqual(reopened.beginGeneration(record).updated_at, a.updated_at);
     assert.equal(second.generation(record.request_id)?.updated_at, b.updated_at);
   } finally { reopened.close(); second.close(); }
+});
+
+test("Pages renders its own generation failures on read and keeps an identical external message literal", async t => {
+  const home = mkdtempSync(join(tmpdir(), "pages-generation-language-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const store = openPagesStore(home, record.project_id);
+  const external = pageText("en", "pages")("pages.generate.empty-result");
+  try {
+    const stores = ownPagesStores(run => run(store)), caller = { beforeEffect: async () => {} };
+    await assert.rejects(generatePagesFromMaterials(stores, caller, { ...record, request_id: "no-model" }), { code: "pages.unavailable" });
+    await assert.rejects(generatePagesFromMaterials(stores, caller, { ...record, request_id: "external" },
+      async () => { throw new Error(external); }), { message: external });
+    const interrupted = store.beginGeneration({ ...record, request_id: "interrupted" });
+    store.releaseGenerationAttempt(interrupted);
+  } finally { store.close(); }
+
+  const reopened = openPagesStore(home, record.project_id);
+  try {
+    const ended = reopened.generation("interrupted")!;
+    assert.equal(reopened.recoverExpiredGenerations(Date.parse(ended.updated_at) + 181_000), 1);
+    for (const locale of ["zh", "en", "ja"] as const) {
+      const word = pageText(locale, "pages");
+      const receipts = withPagePacks(locale, [shippedPagePack("pages", locale)], () => reopened.generations().items);
+      assert.deepEqual(Object.fromEntries(receipts.map(row => [row.request_id, row.error])), {
+        "no-model": word("pages.generate.missing-model"), interrupted: word("pages.generate.interrupted"), external,
+      });
+      assert.ok(receipts.every(row => row.status === "failed" && !row.document_id && row.instructions === record.instructions && !("text_key" in row) && !("failure" in row)));
+    }
+  } finally { reopened.close(); }
 });
 
 test("RAC-1858: a failed generation's note keeps 500 whole characters, never half of one", t => {

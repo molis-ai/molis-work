@@ -1,3 +1,5 @@
+import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
+import { GATEWAY_FEEDBACK } from "../gateway-feedback.js";
 import { unconstrainedTextQuestions } from "./prologue-questions.js";
 import { answerPending, questionReader } from "./prologue-question-port.js";
 import {createPrologueSavedHistory,type PrologueSavedHistoryPort} from './prologue-saved-history.js';
@@ -34,6 +36,7 @@ import { createApprovals, createPendingPort, createReviewMemory, restoreReviewHi
 import { createPrologueReviewDecisions } from "./prologue-review-decisions.js";
 import { createPrologueDelegations } from "./prologue-delegations.js";
 import type { WorkDelegationStore } from "../delegations.js";
+import type { ChildPromptDispatch } from "../model-dispatch.js";
 import { createPrologueSchedule } from "./prologue-schedule.js";
 import { createSessionIndexStore } from "./prologue-session-index.js";
 import { createPrologueWriteCheckers } from "./prologue-write-checkers.js";
@@ -95,6 +98,7 @@ export function prologueAcceptsProtocol(protocol: string): boolean {
 export function createPrologueNodeAdapter(
   options: PrologueNodeAdapterOptions,
 ): Promise<PrologueAgentAdapter & { inference: PrologueInferenceClient; savedHistory: PrologueSavedHistoryPort; pluginOperations?: ProloguePluginOperationPort; writeCheckers: AgentWriteCheckerStore; delegations: WorkDelegationStore;
+  bindChildPromptDispatch(dispatch: ChildPromptDispatch): void;
   surfaces?: { decide(decision: Parameters<PrologueSurfaces["decide"]>[0]): void }; activeRunCount(): number; withEffect: NonNullable<AgentRuntimeAdapter["withEffect"]>; assertDirectoriesIdle(paths: readonly string[]): Promise<void> }> & { close(): Promise<void> } {
   let release: (() => void) | undefined, closeAdapter: (() => Promise<void>) | undefined, closing: Promise<void> | undefined;
   let storageCleanup: (() => Promise<void>) | undefined;
@@ -165,7 +169,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   });
   const state = createRoundState();
   let runtime: Awaited<ReturnType<typeof createNodeRuntime>>;
-  const receiptBridge = actionDispatchReceipts(withModelIdleWatchdog(node, () => dispatchGuards.getStore()?.modelIdleMs), state, () => runtime);
+  const receiptBridge = actionDispatchReceipts(withModelIdleWatchdog(node, dispatchGuards), state, () => runtime);
   const host = receiptBridge.host;
   onFailureClose(() => host.closeStorage(), true);
   const closeReceipts = onFailureClose(receiptBridge.close);
@@ -183,13 +187,15 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const memoryAuthority = createPrologueMemoryAuthority(options.memory, index, effects);
   const closeMemoryAuthority = onFailureClose(() => memoryAuthority.close());
   // Bound to the runtime once it exists; nothing is looked at before a wait is registered.
-  const checks = createPrologueConditionCheckers({ runtime: () => runtime, ports: options.checks, project: async id => (await index.read(id).catch(() => undefined))?.owner.project_id,
+  const selectPrompt = (runId: string) => state.activeRuns.get(runId)?.selectPrompt;
+  const checks = createPrologueConditionCheckers({ selectPrompt, runtime: () => runtime, ports: options.checks, project: async id => (await index.read(id).catch(() => undefined))?.owner.project_id,
     owner: async id => (await index.read(id).catch(() => undefined))?.owner });
   // Who starts a continuation that may go on by itself: the starter the composition root serves, asked per session owner.
-  const starts = createContinuationStarts(async id => (await index.read(id).catch(() => undefined))?.owner);
+  const starts = createContinuationStarts(async id => (await index.read(id))?.owner);
   // The board rule needs the boards, and the boards need the runtime: the rule reads them once they exist, and refuses before.
   let boardRule: ((who: { session: import("@prologue/sdk").ExactRef<"session"> }, board: string, action: "read" | "write") => boolean) | undefined;
   runtime = await createNodeRuntime(options, effects, (task, signal) => dispatchGuards.exit(() => schedule.run(task, signal)), () => surfaceHost, {
+    selectPrompt,
     forRun: runId => state.dispatchChecks.get(runId),
     onAdmitted: async request => {
       const { parentRunId, parentSessionId, childSessionId, node } = request;
@@ -209,13 +215,13 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     if (!runId) return { kind: "allow" as const };
     const active = state.activeRuns.get(runId);
     if (!active) {
-      return state.sessionRuns.has(runId) ? { kind: "deny" as const, why: "原轮次已结束，不能继续调用工具" } : { kind: "allow" as const };
+      return state.sessionRuns.has(runId) ? { kind: "deny" as const, why: GATEWAY_FEEDBACK.closed.body } : { kind: "allow" as const };
     }
     try {
       active.assertAuthority();
       return { kind: "allow" as const };
-    } catch (error) {
-      return { kind: "deny" as const, why: error instanceof Error ? error.message : "原轮次授权已失效" };
+    } catch {
+      return { kind: "deny" as const, why: toolReply(TOOL_PROMPTS.authorityLost, active.selectPrompt) };
     }
   } });
   let runtimeClosing: Promise<unknown> | undefined;
@@ -286,7 +292,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   }) : undefined;
   const closeCheckpoints = onFailureClose(() => checkpoints?.close());
   const { assertDirectoriesIdle, trackTextRun } = directoriesIdle(runtime, index);
-  const { inference, close: stopInference } = createNodeInference(runtime, credentials, dispatchGuards, trackTextRun);
+  const { inference, close: stopInference } = createNodeInference(runtime, credentials, dispatchGuards, trackTextRun, options.budgets, options.modelIdleMinutes);
   const closeInference = onFailureClose(stopInference);
   const roundResources = createRoundResourceExpiry(runtime);
   const closeRoundResources = onFailureClose(() => roundResources.close());
@@ -330,6 +336,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     const ours = [...boardFailures.map(entry => ({ kind: "conversation-board-resync-failed", code: null, detail: `board ${entry.board}: ${entry.error}` })), ...workGraphs.failures()];
     return { ...seen, ledger_failures: [...seen.ledger_failures, ...ours.map((entry, at) => ({ ...entry, seq: seen.ledger_failures.length + at + 1 }))] };
   },
+    bindChildPromptDispatch(dispatch: ChildPromptDispatch) { state.childPromptDispatch = dispatch; },
     /** The person's standing site decisions for the side panel's browser, applied to the running runtime. */
     surfaces: surfaceHost ? { decide: (decision: Parameters<PrologueSurfaces["decide"]>[0]) => surfaceHost!.decide(decision) } : undefined,
     /** Synchronous count of currently live AI runs in this runtime (for bounded `/health.active_work`). */

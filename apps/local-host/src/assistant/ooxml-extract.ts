@@ -1,5 +1,5 @@
 import { OFFICE_ARCHIVE_LIMITS, type OfficeArchiveLimits } from "../office-archive-limits.js";
-import { inflateRawSync } from "node:zlib";
+import { crc32, inflateRawSync } from "node:zlib";
 
 /**
  * Pure JavaScript OOXML (`.xlsx`, `.pptx`) text extraction using only Node's built-in `node:zlib` and a non-recursive XML scanner
@@ -30,9 +30,12 @@ interface ZipEntry {
   name: string;
   flags: number;
   method: number;
+  crc32: number;
   compressedSize: number;
   uncompressedSize: number;
   localHeaderOffset: number;
+  dataStart: number;
+  dataEnd: number;
 }
 
 interface InflateAccounting {
@@ -46,8 +49,12 @@ const LFH_SIG = 0x04034b50;
 const MAX_EOCD_SEARCH = 22 + 65_535;
 /** Excel's valid column range: A (1) .. XFD (16,384). */
 const MAX_XLSX_COLUMNS = 16_384;
-/** Maximum empty-column tab padding emitted for any single sparse column gap. */
-const MAX_SPARSE_COLUMN_GAP = 64;
+/** Show isolated cells beyond the tabular area by address instead of padding out thousands of blank columns. */
+function columnName(index: number): string {
+  let name = "";
+  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) name = String.fromCharCode(65 + (n - 1) % 26) + name;
+  return name;
+}
 
 /** Tracks cumulative extracted text length across sheets/slides to prevent fan-out and sparse-padding OOM bombs (L5). */
 class OutputBudget {
@@ -123,6 +130,8 @@ function inspectOfficeZip(bytes: Buffer, limits: OfficeArchiveLimits = OFFICE_AR
   }
 
   const entries = new Map<string, ZipEntry>();
+  const seenDirectoryNames = new Set<string>();
+  const spans: Array<{ start: number; end: number }> = [];
   let pos = cdOffset;
   let declaredExpandedTotal = 0;
   let declaredCompressedTotal = 0;
@@ -137,6 +146,7 @@ function inspectOfficeZip(bytes: Buffer, limits: OfficeArchiveLimits = OFFICE_AR
     }
     const flags = bytes.readUInt16LE(pos + 8);
     const method = bytes.readUInt16LE(pos + 10);
+    const entryCrc32 = bytes.readUInt32LE(pos + 16);
     const compressedSize = bytes.readUInt32LE(pos + 20);
     const uncompressedSize = bytes.readUInt32LE(pos + 24);
     const nameLen = bytes.readUInt16LE(pos + 28);
@@ -147,19 +157,72 @@ function inspectOfficeZip(bytes: Buffer, limits: OfficeArchiveLimits = OFFICE_AR
     if (headerEnd > cdOffset + cdSize) {
       throw new OoxmlExtractionError("invalid_zip", "压缩包目录条目长度越界");
     }
+    if (compressedSize === 0xffffffff || uncompressedSize === 0xffffffff || localHeaderOffset === 0xffffffff) {
+      throw new OoxmlExtractionError("expanded_too_large", "文档超出允许的大小限制");
+    }
     if ((flags & 0x0001) !== 0) {
       throw new OoxmlExtractionError("encrypted", "文档已加密，无法读取内容");
     }
     if (method !== 0 && method !== 8) {
       throw new OoxmlExtractionError("unsupported_method", `文档包含不支持的压缩算法（method ${method}）`);
     }
+    if (method === 0 && compressedSize !== uncompressedSize) {
+      throw new OoxmlExtractionError("invalid_zip", "未压缩条目的压缩与解压体积不一致");
+    }
     const rawName = bytes.subarray(pos + 46, pos + 46 + nameLen).toString("utf8");
     pos = headerEnd;
+    if (localHeaderOffset + 30 > cdOffset || bytes.readUInt32LE(localHeaderOffset) !== LFH_SIG) {
+      throw new OoxmlExtractionError("invalid_zip", "压缩包条目本地头无效或越界");
+    }
+    const lfhFlags = bytes.readUInt16LE(localHeaderOffset + 6);
+    const lfhMethod = bytes.readUInt16LE(localHeaderOffset + 8);
+    const lfhCrc32 = bytes.readUInt32LE(localHeaderOffset + 14);
+    const lfhCompressedSize = bytes.readUInt32LE(localHeaderOffset + 18);
+    const lfhUncompressedSize = bytes.readUInt32LE(localHeaderOffset + 22);
+    const lfhNameLen = bytes.readUInt16LE(localHeaderOffset + 26);
+    const lfhExtraLen = bytes.readUInt16LE(localHeaderOffset + 28);
+    const dataStart = localHeaderOffset + 30 + lfhNameLen + lfhExtraLen;
+    const dataEnd = dataStart + compressedSize;
+    if (dataStart > cdOffset || dataEnd > cdOffset) {
+      throw new OoxmlExtractionError("invalid_zip", "压缩包条目数据区间越界");
+    }
+    if ((lfhFlags & 0x0001) !== 0) {
+      throw new OoxmlExtractionError("encrypted", "文档已加密，无法读取内容");
+    }
+    if (lfhMethod !== method) {
+      throw new OoxmlExtractionError("invalid_zip", "压缩包条目本地头与目录压缩方式不一致");
+    }
+    const hasDataDescriptor = (lfhFlags & 0x0008) !== 0;
+    const sizeMatches = (lfhValue: number, cdValue: number) =>
+      lfhValue === cdValue || (hasDataDescriptor && lfhValue === 0);
+    if (!sizeMatches(lfhCompressedSize, compressedSize)
+      || !sizeMatches(lfhUncompressedSize, uncompressedSize)
+      || !sizeMatches(lfhCrc32, entryCrc32)) {
+      throw new OoxmlExtractionError("invalid_zip", "压缩包条目本地头与目录元数据不一致");
+    }
+    const lfhRawName = bytes.subarray(localHeaderOffset + 30, localHeaderOffset + 30 + lfhNameLen).toString("utf8");
     if (rawName.endsWith("/")) {
-      validateEntryPath(rawName);
+      const dirName = validateEntryPath(rawName);
+      if (!lfhRawName.endsWith("/") || validateEntryPath(lfhRawName) !== dirName) {
+        throw new OoxmlExtractionError("invalid_zip", "压缩包目录条目本地头名称不一致");
+      }
+      if (compressedSize !== 0 || uncompressedSize !== 0) {
+        throw new OoxmlExtractionError("invalid_zip", "压缩包目录条目不应包含数据");
+      }
+      if (seenDirectoryNames.has(dirName)) {
+        throw new OoxmlExtractionError("invalid_zip", "压缩包包含重复目录条目");
+      }
+      seenDirectoryNames.add(dirName);
+      spans.push({ start: localHeaderOffset, end: dataEnd });
       continue;
     }
     const name = validateEntryPath(rawName);
+    if (lfhRawName.endsWith("/") || validateEntryPath(lfhRawName) !== name) {
+      throw new OoxmlExtractionError("invalid_zip", "压缩包条目本地头与目录路径不一致");
+    }
+    if (entries.has(name)) {
+      throw new OoxmlExtractionError("invalid_zip", `压缩包包含重复条目：${name}`);
+    }
     if (uncompressedSize > limits.maxExpandedBytes) {
       throw new OoxmlExtractionError("expanded_too_large", "文档内单个条目解压体积超过安全上限");
     }
@@ -170,10 +233,27 @@ function inspectOfficeZip(bytes: Buffer, limits: OfficeArchiveLimits = OFFICE_AR
       throw new OoxmlExtractionError("expanded_too_large", "文档解压总体积超过安全上限");
     }
     checkRatio(declaredExpandedTotal, declaredCompressedTotal, limits);
-    if (localHeaderOffset >= cdOffset) {
-      throw new OoxmlExtractionError("invalid_zip", "压缩包条目偏移越界");
+    spans.push({ start: localHeaderOffset, end: dataEnd });
+    entries.set(name, {
+      name,
+      flags,
+      method,
+      crc32: entryCrc32,
+      compressedSize,
+      uncompressedSize,
+      localHeaderOffset,
+      dataStart,
+      dataEnd,
+    });
+  }
+  if (pos !== cdOffset + cdSize) {
+    throw new OoxmlExtractionError("invalid_zip", "压缩包目录存在未解析的尾部数据");
+  }
+  spans.sort((a, b) => a.start - b.start || a.end - b.end);
+  for (let i = 1; i < spans.length; i += 1) {
+    if (spans[i]!.start < spans[i - 1]!.end) {
+      throw new OoxmlExtractionError("invalid_zip", "压缩包条目数据区间重叠");
     }
-    entries.set(name, { name, flags, method, compressedSize, uncompressedSize, localHeaderOffset });
   }
   return entries;
 }
@@ -186,14 +266,7 @@ function readZipEntryBytes(
   signal?: AbortSignal,
 ): Buffer {
   signal?.throwIfAborted();
-  const offset = entry.localHeaderOffset;
-  if (offset + 30 > bytes.length || bytes.readUInt32LE(offset) !== LFH_SIG) {
-    throw new OoxmlExtractionError("invalid_zip", `压缩包条目头损坏：${entry.name}`);
-  }
-  const lfhNameLen = bytes.readUInt16LE(offset + 26);
-  const lfhExtraLen = bytes.readUInt16LE(offset + 28);
-  const dataStart = offset + 30 + lfhNameLen + lfhExtraLen;
-  const dataEnd = dataStart + entry.compressedSize;
+  const { dataStart, dataEnd } = entry;
   if (dataStart > bytes.length || dataEnd > bytes.length) {
     throw new OoxmlExtractionError("invalid_zip", `压缩包条目数据越界：${entry.name}`);
   }
@@ -233,6 +306,12 @@ function readZipEntryBytes(
   }
 
   checkRatio(output.length, entry.compressedSize, limits);
+  if (output.length !== entry.uncompressedSize) {
+    throw new OoxmlExtractionError("invalid_zip", "压缩包条目大小与目录不符");
+  }
+  if ((crc32(output) >>> 0) !== entry.crc32) {
+    throw new OoxmlExtractionError("invalid_zip", `压缩包条目校验和不一致：${entry.name}`);
+  }
   accounting.totalExpandedBytes += output.length;
   accounting.totalCompressedBytes += entry.compressedSize;
   if (accounting.totalExpandedBytes > limits.maxExpandedBytes) {
@@ -576,6 +655,7 @@ function extractXlsx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: 
     if (!sheetXml) continue;
 
     const rows: string[] = [];
+    let rowNumber = 0, tableWidth = 0;
     let inRow = false;
     let cells = new Map<number, string>();
     let nextCol = 0;
@@ -591,6 +671,7 @@ function extractXlsx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: 
     scanXml(sheetXml, limits, {
       onOpen(_tag, local, attrs, selfClosing) {
         if (local === "row") {
+          rowNumber = Number.isSafeInteger(Number(attrs.r)) && Number(attrs.r) > 0 ? Number(attrs.r) : rowNumber + 1;
           inRow = !selfClosing;
           cells = new Map<number, string>();
           nextCol = 0;
@@ -649,14 +730,19 @@ function extractXlsx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: 
             const ordered = [...cells.entries()].sort((a, b) => a[0] - b[0]);
             const parts: string[] = [];
             let prevCol = -1;
+            // A dense heading establishes the width for later rows. Never move a value under a nearer heading.
+            const addressed = ordered.some(([col], i) => col >= tableWidth && col - (ordered[i - 1]?.[0] ?? -1) - 1 > 64);
+            if (!addressed) tableWidth = Math.max(tableWidth, nextCol);
             for (const [col, text] of ordered) {
               const gap = col - prevCol - 1;
-              const paddedGap = Math.min(gap, MAX_SPARSE_COLUMN_GAP);
-              if (paddedGap > 0) budget.consume(paddedGap);
-              if (prevCol === -1) {
-                if (paddedGap > 0) parts.push("\t".repeat(paddedGap));
+              budget.consume(gap);
+              if (addressed) {
+                const address = "[" + columnName(col) + rowNumber + "] ";
+                budget.consume(address.length);
+                if (prevCol !== -1) parts.push(" ");
+                parts.push(address);
               } else {
-                parts.push("\t".repeat(paddedGap + 1));
+                parts.push("\t".repeat(col - Math.max(0, prevCol)));
               }
               parts.push(text);
               prevCol = col;

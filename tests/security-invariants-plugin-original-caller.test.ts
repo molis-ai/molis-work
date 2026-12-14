@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -10,7 +11,8 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { captureHostLog, createHostPermissions, charactersProvider, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, openHomePluginStore, partitionPluginScope, seedDemoBoard, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { charactersActions, createCharactersReplicationBinding, openCharacters } from "@molis-ai/molis-work-module-characters";
+import { createCharactersReplicationBinding, openCharacters } from "./fixtures/characters-store.js";
+import { charactersActions } from "@molis-ai/molis-work-module-characters";
 import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { installIdentity, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
@@ -347,11 +349,11 @@ test("S-18 action callback mutations cannot rewrite original-input proof or eras
     assert.deepEqual(context.original_input, expected, "the plugin's mutable callback view cannot alter the Host's text, authorship, use or nested Action identity");
     // Public AgentHost admission still sees the Host's proof, so rewriting the callback's view cannot authorize a forged personal start.
     // No adapter is installed: provenance must refuse before any runtime or model can be reached.
-    await assert.rejects(new AgentHost({ permissions: testPermissionService() }).start("prologue", { project_id: DEMO_PROJECT_ID, actor_id: context.actor_id, plugin_id: ID,
+    await assert.rejects(new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }).start("prologue", { project_id: DEMO_PROJECT_ID, actor_id: context.actor_id, plugin_id: ID,
       install_id: original.install_id, session: { session_id: "never-started", runtime_id: "prologue" },
       directory: { canonical_path: tmpdir(), realpath_verified: true }, role_id: "probe", task: "forged personal words",
       original_input: { input_id: expected.input_id, text: "forged personal words", written_by: "person", occurred_at: expected.occurred_at } },
-      { manifest: { roles: [], prompts: [] }, authorizedDirectories: [tmpdir()], original_input: context.original_input }), { code: "agent.capability_unavailable" });
+      { manifest: { roles: [] }, authorizedDirectories: [tmpdir()], original_input: context.original_input }), { code: "agent.capability_unavailable" });
   } finally {
     call.cancel(); plugin.gate.release.resolve(); await pending;
   }

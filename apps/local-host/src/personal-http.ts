@@ -9,7 +9,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomUUID, randomBytes } from "node:crypto";
 import { fileAccountSecrets, personalCloudConfig, PersonalAuth, type PersonalAccountLease } from "./personal-auth.js";
 import { sendLocalWebJson } from "./web-http.js";
-import { readErrorWord, type CommonErrorKey } from "./ui-error-words.js";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readErrorWord, readWorkbenchText, type CommonErrorKey } from "./ui-error-words.js";
 import { PersonalWebSessions, type AccountNavigation, type WebAccountSession, WEB_ACCOUNT_COOKIE } from './personal-web-sessions.js';
 
 /** Only real local work surfaces can be resumed; never redirect to a caller's origin. */
@@ -267,8 +268,16 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
       const methods=await owner.capabilities();
       sendLocalWebJson(response,200,methods);return true;
     }
+    const startingLogin=request.method==='POST' && ['/api/personal/login','/api/personal/switch'].includes(url.pathname);
+    if(startingLogin && (!config || config.productOrigin!==origin)){
+      // Refuse before opening credentials or allocating an anonymous session. The callback stays pinned.
+      const error=config
+        ? readWorkbenchText("common.error.account-callback-origin", null, textArgs({port:new URL(config.productOrigin).port || "80"}))
+        : readErrorWord(config===null?"common.error.account-config-missing-env":"common.error.account-config-invalid-env");
+      sendLocalWebJson(response,503,{error});return true;
+    }
     const setSessionCookie=()=>response.setHeader('Set-Cookie',webSessions.cookie(session,origin.startsWith('https:')));
-    if(!desktop && !session && config && request.method==='POST' && ['/api/personal/login','/api/personal/switch'].includes(url.pathname)){
+    if(!desktop && !session && startingLogin){
       session=await openAnonymousSession(getAuth,webSessions,()=>pendingNavigation,response,origin,()=>request.headers[WEB_PAGE_SESSION_HEADER]===undefined||webPageToken(request)===request.headers[WEB_PAGE_SESSION_HEADER]);
       if(!session)return true;
     }
@@ -324,7 +333,7 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
         } else await environment?.ready(true);
         sendLocalWebJson(response,200,{redirectTo:'/'});return true;
       }
-      if(request.method==='POST' && ['/api/personal/login','/api/personal/switch'].includes(url.pathname)) {
+      if(startingLogin) {
         // A second form must not inherit an active attempt, even with a shared browser cookie.
         const fromForm=url.pathname==='/api/personal/login'&&url.searchParams.get('entry')==='1';
         let local = url.searchParams.get('space')==='local' || (url.pathname==='/api/personal/switch' && !!environment?.status().localSpace);

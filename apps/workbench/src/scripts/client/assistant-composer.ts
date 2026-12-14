@@ -134,7 +134,7 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
     ...(catalogReady() ? rows.capabilities : []).map((row) => {
       const title = row.provider + " · " + row.title;
       return { slash: readText("workbench.assistant-composer.use"), icon: "workflow", label: title, hint: row.description || title, run: choose({ kind: "capability", title: readText("workbench.assistant-composer.use-title", { title }),
-        capability: { capability_id: row.capability_id, provider_id: row.provider_id, title } }, (file) => file.capability.capability_id === row.capability_id) };
+        capability: { capability_id: row.capability_id, provider_id: row.provider_id, title } }, (file) => file.capability.capability_id === row.capability_id && file.capability.provider_id === row.provider_id) };
     }),
     ...(project && document.documentElement.dataset.knowledgePicker === "1" ? [{ slash: readText("workbench.settings-agent-diagnostics.materials"), icon: "paperclip", label: readText("workbench.assistant-composer.choose-project-knowledge"), hint: readText("workbench.assistant-composer.several-once-their-text-goes-assistant"),
       run: () => emit(new CustomEvent("molis-work:knowledge-pick", { detail: { request_id: "assistant:" + uuid(), max: 10 } })) }] : []),
@@ -540,13 +540,18 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
     window.removeEventListener("pagehide", rememberItemEditor);
     pillObserver.disconnect();
   }
+  const composerKey = () => discussionMode && globalThis.molisWorkDiscussion ? globalThis.molisWorkDiscussion.draftKey(discussionThreadId) : (curId || newDraftKey());
   const mountComposer = () => {
     if (discussionMode) island.dataset.receiver = "discussion"; else island.removeAttribute("data-receiver");
     drawHead(); paintAim(false);
     refreshComposerWords = assistantInputName; refreshComposerWords();
-    mountedEditor = mountedFor = discussionMode ? "discussion:" + (discussionThreadId || "main") : (curId || newDraftKey());
+    mountedEditor = mountedFor = composerKey();
     draftRestoredMount = null;
-    draftHere = discussionMode && globalThis.molisWorkDiscussion ? globalThis.molisWorkDiscussion.draftAdapter() : draftFor(curId);
+    if (discussionMode && globalThis.molisWorkDiscussion) {
+      // Re-entering this topic while Send is pending must rejoin the same composer revision.
+      if (!draftAdapters.has(mountedFor)) draftAdapters.set(mountedFor, globalThis.molisWorkDiscussion.draftAdapter(discussionThreadId));
+      draftHere = draftAdapters.get(mountedFor);
+    } else draftHere = draftFor(curId);
     painted = shown();
     composer = window.molisComposer(compose, { kind: "ai", entry: "assistant", labels: words, draft: { adapter: draftHere },
       receiver: receiverNow, delivery: deliveryNow, get controls() { return controlsNow(); }, get commands() { return discussionMode ? [] : commands(); },
@@ -565,7 +570,7 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
   function syncComposer() {
     if (!window.molisComposer) return;
     const page = discussionMode ? null : pageInFront();
-    const desiredMount = discussionMode ? "discussion:" + (discussionThreadId || "main") : (curId || newDraftKey());
+    const desiredMount = composerKey();
     // The person opened another receiver: the composer moves now, even with a Send on its way (its outcome is the Host's and the
     // thread's). A new work's first Send moving it to that work waits until the composer has settled the Send.
     if ((page ? boundPage !== page : mountedFor !== desiredMount) && !(sending && handedOver && !page)) {

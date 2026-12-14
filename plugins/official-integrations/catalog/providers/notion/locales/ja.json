@@ -18,7 +18,22 @@
     "notion.guide.token-note": "公式 PAT または Internal Integration Token に対応しています。読み取れる内容はユーザー権限またはインテグレーションに共有されたページに限られます。",
     "notion.setup.create-notion-integration": "Notion インテグレーションを作成",
     "notion.setup.notion-oauth-setup-guide": "Notion OAuth 設定ガイド",
-    "notion.permission.network.reason": "Notion のアカウント情報と最新の更新を読み取ります",
-    "notion.permission.secret.reason": "安全に保存された Notion の接続資格情報を使用します"
+    "notion.permission.network.reason": "Notion のページとデータソースを読み取り、許可を得てページを編集し、コメントを投稿します",
+    "notion.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
+    "notion.permission.secret.reason": "安全に保存された Notion の接続資格情報を使用します",
+    "notion.page.read": "Notion のページを読む",
+    "notion.page.read.description": "Notion ページを Markdown で取得します。省略された部分は返されたブロック ID で読めます。",
+    "notion.content.search": "Notion のタイトルを検索",
+    "notion.content.search.help": "共有されたページとデータソースをタイトルで検索します。",
+    "notion.page.create": "Notion ページを作成",
+    "notion.page.create.help": "共有された Notion ページの下に指定したタイトルで子ページを作成します。",
+    "notion.page.append": "Notion ページに追記",
+    "notion.page.append.help": "共有された Notion ページの末尾にテキストの段落を追加します。",
+    "notion.page.update": "Notion のプロパティを更新",
+    "notion.page.update.help": "プロパティ名と Notion のプロパティ値を指定してページを更新します。",
+    "notion.page.comment": "Notion ページにコメント",
+    "notion.page.comment.help": "指定した Notion ページにテキストのコメントを投稿します。",
+    "notion.data-source.query": "Notion データソースを検索",
+    "notion.data-source.query.help": "条件と並び順を指定して、データソースの行とプロパティを取得します。"
   }
 }

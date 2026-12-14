@@ -38,9 +38,6 @@ export class ShelfAdmissions {
   /** Parses only through the Host, then admits the authorized copy without an asynchronous commit gap. */
   async admitFile(input: ShelfAdmitInput, control?: ShelfExecutionControl): Promise<ShelfItemRecord> {
     if (input.reference_only === true) {
-      if (typeof input.size_bytes !== "number" || !Number.isSafeInteger(input.size_bytes) || input.size_bytes <= 0) {
-        throw shelfErrors.invalid("仅引用材料缺少有效的文件大小");
-      }
       await beforeShelfEffect(control);
       return this.admit(input, null);
     }
@@ -53,7 +50,7 @@ export class ShelfAdmissions {
     if (!sensitive && classify(input.filename, input.mime ?? "") === "pdf" && this.materials.extract) {
       try {
         const extracted = await this.materials.extract({ file_name: "preview.pdf", bytes: raw },
-          { signal: control?.signal, pdfMode: "text", timeoutMs: 12_000, limits: { maxBytes: 32 * 1024 * 1024, maxCharacters: 20_000 } });
+          { signal: control?.signal, pdfMode: "text", limits: { maxBytes: 32 * 1024 * 1024, maxCharacters: 20_000 } });
         preview = extracted.text ? extractionText(extracted) : undefined;
       } catch { control?.signal?.throwIfAborted(); /* A preview failure does not reject the person's original copy. */ }
     }
@@ -118,7 +115,7 @@ export class ShelfAdmissions {
     const folderName = itemName(input.name);
     const entries = input.entries
       .map((entry) => ({ ...entry, relative: safeRelative(entry.relative) }))
-      .filter((entry) => entry.relative && entry.bytes.byteLength > 0);
+      .filter((entry) => entry.relative);
     if (!entries.length) throw shelfErrors.empty_file("这个文件夹里没有可以加入的文件");
     const seen = new Set<string>();
     const dirs = new Set<string>();

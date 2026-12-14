@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { hostCompleteText, hostTextGeneration, type HostTextOptions, type HostTextReceipt } from "@molis-ai/molis-work-app-local-host";
-import { PrologueInferenceError, windowOutputCeiling, type PrologueTextResult } from "@molis-ai/molis-work-service-agent-host";
+import { PrologueInferenceError, type PrologueTextResult } from "@molis-ai/molis-work-service-agent-host";
 import { markDispatchRefusal } from "../horizontal/agent-host/dist/inference.js";
-import { composeInstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+
 const env = () => ({ MOLIS_WORK_TEXT_API_KEY: "private-fixture-key", MOLIS_WORK_TEXT_BASE_URL: "https://model.example/v1", MOLIS_WORK_TEXT_API_FORMAT: "openai-chat-completions", MOLIS_WORK_TEXT_MODEL: "chosen-model" });
 type Resolver = NonNullable<HostTextOptions["resolveInference"]>;
 type Client = Awaited<ReturnType<Resolver>>;
@@ -81,7 +81,7 @@ test("bounded text uses Prologue's native protocol, fixed model, endpoint and cr
     assert.equal(input.endpoint, "https://model.example/v1/chat/completions");
     assert.equal(input.model, "chosen-model");
     assert.equal(input.prompt, "original material");
-    assert.equal(input.max_output_tokens, windowOutputCeiling(undefined));
+    assert.equal(input.max_output_tokens, undefined);
     assert.equal(input.timeout_ms, 2_147_483_647);
     assert.equal(await input.resolveCredential(input.credential_ref), "private-fixture-key");
     assert.equal(await input.resolveCredential("unrelated-ref"), null);
@@ -92,8 +92,8 @@ test("bounded text uses Prologue's native protocol, fixed model, endpoint and cr
   assert.equal(calls, 1);
 });
 
-test("SUP-06 a request sized by the model window and waiting until cancelled: no Host clock, the reply sized from the window, the person's signal ends it", async () => {
-  const seen: { max_output_tokens: number; timeout_ms?: number; signal?: AbortSignal }[] = [];
+test("SUP-06 a request waiting until cancelled has no Host clock and omits max_output_tokens unless configured, letting the provider default apply", async () => {
+  const seen: { max_output_tokens?: number; timeout_ms?: number; signal?: AbortSignal }[] = [];
   let release: (() => void) | undefined;
   const complete = hostCompleteText({ env: env(), resolveInference: resolver(async input => {
     seen.push({ max_output_tokens: input.max_output_tokens, timeout_ms: input.timeout_ms, ...(input.signal ? { signal: input.signal } : {}) });
@@ -102,9 +102,8 @@ test("SUP-06 a request sized by the model window and waiting until cancelled: no
   }) })!;
   // A wait with no clock is ended by the caller's signal, so the type asks for one with "until-cancelled".
   assert.equal(await complete("sized", { timeoutMs: "until-cancelled", maxOutputTokens: "model-window", signal: new AbortController().signal }), "ok");
-  // An environment model states no window: the runtime's default window (120,000) gives half of it; the timer's own longest wait stands in for no clock.
-  assert.deepEqual([seen[0]!.max_output_tokens, seen[0]!.timeout_ms], [windowOutputCeiling(undefined), 2_147_483_647]);
-  assert.deepEqual([windowOutputCeiling(undefined), windowOutputCeiling(1_000_000), windowOutputCeiling(64_000), windowOutputCeiling(1_000)], [60_000, 60_000, 32_000, 1_024]);
+  // Without a per-model override, max_output_tokens is omitted so Prologue's provider default / model max applies; the timer's own longest wait stands in for no clock.
+  assert.deepEqual([seen[0]!.max_output_tokens, seen[0]!.timeout_ms], [undefined, 2_147_483_647]);
   const person = new AbortController();
   const pending = complete("wait", { timeoutMs: "until-cancelled", maxOutputTokens: "model-window", signal: person.signal });
   while (!release) await new Promise(resolve => setImmediate(resolve));
@@ -118,7 +117,7 @@ test("SUP-06 a request sized by the model window and waiting until cancelled: no
 const PREVIOUS_PROMPT_LIMIT = 180_000 + 20_000 + 100, ASTRAL = "\u{1F7E2}";
 const promptPort = (seen: string[]) => hostCompleteText({ env: env(), resolveInference: resolver(async input => { seen.push(input.prompt); return "ok"; }) })!;
 // What pages.ai sends (plugins/native/pages/src/ai-run.ts:22) with a long instruction and command name: 23 characters (2 + 3 + 16 + 2) around the text.
-const pagesPrompt = (text: string) => composeInstructedPrompt("规".repeat(20_000), `命令：比较异同（相同点、不同点、冲突）\n\n${text}`);
+const pagesPrompt = (text: string) => ["规".repeat(20_000), `命令：比较异同（相同点、不同点、冲突）\n\n${text}`].join("\n\n");
 
 test("RAC-1877 a prompt is counted in characters, not UTF-16 units: 180000 two-unit characters go to the model, and so does a prompt of exactly the limit in three shapes", async () => {
   const seen: string[] = [], complete = promptPort(seen), sent = ASTRAL.repeat(180_000);

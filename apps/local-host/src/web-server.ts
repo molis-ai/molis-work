@@ -1,3 +1,4 @@
+import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { WebSessions, webPageToken, webRequestAuthenticated, withWebSessionRequest } from "./web-sessions.js";
 import { localEnvironmentName } from "./active-release-profile.js";
 import { renderPersonalAccountEntry, renderAccountSameOriginEntry } from "@molis-ai/molis-work-app-workbench";
@@ -178,7 +179,7 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
     const { periodicTasks: periodic } = composition;
     resources.push(["contextual-undos", () => composition.contextualUndoLifetime.abort()], ["periodic", () => periodic.stop()], ["host-wake", onHostWake(() => periodic.wake())]);
     const { im, browserHost, sites, computer, projectExists, activeScheduleCount } = createWebStorageResources({
-      home: storageHome, cloudImLease:serverOptions.cloudImLease, teamReadOnly:serverOptions.teamReadOnly, localHost, withCatalog, fixture, periodic, webViewCache, resources, server: () => server,
+      home: storageHome, cloudImLease:serverOptions.cloudImLease, onTeamRevoked:serverOptions.onTeamRevoked, teamReadOnly:serverOptions.teamReadOnly, localHost, withCatalog, fixture, periodic, webViewCache, resources, server: () => server,
     });
     const activeWorkCount = (): number => {
       let inFlight = 0;
@@ -236,7 +237,7 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
           if (await handleActionGatewayHttp(request, response, url, { home: storageHome, host: localHost, withCatalog,
             credentialHome: serverOptions.mcpCredentialHomeDirectory ?? storageHome, accountCurrent: serverOptions.assertAccountCurrent,
             deletion: webProjectDeletionPorts({ isPanelAlive: panelId => pty.host?.alive(panelId) ?? false, webViewCache, localHost }) })) return;
-          if (serveWorkbenchAsset(request, response, url.pathname)) return;
+          if (serveWorkbenchAsset(request, response, url.pathname, id => effectivePluginManifests(undefined, storageHome).some(manifest => manifest.plugin_uuid === id))) return;
           if (!pty.host) throw new Error("终端宿主尚未就绪");
           await handleMolisWorkWebRequest(
             request,

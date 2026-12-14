@@ -50,7 +50,7 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
   };
   const showReceipt = (r) => {
     if (!r) return;
-    const list = (r.also || []).join(readText("common.list.separator")), k = r.kind;
+    const list = r.also?.length ? globalThis.listArg(r.also) : null, k = r.kind;
     if (k === 'removed') {
       const base = readText("workbench.plugin-membership.removed-data-stays", { name: r.name });
       showToast?.(list ? base + ' ' + readText("workbench.plugin-membership.also-removed-list", { list }) : base, false, { label: readText("workbench.plugin-membership.undo"), onClick: () => void change(r.id, 'add') });
@@ -92,18 +92,35 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
     });
   };
   const patchTiles = (next) => {
-    const container = rail();
-    if (!container) return;
-    const theirs = tiles(next);
-    const keep = new Set(theirs.map((tile) => tile.dataset.pluginTile));
-    for (const tile of tiles()) if (!keep.has(tile.dataset.pluginTile)) tile.remove();
-    theirs.forEach((mate, index) => {
-      const id = mate.dataset.pluginTile;
-      const live = tileOf(id);
-      if (live) { patchTile(live, mate); return; }
-      const later = theirs.slice(index + 1).map((other) => tileOf(other.dataset.pluginTile)).find(Boolean);
-      container.insertBefore(document.importNode(mate, true), later || null);
+    const container = rail(), incoming = rail(next);
+    if (!container || !incoming) return;
+    const isRailItem = (node) => Boolean(node?.classList?.contains('plugin-rail-tile') || node?.classList?.contains('plugin-rail-subgroup'));
+    const liveTiles = new Map(tiles().map((tile) => [tile.dataset.pluginTile, tile]));
+    const liveSubgroups = [...container.querySelectorAll(':scope > .plugin-rail-subgroup')];
+    const desired = [...incoming.children].filter(isRailItem).map((mate) => {
+      if (mate.classList.contains('plugin-rail-tile')) {
+        const id = mate.dataset.pluginTile;
+        const live = liveTiles.get(id);
+        if (live) { liveTiles.delete(id); patchTile(live, mate); return live; }
+        return document.importNode(mate, true);
+      }
+      const matchIndex = liveSubgroups.findIndex((node) => node.textContent === mate.textContent);
+      if (matchIndex >= 0) {
+        const [live] = liveSubgroups.splice(matchIndex, 1);
+        attrs(live, mate);
+        return live;
+      }
+      return document.importNode(mate, true);
     });
+    for (const stale of liveTiles.values()) stale.remove();
+    for (const stale of liveSubgroups) stale.remove();
+    const anchor = container.querySelector(':scope > [data-rail-tools-toggle]') || null;
+    let cursor = container.querySelector(':scope > .plugin-rail-group')?.nextElementSibling || container.firstElementChild;
+    for (const node of desired) {
+      while (cursor && cursor !== anchor && !isRailItem(cursor)) cursor = cursor.nextElementSibling;
+      if (cursor === node) { cursor = cursor.nextElementSibling; continue; }
+      container.insertBefore(node, cursor && cursor !== anchor ? cursor : anchor);
+    }
   };
   // Plugin-contributed side tabs (non-context-owner; context-owner tabs are reconciled by side-panel-context.ts).
   const patchSideTabs = (next) => {

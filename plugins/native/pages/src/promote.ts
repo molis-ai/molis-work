@@ -5,7 +5,6 @@ import { PAGES_ARTIFACT_SCHEMA_VERSION, PAGES_ARTIFACT_TYPE_ID, type PagesRecord
 import { pagesContentOf, type PagesFixedContent } from "./fixed-content.js";
 import { PAGES_SUBJECT_KIND } from "./actions.js";
 import { normalizeGoalId, type PagesStores } from "./store.js";
-import { pagesDisplayTitle } from "./presentation.js";
 
 export interface PagesPinResult {
   readonly document: PagesRecord;
@@ -21,6 +20,12 @@ export interface PagesPinResult {
  * and tells the 成果库. The document's own row is never written for the pin. Handing it to a Goal (`goalId`) is the document's own change and
  * is saved first, as an ordinary edit.
  */
+/** The document's fixed content without room-local collab checkpoint metadata. */
+export function fixedPagesContent(record: Pick<PagesRecord, "title" | "body">): PagesFixedContent {
+  const { room_checkpoint: _room, ...body } = record.body;
+  return { title: record.title, body };
+}
+
 export async function promotePagesDocument(stores: PagesStores, fixed: PluginFixedVersionsClient, id: string, caller: ActionExecutionContext,
   goalId?: string): Promise<PagesPinResult> {
   const goal = goalId === undefined ? undefined : normalizeGoalId(goalId);
@@ -28,21 +33,21 @@ export async function promotePagesDocument(stores: PagesStores, fixed: PluginFix
     ? await stores.write(caller, store => store.update(id, { goal_id: goal }))
     : stores.read(store => store.get(id));
   // Where this device stands in a shared room is not what the document says: kept, the same text would pin again each time someone typed.
-  const { room_checkpoint: _room, ...body } = current.body;
-  const content: PagesFixedContent = { title: current.title, body };
+  const content = fixedPagesContent(current);
   const pinned = await fixed.fix({ object_kind: PAGES_SUBJECT_KIND, object_id: id, artifact_type_id: PAGES_ARTIFACT_TYPE_ID,
-    schema_version: PAGES_ARTIFACT_SCHEMA_VERSION, title: pagesDisplayTitle(current), content: { json: content }, source_revision: String(current.version) });
+    schema_version: PAGES_ARTIFACT_SCHEMA_VERSION, title: current.title, content: { json: content }, source_revision: String(current.version) });
   return { document: { ...current, fixed_ordinal: pinned.version.ordinal }, artifact: { version_uuid: pinned.version.version_uuid },
     ordinal: pinned.version.ordinal, recovered: !pinned.created };
 }
 
 /** A version Pages fixed, read back whole; null when it is not one of this document's or is no Pages content. */
-export async function readPagesFixedVersion(fixed: PluginFixedVersionsClient, id: string, ordinal: number): Promise<PagesFixedContent | null> {
-  const version = fixed.list(PAGES_SUBJECT_KIND, id).find(item => item.ordinal === ordinal && item.withdrawn_at === null);
-  return version ? pagesFixedContent(fixed, version) : null;
+export async function readPagesFixedVersion(fixed: PluginFixedVersionsClient, id: string, versionUuid: string): Promise<PagesFixedContent | null> {
+  const version = fixed.get(versionUuid);
+  if (!version || version.object_kind !== PAGES_SUBJECT_KIND || version.object_id !== id || version.withdrawn_at !== null) return null;
+  return pagesFixedContent(fixed, version);
 }
 
 export async function pagesFixedContent(fixed: PluginFixedVersionsClient, version: PluginFixedVersion): Promise<PagesFixedContent | null> {
   if (version.artifact_type_id !== PAGES_ARTIFACT_TYPE_ID || version.schema_version !== PAGES_ARTIFACT_SCHEMA_VERSION) return null;
-  return pagesContentOf(await fixed.readJson(version.version_uuid));
+  return pagesContentOf(await fixed.readJson(version.version_uuid, PAGES_ARTIFACT_TYPE_ID));
 }

@@ -1,3 +1,4 @@
+import { visibleRun } from "./rounds.js";
 import { defineErrorCodes, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, agentOfferActions, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -115,6 +116,6 @@ export async function runsWithCards(context: PluginStartContext, record: CodingS
   const cards = await landRoundOffers(context, record, runs, beforeWrite);
   return runs.map(run => {
     const revision = context.services?.storage?.get(`code-revision:${record.session_id}:${run.ref.run_id}`);
-    return Object.assign({ ...run }, { cards: cards.filter(card => card.run_id === run.ref.run_id) }, revision ? { code_revision: revision } : {});
+    return Object.assign(visibleRun(run), { cards: cards.filter(card => card.run_id === run.ref.run_id) }, revision ? { code_revision: revision } : {});
   });
 }

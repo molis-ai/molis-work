@@ -1,6 +1,7 @@
+import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { entryTable, setBusy, setStep, showDraft } from "./dialog.js";
+import { entryTable, setBusy, setStep, showDraft, showStructureInvalid } from "./dialog.js";
 import { STATUS_KEY } from "./labels.js";
 import { load, reload } from "./list.js";
 import { fail, filterValue, tx, type CogniaPage } from "./page.js";
@@ -47,8 +48,11 @@ async function commitImport(page: CogniaPage): Promise<void> {
   const receipt = result.receipt;
   page.receipt = receipt;
   page.flow = "receipt";
-  const counts = [[STATUS_KEY.new, receipt.added], [STATUS_KEY.update, receipt.updated], [STATUS_KEY.unchanged, receipt.unchanged], [STATUS_KEY.kept, receipt.kept], [STATUS_KEY.skipped, receipt.skipped]] as const;
-  page.content.innerHTML = `<p class="cognia-receipt">${tx(page, "cognia.import.done")}<br>${counts.map(([key, count]) => `${tx(page, key)} ${count}`).join(" · ")}</p>${entryTable(page, receipt.entries)}`;
+  const counts = [
+    [tx(page, STATUS_KEY.new), receipt.added], [tx(page, STATUS_KEY.update), receipt.updated],
+    [tx(page, STATUS_KEY.unchanged), receipt.unchanged], [tx(page, STATUS_KEY.kept), receipt.kept], [tx(page, STATUS_KEY.skipped), receipt.skipped],
+  ] as const;
+  page.content.innerHTML = `<p class="cognia-receipt">${tx(page, "cognia.import.done")}<br>${counts.map(([label, count]) => `${label} ${count}`).join(" · ")}</p>${entryTable(page, receipt.entries)}`;
   page.submit.textContent = uiText.text("cognia.import.open");
   setStep(page, "cognia.import.step-result");
   await load(page).catch((error: unknown) => fail(page, uiText.text("cognia.import.refresh-failed") + " " + messageOf(error)));
@@ -56,18 +60,24 @@ async function commitImport(page: CogniaPage): Promise<void> {
 
 /** Writes a material (new, or a new version of the open one), then shows it. */
 async function saveMaterial(page: CogniaPage, data: FormData, path: string): Promise<void> {
-  const result = await page.api<{ material: Material }>(path, { ...(page.flow === "edit" ? { etag: page.etag } : {}), title: text(data, "title"), body: text(data, "body"), domain_id: text(data, "domain_id") || null });
+  const result = await page.api<{ material: Material }>(path, { title: text(data, "title"), body: text(data, "body"), domain_id: text(data, "domain_id") || null });
   page.dialog.close();
   await reload(page);
   await openMaterial(page, result.material.id);
 }
 
 async function generate(page: CogniaPage, data: FormData): Promise<void> {
-  const result = await page.api<{ draft: Draft }>("/ai", {
+  const result = await page.api<{ draft?: Draft; kept?: "structure_invalid"; raw_text?: string }>("/ai", {
     mode: page.content.dataset.mode, question: text(data, "question"), domain_id: filterValue(page, "domain"), material_refs: JSON.parse(page.content.dataset.refs || "[]"),
   });
-  showDraft(page, result.draft);
-  await reload(page);
+  if (result.draft) {
+    showDraft(page, result.draft);
+    await reload(page);
+    return;
+  }
+  if (result.kept === "structure_invalid") {
+    showStructureInvalid(page, result.raw_text ?? "");
+  }
 }
 
 async function saveDraft(page: CogniaPage): Promise<void> {
@@ -113,7 +123,11 @@ export function installSubmit(page: CogniaPage): void {
     try {
       await runStep(page, data);
     } catch (error) {
-      fail(page, messageOf(error));
+      const failure = error as UiRequestFailure;
+      const body = failure?.body as { details?: { json_invalid?: unknown; text?: unknown } } | undefined;
+      const details = previousFlow === "ai" && failure?.code === "cognia.model_invalid" ? body?.details : undefined;
+      const reply = details?.json_invalid === true && typeof details.text === "string" ? details.text : undefined;
+      fail(page, messageOf(error), reply);
     } finally {
       setBusy(page, false);
       if (page.flow === previousFlow) page.submit.textContent = previousLabel;

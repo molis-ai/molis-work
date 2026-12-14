@@ -20,8 +20,8 @@ import type {
   AgentTurnChanges,
   AgentTurnView,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { SUGGEST_TOOL_PREFIX } from "./prologue-action-tools.js";
-import { isSkillReadCall, rememberSkillReads } from "./prologue-skill-reads.js";
+import { SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
+import { skillReadCapability, rememberSkillReads, type SkillReadPages } from "./prologue-skill-reads.js";
 import { updateUsage, USAGE_HANDLERS } from "./prologue-stream-usage.js";
 
 /**
@@ -68,7 +68,7 @@ export type PrologueEvent =
   | { type: "todo-changed"; items?: ReadonlyArray<{ id?: unknown; text?: unknown; state?: unknown }> }
   | { type: "run-recovered"; atMs: number; transcript: "durable-prefix"; questions?: ReadonlyArray<{ ref: { id: string; revision: number }; kind: string; prompt: string }>; operations: Array<{ summary: string; outcome: "completed" | "failed" | "not-dispatched" | "unknown" }> }
   | { type: "completed" }
-  | { type: "failed"; why?: string; error?: { code: string; safeMessage: string; stop_category?: "model-idle" } }
+  | { type: "failed"; why?: string; error?: { code: string; safeMessage: string; providerReason?: string; stop_category?: "model-idle" } }
   | { type: "cancelled" }
   | { type: string; [key: string]: unknown };
 
@@ -168,7 +168,8 @@ export interface PrologueStreamState {
   /** What the round suggested, each as its own suggest tool recorded it in its result (never the model's account of it). */
   offers: AgentRunOffer[];
   /** The catalog reads still under way, by call id, and the Skill bodies the round's reads returned (the catalog's own answers). */
-  skill_read_calls: Set<string>;
+  skill_read_calls: Map<string, string>;
+  skill_read_pages?: SkillReadPages;
   skill_reads: AgentRunSkillRead[];
   /** While the Run sleeps on its own: when it wakes. */
   sleeping_until?: string;
@@ -176,7 +177,9 @@ export interface PrologueStreamState {
   retry_wait?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRetryWait;
   /** The model the person switched this Run to (since its last `model-switched`), and one asked for but not yet in effect. */
   model_now?: string;
+  model_now_provider?: string;
   model_requested?: string;
+  model_requested_provider?: string;
 }
 
 export function emptyPrologueStreamState(): PrologueStreamState {
@@ -199,7 +202,7 @@ export function emptyPrologueStreamState(): PrologueStreamState {
     streaming_at: null,
     turn_changes: [],
     offers: [],
-    skill_read_calls: new Set(),
+    skill_read_calls: new Map(),
     skill_reads: [],
   };
 }
@@ -323,7 +326,12 @@ function remember(map: WeakMap<PrologueStreamState, Set<string>>, state: Prologu
 }
 
 /** The desk a round was given, when the desktop is attached: the round's start returns it and its attempt keeps it. */
-export interface RoundDesk { readonly action_tool_scope?: string; readonly desktop_target?: string; readonly desktop_targets?: readonly string[] }
+export interface RoundDesk {
+  readonly action_tool_scope?: string;
+  readonly skill_read_pages?: SkillReadPages;
+  readonly desktop_target?: string;
+  readonly desktop_targets?: readonly string[];
+}
 
 /**
  * A run's stream state before its first event, the same for a run just started and one restored. A call to any desk target
@@ -332,6 +340,7 @@ export interface RoundDesk { readonly action_tool_scope?: string; readonly deskt
 export function runStreamState(promptIncludesCache: boolean, desk: RoundDesk, frozen?: AgentFrozenStart): PrologueStreamState {
   const state = emptyPrologueStreamState();
   state.prompt_includes_cache = promptIncludesCache;
+  if (desk.skill_read_pages) state.skill_read_pages = desk.skill_read_pages;
   if (frozen?.text_materials.length) state.material_reads = roundMaterialReads(frozen, desk.action_tool_scope);
   if (desk.desktop_target) remember(desktopSurfaces, state, desk.desktop_target);
   for (const id of desk.desktop_targets ?? []) remember(desktopSurfaces, state, id);
@@ -368,7 +377,8 @@ function noteToolCall(state: PrologueStreamState, event: Extract<PrologueEvent, 
   if (call.name === SUBMIT_RESULT_TOOL) state.submission = { call_id: call.id, input: call.input, accepted: false };
   const named = call.name === "ask-user" ? askedOf(call.input) ?? target(call.input) : target(call.input);
   state.material_reads?.start(call.id, call.name, call.input);
-  if (isSkillReadCall(call.name, call.input)) state.skill_read_calls.add(call.id);
+  const capability = skillReadCapability(call.name, call.input);
+  if (capability) state.skill_read_calls.set(call.id, capability);
   state.activity.push({
     call_id: call.id,
     name: call.name,
@@ -383,7 +393,7 @@ function noteToolCall(state: PrologueStreamState, event: Extract<PrologueEvent, 
 }
 
 function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent, { type: "tool-result" }>, at: string | null): boolean {
-  const index = state.activity.findIndex((entry) => entry.call_id === event.callId);
+  const index = state.activity.findIndex(entry => entry.call_id === event.callId && entry.state === "started");
   if (index < 0) return false;
   const prior = state.activity[index]!;
   if (event.name === SUBMIT_RESULT_TOOL && state.submission?.call_id === event.callId)
@@ -391,7 +401,11 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
   const listed = event.name === "surface-list" && rememberDesktopSurfaces(state, event.text);
   if (event.name === "surface-observe" && prior.surface === "desktop") rememberDesktopObservation(state, event.text);
   if (event.name.startsWith(SUGGEST_TOOL_PREFIX) && event.outcome === "returned") rememberOffer(state, event.text);
-  if (state.skill_read_calls.delete(event.callId) && event.outcome === "returned") rememberSkillReads(state.skill_reads, event.text);
+  const skill = state.skill_read_calls.get(event.callId);
+  if (skill) {
+    state.skill_read_calls.delete(event.callId);
+    if (event.outcome === "returned" && !event.errorCode) rememberSkillReads(state.skill_reads, skill, event.callId, event.text, state.skill_read_pages);
+  }
   const materialId = state.material_reads?.finish(event.callId, event.text, event.outcome === "returned" && !event.errorCode);
   const failure = event.outcome === "failed" || event.errorCode ? failureOf(event) : {};
   state.activity[index] = {
@@ -532,7 +546,10 @@ function applyModelSwitched(state: PrologueStreamState, event: PrologueEvent, at
   if (typeof switched.to?.model !== "string") return false;
   closeStreaming(state);
   state.model_now = switched.to.model;
+  if (state.model_requested === switched.to.model && state.model_requested_provider) state.model_now_provider = state.model_requested_provider;
+  else delete state.model_now_provider;
   delete state.model_requested;
+  delete state.model_requested_provider;
   const sequence = state.next_sequence++;
   state.activity.push({ call_id: `model-switch-${sequence}`, name: "model-switch", target: `${switched.from?.model ?? ""} → ${switched.to.model}`,
     state: "completed", summary: `从这一次模型调用起改用 ${switched.to.model}；之前的结果与授权不变`, at, sequence });
@@ -715,7 +732,10 @@ function applyFailed(state: PrologueStreamState, event: PrologueEvent, _at: stri
   if (!failed.error && !failed.why) return endRound(state, "failed", "运行时报告失败", readCall, "model-error");
   // The runtime said why only in its own words: those are read once, here, as the runtime wrote them.
   const reason = failed.error ? `${failed.error.code}: ${failed.error.safeMessage}` : failed.why!;
-  return endRound(state, "failed", reason, readCall, classifyPrologueStopReason(reason) ?? undefined);
+  const provider = failed.error?.providerReason;
+  const category = provider === "auth-invalid" ? "auth" : provider === "context-overflow" ? "context-overflow"
+    : classifyPrologueStopReason(reason) ?? undefined;
+  return endRound(state, "failed", reason, readCall, category);
 }
 
 /**
@@ -799,7 +819,12 @@ export function withRunFacts(state: PrologueStreamState, ended: boolean, view: A
     ...(state.skill_reads.length ? { skill_reads: structuredClone(state.skill_reads) } : {}),
     ...(state.sleeping_until !== undefined && !ended ? { sleeping_until: state.sleeping_until } : {}),
     ...(state.retry_wait && !ended ? { retry_wait: { ...state.retry_wait } } : {}),
-    ...(state.model_now || requested ? { model_switch: { ...(state.model_now ? { now: state.model_now } : {}), ...(requested ? { requested } : {}) } } : {}),
+    ...(state.model_now || requested ? { model_switch: {
+      ...(state.model_now ? { now: state.model_now } : {}),
+      ...(state.model_now_provider ? { now_provider_id: state.model_now_provider } : {}),
+      ...(requested ? { requested } : {}),
+      ...(requested && state.model_requested_provider ? { requested_provider_id: state.model_requested_provider } : {}),
+    } } : {}),
   };
 }
 

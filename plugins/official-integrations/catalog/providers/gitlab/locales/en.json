@@ -3,6 +3,22 @@
   "owner": "8ec73dcc-695e-4f2b-a589-a873223a5ecd",
   "locale": "en",
   "messages": {
+    "gitlab.issue.search": "GitLab · Search issues",
+    "gitlab.issue.search.help": "Search issues by GitLab project ID and text.",
+    "gitlab.merge.search": "GitLab · Search merge requests",
+    "gitlab.merge.search.help": "Search merge requests by GitLab project ID and text.",
+    "gitlab.issue.read": "GitLab · Read an issue or merge request",
+    "gitlab.issue.read.help": "Read the description and notes by project ID and internal number.",
+    "gitlab.file.read": "GitLab · Read a repository file",
+    "gitlab.file.read.help": "Read a GitLab file as Base64 at the specified ref.",
+    "gitlab.issue.create": "GitLab · Create an issue",
+    "gitlab.issue.create.help": "Create an issue in the specified GitLab project.",
+    "gitlab.issue.comment": "GitLab · Add a comment",
+    "gitlab.issue.comment.help": "Comment on a GitLab issue or merge request by global ID.",
+    "gitlab.issue.state": "GitLab · Close or reopen an issue",
+    "gitlab.issue.state.help": "Change the state of a GitLab issue by project path and internal number.",
+    "gitlab.merge.state": "GitLab · Close or reopen a merge request",
+    "gitlab.merge.state.help": "Change the state of a GitLab merge request by project path and internal number.",
     "gitlab.connection.auth-help": "Use a GitLab PAT with read_api or read_user. The default host is gitlab.com.",
     "gitlab.connection.inbound": "Feed retrieves issues and merge requests",
     "gitlab.connection.summary": "Repositories, issues and merge requests.",
@@ -14,7 +30,8 @@
     "gitlab.guide.oauth-link": "View GitLab OAuth app",
     "gitlab.guide.token-note": "Create a PAT with read_api or read_user access.",
     "gitlab.setup.create-gitlab-personal-access-token": "Create GitLab personal access token",
-    "gitlab.permission.network.reason": "Read your GitLab account info and latest updates",
+    "gitlab.permission.network.reason": "Read GitLab account data and perform the external actions you approve",
+    "gitlab.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "gitlab.permission.secret.reason": "Use your securely stored GitLab connection credentials"
   }
 }

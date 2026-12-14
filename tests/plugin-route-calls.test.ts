@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { PluginDefinition, PluginRouteBinding, PluginRouteRequest, PluginRouteResponse } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-plugin-sdk";
-import { PluginRuntime, inertAfterStop, type StoppedServiceCall } from "@molis-ai/molis-work-plugin-runtime";
+import { PluginRouteRouter, PluginRuntime, inertAfterStop, type PluginHostLifecycle, type StoppedServiceCall } from "@molis-ai/molis-work-plugin-runtime";
 import { PENDING, within } from "./fixtures/stopped-calls.js";
 
 // BL-403: a route an activation offers is a call of its own, as an action is; when the activation is withdrawn the Runtime answers
@@ -147,4 +147,102 @@ test("BL404-02 a failure with no code of ours goes on to the Host, which answers
   ]);
   await assert.rejects(Promise.resolve(plugin.route("bug").handle(request("bug"))), error => error === bug);
   await assert.rejects(Promise.resolve(plugin.route("system").handle(request("system"))), error => error === system);
+});
+
+test("P1-07 PluginRouteRouter enforces abort/authority/grants both before lazy ensureStarted and after worker start before handle", async () => {
+  const manifest = {
+    plugin_uuid: PLUGIN_ID,
+    name: "Lazy Route Guard",
+    publisher: { publisher_id: "example" },
+    entrypoints: [{ deployment: "local" as const, entrypoint: "./index.js" }],
+    permissions: [{ permission: "notes:write", reason: "write notes" }],
+    capabilities: { provides: [] },
+    artifacts: { produces: [], consumes: [] },
+    ui: { contributions: [] },
+    routes: [{ route_id: "save", method: "POST" as const, path: "/save", permission: "notes:write" }],
+  };
+  let started = 0, handled = 0, held = true, currentOk = true, gen = 1;
+  let onEnsureStarted: (() => void) | undefined;
+  const instance = {
+    install_id: PLUGIN_ID,
+    active: () => true,
+    watch: () => () => {},
+    contribution: {
+      routes: [{
+        route_id: "save",
+        handle: async () => { handled += 1; return { status: 200, body: { ok: true } }; },
+      }],
+    },
+  };
+  const lifecycle: PluginHostLifecycle = {
+    manifest: () => manifest,
+    contract: () => undefined,
+    generation: () => gen,
+    installation: () => ({ install_id: PLUGIN_ID, installation_generation: "g1", manifest_digest: "d1", running: true, holds: () => held }),
+    enabledPluginIds: () => [PLUGIN_ID],
+    activeInstance: () => undefined,
+    ensureStarted: async () => {
+      started += 1;
+      onEnsureStarted?.();
+      return instance;
+    },
+  };
+  const router = new PluginRouteRouter(lifecycle, [manifest]);
+  const dispatch = (signal?: AbortSignal) => router.dispatch({
+    method: "POST",
+    pathname: `/api/plugins/${PLUGIN_ID}/save`,
+    query: {},
+    body: {},
+    actor_id: "owner",
+    holds: () => held,
+    execution: {
+      ...(signal ? { signal } : {}),
+      beforeEffect: async () => {},
+      assert_authority_current: () => { if (!currentOk) throw new ActionError("actions.forbidden", "authority revoked"); },
+    },
+  });
+
+  // 1. Aborted BEFORE ensureStarted -> never starts the plugin
+  const preAborted = new AbortController();
+  preAborted.abort(new ActionError("actions.cancelled", "cancelled"));
+  const abortedAnswer = await dispatch(preAborted.signal);
+  assert.equal((abortedAnswer?.body as { code?: string })?.code, "actions.cancelled");
+  assert.equal(started, 0, "aborted request never triggers lazy ensureStarted");
+
+  // 2. Authority revoked BEFORE ensureStarted -> never starts the plugin
+  currentOk = false;
+  const authBeforeAnswer = await dispatch();
+  assert.equal(authBeforeAnswer?.status, 403);
+  assert.equal((authBeforeAnswer?.body as { code?: string })?.code, "actions.forbidden");
+  assert.equal(started, 0, "unauthorized request never triggers lazy ensureStarted");
+  currentOk = true;
+
+  // 3. Permission revoked DURING ensureStarted -> handle never executes
+  onEnsureStarted = () => { held = false; };
+  const grantAfterAnswer = await dispatch();
+  assert.equal(grantAfterAnswer?.status, 403);
+  assert.equal((grantAfterAnswer?.body as { code?: string })?.code, "actions.forbidden");
+  assert.equal(started, 1);
+  assert.equal(handled, 0, "handler does not run when grant is revoked during lazy start");
+  held = true;
+
+  // 4. Authority revoked DURING ensureStarted -> handle never executes
+  onEnsureStarted = () => { currentOk = false; };
+  const authAfterAnswer = await dispatch();
+  assert.equal(authAfterAnswer?.status, 403);
+  assert.equal((authAfterAnswer?.body as { code?: string })?.code, "actions.forbidden");
+  assert.equal(handled, 0, "handler does not run when authority expires during lazy start");
+  currentOk = true;
+
+  // 5. Generation changed DURING ensureStarted -> rejected cleanly without running handler
+  onEnsureStarted = () => { gen += 1; };
+  const genChangedAnswer = await dispatch();
+  assert.equal((genChangedAnswer?.body as { code?: string })?.code, "actions.plugin_unavailable");
+  assert.equal(handled, 0, "handler does not run when plugin generation changed during lazy start");
+
+  // 6. Happy path succeeds
+  onEnsureStarted = undefined;
+  const ok = await dispatch();
+  assert.deepEqual(ok, { status: 200, body: { ok: true } });
+  assert.equal(handled, 1);
 });

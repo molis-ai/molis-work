@@ -4,7 +4,7 @@ import type {
   ContextualCandidate, ContextualJudgeRequest, ContextualJudgeResponse, ContextualJudgment, SurfaceFocus,
 } from "@molis-ai/molis-work-contracts/services/contextual";
 import {
-  contextualDigest, contextualCandidates, judgmentQuestions, judgmentState, planContextualLayout, privateObjectKinds, readContextualJudgment, type JudgmentWording,
+  contextualDigest, contextualCandidates, judgedCandidates, judgmentQuestions, judgmentState, planContextualLayout, privateObjectKinds, readContextualJudgment, type JudgmentWording,
 } from "@molis-ai/molis-work-kernel/contextual";
 
 /**
@@ -24,7 +24,7 @@ export interface ContextualJudgmentPorts<Caller> {
   /** The caller's authorized directory; never widened here. */
   directory(caller: Caller): Promise<readonly ActionView[]>;
   /** Multi-question judgment. Absent means no judgment model is configured. */
-  evaluate?(input: { state: string; questions: Record<string, unknown>; signal: AbortSignal }): Promise<ContextualEvaluation>;
+  evaluate?(input: { state: string; questions: Record<string, unknown>; signal: AbortSignal; recordUse(): void }): Promise<ContextualEvaluation>;
   /** Whether `evaluate` can be asked right now (a connection is set up); false reads as “unconfigured”, not a failure. */
   configured?(): boolean;
   /** Preferences and conventions for this context, through `memory.recall`; absent or failing is not an error. */
@@ -33,10 +33,10 @@ export interface ContextualJudgmentPorts<Caller> {
   screen?(text: string): { text: string; notes: readonly string[] };
   /**
    * The wording of the two questions as the person left it in 设置 › 提示词. `revision()` is a cheap read that changes when they save or restore
-   * it; the service checks it on every judgment and reads `text()` only when it really asks Jev. Absent means the kernel's default wording.
+   * it; the service checks it on every judgment and reads `text()` only when it really asks Jev. Without a register this service never evaluates.
    */
-  readonly wording?: { revision(): string; text(): JudgmentWording };
-  /** Active framing locale (`"zh"` / `"en"`). Absent keeps the default Chinese framing. */
+  readonly wording?: { revision(): string; text(focus: SurfaceFocus): { words: JudgmentWording; recordUse(): void } };
+  /** Keep results of directories in different page languages apart. */
   locale?(): string | undefined;
   now?(): number;
   /** Upper bound for one judgment; the bar never waits on it (spec §8). */
@@ -93,7 +93,7 @@ function raceSignal<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 
 export function createContextualJudgmentService<Caller>(ports: ContextualJudgmentPorts<Caller>): ContextualJudgmentService<Caller> {
   const pending = new Map<string, AbortController>();
-  const cache = new Map<string, { judgment: ContextualJudgment; candidates: readonly ContextualCandidate[]; digest: string; screened: readonly string[]; wording: string }>();
+  const cache = new Map<string, { judgment: ContextualJudgment; options: string; digest: string; screened: readonly string[]; wording: string }>();
   const now = ports.now ?? Date.now;
 
   const respond = (request: ContextualJudgeRequest, candidates: readonly ContextualCandidate[], judgment: ContextualJudgment | null,
@@ -105,11 +105,11 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
   });
 
   // Cache entries are isolated by caller directory (Home, project scope, actor) and all judgment-relevant context fields.
-  const cacheKey = (request: ContextualJudgeRequest, caller: Caller, personal: boolean) => {
+  const cacheKey = (request: ContextualJudgeRequest, caller: Caller, personal: boolean, privateLanding: boolean) => {
     const { focus, landing, recent } = request;
     return createHash("sha256").update(JSON.stringify({
       caller: callerIdentity(caller),
-      personal,
+      personal, privateLanding,
       focus: {
         context_id: focus.context_id,
         plugin_id: focus.plugin_id,
@@ -180,22 +180,27 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
         const views = await ports.directory(caller);
         const candidates = contextualCandidates(views, request.focus, request.landing);
         // A person's own space (Shelf and the like): what is in it never goes to the judgment, only its shape and kind.
-        const personal = privateObjectKinds(views).has(request.focus.object.kind);
+        const privateKinds = privateObjectKinds(views);
+        const { object, belongs_to } = request.focus;
+        const personal = privateKinds.has(object.kind) || Boolean(belongs_to && privateKinds.has(belongs_to.kind));
+        const privateLanding = Boolean(request.landing && privateKinds.has(request.landing.object.kind));
         if (!candidates.some(item => item.available)) return respond(request, candidates, null, { digest: null, screened: [], fallback: "no_candidates" });
         // A judgment asked under other words or another locale is not this one's answer: the person may have edited the questions or switched language since.
         const locale = ports.locale?.();
         const wording = `${ports.wording?.revision() ?? ""}\u0000${locale ?? ""}`;
-        const key = cacheKey(request, caller, personal);
+        const key = cacheKey(request, caller, personal, privateLanding);
         const cached = cache.get(key);
-        if (cached && cached.wording === wording && JSON.stringify(cached.candidates.map(item => [item.key, item.available])) === JSON.stringify(candidates.map(item => [item.key, item.available]))) {
+        // A provider can edit a title or recommendation without changing the option’s identity.
+        const options = JSON.stringify(candidates.map(item => [item.key, item.available, item.scope, item.origin, item.intent, item.title, item.provider_title, item.hint]));
+        if (cached && cached.wording === wording && cached.options === options) {
           return respond(request, candidates, cached.judgment, { digest: cached.digest, screened: cached.screened });
         }
-        if (!ports.evaluate || ports.configured?.() === false) return respond(request, candidates, null, { digest: null, screened: [], fallback: "unconfigured" });
+        if (!ports.evaluate || !ports.wording || ports.configured?.() === false) return respond(request, candidates, null, { digest: null, screened: [], fallback: "unconfigured" });
 
         let memory: readonly { kind: string; text: string }[] = [];
         const screened: string[] = [];
-        if (personal) screened.push("仅本人可见：内容不进判断，只按形状和种类");
-        if (ports.recall && !personal) {
+        if (personal || privateLanding) screened.push("仅本人可见：内容不进判断，只按形状和种类");
+        if (ports.recall && !personal && !privateLanding) {
           const recallSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(ports.recallMs ?? 400)]);
           try {
             const recalled = await raceSignal(ports.recall(request.focus, caller, recallSignal), recallSignal);
@@ -205,7 +210,7 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
         }
         if (controller.signal.aborted) return respond(request, candidates, null, { digest: null, screened, fallback: "aborted" });
 
-        const state = judgmentState(request.focus, { recent: request.recent, memory, landing: request.landing, personal, ...(locale ? { locale } : {}) });
+        const state = judgmentState(request.focus, { recent: request.recent, memory, landing: request.landing, personal, privateLanding, options: judgedCandidates(candidates, request.focus) });
         const cleaned = ports.screen ? ports.screen(state.text) : { text: state.text, notes: [] };
         screened.push(...cleaned.notes);
         const digest = contextualDigest(cleaned.text);
@@ -213,7 +218,9 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
         const signal = ports.timeoutMs === undefined ? controller.signal : AbortSignal.any([controller.signal, AbortSignal.timeout(ports.timeoutMs)]);
         let evaluation: ContextualEvaluation;
         try {
-          evaluation = await ports.evaluate({ state: cleaned.text, questions: judgmentQuestions(candidates, request.focus, ports.wording?.text(), locale), signal });
+          const prepared = ports.wording.text(request.focus);
+          evaluation = await ports.evaluate({ state: cleaned.text, questions: judgmentQuestions(candidates, request.focus, prepared.words),
+            signal, recordUse: prepared.recordUse });
         } catch {
           const fallback: Fallback = controller.signal.aborted ? "aborted" : signal.aborted ? "timeout" : "failed";
           return respond(request, candidates, null, { digest, screened, fallback });
@@ -221,7 +228,7 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
         if (controller.signal.aborted) return respond(request, candidates, null, { digest, screened, fallback: "aborted" });
         const judgment = readContextualJudgment(evaluation.body, candidates, evaluation.basis, now() - started, evaluation.model);
         if (!Object.keys(judgment.next).length) return respond(request, candidates, null, { digest, screened, fallback: "failed" });
-        cache.set(key, { judgment, candidates, digest, screened, wording });
+        cache.set(key, { judgment, options, digest, screened, wording });
         while (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value!);
         return respond(request, candidates, judgment, { digest, screened });
       } finally {

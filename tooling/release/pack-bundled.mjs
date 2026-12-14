@@ -16,7 +16,8 @@ export async function packBundledReleasePackages(root, destination) {
   }
   if (!sources.length) return undefined;
 
-  for (const source of sources) await packBundledContent(source, destination);
+  const outputs = new Set();
+  for (const source of sources) await packBundledContent(source, destination, outputs);
   return destination;
 }
 

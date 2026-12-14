@@ -1,10 +1,10 @@
+import { datasetPrompts } from "./prompts.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { datasetSync } from './replication.js';
 import {
   DATASET_ARTIFACT_SCHEMA_VERSION,
   DATASET_ARTIFACT_TYPE_ID,
   DATASET_PLUGIN_ID,
-  DATASET_PROJECT_PLUGIN_ID,
   DATASET_BODY_BYTES,
   DATASET_TABLE_BODY_BYTES,
 } from "./contract.js";
@@ -14,20 +14,20 @@ import { localizeManifestActions, localizeManifestPermissions } from "@molis-ai/
 import { ACTION_TEXT, PERMISSION_REASONS } from "./action-text.js";
 import { DATASET_DATABASE } from "./database.js";
 
-export { DATASET_PLUGIN_ID, DATASET_PROJECT_PLUGIN_ID };
+export { DATASET_PLUGIN_ID };
 
 export const datasetManifest: PluginManifest = {
+  prompts: datasetPrompts,
   plugin_uuid: DATASET_PLUGIN_ID,
   sync: datasetSync,
-  name: "Dataset",
-  summary: "做表格，导入 CSV，可回到旧版。", summary_text: { key: "dataset.directory.summary" },
+  name: "Dataset", name_text: { key: "dataset.directory.name" },
+  summary: "Work with tables, import CSV, and restore earlier versions.", summary_text: { key: "dataset.directory.summary" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: localizeManifestPermissions([
     { permission: "storage:private", reason: "本机数据表库" },
     { permission: "artifact:write", reason: "把数据表存为成果" },
-    { permission: "artifact:read", reason: "给下一版编号、恢复没存完的固定版本时读回自己固定的数据表" },
-    ...DATASET_ACTION_PERMISSIONS.filter(permission => permission !== "artifact:write" && permission !== "artifact:read")
+    ...DATASET_ACTION_PERMISSIONS.filter(permission => permission !== "artifact:write")
       .map(permission => ({ permission, reason: "数据表动作使用的读取、编辑或显式模型调用" })),
   ], PERMISSION_REASONS),
   actions: localizeManifestActions([...Object.values(datasetActions), ...Object.values(datasetContentActions)], ACTION_TEXT),
@@ -54,6 +54,8 @@ export const datasetManifest: PluginManifest = {
       compare: { capability_id: "dataset.artifacts.compare" } }],
     consumes: [],
   },
+  push: { kinds: [{ kind: "dataset", pin_action: datasetActions.artifactPin.capability_id,
+    preview_action: datasetActions.artifactPreview.capability_id, continue_action: datasetActions.artifactContinue.capability_id }] },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "dataset" },
     help: {
       default_topic: "page",

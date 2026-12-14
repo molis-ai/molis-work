@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
@@ -12,7 +13,7 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQ
 const request: ImageProviderRequest = {
   protocol: "openai-images", base_url: "https://images.example/v1", model: "gpt-image-1.5",
   slot_id: "fef3481e-b8f4-4987-8017-799a490c9003", expected_revision: "fixed-revision",
-  prompt: "一只纸雕狐狸", size: "1024x1024",
+  prompt: "一只纸雕狐狸\n  白い背景  🦊\n  Orange paper.", size: "1024x1024",
 };
 const inProcessProvider = { inference: false as const, provider: { origin: new URL(request.base_url).origin } };
 
@@ -28,6 +29,7 @@ test("images: Host receives the original model, prompt, opaque connection revisi
   assert.equal(Object.hasOwn(input, "resolveCredential"), false);
   assert.ok(signal instanceof AbortSignal);
   assert.equal(done.status, "succeeded");
+  assert.equal(done.prompt, request.prompt, "the saved job keeps the exact prompt sent to the provider");
   assert.equal(done.images[0]?.mime_type, "image/png");
   assert.deepEqual(f.files.read(`assets/${done.images[0]!.filename}`), PNG);
 });
@@ -277,7 +279,7 @@ test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; r
   const posts: Array<Record<string, unknown>> = [];
   const accepted: Array<{ status: number; id: string }> = [];
   const failures: Array<{ code?: string; status?: number }> = [];
-  const prefix = "/projects/project-a/api/plugins/images";
+  const prefix = `/projects/project-a/api/plugins/${builtinPluginUuid("images")}`;
 
   const mockFetch = async (input: string, init?: { method?: string; body?: string }) => {
     const url = String(input), method = init?.method ?? "GET";

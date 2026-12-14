@@ -1,6 +1,11 @@
+import { openTestHome } from "./fixtures/test-home.js";
+import { oauthNetwork } from "./fixtures/oauth-network.js";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { checkCandidateKey } from "../apps/local-host/dist/connectors/access.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import {
   CATALOG_CONNECTORS,
@@ -42,6 +47,92 @@ test("every catalog connector has a valid Integration Manifest and identity URL"
   }
 });
 
+test("account consent resolves in each service's installation language", () => {
+  for (const id of ["slack", "bitbucket", "adobe", "tavily", "github", "gmail"]) {
+    const { manifest, readLocale } = connectorDefinition(id);
+    const words = pluginLocaleReader(manifest, readLocale)!;
+    const reason = manifest.permissions.find(row => row.permission === "connections:use")?.reason_text;
+    assert.ok(reason && "key" in reason, id);
+    for (const locale of ["zh", "en", "ja"] as const) assert.ok(words.pack(locale)?.messages[reason.key]?.trim(), id);
+  }
+});
+
+for (const connectorId of ["gitlab", "stripe"] as const) {
+  test(`${connectorId} collects every event and refuses a repeated continuation`, async () => {
+    let loop = false;
+    const provider = createCatalogProvider({ connectorId, token: "fixture", fetchImpl: async input => {
+      const url = new URL(String(input));
+      if (!url.pathname.endsWith("/events")) return Response.json({ username: "me", display_name: "me" });
+      const page = url.searchParams.get(connectorId === "gitlab" ? "page" : "starting_after");
+      if (page) assert.equal(page, connectorId === "gitlab" ? "2" : "e19");
+      const data = Array.from({ length: page && !loop ? 1 : 20 }, (_, i) => ({
+        id: page && !loop ? "last" : "e" + i, type: "created", action_name: "created",
+      }));
+      return connectorId === "gitlab" ? Response.json(data, { headers: { "x-next-page": !page || loop ? "2" : "" } })
+        : Response.json({ data, has_more: !page || loop });
+    } });
+    const result = await provider.sync({ cursor: {} }, connectorControl());
+    assert.ok(result.ok);
+    assert.equal(result.items.length, 21);
+    assert.equal(result.items.at(-1)?.externalId, connectorId + "-last");
+    loop = true;
+    assert.equal((await provider.sync({ cursor: {} }, connectorControl())).ok, false);
+  });
+
+  test(`${connectorId} incremental polls stop at previously seen event IDs while rebuild_cursor walks full history`, async () => {
+    let clock = Date.parse("2026-12-13T00:00:00.000Z");
+    const fetchedPages: Array<string | null> = [];
+    let latestNew: string[] = [];
+    const provider = createCatalogProvider({
+      connectorId,
+      token: "fixture",
+      now: () => new Date(clock),
+      fetchImpl: async input => {
+        const url = new URL(String(input));
+        if (!url.pathname.endsWith("/events")) return Response.json({ username: "me", display_name: "me" });
+        const page = url.searchParams.get(connectorId === "gitlab" ? "page" : "starting_after");
+        fetchedPages.push(page);
+        const ids = !page
+          ? [...latestNew, ...Array.from({ length: 20 - latestNew.length }, (_, i) => `e${i}`)]
+          : ["hist-1", "hist-2"];
+        const data = ids.map(id => ({ id, type: "created", action_name: "created" }));
+        const hasMore = !page;
+        return connectorId === "gitlab"
+          ? Response.json(data, { headers: { "x-next-page": hasMore ? "2" : "" } })
+          : Response.json({ data, has_more: hasMore });
+      },
+    });
+    const first = await provider.sync({ cursor: {} }, connectorControl());
+    assert.ok(first.ok);
+    assert.equal(first.items.length, 22);
+    assert.deepEqual(fetchedPages, [null, connectorId === "gitlab" ? "2" : "e19"]);
+
+    // 60s later with 2 new events: incremental sync stops on page 1 as soon as it meets seen e0.
+    clock += 60_000;
+    fetchedPages.length = 0;
+    latestNew = ["new-2", "new-1"];
+    const second = await provider.sync({ cursor: first.cursor, mode: "normal" }, connectorControl());
+    assert.ok(second.ok);
+    assert.deepEqual(second.items.map(item => item.externalId), [`${connectorId}-new-2`, `${connectorId}-new-1`]);
+    assert.deepEqual(fetchedPages, [null], "must not walk historical page 2 once seen event IDs are reached");
+
+    // 60s later with no new events: still only fetches page 1 and preserves seen_ids.
+    clock += 60_000;
+    fetchedPages.length = 0;
+    const third = await provider.sync({ cursor: second.cursor, mode: "normal" }, connectorControl());
+    assert.ok(third.ok);
+    assert.deepEqual(third.items, []);
+    assert.deepEqual(fetchedPages, [null]);
+
+    // Explicit rebuild_cursor ignores seen_ids and poll window to re-walk history.
+    fetchedPages.length = 0;
+    const rebuilt = await provider.sync({ cursor: third.cursor, mode: "rebuild_cursor" }, connectorControl());
+    assert.ok(rebuilt.ok);
+    assert.equal(rebuilt.items.length, 22);
+    assert.equal(fetchedPages.length, 2);
+  });
+}
+
 test("Notion search poll uses the official versioned API", async () => {
   const urls: string[] = [];
   const provider = createCatalogProvider({
@@ -65,7 +156,7 @@ test("Notion search poll uses the official versioned API", async () => {
           id: "page-1",
           url: "https://notion.so/page-1",
           last_edited_time: "2026-09-21T00:00:00.000Z",
-          properties: { title: { type: "title", title: [{ plain_text: "产品规格" }] } },
+          properties: { title: { type: "title", title: [{ plain_text: "产品 " }, { plain_text: "规格" }] } },
         }],
       }), { status: 200, headers: { "content-type": "application/json" } });
     },
@@ -73,29 +164,35 @@ test("Notion search poll uses the official versioned API", async () => {
   const synced = await provider.sync({ cursor: {} }, connectorControl());
   assert.equal(synced.ok, true);
   if (!synced.ok) throw new Error("expected live sync");
-  assert.equal(synced.items[0]?.title, "产品规格");
+  assert.equal(synced.items[0]?.title, "产品 规格");
   assert.deepEqual(urls, [
     "https://api.notion.com/v1/users/me",
     "https://api.notion.com/v1/search",
   ]);
 });
 
-test("Jira uses site|email|token basic auth against the Cloud REST API", async () => {
-  const result = await catalogWhoami({
-    connectorId: "jira",
-    token: "acme.atlassian.net|ada@example.com|ATATT3x00000ABCD",
-    fetchImpl: async (input, init) => {
-      assert.equal(String(input), "https://acme.atlassian.net/rest/api/3/myself");
-      const headers = init?.headers as Record<string, string>;
-      assert.match(headers.Authorization, /^Basic /);
-      return new Response(JSON.stringify({ displayName: "Ada", emailAddress: "ada@example.com" }), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      });
-    },
+test("Jira uses site|email|token basic auth against the Cloud REST API", async t => {
+  const home = await openTestHome(t);
+  await homeIntegrationRegistry(home.home);
+  oauthNetwork(t, (url, init) => {
+    assert.equal(url, "https://acme.atlassian.net/rest/api/3/myself");
+    assert.equal(init.headers.authorization, "Basic " + Buffer.from("ada@example.com:ATATT3x00000ABCD").toString("base64"));
+    return Response.json({ displayName: "Ada", emailAddress: "ada@example.com" });
   });
-  assert.equal(result.ok, true);
-  if (result.ok) assert.equal(result.login, "Ada");
+  const result = await checkCandidateKey(home.home, { serviceId: "jira", token: "acme.atlassian.net|ada@example.com|ATATT3x00000ABCD" });
+  assert.equal(result?.account?.login, "Ada");
+});
+
+test("Adobe receives the client key beside the bearer and the secret keeps its separator", async t => {
+  const home = await openTestHome(t);
+  await homeIntegrationRegistry(home.home);
+  oauthNetwork(t, (url, init) => {
+    assert.equal(url, "https://ims-na1.adobelogin.com/ims/userinfo/v2?client_id=client-fixture");
+    assert.equal(init.headers["x-api-key"], "client-fixture");
+    assert.equal(init.headers.authorization, "Bearer opaque|part");
+    return Response.json({ name: "Ada" });
+  });
+  assert.equal((await checkCandidateKey(home.home, { serviceId: "adobe", token: "client-fixture|opaque|part" }))?.account?.login, "Ada");
 });
 
 test("Cloudflare identity uses the official API token verifier not /user", async () => {
@@ -120,7 +217,7 @@ test("Jira issue poll uses search/jql after the legacy search sunset", async () 
   const urls: string[] = [];
   const provider = createCatalogProvider({
     connectorId: "jira",
-    token: "acme.atlassian.net|ada@example.com|ATATT3x00000ABCD",
+    token: "host-account", authExtras: { site: "https://acme.atlassian.net" },
     fetchImpl: async (input) => {
       const url = String(input);
       urls.push(url);
@@ -232,34 +329,37 @@ test("Google Drive file list encodes the orderBy space", async () => {
   assert.equal(synced.items[0]?.title, "规格.docx");
 });
 
-test("enterprise WeChat exchanges corpid:secret for identity whoami and reports no REST feed", async () => {
-  const urls: string[] = [];
-  const fetchImpl = async (input: RequestInfo | URL) => {
-    const url = String(input);
-    urls.push(url);
-    if (url.includes("/cgi-bin/gettoken")) {
-      return new Response(JSON.stringify({ errcode: 0, access_token: "wecom-access" }), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      });
-    }
-    assert.match(url, /access_token=wecom-access/);
-    return new Response(JSON.stringify({ errcode: 0, ip_list: ["1.1.1.1"] }), {
-      status: 200,
-      headers: { "content-type": "application/json" },
-    });
-  };
-  const whoami = await catalogWhoami({
-    connectorId: "wechat",
-    token: "wwcorpid:corpsecret",
-    fetchImpl,
+test("the application identity is read without returning the temporary token", async t => {
+  const home = await openTestHome(t);
+  await homeIntegrationRegistry(home.home);
+  const requests = oauthNetwork(t, (url, init) => {
+    assert.equal(new URL(url).pathname, "/open-apis/auth/v3/tenant_access_token/internal");
+    assert.equal(init.method, "POST");
+    assert.deepEqual(JSON.parse(init.body), { app_id: "cli_demo", app_secret: "private:part" });
+    return Response.json({ code: 0, tenant_access_token: "private-token" });
   });
-  assert.equal(whoami.ok, true);
-  if (whoami.ok) assert.equal(whoami.login, "wwcorpid");
-  assert.equal(urls.filter((url) => url.includes("/cgi-bin/gettoken")).length, 1);
-  const synced = await createCatalogProvider({ connectorId: "wechat", token: "wwcorpid:corpsecret", fetchImpl }).sync({ cursor: {} }, connectorControl());
-  assert.equal(synced.ok, false);
-  if (!synced.ok) assert.equal(synced.failure, "configuration");
+  const checked = await checkCandidateKey(home.home, { serviceId: "feishu", token: "cli_demo:private:part" });
+  assert.equal(checked?.account?.login, "cli_demo");
+  assert.doesNotMatch(JSON.stringify(checked), /private/);
+  assert.deepEqual(requests, ["https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal"]);
+});
+
+test("enterprise WeChat exchanges corpid:secret for identity whoami and reports no REST feed", async t => {
+  const home = await openTestHome(t);
+  const registry = await homeIntegrationRegistry(home.home);
+  const urls = oauthNetwork(t, url => {
+    if (url.includes("/cgi-bin/gettoken")) {
+      assert.equal(new URL(url).searchParams.get("corpsecret"), "corpsecret");
+      return Response.json({ errcode: 0, access_token: "wecom-access" });
+    }
+    assert.equal(url, "https://qyapi.weixin.qq.com/cgi-bin/get_api_domain_ip?access_token=wecom-access");
+    return Response.json({ errcode: 0, ip_list: ["1.1.1.1"] });
+  });
+  const checked = await checkCandidateKey(home.home, { serviceId: "wechat", token: "wwcorpid:corpsecret" });
+  assert.equal(checked?.account?.login, "wwcorpid");
+  assert.equal(urls.filter(url => url.includes("/cgi-bin/gettoken")).length, 1);
+  assert.equal(registry.accountSource("wechat"), undefined);
+  assert.doesNotMatch(JSON.stringify(checked), /corpsecret|wecom-access/u);
 });
 
 test("X keeps the person's own post whole as the body, long posts included (决定 91); the title is only a label beside it", async () => {
@@ -291,4 +391,21 @@ test("X keeps the person's own post whole as the body, long posts included (决�
     assert.ok(entry.title && entry.body?.startsWith(entry.title), "the label is a start of the post, never its replacement");
     assert.doesNotMatch(entry.title, /[\uD800-\uDBFF]$/u, "the label keeps whole characters");
   }
+});
+
+test("SharePoint maps provider dates separately and leaves unavailable dates unknown", async () => {
+  const created = "2018-01-01T00:00:00.000Z", updated = "2018-02-01T00:00:00.000Z";
+  const provider = createCatalogProvider({ connectorId: "sharepoint", token: "fixture", fetchImpl: async input => {
+    const { pathname } = new URL(String(input));
+    if (pathname === "/v1.0/me") return Response.json({ displayName: "Reader" });
+    assert.equal(pathname, "/v1.0/me/followedSites");
+    return Response.json({ value: [
+      { id: "old", displayName: "Archive", createdDateTime: created, lastModifiedDateTime: updated },
+      { id: "unknown", displayName: "Unknown" },
+    ] });
+  } });
+  const result = await provider.sync({ cursor: {} }, connectorControl());
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.deepEqual(result.items.map(item => [item.sourceCreatedAt, item.sourceUpdatedAt]), [[created, updated], ["", ""]]);
 });

@@ -1,12 +1,12 @@
 import { setImmediate } from "node:timers/promises";
-import { ActionError, defineErrorCodes, fileContentOf, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, pinActionSubject, type ActionExecutionContext, type ActionSubjectContext, type ArtifactCompareResult, type ArtifactContinueResult, type FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes, fileContentOf, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, pinActionSubject, requireSynchronous, type ActionExecutionContext, type ActionSubjectContext, type ArtifactCompareResult, type ArtifactContinueResult, type FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssetRef } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import { isDirectHuman, type AssetPublishingGrants } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PushPublication, PushPublishInput, PushPublishResult, PushDerivedFrom, PushPublishTargetResult, PushReference, PushReferenceVersion, PushTarget, PushWithdrawResult } from "@molis-ai/molis-work-contracts/platform/push-publication";
 import type { ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { PUSH_REFERENCE_KIND, type PlacedObject, type PlacementOpen } from "@molis-ai/molis-work-contracts/services/placement";
 import type { PlacementScope } from "./index.js";
-import { lineageIdOf, publishingReferences, publishingTargets, type PublishingDatabase } from "./publishing-store.js";
+import { lineageIdOf, referenceIdOf, publishingReferences, publishingTargets, type PublishingDatabase } from "./publishing-store.js";
 
 /** The plugin that publishes a kind, and the three of its actions that do it (`push.kinds` in its Manifest). */
 export interface PublishingPlugin {
@@ -23,6 +23,7 @@ export interface OpenedPublication {
   readonly version: PushReferenceVersion;
   readonly file: FileContent;
   readonly generic: boolean;
+  readonly related?: (PushReference | null)[];
 }
 
 export interface PublishedVersionFacts {
@@ -55,7 +56,7 @@ export interface PublishingPorts {
   /** A published version's bytes for a project whose owner plugin does not answer there; the read is checked for this caller. */
   content(caller: ActionExecutionContext, versionUuid: string): Promise<Uint8Array>;
   /** Keeps where a saved copy came from, once per copy. */
-  derived(object: PlacedObject, from: PushDerivedFrom): void;
+  derived(object: PlacedObject, from: PushDerivedFrom, caller?: ActionExecutionContext): void;
   /** Tells the pages of the partitions whose publishing changed. */
   changed(partitionIds: readonly string[]): void;
   /** Keeps a record of a publishing the Assistant did and tells the person, also where it is recorded but not finished yet. */
@@ -163,11 +164,21 @@ export class PublishingService {
 
   /** Opens the version the reference points at, or another one published here, read-only through its owner. */
   async open(caller: ActionExecutionContext, partitionId: string, referenceId: string, versionUuid?: string): Promise<OpenedPublication> {
-    const { reference, version, publisher, artifact } = this.offered(partitionId, referenceId, versionUuid);
+    const { reference, version, publisher, artifact } = this.ports.read(partitionId, db =>
+      this.offered(publishingReferences(db, partitionId), referenceId, versionUuid));
     const owner = publisher && await this.ownerAction(partitionId, publisher, publisher.preview_action);
-    if (owner) return { reference, version, generic: false, file: await owner.client.invoke(owner.caller, owner.action, { artifact }) as FileContent };
+    const lineages = version.version.snapshot.related_lineages;
+    const related = lineages?.length ? this.ports.read(partitionId, db => {
+      const references = publishingReferences(db, partitionId);
+      return lineages.map(lineage => {
+        const peer = lineage && references.get(referenceIdOf(lineage, partitionId));
+        return peer && peer.state !== "withdrawn" && this.ports.grants.readable(partitionId, peer.version.asset_uuid) ? peer : null;
+      });
+    }) : undefined;
+    const result = { reference, version, ...(related ? { related } : {}) };
+    if (owner) return { ...result, generic: false, file: await owner.client.invoke(owner.caller, owner.action, { artifact }) as FileContent };
     const bytes = await this.ports.content(caller, version.version.asset_uuid), { title, media_type = "application/octet-stream" } = version.version.snapshot;
-    return { reference, version, generic: true, file: fileContentOf({ subject: { kind: PUSH_REFERENCE_KIND, id: referenceId }, revision: version.version.asset_uuid, title, media_type,
+    return { ...result, generic: true, file: fileContentOf({ subject: { kind: PUSH_REFERENCE_KIND, id: referenceId }, revision: version.version.asset_uuid, title, media_type,
       ...(/^text\/|[/+]json$/u.test(media_type) ? { text: new TextDecoder().decode(bytes) } : { bytes }) }) };
   }
 
@@ -182,21 +193,35 @@ export class PublishingService {
 
   /** The project's own object made from a version; from here on the two have nothing to do with each other. The same request makes one. */
   async saveCopy(caller: ActionExecutionContext, partitionId: string, referenceId: string, requestId: string, versionUuid?: string): Promise<{ object: PlacedObject; title: string; open: PlacementOpen }> {
-    const { reference, version, publisher, artifact } = this.offered(partitionId, referenceId, versionUuid);
+    await caller.beforeEffect();
+    // Bind the request before asking the plugin to write. Even a lost reply cannot retarget a retry.
+    const { reference, version, publisher, artifact } = this.ports.write(partitionId, db => {
+      const references = publishingReferences(db, partitionId);
+      const bound = references.copyVersion(referenceId, requestId);
+      if (bound && versionUuid && bound !== versionUuid) throw new ActionError("actions.input_invalid", "这次另存请求已指定另一版");
+      const offered = this.offered(references, referenceId, bound ?? versionUuid);
+      if (!bound) references.rememberCopy(referenceId, requestId, offered.version.version.asset_uuid);
+      return offered;
+    });
     const owner = publisher && await this.ownerAction(partitionId, publisher, publisher.continue_action);
     if (!owner) throw publishingErrors.publish_plugin_off("这个项目没有启用能另存这类内容的插件");
-    await caller.beforeEffect();
     const { open } = await owner.client.invoke(owner.caller, owner.action, { artifact, request_id: requestId }) as ArtifactContinueResult;
+    // Re-check after crossing IPC (C-09): a cancelled, revoked, or expired call writes nothing to the ledger.
+    await caller.beforeEffect();
+    caller.signal?.throwIfAborted();
+    requireSynchronous(caller.assert_authority_current?.(), "最终授权检查必须同步完成");
     const object = { kind: reference.kind, id: open.id, project_id: partitionId };
-    this.ports.derived(object, { reference_id: referenceId, version_uuid: version.version.asset_uuid });
+    this.ports.derived(object, { reference_id: referenceId, version_uuid: version.version.asset_uuid }, caller);
     this.ports.changed([partitionId]);
     return { object, title: open.title, open: { project_id: partitionId, surface: open.surface, id: open.id } };
   }
 
   /** A version this reference offers and this project may read; the reference alone, which anyone in the project could have written, is not enough. */
-  private offered(partitionId: string, referenceId: string, versionUuid?: string) {
-    const { reference, versions } = this.reference(partitionId, referenceId);
-    const version = versions.find(item => item.version.asset_uuid === (versionUuid ?? reference.version.asset_uuid));
+  private offered(references: ReturnType<typeof publishingReferences>, referenceId: string, versionUuid?: string) {
+    const reference = references.get(referenceId);
+    if (!reference) throw publishingErrors.reference_missing("这个项目里没有这条引用");
+    const partitionId = reference.partition_id;
+    const version = references.versions(referenceId).find(item => item.version.asset_uuid === (versionUuid ?? reference.version.asset_uuid));
     if (!version) throw publishingErrors.reference_missing("这条引用没有这一版");
     if (version.withdrawn_at !== null) throw publishingErrors.publish_withdrawn("发布人已撤回这一版");
     if (!this.ports.grants.readable(partitionId, version.version.asset_uuid)) throw publishingErrors.reference_unreadable("这一版没有发布到这个项目，或还没同步到这台电脑");

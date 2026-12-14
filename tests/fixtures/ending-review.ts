@@ -20,7 +20,7 @@ export function endingReviewAnswer(body: { system?: unknown; messages?: unknown 
   // The Host's other background call beside a round: a new work's automatic title. Answered here too, so a script spends no turn on it.
   if (isWorkTitle(systemText)) return WORK_TITLE_ANSWER;
   if (isCodingSessionTitle(systemText)) return CODING_SESSION_TITLE_ANSWER;
-  if (!systemText.includes("在这一轮结束时对用户说的话") && !systemText.includes("at the end of this round")) return undefined;
+  if (!systemText.includes("said to the user at the end of this round")) return undefined;
   return reviewAnswer(judge(JSON.stringify(body.messages ?? [])));
 }
 

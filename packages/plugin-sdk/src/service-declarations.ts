@@ -10,11 +10,11 @@ import { PLUGIN_VCS_PERMISSION, PLUGIN_VCS_PROGRAMS } from "@molis-ai/molis-work
 import { PLUGIN_REVIEW_DOCUMENT_SHAPES, PLUGIN_REVIEW_PERMISSION_PREFIX } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 
 const LOCAL_TOOLS_FIELDS = new Set(["tools", "directories", "custom_executables"]);
-const LOCAL_TOOL_ID = /^[a-z][a-z0-9-]{0,63}$/u;
+const LOCAL_TOOL_ID = /^[a-z][a-z0-9-]*$/u;
 /** A bare file name: no separator, no leading dot, no spaces. */
-const LOCAL_BINARY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
+const LOCAL_BINARY = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}._-]*$/u;
 /** `~/…` or an absolute path; characters that are not part of a plain path are refused. */
-const LOCAL_DIRECTORY = /^(?:~\/|\/)[A-Za-z0-9._\/ -]{1,300}$/u;
+const LOCAL_DIRECTORY = /^(?:~\/|\/)[\p{L}\p{M}\p{N}._\/ -]+$/u;
 const RUNTIME_FIELDS = new Set(["scope"]);
 const LOCAL_ACCESS_FIELDS = new Set(["files", "network", "reason_text"]);
 const IMAGE_FIELDS = new Set(["read_permission", "write_permission", "generate_permission"]);
@@ -148,7 +148,7 @@ export function reviewsDeclarationProblems(value: unknown, permissions: Readonly
 }
 
 /** The services a Manifest's `limits` may set default budgets for, and each one's fields (`PluginLimitsDeclaration`). */
-const LIMIT_FIELDS: ReadonlyMap<string, ReadonlySet<string>> = new Map([["public_feed_pull", new Set(["max_items", "max_bytes", "deadline_ms"])]]);
+const LIMIT_FIELDS: ReadonlyMap<string, ReadonlySet<string>> = new Map([["source_pull", new Set(["max_items", "max_bytes", "deadline_ms"])]]);
 
 /** The Manifest's `limits`: default budgets by service, each value a positive integer. A service or a field not listed is refused. */
 export function limitsDeclarationProblems(value: unknown): string[] {

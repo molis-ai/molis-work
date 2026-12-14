@@ -4,13 +4,14 @@ use crate::context_directories::{DirectoryPreview, FilePreview, SkippedReasons};
 use crate::native_language::{text, words};
 use serde::Deserialize;
 use std::collections::HashSet;
-use std::ffi::{CStr, CString};
+use std::ffi::{CStr, CString, OsStr};
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::macos::fs::MetadataExt as _;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::LazyLock;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -125,6 +126,131 @@ fn is_blocked_root_with_home(canonical: &Path, molis_home: &Path) -> bool {
     crate::sensitive_path::is_sensitive_path(canonical, molis_home)
 }
 
+/// Resolves the canonical kernel path of an open file/directory descriptor via macOS `F_GETPATH`
+/// without re-traversing symlinks (zero TOCTOU, C-03).
+fn fd_canonical_path(file: &File) -> Option<PathBuf> {
+    let mut buf = [0u8; libc::PATH_MAX as usize];
+    // SAFETY: `F_GETPATH` writes a NUL-terminated path of at most `PATH_MAX` bytes into `buf`.
+    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETPATH, buf.as_mut_ptr()) } == -1 {
+        return None;
+    }
+    let cstr = CStr::from_bytes_until_nul(&buf).ok()?;
+    let path = PathBuf::from(OsStr::from_bytes(cstr.to_bytes()));
+    Some(path.canonicalize().unwrap_or(path))
+}
+
+/// Resolves the deepest existing ancestor of `path` via `canonicalize` so non-existent targets
+/// (such as an uninitialized `MOLIS_WORK_HOME` under `/var` -> `/private/var`) still match real paths.
+fn canonicalize_existing_ancestor(path: &Path) -> PathBuf {
+    if let Ok(real) = path.canonicalize() {
+        return real;
+    }
+    let mut tail = Vec::new();
+    let mut cursor = path;
+    while let Some(parent) = cursor.parent() {
+        if let Some(name) = cursor.file_name() {
+            tail.push(name.to_os_string());
+        }
+        if let Ok(real_parent) = parent.canonicalize() {
+            let mut joined = real_parent;
+            for part in tail.into_iter().rev() {
+                joined.push(part);
+            }
+            return joined;
+        }
+        cursor = parent;
+    }
+    path.to_path_buf()
+}
+
+fn path_starts_with_home(canonical: &Path, home: &Path) -> bool {
+    if crate::sensitive_path::is_blocked_home_path(canonical, home) {
+        return true;
+    }
+    // macOS APFS/HFS+ is case-insensitive by default: a case-variant path segment still hits the same directory.
+    #[cfg(target_os = "macos")]
+    {
+        let mut canon_iter = canonical.components();
+        for home_part in home.components() {
+            let Some(canon_part) = canon_iter.next() else {
+                return false;
+            };
+            let matches = match (
+                canon_part.as_os_str().to_str(),
+                home_part.as_os_str().to_str(),
+            ) {
+                (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+                _ => canon_part == home_part,
+            };
+            if !matches {
+                return false;
+            }
+        }
+        true
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
+/// Active `MOLIS_WORK_HOME` and default `~/.molis-work` canonical roots + `(st_dev, st_ino)`
+/// identities so subdirectory scans and reads exclude Molis Work Home even when non-hidden (C-03).
+struct BlockedHomes {
+    roots: Vec<PathBuf>,
+    identities: Vec<(u64, u64)>,
+}
+
+impl BlockedHomes {
+    fn current() -> Self {
+        let molis_home = crate::web_service::molis_work_home();
+        let default_home = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".molis-work"));
+        Self::from_paths(&molis_home, default_home.as_deref())
+    }
+
+    fn from_paths(molis_home: &Path, default_home: Option<&Path>) -> Self {
+        let mut roots = Vec::new();
+        let mut identities = Vec::new();
+        let resolved_active = canonicalize_existing_ancestor(molis_home);
+        if let Ok(meta) = std::fs::metadata(&resolved_active) {
+            identities.push((meta.dev(), meta.ino()));
+        }
+        roots.push(resolved_active);
+        if let Some(default) = default_home {
+            // Canonicalize only the parent directory (`$HOME`), never statting `~/.molis-work`.
+            let resolved_default = match (default.parent(), default.file_name()) {
+                (Some(parent), Some(name)) => canonicalize_existing_ancestor(parent).join(name),
+                _ => default.to_path_buf(),
+            };
+            if !roots.iter().any(|existing| existing == &resolved_default) {
+                roots.push(resolved_default);
+            }
+        }
+        Self { roots, identities }
+    }
+
+    fn matches_stat(&self, dev: u64, ino: u64) -> bool {
+        self.identities.contains(&(dev, ino))
+    }
+
+    fn matches_path(&self, canonical: &Path) -> bool {
+        self.roots
+            .iter()
+            .any(|home| path_starts_with_home(canonical, home))
+    }
+
+    fn matches_file(&self, file: &File) -> bool {
+        if file
+            .metadata()
+            .ok()
+            .is_some_and(|meta| self.matches_stat(meta.dev(), meta.ino()))
+        {
+            return true;
+        }
+        fd_canonical_path(file).is_some_and(|canonical| self.matches_path(&canonical))
+    }
+}
+
 pub(crate) fn open_root(path: &Path) -> Result<File, String> {
     if path
         .file_name()
@@ -134,8 +260,11 @@ pub(crate) fn open_root(path: &Path) -> Result<File, String> {
         return Err(text(words::FOLDER_FILES_CHOOSE_REGULAR_FOLDER_HIDDEN_DEPENDENCY).into());
     }
     let molis_home = crate::web_service::molis_work_home();
+    let blocked_homes = BlockedHomes::current();
     if let Ok(canonical) = path.canonicalize() {
-        if is_blocked_root_with_home(&canonical, &molis_home) {
+        if is_blocked_root_with_home(&canonical, &molis_home)
+            || blocked_homes.matches_path(&canonical)
+        {
             return Err(text(words::FOLDER_FILES_SAFETY_APP_DATA_SENSITIVE_KEY).into());
         }
     }
@@ -144,6 +273,9 @@ pub(crate) fn open_root(path: &Path) -> Result<File, String> {
         .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
         .open(path)
         .map_err(|_| text(words::FOLDER_FILES_FOLDER_MOVED_CANT_READ_OR))?;
+    if blocked_homes.matches_file(&directory) {
+        return Err(text(words::FOLDER_FILES_SAFETY_APP_DATA_SENSITIVE_KEY).into());
+    }
     if directory
         .metadata()
         .map_err(|_| text(words::FOLDER_FILES_COULDNT_CHECK_FOLDER_STATUS))?
@@ -192,6 +324,7 @@ struct Scan<'a> {
     since_ms: u64,
     reasons: SkippedReasons,
     ignored_rules: Vec<String>,
+    blocked_homes: &'a BlockedHomes,
     cancel: &'a AtomicBool,
     on_progress: &'a mut dyn FnMut(usize, usize, u64, &str),
 }
@@ -337,6 +470,17 @@ fn scan(directory: &File, prefix: &str, depth: usize, output: &mut Scan<'_>) -> 
                     }
                     continue;
                 }
+                // C-03: exclude active `MOLIS_WORK_HOME` and `~/.molis-work` even when non-hidden.
+                if output
+                    .blocked_homes
+                    .matches_stat(info.st_dev as u64, info.st_ino)
+                {
+                    if !skipping_prior {
+                        output.skipped += 1;
+                        output.reasons.secret += 1;
+                    }
+                    continue;
+                }
                 if depth >= MAX_DEPTH {
                     if !skipping_prior {
                         output.skipped += 1;
@@ -347,6 +491,13 @@ fn scan(directory: &File, prefix: &str, depth: usize, output: &mut Scan<'_>) -> 
                 }
                 match open_child(directory, name, true) {
                     Ok(child) => {
+                        if output.blocked_homes.matches_file(&child) {
+                            if !skipping_prior {
+                                output.skipped += 1;
+                                output.reasons.secret += 1;
+                            }
+                            continue;
+                        }
                         if scan(&child, &path, depth + 1, output).is_err() && !skipping_prior {
                             output.skipped += 1;
                             output.reasons.unreadable += 1;
@@ -404,7 +555,7 @@ fn scan(directory: &File, prefix: &str, depth: usize, output: &mut Scan<'_>) -> 
                 }
             }
         }
-        if !skipping_prior && output.visited % PROGRESS_STRIDE == 0 {
+        if !skipping_prior && output.visited.is_multiple_of(PROGRESS_STRIDE) {
             (output.on_progress)(output.visited, output.files.len(), output.bytes, &path);
         }
     }
@@ -416,6 +567,28 @@ pub(crate) fn preview_with_progress<F>(
     days: u16,
     resume_offset: usize,
     cancel: &AtomicBool,
+    on_progress: F,
+) -> Result<DirectoryPreview, String>
+where
+    F: FnMut(usize, usize, u64, &str),
+{
+    let blocked_homes = BlockedHomes::current();
+    preview_with_progress_for_homes(
+        directory,
+        days,
+        resume_offset,
+        cancel,
+        &blocked_homes,
+        on_progress,
+    )
+}
+
+fn preview_with_progress_for_homes<F>(
+    directory: &File,
+    days: u16,
+    resume_offset: usize,
+    cancel: &AtomicBool,
+    blocked_homes: &BlockedHomes,
     mut on_progress: F,
 ) -> Result<DirectoryPreview, String>
 where
@@ -444,6 +617,7 @@ where
         since_ms,
         reasons: SkippedReasons::default(),
         ignored_rules: Vec::new(),
+        blocked_homes,
         cancel,
         on_progress: &mut on_progress,
     };
@@ -501,13 +675,23 @@ pub(crate) enum StreamFailure {
     Sink,
 }
 
-fn open_checked(directory: &File, expected: &FilePreview) -> Result<(File, Metadata), String> {
+fn open_checked_with_homes(
+    directory: &File,
+    expected: &FilePreview,
+    blocked_homes: &BlockedHomes,
+) -> Result<(File, Metadata), String> {
+    if blocked_homes.matches_file(directory) {
+        return Err(text(words::FOLDER_FILES_SAFETY_APP_DATA_SENSITIVE_KEY).into());
+    }
     let components = relative_components(&expected.path)?;
     let mut parent = directory
         .try_clone()
         .map_err(|_| text(words::FOLDER_FILES_FOLDER_ACCESS_WAS_INTERRUPTED))?;
     for component in &components[..components.len() - 1] {
         parent = open_child(&parent, component, true)?;
+        if blocked_homes.matches_file(&parent) {
+            return Err(text(words::FOLDER_FILES_SAFETY_APP_DATA_SENSITIVE_KEY).into());
+        }
         if parent
             .metadata()
             .map_err(|_| text(words::FOLDER_FILES_COULDNT_CHECK_SUBFOLDER_STATUS))?
@@ -550,7 +734,17 @@ pub(crate) fn stream_one(
     expected: &FilePreview,
     sink: &mut dyn Write,
 ) -> Result<(), StreamFailure> {
-    let (file, before) = open_checked(directory, expected).map_err(StreamFailure::File)?;
+    stream_one_with_homes(directory, expected, &BlockedHomes::current(), sink)
+}
+
+fn stream_one_with_homes(
+    directory: &File,
+    expected: &FilePreview,
+    blocked_homes: &BlockedHomes,
+    sink: &mut dyn Write,
+) -> Result<(), StreamFailure> {
+    let (file, before) =
+        open_checked_with_homes(directory, expected, blocked_homes).map_err(StreamFailure::File)?;
     let mut reader = (&file).take(before.len());
     let mut buffer = vec![0_u8; 256 * 1024];
     let mut copied = 0_u64;
@@ -1084,5 +1278,126 @@ mod tests {
             &ok_dir.canonicalize().unwrap(),
             &home
         ));
+    }
+
+    #[test]
+    fn p1_27_subdirectory_scan_and_stream_exclude_non_hidden_molis_home_and_dot_molis_work() {
+        let fixture = Fixture::new();
+        // Non-hidden active MOLIS_WORK_HOME placed directly inside the scanned folder.
+        let custom_home = fixture.0.join("molis-data-home");
+        let nested_home = fixture.0.join("workspace").join("nested-home");
+        let dot_molis = fixture.0.join("backup").join(".molis-work");
+        let safe_dir = fixture.0.join("workspace").join("notes");
+        for dir in [
+            custom_home.join("config"),
+            nested_home.join("config"),
+            dot_molis.clone(),
+            safe_dir.clone(),
+        ] {
+            std::fs::create_dir_all(&dir).unwrap();
+        }
+        std::fs::write(
+            custom_home.join("config/web-control-token"),
+            "secret-token-1",
+        )
+        .unwrap();
+        std::fs::write(custom_home.join("notes.md"), "should-never-be-scanned").unwrap();
+        std::fs::write(
+            nested_home.join("config/web-control-token"),
+            "secret-token-2",
+        )
+        .unwrap();
+        std::fs::write(nested_home.join("readme.md"), "nested-secret").unwrap();
+        std::fs::write(dot_molis.join("home.db"), "db-bytes").unwrap();
+        std::fs::write(safe_dir.join("visible.md"), "safe content").unwrap();
+
+        let root = fixture.root();
+        // 1. Direct non-hidden MOLIS_WORK_HOME + `~/.molis-work` excluded from preview.
+        let blocked = BlockedHomes::from_paths(&custom_home, Some(&dot_molis));
+        let preview = preview_with_progress_for_homes(
+            &root,
+            0,
+            0,
+            &AtomicBool::new(false),
+            &blocked,
+            |_, _, _, _| {},
+        )
+        .unwrap();
+        let paths: Vec<&str> = preview.files.iter().map(|f| f.path.as_str()).collect();
+        assert!(paths.contains(&"workspace/notes/visible.md"));
+        assert!(
+            paths.iter().all(|p| !p.starts_with("molis-data-home/")),
+            "non-hidden MOLIS_WORK_HOME must be excluded from scan: {paths:?}"
+        );
+        assert!(
+            paths.iter().all(|p| !p.contains(".molis-work")),
+            ".molis-work must be excluded from scan: {paths:?}"
+        );
+        assert!(preview.skipped_reasons.unwrap().secret >= 1);
+
+        // 2. Deeply nested non-hidden MOLIS_WORK_HOME excluded even when resuming (`resume_offset > 0`).
+        let blocked_nested = BlockedHomes::from_paths(&nested_home, Some(&dot_molis));
+        for resume_offset in [0, 1, 2] {
+            let resumed = preview_with_progress_for_homes(
+                &root,
+                0,
+                resume_offset,
+                &AtomicBool::new(false),
+                &blocked_nested,
+                |_, _, _, _| {},
+            )
+            .unwrap();
+            assert!(
+                resumed
+                    .files
+                    .iter()
+                    .all(|f| !f.path.starts_with("workspace/nested-home/")),
+                "nested non-hidden MOLIS_WORK_HOME must be excluded at resume_offset={resume_offset}"
+            );
+        }
+
+        // 3. `stream_one_with_homes` refuses a crafted FilePreview pointing inside non-hidden MOLIS_WORK_HOME.
+        let secret_file = custom_home.join("notes.md");
+        let meta = std::fs::metadata(&secret_file).unwrap();
+        let forged = FilePreview {
+            path: "molis-data-home/notes.md".to_string(),
+            size: meta.len(),
+            modified_ms: modified_ms(meta.mtime(), meta.mtime_nsec()),
+            identity: format!(
+                "{}:{}:{}:{}:{}:{}",
+                meta.dev(),
+                meta.ino(),
+                meta.mtime(),
+                meta.mtime_nsec(),
+                meta.ctime(),
+                meta.ctime_nsec()
+            ),
+        };
+        let mut sink = Vec::new();
+        assert!(matches!(
+            stream_one_with_homes(&root, &forged, &blocked, &mut sink),
+            Err(StreamFailure::File(_))
+        ));
+        assert!(sink.is_empty());
+
+        // 4. Case-variant non-hidden MOLIS_WORK_HOME on macOS APFS and uncreated symlinked paths still match.
+        let upper_variant = fixture.0.join("MOLIS-DATA-HOME");
+        let blocked_upper = BlockedHomes::from_paths(&upper_variant, Some(&dot_molis));
+        let preview_upper = preview_with_progress_for_homes(
+            &root,
+            0,
+            0,
+            &AtomicBool::new(false),
+            &blocked_upper,
+            |_, _, _, _| {},
+        )
+        .unwrap();
+        assert!(
+            preview_upper
+                .files
+                .iter()
+                .all(|f| !f.path.starts_with("molis-data-home/")),
+            "case-variant MOLIS_WORK_HOME must also be excluded on macOS"
+        );
     }
 }

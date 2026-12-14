@@ -15,7 +15,7 @@ import type { ProjectVersionStores } from "./project-version-stores.js";
  * Preview roles convert a payload already read by the artifact client; they do not fetch a body and keep that client's type check.
  */
 export function artifactDocumentAuthority(stores: (projectId: string) => ProjectVersionStores | undefined) {
-  return (caller: ActionCallContext, definition: ActionDefinition, provider: ActionProvider, input: unknown): (() => void) | undefined => {
+  return (caller: ActionCallContext, definition: ActionDefinition, provider: ActionProvider, input: unknown) => {
     if (!isArtifactDocumentAction(definition.action)) return;
     const consumers = [...new Set([caller.principal?.kind === "plugin" ? caller.principal.plugin_uuid : undefined,
       ...(caller.artifact_read_callers ?? []).map(installation => installation.plugin_id), caller.delegated_by, setOffByPluginPage(caller), ...(caller.enclosing_plugins ?? [])])].filter(isPluginUuid);
@@ -25,7 +25,7 @@ export function artifactDocumentAuthority(stores: (projectId: string) => Project
     const ref: ArtifactReference = { version_uuid: value.version_uuid };
     // The provider receives input and can edit it. The final check stays bound to the originally requested fixed version.
     const projectId = caller.project_id;
-    return () => {
+    return { assertCurrent() {
       const open = projectId ? stores(projectId) : undefined;
       const item = projectId && open?.processItems.query.getArtifactVersion(projectId, ref);
       const artifact = !item && projectId && open?.artifacts.query.getArtifactVersion(projectId, ref);
@@ -45,6 +45,6 @@ export function artifactDocumentAuthority(stores: (projectId: string) => Project
           throw pluginArtifactErrors.plugin_denied("插件未声明消费这份成果的类型与版本");
         }
       }
-    };
+    } };
   };
 }

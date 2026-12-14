@@ -1,12 +1,15 @@
+import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { writeHistoryDigest } from "../plugins/native/coding/dist/history-digest.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { codingHistoryDigest, earlierWordsMaterial, EARLIER_WORDS_TITLE, historySummaryMaterial, summaryDigest, nextHistoryMode, roundRequest, roundTask, saveRound, withRound, codingContinuation, HISTORY_DIGEST_MARKER, CONTINUATION_MARKER, type CodingRunView,
+import { codingHistoryDigest, earlierWordsMaterial, EARLIER_WORDS_TITLE, historySummaryMaterial, summaryDigest, nextHistoryMode, roundRequest, roundTask, saveRound, withRound, codingContinuation, HISTORY_DIGEST_MARKER, type CodingRunView,
   codingRunForDisplay, codingRunSummary, codingSessionUsage, summaryCache, summariesFingerprint } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 const run = (index: number, over: Partial<AgentRunView> & { task?: string; answer?: string } = {}) => ({
   ref: { session_id: "s", run_id: `r${index}` }, phase: "completed", started_at: "2026-09-25T00:00:00.000Z", ended_at: "2026-09-25T00:01:00.000Z",
   frozen: { role_id: "reader", model_id: "m", text_materials: [], model_context: { window_tokens: 100_000, prompt_includes_cache: false } },
+  original_input: { written_by: "person", text: over.task ?? `第 ${index} 个问题` },
   turns: [{ turn_id: "u", kind: "user", text: over.task ?? `第 ${index} 个问题`, at: null }, { turn_id: "a", kind: "assistant", text: over.answer ?? `第 ${index} 个结论`, at: null }],
   activity: [
     { call_id: `read-${index}`, name: "read", target: "src/a.ts", state: "completed", summary: "", at: null, output: Array.from({ length: 300 }, (_, i) => `line ${i}`).join("\n") },
@@ -61,6 +64,9 @@ test("RCPT-101/102 仍然有效的补充：读到或已放进上下文的才算�
     assert.match(section, /^用户在执行中补充过、仍然有效的话（原话，按发送顺序；后面说的与前面冲突时以后说的为准）：\n- 用户在第 1 轮补充（输入 in-a）：“第一条补充”\n- 用户在第 2 轮补充（输入 in-c）：“没读到的补充”\n- 用户在第 2 轮补充（输入 in-d）：“放进上下文的补充”/);
     for (const left of ["撤回的补充", "宿主说明", "材料包装"]) assert.ok(!section.includes(left), `${left} is not a standing supplement`);
   }
+  const material = earlierWordsMaterial([first, second])!.text;
+  assert.ok(material.includes("第一条补充") && material.includes("放进上下文的补充"));
+  assert.ok(!material.includes("撤回的补充"));
   assert.ok(!historySummaryMaterial([first, second]).includes("执行中用户补充："), "no second, trimmed list of supplements");
   assert.ok(!codingHistoryDigest([run(1)], "下一步").includes("仍然有效的话"), "no section without supplements");
 });
@@ -99,8 +105,8 @@ test("摘要轮次和继续轮次互相嵌套时，原任务仍是用户说的�
   assert.equal((inDigest.match(new RegExp(HISTORY_DIGEST_MARKER, "g")) ?? []).length, 1, "a digest never nests another digest");
   assert.match(inDigest, /第 2 轮（已完成）\n- 要求：修好 f3/);
   const continued = codingContinuation({ number: 3, run: { ...digestRound, phase: "stopped", frozen: { ...digestRound.frozen, role_id: "builder" } } as CodingRunView, reviews: [], commands: [] });
-  assert.ok(continued.task.startsWith(CONTINUATION_MARKER));
-  assert.match(continued.task, /原任务：\n修好 f3\n/, "continuing a digest round continues the person's request, not the digest");
+  assert.deepEqual(continued.material_notice_offsets, ["修好 f3\n\n".length]);
+  assert.ok(continued.task.startsWith("修好 f3\n\n"), "the original request is resumed independently of its digest");
 });
 
 test("决定 90：一轮的原话、原任务、续轮和附件来自开轮时的记录；没有记录的轮次按原文显示，不去拆标题", () => {
@@ -110,9 +116,11 @@ test("决定 90：一轮的原话、原任务、续轮和附件来自开轮时�
   const read = withRound({ services: { storage } } as never, composed);
   assert.equal(roundRequest(read), "修好 f4");
   assert.equal(roundTask(read), "修好登录");
-  const unrecorded = withRound({ services: { storage } } as never, run(5, { task: codingHistoryDigest([run(1)], "再看看") }));
+  const unrecorded = withRound({ services: { storage } } as never, run(5, { task: codingHistoryDigest([run(1)], "再看看"), original_input: undefined }));
   assert.equal(unrecorded.round, undefined);
-  assert.ok(roundRequest(unrecorded).startsWith(HISTORY_DIGEST_MARKER), "without a record the text is shown as the model read it, never searched for its parts");
+  assert.equal(roundRequest(unrecorded), "", "a missing receipt cannot make a model transcript a personal request");
+  const accepted = { ...unrecorded, original_input: { written_by: "person" as const, text: "再看看 @mine.ts" } };
+  assert.equal(roundRequest(accepted), "再看看 @mine.ts");
 });
 
 test("何时整理：上一轮结束时上下文过六成，或本人要求；窗口未知时不猜", () => {
@@ -143,24 +151,26 @@ test("发给页面的轮次：工具输出只带时间线会显示的行，并�
 test("会话用量合计：已知部分相加，用量不完整的轮次单独计数；费用未知时不写 0", () => {
   const total = codingSessionUsage([
     { tokens: { input: 1000, output: 10, cached_input: 200 } },
-    { tokens: { input: 500, output: 5 }, unavailable_reason: "partial" },
+    { tokens: { input: 500, output: 5 }, unavailable_reason: "partial", coverage: { input: "partial", output: "reported", cached_input: "unknown" } },
   ] as never);
-  assert.deepEqual(total, { rounds: 2, tokens: { input: 1500, output: 15, cached_input: 200 }, uncertain_rounds: 1 });
+  assert.deepEqual(total, { rounds: 2, tokens: { input: 1500, output: 15, cached_input: 200 }, coverage: { input: "partial", output: "reported", cached_input: "partial" }, uncertain_rounds: 1 });
   assert.equal("cost_usd" in total, false);
 });
 
-test("较早轮次的摘要：已结束的只读一次，进行中的每次重读", async () => {
+test("较早轮次的摘要保留迟到用量，并共享同一时刻的读取", async () => {
   const cache = summaryCache();
   let reads = 0;
   const views: Record<string, AgentRunView> = { r1: run(1), r2: run(2, { phase: "running" } as never) };
   const load = async (ref: AgentRunView["ref"]) => { reads++; return views[ref.run_id]!; };
   const refs = [views.r1!.ref, views.r2!.ref];
   const first = await cache.read("s", refs, load);
-  await cache.read("s", refs, load);
-  assert.equal(reads, 3, "the settled round is read once, the running one twice");
+  views.r1 = { ...views.r1!, usage: { ...views.r1!.usage, tokens: { input: 12, output: 9 } } };
+  const [newer] = await Promise.all([cache.read("s", refs, load), cache.read("s", refs, load)]);
+  assert.equal(reads, 4);
+  assert.deepEqual(newer[0]!.usage.tokens, { input: 12, output: 9 });
   assert.equal(first[0]!.light, true);
   assert.equal(first[0]!.task, "第 1 个问题");
-  assert.equal(summariesFingerprint(first), summariesFingerprint(await cache.read("s", [refs[0]!], load).then(one => [...one, first[1]!])));
+  assert.equal(summariesFingerprint(newer), summariesFingerprint(await cache.read("s", [refs[0]!], load).then(one => [...one, first[1]!])));
 });
 
 /** A half of a two-unit character whose other half is missing: what a cut in the middle of one leaves behind (as in tests/contextual-draft.test.ts). */
@@ -180,4 +190,48 @@ test("RAC-2430: the tool output sent to the page is cut between whole characters
   const shown = codingRunForDisplay({ ...view, activity: view.activity.map((item, index) => index === 0 ? { ...item, output } : item) });
   assert.equal(shown.activity[0]!.output, "y".repeat(5999), "the shown output keeps 5999 whole characters and drops the half of 🙂");
   assert.equal(LONE_HALF.test(shown.activity[0]!.output ?? ""), false, "no half of a character in the shown output");
+});
+
+test("digest delivery preserves notice positions in exact source quotes and the current task, excluding model quotes", async () => {
+  const own = "📄 First task.\n\n", prior = joinMaterialText(own, fencedMaterialText({ source: "supplement", selection: "quoted material" }));
+  const earlier = { ...run(1), round: { request: own, origin_task: own, model_origin: prior } };
+  const current = joinMaterialText("🧭 Next task.\n\n", fencedMaterialText({ source: "continuation", phase: "stopped" }));
+  const words = earlierWordsMaterial([earlier])!;
+  assert.deepEqual(words.material_notice_offsets, [words.text.indexOf(own) + own.length]);
+  for (const fail of [false, true]) {
+    const summary = await writeHistoryDigest([earlier], current, async () => {
+      if (fail) throw new Error("model unavailable");
+      return { text: MATERIALS_NOTICE.body, truncated: false, usage: null };
+    }, async () => {}, () => {});
+    assert.equal(summary.source, fail ? "records" : "model");
+    assert.ok(summary.account.includes(own) && !summary.account.includes("quoted material"), "visible history quotes the person, not the model envelope");
+    assert.ok(summary.text.includes(prior.text) && summary.text.endsWith(current.text));
+    assert.deepEqual(summary.material_notice_offsets, [summary.text.indexOf(own) + own.length, summary.text.lastIndexOf(MATERIALS_NOTICE.body)]);
+    for (const at of summary.material_notice_offsets!) assert.equal(summary.text.slice(at).split("\n")[0], MATERIALS_NOTICE.body);
+  }
+});
+
+test("The standing history carries long personal originals from app steers once and drops withdrawn or purely app input", () => {
+  const tail = "补充原话".repeat(5_400) + "结束🌏", joined = "  看这个选择\n    只要原件  ";
+  const app = (id: string, text: string, state: string, own?: string) => ({ turn_id: id, kind: "notice", text, at: null,
+    steer: { id, source: "host", state, ...(own ? { original: { source: "person", text: own } } : {}) } });
+  const earlier = run(1, { turns: [app("a", "pointer-only", "read", tail), app("b", "wrapped-material", "applied", joined),
+    app("c", "not-for-history", "read"), app("d", "queued", "received", "未送达"), app("e", "applied", "read", "已被撤回")] } as never);
+  const last = run(2, { turns: [app("e", "retracted", "withdrawn")] } as never);
+  const words = earlierWordsMaterial([earlier, last])!;
+  assert.equal(words.delivery, "on-demand");
+  assert.equal(words.text.split(tail).length, 2);
+  assert.ok(words.text.includes(joined));
+  for (const excluded of ["pointer-only", "wrapped-material", "not-for-history", "未送达", "已被撤回"]) assert.ok(!words.text.includes(excluded));
+  assert.ok(historySummaryMaterial([earlier, last]).includes(joined));
+});
+
+test("session totals distinguish a missing input from a reported or estimated zero", () => {
+  for (const input of ["reported", "estimated", "unknown"] as const) {
+    const usage = codingSessionUsage([{ tokens: { input: 0, output: 7 },
+      coverage: { input, output: "reported", cached_input: "unknown", cache_creation: "unknown", cost_usd: "unknown" } }]);
+    assert.deepEqual(usage.tokens, { input: 0, output: 7 });
+    assert.equal(usage.coverage.input, input);
+    assert.equal(usage.uncertain_rounds, input === "reported" ? 0 : 1);
+  }
 });

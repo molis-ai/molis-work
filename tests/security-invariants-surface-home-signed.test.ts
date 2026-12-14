@@ -286,3 +286,102 @@ test("S-protected-position-commands IUI-08: preparing and cancelling a real inst
   await body(await post("", { offer: { intent: "confirm", prepared: prepared.offers.prepared, choice: prepared.offers.choices[0]!.key } }), 409);
   assert.deepEqual(placement(), initial);
 });
+
+test("P1-10 external packaged plugin parity: secondary workbench.main surface, project membership re-add card, disabled/crashed settings status (200 not 404), and settings mcp_connections", sandboxTimeout, async t => {
+  const f = await serveHomeRuntime(t);
+  const project = await f.project("External Parity"), prefix = "/projects/" + project.project_id;
+  const otherProject = await createProject(f.web, "Other Project");
+  const client = f.host.actionClient(project.reference), caller = person(project.project_id);
+
+  // Build an external packaged plugin with:
+  // - a secondary workbench.main surface ("detail-board") referenced by subject context `open.surface`,
+  // - a settings view with `settings_mcp_connections: true` to test symmetric `mcp_connections` injection.
+  const baseBundle = presentingPackage("project", { editorDialog: true });
+  const extUuid = baseBundle.payload.manifest.plugin_uuid;
+  const manifest = structuredClone(baseBundle.payload.manifest);
+  const settingsContribution = `${extUuid}.settings`;
+  manifest.ui = {
+    ...manifest.ui,
+    contributions: [...manifest.ui.contributions, settingsContribution],
+    views: [
+      ...(manifest.ui.views ?? []),
+      { view_id: "settings", slot: "settings", title: "External Notes Settings", contribution_id: settingsContribution, settings_mcp_connections: true },
+    ],
+  };
+  const files = baseBundle.payload.files.map(file => {
+    if (file.path === "manifest.json") {
+      return { ...file, content_base64: Buffer.from(JSON.stringify(manifest), "utf8").toString("base64") };
+    }
+    if (file.path !== "index.mjs") return file;
+    let source = Buffer.from(file.content_base64, "base64").toString("utf8");
+    source = source.replace(
+      '"surfaces":[{"surface_id":"workbench","target_slot_id":"workbench.main","format":"declarative-html"}]',
+      '"surfaces":[{"surface_id":"workbench","target_slot_id":"workbench.main","format":"declarative-html"},{"surface_id":"detail-board","target_slot_id":"workbench.main","format":"declarative-html"}]',
+    );
+    source = source.replace(
+      'open: { surface: "workbench", id: note.id }',
+      'open: { surface: "detail-board", id: note.id }',
+    );
+    source = source.replace(
+      'return { views: [{ descriptor, render: () => "" }],',
+      `return { views: [{ descriptor, render: () => "" }, { descriptor: { contribution_id: ${JSON.stringify(settingsContribution)}, kind: "settings", label: "External Notes Settings", surfaces: [{ surface_id: "settings", target_slot_id: "workbench.settings", format: "declarative-html" }], slots: [] }, render: (req) => "<div data-ext-settings-mcp=\\"" + String(Array.isArray(req?.model?.data?.mcp_connections)) + "\\"></div>" }],`,
+    );
+    assert.ok(source.includes('"surface_id":"detail-board"'), "test fixture includes secondary workbench.main surface");
+    assert.ok(source.includes('open: { surface: "detail-board"'), "test fixture opens secondary workbench.main surface");
+    assert.ok(source.includes(settingsContribution), "test fixture includes settings contribution view");
+    return { ...file, content_base64: Buffer.from(source, "utf8").toString("base64") };
+  });
+  const bundle: PluginPackageBundle = { ...baseBundle, payload: { ...baseBundle.payload, manifest, files } };
+
+  const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
+  await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
+
+  // 1. External plugin settings view receives `mcp_connections` symmetrically when `settings_mcp_connections: true`.
+  const activeSettings = await f.request(`/settings/${extUuid}?project=${encodeURIComponent(project.project_id)}`);
+  assert.equal(activeSettings.status, 200);
+  const activeSettingsHtml = await activeSettings.text();
+  assert.match(activeSettingsHtml, /data-ext-settings-mcp=(?:\\"|&quot;|")true/, "external view settings with settings_mcp_connections receives mcp_connections");
+
+  // 2. Secondary workbench.main surface ("detail-board") opens cleanly via Home object click.
+  const reader = { ...caller, permissions: ["storage:private"] };
+  const addView = (await client.discover(reader)).find(entry => entry.provider.plugin_id === extUuid && entry.capability_id === PACKAGE_ACTIONS.add);
+  assert.ok(addView);
+  await client.invoke(reader, { capability_id: addView.capability_id, provider_id: addView.provider.provider_id }, { text: "Board note" });
+  const display = await body<SurfaceHomeDisplay>(await f.request(prefix + endpoint, { method: "POST", body: {} }));
+  const row = display.display.rows.find(item => item.owner === extUuid);
+  assert.ok(row && row.read.state === "ok");
+  const opened = await body<Navigation>(await f.request(prefix + endpoint + "/click", {
+    method: "POST",
+    body: { owner_plugin_id: extUuid, target: { kind: "object", subject: row.subject, installation: row.installation } },
+  }));
+  assert.equal(opened.kind, "stage");
+  assert.equal(opened.selection.surface, "detail-board", "external packaged plugin opens declared secondary workbench.main surface");
+
+  // 3. Removing the external plugin from project membership yields:
+  //    (a) a 200 host-owned disabled status settings page (NOT 404), isolated from other projects;
+  //    (b) a Home re-add card (enable.kind === "project_membership") that re-enables cleanly on click (200, NOT 409).
+  const projectPluginsRes = await body<{ projects: Array<{ project_id: string; revision: string; plugins: string[] }> }>(await f.request("/api/settings/project-plugins"));
+  const currentProjectEntry = projectPluginsRes.projects.find(entry => entry.project_id === project.project_id);
+  assert.ok(currentProjectEntry);
+  await body(await f.request(`/api/settings/projects/${project.project_id}/plugins`, {
+    method: "DELETE",
+    body: { plugin_id: extUuid, expected_revision: currentProjectEntry.revision },
+  }));
+
+  const disabledSettings = await f.request(`/settings/${extUuid}?project=${encodeURIComponent(project.project_id)}`);
+  assert.equal(disabledSettings.status, 200, "disabled external plugin settings renders 200 host status card instead of 404");
+  const disabledSettingsHtml = await disabledSettings.text();
+  assert.match(disabledSettingsHtml, /data-settings-plugin-disabled|data-settings-plugin-status/);
+  const otherProjectSettings = await f.request(`/settings/${extUuid}?project=${encodeURIComponent(otherProject.project_id)}`);
+  assert.equal(otherProjectSettings.status, 404, "disabled external plugin never leaks into another project's settings route");
+
+  const homeAfterRemove = await body<SurfaceDescription>(await f.request(prefix + endpoint, { method: "POST", body: {} }));
+  const removedGroup = homeAfterRemove.groups.find(group => group.kind === "plugin" && group.owner_plugin_id === extUuid);
+  assert.equal(removedGroup?.state, "disabled");
+  assert.equal(removedGroup?.plugin_card?.enable?.kind, "project_membership", "removed external plugin offers project_membership re-add card");
+  const reenabled = await body<{ kind: string }>(await f.request(prefix + endpoint + "/click", {
+    method: "POST",
+    body: { owner_plugin_id: extUuid, target: removedGroup!.plugin_card!.enable },
+  }));
+  assert.deepEqual(reenabled, { kind: "enabled" }, "clicking removed external plugin re-add card restores project membership");
+});

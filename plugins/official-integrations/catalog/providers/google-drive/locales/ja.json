@@ -3,6 +3,14 @@
   "owner": "edecb1ed-0d50-4b19-934e-6c615cb09397",
   "locale": "ja",
   "messages": {
+    "google-drive.file.upload.help": "選択したファイルを元のファイル名で Google ドライブにアップロードします。",
+    "google-drive.file.upload": "Google ドライブにファイルをアップロード",
+    "google-drive.file.search": "Google ドライブのファイルを検索",
+    "google-drive.file.search.description": "Google ドライブのファイル名と内容を検索します。フォルダとゴミ箱は対象外です。",
+    "google-drive.file.read": "Google ドライブのファイルを読み込む",
+    "google-drive.file.read.description": "ファイルを資料として保存します。Google ドキュメント、スプレッドシート、スライドの場合は PDF を選んでください。",
+    "google-drive.file.rename": "Google ドライブのファイル名を変更",
+    "google-drive.file.rename.description": "このアプリで作成または開いたファイルの名前を変更します。",
     "google-drive.connection.auth-help": "ファイル一覧の取得には drive.metadata.readonly を使えます。Google Docs 本文の取り込みには drive.readonly または drive.file が必要です。",
     "google-drive.connection.inbound": "プロジェクト資料から Drive ファイルを読み取り",
     "google-drive.connection.summary": "Drive、Docs、Sheets、Slides。",
@@ -15,7 +23,8 @@
     "google-drive.setup.create-oauth-client": "OAuth クライアントを作成",
     "google-drive.setup.enable-drive-api": "Drive API を有効化",
     "google-drive.setup.get-a-token-in-oauth-playground": "OAuth Playground でトークンを取得",
-    "google-drive.permission.network.reason": "Google Drive のアカウント情報と最新の更新を読み取ります",
+    "google-drive.permission.network.reason": "Google ドライブ のファイルを読み取り、許可を得てアップロードと名前の変更を行います",
+    "google-drive.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
     "google-drive.permission.secret.reason": "安全に保存された Google Drive の接続資格情報を使用します"
   }
 }

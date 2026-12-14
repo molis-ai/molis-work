@@ -4,40 +4,17 @@ import { FEED_CONTENT_LEDGER_BATCH, isFeedBodyRef, type FeedContentRelease } fro
 import type { FeedSourceRecord, SourceHistoryDecision } from "./projection.js";
 import { journalReason } from "./journal-reason.js";
 
-/**
- * A source's local history is more than rows in the project database: every pull left article bodies in the Home's
- * evidence store, and search (SEL) keeps a sealed record per pull that points at them. Both are content-addressed and
- * shared, so what a deletion may remove is decided by who else still refers to them.
- */
 export interface FeedSourceHistory {
-  /**
-   * The source's rows are gone from the project database. Delete the evidence bodies and the search records of its
-   * pulls that nothing else holds. Never throws: the deletion has already happened, so a failure is reported.
-   */
   release(input: { project_id: string; source_id: string }): FeedSourceHistoryRelease;
 }
 
-/** Most search records one `forget` may name: the platform's bound (`services.sourcePull.forget`). */
-export const FEED_FORGET_BATCH = 1_000;
-
-/** The Home's ledger and the platform's search records, as a deletion asks them: each call is one bounded write of another service. */
 export interface FeedHistoryReleasePorts {
   /** This source's hold on exactly these bodies goes, then each that nobody else holds (`services.evidence.reclaim`): every batch but the last. */
   reclaim(contentRefs: string[]): Promise<FeedContentRelease>;
   /** Every hold this source has left goes, then each of these bodies nobody else holds (`services.evidence.release`): the last batch. */
   release(contentRefs: string[]): Promise<FeedContentRelease>;
-  /** The pulls' search records go; null when the Feed may not forget them, and they stay. */
-  forget: ((operationIds: string[]) => Promise<{ records_deleted: number }>) | null;
 }
 
-/**
- * Gives a source's history back before its rows go, in bounded batches. Each batch but the last takes back only the holds it names, so the
- * bodies of a batch not reached yet stay held by this source while its rows still point at them; the last takes back whatever holds are left.
- * A call that fails throws: nothing of the deletion has been committed, the source and its rows (and with them the references and operation
- * ids) stay, and deleting it again repeats each step harmlessly. The ledger always knows who holds a body, so only the search records can be
- * left behind: `complete` says whether they were all forgotten. The ledger, the evidence store and the search records are
- * other services' writes: nothing here rolls one back when a later one fails.
- */
 export async function releaseHeldHistory(held: FeedSourceHistoryHolding, ports: FeedHistoryReleasePorts): Promise<FeedSourceHistoryRelease> {
   const bodies = held.content_refs.filter(isFeedBodyRef);
   let deleted = 0, kept = 0;
@@ -47,35 +24,23 @@ export async function releaseHeldHistory(held: FeedSourceHistoryHolding, ports: 
     deleted += outcome.bodies_deleted; kept += outcome.bodies_kept;
     if (end >= bodies.length) break;
   }
-  let records = 0;
-  if (ports.forget) {
-    for (let start = 0; start < held.operation_ids.length; start += FEED_FORGET_BATCH) {
-      records += (await ports.forget(held.operation_ids.slice(start, start + FEED_FORGET_BATCH))).records_deleted;
-    }
-  }
-  return { bodies_deleted: deleted, bodies_kept: kept, records_deleted: records, complete: ports.forget !== null };
+  return { bodies_deleted: deleted, bodies_kept: kept, complete: true };
 }
 
 /** What one source's history held on to, read before its rows are deleted. */
 export interface FeedSourceHistoryHolding {
   /** Evidence bodies its materials and its pulls pointed at. */
   content_refs: readonly string[];
-  /** Pulls whose search records belong to it. */
-  operation_ids: readonly string[];
 }
 
 export interface FeedSourceHistoryRelease {
   bodies_deleted: number;
   /** Still referenced by something else, or not provably unreferenced. */
   bodies_kept: number;
-  records_deleted: number;
-  /**
-   * False when part of it could not be done: the search records could not be forgotten (the bodies always can be).
-   */
   complete: boolean;
 }
 
-/** The run receipt names the bodies a pull's search record holds; Feed writes the list, the Home-wide count reads it. */
+/** The run receipt names the bodies a pull holds; Feed writes the list, the Home-wide count reads it. */
 export const FEED_RECEIPT_CONTENT_REFS = "content_refs";
 
 export function receiptContentRefs(receipt: unknown): string[] {
@@ -98,7 +63,7 @@ function releaseSourceHistory(
   try {
     outcome = ports.history.release({ project_id: projectId, source_id: sourceId });
   } catch {
-    outcome = { bodies_deleted: 0, bodies_kept: 0, records_deleted: 0, complete: false };
+    outcome = { bodies_deleted: 0, bodies_kept: 0, complete: false };
   }
   ports.appendEvent(
     projectId,

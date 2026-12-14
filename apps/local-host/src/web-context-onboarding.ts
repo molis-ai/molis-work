@@ -1,7 +1,7 @@
-import { builtinMailboxDrivers } from "./builtin-drivers.js";
+import { homeIntegrationRegistry } from "./integration-registry.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readNativePluginJsonBody } from "./native-plugin-http.js";
-import { sendLocalWebJson as json } from "./web-http.js";
+import { sendLocalWebJson as json, sendLocalWebRefusal } from "./web-http.js";
 import { localizeWebErrorMessage, readErrorWord } from "./ui-error-words.js";
 import { listConnectorConnectionViews } from "./connectors/access.js";
 import { connectorLoginReady } from "./connectors/directory.js";
@@ -21,28 +21,31 @@ import { responseAbortSignal } from "./web-entry-actions.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 
 /** Reads stay HTTP; each write is the person's call of its `onboarding.context.*` action through the page's door (B9). */
-export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host: MolisWorkLocalHost) {
+export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host: MolisWorkLocalHost, accountCurrent?: () => void) {
   return async (req: IncomingMessage, res: ServerResponse, url: URL, home: string): Promise<boolean> => {
     let signal: AbortSignal | undefined;
     // Only a write needs the request's signal; reads and non-onboarding routes do not attach a close listener.
-    const as = (entry: Partial<ContextOnboardingEntry> = {}) => ({ host, request: req, entry: { home, ports, ...entry }, signal: signal ??= responseAbortSignal(res) });
+    const as = (entry: Partial<ContextOnboardingEntry> = {}) => ({
+      host,
+      request: req,
+      entry: { home, ports, ...entry },
+      signal: signal ??= responseAbortSignal(res),
+      ...(accountCurrent ? { assertCurrent: accountCurrent } : {}),
+    });
     const prefix = "/api/onboarding/context";
     if (url.pathname !== prefix && !url.pathname.startsWith(prefix + "/")) return false;
     try {
       if (req.method === "GET" && url.pathname === prefix) {
         const model = await onboardingTextModel(home, ports.model);
-        const mailboxes = await Promise.all(builtinMailboxDrivers().map(async driver => ({
-          service_id: driver.service,
+        const mailboxes = await Promise.all((await homeIntegrationRegistry(home)).mailboxes().map(async driver => ({
+          service_id: driver.service_id,
           title: driver.title,
           account_title: driver.account_title,
-          configured: await connectorLoginReady(home, driver.service),
-          connections: listConnectorConnectionViews(home, driver.service).filter(row => row.auth_method === "oauth" || row.auth_method === "token"),
+          configured: await connectorLoginReady(home, driver.service_id),
+          connections: listConnectorConnectionViews(home, driver.service_id).filter(row => row.auth_method === "oauth" || row.auth_method === "token"),
         })));
-        const primaryMailbox = mailboxes[0] ?? null;
         json(res, 200, {
           mailboxes,
-          mailbox: primaryMailbox ? { service_id: primaryMailbox.service_id, title: primaryMailbox.title, account_title: primaryMailbox.account_title, configured: primaryMailbox.configured } : null,
-          connections: primaryMailbox?.connections ?? [],
           model: model.runtimeLabel ?? null,
           ai_available: Boolean(model.completeText),
           resume: withContextJourneys(home, store => store.latestIncomplete(url.searchParams.get("project"))),
@@ -61,7 +64,11 @@ export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host:
       const id = match[1]!;
       // One chosen file per request, as the raw body (no size limit, user 2026-10-22); the selection names it by the digest returned.
       if (req.method === "POST" && match[2] === "files") json(res, 201, await door.invoke(as({ body: req }), actions.stageFile.definition, { journey: id, path: url.searchParams.get("path") }));
-      else if (req.method === "GET" && match[3]) { const text = await contextReferenceText(home, id, match[3]); json(res, 200, { text: text.slice(0, 200_000), chars: text.length }); }
+      else if (req.method === "GET" && match[3]) { const text = await contextReferenceText(home, id, match[3]); let shown = 0, end = 0, chars = 0;
+        for (const point of text) {
+          if (++chars <= 200_000) { end += point.length; shown++; }
+        }
+        json(res, 200, { text: text.slice(0, end), chars, shown }); }
       else if (req.method === "GET" && !match[2]) {
         // The plugins that declare they take a code folder, by name, only while this round has one to hand over (batch12-design §7.3).
         const journey = readContextJourney(home, id, url.searchParams.get("project") ?? undefined);
@@ -78,7 +85,10 @@ export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host:
       else if (req.method === "POST" && match[2] === "adopt") json(res, 200, await door.invoke(as(), actions.adopt.definition, { journey: id, body: await readNativePluginJsonBody(req) }));
       else if (req.method === "POST" && match[2] === "secret") json(res, 200, await door.invoke(as(), actions.secret.definition, { journey: id, body: await readNativePluginJsonBody(req) }));
       else json(res, 405, { error: readErrorWord("common.error.method-not-allowed") });
-    } catch (error) { json(res, 400, { error: localizeWebErrorMessage(error, "common.error.invalid") }); }
+    } catch (error) {
+      if (error instanceof ActionError) sendLocalWebRefusal(res, error);
+      else json(res, 400, { error: localizeWebErrorMessage(error, "common.error.invalid") });
+    }
     return true;
   };
 }

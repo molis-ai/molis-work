@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { platformPrompt, promptRequest } from "./agent-definitions/instructions.js";
+import { composePrompt, fillPrompt, instructionBudgetText } from "@molis-ai/molis-work-service-prompts";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -6,7 +9,7 @@ import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-wor
 import { resolveConfiguredHome } from "./product-home.js";
 import { DEFAULT_PROMPT_CACHE_MODE, TEXT_MODEL_API_FORMATS, modelRequestShape, type ModelApiFormat, type ModelPromptCacheMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
-import { checkPrologueLocalStructure, prologueProtocolFor, promptIncludesCache, fitsModelInput, windowOutputCeiling, inferenceServiceUnavailableReason, isDispatchRefusal, PrologueInferenceError, UNMARKED_IMAGES_NOTE, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
+import { checkPrologueLocalStructure, prologueProtocolFor, promptIncludesCache, fitsModelInput, inferenceServiceUnavailableReason, isDispatchRefusal, PrologueInferenceError, UNMARKED_IMAGES, READ_MATERIALS, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { allowsEnvironmentModelCredentials } from "./active-release-profile.js";
 import { modelProviderTemplate } from "./model-provider-templates.js";
@@ -15,9 +18,9 @@ import type { ModelProviderStore } from "./model-provider-store.js";
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { hostLog } from "./host-log.js";
 import { connectorChangeMark } from "./connectors/store.js";
-import type { PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
+import { dispatchParts, modelDispatch, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, rolePromptDelivery, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
 
-type TextInput = { readonly prompt: string; readonly text_materials?: readonly AgentOnDemandTextMaterial[] };
+type TextInput = { readonly prompt: string; readonly task_material_id?: string; readonly text_materials?: readonly AgentOnDemandTextMaterial[] };
 
 interface HostTextRequestBase {
   signal?: AbortSignal;
@@ -25,16 +28,17 @@ interface HostTextRequestBase {
   assertDispatchCurrent?: PrologueTextInput["assertDispatchCurrent"];
   readText?: PrologueTextInput["readText"];
   system?: string;
+  prepared?: import("@molis-ai/molis-work-service-prompts").PreparedPrompt;
   /** Trusted Host sources; refused only for a configured model marked as not seeing images (decision 51 ③). */
   images?: readonly PrologueInputImage[];
   text_materials?: readonly AgentOnDemandTextMaterial[];
   /** Alternate delivery of the same input when the estimate or a provider refusal says inline text exceeds the window. */
-  onContextOverflow?(): TextInput;
+  onContextOverflow?(): Pick<TextInput, "prompt" | "text_materials">;
   structured?: PrologueStructuredRequest;
   onProgress?(event: PrologueTextProgress): void;
   /** The terminal Prologue receipt, when obtained. No prompt or reply crosses this callback. */
   onReceipt?(receipt: HostTextReceipt): void;
-  /** Defaults to `"model-window"` (the selected model's `windowOutputCeiling`). A positive integer sets the caller's own budget. */
+  /** Defaults to `"model-window"` (uses the model's configured `max_output_tokens`, or leaves unset so the provider/protocol default applies). A positive integer sets the caller's own budget. */
   maxOutputTokens?: number | "model-window";
 }
 /**
@@ -56,7 +60,7 @@ export type HostTextGeneration = (prompt: string, options?: HostTextRequestOptio
 export type HostTextCommitResult = Pick<HostTextGenerationResult, "value" | "structured" | "kept" | "validateResult">;
 export type HostTextForCommit = (prompt: string, options?: HostTextRequestOptions) => Promise<HostTextCommitResult>;
 export interface HostTextOptions { homeDirectory?: string; selection?: TextModelSelection; resolveInference?: typeof resolvePrologueInference; env?: NodeJS.ProcessEnv }
-interface TextConfiguration { base_url: string; api_format: ModelApiFormat; model_id: string; prompt_cache?: ModelPromptCacheMode; context_tokens?: number }
+interface TextConfiguration { base_url: string; api_format: ModelApiFormat; model_id: string; prompt_cache?: ModelPromptCacheMode; context_tokens?: number; max_output_tokens?: number }
 const unavailable = () => new ActionError("actions.connection_required", "所选文字模型或连接已不可用，请检查模型设置和服务连接");
 
 // No text model yet: what is missing and where the person adds one, by the name the settings navigation shows. The page name is the
@@ -137,9 +141,10 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
           const before = current();
           if (!before) throw unavailable();
           assertVisionInput(request, before.model.vision);
-          const sent = withUnmarkedImagesNote(request, before.model.vision);
+          const sent = withUnmarkedImagesNote(home, request, before.model.vision);
           const config = { ...before.provider, model_id: before.model.model_id,
-            ...(before.model.context_tokens === undefined ? {} : { context_tokens: before.model.context_tokens }) };
+            ...(before.model.context_tokens === undefined ? {} : { context_tokens: before.model.context_tokens }),
+            ...(before.model.max_output_tokens === undefined ? {} : { max_output_tokens: before.model.max_output_tokens }) };
           // A model reached without a key (D-30) is sent none: an empty reference names no key to the runtime.
           const keyless = before.provider.auth_mode === "none";
           const apiKey = keyless ? "" : runWithMolisWorkHome(home, () => createFileSecretStore().get(before.provider.credential_ref))?.trim() ?? "";
@@ -267,9 +272,34 @@ function assertVisionInput(request: HostTextRequestOptions | undefined, vision: 
 }
 
 /** An unmarked model sent pictures is told, as an Agent round's is, to say so if it cannot see them rather than guess. */
-function withUnmarkedImagesNote(request: HostTextRequestOptions | undefined, vision: boolean | undefined): HostTextRequestOptions | undefined {
+function withUnmarkedImagesNote(home: string, request: HostTextRequestOptions | undefined, vision: boolean | undefined): HostTextRequestOptions | undefined {
   if (!request?.images?.length || vision !== undefined) return request;
-  return { ...request, system: request.system ? `${request.system}\n\n${UNMARKED_IMAGES_NOTE}` : UNMARKED_IMAGES_NOTE };
+  if (request.prepared) return { ...request, system: request.prepared.withInternal(UNMARKED_IMAGES) };
+  const note = platformPrompt(home, UNMARKED_IMAGES, "");
+  const { beforeDispatch } = promptRequest(note, request);
+  return { ...request, beforeDispatch, system: composePrompt(request.system ?? "", note.system) };
+}
+
+const taskReader = (id: string) => ({ id, reader: TEXT_MATERIAL_READER });
+
+/** An ephemeral call uses the same instruction reader as an Agent, scoped to the session that actually receives it. */
+function deliverInstructions(request: HostTextRequestOptions, input: TextInput, windowTokens: number | undefined, outputTokens: number | undefined, defer: boolean):
+  Pick<PrologueTextInput, "system" | "instruction_pages"> {
+  if (!request.prepared) return request.system === undefined ? {} : { system: request.system };
+  if (input.text_materials?.length) request.prepared.withInternal(READ_MATERIALS);
+  if (input.task_material_id) request.prepared.withInternal(TASK_POINTER, taskReader(input.task_material_id));
+  const context = [input.prompt, ...(request.structured ? [JSON.stringify(request.structured.schema)] : [])];
+  const { instructions, originals } = rolePromptDelivery(request.prepared.instructionParts(), windowTokens, context, defer, undefined, outputTokens);
+  if (!originals.size) return { system: instructions };
+  request.prepared.selectInternal(ROLE_POINTER);
+  return { system: instructions, instruction_pages: originals };
+}
+
+/** The original user channel remains data when it cannot fit. No part becomes an instruction. */
+function referencedInput(prompt: string, others: TextInput["text_materials"]) {
+  const material_id = `request-${randomUUID()}`;
+  return { prompt: JSON.stringify({ source: "request", material_id }), task_material_id: material_id,
+    text_materials: [...(others ?? []), { material_id, title: "Original request", text: prompt, delivery: "on-demand" as const }] };
 }
 
 function validatePrompt(prompt: string): void {
@@ -281,18 +311,19 @@ function validatePrompt(prompt: string): void {
 async function completeTextRequest(config: TextConfiguration, credentialRef: string, credential: () => string, prompt: string,
   home: string, request: HostTextRequestOptions = {}, resolveInference: typeof resolvePrologueInference = resolvePrologueInference,
   changed?: () => boolean): Promise<PrologueTextResult & { prompt_includes_cache: boolean }> {
-  const { signal, beforeDispatch } = request;
+  const { signal } = request, { check: beforeDispatch, sent, select } = dispatchParts(request.beforeDispatch);
   const protocol = prologueProtocolFor(config.api_format), prompt_includes_cache = promptIncludesCache(protocol);
   // Decision 88 / Ruling 28 D8: default to `"until-cancelled"` (no Host wall-clock timer). Prologue's text inference takes a positive
   // `timeout_ms`, so `"until-cancelled"` / omitted passes the 32-bit clamp (~24.8 days): only cancellation, revocation, or completion ends the wait.
   const timeoutMs = request.timeoutMs === undefined || request.timeoutMs === "until-cancelled" ? MAX_TIMER_MS : request.timeoutMs;
   const unbounded = request.timeoutMs === undefined || request.timeoutMs === "until-cancelled";
   const { maxOutputTokens: budget = "model-window" } = request;
-  const maxOutputTokens = budget === "model-window" ? windowOutputCeiling(config.context_tokens) : budget;
-  if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > MAX_TIMER_MS || !Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0) throw new Error("模型调用限制无效");
+  const maxOutputTokens = budget === "model-window" ? config.max_output_tokens : budget;
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > MAX_TIMER_MS
+    || (maxOutputTokens !== undefined && (!Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0))) throw new Error("模型调用限制无效");
   signal?.throwIfAborted();
   // Before dispatch a revoked source keeps its own reason; once sent, a failure after a change is that change.
-  let dispatched = false, answered = false;
+  let dispatched = false, answered = false, readStarted = false;
   // An explicit caller clock ends only the wait before the model starts answering (first text-delta or completion). Once answering,
   // cancellation and authority checks still apply (C-09); the clock never drops paid output (decision 70 / D8).
   const deadline = unbounded ? undefined : AbortSignal.timeout(timeoutMs);
@@ -313,36 +344,65 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
       await checkAuthority();
       credential();
       dispatched = true;
-      const infer = ({ prompt, text_materials }: TextInput) => inference.completeTextResult({
-        beforeDispatch: () => checkAuthority(Boolean(request.keepPartialOnCancel && answered && signal?.aborted)),
-        ...(request.assertDispatchCurrent ? { assertDispatchCurrent: request.assertDispatchCurrent } : {}),
-        ...(request.readText ? { readText: request.readText } : {}),
-        protocol, endpoint: modelRequestShape(config, "").url,
-        model: config.model_id, credential_ref: credentialRef,
-        resolveCredential: (ref: string) => { live()?.throwIfAborted(); return ref === credentialRef ? credential() : null; },
-        prompt, ...(signal ? { signal } : {}), max_output_tokens: maxOutputTokens, timeout_ms: timeoutMs,
-        ...(request.keepPartialOnCancel ? { keep_partial_on_cancel: true } : {}),
-        ...(request.system === undefined ? {} : { system: request.system }),
-        ...(text_materials?.length ? { text_materials } : {}),
-        ...(request.images === undefined ? {} : { images: request.images }),
-        ...(request.structured === undefined ? {} : { structured: request.structured }),
-        onProgress: event => {
-          if (event.type === "text-delta") answered = true;
-          request.onProgress?.(event);
-        },
-        ...(request.onReceipt === undefined ? {} : { onReceipt: execution => reportTextReceipt(request.onReceipt, execution, protocol, prompt_includes_cache) }),
-        ...((config.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE) === "off" ? {} : { prompt_cache: config.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE }),
-      });
+      const recheck = () => checkAuthority(Boolean(request.keepPartialOnCancel && answered && signal?.aborted));
+      const infer = (input: TextInput, defer = false) => {
+        const delivery = deliverInstructions(request, input, config.context_tokens, maxOutputTokens, defer);
+        const pageSelection = delivery.instruction_pages || input.text_materials?.length
+          ? request.prepared?.deferPages(delivery.instruction_pages?.keys() ?? [], input.task_material_id, input.text_materials) : undefined;
+        return inference.completeTextResult({
+          beforeDispatch: sent ? modelDispatch(recheck, sent, select) : recheck,
+          ...(request.assertDispatchCurrent ? { assertDispatchCurrent: request.assertDispatchCurrent } : {}),
+          ...(request.readText ? { readText: request.readText } : {}),
+          protocol, endpoint: modelRequestShape(config, "").url,
+          model: config.model_id, credential_ref: credentialRef,
+          resolveCredential: (ref: string) => { live()?.throwIfAborted(); return ref === credentialRef ? credential() : null; },
+          prompt: input.prompt, ...(signal ? { signal } : {}), ...(maxOutputTokens !== undefined ? { max_output_tokens: maxOutputTokens } : {}), timeout_ms: timeoutMs,
+          ...(request.keepPartialOnCancel ? { keep_partial_on_cancel: true } : {}),
+          ...delivery, ...(pageSelection ? { pageSelection } : {}),
+          ...(config.context_tokens ? { window_tokens: config.context_tokens } : {}),
+          ...(input.text_materials?.length ? { text_materials: input.text_materials } : {}),
+          ...(request.images === undefined ? {} : { images: request.images }),
+          ...(request.structured === undefined ? {} : { structured: request.structured }),
+          onProgress: event => {
+            if (event.type === "text-delta") answered = true;
+            if (event.type === "material-read") readStarted = true;
+            request.onProgress?.(event);
+          },
+          ...(request.onReceipt === undefined ? {} : { onReceipt: execution => reportTextReceipt(request.onReceipt, execution, protocol, prompt_includes_cache) }),
+          ...((config.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE) === "off" ? {} : { prompt_cache: config.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE }),
+        });
+      };
+      const overflow = request.onContextOverflow;
+      const fits = (parts: string[]) => fitsModelInput(config.context_tokens, maxOutputTokens, parts);
+      const inline = { prompt, text_materials: request.text_materials };
+      const system = overflow && request.prepared
+        ? composePrompt("", ...request.prepared.instructionParts().map(instructionBudgetText)) : request.system;
+      const initial = overflow && !fits([system ?? "", prompt]) ? overflow()
+        : request.prepared && !fits([prompt]) ? referencedInput(prompt, request.text_materials)
+        : inline;
       let completed: PrologueTextResult;
-      if (request.onContextOverflow && !fitsModelInput(config.context_tokens, maxOutputTokens, [request.system ?? "", prompt])) {
-        completed = await infer(request.onContextOverflow());
-      } else {
-        try { completed = await infer({ prompt, text_materials: request.text_materials }); }
-        catch (error) {
-          if (!request.onContextOverflow || answered || !modelContextOverflow(error)) throw error;
-          await checkAuthority();
-          completed = await infer(request.onContextOverflow());
+      try { completed = await infer(initial); }
+      catch (error) {
+        if (answered || readStarted || !modelContextOverflow(error)) throw error;
+        // A provider may have a smaller window than it advertised. Retry once only if delivery changes.
+        await checkAuthority();
+        // The provider only reports that the assembled request is too large.
+        // On the one retry, preserve existing references and move both long data and long instructions out of line.
+        let retry = initial;
+        if (initial === inline && overflow) retry = overflow();
+        else if (initial === inline && request.prepared) {
+          const compact = referencedInput(prompt, request.text_materials);
+          const addedNotice = fillPrompt(TASK_POINTER.body, taskReader(compact.task_material_id)).length + 2
+            + (request.text_materials?.length ? 0 : READ_MATERIALS.body.length + 2);
+          if (compact.prompt.length + addedNotice < prompt.length) retry = compact;
         }
+        if (retry === initial) {
+          if (!request.prepared) throw error;
+          const current = deliverInstructions(request, initial, config.context_tokens, maxOutputTokens, false);
+          const deferred = deliverInstructions(request, initial, config.context_tokens, maxOutputTokens, true);
+          if (current.system === deferred.system) throw error;
+        }
+        completed = await infer(retry, true);
       }
       answered = true;
       const keepCancelled = Boolean(request.keepPartialOnCancel && completed.kept === "cancelled");
@@ -364,7 +424,12 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
     const message = typeof status === "number" && Number.isInteger(status) && status >= 400 && status <= 599
       ? `模型返回 ${status}，请检查模型配置后重试` : "模型请求失败，材料已保留，可重试";
     if (error instanceof PrologueInferenceError && error.code.startsWith("agent.inference.image_")) throw error;
-    if (error instanceof PrologueInferenceError) throw new PrologueInferenceError(error.code, message, error.status, error.execution);
+    if (error instanceof PrologueInferenceError && error.code === "MODEL_OUTPUT_TRUNCATED") {
+      throw new PrologueInferenceError(error.code, "模型输出达到上限，材料已保留，可重试", error.status, error.execution, error.stop_category);
+    }
+    if (error instanceof PrologueInferenceError) {
+      throw new PrologueInferenceError(error.code, error.stop_category === "model-idle" ? error.message : message, error.status, error.execution, error.stop_category);
+    }
     throw Object.assign(new Error(message), typeof status === "number" ? { status } : {});
   }
   if (!(request.keepPartialOnCancel && result.kept === "cancelled")) signal?.throwIfAborted();

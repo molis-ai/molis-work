@@ -3,7 +3,7 @@ import { automationRecommendationActions as actions } from "@molis-ai/molis-work
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
 import { invokeAutomationRecommendation } from "./automation-recommendations.js";
 import { webManagementAuthenticated } from "./web-sessions.js";
-import { readLocalWebBody, respondLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
 import type { ProjectRequestContext } from "./web-project-context.js";
 import type { AutomationOfferHooks } from "./automation-proactive.js";
 
@@ -37,7 +37,7 @@ export async function handleAutomationRecommendationsHttp(context: ProjectReques
     control.assertCurrent();
     sendLocalWebJson(response, 200, result);
   } catch (error) {
-    if (!response.destroyed) respondLocalWebRefusal({ respond: (status, body) => sendLocalWebJson(response, status, body) }, error);
+    if (!response.destroyed) sendLocalWebRefusal(response, error);
   }
   return true;
 }

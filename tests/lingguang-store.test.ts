@@ -71,7 +71,7 @@ test("a delivery retried after the person moved its spark makes no second one; a
   assert.equal(c.list().length + store.list().length, 0);
 });
 
-// A discard can say which copy of the spark it was decided on (expected_updated_at, the guard update has), so words another
+// A discard can say which copy of the spark it was decided on (expected_updated_at), so words another
 // writer put in after that copy was read are not thrown away with the spark. (Findings 4 and 16 of the batch B compliance check.)
 test("a discard that names the copy it was decided on is refused once the spark has changed, and takes nothing else in the batch", t => {
   const store = fixture(t);
@@ -97,4 +97,27 @@ test("a discard without a named copy goes as before, one already discarded is no
   assert.throws(() => store.discard([b.id], { [a.id]: a.updated_at }), { code: "lingguang.invalid" });
   assert.equal(store.get(b.id).status, "inbox");
   assert.throws(() => store.in("Q").discard([a.id, b.id], { [b.id]: b.updated_at }), { code: "lingguang.not_found" }, "another partition's library has neither");
+});
+
+test("P1-23 Lingguang persists empty title instead of localized placeholder and carries structured source across store/placement", t => {
+  const store = fixture(t), other = store.in("Q");
+  const blank = store.create({});
+  assert.equal(blank.title, "", "blank spark stores empty title, never hardcoded '未命名灵光'");
+  const cleared = store.update(blank.id, { title: "   " });
+  assert.equal(cleared.title, "");
+
+  const source = { kind: "pages_document", id: "doc-42", title: "留存规划" };
+  const withSource = store.create({ title: "留存要点", body: "原话不动", source });
+  assert.equal(withSource.body, "原话不动");
+  assert.deepEqual(withSource.source, source);
+  assert.deepEqual(store.get(withSource.id).source, source);
+
+  const carried = store.exportRecord(withSource.id);
+  const moved = other.putRecord(carried.record, "carry-with-source", withSource.id);
+  assert.deepEqual(moved.source, source, "structured source survives placement export/import");
+  assert.equal(moved.body, "原话不动");
+
+  const blankCarried = store.exportRecord(blank.id);
+  const blankMoved = other.putRecord(blankCarried.record, "carry-blank", blank.id);
+  assert.equal(blankMoved.title, "", "empty title survives placement export/import");
 });

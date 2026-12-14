@@ -35,9 +35,11 @@ export interface UiRecordRowDeclaration {
 /** R8, directory data: named shared feature stylesheets a framed plugin may opt into via `manifest.ui.style_features` (PEQ, 102-1, 113-B1). */
 export const PLUGIN_FRAME_STYLE_FEATURES = [
   "artifact-embed",
+  "charts",
   "command-and-review",
   "companion-panels",
   "composer",
+  "composition",
   "context-toolbar",
   "detail-reading",
   "document-dialogs",
@@ -45,7 +47,10 @@ export const PLUGIN_FRAME_STYLE_FEATURES = [
   "input-receipts",
   "interaction",
   "keep-edits",
+  "list-stage",
+  "notices",
   "presentation-form",
+  "resting-state",
   "settings-document",
   "source-ladder",
   "tree-document",
@@ -260,9 +265,10 @@ export const UI_VIEW_GROUPS = ["advance", "make", "personal", "code"] as const;
 export type UiViewGroup = (typeof UI_VIEW_GROUPS)[number];
 
 /**
- * Where a `navigator` view's plugin sits in the rail apart from its `group` (W5-02 PR-D, PG-074). `core` is the backbone, listed
- * under the first heading in the views' `order`; `extend` is a way to extend the workbench, offered from the Dock menu and the
- * switcher's head instead of the list of tools. The Host honours either only for a built-in plugin the project chooses.
+ * Where a `navigator` view's plugin sits in the rail apart from its `group` (W5-02 PR-D, PG-074). `core` marks a default
+ * initial pinned entry for a brand-new Home (under the first heading in the views' `order`, freely unpinnable/reorderable
+ * once the person customizes navigation pins); `extend` is a way to extend the workbench, offered from the switcher's head
+ * instead of the list of tools. Built-in and installed plugins declare and use both equally.
  */
 export const UI_VIEW_RAILS = ["core", "extend"] as const;
 
@@ -330,6 +336,9 @@ export const UI_PAGE_ROUTE_PARAM_LIMIT = 256;
 /** R8, C-10: only content rendered by the declared route owner can be returned to its frame. */
 export const PLUGIN_ROUTE_OWNER_HEADER = "x-molis-route-owner";
 
+/** Header naming the URL field of an authenticated workbench paste. It carries no caller identity. */
+export const MATERIAL_PASTED_FIELD_HEADER = "x-molis-work-pasted-field";
+
 /**
  * A page the plugin answers at a GET path of the project (T-116, PG-060), declared as data so that the Host matches it with one matcher
  * and knows no plugin by name for it. `path` is "/" or segments joined by "/", each a lowercase literal or `:name` (one non-empty,
@@ -369,7 +378,6 @@ export interface StagePagePublisher {
 export interface StagePageDrawing {
   mount: (contributionId: string, surface: string, model: unknown) => string;
   currentLocale: () => UiLanguageTag;
-  listJoin: (values: readonly string[]) => string;
   formatDocumentDate: (value: string | null | undefined) => string;
   renderList: (values: string[], empty: string) => string;
   prefixLocalLinks: (html: string, routePrefix: string) => string;
@@ -835,18 +843,6 @@ export type UiRequest = UiRequestCall & UiFailureView;
  */
 export interface InteractionNextStep { id: string; label: string; source: string; primary?: boolean; busy?: boolean; disabled?: boolean; waiting?: boolean; waitingLabel?: string }
 
-/**
- * The words for the values on the ledger, one table for every place that says them: the receipt
- * (handed to the page program with it) and Coding's report (BL-158). Each set is the contract's closed set, read as it is.
- */
-export const RECEIPT_WORDS = {
-  FACT: { received: "已送达", applied: "AI 已收到，等它回应", read: "AI 已读到", unread: "这一轮结束时 AI 没读到，留给下一轮", withdrawn: "已撤回" },
-  QUESTION: { open: "等你回答", settled: "已回答", expired: "已过期", cancelled: "已取消", unresolved: "这一轮结束时还没回答" },
-  // A step's state as the plan card says it: the model's report of done or failed is its report, not a check.
-  STEP: { "not-started": "等待前一步", ready: "可以开始", running: "进行中", waiting: "在等别的步骤", succeeded: "模型报告完成", failed: "模型报告失败", cancelled: "已取消", blocked: "受阻，等你决定", "needs-reconciliation": "重启后需要核对" },
-  // A step a person holds ends by their own mark, not by the model's report: the words Coding's plan card uses for it.
-  MARK: { succeeded: "你标记完成", failed: "你标记失败" },
-} satisfies ReceiptWords;
 export type ReceiptWords = {
   FACT: Record<AgentTurnSteer["state"], string>; QUESTION: Record<AgentInputQuestion["state"], string>;
   STEP: Record<AgentStepState, string>; MARK: Partial<Record<AgentStepState, string>>;

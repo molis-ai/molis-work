@@ -6,21 +6,21 @@ import type { IntegrationReceipt, PreparedPlan, RuntimeIntegrationPlan, RuntimeI
 import { replaceTextFile, restoreTextSnapshot, textWriteMatches } from "./runtime-installation-files.js";
 import { changeMcpClientCredential } from "../mcp-client-credentials.js";
 
-// The resident host has one process; confirmations from separate service objects share this target queue.
+// A configuration can be shared by two Homes, and one Home's receipt can move between two configuration paths.
 const confirmations = new Map<string, Promise<unknown>>();
 
-export async function serializeRuntimeConfirmation<T>(target: string, apply: () => Promise<T>): Promise<T> {
-  const previous = confirmations.get(target);
-  const pending = (previous ?? Promise.resolve()).catch(() => undefined).then(apply);
-  confirmations.set(target, pending);
+export async function serializeRuntimeConfirmation<T>(targets: readonly string[], apply: () => Promise<T>): Promise<T> {
+  const pending = Promise.allSettled(targets.map(target => confirmations.get(target))).then(apply);
+  for (const target of targets) confirmations.set(target, pending);
   try { return await pending; }
-  finally { if (confirmations.get(target) === pending) confirmations.delete(target); }
+  finally {
+    for (const target of targets) if (confirmations.get(target) === pending) confirmations.delete(target);
+  }
 }
 
 interface ApplyPorts {
   assertCurrent?: () => void;
   homeDirectory: string;
-  userHomeDirectory: string;
   receiptPath: string;
   validate(): Promise<boolean>;
   writeBackup(contents: string, mode: number | undefined): Promise<void>;
@@ -32,7 +32,7 @@ export async function applyRuntimeIntegration(prepared: PreparedPlan, ports: App
   let withdrawn = false;
   const current = () => { try { ports.assertCurrent?.(); } catch (error) { withdrawn = true; throw error; } }; current();
   const plan = prepared.publicPlan;
-  const configPath = prepared.adapter.configPath(ports.userHomeDirectory);
+  const configPath = prepared.adapter.configPath;
   const originalConfigIdentity = prepared.beforeConfigText == null ? null : await fs.lstat(configPath);
   current();
   const receiptBefore = await readTextOrNull(ports.receiptPath); current();
@@ -48,7 +48,7 @@ export async function applyRuntimeIntegration(prepared: PreparedPlan, ports: App
         await ports.writeBackup(prepared.beforeConfigText, mode === undefined ? undefined : mode & 0o777); current();
       }
       if (!await textWriteMatches(configPath, prepared.beforeConfigText, originalConfigIdentity)) {
-        throw new Error("Runtime 配置在写入前发生了变化");
+        throw installerErrors["installer.service.conflict"]("Runtime 配置在写入前发生了变化");
       }
       current();
       const mode = (await statOrNull(configPath))?.mode; current();
@@ -57,16 +57,16 @@ export async function applyRuntimeIntegration(prepared: PreparedPlan, ports: App
     } else if (prepared.nextConfigText != null) { configIdentity = await fs.lstat(configPath); current(); }
     current();
     credentialChange = changeMcpClientCredential(ports.homeDirectory, `runtime:${plan.runtime_id}`, plan.action, current);
-    if (!await ports.validate()) throw new Error("Runtime 接入验证未通过");
+    if (!await ports.validate()) throw installerErrors["installer.installation_invalid"]("Runtime 接入验证未通过");
     current();
-    if (!await textWriteMatches(configPath, prepared.nextConfigText, configIdentity)) throw new Error("Runtime 配置在验证期间发生了变化");
+    if (!await textWriteMatches(configPath, prepared.nextConfigText, configIdentity)) throw installerErrors["installer.service.conflict"]("Runtime 配置在验证期间发生了变化");
     current();
     if (plan.action === "connect") {
       if (!prepared.artifacts) throw installerErrors["installer.installation_invalid"]("Molis Work 安装不可用");
       const inspection = prepared.adapter.inspectConfig(prepared.nextConfigText,
         prepared.adapter.desiredConnection(prepared.artifacts, ports.homeDirectory));
-      if (!inspection.entryFingerprint) throw new Error("无法生成 Molis Work 配置所有权指纹");
-      if (!await textWriteMatches(ports.receiptPath, receiptBefore, originalReceiptIdentity)) throw new Error("Runtime 收据在写入前发生了变化");
+      if (!inspection.entryFingerprint) throw installerErrors["installer.config_invalid"]("无法生成 Molis Work 配置所有权指纹");
+      if (!await textWriteMatches(ports.receiptPath, receiptBefore, originalReceiptIdentity)) throw installerErrors["installer.service.conflict"]("Runtime 收据在写入前发生了变化");
       current();
       const writtenReceipt = await ports.writeReceipt({ schema_version: 1, owner: INTEGRATION_OWNER, runtime_id: plan.runtime_id,
         config_path: configPath, config_entry_fingerprint: inspection.entryFingerprint, connected_at: new Date().toISOString() }, originalReceiptIdentity?.mode);
@@ -74,7 +74,7 @@ export async function applyRuntimeIntegration(prepared: PreparedPlan, ports: App
       return integrationResult("connected", plan.runtime_id, plan.plan_id, plan.backup_path, ports.receiptPath,
         `${plan.display_name} 已接入 Molis Work。${plan.restart_instructions.join(" ")}`);
     }
-    if (!await textWriteMatches(ports.receiptPath, receiptBefore, originalReceiptIdentity)) throw new Error("Runtime 收据在删除前发生了变化");
+    if (!await textWriteMatches(ports.receiptPath, receiptBefore, originalReceiptIdentity)) throw installerErrors["installer.service.conflict"]("Runtime 收据在删除前发生了变化");
     current();
     await fs.rm(ports.receiptPath, { force: true });
     receiptMutated = true; current();

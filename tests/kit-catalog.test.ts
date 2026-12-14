@@ -1,3 +1,4 @@
+import { bodiesOf, declarationsOf, instructionPrompt } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -9,6 +10,7 @@ import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { molisWorkHostProjectReference, pluginAgentRegistration, pluginControlActions, pluginInstallActions, PluginPackageStore, readHomePluginInstallations, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { AGENT_TOOLS } from "@molis-ai/molis-work-service-agent-host";
 import { charactersActions } from "@molis-ai/molis-work-module-characters";
+import { workbenchDisplayReader, workbenchPlatformText } from "../apps/local-host/dist/ui-text-provider.js";
 import { gatherKit } from "@molis-ai/molis-work-service-kit";
 import { CONTENT_PLUGIN_ID, MEETING_NOTES, contentBundle } from "./fixtures/content-package.js";
 import { kitHost } from "./fixtures/kit-host.js";
@@ -71,7 +73,7 @@ test("XD-01 CPK-01 CPK-02 CPK-13: plugin packs, Molis Work's own and your charac
   assert.ok(kit.entries.some(row => row.kind === "role" && row.ref.kind === "personal" && row.ref.character_id === character.character_id));
   for (const row of kit.entries) {
     if (row.source.kind === "character" || row.kind === "role") assert.equal(row.version, undefined, "a role or Character always refers to its current content");
-    else if (row.kind === "skill") assert.equal(row.version?.label ?? "", "", "a Skill is versionless and always refers to its latest content");
+    else if (row.kind === "skill" || row.kind === "prompt") assert.equal(row.version?.label ?? "", "", "a Skill or a prompt is versionless and always refers to its latest content");
     else assert.ok(row.version?.label, "each versioned entry names its version");
   }
 });
@@ -111,15 +113,62 @@ test("CPK-03 CPK-14: a pack has no switch; its state is read from its plugin and
   assert.equal(gone.entries.some((row: KitEntry) => row.pack === header.pack_id), false);
 });
 
+test("kit tools have localized labels and descriptions without changing the reference, effects or permissions", { timeout: 120_000 }, async t => {
+  const h = await kitHost(t);
+  const tools = async (locale: "zh" | "en" | "ja") => {
+    const catalog = await h.kit({ ...h.person, locale });
+    return new Map(catalog.entries.flatMap(entry => entry.kind === "tool" ? [[entry.ref.tool, entry] as const] : []));
+  };
+  const zh = await tools("zh"), en = await tools("en"), ja = await tools("ja");
+  for (const tool of AGENT_TOOLS) {
+    const rows = [zh, en, ja].map(entries => entries.get(tool.name)!);
+    for (const row of rows) {
+      assert.equal(row.key, rows[0]!.key, tool.name);
+      assert.equal(row.tool.writes, tool.writes);
+      assert.equal(row.tool.origin, tool.origin);
+      assert.deepEqual(row.declares, rows[0]!.declares);
+      assert.ok(row.name.trim() && row.name !== tool.name && row.description.trim(), tool.name);
+    }
+    assert.equal(new Set(rows.map(row => row.name)).size, 3, tool.name);
+    assert.equal(new Set(rows.map(row => row.description)).size, 3, tool.name);
+  }
+});
+
+test("ROLE-15: personal and project role links use the reader's language without translating the person's title", { timeout: 120_000 }, async t => {
+  const h = await kitHost(t);
+  const title = "校对 · Proofreader 🌱";
+  const { character } = await h.invoke<{ character: { character_id: string } }>(charactersActions.create, { title, instructions: "核对事实", host_tools: null });
+  await h.invoke(charactersActions.memberAdd, { character_id: character.character_id });
+  const labels = new Set<string>();
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const { entries } = await h.kit({ ...h.person, locale });
+    const roles = entries.filter(row => row.source.kind === "character" && row.name === title);
+    assert.deepEqual(roles.map(row => row.scope).sort(), ["home", "project"]);
+    const label = workbenchDisplayReader(locale).text({ owner: workbenchPlatformText.owner, key: "workbench.settings-sections.characters" });
+    labels.add(label);
+    for (const role of roles) {
+      assert.equal(role.description, "");
+      assert.deepEqual(role.manage, { href: "/settings/characters", label });
+    }
+  }
+  assert.equal(labels.size, 3, "each language has its own name for the Characters settings page");
+});
+
 // Three languages: where a prompt is used, each platform source's own name, and system reporter titles come in the reader's language.
 test("an English reader sees where each prompt is used and each platform source's name in English", { timeout: 120_000 }, async t => {
   const h = await kitHost(t);
+  await h.invoke(charactersActions.create, { title: "核对者", instructions: "核对事实", host_tools: null });
   const kit = await h.kit({ ...h.person, locale: "en" });
   const prompts = kit.entries.filter(row => row.kind === "prompt");
+  // A person's own role and a plugin's are managed at one place, named once in the reader's language.
+  const roleLinks = kit.entries.filter(row => row.kind === "role" && row.manage?.href === "/settings/characters");
+  assert.ok(roleLinks.some(row => row.pack === "system:characters") && roleLinks.some(row => row.pack !== "system:characters"), "both kinds of role link to Characters");
+  assert.equal(new Set(roleLinks.map(row => row.manage!.label)).size, 1, "one name for the place");
+  assert.doesNotMatch(roleLinks[0]!.manage!.label, /\p{Script=Han}/u);
   assert.ok(prompts.some(row => row.where.includes("Coding commit message")), "a plugin's place, in its own words");
   assert.ok(prompts.some(row => row.source.kind === "system" && row.source.title === "Project onboarding" && row.where.includes("Project onboarding")),
     "a platform source's name and place");
-  assert.ok(prompts.some(row => row.ref.owner_id === "system.shelf" && row.ref.prompt_id === "shelf.summarize.short" && row.where.includes("Shelf · Summarize")),
+  assert.ok(prompts.some(row => row.ref.owner_id === "system.shelf" && row.ref.prompt_id === "shelf.summarize" && row.where.includes("Shelf · Summarize")),
     "Shelf recipe prompt place translates key and recipe arg in English");
   assert.ok(prompts.some(row => row.ref.owner_id === "system.shelf" && row.ref.prompt_id === "shelf.shortcut" && row.where.includes("Shelf · Quick actions")),
     "Shelf shortcut prompt place translates in English");
@@ -129,7 +178,7 @@ test("an English reader sees where each prompt is used and each platform source'
 
   const jaKit = await h.kit({ ...h.person, locale: "ja" });
   const jaPrompts = jaKit.entries.filter(row => row.kind === "prompt");
-  assert.ok(jaPrompts.some(row => row.ref.owner_id === "system.shelf" && row.ref.prompt_id === "shelf.summarize.short" && row.where.includes("Shelf · ファイルを要約")),
+  assert.ok(jaPrompts.some(row => row.ref.owner_id === "system.shelf" && row.ref.prompt_id === "shelf.summarize" && row.where.includes("Shelf · ファイルを要約")),
     "Shelf recipe prompt place translates key and recipe arg in Japanese");
   assert.ok(jaPrompts.some(row => row.ref.owner_id === "system.shelf" && row.ref.prompt_id === "shelf.shortcut" && row.where.includes("Shelf · クイックアクション")),
     "Shelf shortcut prompt place translates in Japanese");
@@ -172,8 +221,8 @@ test("CPK-03: the global kit shows the personal partition's enabled packs and na
   const homeActions = h.f.host.homeActionClient();
   const { skills } = await homeActions.invoke(home, skillCatalogActions.list, {}) as { skills: SkillCatalogEntry[] };
   const todoSkills = skills.filter(skill => skill.pack.plugin_id === TODO);
-  assert.deepEqual(todoSkills.map(skill => skill.ref.skill_id).sort(), ["todo-advance", "todo-organize"]);
-  assert.ok(todoSkills.every(skill => skill.availability.available), "the personal catalog lists both enabled methods");
+  assert.deepEqual(todoSkills.map(skill => skill.ref.skill_id).sort(), ["todo-advance", "todo-find-work", "todo-organize"]);
+  assert.ok(todoSkills.every(skill => skill.availability.available), "the personal catalog lists every enabled method");
   assert.deepEqual(new Set(entriesOf(withTodo, todoPack.skills).map(row => row.kind === "skill" && row.skill)), new Set(todoSkills));
   const refs = todoSkills.map(skill => skill.ref);
   const { results } = await homeActions.invoke(home, skillCatalogActions.readBodies, { refs }) as { results: SkillBodyReadResult[] };
@@ -235,10 +284,10 @@ test("CPK-04: prompts count their recent uses with the rows kept per key; tools 
 });
 
 test("CPK-13: an instruction naming a role its owner does not declare refuses the owner's registration", () => {
-  const instruction = { owner_id: "27490d71-e2f2-4c02-9c6f-4f725cd65e98", prompt_id: "brief", version: 1, title: "简报", purpose: "写简报", used_by: [{ literal: "简报编辑器" }], body: "写一份简报。", role_id: "ghost" };
-  assert.throws(() => pluginAgentRegistration({ manifest: { plugin_uuid: "27490d71-e2f2-4c02-9c6f-4f725cd65e98" }, instructions: [instruction] } as never,
+  const instruction = instructionPrompt("brief", "写一份简报。", { role_id: "ghost" });
+  assert.throws(() => pluginAgentRegistration({ manifest: { prompts: declarationsOf([instruction]), plugin_uuid: "27490d71-e2f2-4c02-9c6f-4f725cd65e98" }, prompt_bodies: bodiesOf([instruction]) } as never,
     { kind: "plugin", plugin_id: "27490d71-e2f2-4c02-9c6f-4f725cd65e98", title: "Brief" } as never),
-  (error: { code?: string; details?: Record<string, unknown> }) => error.code === "agent_definitions.instruction_role_unknown" && error.details?.role_id === "ghost");
+  (error: { code?: string; details?: Record<string, unknown> }) => error.code === "prompts.instruction_role_unknown" && error.details?.role_id === "ghost");
 });
 
 test("CPK-14: a Skill whose requirement is not met puts its pack in attention pointing at it; a tool two packs' roles name is one entry in both", { timeout: 120_000 }, async t => {

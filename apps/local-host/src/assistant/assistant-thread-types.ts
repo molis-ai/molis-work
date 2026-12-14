@@ -1,6 +1,6 @@
-import type { AssistantReplyTarget, AssistantThreadContext, AssistantThreadDraft } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantThreadContext } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { roundTextMaterial } from "./assistant-material-parts.js";
+import { planTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 export interface AssistantThreadRound {
   request_id: string;
@@ -13,11 +13,6 @@ export interface AssistantThreadRound {
   reader: ActionReference;
   writer: ActionReference;
 }
-export interface StartThreadReply {
-  target: Omit<AssistantReplyTarget, "title">;
-  message_id: string;
-  draft?: AssistantThreadDraft;
-}
 export interface ThreadReplyStatus {
   work_id: string;
   revision: number;
@@ -28,7 +23,7 @@ export interface ThreadReplyStatus {
 
 /** Discussion rounds consume only the owner-frozen snapshot; ordinary work memories and method catalogs stay out. */
 export function threadReplyMaterials(round: AssistantThreadRound) {
-  const title = round.context.title + " · 原评论上下文";
-  return { materials: [roundTextMaterial("thread-" + round.attempt_id, title, round.context.text)],
+  const title = round.context.title + " · Thread context";
+  return { materials: [planTextMaterial({ material_id: "thread-" + round.attempt_id, title, text: round.context.text })],
     told: { undos: [] as string[], unsettled: [] as string[] } };
 }

@@ -25,11 +25,11 @@ export const noteInput = object({ goal_id: identifier, body: identifier, idempot
 export type GoalNoteActionInput = InferActionInput<typeof noteInput>;
 /** `event_id` is the `gevt-` record read: a note, a requirement (agreement or configuration) or the person's decision. */
 export const acknowledgeInput = object({ goal_id: identifier, event_id: identifier, treatment: enumeration(goalEventAcknowledgementTreatments),
-  note: { ...identifier, maxLength: 300 }, read_cursor: { type: "number" }, idempotency_key: identifier });
+  note: { ...identifier, maxLength: 300 }, read_cursor: count, idempotency_key: identifier });
 
 export const receiptInput = object({ goal_id: goalIdField, idempotency_key: identifier });
 export const progressInput = object({ ...receiptInput.properties, based_on_cursor: count, summary: identifier, next_step: text, next_actor: text,
-  source: artifactSource, expected_goal_cursor: count }, [...receiptInput.required, "based_on_cursor", "summary"]);
+  source: artifactSource }, [...receiptInput.required, "based_on_cursor", "summary"]);
 
 const version = { type: "integer", minimum: 1 } as const;
 const eventWrite = object({ goal_id: identifier, idempotency_key: identifier });
@@ -62,7 +62,7 @@ export const resumeInput = object({ ...base, reason: text }, required);
 
 const limit = { type: "integer", minimum: 1, maximum: 100 } as const;
 export const eventsInput = object({ goal_id: identifier, after_cursor: count, limit }, ["goal_id"]);
-export const latestEventsInput = object({ goal_id: identifier, before_cursor: count, limit }, ["goal_id"]);
+export const latestEventsInput = object({ goal_id: identifier, before_cursor: version, limit }, ["goal_id"]);
 export const historyInput = object({ goal_id: identifier, before_cursor: text, limit }, ["goal_id"]);
 export type GoalDocumentHistoryQuery = Omit<InferActionInput<typeof historyInput>, "goal_id">;
 

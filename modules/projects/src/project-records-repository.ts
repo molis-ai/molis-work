@@ -29,6 +29,14 @@ export class ProjectRecordsRepository {
     ).all(PERSONAL_SPACE_PROJECT_ID) as Row[]).map(row => ({ ...mapProject(row, this.projectsDirectory), ...(this.spaceId ? { spaceId: this.spaceId } : {}) }));
   }
 
+  existingPartitionIds(ids: readonly string[]): ReadonlySet<string> {
+    const rows = this.db.prepare(`SELECT project_id FROM projects
+      WHERE project_id IN (SELECT value FROM json_each(?))
+        AND NOT EXISTS (SELECT 1 FROM project_recycle r WHERE r.project_id=projects.project_id AND r.recycled=1)`)
+      .all(JSON.stringify(ids)) as Row[];
+    return new Set(rows.map(row => String(row.project_id)));
+  }
+
   getProject(projectId: string): ProjectRecord | null {
     const row = this.db.prepare("SELECT * FROM projects WHERE project_id = ? AND project_id NOT IN (SELECT project_id FROM project_recycle WHERE recycled=1)").get(projectId) as Row | undefined;
     return row ? ({ ...mapProject(row, this.projectsDirectory), ...(this.spaceId ? { spaceId: this.spaceId } : {}) }) : null;

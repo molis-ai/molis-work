@@ -1,3 +1,4 @@
+import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { FormQuestionType } from "../contract.js";
 import type { Reflow } from "@molis-ai/molis-work-plugin-sdk/page-globals";
@@ -18,7 +19,7 @@ type FormFile = { filename: string; content: string; count: number };
 
 /** Neighbours ease to their new places when a question or an option moves or goes (the page's `molisReflow`, VUX-16/21). */
 const reflow: Reflow = (list, change) => (window.molisReflow ? window.molisReflow(list, change) : change());
-type Versioned = FormAnswer & { artifact: { artifact_id: string; version: number } };
+type Versioned = FormAnswer & { artifact: ArtifactReference; ordinal: number };
 
 /**
  * The page's buttons. Each command says which clicked element it answers (`find`, given the click target and the button);
@@ -34,9 +35,17 @@ const on = (selector: string, needsForm = true): Command["find"] => (page, targe
 const path = (id: string, tail = "") => "/" + encodeURIComponent(id) + tail;
 const open = (page: FormPage) => page.sel!;
 
-/** Save first; if a half-filled preview would be lost, ask. False when the person stays. */
+/** Save first; if a failed save or half-filled preview would be lost, ask rather than trapping the person. False when the person stays. */
 const leaveEditing = async (page: FormPage) => {
-  await save(page);
+  if (!page.sel) return true;
+  let saveFailed = Boolean(page.saveError);
+  if (!saveFailed) {
+    try { await save(page); }
+    catch { saveFailed = true; }
+  }
+  if (saveFailed) {
+    return ask(page, uiText.text("form.dialog.discard-confirm"), uiText.text("form.dialog.continue"));
+  }
   return !page.dirty || await ask(page, uiText.text("form.dialog.leave-confirm"), uiText.text("form.dialog.continue"));
 };
 const closeMenu = (target: Element) => target.closest("details")?.removeAttribute("open");
@@ -57,13 +66,12 @@ const reload: Command = {
 const create: Command = {
   find: on("[data-form-new]", false),
   async run(page) {
-    await save(page);
-    if (page.dirty && !await ask(page, uiText.text("form.dialog.leave-confirm"), uiText.text("form.dialog.continue"))) return;
+    if (!await leaveEditing(page)) return;
     const payload = await page.request<FormAnswer>("POST", "", {});
     await loadList(page);
     setTab(page, "editor");
     fillEditor(page, payload.form);
-    placed({ verb: "created", title: payload.form.title, object: { kind: "form", id: payload.form.id } });
+    placed({ verb: "created", title: payload.form.title || uiText.text("form.untitled"), object: { kind: "form", id: payload.form.id } });
   },
 };
 
@@ -77,17 +85,15 @@ const version: Command = {
     try {
       payload = await page.request<Versioned>("POST", path(id, "/promote"), {});
     } catch (error) {
-      // Refresh the record in case the response was lost after the atomic commit.
-      const fresh = await page.request<FormAnswer>("GET", path(id)).catch(() => null);
-      if (fresh && page.sel?.id === id) remember(page, fresh.form, false);
+      // A lost reply can follow a successful commit. Refresh the directory without replacing any editor input.
       await loadList(page).catch(() => {});
       throw error;
     }
+    if (page.host.scope.signal.aborted) return;
     if (page.noteScope === "publication") showNote(page, "", false);
-    placed({ verb: "versioned", title: payload.form.title, object: { kind: "form", id: payload.form.id }, artifact: payload.artifact,
-      note: uiText.text("form.fixed.done-note", { version: payload.artifact.version }) });
+    placed({ verb: "versioned", title: payload.form.title || uiText.text("form.untitled"), object: { kind: "form", id: payload.form.id }, artifact: payload.artifact,
+      note: uiText.text("form.fixed.done-note", { version: payload.ordinal }) });
     await loadList(page);
-    if (payload.form && page.sel && page.sel.id === payload.form.id) remember(page, payload.form, false);
   },
 };
 
@@ -247,7 +253,7 @@ const exportFile = async (page: FormPage, target: Element, tail: string, type: s
   const sel = open(page);
   const file = await page.request<FormFile>("GET", path(sel.id, tail));
   await page.host.download(new Blob([file.content], { type }), file.filename);
-  placed({ verb: "exported", title: sel.title, file: { name: file.filename, format: format(file) } });
+  placed({ verb: "exported", title: sel.title || uiText.text("form.untitled"), file: { name: file.filename, format: format(file) } });
 };
 
 const exportFill: Command = {
@@ -272,10 +278,11 @@ const toDataset: Command = {
   async run(page) {
     await save(page);
     const sel = open(page);
-    const table = await page.request<FormFile>("GET", path(sel.id, "/results.csv"));
+    const table = await page.request<FormFile>("GET", path(sel.id, "/results.csv?dataset=true"));
     if (!table.count) { showNote(page, uiText.text("form.note.no-responses-dataset"), true); return; }
+    const displayTitle = sel.title || uiText.text("form.untitled");
     window.dispatchEvent(new CustomEvent("molis:placement-convert", { detail: { source: { kind: "form", id: sel.id }, station: "dataset",
-      title: sel.title + " · " + uiText.text("form.result.response-word"), payload: { title: sel.title + " · " + uiText.text("form.result.response-word"), body: table.content.replace(/^﻿/, ""), url: "molis-source://form/" + encodeURIComponent(sel.id) },
+      title: displayTitle + " · " + uiText.text("form.result.response-word"), payload: { title: displayTitle + " · " + uiText.text("form.result.response-word"), body: table.content, url: "molis-source://form/" + encodeURIComponent(sel.id) },
       note: uiText.text("form.note.dataset-made", { count: table.count }) } }));
   },
 };
@@ -283,12 +290,17 @@ const toDataset: Command = {
 const remove: Command = {
   find: on("[data-form-delete]"),
   async run(page) {
+    const seq = page.editorSeq, id = page.sel?.id;
+    if (!id) return;
+    const same = () => seq === page.editorSeq && page.sel?.id === id;
     if (!await ask(page, uiText.text("form.dialog.delete-confirm"), uiText.text("form.action.delete"), async () => {
-      await save(page);
-      const sel = open(page);
-      await page.request("POST", path(sel.id, "/delete"), {});
+      if (!same()) return;
+      clearTimeout(page.saveTimer);
+      if (page.savePromise) await page.savePromise.catch(() => {});
+      if (!same()) return;
+      await page.request("POST", path(open(page).id, "/delete"), {});
     })) return;
-    closeEditor(page);
+    if (same()) closeEditor(page);
     await loadList(page);
   },
 };

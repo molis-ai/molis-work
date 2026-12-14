@@ -2,7 +2,7 @@ import type { SkillAuthoredFields, SkillCaseFields } from "@molis-ai/molis-work-
 import { check, setState } from "./authoring.js";
 import { failureOf, fieldOf, fieldsOf, messageOf, putCase, removeCase, revise, runTrial, saveSkill, sentFields, type Fields, type Workshop } from "./editor.js";
 import type { FieldName, WritingContext } from "./writing-context.js";
-import { improve } from "./workshop.js";
+import { readText } from "./common.js";
 
 // What the person does in the open form: ask the assistant to change it, keep known answers and try them, look at a comparison, and
 // save it, which takes effect at once. Leaving the form leaves what was typed.
@@ -53,7 +53,7 @@ export function editorTurns(c: WritingContext) {
     const form = w.caseForm;
     if (!form) return;
     w.caseErrors = {};
-    for (const key of ["title", "task", "expected"] as const) if (!form[key]?.trim()) w.caseErrors[key] = improve("case-error-empty");
+    for (const key of ["title", "task", "expected"] as const) if (!form[key]?.trim()) w.caseErrors[key] = readText("workbench.skill-improve.case-error-empty");
     if (Object.keys(w.caseErrors).length) return draw("sk-case");
     const fields = caseFieldsOf(form);
     try {
@@ -80,7 +80,7 @@ export function editorTurns(c: WritingContext) {
     const source = w.source;
     if (!source || w.kind !== "copy" || !w.turnOffSource) return { off: false };
     const entry = c.skills().find(item => item.skill.ref.install_id === source.install_id && item.skill.ref.skill_id === source.skill_id);
-    if (!entry) return { off: false, failure: improve("original-missing") };
+    if (!entry) return { off: false, failure: readText("workbench.skill-improve.original-missing") };
     return setState(project, entry.skill, "off", w.scope).then(() => ({ off: true }), cause => ({ off: false, failure: messageOf(cause) }));
   }
   /** The known answers written before the Skill was saved, kept with it now; the first that cannot be kept is said. */
@@ -95,7 +95,7 @@ export function editorTurns(c: WritingContext) {
   }
   async function save(w: Workshop): Promise<void> {
     if (w.saving || w.asking) return;
-    w.errors = check(w.fields, c.limits);
+    w.errors = check(w.fields);
     if (Object.keys(w.errors).length) { w.tab = "edit"; return draw("au-error"); }
     w.saving = true; w.saveFailure = undefined; draw();
     try {
@@ -104,7 +104,7 @@ export function editorTurns(c: WritingContext) {
       w.skill_id = result.skill_id;
       const casesFailed = await keepCases(w, result.skill_id);
       if (casesFailed) {
-        w.saveFailure = improve("saved-cases-failed", { n: w.fields.name.trim(), m: casesFailed });
+        w.saveFailure = readText("workbench.skill-improve.saved-cases-failed", { n: w.fields.name.trim(), m: casesFailed });
         w.saving = false;
         if (view.workshop === w) draw("au-failure");
         return;
@@ -115,9 +115,9 @@ export function editorTurns(c: WritingContext) {
       if (current) view.workshop = undefined;
       if (current) c.showOwn(w.scope, result.skill_id);
       if (current) draw("detail");
-      if (w.kind === "own") say(improve("saved-own", { n: name }));
-      else if (turned.failure) say(improve("saved-copy-original-still-on", { n: name, m: turned.failure }), "danger");
-      else say(improve(turned.off ? "saved-copy" : "saved-new", { n: name }), "success");
+      if (w.kind === "own") say(readText("workbench.skill-improve.saved-own", { n: name }));
+      else if (turned.failure) say(readText("workbench.skill-improve.saved-copy-original-still-on", { n: name, m: turned.failure }), "danger");
+      else say(readText(turned.off ? "workbench.skill-improve.saved-copy" : "workbench.skill-improve.saved-new", { n: name }), "success");
       return;
     } catch (cause) {
       const field = fieldOf(cause) as FieldName;

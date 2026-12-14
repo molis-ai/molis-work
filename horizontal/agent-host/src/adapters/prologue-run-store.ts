@@ -1,3 +1,4 @@
+import { submittedOpening } from "./prologue-session-opening.js";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { restoredSessionRecords } from "./prologue-restored-session.js";
 import type { PrologueMemoryUsage } from "./prologue-memory-usage.js";
@@ -63,6 +64,7 @@ export class PrologueRunStore {
   readonly #requests = new Map<string, RoundObserver["request"]>();
   /** Sessions starting a round, closing an interrupted one or preparing a rewind: one at a time each. */
   readonly #startingSessions = new Set<string>();
+  readonly #changingInputs = new Map<string, { operation: "withdraw" | "resume"; count: number }>();
   readonly #restoring = new Map<string, Promise<SessionRecord>>();
   /** When each held session was last read or written (ms), for letting a rested one go. */
   readonly #touched = new Map<string, number>();
@@ -103,10 +105,22 @@ export class PrologueRunStore {
   }
 
   /** The caller has just checked its original busy conditions; hold until all of its work has settled. */
-  async withSessionHeld<T>(sessionId: string, work: () => Promise<T>): Promise<T> {
+  async withSessionHeld<T>(sessionId: string, work: () => Promise<T>, requiredInput?: string): Promise<T> {
     this.#startingSessions.add(sessionId);
-    try { return await work(); }
+    try { return await (requiredInput ? this.withQueuedInput(sessionId, requiredInput, "resume", work) : work()); }
     finally { this.#startingSessions.delete(sessionId); }
+  }
+
+  /** The SDK drops a carry withdrawn during launch. A required answer must survive from validation to acceptance.
+   * Only a conflicting operation on that exact receipt waits for a retry. Duplicate withdrawals stay idempotent. */
+  async withQueuedInput<T>(sessionId: string, inputId: string, operation: "withdraw" | "resume", work: () => Promise<T>): Promise<T> {
+    const key = JSON.stringify([sessionId, inputId]);
+    const pending = this.#changingInputs.get(key) ?? { operation, count: 0 };
+    if (pending.operation !== operation) throw agentErrors.session_busy("正在处理这条回答，请核对后重试");
+    pending.count++;
+    this.#changingInputs.set(key, pending);
+    try { return await work(); }
+    finally { if (!--pending.count) this.#changingInputs.delete(key); }
   }
 
   invalidateSession(sessionId: string): void {
@@ -212,7 +226,7 @@ export class PrologueRunStore {
    * Follow a live round: each event the runtime sends is projected into its view and published, an effect it stops on goes
    * in front of the person, and a control change is published too.
    */
-  follow(record: RunRecord, start: RunObservationStart, run: PrologueRunPort, ports: PrologueAdapterPorts): void {
+  follow(record: RunRecord, start: RunObservationStart, run: PrologueRunPort, ports: PrologueAdapterPorts, opening = start.task): void {
     const ref = record.view.ref, frozen = record.view.frozen;
     let observe: RoundObserver | undefined;
     try {
@@ -220,16 +234,12 @@ export class PrologueRunStore {
       observe = recorder && observeRun(recorder, ref, frozen, start, record.model);
       if (observe) this.#requests.set(ref.run_id, observe.request);
     } catch { /* No recorder for this round: it runs unrecorded, never held back by the records. */ }
-    let initialPromptPending = true;
+    const isSubmitted = submittedOpening(opening);
     const sanitize = ports.sanitizeReply ? (text: string) => ports.sanitizeReply!(ref.run_id, ref.session_id, text) : undefined;
     record.sanitizeReply = sanitize;
     let sanitizedTurns = record.state.turns.length;
     const unsubscribeEvents = run.subscribe((event) => {
-      // The Host already displays the submitted task before SDK replay starts.
-      if (event.type === "prompt" && event.role === "user" && event.source === undefined && event.steerId === undefined && event.carried === undefined && event.injection === undefined && initialPromptPending) {
-        initialPromptPending = false;
-        if (event.text === start.task) return;
-      }
+      if (isSubmitted(event)) return;
       const at = this.now().toISOString();
       if (!applyRunEvent(record.state, event, at, waiting => this.#runtime.unexecutedApprovalCall?.(ref, waiting))) return;
       if (sanitize && record.state.turns.length > sanitizedTurns) {
@@ -385,13 +395,19 @@ export class PrologueRunStore {
     } catch (error) {
       const record = this.#runs.get(run.run_id);
       if (record) {
+        const rawDetail = `effect_id=${event.effectRef.id}: ${error instanceof Error ? error.message : String(error)}`;
+        // R8 L5-16: keep only the same diagnostic excerpt as tool activity in prologue-stream.
+        const detail = rawDetail.slice(0, 16_384);
         record.state.activity.push({
           call_id: `approval-mirror-${event.pendingRef.id}`,
           sequence: record.state.next_sequence++,
           name: "approval",
-          target: event.effectRef.id,
+          target: "",
           state: "failed",
-          summary: `没能把这笔待批送进审查面：${error instanceof Error ? error.message : String(error)}`,
+          error_code: "agent.approval_mirror_failed",
+          summary: "approval · agent.approval_mirror_failed",
+          output: detail,
+          ...(rawDetail.length > detail.length ? { output_truncated: true } : {}),
           at: this.now().toISOString(),
         });
         this.publish(run.run_id);

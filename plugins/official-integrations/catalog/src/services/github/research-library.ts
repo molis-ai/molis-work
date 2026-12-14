@@ -1,4 +1,7 @@
 import { createHash } from "node:crypto";
+import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+
+const errors = defineErrorCodes("research", { unpublished: "unavailable", hash_mismatch: "invalid" });
 
 export interface ResearchLibraryEntry {
   id: string;
@@ -21,7 +24,7 @@ export async function readResearchLibrary(input: {
   const registry = object(JSON.parse(await input.readText("sources.json")));
   if (!Array.isArray(registry.sources)) throw new Error("研究库缺少来源列表");
   const source = objects(registry.sources).find((row) => row.id === input.source_id);
-  if (!source || source.publication_state !== "ENABLED") throw new Error("该研究来源未开放发布");
+  if (!source || source.publication_state !== "ENABLED") throw errors.unpublished("Research source is not published", undefined, { key: "common.error.unavailable" });
   const catalog = object(JSON.parse(await input.readText("catalog.json")));
   if (!Array.isArray(catalog.packages)) throw new Error("研究库缺少发布索引");
   const entries: ResearchLibraryEntry[] = [];
@@ -72,7 +75,7 @@ export async function readResearchLibrary(input: {
         `## 研究版本\n来源：${string(source.name)}\n研究包：${packageId}\n修订自：${string(pkg.revision_of) || "无"}\n[打开研究包报告](${url})`,
       ].join("\n\n");
       entries.push({
-        id: `${packageId}:${id}`, title: claim.slice(0, 120), summary: claim, body, url,
+        id: `${packageId}:${id}`, title: claim, summary: claim, body, url,
         published_at: string(pkg.published_at), tags: ["research-library", input.source_id, usage],
         provenance: { repository: input.repository, source_id: input.source_id, package_id: packageId,
           finding_id: id, revision: input.revision, revision_of: pkg.revision_of ?? null,
@@ -86,7 +89,7 @@ export async function readResearchLibrary(input: {
 
 function verify(text: string, expected: unknown, label: string): void {
   if (typeof expected !== "string" || createHash("sha256").update(text).digest("hex") !== expected) {
-    throw new Error(`研究包 ${label} 哈希与发布索引不一致`);
+    throw errors.hash_mismatch(`Invalid published hash for ${label}`, undefined, { key: "common.error.invalid" });
   }
 }
 function object(value: unknown): Record<string, unknown> {

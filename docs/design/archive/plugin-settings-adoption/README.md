@@ -1,6 +1,6 @@
 # 第 38 批 · 采用插件配置
 
-2026-11-18 一骏在可操作的两版中选 B。打开 [逐项查看](index.html?option=B)，也可对照 [按范围分组](index.html?option=A)。从本目录直接打开 index.html，或在仓库根运行 `python3 -m http.server --bind 127.0.0.1 --directory docs/design` 后访问 `/plugin-settings-adoption/`。
+2026-11-18 一骏在可操作的两版中选 B。打开 [逐项查看](index.html?option=B)，也可对照 [按范围分组](index.html?option=A)。从本目录直接打开 index.html，或在仓库根运行 `python3 -m http.server --bind 127.0.0.1 --directory docs/design` 后访问 `/archive/plugin-settings-adoption/`。
 
 B 先看一项将从什么值改到什么值、影响哪个范围，能向前或向后翻，也能展开全部设置并改选。写入后先展开失败、待核对或撤权的项，其余结果仍可展开。A 同屏按影响范围分组。两版沿用 04 的引导和失败只处理对应项的决定。采用范围与结果使用组件板的按钮、复选框、状态、切换组与展开容器，无新增组件板部件。
 

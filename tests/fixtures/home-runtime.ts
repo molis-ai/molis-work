@@ -1,3 +1,4 @@
+import { instructionPrompt, declarationsOf, bodiesOf, promptCall } from "./agent-prompts.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -12,7 +13,7 @@ import { MolisWorkLocalHost, pluginPagesFor, molisWorkHostProjectReference, reco
 import { capability, permissionScopeKey, type PermissionScope } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
-import { defineInstructionPrompt, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
@@ -137,8 +138,7 @@ export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" |
   const permissions = ["storage:private", read, write, configure, "model:invoke"];
   const contexts: PluginStartContext[] = [], stopped: unknown[] = [];
   const routed: Array<string | null> = [];
-  const instruction = defineInstructionPrompt({ owner_id: id, prompt_id: "summarize", version: 1, title: "Home 摘要", purpose: "概括本次材料",
-    used_by: [{ literal: "Home 探针" }], body: "用一句话概括材料。" });
+  const instruction = instructionPrompt("summarize", "用一句话概括材料。");
   const action = <Input, Output>(suffix: string, declared: "home" | "project", required: string[], operation: "query" | "command", input: ActionSchema): ActionDefinition<Input, Output> =>
     ({ capability_id: `${name}.${suffix}`, operation, action: { title: suffix, description: "Home 实例的真实动作", scope: scope === "project" ? "project" : declared, permissions: required,
       kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", audiences: ["user", "mcp"], subject_kinds: [], input_schema: input } });
@@ -151,16 +151,16 @@ export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" |
   const scenes = (["home", "project"] as const).map(declared => ({ scene_id: `${name}.${declared}-review`, version: 1, title: `${declared} 审核位置`, description: "Home 提供方的消费场景",
     trigger: "读取材料", scope: scope === "project" ? "project" as const : declared, permissions: [read], configuration_permissions: [configure], subject_kinds: [], input_schema: empty, result_schema: empty }));
   const seen: Array<Pick<ActionExecutionContext, "project_id" | "page_context" | "audience" | "principal">> = [];
-  const behavior = { ask: async (context: PluginStartContext) => (await context.services!.model!.complete(instructed(instruction, "  原始材料\n"))).text,
+  const behavior = { ask: async (context: PluginStartContext) => (await context.services!.model!.complete(promptCall(instruction, "  原始材料\n"))).text,
     stop: async (_context: PluginStartContext) => {} };
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, summary: "Revision " + version,
+  const definition: PluginDefinition = { manifest: { prompts: declarationsOf([instruction]), plugin_uuid: id, name, summary: "Revision " + version,
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "Home 探针的声明授权" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     actions: [state, save, project, ask, serial], action_scenes: scenes,
     routes: [{ route_id: "state", method: "GET", path: "/state", permission: read }, { route_id: "save", method: "POST", path: "/save", permission: write },
       { route_id: "project", method: "GET", path: "/project", permission: read }, { route_id: "ask", method: "POST", path: "/ask", permission: "model:invoke" }],
-}, instructions: [instruction],
+}, prompt_bodies: bodiesOf([instruction]),
     async start(context) {
       contexts.push(context);
       const stateRoute = bindPluginActionRoute(context, state, () => ({}), "state");

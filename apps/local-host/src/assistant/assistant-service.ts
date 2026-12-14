@@ -1,3 +1,4 @@
+import { readWorkbenchText } from "../ui-error-words.js";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { isDispatchRefusal } from "@molis-ai/molis-work-service-agent-host";
@@ -21,7 +22,6 @@ import { ACCEPTANCE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/a
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { runBackgroundWork } from "../web-locale.js";
 import { hostLog } from "../host-log.js";
-import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { AssistantDelegations } from "./assistant-delegation.js";
 import { AssistantOffers } from "./assistant-offers.js";
 import type { AssistantCharacterRef, AssistantContextSnapshot, AssistantControl, AssistantRecovery, AssistantRoundsPage, AssistantSendInput, AssistantSendResult, AssistantWork, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -37,7 +37,7 @@ import type { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { assertRoundToAddress, inputsOf, withdrawInput } from "./assistant-inputs.js";
 import { hasExternalSessionContext } from "./assistant-external-sessions.js";
 import { checkLanding } from "./assistant-landing.js";
-import { reaskMaterial, reaskTask } from "./assistant-reask.js";
+import { reaskMaterial } from "./assistant-reask.js";
 import { readComposerMaterials } from "./assistant-composer-materials.js";
 import { assertSameWorkItem, eventServes, lineEventsFor, verifyWorkItem, workItemIdOf } from "./assistant-line-actions.js";
 import { AssistantReportRounds, REPORT_SURFACE } from "./assistant-task-reports.js";
@@ -53,7 +53,6 @@ import { AssistantUsageStats } from "./assistant-budget.js";
 import { AssistantNotices } from "./assistant-notices.js";
 import type { AgentActionReviewControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { holdAssistantWorkLifetime } from "./assistant-work-permissions.js";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 export type { AssistantServicePorts, AssistantCaller } from "./assistant-service-shared.js";
 export { holdingRule } from "./assistant-notices.js";
@@ -65,10 +64,17 @@ function checkContext(value: unknown): AssistantContextSnapshot | null {
   if (value === undefined || value === null) return null;
   const context = value as AssistantContextSnapshot;
   if (!context || typeof context !== "object" || !context.source || typeof context.source.surface !== "string") throw assistantErrors.invalid("当前页面信息格式无效");
+  // Identifiers are lookup keys. A truncated prefix can name a different object or surface.
+  const { object, source } = context;
+  if (!source.surface || (source.plugin_id !== undefined && typeof source.plugin_id !== "string")
+    || (object !== undefined && (!object || typeof object.kind !== "string" || !object.kind || typeof object.id !== "string" || !object.id
+      || (object.version !== undefined && typeof object.version !== "string" && typeof object.version !== "number")))) {
+    throw assistantErrors.invalid("当前页面信息格式无效");
+  }
   // The person's selection and the names of what they look at go whole (decision 91); `truncated` is only the page's own word that it could read part of it.
   const selection = context.selection && typeof context.selection.text === "string" ? { text: context.selection.text, ...(context.selection.truncated ? { truncated: true } : {}) } : undefined;
-  return { source: { surface: cutHead(context.source.surface, 80), ...(context.source.plugin_id ? { plugin_id: String(context.source.plugin_id) } : {}), ...(context.source.title ? { title: String(context.source.title) } : {}) },
-    ...(context.object ? { object: { kind: String(context.object.kind).slice(0, 80), id: cutHead(String(context.object.id), 200), ...(context.object.version !== undefined ? { version: context.object.version } : {}), ...(context.object.title ? { title: String(context.object.title) } : {}) } } : {}),
+  return { source: { surface: source.surface, ...(source.plugin_id ? { plugin_id: source.plugin_id } : {}), ...(context.source.title ? { title: String(context.source.title) } : {}) },
+    ...(context.object ? { object: { kind: context.object.kind, id: context.object.id, ...(context.object.version !== undefined ? { version: context.object.version } : {}), ...(context.object.title ? { title: String(context.object.title) } : {}) } } : {}),
     ...(selection ? { selection } : {}), ...(context.unsaved ? { unsaved: true } : {}), ...checkLanding(context), captured_at: typeof context.captured_at === "string" ? context.captured_at : new Date().toISOString() };
 }
 
@@ -114,7 +120,7 @@ export class AssistantService {
     this.continuations = new AssistantContinuations({ store, actorId, host: () => ports.host(),
       ...(ports.onProgress ? { onProgress: ports.onProgress } : {}),
       notify: (work, text, key) => void this.store.raiseNotice(actorId, { kind: "needs-decision", work_id: work.work_id, work_title: work.title, text }, key),
-      start: (work, text, current, continued_from) => this.hostStarted(() => this.dispatcher.dispatch(work, text, [], null, undefined, "host", current, undefined, undefined, { byHost: true, continued_from })),
+      start: (work, text, current, continued_from) => this.hostStarted(() => this.dispatcher.dispatch(work, text, [], null, undefined, "host", current, undefined, undefined, { byHost: true, resume_wait: true, continued_from })),
       changed: async (work, alive) => { const current = store.get(actorId, work.work_id), state = await this.reads.stateSafely(current); if (alive() && store.get(actorId, work.work_id).revision === current.revision) this.notices.notice(current, state); void this.delegations.roundEnded(current).catch(() => undefined); } });
     this.jobs = new AssistantJobs({ store, actorId, host: () => ports.host(), actions: async work => (await ports.authority(work)).actions?.(RUNTIME) });
     this.offers = new AssistantOffers({ store, actorId, now: () => this.now(), ...(ports.timeZone ? { timeZone: ports.timeZone } : {}), ...(ports.scopeActions ? { personActions: ports.scopeActions } : {}),
@@ -133,7 +139,8 @@ export class AssistantService {
       setting: key => store.setting(actorId, key), setSetting: (key, value) => store.setSetting(actorId, key, value),
       rules: () => store.rules(actorId), setRules: rules => store.setRules(actorId, rules), pages: () => ports.pages(),
       host: () => ports.host(), state: (host, work) => this.reads.stateFor(host, work), executorGone: work => this.reads.executorGone(work), schedule: () => this.notices.schedule(),
-      send: (work, words, request_id, stillCurrent) => this.hostStarted(() => this.send({ work_id: work.work_id, text: say.text(words), request_id }, {}, "host", stillCurrent)) });
+      send: (work, { label, text }, request_id, stillCurrent) => this.hostStarted(() =>
+        this.send({ work_id: work.work_id, text, request_id }, { schedule_label: label }, "host", stillCurrent)) });
     this.delegations = new AssistantDelegations({ store, actorId, subtaskReports: { read: (...args) => this.subtaskReports.read(...args), kick: id => this.subtaskReports.kick(id), attach: () => this.subtaskReports.attach() }, stepGate: this.continuations.stepGate, host: () => ports.host(), ...(ports.characters ? { characters: project => ports.characters!(project) } : {}),
       stateOf: (host, work) => this.reads.stateFor(host, work), latestRun: (host, work) => this.reads.latestRun(host, work), chooseCharacter: (work, choice, assertCurrent) => this.chooseCharacter(work, choice, assertCurrent),
       lastReply: async work => [...((await this.reads.assistantPart(work)).rounds.at(-1)?.turns ?? [])].reverse().find(turn => turn.kind === "assistant" && turn.text?.trim())?.text,
@@ -146,16 +153,27 @@ export class AssistantService {
       },
       notify: (work, text, key) => void this.store.raiseNotice(actorId, { kind: "needs-decision", work_id: work.work_id, work_title: work.title, text }, key),
       // A start the Host writes happens once per key: a repeated settle finds it claimed.
-      dispatch: async (work, text, materials, writtenBy, request, stillCurrent) => {
+      dispatch: async (work, event, materials, writtenBy, request, stillCurrent) => {
+        const text = event.source === "delegation" ? event.brief : event.results.join("\n");
         assertSendCurrent(stillCurrent);
         if (request && !store.requests.claimRequest(actorId, request, work.work_id).claimed) return;
         let handed = false;
-        try { const result = await this.hostStarted(() => this.dispatcher.dispatch(work, text, materials, null, undefined, writtenBy, stillCurrent, undefined, undefined, { byHost: Boolean(writtenBy), handed: () => { handed = true; } })); if (request) store.requests.finishRequest(actorId, request, result); return result; }
-        catch (error) { if (request && !handed) store.requests.releaseRequest(actorId, request); throw error; }
+        const { signal } = this.background;
+        // Return an unstarted hand-back while the store is still open. A handed-off request may already be running.
+        const release = () => { if (request && !handed) store.requests.releaseRequest(actorId, request); };
+        if (request) signal.addEventListener("abort", release, { once: true });
+        try {
+          const result = await this.hostStarted(() => this.dispatcher.dispatch(work, text, materials, null, undefined, writtenBy, stillCurrent, undefined, undefined, { byHost: true, event, handed: () => { handed = true; } }));
+          if (request && !signal.aborted) store.requests.finishRequest(actorId, request, result);
+          return result;
+        } catch (error) {
+          if (!signal.aborted) release();
+          throw error;
+        } finally { if (request) signal.removeEventListener("abort", release); }
       } });
     this.materialAccess = new AssistantMaterialAccess(store, actorId, ports.attachments);
-    this.reads = new AssistantWorkReads(store, ports, actorId, now, { capabilityTitles: (...a) => this.outcomes.capabilityTitles(...a), rememberTitle: (...a) => this.outcomes.rememberTitle(...a), rememberedTitle: (...a) => this.outcomes.rememberedTitle(...a), executorOf: (...a) => this.dispatcher.executorOf(...a), holdsImage: (...a) => this.materialAccess.holdsImage(...a), continuations: this.continuations, delegations: this.delegations });
-    this.dispatcher = new AssistantDispatch(store, ports, actorId, now, this.starting, this.titles, this.recalled, this.chosenMemory, { assistantPart: (...a) => this.reads.assistantPart(...a), workObjects: (...a) => this.reads.workObjects(...a), stateSafely: (...a) => this.reads.stateSafely(...a), executorGone: (...a) => this.reads.executorGone(...a), publicWork: (...a) => this.reads.publicWork(...a), readSubject: (...a) => this.materials.readSubject(...a), roundMaterials: (...a) => this.materials.roundMaterials(...a), memoryForRound: (...a) => this.memory.memoryForRound(...a), notice: (...a) => this.notices.notice(...a), read: (...a) => this.read(...a), continuations: this.continuations, delegations: this.delegations });
+    this.reads = new AssistantWorkReads(store, ports, actorId, now, { capabilityTitles: (...a) => this.outcomes.capabilityTitles(...a), executorOf: (...a) => this.dispatcher.executorOf(...a), holdsImage: (...a) => this.materialAccess.holdsImage(...a), continuations: this.continuations, delegations: this.delegations });
+    this.dispatcher = new AssistantDispatch(store, ports, actorId, now, this.starting, this.titles, this.recalled, this.chosenMemory, { assistantPart: (...a) => this.reads.assistantPart(...a), workObjects: (...a) => this.reads.workObjects(...a), stateSafely: (...a) => this.reads.stateSafely(...a), executorGone: (...a) => this.reads.executorGone(...a), publicWork: (...a) => this.reads.publicWork(...a), roundMaterials: (...a) => this.materials.roundMaterials(...a), memoryForRound: (...a) => this.memory.memoryForRound(...a), notice: (...a) => this.notices.notice(...a), read: (...a) => this.read(...a), continuations: this.continuations, delegations: this.delegations });
     this.outcomes = new AssistantOutcomes(store, ports, actorId, now, this.titles, { executorOf: (...a) => this.dispatcher.executorOf(...a), dispatch: (...a) => this.dispatcher.dispatch(...a), latestRun: (...a) => this.reads.latestRun(...a), read: (...a) => this.read(...a), jobs: this.jobs, stepGate: this.continuations.stepGate });
     this.workSubtasks = new AssistantWorkSubtasks(store, ports, actorId, { outcomes: this.outcomes, dispatch: (...args) => this.dispatcher.dispatch(...args), executorOf: (...args) => this.dispatcher.executorOf(...args), parentOf: work => this.delegations.parentOf(work), read: workId => this.read(workId),
       applyControl: (work, control, caller) => controlAssistantWork(work, control, { store, actorId, continuations: this.continuations, delegations: this.delegations,
@@ -163,21 +181,27 @@ export class AssistantService {
     this.materials = new AssistantRoundMaterials(store, ports, actorId, now, this.starting, this.chosenMemory, { workObjects: (...a) => this.reads.workObjects(...a), related: (...a) => this.reads.related(...a), methods: (...a) => this.reads.methods(...a), readRole: (...a) => this.reads.readRole(...a), readSkills: (...a) => this.reads.readSkills(...a), memoryTools: (...a) => this.memory.memoryTools(...a), jobs: this.jobs, delegations: this.delegations });
     this.memory = new AssistantMemoryBridge(store, ports, actorId, this.recalled, this.chosenMemory, this.memorySourceWithdrawals, { assistantPart: (...a) => this.reads.assistantPart(...a), continuations: this.continuations });
     this.usage = new AssistantUsageStats(store, ports, actorId, now, this.delegations);
-    this.notices = new AssistantNotices(store, ports, actorId, now, { assistantPart: (...a) => this.reads.assistantPart(...a), workObjects: (...a) => this.reads.workObjects(...a), continuations: this.continuations, followUps: this.followUps, jobs: this.jobs, delegations: this.delegations });
+    this.notices = new AssistantNotices(store, ports, actorId, now, { assistantPart: (...a) => this.reads.assistantPart(...a), workObjects: (...a) => this.reads.workObjects(...a), continuations: this.continuations, followUps: this.followUps, jobs: this.jobs, delegations: this.delegations }, this.background.signal);
     this.sdkSubtasks = new AssistantSdkSubtasks(store, actorId, ports, (...args) => this.notices.subtaskResult(...args), (run, childId) => this.continuations.watchSubagent(run, childId));
     this.subtaskReports = new AssistantSubtaskReports({ store, actorId, signal: this.continuations.signal, host: () => ports.host(), authority: (...args) => ports.authority(...args),
       parent: work => this.delegations.parentOf(work), inputSessions: work => subtaskInputSessions(work, { store, actorId, adapter: ports.host().then(host => host.adapter(RUNTIME)), personActions: ports.personActions, executor: (current, pluginId) => this.dispatcher.executorOf(current, pluginId) }), watch: (work, run) => this.continuations.watch(work, run), result: (...args) => this.notices.subtaskResult(...args) });
     this.reports = new AssistantReportRounds({ store, actorId,
       // A conversation the system opens for the person in the project; titled by what ended, like any conversation by its first words.
-      open: async (project, title) => {
-        const scopeTitle = await this.ports.projectTitle?.(project.project_id).catch(() => null);
-        return this.store.create({ actor_id: actorId, title, scope: project.project_id, origin: { surface: REPORT_SURFACE, title: "后台任务汇报" }, project_ref: project, ...(scopeTitle ? { scope_title: scopeTitle } : {}) });
+      firstRun: async work => {
+        const adapter = (await ports.host()).adapter(RUNTIME);
+        const { runs, latest_run } = await adapter.readSession(sessionRef(work));
+        const first = runs[0];
+        return first && first.run_id !== latest_run?.ref.run_id ? adapter.read(first) : latest_run;
       },
-      start: (work, text) => this.hostStarted(() => this.dispatcher.dispatch(work, text, [], null, undefined, "host", undefined, undefined, undefined, { byHost: true, report_only: true })),
+      open: async (project, title, pending) => {
+        const scopeTitle = await this.ports.projectTitle?.(project.project_id).catch(() => null);
+        return this.store.create({ actor_id: actorId, title, scope: project.project_id, origin: { surface: REPORT_SURFACE }, report: { pending }, project_ref: project, ...(scopeTitle ? { scope_title: scopeTitle } : {}) });
+      },
+      start: (work, text, tasks) => this.hostStarted(() => this.dispatcher.dispatch(work, text, [], null, undefined, "host", undefined, undefined, undefined, { byHost: true, report_only: true, event: { source: "report", tasks } })),
       followed: async projectId => new Set((await Promise.all(
-        store.list(actorId)
+        store.list(actorId, { archived: "any", limit: -1 })
           .filter(work => workPartition(work) === projectId)
-          .map(work => this.jobs.followedJobIds(work)),
+          .map(work => this.jobs.followedJobKeys(work)),
       )).flat()),
     });
   }
@@ -211,7 +235,7 @@ export class AssistantService {
   }
 
   /** The Host closes this service: what it was still doing on its own stops and writes nothing more (C-09). */
-  close(): void { this.background.abort(); }
+  close(): void { this.background.abort(); this.jobs.close(); this.delegations.close(); }
 
   /**
    * Work the Host starts by itself runs in a language scope of its own, the one last used as of now, so it does not keep the language of the
@@ -228,8 +252,12 @@ export class AssistantService {
    * outcome and does nothing more. A round whose words the person did not write is marked (`writtenBy` for Host code, `input.written_by` from a page).
    */
   async send(input: AssistantSendInput, caller: AssistantSendCaller, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean): Promise<AssistantSendResult> {
+    // D37. A re-ask starts a new round. Refuse mixed targets before claiming the request or touching a work.
+    if (input?.reask !== undefined && (!input.work_id || input.target !== undefined || input.about !== undefined || input.delivery !== undefined)) {
+      throw assistantErrors.invalid("重新问只能在已有工作上开始新的一轮，不能同时回答、补充或排队");
+    }
     const author = writtenBy ?? input?.written_by ?? (input?.reask !== undefined ? "host" : undefined);
-    const text = input?.reask !== undefined ? reaskTask() : checkText(input?.text, "要发送的内容");
+    const text = input?.reask !== undefined ? readWorkbenchText("workbench.agent-question-card.ask-again", caller.reply_locale ?? this.ports.lastLocale?.()) : checkText(input?.text, "要发送的内容");
     if (input?.work_id && input.work_item_id !== undefined) assertSameWorkItem(this.store.get(this.actorId, input.work_id), workItemIdOf(input.work_item_id));
     const original_input = sentOriginal(input, caller.original_input, writtenBy);
     let materials = this.materialAccess.checkSend(input.materials);
@@ -242,7 +270,8 @@ export class AssistantService {
     }
     if (input.delivery !== undefined && !(AGENT_STEER_MODES as readonly unknown[]).includes(input.delivery)) throw assistantErrors.invalid("delivery 只能是 next-boundary、interrupt 或 after-run");
     if (input.delivery !== undefined && (!input.work_id || input.target === "answer")) throw assistantErrors.invalid("送达方式只用在已有工作的补充上，新工作和回答问题都不带");
-    if (input.submission_id !== undefined && (typeof input.submission_id !== "string" || !/^[A-Za-z0-9-]{8,80}$/.test(input.submission_id))) throw assistantErrors.invalid("提交内容标识无效");
+    if (input.target === "answer" ? !input.work_id || !input.answer_to : input.answer_to !== undefined) throw assistantErrors.invalid("回答需要指定原工作和问题");
+    if (input.submission_id !== undefined && (typeof input.submission_id !== "string" || !/^[A-Za-z0-9-]{8,}$/.test(input.submission_id))) throw assistantErrors.invalid("提交内容标识无效");
     if (input.draft_revision !== undefined && (!input.work_id || !Number.isSafeInteger(input.draft_revision) || input.draft_revision < 1)) throw assistantErrors.invalid("草稿版本无效");
     if (input.subtask) {
       if (input.work_id !== input.subtask.binding?.work_id || !["send", "continue"].includes(input.subtask.operation)
@@ -258,7 +287,7 @@ export class AssistantService {
       const created = !input.work_id;
       const existing = input.work_id ? this.store.get(this.actorId, input.work_id) : undefined;
       if (existing) originalInput = this.store.permissionTransitions.holdWorkInput(existing.work_id);
-      const assertLifetime = existing && existing.executor.kind === "assistant" && !existing.reply_target && !(input.delivery === "after-run" && input.target !== "answer")
+      const assertLifetime = existing && existing.executor.kind === "assistant" && !existing.reply_target && input.delivery !== "after-run"
         ? await holdExistingWorkLifetime(this.ports, existing) : undefined;
       const partition = existing ? workReference(existing) : await this.partitionOf(caller.project_ref, input.scope);
       materials = await this.materialAccess.documentInputs(materials);
@@ -274,6 +303,8 @@ export class AssistantService {
       originalInput?.assertCurrent(); assertLifetime?.();
       requireSynchronous(caller.assertBeforeStart?.());
       work = existing ? this.store.get(this.actorId, existing.work_id) : await this.createWork(text, context, caller, partition, choice, serves, workItemId);
+      // A new work can be archived and restored while the first executor is still replying.
+      originalInput ??= this.store.permissionTransitions.holdWorkInput(work.work_id);
       if (!existing && this.ports.workTitle) titleWork(this.store, this.actorId, work, text, this.ports.workTitle, { locale: caller.reply_locale ?? this.ports.lastLocale?.(), signal: this.background.signal },
         error => hostLog.warn("assistant", "work_title_failed", error));
       this.store.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);
@@ -295,13 +326,16 @@ export class AssistantService {
         linkWorkOrigin(this.store.relations, work, context, delegated);
       }
       if (input.subtask) await this.workSubtasks.assert(input.subtask.binding, input.subtask.operation);
-      const draftWorkId = work.work_id, ownsDraft = input.draft_revision === undefined ? !work.draft || input.work_id === work.work_id : input.draft_revision === work.draft_revision;
+      const draftWorkId = work.work_id;
+      // Re-asking uses the question's own draft. A Host notification has no editor draft.
+      const ownsDraft = input.reask === undefined && author !== "host" && (input.draft_revision === undefined
+        ? !work.draft || input.work_id === work.work_id : input.draft_revision === work.draft_revision);
       let savedDraft = work.draft_revision; draftCurrent = () => ownsDraft && this.store.get(this.actorId, draftWorkId).draft_revision === savedDraft;
       // Before the input hold and the material links: a work with no session yet has no round to interrupt or wait behind.
-      if (!created) assertRoundToAddress(Boolean(work.executor.kind === "plugin" ? work.executor.session_id : work.session_id), input.delivery);
+      if (!created) assertRoundToAddress(Boolean(work.executor.kind === "plugin" ? work.executor.session_id : work.session_id), input);
       if (work.reply_target && caller.thread_request !== work.thread_round?.attempt_id) throw assistantErrors.scope("请在原评论内继续这项讨论");
       if (created && input.executor_session_id) work = await adoptSession(this.store, this.actorId, work, await this.dispatcher.executorOf(work), input.executor_session_id, assertInput);
-      if (!writtenBy && !input.written_by && work.executor.kind === "assistant") {
+      if (!author && work.executor.kind === "assistant") {
         inputHold = this.continuations.begin(work, text, draftCurrent()); work = inputHold.work; savedDraft = work.draft_revision;
         const previous = stillCurrent; stillCurrent = () => inputHold!.current() && (!previous || previous());
       }
@@ -317,7 +351,7 @@ export class AssistantService {
       assertInput();
       const beforeStart = async () => { await caller.beforeStart?.(); if (input.subtask && !accepted) await this.workSubtasks.assert(input.subtask.binding, input.subtask.operation); };
       const assertBeforeStart = () => { assertInput!(); if (input.subtask) assertSubtaskWork(this.store, this.actorId, input.subtask.binding); };
-      const result = await this.dispatcher.dispatch(work, text, methods.chosen, context, input.work_id ? undefined : input.mode, author, stillCurrent, beforeStart, assertBeforeStart, { id: input.request_id, subtask: input.subtask, handed: () => { handed = true; }, target: input.target, delivery: input.delivery, byHost: Boolean(author) || !original_input, about: input.about, original_input, reply_locale: caller.reply_locale, draftCurrent, connector_categories: methods.categories, ...(input.auto_skills === false ? { auto_skills: false as const } : {}) }, { assertCurrent: () => { for (const item of methods.handoffs) item.assertCurrent(); }, accepted: () => { accepted = true; for (const item of methods.handoffs) item.accepted(); } });
+      const result = await this.dispatcher.dispatch(work, text, methods.chosen, context, input.work_id ? undefined : input.mode, author, stillCurrent, beforeStart, assertBeforeStart, { id: input.request_id, ...(writtenBy === "host" && caller.schedule_label ? { schedule_label: caller.schedule_label } : {}), ...(input.reask !== undefined ? { reask: true as const } : {}), subtask: input.subtask, handed: () => { handed = true; }, answer_to: input.answer_to, delivery: input.delivery, byHost: Boolean(author) || !original_input, about: input.about, original_input, reply_locale: caller.reply_locale, draftCurrent, connector_categories: methods.categories, bindings: methods.bindings, roles: methods.roles, ...(input.auto_skills === false ? { auto_skills: false as const } : {}) }, { assertCurrent: methods.handoff.assertCurrent, accepted: runId => { accepted = true; methods.handoff.accepted(runId); } });
       assertInput();
       linkSentMaterials(this.store.relations, work, methods.chosen);
       if (inputHold) { inputHold.accept(); const current = this.store.get(this.actorId, work.work_id); result.work = this.reads.publicWork(current, await this.reads.stateSafely(current)); }
@@ -328,10 +362,10 @@ export class AssistantService {
       inputHold?.release();
       // Unknown only once the input left this Host (the runtime took the round, or a running round was sent the words): a refusal
       // before that, a missing model included, is a known no and frees the request; after it, nothing is replayed.
-      // Node may still be staging Host-owned text. Its marked refusal proves that this specific start never reached the SDK.
-      const materialsRefused = work?.executor.kind === "assistant" && !accepted && isDispatchRefusal(error)
-        && error instanceof ActionError && ["agent.material_too_large", "agent.material_batch_too_large", "agent.material_capacity_full"].includes(error.code);
-      const uncertain = handed && !materialsRefused;
+      // A marked Host refusal while staging materials or checking a tool declaration precedes SDK acceptance of this start.
+      const stagingRefused = work?.executor.kind === "assistant" && !accepted && isDispatchRefusal(error)
+        && error instanceof ActionError && ["agent.material_too_large", "agent.material_batch_too_large", "agent.material_capacity_full", "prompts.not_found"].includes(error.code);
+      const uncertain = handed && !stagingRefused;
       if (!uncertain) this.store.requests.releaseRequest(this.actorId, input.request_id);
       if (stillCurrent && !stillCurrent()) throw error;
       // Nothing the person typed is lost: an unsent message stays as the work's draft (a re-ask's words are the Host's: the draft stays).
@@ -339,7 +373,7 @@ export class AssistantService {
         const canKeep = () => {
           try { assertInput?.(); return true; } catch { return false; }
         };
-        const kept = input.reask === undefined && draftCurrent() && canKeep() ? this.store.update(this.actorId, work.work_id, null, { draft: text }, false) : this.store.get(this.actorId, work.work_id);
+        const kept = draftCurrent() && canKeep() ? this.store.update(this.actorId, work.work_id, null, { draft: text }, false) : this.store.get(this.actorId, work.work_id);
         const cause = assistantFailure(error);
         const failure = uncertain ? assistantErrors.pending_request(`${cause.message}。原输入可能已受理，请先核对这次请求再发送`) : cause;
         throw new ActionError(failure.code, failure.message, { kind: failure.kind, cause: failure,

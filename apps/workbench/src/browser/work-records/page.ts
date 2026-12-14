@@ -22,7 +22,7 @@ import {
   type WorkRecordsState,
   type WorkRecordsTab,
 } from "./common.js";
-import { cleanupScopePayload, renderCleanupDialog, selectedCleanupKinds } from "./dialog.js";
+import { cleanupScopePayload, confirmedCleanupScope, renderCleanupDialog, selectedCleanupKinds } from "./dialog.js";
 import { renderGapsTab } from "./gaps.js";
 import { renderCleanTab, renderScopeTab, renderSpaceTab } from "./views.js";
 
@@ -55,7 +55,7 @@ interface WorkRecordsActions {
   render(): void;
   showError(err: unknown): void;
   loadAll(): Promise<void>;
-  fetchCoverage(): Promise<void>;
+  fetchCoverage(): Promise<boolean>;
   refreshPreview(): Promise<void>;
   updateSettings(patch: SettingsPatch, msg?: string): Promise<void>;
 }
@@ -75,13 +75,14 @@ function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
     const filterBtn = target.closest<HTMLElement>("[data-wr-filter]");
     if (filterBtn?.dataset.wrFilter) {
       S.scopeFilter = filterBtn.dataset.wrFilter as ObservationCoverageScopeFilter;
-      void fetchCoverage().then(() => { if (root.isConnected) render(); }).catch((err) => showError(err));
+      void fetchCoverage().then(current => { if (current && root.isConnected) render(); }).catch(showError);
       return;
     }
     const stepBtn = target.closest<HTMLElement>("[data-wr-step]");
     if (stepBtn?.dataset.wrStep) {
-      const cur = S.editingRem ? S.remDraftGb : (S.settings?.space_reminder_bytes != null ? Math.round((S.settings.space_reminder_bytes / 1e9) * 10) / 10 : 2);
-      S.remDraftGb = Math.max(0.5, Math.round((Number(cur) + Number(stepBtn.dataset.wrStep)) * 10) / 10);
+      const input = root.querySelector<HTMLInputElement>("[data-wr-rem-input]")!;
+      if (!input.reportValidity()) return;
+      S.remDraftGb = Math.max(0, Math.round((input.valueAsNumber + Number(stepBtn.dataset.wrStep)) * 1e9)) / 1e9;
       S.editingRem = true;
       render();
       return;
@@ -93,9 +94,10 @@ function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
     if (act === "resume") { void updateSettings({ paused: false }, readText("workbench.settings-work-records.st-recording")); return; }
     if (act === "openDlg") { S.dlgOpen = true; S.preview = null; renderCleanupDialog(dlg, S, projects); void refreshPreview(); return; }
     if (act === "closeDlg") { e.preventDefault(); S.dlgOpen = false; renderCleanupDialog(dlg, S, projects); return; }
+    if (act === "retryPreview") { e.preventDefault(); void refreshPreview(); return; }
     if (act === "applyDlg") {
-      if (!S.dlgOpen || !S.preview || !S.previewScope || JSON.stringify(S.previewScope) !== JSON.stringify(cleanupScopePayload(S))) return;
-      const confirmed = S.previewScope;
+      const confirmed = confirmedCleanupScope(S);
+      if (!confirmed) return;
       e.preventDefault();
       if (S.busy) return;
       S.busy = true; renderCleanupDialog(dlg, S, projects);
@@ -115,15 +117,15 @@ function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
     }
     if (act === "editRem") {
       S.tab = "space"; S.editingRem = true;
-      S.remDraftGb = S.settings?.space_reminder_bytes != null ? Math.max(0.5, Math.round((S.settings.space_reminder_bytes / 1e9) * 10) / 10) : 2;
+      S.remDraftGb = S.settings?.space_reminder_bytes != null ? S.settings.space_reminder_bytes / 1e9 : 2;
       render();
       return;
     }
     if (act === "remSave") {
       const inputEl = root.querySelector<HTMLInputElement>("[data-wr-rem-input]");
-      const gb = Math.max(0.5, Math.round((parseFloat(inputEl?.value || String(S.remDraftGb)) || 2) * 10) / 10);
-      S.remDraftGb = gb;
-      void updateSettings({ space_reminder_bytes: Math.round(gb * 1e9) });
+      if (!inputEl?.reportValidity()) return;
+      S.remDraftGb = inputEl.valueAsNumber;
+      void updateSettings({ space_reminder_bytes: Math.round(S.remDraftGb * 1e9) });
     }
   });
 
@@ -142,13 +144,14 @@ function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
       return;
     }
     if (t instanceof HTMLInputElement && t.hasAttribute("data-wr-rem-input")) {
-      S.remDraftGb = Math.max(0.5, parseFloat(t.value) || 2);
+      if (!t.reportValidity()) return;
+      S.remDraftGb = t.valueAsNumber;
       if (!S.editingRem) { S.editingRem = true; render(); }
       return;
     }
     if (t instanceof HTMLSelectElement && t.hasAttribute("data-wr-ver")) {
       S.versionFilter = t.value;
-      void fetchCoverage().then(() => { if (root.isConnected) render(); }).catch((err) => showError(err));
+      void fetchCoverage().then(current => { if (current && root.isConnected) render(); }).catch(showError);
       return;
     }
     if (t instanceof HTMLSelectElement && t.hasAttribute("data-wr-dlg-range")) { S.dlgRange = t.value as "before" | "span"; renderCleanupDialog(dlg, S, projects); void refreshPreview(); return; }
@@ -170,7 +173,7 @@ function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
     renderCleanupDialog(dlg, S, projects);
   });
   dlg?.addEventListener("close", () => {
-    S.dlgOpen = false;
+    if (!dlg.open) S.dlgOpen = false;
   });
 }
 
@@ -232,24 +235,35 @@ export function mountWorkRecords(root: HTMLElement): () => void {
     const seq = ++S.previewSeq;
     S.preview = null;
     S.previewScope = undefined;
+    S.previewError = undefined;
     renderCleanupDialog(dlg, S, projects);
     if (!selectedCleanupKinds(S).length) return;
     const scope = cleanupScopePayload(S);
     try {
       const res = await postObservation<ObservationCleanupPreview>("cleanup/preview", scope);
-      if (seq === S.previewSeq && root.isConnected) { S.previewScope = scope; S.preview = res; renderCleanupDialog(dlg, S, projects); }
+      if (seq === S.previewSeq && S.dlgOpen && root.isConnected) { S.previewScope = scope; S.preview = res; renderCleanupDialog(dlg, S, projects); }
     } catch (err) {
-      if (seq === S.previewSeq && root.isConnected) showError(err);
+      if (seq === S.previewSeq && S.dlgOpen && root.isConnected) { S.previewError = errorMessage(err); renderCleanupDialog(dlg, S, projects); }
     }
   };
 
+  let coverageSeq = 0;
   const fetchCoverage = async () => {
-    S.coverage = await postObservation<ObservationCoverageGetOutput>("coverage", {
-      use: "lookback",
-      all_projects: true,
-      scope_filter: S.scopeFilter,
-      ...(S.versionFilter !== "all" ? { platform_version: S.versionFilter } : {}),
-    });
+    const seq = ++coverageSeq;
+    try {
+      const coverage = await postObservation<ObservationCoverageGetOutput>("coverage", {
+        use: "lookback",
+        all_projects: true,
+        scope_filter: S.scopeFilter,
+        ...(S.versionFilter !== "all" ? { platform_version: S.versionFilter } : {}),
+      });
+      if (seq !== coverageSeq) return false;
+      S.coverage = coverage;
+      return true;
+    } catch (err) {
+      if (seq === coverageSeq) throw err;
+      return false;
+    }
   };
 
   const revisions = new Map<string, string>();

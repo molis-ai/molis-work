@@ -16,7 +16,7 @@ import { todoOrganizeActions } from "@molis-ai/molis-work-plugin-todo";
 import { MolisWorkLocalHost, installHostUiText, molisWorkHostProjectReference, onboardingTakers, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { withContextJourneys } from "../apps/local-host/dist/context-onboarding-store.js";
 import { adoptContextJourney, reopenContextJourney, selectContextSources, stageContextFile, startContextJourney, waitContextJourney } from "../apps/local-host/dist/context-onboarding-service.js";
-import { modelPromptText, type ModelPromptInput } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 
 // A journey runs in the language of the request that started it, in the Host's text context, as the Host's onboarding routes do: the batches'
 // titles are its words. (Before batch 44 the Host's discovery of Todo's organizer happened to install the context first.)
@@ -40,7 +40,7 @@ const TODOS = JSON.stringify({
   reference_only: [{ summary: "团建改到周四（通知）", material: 1 }],
 });
 
-async function fixture(t: TestContext, todoModel: ((input: ModelPromptInput) => Promise<string>) | null) {
+async function fixture(t: TestContext, todoModel: ((input: string) => Promise<string>) | null) {
   const dir = await mkdtemp(join(tmpdir(), "molis-context-todo-"));
   const host = new MolisWorkLocalHost({ homeDirectory: dir, completeText: todoModel });
   t.after(async () => { await host.close(); await rm(dir, { recursive: true, force: true }); });
@@ -176,11 +176,11 @@ test("PG031-F01 a retry with every Todo batch checkpointed needs no action clien
 // drafts come in batches, a long material in parts; the batches' drafts are one list, and the kept ones from every batch are added.
 test("ONB-LIM-05 todo drafts come in batches of 50 materials, a long one in parts, and the kept drafts of every batch are added", { timeout: 120_000 }, async t => {
   const prompts: string[] = [];
-  const { dir, id, ports } = await fixture(t, async input => { prompts.push(modelPromptText(input)); return TODOS; });
+  const { dir, id, ports } = await fixture(t, async input => { prompts.push(input); return TODOS; });
   const files = [await stageContextFile(dir, id, "long.md", Buffer.from("# Long\n" + "预算等小李确认。\n".repeat(15_000)))];
   for (let i = 0; i < 99; i++) files.push(await stageContextFile(dir, id, `m-${i}.md`, Buffer.from(`# 邮件 ${i}\n\n${MAIL}`)));
   selectContextSources(dir, id, { sources: [{ kind: "files", selected: true, files: files.map(file => ({ path: file.path, staged: file.staged })) }] });
-  const summarize = async (input: ModelPromptInput) => typeof input !== "string" && input.instruction.prompt_id === "onboarding.notes"
+  const summarize = async (input: PromptCall) => input.prompt_id === "onboarding.notes"
     ? onboardingText("要点") : onboardingProposal("新版方案", "要点", ["S1"]);
   const signals: AbortSignal[] = [], titles: string[] = [];
   const run = { ...ports, model: async () => ({ completeText: summarize }), take: async (home: string, projectId: string, definition: ActionDefinition, signal?: AbortSignal): Promise<BoundActionClient> => {
@@ -220,7 +220,7 @@ test("ONB-LIM-05 todo drafts come in batches of 50 materials, a long one in part
 // drafts are made again from those, not kept from the first choice nor mixed with its batches.
 test("ONB-LIM-06 after the person chooses other materials, the todo drafts are made again from them", async t => {
   const prompts: string[] = [];
-  const { dir, id, ports } = await fixture(t, async input => { prompts.push(modelPromptText(input)); return TODOS; });
+  const { dir, id, ports } = await fixture(t, async input => { prompts.push(input); return TODOS; });
   startContextJourney(dir, id, ports);
   const first = await waitContextJourney(dir, id);
   assert.equal(first.drafts?.status, "ready", first.drafts?.error ?? "");
@@ -249,7 +249,7 @@ async function journeyOver(t: TestContext, files: [name: string, text: string][]
   for (const [name, text] of files) { const file = await stageContextFile(dir, id, name, Buffer.from(text)); staged.push({ path: file.path, staged: file.staged }); }
   selectContextSources(dir, id, { sources: [{ kind: "files", selected: true, files: staged }] });
   const sent: { title: string; text: string }[] = [];
-  const summarize = async (input: ModelPromptInput) => typeof input !== "string" && input.instruction.prompt_id === "onboarding.notes"
+  const summarize = async (input: PromptCall) => input.prompt_id === "onboarding.notes"
     ? onboardingText("要点") : onboardingProposal("新版方案", "要点", ["S1"]);
   const run = { ...ports, model: async () => ({ completeText: summarize }), take: async (home: string, projectId: string, definition: ActionDefinition, signal?: AbortSignal): Promise<BoundActionClient> => {
     if (definition.capability_id !== "todo.onboarding.draft") return ports.take(home, projectId, definition, signal);

@@ -25,11 +25,12 @@ test("a workflow step runs any registered action — even one the Host never hea
   const served = await serveTestHost(t, { home, host });
   const { project_id: PROJECT, database_path: dbPath, reference } = await served.createProject("工作流动作步骤", ["feed", "workflows"].map(builtinPluginUuid));
   const seed = new LocalProjectDatabase(dbPath);
-  const source = createLocalFeedSourceService(seed.db, PROJECT).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "twitter-ai-observation" }).source;
+  const source = (await createLocalFeedSourceService(seed.db, PROJECT).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "twitter-ai-observation" } })).source;
   createLocalFeedApplication(seed.db).ingestItem({ source, externalId: "bug", title: "导出失败", summary: "客户反馈", body: "客户的周报导出一直失败。", occurredAt: new Date().toISOString(), attention: false });
   seed.close();
 
   // A plugin the Host code knows nothing about: its manifest and handler are all it takes.
+  const TICKETS_PLUGIN_ID = "3d929e86-b096-4214-b2d1-5ff786680be5";
   const tickets: { title: string; detail: string; priority: string }[] = [];
   let failNext = false;
   let pauseTicket: (() => Promise<void>) | undefined;
@@ -44,7 +45,7 @@ test("a workflow step runs any registered action — even one the Host never hea
   const create = defineAction<{ title: string; detail?: string; priority: "low" | "high" }, { ticket_id: number; note?: string; trace?: string }>({ capability_id: "fixture.tickets.create", operation: "command",
     action: { title: "新建工单", description: "在工单插件里建一张工单", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: ["tickets:write"],
       subject_kinds: ["ticket"], result_view: { summary: "工单已创建", title_pointer: "/missing_title", text_pointer: "/note",
-        link: { label: "打开工单", href_template: "/projects/{project_id}/?openPlugin=tickets&openItem={/ticket_id}" } }, input_schema: { type: "object", properties: { title: { type: "string", minLength: 1, description: "工单标题" }, detail: { type: "string" },
+        link: { label: "打开工单", href_template: `/projects/{project_id}/?openPlugin=${TICKETS_PLUGIN_ID}&openItem={/ticket_id}` } }, input_schema: { type: "object", properties: { title: { type: "string", minLength: 1, description: "工单标题" }, detail: { type: "string" },
         priority: { type: "string", enum: ["low", "high"] } }, required: ["title", "priority"] },
       output_schema: { type: "object", properties: { ticket_id: { type: "integer" }, note: { type: "string" }, trace: { type: "string" } }, required: ["ticket_id"] },
       undo: { capability_id: "fixture.tickets.discard", input: { ticket_id: "ticket_id" } } } },
@@ -79,7 +80,7 @@ test("a workflow step runs any registered action — even one the Host never hea
       subject_kinds: ["ticket"], input_schema: { type: "object", properties: { note_id: { type: "integer" } }, required: ["note_id"] },
       output_schema: { type: "object", properties: { ok: { const: true } }, required: ["ok"] } } },
     async () => ({ ok: true as const }));
-  const plugin = definePlugin({ manifest: { plugin_uuid: "3d929e86-b096-4214-b2d1-5ff786680be5", name: "工单",
+  const plugin = definePlugin({ manifest: { plugin_uuid: TICKETS_PLUGIN_ID, name: "工单",
     publisher: { publisher_id: "test" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "tickets:write", reason: "建工单" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [create.definition, discard.definition, note.definition, unnote.definition] },
@@ -120,7 +121,7 @@ test("a workflow step runs any registered action — even one the Host never hea
     assert.deepEqual(tickets, [{ title: "工单：导出失败", detail: "客户的周报导出一直失败。", priority: "high" }]);
     // B-1: a step keeps the whole result it was given, however long (no 20 KB cut-off); the next step and the run page read all of it.
     assert.deepEqual(afterTicket.steps[1]!.result, { ticket_id: 1, note: "工单正文".repeat(1500), trace: "内部诊断".repeat(6000) });
-    assert.deepEqual(afterTicket.steps[1]!.result_presentation, { summary: "工单已创建", text: "工单正文".repeat(1500), link: { label: "打开工单", href: `/projects/${PROJECT}/?openPlugin=tickets&openItem=1` } });
+    assert.deepEqual(afterTicket.steps[1]!.result_presentation, { summary: "工单已创建", text: "工单正文".repeat(1500), link: { label: "打开工单", href: `/projects/${PROJECT}/?openPlugin=${TICKETS_PLUGIN_ID}&openItem=1` } });
     const reopened = openWorkflowsStore(home, PROJECT);
     try {
       const stored = reopened.instance(run.instance_id).steps[1]!;
@@ -306,6 +307,26 @@ test("a workflow step runs any registered action — even one the Host never hea
     assert.deepEqual((await actions.invoke(w.instance, { id: guarded.instance_id })).instance.steps[1], allowed.instance.steps[1], "the refused callers wrote nothing");
     assert.equal(discarded.filter(id => id === guardedTicket).length, 1, "the owner's undo is called once, by the caller allowed to");
 
+    // P0-10 (createInFlightCoalescer): when Caller 2 joins an in-flight undo and then aborts while Caller 1 is still blocked in flight,
+    // Caller 2 exits immediately with AbortError BEFORE the owner undo resolves, and Caller 1 still finishes cleanly once.
+    const handoffUndo = (await actions.invoke(w.continue, { id: (await actions.invoke(w.start, { id: workflow.workflow_id, item_id: item.item_id })).instance.instance_id })).instance;
+    const handoffTicket = (handoffUndo.steps[1]!.result as { ticket_id: number }).ticket_id;
+    const handoffEntered = Promise.withResolvers<void>(), handoffRelease = Promise.withResolvers<void>();
+    pauseDiscard = async () => { handoffEntered.resolve(); await handoffRelease.promise; };
+    const leaderCall = actions.invoke(w.undoStep, { id: handoffUndo.instance_id, step: 1 });
+    await handoffEntered.promise;
+    const peerAbort = new AbortController();
+    const peerCall = client.invoke({ ...caller, signal: peerAbort.signal }, w.undoStep, { id: handoffUndo.instance_id, step: 1 });
+    // Wait briefly so peerCall passes mayUndo and parks inside createInFlightCoalescer before aborting.
+    await new Promise(resolve => setTimeout(resolve, 40));
+    peerAbort.abort();
+    await assert.rejects(peerCall, { name: "AbortError" });
+    pauseDiscard = undefined;
+    handoffRelease.resolve();
+    const leaderOutcome = await leaderCall;
+    assert.ok(leaderOutcome.instance.steps[1]!.undone_at, "leader completes undo cleanly after waiting peer aborts mid-flight");
+    assert.equal(discarded.filter(id => id === handoffTicket).length, 1, "owner undo was still called exactly once");
+
     // The owner took the undo back but the call stopped before the run was marked: the run keeps "sent", an ordinary undo sends nothing
     // again, and only the person's explicit "undo again" (`retry`) does.
     const stopped = (await actions.invoke(w.continue, { id: (await actions.invoke(w.start, { id: workflow.workflow_id, item_id: item.item_id })).instance.instance_id })).instance;
@@ -345,7 +366,7 @@ test("a workflow step runs any registered action — even one the Host never hea
     assert.ok(advanced.steps[1]!.undone_at, "and the undo stays");
     assert.ok((advanced.steps[2]!.result as { ticket_id?: number }).ticket_id);
     assert.equal(advanced.steps[2]!.undo?.reference.capability_id, "fixture.tickets.discard");
-    const fromUndoCases = 5;
+    const fromUndoCases = 6;
 
     // The plugin goes away: the step keeps its reference, says why, and does not run.
     const third = (await actions.invoke(w.start, { id: workflow.workflow_id, item_id: item.item_id })).instance;

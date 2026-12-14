@@ -1,4 +1,5 @@
-import type { contextWords } from "./assistant-context-words.js";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { assistantTokenUsage } from "./assistant-usage-ledger.js";
 import { workPartition } from "./assistant-service-shared.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { AGENT_TOOLS, classifyPrologueStopReason } from "@molis-ai/molis-work-service-agent-host";
@@ -8,7 +9,7 @@ import type { AssistantActivity, AssistantRecovery, AssistantWorkState, Assistan
 import type { StoredRound, StoredWork } from "./assistant-store.js";
 import { desktopVerb } from "./desktop-activity.js";
 import { localizeWebErrorMessage, readWorkbenchText } from "../ui-error-words.js";
-import { listJoin } from "../web-locale.js";
+import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** How a work's state, rounds and activity read to the person and on the diagnostics page: pure functions, no Host. */
 export function stateOf(phase: AgentRunView["phase"] | null | undefined, recovery: boolean): AssistantWorkState {
@@ -47,19 +48,19 @@ export function spokenTurns<T extends { kind: string; text: string }>(turns: rea
 /** One round for the developer diagnostics page: its run's frozen start, what it was given, and where it stopped. */
 export function roundDiagnostics(work: StoredWork, round: StoredRound, view: AgentRunView | null): AssistantRoundDiagnostics {
   const frozen = view?.frozen;
-  const tokens = view?.usage?.tokens;
   return {
     work_id: work.work_id, work_title: work.title, project_id: workPartition(work), session_id: work.session_id,
     run_id: round.run_id, started_at: round.started_at, ended_at: view?.ended_at ?? null, phase: view?.phase ?? "unknown", stop_reason: view?.stop_reason ?? null, ...(view?.stop_reason_code ? { stop_reason_code: view.stop_reason_code } : {}),
     frozen: frozen ? { model_id: frozen.model_id, role: { id: frozen.role_id }, execution: frozen.execution,
       character: frozen.character ? { ref: frozen.character.ref, title: frozen.character.title } : null,
-      prompts: frozen.prompts.map(({ prompt_id, version, layer, user_revision }) => ({ prompt_id, version, layer, ...(user_revision !== undefined ? { user_revision } : {}) })),
+      prompts: frozen.prompts.map(({ prompt_id, hash, layer, user_revision }) => ({ prompt_id, hash, layer, ...(user_revision !== undefined ? { user_revision } : {}) })),
       ...(frozen.history ? { history: frozen.history } : {}), ...(frozen.thinking ? { thinking: frozen.thinking } : {}) } : null,
-    materials: round.materials.map(material => ({ kind: material.kind, title: material.title, explicit: material.explicit, ...(material.draft ? { draft: true } : {}),
+    materials: round.materials.map(material => ({ kind: material.kind,
+      title: round.opening?.kind === "reask" && material.draft ? tryUiText("common.question.reask-draft") ?? material.title : material.title, explicit: material.explicit, ...(material.draft ? { draft: true } : {}),
       ...(material.object ? { object: { ...material.object } } : {}),
       ...(material.capability ? { capability: { capability_id: material.capability.capability_id, provider_id: material.capability.provider_id } } : {}),
       ...(material.method ? { method: { ...material.method } } : {}) })),
-    usage: tokens ? { input: tokens.input, output: tokens.output, cached_input: tokens.cached_input ?? 0 } : null,
+    usage: view?.usage ? assistantTokenUsage(view.usage) : null,
     failures: (view?.activity ?? []).filter(item => item.state === "failed" || item.state === "unknown")
       .map(item => ({ tool: item.name, target: cutHead(item.target, 200), state: item.state as "failed" | "unknown", summary: cutHead(item.summary, 400), ...(item.output ? { detail: cutHead(item.output, 600) } : {}) })),
   };
@@ -74,16 +75,10 @@ export function titleIn(output: unknown, id: string): string | null {
   return null;
 }
 
-export function describeObjects(objects: readonly AssistantWorkObject[], words: ReturnType<typeof contextWords>): string {
-  const lines = objects.map(object => {
-    const state = object.state === "changed" ? words.text("changed", { recorded: String(object.recorded_revision), current: String(object.current_revision) })
-      : object.state === "missing" || object.state === "unavailable" ? words.text(object.state)
-      : object.state === "moved" ? object.moved_to ? words.text("moved", { place: words.destination(object.moved_to) }) : words.text("movedUnknown")
-      : object.current_revision ? words.text("current", { revision: object.current_revision }) : words.text("available");
-    return words.text("objectLine", { relation: words.text(object.relation), title: object.title, kind: object.subject.kind, id: object.subject.id, state });
-  });
-  if (objects.some(object => object.state === "moved")) lines.push("", words.text("movedAdvice"));
-  return lines.join("\n");
+export function describeObjects(objects: readonly AssistantWorkObject[]): string {
+  return JSON.stringify(objects.map(({ relation, title, subject, state, recorded_revision, current_revision, moved_to }) => ({
+    relation, title, kind: subject.kind, id: subject.id, state, recorded_revision, current_revision, moved_to,
+  })));
 }
 
 const SIMPLE_STOP_KEYS = {
@@ -187,7 +182,7 @@ export const TOOL_ACTIVITY_VERBS: Readonly<Record<string, string>> = {
 const HOST_ACTIVITY_VERBS: Readonly<Record<string, string>> = {
   // The Host's own activities, by the ids it gives them: it let a round that only announced its next step continue, the
   // runtime condensed a long work's context, and a round ended still only saying what it would do after its one continuation.
-  "auto-continue": "auto-continue", compaction: "compact", "ended-on-promise": "ended-on-promise",
+  "auto-continue": "auto-continue", compaction: "compact", "ended-on-promise": "ended-on-promise", approval: "approval",
 };
 const ACTIVITY_VERBS: Readonly<Record<string, string>> = { ...TOOL_ACTIVITY_VERBS, ...HOST_ACTIVITY_VERBS };
 /** Plan-step tools (reading, reporting and progressing the step a round holds), by the tool set's origin, not by name. */
@@ -202,15 +197,16 @@ export function presentActivity(activity: readonly AgentToolActivity[], titles: 
     if (item.name === "dispatch-subagent" || item.name === "await-subagents" || item.name === "steer-subagent"
       || item.name === "session-send" || item.name.startsWith("board-") || PLAN_STEP_TOOLS.has(item.name)) return [];
     const verb = desktopVerb(item, ACTIVITY_VERBS[item.name] ?? item.name);
-    const named = titles?.get(item.target);
-    const target = (verb === "read" || verb === "change" || verb === "suggest") && named ? `${named.provider} · ${named.title}` : item.target;
+    const isCapability = verb === "read" || verb === "change" || verb === "suggest";
+    const named = isCapability ? titles?.get(item.target) : undefined;
+    const target = isCapability ? (named ? `${named.provider} · ${named.title}` : "") : item.target;
     // Sent and not finished: it may have happened, so it is neither done nor a failure to retry.
     const uncertain = item.state === "failed" && (item.error_code === "EFFECT_RECONCILE_REQUIRED" || item.error_code === "actions.outcome_unknown");
     const reason = item.state === "failed" && !uncertain ? (item.failure_reason ?? failureReason(item)) : undefined;
     // A round that is over has nothing still going on: a step it never closed is one whose outcome nobody recorded.
     const state = uncertain || (ended && item.state === "started") ? "unknown" as const : item.state;
     const { detail, failure } = failedStep(item);
-    const capability = (verb === "read" || verb === "change") && item.target ? { capability_id: item.target } : {};
+    const capability = isCapability && item.target ? { capability_id: item.target } : {};
     const answer = verb === "ask" && item.state === "completed" ? answerOf(item.output) : "";
     const code = state === "failed" && item.error_code ? { error_code: item.error_code } : {};
     return [{ call_id: item.call_id, verb, target, state, ...capability, ...(reason ? { reason } : {}), ...(detail ? { detail } : {}), ...(failure ? { failure } : {}), ...code, ...(answer ? { answer } : {}),
@@ -238,13 +234,12 @@ function failureReason(item: AgentToolActivity): AssistantActivity["reason"] {
 function answerOf(output: string | undefined): string {
   let parsed: { kind?: unknown; value?: unknown; picked?: unknown };
   try { parsed = JSON.parse(output ?? ""); } catch { return ""; }
-  const semicolon = readWorkbenchText("common.punctuation.semicolon");
-  const text = parsed.kind === "text" && (typeof parsed.value === "string" || typeof parsed.value === "boolean") ? String(parsed.value)
-    : parsed.kind === "questionnaire" && Array.isArray(parsed.picked) ? parsed.picked.map(pick => {
-      const one = pick as { labels?: unknown; other?: unknown };
-      return listJoin([...(Array.isArray(one.labels) ? one.labels.filter((label): label is string => typeof label === "string") : []), ...(typeof one.other === "string" && one.other ? [one.other] : [])]);
-    }).filter(Boolean).join(semicolon) : "";
-  return text;
+  if (parsed.kind === "text" && (typeof parsed.value === "string" || typeof parsed.value === "boolean")) return String(parsed.value);
+  if (parsed.kind !== "questionnaire" || !Array.isArray(parsed.picked)) return "";
+  return parsed.picked.map(pick => {
+    const one = pick as { labels?: unknown; other?: unknown };
+    return format.list.text([...(Array.isArray(one.labels) ? one.labels.filter((label): label is string => typeof label === "string") : []), ...(typeof one.other === "string" && one.other ? [one.other] : [])]);
+  }).filter(Boolean).join("\n");
 }
 
 export function recoveryView(report: AgentRecoveryReport): AssistantRecovery {

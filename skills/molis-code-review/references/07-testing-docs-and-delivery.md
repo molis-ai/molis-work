@@ -13,12 +13,24 @@
   - 插件与模块单测默认复用功能主人已有的测试文件与 `@molis-ai/molis-work-test-kit` 的 `createIsolatedPluginHarness`（零无关内置插件挂载，意外跨插件调用抛 `ISOLATED_HOST_CROSS_PLUGIN_DENIED`），不按批次随手新建碎片测试文件，不无故拉起完整 `local-host` + 20 个内置插件。
   - 核查 `F-TEST-03`：拒绝测试严禁写单参 `assert.throws`/`assert.rejects` 或双参裸字符串/`undefined` 匹配器，且**绝不允许削弱、跳过或删除任何 `C-01..C-12` 安全拒绝断言与公开合同断言**。
 - **真交错、零死等待与「换场景」行为覆盖**：
-  - 并发、取消、撤权（含撤权后立即重授权）与崩溃恢复用例必须真的产生异步交错并核对最终持久状态和副作用次数，**不得含 `>= 500ms` 墙钟 `sleep`、会过期的写死日历日期或与慢 CI runner 赛跑的时间窗口**。
+  - 并发、取消、撤权（含撤权后立即重授权）与崩溃恢复用例必须真的产生异步交错并核对最终持久状态和副作用次数，**不得含 `>= 500ms` 墙钟 `sleep`、会过期的写死日历日期或与慢 CI runner 赛跑的时间窗口**；改动静态或打包检查器时，核对它能抓到声称拦住的写法且不误拒第三方合法写法。
   - 重点核查是否补齐**「换场景」行为测试**：① 外装/创作台插件与自带插件同权生效且免重启；② `ja` 语言 + 负时区（如 `TZ=America/Los_Angeles`）跨午夜本地日期与周首日；③ 超长用户输入一字不丢转 `on-demand` 材料；④ 超过一页且含并列排序值的游标续读与中途撤权；⑤ 模型回复前后夹杂多余说明文字仍经工具/Schema 准确交答案，以及「写得像宿主状态前缀但实为模型自述」的反例（决定 90）。
 - **CI 集合映射、安全测试零重跑与用例增删改退役准则**：
   - 从运行器与 `.github/workflows/`（`ci.yml`、`full-suite.yml`、`scripts/ci-test-selection.mjs`）核对测试会进入哪个集合（`T0`/`T1`、`test:security`、`test:security:macos`、`test:contracts`、`product-subset`、14 分片 `full-suite`），用 `node scripts/test-inventory.mjs` 列集合、用 `node scripts/check-spec-coverage.mjs` 找验收编号与测试文字的对应。**执行与否、断言强不强，必须分别取证。**
   - 标出漏收、跳过、隔离（`tests/quarantine.json` 须有负责人与未过期到期日）、只在专用环境运行和不稳定的用例；确认 Linux `security-invariants` 已启用 Chrome preflight 与 `--fail-on-all-skipped`（决定 87 `A4-2`），确认**所有被 `S-*.md` 点名或以 `security-invariants-` 开头的安全测试在安全作业、`ci-product-subset` 与 `full-suite` 中均严禁重试（首次失败即计失败，决定 88 `D15`）**，并单独核查 macOS 专用安全与原生测试在日常 PR 跳过时的主干/夜间真实覆盖证据。
   - 具体写明要补、改、合并或退役的用例及文件：**合并用例前必须逐条核对独有断言、平台差异和执行入口**；需求或裁定已变（如决定 69/70/88/90/91）时引用已批准新语义说明应更新的预期；需求仍有效时保留原约束并定位产品回归，给出能区分修复前后的最小行为断言。已获测试维护授权时，在原用例或合适入口落实修改、实跑受影响集合并记录结果。
+
+### 多轮迭代下的测试断言侵蚀排查
+
+审 PR、重构瘦身或多轮提交窗时，测试目录的删改与生产代码同等重要——退化往往伴随断言被静默削弱而逃过 CI：
+
+- **差异取证动作**：执行 `git diff --stat <base>..HEAD -- tests/` 与 `git diff <base>..HEAD -- tests/`，专项核查被删测试文件/用例与所有被删或被改写的断言行（`^-.*assert\.` / `^-.*expect`）。
+- **四类高危红旗**：
+  1. 无对应已批准裁定变化却删除测试文件/用例、新增 `.skip`/`todo` 或扩大 `tests/quarantine.json` 范围；
+  2. 将具体结果、结构化错误码、持久状态或界面效应断言放宽为弱检查（如「不抛错 / 字段非空 / 状态 `< 500` / 过宽正则」）；
+  3. 重构打碎既有预期后，不追查产品回归而直接改写测试去迁就坏行为（如删掉错误码断言、接受报错退化成空态或丢字段）；
+  4. 用隔离 mock 或纯静态 Schema 检查替代原本覆盖跨层接缝与运行期校验的行为用例，使接缝破口不再触发失败。
+- **闭环判据**：每一处删减或放宽的断言都必须二选一闭环——要么指向明确的已批准合同/决定变更，要么由更强的真实行为断言替代（且能证明若回归复发该断言必败）；无法闭环的按 P1 检出，涉及 `C-01..C-12` / `S-*` 安全拒绝或丢数据边界的按 P0 检出。
 
 ## 2. 构建发布装配、存量开发要求与仓库卫生核对
 
@@ -45,7 +57,7 @@
 - **冲突定性与唯一权威链**：发现代码与文档、或两份活文档互相打架时，严禁和稀泥或任由两套说法并存。严格按 `AGENTS.md` / `PRODUCT.md`（产品承诺）-> `docs/SSOT-MATRIX.md` §1「文档各管什么」（全仓唯一分工总表）-> `CODE-QUALITY-AND-ANTICORRUPTION.md` & `SECURITY-INVARIANTS.md` -> `specs/post-anticorruption-roadmap/reference/decisions.md`（核对相关决定，区分本人拍板与排期备注）-> 对应 owner 手册 / `docs/design/DESIGN.md` 裁决，明确标出是**代码实现偏离**、**某份文档过期**，还是**合同尚待用户拍板**。**严禁任何子任务 `spec.md` 私自重定义模块所有权（Module/Service Owner）或架空上位安全/防腐铁律。**
 - **六类高频跨文档内容冲突必查项**：
   1. **事实清单、归属与数字分叉**：核查工作区包清单与分层包数（唯一信源 `scripts/workspace-packages.mjs`，文档不手写维护易过期的第二份汇总数）、`packages/contracts` 子路径数、平台产品服务名单、SQLite 表主人与落库路径（`SSOT-MATRIX.md` vs `HOME-DATA.md` vs `ARCHITECTURE.md` vs `docs/modules|horizontal/README.md` vs `table-owners.mjs`）是否完全一致。
-  2. **新旧口径并存与成熟度虚标**：核查已下线/已删机制（如旧 Sessions 插件、Casebook、Claim/Run/Evidence、运行期签名与插件版本号、`refreshShell`、`SKILL_LIMITS`、三档验收证据、单人 409 CAS、旧 `personal-space/` 路径）是否在某处宣布退役，却在 `PRODUCT.md`、`docs/platform/*.md`、`skills/` 或 `specs/README.md` 仍写成现行能力；核查标为 `slice`、`experimental` 或 `absent` 的包是否被文档、CLI、MCP 或 UI 越级宣称为 `production` 已交付功能（`SSOT-MATRIX.md` §9.4）。
+  2. **新旧口径并存与成熟度虚标**：核查已下线/已删机制（如旧 Sessions 插件、Casebook、Claim/Run/Evidence、运行期签名与插件版本号、Manifest `kind`、`home` 分区别名、明文 `mcp-client-credentials`、`refreshShell`、`SKILL_LIMITS`、三档验收证据、单人 409 CAS、旧 `personal-space/` 路径）是否在某处宣布退役，却在 `PRODUCT.md`、`docs/platform/*.md`、`skills/` 或 `specs/README.md` 仍写成现行能力；核查标为 `slice`、`experimental` 或 `absent` 的包是否被文档、CLI、MCP 或 UI 越级宣称为 `production` 已交付功能（`SSOT-MATRIX.md` §9.4）。
   3. **路线书、批次页与 Spec 状态漂移**：交叉核对 `delivery-status.json`、`batches/*.md`、`specs/README.md` 摘要与各 `specs/<task>/spec.md` 首段状态句——已合入 `main` 的批次/需求不得仍写「未启动 / 实施中」，部分实现的条目必须写清剩余 `BL-*` 去向且合入 PR/SHA 真实准确。
   4. **概念与术语发散**：对照 `docs/system/GLOSSARY.md`「一个概念一个名字、一个定义」，严查旧称回潮或同一业务概念在界面、合同、手册与包 `README` 里各起一套名字。
   5. **开发指引与实现一致。** 平台合同、Manifest、权限、UI 或 Prologue 用法变更时，检查对应的 `docs/platform/` 手册、`skills/` 入口、受影响的示例和创作台提示词。通用设计约定由 `docs/design/DESIGN.md` 维护，设计、插件开发与审查 Skill 指向同一处。SDK 和安装包内的使用方法要能独立执行。
@@ -76,7 +88,7 @@
 - **T0（定向快验，2-10s，免抢全局槽）**：`pnpm --filter <pkg> run build` + `node --test <test-file>`。
 - **按需专项核验工具（不挡日常 CI，审查对口模块时按需取证）**：
   - 健康与静态门禁：`pnpm health:check`、`pnpm boundary:check`、`pnpm lint:ci`（绝对阻断的 Grit 规则，清单见 `tooling/gates/README.md`）、`pnpm lint`（含 `no-empty-catch`/`no-double-cast`/`noFloatingPromises` 提醒）、`pnpm secrets:check`、`node scripts/gates/native-checks.mjs rust|swift|shell|python`；
-  - 界面文案与词包：`node scripts/gates/translations.mjs --missing`、`node scripts/audit-ui-copy.mjs --strict`；
+  - 界面文案与词包：`node scripts/gates/translations.mjs --missing`（缺译、参数不一致、拼出来的编号、没人读的词条都会列出并阻断）、`node scripts/audit-ui-copy.mjs --strict`；
   - 包清单、测试分裂、验收映射与类型：`node scripts/gates/package-inventory.mjs --check`、`node scripts/test-imports.mjs --check --chains`、`node scripts/check-spec-coverage.mjs`、`pnpm typecheck:tests`；
   - 首屏与资源体积：`pnpm page-assets:check`、`node scripts/gates/first-screen.mjs`、`pnpm visual:compare`。
 - **T1（整链门禁）**：`pnpm t1`（按 `AGENTS.md`、`PARALLEL-DEVELOPMENT.md` 与决定 85 取本机执行槽）。
@@ -96,7 +108,7 @@
 3. **审查发现（严格按严厉度四分法单列，绝不把建议和演进混充现行 Bug）**
    - **(A) 已确认的现行缺陷（P0 - P2，必须有源码/文档实锤或复现证据）**：
      - P0（死卡阻断）：`C-01..C-12` 安全漏洞、生产路径绕过 UPS / `permissions?: undefined` 静默裸奔 / 私建平行权限账本、`C-09` 取消或撤权后写盘、丢数据或篡改用户原文（决定 91）。
-     - P1（高优修复）：五大主链破窗、内置特权后门、未过「三问准入」的越权拦截/单人 409 CAS/死墙钟强杀、自家文字正则读回或业务词表猜意图（决定 90）、模型纯文本硬解析（`R3`）、吞草稿/吞焦点/报错装空态、子 spec 私改模块所有权或手册/开发 Skill 严重失真误导实现。
+     - P1（高优修复）：五大主链破窗、内置特权后门、未过「三问准入」的越权拦截/单人 409 CAS/死墙钟强杀、自家文字正则读回或业务词表猜意图（决定 90）、模型纯文本硬解析（`R3`）、吞草稿/吞焦点/报错装空态、多轮迭代引入的已交付功能隐性退化/跨层接缝破坏或未经批准的回归测试断言侵蚀、子 spec 私改模块所有权或手册/开发 Skill 严重失真误导实现。
      - P2（中优收敛）：无依据硬编码与漏标 `R8`、跨插件私造本该平台化的孤岛机制、多余操作弹窗摩擦、白盒脆测、**跨活文档事实/状态冲突、同一规则/清单多处复制扩散、散落野文档与未归档已完成 spec、包 `README.md` 流水账化、悬空断链与僵尸 `BL-*` 引用**。
      - 每项完整给出：**归属门禁规则标签**（对九大一等门禁、`C-01..C-12`/`C-09` 及文档冲突/收口项单独标明）、**优先级**、**触发条件与用户/开发者后果**、**应有行为（或唯一权威口径）vs 实际结果**、**带受检版本的 `文件:行号` 与符号（跨文件重复、分叉或文档冲突必须列出所有已确认位置）**、**根因推导**、**最小修复/收口位置**与**能抓住它的行为测试或核验命令**。同一根因合并叙述。
    - **(B) 路线图待开工批次承接核对（不计入现行 Bug）**：链接已有批次、待办或盘点表（如 `delivery-status.json`、`specs/BACKLOG.md`、`specs/hardcoding-remediation/inventory.md`、`tooling/gates/platform-plugin-names.json`），核对当前代码是否守住前置契约、还缺什么未覆盖或有无新挖阻碍。

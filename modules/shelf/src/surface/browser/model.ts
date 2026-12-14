@@ -1,6 +1,6 @@
+import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { editableFile } from "../../editable-file.js";
 import type { Child, Clip, ConfirmRecipe, Item, Recipe, Shortcut, ShelfPage } from "./types.js";
-import { shelfRecipeText } from "../recipe-text.js";
 
 const uiText = globalThis.t;
 
@@ -42,15 +42,14 @@ export const aiLabel = (page: ShelfPage): string => {
   return choices.find((choice) => choice.provider_id === selected?.provider_id && choice.model_id === selected?.model_id)?.label || uiText.text("shelf.model.ai-model");
 };
 
-export const recipeList = (page: ShelfPage): readonly Recipe[] => page.snapshot.recipes || [];
+export const recipeList = (page: ShelfPage) => page.snapshot.recipes || [];
 export function recipeFor(page: ShelfPage, id: string): Recipe | null {
   const recipe = recipeList(page).find(entry => entry.recipe === id);
   if (!recipe) return null;
-  const text = (field: string, original: string) => shelfRecipeText(uiText.text, recipe.recipe, field, original);
-  return { ...recipe, label: text("title", recipe.label), short_title: text("short-title", recipe.short_title), blurb: text("description", recipe.blurb),
-    choice_label: recipe.choice_label ? text("choice-label", recipe.choice_label) : "",
-    choice_hint: recipe.choice_hint ? text("choice-hint", recipe.choice_hint) : "",
-    choices: recipe.choices.map(choice => ({ ...choice, title: text(`choice.${choice.id}`, choice.title) })) };
+  const text = (ref: TextRef) => "key" in ref ? uiText.text(ref.key) : ref.literal;
+  return { ...recipe, label: text(recipe.label), short_title: text(recipe.short_title), blurb: text(recipe.blurb),
+    choice_label: text(recipe.choice_label), choice_hint: recipe.choice_hint && text(recipe.choice_hint),
+    choices: recipe.choices.map(choice => ({ ...choice, title: text(choice.title) })) };
 }
 export const actIdFor = (recipe: string): string => recipe === "extract_text" ? "extract" : recipe;
 export const recipeForAct = (page: ShelfPage, actId: string): Recipe | null => recipeFor(page, actId === "extract" ? "extract_text" : actId);
@@ -86,12 +85,6 @@ export function confirmRecipe(page: ShelfPage): ConfirmRecipe | null {
   }
   return recipeFor(page, pending.recipe);
 }
-
-export const filePathOf = (page: ShelfPage, item: Item | undefined): string => {
-  const root = page.snapshot.root || "";
-  return root && item?.relative_path ? root + "/" + item.relative_path : "";
-};
-export const quotePath = (value: string): string => "'" + String(value).replaceAll("'", String.fromCharCode(39, 92, 39, 39)) + "'";
 
 export const fileUrl = (page: ShelfPage, id: string): string => page.api + "/items/" + encodeURIComponent(id) + "/file";
 export const childUrl = (page: ShelfPage, itemId: string, relative: string): string => fileUrl(page, itemId) + "?child=" + encodeURIComponent(relative);

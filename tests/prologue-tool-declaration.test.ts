@@ -9,7 +9,7 @@ import { LOOKUPS as WORDS, externalChecks, toolTitled, type OfferedTool } from "
  * did: the SDK refused a call of a tool the request had not declared, and never declared what find-tools found.
  */
 
-/** The tools a request only lists by name, in find-tools' description: "- <name>: <provider> · <effect> · <title> …". */
+/** The tools a request only lists by name, in find-tools' description: "- <name>: <effect> [<provider id> / <capability id>] <description> …". */
 const listedOnly = (tools: readonly OfferedTool[]) => [...(tools.find(tool => tool.name === "find-tools")?.description ?? "").matchAll(/^- (\S+): /gm)].map(row => row[1]!);
 const TITLES = ["Job status", "Cancel job", "Judge job", "Summarize job"];
 /** The budget these rounds run with, so a fixture of ordinary size passes it. */
@@ -26,6 +26,10 @@ test("PA-12: past 32 tools a builder round lists its action tools by name, and t
   await f.start("看作业 j-1 的状态", { action_tools: [f.refs.status, f.refs.cancel, f.refs.judge, f.refs.summary, ...f.refs.lookups] });
   assert.ok(first.length > DEFER_BEYOND, `the round has more than ${DEFER_BEYOND} tools (${first.length})`);
   for (const title of TITLES) assert.ok(listedOnly(first).includes(toolTitled(first, title)), `${title} is only listed by name`);
+  const seen = (id: string) => f.prompts.uses(`system:agent-host/tool.effect.${id}`).map(use => use.call_id);
+  assert.equal(seen("read").length, 1);
+  assert.deepEqual(seen("change"), seen("read"));
+  assert.deepEqual(seen("irreversible"), []);
   assert.equal(f.calls.status, 1, "the call by its listed name ran");
   assert.equal(f.calls.cancel + f.calls.judge + f.calls.summary, 0, "nothing else ran");
 });
@@ -98,4 +102,24 @@ test("PA-12: with the default budget a round of more than 32 tools declares ever
   assert.ok(first.length > DEFER_BEYOND, `the round has more than ${DEFER_BEYOND} tools (${first.length})`);
   for (const title of LOOKUPS) assert.ok(first.find(tool => tool.name === toolTitled(first, title))?.schema, `${title} is declared with its shape`);
   assert.deepEqual(listedOnly(first), []);
+  assert.equal(f.prompts.uses("system:agent-host/tool.effect.read").length, 1);
+  assert.deepEqual(f.prompts.uses("system:agent-host/tool.effect.change"), []);
 });
+
+test("a declared irreversible action uses its own effect label without executing or presenting a review",
+  { timeout: 60_000 }, async t => {
+    let first: readonly OfferedTool[] = [];
+    const f = await externalChecks(t, (_turn, _messages, tools) => {
+      first = tools;
+      return { text: "No change was requested." };
+    }, undefined, { cancelEffect: "external_send" });
+    await f.start("Explain the available operation.", { action_tools: [f.refs.cancel] });
+    const label = f.prompts.inForce("system:agent-host", "tool.effect.irreversible");
+    const offered = first.find(tool => tool.name === toolTitled(first, "Cancel job"));
+    assert.equal(offered?.description, `${label.body} [${f.refs.cancel.provider_id} / ${f.refs.cancel.capability_id}]\nCancel job`);
+    assert.equal(f.prompts.uses(label.use.key).length, 1);
+    assert.deepEqual(f.prompts.uses("system:agent-host/tool.effect.change"), []);
+    assert.deepEqual(f.prompts.uses("system:agent-host/tool.effect.read"), []);
+    assert.equal(f.calls.cancel, 0);
+    assert.equal(f.reviewed.length, 0);
+  });

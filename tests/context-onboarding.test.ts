@@ -1,17 +1,21 @@
+import { readStagedNote } from "../apps/local-host/dist/context-onboarding-staging.js";
+import { startService } from "./fixtures/integration-plugins.js";
+import { goalApplicationFor } from "./fixtures/goal-application.js";
+import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { onboardingProposal, onboardingText } from "./fixtures/onboarding-model.js";
 import { callbackEnding } from "./fixtures/connector-callback-page.js";
 import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
-import { modelPromptText, type ModelPromptInput } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { ActionError, bindActionClient, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MolisWorkLocalHost, installHostUiText, homeAgentDefinitions, watchPluginManifests, molisWorkHostProjectReference, onboardingTakers } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, MolisWorkLocalHost, installHostUiText, homeAgentDefinitions, watchPluginManifests, molisWorkHostProjectReference, onboardingTakers } from "@molis-ai/molis-work-app-local-host";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
-import { mkdtemp, mkdir, writeFile, symlink, rm, stat, realpath } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, writeFile, symlink, rm, stat, realpath } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,21 +27,26 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { asOAuthAnswer, oauthNetwork } from "./fixtures/oauth-network.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { pagesBodyContent } from "@molis-ai/molis-work-plugin-pages/contract";
-import { TODO_ORGANIZE_BASIC } from "@molis-ai/molis-work-plugin-todo";
+import { todoPrompts } from "./fixtures/shipped-prompts.js";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { CONTEXT_ONBOARDING_HOME_STORE, withContextJourneys, type ContextJourney } from "../apps/local-host/dist/context-onboarding-store.js";
 import { readProjectArrival } from "../apps/local-host/dist/project-arrival.js";
 import { contextReferenceText, selectContextSources, stageContextFile, startContextJourney, waitContextJourney, adoptContextJourney, readContextJourney, removeIdleJourneyStaging, reopenContextJourney, updateContextDraft } from "../apps/local-host/dist/context-onboarding-service.js";
 import { codeRoot, contextSources, readContextSource, readOnboardingMail } from "../apps/local-host/dist/context-onboarding-sources.js";
+import { contextOnboardingActions, contextOnboardingDoor, contextOnboardingProvider, type ContextOnboardingEntry } from "../apps/local-host/dist/context-onboarding-actions.js";
+import { ActionService } from "@molis-ai/molis-work-kernel";
+import { Readable } from "node:stream";
 import { createContextOnboardingHttp } from "../apps/local-host/dist/web-context-onboarding.js";
 import { readFileSync, readdirSync } from "node:fs";
 import { handleConnectorApiMethodsHttp, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { handleLocalConnectorsSettingsHttp } from "../apps/local-host/dist/web-connectors-settings.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
-import { recordingTextModel, wireText } from "./fixtures/recording-text-model.js";
+import { recordingTextModel, wireSystem } from "./fixtures/recording-text-model.js";
 import { authorizeLocalWebRequest, type LocalMutationState } from "@molis-ai/molis-work-app-local-host";
 import { observed } from "./fixtures/observation-block.js";
+
+const TODO_BASIC = todoPrompts.find(prompt => prompt.prompt_id === "todo.organize.basic")!;
 
 const withCatalog = withMolisWorkProjectCatalog;
 const hosts = new Map<string, MolisWorkLocalHost>();
@@ -130,9 +139,9 @@ test('large materials keep their ending and resume completed model batches after
   const original='# Long material\n\n'+('Ordinary work context.\n'.repeat(9000))+'FINAL FACT: launch is postponed to October 10.\n';
   selectContextSources(dir,id,{sources:[{kind:'files',selected:true,files:[await staged(dir,id,'long.md',original)]}]});
   const prompts:string[]=[],notePrompts:string[]=[];let readCalls=0,failed=false;
-  const ports={...pagesPorts(dir),readSource:async(h:string,s:Parameters<typeof readContextSource>[1])=>{readCalls++;return readContextSource(h,s);},model:async()=>({runtimeLabel:'batch fixture',completeText:async(input:ModelPromptInput)=>{const prompt=modelPromptText(input);
+  const ports={...pagesPorts(dir),readSource:async(h:string,s:Parameters<typeof readContextSource>[1])=>{readCalls++;return readContextSource(h,s);},model:async()=>({runtimeLabel:'batch fixture',completeText:async(input:PromptCall)=>{const prompt=input.data;
     assert.ok(prompt.length<82_000,'each model call has a bounded serialized prompt');prompts.push(prompt);
-    const note=typeof input!=='string'&&input.instruction.prompt_id==='onboarding.notes';if(note)notePrompts.push(prompt);
+    const note=input.prompt_id==='onboarding.notes';if(note)notePrompts.push(prompt);
     if(prompts.length===2&&!failed){failed=true;throw Error('Temporary batch failure');}
     return note?onboardingText("Work facts retained [S1]"):onboardingProposal("Work", "Launch is postponed to October 10", ["S1"]);
   }})};
@@ -147,17 +156,22 @@ test('large materials keep their ending and resume completed model batches after
   const long=randomUUID();withContextJourneys(dir,s=>s.create(long));
   selectContextSources(dir,long,{sources:[{kind:'files',selected:true,files:[await staged(dir,long,'long.md','# Long material\n\n'+'Ordinary work context.\n'.repeat(12000))]}]});
   const batchOf=(prompt:string)=>prompt.split('\n').at(-2)!;
+  const keptNote='# Evidence\n'+'Kept fact. '.repeat(1000)+'The launch date moved to October 10. [S1]';
   const asked:string[]=[];let swell=true;
-  const notePorts={...pagesPorts(dir),model:async()=>({runtimeLabel:'note fixture',completeText:async(input:ModelPromptInput)=>{const prompt=modelPromptText(input);
-    if(typeof input==='string'||input.instruction.prompt_id!=='onboarding.notes')return onboardingProposal("Work", "Work facts retained", ["S1"]);
+  const notePorts={...pagesPorts(dir),model:async()=>({runtimeLabel:'note fixture',completeText:async(input:PromptCall)=>{const prompt=input.data;
+    if(input.prompt_id!=='onboarding.notes'){
+      assert.ok(prompt.includes('The launch date moved to October 10. [S1]'), "the proposal receives the kept note's last sentence after resume");
+      return onboardingProposal("Work", "Work facts retained", ["S1"]);
+    }
     asked.push(batchOf(prompt));
     // The first batch's note is long (over the old 8,000) and still far shorter than its batch; the others, while swelling, are not.
-    return onboardingText(asked.length===1?'# Evidence\n'+'Kept fact. '.repeat(1000)+'[S1]':swell?'# Evidence\n'+'Padded. '.repeat(12000)+'[S1]':'# Evidence\nShort [S1]');
+    return onboardingText(asked.length===1?keptNote:swell?'# Evidence\n'+'Padded. '.repeat(12000)+'[S1]':'# Evidence\nShort [S1]');
   }})};
   startContextJourney(dir,long,notePorts);j=await waitContextJourney(dir,long);
   assert.equal(j.phase,'failed','a round that did not get shorter stops');
   const batches=asked.length;assert.ok(batches>=3,'the material went through several batches');
   // Decision 70: every note the model wrote stays staged, the swollen ones too; those are only marked to be asked for again.
+  assert.equal((await readStagedNote(dir,long,j.synthesis!.notes[0]!))?.body,keptNote);
   assert.equal(j.synthesis!.notes.length,batches,'every note stays staged, the ones no shorter than their batch included');
   assert.equal(j.synthesis!.redo?.length,batches-1,'the notes no shorter than their batch are the ones a retry asks for again');
   assert.equal((await fs.readdir(join(dir,CONTEXT_ONBOARDING_HOME_STORE.path,'journeys',long,'notes'))).length,batches,'no note was deleted');
@@ -177,12 +191,12 @@ test('OUTT-03 ONB-LIM-10 the summary counts all its calls from the start, times 
   const original='# Long material\n\n'+('Ordinary work context.\n'.repeat(9000))+'FINAL FACT.\n';
   selectContextSources(dir,id,{sources:[{kind:'files',selected:true,files:[await staged(dir,id,'long.md',original)]}]});
   const seen:{done:number;all:number;calls:number}[]=[];let calls=0;
-  const ports={...pagesPorts(dir),model:async()=>({runtimeLabel:'timing fixture',completeText:async(input:ModelPromptInput)=>{
+  const ports={...pagesPorts(dir),model:async()=>({runtimeLabel:'timing fixture',completeText:async(input:PromptCall)=>{
     const s=withContextJourneys(dir,store=>store.get(id)).synthesis!;seen.push({...s.batches,calls:s.timing.calls});
     if(++calls===3)throw Error('Temporary batch failure');
     await new Promise(resolve=>setTimeout(resolve,15));
     if (calls === 1) return { ...onboardingText("Partial note [S1]"), kept: "truncated" as const };
-    return typeof input!=='string'&&input.instruction.prompt_id==='onboarding.notes'?onboardingText("Work facts retained [S1]"):onboardingProposal("Work", "Final fact", ["S1"]);
+    return input.prompt_id==='onboarding.notes'?onboardingText("Work facts retained [S1]"):onboardingProposal("Work", "Final fact", ["S1"]);
   }})};
   startContextJourney(dir,id,ports);let j=await waitContextJourney(dir,id);assert.equal(j.phase,'failed');
   assert.deepEqual(seen,[{done:0,all:4,calls:0},{done:1,all:4,calls:1},{done:2,all:4,calls:2}],'three batches, then one call for the proposal');
@@ -213,10 +227,10 @@ test("OUTT-03 a cut proposal keeps its raw answer and warning, including when it
 // instructions. The served Host's real path (register, configured model, HTTP) now runs them as onboarding's own.
 test('the person\'s versions of both onboarding instructions are what the model reads, with no other owner\'s role, recorded as onboarding\'s use', { timeout: 60_000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'molis-context-')), id = randomUUID();
-  const model = await recordingTextModel(t, dir, request => /PERSON_NOTES_EDIT/.test(wireText(request)) ? '# 笔记\n要点 [S1]' : JSON.stringify({ title: "项目", body: "要点", cited: ["S1"] }));
+  const model = await recordingTextModel(t, dir, request => /PERSON_NOTES_EDIT/.test(wireSystem(request)) ? '# 笔记\n要点 [S1]' : JSON.stringify({ title: "项目", body: "要点", cited: ["S1"] }));
   const definitions = homeAgentDefinitions(dir);
-  definitions.save('system:onboarding/onboarding.notes', 'PERSON_NOTES_EDIT 只记要点。', 'person');
-  definitions.save('system:onboarding/onboarding.proposal', 'PERSON_PROPOSAL_EDIT 写成项目建议。', 'person');
+  definitions.prompts.save('system:onboarding/onboarding.notes', 'PERSON_NOTES_EDIT 只记要点。', allowedEditor('person'));
+  definitions.prompts.save('system:onboarding/onboarding.proposal', 'PERSON_PROPOSAL_EDIT 写成项目建议。', allowedEditor('person'));
   const served = await serveTestHost(t, { home: dir });
   t.after(() => rm(dir, { recursive: true, force: true })); // after the served Host has closed
   const post = async (path: string, body: unknown) => {
@@ -237,30 +251,31 @@ test('the person\'s versions of both onboarding instructions are what the model 
     journey = await (await fetch(`${served.origin}/api/onboarding/context/${id}`)).json() as typeof journey;
   }
   assert.equal(journey.phase, 'review', journey.error ?? journey.phase);
-  const notes = model.requests.filter(request => wireText(request).startsWith('PERSON_NOTES_EDIT'));
-  const proposals = model.requests.filter(request => wireText(request).startsWith('PERSON_PROPOSAL_EDIT'));
+  const notes = model.requests.filter(request => wireSystem(request).startsWith('PERSON_NOTES_EDIT'));
+  const proposals = model.requests.filter(request => wireSystem(request).startsWith('PERSON_PROPOSAL_EDIT'));
   assert.ok(notes.length >= 2, 'the long material went through batch notes'); assert.equal(proposals.length, 1);
   // Beside them, Todo's organizer drafts todos from the same material under its own instruction (its own owner).
-  const todo = model.requests.filter(request => wireText(request).includes(TODO_ORGANIZE_BASIC.body.slice(0, 80)));
+  const todo = model.requests.filter(request => wireSystem(request).includes(TODO_BASIC.body.slice(0, 80)));
   assert.equal(notes.length + proposals.length + todo.length, model.requests.length, 'every onboarding call opens with the person\'s version of its instruction');
   for (const request of model.requests.filter(request => !todo.includes(request))) {
-    assert.equal(request.system, undefined, 'onboarding sends no system role of its own or another owner\'s');
-    assert.doesNotMatch(wireText(request), /这是完整材料中的一批|这份项目建议是/, 'the shipped default does not run beside the person\'s version');
+    assert.match(wireSystem(request), /^PERSON_(?:NOTES|PROPOSAL)_EDIT [^\n]+\n\nReply language: [^\n]+$/, 'the person\'s version and the reply language are all the system prompt says: no role of another owner\'s');
+    assert.doesNotMatch(wireSystem(request), /This is one batch of a larger set of materials|This proposal is the brief the person reads first/, 'the shipped default does not run beside the person\'s version');
   }
   for (const key of ['system:onboarding/onboarding.notes', 'system:onboarding/onboarding.proposal']) {
-    assert.equal(definitions.prompt(key).last_used?.caller, 'system:onboarding', `${key} is recorded as onboarding's use`);
-    assert.ok(definitions.prompt(key).last_used?.user_revision, `${key} ran with the person's revision`);
+    assert.equal(definitions.prompts.view(key).last_used?.caller, 'system:onboarding', `${key} is recorded as onboarding's use`);
+    assert.ok(definitions.prompts.view(key).last_used?.user_revision, `${key} ran with the person's revision`);
   }
 });
 
 test('local scope → grounded summary → one real project and editable source documents; retries preserve edits', async t => {
   const dir=await home(t), folder=join(dir,'selected');
   await new MolisWorkLocalHost({ homeDirectory: dir, completeText: null }).close();
+  await startService(dir, "gmail");
   await mkdir(folder);await writeFile(join(folder,'brief.md'),'# Brief\nLaunch October 8');await writeFile(join(folder,'.secret.txt'),'private hidden');await symlink(join(folder,'brief.md'),join(folder,'link.md'));
   const id=randomUUID();withContextJourneys(dir,s=>s.create(id));
   selectContextSources(dir,id,{sources:[{kind:'directory',selected:true,files:[await staged(dir,id,'brief.md','# Brief\nLaunch October 8')]},{kind:'mail',service_id:'gmail',selected:true,days:7}]});
   let calls=0;const consented:Array<[string,readonly string[]]>=[];
-  const ports={...pagesPorts(dir),consent:async(_home:string,projectId:string,enabled:readonly string[])=>{consented.push([projectId,enabled]);},model:async()=>({runtimeLabel:'test model',completeText:async(input:ModelPromptInput)=>{const prompt=modelPromptText(input);calls++;assert.match(prompt,/Launch October 8/);assert.doesNotMatch(prompt,/private hidden/);return onboardingProposal("秋季发布", "## 当前进展\n计划于 10 月 8 日发布。\n## 下一步\n建议核对发布物料。", ["S1"]);}})};
+  const ports={...pagesPorts(dir),consent:async(_home:string,projectId:string,enabled:readonly string[])=>{consented.push([projectId,enabled]);},model:async()=>({runtimeLabel:'test model',completeText:async(input:PromptCall)=>{const prompt=input.data;calls++;assert.match(prompt,/Launch October 8/);assert.doesNotMatch(prompt,/private hidden/);return onboardingProposal("秋季发布", "## 当前进展\n计划于 10 月 8 日发布。\n## 下一步\n建议核对发布物料。", ["S1"]);}})};
   startContextJourney(dir,id,ports);startContextJourney(dir,id,ports);
   const ready=await waitContextJourney(dir,id);assert.equal(ready.phase,'review');assert.equal(calls,1);assert.equal(ready.summary?.references.length,1);updateContextDraft(dir,id,{title:'已修改的草稿',body:ready.summary!.body});assert.equal(readContextJourney(dir,id).summary!.title,'已修改的草稿');assert.match(ready.sources[1]!.error!,/连接 Google/);
   // 113 P3 review: a round that stops before the documents plugin takes anything records no agreement; the person's retry does.
@@ -273,7 +288,7 @@ test('local scope → grounded summary → one real project and editable source 
   await pagesPorts(dir).withCatalog({homeDirectory:dir},catalog=>{assert.equal(catalog.listProjects().length,1);assert.ok(catalog.projectPluginMembership(a.project_id).plugins.includes(builtinPluginUuid('pages')));});
   // 113 P3 (user 12-05 popup 「两条路都算」): the person's adoption is their agreement to exactly the plugins it turned on, in the new project.
   assert.ok(consented.length>=1&&consented.every(([project,enabled])=>project===a.project_id&&JSON.stringify(enabled)===JSON.stringify([builtinPluginUuid('pages')])),JSON.stringify(consented));
-  const pages=openPagesStore(dir,a.project_id!);try{assert.equal(pages.list().length,2);const summary=pages.get(a.summary_open!.id);assert.match(JSON.stringify(summary.body),/openPlugin=pages/);pages.update(summary.id,{title:'手动修改后'});}finally{pages.close();}
+  const pages=openPagesStore(dir,a.project_id!);try{assert.equal(pages.list().length,2);const summary=pages.get(a.summary_open!.id);assert.match(JSON.stringify(summary.body),new RegExp(String.raw`openPlugin=${builtinPluginUuid("pages")}`));pages.update(summary.id,{title:'手动修改后'});}finally{pages.close();}
   await adoptContextJourney(dir,id,{title:'重复请求'},ports);
   const reopened=openPagesStore(dir,a.project_id!);try{assert.equal(reopened.get(a.summary_open!.id).title,'手动修改后');assert.equal(reopened.list().length,2);}finally{reopened.close();}
   assert.equal(a.artifact_references!.length,2);
@@ -392,9 +407,20 @@ test('empty project is real, idempotent, and has no implicit root Goal',async t=
   assert.equal(readProjectArrival(dir).projects[result.project_id]?.description??null,null,'a blank start has no introduction to show');
   await pagesPorts(dir).withCatalog({homeDirectory:dir},catalog=>{assert.equal(catalog.listProjects().length,1);assert.equal(catalog.listProjects()[0]!.display_name,'从空白开始');});
   // There is no goal command in the new flow; inspect the actual project database and Goals' partition store (Batch 113-4).
-  const {existsSync}=await import('node:fs');
-  const {DatabaseSync}=await import('node:sqlite');const db=new DatabaseSync(join(dir,'projects',result.project_id,'molis-work.db'));try{const table=db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='goals'").get();assert.equal(table,undefined,'project database no longer owns a goals table');}finally{db.close();}
-  assert.equal(existsSync(join(dir,'projects',result.project_id,'plugins','1bb0edb2-133e-4ec8-a8aa-f6461b1ba891','plugin.db')),false,'blank project creates no implicit Goals partition store or root Goal');
+  const projectId = result.project_id!;
+  const storage = new LocalProjectDatabase(join(dir, "projects", projectId, "molis-work.db"));
+  try {
+    assert.equal(storage.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='goals'").get(), undefined,
+      "the project database does not own Goals");
+    const app = goalApplicationFor(storage, projectId);
+    assert.notEqual(app.goalsStore, storage, "read the partition owned by Goals");
+    app.projectOpened(projectId);
+    const goals = () => app.goalEvents.listGoals({ project_id: projectId }).goals;
+    assert.deepEqual(goals(), [], "a blank project has no implicit goal");
+    const explicit = app.goalEvents.createIntent({ project_id: projectId, title: "手动新增", outcome: "仅核对本人创建的目标",
+      actor_id: "web-user", actor_kind: "user", idempotency_key: "explicit-root", source_kind: "web" });
+    assert.deepEqual(goals().map(goal => goal.goal_id), [explicit.goal.goal_id]);
+  } finally { storage.close(); }
 });
 
 test('failed source read retains input and retry stages exactly one immutable snapshot',async t=>{
@@ -409,14 +435,16 @@ test('failed source read retains input and retry stages exactly one immutable sn
 
 test('Gmail reads only chosen account/time with real MIME body parsing; network requests stay on Gmail',async t=>{
   const dir=await home(t);
+  await startService(dir, "gmail");
   await runWithMolisWorkHome(dir,async()=>{
     const connection=withConnectorConnections(dir,s=>s.createToken({serviceId:'gmail',displayName:'Fixture account',token:'fixture-token',accountLabel:'fixture@example.com'}));
     const calls:string[]=[];
-    const result=await readOnboardingMail(dir,{kind:'mail',service_id:'gmail',selected:true,connection_id:connection.connection_id,days:7},async(input,init)=>{
-      const url=new URL(String(input));calls.push(url.href);assert.equal(url.origin,'https://gmail.googleapis.com');assert.equal((init!.headers as Record<string,string>).Authorization,'Bearer fixture-token');
+    oauthNetwork(t,async(input,init)=>{
+      const url=new URL(String(input));calls.push(url.href);assert.equal(url.origin,'https://gmail.googleapis.com');assert.equal(new Headers(init.headers).get('authorization'),'Bearer fixture-token');
       if(url.pathname.endsWith('/messages')){assert.equal(url.searchParams.get('q'),'newer_than:7d -in:spam -in:trash');assert.equal(url.searchParams.get('maxResults'),'20');return Response.json({messages:[{id:'abc123'}]});}
       assert.equal(url.searchParams.get('format'),'full');return Response.json({payload:{mimeType:'multipart/mixed',headers:[{name:'Subject',value:'Launch details'}],parts:[{mimeType:'text/plain',body:{data:Buffer.from('Real full body content').toString('base64url')}},{mimeType:'text/plain',filename:'secret.txt',body:{data:Buffer.from('Attachment excluded').toString('base64url')}}]}});
     });
+    const result=await readOnboardingMail(dir,{kind:'mail',service_id:'gmail',selected:true,connection_id:connection.connection_id,days:7});
     assert.equal(calls.length,2);const body=result.files[0]!.bytes!.toString();assert.match(body,/Real full body content/);assert.doesNotMatch(body,/Attachment excluded/);
   });
 });
@@ -456,8 +484,6 @@ for (const mode of ["expired", "401", "401-repeated", "disconnect"] as const) {
       if (mode === "disconnect") { entered.resolve(); await release.promise; }
       return Response.json({ payload: { mimeType: "text/plain", body: { data: Buffer.from("Selected account mail").toString("base64url") } } });
     };
-    t.mock.method(globalThis, "fetch", transport);
-    // The generic flow's authorization and renewal leave by `sendPublicHttps` (W5-11 slice 4); the Gmail reads use `transport`.
     oauthNetwork(t, asOAuthAnswer(transport));
     const authorize = async (account: string) => {
       const begun = await served.web.post<{ authorization_url: string; connection_id: string }>("/api/settings/connectors/methods/oauth/start",
@@ -471,20 +497,20 @@ for (const mode of ["expired", "401", "401-repeated", "disconnect"] as const) {
     if (mode === "expired") runWithMolisWorkHome(dir, () => createFileSecretStore().put(b.expires_ref!, "1"));
     const source = { kind: "mail" as const, service_id: "gmail", selected: true, connection_id: b.connection_id, days: 7 as const };
     if (mode === "disconnect") {
-      const pending = readOnboardingMail(dir, source, transport);
+      const pending = readOnboardingMail(dir, source);
       await entered.promise;
       withConnectorConnections(dir, store => store.disconnect(b.connection_id));
       release.resolve();
       await assert.rejects(pending, /连接已改变|断开/);
       assert.equal(gmail.length, 2, "the second message was never requested");
-      await assert.rejects(readOnboardingMail(dir, source, transport), /连接|断开/);
+      await assert.rejects(readOnboardingMail(dir, source), /连接|断开/);
       assert.equal(gmail.length, 2);
     } else if (mode === "401-repeated") {
-      await assert.rejects(readOnboardingMail(dir, source, transport), /无读取权限/);
+      await assert.rejects(readOnboardingMail(dir, source), /无读取权限/);
       assert.deepEqual(refreshes, ["b"]);
       assert.equal(gmail.length, 2, "a second 401 is surfaced rather than refreshed again");
     } else {
-      const read = await readOnboardingMail(dir, source, transport);
+      const read = await readOnboardingMail(dir, source);
       assert.equal(read.name, "Gmail · b@example.test");
       assert.match(read.files[0]!.bytes!.toString(), /Selected account mail/);
       assert.deepEqual(refreshes, ["b"]);
@@ -511,7 +537,7 @@ test("QEA-130 a finished onboarding summary cannot become reviewable after its m
   const pendingTodo = Promise.withResolvers<void>();
   let todoSent = false, summaries = 0;
   const model = await recordingTextModel(t, dir, async request => {
-    if (wireText(request).includes(TODO_ORGANIZE_BASIC.body.slice(0, 80))) {
+    if (wireSystem(request).includes(TODO_BASIC.body.slice(0, 80))) {
       todoSent = true;
       await pendingTodo.promise;
       return JSON.stringify({ reference_only: [], candidates: [] });
@@ -559,12 +585,12 @@ test("QEA-132 a model change during real onboarding note staging prevents public
   const marker = "QEA132_NOTES";
   let notes = 0;
   const model = await recordingTextModel(t, dir, request => {
-    const prompt = wireText(request);
-    if (prompt.includes(TODO_ORGANIZE_BASIC.body.slice(0, 80))) return JSON.stringify({ reference_only: [], candidates: [] });
+    const prompt = wireSystem(request);
+    if (prompt.includes(TODO_BASIC.body.slice(0, 80))) return JSON.stringify({ reference_only: [], candidates: [] });
     if (prompt.includes(marker)) return ++notes === 1 ? "# 失效笔记\n原结果 [S1]" : "# 新笔记\n跟进项目进度 [S1]";
     return JSON.stringify({ title: "当前模型摘要", body: "保留的项目进度", cited: ["S1"] });
   });
-  homeAgentDefinitions(dir).save("system:onboarding/onboarding.notes", `${marker} 整理已给的材料及来源。`, "person");
+  homeAgentDefinitions(dir).prompts.save("system:onboarding/onboarding.notes", `${marker} 整理已给的材料及来源。`, allowedEditor("person"));
   const served = await serveTestHost(t, { home: dir });
   t.after(() => rm(dir, { recursive: true, force: true }));
   const route = "/api/onboarding/context", journey = `${route}/${id}`;
@@ -618,6 +644,7 @@ test("QEA-132 a model change during real onboarding note staging prevents public
 
 test('HTTP control gate, persisted selection, Google PKCE start, cancellation and callback resume correct journey',async t=>{
   const dir=await home(t),id=randomUUID(),token='onboarding-control-test';/* Each write is the person's action through the page's door (B9), so the router answers with a Host. */const host=new MolisWorkLocalHost({homeDirectory:dir,completeText:null});hosts.set(dir,host);const handle=createContextOnboardingHttp({...pagesPorts(dir),model:async()=>({})},host);
+  await startService(dir, "gmail");
   const keys=new Map<string,LocalMutationState>();
   const server=createServer((req,res)=>{const url=new URL(req.url!,'http://127.0.0.1');if(!authorizeLocalWebRequest(req,res,url,token,keys))return;void runWithMolisWorkHome(dir,async()=>{if(await handle(req,res,url,dir))return;if(await handleConnectorApiMethodsHttp(req,res,url,dir,()=>{},async()=>{}))return;if(await handleLocalConnectorsSettingsHttp(req,res,url,dir))return;res.writeHead(404);res.end();}).catch(error=>{res.writeHead(500);res.end(JSON.stringify({error:error.message}));});});
   await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise<void>(resolve=>server.close(()=>resolve())));const address=server.address() as {port:number};const origin='http://127.0.0.1:'+address.port;
@@ -1014,7 +1041,7 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
   await mkdir(folder); await writeFile(join(folder, 'package.json'), '{"name":"my-app"}'); await writeFile(join(folder, 'README.md'), '# My app\nShip the login page');
   // A taker as onboarding sees one: its declared action, called through a client bound to that action alone (§7.7 C1).
   const declared = onboardingTakers('code_root')[0]!, calls: { project: string; input: Record<string, unknown> }[] = [];
-  const taker = { ...declared, plugin_id: builtinPluginUuid('risk'), surface: 'risk', name: 'Test taker' };
+  const taker = { ...declared, plugin_id: builtinPluginUuid('risk'), surface: builtinPluginUuid("risk"), name: 'Test taker' };
   // The materials are kept first by the plugin that keeps documents (contract-design §2.5); every other call is the code-root taker's.
   const keeper = onboardingTakers('documents')[0]!, base = pagesPorts(dir);
   const take = async (home: string, project: string, definition: ActionDefinition): Promise<BoundActionClient> => {
@@ -1108,3 +1135,39 @@ test("BCD-16-onboarding-takers: a test plugin that declares a code root is found
     assert.ok(!ids.includes("1b06775a-a21e-4eea-9b8e-c232ca5c294e"), "a plugin with no declaration takes nothing");
   } finally { stop(); }
 });
+
+// C-09: a file's bytes are all here, or the project was read, and then the request closes, its session ends, or the person signs in again at once.
+for (const change of ['cancelled', 'withdrawn', 'withdrawn and granted again'] as const) {
+  test(`C-09 an upload and a new round whose call is ${change} before they are written leave nothing`, async t => {
+    const dir = await home(t), id = randomUUID(), service = new ActionService();
+    service.registerProvider(contextOnboardingProvider());
+    let session: object | null = {}, cancel = new AbortController();
+    const end = () => { if (change === 'cancelled') cancel.abort(); else session = change === 'withdrawn' ? null : {}; };
+    // One request of the page: it lives on the session it came in with.
+    const call = (entry: Partial<ContextOnboardingEntry>) => {
+      const original = session ??= {};
+      cancel = new AbortController();
+      return { host: { homeActionClient: () => service, actionClient: () => service }, request: { headers: {} }, signal: cancel.signal,
+        assertCurrent: () => { if (session !== original) throw new Error('signed out'); },
+        entry: { home: dir, ports: { withCatalog: async () => ({}) as never }, ...entry } };
+    };
+    const upload = (content: string, after = () => {}) => contextOnboardingDoor.invoke(call({ body: Readable.from((async function* () { yield Buffer.from(content); after(); })()) }),
+      contextOnboardingActions.stageFile.definition, { journey: id, path: 'notes.md' });
+    const refused = change === 'cancelled' ? { code: 'actions.cancelled' } : /signed out/;
+    withContextJourneys(dir, store => store.create(id));
+    const { staged: kept } = await upload('# Kept');
+    const files = join(dir, 'context-onboarding', 'journeys', id, 'files'), before = await stat(join(files, kept), { bigint: true });
+    for (const content of ['# Kept', '# Late']) await assert.rejects(upload(content, end), refused);
+    assert.deepEqual(await readdir(files), [kept], 'nothing new, and the same bytes another call already staged are still there');
+    const after = await stat(join(files, kept), { bigint: true });
+    assert.deepEqual([after.ino, after.mtimeNs], [before.ino, before.mtimeNs], 'nor were they written again');
+    const { staged: next } = await upload('# Late');
+    assert.deepEqual((await readdir(files)).sort(), [kept, next].sort(), 'the next request is served');
+
+    const other = randomUUID(), create = (during = () => {}) => contextOnboardingDoor.invoke(
+      call({ ports: { withCatalog: async () => { during(); return {} as never; } } }), contextOnboardingActions.create.definition, { id: other, project_id: 'project-kept' });
+    await assert.rejects(create(end), refused);
+    assert.equal(withContextJourneys(dir, store => store.find(other)), null, 'no round was made');
+    assert.equal((await create()).id, other);
+  });
+}

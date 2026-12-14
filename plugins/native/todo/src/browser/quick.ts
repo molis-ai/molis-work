@@ -33,7 +33,7 @@ function viewKeyFor(page: TodoPage, item: TodoRow | ItemPayload["item"]): string
  */
 export function installQuick(page: TodoPage): void {
   const { el, state } = page;
-  let pause = 0;
+  let pause = 0, edit = 0;
   let reading: AbortController | null = null;
   const quickState = (): QuickState | null => {
     const text = el.quickInput.value.trim();
@@ -76,9 +76,9 @@ export function installQuick(page: TodoPage): void {
     }
     for (const part of current.parts) {
       const chip = make("span", `todo-chip todo-chip--${part.field}`);
-      const label = part.field === "due_date" ? uiText.text("todo.quick.due") : part.field === "planned_date" ? uiText.text("todo.quick.planned") : uiText.text("todo.quick.remind");
-      chip.append(make("span", "", `${label} ${page.dayLabel(part.date)}${part.time && part.field !== "planned_date" ? ` ${part.time}` : ""}`));
-      chip.title = uiText.text("todo.quick.original") + part.phrase + (part.note ? `\n${part.note}` : "");
+      const date = page.dayLabel(part.date) + (part.time && part.field !== "planned_date" ? ` ${part.time}` : "");
+      chip.append(make("span", "", uiText.text(part.field === "due_date" ? "todo.quick.due" : part.field === "planned_date" ? "todo.quick.planned" : "todo.quick.remind-at", { date })));
+      chip.title = uiText.text("todo.quick.original", { phrase: part.phrase }) + (part.note ? `\n${part.note}` : "");
       const remove = make("button", "todo-chip-remove");
       remove.type = "button";
       remove.dataset.todoQuickDrop = part.phrase;
@@ -94,6 +94,7 @@ export function installQuick(page: TodoPage): void {
   const submitQuick = async () => {
     const current = quickState();
     if (!current || state.busy) return;
+    const submitted = edit;
     const input: Record<string, unknown> = { title: current.title };
     for (const part of current.parts) {
       if (part.field === "due_date") { input.due_date = part.date; if (part.time) input.due_time = part.time; }
@@ -108,14 +109,17 @@ export function installQuick(page: TodoPage): void {
       try { await page.flush(); } catch { return; }
       const payload = await page.request<ItemPayload>("POST", "/items", { ...input, request_id: state.quickAttempt.request_id });
       state.quickAttempt = null;
-      el.quickInput.value = "";
-      state.dropped = new Set();
-      state.quickRead = null;
-      page.renderQuick();
+      if (submitted === edit) {
+        el.quickInput.value = "";
+        state.dropped = new Set();
+        state.quickRead = null;
+        page.renderQuick();
+      }
       await page.load();
       const shown = state.items.some((entry) => entry.id === payload.item.id);
-      const where = shown ? "" : uiText.text("todo.note.in-view", { view: viewNameFor(payload.item) });
-      page.showNote(uiText.text("todo.note.added", { title: payload.item.title }) + where, { undo: undoOf(payload), ...(shown ? {} : { view: { key: viewKeyFor(page, payload.item), id: payload.item.id } }) });
+      const title = payload.item.title;
+      const message = shown ? uiText.text("todo.note.added", { title }) : uiText.text("todo.note.added-in-view", { title, view: viewNameFor(payload.item) });
+      page.showNote(message, { undo: undoOf(payload), ...(shown ? {} : { view: { key: viewKeyFor(page, payload.item), id: payload.item.id } }) });
       arrive(el.rowsEl.querySelector<HTMLElement>(`[data-todo-row="${payload.item.id}"]`));
     } catch (error) {
       page.showNote((error as Error).message || uiText.text("todo.note.not-added"), { error: true });
@@ -123,6 +127,7 @@ export function installQuick(page: TodoPage): void {
   };
 
   el.quickInput.addEventListener("input", () => {
+    edit++;
     state.dropped = new Set();
     stopReading();
     page.renderQuick();

@@ -29,6 +29,14 @@ async function open(home: string) {
   return { host, web, close: async () => { await web.close(); await host.close(); } };
 }
 
+const seedRuntimePick = (databasePath: string, projectId: string, runtimeId: string | null) => {
+  const db = new DatabaseSync(databasePath);
+  try {
+    db.prepare(`INSERT INTO project_runtime_settings (project_id, runtime_id, revision) VALUES (?, ?, 1)
+      ON CONFLICT(project_id) DO UPDATE SET runtime_id = excluded.runtime_id, revision = revision + 1`).run(projectId, runtimeId);
+  } finally { db.close(); }
+};
+
 test("SPC-02/03/07, ONB-22/28/30: preview, adopt, reopen and undo through the Host preserve the real runtime setting and later edits", async () => {
   const home = await mkdtemp(join(tmpdir(), "blueprint-host-"));
   let running = await open(home);
@@ -62,6 +70,9 @@ test("SPC-02/03/07, ONB-22/28/30: preview, adopt, reopen and undo through the Ho
     assert.ok(savedIncomplete.warnings && savedIncomplete.warnings.length > 0, "incomplete draft returns check warnings instead of refusing save");
     assert.deepEqual((await user.invoke(a.draftRead, { draft_id: savedIncomplete.draft.source.draft_id })).draft, savedIncomplete.draft);
     await assert.rejects(user.invoke(a.preview, { source: savedIncomplete.draft.source, target: { kind: "current_project" }, part_ids: ["engine"] }), { code: "blueprints.part_unsupported" });
+    const unfinished = await user.invoke(a.draftSave, { blueprint: { title: "写了一半" } as unknown as Blueprint });
+    assert.deepEqual((await user.invoke(a.library, {})).drafts[0], { title: { literal: "写了一半" }, source: unfinished.draft.source });
+    await assert.rejects(user.invoke(a.preview, { source: unfinished.draft.source, target: { kind: "current_project" }, part_ids: ["engine"] }), { code: "blueprints.part_unsupported" });
     const preview = () => user.invoke(a.preview, { source: restoredDraft.draft.source, target: { kind: "current_project" }, part_ids: ["engine", "note"] });
     const first = await preview();
     assert.deepEqual(first.parts.map(p => p.decision), ["update", "skip"]);
@@ -99,7 +110,7 @@ test("SPC-02/03/07, ONB-22/28/30: preview, adopt, reopen and undo through the Ho
     assert.equal(receiptCount(), 2);
     const second = await preview();
     const adopted = await user.invoke(a.apply, { ...request, preview_id: second.preview_id, request_id: "second" });
-    await user.invoke(projectSettingsCapabilities.selectRuntime, ["another"]);
+    seedRuntimePick(project.database_path, project.project_id, "another");
     const read = await user.invoke(a.read, { adoption_id: adopted.adoption_id });
     assert.ok(read.apply_steps[0]?.state === "applied" && read.apply_steps[0].current === "changed");
     const removed = await user.invoke(a.remove, { adoption_id: adopted.adoption_id, request_id: "remove" });
@@ -135,7 +146,7 @@ test("SPC-16, ONB-22/29: a new project starts with inherited settings and resume
     const origin = { ...existing, reference: molisWorkHostProjectReference({ projectId: existing.project_id, databasePath: existing.database_path }) };
     const person = await running.host.localPersonContext(origin.reference);
     const from = bindActionClient(running.host.actionClient(origin.reference), () => person);
-    await from.invoke(projectSettingsCapabilities.selectRuntime, ["unavailable-in-existing-project"]);
+    seedRuntimePick(origin.database_path, origin.project_id, "unavailable-in-existing-project");
     const { draft } = await from.invoke(a.draftSave, { blueprint: body, expected_revision: null });
     const preview = await from.invoke(a.preview, { source: draft.source, target: { kind: "new_project", display_name: "Weekly" }, part_ids: ["engine"] });
     assert.equal(preview.parts[0]!.decision, "update", "new projects use provider defaults independent of the origin project");
@@ -198,11 +209,18 @@ test("SPC-07, ONB-30: removing the original scene retains a setting that a secon
     assert.deepEqual((await user.invoke(a.remove, { adoption_id: first.adoption_id, request_id: "remove-writing" })).undo, removed.undo);
     assert.equal(await user.invoke(projectSettingsCapabilities.runtime, []), "prologue");
 
-    await user.invoke(projectSettingsCapabilities.selectRuntime, [null]);
+    seedRuntimePick(project.database_path, project.project_id, null);
     assert.equal((await adopt("Previously modified")).steps[0]?.state, "applied");
     const earlierReuse = await adopt("Previously reused");
     assert.deepEqual(earlierReuse.steps[0], { part_id: "engine", state: "applied", outcome: "reused" });
-    await user.invoke(projectSettingsCapabilities.selectRuntime, [null]);
+    const { draft } = await user.invoke(a.draftSave, { blueprint: body });
+    const reuse = await user.invoke(a.preview, { source: draft.source, target: { kind: "current_project" }, part_ids: ["engine"] });
+    assert.equal(reuse.parts[0]!.decision, "reuse");
+    seedRuntimePick(project.database_path, project.project_id, null);
+    const stale = await user.invoke(a.apply, { preview_id: reuse.preview_id, part_ids: ["engine"], request_id: "stale-reuse" });
+    assert.deepEqual(stale.steps, [{ part_id: "engine", state: "skipped", reason: "revision_changed" }]);
+    assert.deepEqual((await user.invoke(a.read, { adoption_id: stale.adoption_id })).apply_steps, stale.steps);
+    assert.equal(await user.invoke(projectSettingsCapabilities.runtime, []), null);
     assert.deepEqual((await user.invoke(a.read, { adoption_id: earlierReuse.adoption_id })).apply_steps[0],
       { part_id: "engine", state: "applied", outcome: "reused", current: "changed" });
     const latest = await adopt("New writing");
@@ -258,7 +276,7 @@ test("SPC-05/ONB-29: cancel after the owner commits, reopen, and reconcile the o
       await assert.rejects(interrupted.invoke(a.apply, request), { code: "actions.cancelled" });
       assert.equal(committed.get()!.n, 1, "owner committed even though the coordinator has not acknowledged it");
       assert.equal(await user.invoke(projectSettingsCapabilities.runtime, []), "prologue");
-      await user.invoke(projectSettingsCapabilities.selectRuntime, ["another"]);
+      seedRuntimePick(project.database_path, project.project_id, "another");
     } finally { db.close(); }
     await running.close();
     running = await open(home);

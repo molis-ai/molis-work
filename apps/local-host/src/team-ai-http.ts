@@ -1,7 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { resolveModelPrompt } from "./agent-definitions/instructions.js";
+import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { TEAM_AI_REPLY } from "./agent-definitions/system-prompts.js";
 import { configuredModelChoices } from "./configured-models.js";
 import { hostTextGeneration, textModelRequired } from "./host-complete-text.js";
@@ -18,13 +17,22 @@ export function teamAiInput(body: Record<string, unknown>) {
   return {track: body.track, requestId: body.requestId, prompt: body.prompt} as const;
 }
 
+// The page, connection or account can close after a cloud check, before its caller resumes.
+function assertRecipient(authority: TeamAiAuthority, signal: AbortSignal) {
+  authority.lease.assertCurrent();
+  authority.assertCurrent();
+  signal.throwIfAborted();
+}
+
 export async function handleTeamAiHttp(req: IncomingMessage, res: ServerResponse, authority: TeamAiAuthority,
   installation: string, teamHome: string, pageSignal: AbortSignal) {
   if (req.method !== "POST") { sendLocalWebJson(res, 405, {error:"METHOD_NOT_ALLOWED"}); return; }
   const connection = requestAbortSignal(req, res);
   const signal = AbortSignal.any([authority.lease.signal, pageSignal, connection.signal]);
   try {
-    sendLocalWebJson(res, 200, await runTeamAi(await readLocalWebBody(req), authority, installation, teamHome, signal));
+    const reply = await runTeamAi(await readLocalWebBody(req), authority, installation, teamHome, signal);
+    assertRecipient(authority, signal);
+    sendLocalWebJson(res, 200, reply);
   } finally { connection.dispose(); }
 }
 
@@ -32,6 +40,7 @@ export async function runTeamAi(input: Record<string, unknown>, authority: TeamA
   const {track, requestId, prompt} = teamAiInput(input);
   if (track === "managed") {
     const result = await invokeManaged(authority, {requestId, prompt}, signal);
+    assertRecipient(authority, signal);
     recordTeamInference(teamHome, authority.lease.userId, result.label, requestId, track);
     return result;
   }
@@ -47,14 +56,16 @@ export async function runTeamAi(input: Record<string, unknown>, authority: TeamA
   const generate = hostTextGeneration({homeDirectory: directory, selection: choice,
     resolveInference: () => resolvePrologueInference(teamHome)});
   if (!generate) throw textModelRequired();
-  let recordUse: (() => void) | undefined;
-  const request = resolveModelPrompt(teamHome, instructed(TEAM_AI_REPLY, prompt), TEAM_AI_REPLY.prompt_id,
-    { onDispatch: record => { recordUse = record; } });
-  const answer = await generate(request, { signal, beforeDispatch: async () => { await check(); }, timeoutMs: "until-cancelled" });
+  const sent = preparePrompt(teamHome, { ...TEAM_AI_REPLY, data: prompt });
+  const accept = sent.holdForRecipient();
+  const answer = await generate(sent.user, promptRequest(sent, { signal,
+    beforeDispatch: async () => { await check(); }, timeoutMs: "until-cancelled" }));
   await check();
+  assertRecipient(authority, signal);
   answer.validateResult();
   const label = `AI（${identity.displayName ?? authority.lease.userId}发起）`;
-  recordUse?.();
+  // Team use waits until the member still has access to the answer.
+  accept();
   recordTeamInference(teamHome, authority.lease.userId, label, requestId, track);
   return {requestId, text:answer.value, actorUserId: authority.lease.userId, teamId: authority.teamId, label};
 }

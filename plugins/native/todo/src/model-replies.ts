@@ -1,9 +1,9 @@
 import { arraySchema as array, nullableSchema as nullable, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
 import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelRequest, PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 
-export type TodoModelCall = (prompt: InstructedPrompt, options: Pick<PluginModelRequest, "signal" | "text_materials"> & { output: PluginModelSchemaOutput }) =>
+export type TodoModelCall = (prompt: PromptCall, options: Pick<PluginModelRequest, "signal" | "system" | "text_materials"> & { output: PluginModelSchemaOutput }) =>
   Promise<Pick<PluginModelResult, "value" | "text" | "json_invalid">>;
 
 const text = { type: "string" } as const;
@@ -11,7 +11,7 @@ const bool = { type: "boolean" } as const;
 const clock = { type: "string", pattern: "^(?:[01]\\d|2[0-3]):[0-5]\\d$" } as const;
 const time = nullable(clock);
 const date = nullable({ type: "string", format: "date" });
-const offset = { type: "integer", minimum: -120, maximum: 120 } as const;
+const offset = { type: "integer" } as const;
 const weekday = { type: "integer", minimum: 1, maximum: 7 } as const;
 const day = { type: "integer", minimum: 1, maximum: 31 } as const;
 const material = { type: "integer", minimum: 1 } as const;

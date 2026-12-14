@@ -1,9 +1,10 @@
 import { handLink } from "./chain.js";
+import { BRIEF_PRESET } from "../template-fields.js";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { targetOf, uid } from "./dom.js";
 import { cancelHand, resumeRun, refreshFlow, selectStep } from "./handoff.js";
-import { drawList } from "./list.js";
+import { drawList, exampleStations } from "./list.js";
 import { loadList, moreList, moreRuns, openRun, remember, setMode, showFlow } from "./nav.js";
 import type { WorkflowsPage } from "./page.js";
 import { openGapPicker } from "./popover.js";
@@ -30,11 +31,12 @@ export function wireClicks(page: WorkflowsPage) {
       if (tgt.dataset.wfStep !== undefined && !act) { selectStep(page, Number(tgt.dataset.wfStep)); return; }
       if (act === "new" || act === "example") {
         const example = act === "example";
-        const chain: Chain = example
-          ? { stations: [{ station_id: uid(), plugin: "feed" }, { station_id: uid(), plugin: "inbox" }, { station_id: uid(), plugin: "pages" }],
-              links: [handLink(), { kind: "ai", title_template: "", body_template: "", instructions: uiText.text("workflows.example.instructions") }] }
-          : { stations: [], links: [] };
-        const created = await page.api<SaveAnswer>("", { title: example ? uiText.text("workflows.example.title") : "", chain });
+        const picked = example ? exampleStations(ui.stations) : [];
+        const stations = picked.map((info) => ({ station_id: uid(), plugin: info.plugin }));
+        const aiLink: Chain["links"][number] = { kind: "ai", title_template: "", body_template: "", instructions: "", preset: BRIEF_PRESET };
+        const links = stations.length >= 3 ? [handLink(), aiLink] : stations.length === 2 ? [aiLink] : [];
+        const chain: Chain = example ? { stations, links } : { stations: [], links: [] };
+        const created = await page.api<SaveAnswer>("", { title: example && stations.length ? uiText.text("workflows.example.title") : "", chain });
         await loadList(page);
         await showFlow(page, created.workflow.workflow_id);
         if (!example) view.querySelector<HTMLInputElement>("[data-wf-title]")?.select();

@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { HOTKEY_OCCUPIED, HOTKEY_RECORDING, SHELF_RECIPES } from "@molis-ai/molis-work-module-shelf";
+import { HOTKEY_OCCUPIED, HOTKEY_RECORDING, SHELF_BUTTONS } from "@molis-ai/molis-work-module-shelf";
 import { renderShelfWorkbench, SHELF_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-module-shelf/surface";
 import * as coding from "@molis-ai/molis-work-plugin-coding";
 import { AGENT_QUESTION_UNAVAILABLE_CODES } from "@molis-ai/molis-work-contracts/services/agent-interaction";
@@ -19,7 +19,7 @@ import { FORM_CLIENT_FACTORY_SCRIPT, renderFormWorkbench } from "@molis-ai/molis
 import { GIT_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-git";
 import { workbench as goalsWorkbench } from "@molis-ai/molis-work-plugin-goals/registration";
 import { IMAGES_CLIENT_FACTORY_SCRIPT, renderImagesWorkbench } from "@molis-ai/molis-work-plugin-images";
-import { ISSUES_CLIENT_FACTORY_SCRIPT, ISSUES_INSTRUCTIONS, issuesManifest, renderIssuesWorkbench } from "@molis-ai/molis-work-plugin-issues";
+import { ISSUES_CLIENT_FACTORY_SCRIPT, issuesManifest, renderIssuesWorkbench } from "@molis-ai/molis-work-plugin-issues";
 import { JELLY_CLIENT_FACTORY_SCRIPT, renderJellyWorkbench } from "@molis-ai/molis-work-plugin-jelly";
 import { LINGGUANG_CLIENT_FACTORY_SCRIPT, renderLingguangWorkbench } from "@molis-ai/molis-work-plugin-lingguang";
 import { PAGES_CLIENT_FACTORY_SCRIPT, PAGES_TEMPLATES, renderPagesWorkbench } from "@molis-ai/molis-work-plugin-pages";
@@ -117,7 +117,8 @@ const BUNDLES: readonly BundleSpec[] = [
     dir: "plugins/native/git",
     script: GIT_CLIENT_FACTORY_SCRIPT,
     scriptHeader: /^\(host, git\) => \{/u,
-    marks: ["onRefresh", "/prepare-index", "/pr-support", "data-git-conflict-resolve", "git.outcome.succeeded", "<<<<<<<"],
+    // SLIM-15 exercises marker widths in the shipped editor in git-edit-staging-reviews.e2e.test.ts.
+    marks: ["onRefresh", "/prepare-index", "/pr-support", "data-git-conflict-resolve", "git.outcome.succeeded", "data-git-conflict-picks"],
     forbiddenBundle: /molis-commit-draft:|git\.outcome\.succeeded.*"zh"|"en":/u,
     checkEsbuildVersion: true,
     checkTypecheckScript: true,
@@ -303,9 +304,7 @@ test("RAC-138..169 RAC-543 PCL-09 all 16 plugin/module pages use stable translat
   checkScanOwner("diff", f => f.startsWith("plugins/native/diff/src/browser/"));
   checkScanOwner("form", f => f === "plugins/native/form/src/ui.ts" || f.startsWith("plugins/native/form/src/browser/"));
   checkScanOwner("git", f => f.startsWith("plugins/native/git/src/browser/"));
-  checkScanOwner("goals", f => f.startsWith("plugins/native/goals/src/browser/"), {
-    allowDynamic: call => readFileSync(call.file, "utf8").split("\n")[call.line - 1]?.includes("t.text(relationWordKey(") ?? false,
-  });
+  checkScanOwner("goals", f => f.startsWith("plugins/native/goals/src/browser/") || f === "plugins/native/goals/src/event-history-keys.ts");
   checkScanOwner("images", f => f === "plugins/native/images/src/ui.ts" || f.startsWith("plugins/native/images/src/browser/"), {
     allowHan: key => SHARED_IMAGES_PHRASES.includes(key),
   });
@@ -318,7 +317,10 @@ test("RAC-138..169 RAC-543 PCL-09 all 16 plugin/module pages use stable translat
   });
   checkScanOwner("ppt", f => f === "plugins/native/ppt/src/ui.ts" || f.startsWith("plugins/native/ppt/src/browser/"));
   checkScanOwner("schedule", f => ["plugins/native/schedule/src/ui.ts", "plugins/native/schedule/src/operation-ui.ts"].includes(f) || f.startsWith("plugins/native/schedule/src/browser/"));
-  checkScanOwner("shelf", f => ["modules/shelf/src/surface/ui.ts", "modules/shelf/src/surface/recipe-text.ts"].includes(f) || f.startsWith("modules/shelf/src/surface/browser/"));
+  checkScanOwner("shelf", f => ["modules/shelf/src/surface/ui.ts", "modules/shelf/src/buttons.ts"].includes(f) || f.startsWith("modules/shelf/src/surface/browser/"), {
+    extraKeys: SHELF_BUTTONS.flatMap(button => [button.label, button.short_title, button.blurb, button.choice_label,
+      ...(button.choice_hint ? [button.choice_hint] : []), ...button.choices.map(choice => choice.title)].map(ref => ref.key)),
+  });
   checkScanOwner("workflows", f => f === "plugins/native/workflows/src/ui.ts" || f.startsWith("plugins/native/workflows/src/browser/"), {
     allowDynamic: call => ["plugins/native/workflows/src/browser/link.ts", "plugins/native/workflows/src/browser/step.ts"].includes(call.file)
       && readFileSync(call.file, "utf8").split("\n")[call.line - 1]?.includes("uiText.text(TOKEN_LABELS[") === true,
@@ -326,14 +328,14 @@ test("RAC-138..169 RAC-543 PCL-09 all 16 plugin/module pages use stable translat
   });
 
   // Issues manifest + prompt + help complete locale pack check (RAC-138)
-  const places = promptPlaceKeys(ISSUES_INSTRUCTIONS);
+  const places = promptPlaceKeys(issuesManifest.prompts!);
   assertPageWords("issues", places);
   const issuesUsed = new Set(places.filter(key => key.startsWith("issues.")));
   if (issuesManifest.summary_text && "key" in issuesManifest.summary_text) issuesUsed.add(issuesManifest.summary_text.key);
   for (const skill of issuesManifest.methods ?? []) for (const field of ["name", "description", "when_to_use", "when_not_to_use"] as const) {
     if (skill[field]) issuesUsed.add(`issues.skill.${skill.skill_id}.${field.replaceAll("_", "-")}`);
   }
-  for (const prompt of ISSUES_INSTRUCTIONS) {
+  for (const prompt of issuesManifest.prompts!) {
     const id = prompt.prompt_id.replaceAll(".", "-");
     issuesUsed.add(`issues.agent-prompt.${id}.title`);
     issuesUsed.add(`issues.agent-prompt.${id}.purpose`);
@@ -343,7 +345,6 @@ test("RAC-138..169 RAC-543 PCL-09 all 16 plugin/module pages use stable translat
   };
   for (const permission of issuesManifest.permissions ?? []) addRef(permission.reason_text);
   for (const action of issuesManifest.actions ?? []) {
-    if (["issues.create", "issues.delete"].includes(action.capability_id)) issuesUsed.add(`issues.capability-library.${action.capability_id.replaceAll(".", "-")}.title`);
     addRef(action.action.title_text);
     addRef(action.action.description_text);
   }
@@ -409,7 +410,7 @@ test("RAC-168 PCL-09 RAC-916-L4 RAC-166 RAC-1320 Git/Goals/Pages/Shelf unique bu
   // Shelf recipes, hotkeys, settings bridge, and no @xterm deps
   assert.equal(pageText("zh", "shelf")("shelf.settings.hotkey-occupied"), HOTKEY_OCCUPIED);
   assert.equal(pageText("zh", "shelf")("shelf.settings.hotkey-recording"), HOTKEY_RECORDING);
-  assert.ok(SHELF_RECIPES.length > 0);
+  assert.ok(SHELF_BUTTONS.length > 0);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /molisShelfSettingsBridge/u);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-settings/u);
   const shelfPkg = JSON.parse(readFileSync("modules/shelf/package.json", "utf8")) as { dependencies?: Record<string, string>; "molis-work"?: { extraDependencies?: Record<string, string> } };

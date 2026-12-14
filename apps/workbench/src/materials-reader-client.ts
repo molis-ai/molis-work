@@ -119,7 +119,7 @@ export const MATERIALS_READER_CLIENT_SCRIPT = String.raw`const materialsReader=(
     };
     const choosePassage=(button)=>{
       unlist();
-      const list=passages().slice(0,200);if(!list.length)return;
+      const list=passages();if(!list.length)return;
       const box=document.createElement('ul');box.className='side-materials-passages';box.setAttribute('role','listbox');box.setAttribute('aria-label',readText("workbench.materials-reader.choose"));box.setAttribute('data-'+name+'-passages','');box.tabIndex=0;
       list.forEach((item,index)=>{const row=document.createElement('li');row.setAttribute('role','option');row.id=name+'-passage-'+index;row.textContent=item.text.slice(0,120);row.dataset.index=String(index);box.append(row);});
       let at=0;const mark=()=>{box.querySelectorAll('[role=option]').forEach((row,index)=>row.setAttribute('aria-selected',String(index===at)));box.setAttribute('aria-activedescendant',name+'-passage-'+at);box.children[at]?.scrollIntoView({block:'nearest'});};
@@ -149,7 +149,7 @@ export const MATERIALS_READER_CLIENT_SCRIPT = String.raw`const materialsReader=(
     const pinMenu=(button)=>{
       if(!menu){
         menu=document.createElement('div');menu.className='mw-menu mw-menu--context side-materials-menu';menu.setAttribute('popover','auto');menu.setAttribute('role','menu');menu.setAttribute('aria-label',readText("workbench.picker.pin-snapshot"));menu.setAttribute('data-'+name+'-menu','');
-        for(const [port,label] of [['','workbench.materials-reader.pin-one'],['before','workbench.materials-reader.as-before'],['after','workbench.materials-reader.as-after']]){const item=document.createElement('button');item.type='button';item.className='mw-menu__item';item.setAttribute('role','menuitem');item.dataset.port=port;item.textContent=readText(label);menu.append(item);}
+        for(const [port,label] of [['',readText('workbench.materials-reader.pin-one')],['before',readText('workbench.materials-reader.as-before')],['after',readText('workbench.materials-reader.as-after')]]){const item=document.createElement('button');item.type='button';item.className='mw-menu__item';item.setAttribute('role','menuitem');item.dataset.port=port;item.textContent=label;menu.append(item);}
         menu.addEventListener('click',event=>{const item=event.target?.closest?.('[role=menuitem]');if(!item)return;menu.hidePopover();button.focus();void pin(button,item.dataset.port||undefined);});
         menu.addEventListener('keydown',event=>{
           const items=[...menu.querySelectorAll('[role=menuitem]')],at=items.indexOf(document.activeElement);

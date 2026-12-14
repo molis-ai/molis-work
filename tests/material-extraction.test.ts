@@ -39,6 +39,64 @@ test("the shared extractor preserves page positions and declares missing text or
   const full = await extractMaterial({ file_name: "test.pdf", bytes: pdf(["First", "Second"]) });
   assert.equal(full.coverage.status, "sufficient"); assert.equal(full.text, "First\n\nSecond");
 });
+
+test("M23: PDFs over 200 pages truncate cleanly on default window and resume remaining segments via startPage", async () => {
+  const pageTexts = Array.from({ length: 245 }, (_, index) => `Page ${index + 1} content`);
+  const source = { file_name: "book-245.pdf", bytes: pdf(pageTexts) };
+
+  // Default call reads pages 1..200 and flags truncation with accurate processed/total counts.
+  const first = await extractMaterial(source);
+  assert.equal(first.coverage.truncated, true);
+  assert.equal(first.coverage.processed_pages, 200);
+  assert.equal(first.coverage.total_pages, 245);
+  assert.equal(first.coverage.status, "partial");
+  assert.equal(first.pages.length, 200);
+  assert.equal(first.pages[0]!.number, 1);
+  assert.equal(first.pages[0]!.text, "Page 1 content");
+  assert.equal(first.pages.at(-1)!.number, 200);
+  assert.equal(first.pages.at(-1)!.text, "Page 200 content");
+
+  // Resuming at startPage: 201 reads pages 201..245 to the final page and marks truncated: false.
+  const second = await extractMaterial(source, { startPage: 201 });
+  assert.equal(second.coverage.truncated, false);
+  assert.equal(second.coverage.processed_pages, 45);
+  assert.equal(second.coverage.total_pages, 245);
+  assert.equal(second.coverage.status, "sufficient");
+  assert.deepEqual(second.coverage.issues, []);
+  assert.equal(second.pages.length, 45);
+  assert.equal(second.pages[0]!.number, 201);
+  assert.equal(second.pages[0]!.text, "Page 201 content");
+  assert.equal(second.pages.at(-1)!.number, 245);
+  assert.equal(second.pages.at(-1)!.text, "Page 245 content");
+  assert.deepEqual([...first.pages, ...second.pages].map(p => p.text), pageTexts);
+
+  // Middle window that still stops before the final page keeps truncated: true.
+  const middle = await extractMaterial(source, { startPage: 101, limits: { maxPages: 80 } });
+  assert.equal(middle.coverage.truncated, true);
+  assert.equal(middle.coverage.processed_pages, 80);
+  assert.equal(middle.coverage.total_pages, 245);
+  assert.equal(middle.pages[0]!.number, 101);
+  assert.equal(middle.pages.at(-1)!.number, 180);
+
+  // startPage past total_pages returns empty pages and the real total_pages rather than crashing.
+  for (const outOfRange of [246, 999]) {
+    const pastEnd = await extractMaterial(source, { startPage: outOfRange });
+    assert.deepEqual(pastEnd.pages, []);
+    assert.equal(pastEnd.text, "");
+    assert.equal(pastEnd.coverage.processed_pages, 0);
+    assert.equal(pastEnd.coverage.total_pages, 245);
+    assert.equal(pastEnd.coverage.truncated, false);
+  }
+
+  // Invalid startPage values are rejected before worker dispatch.
+  for (const badStart of [0, -1, 1.5, Number.NaN]) {
+    await assert.rejects(
+      extractMaterial(source, { startPage: badStart }),
+      (error: unknown) => error instanceof ActionError && error.code === "material.invalid_limits",
+    );
+  }
+});
+
 test("text limits preserve UTF-8/code points and HTML parsing excludes active content without network access", async () => {
   const source = { file_name: "notes.md", bytes: Buffer.from("中文😀尾") };
   const bytes = await extractMaterial(source, { limits: { maxTextBytes: 9 } });
@@ -85,10 +143,15 @@ test("read, revoked and aborted uploads return the text or stop, and simultaneou
     }), /已取消/);
     const revoked = new Error("permission revoked");
     await assert.rejects(extractUploadedMaterial(upload, { beforeEffect() { throw revoked; } }), error => error === revoked);
-    const simultaneous = await Promise.all(Array.from({ length: 8 }, () => extractUploadedMaterial({
-      file_name: "simultaneous.txt", data_base64: Buffer.from("same concurrent content").toString("base64"),
-    })));
-    assert.ok(simultaneous.every(result => result.text === "same concurrent content"));
+    const stores = Array.from({ length: 8 }, (_, index) => `门店 ${index}：独立账本 ${index * 101}`);
+    const gates = stores.map(() => Promise.withResolvers<void>());
+    const reads = stores.map((text, index) => extractUploadedMaterial({
+      file_name: "simultaneous.txt", data_base64: Buffer.from(text).toString("base64"),
+    }, { beforeEffect: () => gates[index]!.promise }));
+    for (const index of [7, 1, 5, 2, 0, 6, 3, 4]) {
+      gates[index]!.resolve();
+      assert.equal((await reads[index]!).text, stores[index], `the right store at input ${index}`);
+    }
   }
 });
 test("native cancellation kills the child and cleans its actual temporary input and run directory", async () => {

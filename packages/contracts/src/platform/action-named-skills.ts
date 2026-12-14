@@ -1,5 +1,5 @@
 import type { ExactActionReference } from "./actions.js";
-import type { SkillSelection } from "../services/agent-definitions.js";
+import type { SkillRef, SkillSelection } from "../services/agent-definitions.js";
 
 // The two Host-written call context fields that carry Skills the person named (specs/capability-pack/contract-design.md §2.3); the
 // fields themselves, and who writes them, are on `ActionCallContext.named_skills` and `skill_round`. Re-exported by `platform/actions`.
@@ -17,6 +17,9 @@ export interface ActionNamedSkills {
 
 /** Who a round's Skill reads are for (`ActionCallContext.skill_round`). */
 export interface ActionSkillRound {
+  /** Host only. Bind a successful read to its exact selection and settings when the current tool must deliver it in pages.
+   * The check neither invokes another action nor grants access. It never goes to a plugin or a model. */
+  readonly hold_read?: (assertCurrent: () => void) => void;
   /**
    * Who the round's Skill reads are for: `assistant`, a plugin's declared scene (its Manifest's `memory_scene`), or `agent` for a plugin Agent
    * round with none (BL-b44-coding-scene-enum). Omitted on the person's own protected settings preview (`audience: "user"`), which
@@ -25,6 +28,11 @@ export interface ActionSkillRound {
   readonly consumer?: string;
   /** The round's frozen list of Skills the person named: a `manual` Skill outside it is `not_named`. */
   readonly named: readonly SkillSelection[];
+  /**
+   * The Skills the round's role works with (`AgentRoleDeclaration.skills`, `CharacterRoleContent.skills`), frozen at its start. The round
+   * reads one of its own choice whatever its `applies_to` or default state, within `auto_chars`; one the person turned off is `off`.
+   */
+  readonly assembled?: readonly SkillRef[];
   /** `local`: a local Agent engine runs the round, so a `native_only` Skill may be read. */
   readonly engine?: "builtin" | "local";
   /**

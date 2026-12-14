@@ -1,3 +1,4 @@
+import { sceneRulePrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { directoryWordProblems } from "./ui/directory-words.js";
 import { declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -22,7 +23,7 @@ import { readGroupDeclarationProblems } from "./read-group-declarations.js";
 import { validatePresentationDeclaration } from "./presentation-declaration.js";
 import { connectionDeclarationProblems } from "./connection-declarations.js";
 import { databaseDeclarationProblems } from "./database-declarations.js";
-import { integrationDeclarationProblems } from "./integration-declarations.js";
+import { integrationDeclarationProblems, validServiceAction } from "./integration-declarations.js";
 import { ownerFilesDeclarationProblems } from "./owner-files-declaration.js";
 import { imageGenerationDeclarationProblems, limitsDeclarationProblems, localAccessDeclarationProblems, localToolsDeclarationProblems, reviewsDeclarationProblems, runtimeDeclarationProblems, vcsDeclarationProblems } from "./service-declarations.js";
 import { inspectContextDeclarations } from "./context-declarations.js";
@@ -51,7 +52,7 @@ const MANIFEST_FIELDS = {
   integrations: true, limits: true, local_access: true, local_tools: true, mainline: true, market: true,
   memory_scene: true, methods: true, name: true, name_text: true, observation: true, overview_projection: true,
   owner_files: true, permissions: true, person_settings: true, plugin_uuid: true, ports: true, presentation: true,
-  process_items: true, publisher: true, push: true, realtime: true, read_groups: true, requires: true, reviews: true, routes: true,
+  process_items: true, prompts: true, publisher: true, push: true, realtime: true, read_groups: true, requires: true, reviews: true, routes: true,
   runtime: true, settings_entries: true, source_presentations: true, state_machines: true, summary: true,
   summary_text: true, supersedes: true, sync: true, ui: true, vcs: true,
 } satisfies Record<keyof PluginManifest, true>;
@@ -223,11 +224,18 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
   problems.push(...inspectActionDeclarations(parsed.actions, parsed.action_scenes), ...inspectActionCrossReferences(parsed.actions));
   const declaredPermissions = new Set(parsed.permissions.map(p => p.permission));
   for (const action of Array.isArray(parsed.actions) ? parsed.actions : []) {
+    if (action?.action?.account !== undefined && !validServiceAction(action, parsed.connection_services))
+      problems.push(`Invalid service account declaration for ${action.capability_id}`);
     for (const permission of Array.isArray(action?.action?.permissions) ? action.action.permissions : []) {
       if (!declaredPermissions.has(permission)) problems.push(`能力 ${action.capability_id} 使用未声明权限 ${permission}`);
     }
   }
   for (const scene of Array.isArray(parsed.action_scenes) ? parsed.action_scenes : []) {
+    const rule = scene?.default_rule;
+    if (typeof rule?.function_key === "string" && Array.isArray(parsed.prompts)) {
+      const { prompt_id } = sceneRulePrompt(rule.function_key, rule.instructions);
+      if (parsed.prompts.some(prompt => prompt?.prompt_id === prompt_id)) problems.push(`Prompt ${prompt_id} 与场景的默认判断规则重名`);
+    }
     for (const permission of [...(Array.isArray(scene?.permissions) ? scene.permissions : []), ...(Array.isArray(scene?.configuration_permissions) ? scene.configuration_permissions : [])]) {
       if (!declaredPermissions.has(permission)) problems.push(`场景 ${scene.scene_id} 使用未声明权限 ${permission}`);
     }
@@ -236,19 +244,14 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
   problems.push(...inspectEventDeclarations(parsed.plugin_uuid, parsed.events, declaredPermissions));
   problems.push(...inspectAgentDeclaration(
     parsed.agent,
+    parsed.prompts,
     (parsed.ports?.inputs ?? []).map((input) => input.port),
     parsed.methods,
   ));
   problems.push(...inspectSkillDeclarations(parsed.methods));
-  // A translated body is one of the package's languages, never its default: the file list is derived from this, no more and no less.
-  for (const method of Array.isArray(parsed.methods) ? parsed.methods : []) {
-    if (!Array.isArray(method?.locales)) continue;
-    const declared = parsed.ui?.locales;
-    if (!declared) problems.push(`方法 ${method.skill_id} 写了 locales，但插件没有声明 ui.locales`);
-    else for (const locale of method.locales) {
-      if (locale === declared.default) problems.push(`方法 ${method.skill_id} 的 locales 只列译文，不写默认语言 ${locale}`);
-      else if (!declared.available.includes(locale)) problems.push(`方法 ${method.skill_id} 的 locales 里的 ${locale} 不在 ui.locales.available 里`);
-    }
+  // A role's Skills are read from the shared catalog by its rounds, under the Plugin's own grant.
+  if (parsed.agent?.roles?.some(role => role.skills?.length) && !declaredPermissions.has("skills:read")) {
+    problems.push("角色装配了技能（agent.roles[].skills），需要声明 skills:read 权限");
   }
   problems.push(...uiIconDeclarationProblems(ui.icon, "ui.icon"));
   problems.push(...inspectViewDeclarations(parsed, ui));

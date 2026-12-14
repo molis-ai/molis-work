@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { appendFile, mkdir, mkdtemp, realpath, rm, truncate, utimes, writeFile } from "node:fs/promises";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFile, chmod, mkdir, mkdtemp, realpath, rm, truncate, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
@@ -12,6 +13,7 @@ import {
   EXTERNAL_SESSIONS_STORE,
   SessionsService,
   identifySessionDirectory,
+  readSessionSourceFailure,
   type SessionCommandResult,
   type SessionProjectSnapshot,
   type SessionsPorts,
@@ -263,6 +265,39 @@ test("SRB-01 SRB-02 SRB-10 SRB-13 local file adapters (Claude, Gemini, Pi, Qoder
     } finally {
       resetFromInvalid.close();
     }
+  });
+});
+
+test("external discovery reads the last Claude turn, retains skipped files and reconciles missing files on a complete rescan", async () => {
+  await withRoot(async root => {
+    const home = path.join(root, "home"), userHome = path.join(root, "user");
+    const dir = path.join(userHome, ".claude", "projects", "project");
+    await mkdir(home, { recursive: true });
+    await mkdir(dir, { recursive: true });
+    const file = path.join(dir, "project-notes.jsonl");
+    const turn = (timestamp: string, content: string) => JSON.stringify({ sessionId: "project-notes", timestamp, message: { role: "user", content } });
+    const last = "2026-11-10T05:00:00.000Z";
+    await writeFile(file, [turn("2026-01-01T00:00:00Z", "First"), turn("2026-02-01T00:00:00Z", "x".repeat(2 * 1024 * 1024)), turn(last, "Latest")].join("\n") + "\n");
+    const service = new SessionsService(home, createHostSessionsPorts(home, () => undefined, () => {}, { homeRoot: userHome, env: {} }));
+    const scan = async () => {
+      await service.discoveryRun({ entry_id: "claude-code" }, PERSON);
+      await service.waitForDiscoveryIdle();
+      return service.list({ view: "all" }, PERSON);
+    };
+    try {
+      await service.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await service.waitForDiscoveryIdle();
+      const original = await service.list({ view: "all" }, PERSON);
+      assert.equal(original.sessions[0]?.last_activity_at, last);
+      await writeFile(file, "incomplete");
+      const skipped = await scan();
+      assert.equal(skipped.sessions[0]?.session_key, original.sessions[0]?.session_key);
+      assert.equal(skipped.sources.find(item => item.entry_id === "claude-code")?.state, "failed");
+      await rm(file);
+      const complete = await scan();
+      assert.equal(complete.sessions.length, 0);
+      assert.equal(complete.sources.find(item => item.entry_id === "claude-code")?.state, "complete");
+    } finally { service.close(); }
   });
 });
 
@@ -598,6 +633,14 @@ test("SRB-01 SRB-02 Kimi Code reads state.json + wire.jsonl as well as context.j
       assert.equal(row.directory, repoDir);
       const history = await svc.historyRead({ session_key: row.session_key }, PERSON);
       assert.deepEqual(history.entries.map(entry => entry.text), ["Wire question", "Wire answer"]);
+      const primary = path.join(sessionDir, "context.jsonl");
+      await writeFile(primary, "");
+      const reread = async () => (await svc.historyRead({ session_key: row.session_key }, PERSON)).entries.map(entry => entry.text);
+      assert.deepEqual(await reread(), ["Wire question", "Wire answer"]);
+      await writeFile(path.join(sessionDir, "wire.jsonl"), JSON.stringify({ role: "user", content: "Changed wire" }) + "\n");
+      assert.deepEqual(await reread(), ["Changed wire"]);
+      await writeFile(primary, JSON.stringify({ role: "user", content: "Restored primary" }) + "\n");
+      assert.deepEqual(await reread(), ["Restored primary"]);
     } finally {
       svc.close();
     }
@@ -863,5 +906,131 @@ test("SRB-13 F-horiz-runtime-50: Claude Code auxiliary and unknown record types 
     } finally {
       svc.close();
     }
+  });
+});
+
+test("M8 外部会话只读命令：移除固定 15s 墙钟、保持关闭 stdin、随 AbortSignal 终止子进程，并对超缓冲明确报错", { timeout: 15_000 }, async (t) => {
+  await withRoot(async root => {
+    const homeDir = path.join(root, "home");
+    const userHome = path.join(root, "user");
+    const binDir = path.join(root, "bin");
+    const gateDir = path.join(root, "gate");
+    for (const d of [homeDir, userHome, binDir, gateDir]) await mkdir(d, { recursive: true });
+
+    const waitParked = async (tag: string): Promise<{ pid: number; release: () => void }> => {
+      const ready = path.join(gateDir, `${tag}.ready`);
+      while (!existsSync(ready)) await new Promise<void>(resolve => setImmediate(resolve));
+      return {
+        pid: Number(readFileSync(ready, "utf8").trim()),
+        release: () => writeFileSync(path.join(gateDir, `${tag}.go`), "ok"),
+      };
+    };
+
+    const droidPath = path.join(binDir, "droid");
+    await writeFile(
+      droidPath,
+      [
+        `#!${process.execPath}`,
+        'const { existsSync, renameSync, writeFileSync } = require("node:fs");',
+        'const path = require("node:path");',
+        '(async () => {',
+        // 验证 stdin 已被宿主关闭：若未关闭，for-await 会挂死无法到达后续逻辑。
+        '  let stdinBytes = 0;',
+        '  for await (const chunk of process.stdin) stdinBytes += chunk.length;',
+        '  if (stdinBytes !== 0) process.exit(91);',
+        '  const args = process.argv.slice(2);',
+        '  if (args[0] === "--version") {',
+        '    const out = existsSync(path.join(process.cwd(), "overflow-version"))',
+        '      ? "1.2.3-" + "v".repeat(270 * 1024)',
+        '      : "droid 1.2.3\\n";',
+        '    process.stdout.on("error", () => process.exit(0));',
+        '    process.stdout.end(out);',
+        '    return;',
+        '  }',
+        '  const query = args[2] ?? "";',
+        '  if (query === "overflow") {',
+        '    process.stdout.on("error", () => process.exit(0));',
+        '    process.stdout.end("x".repeat(8 * 1024 * 1024 + 8192));',
+        '    return;',
+        '  }',
+        '  if (query.startsWith("park-")) {',
+        '    const tag = query.slice(5);',
+        '    const gate = path.join(process.cwd(), "..", "gate");',
+        '    process.on("SIGTERM", () => {});',
+        '    const tmp = path.join(gate, `${tag}.ready.tmp`);',
+        '    const ready = path.join(gate, `${tag}.ready`);',
+        '    const go = path.join(gate, `${tag}.go`);',
+        '    writeFileSync(tmp, String(process.pid));',
+        '    renameSync(tmp, ready);',
+        '    while (!existsSync(go)) await new Promise((resolve) => setImmediate(resolve));',
+        '    process.stdout.write(JSON.stringify([{ id: "droid-slow-1" }]));',
+        '    process.exit(0);',
+        '  }',
+        '  process.exit(2);',
+        '})();',
+      ].join("\n"),
+    );
+    await chmod(droidPath, 0o755);
+
+    const ports = createHostSessionsPorts(homeDir, () => undefined, () => {}, {
+      homeRoot: userHome,
+      commandPath: binDir,
+      env: { PATH: binDir },
+    });
+
+    // 1) 无固定 15s 墙钟且 stdin 已关闭：虚拟推进 25s 后放行仍成功返回。
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+      const live = new AbortController();
+      const slowRun = ports.commands.run("droid", ["search", "--json", "park-slow"], live.signal);
+      const held = await waitParked("slow");
+      t.mock.timers.tick(25_000);
+      held.release();
+      const ok = await slowRun;
+      assert.equal(ok.exit_code, 0);
+      assert.deepEqual(JSON.parse(ok.stdout), [{ id: "droid-slow-1" }]);
+    } finally {
+      t.mock.timers.reset();
+    }
+
+    // 2) AbortSignal 取消在途外部命令：即使子进程忽略 SIGTERM 也能被终止，并以取消原因拒绝。
+    const cancel = new AbortController();
+    const cancelledRun = ports.commands.run("droid", ["search", "--json", "park-cancel"], cancel.signal);
+    const doomed = await waitParked("cancel");
+    cancel.abort(new Error("caller-aborted-session-cmd"));
+    await assert.rejects(cancelledRun, { message: "caller-aborted-session-cmd" });
+    for (;;) {
+      try {
+        process.kill(doomed.pid, 0);
+      } catch (err) {
+        assert.equal((err as NodeJS.ErrnoException).code, "ESRCH");
+        break;
+      }
+      await new Promise<void>(resolve => setImmediate(resolve));
+    }
+
+    // 3) 命令输出超出 8 MiB（COMMAND_MAX_BUFFER_BYTES）明确报 read_error（不可重试），不静默截断。
+    await assert.rejects(
+      ports.commands.run("droid", ["search", "--json", "overflow"], new AbortController().signal),
+      (err: unknown) => {
+        const failure = readSessionSourceFailure(err);
+        assert.equal(failure?.kind, "read_error");
+        assert.equal(failure?.retryable, false);
+        assert.match(failure?.message ?? "", /输出超出大小上限/u);
+        return true;
+      },
+    );
+
+    // 4) 版本探测输出超出 256 KiB（VERSION_MAX_BUFFER_BYTES）明确报 version_mismatch。
+    await writeFile(path.join(userHome, "overflow-version"), "1");
+    await assert.rejects(
+      ports.commands.run("droid", ["search", "--json", "normal"], new AbortController().signal),
+      (err: unknown) => {
+        const failure = readSessionSourceFailure(err);
+        assert.equal(failure?.kind, "version_mismatch");
+        assert.equal(failure?.retryable, false);
+        return true;
+      },
+    );
   });
 });

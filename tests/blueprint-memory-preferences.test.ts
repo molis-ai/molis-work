@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { bindActionClient, type ActionCallContext, type ActionReference, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, bindActionClient, type ActionCallContext, type ActionExecutionContext, type ActionReference, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BlueprintPart } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import { blueprintActions } from "@molis-ai/molis-work-contracts/services/blueprints";
 import type { SettingsWriteInput } from "@molis-ai/molis-work-contracts/platform/settings";
 import { memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
-import { memorySettingActions, MEMORY_SETTING_KEYS } from "@molis-ai/molis-work-service-memory";
+import { blueprintProvider } from "@molis-ai/molis-work-service-blueprints";
+import { memorySettingActions, memorySettingHandlers, MEMORY_SETTING_KEYS, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -66,6 +67,86 @@ test("SPC-04/ONB-22/23: memory adoption preserves per-plugin inheritance and und
   assert.deepEqual(await home.invoke(memorySettingActions.write, request), confirmed);
   assert.equal((await read(there)).setting.source, "provider_default", "replaying the original receipt does not overwrite the later default");
   await assert.rejects(env.host.homeActionClient().invoke({ ...homeCaller, principal: { kind: "assistant" } }, memorySettingActions.read, { keys: [key] }), { code: "memory.forbidden" });
+  for (const [label, indirect] of [
+    ["scene_binding", { scene_binding: { scene_id: "scene-1", binding_id: "binding-1" } }],
+    ["calling_plugin_uuid", { calling_plugin_uuid: "00000000-0000-4000-8000-000000000001" }],
+  ] as const) {
+    await assert.rejects(
+      env.host.homeActionClient().invoke({ ...homeCaller, ...indirect }, memorySettingActions.read, { keys: [key] }),
+      { code: "memory.forbidden" },
+      `memorySettingActions.read rejects ${label}`,
+    );
+    await assert.rejects(
+      env.host.homeActionClient().invoke({ ...homeCaller, ...indirect }, memorySettingActions.write, { ...request, request_id: `forbid-${label}` }),
+      { code: "memory.forbidden" },
+      `memorySettingActions.write rejects ${label}`,
+    );
+    await assert.rejects(
+      env.host.actionClient(project.reference).invoke({ ...who, ...indirect }, blueprintActions.preview, { source: draft.source, target: { kind: "current_project" }, part_ids: ["rules"] }),
+      { code: "actions.forbidden" },
+      `blueprintActions.preview rejects ${label}`,
+    );
+    await assert.rejects(
+      env.host.actionClient(project.reference).invoke({ ...who, ...indirect }, blueprintActions.library, {}),
+      { code: "actions.forbidden" },
+      `blueprintActions.library rejects ${label}`,
+    );
+  }
+  for (const [label, indirect] of [
+    ["delegated_by", { delegated_by: "00000000-0000-4000-8000-000000000001" }],
+    ["plugin principal on user audience", { principal: { kind: "plugin" as const, plugin_uuid: "00000000-0000-4000-8000-000000000001" } }],
+  ] as const) {
+    await assert.rejects(
+      env.host.homeActionClient().invoke({ ...homeCaller, ...indirect }, memorySettingActions.read, { keys: [key] }),
+      (error: unknown) => error instanceof ActionError && (error.code === "memory.forbidden" || error.code === "actions.plugin_permission"),
+      `host memorySettingActions.read rejects ${label}`,
+    );
+    await assert.rejects(
+      env.host.actionClient(project.reference).invoke({ ...who, ...indirect }, blueprintActions.library, {}),
+      (error: unknown) => error instanceof ActionError && (error.code === "actions.forbidden" || error.code === "actions.plugin_permission"),
+      `host blueprintActions.library rejects ${label}`,
+    );
+  }
+  // Directly exercise memorySettingHandlers & blueprintProvider without the host's UPS gate to prove
+  // the handlers' own isDirectHuman(caller) checks reject delegated_by, scene_binding, plugin principal, and calling_plugin_uuid.
+  const directLedger = openMemoryLedger({ homeDirectory: env.home });
+  t.after(() => directLedger.close());
+  const directMemoryHandlers = memorySettingHandlers(directLedger, () => {});
+  const directBlueprint = blueprintProvider({
+    home: env.home,
+    locale: () => "zh-CN",
+    access: async () => { throw new Error("should not reach access"); },
+    projectExists: async () => false,
+    ensureProject: async () => { throw new Error("should not reach ensureProject"); },
+    notify: () => {},
+  });
+  const directLibrary = directBlueprint.handlers.find(h => h.capability_id === blueprintActions.library.capability_id)!;
+  const directPreview = directBlueprint.handlers.find(h => h.capability_id === blueprintActions.preview.capability_id)!;
+  const baseExec: ActionExecutionContext = {
+    ...who,
+    actor_id: LOCAL_PERSON_ACTOR_ID,
+    audience: "user",
+    principal: { kind: "human", entry: "workbench" },
+    beforeEffect: async () => {},
+  };
+  for (const [label, indirect] of [
+    ["scene_binding", { scene_binding: { scene_id: "scene-1", binding_id: "binding-1" } }],
+    ["delegated_by", { delegated_by: "00000000-0000-4000-8000-000000000001" }],
+    ["calling_plugin_uuid", { calling_plugin_uuid: "00000000-0000-4000-8000-000000000001" }],
+    ["plugin principal on user audience", { principal: { kind: "plugin" as const, plugin_uuid: "00000000-0000-4000-8000-000000000001" } }],
+  ] as const) {
+    const caller = { ...baseExec, ...indirect };
+    for (const handler of directMemoryHandlers) {
+      assert.equal(handler.availability?.(caller)?.available, false, `memorySettingHandlers availability rejects ${label}`);
+      await assert.rejects(async () => handler.handle(caller, { keys: [key] }), { code: "memory.forbidden" }, `memorySettingHandlers.handle rejects ${label}`);
+    }
+    await assert.rejects(async () => directLibrary.handle(caller, {}), { code: "actions.forbidden" }, `blueprintProvider.library rejects ${label}`);
+    await assert.rejects(
+      async () => directPreview.handle(caller, { source: draft.source, target: { kind: "current_project" }, part_ids: ["rules"] }),
+      { code: "actions.forbidden" },
+      `blueprintProvider.preview rejects ${label}`,
+    );
+  }
 });
 
 test("SPC-04/ONB-28/30: one adoption writes both memory layers and another project can keep the personal default it reused", async t => {

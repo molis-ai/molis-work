@@ -195,7 +195,7 @@ export interface AgentRetryWait {
   attempt: number;
 }
 
-/** One Skill body a Run read from the catalog: the exact reference and the name it had then. */
+/** One Skill a Run read from the catalog, by body or declared resource: the exact reference and the name it had then. */
 export interface AgentRunSkillRead {
   ref: import("./agent-definitions.js").SkillSelection;
   name: string;
@@ -260,7 +260,7 @@ export interface AgentRunView {
    * The person switched this Run's model: `now` is where its calls go since (`frozen.model_id` stays the start), and
    * `requested` one asked for that takes effect at the next model call. Context tidying keeps the start model.
    */
-  model_switch?: { now?: string; requested?: string };
+  model_switch?: { now?: string; now_provider_id?: string; requested?: string; requested_provider_id?: string };
   /**
    * What this Run suggested to the person from its own frozen actions (`role.host_tools` grants `suggest-action`), in
    * the order it suggested them. Each is the Host's record, checked against the action as it was then; nothing ran.
@@ -268,7 +268,7 @@ export interface AgentRunView {
    */
   offers?: readonly AgentRunOffer[];
   /**
-   * The Skill bodies this Run's own tool calls read from the catalog (`skills.body.read`), in the order it read them, each once: the
+   * The Skills read through `skills.body.read` or `skills.resource.read` in this Run, once each in order of first use. This is the
    * Host's record from the Run's own events, never from what the model said. Which of them the person named is the frozen
    * `skills[].named` (or the caller's own record of the round); the rest the AI picked (SKL-11). Absent: none.
    */

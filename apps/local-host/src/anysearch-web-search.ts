@@ -1,13 +1,13 @@
 import { SearchError } from "@adeptify/search-evidence-layer";
 import { createAnySearchProvider } from "@adeptify/search-evidence-layer/providers/anysearch";
 import type { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { WebSearchDriver } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
+import type { WebSearchReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import { WEB_SEARCH_BUILTIN_SOURCE } from "@molis-ai/molis-work-contracts/services/web-search";
 import { ANYSEARCH_TRANSPORT_PROFILE_ID, createAnySearchTransport } from "./anysearch-transport.js";
 import type { RegisteredWebSearch } from "./integration-registry.js";
 
 const provider = createAnySearchProvider();
-const driver: WebSearchDriver = {
+const reader: WebSearchReader = {
   async search({ query, count }, control) {
     let proxyError: ActionError | undefined;
     const transport = createAnySearchTransport({
@@ -36,5 +36,5 @@ const driver: WebSearchDriver = {
 };
 
 export const anonymousWebSearch: RegisteredWebSearch = {
-  id: WEB_SEARCH_BUILTIN_SOURCE, title: "AnySearch", resolve: async () => driver,
+  id: WEB_SEARCH_BUILTIN_SOURCE, title: "AnySearch", resolve: async () => reader,
 };

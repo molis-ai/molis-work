@@ -26,7 +26,7 @@ export const publishContext = (page: FormPage) => {
   const context: Record<string, unknown> = { plugin_id: page.host.pluginId, surface_title: "Forms" };
   const { sel } = page;
   if (sel) {
-    context.object = { kind: "form", id: sel.id, version: sel.version, title: page.titleInput.value || sel.title };
+    context.object = { kind: "form", id: sel.id, version: sel.version, title: page.titleInput.value || sel.title || uiText.text("form.untitled") };
     if (hasUnsaved(page)) context.unsaved = true;
   }
   page.bench.setAttribute("data-assistant-context", JSON.stringify(context));
@@ -48,14 +48,16 @@ const paintCollect = (page: FormPage, record: FormRecord) => {
 
 export const paintStatus = (page: FormPage, record: FormRecord) => {
   const { statusEl, saveError, savePromise, busy } = page;
+  const kept = page.bench.querySelector("[data-form-kept]");
+  if (kept) {
+    if (saveError) kept.removeAttribute("data-draft-kept");
+    else kept.setAttribute("data-draft-kept", "");
+  }
   const unsaved = page.editRev > page.savedRevision;
   statusEl.className = "mw-status mw-status--" + (saveError ? "blocked" : "quiet"); statusEl.dataset.mwState = saveError ? "failed" : savePromise ? "saving" : unsaved ? "unsaved" : busy ? "running" : "saved";
   statusEl.textContent = saveError ? uiText.text("form.save.failed") : savePromise ? uiText.text("form.save.saving") : unsaved ? uiText.text("form.save.unsaved") : busy ? uiText.text("form.save.busy") : uiText.text("form.save.saved");
   paintCollect(page, record);
   if (page.sel && page.sel.id === record.id) publishContext(page);
-  const pending = page.one("[data-form-publication-note]")!;
-  pending.hidden = !record.publication_pending;
-  pending.textContent = record.publication_pending ? uiText.text("form.fixed.pending-note") : "";
 };
 
 export const setBusy = (page: FormPage, value: boolean) => {

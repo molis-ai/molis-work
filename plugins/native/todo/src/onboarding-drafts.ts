@@ -26,14 +26,21 @@ const keep = { capability_id: "todo.onboarding.keep" } as const;
 
 export const todoOnboardingActions = {
   draft: define<{ batch: OnboardingDraftBatch }>()("draft", "从上手材料起草待办",
-    "上手时读给定材料，起草一份待你确认的待办；不直接新建待办，同一请求标识重试返回同一份", "local_write", ONBOARDING_DRAFT_INPUT_SCHEMA, ONBOARDING_DRAFT_RESULT_SCHEMA,
+    "Drafts reviewable starter to-dos from your onboarding materials without creating them yet. Retrying returns the same draft.", "local_write", ONBOARDING_DRAFT_INPUT_SCHEMA, ONBOARDING_DRAFT_RESULT_SCHEMA,
     ["todo:read", "todo:write", "model:invoke"], { invalidates: [], execution: { cost: "metered" }, scheduling: "concurrent",
       intake: { intake_id: "onboarding.drafts", item_kind: TODO_BATCH_SUBJECT_KIND, accepts: [{ kind: "drafts", get, keep }] } }),
-  get: define<{ batches: OnboardingDraftBatch[] }>()("get", "读取上手起草的待办", "按标识读取上手时起草的几份待办草稿的当前状态", "query",
+  get: define<{ batches: OnboardingDraftBatch[] }>()("get", "读取上手起草的待办", "Reads starter to-do drafts and their current review status.", "query",
     ONBOARDING_DRAFT_GET_INPUT_SCHEMA, ONBOARDING_DRAFT_GET_RESULT_SCHEMA, ["todo:read"]),
-  keep: define<{ batch: OnboardingDraftBatch }>()("keep", "采用上手起草的待办", "把选中的草稿加入待办（与已有待办相同、要更新、可能已完成或要重开的，按关系处理）；已处理过的跳过", "local_write",
+  keep: define<{ batch: OnboardingDraftBatch }>()("keep", "采用上手起草的待办", "Adopt the selected starter drafts according to their relationship to existing to-dos, including matching, updating, completing or reopening items. Skip drafts already handled.", "local_write",
     ONBOARDING_DRAFT_KEEP_INPUT_SCHEMA, ONBOARDING_DRAFT_KEEP_RESULT_SCHEMA, ["todo:read", "todo:write"], { invalidates: [] }),
 };
+
+const KIND_KEYS = {
+  request: "todo.onboarding.kind-request",
+  commitment: "todo.onboarding.kind-commitment",
+  waiting: "todo.onboarding.kind-waiting",
+  suggestion: "todo.onboarding.kind-suggestion",
+} as const;
 
 /** The ring a kind of draft shows in, as the onboarding page drew it. */
 const STATE: Record<TodoCandidate["kind"], OnboardingDraftCandidate["label"]["state"]> = { request: "answer", commitment: "running", waiting: "waiting", suggestion: "idle" };
@@ -56,7 +63,7 @@ function meta(candidate: TodoCandidate): TextRef[] {
 export function onboardingDraftBatch(batch: TodoBatch): OnboardingDraftBatch {
   return { batch_id: batch.batch_id, revision: batch.revision, notes: batch.notes.map(note => ({ literal: cutHead(note, ARG_TEXT) })), reference_only: batch.reference_only.length,
     candidates: batch.candidates.map(candidate => ({ candidate_id: candidate.candidate_id, title: cutHead(candidate.title, 500), selected: candidate.selected,
-      label: { text: { key: `todo.onboarding.kind-${candidate.kind}` }, state: STATE[candidate.kind] }, meta: meta(candidate),
+      label: { text: { key: KIND_KEYS[candidate.kind] }, state: STATE[candidate.kind] }, meta: meta(candidate),
       ...(candidate.evidence[0] ? { evidence: cutHead(candidate.evidence[0].excerpt, 500) } : {}),
       decision: candidate.decision ? { item_id: candidate.decision.item_id } : null })) };
 }

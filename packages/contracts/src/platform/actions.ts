@@ -6,11 +6,11 @@ export * from "./action-scene-configuration.js";
 export * from "./action-result.js";
 export * from "./action-undo.js";
 export * from "./action-input.js";
-export { actionFieldInput, actionFieldLabel, actionFieldLabelKey, actionFieldLabelSource, actionFieldOptions, actionFieldValue, COMMON_ACTION_FIELD_KEYS, type ActionFieldTextReader } from "./action-field-presentation.js";
+export { actionFieldInput, actionFieldLabel, actionFieldLabelKey, actionFieldLabelSource, actionFieldOptions, actionFieldValue, ACTION_FIELD_CHOICE_KEYS, COMMON_ACTION_FIELD_KEYS, type ActionFieldTextReader } from "./action-field-presentation.js";
 export * from "./action-execution.js";
 export * from "./action-client.js";
 export type { ActionDelegationTarget, ActionDelegationOperation, ActionDelegationDeclaration, ActionDelegationEffect, ActionDelegationExtraction } from "./action-delegation.js";
-import { ACTION_ERROR_KIND_NAMES, ActionError, type ActionErrorKind } from "./action-errors.js";
+import { ACTION_ERROR_KINDS, ACTION_ERROR_KIND_NAMES, ActionError, type ActionErrorKind } from "./action-errors.js";
 export * from "./action-errors.js";
 import type { ActionExecutionPolicy } from "./action-execution.js";
 import type { ActionDelegationDeclaration } from "./action-delegation.js";
@@ -52,7 +52,7 @@ export * from "./schema-fit.js";
 export * from "./work-executors.js";
 export * from "./plugin-role-protocols.js";
 
-export type { ActionSchema } from "./action-schema.js";
+export { actionSchemaForModel, type ActionSchema } from "./action-schema.js";
 export type ActionAudience = "user" | "agent" | "workflow" | "mcp" | "plugin";
 
 export interface ActionReference {
@@ -233,6 +233,14 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   readonly original_file?: HostOfferedOriginalFile;
   /** Protected HTTP provenance only; never copied from Action/model arguments or carried into background work. */
   readonly original_input?: HostOfferedOriginalInput;
+  /** The Agent's held review, issued only by the Host for this exact delivery. */
+  readonly reviewed_account?: (reference: ExactActionReference, input: unknown, selection: ServiceSelection) => void;
+  /** Only files explicitly attached to this turn by the person. Never populated from tool arguments. */
+  readonly selected_files?: {
+    readonly owner: { plugin_id: string; install_id: string; project_id: string | null };
+    readonly refs: readonly import("./material-ref.js").MaterialRef[];
+  };
+  readonly account_visible?: (id: string) => boolean;
   /** Restrict this call and its descendants to registered query operations; never grants authority. */
   readonly query_only?: true;
   /** Host-bound plugin report. After dispatch, calls from its handler are read-only except for writes to its own private storage. */
@@ -279,7 +287,35 @@ export interface RetainedActionAuthority {
   readonly dispose?: () => void;
 }
 
+export interface ServiceSelection {
+  readonly account: string;
+  readonly label: string;
+  readonly delivery?: {
+    readonly method: string;
+    readonly url: string;
+    readonly headers?: Readonly<Record<string, string>>;
+    readonly content: string | { name: string; bytes: number; content_type: string; sha256: string; metadata?: Record<string, unknown> };
+  };
+}
+
+export interface ActionInputAuthority {
+  assertCurrent(): void;
+  readonly selection?: ServiceSelection;
+  open?(caller: ActionExecutionContext): ActionAccountClient;
+  /** A sent operation can lose its reply at any point, including during the last authority check. */
+  rethrow?(error: unknown): never;
+  dispose?(): void;
+}
+
+export interface ActionAccountClient {
+  request(path: string, init?: Pick<import("./plugin-connections.js").PluginConnectionRequest, "method" | "headers" | "body">): Promise<import("./plugin-connections.js").PluginConnectionResponse & {
+    hasNext: boolean; nextCursor?: string; header?: string;
+  }>;
+  readonly cursor: { read(): string | null; next(value: string): string };
+}
+
 export interface ActionExecutionContext extends ActionCallContext, ActionPersonEntry {
+  readonly account?: ActionAccountClient;
   /** Cooperative work stops on caller cancellation, provider disposal or the declared timeout. Never a caller credential. */
   readonly execution_signal?: AbortSignal;
   /** Kernel-issued, once while this handler is active; only a synchronous owner reader. */
@@ -303,12 +339,57 @@ export interface ActionExecutionContext extends ActionCallContext, ActionPersonE
 /** Guidance for an authorized agent tool and the original input fields its owner asks the person to review. */
 export interface AgentActionScenario {
   readonly id: string;
+  /** Stable heading of the authored instructions. The person's localized action and review titles are separate. */
   readonly title: string;
   readonly instructions: string;
   readonly review?: { readonly kind: string; readonly title: string; readonly fields: readonly { readonly field: string; readonly label: string }[] };
 }
 
+export const ACCOUNT_READ_AUDIENCES = ["user", "agent", "mcp"] as const;
+export const SERVICE_SEND_FAILURES = ["reauth_required", "scope_required", "forbidden", "not_found", "rate_limited", "invalid"] as const;
+
+export interface ActionAccount {
+  readonly service_id: string;
+  readonly methods: readonly ("token" | "oauth")[];
+  readonly scopes?: readonly string[];
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly response?: "text" | "empty" | { readonly material: string };
+  readonly response_header?: string;
+  readonly cursor?: { readonly link: string } | { readonly header: string };
+  /** Each path field is a required input encoded as one segment. Only named parameters may vary. */
+  readonly post?: { readonly path: string; readonly origin?: string; readonly parameters: readonly string[] } & (
+    { readonly graphql: string; readonly fixed?: never } |
+    { readonly fixed: Readonly<Record<string, unknown>>; readonly graphql?: never;
+      /** A separate continuation endpoint accepts only the bound cursor. */
+      readonly cursor_path?: string;
+      /** Position of the decoded cursor in the JSON body, e.g. "pagination.starting_after". */
+      readonly cursor_parameter?: string;
+      /** Carry the JSON arguments in a protocol header instead of the request body. */
+      readonly json_header?: string }
+  );
+  /** Each placeholder fills one path segment or query value. These fields are omitted from the body. */
+  readonly send?: {
+    readonly method: "POST" | "PUT" | "PATCH";
+    readonly path: string;
+    readonly origin?: string;
+    readonly encoding?: "rfc5322";
+    readonly upload?: {
+      readonly field: string;
+      readonly content_type: string;
+      /** Reviewed non-file fields travel as JSON in a header or before the file in a multipart form. */
+      readonly json_header?: string;
+      /** A named form part, or a multipart/related JSON part carrying the selected file name. */
+      readonly metadata_part?: string | { readonly filename: string };
+    };
+    /** Provider codes that guarantee no delivery, mapped to the refusal the caller can act on. */
+    readonly definite_failures?: Readonly<Record<string, typeof SERVICE_SEND_FAILURES[number]>>;
+  };
+}
+
 export interface ActionMetadata {
+  /** The activation owner is known before code is loaded. */
+  readonly owner_only?: true;
+  readonly account?: ActionAccount;
   /**
    * Topics the host invalidates after a command succeeds. Omitted defaults to ["self"].
    * An explicit [] suppresses refresh and replaces view_changed: false. Queries do not invalidate on success.
@@ -318,6 +399,7 @@ export interface ActionMetadata {
   readonly title: string;
   /** Localized display title (single-line, no arguments/plurals, max 80 chars). Falls back to `title` when omitted. */
   readonly title_text?: TextRef;
+  /** Stable action semantics for callers, including models. UI translations must only change the display fields. */
   readonly description: string;
   /** Localized display description (single-line, no arguments/plurals, max 400 chars). Falls back to `description` when omitted. */
   readonly description_text?: TextRef;
@@ -556,6 +638,44 @@ export interface ActionView extends ActionReference {
   readonly availability: ActionAvailability;
 }
 
+/** This concerns the result's wording only. Access still depends on the caller's permissions. */
+export function modelReadsAction(caller: Pick<ActionCallContext, "audience">): boolean {
+  return caller.audience === "agent" || caller.audience === "mcp";
+}
+
+/** Query results carrying an optional action's availability keep the same decision for both audiences. */
+export function actionAvailabilityReason(caller: Pick<ActionCallContext, "audience">, availability: ActionAvailability): string | null {
+  if (availability.available) return null;
+  return modelReadsAction(caller) ? availability.code : availability.reason;
+}
+
+/** Pass a service check into an action directory without changing the service response.
+ * The provider opts in for its platform checks. Other providers may have their own authored explanations. */
+export function actionAvailabilityForCaller(caller: Pick<ActionCallContext, "audience">, availability: ActionAvailability, provider?: ActionProvider): ActionAvailability {
+  if (availability.available || !modelReadsAction(caller)) return availability;
+  return { ...availability, reason: provider ? actionReasonForModel(provider, availability) : availability.code };
+}
+
+/** A platform refusal can concern a plugin. Keep its diagnostic for the person and its code for the model. */
+export function platformActionUnavailable(code: keyof typeof ACTION_ERROR_KINDS, reason: string) {
+  return { available: false, code, reason, text_key: ACTION_ERROR_TEXT_KEYS[ACTION_ERROR_KINDS[code]] } as const;
+}
+
+/** Stable reason for a model-facing action directory or refusal. With a text key the diagnostic is for logs only.
+ * An outside provider's own explanation remains its data when there is no separate display contract. */
+export function actionReasonForModel(provider: ActionProvider, blocked: Extract<ActionAvailability, { available: false }>): string {
+  // The host checks the actor before a plugin gets control. Its owner refusal is never author text.
+  return provider.kind === "system" || blocked.code === "actions.owner_mismatch" || blocked.text_key ? blocked.code : blocked.reason;
+}
+
+/** A judgment inside a query response follows directory naming. The Host already resolves display words on the user path. */
+export function judgmentViewForCaller(caller: Pick<ActionCallContext, "audience">, view: ActionView): ActionView {
+  if (!modelReadsAction(caller)) return view;
+  const { provider } = view;
+  return { ...view, provider: provider.kind === "system" ? { ...provider, title: provider.provider_id } : provider,
+    availability: actionAvailabilityForCaller(caller, view.availability, provider) };
+}
+
 export interface ActionHandlerBinding {
   readonly capability_id: string;
   /** Trusted provider promises that this handler completes without yielding. */
@@ -566,12 +686,6 @@ export interface ActionHandlerBinding {
    * by the registration; a plugin provider's value is ignored.
    */
   readonly observation_source?: "trial";
-  /**
-   * Declarative owner-only availability: the Host evaluates `caller.actor_id === ownerActorId` synchronously using the
-   * Host-trusted activation owner (never plugin-supplied identity), avoiding cross-process worker roundtrips during discovery.
-   * When `availability` is also supplied, both must allow; `owner_only` runs first.
-   */
-  readonly owner_only?: true;
   handle(context: ActionExecutionContext, input: unknown): unknown | Promise<unknown>;
   availability?(context: ActionCallContext): ActionAvailability;
 }
@@ -584,6 +698,9 @@ export interface ActionSceneDefaultRule {
   /** The rule's stable key; the first declaration of a key wins, a later one never replaces it. */
   readonly function_key: string;
   readonly name: string;
+  /** Directory words for the untouched default. Never substitute these into the judgment. */
+  readonly name_text?: TextRef;
+  readonly description_text?: TextRef;
   readonly instructions: string;
   /** The finite set the rule chooses from, each with the description the model reads; keys are symbolic (a recommendation or an offer id). */
   readonly options: readonly { readonly key: string; readonly description: string }[];
@@ -596,6 +713,8 @@ export interface ActionSceneDefaultRule {
 /** A real consumer of a judgment, not just a label for a dropdown. */
 export interface ActionSceneDefinition {
   readonly scene_id: string;
+  /** Display name used by the Host when rendering the generated configuration actions. */
+  readonly title_text?: TextRef;
   readonly version: number;
   readonly title: string;
   readonly description: string;
@@ -619,6 +738,20 @@ export interface ActionSceneDefinition {
   readonly default_rule?: ActionSceneDefaultRule;
 }
 
+export const ACTION_ERROR_TEXT_KEYS = {
+  invalid: "common.error.invalid",
+  forbidden: "common.error.forbidden",
+  not_found: "common.error.not-found",
+  conflict: "common.error.conflict",
+  too_large: "common.error.too-large",
+  rate_limited: "common.error.rate-limited",
+  cancelled: "common.error.cancelled",
+  internal: "common.error.internal",
+  upstream: "common.error.upstream",
+  unavailable: "common.error.unavailable",
+  timeout: "common.error.timeout",
+} as const satisfies Record<ActionErrorKind, string>;
+
 /**
  * Why a judgment cannot serve a scene, as a code and never as text (batch 113, #2585 follow-up): a page words it through `t()` with the
  * shared key `common.scene-mismatch.<code>` (`sceneMismatchTextKey`), and `choice` names the subject offer the `choice_*` codes are about.
@@ -632,7 +765,23 @@ export interface ActionSceneMismatch {
   readonly code: ActionSceneMismatchCode;
   readonly choice?: string;
 }
-export const sceneMismatchTextKey = (mismatch: ActionSceneMismatch): string => `common.scene-mismatch.${mismatch.code}`;
+export const SCENE_MISMATCH_KEYS = {
+  judgment_missing: "common.scene-mismatch.judgment_missing",
+  judgment_deleted: "common.scene-mismatch.judgment_deleted",
+  judgment_provider_changed: "common.scene-mismatch.judgment_provider_changed",
+  not_judgment: "common.scene-mismatch.not_judgment",
+  other_scene: "common.scene-mismatch.other_scene",
+  subject_kinds: "common.scene-mismatch.subject_kinds",
+  input_type: "common.scene-mismatch.input_type",
+  result_type: "common.scene-mismatch.result_type",
+  input_schema: "common.scene-mismatch.input_schema",
+  result_schema: "common.scene-mismatch.result_schema",
+  choices_undeclared: "common.scene-mismatch.choices_undeclared",
+  choice_missing: "common.scene-mismatch.choice_missing",
+  choice_unavailable: "common.scene-mismatch.choice_unavailable",
+  choice_subjects: "common.scene-mismatch.choice_subjects",
+} as const satisfies Record<ActionSceneMismatchCode, string>;
+export const sceneMismatchTextKey = (mismatch: ActionSceneMismatch): string => SCENE_MISMATCH_KEYS[mismatch.code];
 
 /**
  * Which rule of its contract an action's input broke, as the person reads it (batch 113 B-14): the action service names the first field
@@ -643,7 +792,23 @@ export const ACTION_INPUT_MISMATCHES = [
   "required", "type", "too_long", "too_short", "too_many", "too_few", "at_most", "at_least", "below", "above", "not_allowed", "format", "other",
 ] as const;
 export type ActionInputMismatch = (typeof ACTION_INPUT_MISMATCHES)[number];
-export const inputMismatchTextKey = (rule: ActionInputMismatch): string => `common.input-mismatch.${rule}`;
+const INPUT_MISMATCH_KEYS = {
+  required: "common.input-mismatch.required",
+  type: "common.input-mismatch.type",
+  too_long: "common.input-mismatch.too_long",
+  too_short: "common.input-mismatch.too_short",
+  too_many: "common.input-mismatch.too_many",
+  too_few: "common.input-mismatch.too_few",
+  at_most: "common.input-mismatch.at_most",
+  at_least: "common.input-mismatch.at_least",
+  below: "common.input-mismatch.below",
+  above: "common.input-mismatch.above",
+  not_allowed: "common.input-mismatch.not_allowed",
+  format: "common.input-mismatch.format",
+  other: "common.input-mismatch.other",
+} as const;
+
+export const inputMismatchTextKey = (rule: ActionInputMismatch): string => INPUT_MISMATCH_KEYS[rule];
 
 /**
  * The shared words any owner, a plugin included, may name for a refusal by `text_key` (batch 113): one sentence per kind of failure
@@ -651,7 +816,21 @@ export const inputMismatchTextKey = (rule: ActionInputMismatch): string => `comm
  * plugin's refusal words only from this list or from the plugin's own text prefix, so a plugin cannot make the Host say the Host's or
  * another owner's sentences.
  */
+export const SERVICE_REFUSAL_KEYS = {
+  account_required: "common.service.account-required", account_choice: "common.service.account-choice",
+  account_unavailable: "common.service.account-unavailable", reauth_required: "common.service.reauth-required",
+  method_unsupported: "common.service.method-unsupported", scope_required: "common.service.scope-required",
+  review_required: "common.service.review-required",
+  forbidden: "common.service.forbidden", not_found: "common.service.not-found", rate_limited: "common.service.rate-limited",
+  upstream: "common.service.upstream", invalid: "common.service.invalid", unknown: "common.service.unknown",
+} as const;
+
+export function serviceOutcomeUnknown(): ActionError {
+  return new ActionError("actions.outcome_unknown", "Delivery could not be confirmed", { text_key: SERVICE_REFUSAL_KEYS.unknown });
+}
+
 const SHARED_REFUSAL_TEXT_KEYS: ReadonlySet<string> = new Set([
+  ...Object.values(SERVICE_REFUSAL_KEYS),
   ...ACTION_ERROR_KIND_NAMES.map(kind => `common.error.${kind.replaceAll("_", "-")}`),
   ...ACTION_SCENE_MISMATCHES.map(code => sceneMismatchTextKey({ code })),
   ...ACTION_INPUT_MISMATCHES.map(inputMismatchTextKey),

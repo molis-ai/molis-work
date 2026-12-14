@@ -1,3 +1,4 @@
+import { GOALS_PLUGIN_ID } from "../identity.js";
 import { WORK_ITEM_PROMOTION_PROTOCOL, type ActionDefinition, type ActionIntake, type ActionResultView, type WorkItemPromotionRole } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIALS_PROVIDER_ID, materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { objectLinkTemplate } from "@molis-ai/molis-work-contracts/platform/object-link";
@@ -40,9 +41,9 @@ export const goalConfirmedInputSchema = object({ binding_id: text, goal_id: text
  * The prepare query keeps the selected passage. Only the person running the card asks the model for steps.
  */
 export const GOALS_TREE_INTAKE: ActionIntake = {
-  intake_id: "breakdown", item_kind: "goal_tree_proposal", title: "目标步骤", verb: "拆成步骤", effect: "proposes",
-  describe: "一段计划或一串步骤：拆成可以跟踪、验收的目标步骤，只是提议，要在 Goals 里确认才生效；不是随手记一件事，也不是已经定下的目标",
-  examples: ["把这周的发布计划拆成目标步骤", "把这几条拆成可以推进的目标", "这段方案变成可以验收的步骤"],
+  intake_id: "breakdown", item_kind: "goal_tree_proposal", title: "目标步骤", verb: "拆成步骤", verb_text: { key: "goals.intake.breakdown.verb" }, effect: "proposes",
+  describe: "Split a plan or sequence into trackable steps with verifiable outcomes. These are proposals until the person confirms them in Goals. Exclude quick notes and goals already agreed on.",
+  examples: ["Break this week's release plan into steps.", "Turn these points into actionable goals.", "Turn this proposal into steps I can verify."],
   prepare: { capability_id: "goals.fragment.offers" },
 };
 
@@ -51,7 +52,7 @@ export const GOALS_TREE_INTAKE: ActionIntake = {
  * this one declaration. It takes no material, so no bar offers it; choosing it opens the create form on Goals' stage.
  */
 const GOALS_START_INTAKE: ActionIntake = {
-  intake_id: "goal", item_kind: "goal", title: "目标", verb: "新建目标", describe: "明确要做成什么的一件事，可以跟踪、验收", accepts: [], examples: [],
+  intake_id: "goal", item_kind: "goal", title: "目标", verb: "新建目标", describe: "Start a goal with a clear outcome that can be tracked and verified.", accepts: [], examples: [],
   start: { title: "推进一个目标", hint: "明确要做成什么，接着往下走。", title_text: { key: "goals.directory.start-title" }, hint_text: { key: "goals.directory.start-hint" },
     open: { view_id: "stage", panel: "create-dialog" } },
 };
@@ -59,7 +60,7 @@ const GOALS_START_INTAKE: ActionIntake = {
 /** What the card says once the proposal is filed: it is not in force yet, and the way on is Goals. */
 export const GOALS_TREE_SUBMIT_RESULT: ActionResultView = {
   summary: "已提交目标提案：要在 Goals 里确认才生效",
-  link: { label: "去 Goals 确认", href_template: objectLinkTemplate({ surface: "goals", fragment: "{/proposal/proposal_id}" }) },
+  link: { label: "去 Goals 确认", href_template: objectLinkTemplate({ surface: GOALS_PLUGIN_ID, fragment: "{/proposal/proposal_id}" }) },
 };
 
 /** An action only the person can call, through a protected entry: the other audiences never see it. */
@@ -68,24 +69,24 @@ function userOnly<Input, Output>(definition: ActionDefinition<Input, Output>, pe
 }
 
 const initialize = goalAction<InitializeBoardOutput>()("goals.board.initialize", "初始化目标资料库",
-  "在当前可信管理上下文中为本项目初始化尚不存在的目标资料库；不创建项目目录绑定，不覆盖已有资料库，重试保留原请求键", "local_write",
+  "Initialize a missing goals store for the current project through trusted management. Do not bind a project directory or overwrite an existing store. Reuse the request key for retries.", "local_write",
   initializeInput, object({ project_id: text, replayed: boolean, observed_event_cursor: count }));
 const submit = goalAction<{ proposal: GoalTreeProposalRecord; replayed: boolean; observed_event_cursor: number }>()("goals.tree.submit", "提交结构提案",
-  "提交新目标及父子或依赖关系的待确认提案；提交不会创建正式目标。五项及以上变化须提供整份 narrative 和逐项 explanation。用户通过 Web 或管理入口审批后落地", "local_write", tree.treeSubmitInputSchema, tree.treeSubmitResultSchema);
+  "Propose new goals and directed parent or dependency links for human approval in the web or management review flow. No goals are created on submission. For five or more changes supply narrative and an explanation per item.", "local_write", tree.treeSubmitInputSchema, tree.treeSubmitResultSchema);
 const treeSubmit: typeof submit = {
   ...submit, action: { ...submit.action, result_view: GOALS_TREE_SUBMIT_RESULT } };
 const split = goalAction<{ proposal: GoalTreeProposalRecord; replayed: boolean; observed_event_cursor: number }
   | { json_invalid: true; text: string }>()("goals.fragment.split", GOALS_TREE_INTAKE.verb,
-  "用模型将选中的内容拆为步骤，提交提案供本人确认", "local_write",
+  "Ask the model to split the selected passage into proposed steps. Only the person's approval in Goals creates the goals.", "local_write",
   splitInput,
   { oneOf: [tree.treeSubmitResultSchema, object({ json_invalid: { const: true }, text })] });
 const goalTreeDecisionRef = { capability_id: "goals.tree.decide" } as const;
 const goalEventDecisionRef = { capability_id: "goals.decisions.record" } as const;
 
 const treeDecide = goalAction<GoalTreeProposalDecisionResult<never>>()(goalTreeDecisionRef.capability_id, "审批结构提案",
-  "保存用户通过受保护入口作出的逐项或整组决定；整组确认全有或全无。实际用户和操作出处由 Host 提供", "local_write", tree.treeDecideInputSchema, tree.treeDecisionResultSchema);
+  "Record the person's per-item or all-or-nothing batch decision through protected review. The Host supplies identity and origin.", "local_write", tree.treeDecideInputSchema, tree.treeDecisionResultSchema);
 const decide = goalAction<GoalEventDecisionResult>()(goalEventDecisionRef.capability_id, "记录用户决定",
-  "保存用户本人通过受保护入口作出的决定；模型只能请求或引用决定。作者及操作出处由 Host 注入，仍核对原请求和当前承诺", "local_write",
+  "Record a person's protected decision after checking the request and current agreement. The Host supplies identity and origin. Models may only request or cite decisions.", "local_write",
   decideInput,
   object({ event_id: identifier, observed_event_cursor: count, replayed: boolean, recorded: { const: true }, decision }));
 
@@ -94,20 +95,14 @@ export type GoalSourceReviewOffer = Omit<TrustedReviewOffer, "request"> & { requ
   choices: readonly (Omit<TrustedReviewOffer["request"]["choices"][number], "label"> & { label: { key: string } })[];
 } };
 const inputSourceReview = reviewReader<GoalSourceReviewOffer>("goals.inputs.review_source", "goal", "查看待复核的来源版本");
-const inputReviewFields = {
-  goal_id: { ...identifier, type: "string", title: "目标" }, binding_id: { ...identifier, type: "string" },
-  expected_old_digest: { ...snapshotDigest, type: "string" }, observed_new_digest: { ...snapshotDigest, type: "string" },
+const inputReviewSchema = object({
+  goal_id: { ...identifier, title: "目标" }, binding_id: identifier, decision: { enum: ["adopt_latest", "remove"] },
+  expected_old_digest: snapshotDigest, observed_new_digest: snapshotDigest,
   note: { type: "string" },
-} as const;
-const inputReviewSchema = { oneOf: [
-  { type: "object", properties: { ...inputReviewFields, decision: { const: "adopt_latest" } },
-    required: ["goal_id", "binding_id", "decision", "expected_old_digest", "observed_new_digest"] },
-  { type: "object", properties: { ...inputReviewFields, decision: { const: "remove" } },
-    required: ["goal_id", "binding_id", "decision", "expected_old_digest"] },
-] } as const;
+}, ["goal_id", "binding_id", "decision", "expected_old_digest", "observed_new_digest"]);
 const inputReviewChange = goalAction<{ decision: "adopt_latest"; binding_id: string; snapshot_digest: string } | { decision: "remove"; binding_id: string }>()(
   "goals.inputs.review_change", "复核来源变更",
-  "本人核对原文后采纳当前版本或移除目标中的引用。提交时再次核对绑定与原文的版本", "local_write", inputReviewSchema,
+  "Adopts the latest version of a changed source or removes its link from the goal after re-checking versions.", "local_write", inputReviewSchema,
   { oneOf: [object({ decision: { const: "adopt_latest" }, binding_id: identifier, snapshot_digest: snapshotDigest }),
     object({ decision: { const: "remove" }, binding_id: identifier })] });
 
@@ -117,7 +112,7 @@ const treeReview = reviewReader("goals.tree.review", "goal-tree-proposal", "查�
 
 function reviewReader<Output = TrustedReviewOffer>(id: string, subject: string, title: string) {
   const definition = goalAction<Output>()(id, title,
-    "查看原对象和已选事项，供本人确认。", "query", TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, { type: "object" });
+    "Show the source and the requested change for the person's review.", "query", TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, { type: "object" });
   return { ...definition, action: { ...definition.action, audiences: ["user"] as const, subject_kinds: [subject] } };
 }
 
@@ -143,29 +138,29 @@ export const goalEntryActions = {
     permissions: [...split.action.permissions, "model:invoke", "attention:write"], execution: { cost: "metered" as const },
     intake: GOALS_TREE_INTAKE, result_view: { summary: "拆分结果", text_pointer: "/text", title_pointer: "/proposal/summary", link: GOALS_TREE_SUBMIT_RESULT.link } } },
   treeRead: goalAction<GoalTreeProposalListResult>()("goals.tree.read", "读取结构提案",
-    "读取当前项目的结构提案；可按提案 ID 或根目标筛选", "query", tree.treeReadInputSchema, tree.treeReadResultSchema),
+    "Reads goal structure proposals in this project, optionally filtered by proposal or root goal.", "query", tree.treeReadInputSchema, tree.treeReadResultSchema),
   treeCheck: goalAction<GoalTreeProposalCheckResult>()("goals.tree.check", "检查结构提案",
-    "检查提案的事实基线及目标关系约束，保存检查结果；预检回滚正式目标和关系变更", "local_write", tree.treeCheckInputSchema, tree.treeCheckResultSchema),
+    "Validates a structure proposal’s baseline and relationship constraints and saves the check result without changing live goals.", "local_write", tree.treeCheckInputSchema, tree.treeCheckResultSchema),
   treeDecide: affectsGoalSlices(protectedDecision(treeDecide, treeReview), "home", "search", "mainline"),
   treeReview,
   active: goalAction<ReturnType<GoalsCommandApi["setActiveGoal"]>>()("goals.active.set", "设为当前目标",
-    "选择当前未完成且不在归档/回收站的目标；不启动工作，不改变完成状态", "local_write",
+    "Marks an open goal outside archive and trash as the active goal without starting work or changing completion status.", "local_write",
     activeInput, object({ active_goal_id: text, observed_event_cursor: count, replayed: boolean })),
   /** The board in the snapshot no longer carries a name. */
   snapshot: goalAction<BoardSnapshot>()("goals.snapshot.read", "读取项目目标完整快照",
-    "读取当前项目的目标资料：全部目标、关系和结构提案；不含事件正文，需要时用 goals.events.list 或 goals.history.list 读取", "query", object({}), boardSnapshotSchema),
+    "Read all goals, relationships and structure proposals in this project. Use goals.events.list or goals.history.list for full records.", "query", object({}), boardSnapshotSchema),
   decide: affectsGoalSlices(protectedDecision(decide, eventReview), "home", "search", "mainline"),
   eventReview,
-  create: affectsGoalSlices(withPromotionRole(goalAction<CreateGoalIntentResult>()("goals.create", "创建目标", "保存目标原始意图、要求及关系；创建本身不会完成目标。重试须保留相同 idempotency_key", "local_write",
+  create: affectsGoalSlices(withPromotionRole(goalAction<CreateGoalIntentResult>()("goals.create", "创建目标", "Create a goal with its original intent, requirements and links. Creation does not complete the goal. Reuse idempotency_key on retry.", "local_write",
     createInput,
     object({ goal: object({ goal_id: text, project_id: text, title: text, outcome: text }), replayed: boolean, observed_event_cursor: count,
       recorded: { const: true }, completion_effect: { const: false } }), false, GOALS_START_INTAKE), "create"), "home", "search", "mainline"),
-  directoryItem: withPromotionRole(goalAction<GoalEventDirectoryItem | null>()("goals.directory.read", "读取目标目录项", "按目标 ID 读取目录摘要；不存在、已归档或已丢弃时返回 null", "query",
+  directoryItem: withPromotionRole(goalAction<GoalEventDirectoryItem | null>()("goals.directory.read", "读取目标目录项", "Read a goal directory summary by ID. Return null for missing, archived or trashed goals.", "query",
     object({ goal_id: goalIdField }), nullable(goalDirectoryItemSchema)), "directory.read"),
   inputsReviewSource: { ...inputSourceReview, action: { ...inputSourceReview.action, scheduling: "concurrent" as const,
     required_actions: [{ capability_id: materialsActions.read.capability_id, provider_id: MATERIALS_PROVIDER_ID }] } },
   inputsReviewChange: affectsGoalSlices({ ...protectedInputReview, action: { ...protectedInputReview.action, scheduling: "concurrent" } }, "search"),
-  inputsConfirm: withPromotionRole(goalAction<{ binding: GoalConfirmedInput; replayed: boolean }>()("goals.inputs.confirm", "确认来源材料为目标的输入", "把一条来源材料（目前是 Feed 消息）按确认时内容的摘要记为目标的输入；用户调用记为已确认，助理、Agent、工作流和外部工具调用只记为待确认，等用户在目标的输入里认可或移除；不复制、不移动原材料，重复确认返回原记录，来源已被提议、还在等用户认可时用户的确认被拒绝（先认可）", "local_write",
+  inputsConfirm: withPromotionRole(goalAction<{ binding: GoalConfirmedInput; replayed: boolean }>()("goals.inputs.confirm", "确认来源材料为目标的输入", "Record a Feed item and its snapshot digest as a goal input without modifying the source. Only a person can confirm directly. Other callers propose it for review. Repeats return the original record. A person must accept an existing pending proposal through goals.inputs.accept.", "local_write",
     object({ goal_id: goalIdField, source: confirmedSource, name: identifier, snapshot_digest: snapshotDigest, reason: text }, ["goal_id", "source", "name", "snapshot_digest"]),
     object({ binding: goalConfirmedInputSchema, replayed: boolean })), "inputs.confirm"),
 } as const;

@@ -166,6 +166,24 @@ test("matrix-06 directory two-tier model: read-only blocks everyone; read-write 
   assert.equal(service.check({ scope: PROJECT_A, subject: { kind: "mcp", serverId: "srv-1" }, caller: PLUGIN_CALLER_A, capability: dirCap, effect: "local_write" }).verdict, "deny");
 });
 
+test("a failed mixed permission batch preserves its once grant and emits no revocation", async t => {
+  const { service, close } = rig();
+  t.after(close);
+  const subject = { kind: "plugin", pluginUuid: PLUGIN_A } as const;
+  const capability = cap.action("mail.send");
+  const grant = await service.recordGrant(HUMAN_A, { scope: PROJECT_A, subjectKey: subjectKeyOf(subject), capability,
+    origin: "explicit_grant", lifespan: "once", call_id: "send" });
+  const events: string[] = [];
+  service.onRevoked(event => { events.push(event.grantId); });
+  assert.throws(() => service.applySync(HUMAN_A, [
+    { kind: "revoke", grantId: grant.grantId },
+    { kind: "store", input: { scope: PROJECT_A, subjectKey: subjectKeyOf({ kind: "system" }), capability, origin: "explicit_grant" } },
+  ]), { code: "actions.forbidden" });
+  assert.deepEqual(events, []);
+  assert.equal(service.check({ scope: PROJECT_A, subject, caller: { ...PLUGIN_CALLER_A, call_id: "send" },
+    capability, effect: "external_send", once_grant_id: grant.grantId }).verdict, "allow");
+});
+
 test("matrix-07 permanent persistence across cache invalidation vs single-use call-bound once grants", async () => {
   const { service, invalidate, endCall } = rig();
   const plugin: PermissionSubject = { kind: "plugin", pluginUuid: PLUGIN_A };
@@ -234,7 +252,7 @@ test("matrix-10 asset:edit:* ownership: person, judgment-rule manage_permission,
   });
   const ruleCap = cap.assetEdit("judgment-rule", "r1");
   const memoryCap = cap.assetEdit("memory", "m1");
-  const skillCap = cap.assetEdit("skill", "s1");
+  const skillCap = cap.assetEdit("skill", "s1"), promptCap = cap.assetEdit("prompt", "system:knowledge/knowledge.organize");
 
   // Human owns every editable asset kind via action_as_grant.
   assert.deepEqual(service.check({ scope: PROJECT_A, subject: { kind: "human" }, caller: HUMAN_A, capability: skillCap, effect: "local_write" }),
@@ -250,6 +268,13 @@ test("matrix-10 asset:edit:* ownership: person, judgment-rule manage_permission,
     { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.asset_edit" });
   assert.deepEqual(service.check({ scope: PROJECT_A, subject: { kind: "assistant" }, caller: ASSISTANT_A, capability: skillCap, effect: "local_write" }),
     { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.asset_edit" });
+
+  // So has a prompt, whose id has a colon and a slash of its own.
+  assert.equal(service.check({ scope: PROJECT_A, subject: { kind: "human" }, caller: HUMAN_A, capability: promptCap, effect: "local_write" }).verdict, "allow");
+  for (const [subject, caller] of [[{ kind: "plugin", pluginUuid: PLUGIN_A }, PLUGIN_CALLER_A], [{ kind: "assistant" }, ASSISTANT_A]] as const) {
+    assert.deepEqual(service.check({ scope: PROJECT_A, subject, caller, capability: promptCap, effect: "local_write" }),
+      { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.asset_edit" });
+  }
 
   // ASSISTANT_ON_REQUEST allows assistant destructive memory erase in same space; non-destructive and plugin remain denied.
   assert.deepEqual(service.check({ scope: PROJECT_A, subject: { kind: "assistant" }, caller: ASSISTANT_A, capability: memoryCap, effect: "destructive" }),

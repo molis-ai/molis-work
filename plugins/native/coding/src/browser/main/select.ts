@@ -1,3 +1,4 @@
+import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitle } from "../session-title.js";
 import { renderArtifacts } from "./artifacts.js";
@@ -11,7 +12,6 @@ import { readCurrent } from "./read.js";
 import { closeReport, showReport } from "./report.js";
 import { api, sessionPath, status } from "./request.js";
 import { errorMessage } from "../dom.js";
-import { DEFAULT_SESSION_TITLE } from "../../session-title.js";
 import type { ArtifactRow, SessionData, SessionRecord } from "./shapes.js";
 
 /** Forgets what the last session on show was holding, so the next one is read from nothing. */
@@ -121,11 +121,11 @@ export async function openCodingItem(page: Page, itemId: string) {
  */
 async function untouched(page: Page): Promise<SessionRecord | null> {
   const { s } = page, { draft } = page.refs;
-  for (const session of s.state.sessions.filter(item => item.state === "idle" && item.title === DEFAULT_SESSION_TITLE && !item.goal_id)) {
+  for (const session of s.state.sessions.filter(item => item.state === "idle" && item.untitled && !item.goal_id)) {
     if (draft.local(session.session_id)) continue;
     try {
       const data = await api<SessionData>(page, sessionPath(session.session_id) + "?window=1");
-      if (!data.runs.length && !(String(data.draft || "")).trim() && !data.character && !(data.materials || []).length) return session;
+      if (data.session.untitled && !data.saved_history?.total && !data.runs.length && !(String(data.draft || "")).trim() && !data.character && !(data.materials || []).length) return session;
     } catch {
       // A session that cannot be read is not reused; the next one is looked at.
     }
@@ -145,11 +145,11 @@ export async function create(page: Page) {
       s.state = { ...s.state, sessions: [session, ...s.state.sessions] };
     }
   }
-  host.openItem("coding", session.session_id, sessionTitle(session));
+  host.openItem(CODING_PLUGIN_ID, session.session_id, sessionTitle(session));
   await Promise.all([reuse ? Promise.resolve() : refreshState(page), select(page, session.session_id)]);
 }
 
 /** Tells the bottom Assistant this session changed here (its mode, a new round), so a work it shows reads it again. */
 export function surfaceChanged(page: Page, id: string) {
-  if (page.lifetime.alive && id) window.dispatchEvent(new CustomEvent("molis:assistant-surface-changed", { detail: { plugin_id: "coding", object: { kind: "coding-session", id } } }));
+  if (page.lifetime.alive && id) window.dispatchEvent(new CustomEvent("molis:assistant-surface-changed", { detail: { plugin_id: CODING_PLUGIN_ID, object: { kind: "coding-session", id } } }));
 }

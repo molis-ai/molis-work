@@ -1,10 +1,10 @@
 export { DATASET_UI_CONTRIBUTION_ID, datasetUiContribution, datasetUiDescriptor, renderDatasetWorkbench } from "./ui.js";
 export type { DatasetUiModel, DatasetUiPrimitives, DatasetUiSurface } from "./ui.js";
 export { DATASET_STYLES } from "./styles.js";
-export { DATASET_INSTRUCTIONS } from "./prompts.js";
+export { datasetPrompts } from "./prompts.js";
 export { DATASET_CLIENT_FACTORY_SCRIPT } from "./client.js";
 export { createDatasetPlugin } from "./plugin.js";
-export { DATASET_PLUGIN_ID, DATASET_PROJECT_PLUGIN_ID, datasetManifest } from "./manifest.js";
+export { DATASET_PLUGIN_ID, datasetManifest } from "./manifest.js";
 export { datasetActions, datasetContentActions, DATASET_ACTION_PERMISSIONS, createDatasetActionHandlers, createDatasetContentHandlers } from "./actions.js";
 export type { DatasetActionPorts } from "./actions.js";
 export { ownDatasetStores, DatasetStore, DATASET_DATABASE, parseCsv, toCsv } from "./store.js";

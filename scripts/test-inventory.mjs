@@ -18,7 +18,9 @@ const rootNames = roots.map(entry => entry.file);
 const pkg = read("package.json");
 const security = new Set(securityList(pkg, rootNames));
 const product = new Set(parseList(read("tests/ci-product-subset.txt")).entries.map(entry => entry.file));
-const contractGlobs = JSON.parse(pkg).scripts["test:contracts"].split(/\s+/).filter(token => token.startsWith("tests/"));
+const scripts = JSON.parse(pkg).scripts;
+const serverGlobs = scripts["test:server"].split(/\s+/).filter(token => token.startsWith("server/tests/"));
+const contractGlobs = scripts["test:contracts"].split(/\s+/).filter(token => token.startsWith("tests/"));
 const rows = [];
 for (const { file, marks } of roots) {
   const suites = [];
@@ -33,8 +35,16 @@ for (const { file, marks } of roots) {
 }
 
 const authCommands = new Set([...read(".github/workflows/ci.yml").matchAll(/^\s*node (scripts\/[^\s]+\.test\.mjs)\s*$/gm)].map(match => match[1]));
-const workerSuite = JSON.parse(read("examples/personal-sync-tools/package.json")).scripts.test;
-const workerGlobs = workerSuite.split(/\s+/).filter(token => token.startsWith("../../apps/")).map(token => token.slice(6));
+// Direct, single-file node commands in these jobs run outside the root test shards.
+const directTests = source => new Set([...source.matchAll(/^[ \t]*(?:run:\s*)?(?:\w+=\S+\s+)*node(?:\s+--[\w-]+)*\s+--test\s+(\S+\.test\.[cm]js)\s*$/gm)].map(match => match[1]));
+const full = read(".github/workflows/full-suite.yml"), fullTests = directTests(full);
+const roadmap = read(".github/workflows/roadmap-board-sync.yml"), roadmapTests = directTests(roadmap);
+const roadmapPython = [...roadmap.matchAll(/^\s*python3\s+(?:-B\s+)?-m unittest discover -s (\S+) -p ['"]([^'"]+)['"]\s*$/gm)]
+  .map(([, directory, pattern]) => path.posix.join(directory, pattern));
+const workerScripts = JSON.parse(read("examples/personal-sync-tools/package.json")).scripts;
+const workerGlobs = workerScripts.test.split(/\s+/).filter(token => token.startsWith("../../apps/")).map(token => token.slice(6));
+const desktopGlobs = (workerScripts["test:desktop-im"] ?? "").split(/\s+/)
+  .filter(token => token.endsWith(".test.mjs")).map(token => path.posix.join("examples/personal-sync-tools", token));
 const rootSet = new Set(rootNames);
 for (const file of files) {
   if (rootSet.has(file)) continue;
@@ -42,9 +52,16 @@ for (const file of files) {
     rows.push([file, "Rust", "native-checks", ""]);
     continue;
   }
-  if (workerGlobs.some(glob => path.matchesGlob(file, glob))) rows.push([file, "Worker WASM + D1/R2", "Full,personal-sync-tools", ""]);
-  else if (file === "server/tests/sync.test.mjs") rows.push([file, "Worker WASM + D1/R2", "server-sync", ""]);
-  else if (file === "examples/personal-sync-tools/desktop-im.test.mjs") rows.push([file, "Worker WASM + browser", "personal-sync-tools", "browser"]);
+  if (workerGlobs.some(glob => path.matchesGlob(file, glob))) rows.push([file, "Worker WASM + D1/R2 (Miniflare)", "Full,personal-sync-tools", ""]);
+  else if (serverGlobs.some(glob => path.matchesGlob(file, glob))) {
+    if (fullTests.has(file)) rows.push([file, "Server WASM + D1/R2 doubles (SQLite/Map)", "Full,pnpm test:server", ""]);
+    else rows.push([file, "Server (manual)", "pnpm test:server", ""]);
+  } else if (desktopGlobs.some(glob => path.matchesGlob(file, glob))) {
+    const suites = ["personal-sync-tools:test:desktop-im"];
+    if (/^\s*run:\s*npm run test:desktop-im\s*$/m.test(full)) suites.unshift("Full");
+    rows.push([file, "Worker WASM + browser", suites.join(","), "browser"]);
+  } else if (roadmapTests.has(file)) rows.push([file, "Node + rendered roadmap", "roadmap-board-sync", ""]);
+  else if (roadmapPython.some(glob => path.matchesGlob(file, glob))) rows.push([file, "Python unittest", "roadmap-board-sync", ""]);
   else if (file === "tests/npm-distribution-smoke.mjs") rows.push([file, "npm install", "release smoke", ""]);
   else if (file === "tests/fixtures/visual-capture.mts")
     rows.push([file, "screenshot", "visual", "browser"]);

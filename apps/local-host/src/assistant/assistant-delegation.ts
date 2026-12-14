@@ -1,22 +1,21 @@
+import type { DelegationEvent } from "./assistant-inputs.js";
 import { workReference } from "./assistant-service-shared.js";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { roleKey } from "./assistant-characters.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { ROUND_TEXT_READER, truncateForModel } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentReportRange } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { TEXT_READ_UNITS } from "@molis-ai/molis-work-contracts/text-range";
-import { roundTextMaterial } from "./assistant-material-parts.js";
 import { takeBackAssistantWork } from "./assistant-work-control.js";
-import { numberArg, t, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { assistantErrors, whenThere } from "./assistant-errors.js";
+import { numberArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { delegationError, whenThere } from "./assistant-errors.js";
 import { readWorkbenchText, sanitizeErrorForNotice } from "../ui-error-words.js";
 import { activeLocale, DEFAULT_WEB_LOCALE, pageLocale } from "../web-locale.js";
 import { eventBehind } from "./assistant-line-actions.js";
-import { deliveryOf, handedBackLines, hangRequirements, readStanding, requirementsBrief, type WorkAcceptancePort } from "./assistant-delegated-delivery.js";
+import { deliveryOf, handback, hangRequirements, readStanding, type WorkAcceptancePort } from "./assistant-delegated-delivery.js";
 export type { WorkAcceptancePort } from "./assistant-delegated-delivery.js";
 import { randomUUID } from "node:crypto";
 import type { AgentConversationBoardPort, AgentBoardCell } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentDelegatedWork, type AgentDelegation, type AgentDelivery, type AgentRunView, type AgentRuntimeAdapter, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, planTextMaterial, type AgentActionReviewControl, type AgentDelegatedWork, type AgentDelegation, type AgentDelivery, type AgentRunView, type AgentRuntimeAdapter, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AssistantCharacter, AssistantCharacterRef, AssistantMaterial, AssistantSavedText, AssistantWork, AssistantWorkState, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -73,7 +72,7 @@ interface DelegationPorts {
   /** Requirements and acceptance for a work's own object, called as that work. Absent (or undefined for this work): sub-tasks carry no item-by-item requirements. */
   acceptance?(work: StoredWork, signal?: AbortSignal): Promise<WorkAcceptancePort | undefined>;
   /** Start (or add to) a round of this work; `host` marks words the Host wrote. `request` makes the start happen once. */
-  dispatch(work: StoredWork, text: string, materials: AssistantMaterial[], writtenBy: "assistant" | "host", request?: string, stillCurrent?: () => boolean): Promise<unknown>;
+  dispatch(work: StoredWork, event: DelegationEvent, materials: AssistantMaterial[], writtenBy: "assistant" | "host", request?: string, stillCurrent?: () => boolean): Promise<unknown>;
   read(workId: string): Promise<AssistantWorkView>;
   /** Tell the person, once per key. */
   notify(work: StoredWork, text: AssistantSavedText, key: string): void;
@@ -81,17 +80,17 @@ interface DelegationPorts {
 }
 
 /**
- * A professional role, when asked for: exactly one the person can choose here now, by its id (or a title only it has) — never a
- * stand-in, and never a guess between two of the same name.
+ * Match one exact role ID in the current catalog. A display title never authorizes a substitution.
  */
 function delegationRole(catalog: CharacterRoleCatalog | null, wanted: string): AssistantCharacter {
   const all = catalog ? [...catalog.members.map(item => ({ ref: { kind: "project" as const, member_id: item.role.current.member_id }, title: item.title, available: item.availability.available, character_id: item.role.current.original.character_id })),
     ...(catalog.in_project ? [] : catalog.originals.map(item => ({ ref: item.ref, title: item.title, available: item.availability.available, character_id: item.ref.character_id })))] : [];
-  const byId = all.filter(item => roleKey(item.ref) === wanted), named = byId.length ? byId : all.filter(item => item.title === wanted);
-  if (!named.length) throw assistantErrors.not_found(`没有「${wanted}」这个专业角色（只能用「可委托的专业角色」里列出的）；没有换成别的角色`);
-  if (named.length > 1) throw assistantErrors.invalid(`叫「${wanted}」的角色不止一个，请用它的 id：${named.map(item => roleKey(item.ref)).join(t.text("common.list.separator"))}`);
-  const found = named[0]!;
-  if (!found.available) throw assistantErrors.character_unavailable(`所选角色「${found.title}」当前不可用，请重新选择`);
+  const matches = all.filter(item => roleKey(item.ref) === wanted);
+  if (matches.length !== 1) {
+    throw delegationError(matches.length ? "invalid" : "not_found", "delegateRoleMissing", "请从可委托的角色中选择一个有效的角色编号");
+  }
+  const found = matches[0]!;
+  if (!found.available) throw delegationError("character_unavailable", "delegateRoleUnavailable", `所选角色「${found.title}」当前不可用，请重新选择`);
   return { ref: found.ref, title: found.title, character_id: found.character_id };
 }
 
@@ -117,7 +116,7 @@ export class AssistantDelegations {
   readonly #continuing = new Map<string, { withdrawn: boolean }>();
   /** Continuations whose automatic start failed here: given back, they stay for the person's round (or the next Host). */
   readonly #refused = new Set<string>();
-  #listening?: () => void;
+  #listening?: (() => void) | null;
   constructor(private readonly ports: DelegationPorts) {}
 
   /** The delegation tools of a round of `parent`; none for a work that was itself delegated (one level deep). */
@@ -127,8 +126,9 @@ export class AssistantDelegations {
     // Its graph is opened just before its first round, after these tools were given to it.
     const graphOf = () => store.get(actorId, parent.work_id).taskboard_id ?? "";
     const own = (workId: string) => {
-      const work = store.get(actorId, workId);
-      if (!work.delegated_by || work.delegated_by.taskboard_id !== graphOf()) throw assistantErrors.scope("这不是这项工作委托出去的子任务");
+      const work = whenThere(() => store.get(actorId, workId));
+      if (!work) throw delegationError("not_found", "delegateScope", "找不到这项委托");
+      if (!work.delegated_by || work.delegated_by.taskboard_id !== graphOf()) throw delegationError("scope", "delegateScope", "这不是这项工作委托出去的子任务");
       return work;
     };
     const view = async (work: StoredWork, nodes: readonly AgentBoardCell[], host?: AgentHost): Promise<AgentDelegatedWork> => {
@@ -144,7 +144,7 @@ export class AssistantDelegations {
       start: async (input, signal) => {
         // As many texts as one Send carries: more is said, never dropped.
         const { materialsPerSend: most } = store.preferences.budgets(actorId);
-        if ((input.materials?.length ?? 0) > most) throw assistantErrors.limit(`一个子任务最多带 ${most} 段文字：这一件没有开始。只带它需要的，或合并成更少的几段再委托`);
+        if ((input.materials?.length ?? 0) > most) throw delegationError("limit", "delegateMaterials", `一个子任务最多带 ${most} 段文字：这一件没有开始。只带它需要的，或合并成更少的几段再委托`, most);
         const partition = workReference(parent);
         const host = await this.ports.host(), assertCurrent = await this.#holdParent(host, parent, signal);
         const graphs = await this.#graphs(host), taskboard_id = graphOf();
@@ -154,14 +154,14 @@ export class AssistantDelegations {
         assertCurrent();
         const children = store.delegatedBy(actorId, { taskboard_id }, "any");
         const { activeDelegations } = store.preferences.budgets(actorId);
-        if (children.filter(child => open(partSteps(nodes, child)).length).length >= activeDelegations) throw assistantErrors.limit(`已有 ${activeDelegations} 个子任务在办：这一件没有开始。告诉用户它在排队，等其中一个交回后再委托`);
+        if (children.filter(child => open(partSteps(nodes, child)).length).length >= activeDelegations) throw delegationError("limit", "delegateCapacity", `已有 ${activeDelegations} 个子任务在办：这一件没有开始。告诉用户它在排队，等其中一个交回后再委托`, activeDelegations);
         // Which event it is done for is its owner's record (the `serves` relation): only an event the line shows to this work's project.
         if (input.for_event) {
           const wanted = input.for_event;
-          if (!this.ports.lineEvents) throw assistantErrors.unsupported("当前无法读取事项线，子任务无法挂到事件上");
+          if (!this.ports.lineEvents) throw delegationError("unsupported", "delegateEvents", "当前无法读取事项线，子任务无法挂到事件上");
           const events = await this.ports.lineEvents(parent);
           assertCurrent();
-          if (!events.some(event => event.kind === wanted.kind && event.id === wanted.id)) throw assistantErrors.not_found("事项线上没有这个事件（或这项工作读不到它）：子任务没有开始。先读事项线，用它给出的事件对象；不属于任何事件就不要带 for_event");
+          if (!events.some(event => event.kind === wanted.kind && event.id === wanted.id)) throw delegationError("not_found", "delegateEventMissing", "事项线上没有这个事件（或这项工作读不到它）：子任务没有开始。先读事项线，用它给出的事件对象；不属于任何事件就不要带 for_event");
         }
         // The acceptance owner records each requirement on the sub-task in its partition.
         const listed = (input.requirements ?? []).map((item, index) => ({ id: `r${index + 1}`, statement: item.statement, ...(item.expected ? { expected: item.expected } : {}), requires_person: item.requires_person === true }));
@@ -174,7 +174,7 @@ export class AssistantDelegations {
           ...(input.track ? { line_event: true as const } : {}) });
         // The texts a part is handed go whole: the part's round splits a long one into parts.
         const materials: AssistantMaterial[] = (input.materials ?? []).map((material, index) => ({ material_id: `delegated-${index + 1}`, kind: "text",
-          title: cutHead(material.title, 200), text: material.text, explicit: true, source: { surface: "assistant", title: parent.title } }));
+          title: material.title, text: material.text, explicit: true, source: { surface: "assistant", title: parent.title } }));
         try {
           // A conversation with a Character hands its parts to that Character unless it names another role: the task is done, and
           // reported back, by the one the person is talking to (WLN-40).
@@ -184,7 +184,7 @@ export class AssistantDelegations {
           // Written as the sub-task itself, before its first round: what it is measured against stands before it starts.
           if (listed.length) await hangRequirements(this.ports, child, listed, assertCurrent, signal);
           assertCurrent();
-          await this.ports.dispatch(assigned, [`「${parent.title}」委托的子任务`, input.brief, `验收标准：${input.acceptance}`, requirementsBrief(listed)].filter(Boolean).join("\n\n"), materials, "assistant", undefined, () => { assertCurrent(); return true; });
+          await this.ports.dispatch(assigned, { source: "delegation", brief: input.brief, acceptance: input.acceptance, requirements: listed }, materials, "assistant", undefined, () => { assertCurrent(); return true; });
         } catch (error) {
           // A part that never started leaves no step behind on the graph.
           await graphs.end({ taskboard_id, node_id, note: "子任务没能开始" }).catch(() => undefined);
@@ -212,22 +212,22 @@ export class AssistantDelegations {
       follow_up: async (workId, text, signal) => {
         const child = own(workId), { taskboard_id, node_id } = child.delegated_by!;
         const host = await this.ports.host(), assertParent = await this.#holdParent(host, parent, signal), graphs = await this.#graphs(host);
-        if (child.delegated_by?.taken_back_at) throw assistantErrors.invalid("用户已把这个子任务收回到这项工作，这部分由你在这里继续，不要再对它追加");
-        if (child.archived) throw assistantErrors.invalid("用户已把这个子任务收起，不要再对它追加；还需要它时告诉用户，由用户先恢复它");
+        if (child.delegated_by?.taken_back_at) throw delegationError("invalid", "delegateTakenBack", "用户已把这个子任务收回到这项工作，这部分由你在这里继续，不要再对它追加");
+        if (child.archived) throw delegationError("invalid", "delegateArchived", "用户已把这个子任务收起，不要再对它追加；还需要它时告诉用户，由用户先恢复它");
         const assertLifetime = await holdAssistantWorkLifetime(host, child);
         const assertCurrent = () => {
           assertParent(); assertLifetime?.(); store.permissionTransitions.assertWorkPermissionTransitionFree(child.work_id);
-          if (own(workId).delegated_by?.taken_back_at) throw assistantErrors.state("这项子任务已被收回");
+          if (own(workId).delegated_by?.taken_back_at) throw delegationError("state", "delegateTakenBack", "这项子任务已被收回");
         };
         const steps = partSteps(await graphs.read(taskboard_id), child);
-        if (open(steps).length || !child.session_id) throw assistantErrors.state("这个子任务还在做：先用 check-delegated-work 等它交回，再按验收标准追加");
+        if (open(steps).length || !child.session_id) throw delegationError("state", "delegateRunning", "这个子任务还在做：先用 check-delegated-work 等它交回，再按验收标准追加");
         const followUpLimit = store.preferences.budgets(actorId).followUps;
-        if (followUps(steps) >= followUpLimit) throw assistantErrors.limit(`已经追加过 ${followUpLimit} 次；仍达不到验收时停止它，并把实际情况告诉用户`);
+        if (followUps(steps) >= followUpLimit) throw delegationError("limit", "delegateFollowUps", `已经追加过 ${followUpLimit} 次；仍达不到验收时停止它，并把实际情况告诉用户`, followUpLimit);
         // A follow-up is a step of its own beside the part, named after it: an ended step is never reopened. The work waits for it too.
         const step = steps.length ? { taskboard_id, node_id: `${node_id}.f${followUps(steps) + 1}`, session_id: child.session_id, title: `追加：${cutHead(text.split("\n")[0]!, 60)}` }
           : { taskboard_id, node_id, session_id: child.session_id, title: child.title };
         await inAssistantWorkEffect(host.adapter(RUNTIME), { assertCurrent, beforeEffect: async () => assertCurrent() }, () => graphs.add({ ...step, wait_reason: WAITS_FOR_PARTS }));
-        try { assertCurrent(); await this.ports.dispatch(child, text, [], "assistant", undefined, () => { assertCurrent(); return true; }); }
+        try { assertCurrent(); await this.ports.dispatch(child, { source: "delegation", brief: text }, [], "assistant", undefined, () => { assertCurrent(); return true; }); }
         catch (error) { await graphs.end({ taskboard_id, node_id: step.node_id, note: "追加没能开始" }).catch(() => undefined); throw error; }
         return view(store.get(actorId, child.work_id), await graphs.read(taskboard_id));
       },
@@ -310,13 +310,13 @@ export class AssistantDelegations {
       roundSignal?.throwIfAborted();
       store.permissionTransitions.assertWorkPermissionTransitionFree(parent.work_id); assertLifetime?.(); control.assertCurrent();
       const current = store.get(actorId, parent.work_id);
-      if (current.archived || current.executor.kind !== "assistant" || current.session_id !== parent.session_id) throw assistantErrors.state("原工作已结束或转交");
+      if (current.archived || current.executor.kind !== "assistant" || current.session_id !== parent.session_id) throw delegationError("state", "delegateEnded", "原工作已结束或转交");
     };
   }
 
   async #graphs(host?: AgentHost): Promise<AgentConversationBoardPort> {
     const graphs = (host ?? await this.ports.host()).adapter(RUNTIME).collaboration?.boards;
-    if (!graphs) throw assistantErrors.unsupported("当前运行时没有工作的任务图，不能委派或跟进子任务");
+    if (!graphs) throw delegationError("unsupported", "delegateBoard", "当前运行时没有工作的任务图，不能委派或跟进子任务");
     return graphs;
   }
 
@@ -368,18 +368,22 @@ export class AssistantDelegations {
     if (work.delegated_by || !work.taskboard_id) return [];
     const host = await this.ports.host(), back = await this.#back(host, work);
     if (!back.length) return [];
-    const lines = await Promise.all(back.map(({ child, state }) => handedBackLines(this.ports, child, state)));
-    const text = [
-      "下面这些子任务结束了，结果交回给这项工作；它们的答复是子任务自己说的，宿主没有核对过。带逐项要求的，核验与认可以平台的记录为准，没通过的项不要对用户说成完成：",
-      ...lines].join("\n");
-    const original = roundTextMaterial("handed-back", "子任务交回", text, TEXT_READ_UNITS);
-    if (!original.read_by_range) return [original];
-    const preview = truncateForModel(text, TEXT_READ_UNITS, `${ROUND_TEXT_READER} ${JSON.stringify({ id: original.material_id, offset: 0 })}`);
-    return [original, { material_id: "handed-back-preview", title: original.title, text: preview }];
+    const results = await Promise.all(back.map(({ child, state }) => handback(this.ports, child, state)));
+    return [planTextMaterial({ material_id: "handed-back", title: "Delegation results", text: JSON.stringify({ source: "delegate", results }) }, TEXT_READ_UNITS)];
   }
 
   /** The Host started: works whose parts all came back while it was away go on now (the SDK kept their continuations). */
-  async attach(): Promise<void> { this.#listen(await this.#graphs()); this.ports.subtaskReports?.attach(); }
+  async attach(signal?: AbortSignal): Promise<void> {
+    const graphs = await this.#graphs();
+    if (signal?.aborted || this.#listening === null) return;
+    this.#listen(graphs);
+    this.ports.subtaskReports?.attach();
+  }
+
+  close(): void {
+    this.#listening?.(); this.#listening = null;
+    for (const preparing of this.#continuing.values()) preparing.withdrawn = true;
+  }
 
   /** A hand-back round that could not start leaves the work waiting: said once per work graph until one of its rounds starts again. */
   #continued(ready: { taskboard_id: string; request_key: string }): Promise<void> {
@@ -387,6 +391,8 @@ export class AssistantDelegations {
   }
 
   #listen(graphs: AgentConversationBoardPort): void {
+    // A delegation already starting when the service closed can reach this outside attach().
+    if (this.#listening === null) return;
     this.#listening ??= graphs.onReady(ready => void this.#continued(ready));
   }
 
@@ -405,6 +411,7 @@ export class AssistantDelegations {
 
   /** Its parts are all back and its root may go on: the work goes on by itself in one round the Host writes, when it should. */
   async #continue(ready: { taskboard_id: string; request_key: string }): Promise<void> {
+    if (this.#listening === null) return;
     const { store, actorId } = this.ports;
     const parent = store.list(actorId, { archived: "any", root_taskboard_id: ready.taskboard_id, limit: 1 })[0];
     if (!parent || parent.archived || parent.executor.kind === "plugin" || this.#continuing.has(parent.work_id) || this.#refused.has(ready.request_key)) return;
@@ -412,18 +419,20 @@ export class AssistantDelegations {
     this.#continuing.set(parent.work_id, preparing);
     try {
       const host = await this.ports.host(), latest = await this.ports.latestRun(host, parent);
+      if (preparing.withdrawn) return;
       // Only after a round that ended well, and only for a result a part brought: one someone stopped waits for the person.
       const back = latest?.phase === "completed" ? await this.#back(host, parent) : [];
       if (!latest || !back.some(item => item.step.state !== "cancelled")) return;
       const stillCurrent = () => {
+        if (preparing.withdrawn) return false;
         const current = whenThere(() => store.get(actorId, parent.work_id)); // A store that cannot be read is thrown: the hand-back says so.
-        return current !== null && !preparing.withdrawn && !current.archived && current.session_id === parent.session_id && store.rounds(parent.work_id).at(-1)?.run_id === latest.ref.run_id;
+        return current !== null && !current.archived && current.session_id === parent.session_id && store.rounds(parent.work_id).at(-1)?.run_id === latest.ref.run_id;
       };
+      if (!stillCurrent()) return;
       // Started once per continuation: the round's own start is under the continuation's request key (the binding's).
       const key = `hand-back-${ready.request_key.replace(/[^A-Za-z0-9-]/g, "-")}`.slice(0, 80);
       // So many rounds in a row that no person wrote: the work stops here and says so; the person's next word starts the count again.
       const auto = roundsOnItsOwn(store.rounds(parent.work_id));
-      if (!stillCurrent()) return;
       const { autoRounds } = store.preferences.budgets(actorId);
       if (auto >= autoRounds) {
         this.#refused.add(ready.request_key);
@@ -435,13 +444,13 @@ export class AssistantDelegations {
       }
       if (this.ports.stepGate && !this.ports.stepGate.pass(parent, "hand-back", ready.request_key, latest.ref.run_id)) return;
       const nodes = await (await this.#graphs(host)).read(parent.taskboard_id!);
+      if (this.#listening === null) return;
       const under = store.delegatedBy(actorId, parent).filter(child => !child.delegated_by?.taken_back_at && open(partSteps(nodes, child)).length).length;
-      const names = back.map(item => `「${item.child.title}」`).join("");
+      const results = back.map(item => item.child.title);
       try {
-        await this.ports.dispatch(parent, under
-          ? `（子任务交回）${names}有结果了，还有 ${under} 个子任务在办。请核对交回的结果，按用户最新的要求判断接下来怎么做，并告诉用户进展；不用等其余的，它们办完会再告诉你。`
-          : `（子任务都已交回）请核对${names}的结果，把这项工作接着做完。`, [], "host", key, stillCurrent);
+        await this.ports.dispatch(parent, { source: "handback", results, pending: under }, [], "host", key, stillCurrent);
       } catch (error) {
+        if (this.#listening === null) return;
         this.#refused.add(ready.request_key);
         this.ports.notify(parent, { label: assistantWords("workbench.assistant-notice.handoff-blocked", { title: parent.title }), original: sanitizeErrorForNotice(error) }, key);
       }

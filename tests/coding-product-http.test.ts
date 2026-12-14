@@ -5,7 +5,8 @@ import test from "node:test";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { artifactSubjectId } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm, mkdir } from "node:fs/promises";
+import { SKILL_EXCERPT_CHARS } from "@molis-ai/molis-work-contracts/services/skills";
+import { mkdtemp, rm, mkdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
@@ -118,7 +119,7 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     assert.equal((await request(a+'/sessions/'+session)).body.session.runtime_session_id,null);
     // A new project has no folder of the person's yet: only its default location, the default working directory (SSC-17).
     const state=await request(a+'/state');assert.equal(state.status,200);assert.deepEqual(state.body.workspaces.map((item:{default:boolean})=>item.default),[true]);
-    const settingsResponse = await fetch(origin + '/settings/coding-settings?project=' + projects[0]);
+    const settingsResponse = await fetch(origin + `/settings/${builtinPluginUuid("coding")}?project=` + projects[0]);
     assert.equal(settingsResponse.status, 200);
     const settingsPage = await settingsResponse.text();
     assert.match(settingsPage, /data-plugin-slot="workbench\.settings"/, 'plugin settings render inside an opaque srcdoc settings slot');
@@ -131,7 +132,7 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     assert.match(settingsHtml, /主任务只读；已分配子目录逐笔审查写入/);
     assert.ok(settingsHtml.includes('/projects/' + projects[0] + '/'));
     const modelSettingsHtml = await (await fetch(origin + '/settings/models?project=' + projects[0])).text();
-    assert.ok(modelSettingsHtml.includes('/settings/coding-settings'));
+    assert.ok(modelSettingsHtml.includes(`/settings/${builtinPluginUuid("coding")}`));
     const workspace = path.join(root,'input-folder');await mkdir(workspace,{recursive:true});
     // An input folder, added in the project's settings as the person does, is one Coding offers.
     const bound=await addProjectFolder(directoriesWebOf(request),projects[0],workspace);
@@ -160,9 +161,13 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     // The old shape is no reference, and the old routes are gone with the Runtime library (SKC-11).
     assert.equal((await request(a+'/sessions/'+session,'PATCH',{skills:[{skill_id:'bad',version:0}]})).status,400);
     const skills=(await request(a+'/state')).body.skills;
-    assert.deepEqual(skills.filter((item:{ref:{install_id:string}})=>item.ref.install_id===ownSkill.install_id).map((item:{ref:{skill_id:string}})=>item.ref.skill_id),
+    const owned = skills.filter((item: {ref: {install_id: string}}) => item.ref.install_id === ownSkill.install_id);
+    assert.deepEqual(owned.map((item:{ref:{skill_id:string}})=>item.ref.skill_id),
       ['coding-review-change','coding-diagnose-fix','coding-implement-change','coding-git-delivery']);
-    assert.match(skills[0].excerpt,/^先确认用户要求评审的文件/);
+    for (const { ref, excerpt } of owned) {
+      const method = await readFile(new URL(`../plugins/native/coding/methods/${ref.skill_id}.md`, import.meta.url), "utf8");
+      assert.equal(excerpt, [...method.trim()].slice(0, SKILL_EXCERPT_CHARS).join(""), ref.skill_id);
+    }
     assert.equal((await request(a+'/methods/coding-review-change/1')).status,404);
     assert.equal((await request(a+'/methods/coding-review-change/2')).status,404);
     assert.equal("version" in ownSkill, false);

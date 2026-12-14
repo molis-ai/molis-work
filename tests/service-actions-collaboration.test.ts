@@ -1,0 +1,383 @@
+import assert from "node:assert/strict";
+import test, { type TestContext } from "node:test";
+import { completeApiOAuth, homeIntegrationRegistry, startApiOAuth, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { checkCandidateKey, rememberCandidateCheck } from "../apps/local-host/dist/connectors/access.js";
+import { oauthNetwork } from "./fixtures/oauth-network.js";
+import { openTestHome } from "./fixtures/test-home.js";
+
+const cloud = "11111111-2222-3333-4444-555555555555";
+const site = "https://studio.atlassian.net";
+
+async function setup(t: TestContext) {
+  const { home, host, origin, createProject } = await openTestHome(t);
+  await homeIntegrationRegistry(home);
+  const project = await createProject("Collaboration");
+  const person = await host.localPersonContext(project.reference);
+  const client = host.actionClient(project.reference);
+  const catalog = await client.discover(person);
+  function call(capability_id: string, input: unknown) {
+    const action = catalog.find(row => row.capability_id === capability_id);
+    assert.ok(action, capability_id);
+    return client.invoke(person, { capability_id, provider_id: action.provider.provider_id }, input);
+  }
+  function token(serviceId: string, token = "fixture-key-" + serviceId) {
+    return withConnectorConnections(home, store => store.createToken({ serviceId, displayName: "Studio", token })).connection_id;
+  }
+  async function oauth(serviceId: string, identity: object, upgrade?: { connectionId: string; additionalScopes: string[] }) {
+    const start = await startApiOAuth(home, { serviceId, origin, displayName: "Studio",
+      ...(upgrade ? { ...upgrade, clientId: "" } : { clientId: "studio-id", clientSecret: "studio-secret",
+        ...(serviceId === "confluence" && { settings: { site_url: site } }) }) });
+    const params = new URL(start.authorization_url).searchParams;
+    await completeApiOAuth(home, { origin, state: params.get("state")!, code: "fixture-code" }, async (url, init) => {
+      if (String(url).endsWith("/accessible-resources")) return Response.json([{ id: cloud, url: site }]);
+      return Response.json(init?.method === "POST" ? { scope: params.get("scope"), access_token: "studio-" + serviceId,
+        refresh_token: "fixture-refresh", expires_in: 3600 } : identity);
+    });
+    return start.connection_id;
+  }
+  return { home, call, token, oauth };
+}
+
+test("Notion worker reads Markdown and identifies omitted subtrees without losing text", async t => {
+  const { call, token } = await setup(t);
+  token("notion");
+  const page = { id: "page", markdown: "# Title\n\n" + "  text\n".repeat(6000), truncated: true, unknown_block_ids: ["child"] };
+  oauthNetwork(t, (url, init) => {
+    assert.equal(url, "https://api.notion.com/v1/pages/page/markdown");
+    assert.equal(init.method, "GET");
+    assert.ok(init.headers["notion-version"]);
+    return Response.json({ object: "page_markdown", ...page });
+  });
+  assert.deepEqual(await call("notion.page.read", { page_id: "page" }), page);
+});
+
+test("Confluence worker keeps search and reviewed JSON writes on the authorized tenant and never replays a missing receipt", async t => {
+  const { call, oauth } = await setup(t);
+  const identity = { accountId: "editor", displayName: "Editor" };
+  const connectionId = await oauth("confluence", identity);
+  const base = `https://api.atlassian.com/ex/confluence/${cloud}/wiki`;
+  const body = { representation: "storage", value: "<p>A  B</p>\n<p>日本語</p>" };
+  const create = { spaceId: "567", title: "Notes", body };
+  const comment = { pageId: "42", body };
+  const delivered: unknown[] = [];
+  const sent = oauthNetwork(t, (url, init) => {
+    if (init.method === "GET") {
+      assert.equal(new URL(url).searchParams.get("cql"), "type=page");
+      return Response.json({ results: [{ id: "12", title: "April", type: "page" }], _links: {} });
+    }
+    delivered.push(JSON.parse(init.body));
+    return Response.json(url.endsWith("/footer-comments") ? {} : { id: "42" });
+  });
+  await assert.rejects(call("confluence.page.create", create), { code: "service.scope_required" });
+  assert.deepEqual(sent, []);
+  assert.deepEqual(await call("confluence.content.search", { cql: "type=page" }),
+    { items: [{ id: "12", title: "April", type: "page" }], next_cursor: null });
+  assert.equal(await oauth("confluence", identity, { connectionId, additionalScopes: ["write:page:confluence", "write:comment:confluence"] }), connectionId);
+  assert.deepEqual(await call("confluence.page.create", { account: connectionId, ...create }), { id: "42" });
+  const edit = { id: "42", version: { number: 2 }, title: "Notes", status: "current", body };
+  await assert.rejects(call("confluence.page.update", { page_id: "other", ...edit }), { code: "service.invalid" });
+  assert.deepEqual(await call("confluence.page.update", { page_id: "42", ...edit }), { id: "42" });
+  await assert.rejects(call("confluence.page.comment", comment), { code: "actions.outcome_unknown" });
+  assert.deepEqual(delivered, [create, edit, comment]);
+  assert.deepEqual(sent, [base + "/rest/api/content/search?cql=type%3Dpage", base + "/api/v2/pages",
+    base + "/api/v2/pages/42", base + "/api/v2/footer-comments"]);
+});
+
+test("Slack worker separates bot channel grants from user search and refuses Slack errors in HTTP 200", async t => {
+  const { home, call, oauth, token } = await setup(t);
+  const bot = await oauth("slack", { ok: true, team_id: "T1", user_id: "U1", user: "Ada" });
+  const sent = oauthNetwork(t, url => {
+    switch (new URL(url).pathname) {
+      case "/api/auth.test": return Response.json({ ok: true, user: "Ada", user_id: "U2", team_id: "T1" },
+        { headers: { "x-oauth-scopes": "search:read" } });
+      case "/api/conversations.list": return Response.json({ ok: true, channels: [{ id: "C1", name: "design" }] });
+      case "/api/conversations.history": return Response.json({ ok: false, error: "not_in_channel" });
+      case "/api/search.messages":
+        assert.equal(new URL(url).searchParams.get("query"), "draft & spec");
+        return Response.json({ ok: true, messages: { matches: [], paging: { pages: 0, total: 0 } } });
+      default: throw new Error(url);
+    }
+  });
+  await assert.rejects(call("slack.message.search", { query: "spec", account: bot }), { code: "service.method_unsupported" });
+  await assert.rejects(call("slack.channel.messages", { channel: "C1" }), { code: "service.scope_required" });
+  assert.deepEqual(sent, []);
+  assert.deepEqual(await call("slack.channel.list", {}), { items: [{ id: "C1", name: "design" }], next_cursor: null });
+  await oauth("slack", { ok: true, team_id: "T1", user_id: "U1", user: "Ada" },
+    { connectionId: bot, additionalScopes: ["channels:history", "groups:history"] });
+  await assert.rejects(call("slack.channel.messages", { channel: "C1" }), { code: "service.forbidden" });
+  const key = "fixture-search-key";
+  const check = await checkCandidateKey(home, { serviceId: "slack", token: key });
+  assert.ok(check);
+  const user = token("slack", key);
+  rememberCandidateCheck(home, user, check);
+  assert.deepEqual(await call("slack.message.search", { account: user, query: "draft & spec" }), { items: [], next_cursor: null, omitted: 0 });
+});
+
+test("Slack HTTP throttling is a definite refusal without a second send", async t => {
+  const { call, token } = await setup(t);
+  token("slack");
+  const sent = oauthNetwork(t, () => new Response(null, { status: 429 }));
+  await assert.rejects(call("slack.message.send", { channel: "C1", text: "One copy" }), { code: "service.rate_limited" });
+  assert.deepEqual(sent, ["https://slack.com/api/chat.postMessage"]);
+});
+
+test("Teams worker reads a chat with an opaque cursor and ignores the origin and path of nextLink", async t => {
+  const { call, oauth } = await setup(t);
+  await oauth("teams", { id: "U1", userPrincipalName: "editor@example.org" });
+  const post = { id: "123", createdDateTime: "2026-10-01T12:00:00Z", body: { contentType: "text", content: "Working on it" } };
+  const path = "https://graph.microsoft.com/v1.0/chats/19%3Atest%40thread.v2/messages";
+  const sent = oauthNetwork(t, url => Response.json(url === path
+    ? { value: [post], "@odata.nextLink": "https://another.example.org/other?$skiptoken=next%2Bpage" } : { value: [] }));
+  await assert.rejects(call("teams.channel.messages", { team_id: "team", channel_id: "channel" }), { code: "service.scope_required" });
+  const chat = { chat_id: "19:test@thread.v2" };
+  const page = await call("teams.chat.messages", chat) as { items: unknown[]; next_cursor: string };
+  assert.deepEqual(page.items, [post]);
+  assert.ok(page.next_cursor);
+  assert.deepEqual(await call("teams.chat.messages", { ...chat, cursor: page.next_cursor }), { items: [], next_cursor: null });
+  assert.deepEqual(sent, [path, path + "?%24skiptoken=next%2Bpage"]);
+});
+
+test("Discord worker only uses the bot for guild channels and keeps messages with unavailable content", async t => {
+  const { call, oauth, token } = await setup(t);
+  const user = await oauth("discord", { id: "42", username: "Ada" });
+  const channels = [{ id: "71", name: "team", type: 0 }];
+  const messages = [{ id: "80", author: { username: "Ada" }, content: "", timestamp: "2026-10-01T12:00:00Z" }];
+  const sent = oauthNetwork(t, (url, init) => {
+    assert.equal(init.headers.authorization, "Bot fixture-key-discord");
+    return Response.json(url.endsWith("/channels") ? channels : messages);
+  });
+  await assert.rejects(call("discord.channel.list", { guild_id: "25", account: user }), { code: "service.method_unsupported" });
+  token("discord");
+  assert.deepEqual(await call("discord.channel.list", { guild_id: "25" }), { items: channels });
+  assert.deepEqual(await call("discord.channel.messages", { channel_id: "71" }), { items: messages, next_cursor: null });
+  assert.deepEqual(sent, ["https://discord.com/api/v10/guilds/25/channels", "https://discord.com/api/v10/channels/71/messages?limit=100"]);
+});
+
+test("Figma worker reads the requested tree depth and comments", async t => {
+  const { call, oauth } = await setup(t);
+  await oauth("figma", { id: "U1", handle: "Ada" });
+  const file = { name: "Team", document: { id: "0:0", name: "Team", type: "DOCUMENT",
+    children: [{ id: "0:1", name: "Sign in", type: "CANVAS" }] } };
+  const comments = [{ id: "123", message: "Check spacing", user: { handle: "Ada" }, created_at: "2026-10-01T12:00:00Z" }];
+  const sent = oauthNetwork(t, url => Response.json(url.endsWith("/comments") ? { comments } : { ...file, thumbnailUrl: "private" }));
+  assert.deepEqual(await call("figma.file.read", { file_key: "design", depth: 1 }), file);
+  assert.deepEqual(await call("figma.comment.list", { file_key: "design" }), { comments });
+  assert.deepEqual(sent, ["https://api.figma.com/v1/files/design?depth=1", "https://api.figma.com/v1/files/design/comments"]);
+});
+
+test("Canva worker can find untitled designs and returns metadata without temporary links", async t => {
+  const { call, oauth } = await setup(t);
+  await oauth("canva", { team_user: { user_id: "user", team_id: "team" } });
+  const design = { id: "D1", created_at: 1700000000, updated_at: 1700000001 };
+  const sent = oauthNetwork(t, url => Response.json(url.endsWith("/D1")
+    ? { design: { ...design, page_count: 3, urls: { edit_url: "private" } } } : { items: [design] }));
+  assert.deepEqual(await call("canva.design.search", { query: "A & B" }), { items: [design], next_cursor: null });
+  assert.deepEqual(await call("canva.design.read", { design_id: "D1" }), { ...design, page_count: 3 });
+  assert.deepEqual(sent, ["https://api.canva.com/rest/v1/designs?query=A+%26+B", "https://api.canva.com/rest/v1/designs/D1"]);
+});
+
+test("Notion worker continues after a page without title matches and sends only the reviewed page fields", async t => {
+  const { call, token } = await setup(t);
+  token("notion");
+  const parent = { page_id: "parent" };
+  const rich_text = [{ type: "text", text: { content: "A  B\n日本語" } }];
+  const properties = { title: { title: rich_text } };
+  const children = [{ object: "block", type: "paragraph", paragraph: { rich_text } }];
+  const writes: unknown[] = [];
+  const sent = oauthNetwork(t, (url, init) => {
+    assert.equal(init.headers["notion-version"], "2026-12-01");
+    const body = JSON.parse(init.body);
+    if (url.endsWith("/search")) {
+      assert.equal(init.method, "POST");
+      assert.equal(body.query, "notes");
+      if (!body.start_cursor) return Response.json({ results: [], has_more: true, next_cursor: "position" });
+      assert.deepEqual(body, { query: "notes", start_cursor: "position" });
+      return Response.json({ results: [
+        { object: "page", id: "a", properties: { Title: { title: [{ plain_text: "April" }, { plain_text: " Notes" }] } }, url: "https://notion.so/a" },
+        { object: "data_source", id: "b", title: [{ plain_text: "Notes" }], url: "https://notion.so/b" },
+      ], has_more: false, next_cursor: null });
+    }
+    writes.push([init.method, new URL(url).pathname, body]);
+    return Response.json(url.endsWith("/children") ? { results: [{ id: "b" }] } : { id: "a" });
+  });
+  const page = await call("notion.content.search", { query: "notes" }) as { items: unknown[]; next_cursor: string };
+  assert.deepEqual(page.items, []);
+  assert.ok(page.next_cursor);
+  assert.deepEqual(await call("notion.content.search", { query: "notes", cursor: page.next_cursor }),
+    { items: [{ object: "page", id: "a", title: "April Notes", url: "https://notion.so/a" },
+      { object: "data_source", id: "b", title: "Notes", url: "https://notion.so/b" }], next_cursor: null });
+  assert.deepEqual(await call("notion.page.create", { parent, properties }), { id: "a" });
+  assert.deepEqual(await call("notion.page.append", { page_id: "a", children }), { block_ids: ["b"] });
+  assert.deepEqual(await call("notion.page.update", { page_id: "a", properties }), { id: "a" });
+  assert.deepEqual(await call("notion.page.comment", { parent, rich_text }), { id: "a" });
+  await assert.rejects(call("notion.page.update", { page_id: "a", properties, in_trash: true }), { code: "actions.input_invalid" });
+  assert.deepEqual(writes, [["POST", "/v1/pages", { parent, properties }], ["PATCH", "/v1/blocks/a/children", { children }],
+    ["PATCH", "/v1/pages/a", { properties }], ["POST", "/v1/comments", { parent, rich_text }]]);
+  assert.ok(sent.every(url => url.startsWith("https://api.notion.com/v1/")));
+});
+
+test("Teams worker sends to the reviewed chat, channel or reply thread after the same account gains access", async t => {
+  const { call, oauth } = await setup(t);
+  const identity = { id: "U1", userPrincipalName: "editor@example.org" };
+  const connectionId = await oauth("teams", identity);
+  const body = { content: "Line 1\n  Line 2" };
+  const post = { team_id: "T1", channel_id: "19:test@thread", body };
+  const sent = oauthNetwork(t, (_url, init) => {
+    assert.equal(init.method, "POST");
+    assert.deepEqual(JSON.parse(init.body), { body });
+    return Response.json({ id: "new" }, { status: 201 });
+  });
+  await assert.rejects(call("teams.channel.send", post), { code: "service.scope_required" });
+  assert.deepEqual(sent, []);
+  await oauth("teams", identity, { connectionId, additionalScopes: ["ChannelMessage.Send", "ChatMessage.Send"] });
+  assert.deepEqual(await call("teams.chat.send", { chat_id: "C1", body }), { id: "new" });
+  assert.deepEqual(await call("teams.channel.send", post), { id: "new" });
+  assert.deepEqual(await call("teams.channel.reply", { ...post, message_id: "M1" }), { id: "new" });
+  const base = "https://graph.microsoft.com/v1.0";
+  const channel = base + "/teams/T1/channels/19%3Atest%40thread/messages";
+  assert.deepEqual(sent, [base + "/chats/C1/messages", channel, channel + "/M1/replies"]);
+});
+
+test("Discord worker sends bot replies once and distinguishes forbidden from an uncertain response", async t => {
+  const { call, token } = await setup(t);
+  token("discord");
+  const reply = { content: "Thanks!", message_reference: { message_id: "80" } };
+  const input = { channel_id: "71", ...reply };
+  let status = 200;
+  const sent = oauthNetwork(t, (_url, init) => {
+    assert.equal(init.headers.authorization, "Bot fixture-key-discord");
+    assert.deepEqual(JSON.parse(init.body), reply);
+    return Response.json({ id: "81", channel_id: "71" }, { status });
+  });
+  assert.deepEqual(await call("discord.message.send", input), { id: "81", channel_id: "71" });
+  status = 403;
+  await assert.rejects(call("discord.message.send", input), { code: "service.forbidden" });
+  status = 503;
+  await assert.rejects(call("discord.message.send", input), { code: "actions.outcome_unknown" });
+  assert.deepEqual(sent, Array(3).fill("https://discord.com/api/v10/channels/71/messages"));
+});
+
+test("Figma and Canva workers publish on the reviewed design and surface explicit token scope refusals", async t => {
+  const { call, token } = await setup(t);
+  token("figma");
+  token("canva");
+  const message = "Check  spacing\nここ";
+  let denied = false;
+  const sent = oauthNetwork(t, (url, init) => {
+    assert.equal(init.method, "POST");
+    if (denied) return Response.json({}, { status: 403, headers: { "www-authenticate": 'Bearer error="insufficient_scope"' } });
+    if (url.startsWith("https://api.figma.com/")) {
+      assert.deepEqual(JSON.parse(init.body), { message });
+      return Response.json({ id: "FC" });
+    }
+    assert.deepEqual(JSON.parse(init.body), { message_plaintext: message });
+    return Response.json({ thread: { id: "CC" } });
+  });
+  const figma = { file_key: "F1", message };
+  assert.deepEqual(await call("figma.comment.create", figma), { id: "FC" });
+  assert.deepEqual(await call("canva.comment.create", { design_id: "D1", message_plaintext: message }), { id: "CC" });
+  denied = true;
+  await assert.rejects(call("figma.comment.create", figma), { code: "service.scope_required" });
+  const file = "https://api.figma.com/v1/files/F1/comments";
+  assert.deepEqual(sent, [file, "https://api.canva.com/rest/v1/designs/D1/comments", file]);
+});
+
+for (const [service, origin] of [["feishu", "https://open.feishu.cn"], ["lark", "https://open.larksuite.com"]]) {
+  test(service + " worker reads through the tenant exchange and sends messages, replies and documents only to its own origin", async t => {
+    const { call, token } = await setup(t);
+    token(service, "application:fixture-secret");
+    const group = { chat_id: "oc_1", name: "Testing" };
+    const text = { msg_type: "text", content: JSON.stringify({ text: "Testing  123" }) };
+    const message = { message_id: "om_1", msg_type: "text", body: { content: text.content }, create_time: "1700000000" };
+    const document = { folder_token: "folder", title: "New document" };
+    let denied = false;
+    const sent = oauthNetwork(t, (url, init) => {
+      assert.equal(new URL(url).origin, origin);
+      if (url.endsWith("/internal")) {
+        assert.deepEqual(JSON.parse(init.body), { app_id: "application", app_secret: "fixture-secret" });
+        return Response.json({ code: 0, tenant_access_token: "tenant-token" });
+      }
+      assert.equal(init.headers.authorization, "Bearer tenant-token");
+      const ok = (data: unknown) => Response.json({ code: 0, data });
+      switch (url.slice(origin.length)) {
+        case "/open-apis/im/v1/chats": return ok({ items: [group], has_more: true, page_token: "page+2" });
+        case "/open-apis/im/v1/chats?page_token=page%2B2": return ok({ items: [], has_more: false });
+        case "/open-apis/im/v1/messages?container_id_type=chat&container_id=oc_1": return ok({ items: [message], has_more: false });
+        case "/open-apis/docx/v1/documents/doc/raw_content": return ok({ content: "A  B" });
+        case "/open-apis/im/v1/messages?receive_id_type=chat_id":
+          assert.deepEqual(JSON.parse(init.body), { receive_id: group.chat_id, ...text });
+          return ok({ message_id: "om_2" });
+        case "/open-apis/im/v1/messages/om_1/reply":
+          assert.deepEqual(JSON.parse(init.body), text);
+          return denied ? Response.json({ code: 99991672 }) : ok({ message_id: "om_3" });
+        case "/open-apis/docx/v1/documents":
+          assert.deepEqual(JSON.parse(init.body), document);
+          return ok({ document: { document_id: "doc" } });
+        default: throw new Error(url);
+      }
+    });
+    const first = await call(service + ".chat.list", {}) as { items: unknown[]; next_cursor: string };
+    assert.deepEqual(first.items, [group]);
+    assert.ok(first.next_cursor);
+    assert.deepEqual(await call(service + ".chat.list", { cursor: first.next_cursor }), { items: [], next_cursor: null });
+    assert.deepEqual(await call(service + ".chat.messages", { chat_id: group.chat_id }), { items: [message], next_cursor: null });
+    assert.deepEqual(await call(service + ".document.read", { document_id: "doc" }), { content: "A  B" });
+    assert.deepEqual(await call(service + ".message.send", { receive_id: group.chat_id, ...text }), { message_id: "om_2" });
+    const reply = { message_id: message.message_id, ...text };
+    assert.deepEqual(await call(service + ".message.reply", reply), { message_id: "om_3" });
+    assert.deepEqual(await call(service + ".document.create", document), { document_id: "doc" });
+    denied = true;
+    await assert.rejects(call(service + ".message.reply", reply), { code: "service.scope_required" });
+    assert.ok(sent[0].endsWith("/internal"));
+  });
+}
+
+test("WeCom worker uses the application exchange, preserves partial delivery and refuses missing permissions", async t => {
+  const { call, token } = await setup(t);
+  token("wechat", "corporation:fixture-secret");
+  const input = { touser: "u1|u2", agentid: 123, msgtype: "text", text: { content: "Review  draft" } };
+  let denied = false;
+  oauthNetwork(t, (url, init) => {
+    const { origin, pathname, searchParams } = new URL(url);
+    assert.equal(origin, "https://qyapi.weixin.qq.com");
+    if (pathname === "/cgi-bin/gettoken") return Response.json({ errcode: 0, access_token: "temporary-token" });
+    assert.equal(searchParams.get("access_token"), "temporary-token");
+    assert.equal(init.headers.authorization, undefined);
+    if (pathname === "/cgi-bin/user/get") {
+      assert.equal(searchParams.get("userid"), "u1");
+      return Response.json({ errcode: 0, userid: "u1", name: "Ada" });
+    }
+    assert.equal(pathname, "/cgi-bin/message/send");
+    assert.deepEqual(JSON.parse(init.body), input);
+    return Response.json(denied ? { errcode: 48002 } : { errcode: 0, msgid: "m1", invaliduser: "u2" });
+  });
+  assert.deepEqual(await call("wechat.member.read", { userid: "u1" }), { userid: "u1", name: "Ada" });
+  assert.deepEqual(await call("wechat.message.send", input), { msgid: "m1", invaliduser: "u2" });
+  denied = true;
+  await assert.rejects(call("wechat.message.send", input), { code: "service.scope_required" });
+});
+
+test("Notion binds each data source to one encoded path segment and keeps the query when paging", async t => {
+  const { call, token } = await setup(t);
+  token("notion");
+  const id = "notion.data-source.query";
+  const input = { data_source_id: "project #1", filter: { property: "Done", checkbox: { equals: true } } };
+  const row = { id: "item", url: "https://notion.so/item", properties: { Done: { checkbox: true } } };
+  const sent = oauthNetwork(t, (url, init) => {
+    assert.equal(url, "https://api.notion.com/v1/data_sources/project%20%231/query");
+    assert.equal(init.method, "POST");
+    const body = JSON.parse(init.body);
+    assert.deepEqual(body.filter, input.filter);
+    if (!body.start_cursor) return Response.json({ results: [row], has_more: true, next_cursor: "second" });
+    assert.equal(body.start_cursor, "second");
+    return Response.json({ results: [], has_more: false, next_cursor: null, request_status: { type: "incomplete" } });
+  });
+  for (const data_source_id of ["parent/other", ".."]) {
+    await assert.rejects(call(id, { ...input, data_source_id }), { code: "service.forbidden" });
+  }
+  await assert.rejects(call("notion.content.search", { query: "mutation Change { publish }" }), { code: "service.forbidden" });
+  assert.deepEqual(sent, []);
+  const first = await call(id, input) as { items: unknown[]; next_cursor: string };
+  assert.deepEqual(first.items, [row]);
+  assert.deepEqual(await call(id, { ...input, cursor: first.next_cursor }), { items: [], next_cursor: null, incomplete: true });
+});

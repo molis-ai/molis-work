@@ -7,7 +7,7 @@ import { MolisWorkLocalHost, withConnectorConnections } from "@molis-ai/molis-wo
 
 function registeredFunctionActions(service: import("@molis-ai/molis-work-module-judgment-rules").FunctionsService) {
   const actions = new ActionService();
-  actions.registerProvider(functionsActionProvider({ read: run => run(service), run: run => run(service), credentialAvailable: () => true, mayEdit: () => true }));
+  actions.registerProvider(functionsActionProvider({ read: run => run(service), run: run => run(service), credentialAvailable: () => true, holdEdit: () => () => true }));
   return bindActionClient(actions, () => ({ actor_id: "test", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["functions:invoke", "functions:manage"] }));
 }
 import assert from "node:assert/strict";
@@ -21,7 +21,7 @@ import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { renderMolisWorkSettings } from "./workbench-renderer-fixture.js";
 import { renderSettingsDirectorySection } from "../apps/workbench/dist/settings-directory.js";
-import { choiceCriteriaFollowContext, type JudgmentRuleAuthoringCatalog, type TypeSafeEvaluateResult } from "@molis-ai/molis-work-contracts/modules/functions";
+import { choiceCriteriaFollowContext, HOME_DOCK_SCENE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRuleAuthoringCatalog, type TypeSafeEvaluateResult } from "@molis-ai/molis-work-contracts/modules/functions";
 import { INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, INBOX_NEXT_SCENE_ID } from "@molis-ai/molis-work-plugin-inbox";
 import {
   functionsErrors,
@@ -517,6 +517,8 @@ test("catalog HTTP saves a TypeSafe key without echoing it and keeps Functions o
     else process.env.TYPESAFE_API_KEY = previous.typesafe;
     await rm(homeDirectory, { recursive: true, force: true });
   });
+  const listRules = async () => (await (await fetch(`${origin}/api/functions`)).json() as { functions: Array<{ function_key: string; scene_id: string | null }> }).functions;
+  assert.deepEqual(await listRules(), []);
   const page = await (await fetch(`${origin}/settings/functions`)).text();
   assert.match(page, /data-functions-settings/);
   assert.match(page, /data-connector-detail="model-api"[\s\S]*data-functions-settings/);
@@ -550,9 +552,8 @@ test("catalog HTTP saves a TypeSafe key without echoing it and keeps Functions o
   assert.equal(JSON.stringify(body).includes("sk-live-secret"), false);
   assert.doesNotMatch(await (await fetch(`${origin}/settings/connections`)).text(), /sk-live-secret/);
   assert.deepEqual(await (await fetch(`${origin}/api/functions/settings`)).json(), { has_credential: true, source: "ui" });
-  const listed = await (await fetch(`${origin}/api/functions`)).json() as { functions: Array<{ function_key: string; scene_id: string | null }> };
-  // A rule is written when the scene that declares it registers (RAC-484), and no project has been opened here, so no scene has.
-  assert.deepEqual(listed.functions, []);
+  // Connecting an account opens the personal space and registers its Home scene, without opening a project.
+  assert.deepEqual((await listRules()).map(rule => [rule.function_key, rule.scene_id]), [[SYSTEM_HOME_DOCK_FUNCTION_KEY, HOME_DOCK_SCENE_ID]]);
   const catalog = await (await fetch(`${origin}/api/functions/catalog`)).json() as {
     catalog: {
       destinations: Array<{ destination_id: string; configure_at: string; kind: string; when?: string; option_ids?: string[]; availability?: { available: boolean; code?: string } }>;

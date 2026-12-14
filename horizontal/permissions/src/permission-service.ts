@@ -151,7 +151,7 @@ export interface CopyGrantsOptions {
 export type PermissionSyncOp =
   | { readonly kind: "toggle"; readonly input: Parameters<UnifiedPermissionService["patchToggle"]>[1] }
   | { readonly kind: "revoke"; readonly grantId: string }
-  | { readonly kind: "store"; readonly input: PermissionGrantInput; readonly effect?: "allow" | "deny"; readonly grantId?: string; readonly liftsDeny?: boolean; readonly ifAbsent?: boolean };
+  | { readonly kind: "store"; readonly input: PermissionGrantInput; readonly effect?: "allow" | "deny"; readonly grantId?: string; readonly liftsDeny?: boolean; readonly ifAbsent?: () => boolean };
 
 export type LocalPermissionService = UnifiedPermissionService & {
   copyGrantsFrom(caller: PermissionCaller, fromPluginUuid: PluginUuid, toPluginUuid: PluginUuid, options?: CopyGrantsOptions): Promise<number>;
@@ -291,8 +291,8 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(row.grant_id, row.scope_key, row.subject_key, row.capability, row.effect, row.origin, row.source,
         row.subject_label_json, row.coverage_json, row.created_at);
       remember(row);
-      // An explicit local-access deny can take away a grant inherited from another scope (C-09).
-      if (effect === "deny" && !opposite && isLocalAccess(input.capability)) revoking!.push(row);
+      // A newly recorded explicit deny revokes whatever relied on default, inherited, once, or conversation access (C-09).
+      if (effect === "deny" && !opposite) revoking!.push(row);
     } else if (input.coverage !== undefined) {
       const nextCoverage = JSON.stringify(input.coverage);
       if (row.coverage_json !== nextCoverage) {
@@ -320,7 +320,10 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     } finally {
       revoking = undefined;
     }
-    for (const row of revoked) forgetConversation(row.grant_id);
+    for (const row of revoked) {
+      onceGrants.delete(row.grant_id);
+      forgetConversation(row.grant_id);
+    }
     emit(revoked, pending);
     return result;
   };
@@ -396,7 +399,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     return { grantId: row.grant_id, lifespan };
   }
 
-  function setSpaceGrant(partitionId: string, capability: string, effect: "allow" | "deny" | undefined) {
+  function setSpaceGrant(partitionId: string, capability: string, effect: "allow" | "deny" | undefined, pending?: Promise<void>[]) {
     const scope: PermissionScope = { kind: "partition", partitionId }, subjectKey = spaceSubjectKey(partitionId);
     write(db => {
       if (effect) {
@@ -405,7 +408,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
       }
       const slot = index.get(keyOf(permissionScopeKey(scope), subjectKey, capability));
       if (slot?.allow) remove(db, slot.allow);
-    });
+    }, pending);
   }
 
   function applyToggleInTx(db: DatabaseSync, input: Parameters<UnifiedPermissionService["patchToggle"]>[1]): void {
@@ -421,11 +424,8 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     // refused, every other action in the space still passes on the space default, and only the person turning it back on lifts it.
     if (keptOff(input.capability) || input.capability.startsWith("assistant:")
       || input.capability === capabilities.operateBrowser || input.capability === capabilities.operateComputer) {
-      const hadDecision = Boolean(slot?.allow || slot?.deny);
-      const denied = store(db, { scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
-      // Turning off a platform service, this computer's access, or an action/assistant policy that was allowed by default takes no stored
-      // allow away, yet it is a revocation all the same (C-09): in-flight calls relying on it are told at once.
-      if (!hadDecision && !isLocalAccess(input.capability)) revoking!.push(denied);
+      // `store()` stages revocation for every newly recorded explicit deny (C-09), including ones that took no stored allow away.
+      store(db, { scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
     } else if (slot?.allow) remove(db, slot.allow);
   }
 
@@ -473,32 +473,43 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
   function applySync(caller: PermissionCaller, ops: readonly PermissionSyncOp[]): void {
     requirePerson(caller);
     if (ops.length === 0) return;
-    const onceRevoked: Array<Pick<Row, "scope_key" | "subject_key" | "capability" | "grant_id">> = [];
+    const decided = (db: DatabaseSync, { scope, subjectKey, capability }: PermissionGrantInput) =>
+      db.prepare("SELECT 1 FROM permission_grants WHERE scope_key = ? AND subject_key = ? AND capability = ?")
+        .get(permissionScopeKey(scope), subjectKey, capability);
+    // A start can find all its decisions already recorded by the partition. Only a write needs a transaction.
+    if (ops.every(op => op.kind === "store" && op.ifAbsent) &&
+      withDb(db => ops.every(op => op.kind === "store" && decided(db, op.input)))) return;
+    const transient = new Map<string, RevokedGrant>();
     const dbOps: PermissionSyncOp[] = [];
     for (const op of ops) {
       if (op.kind === "revoke" && (onceGrants.has(op.grantId) || conversationGrants.has(op.grantId))) {
-        const once = onceGrants.get(op.grantId) ?? forgetConversation(op.grantId)!;
-        onceGrants.delete(op.grantId);
-        onceRevoked.push({ scope_key: once.scopeKey, subject_key: once.subjectKey, capability: once.capability, grant_id: op.grantId });
+        const once = onceGrants.get(op.grantId) ?? conversationGrants.get(op.grantId)!;
+        transient.set(op.grantId, { scope_key: once.scopeKey, subject_key: once.subjectKey, capability: once.capability, grant_id: op.grantId });
       } else {
         dbOps.push(op);
       }
     }
     if (dbOps.length > 0) {
       write(db => {
+        // Retire in-memory decisions together with the durable ones, only once the transaction commits.
+        revoking!.push(...transient.values());
         for (const op of dbOps) {
           if (op.kind === "toggle") applyToggleInTx(db, op.input);
           else if (op.kind === "store") {
-            const { scope, subjectKey, capability } = op.input;
             // C-09: an install or enable preserves either decision, including one just committed by another Home writer.
-            if (op.ifAbsent && db.prepare("SELECT 1 FROM permission_grants WHERE scope_key = ? AND subject_key = ? AND capability = ?")
-              .get(permissionScopeKey(scope), subjectKey, capability)) continue;
+            if (op.ifAbsent && (decided(db, op.input) || op.ifAbsent() !== true)) continue;
             store(db, op.input, op.effect ?? op.input.effect ?? "allow", op.liftsDeny, op.grantId);
           } else applyRevokeInTx(db, op.grantId);
         }
       });
     }
-    if (onceRevoked.length > 0) emit(onceRevoked);
+    else if (transient.size) {
+      for (const id of transient.keys()) {
+        onceGrants.delete(id);
+        forgetConversation(id);
+      }
+      emit([...transient.values()]);
+    }
   }
 
   function updateGrantCoverageSync(
@@ -580,11 +591,16 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
         // Predecessor-read grants belong only to the specific pair that agreed to them (C-10) and never transfer.
         // When `copyOptions.capabilities` is given, only `allow` rows declared by the successor are copied (C-11); `deny` rows still carry over.
         const source = pluginSubjectKey(from), target = pluginSubjectKey(to);
+        const sourceRows = [...byId.values()].filter(row => row.subject_key === source);
+        // Copy `deny` rows before `allow` rows so a source deny always blocks a same-key allow, and never store a stray `allow` beside an existing `deny` (C-09).
+        const ordered = [...sourceRows.filter(row => row.effect === "deny"), ...sourceRows.filter(row => row.effect === "allow")];
         let copied = 0;
-        for (const row of [...byId.values()].filter(row => row.subject_key === source)) {
+        for (const row of ordered) {
           if (row.capability.startsWith("plugin:read-predecessor:") || row.capability.startsWith("plugin:consent:") || row.capability.startsWith("plugin:dir:") || row.capability.startsWith("delegation:")) continue;
           if (row.effect === "allow" && allowed && !allowed.has(row.capability)) continue;
-          const before = index.get(keyOf(row.scope_key, target, row.capability))?.[row.effect];
+          const slot = index.get(keyOf(row.scope_key, target, row.capability));
+          if (row.effect === "allow" && slot?.deny) continue;
+          const before = slot?.[row.effect];
           store(db, { scope: scopeOf(row.scope_key), subjectKey: target, capability: row.capability, origin: row.origin, effect: row.effect,
             ...(row.source === null ? {} : { source: row.source as PermissionGrantRecord["source"] & string }),
             ...(row.subject_label_json === null ? {} : { subjectLabel: JSON.parse(row.subject_label_json) }),
@@ -596,7 +612,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     },
     setDirectoryAccess: async (caller, partitionId, dirId, mode) => {
       requirePerson(caller);
-      setSpaceGrant(partitionId, capabilities.dirWrite(dirId), mode === "read-write" ? "allow" : "deny");
+      await confirmWithdrawal(pending => setSpaceGrant(partitionId, capabilities.dirWrite(dirId), mode === "read-write" ? "allow" : "deny", pending));
     },
     directoryAccess: (partitionId, dirId) => {
       current();
@@ -605,7 +621,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     },
     setProjectTrustTier: async (caller, partitionId, tier) => {
       requirePerson(caller);
-      setSpaceGrant(partitionId, capabilities.workspaceAuto, tier === "workspace-auto" ? "allow" : undefined);
+      await confirmWithdrawal(pending => setSpaceGrant(partitionId, capabilities.workspaceAuto, tier === "workspace-auto" ? "allow" : undefined, pending));
     },
     patchToggleSync,
     revokeSync,

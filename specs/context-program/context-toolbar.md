@@ -353,7 +353,7 @@ interface ContextToolItem {
 | 默认 | 谁得到 | 怎么来 |
 | --- | --- | --- |
 | 选区浮条与创建入口的推荐 | 所有声明了对象的插件 | 外壳全包，插件不写代码 |
-| 对象声明 | 列表 + 详情型、且写了搜索来源的插件 | 工作台按搜索来源的「表面 → 对象种类」命名（`/api/contextual/surfaces`，`named_by: "workbench"`，已实现），所以写好 [search.md](../../skills/molis-plugin-dev/search.md) 的搜索来源就有 |
+| 对象声明 | 列表 + 详情型、且写了搜索来源的插件 | 工作台按搜索来源的「表面 → 对象种类」命名（`/api/contextual/surfaces`，`named_by: "workbench"`，已实现），所以写好 `skills/molis-plugin-dev/search.md` 的搜索来源就有 |
 | 创建入口 | 已实现工作流内容站 `receive` 的 8 个插件（Form、灵光、Inbox、Dataset、Jelly、Feed、PPT、Pages） | 从站点声明派生（名称、图标、动词），作者只需要补示例和可选的 `prepare` |
 | 对象声明、「✦ 一句话新建」、创建入口 | **插件创作台生成的插件** | 界面由平台用 UI 目录绘制。2026-10-09 核对：所有生成插件都由同一个客户端 `packages/design-system/src/plugin-component-client.ts` 绘制，画在沙箱框里；它记着每个集合选中的记录，带 `submit` 的录入部件就是「新建」。所以「✦」槽与创建入口（从录入部件的提交动作派生）可以由平台代写，作者与创作台 Agent 零工作；对象声明还缺两样：平台按读取绑定派生的对象种类与读取器（生成插件没有 `subject.read`），以及沙箱框向上转发焦点（同分屏窗格）。这一项排在 11.6 波次 3 之前做 |
 | 三件事的最小样例 | 新建的插件 | `molis-work plugin create` 生成的示例带对象声明、一个创建入口和一个选区动作 |
@@ -367,7 +367,7 @@ interface ContextToolItem {
 | `skills/molis-plugin-dev/process.md` | 第 3 步说明书加一节「选区动作与创建入口：有哪些、没有的理由」；第 4 步加「创建入口指向哪个动作」；第 6 步加覆盖率门禁；第 7 步验收加两条：在别的插件里选一段话送到你的插件、在你的页面一句话新建 | Q2 |
 | `skills/molis-plugin-dev/placement.md` | 内容站 `receive` 一条里指出它同时就是创建入口，别再写第二份；新建入口旁留 `data-quick-create` 槽（与 `data-placement-target` 并列） | Q1 |
 | `skills/molis-plugin-dev/continuity.md` | `data-assistant-context` 同时驱动浮条与创建入口的推荐，写明声明得不对会怎样 | S2 |
-| `skills/molis-plugin-dev/ui.md` | 插件舞台标题栏的槽：新建按钮、「✦」、位置条，谁填谁留 | Q1 |
+| `skills/molis-plugin-dev/ui.md` | [一句话新建](quick-create.md#quick-create-entry)与新建按钮、位置条的分工，按声明接入，不要求固定布局 | Q1 |
 | `skills/molis-plugin-dev/examples.md` | 「抄哪个」加：创建入口抄 Todo / 灵光；浮条工具抄 Pages；纯计算动作抄 Text stats | Q2 |
 | `skills/molis-plugin-dev/generated-*.md` | 告诉创作台：对象声明和创建入口由平台代写，不要自己写 | Q2 |
 | `docs/platform/PLUGIN-DEVELOPMENT.md` | 一节「选区与创建入口」：合同名、事件名、命令；与 Skill 同一任务更新 | 同上 |

@@ -27,7 +27,7 @@ export const ARTIFACT_PIN_OUTPUT_SCHEMA = { type: "object", properties: {
 
 export function defineArtifactPinAction(capabilityId: string, subjectKind: string, typeTitle: string, permissions: readonly string[]): ActionDefinition<ArtifactPinInput, ArtifactPinResult> {
   return { capability_id: capabilityId, operation: "command", action: {
-    title: `固定${typeTitle}的当前版本`, description: `把这份${typeTitle}的当前内容存为成果库里的新一版并返回它；原对象之后仍可修改，已固定的版本不变。`,
+    title: `Pin current version · ${typeTitle}`, description: "Pin the current contents and return the fixed version. If the owner reuses an unchanged version, its identifier stays the same. The original remains editable. Later edits cannot change this version.",
     kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "agent", "workflow", "mcp"], permissions: [...permissions], subject_kinds: [subjectKind],
     input_type: ARTIFACT_PIN_INPUT_TYPE, output_type: ARTIFACT_PIN_OUTPUT_TYPE, input_schema: inputSchemaFor<ArtifactPinInput>()(ARTIFACT_PIN_INPUT_SCHEMA), output_schema: ARTIFACT_PIN_OUTPUT_SCHEMA } };
 }
@@ -95,7 +95,7 @@ export interface ArtifactCompareResult { state: ArtifactCompareState }
 
 export function defineArtifactCompareAction(capabilityId: string, typeTitle: string, permissions: readonly string[]): ActionDefinition<ArtifactCompareInput, ArtifactCompareResult> {
   return { capability_id: capabilityId, operation: "query", action: {
-    title: `比较${typeTitle}与原对象`, description: `判断固定下来的这一版${typeTitle}与原对象现在的内容是否相同；不修改数据。`,
+    title: `Compare with original · ${typeTitle}`, description: "Compare the pinned version with the current source contents without modifying data.",
     kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: [...permissions], subject_kinds: [],
     input_type: ARTIFACT_COMPARE_INPUT_TYPE, output_type: ARTIFACT_COMPARE_OUTPUT_TYPE,
     input_schema: { type: "object", properties: { artifact: { type: "object" } }, required: ["artifact"] },
@@ -107,14 +107,18 @@ export function isArtifactCompareAction(action: { input_type?: string; output_ty
 }
 
 /**
- * Reads a version the owner keeps itself (batch 111): its own fixed version by UUID, e.g. `services.fixedVersions.readJson`. The 成果库 only
+ * Reads a version the owner keeps itself (batch 111): its own fixed version by UUID, e.g. `uuid => services.fixedVersions.readJson(uuid, artifactTypeId)`. The 成果库 only
  * indexes such a version, so the record it hands over has no content of its own.
  */
 export type KeptVersionReader = (versionUuid: string) => Promise<unknown>;
 
+export function isFixedArtifact(artifact: Pick<ArtifactVersionRecord, "content_kind" | "content_ref" | "version_uuid">): boolean {
+  return artifact.content_kind === "reference" && artifact.content_ref === artifact.version_uuid && isUuid(artifact.version_uuid);
+}
+
 /** A version's content: the 成果库's own copy, or for a version the owner keeps itself, the owner's read of it. */
 export async function artifactContentOf(artifact: Pick<ArtifactVersionRecord, "content_kind" | "content_ref" | "version_uuid" | "payload">, kept?: KeptVersionReader): Promise<unknown> {
-  if (artifact.content_kind === "reference" && artifact.content_ref === artifact.version_uuid) {
+  if (isFixedArtifact(artifact)) {
     if (!kept) throw new ActionError("actions.unavailable", "这一版由插件自己保存，现在读不到");
     return kept(artifact.version_uuid);
   }
@@ -128,13 +132,13 @@ export async function artifactContentOf(artifact: Pick<ArtifactVersionRecord, "c
  * "missing").
  */
 export function bindArtifactCompare(definition: ActionDefinition<ArtifactCompareInput, ArtifactCompareResult>, artifactTypeId: string,
-  current: (objectId: string, caller: ActionCallContext) => unknown | null, same: (payload: unknown, object: unknown) => boolean,
+  current: (objectId: string, caller: ActionExecutionContext) => unknown | null, same: (payload: unknown, object: unknown) => boolean,
   elsewhere?: (objectId: string, caller: ActionCallContext) => boolean, kept?: KeptVersionReader): ActionHandlerBinding {
   if (kept) return bindActionHandler(definition, async (input, caller) => {
     const artifact = input.artifact;
     if (artifact?.artifact_type_id !== artifactTypeId || artifact.origin?.kind !== "pinned") throw new ActionError("actions.input_invalid", "这一版不是这个插件固定下来的");
     const objectId = artifact.origin.subject.id;
-    const object = current(objectId, caller);
+    const object = await current(objectId, caller);
     if (object == null) return { state: elsewhere?.(objectId, caller) ? "moved" : "missing" } satisfies ArtifactCompareResult;
     return { state: same(await artifactContentOf(artifact, kept), object) ? "same" : "changed" } satisfies ArtifactCompareResult;
   });
@@ -190,9 +194,9 @@ export interface ArtifactContinueFrom {
 
 export function defineArtifactContinueAction(capabilityId: string, objectTitle: string, permissions: readonly string[], from: ArtifactContinueFrom): ActionDefinition<ArtifactContinueInput, ArtifactContinueResult> {
   return { capability_id: capabilityId, operation: "command", action: {
-    title: `从这一版新建${objectTitle}`, description: `用成果库里的一版新建一份${objectTitle}继续编辑；这一版本身不变。`,
+    title: `Create from this version · ${objectTitle}`, description: "Create a new editable object from this saved version. Leave the version unchanged.",
     kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [...permissions], subject_kinds: [],
-    intake: { intake_id: "artifact.continue", item_kind: from.item_kind, title: objectTitle, verb: "从这一版继续", describe: `用成果库里的一版新建一份${objectTitle}继续编辑`,
+    intake: { intake_id: `artifact.${capabilityId}`, item_kind: from.item_kind, title: objectTitle, verb: "从这一版继续", describe: `用成果库里的一版新建一份${objectTitle}继续编辑`,
       accepts: [{ kind: "artifact", artifact_types: from.artifact_types.map(type => ({ ...type })), ...(from.file ? { file: { ...from.file, extensions: [...from.file.extensions] } } : {}) }], examples: [] },
     input_type: ARTIFACT_CONTINUE_INPUT_TYPE, output_type: ARTIFACT_CONTINUE_OUTPUT_TYPE,
     input_schema: { type: "object", properties: { artifact: { type: "object" }, request_id: id }, required: ["artifact"] },
@@ -227,7 +231,7 @@ export interface ArtifactReferrersResult { referrers: ArtifactReferrer[] }
 
 export function defineArtifactReferrersAction(capabilityId: string, objectTitle: string, permissions: readonly string[]): ActionDefinition<ArtifactReferrersInput, ArtifactReferrersResult> {
   return { capability_id: capabilityId, operation: "query", action: {
-    title: `引用这一版的${objectTitle}`, description: `列出链接到成果库里这一版的${objectTitle}；不修改数据。`,
+    title: `List references to this version · ${objectTitle}`, description: "List the objects linked to this exact artifact version without changing them.",
     kind: "query", effect: "read", scope: "project", audiences: ["user", "agent"], permissions: [...permissions], subject_kinds: [],
     input_type: ARTIFACT_REFERRERS_INPUT_TYPE, output_type: ARTIFACT_REFERRERS_OUTPUT_TYPE,
     input_schema: inputSchemaFor<ArtifactReferrersInput>()({ type: "object", properties: { reference: ARTIFACT_REFERENCE_SCHEMA }, required: ["reference"] }),
@@ -254,7 +258,7 @@ export interface ArtifactLinkSubjectsResult { objects: ArtifactLinkSubject[] }
 
 export function defineArtifactLinkSubjectsAction(capabilityId: string, objectTitle: string, permissions: readonly string[]): ActionDefinition<ArtifactLinkSubjectsInput, ArtifactLinkSubjectsResult> {
   return { capability_id: capabilityId, operation: "query", action: {
-    title: `链接到成果的${objectTitle}`, description: `按 id 读出链接到成果库版本的${objectTitle}的名字和打开位置；读不到的不返回，不修改数据。`,
+    title: `Read linked objects · ${objectTitle}`, description: "Read names and opening locations for objects linked to artifact versions by ID. Omit unreadable objects. No data changes.",
     kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "workflow", "mcp"], permissions: [...permissions], subject_kinds: [],
     input_type: ARTIFACT_LINK_SUBJECTS_INPUT_TYPE, output_type: ARTIFACT_LINK_SUBJECTS_OUTPUT_TYPE,
     input_schema: inputSchemaFor<ArtifactLinkSubjectsInput>()({ type: "object", properties: { ids: { type: "array", items: id, minItems: 1 } }, required: ["ids"] }),

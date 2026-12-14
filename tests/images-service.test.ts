@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -63,7 +64,7 @@ test("W5-01-IMGPORT-02 RAC-329: stop writes no failure; restart interrupts once 
   const deadline = { source: "plugin" as const, entry_key: `job:${job.id}`, due_at: new Date().toISOString(), late: true };
   for (let delivery = 0; delivery < 2; delivery++) {
     assert.deepEqual(await f.platform.deliverDue(imagesManifest.plugin_uuid, deadline), {
-      reminder: { title: input.prompt, interrupted: true, open: { surface: "images", id: job.id } },
+      reminder: { title: input.prompt, interrupted: true, open: { surface: builtinPluginUuid("images"), id: job.id } },
     });
   }
   assert.equal((await client.invoke(actions.start, input)).job.id, job.id); assert.equal(f.calls.length, 2);
@@ -436,4 +437,19 @@ test("U-03 rollback (#108): non-human callers cannot create a new paid image-gen
   // 3. The person directly can still create a brand-new paid endpoint through the Host gateway.
   const humanCreated = await f.client(null).invoke(actions.saveConnection, { ...f.input, name: "本人新建服务" });
   assert.equal(humanCreated.connection.name, "本人新建服务");
+
+  // 4. P1-05 ①: simultaneous `id` and `create_id` is refused at BOTH action schema and service levels without overwriting.
+  const existingBefore = (await f.client(null).invoke(actions.connections, {})).connections;
+  await assert.rejects(
+    f.client(null).invoke(actions.saveConnection, { ...f.input, id: connection.id, create_id: "mutually-exclusive-create-id", name: "试图覆盖" }),
+    { code: "actions.input_invalid" },
+    "schema rejects simultaneous id and create_id",
+  );
+  await assert.rejects(
+    service.saveConnection({ ...f.input, id: createdByHuman.id, create_id: "mutually-exclusive-create-id", name: "试图覆盖" }, control, { changesAddress: true }),
+    { code: "images.invalid" },
+    "service guard rejects simultaneous id and create_id",
+  );
+  const existingAfter = (await f.client(null).invoke(actions.connections, {})).connections;
+  assert.deepEqual(existingAfter, existingBefore, "existing connections untouched after mutual-exclusion refusal");
 });

@@ -54,6 +54,7 @@ export interface NamedResult { status: "named"; title: string; type: string | nu
 export interface TitledResult { status: "needs_type"; title: string }
 export interface QuestionResult { status: "needs_input"; question: string }
 export interface SavedResult { status: "saved"; issue: CreatedIssue }
+export interface StructureInvalidResult { kept: "structure_invalid"; raw_text: string }
 
 export interface MediaZoom {
   state(): string;
@@ -124,7 +125,7 @@ export interface IssuesPage {
   toast(text: string, action?: string, then?: (() => Promise<void>) | null, failed?: boolean): void;
   primary(key: string, yes?: boolean): void;
   confirm(title: string, text: string, label: string, run?: () => Promise<unknown>): Promise<boolean>;
-  flag(text?: string, models?: boolean): void;
+  flag(note?: IssueNote, missingShots?: boolean): void;
   pick(type?: string): void;
   fit(area: HTMLElement): void;
   values(): EditorData;

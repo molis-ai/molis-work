@@ -23,6 +23,10 @@ const keyMissing = () => errors.key_unavailable(
 
 const CONTENT_KEY_REF = "system:evidence:content-key:v1";
 const CONTENT_REF = /^molis-work-evidence\/sha256\/([0-9a-f]{64})$/u;
+/**
+ * [A7 / R8 / L5-16 physical buffer guardrail] Maximum UTF-8 Markdown body sealed as one whole in-memory AES-256-GCM JSON envelope
+ * (`docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md` §4). Larger bodies are refused explicitly rather than truncated silently.
+ */
 const MAX_CONTENT_BYTES = 1024 * 1024;
 const ALG = "aes-256-gcm" as const;
 

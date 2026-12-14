@@ -9,7 +9,7 @@ import type { ConnectorPullReceipt } from "@molis-ai/molis-work-contracts/platfo
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { resolveMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { pluginHomeFor } from "../apps/local-host/dist/home-side.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { oauthNetwork, type OAuthNetworkAnswer } from "./fixtures/oauth-network.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
@@ -35,7 +35,7 @@ const emptyList = () => Response.json({ messages: [], resultSizeEstimate: 0 });
 async function gmailRuntime(t: TestContext, transport: OAuthNetworkAnswer) {
   let stop = async () => {};
   t.after(() => stop());
-  const home = resolveMolisWorkHome(), fixture = await openTestHome(t);
+  const fixture = await openTestHome(t), { home } = fixture;
   const integrations = await homeIntegrationRegistry(home), polls: Promise<void>[] = [];
   const bindIntegration = integrations.bind.bind(integrations);
   // Observe settlement of the actual SDK driver after the call ends. No result or control is substituted.
@@ -56,7 +56,8 @@ async function gmailRuntime(t: TestContext, transport: OAuthNetworkAnswer) {
   const ports = { db: projectRuntime.store.db, appendEvent: (event: Parameters<typeof projectRuntime.store.appendEvent>[0]) => projectRuntime.store.appendEvent(event),
     eventCursor: (id: string) => projectRuntime.store.eventCursor(id) };
   const platform = createPluginPlatform({ db: projectRuntime.store.db, journal: projectRuntime.store, project_id: reference.project_id, actor_id: "fixture-person",
-    actions: { registry, client, project_id: reference.project_id }, home: null, artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports),
+    actions: { registry, client, project_id: reference.project_id }, home: pluginHomeFor(home),
+    artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports),
     ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set() {}, delete: () => false }), sourcePullIntegrations: () => homeIntegrationRegistry(home),
     // What the plugin may use is the Host's permission service's answer, as the product's Runtime asks it (perm-11b).
     servicePermits: servicePermission(() => fixture.host.permissions?.service, reference.project_id) });

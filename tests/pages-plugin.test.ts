@@ -1,8 +1,12 @@
+import { promptCallData } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
+import { pluginPromptBody } from "./fixtures/prompt-body.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pageText } from "./fixtures/page-text.js";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import { pagesTestPorts } from "./fixtures/pages-actions.js";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -505,7 +509,7 @@ test("Pages 是分区插件（第 107 批起），按分区启用，不再是个
   const entry = rail.find((item) => item.id === pagesManifest.plugin_uuid);
   assert.equal(entry?.label, "Pages");
   assert.equal(entry?.glyph, "note");
-  const market = runWithLocale("zh", () => pluginMarketCards(builtinMarketDirectory()).find((card) => card.surface === "pages"));
+  const market = runWithLocale("zh", () => pluginMarketCards(builtinMarketDirectory()).find((card) => card.surface === builtinPluginUuid("pages")));
   assert.equal(market?.id, pagesManifest.plugin_uuid);
   assert.equal(market?.copy, "写文档，可导出 Markdown / PDF。");
 });
@@ -514,17 +518,17 @@ test("工作台 HTML 挂上 Pages 舞台和编辑器内核脚本", () => {
   // The project shows Pages because it turned it on (batch 107: a partition plugin, no longer personal).
   const owner = runWithLocale("zh", () => renderMolisWorkWeb(withHostPluginFacts({ ...emptyView(), enabled_plugins: ["goals", "pages"].map(builtinPluginUuid), plugin_directory: undefined })));
   const html = owner + pluginDocuments(owner).join("\n");
-  assert.match(html, /data-work-surface-open="pages"/);
+  assert.match(html, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("pages")}"`));
   assert.match(html, /data-pages="workbench"/);
   assert.match(html, /data-pages-editor/);
   assert.match(html, /data-pages-confirm/);
   // The editor kernel loads with Pages' own client when its surface opens, not with every page (#150).
   assert.doesNotMatch(html, /molis-work-pages-editor\.js/);
-  const client = deferredSurfaceClients().find(row => row.id === "pages");
-  assert.equal(client?.plugin_id, "94020ba8-1177-4976-a21a-f2ee58b702e2");
-  assert.equal(client.bundle, "pages");
+  const client = deferredSurfaceClients().find(row => row.id === builtinPluginUuid("pages"));
+  assert.equal(client?.plugin_id, pagesManifest.plugin_uuid);
+  assert.equal(client.bundle, pagesManifest.plugin_uuid);
   assert.deepEqual(client.assets, []);
-  const served = pluginWorkbenchClientAsset("pages");
+  const served = pluginWorkbenchClientAsset(builtinPluginUuid("pages"));
   assert.ok(served?.includes("MolisWorkPagesEditor"), "Pages' client bundles its editor kernel on its own");
   const contents = pluginDocuments(owner).join("\n");
   const pages = contents.slice(contents.indexOf('data-pages="workbench"'), contents.indexOf("data-pages-confirm"));
@@ -1445,6 +1449,12 @@ test("表格能加行加列，最后一格才算走到头，删到只剩一格�
   const gone = dropped.apply(deleteTableRow(dropped)!);
   assert.equal(gone.doc.child(0).type.name, "paragraph");
 
+  const uneven = pagesSchema.node("table", null, [row(cell("甲")), row(cell("1"), cell("2"))]);
+  const short = inCell(EditorState.create({ doc: pagesSchema.node("doc", null, [uneven]) }), "甲");
+  const kept = short.apply(deleteTableColumn(short)!);
+  assert.equal(kept.doc.firstChild!.type.name, "table");
+  assert.equal(kept.doc.firstChild!.child(1).textContent, "2");
+  assert.equal(kept.apply(deleteTableColumn(kept, 0)!).doc.firstChild!.type.name, "paragraph");
   const narrowed = inCell(base, "乙").apply(deleteTableColumn(inCell(base, "乙"))!);
   assert.equal(narrowed.doc.child(0).child(0).childCount, 1);
   assert.equal(narrowed.doc.child(0).textContent, "甲1");
@@ -4310,7 +4320,7 @@ test("链接只收可导航地址，脚本伪协议被丢掉", () => {
   assert.equal(safePagesHref("  molis.ai/docs "), "https://molis.ai/docs");
   assert.equal(safePagesHref("mailto:a@b.com"), "mailto:a@b.com");
   assert.equal(safePagesHref("/projects/p1"), "/projects/p1");
-  assert.equal(safePagesHref("/projects/p1/?openPlugin=pages"), "/projects/p1/?openPlugin=pages");
+  assert.equal(safePagesHref(`/projects/p1/?openPlugin=${builtinPluginUuid("pages")}`), `/projects/p1/?openPlugin=${builtinPluginUuid("pages")}`);
   assert.equal(safePagesHref("#section-1"), "#section-1");
   // F-pm3-16: protocol-relative, backslash-relative, whitespace, and control characters must be rejected.
   assert.equal(safePagesHref("//evil.example/x"), "");
@@ -5197,10 +5207,16 @@ test("写作助手只依据原文：提示词约束事实与长度；BP pages �
   const longerText = original + "另外，预算须在本周五前提交。";
   const longer = await runPagesAi({ command: "rewrite", style: "concise", text: original }, async given => { prompt = JSON.stringify(given); return longerText; });
   assert.deepEqual(longer, { text: longerText, command: "rewrite", style: "concise", not_shorter: true }, "the paid result comes back, marked, for the person to decide");
-  assert.match(prompt, /命令：改写 · 更短/);
-  assert.match(prompt, /BEGIN_[0-9a-f]{16}/);
-  assert.match(prompt, /不添加原文没有的事实、人名、日期、时间、数字/);
-  assert.match(prompt, /结果必须比原文短/);
+  const call = JSON.parse(prompt);
+  assert.equal(call.prompt_id, "pages.writing-assistant");
+  assert.deepEqual(JSON.parse(call.data), { command: "rewrite", style: "concise" });
+  const message = promptCallData(call).text;
+  assert.match(message, /BEGIN_MATERIALS_[0-9a-f-]{36}/);
+  assert.deepEqual(parseFencedMaterials(message), { source: "pages.writing-assistant", text: original });
+  const told = pluginPromptBody("pages", "pages.writing-assistant");
+  assert.match(told, /Do not add facts, people, dates, times, numbers, requirements or conclusions not present/);
+  // How each command works is the writing method the instruction follows (127-3).
+  assert.match(readFileSync(new URL("../plugins/native/pages/methods/pages-writing.md", import.meta.url), "utf8"), /concise, the result must actually be shorter/);
   const shorter = await runPagesAi({ command: "rewrite", style: "concise", text: original }, async () => "会议纪要记录了方案修订、预算、评审会和文案方向的分工与时限。");
   assert.equal(shorter.text, "会议纪要记录了方案修订、预算、评审会和文案方向的分工与时限。");
   assert.equal(shorter.not_shorter, undefined, "a shorter one carries no mark");
@@ -5289,11 +5305,11 @@ test("pages.ai hands the model the whole text, far past any old limit, emoji and
     const store = openPagesStore(home, PROJECT);
     const page = store.create({ title: "长选区" });
     const sent: string[] = [];
-    const { actions } = pagesTestPorts(store, PROJECT, { completeText: async (prompt) => { sent.push(typeof prompt === "string" ? prompt : prompt.data); return "要点"; } });
+    const { actions } = pagesTestPorts(store, PROJECT, { completeText: async (prompt) => { sent.push(promptCallData(prompt).text); return "要点"; } });
     const long = `第一段  两个空格\n\n${"😀很长".repeat(70_000)}\n最后一行`;
     await actions.invoke(pagesActions.ai, { id: page.id, command: "summarize", text: long });
     assert.equal(sent.length, 1);
-    assert.ok(sent[0]!.includes(JSON.stringify({ text: long })), "the whole selection is in the prompt");
+    assert.deepEqual(parseFencedMaterials(sent[0]!), { source: "pages.writing-assistant", text: long }, "the exact selection is in the prompt");
     store.close();
   });
 });

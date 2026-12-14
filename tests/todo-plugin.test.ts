@@ -1,9 +1,13 @@
+import { pageTextForPacks } from "./fixtures/page-text-packs.js";
+import { runInNewContext } from "node:vm";
+import { buildSync } from "esbuild";
+import { publishingProject } from "./fixtures/published-object.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { assertPageWords, pagePack, pageText, promptPlaceKeys } from "./fixtures/page-text.js";
 import { scanTree, workingTreeSnapshot, isProductSource } from "../scripts/gates/translations.mjs";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -12,10 +16,9 @@ import { deferredSurfaceClients, pluginMarketCards, pluginWorkbenchClientAsset, 
 import {
   TODO_ACTION_PERMISSIONS,
   TODO_CLIENT_FACTORY_SCRIPT,
-  TODO_INSTRUCTIONS,
-  TODO_PROJECT_PLUGIN_ID,
   createTodoPlugin,
   todoManifest,
+  todoActions as actions,
   todoOrganizeActions,
 } from "@molis-ai/molis-work-plugin-todo";
 import { runWithLocale, homeAgentDefinitions, homeStores, type HostCompleteText, builtinMarketDirectory } from "@molis-ai/molis-work-app-local-host";
@@ -28,7 +31,7 @@ import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 
 test("UPP-04 Todo is a plugin of each partition like any other: on the rail after Goals, listed in the market, its library in the partition and none in the Home", () => runWithLocale("zh", () => {
   assert.deepEqual(railEntries(["goals", "todo", "inbox"].map(builtinPluginUuid)).map(entry => [entry.surface, entry.label, entry.glyph]),
-    [["goals", "Goals", "target"], ["todo", "待办", "list"], ["inbox", "Inbox", "inbox"], ["artifacts", "成果", "package"], ["sessions", "外部会话", "history"]]);
+    [[builtinPluginUuid("goals"), "Goals", "target"], [builtinPluginUuid("todo"), "待办", "list"], [builtinPluginUuid("inbox"), "Inbox", "inbox"], ["artifacts", "成果", "package"], ["sessions", "外部会话", "history"]]);
   assert.ok(pluginMarketCards(builtinMarketDirectory()).some(entry => entry.id === todoManifest.plugin_uuid));
   assert.equal(typeof todoManifest.databases?.partition?.schema, "string");
   assert.equal(homeStores().get("todo"), undefined, "Todo keeps nothing in the Home");
@@ -47,10 +50,10 @@ test("RAC-131 a project's page mounts the Todo stage once, from the Home runtime
   assert.doesNotThrow(() => new Function(script));
   assert.doesNotThrow(() => new Function("return " + TODO_CLIENT_FACTORY_SCRIPT));
   // The page's script only knows Todo is there; Todo's own client loads when its surface opens (#150).
-  const registration = deferredSurfaceClients().find(row => row.id === "todo");
-  assert.equal(registration?.plugin_id, "e09bb1cc-e709-492a-a1f8-b27ed89514c8");
-  assert.equal(registration.bundle, "todo");
-  const client = pluginWorkbenchClientAsset("todo");
+  const registration = deferredSurfaceClients().find(row => row.id === todoManifest.plugin_uuid);
+  assert.equal(registration?.plugin_id, todoManifest.plugin_uuid);
+  assert.equal(registration.bundle, todoManifest.plugin_uuid);
+  const client = pluginWorkbenchClientAsset(builtinPluginUuid("todo"));
   assert.ok(client, "Todo's client is served on its own");
   assert.doesNotThrow(() => new Function(client));
   assert.match(client, /data-todo=workbench/);
@@ -65,34 +68,129 @@ test("RAC-130 every word the Todo page says has a stable key with both languages
   assert.deepEqual(calls.filter(call => /\p{Script=Han}/u.test(call.key)), [], "the gate sees no Chinese translator keys, including aliases and embedded programs");
   const used = new Set<string>(calls.map(call => call.key));
   assert.ok(used.size > 200, "the page's keys were found");
-  assertPageWords("todo", [...used, ...promptPlaceKeys(TODO_INSTRUCTIONS)]);
+  assertPageWords("todo", [...used, ...promptPlaceKeys(todoManifest.prompts!)]);
   const rawNames = ["取消选择", "周日", "周一", "周二", "周三", "周四", "周五", "周六", "昨天", "：", "查看", "明天", "提醒", "在等", "你", "稍后", "、", "，", "；"];
   assert.deepEqual(rawNames.filter(key => key in pagePack("todo", "en").messages), [], "raw text cannot become a Todo message key");
   assert.deepEqual(scan.problems.filter(problem => problem.includes("plugins/native/todo/")), []);
 });
 
-test("RAC-134 stable Todo words keep the formerly displayed English after the global dictionary overrides", () => {
-  // Migration reference: the served EN on f8d1e5ba, including its final Object.assign(...GAP_EN).
-  // These differed from TODO_EN's own values; copying that dictionary alone changed what people saw.
-  const displayed = {
-    "todo.status.open": "To process",
-    "todo.status.doing": "Active",
-    "todo.status.done": "Completed",
-    "todo.field.status": "State",
-    "todo.field.notes": "Description",
-    "todo.action.complete": "Complete",
-    "todo.review.kind-suggestion": "Recommendation",
-    "todo.review.collapse": "Collapse all",
-    "todo.save.unsaved": "Unsaved",
-    "todo.history.created": "Create",
-    "todo.view.unscheduled": "Not scheduled",
-    "todo.view.review": "Waiting for your decision",
-    "todo.detail.more-actions": "More",
-    "todo.link.relation": "Relationships"
+test("Todo status history and notifications use the actor, title and status in the reader's language", async () => {
+  const script = buildSync({
+    stdin: { contents: 'export { installDetail } from "./detail.ts"; export { renderHistory } from "./detail-panels.ts";',
+      resolveDir: join(process.cwd(), "plugins/native/todo/src/browser") },
+    bundle: true, platform: "browser", format: "iife", globalName: "detail", write: false,
+  }).outputFiles[0]!.text;
+  for (const locale of ["zh", "en", "ja"]) {
+    const word = pageText(locale, "todo"), title = "Plan <A> {status}", status = word("todo.status.doing");
+    const node = () => ({ textContent: "", append() {}, replaceChildren() {}, addEventListener() {}, querySelector: () => null });
+    const summary = node(), notes: string[] = [];
+    const page = {
+      el: { workspace: node(), rowsEl: node() }, field: node, $: (selector: string) => selector === "[data-todo-history-summary]" ? summary : node(),
+      setStatus: async (_id: string, _status: string) => assert.fail("detail handler was not installed"),
+      state: { history: { items: [{ kind: "status", actor: "user", after: { status: "doing" }, at: "now" }] } },
+      request: async () => ({ item: { title } }), load: async () => {}, showNote: (text: string) => notes.push(text),
+      statusName: (value: string) => value === "doing" ? status : value, timeLabel: (value: string) => value,
+    };
+    const detail = runInNewContext(script + "\ndetail", {
+      t: { text: word }, window: { addEventListener() {}, setTimeout() {} }, document: { createElement: node }, clearTimeout,
+    });
+    detail.installDetail(page);
+    await page.setStatus("a", "doing");
+    assert.deepEqual(notes, [word("todo.note.status-now", { title, status })]);
+    detail.renderHistory(page);
+    const text = word("todo.history.set-to", { actor: word("todo.actor.you"), status });
+    assert.equal(summary.textContent, word("todo.history.summary", { count: 1, when: "now", text }));
+    page.state.history.items[0]!.kind = "create";
+    detail.renderHistory(page);
+    const created = word("todo.history.created", { actor: word("todo.actor.you") });
+    assert.equal(summary.textContent, word("todo.history.summary", { count: 1, when: "now", text: created }));
+  }
+});
+
+test("Wave 2C Todo page.flush commits confirmed save and does not re-dirty when post-save readItem fails", async () => {
+  const script = buildSync({
+    stdin: { contents: 'export { installDetail } from "./detail.ts";', resolveDir: join(process.cwd(), "plugins/native/todo/src/browser") },
+    bundle: true, platform: "browser", format: "iife", globalName: "detail", write: false,
+  }).outputFiles[0]!.text;
+  const word = pageText("zh", "todo");
+  const node = (value = "") => {
+    const el = {
+      value, textContent: "", innerHTML: "", className: "", hidden: false, checked: false,
+      dataset: {} as Record<string, string>, style: {} as Record<string, string>, selectionStart: 0, selectionEnd: 0,
+      ownerDocument: { createElement: () => node() },
+      setSelectionRange() {}, setAttribute() {}, removeAttribute() {}, toggleAttribute() {},
+      classList: { toggle() {}, add() {}, remove() {} },
+      append() {}, replaceChildren() {}, addEventListener() {}, querySelector: () => null, querySelectorAll: () => [],
+    };
+    return el;
   };
-  runWithLocale("en", () => {
-    for (const [key, expected] of Object.entries(displayed)) assert.equal(pageText("en", "todo")(key), expected, key);
+  const titleEl = node("新标题"), notesEl = node("详细说明"), headingEl = node("旧标题");
+  const fields: Record<string, ReturnType<typeof node>> = { title: titleEl, notes: notesEl };
+  const savedItem = {
+    id: "t1", title: "新标题", notes: "详细说明", status: "todo", revision: 2,
+    important: false, planned_date: null, due_date: null, remind_at: null,
+    waiting_for: null, reminder_acknowledged_at: null, sources: [], links: [], notes_marks: [],
+  };
+  let posts = 0;
+  let hints: Array<[string, boolean | undefined]> = [];
+  const page = {
+    el: { workspace: node(), rowsEl: node(), heading: headingEl, bench: node(), saveStatus: { ...node(), dataset: {} as Record<string, string> } },
+    field: (name: string) => fields[name] ?? node(),
+    $: () => node(),
+    state: {
+      selected: { ...savedItem, title: "旧标题", revision: 1 },
+      read: { revision: 1, title: "旧标题", notes: "" },
+      dirtyKeys: new Set(["title", "notes"]),
+      saveTimer: 0,
+      saving: null as Promise<void> | null,
+      history: { items: [], next_cursor: null },
+      backlinks: [],
+      works: [],
+      detailTicket: 1,
+    },
+    post: async () => { posts += 1; return { item: savedItem }; },
+    request: async () => { throw new Error("Transient GET detail failure"); },
+    load: async () => {},
+    paintDraft() {},
+    paintSave() {},
+    detailHint(text: string, isError?: boolean) { hints.push([text, isError]); },
+    closePop() {},
+    publishContext() {},
+    statusName: (v: string) => v,
+    timeLabel: (v: string) => v,
+    flush: async () => assert.fail("flush not installed"),
+  };
+  const detail = runInNewContext(script + "\ndetail", {
+    t: { text: word },
+    window: { addEventListener() {}, setTimeout() {} },
+    document: { createElement: () => node() },
+    clearTimeout,
   });
+  detail.installDetail(page);
+
+  await page.flush();
+  assert.equal(posts, 1);
+  assert.equal(page.state.dirtyKeys.size, 0, "confirmed save must not re-add sent keys to dirtyKeys when post-save readItem fails");
+  assert.equal(page.state.selected.revision, 2);
+  assert.equal(page.state.read.revision, 2);
+  assert.equal(page.state.read.title, "新标题");
+  assert.equal(headingEl.textContent, "新标题");
+  assert.deepEqual(hints.at(-1), ["", undefined], "detailHint clears error instead of reporting save failure");
+  // A subsequent flush must be a no-op (no duplicate resend).
+  await page.flush();
+  assert.equal(posts, 1);
+});
+
+test("RAC-134 Todo renders its own words even when the global dictionary overrides them", () => {
+  const todo = pagePack("todo", "en"), platform = pagePack("workbench", "en");
+  const key = "todo.summary.overdue";
+  const globalWords = { ...platform, messages: { ...platform.messages, [key]: "GLOBAL_OVERRIDE" } };
+  const script = buildSync({ entryPoints: ["plugins/native/todo/src/browser/list-rows.ts"],
+    bundle: true, platform: "browser", format: "iife", globalName: "rows", write: false }).outputFiles[0]!.text;
+  const rows = runInNewContext(script + "\nrows", { t: { text: pageTextForPacks("en", [todo, globalWords]) } });
+  const text = rows.summaryText({ state: { view: "today", items: [{ flags: ["overdue"] }, { flags: ["due_today"] }] } });
+  const own = pageTextForPacks("en", [todo]);
+  assert.deepEqual(text.split("\n"), [own(key, { count: 1 }), own("todo.summary.due-today", { count: 1 })]);
 });
 
 test("RAC-130 the actual English Skill catalog translates Todo names and usage guidance from its declaration owner", async t => {
@@ -101,7 +199,7 @@ test("RAC-130 the actual English Skill catalog translates Todo names and usage g
   const here = await f.project("Skills", [builtinPluginUuid("todo")]);
   const answer = await f.host.actionClient(here.reference).invoke({ ...person(SKILLS_PERMISSIONS, here.project_id), locale: "en" }, skillCatalogActions.list, {}) as { skills: SkillCatalogEntry[] };
   const rows = answer.skills.filter(skill => skill.pack.plugin_id === todoManifest.plugin_uuid);
-  assert.deepEqual(rows.map(skill => [skill.ref.skill_id, skill.name]), [["todo-organize", "Organize todos"], ["todo-advance", "Advance a todo"]]);
+  assert.deepEqual(rows.map(skill => [skill.ref.skill_id, skill.name]), [["todo-organize", "Organize todos"], ["todo-advance", "Advance a todo"], ["todo-find-work", "Find the work in materials"]]);
   assert.equal(rows[0]!.description, "Use when the user wants tasks extracted from mail, files, meeting notes, web pages, or current content, checks for missed tasks, or asks how an email affects plans. Present candidates for confirmation first.");
   assert.equal(rows[1]!.description, "Use when the user asks to move a specific todo forward. Clarify the next step and blockers, draft useful outputs, and propose status changes without applying them unasked.");
   for (const row of rows) {
@@ -157,8 +255,13 @@ test("待办整理师 and both organizing methods are registered with the Host w
   assert.deepEqual(todo[0]!.methods!.map(method => [method.skill_id, method.tools]), [
     ["todo-organize", ["find-capabilities", "read-capability", "change-capability", "ask-user"]],
     ["todo-advance", ["find-capabilities", "read-capability", "change-capability", "ask-user"]],
+    ["todo-find-work", []],
   ]);
-  assert.match(todo[0]!.methods![1]!.body, /状态不擅改/u);
+  for (const method of todo[0]!.methods!) {
+    const shipped = readFileSync(new URL(`../plugins/native/todo/methods/${method.skill_id}.md`, import.meta.url), "utf8");
+    assert.equal(method.body, shipped);
+  }
+  assert.match(todo[0]!.methods![1]!.body, /todo\.items\.status[^.\n]*only (?:after|with) [^.\n]*(?:agree|confirm|consent)/u);
   assert.match(todo[0]!.methods![0]!.body, /todo\.organize\.extract/u);
   assert.equal(manifestProblems(todoManifest), "");
 });
@@ -189,3 +292,22 @@ for (const invalidation of ["none", "cancel", "disable"] as const) {
     else { assert.notEqual(settled, "ok", invalidation); assert.deepEqual(batches, [], `${invalidation}: no result is saved`); }
   });
 }
+
+test("publishing a todo leaves its local links, reminder and history behind", async t => {
+  const { personal, project, publish } = await publishingProject(t, todoManifest);
+  const { item } = await personal.invoke(actions.create, { title: "Check proofs", notes: "Keep spacing  here", important: true,
+    due_date: "2030-03-06", remind_at: "2030-03-05T09:00:00Z" });
+  const { item: peer } = await personal.invoke(actions.create, { title: "Private notes" });
+  await personal.invoke(actions.link, { id: item.id, add: { kind: "todo", subject: { kind: "todo_item", id: peer.id },
+    title: peer.title, relation: "blocked_by", open: null, outcome: null } });
+  const { file, save } = await publish("todo_item", item.id);
+  assert.ok(file.data.includes(item.notes));
+  assert.ok(!file.data.includes(peer.title));
+  const copy = (await project.invoke(actions.get, { id: await save() })).item;
+  assert.equal(copy.notes, item.notes);
+  assert.equal(copy.due_date, item.due_date);
+  assert.equal(copy.important, true);
+  assert.deepEqual(copy.links, []);
+  assert.equal(copy.remind_at, null);
+  assert.equal((await personal.invoke(actions.get, { id: item.id })).item.links[0]?.subject.id, peer.id);
+});

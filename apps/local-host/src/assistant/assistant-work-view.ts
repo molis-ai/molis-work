@@ -1,3 +1,4 @@
+import { readWorkbenchText } from "../ui-error-words.js";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryChange } from "@molis-ai/molis-work-contracts/services/memory";
 import type { AssistantServicePorts } from "./assistant-service-shared.js";
@@ -31,8 +32,10 @@ type OptionalOf<T> = { [K in keyof T]-?: {} extends Pick<T, K> ? K : never }[key
  * Both halves name every field the contract has, so a field the contract gains and this leaves out does not compile.
  */
 export function workView(work: StoredWork, state: AssistantWorkState, delegated_by: AssistantWork["delegated_by"]): AssistantWork {
+  const origin = work.report && work.origin
+    ? { ...work.origin, title: readWorkbenchText("workbench.assistant-notice.report-origin") } : work.origin;
   const view: AssistantWork = {
-    work_id: work.work_id, executor: work.executor, revision: work.revision, title: work.title, scope: work.scope, origin: work.origin, state,
+    work_id: work.work_id, executor: work.executor, revision: work.revision, title: work.title, scope: work.scope, origin, state,
     session_id: work.session_id, draft: work.draft, draft_revision: work.draft_revision, created_at: work.created_at, updated_at: work.updated_at, archived: work.archived,
   };
   const optional: { [K in OptionalOf<AssistantWork>]-?: AssistantWork[K] | undefined } = {
@@ -94,9 +97,9 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
     const sdk_subtasks = work.session_id ? await link.sdkSubtasks.list(work.work_id).then(children => ({ children }), error => ({ error: assistantFailure(error).message })) : undefined;
     const scheduled = link.followUps.list(work.work_id);
     const claim = scheduled.length ? await link.followUps.claim() : null;
-    const unsettled = store.unsettled(actorId, work.work_id, true);
+    const unsettled = store.unsettled(actorId, work.work_id, true).map(({ action: _action, ...view }) => view);
     const jobs = await link.jobs.views(work);
-    const undoable = store.undos(actorId, work.work_id).slice(-10).map(({ work_id: _work, reference, input: _input, told: _told, ...view }) => ({ ...view, capability_id: reference.capability_id }));
+    const undoable = store.undos(actorId, work.work_id).slice(-10).map(({ work_id: _work, action: _action, reference, input: _input, told: _told, ...view }) => ({ ...view, capability_id: reference.capability_id }));
     const memory_candidates = await link.memory.memoryCandidates(work.work_id).catch(() => null);
     const { changes: memory_changes } = await link.memory.memoryTrail(work, rounds, store.rounds(work.work_id), assistant?.memory ?? new Map()).catch(() => ({ changes: [] as MemoryChange[] }));
     const usage = work.executor.kind === "plugin" ? null : await link.usage.forWork(work).catch(() => null);

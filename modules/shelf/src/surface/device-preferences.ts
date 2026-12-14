@@ -1,4 +1,5 @@
-import { ActionError, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { platformActionUnavailable, ActionError, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 import type { SettingsDeclaration, SettingEntryDeclaration } from "@molis-ai/molis-work-contracts/platform/settings";
@@ -7,7 +8,7 @@ import { shelfErrors, type ShelfStore } from "../index.js";
 import type { ShelfPreferenceKey, ShelfDeviceSettings } from "../contract.js";
 
 const rawShelfPreferences = defineSettingsActions({ scope: "home",
-  read: { capability_id: "shelf.preferences.read", title: "查看置物架本机偏好", description: "读取此设备上的置物架设置及来源", permissions: ["shelf:read"] },
+  read: { capability_id: "shelf.preferences.read", title: "查看置物架本机偏好", description: "Read the Shelf preferences on this device and the source of each setting.", permissions: ["shelf:read"] },
   write: { capability_id: "shelf.preferences.write", effect: "local_write", title: "更改置物架本机偏好", description: "在本机应用或恢复一项设置", permissions: ["shelf:read", "shelf:write"] },
 });
 export const shelfPreferences = {
@@ -24,17 +25,17 @@ const hotkey = object({ key_code: { type: "integer", minimum: 0, maximum: 255 },
 const panel = object({ code: text, meta: bool, ctrl: bool, shift: bool, alt: bool });
 const shortcut = object({ id: text, name: text, kinds: array(text), prompt: text });
 function device(key: ShelfPreferenceKey, title: string, schema: JsonSchema, consequence?: SettingEntryDeclaration["consequence"]): SettingEntryDeclaration {
-  return { key, title: { key: "shelf.settings-ui." + title }, layers: ["personal"], device_only: true, schema, ...(consequence && { consequence }) };
+  return { key, title: { key: title }, layers: ["personal"], device_only: true, schema, ...(consequence && { consequence }) };
 }
 export const shelfSettings: SettingsDeclaration = {
   read: { capability_id: shelfPreferences.read.capability_id },
   write: { capability_id: shelfPreferences.write.capability_id },
   entries: [
-    device("shelf.drop_wheel", "drop-wheel", bool),
-    device("shelf.hotkeys", "global-hotkeys", object({ toggle: hotkey, capture: hotkey, files: hotkey })),
-    device("shelf.panel_keys", "panel-keys", object({ hide: panel, paste: panel, copy: panel, delete: panel })),
-    device("shelf.model", "ai-model-automatic-actions", object({provider_id: text, model_id: text}, []), ["cost", "external"]),
-    device("shelf.action_bar", "action-bar", object({shortcuts: array(shortcut), action_order: array(text), hidden_actions: array(text)})),
+    device("shelf.drop_wheel", "shelf.settings-ui.drop-wheel", bool),
+    device("shelf.hotkeys", "shelf.settings-ui.global-hotkeys", object({ toggle: hotkey, capture: hotkey, files: hotkey })),
+    device("shelf.panel_keys", "shelf.settings-ui.panel-keys", object({ hide: panel, paste: panel, copy: panel, delete: panel })),
+    device("shelf.model", "shelf.settings-ui.ai-model-automatic-actions", object({provider_id: text, model_id: text}, []), ["cost", "external"]),
+    device("shelf.action_bar", "shelf.settings-ui.action-bar", object({shortcuts: array(shortcut), action_order: array(text), hidden_actions: array(text)})),
   ],
 };
 
@@ -53,8 +54,8 @@ export function bindShelfPreferences(context: PluginStartContext, store: () => S
   });
   const reason = "只有本机用户能查看或更改置物架设备设置";
   function availability(caller: ActionCallContext) {
-    if (caller.audience !== "user" || caller.plugin_install_id || caller.host_plugin || caller.delegated_by || caller.delegated_action)
-      return { available: false, code: "actions.forbidden", kind: "forbidden", reason } as const;
+    if (caller.audience !== "user" || !isDirectHuman(caller) || caller.plugin_install_id || caller.host_plugin || caller.calling_plugin_uuid || caller.delegated_action)
+      return { ...platformActionUnavailable("actions.forbidden", reason), kind: "forbidden" as const };
     return { available: true } as const;
   }
   return Object.values(bound).map(binding => ({ ...binding, availability, handle(caller, input) {

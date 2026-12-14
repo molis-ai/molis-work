@@ -11,7 +11,7 @@ import { actionErrorKind, reviewTextChange } from "@molis-ai/molis-work-plugin-s
 
 import { ActionError, requireSynchronous, type ActionDefinition, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { reviewProjectFor, type ComputerRoundHolder } from "./computer/computer-policy.js";
-import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebJson, writeLocalJson } from "./web-http.js";
 import { localizeActionErrorResponse, localizeWebErrorMessage, readErrorWord } from "./ui-error-words.js";
 import { responseAbortSignal, webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
@@ -172,7 +172,7 @@ export function projectReviewForTask(row: AgentReviewRow): BackgroundTaskHeldRev
 
 const asPerson = (request: IncomingMessage, ports: AgentReviewHttpPorts, signal: AbortSignal) => ({ host: ports.host, request, entry: { ports, page: pluginPageRequest(request) }, signal });
 /** What went wrong, answered with the status its kind gives (gone 404, conflict 409, refused 403): it must not read as success. */
-const refuse = (response: ServerResponse, error: unknown) => { const refusal = localizeActionErrorResponse(error); sendLocalWebJson(response, refusal.status, refusal.body); };
+const refuse = (response: ServerResponse, error: unknown) => { const refusal = localizeActionErrorResponse(error); writeLocalJson(response, refusal.status, refusal.body); };
 
 async function exactReviewPermission(ports: AgentReviewHttpPorts, id: string, version: string, lifetime: "work" | "ongoing") {
   const queue = ports.agentHost.reviews;

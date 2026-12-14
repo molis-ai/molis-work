@@ -416,6 +416,35 @@ test("a quarantine entry that begins in the future is refused, by the run and by
   assert.match(afterTomorrow.text, /"since" 2026-10-10 is 2 days after today \(2026-10-08\)/);
 });
 
+test("smoke quarantine is checked on the run date, before file and shard filtering", () => {
+  const smoke = "tests/by-fixture.test.ts";
+  const files = {
+    ...basics(), [smoke]: `import "./fixtures/launch.js";\n${failingTest}`,
+    "tests/fixtures/launch.ts": `export const browser = "${TEST_CHROME}";\n`,
+  };
+  const list = ["tests/i18n.test.ts", ...SMOKES.slice(0, 2), smoke];
+  const root = scratch({ files, list, quarantine: [entry(smoke)] });
+  for (const args of [[], ["--only", "i18n"], ["--shard", "1/2"]]) {
+    const last = subset(root, ["--list", "--today", "2026-10-20", ...args]);
+    assert.equal(last.code, 2, last.text);
+    assert.match(last.text, /leaves 2 that count/);
+    const next = subset(root, ["--list", "--today", "2026-10-21", ...args]);
+    assert.equal(next.code, 0, next.text);
+    if (args.length === 0) assert.match(next.text, /^smoke +tests\/by-fixture\.test\.ts +\[quarantine ended 2026-10-20/m);
+  }
+  const mixed = scratch({ files, list: [...list, SMOKES[2]!], quarantine: [entry(smoke), entry(SMOKES[2]!, { expires: "2026-10-25" })] });
+  const next = subset(mixed, ["--list", "--today", "2026-10-21"]);
+  assert.equal(next.code, 0, next.text);
+  assert.match(next.text, /3 browser smokes and 1 other files count, 1 quarantined, 1 whose quarantine ended/);
+  const run = subset(root, ["--only", "by-fixture", "--today", "2026-10-21", "--retries", "0"]);
+  assert.equal(run.code, 1, run.text);
+  const returned = byFile(run.report, "by-fixture.test.ts");
+  assert.equal(returned.kind, "browser");
+  assert.equal(returned.counted, true);
+  assert.equal(returned.status, "fail");
+  assert.equal(returned.expiredQuarantine?.owner, "@alice");
+});
+
 test("--list shows what runs, what is held and what has ended, and runs nothing", () => {
   const files = { ...basics(), "tests/held.test.ts": passing, "tests/ended.test.ts": passing, "tests/ok.test.ts": passing };
   const root = scratch({

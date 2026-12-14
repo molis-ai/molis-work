@@ -4,7 +4,7 @@ import { backgroundTaskRow, backgroundTaskRows, readBackgroundTasks } from "@mol
 import { ActionError, bindActionClient, defineBackgroundTasksAction, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAINLINE_CONTROL_PERMISSION, MAINLINE_PROVIDER_ID, MAINLINE_READ_PERMISSION, mainlineActions, type BackgroundTaskDecideRequest, type BackgroundTaskRow, type BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
-import { backgroundPlugin, backgroundRig } from "./fixtures/home-background-plugin.js";
+import { BACKGROUND_PLUGIN_ID, backgroundPlugin, backgroundRig } from "./fixtures/home-background-plugin.js";
 import { deferred } from "./fixtures/home-runtime.js";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -16,7 +16,7 @@ import { typedActionClient } from "./fixtures/typed-actions.js";
  * provider again, and only the person may ask. The fixture plugin stands for an installed plugin the Host has never heard of.
  */
 
-const SOURCE = { surface: "example", title: "示例", icon: "list" };
+const SOURCE = { surface: BACKGROUND_PLUGIN_ID, title: "示例", icon: "list" };
 const stopCommand = (job: string) => ({ role: "stop", action: { capability_id: "homebg.stop" }, input: { job }, summary: `停止 ${job}` });
 const task = (id: string, extra: Record<string, unknown> = {}, commands: unknown[] = [stopCommand(id)]) => ({ subject: { kind: "homebg_task", id }, title: `任务 ${id}`, state: "running", details: [], waiting: false,
   updated_at: "2026-11-14T08:00:00.000Z", executor: { kind: "plugin", label: "示例" }, serves: [], scope: "project", commands, decisions: [], open: null, ...extra });
@@ -39,7 +39,7 @@ test("SUP-09 the task table keeps every decision, change and detail in the provi
   const decisions = details.map((detail, i) => ({ id: `proposal-${i}`, ask: detail.text, why: words, changes, answers: [] }));
   const command = { ...stopCommand("held"), summary: words };
   const executor = { kind: "plugin", label: words };
-  const open = { kind: "item", surface: "example", id: "held", title: words, label: words };
+  const open = { kind: "item", surface: BACKGROUND_PLUGIN_ID, id: "held", title: words, label: words };
   const report = { title: words, step: details[0], details, waiting: true, serves, decisions, executor, open };
   const origin = { ...SOURCE, title: words };
   const source = { capability_id: "homebg.tasks", provider_id: "plugin:homebg" };

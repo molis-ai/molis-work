@@ -1,3 +1,5 @@
+import { codingPrompts } from "./fixtures/shipped-prompts.js";
+import { declaredPrompts, agentPrompt, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -5,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { AgentHost, AgentReviewQueue, PrologueAgentAdapter, createPrologueNodeAdapter, type PrologueEvent, type PrologueRuntimePort } from "@molis-ai/molis-work-service-agent-host";
-import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentRunHandle, AgentRunView, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ObservationRecorder } from "@molis-ai/molis-work-contracts/services/observation";
@@ -58,7 +60,7 @@ async function round(t: test.TestContext, observeRun: (start: { owner: typeof ow
   const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "reader", task: "Summarise the release notes", skills: [skill],
     text_materials: [{ material_id: "m1", title: "Release notes", text: "v2: faster sync; fixed login", source_version_uuid: "e560a65c-956d-4321-b7e7-3b31fb123a47" }],
     role: { role_id: "reader", workspace: "business", execution: "read-only", host_tools: ["context-remaining"],
-      prompts: [{ prompt_id: "reader.base", version: 4, body: "Read carefully; answer in one line." }],
+      prompts: [resolvedPrompt("reader.base", "Read carefully; answer in one line.")],
       skills: [{ ref: skill, origin: "own", name: "Release notes", tools: [], named: true, body: "Group the notes by area." }] } }, { call_id: "call-start-1" });
   return { home, handle, received, view: await finished(adapter, handle) };
 }
@@ -97,7 +99,7 @@ test("OCL-01 OCL-03 OCL-05 OCL-06: an Agent round records its start, the prompt 
   assert.equal(text("task"), "Summarise the release notes");
   assert.deepEqual(started.conditions.model, { provider: "openai-compatible", model_id: "scripted" });
   assert.deepEqual(started.conditions.tools, ["context-remaining"], "the start says which tools the role ran with");
-  assert.deepEqual(started.conditions.prompts, [{ key: "reader.base", version: 4 }]);
+  assert.deepEqual(started.conditions.prompts, [{ key: "reader.base", version: resolvedPrompt("reader.base", "Read carefully; answer in one line.").hash }]);
   assert.deepEqual(started.conditions.skills, [{ id: `${plugin}/release-notes` }]);
   // OCL-06: the bodies in force when the round started, not their names alone.
   assert.equal(text("prompt:reader.base", find("agent.instructions")), "Read carefully; answer in one line.");
@@ -165,7 +167,7 @@ test("OCL-01 OCL-05 OCL-09: a subagent's start, end and every request it sent ar
     observeRun: start => layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: start.owner.actor_id, project_id: start.owner.project_id, install_id: start.owner.install_id }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   t.after(async () => { await adapter.close(); layer.close(); await rm(home, { recursive: true, force: true }); });
-  const host = new AgentHost({ reviews: queue }); host.register(adapter);
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
   const directory = { canonical_path: root, realpath_verified: true };
   const session = await adapter.createSession({ ...owner, directory, title: "Parent" });
   const handle = await host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Delegate one read." },
@@ -197,7 +199,13 @@ test("OCL-01 OCL-05 OCL-09: a subagent's start, end and every request it sent ar
     const ref = record.evidence.find(item => item.role === "request")?.ref;
     assert.equal(ref?.kind === "snapshot" ? snapshotText(db, keys, ref.digest) : undefined, childBodies[index], "what was kept is what the model received");
   }
-  assert.ok(parent.filter(record => record.fact === "agent.model_request").every(record => record.detail.parent_run_id === undefined), "the round's own requests name no parent");
+  const parentRequests = parent.filter(record => record.fact === "agent.model_request");
+  assert.ok(parentCalls >= 2, "the coordinator dispatched the child and resumed");
+  assert.equal(parentRequests.length, parentCalls, "one record per request the parent sent");
+  for (const record of parentRequests) {
+    assert.equal(record.work.run_id, handle.ref.run_id);
+    assert.equal(record.detail.parent_run_id, undefined, "the round's own requests name no parent");
+  }
 });
 
 test("OCL-01 OCL-05: a nested grandchild subagent's model request routes along its lineage to the nearest followed ancestor round", async t => {
@@ -235,7 +243,7 @@ test("OCL-01 OCL-05: a nested grandchild subagent's model request routes along i
     ...owner, session: { session_id: "session-parent", runtime_id: "prologue" },
     directory: { canonical_path: "/tmp/ws", realpath_verified: true },
     role_id: "reader", task: "Coordinate two levels",
-    role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [{ prompt_id: "p", version: 1, body: "Read." }] },
+    role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [agentPrompt("p", "Read.")] },
   } as AgentStartRequest, { call_id: "call-nested-1" });
   assert.ok(onModelRequest);
 

@@ -1,6 +1,6 @@
-import { format, renderTaskAttemptBudget, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, format, renderTaskAttemptBudget, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { AgentRunUsage, AgentSubagentBudgetView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentRunUsage, AgentSubagentBudgetView, AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { el, errorMessage } from "./dom.js";
 import type { PagePorts } from "./types.js";
 import { subtaskDescription } from "./subtask-words.js";
@@ -19,6 +19,7 @@ export interface Child {
   readonly workspace_path?: string;
   readonly state: string;
   readonly task: string;
+  readonly continuation_task?: AgentSubagentView["continuation_task"];
   readonly host_tools?: readonly string[];
   readonly activity?: readonly Activity[];
   readonly usage?: ChildUsage;
@@ -92,7 +93,7 @@ const column = (panel: Panel, child: Child) => {
   box.className = "coding-compare-column";
   box.append(el("h4", heading(panel, child)), el("p", panel.stateText(child.state)));
   const files = edits(child);
-  box.append(el("p", files.length ? text("coding.sub.files", { files: files.join(text("common.list.separator")) }) : text("coding.sub.no-files")));
+  box.append(el("p", files.length ? text("coding.sub.files", { files: listArg(files) }) : text("coding.sub.no-files")));
   const tokens = child.usage?.tokens;
   if (tokens) box.append(el("p", text("coding.sub.usage", { tokens: format.number((tokens.input || 0) + (tokens.output || 0)) })));
   if (child.result) box.append(resultBox(child));
@@ -145,7 +146,7 @@ const assignment = (_panel: Panel, child: Child, opened: ReadonlySet<string | un
   box.className = "coding-material";
   box.dataset.child = child.subagent_id + ":assignment";
   box.open = opened.has(box.dataset.child);
-  box.append(el("summary", text("coding.sub.assignment")), el("p", subtaskDescription(child.task)), el("p", text("coding.sub.workspace", { path: child.workspace_path || text("coding.sub.unknown") })), el("p", text("coding.sub.tools", { tools: (child.host_tools || []).join(text("common.list.separator")) })));
+  box.append(el("summary", text("coding.sub.assignment")), el("p", subtaskDescription(child.task)), el("p", text("coding.sub.workspace", { path: child.workspace_path || text("coding.sub.unknown") })), el("p", text("coding.sub.tools", { tools: listArg((child.host_tools || [])) })));
   return box;
 };
 
@@ -250,7 +251,7 @@ function outcome(panel: Panel, row: HTMLElement, child: Child) {
   if (child.result) row.append(resultBox(child));
   if (child.error) row.append(el("p", text("coding.sub.error", { error: child.error })));
   for (const activity of child.activity || []) row.append(el("p", activity.name + " · " + activity.state));
-  if (child.usage) row.append(el("p", text("coding.sub.own-usage", { usage: panel.ports.usageSummary(child.usage) })));
+  if (child.usage) row.append(el("p", text("coding.sub.own-usage", { usage: panel.ports.usageSummary(child.usage) }), "coding-sub-usage"));
   if (child.verdict) {
     const notes = child.verdict.notes || text("coding.sub.verdict.no-notes");
     row.append(el("p", child.verdict.status === "accepted" ? text("coding.sub.verdict.accepted", { notes }) : text("coding.sub.verdict.needs-work", { notes })));

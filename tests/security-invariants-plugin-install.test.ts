@@ -1,3 +1,4 @@
+import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
 import { localizeActionErrorResponse } from "../apps/local-host/dist/ui-error-words.js";
 import { caller, installedPackageHost } from "./fixtures/installed-package-host.js";
 import { packageMethod } from "./fixtures/code-package.js";
@@ -669,7 +670,10 @@ test("S-84 previewing another publisher's package that claims an installed plugi
     const installedWords = () => pluginTextOwner(new PluginPackageStore(h.home).load(PACKAGE_PLUGIN_ID, record.package_digest).packaged!.manifest);
     const before = installedWords();
     assert.equal(before.prefix, "notes");
-    await h.service.preview({ bundle: keyedPackage(packageAuthor(), "borrowed", PACKAGE_PLUGIN_ID) }, who).catch(() => undefined);
+    const preview = await h.service.preview({ bundle: keyedPackage(packageAuthor("Different author"), "borrowed", PACKAGE_PLUGIN_ID) }, who);
+    assert.equal(preview.replacing, true);
+    assert.equal(preview.publisher.publisher_id, "Different author");
+    assert.notEqual(preview.replacing_author, preview.publisher.publisher_id);
     assert.deepEqual(installedWords(), before, "a preview names no one's words");
     assert.equal(pluginTextOwnerOfPrefix("borrowed"), null, "the other package's prefix is indexed for no one");
     assert.equal(tryOwnedTextRef({ key: "borrowed.page.title" }, installedWords()), null, "the other package's prefix never became the installed plugin's");
@@ -747,7 +751,7 @@ const methodPackage = (publisher: ReturnType<typeof packageAuthor>, options: { v
   for (const [role_id, { body }] of roles) files[`prompts/${role_id}.md`] = body;
   if (options.broken) files[PLUGIN_PACKAGE_FILES.entry] = "throw new Error('signed-method startup failed');\n";
   return { ...manifest, methods: options.methods,
-    ...(roles.length ? { agent: { roles: roles.map(([role_id, { name }]) => ({ role_id, version: 1, name, prompts: [role_id] })), prompts: roles.map(([prompt_id]) => ({ prompt_id, version: 1 })) } } : {}) };
+    ...(roles.length ? { agent: { roles: roles.map(([role_id, { name }]) => ({ role_id, name, prompts: [role_id] })) }, prompts: declarationsOf(roles.map(([role_id, { name, body }]) => agentPrompt(role_id, body, { title: { literal: name } }))) } : {}) };
 }, { version: options.version });
 
 // A code package's signed bodies are its methods' (Skills) and its roles' prompts (X-3): the preview shows each, and the installed ones stay
@@ -783,7 +787,7 @@ test("RAC-2640/2643 S-84 S-105 preview exposes each packaged body and compares t
     assert.deepEqual(offered(), [["shared", PACKAGE_PLUGIN_ID], ["removed-method", PACKAGE_PLUGIN_ID]]);
     const roles = () => homeAgentDefinitions(h.home).offeredRoles().filter(role => role.owner_id === PACKAGE_PLUGIN_ID);
     const roleBodies = () => roles().map(role => [role.role_id, role.name, role.source.kind === "plugin" && role.source.plugin_id,
-      homeAgentDefinitions(h.home).roleMaterial(role.install_id, role.owner_id, role.role_id, undefined, "package").body]);
+      homeAgentDefinitions(h.home).roleMaterial(role.install_id, role.owner_id, role.role_id, "package").body]);
     assert.deepEqual(roleBodies(), [["reviewer", "审阅角色", PACKAGE_PLUGIN_ID, prefix + "旧尾部"], ["leaving", "将移除角色", PACKAGE_PLUGIN_ID, "将移除的角色正文"]], "the preview keeps the installed roles");
     await h.client.invoke(h.person, { capability_id: pluginInstallActions.confirm.capability_id }, { preview_id: preview.preview_id, consent: true });
     assert.notEqual((await h.plugins())[0]!.manifest_digest, installedDigest, "the confirmed replacement is what is installed");
@@ -806,7 +810,7 @@ test("RAC-2636 X-3 S-105 a package whose role prompt is empty installs and start
       roles: { reviewer: { name: "审阅角色", body: "" }, checker: { name: "核对角色", body: "逐项核对。" } } }));
     assert.deepEqual((await h.plugins()).map(row => row.state), ["running"], "it installs and runs");
     const roles = homeAgentDefinitions(h.home).offeredRoles().filter(role => role.owner_id === PACKAGE_PLUGIN_ID);
-    assert.deepEqual(roles.map(role => [role.role_id, homeAgentDefinitions(h.home).roleMaterial(role.install_id, role.owner_id, role.role_id, undefined, "package").body]),
+    assert.deepEqual(roles.map(role => [role.role_id, homeAgentDefinitions(h.home).roleMaterial(role.install_id, role.owner_id, role.role_id, "package").body]),
       [["reviewer", ""], ["checker", "逐项核对。"]], "both roles are registered, the empty one as written");
   } finally { await h.close(); }
 });

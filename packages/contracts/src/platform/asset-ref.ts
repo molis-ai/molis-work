@@ -25,6 +25,8 @@ export interface AssetSnapshot {
   readonly sha256?: string;
   /** Of a pinned version: which shape of its type the content is in, what media type, and how many bytes. */
   readonly schema_version?: number;
+  /** Related objects in snapshot order. A subject with no publisher has no lineage. */
+  readonly related_lineages?: readonly (string | null)[];
   readonly media_type?: string;
   readonly size?: number;
 }

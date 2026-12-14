@@ -1,3 +1,4 @@
+import { codingData } from "./model-data.js";
 import { withoutRemovedWriters } from "./removed-worktrees.js";
 import { sessionState } from "./projection.js";
 import { withRound } from "./rounds.js";
@@ -15,7 +16,7 @@ import { filled, nextConfiguration, text } from "./run-inputs.js";
 import { codingRunForDisplay, codingSessionUsage, savedDigestUsage, SESSION_PAGE, summariesFingerprint } from "./session-window.js";
 import { codingTaskBoardPlans, stepVerdictKey } from "./taskboard.js";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentRunView, type AgentStepAmendment, type AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentRunView, type AgentStepAmendment } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentInputActions } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { isValidFibonacciStoryPoints } from "./plan-content.js";
@@ -44,12 +45,12 @@ function stepAmendment(value: unknown): AgentStepAmendment {
   };
   switch (entry.kind) {
     case "skip": {
-      const reason = optionalWords("reason", "coding.field.skip-reason") ?? "用户跳过";
-      return { kind: "skip", node: id("node"), reason };
+      const reason = optionalWords("reason", "coding.field.skip-reason");
+      return { kind: "skip", node: id("node"), ...(reason ? { reason } : {}) };
     }
     case "remove-scope": {
-      const reason = optionalWords("reason", "coding.field.skip-reason") ?? "移出本轮范围";
-      return { kind: "remove-scope", node: id("node"), reason };
+      const reason = optionalWords("reason", "coding.field.skip-reason");
+      return { kind: "remove-scope", node: id("node"), ...(reason ? { reason } : {}) };
     }
     case "estimate": {
       const points = entry.story_points === null ? null : entry.story_points;
@@ -93,36 +94,6 @@ function stepAmendment(value: unknown): AgentStepAmendment {
       return { kind: "reconcile", node: id("node"), action: entry.action, note };
     }
     default: throw codingFailure("coding.server.plan-change");
-  }
-}
-
-/** What the model is told, in the person's voice; the graph itself holds the authoritative record. */
-function amendmentNote(amendment: AgentStepAmendment, board: AgentStepBoard): string {
-  const name = (id: string) => `「${board.nodes.find(node => node.id === id)?.title ?? id}」`;
-  const tail = "请先用 board-read 读取最新版本，按新的顺序继续；不要重做已完成的步骤。";
-  switch (amendment.kind) {
-    case "skip": return amendment.reason
-      ? `我调整了本轮计划：跳过${name(amendment.node)}，原因：${amendment.reason}。${tail}`
-      : `我调整了本轮计划：跳过${name(amendment.node)}。${tail}`;
-    case "remove-scope": return amendment.reason
-      ? `我调整了本轮计划：将${name(amendment.node)}移出本轮范围，原因：${amendment.reason}。${tail}`
-      : `我调整了本轮计划：将${name(amendment.node)}移出本轮范围。${tail}`;
-    case "estimate": return amendment.story_points === null
-      ? `我清除了${name(amendment.node)}的故事点数估算（改为待估算）。${tail}`
-      : `我把${name(amendment.node)}的故事点数设为 ${amendment.story_points} 点${amendment.reason ? `（${amendment.reason}）` : ""}。${tail}`;
-    case "progress": return `我更新了${name(amendment.node)}的部分完成依据（${Math.round(amendment.progress * 100)}%）：${amendment.basis}。${tail}`;
-    case "insert": return amendment.mine
-      ? `我调整了本轮计划：在${name(amendment.after)}之后插入新步骤「${amendment.title}」${amendment.story_points ? `（${amendment.story_points} 点）` : ""}，完成条件：${amendment.acceptance}，由我自己处理。你不要报告这一步；等它完成后再继续依赖它的步骤。${tail}`
-      : `我调整了本轮计划：在${name(amendment.after)}之后插入新步骤「${amendment.title}」${amendment.story_points ? `（${amendment.story_points} 点）` : ""}，完成条件：${amendment.acceptance}。新步骤在任务图里的编号以 board-read 为准（user- 开头），轮到它时照常报告 running 与结果。${tail}`;
-    case "unblock": return `关于受阻的${name(amendment.node)}，我的决定：${amendment.note}。请按这个决定继续。${tail}`;
-    case "move": return `我调整了本轮计划顺序：把${name(amendment.node)}${amendment.direction === "up" ? "提前" : "推后"}一步。${tail}`;
-    case "assign": return amendment.to === "me"
-      ? `我把${name(amendment.node)}改派给我自己处理。你（以及原来负责它的子任务）不要再报告这一步；等它完成后再继续依赖它的步骤。${tail}`
-      : `我把${name(amendment.node)}交回本会话，由你负责报告和完成。${tail}`;
-    case "resolve": return `我处理的${name(amendment.node)}${amendment.state === "succeeded" ? "已经完成" : "失败了"}：${amendment.note}。${amendment.state === "succeeded" ? "依赖它的步骤现在可以继续。" : "请看依赖它的步骤怎么办，需要我决定就说明。"}${tail}`;
-    case "reconcile": return amendment.action === "confirm-done"
-      ? `我核对了命令结果未知的${name(amendment.node)}，确认已完成：${amendment.note}。依赖它的步骤可以继续。${tail}`
-      : `我核对了命令结果未知的${name(amendment.node)}，决定重新运行：${amendment.note}。请重新执行这一步。${tail}`;
   }
 }
 
@@ -198,8 +169,9 @@ const ROUTES: RouteMaker[] = [
       const materials = savedMaterials(context, record.session_id);
       const skills = savedSkills(context, record.session_id);
       const question_drafts=savedInputs.question_drafts;
+      const budget = savedBudget(a, record.session_id);
       const wait = await a.waits.openWaitOf(record).catch(() => undefined), queuedView = wait ? a.waits.waitView(wait) : null, priority = priorityOf(a, record.session_id);
-      if (!record.runtime_session_id) return { saved_history:codingSavedHistoryPage(execution,projectId,record.session_id,undefined,Number(request.query?.window??20)), session: { ...record, queued: queuedView, priority, goal_title: record.goal_id ? execution.goalTitles.known(record.goal_id) ?? null : null }, runs: [], draft, question_drafts,input_revision, materials, skills, configuration, action_tools, mcp_tools, mcp_sources, character, character_title, character_skill_ids: savedCharacterSkills(context, record.session_id), plan,plan_revision };
+      if (!record.runtime_session_id) return { saved_history:codingSavedHistoryPage(execution,projectId,record.session_id,undefined,Number(request.query?.window??20)), session: { ...record, queued: queuedView, priority, goal_title: record.goal_id ? execution.goalTitles.known(record.goal_id) ?? null : null }, runs: [], draft, question_drafts,input_revision, budget, materials, skills, configuration, action_tools, mcp_tools, mcp_sources, character, character_title, character_skill_ids: savedCharacterSkills(context, record.session_id), plan,plan_revision };
       const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
       try {
         const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
@@ -211,24 +183,24 @@ const ROUTES: RouteMaker[] = [
         const runs = await a.writeChecks.attach(session.session_id, await runsWithCards(context, record, await Promise.all(snapshot.runs.slice(offset).map((run) => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, run]).then(view => withRound(a.context, view)))), beforeWrite), (runId, ids) => codingActions(a.context, beforeWrite).invoke(agent.readWriteChecks, [session, runId, ids]));
         // A round the page already holds unchanged travels as its fingerprint alone.
         const known = new Set(String(request.query?.known ?? "").split(",").filter(Boolean));
-        const shown = size === undefined ? runs : runs.map(run => { const display = codingRunForDisplay(run); return known.has(display.fingerprint) ? { ref: display.ref, fingerprint: display.fingerprint, unchanged: true } : display; });
+        const shown = size === undefined ? runs : runs.map(run => { const display = codingRunForDisplay(run, execution.locale); return known.has(display.fingerprint) ? { ref: display.ref, fingerprint: display.fingerprint, unchanged: true } : display; });
         const earlier = offset ? await summaries.read(session.session_id, snapshot.runs.slice(0, offset), ref => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view))) : [];
         const earlierFingerprint = summariesFingerprint(earlier);
         const last = runs.at(-1);
         const state = snapshot.recovery ? "reconcile-required" : queuedView?.waiting_for === "work" ? "queued" : last ? sessionState(last) : "idle";
         const updated = { ...record, state };
         const compactRequested = context.services?.storage?.get(`compact-next:${record.session_id}`) === "1";
-        return { saved_history:codingSavedHistoryPage(execution,projectId,record.session_id,undefined,Number(request.query?.window??20)), session: { ...updated, queued: queuedView, queued_inputs: snapshot.queued_inputs, priority, checkpoint_busy: snapshot.checkpoint_busy === true, goal_title: updated.goal_id ? execution.goalTitles.known(updated.goal_id) ?? null : null }, runs: shown, subagents: await subagentGroups(a, beforeWrite, record.session_id, session, runs, execution.locale), taskboard_plans: codingTaskBoardPlans(context, record.session_id, runs), draft, question_drafts,input_revision, materials, skills, configuration, action_tools, mcp_tools, mcp_sources, character, character_title, character_skill_ids: savedCharacterSkills(context, record.session_id), plan,plan_revision, checkpoint_busy: snapshot.checkpoint_busy === true,
+        return { saved_history:codingSavedHistoryPage(execution,projectId,record.session_id,undefined,Number(request.query?.window??20)), session: { ...updated, queued: queuedView, queued_inputs: snapshot.queued_inputs, priority, checkpoint_busy: snapshot.checkpoint_busy === true, goal_title: updated.goal_id ? execution.goalTitles.known(updated.goal_id) ?? null : null }, runs: shown, subagents: await subagentGroups(a, beforeWrite, record.session_id, session, runs, execution.locale), taskboard_plans: codingTaskBoardPlans(context, record.session_id, runs), draft, question_drafts,input_revision, budget, materials, skills, configuration, action_tools, mcp_tools, mcp_sources, character, character_title, character_skill_ids: savedCharacterSkills(context, record.session_id), plan,plan_revision, checkpoint_busy: snapshot.checkpoint_busy === true,
           run_count: snapshot.runs.length, runs_offset: offset,
           ...(size === undefined ? {} : { earlier_fingerprint: earlierFingerprint, ...(request.query?.earlier === earlierFingerprint ? {} : { earlier }) }),
           usage_total: codingSessionUsage([...earlier.map(summary => summary.usage), ...runs.map(run => run.usage)], savedDigestUsage(a.context, record.session_id)),
-          next_history: nextHistoryMode(last, compactRequested), compact_requested: compactRequested, budget: savedBudget(a, record.session_id),
+          next_history: nextHistoryMode(last, compactRequested), compact_requested: compactRequested,
           ...(snapshot.recovery ? { recovery_required: true, error: snapshot.recovery.reason } : {}) };
       } catch (error) {
         // Never replace a lost runtime reference with a new session: that would
         // silently lose history and could repeat effects after a restart.
         const session = { ...record, state: "reconcile-required" as const };
-        return { session, runs: [], draft, question_drafts,input_revision, materials, skills, configuration, action_tools, mcp_tools,mcp_sources, character, character_title, character_skill_ids: savedCharacterSkills(context, record.session_id), plan,plan_revision, recovery_required: true,
+        return { session, runs: [], draft, question_drafts,input_revision, budget, materials, skills, configuration, action_tools, mcp_tools,mcp_sources, character, character_title, character_skill_ids: savedCharacterSkills(context, record.session_id), plan,plan_revision, recovery_required: true,
           error: (error as { code?: string }).code === "agent.session_unknown"
             ? codingText("coding.server.record-not-restored")
             : codingText("coding.server.record-unreadable") };
@@ -245,7 +217,7 @@ const ROUTES: RouteMaker[] = [
       const since = typeof request.query?.since === "string" && request.query.since ? request.query.since : null;
       const wait = Math.min(Math.max(Math.trunc(Number(request.query?.timeout ?? 20_000)) || 0, 0), 25_000);
       const result = await codingActions(a.context, beforeWrite).invoke(agent.waitRun, [session, { session_id: session.session_id, run_id: text(request.params.runId, "coding.field.run", 200) }, since, wait]);
-      return { version: result.version, runs: (await a.writeChecks.attach(session.session_id, await runsWithCards(a.context, record, [withRound(a.context, result.view)], beforeWrite), (runId, ids) => codingActions(a.context, beforeWrite).invoke(agent.readWriteChecks, [session, runId, ids]))).map(codingRunForDisplay) };
+      return { version: result.version, runs: (await a.writeChecks.attach(session.session_id, await runsWithCards(a.context, record, [withRound(a.context, result.view)], beforeWrite), (runId, ids) => codingActions(a.context, beforeWrite).invoke(agent.readWriteChecks, [session, runId, ids]))).map(run => codingRunForDisplay(run, execution.locale)) };
     });
   },
   // Scrolling back reads earlier rounds a page at a time, with what the timeline shows beside them.
@@ -272,7 +244,7 @@ const ROUTES: RouteMaker[] = [
       if (!Number.isSafeInteger(before) || before < 0 || before > snapshot.runs.length || !Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw codingFailure("coding.server.read-range");
       const offset = Math.max(0, before - limit);
       const runs = await a.writeChecks.attach(session.session_id, await runsWithCards(context, record, await Promise.all(snapshot.runs.slice(offset, before).map(ref => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view)))), beforeWrite), (runId, ids) => codingActions(a.context, beforeWrite).invoke(agent.readWriteChecks, [session, runId, ids]));
-      return { runs: runs.map(codingRunForDisplay), runs_offset: offset, run_count: snapshot.runs.length, subagents: await subagentGroups(a, beforeWrite, record.session_id, session, runs, execution.locale), taskboard_plans: codingTaskBoardPlans(context, record.session_id, runs) };
+      return { runs: runs.map(run => codingRunForDisplay(run, execution.locale)), runs_offset: offset, run_count: snapshot.runs.length, subagents: await subagentGroups(a, beforeWrite, record.session_id, session, runs, execution.locale), taskboard_plans: codingTaskBoardPlans(context, record.session_id, runs) };
     });
   },
   // The whole session's TaskBoard: rounds that ran a confirmed plan or dispatched subagents are read in full, the rest
@@ -318,8 +290,17 @@ const ROUTES: RouteMaker[] = [
         ...(version !== undefined ? { expected_version: version } : {}),
       }, codingActionControl(beforeWrite));
       // The live round learns of the change through the same supplemental channel a person already uses.
-      const note = amendmentNote(amendment, before ?? board);
-      try { await context.services!.actions!.invoke(agentInputActions.send, { ...session, run_id: ref.run_id, source: "host", text: note }, codingActionControl(beforeWrite)); return { board, steered: true }; }
+      const affected = amendment.kind === "insert" ? amendment.after : amendment.node;
+      // The board needs display defaults for empty fields. They are not the person's words.
+      const supplied = body.amendment as Record<string, unknown>;
+      const facts = Object.fromEntries(Object.entries(amendment).filter(([key]) => {
+        if (key !== "note" && key !== "basis" && key !== "reason") return true;
+        const value = supplied[key];
+        return typeof value === "string" && value.trim() !== "";
+      }));
+      const note = codingData("plan_amendment", { amendment: facts, affected_title: (before ?? board).nodes.find(node => node.id === affected)?.title,
+        taskboard_id: board.taskboard_id, version: board.version, refresh: "board-read" });
+      try { await context.services!.actions!.invoke(agentInputActions.send, { ...session, run_id: ref.run_id, source: "host", ...note }, codingActionControl(beforeWrite)); return { board, steered: true }; }
       catch (error) { return { board, steered: false, steer_error: error instanceof Error ? error.message : String(error) }; }
     });
   },

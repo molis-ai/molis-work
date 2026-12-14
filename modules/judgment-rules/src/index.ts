@@ -4,7 +4,7 @@ export { FUNCTIONS_STORE_BASELINE, FUNCTIONS_HOME_TABLES } from "./store-schema.
 export { judgmentConfigReplica } from './replication.js';
 export { assertReadyToEvaluate, isReadyToEvaluate } from "./record-rules.js";
 export type { RecordJudgmentInput } from "./judgments.js";
-export type { DeclaredRuleSubject, DeclaredSceneRule, ForgottenDeclaredRules } from "./declared-rules.js";
+export { HOME_DOCK_INSTRUCTIONS, type DeclaredRuleSubject, type DeclaredSceneRule, type ForgottenDeclaredRules } from "./declared-rules.js";
 export { admitDeclaredRulesIn, completeDeclaredRuleTargetsIn, forgetDeclaredRulesIn } from "./declared-rules-home.js";
 export { forgetInstallJudgmentsIn } from "./install-judgments.js";
 export { createFunctionsService, FunctionsService } from "./service.js";

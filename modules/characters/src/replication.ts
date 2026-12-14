@@ -1,3 +1,5 @@
+import { characterFromRow, characterToRow, originalText } from "./repository.js";
+import type { OwnPromptTextStore } from "@molis-ai/molis-work-contracts/services/prompts";
 import { syncError } from './sync-errors.js';
 import type { DatabaseSync } from "node:sqlite";
 import type { CharacterRecord } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -24,7 +26,7 @@ interface CharacterExtras {
 
 const ENVELOPE_REQUIRED = ["format", "spaceId", "record"] as const;
 const RECORD_REQUIRED = ["character_id", "owner_actor_id", "state", "title", "instructions", "host_tools", "created_at", "updated_at"] as const;
-const RECORD_OPTIONAL = ["action_tools", "import_snapshot"] as const;
+const RECORD_OPTIONAL = ["action_tools", "skills", "import_snapshot"] as const;
 
 function invalid(): never { throw syncError("invalid", "sync.character_draft_invalid"); }
 function object(value: unknown): Record<string, unknown> {
@@ -67,6 +69,7 @@ function parseRecord(value: unknown, id: string, actorId: string): { record: Cha
       created_at: x.created_at as string,
       updated_at: x.updated_at as string,
       ...(parsed.action_tools === undefined ? {} : { action_tools: parsed.action_tools }),
+      ...(parsed.skills === undefined ? {} : { skills: parsed.skills }),
       ...(parsed.import_snapshot === undefined ? {} : { import_snapshot: parsed.import_snapshot }),
     },
     extraRecord,
@@ -102,7 +105,7 @@ export function initializeCharactersReplication(db: DatabaseSync): void {
   });
 }
 
-export function createCharactersReplica(db: DatabaseSync, actorId: string, context: {
+export function createCharactersReplica(db: DatabaseSync, actorId: string, texts: OwnPromptTextStore, context: {
   spaceId: string; authorize(): void; conflictState?: import('@molis-ai/molis-work-contracts/platform/sync-transport').SyncConflictState;
 }): SyncReplicaAdapter {
   const binding = readDatabaseSpace(db);
@@ -139,7 +142,7 @@ export function createCharactersReplica(db: DatabaseSync, actorId: string, conte
       } | undefined;
       if (!row) return null;
       if (row.owner_actor_id !== actorId) throw syncError("scope", "sync.character_owner_mismatch");
-      const { record } = parseRecord(JSON.parse(row.record), id, actorId);
+      const { record } = parseRecord(characterFromRow(texts, id, row.record), id, actorId);
       const extras = readReplicaExtras(ledger, key) as CharacterExtras | undefined;
       return mergeCharacterExtras({ format: 1, spaceId: context.spaceId, record }, extras);
     },
@@ -156,13 +159,14 @@ export function createCharactersReplica(db: DatabaseSync, actorId: string, conte
       if (current && current.owner_actor_id !== actorId) throw syncError("scope", "sync.character_owner_mismatch");
       if (value === null) {
         db.prepare("DELETE FROM character_records WHERE character_id=? AND owner_actor_id=?").run(id, actorId);
+        texts.remove(originalText(id));
         writeReplicaExtras(ledger, key, undefined);
         return;
       }
       const { record, extras } = parseWire(value, id);
       db.prepare(`INSERT INTO character_records(character_id,owner_actor_id,updated_at,record) VALUES (?,?,?,?)
         ON CONFLICT(character_id) DO UPDATE SET updated_at=excluded.updated_at,record=excluded.record`)
-        .run(id, actorId, record.updated_at, JSON.stringify(record));
+        .run(id, actorId, record.updated_at, characterToRow(texts, record));
       writeReplicaExtras(ledger, key, extras as Record<string, unknown> | undefined);
       context.authorize();
     },

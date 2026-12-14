@@ -28,7 +28,7 @@ function insertRssFeedItem(store: LocalProjectDatabase, itemId: string): void {
       tags_json, author, disposition, read_at, revision,
       source_created_at, source_updated_at, imported_at, updated_at
     ) VALUES (?, 'source-rss', 'update', '第一条 Feed', '一个真实摘要', '一段正文',
-      'rss', '少数派', 'rss', 'external-1', 'https://example.com/item', 'inbox', 'medium',
+      'rss', '少数派', 'subscription', 'external-1', 'https://example.com/item', 'inbox', 'medium',
       '[]', '作者', 'inbox', NULL, 1, ?, ?, ?, ?)
   `).run(itemId, now, now, now, now);
 }
@@ -43,7 +43,6 @@ test("a new project has separated Feed and Inbox tables with persisted read stat
       const mainTables = new Set((store.db.prepare(
         "SELECT name FROM sqlite_master WHERE type = 'table'",
       ).all() as Array<{ name: string }>).map((row) => row.name));
-      assert.ok(mainTables.has("opaque_blobs"));
       assert.equal(mainTables.has("feed_sources"), false);
       assert.equal(mainTables.has("feed_items"), false);
       assert.equal(mainTables.has("attention_entries"), false);

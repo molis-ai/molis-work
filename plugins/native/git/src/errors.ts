@@ -22,11 +22,12 @@ export const gitErrors = defineErrorCodes("git", {
  * A refusal in Git's own words: the code says what kind it is, the message is Git's sentence in the current language (the Host passes a
  * sentence in the reader's language on as it is), and `details.text` keeps the sentence's key, the same in every language.
  */
-export function gitRefusal(key: string, args?: TextArgs, raise: typeof gitErrors.invalid = gitErrors.invalid) {
-  return raise(gitSays(key, args), { text: key, ...(args ? { args } : {}) });
+export function gitRefusal(key: string, args?: TextArgs, raise: typeof gitErrors.invalid = gitErrors.invalid, fallback?: string) {
+  const said = gitSays(key, args);
+  return raise(said === key && fallback ? fallback : said, { text: key, ...(args ? { args } : {}) });
 }
 /** The repository moved since it was read or reviewed (`git.changed`), in Git's words. */
-export const gitChanged = (key: string, args?: TextArgs) => gitRefusal(key, args, gitErrors.changed);
+export const gitChanged = (key: string, args?: TextArgs, fallback?: string) => gitRefusal(key, args, gitErrors.changed, fallback);
 /** A platform refusal (`actions.connection_required`, `actions.input_invalid`) raised by Git, in Git's words, with the sentence's key in `details.text`. */
 export const gitPlatformRefusal = (code: "actions.connection_required" | "actions.input_invalid", key: string) => new ActionError(code, gitSays(key), { details: { text: key } });
 

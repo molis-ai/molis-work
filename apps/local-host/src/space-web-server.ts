@@ -121,18 +121,21 @@ function dispatchNativeAccountCallback(request:IncomingMessage,response:ServerRe
   return true;
 }
 
+const spaceChangedError = (message = 'SPACE_CHANGED') =>
+  new ActionError('space.changed', message, { kind: 'conflict', text_key: 'common.error.account-changed' });
+
 /** A delayed surface open must not borrow a newer account's lease for an older selected directory. */
 function accountSurfaceLease(home: string, {space,directory,session,lease}: SelectedSpace) {
   if (space.kind === 'local' && !session && !lease && directory===home) return undefined;
   if (!lease || !session || session.space !== 'account' || session.auth.accountLease().signal!==lease.signal)
-    throw new Error('SPACE_CHANGED');
+    throw spaceChangedError();
   lease.assertCurrent();
   if(space.kind==='local') {
     if(directory!==home)throw new Error('SPACE_CHANGED');
     return lease;
   }
   if (accountSpace(lease, space.teamId ?? undefined).spaceId !== space.spaceId || accountReplicaHome(home,lease,space)!==directory)
-    throw new Error('SPACE_CHANGED');
+    throw spaceChangedError();
   return lease;
 }
 
@@ -214,7 +217,7 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
       try{
         if(!prepared&&space.kind!=='local')await recoverMarked(lease);
         lease.assertCurrent();
-        if(selectedAccountSpace(lease).spaceId!==space.spaceId)throw new Error('SPACE_CHANGED');
+        if(selectedAccountSpace(lease).spaceId!==space.spaceId)throw spaceChangedError();
         entry=prepared??openSurface({space,directory:space.kind==='local'?home:accountReplicaHome(home,lease,space),session,lease});
       }
       catch(error){if(error instanceof Error&&'close' in error&&typeof error.close==='function')initializationFailure=error as import('./home-storage-lifetime.js').HomeInitializationFailure;throw error;}
@@ -416,7 +419,7 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
       return openSurface(selected);
     }
     await settleAccount();
-    if(activeSpaceId!==selected.space.spaceId||activeLease?.signal!==selected.lease?.signal)throw new Error('SPACE_CHANGED');
+    if(activeSpaceId!==selected.space.spaceId||activeLease?.signal!==selected.lease?.signal)throw spaceChangedError();
     accountSurfaceLease(home,selected);
     return openSurface(selected);
   };
@@ -443,23 +446,29 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     const assertAccountCurrent = () => {
       if(stopping)throw new ActionError("actions.unavailable","the service is stopping",{text_key:"common.error.service-stopping"});
       initialLease?.assertCurrent();
-      retired.signal.throwIfAborted();
-      if(initialLease&&selectedAccountSpace(initialLease).spaceId!==space.spaceId)throw new Error('SPACE_CHANGED');
+      if(retired.signal.aborted)throw spaceChangedError();
+      if(initialLease&&selectedAccountSpace(initialLease).spaceId!==space.spaceId)throw spaceChangedError();
     };
     const surfaceLease=initialLease?{...initialLease,assertCurrent:assertAccountCurrent,signal:AbortSignal.any([initialLease.signal,retired.signal])}:undefined;
     const auth=selected.session?.auth, teamId=space.kind==='team'?space.teamId:null;
+    const onTeamRevoked=teamId&&initialLease ? () => {
+      try { assertAccountCurrent(); } catch { return; }
+      void handleRevocation(initialLease,space).catch(()=>{ /* The durable fence is retried on account recovery. */ });
+    } : undefined;
     const teamRealtime=teamId&&initialLease&&surfaceLease&&auth?new PluginRealtimeRooms(()=>{
       const endpoint=cloudServiceEndpoint()?.endpoint;
       assertAccountCurrent();
-      if(!endpoint||auth.expired()||!isAccountReady(space.spaceId))throw new Error('SPACE_CHANGED');
+      if(!endpoint||auth.expired()||!isAccountReady(space.spaceId))throw spaceChangedError();
       return {endpoint,teamId,lease:{...surfaceLease,signal:AbortSignal.any([surfaceLease.signal,auth.cloudSignal()])}};
     },readOnly,undefined,()=>{
       try { assertAccountCurrent(); } catch { return; }
-      void refreshTeam(initialLease,true).catch(()=>undefined);
+      // A room can report a revocation while an older status read is in flight.
+      // Recheck in order. Even immediate re-admission cannot revive this surface.
+      void refreshTeam(initialLease,true).then(onTeamRevoked,onTeamRevoked);
     }):undefined;
     const coreOptions=space.kind==='local'?{...options,homeDirectory:directory}:{homeDirectory:directory};
     const token=tokenFor(selected);
-    const core=runWithMolisWorkHome(directory,()=>createCore({...coreOptions,controlToken:token,webSessions:options.webSessions,accountRegistration:!!initialLease,localWorkbench:space.kind==='local',teamReadOnly:readOnly,teamRealtime,...(auth?{account:{environment:auth.config,session:auth.sessions}}:{}),mcpCredentialHomeDirectory:home,runtimeIntegrationService:options.runtimeIntegrationService,webServiceManager:options.webServiceManager,installationDiagnostics:options.installationDiagnostics,...(surfaceLease&&space.kind!=='local'?{cloudImLease:surfaceLease}:{}),...(surfaceLease?{isNativeAccountRequest:request=>!!account.context(request,true),assertAccountCurrent}:{})}));
+    const core=runWithMolisWorkHome(directory,()=>createCore({...coreOptions,controlToken:token,webSessions:options.webSessions,accountRegistration:!!initialLease,localWorkbench:space.kind==='local',teamReadOnly:readOnly,teamRealtime,onTeamRevoked,...(auth?{account:{environment:auth.config,session:auth.sessions}}:{}),mcpCredentialHomeDirectory:home,runtimeIntegrationService:options.runtimeIntegrationService,webServiceManager:options.webServiceManager,installationDiagnostics:options.installationDiagnostics,...(surfaceLease&&space.kind!=='local'?{cloudImLease:surfaceLease}:{}),...(surfaceLease?{isNativeAccountRequest:request=>!!account.context(request,true),assertAccountCurrent}:{})}));
     core.address=address;
     result={home:directory,space,token,server:core,readOnly,owner:initialLease?.signal,teamRealtime,users:new Map(),connections:new Map(),responses:new Map()};
     if(space.kind==='local')result.releaseAuthority=()=>retired.abort();
@@ -468,17 +477,17 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
       let bootstrapping=true;current.finishBootstrap=()=>{bootstrapping=false;};
       const release = bindPersonalSpaceAuthority(directory,space.spaceId,()=>{
         assertAccountCurrent();
-        if(stopping||surfaces.get(space.spaceId)!==current)throw new Error('REPLICA_ACCOUNT_MISMATCH');
+        if(stopping||surfaces.get(space.spaceId)!==current)throw spaceChangedError('REPLICA_ACCOUNT_MISMATCH');
         if([...current.users.values()].some(valid=>valid()))return;
         if(bootstrapping&&selected.session!.space==='account'){initialLease!.assertCurrent();return;}
-        throw new Error('REPLICA_ACCOUNT_MISMATCH');
+        throw spaceChangedError('REPLICA_ACCOUNT_MISMATCH');
       });
       const releaseAi=teamId&&surfaceLease?bindTeamAi(directory,home,{
         lease:surfaceLease,teamId,assertCurrent:()=>{
           assertAccountCurrent();
           const page=webSurfaceSession();
           if(!page)throw new ActionError('actions.forbidden','Team AI requires a current page',{text_key:'common.error.forbidden'});
-          page.throwIfAborted();
+          if(page.aborted)throw spaceChangedError();
         },
       }):undefined;
       const releaseCatalog=teamId&&surfaceLease?bindTeamCatalogAuthority(directory,{
@@ -520,7 +529,7 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     const selected=selection(request);
     if(entry.space.kind==='local'&&!selected.session)return ()=>!stopping && surfaces.get(entry.space.spaceId)===entry &&
       !account.current() && selection(request).space.spaceId===entry.space.spaceId;
-    if(selected.space.spaceId!==entry.space.spaceId)throw new Error('SPACE_CHANGED');
+    if(selected.space.spaceId!==entry.space.spaceId)throw spaceChangedError();
     const session=selected.session!;
     const lease=session.auth.accountLease();
     const valid=()=>{
@@ -593,7 +602,7 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
         selected.space.kind==='team' ? refreshTeam(lease) : Promise.resolve(),
       ]);
       lease.assertCurrent();
-      if (!selected.current()) throw new Error('SPACE_CHANGED');
+      if (selectedAccountSpace(lease).spaceId!==selected.space.spaceId) throw spaceChangedError();
       return {current:selected.space,teams:teams.status==='fulfilled'?teams.value:[],status:teamChoice?.owner===lease.signal?teamChoice.status:null,
         unavailable:teams.status==='rejected'||status.status==='rejected',
         seatUnconfirmed:status.status==='rejected'&&status.reason instanceof TeamSeatUnconfirmed};
@@ -619,7 +628,7 @@ function bindSpaceSockets(server:http.Server,sessions:WebSessions,{surface,selec
       // The socket's own guard (webSocketAuthority) holds the account session open with the page session, never this entry.
       renewOnWebSessionUse(request,connection=>account.renew(request,connection));
       const valid=attach(entry,request);
-      if(!valid()||entry.readOnly())throw new Error('SPACE_CHANGED');
+      if(!valid()||entry.readOnly())throw spaceChangedError();
       entry.connections.set(socket,valid);socket.once('close',()=>entry.connections.delete(socket));
       entry.server.emit('upgrade',request,socket,head);
     }catch{socket.destroy();}})();
@@ -852,12 +861,12 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
           const entry=await surface(selected),valid=attach(entry,request);
           const lease=selected.session.auth.accountLease();
           const authority={lease,teamId:selected.space.teamId,assertCurrent:()=>{
-            page.throwIfAborted();lease.assertCurrent();
+            if(page.aborted)throw spaceChangedError();lease.assertCurrent();
             if(isStopping()||!valid())throw new ActionError('actions.forbidden','The team space changed',{text_key:'common.error.account-changed'});
           }};
           authority.assertCurrent();
           if(url.pathname==='/api/team-ai')await handleTeamAiHttp(request,response,authority,home,entry.home,page);
-          else await handleTeamMemoryHttp(request,response,url,authority);
+          else await handleTeamMemoryHttp(request,response,url,{...authority,home:entry.home});
           return;
         }
         if(url.pathname==='/api/spaces'){

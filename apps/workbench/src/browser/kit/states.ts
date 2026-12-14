@@ -1,6 +1,6 @@
 import type { KitEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import type { KitPack } from "@molis-ai/molis-work-contracts/services/kit";
-import { badge, colon, joined, readText, mark, type Kit } from "./common.js";
+import { badge, colon, listArg, readText, mark, type Kit } from "./common.js";
 
 // What each entry and each pack says about itself, read from the catalog alone (contract-design §4.4): an entry's own state word at
 // the end of its row, and a pack's state from its plugin and what it holds. A pack has no switch of its own.
@@ -12,7 +12,7 @@ const REASON: Record<string, string> = {
   connection_missing: "workbench.kit.service-disconnected", native_only: "workbench.kit.native-only", not_applicable: "workbench.kit.unsupported-run",
 };
 export const reasonWord = (entry: KitEntry) => entry.availability.available ? ""
-  : readText(REASON[entry.availability.reason] || "workbench.settings-skills.unavailable-for-now");
+  : readText(REASON[entry.availability.reason] ? REASON[entry.availability.reason]! : "workbench.settings-skills.unavailable-for-now");
 
 /** The word at the end of an entry's row, as a status mark (a tool's is a tag: it has no state, only whether it writes). */
 export function entryMark(entry: KitEntry): string {
@@ -37,7 +37,7 @@ export function entryMark(entry: KitEntry): string {
 export type PackGroup = "on" | "na" | "off";
 export interface PackState { word: string; mark: string; group: PackGroup; body: string }
 
-/** A pack's state and the one sentence under it (README rule 5): only availability counts, never a newer default. */
+/** A pack's state and the details under it (README rule 5): only availability counts, never a newer default. */
 export function packState(kit: Kit, pack: KitPack): PackState {
   const state = pack.state;
   const make = (word: string, tone: "idle" | "hold" | "quiet", ring: "ready" | "unavailable" | "paused", group: PackGroup, body: string) =>
@@ -46,11 +46,11 @@ export function packState(kit: Kit, pack: KitPack): PackState {
   if (state.kind === "disabled") return make(readText("workbench.kit.disabled"), "quiet", "paused", "off", readText("workbench.kit.disabled-description"));
   if (state.kind === "unknown") {
     const titles = state.issues.map(index => kit.catalog.issues[index]?.title).filter((title): title is string => Boolean(title));
-    return make(readText("workbench.kit.incomplete"), "hold", "unavailable", "na", readText("workbench.kit.unread-reports", { what: joined(titles.map(title => readText("common.punctuation.quoted", { value: title }))) }));
+    return make(readText("workbench.kit.incomplete"), "hold", "unavailable", "na", readText("workbench.kit.unread-reports", { what: listArg(titles.map(title => readText("common.punctuation.quoted", { value: title }))) }));
   }
   if (state.kind === "attention") {
     const items = state.items.map(item => kit.byKey.get(item.entry)).filter((entry): entry is KitEntry => Boolean(entry));
-    return make(readText("workbench.assistant-side-context.n-handle", { n: state.items.length }), "hold", "unavailable", "na", items.map(entry => entry.name + colon() + reasonWord(entry)).join(readText("workbench.kit.reason-separator")));
+    return make(readText("workbench.assistant-side-context.n-handle", { n: state.items.length }), "hold", "unavailable", "na", items.map(entry => entry.name + colon() + reasonWord(entry)).join("\n"));
   }
   return make(readText("workbench.appearance-picker.use"), "idle", "ready", "on", readText("workbench.kit.all-available"));
 }

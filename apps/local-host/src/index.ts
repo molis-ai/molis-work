@@ -3,7 +3,7 @@ export { accountSessionForHost } from "./account-host.js";
 export {syncDocumentFiles} from './sync-document-files.js';
 export { onboardingTakers, type OnboardingTaker } from "./onboarding-takers.js";
 export { openRuntimeProjectCopyDirectory, type RuntimeProjectCopyDirectory, type RuntimeProjectCopyInput } from "./runtime-project-copy.js";
-export { installMolisWorkHome } from "./installer/home.js";
+export { installMolisWorkHome, prepareDesktopHome } from "./installer/home.js";
 export {openProjectCopyJournal} from './project-copy-journal.js';
 export {
   listCopyableLocalProjects,
@@ -137,13 +137,10 @@ export { projectReviewPerson } from "./project-review-entry.js";
 export { createNotificationDelivery, declaredNotificationReceivers } from "./plugin-notification-delivery.js";
 export { HOST_ARTIFACT_PRODUCERS, artifactLinkKindKey, artifactTypeDeclarationKey, artifactTypeDeclarations, copyOutTypes, declaredArtifactTypes, artifactContinuers, artifactReferrerActions, artifactLinkSubjectActions, continuerReadsFile, artifactProducerSources, artifactLinkKinds, type ArtifactProducerSource, type CopyOutTypes } from "./artifact-type-registry.js";
 export { bindProjectArtifacts, projectArtifactDeclaration } from "./declared-types.js";
-export { heldInstalls, pluginHeldElsewhere, type HeldInstall, type InstallRef, type InstallScope } from "./plugin-holders.js";
+export { heldInstalls, pluginHeldElsewhereExcluding, readHolders, type HeldInstall, type InstallHolders, type InstallRef, type InstallScope } from "./plugin-holders.js";
 export { liveHostJudgmentRuleAuthoringCatalog } from "./recommendation-catalog.js";
 export { seedSceneRules, withFunctionsService } from "./judgment-rules-host.js";
 
-export { createSourcePullRuntime, type SourcePullRuntime } from "./source-pull-runtime.js";
-export { buildSourcePullIntent, sourcePullFingerprint } from "./source-pull-intent.js";
-export { createIntelligenceCollectAdapter, type IntelligenceCollectRequest, type IntelligenceCollectResult, type IntelligenceCollectAdapter } from "./search-intelligence-client.js";
 
 
 export { withConnectorConnections } from "./connectors/store.js";
@@ -176,7 +173,8 @@ export { PluginPackageStore } from "./plugin-package-store.js";
 export { HomeConsentLedger } from "./home-plugin-store.js";
 export { installedStageSection } from "./workbench-renderer.js";
 export { createPluginConnectionsPort, mayUseInstallationSlot, pluginSlotScope, sourceAccountRequests, type SourceAccountCall } from "./connectors/access.js";
-export { createConnectorSourcePort, sourceAccountClientFor } from "./connectors/access.js";
+export { sourceAccountClientFor } from "./connectors/access.js";
+export { createConnectorSourcePort } from "./plugin-source-pull-service.js";
 export { activateConnectorConnection } from "./connectors/oauth.js";
 export { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS, localOwnerPermissionsOver } from "./local-owner-permissions.js";
 export { artifactActionProvider, artifactLinkSubjectsPort } from "./artifact-actions.js";
@@ -201,7 +199,7 @@ export {
   ConnectorConnectionStore, CONNECTOR_CONNECTIONS_SCHEMA, ConnectorProtocolStore, CONNECTOR_PROTOCOLS_SCHEMA, CONNECTOR_AUTH_TTL_MS,
   ConnectorObservationStore, CONNECTOR_OBSERVATIONS_SCHEMA, forgetPluginBindings, hasPluginBindings, normalizeConnectorTokenInput,
   parsePluginBindingScope, pluginBindingErrors, pluginBindingScope,
-  type ConnectorBindingKey, type ConnectorConnectionDeclarer, type ConnectorConnectionSecrets, type ConnectorTokenInput, type PluginBindingTarget,
+  type ConnectorBindingKey, type ConnectorConnectionSecrets, type ConnectorTokenInput, type PluginBindingTarget,
 } from "./connectors/index.js";
 export { oauthAccount, oauthAccountRequest, oauthAuthorizationContext, oauthAuthorizationUrl, oauthClientAuth, oauthContextValue, oauthDeviceRequest, oauthEndpoint, oauthEndpointFingerprint, oauthExpiry, oauthKept, oauthMethodOption, oauthPinnedTenant, oauthScope, oauthSecretRequired, oauthTenantOrigin, oauthTokenRequest, resolveOAuthSettings } from "./connectors/oauth.js";
 export { listConnectorConnectionViews } from "./connectors/access.js";
@@ -215,7 +213,6 @@ export { endLeftoverMcpProcessGroups } from "./connectors/mcp-transport.js";
 export { IntegrationRegistry, type OAuthServiceOwner } from "./integration-registry.js";
 export { homeIntegrationRegistry, declaredRequestService } from "./integration-registry.js";
 export { connectorDirectory, connectorLoginReady, homeConnectorDirectory } from "./connectors/directory.js";
-export type { IntegrationProviderFactory } from "./integration-providers.js";
 
 export { handleHomeDockJudgmentHttp, type HomeDockHttpOptions } from "./home-dock-http.js";
 export { handleFunctionsHttp } from "./judgment-rules-http.js";
@@ -231,7 +228,7 @@ export { bindSocketAuthority, bindWebSocketAuthority, type AuthoritySocket, type
 export { characterNativeExecution } from "./character-native-execution.js";
 
 export { buildMolisWorkWebView, cachedMolisWorkWebView, type MolisWorkWebViewCache, type WebViewOptions } from "./web-view.js";
-export { declaredStageData, declaredStageRequests } from "./project-stage-data.js";
+export { declaredStageRequests } from "./project-stage-data.js";
 export { developerMode } from "./developer-mode.js";
 export { hostCompleteText, hostTextGeneration, textModelAvailability, textModelMissing, type HostCompleteText, type HostTextGeneration, type HostTextOptions, type HostTextReceipt, type HostTextRequestOptions } from "./host-complete-text.js";
 // Context-driven interaction: the judgment service and the readers of what a page claims, for the tests that drive them (new tests import the entry).
@@ -247,6 +244,7 @@ export type { DraftTarget } from "./drafting/draft-data.js";
 
 export { sendLocalWebJson, sendUnhandledWebError, readLocalWebBody, authorizeLocalWebRequest, markMutationResponseFailed, finalizeLocalMutation, type LocalMutationState } from "./web-http.js";
 export { createLocalWebAssets } from "./web-assets.js";
+export { tightenServedCss } from "./served-page-text.js";
 
 export { handleLocalRuntimeSettingsHttp, serviceProcessId } from "./web-runtime-settings.js";
 export { assembleMcpCatalog, findAssembledMcpTool } from "./mcp-catalog.js";
@@ -333,7 +331,7 @@ export { issuePluginCaller } from "./plugin-callers.js";
 export { classifyContextModelFailure } from "./context-onboarding-delta.js";
 export { AGENT_DEFINITIONS_BASELINE } from "./agent-definitions/agent-definitions.js";
 export { homeAgentDefinitions } from "./agent-definitions/builtin-registrations.js";
-export { resolveModelPrompt } from "./agent-definitions/instructions.js";
+export { homePrompts, platformPrompt, preparePrompt, promptEditor } from "./agent-definitions/instructions.js";
 export { PLACEMENT_BASELINE } from "./placement-actions.js";
 export { placementCallPorts } from "./placement-call.js";
 export { ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME, AssistantStore } from "./assistant/assistant-store.js";
@@ -362,7 +360,7 @@ export { assistantRoundActions } from "./assistant/assistant-round-actions.js";
 // Test fixtures exercising the real attachment owner without an HTTP server.
 export { assistantAttachments, assistantAttachmentImage } from "./assistant/assistant-attachments.js";
 export { openAssetBlob, type AssetReaderPorts } from "./asset-reader.js";
-export { attachConversationFile, readConversationAttachment, holdsConversationAttachment, forgetProjectAttachments, forgetInstallationAttachments } from "./material-attachments.js";
+export { attachConversationFile, readConversationAttachment, holdsConversationAttachment, forgetInstallationAttachments } from "./material-attachments.js";
 export { purgeAssistantProject } from "./assistant/assistant-project-purge.js";
 export { logMemoryLearning, prologueMemoryBackend } from "./memory/memory-host.js";
 export { memoryRuntimePolicy, type MemoryForgettingPhase, type MemoryRuntimePolicyOwner } from "./memory/memory-runtime-policy.js";
@@ -418,7 +416,7 @@ export { projectOrNull } from "./catalog-lookup.js";
 export { createProjectArrivalHttp } from "./project-arrival-http.js";
 export { markProjectOpened, PROJECT_ARRIVAL_FILE, readProjectArrival, setProjectDescription } from "./project-arrival.js";
 export { lastUsedLocale, readUiLocale, rememberUiLocale, UI_LOCALE_RELATIVE_PATH } from "./ui-locale-memory.js";
-export { replyLanguage, replyLanguagePrompt } from "./reply-language.js";
+export { replyLanguage } from "./reply-language.js";
 export { hostTextProblems, installHostUiText } from "./ui-text-provider.js";
 export { handleAttentionHttp, serveShellEvents, type AttentionSources } from "./attention-http.js";
 export { attentionChanged, onAttentionChange, onAttentionChangeOf } from "./attention-changes.js";
@@ -501,7 +499,6 @@ export { observationShellDoor } from "./observation-shell-entry.js";
 export { contextOnboardingActions, contextOnboardingProvider } from "./context-onboarding-actions.js";
 export { assertReadOnlyToolArgv, createHostSessionsPorts, type HostSessionsOptions } from "./sessions-ports.js";
 
-export { integrationDriverDirectory } from "./builtin-drivers.js";
 export { createSourcePullPort, type SourcePullPortOptions } from "./plugin-source-pull-service.js";
 export { offerProjectAutomation } from "./automation-proactive.js";
 // A project's installed packages as pages and calls (47-1: the platform's).
@@ -539,3 +536,9 @@ export {
 } from "./automation-recommender/index.js";
 
 export { installedPluginDeclarations, effectivePluginManifests, onPluginChanged, watchPluginManifests, type PluginManifestView } from "./effective-plugin-manifests.js";
+export {
+  NAVIGATION_PINS_HOME_TABLES, defaultNavigationPinSeed, isValidNavigationPinId, normalizeNavigationPins,
+  pinNavigationPlugin, readNavigationPins, readStoredNavigationPins, reorderNavigationPins,
+  seedNavigationPinsIfAbsent, unpinNavigationPlugin, writeNavigationPins,
+} from "./navigation-pins-store.js";
+export { HOST_METHOD_OWNERS } from "./agent-definitions/host-methods.js";

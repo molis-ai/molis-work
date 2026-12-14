@@ -49,7 +49,7 @@ test("LOGIC-08 moving the open form stores its unsaved editor edits first", asyn
   const packs = chinesePagePacks("form");
   t.after(installPageClientText("zh", packs));
   const calls: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
-  const form = { id: "f1", project_id: "p", title: "试用反馈", description: "", status: "draft", questions: [], version: 3, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z", artifact_version: 0 };
+  const form = { id: "f1", project_id: "p", title: "试用反馈", description: "", status: "draft", questions: [], version: 3, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z" };
   const lifetime = new AbortController();
   let refresh!: (event: RefreshEvent) => Promise<void>;
   let abortWhileReading: AbortController | undefined;
@@ -130,6 +130,218 @@ test("LOGIC-08 moving the open form stores its unsaved editor edits first", asyn
     await Promise.all(settle);
     const savedCall = calls.find(call => call.body?.title === "改过的问卷");
     assert.ok(savedCall, "the editor title is stored before the move");
+  } finally {
+    lifetime.abort();
+    Object.assign(globalThis, saved);
+  }
+});
+
+test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/delete, drops stale editorSeq save, and wires draft-flush", async t => {
+  const packs = chinesePagePacks("form");
+  t.after(installPageClientText("zh", packs));
+  const formA = { id: "f1", project_id: "p", title: "表单 A", description: "", status: "draft", questions: [], version: 1, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z" };
+  const formB = { id: "f2", project_id: "p", title: "表单 B", description: "", status: "draft", questions: [], version: 1, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z" };
+  const lifetime = new AbortController();
+  const bench = element();
+  const parts = new Map<string, Node>();
+  const attrsByPart = new Map<Node, Map<string, string>>();
+  const trackedElement = () => {
+    const node = element();
+    const map = new Map<string, string>();
+    attrsByPart.set(node, map);
+    node.setAttribute = (name?: string, value?: string) => { map.set(String(name), String(value ?? "")); };
+    node.getAttribute = (name?: string) => map.get(String(name)) ?? null;
+    node.removeAttribute = (name?: string) => { map.delete(String(name)); };
+    return node;
+  };
+  bench.querySelector = (selector?: string) => {
+    const key = selector ?? "";
+    let found = parts.get(key);
+    if (!found) { found = trackedElement(); parts.set(key, found); }
+    return found;
+  };
+  const timers = new Map<number, () => void>();
+  let nextTimer = 1;
+  const flushTimers = () => { for (const [id, fn] of [...timers]) { timers.delete(id); fn(); } };
+  const settleMicro = async () => { for (let i = 0; i < 12; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+  const docListeners = new Map<string, Array<(event: { type: string; detail?: unknown }) => void>>();
+  const saved = {
+    document: globalThis.document,
+    window: (globalThis as { window?: unknown }).window,
+    molisWorkRequest: (globalThis as { molisWorkRequest?: unknown }).molisWorkRequest,
+    setTimeout: globalThis.setTimeout,
+    clearTimeout: globalThis.clearTimeout,
+  };
+  let failSave = false;
+  let holdSave: { promise: Promise<unknown>; resolve: (value: unknown) => void } | null = null;
+  let holdDraft: { promise: Promise<unknown>; resolve: (value: unknown) => void } | null = null;
+  let draftStage = 0;
+  let interactionSubmit: (() => void) | null = null;
+  let version = 1;
+  const calls: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
+  const confirmCalls: string[] = [];
+  class FakeHTMLElement {
+    dataset: Record<string, string> = {};
+  }
+  try {
+    Object.assign(globalThis, {
+      HTMLElement: FakeHTMLElement,
+      requestAnimationFrame: (fn: () => void) => { fn(); return 0; },
+      setTimeout: ((fn: () => void) => { const id = nextTimer++; timers.set(id, fn); return id; }) as unknown as typeof setTimeout,
+      clearTimeout: ((id: number) => { timers.delete(id); }) as unknown as typeof clearTimeout,
+      document: {
+        querySelector: (selector: string) => selector === "[data-form=workbench]" ? bench : null,
+        createElement: (tag?: string) => {
+          if (tag === "template") {
+            const first = new FakeHTMLElement();
+            return { innerHTML: "", content: { firstElementChild: first } };
+          }
+          return trackedElement();
+        },
+        createTextNode: (text: string) => ({ textContent: text }),
+        addEventListener(type: string, fn: (event: { type: string; detail?: unknown }) => void) {
+          const list = docListeners.get(type) ?? []; list.push(fn); docListeners.set(type, list);
+        },
+        removeEventListener() {},
+      },
+      window: { addEventListener() {}, dispatchEvent() {} },
+      molisWorkRequest: async (url: string, init?: { method?: string; body?: Record<string, unknown> }) => {
+        const method = init?.method ?? "GET";
+        calls.push({ method, url, body: init?.body });
+        if (url.includes("/forms/f1/draft-questions")) {
+          draftStage += 1;
+          if (draftStage === 1) return { status: "needs_input", interaction: { interaction_id: "i1", html: "<div>ask</div>" } };
+          return holdDraft ? await holdDraft.promise : { status: "done", form: { ...formA, title: "AI 生成表单", version: version + 5 } };
+        }
+        if (url.includes("/forms/f1/delete")) return { deleted: true };
+        if (url.includes("/forms/f1")) {
+          if (method === "POST") {
+            if (failSave) throw Object.assign(new Error("Payload too large"), { status: 413, code: "http.too_large" });
+            if (holdSave) return await holdSave.promise;
+            version += 1;
+            return { form: { ...formA, title: String(init?.body?.title ?? formA.title), version } };
+          }
+          return { form: { ...formA, version } };
+        }
+        if (url.includes("/forms/f2")) return { form: formB };
+        return { items: [formA, formB], next_cursor: null, ai_available: true };
+      },
+    });
+    const factory = Function(`return (${FORM_CLIENT_FACTORY_SCRIPT})`)() as (host: Record<string, unknown>) => void;
+    factory({
+      scope: { signal: lifetime.signal, own: (fn: () => void) => lifetime.signal.addEventListener("abort", fn) },
+      onRefresh: () => () => {},
+      translate: pageTextForPacks("zh", packs),
+      projectId: () => "p",
+      pluginId: "320281a5-951e-4d88-8059-982a0578e75e",
+      route: (path: string) => path,
+      pluginRoute: (path: string) => path,
+      interaction: (_el: unknown, opts: { onSubmit: () => void }) => {
+        interactionSubmit = opts.onSubmit;
+        return { read: () => ({ q0: "客户回访" }), destroy() {}, focusField() {}, showErrors() {} };
+      },
+      confirmBox: async (dialog: Node, _ok: Node, run?: () => Promise<unknown>) => {
+        confirmCalls.push(dialog.querySelector("[data-confirm-text]")?.textContent ?? "");
+        if (run) await run();
+        return true;
+      },
+    });
+    await settleMicro();
+
+    const openRow = async (id: string) => {
+      const row = trackedElement();
+      row.dataset.formId = id;
+      row.closest = (selector?: string) => selector === "button" || selector === "[data-form-id]" ? row : null;
+      await bench.listeners.click?.({ target: row, preventDefault() {}, stopPropagation() {} });
+      await settleMicro();
+    };
+    await openRow("f1");
+    const title = parts.get("[data-form-title]")!;
+    const kept = parts.get("[data-form-kept]")!;
+    title.closest = (selector?: string) => selector?.includes("data-form-title") ? title : null;
+
+    // 1. Trigger 413 saveError -> data-draft-kept removed; fresh edit clears saveError and saves cleanly.
+    failSave = true;
+    title.value = "超长草稿";
+    bench.listeners.input?.({ target: title });
+    flushTimers();
+    await settleMicro();
+    assert.equal(attrsByPart.get(kept)?.has("data-draft-kept"), false, "saveError clears data-draft-kept");
+
+    failSave = false;
+    title.value = "缩短后的草稿";
+    bench.listeners.input?.({ target: title });
+    flushTimers();
+    await settleMicro();
+    assert.equal(attrsByPart.get(kept)?.has("data-draft-kept"), true, "fresh edit clears saveError and restores data-draft-kept");
+    assert.ok(calls.some(c => c.method === "POST" && c.body?.title === "缩短后的草稿"));
+
+    // 2. saveOnDraftFlush wires molis-work:draft-flush to save().
+    title.value = "切语言前草稿";
+    bench.listeners.input?.({ target: title });
+    const flushWait: Promise<unknown>[] = [];
+    for (const fn of docListeners.get("molis-work:draft-flush") ?? []) fn({ type: "molis-work:draft-flush", detail: { waitUntil: (p: Promise<unknown>) => flushWait.push(p) } });
+    await Promise.all(flushWait);
+    assert.ok(calls.some(c => c.method === "POST" && c.body?.title === "切语言前草稿"), "draft-flush persists unsaved form draft");
+
+    // 3. Back while saveError is active asks discard-confirm and closes editor instead of trapping.
+    failSave = true;
+    title.value = "再次失败";
+    bench.listeners.input?.({ target: title });
+    flushTimers();
+    await settleMicro();
+    const backBtn = trackedElement();
+    backBtn.closest = (selector?: string) => selector === "button" || selector === "[data-form-back]" ? backBtn : null;
+    await bench.listeners.click?.({ target: backBtn, preventDefault() {}, stopPropagation() {} });
+    await settleMicro();
+    assert.equal(parts.get("[data-form-stage-workspace]")!.hidden, true, "back after confirm exits failed-save editor");
+    assert.ok(confirmCalls.length >= 1, "back asked discard confirmation");
+
+    // 4. Delete while saveError is active calls /delete directly without calling save first.
+    await openRow("f1");
+    failSave = true;
+    title.value = "待删除失败稿";
+    bench.listeners.input?.({ target: title });
+    flushTimers();
+    await settleMicro();
+    calls.length = 0;
+    const delBtn = trackedElement();
+    delBtn.closest = (selector?: string) => selector === "button" || selector === "[data-form-delete]" ? delBtn : null;
+    await bench.listeners.click?.({ target: delBtn, preventDefault() {}, stopPropagation() {} });
+    await settleMicro();
+    assert.ok(calls.some(c => c.url.includes("/forms/f1/delete")), "delete succeeds despite saveError");
+    assert.equal(calls.some(c => c.method === "POST" && c.url.endsWith("/forms/f1")), false, "delete does not invoke save before deleting");
+
+    // 5. editorSeq drops a late in-flight autosave response that arrives after AI draft-questions calls fillEditor.
+    failSave = false;
+    await openRow("f1");
+    const aiBtn = trackedElement();
+    aiBtn.closest = (selector?: string) => selector === "button" || selector === "[data-form-generate-ai]" ? aiBtn : null;
+    await bench.listeners.click?.({ target: aiBtn, preventDefault() {}, stopPropagation() {} });
+    await settleMicro();
+    const submitDraft = interactionSubmit as (() => void) | null;
+    assert.ok(submitDraft, "draft-questions opened interactive clarification");
+    let resolveDraft!: (v: unknown) => void;
+    holdDraft = { promise: new Promise(resolve => { resolveDraft = resolve; }), resolve: v => resolveDraft(v) };
+    submitDraft();
+    let resolveLateSave!: (v: unknown) => void;
+    holdSave = { promise: new Promise(resolve => { resolveLateSave = resolve; }), resolve: v => resolveLateSave(v) };
+    // User edits while draft-questions is running, firing an autosave POST that stays in flight.
+    title.value = "发出的旧编辑";
+    bench.listeners.input?.({ target: title });
+    flushTimers();
+    await settleMicro();
+    // AI draft finishes first -> fillEditor bumps editorSeq and loads the new AI-generated form.
+    resolveDraft({ status: "done", form: { ...formA, title: "AI 生成的新表单", version: version + 10 } });
+    holdDraft = null;
+    await settleMicro();
+    assert.equal(title.value, "AI 生成的新表单");
+    // Now the stale earlier autosave resolves with an outdated title -> editorSeq must drop it cleanly!
+    resolveLateSave({ form: { ...formA, title: "迟到保存绝不能覆盖", version: version + 1 } });
+    holdSave = null;
+    await settleMicro();
+    assert.equal(title.value, "AI 生成的新表单", "stale autosave response must never overwrite newer fillEditor state");
+    assert.equal(parts.get("[data-form-editor-title]")!.textContent, "AI 生成的新表单");
   } finally {
     lifetime.abort();
     Object.assign(globalThis, saved);

@@ -193,7 +193,7 @@ test("closing waits for the main process to exit and only briefly for its stderr
 test("an executable that cannot be started is an error, not a skip: only the locator decides that there is no Chrome", async () => {
   const directory = await mkdtemp(join(tmpdir(), "test-kit-no-chrome-"));
   try {
-    await assert.rejects(ChromeHarness.start(directory, { executable: join(directory, "missing") }));
+    await assert.rejects(ChromeHarness.start(directory, { executable: join(directory, "missing") }), { code: "ENOENT" });
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -731,6 +731,24 @@ test("on() keeps seeing events until it is switched off, and event() resolves on
   });
 });
 
+test("shared CDP waits for the matching page even when another navigation finishes first", async () => {
+  await withHarness((message, reply, push) => {
+    if (message.method === "Target.attachToTarget") return reply({ result: { sessionId: "session-" + message.params.targetId } });
+    if (message.method === "Page.navigate") {
+      push({ method: "Page.loadEventFired", params: { timestamp: message.params.url.endsWith("b") ? 1 : 2 }, sessionId: message.sessionId });
+    }
+    reply({ result: {} });
+  }, {}, async (harness) => {
+    const a = await harness.page("a"), b = await harness.page("b");
+    const loaded = (page) => harness.event("Page.loadEventFired", (_, session) => session === page.sessionId, 2_000);
+    const first = loaded(a), second = loaded(b);
+    await b.command("Page.navigate", { url: "about:b" });
+    assert.deepEqual(await second, { timestamp: 1 });
+    await a.command("Page.navigate", { url: "about:a" });
+    assert.deepEqual(await first, { timestamp: 2 });
+  });
+});
+
 test("event() rejects at its own limit and stops listening", async () => {
   await withHarness((message, reply) => reply({ result: {} }), {}, async (harness) => {
     const started = Date.now();
@@ -832,7 +850,8 @@ test("a wait longer than the command limit still gets the time it asked for", as
 
 test("click and fill wait like a person for the element to be there, enabled and on top, then name what still blocks it", async () => {
   // A field that is first missing, then disabled while the page is busy, then usable (the Auth phone editor's 更换号码 does this).
-  const field = { disabled: true, scrollIntoView() {}, getBoundingClientRect: () => ({ x: 10, y: 20, width: 100, height: 30 }), contains: (node) => node === field };
+  const field = { disabled: true, value: "old title", scrollIntoView() {}, getBoundingClientRect: () => ({ x: 10, y: 20, width: 100, height: 30 }), contains: (node) => node === field };
+  let selected = false;
   let shown = null, onTop = field;
   const document = { querySelector: () => shown, elementFromPoint: () => onTop, addEventListener() {}, removeEventListener() {} };
   const run = pageRuntime(document, { requestAnimationFrame: (callback) => setTimeout(callback, 1) });
@@ -842,7 +861,12 @@ test("click and fill wait like a person for the element to be there, enabled and
     else if (message.method === "Runtime.evaluate") void run(message.params.expression).then(reply);
     else {
       if (message.method === "Input.dispatchMouseEvent") mouse.push([message.params.type, message.params.x, message.params.y]);
-      if (message.method === "Input.insertText") typed.push(message.params.text);
+      if (message.method === "Input.dispatchKeyEvent" && message.params.commands?.includes("selectAll")) selected = true;
+      if (message.method === "Input.insertText") {
+        typed.push(message.params.text);
+        field.value = (selected ? "" : field.value) + message.params.text;
+        selected = false;
+      }
       reply({ result: {} });
     }
   }, {}, async (harness) => {
@@ -852,6 +876,7 @@ test("click and fill wait like a person for the element to be there, enabled and
     await page.fill("#field", "13800000888", { timeoutMs: 2_000 });
     assert.deepEqual(mouse, [["mousePressed", 60, 35], ["mouseReleased", 60, 35]]);
     assert.deepEqual(typed, ["13800000888"]);
+    assert.equal(field.value, "13800000888", "fill replaces the previous value");
     // Still blocked when the time is up: the error says why, as before.
     field.disabled = true;
     await assert.rejects(page.click("#field", { timeoutMs: 80 }), /Unavailable #field/);

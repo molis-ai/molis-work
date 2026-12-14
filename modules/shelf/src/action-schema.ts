@@ -2,12 +2,15 @@ import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/a
 import type { ShelfRecipeId } from "./contract.js";
 
 export const id = { type: "string", minLength: 1, maxLength: 200 } as const;
+/** Shared physical limit for text intake, in Unicode code points. */
+export const SHELF_TEXT_MAX_CHARACTERS = 2_000_000;
+const textBuffer = `A single paste exceeding ${SHELF_TEXT_MAX_CHARACTERS} Unicode characters is refused.`;
 const nullableText = { type: ["string", "null"] } as const;
 
 export const admitInput = {
   type: "object",
   properties: {
-    text: { type: "string", title: "文字", description: "单次文字缓冲上限为 2,000,000 字符，超出时明确拒绝" }, title: { type: "string", title: "标题" },
+    text: { type: "string", title: "文字", description: textBuffer }, title: { type: "string", title: "标题" },
     filename: { type: "string", maxLength: 500, title: "文件名" }, bytes_base64: { type: "string", maxLength: 128 * 1024 * 1024, title: "文件内容（Base64）" }, mime: { type: "string", maxLength: 200, title: "文件类型" },
     sensitive: { type: "boolean", title: "敏感文件标记" },
     reference_only: { type: "boolean", title: "仅保存引用" },
@@ -22,13 +25,13 @@ export const jobInput = <const R extends readonly ShelfRecipeId[]>(recipes: R) =
   type: "object",
   properties: { recipe: { type: "string", enum: recipes }, item_id: id, item_ids: { type: "array", minItems: 1, maxItems: 50, items: id },
     option_id: nullableText, shortcut_id: nullableText },
-  required: ["recipe"],
+  required: ["recipe"], anyOf: [{ required: ["item_id"] }, { required: ["item_ids"] }],
 } as const);
 export type ShelfRunJobInput = InferActionInput<ReturnType<typeof jobInput>>;
 
 export const clipInput = {
   type: "object",
-  properties: { text: { type: "string", description: "单次文字缓冲上限为 2,000,000 字符，超出时明确拒绝" }, concealed: { type: "boolean" },
+  properties: { text: { type: "string", description: textBuffer }, concealed: { type: "boolean" },
     types: { type: "array", maxItems: 50, items: { type: "string", maxLength: 200 } } },
   required: ["text"],
 } as const;

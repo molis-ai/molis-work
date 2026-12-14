@@ -281,15 +281,13 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
     }
     if (account.state === "OFFLINE_CACHED")
       message.textContent = readText("workbench.account.offline-account-status-cannot-be-confirmed");
-    for (const [scope, label] of client.nonce
-      ? []
-      : [
-          ["CURRENT_LOGIN", "workbench.account.sign-out"],
-          ["ALL_MOLIS_PRODUCTS", "workbench.account.sign-out-on-all-products-and-devices"],
-        ]) {
-      const exit = button(label!, () => dialog.close());
-      exit.dataset.personalAction = "logout";
-      exit.dataset.accountLogoutScope = scope;
+    if (!client.nonce) {
+      const currentExit = button("workbench.account.sign-out", () => dialog.close());
+      currentExit.dataset.personalAction = "logout";
+      currentExit.dataset.accountLogoutScope = "CURRENT_LOGIN";
+      const allExit = button("workbench.account.sign-out-on-all-products-and-devices", () => dialog.close());
+      allExit.dataset.personalAction = "logout";
+      allExit.dataset.accountLogoutScope = "ALL_MOLIS_PRODUCTS";
     }
     document
       .querySelectorAll("[data-unified-account-name]")
@@ -459,26 +457,22 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
     message.textContent = "";
     draw();
   }
-  for (const [next, key] of [
-    ["login", "workbench.account.sign-in-with-email"],
-    ["email", "workbench.account.sign-up-with-email"],
-    ["phone", "workbench.account.sign-in-with-phone-code"],
-  ] as const) {
-    const modeButton = button(key, () => switchMode(next), modes);
+  const addModeButton = (next: string, modeButton: HTMLButtonElement) => {
     modeButton.className = "mw-toggle";
     buttons.push([modeButton, next]);
     modeButton.hidden = true;
-  }
+  };
+  addModeButton("login", button("workbench.account.sign-in-with-email", () => switchMode("login"), modes));
+  addModeButton("email", button("workbench.account.sign-up-with-email", () => switchMode("email"), modes));
+  addModeButton("phone", button("workbench.account.sign-in-with-phone-code", () => switchMode("phone"), modes));
   social.append(node("span", readText("workbench.account.other-methods"), "account-separator"));
-  for (const [provider, key] of [
-    ["GOOGLE", "workbench.account.sign-in-with-google"],
-    ["GITHUB", "workbench.account.sign-in-with-github"],
-  ] as const) {
-    const b = button(key, () => startProvider(provider), social);
+  const addProviderButton = (provider: "GOOGLE" | "GITHUB", b: HTMLButtonElement) => {
     b.prepend(mark(provider));
     b.dataset.method = provider;
     b.hidden = true;
-  }
+  };
+  addProviderButton("GOOGLE", button("workbench.account.sign-in-with-google", () => startProvider("GOOGLE"), social));
+  addProviderButton("GITHUB", button("workbench.account.sign-in-with-github", () => startProvider("GITHUB"), social));
   dialog.addEventListener("close", () => {
     disposeManagement?.();
     cancel();

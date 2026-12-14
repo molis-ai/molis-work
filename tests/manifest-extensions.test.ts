@@ -951,7 +951,7 @@ test("S07 file_handlers (host-03): side-panel-files click, artifact preview open
   const flush = () => new Promise<void>(resolve => setTimeout(resolve, 20));
 
   try {
-    // --- Scenario A: File sidebar (`side-panel-files.ts`) click dispatches preview_view & import_action ---
+    // --- Scenario A: File sidebar (`side-panel-files.ts`) previews in place without hijacking main workspace; explicit buttons dispatch preview_view & import_action ---
     doc.dispatchEvent(new MiniEvent("molis:side-shown", { detail: { tab: "files" } }));
     await flush();
     const fooRow = sideWrap.querySelector('[data-side-file][data-id="file-foo-1"]');
@@ -961,7 +961,15 @@ test("S07 file_handlers (host-03): side-panel-files click, artifact preview open
 
     const fileSelections = () => selectedEvents.filter(event => event.detail.file !== undefined);
 
-    assert.equal(openFileEvents.length, 1, "clicking .foo in side panel dispatches molis-work:open-file");
+    assert.equal(openFileEvents.length, 0, "clicking .foo in side panel previews in place without silently hijacking the main workspace");
+    assert.equal(fileSelections().length, 0, "external plugin surface is not opened until the person clicks the explicit handler button");
+    const sidePreviewBtn = sideWrap.querySelector('[data-side-files-handler][data-handler-mode="preview"]');
+    assert.ok(sidePreviewBtn, "side-panel-files renders explicit Open in Foo Studio preview handler button");
+    assert.equal(sidePreviewBtn.textContent, "Open in Foo Studio");
+    sidePreviewBtn.dispatchEvent(new MiniEvent("click", { bubbles: true }));
+    await flush();
+
+    assert.equal(openFileEvents.length, 1, "clicking explicit preview button in side panel dispatches molis-work:open-file");
     assert.equal(openFileEvents[0]?.mode, "preview");
     assert.equal(openFileEvents[0]?.surfaceId, FOO_UUID);
     assert.equal((openFileEvents[0]?.file as { name?: string })?.name, "diagram.foo");
@@ -1102,6 +1110,47 @@ test("C-03 isSafePackagedSvgPath: accepts clean package-relative .svg paths and 
   }
 });
 
+test("C-05 packaged SVG paint resolves gradients in the same image, including forward references and inheritance", () => {
+  const svg = `<svg viewBox="0 0 24 24">
+    <path d="M0 0H24V24Z" fill="url(#glow)" stroke="url(#edge)"/>
+    <defs>
+      <radialGradient id="glow" href="#edge" cx="50%" cy="50%" r="60%" fx=".4" fy=".5" fr="0" gradientTransform="rotate(45)"/>
+      <linearGradient id="edge" x1="0" y1="-1" x2="24" y2="24" gradientUnits="userSpaceOnUse" spreadMethod="reflect">
+        <stop offset="0" stop-color="#fc0"/>
+        <stop offset="100%" stop-color="rgb(10.5%,20%,50%)" stop-opacity=".25"/>
+      </linearGradient>
+    </defs>
+  </svg>`;
+  const uri = svgIconToDataUri(svg);
+  assert.ok(uri);
+  assert.equal(sanitizeSvgDataUri(uri), uri);
+  const clean = decodeURIComponent(uri);
+  for (const part of ['fill="url(#glow)"', 'stroke="url(#edge)"', '<defs>', '<radialGradient id="glow"', 'href="#edge"',
+    'cx="50%"', 'r="60%"', 'gradientTransform="rotate(45)"', '<linearGradient id="edge"', 'gradientUnits="userSpaceOnUse"',
+    'spreadMethod="reflect"', 'offset="100%"', 'stop-color="rgb(10.5%,20%,50%)"', 'stop-opacity=".25"']) {
+    assert.ok(clean.includes(part), part);
+  }
+  assert.ok(renderPluginIconImg(uri).includes(`src="${uri}"`));
+});
+
+test("C-05 SVG references cannot leave the file or name missing, hidden or non-gradient targets", () => {
+  for (const target of ["https://example.org/a.svg#paint", "//example.org/a.svg#paint", "other.svg#paint",
+    "data:image/svg+xml,evil#paint", "javascript:alert(1)", "&#x64;ata:text/plain,red", "#missing", "#hidden", "#shape",
+    "#paint) url(https://example.org/other", "#paint%20", "#paint&#10;other"]) {
+    const clean = sanitizeSvgIcon(`<svg>
+      <foreignObject><linearGradient id="hidden"/></foreignObject>
+      <linearGradient id="paint" href="${target}" onload="evil()" style="fill:url(https://example.org/other)">
+        <stop offset=".5" stop-color="url(#paint)"/>
+      </linearGradient>
+      <rect id="shape" width="20" height="20" fill="url(${target})" stroke="url(${target})" href="#paint"/>
+    </svg>`);
+    assert.ok(clean?.includes("<rect"), target);
+    assert.doesNotMatch(clean, /href=|url\(|onload=|style=|foreignObject|stop-color=/iu, target);
+  }
+  assert.equal(sanitizeSvgIcon('<svg><defs><path d="M0 0"/></defs></svg>'), null);
+  assert.equal(sanitizeSvgIcon('<svg><linearGradient id="g"/><radialGradient id="g"/><circle r="4" fill="url(#g)"/></svg>'), null);
+});
+
 test("C-05 SVG sanitizer: preserves pure geometric icons and unconditionally neutralizes adversarial XSS payloads", () => {
   const clean = sanitizeSvgIcon(CLEAN_SVG);
   assert.ok(clean);
@@ -1198,7 +1247,7 @@ test("S11 ui.icon packaged SVG: readCodePackage sanitizes on load, rejects missi
   const projected = projectDirectoryWords(pkg.manifest, undefined, pkg.iconDataUris);
   assert.equal(projected.ui.icon_svg_data_uri, uri);
 
-  const dirEntry: PluginDirectoryEntry = { id: PLUGIN_UUID, plugin_id: PLUGIN_UUID, chosen: false, ...projected };
+  const dirEntry: PluginDirectoryEntry = { plugin_id: PLUGIN_UUID, ...projected };
   const sanitized = sanitizePluginDirectory([dirEntry]);
   const clientDir = clientPluginDirectory(sanitized);
   const clientEntry = clientDir.find(item => item.id === PLUGIN_UUID);
@@ -1274,7 +1323,7 @@ test("S11 toolbar_actions: validates string & TextRef labels, icons, action_id/e
     { id: "toggle-grid", label_text: "Toggle Grid", icon_svg_data_uri: gridUri, event: "sheet:toggle-grid" },
   ]);
 
-  const entry: PluginDirectoryEntry = { id: PLUGIN_UUID, plugin_id: PLUGIN_UUID, chosen: false, ...projected };
+  const entry: PluginDirectoryEntry = { plugin_id: PLUGIN_UUID, ...projected };
   const clientDir = clientPluginDirectory(sanitizePluginDirectory([entry]));
   const clientEntry = clientDir.find(item => item.id === PLUGIN_UUID);
   assert.deepEqual(clientEntry?.view_toolbar_actions?.main, actions);
@@ -1330,7 +1379,6 @@ test("S11 home-plugin-page resolves TextRef toolbar_actions via locale.readText 
   try {
     const html = renderHomePluginPage(
       {
-        project_plugin_id: PLUGIN_UUID,
         manifest: {
           plugin_uuid: PLUGIN_UUID,
           name: "Spreadsheet Lab",
@@ -1378,8 +1426,8 @@ test("A3 + P0-07: CLI bundlePluginProject and Studio buildDraft both package dec
   await writeFile(join(srcDir, "src/index.ts"), `export default { actions: {}, views: [] };\n`, "utf8");
   const manifest = makeManifest({
     name: "SVG Pack Test",
+    prompts: [{ prompt_id: "role", kind: "agent", class: "editable", reply_language: "follow", title: { literal: "Role" } }],
     agent: {
-      prompts: [{ prompt_id: "role", version: 1 }],
       roles: [{ role_id: "role", name: "Role", workspace: "none" }],
       skills: [{
         skill_id: "helper",

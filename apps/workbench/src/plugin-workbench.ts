@@ -9,14 +9,19 @@ import { PLATFORM_SURFACES, type PlatformSurface } from "@molis-ai/molis-work-ui
 import { WORKBENCH_SURFACE_CATALOG } from "./host-surfaces.js";
 import { drawCatalogText } from "./plugin-text.js";
 import {
+  CHART_STYLES,
   CODING_BASICS_STYLES,
   COMPOSER_STYLES,
+  COMPOSITION_STYLES,
   CONTEXT_TOOLBAR_STYLES,
   FILE_LIST_STYLES,
   INPUT_RECEIPTS_STYLES,
   INTERACTION_STYLES,
   KEEP_EDITS_STYLES,
+  LIST_STAGE_STYLES,
+  NOTICE_STYLES,
   PRESENTATION_FORM_STYLES,
+  RESTING_STATE_STYLES,
   SETTINGS_DOCUMENT_STYLES,
   SOURCE_LADDER_STYLES,
 } from "@molis-ai/molis-work-design-system";
@@ -30,8 +35,7 @@ import { PLACEMENT_LINKED_STYLES } from "./styles/placement.js";
 import { SURFACE_LANGUAGE_STYLES } from "./styles/surface-language.js";
 
 export interface BuiltinPluginWorkbenchPack extends Omit<PluginWorkbenchRegistration, "order" | "contributions"> {
-  readonly project_plugin_id: string;
-  readonly plugin_uuid?: string;
+  readonly plugin_uuid: string;
   /** The contributions as the platform registers them: each owned by the plugin its catalog entry's Manifest names (PG-098), never by what the contribution says. */
   readonly contributions: readonly OwnedUiContribution[];
 }
@@ -43,26 +47,23 @@ const SHIPPED_REGISTRATIONS: ReadonlySet<HostSurfaceRegistration> = new Set(WORK
  * plugins and the platform's own framed surfaces (the studio, 47-1 C): drawn and served like a plugin's page, listed nowhere a plugin is.
  */
 export function pluginWorkbenchPacks(catalog: readonly HostSurfaceRegistration[] = WORKBENCH_SURFACE_CATALOG): BuiltinPluginWorkbenchPack[] {
-  const owners = new Map(catalog.map(entry => [entry.project_plugin_id, entry.manifest]));
-  // Only a shipped registration (a built-in plugin or a platform surface) can enter the Host's bound packaged text scope.
-  const shipped = new Set(catalog.filter(entry => SHIPPED_REGISTRATIONS.has(entry)).map(entry => entry.project_plugin_id));
-  return catalog.flatMap(entry => entry.workbench ? [{ project_plugin_id: entry.project_plugin_id, ...entry.workbench }] : [])
-    .sort((a, b) => a.order - b.order)
-    .map(({ order: _order, ...pack }) => ({ ...pack, plugin_uuid: owners.get(pack.project_plugin_id)!.plugin_uuid, contributions: pack.contributions.map(contribution => {
-      // The platform fills the owner from the Manifest; a contribution that writes one is refused, as the Runtime and `ui:register` refuse it, never overwritten.
+  return [...catalog].sort((a, b) => a.workbench.order - b.workbench.order).map(entry => {
+    const { manifest, workbench: { order: _order, contributions, ...pack } } = entry;
+    return { ...pack, plugin_uuid: manifest.plugin_uuid, contributions: contributions.map(contribution => {
       if (declaresOwner(contribution.descriptor)) {
-        throw new Error(`${pack.project_plugin_id}: contribution ${contribution.descriptor.contribution_id} names its own plugin_id; the platform fills it from the Manifest, so remove plugin_id`);
+        throw new Error(`${manifest.plugin_uuid}: contribution ${contribution.descriptor.contribution_id} names its own plugin_id; the platform fills it from the Manifest, so remove plugin_id`);
       }
-      const manifest = owners.get(pack.project_plugin_id)!;
       const owned = ownedContribution(contribution, manifest.plugin_uuid);
-      return shipped.has(pack.project_plugin_id) ? { ...owned, render: request => drawCatalogText(manifest, () => owned.render(request)) } : owned;
-    }) }));
+      // Only a shipped registration can enter the Host's bound packaged text scope.
+      return SHIPPED_REGISTRATIONS.has(entry) ? { ...owned, render: request => drawCatalogText(manifest, () => owned.render(request)) } : owned;
+    }) };
+  });
 }
 export const BUILTIN_PLUGIN_WORKBENCH: readonly BuiltinPluginWorkbenchPack[] = pluginWorkbenchPacks();
 
 /** A framed plugin's own raw stylesheet (`/assets/molis-work-plugins/<id>.css`), or null when it declares none. */
 export function pluginOnDemandStylesheet(id: string, packs: readonly BuiltinPluginWorkbenchPack[] = BUILTIN_PLUGIN_WORKBENCH): string | null {
-  const pack = packs.find(candidate => candidate.project_plugin_id === id);
+  const pack = packs.find(candidate => candidate.plugin_uuid === id);
   return pack?.stylesheet || null;
 }
 
@@ -74,9 +75,11 @@ export function pluginOnDemandStylesheet(id: string, packs: readonly BuiltinPlug
 // R8, directory data: each contract feature names its platform stylesheet.
 const FRAME_STYLE_FEATURES: Readonly<Record<PluginFrameStyleFeature, string>> = {
   "artifact-embed": `${ARTIFACT_EMBED_STYLES}${PLACEMENT_LINKED_STYLES}`,
+  charts: CHART_STYLES,
   "command-and-review": `${CODING_BASICS_STYLES}${FILE_LIST_STYLES}`,
   "companion-panels": COMPANION_PANEL_STYLES,
   composer: COMPOSER_STYLES,
+  composition: COMPOSITION_STYLES,
   "context-toolbar": CONTEXT_TOOLBAR_STYLES,
   "detail-reading": DETAIL_READING_STYLES,
   "document-dialogs": MORE_STYLES + "\n" + SURFACE_LANGUAGE_STYLES,
@@ -84,7 +87,10 @@ const FRAME_STYLE_FEATURES: Readonly<Record<PluginFrameStyleFeature, string>> = 
   "input-receipts": INPUT_RECEIPTS_STYLES,
   interaction: INTERACTION_STYLES,
   "keep-edits": KEEP_EDITS_STYLES,
+  "list-stage": LIST_STAGE_STYLES,
+  notices: NOTICE_STYLES,
   "presentation-form": PRESENTATION_FORM_STYLES,
+  "resting-state": RESTING_STATE_STYLES,
   "settings-document": SETTINGS_DOCUMENT_STYLES,
   "source-ladder": SOURCE_LADDER_STYLES,
   "tree-document": TREE_DOCUMENT_STYLES,
@@ -107,7 +113,7 @@ export function pluginFrameServedStylesheet(id: string, packs: readonly BuiltinP
 
 /** The sheet a plugin's frame links: strictly its own stylesheet, never another plugin's (C-10 frame isolation). */
 function framedStyles(pack: BuiltinPluginWorkbenchPack, packs: readonly BuiltinPluginWorkbenchPack[]): string[] {
-  return pluginFrameServedStylesheet(pack.project_plugin_id, packs) !== null ? [pack.project_plugin_id] : [];
+  return pluginFrameServedStylesheet(pack.plugin_uuid, packs) !== null ? [pack.plugin_uuid] : [];
 }
 
 /** The links a plugin's settings page needs beside the host's own settings sheet: the sheets its frame would link (PG-070). */
@@ -125,9 +131,9 @@ export function pluginSurfaceClients(packs: readonly BuiltinPluginWorkbenchPack[
   return packs.flatMap((pack) => {
     if (!pack.clientFactory) return [];
     return [{
-      id: pack.project_plugin_id,
-      plugin_id: pack.plugin_uuid ?? "",
-      bundle: pack.project_plugin_id,
+      id: pack.plugin_uuid,
+      plugin_id: pack.plugin_uuid,
+      bundle: pack.plugin_uuid,
       assets: [],
       styles: framedStyles(pack, packs),
       factory: pack.clientFactory,
@@ -145,7 +151,7 @@ export function deferredSurfaceClients(): (Pick<PluginSurfaceClient, "id" | "bun
 }
 
 /** Fixed-build client assets derived from the same registration as styles and UI: one per bundle. */
-export function pluginWorkbenchClientAsset(id: string): string | null {
-  const pack = BUILTIN_PLUGIN_WORKBENCH.find(pack => pack.project_plugin_id === id);
+export function pluginWorkbenchClientAsset(id: string, packs: readonly BuiltinPluginWorkbenchPack[] = BUILTIN_PLUGIN_WORKBENCH): string | null {
+  const pack = packs.find(pack => pack.plugin_uuid === id);
   return pack?.clientFactory ? `globalThis.molisWorkbenchPluginFactories ||= {}; globalThis.molisWorkbenchPluginFactories[${JSON.stringify(id)}] = ${pack.clientFactory};` : null;
 }

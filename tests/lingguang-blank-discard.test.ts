@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import type { AssistantPluginMessage } from "@molis-ai/molis-work-contracts/services/assistant";
 import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/refresh";
-import { LINGGUANG_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-lingguang";
+import { LINGGUANG_CLIENT_FACTORY_SCRIPT, LINGGUANG_PLUGIN_ID } from "@molis-ai/molis-work-plugin-lingguang";
 import { fakeLifetime } from "./fixtures/fake-client-lifetime.js";
 import { lingguangHost } from "./fixtures/lingguang-host.js";
 import { chinesePagePacks, installPageClientText } from "./fixtures/page-text-packs.js";
@@ -44,6 +45,7 @@ interface Spark { id: string; project_id: string; title: string; body: string; s
 const spark = (id: string, title: string, body = ""): Spark => ({ id, project_id: "p", title, body, source_kind: "manual", status: "inbox", created_at: "2026-10-09T00:00:00.000Z", updated_at: "2026-10-09T00:00:00.000Z" });
 
 async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Spark; /** Runs after the Host has answered a read: someone else writes to the spark before the page's next call. */ afterGet?: (store: Map<string, Spark>) => void;
+  history?: readonly { role: string; body: string }[];
   discard?: () => Response | null; /** What the Host answers when a file or a link is read. */ reading?: { text: string; title?: string } } = {}) {
   const store = new Map<string, Spark>(initial.map(item => [item.id, item]));
   const calls: Array<{ method: string; path: string; body: Record<string, unknown>; keepalive?: boolean; stored_updated_at?: Record<string, string> }> = [];
@@ -60,6 +62,7 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
   const saved = { fetch: globalThis.fetch, document: (globalThis as { document?: unknown }).document, window: (globalThis as { window?: unknown }).window,
     location: (globalThis as { location?: unknown }).location, molis: (globalThis as { molisWorkControlHeaders?: unknown }).molisWorkControlHeaders };
   const workbench = element();
+  const offers: AssistantPluginMessage[] = [];
   // The workbench watches this attribute: a page that says it is back at its list is a record to forget.
   const attributes = new Map<string, string>();
   workbench.setAttribute = (name, value) => { attributes.set(String(name), String(value)); };
@@ -70,7 +73,7 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
   part("[data-lingguang=directory]").contains = () => true;
   Object.assign(globalThis, {
     document: { querySelector: (selector: string) => selector === "[data-lingguang=workbench]" ? workbench : null, createElement: () => element(), addEventListener() {}, hidden: false },
-    window: { dispatchEvent() {}, addEventListener() {} },
+    window: { dispatchEvent(event: CustomEvent<AssistantPluginMessage>) { if (event.type === "molis:assistant-message") offers.push(event.detail); }, addEventListener() {} },
     location: { search: "" },
   });
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
@@ -81,13 +84,13 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
     if (parsed.pathname === "/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks") {
       if (method === "GET") return json({ items: [...store.values()].filter(item => item.status === "inbox"), next_cursor: null });
       created += 1;
-      const made = spark(`S${created}`, String(body.title ?? "未命名灵光"), String(body.body ?? ""));
+      const made = spark(`S${created}`, String(body.title ?? ""), String(body.body ?? ""));
       store.set(made.id, made);
       return json({ spark: made });
     }
     if (parsed.pathname === "/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks/conversations") {
       const ids = body.spark_ids as string[];
-      return json({ conversation: { id: "C1" }, sparks: ids.map(id => store.get(id)), messages: [] });
+      return json({ conversation: { id: "C1" }, sparks: ids.map(id => store.get(id)), messages: options.history ?? [] });
     }
     if (parsed.pathname === "/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks/discard") {
       const refused = options.discard?.(); if (refused) return refused;
@@ -118,8 +121,8 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
   // The page's own timers (the 400 ms autosave) end with its test: one left running would later save into the next test's
   // store, which reuses the same spark ids (an earlier test's words landing on its S1).
   const timers = new Set<ReturnType<typeof setTimeout>>(), realSetTimeout = globalThis.setTimeout;
-  globalThis.setTimeout = ((handler: () => void, ms?: number, ...rest: unknown[]) => {
-    const timer = realSetTimeout(() => { timers.delete(timer); handler(); }, ms, ...rest);
+  globalThis.setTimeout = ((handler: (...args: unknown[]) => void, ms?: number, ...rest: unknown[]) => {
+    const timer = realSetTimeout(() => { timers.delete(timer); handler(...rest); }, ms);
     timers.add(timer);
     return timer;
   }) as typeof setTimeout;
@@ -133,7 +136,7 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
   await flush();
   const fire = async (event: ReturnType<typeof click>) => { await workbench.listeners.click!(event); await flush(); };
   return {
-    store, calls, fire, parts, part, lifetime,
+    store, calls, fire, parts, part, lifetime, offers,
     async refresh() { delivery.receive({ trigger: "invalidated" }); await handled; },
     editorOpen: () => part("[data-lingguang-stage-workspace]").hidden === false,
     expanded: () => attributes.get("data-expanded"),
@@ -164,6 +167,32 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
     },
   };
 }
+
+test("The page hands off the selected spark and recent discussion as sourced materials, separate from the person's request", async () => {
+  const selected = spark("S1", "窓辺", "A line from the idea.\r\n  第二行");
+  const recent = Array.from({ length: 6 }, (_, index) => ({
+    role: index % 2 ? "assistant" : "user", body: "Turn #" + index + "\n  記録を残す。",
+  }));
+  const page = await mounted([selected], { history: [{ role: "user", body: "Earlier turn" }, ...recent, { role: "stub", body: "Local record" }] });
+  try {
+    await page.workbenchSelects(selected.id);
+    await page.fire(click(BRAINSTORM));
+    await page.fire(click("[data-lingguang-ask-bring]"));
+    const request = "What changed?  保留原文";
+    page.part("[data-lingguang-ask-input]").value = request;
+    await page.part("[data-lingguang-ask]").listeners.submit!({ preventDefault() {} });
+    assert.deepEqual(page.offers.map(({ purpose, text }) => [purpose, text]), [["suggest", ""], ["delegate", request]]);
+    for (const offer of page.offers) {
+      assert.equal(offer.source.surface, LINGGUANG_PLUGIN_ID);
+      assert.deepEqual(offer.object, { kind: "lingguang_spark", id: selected.id, title: selected.title, version: selected.updated_at + ":inbox" });
+      assert.equal(offer.materials?.length, 2);
+      const [idea, discussion] = offer.materials!;
+      assert.equal(idea!.text, selected.title + "\n" + selected.body);
+      for (const turn of recent) assert.ok(discussion!.text.includes(turn.body));
+      assert.ok(!discussion!.text.includes("Earlier turn") && !discussion!.text.includes("Local record"));
+    }
+  } finally { page.restore(); }
+});
 
 test("BCDR-01 BCDR-03 a scoped refresh updates an open spark, preserves typing and stops on unload", async () => {
   const page = await mounted([spark("S1", "Spark", "Original")]);
@@ -226,9 +255,11 @@ test("opening another spark or making another new one also leaves the blank one"
 });
 
 test("a spark that was already there, even a blank one, is never discarded on leaving", async () => {
-  const page = await mounted([spark("OLD", "未命名灵光")]);
+  const page = await mounted([spark("OLD", "")]);
   try {
     await page.fire(click("[data-lingguang-id]", { lingguangId: "OLD" }));
+    assert.equal(page.part("[data-lingguang-editor-title]").textContent, "未命名灵光", "display renders localized placeholder for empty title");
+    assert.equal(page.part("[data-lingguang-title]").value, "", "title input stays empty rather than injecting localized placeholder");
     await page.fire(click("[data-lingguang-back]"));
     assert.equal(page.discards().length, 0);
   } finally { page.restore(); }
@@ -576,7 +607,9 @@ test("when the page goes away, the discard is asked at the updated_at the page's
   const page = await mounted([]);
   try {
     await page.fire(click("[data-lingguang-capture]"));
-    await page.write({ title: "" });
+    await page.write({ body: "先写一点" });
+    await page.fire(click("[data-lingguang-save-retry]"));
+    await page.write({ body: "" });
     await page.fire(click("[data-lingguang-save-retry]"));
     const saved = page.store.get("S1")!.updated_at;
     assert.notEqual(saved, "2026-10-09T00:00:00.000Z", "the save moved the spark's updated_at");

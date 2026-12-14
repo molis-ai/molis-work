@@ -1,6 +1,7 @@
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { KeptImage } from "./images.js";
 import type {
+  AgentFrozenSkill,
   AgentMaterialChecklistItem,
   AgentMaterialDeliveryMode,
   AgentRunCodeIntelligence,
@@ -135,7 +136,7 @@ export interface FrozenSetup {
   readonly subagent_workspaces?: readonly { readonly directory: { readonly canonical_path: string } }[];
   /** Where the round ran, as the Host froze it: the project's output, or one of the Host's worktrees of it (by id). */
   readonly directories?: { readonly execution: { readonly kind: "folder"; readonly workspace_id: string } | { readonly kind: "worktree"; readonly worktree_id: string } };
-  readonly skills: readonly { readonly name: string }[];
+  readonly skills: readonly Pick<AgentFrozenSkill, "name" | "origin" | "ref">[];
   readonly action_tools?: readonly { readonly capability_id: string; readonly provider_id: string }[];
   readonly mcp_tools?: readonly { readonly server: string; readonly server_label?: string; readonly tool: string; readonly version: string; readonly configuration_version: number }[];
   readonly mcp_sources?: readonly { readonly server: string; readonly server_label?: string; readonly configuration_version: number }[];
@@ -156,7 +157,7 @@ export interface FrozenSetup {
   readonly compaction?: { readonly above_tokens: number; readonly version: number };
   readonly model_context?: { readonly window_tokens?: number };
   /** The prompts the round was composed with; `project` ones are the project's own instructions (the rules menu's first group). */
-  readonly prompts?: readonly { readonly prompt_id: string; readonly version: number; readonly layer: string; readonly user_revision?: number }[];
+  readonly prompts?: readonly { readonly prompt_id: string; readonly hash: string; readonly layer: string; readonly user_revision?: number }[];
   /** The repository's instruction files the round was given, recorded once it started; absent on a round from before (batch12-design §3.6). */
   readonly instructions?: AgentRunInstructions;
   /** Which languages the round could understand, checked when it started (A4); absent on a round without code understanding. */
@@ -170,6 +171,7 @@ export interface RunView {
   readonly ref: { readonly run_id: string };
   /** How Coding put the round's text together, when Coding started it (rounds.ts). */
   readonly round?: import("../../rounds.js").CodingRound;
+  readonly original_input?: { readonly text: string; readonly written_by: string };
   readonly phase: string;
   readonly stop_reason?: string;
   readonly turns: TurnView[];
@@ -222,6 +224,7 @@ export interface RecoveryReport {
 
 export interface Checkpoint {
   readonly checkpoint_id: string;
+  readonly paths?: readonly string[];
   readonly label: string;
   readonly created_at: string;
   readonly origin_run_id?: string;
@@ -291,6 +294,7 @@ export interface SessionRecord {
   readonly session_id: string;
   readonly title: string;
   /** Made to take on another session's delegation: the page draws the delegation mark beside the title. */
+  readonly untitled?: boolean;
   readonly delegated?: boolean;
   readonly runtime_id?: string;
   readonly goal_id?: string | null;
@@ -368,6 +372,7 @@ export interface Overlap {
 
 /** `GET /sessions/<id>/runs/<run>/continuation`: how the Host would go on from where a round stopped. */
 export interface ContinuationRead {
+  readonly material_notice_offsets?: readonly number[];
   readonly task?: string;
   readonly intent: string;
   readonly plan_revision?: number;

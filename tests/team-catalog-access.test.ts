@@ -1,22 +1,23 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { TeamSpaceStatus } from "@molis-ai/molis-work-contracts/platform/storage";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { ensureStorageSpace, personalStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
+import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { bindTeamCatalogAuthority, readCatalogAccess } from "../apps/local-host/dist/team-catalog-access.js";
 
 function teamFixture(t: { after(callback: () => void): void }) {
-  const home = mkdtempSync(join(tmpdir(), "molis-team-access-"));
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "molis-team-access-")));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const team = teamStorageSpace("https://auth.example.test", "work", "team");
   ensureStorageSpace(home, team);
   const status: TeamSpaceStatus = {
     teamId: "team", role: "ADMIN", active: true, seatAssigned: true, syncEnabled: true, readOnly: false,
     limitBytes: 1000, usedBytes: 0, planCode: null, creditBalance: null,
-    abilities: { deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: false },
+    abilities: { createProject: true, deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: false },
   };
   return { home, status };
 }
@@ -58,4 +59,36 @@ test("T2-04 personal catalog behavior is independent of team policy", async t =>
   access.require("deleteProject");
   access.require("restoreProject", { plugins: true });
   access.require("manageProjectPlugins");
+});
+
+test("local and runtime creation require a fresh create grant at catalog commit with no denied artifacts",async t=>{
+  const {home,status}=teamFixture(t);
+  let mode: "deny"|"withdraw"|"switch"|"allow" = "deny", reads=0;
+  const unbind=bindTeamCatalogAuthority(home,{
+    assertCurrent(){ if(mode==="switch" && reads>1) throw new Error("account changed"); },
+    async readStatus(){
+      reads++;
+      return {...status,abilities:{...status.abilities,createProject:mode!=="deny" && (mode!=="withdraw" || reads===1)}};
+    },
+  });
+  const catalog=await openMolisWorkProjectCatalog({homeDirectory:home});
+  try {
+    const files=()=>readdirSync(join(home,"projects"),{withFileTypes:true}).filter(f=>f.isDirectory()).map(f=>f.name).sort();
+    const baseline=files();
+    const input={display_name:"Team test",actor_id:"member"};
+    const context={runtime_id:"codex",stable_work_context_id:"team-attempt",host_declares_stable:true};
+    for(const attempt of ["deny","withdraw","switch"] as const) {
+      mode=attempt;
+      for(const run of [()=>catalog.createProject(input),()=>catalog.createProjectAndBindRuntimeContext({...input,context,idempotency_key:"team-create"})]) {
+        reads=0;
+        await assert.rejects(async()=>run(),policyDenied);
+        assert.deepEqual(catalog.listProjects(),[]);
+        assert.deepEqual(catalog.listRuntimeContextBindings(),[]);
+        assert.deepEqual(files(),baseline);
+      }
+    }
+    mode="allow";
+    const created=await catalog.createProject(input);
+    assert.equal(catalog.listProjects()[0]?.project_id,created.project_id);
+  } finally {catalog.close();unbind();}
 });

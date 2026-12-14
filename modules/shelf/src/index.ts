@@ -17,19 +17,7 @@ export {
   ocrMarkdown,
 } from "./ocr.js";
 export type { ShelfOcrLine } from "./ocr.js";
-export {
-  SHELF_RECIPES,
-  SHELF_RECIPE_ORDER,
-  SHELF_SHORTCUT_RECIPE,
-  finalizeShelfRecipeResult,
-  recipeAvailability,
-  resolvedChoiceId,
-  shelfRecipeAccepts,
-  shelfRecipeOutputName,
-  shelfRecipeSpec,
-  shelfRecipeTitle,
-} from "./recipes.js";
-export type { ShelfRecipeSpec } from "./recipes.js";
+export { SHELF_BUTTONS, type ShelfButton } from "./buttons.js";
 export { SAMPLE_PDF_TEXT, createExtractablePdf } from "./pdf.js";
 export {
   CLIPBOARD_LIMIT,

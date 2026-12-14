@@ -2,7 +2,7 @@ import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { ActionService, SYSTEM_IDENTITY_REASON, compileActionSchema, type CapabilityRegistry as KernelCapabilityRegistry } from "@molis-ai/molis-work-kernel";
+import { ActionService, SYSTEM_IDENTITY_REASON, attachNonBlockingCall, compileActionSchema, type CapabilityRegistry as KernelCapabilityRegistry, type CallOutcome } from "@molis-ai/molis-work-kernel";
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import { defineAction, definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
@@ -1325,4 +1325,144 @@ test("113 P3b C-08 S-irreversible-callers workflowIrreversibleRefusal blocks non
   await service.invoke(humanDelegated, erase, {});
   await service.invoke(humanDelegated, send, {});
   assert.deepEqual(ran, ["test.erase", "test.send"]);
+});
+
+test("P0-05 C-09: ActionService.invoke re-verifies assertCurrentAuthority and pluginPermits immediately after async availabilityAsync resolves", async () => {
+  let ran = 0;
+  let permitted = true;
+  let pluginAllowed = true;
+  const entered = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  let pauseNext = true;
+
+  const asyncAvailability = attachNonBlockingCall(
+    () => ({ available: true as const }),
+    async () => {
+      if (pauseNext) {
+        pauseNext = false;
+        entered.resolve();
+        await resume.promise;
+      }
+      return { available: true as const };
+    },
+  );
+
+  const action: ActionDefinition = {
+    capability_id: "probe.async-avail.write",
+    operation: "command",
+    action: {
+      title: "Async availability probe",
+      description: "Verifies C-09 TOCTOU re-check after availabilityAsync",
+      kind: "operation",
+      effect: "local_write",
+      scope: "project",
+      audiences: ["user", "plugin"],
+      permissions: [],
+      subject_kinds: [],
+      input_schema: { type: "object" },
+    },
+  };
+
+  const service = new ActionService(undefined, {
+    pluginPermits: () => pluginAllowed,
+  });
+  service.registerProvider({
+    provider: { provider_id: "probe-async", title: "Probe Async", kind: "system" },
+    definitions: [action],
+    handlers: [{
+      ...action,
+      availability: asyncAvailability,
+      handle: () => { ran += 1; return { ok: true }; },
+    }],
+  });
+
+  // Case 1: pull-based assert_authority_current flips to revoked while awaiting availabilityAsync.
+  const pending = service.invoke({
+    ...context,
+    assert_authority_current: () => {
+      if (!permitted) throw new ActionError("actions.forbidden", "revoked during availabilityAsync");
+    },
+  }, action, {});
+  await entered.promise;
+  permitted = false;
+  resume.resolve();
+  await assert.rejects(pending, { code: "actions.forbidden" });
+  assert.equal(ran, 0, "P0-05: handler must not run when authority was revoked during availabilityAsync");
+
+  // Case 2: pluginPermits flips to false while awaiting availabilityAsync for a plugin principal.
+  const entered2 = Promise.withResolvers<void>();
+  const resume2 = Promise.withResolvers<void>();
+  const pluginAction: ActionDefinition = { ...action, capability_id: "probe.async-avail.plugin" };
+  service.registerProvider({
+    provider: { provider_id: "probe-async-2", title: "Probe Async 2", kind: "system" },
+    definitions: [pluginAction],
+    handlers: [{
+      ...pluginAction,
+      availability: attachNonBlockingCall(
+        () => ({ available: true as const }),
+        async () => {
+          entered2.resolve();
+          await resume2.promise;
+          return { available: true as const };
+        },
+      ),
+      handle: () => { ran += 1; return { ok: true }; },
+    }],
+  });
+  const pendingPlugin = service.invoke({
+    ...context,
+    audience: "plugin",
+    principal: { kind: "plugin", plugin_uuid: "12345678-1234-4123-8123-1234567890ab" },
+  }, pluginAction, {});
+  await entered2.promise;
+  pluginAllowed = false;
+  resume2.resolve();
+  await assert.rejects(pendingPlugin, { code: "actions.plugin_permission" });
+  assert.equal(ran, 0, "P0-05: handler must not run when pluginPermits was revoked during availabilityAsync");
+});
+
+test("P1-25 C-02: ActionService failure settlement redacts secrets BEFORE 200-char cutHead truncation", async () => {
+  const settledOutcomes: CallOutcome[] = [];
+  const observedOutcomes: CallOutcome[] = [];
+  const service = new ActionService(undefined, {
+    settled: (_ctx, _action, outcome) => { settledOutcomes.push(outcome); },
+    observed: (_ctx, _action, obs) => { observedOutcomes.push(obs.outcome); },
+  });
+  const secretToken = `ghp_${"A1b2C3d4E5f6G7h8I9j0K1l2"}`;
+  const boundaryPadding = "x".repeat(190);
+  const failingAction: ActionDefinition = {
+    capability_id: "probe.secret-error",
+    operation: "command",
+    action: {
+      title: "Secret error probe",
+      description: "Throws an error whose secret crosses the 200-char boundary",
+      kind: "operation",
+      effect: "read",
+      scope: "project",
+      audiences: ["user"],
+      permissions: [],
+      subject_kinds: [],
+      input_schema: { type: "object" },
+    },
+  };
+  service.registerProvider({
+    provider: { provider_id: "probe-secret-err", title: "Probe Secret Err", kind: "system" },
+    definitions: [failingAction],
+    handlers: [{
+      ...failingAction,
+      handle: () => { throw new Error(`${boundaryPadding} ${secretToken} trailing`); },
+    }],
+  });
+  await assert.rejects(service.invoke(context, failingAction, {}), /trailing/u);
+  assert.equal(settledOutcomes.length, 1);
+  assert.equal(observedOutcomes.length, 1);
+  for (const outcome of [settledOutcomes[0]!, observedOutcomes[0]!]) {
+    assert.equal(outcome.ok, false);
+    if (!outcome.ok) {
+      assert.ok(outcome.message.length <= 200, `expected <=200 chars, got ${outcome.message.length}`);
+      assert.equal(outcome.message.includes("ghp_"), false, "secret prefix crossing 200-char boundary must be redacted before truncation");
+      assert.equal(outcome.message.includes("A1b2"), false, "secret fragment crossing 200-char boundary must be redacted before truncation");
+      assert.match(outcome.message, /\[REDACTED/u);
+    }
+  }
 });

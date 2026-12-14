@@ -21,7 +21,7 @@ Workbench 不直接访问 SQLite、Module implementation、Node-only API 或 Tau
 
 项目首页是每人一份的块排法（第 113 批首页第一刀）：页面自己的块（开头几句、自你上次来、大纲、下一步）、每个插件一块（新装插件默认排到最后并显示，可在「调整」里隐藏）、本人写的文字块。顶部「调整」里排顺序、隐藏或显示、换行或卡片、定先显示几条、加文字，改了立即生效，有撤销与「恢复默认」；排法存在项目库、每人一行，经 `surfaces.home-layout.*` 读写，只同步到本人自己的设备。
 
-全局导航与事项线布局见[工作台场景](../design/DESIGN.md#surfaces)。插件通过 Manifest 贡献 `navigator` 和 `island` 等视图，宿主按当前窗格和可用性装配。插件目录属于工作面内部。底栏与输入归属见下节。
+全局导航与事项线布局见[工作台场景](../design/DESIGN.md#surfaces)。插件通过 Manifest 贡献 `navigator` 和 `island` 等视图，宿主按当前窗格和可用性装配。可选目录由 UI 贡献的 [`workbench.directory`](PLUGIN-DEVELOPMENT.md#workbench-directory) 提供，主页面布局由插件选择。[工作台分组与发布栏](../../specs/product-experience-polish/spec.md#workbench-directory)按 `91B-1`、`111-3a` 计划交付。底栏与输入归属见下节。
 
 ### 底栏与统一输入（页面全局）
 
@@ -73,14 +73,9 @@ Workbench 不直接访问 SQLite、Module implementation、Node-only API 或 Tau
 - `data-assistant-context` 属性：界面把自己的对象写在属性里，情境动作从那里读（属性值的形状是 `services/assistant` 合同里的 `AssistantSurfaceContext`）；
 - 传给插件客户端脚本的 `host` 对象（`translate`、`mountPluginClient` 等宿主能力）；
 - 存储键（`localStorage` 等）和浏览器自己的事件；
-- 跨标签页的 `BroadcastChannel`：目前只有一条，名字 `molis-work:model-ready`，由模型设置脚本（`apps/workbench/src/scripts/settings-models.ts`）在第一个能用的模型出现时发，开始使用页（`apps/workbench/src/scripts/context-onboarding.ts`）收；它是同名页面事件 `molis-work:model-ready` 的跨标签延伸，说明记在那个事件的登记项里。
+- 跨标签页通信使用 `BroadcastChannel`，与本页 DOM 事件分别登记。`scripts/settings-models.ts` 通过 `molis-work:model-ready` 通知 `scripts/context-onboarding.ts`。在 `apps/workbench/src/browser/` 下，`language-entry.ts` 使用 `molis-work-ui-language`，`account.ts` 和 `personal-account.ts` 使用 `molis-work-account`，`shell-event-stream.ts` 按会话共享事件流，`stale-signal.ts` 按主题通知数据失效。具体启用条件和降级路径见各入口。
 
-工作台客户端的片段文件共用一个函数作用域，片段之间可以直接读变量、直接调函数，绕过事件。把登记和代码对照后，已知没有守住「别的模块不碰主人的状态」的有两处（文件都在 `apps/workbench/src/scripts/client/`）。它们不是批准的例外，是待清的差距，清的时候把状态收进主人的文件、改成发 request 或听 announcement：
-
-- `navigation-surfaces`（原 `navigation-feed`，07-1 改名）：选中的 Feed 任务 `selectedFeedTask` 声明在 `bootstrap.ts`，读它的有 `documents-state.ts`；`setFeedTask` 定义在 `navigation-surfaces.ts`，却被 `events-primary.ts`、`events-secondary.ts` 直接调用，`events-primary.ts` 还直接给 `selectedFeedTask` 赋值，`tab-workspace.ts` 拿到的也是这个函数。
-- 选中记录 `selected` 声明在 `bootstrap.ts`，`documents-state.ts`、`editing-graph.ts` 直接读它，`immersive-navigation.ts` 经 `getSelected` 回调读它。
-
-其余的主人没有逐一核对过：登记写的是谁应该持有，不是已经证明只有它碰。
+工作台客户端的片段可能共用函数作用域。核对 `apps/workbench/src/scripts/client/` 的实际读写时，检查跨片段状态是否交给对应模块管理。需要其他模块操作时，向它发送 request 或订阅 announcement。登记说明预期归属，实际调用方需按当前入口核对。
 
 下面一条登记为公告、却有主人以外的文件在发。它同样是待清的差距，不是批准的例外；清的时候改成经主人发，或者改登记的种类：
 
@@ -162,9 +157,9 @@ A running installation publishes changes with `services.ui.invalidate(target)`. 
 
 界面用语见[设计指南](../design/DESIGN.md#copy)和[术语表](../system/GLOSSARY.md)。插件侧的 SDK 写法见[本地化指南](../../skills/molis-plugin-dev/text-and-appearance.md)。[字体、皮肤与语言设计稿](../../specs/font-and-skin-system/a-section-contract.md)第 5、8 节说明合同。
 
-**N 语种与文字归属生产者。** 工作台的语言目录由 [`languages.json`](../../apps/workbench/resources/languages.json) 驱动（并行支持简体中文 `zh`、英文 `en`、日语 `ja`，面向 N 语种扩展；严禁在壳层、组件或插件中写二元 `zh`/`en` 分支）。内置插件、开发插件与从包安装的插件各从自己的 `ui.locales` 和实际包文件取词；日期/数字格式化与文档语言统一经 SDK `format` / `dateArg` / `numberArg` / `dateTimeLocale()` 与 `htmlLang()`，不写死区域字符串或 `<html lang="zh-CN">`。SDK `t` 读当前作用域，`say` 读生产者的明确引用；存盘与异步通知一律使用 `OwnedTextRef`；宿主渲染时按准确的 Home、项目、激活或获准安装选择读表。失效或找不到键时显示规定的后备，不尝试同名的另一个安装。公共词与出口报错由平台投影为 `common.*` / `common.error.*`。
+**N 语种与文字归属生产者。** 工作台的语言目录由 [`languages.json`](../../apps/workbench/resources/languages.json) 驱动（并行支持简体中文 `zh`、英文 `en`、日语 `ja`，面向 N 语种扩展；严禁在壳层、组件或插件中写二元 `zh`/`en` 分支）。内置插件、开发插件与从包安装的插件各从自己的 `ui.locales` 和实际包文件取词；日期、数字、列表的格式化与文档语言统一经 SDK `format` / `dateArg` / `numberArg` / `listArg` / `dateTimeLocale()` 与 `htmlLang()`，不写死区域字符串或 `<html lang="zh-CN">`。SDK `t` 读当前作用域，`say` 读生产者的明确引用；存盘与异步通知一律使用 `OwnedTextRef`；宿主渲染时按准确的 Home、项目、激活或获准安装选择读表。失效或找不到键时显示规定的后备，不尝试同名的另一个安装。公共词与出口报错由平台投影为 `common.*` / `common.error.*`。平台句子需要插件名时只经 `{plugin}` 空位由插件自己的 `name_text` 提供（存量写死的句子随 `127-4a` 改完），见[代码质量规范第 9 节](../system/CODE-QUALITY-AND-ANTICORRUPTION.md#9-界面文字归属决定-97)。
 
-**页面、后台与报错各有统一边界。** 同源父文档按原页面证明一次批取所需的语言包（含按需加载的 `locales/scene/`）；Host 按实际获准挂载求交。沙箱 frame 不请求网络：由原始 srcdoc 一次握手领端口，在它的挂载生存期内收到必要词包和已有公共资源。后台工作开始时从自己的 Home 读取最近使用的语言；结束的页面不能给迟到的动作延续供语言。给模型的语言在轮次开始时经 `reply-language/<lang>.md`（含 `zh` / `en` / `ja`）冻结，本轮明确指定的语言优先。业务与模型错误在 Host HTTP/SSE/WS 及 Prologue 出口统一按请求语言转译为 `common.error.*` 温和文案，原始码与细节只进诊断日志与可复制的诊断编号（`call_id`）。
+**页面、后台与报错各有统一边界。** 同源父文档按原页面证明一次批取所需的语言包（场景文字已在工作台主包中）；Host 按实际获准挂载求交。沙箱 frame 不请求网络：由原始 srcdoc 一次握手领端口，在它的挂载生存期内收到必要词包和已有公共资源。后台工作开始时从自己的 Home 读取最近使用的语言；结束的页面不能给迟到的动作延续供语言。给模型的语言在轮次开始时按语言自称写成一句回复语言（`horizontal/prompts` 的 `replyLanguageLine`，每种语言同一句）并冻结，本轮明确指定的语言优先。业务与模型错误在 Host HTTP/SSE/WS 及 Prologue 出口按请求语言给出人看的话：先用报错带的词条，再按错误码找 `common.error.*`，最后是通用句；报错里的英文说明只供开发者排错，排错靠错误码与可复制的诊断编号（`call_id`）。过渡：`104-2` 给存量报错补完词条之前，没有词条的旧报错仍可能原样显示。
 
 **页面离开前草稿刷新（`molis-work:draft-flush` / `saveOnDraftFlush`）与 10 秒未存草稿确认。** 切语言整页重载、用户主动切账号或退出登录前，[`language-entry.ts`](../../apps/workbench/src/browser/language-entry.ts) 与 `accountTransition().prepare()` 会在顶层 `document` 和每个插件 `srcdoc` 文档派发 `molis-work:draft-flush`（`UiDraftFlushDetail`）：普通表单接 `host.drafts` / `formDraft`，防抖编辑器接 SDK `/page-drafts` 的 `saveOnDraftFlush(document, save, signal)` 立即落盘并将写入交给 `event.detail.waitUntil(...)`。截止时间只在顶层 `account-transition.ts` 统一设为 **10 秒**（嵌套框不设）：超时仍未存完或未回话的框按未存下处理，弹窗由本人决定「丢弃并离开 / 留下」（切语言问一次，切账号/退出登录问一次；`host.drafts` 写失败或 `compareAndSwap` 冲突则停留在原处可重试）。**被迫退登（会话被主动撤回或设备移除）不阻断、不弹草稿确认**，立即离开账号空间并完整保留本机数据。切语言确认后写偏好并经 `BroadcastChannel("molis-work-ui-language")` 通知同源窗口（含 `/im` 页），按同一套草稿确认流程重载，没有就地重译或 `molis-work:language-changed` 事件；**严禁在闭包中缓存译文或裸拼接半句 `t()`**。
 

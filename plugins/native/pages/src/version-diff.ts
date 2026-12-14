@@ -1,3 +1,5 @@
+import type { PluginFixedVersion } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
+import { pagesBodyContent } from "./contract.js";
 import { pagesSchema } from "./schema.js";
 import { nodesToMarkdown } from "./to-markdown.js";
 
@@ -5,6 +7,7 @@ interface ParagraphBlock {
   readonly index: number;
   readonly kind: string;
   readonly text: string;
+  readonly content: string;
 }
 
 export type PagesParagraphDiffKind = "equal" | "modified" | "added" | "removed";
@@ -18,10 +21,12 @@ export interface PagesParagraphDiffEntry {
   readonly after_text: string | null;
 }
 
+export type PagesVersionChoice = Pick<PluginFixedVersion, "version_uuid" | "ordinal">;
+
 export interface PagesVersionDiffResult {
   readonly page_id: string;
-  readonly before_version: number;
-  readonly after_version: number;
+  readonly before_version: string;
+  readonly after_version: string;
   readonly title_changed: boolean;
   readonly before_title: string;
   readonly after_title: string;
@@ -44,13 +49,15 @@ export function extractPagesParagraphs(body: unknown): ParagraphBlock[] {
   const blocks: ParagraphBlock[] = [];
   doc.forEach((node, _offset, index) => {
     const text = nodesToMarkdown([node]).trim();
-    if (text) blocks.push({ index: index + 1, kind: node.type.name, text });
+    if (text || node.type.name !== "paragraph" || node.content.size > 0) {
+      blocks.push({ index: index + 1, kind: node.type.name, text, content: JSON.stringify(pagesBodyContent(node.toJSON())) });
+    }
   });
   return blocks;
 }
 
 function sameBlock(before: ParagraphBlock, after: ParagraphBlock): boolean {
-  return before.kind === after.kind && before.text === after.text;
+  return before.content === after.content;
 }
 
 /** Longest common subsequence of unchanged blocks. Ties skip a block from the earlier document first. */
@@ -80,8 +87,8 @@ function* equalAnchors(before: ParagraphBlock[], after: ParagraphBlock[]): Itera
 
 export function comparePagesFixedVersions(input: {
   page_id: string;
-  before_version: number;
-  after_version: number;
+  before_version: string;
+  after_version: string;
   before: PagesFixedVersion;
   after: PagesFixedVersion;
 }): PagesVersionDiffResult {

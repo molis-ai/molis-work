@@ -1,3 +1,4 @@
+import { promptHash, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { agentErrors } from "./errors.js";
 import { directoryReadOnly, type RunDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { assertChildRoleTools, childRoleToolsFit } from "./child-role-tools.js";
@@ -52,12 +53,16 @@ export const EXECUTION_CAPABILITIES: Readonly<Record<AgentRoleExecution, AgentRu
   operate: [],
 };
 
-type PromptAuthority = Pick<AgentStartAuthority, "manifest" | "prompts" | "project_prompts" | "reply_language">;
+/** The round's prompts once the Host resolved them: each body is the one in force. */
+export interface PromptAuthority extends Pick<AgentStartAuthority, "manifest" | "project_prompts" | "reply_language"> {
+  prompts?: readonly AgentPromptText[];
+  policies?: readonly AgentPromptText[];
+  follows?: ReadonlySet<string>;
+}
 
-/** A prompt the Agent sends on the side of its rounds (compaction, the ending review), at the version its manifest declares. */
+/** A prompt the Agent sends on the side of its rounds (compaction, the ending review). */
 function declaredSidePrompt(authority: PromptAuthority, promptId: string | undefined): AgentPromptText | undefined {
-  const declaration = promptId === undefined ? undefined : authority.manifest.prompts?.find(item => item.prompt_id === promptId);
-  const prompt = authority.prompts?.find(item => item.prompt_id === declaration?.prompt_id && item.version === declaration.version);
+  const prompt = promptId === undefined ? undefined : authority.prompts?.find(item => item.prompt_id === promptId);
   return prompt?.body.trim() ? { ...prompt } : undefined;
 }
 
@@ -91,10 +96,7 @@ export function composeRolePrompts(
   const available = authority.prompts ?? [];
   const named = role.prompts;
   const own = named === undefined
-    ? (() => {
-      const declared = new Set((authority.manifest.prompts ?? []).map((item) => item.prompt_id));
-      return available.filter((prompt) => declared.has(prompt.prompt_id) && prompt.prompt_id !== authority.manifest.compaction?.prompt_id && prompt.prompt_id !== authority.manifest.ending_review?.prompt_id);
-    })()
+    ? available.filter((prompt) => prompt.prompt_id !== authority.manifest.compaction?.prompt_id && prompt.prompt_id !== authority.manifest.ending_review?.prompt_id)
     : named.flatMap((promptId) => {
       const found = available.find((prompt) => prompt.prompt_id === promptId);
       return found === undefined ? [] : [found];
@@ -106,10 +108,15 @@ export function composeRolePrompts(
     layer: "project" as const,
   }));
   // Last, after the layers: whatever language the texts before it are written in, this is what the reply follows.
-  const prompts: AgentFrozenRole["prompts"] = orderPromptsByLayer([...own, ...project]).map(prompt => ({
+  const prompts: AgentFrozenRole["prompts"] = orderPromptsByLayer([...own, ...authority.policies ?? [], ...project]).map(prompt => ({
     ...prompt, position: prompt.layer === "project" || prompt.layer === "task" ? "after_character" : undefined,
   }));
-  if (authority.reply_language) prompts.push({ ...authority.reply_language.prompt, position: "round_tail" });
+  // As for direct calls with a shared prelude, the selected role's last declaration decides, never a shared rule.
+  const response = own.at(-1);
+  if (authority.reply_language && (!response || !authority.follows || authority.follows.has(response.prompt_id))) {
+    const body = replyLanguageLine(authority.reply_language.name);
+    prompts.push({ prompt_id: "reply-language", body, hash: promptHash(body), position: "round_tail" });
+  }
   return prompts;
 }
 
@@ -169,10 +176,12 @@ function frozenActionClient(source: AgentActionClient, validateCharacter: (() =>
     ...(source.check ? { check: async (ref: ExactActionReference, input: unknown) => { validateCharacter?.(); return source.check!(ref, input); } } : {}),
     ...(source.prepareReview ? { prepareReview: async (view: ActionView, input: unknown, automaticPolicy?: "reversible") => {
       validateCharacter?.(); const held = await source.prepareReview!(view, input, automaticPolicy);
-      return { ...(held.resolveDelegation ? { resolveDelegation: held.resolveDelegation.bind(held) } : {}), beforeEffect: () => held.beforeEffect(),
+      return { accountSelection: held.accountSelection, reviewedAccount: held.reviewedAccount,
+        ...(held.resolveDelegation ? { resolveDelegation: held.resolveDelegation.bind(held) } : {}), beforeEffect: () => held.beforeEffect(),
         assertCurrent: () => { validateCharacter?.(); held.assertCurrent(); } };
     } } : {}),
-    invoke: async (ref, input, signal, memorySelection, review) => { validateCharacter?.(); return source.invoke(ref, input, signal, memorySelection, review); },
+    invoke: async (...args) => { validateCharacter?.(); return source.invoke(...args); },
+    ...(source.includeSkills ? { includeSkills(named, categories) { validateCharacter?.(); source.includeSkills!(named, categories); } } : {}),
     ...(source.budgetSkills ? { budgetSkills: source.budgetSkills.bind(source) } : {}),
   };
 }
@@ -286,10 +295,10 @@ export function selectStartCharacter(role: AgentRoleDeclaration, request: AgentS
   }
   if (character && request.character_skill_ids !== undefined) {
     const ids = request.character_skill_ids;
-    if (!Array.isArray(ids)) throw new Error("本轮选择的 Skill 不在本轮角色中");
+    if (!Array.isArray(ids)) throw agentErrors.capability_unavailable("本轮选择的 Skill 不在本轮角色中");
     const selected = new Set(ids), snapshot = character.import_snapshot;
     const skills = snapshot?.skills.filter(skill => selected.has(skill.id)) ?? [];
-    if (selected.size !== ids.length || skills.length !== ids.length) throw new Error("本轮选择的 Skill 不在本轮角色中");
+    if (selected.size !== ids.length || skills.length !== ids.length) throw agentErrors.capability_unavailable("本轮选择的 Skill 不在本轮角色中");
     // Keep only selected skill bodies in this Run's immutable record.
     if (snapshot) snapshot.skills = skills;
   }
@@ -344,13 +353,17 @@ async function grantedActions(source: SupportedActionSource): Promise<AgentActio
   return source.authority.actions(source.runtimeId, source.validateCharacter, source.session, source.skillRound, source.memory);
 }
 
-/** The per-action tools the round picked, each found in the directory now, offered to the Agent, and within the role and Character. */
-export async function frozenActions(source: ActionSource, actionRefs: readonly ExactActionReference[], character: AgentFrozenCharacter | undefined): Promise<FrozenRole["actions"]> {
+/**
+ * The per-action tools the round picked, each found in the directory now, offered to the Agent, and within the role and Character.
+ * `roleSkillReads` are the catalog reads the Host added for the role's Skills: they are not the Character's tool picks.
+ */
+export async function frozenActions(source: ActionSource, actionRefs: readonly ExactActionReference[], character: AgentFrozenCharacter | undefined,
+  roleSkillReads: readonly ExactActionReference[] = []): Promise<FrozenRole["actions"]> {
   if (!actionRefs.length) return undefined;
   const { execution, validateCharacter } = source;
   assertActionsSupported(source);
   const key = (ref: { capability_id: string; provider_id: string }) => JSON.stringify([ref.capability_id, ref.provider_id]);
-  if (character?.action_tools && actionRefs.some(ref => !character.action_tools!.some(allowed => key(allowed) === key(ref)))) {
+  if (character?.action_tools && actionRefs.some(ref => !roleSkillReads.includes(ref) && !character.action_tools!.some(allowed => key(allowed) === key(ref)))) {
     throw agentErrors.role_execution_exceeded("所选能力超出了这个 Character 的工具范围");
   }
   const client = frozenActionClient(await grantedActions(source), validateCharacter);
@@ -406,7 +419,7 @@ export async function frozenMcp(request: AgentStartRequest, execution: AgentRole
   return { mcp, sources };
 }
 
-/** The prompts sent beside the round — context compaction and the ending review — at the versions the manifest declares. */
+/** The prompts sent beside the round — context compaction and the ending review — as the manifest names them. */
 export function frozenSidePrompts(adapter: AgentRuntimeAdapter, authority: PromptAuthority) {
   let compaction: { prompt: AgentPromptText; above_tokens: number; window_ratio?: number } | undefined;
   const declaredCompaction = authority.manifest.compaction;
@@ -415,7 +428,7 @@ export function frozenSidePrompts(adapter: AgentRuntimeAdapter, authority: Promp
     const validRatio = declaredCompaction.window_ratio === undefined
       || (typeof declaredCompaction.window_ratio === "number" && Number.isFinite(declaredCompaction.window_ratio) && declaredCompaction.window_ratio > 0 && declaredCompaction.window_ratio < 1);
     if (!prompt || !Number.isSafeInteger(declaredCompaction.above_tokens) || declaredCompaction.above_tokens < 1 || !validRatio) {
-      throw agentErrors.capability_unavailable("上下文整理声明缺少对应版本的正文或有效阈值");
+      throw agentErrors.capability_unavailable("上下文整理声明缺少对应的正文或有效阈值");
     }
     compaction = {
       prompt,
@@ -424,7 +437,7 @@ export function frozenSidePrompts(adapter: AgentRuntimeAdapter, authority: Promp
     };
   }
   const endingReview = declaredSidePrompt(authority, authority.manifest.ending_review?.prompt_id);
-  if (authority.manifest.ending_review && !endingReview) throw agentErrors.capability_unavailable("收尾核对声明缺少对应版本的正文");
+  if (authority.manifest.ending_review && !endingReview) throw agentErrors.capability_unavailable("收尾核对声明缺少对应的正文");
   return { compaction, endingReview };
 }
 
@@ -505,13 +518,34 @@ export interface StartFrozen {
   replyLocale: UiLanguageTag | undefined;
 }
 
+function compactionMatches(
+  actual: AgentRunHandle["frozen"]["compaction"],
+  compaction: StartFrozen["compaction"],
+  modelContext: AgentRunHandle["frozen"]["model_context"],
+  budget: AgentStartRequest["budget"],
+): boolean {
+  if (!compaction) return actual === undefined;
+  if (!actual || actual.prompt_id !== compaction.prompt.prompt_id || actual.hash !== compaction.prompt.hash
+    || !Number.isSafeInteger(actual.above_tokens) || actual.above_tokens < 1) return false;
+  if (modelContext?.compact_at_percent === undefined) {
+    return actual.above_tokens === effectiveCompactionAboveTokens(compaction, modelContext);
+  }
+  const window = modelContext.window_tokens;
+  const percentCap = Math.max(1, Math.floor(window * modelContext.compact_at_percent / 100));
+  const halfWindow = Math.floor(window / 2);
+  if (budget?.max_output_tokens !== undefined) {
+    return actual.above_tokens === Math.max(1, Math.min(percentCap, window - Math.min(budget.max_output_tokens, halfWindow)));
+  }
+  const minAllowed = Math.max(1, Math.min(percentCap, window - halfWindow));
+  return actual.above_tokens >= minAllowed && actual.above_tokens <= percentCap;
+}
+
 /**
  * The Runtime cannot widen what the Manifest froze. A mismatch is the adapter's fault, and the run does not continue on a
  * wider authority.
  */
 export function widensFrozen(handle: AgentRunHandle, expected: StartFrozen): boolean {
   const { request, role, execution, workspace, actionRefs, gateway, character, characterSkillIds, childWorkspaces, hostTools, mcp, sources, compaction, skills, replyLocale } = expected;
-  const expectedAboveTokens = compaction && effectiveCompactionAboveTokens(compaction, handle.frozen.model_context, { thinking: handle.frozen.thinking, budget: request.budget });
   return (handle.frozen.workspace ?? "required") !== workspace
     || JSON.stringify(handle.frozen.directory) !== JSON.stringify(request.directory)
     || workspace === "none" && handle.frozen.host_tools.length !== 0
@@ -523,7 +557,7 @@ export function widensFrozen(handle: AgentRunHandle, expected: StartFrozen): boo
     || character !== undefined && JSON.stringify(handle.frozen.host_tools) !== JSON.stringify(hostTools)
     || JSON.stringify(handle.frozen.mcp_sources ?? []) !== JSON.stringify(sources)
     || JSON.stringify(handle.frozen.mcp_tools) !== JSON.stringify(mcp)
-    || JSON.stringify(handle.frozen.compaction) !== JSON.stringify(compaction && { prompt_id: compaction.prompt.prompt_id, version: compaction.prompt.version, above_tokens: expectedAboveTokens })
+    || !compactionMatches(handle.frozen.compaction, compaction, handle.frozen.model_context, request.budget)
     || handle.frozen.role_id !== role.role_id
     || handle.frozen.execution !== execution
     || handle.frozen.reply_locale !== replyLocale

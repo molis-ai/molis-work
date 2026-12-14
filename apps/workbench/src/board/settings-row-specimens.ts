@@ -10,13 +10,13 @@ const text = uiText.text;
 const figure = (caption: string, body: string) =>
   `<figure class="mw-catalog__specimen"><figcaption>${escapeHtml(text(caption))}</figcaption><div class="mw-settings-board">${body}</div></figure>`;
 const select = (label: string, options: readonly string[]) =>
-  renderSelect({ attrs: { "aria-label": text(label) }, optionsHtml: options.map(option => `<option>${escapeHtml(text(option))}</option>`).join("") });
+  renderSelect({ attrs: { "aria-label": text(label) }, optionsHtml: options.map(option => `<option>${escapeHtml(option)}</option>`).join("") });
 
 function settingRows(): string {
   return renderSettingsSection({ title: text("workbench.settings-assistant.attention-rules"), body:
     renderSettingRow({ name: text("workbench.settings-assistant.let-assistant-use-computer"), hint: text("workbench.settings-row-specimens.switch-hint"), label: true, control: renderSwitch({ checked: true }) })
     + renderSettingRow({ name: text("workbench.settings-assistant.pause-notices"), hint: text("workbench.settings-assistant.pause-notices-hint"),
-      control: select("workbench.settings-assistant.how-long", ["workbench.settings-assistant.value-1-hour", "workbench.settings-assistant.until-end-today"]) })
+      control: select("workbench.settings-assistant.how-long", [text("workbench.settings-assistant.value-1-hour"), text("workbench.settings-assistant.until-end-today")]) })
     + renderSettingRow({ name: text("workbench.settings-assistant.memory-in-use"), hint: text("workbench.settings-row-specimens.button-hint"), control: renderButton({ label: text("workbench.settings-assistant.open-personal-memories"), variant: "secondary" }) }) });
 }
 
@@ -55,8 +55,8 @@ function listRows(): string {
   const row = (name: string, meta: string) => `<li class="mw-list-row"><span class="mw-setting-row__copy"><strong>${escapeHtml(text(name))}</strong><span>${escapeHtml(text(meta))}</span></span>${renderButton({ label: text("common.control.delete"), variant: "ghost" })}</li>`;
   return renderSettingsSection({ title: text("workbench.settings-memory.my-memories"), lead: renderListToolbar({ label: text("workbench.settings-memory.filter-memories"),
     search: `<input class="mw-input" type="search" placeholder="${uiText("workbench.settings-memory.search-memories")}" aria-label="${uiText("workbench.settings-memory.search-memories")}">`,
-    filters: select("workbench.settings-memory.scene", ["workbench.settings-memory.all-scenes", "workbench.settings-memory.coding"]) + select("workbench.settings-memory.state", ["workbench.settings-memory.all-states", "workbench.settings-memory.active"]),
-    more: { label: text("workbench.settings-memory.more-filters"), body: select("workbench.settings-memory.kind", ["workbench.settings-memory.all-kinds"]) + select("workbench.settings-memory.source", ["workbench.settings-memory.all-sources"]) },
+    filters: select("workbench.settings-memory.scene", [text("workbench.settings-memory.all-scenes"), text("workbench.settings-memory.sample-scene")]) + select("workbench.settings-memory.state", [text("workbench.settings-memory.all-states"), text("workbench.settings-memory.active")]),
+    more: { label: text("workbench.settings-memory.more-filters"), body: select("workbench.settings-memory.kind", [text("workbench.settings-memory.all-kinds")]) + select("workbench.settings-memory.source", [text("workbench.settings-memory.all-sources")]) },
     end: renderButton({ label: text("workbench.settings-memory.add"), variant: "secondary", size: "sm" }) }),
     body: `<ul class="mw-setting-list">${row("workbench.settings-row-specimens.sample-memory-a", "workbench.settings-memory.preference")}${row("workbench.settings-row-specimens.sample-memory-b", "workbench.settings-memory.convention")}</ul>` });
 }

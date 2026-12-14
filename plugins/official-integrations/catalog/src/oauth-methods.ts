@@ -18,10 +18,10 @@ const google = (scope: string): Method => code("https://accounts.google.com/o/oa
   identity: { url: "{account}/v1/userinfo", account_id: [["identity:/sub"]], label: ["identity:/email", "identity:/name", "identity:/sub"] },
 });
 
-const microsoft = (service: string, scopes: readonly string[], label: readonly OAuthValueSource[]): Method => code(
+const microsoft = (tenantKey: string, scopes: readonly string[], label: readonly OAuthValueSource[]): Method => code(
   "https://login.microsoftonline.com/{setting.tenant}/oauth2/v2.0/authorize", "https://login.microsoftonline.com/{setting.tenant}/oauth2/v2.0/token", {
     scopes: ["offline_access", "User.Read", ...scopes], pkce: "S256", client_secret: "optional",
-    settings: [{ key: "tenant", label: { key: service + ".oauth.tenant" }, placeholder: "common", default: "common", use: "path",
+    settings: [{ key: "tenant", label: { key: tenantKey }, placeholder: "common", default: "common", use: "path",
       pattern: "common|organizations|consumers|[0-9a-fA-F-]{36}" }],
     identity: { url: "{service}/v1.0/me", account_id: id("identity:/id"), label },
   });
@@ -29,7 +29,7 @@ const microsoft = (service: string, scopes: readonly string[], label: readonly O
 const atlassian = (service: "jira" | "confluence", scopes: readonly string[], me: string, email: OAuthValueSource): Method => code(
   "https://auth.atlassian.com/authorize", "https://auth.atlassian.com/oauth/token", {
     scopes: ["offline_access", ...scopes], token_format: "json", parameters: { audience: "api.atlassian.com", prompt: "consent" },
-    settings: [{ key: "site_url", label: { key: service + ".oauth.site-url" }, placeholder: "https://your-team.atlassian.net", required: true, use: "tenant" }],
+    settings: [{ key: "site_url", label: { key: service === "jira" ? "jira.oauth.site-url" : "confluence.oauth.site-url" }, placeholder: "https://your-team.atlassian.net", required: true, use: "tenant" }],
     // The site's id on the gateway, before any request can reach the site.
     context: [{ key: "cloud_id", url: "{account}/oauth/token/accessible-resources",
       pick: { kind: "match_setting", setting: "site_url", match: "/url", take: "/id", pattern: "[0-9a-fA-F-]{36}" } }],
@@ -41,21 +41,22 @@ const atlassian = (service: "jira" | "confluence", scopes: readonly string[], me
 export const CATALOG_OAUTH_METHODS: Readonly<Record<string, Method>> = {
   "google-calendar": google("https://www.googleapis.com/auth/calendar.readonly"),
   "google-drive": google("https://www.googleapis.com/auth/drive.readonly"),
-  outlook: microsoft("outlook", ["Mail.Read"], ["identity:/userPrincipalName", "identity:/mail", "identity:/displayName"]),
-  onedrive: microsoft("onedrive", ["Files.Read.All"], ["identity:/userPrincipalName", "identity:/displayName"]),
-  sharepoint: microsoft("sharepoint", ["Sites.Read.All"], ["identity:/userPrincipalName", "identity:/displayName"]),
-  teams: microsoft("teams", ["Chat.Read", "Team.ReadBasic.All", "Channel.ReadBasic.All"], ["identity:/userPrincipalName", "identity:/displayName"]),
+  outlook: microsoft("outlook.oauth.tenant", ["Mail.Read"], ["identity:/userPrincipalName", "identity:/mail", "identity:/displayName"]),
+  onedrive: microsoft("onedrive.oauth.tenant", ["Files.Read.All"], ["identity:/userPrincipalName", "identity:/displayName"]),
+  sharepoint: microsoft("sharepoint.oauth.tenant", ["Sites.Read.All"], ["identity:/userPrincipalName", "identity:/displayName"]),
+  teams: microsoft("teams.oauth.tenant", ["Chat.Read", "Team.ReadBasic.All", "Channel.ReadBasic.All"], ["identity:/userPrincipalName", "identity:/displayName"]),
   dropbox: code("https://www.dropbox.com/oauth2/authorize", "https://api.dropboxapi.com/oauth2/token", {
     scopes: ["account_info.read", "files.metadata.read", "files.content.read"], pkce: "S256", client_secret: "optional",
     parameters: { token_access_type: "offline" },
-    identity: { url: "{service}/2/users/get_current_account", method: "POST", body: null, account_id: id("identity:/account_id"),
+    identity: { url: "https://api.dropboxapi.com/2/users/get_current_account", method: "POST", body: null, account_id: id("identity:/account_id"),
       label: ["identity:/email", "identity:/name/display_name"] },
   }),
   box: code("https://account.box.com/api/oauth2/authorize", "https://api.box.com/oauth2/token", {
     scopes: [], note: { key: "box.oauth.note" },
-    identity: { url: "{service}/2.0/users/me", account_id: id("identity:/id"), label: ["identity:/login", "identity:/name"] },
+    identity: { url: "https://api.box.com/2.0/users/me", account_id: id("identity:/id"), label: ["identity:/login", "identity:/name"] },
   }),
   notion: code("https://api.notion.com/v1/oauth/authorize", "https://api.notion.com/v1/oauth/token", {
+    callback: { path: "/api/settings/connectors/notion/oauth/callback", host: "localhost" },
     scopes: [], client_auth: "basic", token_format: "json", parameters: { owner: "user" },
     keep: [{ key: "workspace_id", pointer: "/workspace_id", required: true }, { key: "workspace_name", pointer: "/workspace_name" }],
     // The request only proves the token still works; the account is the workspace. The product broker passes no workspace name, so the
@@ -74,12 +75,12 @@ export const CATALOG_OAUTH_METHODS: Readonly<Record<string, Method>> = {
   feishu: code("https://accounts.feishu.cn/open-apis/authen/v1/authorize", "https://open.feishu.cn/open-apis/authen/v2/oauth/token", {
     scopes: ["offline_access", "im:chat:readonly", "wiki:wiki:readonly", "contact:user.base:readonly", "calendar:calendar:readonly",
       "calendar:calendar.event:read", "docx:document:readonly"], token_format: "json", pkce: "S256",
-    identity: { url: "{account}/open-apis/authen/v1/user_info", account_id: id("identity:/data/open_id"), label: ["identity:/data/name", "identity:/data/open_id"] },
+    identity: { url: "{service}/open-apis/authen/v1/user_info", account_id: id("identity:/data/open_id"), label: ["identity:/data/name", "identity:/data/open_id"] },
   }),
   lark: code("https://accounts.larksuite.com/open-apis/authen/v1/authorize", "https://open.larksuite.com/open-apis/authen/v2/oauth/token", {
     scopes: ["offline_access", "im:chat:readonly", "wiki:wiki:readonly", "contact:user.base:readonly", "calendar:calendar:readonly",
       "calendar:calendar.event:read", "docx:document:readonly"], token_format: "json", pkce: "S256",
-    identity: { url: "{account}/open-apis/authen/v1/user_info", account_id: id("identity:/data/open_id"), label: ["identity:/data/name", "identity:/data/open_id"] },
+    identity: { url: "{service}/open-apis/authen/v1/user_info", account_id: id("identity:/data/open_id"), label: ["identity:/data/name", "identity:/data/open_id"] },
   }),
   zoom: code("https://zoom.us/oauth/authorize", "https://zoom.us/oauth/token", {
     scopes: [], client_auth: "basic", note: { key: "zoom.oauth.note" },
@@ -91,7 +92,7 @@ export const CATALOG_OAUTH_METHODS: Readonly<Record<string, Method>> = {
   }),
   bitbucket: code("https://bitbucket.org/site/oauth2/authorize", "https://bitbucket.org/site/oauth2/access_token", {
     scopes: [], client_auth: "basic", note: { key: "bitbucket.oauth.note" },
-    identity: { url: "{account}/2.0/user", account_id: id("identity:/account_id", "identity:/uuid"), label: ["identity:/display_name", "identity:/username"] },
+    identity: { url: "{service}/2.0/user", account_id: id("identity:/account_id", "identity:/uuid"), label: ["identity:/display_name", "identity:/username"] },
   }),
   vercel: code("https://vercel.com/integrations/{setting.integration_slug}/new", "https://api.vercel.com/v2/oauth/access_token", {
     scopes: [], note: { key: "vercel.oauth.note" },
@@ -207,12 +208,3 @@ export const CATALOG_OAUTH_METHODS: Readonly<Record<string, Method>> = {
 export function catalogOAuthMethod(connectorId: string): Method | undefined {
   return Object.hasOwn(CATALOG_OAUTH_METHODS, connectorId) ? CATALOG_OAUTH_METHODS[connectorId] : undefined;
 }
-
-/**
- * The OAuth return addresses the catalog's services were registered under in their providers' consoles (W5-11 §3.1 R1), kept byte
- * for byte so those registrations stay valid. A service that names a loopback host is registered under that name (Notion takes no
- * numeric address).
- */
-export const CATALOG_OAUTH_CALLBACK_ALIASES: readonly { service: string; path: string; project: boolean; host?: "localhost" }[] = Object.freeze([
-  { service: "notion", path: "/api/settings/connectors/notion/oauth/callback", project: false, host: "localhost" as const },
-]);

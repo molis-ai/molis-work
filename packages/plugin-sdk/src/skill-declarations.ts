@@ -3,7 +3,6 @@ import {
   type AgentSkillDeclaration, type PluginMethodDeclaration, type SkillResourceDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { CONTENT_PACKAGE_FILES, type PluginDeclarationProblem } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { LOCALE_TAG } from "@molis-ai/molis-work-contracts/platform/ui";
 
 /** Who a Skill is for, as an author reads it (BL-b44-coding-scene-enum): the platform names no plugin. */
 const APPLIES_TO_WORDS = "assistant、both，或一个插件在 Manifest 申报的场景名（如 coding）";
@@ -17,11 +16,11 @@ const SHA256 = /^[0-9a-f]{64}$/u;
 const MEDIA_TYPE = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/iu;
 const RESOURCE_ROLES = Object.keys(SKILL_RESOURCE_FOLDERS) as Array<keyof typeof SKILL_RESOURCE_FOLDERS>;
 /** Only a method offered to other Agents says who may pick it and how a person names it; the Plugin's own Agent picks its own. */
-const METHODS_ONLY = ["applies_to", "user_invocable", "argument_hint", "native_only_reason", "locales"] as const;
+const METHODS_ONLY = ["applies_to", "user_invocable", "argument_hint", "native_only_reason"] as const;
 /** Every key a method in Manifest `methods` may write; any other is refused by name, so a packaged method carries nothing unread (S-105). */
 const METHOD_KEYS: ReadonlySet<string> = new Set<keyof PluginMethodDeclaration>([
   "skill_id", "name", "summary", "tools", "description", "when_to_use", "when_not_to_use", "applies_to", "user_invocable",
-  "argument_hint", "native_only_reason", "body", "locales", "resources", "connector_categories",
+  "argument_hint", "native_only_reason", "body", "resources", "connector_categories",
 ]);
 
 type Where = "methods" | "agent";
@@ -38,24 +37,6 @@ function boundedText(value: unknown, limit: number): boolean {
 /** Where a Skill's body is in its package: `skills/<skill_id>/SKILL.md`, the only place it may be. */
 export function skillBodyPath(skillId: string): string {
   return `${CONTENT_PACKAGE_FILES.skills}/${skillId}/${CONTENT_PACKAGE_FILES.body}`;
-}
-
-/** Where a Skill's body in another language is: `SKILL.<locale>.md` beside the default one, by convention, never a written path. */
-export function skillTranslationPath(skillId: string, locale: string): string {
-  return `${CONTENT_PACKAGE_FILES.skills}/${skillId}/${translatedBodyName(locale)}`;
-}
-
-/** `SKILL.md` as `SKILL.<locale>.md`. */
-export function translatedBodyName(locale: string): string {
-  return CONTENT_PACKAGE_FILES.body.replace(/\.md$/u, `.${locale}.md`);
-}
-
-/** Which language a file beside `SKILL.md` is the body in, or null when it is not a translation of it. */
-export function translatedBodyLocale(name: string): string | null {
-  const stem = CONTENT_PACKAGE_FILES.body.replace(/\.md$/u, "");
-  if (!name.startsWith(`${stem}.`) || !name.endsWith(".md")) return null;
-  const locale = name.slice(stem.length + 1, -3);
-  return LOCALE_TAG.test(locale) ? locale : null;
 }
 
 /** Why a package path is not a plain path inside the package: absolute, `..`, `.`, an empty segment, a drive, a backslash or NUL. */
@@ -81,7 +62,7 @@ export function inspectSkillDeclarations(methods: unknown): PluginDeclarationPro
     if (seen.has(skill_id)) problems.push({ skill_id, reason: `方法重复：${skill_id}` });
     seen.add(skill_id);
     if (typeof method.name !== "string" || !method.name.trim()) problems.push({ skill_id, reason: `方法 ${skill_id} 需要名称` });
-    if (typeof method.summary !== "string" || !method.summary.trim() || method.summary.length > 300) problems.push({ skill_id, reason: `方法 ${skill_id} 需要适用说明（300 字以内）` });
+    if (typeof method.summary !== "string" || !method.summary.trim()) problems.push({ skill_id, reason: `方法 ${skill_id} 需要适用说明` });
     if (!Array.isArray(method.tools) || method.tools.some(tool => !(SKILL_TOOLS as readonly string[]).includes(tool))) {
       problems.push({ skill_id, reason: `方法 ${skill_id} 只能使用业务工具：${SKILL_TOOLS.join("、")}` });
     }
@@ -102,13 +83,12 @@ export function skillFieldProblems(skill: AgentSkillDeclaration, where: Where): 
   const problems: PluginDeclarationProblem[] = [];
   const say = (reason: string, path?: string) => problems.push({ skill_id, ...(path === undefined ? {} : { path }), reason: `${label} ${reason}` });
   if (where === "agent") {
+    for (const key of Object.keys(skill)) if (!METHOD_KEYS.has(key)) say(`不能写 ${quoted(key)}`);
     for (const key of METHODS_ONLY) if (skill[key] !== undefined) say(`不能写 ${key}：只有给别的 Agent 的方法（methods）才写`);
   } else {
     if (skill.applies_to !== undefined && !isSkillAppliesTo(skill.applies_to)) say(`的 applies_to 只能是 ${APPLIES_TO_WORDS}`);
     if (skill.user_invocable !== undefined && typeof skill.user_invocable !== "boolean") say("的 user_invocable 只能是布尔值");
     if (skill.argument_hint !== undefined && (typeof skill.argument_hint !== "string" || !skill.argument_hint.trim())) say("的 argument_hint 不能为空");
-    if (skill.locales !== undefined && (!Array.isArray(skill.locales) || !skill.locales.length || skill.locales.some(locale => typeof locale !== "string" || !LOCALE_TAG.test(locale))
-      || new Set(skill.locales).size !== skill.locales.length)) say("的 locales 必须是不重复的语言标记（如 en），只列译文");
   }
   if (skill.native_only_reason !== undefined && !boundedText(skill.native_only_reason, 512)) say("的 native_only_reason 限 1～512 字");
   if (skill.description !== undefined && (typeof skill.description !== "string" || !skill.description.trim())) say("的 description 不能为空");

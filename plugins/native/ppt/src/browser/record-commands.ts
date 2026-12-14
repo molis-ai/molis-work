@@ -1,3 +1,4 @@
+import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Ppt, PptPage } from "./types.js";
 
@@ -22,8 +23,20 @@ export async function reload(page: PptPage): Promise<void> {
   await page.loadList();
 }
 
+/** Save before leaving the open deck; if saving failed, ask before discarding rather than trapping the person. */
+async function leaveDeck(page: PptPage): Promise<boolean> {
+  if (!page.s.selected) return true;
+  let saveFailed = Boolean(page.s.saveError);
+  if (!saveFailed) {
+    try { await page.save(); }
+    catch { saveFailed = true; }
+  }
+  if (!saveFailed) return true;
+  return page.ask(uiText.text("ppt.dialog.leave-confirm"), uiText.text("ppt.dialog.continue"));
+}
+
 export async function createDeck(page: PptPage): Promise<void> {
-  await page.save();
+  if (!await leaveDeck(page)) return;
   const payload = await page.request<Reply>("POST", page.api, {});
   await page.loadList();
   page.s.slideKey = payload.presentation.slides[0]?.id || "";
@@ -32,7 +45,7 @@ export async function createDeck(page: PptPage): Promise<void> {
 }
 
 export async function openDeck(page: PptPage, id: string, signal = page.host.scope.signal): Promise<void> {
-  await page.save();
+  if (!await leaveDeck(page)) return;
   if (signal.aborted) return;
   const payload = await page.request<Reply>("GET", urlOf(page, id), undefined, signal).catch((error: unknown) => {
     if (!signal.aborted && (statusOf(error) === 403 || statusOf(error) === 404))
@@ -45,40 +58,24 @@ export async function openDeck(page: PptPage, id: string, signal = page.host.sco
 
 export async function backToList(page: PptPage): Promise<void> {
   const seq = page.s.editorSeq;
-  await page.save();
+  if (!await leaveDeck(page)) return;
   if (seq !== page.s.editorSeq) return;
   page.closeEditor();
   await page.loadList();
 }
 
-/** Pins the deck as a fixed version. Publication may have reached Artifact storage before association failed. */
+/** A pin leaves the editor’s read version and any changes made while it ran untouched. */
 export async function pinFixed(page: PptPage, wanted: string): Promise<void> {
   const { s } = page;
   const id = wanted || s.selected?.id;
   if (!id) return;
   if (s.selected && s.selected.id === id) await page.save();
-  const record = s.selected?.id === id ? s.selected : s.directory.records.find((item) => item.id === id);
-  if (!record) return;
-  let payload: { presentation: Ppt; artifact: { version: number } };
-  try {
-    payload = await page.request("POST", urlOf(page, id, "/promote"), {});
-  } catch (error) {
-    // Publication may have committed before the reply was lost: show what the deck holds now.
-    const fresh = await page.request<Reply>("GET", urlOf(page, id)).catch(() => null);
-    if (fresh && s.selected?.id === id) {
-      s.read = fresh.presentation;
-      page.remember(fresh.presentation, false);
-    }
-    await page.loadList().catch(() => {});
-    throw error;
-  }
-  page.placed({ verb: "versioned", title: payload.presentation.title || uiText.text("ppt.deck.untitled"), object: { kind: "presentation", id: payload.presentation.id }, artifact: payload.artifact,
-    note: uiText.text("ppt.fixed.done-note", { version: payload.artifact.version }) });
+  if (page.host.scope.signal.aborted) return;
+  const payload = await page.request<Reply & { artifact: ArtifactReference; ordinal: number }>("POST", urlOf(page, id, "/promote"), {});
+  if (page.host.scope.signal.aborted) return;
+  page.placed({ verb: "versioned", title: payload.presentation.title || uiText.text("ppt.deck.untitled"), object: { kind: "presentation", id }, artifact: payload.artifact,
+    note: uiText.text("ppt.fixed.done-note", { version: payload.ordinal }) });
   await page.loadList();
-  if (payload.presentation && s.selected && s.selected.id === payload.presentation.id) {
-    s.read = payload.presentation;
-    page.remember(payload.presentation, false);
-  }
 }
 
 /** Exports the deck: PowerPoint (the default), the print dialog for PDF, or the JSON data file. */
@@ -111,7 +108,8 @@ export async function deleteDeck(page: PptPage): Promise<void> {
   const same = () => seq === s.editorSeq && s.selected?.id === id;
   const deleted = await page.ask(uiText.text("ppt.dialog.delete-confirm"), uiText.text("ppt.action.delete"), async () => {
     if (!same()) return;
-    await page.save();
+    clearTimeout(s.saveTimer);
+    if (s.saveRun) await s.saveRun.catch(() => {});
     if (!same()) return;
     await page.request("POST", urlOf(page, page.open().id, "/delete"), {});
   });

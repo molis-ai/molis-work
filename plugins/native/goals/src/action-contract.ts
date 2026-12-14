@@ -1,9 +1,15 @@
 import { bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 export { goalAction } from "./contract/goal-actions.js";
 
-/** Trusted transport identity; business inputs cannot replace it. The event's kind is read off the Host-signed principal: the person, or not. */
+/** Whether this call is the person acting directly (never delegated by a plugin, bound to a scene, or from a non-human principal). */
+export function isDirectGoalHuman(caller: ActionCallContext): boolean {
+  return caller.audience === "user" && isDirectHuman(caller);
+}
+
+/** Trusted transport identity; business inputs cannot replace it. Only a direct human call acts as `"user"`; delegated or scene-bound calls act as `"runtime"`. */
 export function goalActor(caller: ActionCallContext) {
-  return { actor_id: caller.audit_actor_id ?? caller.actor_id, actor_kind: caller.principal.kind === "human" ? "user" as const : "runtime" as const };
+  return { actor_id: caller.audit_actor_id ?? caller.actor_id, actor_kind: isDirectGoalHuman(caller) ? "user" as const : "runtime" as const };
 }
 
 /**
@@ -28,9 +34,9 @@ const PERSON_SOURCE_ACTIONS: Readonly<Record<string, { readonly capability_id: s
  * of delegations, a plugin's own call (a timer, `start`), a scene's judgment, an assistant, Agent, workflow or MCP client is not the person.
  */
 export function personAsked(caller: ActionCallContext, source?: string): boolean {
-  if (caller.audience === "user") return true;
+  if (isDirectGoalHuman(caller)) return true;
   const expected = source === undefined ? undefined : PERSON_SOURCE_ACTIONS[source], ran = caller.delegated_action;
-  return expected !== undefined && ran !== undefined && caller.audience === "workflow" && caller.delegated_by === expected.provider_id
+  return expected !== undefined && ran !== undefined && caller.principal.kind === "human" && caller.audience === "workflow" && caller.delegated_by === expected.provider_id
     && caller.delegated_audience === "user" && caller.scene_binding === undefined && ran.direct_person_entry === true
     && ran.capability_id === expected.capability_id && ran.provider_id === expected.provider_id;
 }

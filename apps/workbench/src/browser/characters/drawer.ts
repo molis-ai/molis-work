@@ -3,6 +3,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/modules/characters";
 import { escapeHtml as esc, icon, renderAvatar, renderButton, type MwButtonOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ActionClient } from "./action-client.js";
+import type { SkillClient } from "./skill-client.js";
 import { messageOf, type ActionRef, type CharacterRecord, type CharacterRequest, type Part } from "./common.js";
 import { WindowDrafts } from "./drafts.js";
 import { memberKey, originalOf, sameRoleCapabilities } from "./view.js";
@@ -25,6 +26,7 @@ export interface DrawerHost {
   storage: string;
   request: CharacterRequest;
   actions: ActionClient;
+  skills: SkillClient;
   catalog(): CharacterRoleCatalog | null;
   /** Reads the catalog again and redraws the page under the drawer. */
   reload(): Promise<void>;
@@ -96,7 +98,7 @@ class RoleDrawerState {
     const inherit = this.part<HTMLInputElement>("inherit").checked;
     return { title: this.part<HTMLInputElement>("title").value, instructions: this.part<HTMLTextAreaElement>("instructions").value,
       host_tools: inherit ? null : this.part<HTMLInputElement>("tools").value.split(",").map(tool => tool.trim()).filter(Boolean),
-      action_tools: this.host.actions.value() as CharacterRoleContent["action_tools"] };
+      action_tools: this.host.actions.value() as CharacterRoleContent["action_tools"], skills: this.host.skills.value() };
   }
   protected fill(content: CharacterRoleContent): void {
     this.part<HTMLInputElement>("title").value = content.title;
@@ -105,6 +107,7 @@ class RoleDrawerState {
     this.part<HTMLInputElement>("tools").value = (content.host_tools ?? []).join(", ");
     this.part("tools-field").hidden = content.host_tools === null;
     this.host.actions.render((content.action_tools ?? null) as ActionRef[] | null);
+    this.host.skills.render(content.skills);
   }
   protected edited(): { way: boolean; tools: boolean; title: boolean } {
     const now = this.values(), base = this.baseline;
@@ -127,6 +130,7 @@ class RoleDrawerView extends RoleDrawerState {
   protected controls(): void {
     const locked = this.busy || this.isReading();
     this.host.actions.controls(locked);
+    this.host.skills.controls(locked);
     this.dialog.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLTextAreaElement>("[data-character-title], [data-character-instructions], [data-character-inherit], [data-character-tools], [data-character-drawer-foot] button")
       .forEach(control => { control.disabled = locked || control.dataset.rolesDisabled === "true"; });
   }
@@ -221,6 +225,7 @@ class RoleDrawerView extends RoleDrawerState {
 
 /** The drawer opened over the roles page: reads a role, edits it and saves, restores or follows as the person asks. */
 export class RoleDrawer extends RoleDrawerView {
+  private pendingOriginal: { id: string; content: string } | null = null;
   constructor(host: DrawerHost) {
     super(host);
     this.bind();
@@ -230,6 +235,7 @@ export class RoleDrawer extends RoleDrawerView {
   async open(target: DrawerTarget, opener: HTMLElement | null): Promise<void> {
     const seq = ++this.readSeq;
     this.loadingSeq = 0;
+    this.pendingOriginal = null;
     this.target = target; this.opener = opener; this.focusRow = null;
     this.phase = "clean"; this.ask = null; this.where = "project";
     this.original = null;
@@ -331,6 +337,7 @@ export class RoleDrawer extends RoleDrawerView {
   private close(): void {
     this.readSeq++;
     this.loadingSeq = 0;
+    this.pendingOriginal = null;
     this.target = null; this.ask = null;
     this.host.imported(null, false);
     this.dialog.close();
@@ -366,7 +373,7 @@ export class RoleDrawer extends RoleDrawerView {
     if (target.kind === "new") return this.create(values);
     if (target.kind === "original") {
       const path = "/originals/" + encodeURIComponent(target.id);
-      const editable = ({ title, instructions, host_tools, action_tools }: CharacterRoleContent) => ({ title, instructions, host_tools, action_tools });
+      const editable = ({ title, instructions, host_tools, action_tools, skills }: CharacterRoleContent) => ({ title, instructions, host_tools, action_tools, skills: skills ?? [] });
       await this.host.request("PUT", path, editable(values));
       this.done(() => this.host.request("PUT", path, editable(previous)));
     } else {
@@ -376,7 +383,7 @@ export class RoleDrawer extends RoleDrawerView {
       const touched = SECTIONS.filter(section => section === "work_style" ? edited.way : edited.tools);
       const patch = (content: CharacterRoleContent, sections: readonly CharacterRoleSection[]): CharacterSectionPatch => ({
         ...(sections.includes("work_style") ? { work_style: { instructions: content.instructions } } : {}),
-        ...(sections.includes("capabilities") ? { capabilities: { host_tools: content.host_tools, action_tools: content.action_tools } } : {}),
+        ...(sections.includes("capabilities") ? { capabilities: { host_tools: content.host_tools, action_tools: content.action_tools, skills: content.skills ?? [] } } : {}),
       });
       const changeOriginal = this.where === "mine", original = this.original;
       const undo = { ...patch(previous, touched.filter(section => member.role.sections[section].mode === "override")),
@@ -389,11 +396,22 @@ export class RoleDrawer extends RoleDrawerView {
   }
 
   private async create(values: CharacterRoleContent): Promise<void> {
-    const result = await this.host.request<{ character: { character_id: string } }>("POST", "/originals", { title: values.title.trim(), instructions: values.instructions, host_tools: values.host_tools,
-      ...(values.action_tools === undefined ? {} : { action_tools: values.action_tools }) });
-    const id = result.character.character_id;
+    const creating = this.target;
+    const data = { title: values.title.trim(), instructions: values.instructions, host_tools: values.host_tools,
+      ...(values.action_tools === undefined ? {} : { action_tools: values.action_tools }), ...(values.skills?.length ? { skills: values.skills } : {}) };
+    const content = JSON.stringify(data);
+    const id = this.pendingOriginal?.id ??
+      (await this.host.request<{ character: { character_id: string } }>("POST", "/originals", data)).character.character_id;
+    if (this.target !== creating) return;
+    if (this.pendingOriginal && this.pendingOriginal.content !== content) {
+      await this.host.request("PUT", "/originals/" + encodeURIComponent(id), data);
+      if (this.target !== creating) return;
+    }
     if (this.host.scope === "project") {
+      this.pendingOriginal = { id, content };
       const added = await this.host.request<{ role: MemberRole }>("POST", "/members", { character_id: id });
+      if (this.target !== creating) return;
+      this.pendingOriginal = null;
       this.target = { kind: "member", id: added.role.current.member_id };
       this.focusRow = "roles-row-member-" + added.role.current.member_id;
       this.host.landed("member:" + added.role.current.member_id);

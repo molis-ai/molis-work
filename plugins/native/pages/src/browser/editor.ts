@@ -1,3 +1,4 @@
+import { keepDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { markSelected, publishTools, reportFocus, sendPanel, syncEditorChrome } from "./context.js";
 import { createPage, openDocument, persist, queueSave } from "./document.js";
 import { materializeShared } from "./shared.js";
@@ -10,6 +11,14 @@ import type { Draft, DocumentAnswer, PagesRecord } from "./types.js";
 
 const uiText = globalThis.t;
 
+export function setDraftKept(page: PagesPage, kept: boolean) {
+  const pane = page.el('[data-pages-pane="editor"]');
+  const fields = [pane, page.titleInput, page.editorHost].filter(
+    (node): node is HTMLElement => Boolean(node && typeof node.toggleAttribute === "function"),
+  );
+  keepDraft(fields, kept);
+}
+
 /** Adopt an external revision in the existing EditorView. Its undo history, caret and open controls belong to this page. */
 export function remember(page: PagesPage, record: PagesRecord) {
   const prior = page.sel;
@@ -19,7 +28,7 @@ export function remember(page: PagesPage, record: PagesRecord) {
     const scroller = page.el(".pages-workspace"), top = scroller?.scrollTop;
     page.filling = true;
     try {
-      if (page.unshowable !== unsupported) page.Editor.setDoc(page.editor, unsupported ? page.Editor.emptyDoc() : record.body);
+      if (page.unshowable || unsupported) page.Editor.setDoc(page.editor, record.body);
       else if (!unsupported) page.Editor.absorb(page.editor, prior.body, record.body);
     } finally {
       page.filling = false;
@@ -129,6 +138,7 @@ export function adoptSaved(page: PagesPage, draft: Draft, saved: PagesRecord): P
   syncEditorChrome(page);
   if (page.note?.dataset.externalRevision && saved.version >= Number(page.note.dataset.externalRevision)) showNote(page, "", false);
   if (page.editRev === draft.version && !page.saveTimer) { page.statusEl.textContent = uiText.text("pages.status.saved"); page.statusEl.dataset.mwState = "saved"; }
+  setDraftKept(page, true);
   return saved;
 }
 
@@ -136,6 +146,7 @@ export function adoptSaved(page: PagesPage, draft: Draft, saved: PagesRecord): P
  * Saves one at a time, in order; a patch saves those fields instead of the draft's title and body. The open document's draft
  * is taken again when its turn comes, so it is measured against the save before it: what that save brought in is not sent
  * back as the person's edit, and what it sent is not met again as another place's.
+ * When only the title changed, omit `body` and `edited_blocks` so editing a title never sends full body or overwrites concurrent block reorders.
  */
 export function enqueueSave(page: PagesPage, draft: Draft, patch?: Record<string, unknown>): Promise<PagesRecord> {
   const run = page.saveQueue.then(async () => {
@@ -147,8 +158,26 @@ export function enqueueSave(page: PagesPage, draft: Draft, patch?: Record<string
       page.sharedPreview = undefined;
     }
     const sending = !patch && page.sel?.id === draft.id ? draftOf(page) ?? draft : draft;
+    let bodyPayload: Record<string, unknown>;
+    if (patch) {
+      bodyPayload = patch;
+    } else {
+      const titleChanged = sending.title !== sending.baseTitle;
+      const bodyChanged = JSON.stringify(sending.body) !== JSON.stringify(sending.base);
+      if (!titleChanged && !bodyChanged && page.sel?.id === sending.id) {
+        if (page.editRev === sending.version && !page.saveTimer) {
+          page.statusEl.textContent = uiText.text("pages.status.saved");
+          page.statusEl.dataset.mwState = "saved";
+        }
+        setDraftKept(page, true);
+        return page.sel;
+      }
+      bodyPayload = bodyChanged
+        ? { ...(titleChanged ? { title: sending.title } : {}), body: sending.body, edited_blocks: page.Editor.editedBlocks(sending.body, sending.base) }
+        : { title: sending.title };
+    }
     const payload = await page.api<DocumentAnswer>("POST", pageTail(draft.id), {
-      ...(patch || { ...(sending.title !== sending.baseTitle ? { title: sending.title } : {}), body: sending.body, edited_blocks: page.Editor.editedBlocks(sending.body, sending.base) }),
+      ...bodyPayload,
       read_version: sending.server_version,
     });
     if (!payload.document || payload.document.id !== draft.id) throw new Error(uiText.text("pages.error.request"));
@@ -173,6 +202,7 @@ export function fillEditor(page: PagesPage, record: PagesRecord) {
   workspace.hidden = false; delete workspace.dataset.missing;
   page.titleEl.textContent = record.title || uiText.text("pages.doc.untitled");
   page.statusEl.textContent = uiText.text("pages.status.saved"); page.statusEl.dataset.mwState = "saved";
+  setDraftKept(page, true);
   page.titleInput.value = record.title;
   // A body this editor cannot show (written elsewhere in another structure) is not shown as an empty page: the next
   // keystroke would save that empty page over it. It stays read-only and unsaved until it is replaced or undone.
@@ -181,7 +211,7 @@ export function fillEditor(page: PagesPage, record: PagesRecord) {
     if (sameRoom && page.editor && !page.unshowable) {
       Editor.absorb(page.editor, Editor.getDoc(page.editor), record.body);
     } else {
-      ensureEditor(page, page.unshowable ? Editor.emptyDoc() : record.body || Editor.emptyDoc());
+      ensureEditor(page, record.body || Editor.emptyDoc());
     }
   } finally {
     page.filling = false;
@@ -207,6 +237,10 @@ export function fillEditor(page: PagesPage, record: PagesRecord) {
       receiveTitle(title) {
         page.titleInput.value = page.titleEl.textContent = title;
         if (!page.roomReadOnly) queueSave(page);
+      },
+      storageFailed: () => {
+        page.statusEl.textContent = uiText.text("pages.error.save");
+        page.statusEl.dataset.mwState = "failed";
       },
       rejected: () => showNote(page, uiText.text("pages.realtime.rejected"), true),
     });

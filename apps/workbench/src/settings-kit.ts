@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { CHARACTER_IMPORT_RUNTIMES } from "@molis-ai/molis-work-contracts/modules/characters";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
-import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { ANCHORED_MENU_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { escapeHtml, icon, renderButton, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
@@ -9,19 +8,17 @@ import { escapeHtml, icon, renderButton, t } from "@molis-ai/molis-work-plugin-s
  * 「能力包」 in settings (specs/capability-pack, decided scheme A in docs/design/capability-pack): the toolbar is drawn here, the
  * rest by the page's own program (`src/browser/kit/`), which reads `kit.catalog.list` through `/api/kit/*` as the person.
  */
-/** What a Skill written in settings may hold (the page checks before asking; the Host checks again): `SkillWritingLimits` of the page's program. */
-const WRITING_LIMITS = { chars: SKILL_LIMITS.bodyChars };
 
 export function renderKitSettings({ projectId }: { projectId: string | null }): string {
   const readText = (key: string) => escapeHtml(t.text(key));
-  const options = (pairs: [string, string][]) => pairs.map(([value, label]) => `<option value="${value}">${readText(label)}</option>`).join("");
-  return `<section class="settings-document kit-settings" data-kit-settings data-project="${escapeHtml(projectId ?? "")}" data-skill-limits="${escapeHtml(JSON.stringify(WRITING_LIMITS))}" aria-labelledby="kit-heading">
+  const options = (pairs: [string, string][]) => pairs.map(([value, label]) => `<option value="${value}">${label}</option>`).join("");
+  return `<section class="settings-document kit-settings" data-kit-settings data-project="${escapeHtml(projectId ?? "")}" aria-labelledby="kit-heading">
   <template data-sk-import-sources>${CHARACTER_IMPORT_RUNTIMES.map(id => `<option value="${id}">${externalTool(id).display_name}</option>`).join("")}</template>
   <header class="settings-page-heading"><h1 id="kit-heading">${readText("workbench.kit.title")}</h1><p>${readText("workbench.kit.introduction")}</p></header>
   <div class="kit-toolbar">
     <span class="kit-search">${icon("search")}<input class="mw-input" data-slot="input" type="search" data-kit-search placeholder="${readText("workbench.kit.search-placeholder")}" aria-label="${readText("workbench.kit.search-label")}"></span>
-    <select class="mw-select" data-slot="select" data-kit-kind aria-label="${readText("workbench.kit.filter-kind")}">${options([["all", "workbench.settings-memory.all-kinds"], ["role", "workbench.kit.only-roles"], ["prompt", "workbench.kit.only-prompts"], ["skill", "workbench.kit.only-skills"], ["mcp", "workbench.kit.only-mcp"], ["tool", "workbench.kit.only-tools"]])}</select>
-    <select class="mw-select" data-slot="select" data-kit-group aria-label="${readText("workbench.kit.filter-state")}">${options([["all", "workbench.settings-knowledge.all-states"], ["on", "workbench.appearance-picker.use"], ["na", "workbench.kit.needs-attention"], ["off", "workbench.kit.inactive"]])}</select>
+    <select class="mw-select" data-slot="select" data-kit-kind aria-label="${readText("workbench.kit.filter-kind")}">${options([["all", readText("workbench.settings-memory.all-kinds")], ["role", readText("workbench.kit.only-roles")], ["prompt", readText("workbench.kit.only-prompts")], ["skill", readText("workbench.kit.only-skills")], ["mcp", readText("workbench.kit.only-mcp")], ["tool", readText("workbench.kit.only-tools")]])}</select>
+    <select class="mw-select" data-slot="select" data-kit-group aria-label="${readText("workbench.kit.filter-state")}">${options([["all", readText("workbench.settings-knowledge.all-states")], ["on", readText("workbench.appearance-picker.use")], ["na", readText("workbench.kit.needs-attention")], ["off", readText("workbench.kit.inactive")]])}</select>
     <span class="kit-spacer"></span>
     ${projectId ? "" : `<a class="mw-btn mw-btn--ghost" href="/settings/library" data-kit-all-capabilities>${icon("book")}<span>${readText("workbench.kit.all-capabilities")}</span></a>`}
     <span class="kit-io">${renderButton({ label: t.text("workbench.skill-authoring.new-skill"), variant: "secondary", icon: "plus", attrs: { "data-kit-act": "skill-new" } })}${renderButton({ label: t.text("workbench.kit.import-file"), variant: "secondary", icon: "upload", attrs: { "data-kit-act": "import" } })}${renderButton({ label: t.text("workbench.characters.import-local"), variant: "ghost", icon: "download", attrs: { "data-kit-act": "import-local" } })}<input type="file" accept=".json,application/json" data-kit-file hidden></span>

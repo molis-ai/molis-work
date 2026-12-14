@@ -1,7 +1,9 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
+import { createServer } from "node:http";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,7 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 import { createPrologueNodeAdapter, AgentHost, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { ASSISTANT_STORE_BASELINE, AssistantService, AssistantStore, assistantServiceFor, closeAssistantService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { AgentBoardCell, AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 
 import { setTimeout as delay } from "node:timers/promises";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -22,11 +24,131 @@ import { cogniaScriptedResponse as respond } from "./fixtures/cognia-model-respo
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { attachWebAssistant } from "../apps/local-host/dist/web-assistant.js";
+
+async function scheduledAssistant(t: TestContext) {
+  const home = await mkdtemp(join(tmpdir(), "assistant-schedule-close-"));
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    app: { appId: "io.molis.schedule-close", appVersion: "1.0.0" }, storageRoot: home,
+    modelConfiguration: async () => null, resolveCredential: () => null });
+  host.register(adapter);
+  const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let holding = false;
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"],
+    host: async () => { if (holding) { entered.resolve(); await release.promise; } return host; },
+    authority: async () => { throw new Error("No round should start"); } }, "user");
+  t.after(async () => { service.close(); service.continuations.close(); await adapter.close(); db.close(); await rm(home, { recursive: true, force: true }); });
+  const events: string[] = [], boards = adapter.collaboration!.boards!;
+  const jobs = t.mock.method(boards, "onJobEnded", () => { events.push("jobs"); return () => events.push("off jobs"); });
+  const ready = t.mock.method(boards, "onReady", () => { events.push("ready"); return () => events.push("off ready"); });
+  return { home, service, store, boards, jobs, ready, events, hold: () => { holding = true; }, entered: entered.promise, release: release.resolve };
+}
+
+test("assistant web shutdown while the schedule loads leaves no job or delegation subscribers", async t => {
+  const f = await scheduledAssistant(t), server = createServer();
+  const attached = Promise.withResolvers<boolean>();
+  const attach = f.service.notices.attachSchedule.bind(f.service.notices);
+  t.mock.method(f.service.notices, "attachSchedule", (...args: Parameters<typeof attach>) => {
+    f.hold();
+    const pending = attach(...args);
+    attached.resolve(pending);
+    return pending;
+  });
+  attachWebAssistant(server, f.home, () => f.service, { started: Promise.resolve(), ready: Promise.resolve() }, () => "en");
+  await f.entered;
+  server.emit("close");
+  f.release();
+  await attached.promise;
+  assert.deepEqual(f.events, []);
+  assert.equal(await f.service.followUps.claim(), null);
+});
+
+for (const step of ["jobs", "delegations"]) {
+  test(`assistant close while loading ${step} prevents late graph subscriptions`, async t => {
+    const f = await scheduledAssistant(t);
+    if (step === "jobs") {
+      const schedule = f.service.notices.schedule.bind(f.service.notices);
+      t.mock.method(f.service.notices, "schedule", async () => { const value = await schedule(); f.hold(); return value; });
+    } else {
+      t.mock.method(f.service.followUps, "attach", async () => { f.hold(); });
+    }
+    const attaching = f.service.notices.attachSchedule();
+    await f.entered;
+    f.service.close();
+    f.release();
+    await attaching;
+    assert.deepEqual(f.events, step === "jobs" ? [] : ["jobs", "off jobs"]);
+  });
+}
+
+test("assistant concurrent schedule attachments share subscriptions and close withdraws both", async t => {
+  const f = await scheduledAssistant(t);
+  f.hold();
+  const pending = Promise.all([f.service.notices.attachSchedule(), f.service.notices.attachSchedule()]);
+  await f.entered;
+  f.release();
+  assert.deepEqual(await pending, [true, true]);
+  assert.deepEqual(f.events, ["jobs", "ready"]);
+  f.service.close();
+  f.service.close();
+  assert.deepEqual(f.events.slice(2).sort(), ["off jobs", "off ready"]);
+});
+
+test("assistant close during a job ending read leaves the notice and running card untouched", async t => {
+  const { service, store, boards, jobs } = await scheduledAssistant(t);
+  assert.equal(await service.notices.attachSchedule(), true);
+  const work = store.create({ actor_id: "user", title: "Export", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+  const step = { taskboard_id: "exports", node_id: `job.${work.work_id}.0123456789abcdef` };
+  store.update("user", work.work_id, null, { taskboard_id: step.taskboard_id });
+  const card = store.addCard({ card_id: "export", work_id: work.work_id, run_id: null, revision: 1, title: work.title, summary: work.title,
+    provider: "Files", capability_title: work.title, effect: "local_write", reference: { capability_id: "files.export", provider_id: "files" },
+    input: {}, input_schema: { type: "object" }, editable: [], missing: [], status: "running", job_step: step, created_at: work.created_at, updated_at: work.updated_at });
+  const entered = Promise.withResolvers<void>(), result = Promise.withResolvers<AgentBoardCell[]>();
+  t.mock.method(boards, "read", () => { entered.resolve(); return result.promise; });
+  const onEnded = jobs.mock.calls[0]?.arguments[0];
+  assert.ok(onEnded);
+  onEnded(step);
+  await entered.promise;
+  service.close();
+  result.resolve([{ node_id: step.node_id, title: work.title, state: "succeeded", job: { job_id: "export", started_at: work.created_at,
+    action: { capability_id: "files.status", provider_id: "files" }, ended: "done" } }]);
+  await new Promise(resolve => setImmediate(resolve));
+  const saved = store.card(work.work_id, card.card_id);
+  assert.deepEqual({ notices: store.openNotices("user").length, revision: saved.revision, status: saved.status },
+    { notices: 0, revision: card.revision, status: "running" });
+});
+
+test("assistant close while reading delegated results prevents a hand-back request or notice", async t => {
+  const { service, store, boards, ready } = await scheduledAssistant(t);
+  assert.equal(await service.notices.attachSchedule(), true);
+  const base = { actor_id: "user", scope: personalPartition.project_id, project_ref: personalPartition, origin: null };
+  const work = store.create({ ...base, title: "Review" });
+  const run = { session_id: "review-session", run_id: "review-round" };
+  const taskboard_id = "reviews";
+  store.update("user", work.work_id, null, { session_id: run.session_id, taskboard_id });
+  store.addRound(work.work_id, { run_id: run.run_id, text: work.title, materials: [], context: null, started_at: work.created_at });
+  const child = store.create({ ...base, title: "Check", delegated_by: { taskboard_id, node_id: "check", title: work.title, acceptance: "Findings" } });
+  const entered = Promise.withResolvers<void>(), result = Promise.withResolvers<AgentBoardCell[]>();
+  t.mock.method(service.reads, "latestRun", async () => ({ ref: run, phase: "completed" }));
+  t.mock.method(boards, "read", () => { entered.resolve(); return result.promise; });
+  const claims = t.mock.method(store.requests, "claimRequest");
+  const onReady = ready.mock.calls[0]?.arguments[0];
+  assert.ok(onReady);
+  onReady({ taskboard_id, request_key: "review-check" });
+  await entered.promise;
+  service.close();
+  result.resolve([{ node_id: "check", title: child.title, state: "succeeded", ended_at: new Date(Date.parse(work.created_at) + 1).toISOString() }]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual({ requests: claims.mock.callCount(), notices: store.openNotices("user").length, rounds: store.rounds(work.work_id).length },
+    { requests: 0, notices: 0, rounds: 1 });
+});
 
 test("ASC-18: rejecting controls on an idle work changes neither its stored choice nor its setup requests", async () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   let cancellations = 0;
-  const host = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async () => { throw new Error("No round should start"); }, cancelSetups: () => { cancellations++; } }, "user");
   const work = store.create({ actor_id: "user", title: "Untouched work", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
@@ -62,7 +184,7 @@ test("ASC-34: a failed latest Send keeps a durable pause and draft", async () =>
 test("ASC-34: an earlier Send failing after a newer accepted input cannot replace its draft or pause it", async () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-  const host = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async () => { throw new Error("must not dispatch old input"); },
     characters: async () => { entered.resolve(); await release.promise; throw new Error("old character lookup failed"); } }, "user");
@@ -101,7 +223,7 @@ test("B10-R3: a late failed Send preserves a newer saved or explicitly cleared d
 // PWA-136: a late acceptance does not resume a work its parent stopped.
 test("ASC-34: late Send acceptance preserves a delegated work stopped directly by its parent", async () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
-  const host = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async () => { throw new Error("No round should start"); } }, "user");
   const work = store.create({ actor_id: "user", title: "Child work", scope: personalPartition.project_id, project_ref: personalPartition, origin: null,
@@ -121,7 +243,7 @@ test("ASC-34: late Send acceptance preserves a delegated work stopped directly b
 
 test("ASC-36: explicit keep-connections stops and withdraws business without cancelling setups; default stop cancels", async t => {
   const home = await mkdtemp(join(tmpdir(), "assistant-control-keep-"));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "io.molis.keep-control", appVersion: "1.0.0" }, storageRoot: home, reviewQueue: queue,
     modelConfiguration: async () => null, resolveCredential: () => null });
   host.register(adapter);
@@ -150,7 +272,7 @@ test("ASC-36: explicit keep-connections stops and withdraws business without can
 
 test("ASC-18 ASC-25: closing the Assistant withdraws its continuation starter and does not serve it again on later store changes", async t => {
   const directory = await mkdtemp(join(tmpdir(), "assistant-watcher-close-"));
-  const host = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.wait-close", appVersion: "1.0.0" }, storageRoot: directory,
     modelConfiguration: async () => null, resolveCredential: () => null });
   host.register(adapter);
@@ -180,7 +302,7 @@ test("ASC-18 ASC-25: closing the Assistant withdraws its continuation starter an
 
 for (const change of ["close", "latest-input"] as const) test(`ASC-18 ASC-34: a terminal status read finishing after ${change} cannot overwrite the work`, { timeout: 10_000 }, async t => {
   const directory = await mkdtemp(join(tmpdir(), "assistant-late-status-"));
-  const host = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.late-status", appVersion: "1.0.0" }, storageRoot: directory,
     modelConfiguration: async () => null, resolveCredential: () => null });
   host.register(adapter);
@@ -227,7 +349,7 @@ test("B10-R3: draft generations distinguish same-text rewrites from unrelated wo
 test("B10-R3: the current version works and saved send receipts survive a real database reopen without writes", async () => {
   const directory = await mkdtemp(join(tmpdir(), "assistant-v1-reopen-")), file = join(directory, "assistant.db");
   let db = new DatabaseSync(file);
-  const store = new AssistantStore(db), host = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
+  const store = new AssistantStore(db), host = new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async () => { throw new Error("This storage check starts no model"); } }, "user");
   try {
@@ -366,7 +488,7 @@ test("D-13 / AST-29: revoking a space from Personal Space cross-space switch gov
     if (wire[round]!.length === 2) toolResults[round] = raw;
     return reply(url, init);
   });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), agents = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), agents = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "8d922f02-391b-4e91-9785-06a8bd58815c", appVersion: "1.0.0" },
     storageRoot: join(home.home, "test-model"), reviewQueue: queue, modelConfiguration: async () => ({
       protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture" });

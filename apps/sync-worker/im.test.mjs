@@ -39,12 +39,14 @@ test('project discussions authenticate each operation and atomically replay send
     const first=await ok('messages','alice',input);
     assert.deepEqual(await ok('messages','alice',input),first);
   }
-  const thread={clientId:'topic',title:'Discussion',body:'opening',sourceMessageId:(await ok('messages','bob')).messages[0].id};
+  const thread={clientId:'topic',title:'讨论'.repeat(101),body:'opening\n'+'讨论します🧩'.repeat(2700),sourceMessageId:(await ok('messages','bob')).messages[0].id};
   const [one,two]=await Promise.all([ok('threads','alice',thread),ok('threads','alice',thread)]);
   assert.deepEqual(one,two);
+  assert.equal(one.message.body,thread.body);
   const bad=await f.call(base+'threads','alice',{clientId:'invalid',title:'no orphan',body:'forbidden quote',quoteId:'missing'});
   assert.equal(bad.status,400,await bad.clone().text());
   const boot=await ok('bootstrap','bob');
+  assert.equal(boot.threads[0].title,thread.title);
   assert.equal(boot.threads.length,1); assert.equal(boot.messages.length,5);
   let cursor=0;
   const all=[];
@@ -87,7 +89,7 @@ test('T4 a catalog discussion can be opened with read permission, and only a wri
   assert.equal((await post('/v1/policy','alice',{spaceId,revision:0,selections:[selection]},'PUT')).status,200);
   assert.equal((await post('/v1/changes','alice',{namespace:JSON.stringify([selection.plugin_uuid,selection.collection_id]),policyRevision:1,
     attachments:[],mutation:{key:projectId,operationId:'create',base:0,value:{format:1,spaceId,
-      project:{id:projectId,title:'Shared',created_at:'now',updated_at:'now'},plugins:[]}}})).status,200);
+      project:{id:projectId,title:'Shared',created_at:'2026-12-10T12:00:00.000Z',updated_at:'2026-12-10T12:00:00.000Z'},plugins:[]}}})).status,200);
   const ensure = user => post('/v1/im/rooms/ensure',user,{tenantId,projectId});
   const count = () => cloud.db.prepare('SELECT COUNT(*) AS n FROM im_rooms').first('n');
   state.grants['work.im.post'].MEMBER = 'NONE';

@@ -1,9 +1,14 @@
 export const LINGGUANG_PLUGIN_ID = "1664eed4-14e6-4a1d-816d-0583cff24bab";
-export const LINGGUANG_PROJECT_PLUGIN_ID = "lingguang";
 
 export type LingguangSourceKind = "manual";
 export type LingguangStatus = "inbox" | "discarded";
 export type LingguangMessageRole = "user" | "assistant" | "stub";
+
+export interface LingguangSource {
+  readonly kind: string;
+  readonly id: string;
+  readonly title?: string;
+}
 
 export interface LingguangSpark {
   readonly id: string;
@@ -11,6 +16,7 @@ export interface LingguangSpark {
   readonly title: string;
   readonly body: string;
   readonly source_kind: LingguangSourceKind;
+  readonly source?: LingguangSource;
   readonly status: LingguangStatus;
   readonly created_at: string;
   readonly updated_at: string;

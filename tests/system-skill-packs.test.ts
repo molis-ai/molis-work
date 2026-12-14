@@ -6,16 +6,17 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { completeContentPackagePayload } from "@molis-ai/molis-work-plugin-sdk";
+import { completeContentPackagePayload, parseContentPackage, skillDeclarationFromFrontmatter, skillFromFolder, stripSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk";
 import { contentDraftFromFolder, readBundledPackOptions } from "@molis-ai/molis-work-plugin-cli";
+import { SHELF_BUTTONS } from "@molis-ai/molis-work-module-shelf";
+import { createShelfPart, SHELF_PLUGIN_ID, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { caller, sandboxTimeout } from "./fixtures/installed-package-host.js";
 
 // Batch 41, 41-2 (用户 2026-11-14 定, specs/prologue-strategies/skill.md §10): the planning and breakdown methods are a Skill pack
 // that comes with the system — `plugins/content/planning-methods`, whose pack-content.json writes `system` — not a library of the
 // Goals plugin. Every Home has its Skills in the catalog with no install, each `auto` until the person changes it; switching one off
-// is kept. A Skill's body may be written in more than one language (`SKILL.<locale>.md`, declared in `locales`) and is read in the
-// caller's.
+// is kept. Only the UI directory varies with locale. Readers always get the declared file.
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const PACK = join(root, "plugins/content/planning-methods");
@@ -23,37 +24,36 @@ const PLUGIN_ID = "475194e3-663f-4855-87af-a64ff4b4b3d0";
 const ref = (action: { capability_id: string }) => ({ capability_id: action.capability_id });
 const publisher = { publisher_id: "molis-work" };
 
-test("SKL-41-2 the planning and breakdown pack: every skill folder passes contentDraftFromFolder, targets Assistant, has no Goals-only section, and has frontmatter-free English", async () => {
-  const skills = readdirSync(join(PACK, "skills")).sort();
-  assert.ok(skills.length > 0, "the planning-methods pack contains at least one skill directory");
+test("SKL-41-2 planning skills all ship one declared document to the assistant", async () => {
+  const folders = readdirSync(join(PACK, "skills")).sort();
+  assert.ok(folders.length > 0);
   const draft = await contentDraftFromFolder(join(PACK, "skills"), await readBundledPackOptions(PACK));
-  const methods = draft.manifest.methods as Array<{ skill_id: string; locales?: string[] }>;
-  assert.deepEqual(methods.map(method => method.skill_id).sort(), skills, "contentDraftFromFolder loads every skill directory");
-  for (const id of skills) {
-    const body = readFileSync(join(PACK, "skills", id, "SKILL.md"), "utf8"), english = readFileSync(join(PACK, "skills", id, "SKILL.en.md"), "utf8");
-    assert.match(body, new RegExp(`^---\\nname: ${id}\\n`), id);
-    assert.match(body, /\napplies_to: assistant\n/, id);
-    assert.doesNotMatch(body + english, /## (事件类型|事件字段|默认要求|Event types|Event fields|Default requirements)/, `${id}: what Goals records about a Goal is not a method's`);
-    assert.doesNotMatch(english, /^---/, `${id}: a translation is the body alone`);
+  const { manifest, skills } = parseContentPackage(completeContentPackagePayload(draft, publisher));
+  assert.deepEqual(skills.map(item => item.skill_id).sort(), folders);
+  for (const { skill_id, body } of skills) {
+    const original = readFileSync(join(PACK, "skills", skill_id, "SKILL.md"), "utf8");
+    const method = skillDeclarationFromFrontmatter(original);
+    assert.equal(method.skill_id, skill_id);
+    assert.equal(method.applies_to, "assistant");
+    assert.deepEqual(manifest.methods!.find(item => item.skill_id === skill_id), method);
+    assert.equal(body, original);
+    assert.doesNotMatch(body, /## (事件类型|事件字段|默认要求|Event types|Event fields|Default requirements)/, skill_id);
   }
 });
 
-test("SKL-41-2 a Skill's translations are declared (`locales`) and packed beside its body; a missing one, the default language, or a language the package does not have refuses the package", async () => {
+test("SKL-41-2 packaging refuses secondary bodies at folder, manifest and package boundaries", async () => {
   const draft = await contentDraftFromFolder(join(PACK, "skills"), await readBundledPackOptions(PACK));
-  const methods = draft.manifest.methods as Array<{ skill_id: string; locales?: string[] }>;
-  assert.ok(methods.every(method => method.locales?.join() === "en"));
-  assert.ok(draft.files.some(file => file.path === "skills/work-analyze-decide/SKILL.en.md"));
-  completeContentPackagePayload(draft, publisher);
-  const declaring = (locales: string[], files = draft.files) => () => completeContentPackagePayload({ manifest: { ...draft.manifest,
-    methods: methods.map((method, index) => index ? method : { ...method, locales }) }, files }, publisher);
-  assert.throws(declaring(["zh"]), /只列译文/u);
-  assert.throws(declaring(["fr"]), /不在 ui\.locales\.available/u);
-  assert.throws(declaring(["en"], draft.files.filter(file => file.path !== `skills/${methods[0]!.skill_id}/SKILL.en.md`)), { code: "plugin.declaration_invalid" });
-  assert.throws(() => completeContentPackagePayload({ manifest: { ...draft.manifest, methods: methods.map((method, index) => index ? method : { ...method, locales: undefined }) }, files: draft.files }, publisher),
-    { code: "plugin.declaration_invalid" }, "an undeclared translation is a file the declaration does not have");
+  const methods = draft.manifest.methods as Array<{ skill_id: string }>;
+  const original = readFileSync(join(PACK, "skills", methods[0]!.skill_id, "SKILL.md"));
+  const extra = { path: `skills/${methods[0]!.skill_id}/SKILL.en.md`, content_base64: original.toString("base64") };
+  const invalid = { code: "plugin.declaration_invalid" };
+  assert.throws(() => skillFromFolder(new Map([["SKILL.md", original], ["SKILL.en.md", original]])), invalid);
+  assert.throws(() => completeContentPackagePayload({ ...draft, manifest: { ...draft.manifest,
+    methods: methods.map((method, index) => index ? method : { ...method, locales: ["en"] }) } }, publisher), invalid);
+  assert.throws(() => completeContentPackagePayload({ ...draft, files: [...draft.files, extra] }, publisher), invalid);
 });
 
-test("SKL-41-2 in a new Home the pack's Skills are in the catalog with no install, `auto`, from the system; a body is read in the caller's language; switching one off is kept and it can be switched back", sandboxTimeout, async () => {
+test("SKL-41-2 a new Home lists system Skills without installation, localizes their names and honors each pack's default state", sandboxTimeout, async t => {
   const base = await mkdtemp(join(tmpdir(), "molis-work-system-skills-")), home = join(base, "home");
   await mkdir(home);
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
@@ -61,7 +61,7 @@ test("SKL-41-2 in a new Home the pack's Skills are in the catalog with no instal
   try {
     const client = host.actionClient(molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID }));
     const person = { ...caller, permissions: SKILLS_PERMISSIONS, user_action: { source: "management" as const, conversation_ref: "41-2:skills", message_ref: "41-2:set" } };
-    const ours = async (locale: string) => (await client.invoke({ ...person, locale }, ref(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] }).skills.filter(skill => skill.pack.plugin_id === PLUGIN_ID);
+    const ours = async (locale: string, pluginId = PLUGIN_ID) => (await client.invoke({ ...person, locale }, ref(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] }).skills.filter(skill => skill.pack.plugin_id === pluginId);
     const expectedCount = readdirSync(join(PACK, "skills")).length;
     const zh = await ours("zh"), en = await ours("en");
     assert.equal(zh.length, expectedCount);
@@ -71,10 +71,105 @@ test("SKL-41-2 in a new Home the pack's Skills are in the catalog with no instal
     assert.deepEqual([pick(zh).pack.title, pick(zh).name, pick(en).pack.title, pick(en).name], ["规划与拆解", "分析与决策", "Planning and breakdown", "Analyze and decide"]);
     const body = async (locale: string) => ((await client.invoke({ ...person, locale }, ref(skillCatalogActions.readBodies), { refs: [pick(zh).ref] }) as { results: SkillBodyReadResult[] }).results[0]!);
     const text = (result: SkillBodyReadResult) => result.ok ? result.body : assert.fail(`refused: ${result.reason}`);
-    assert.match(text(await body("zh")), /## 怎样用这份方法/);
-    assert.match(text(await body("en")), /^# Analyze and decide\n[\s\S]*## How to use this method/);
+    const ja = await ours("ja");
+    assert.notEqual(pick(ja).name, pick(en).name);
+    for (const locale of ["zh", "en", "ja"]) {
+      const { skills } = await client.invoke({ ...person, locale }, ref(skillCatalogActions.list), { view: "model" }) as { skills: SkillCatalogEntry[] };
+      const model = skills.filter(s => s.pack.plugin_id === PLUGIN_ID);
+      assert.deepEqual(model.map(row => row.ref), zh.map(row => row.ref));
+      const { results } = await client.invoke({ ...person, locale }, ref(skillCatalogActions.readBodies), { refs: model.map(s => s.ref) }) as { results: SkillBodyReadResult[] };
+      assert.equal(results.length, model.length);
+      for (const [index, skill] of model.entries()) {
+        const original = readFileSync(join(PACK, "skills", skill.ref.skill_id, "SKILL.md"), "utf8");
+        const method = skillDeclarationFromFrontmatter(original);
+        assert.deepEqual([skill.name, skill.description, skill.when_to_use, skill.when_not_to_use, skill.argument_hint],
+          [method.name, method.description, method.when_to_use, method.when_not_to_use, method.argument_hint]);
+        assert.equal(text(results[index]!), original);
+      }
+    }
 
     const agent = { ...person, audience: "agent" as const, skill_round: { consumer: "assistant" as const, named: [] } };
+    await t.test("Shelf buttons and a named Agent read the same six material recipes", async () => {
+      // Shelf's own methods, which the Host lists as its content (no pack, no installation).
+      const directory = join(root, "modules/shelf"), pluginId = SHELF_PLUGIN_ID;
+      const skills = await ours("en", pluginId);
+      const refs = skills.map(skill => skill.ref);
+      const ids = ["combine", "extract-structure", "redact", "summarize", "to-markdown", "translate"];
+      assert.deepEqual(refs.map(item => item.skill_id).sort(), ids);
+      assert.ok(skills.every(skill => skill.state === "manual" && skill.applies_to === "both"));
+      for (const locale of ["zh", "en", "ja"]) {
+        const { messages } = JSON.parse(readFileSync(join(directory, "locales", locale + ".json"), "utf8"));
+        const entries = await ours(locale, pluginId);
+        assert.equal(entries.length, ids.length);
+        for (const entry of entries) {
+          const prefix = "shelf.skill." + entry.ref.skill_id;
+          const owner = shelfManifest.name_text!;
+          assert.equal(entry.pack.title, "key" in owner ? messages[owner.key] : owner.literal);
+          assert.deepEqual([entry.name, entry.description, entry.when_to_use, entry.when_not_to_use],
+            [messages[prefix + ".name"], messages[prefix + ".description"], messages[prefix + ".when-to-use"], messages[prefix + ".when-not-to-use"]]);
+        }
+      }
+      const { manifest, prompt_bodies } = createShelfPart();
+      assert.deepEqual(SHELF_BUTTONS.filter(button => button.requires_agent).map(button => button.skill.skill_id).sort(), ids);
+      assert.equal(SHELF_BUTTONS.length, ids.length + 1);
+      for (const button of SHELF_BUTTONS) {
+        if (button.recipe === "extract_text") {
+          assert.equal(button.skill, null);
+          assert.deepEqual(button.instructions, []);
+          assert.equal(button.needs_network, false);
+          continue;
+        }
+        const skill = refs.find(item => item.skill_id === button.skill.skill_id);
+        assert.ok(skill);
+        assert.deepEqual(button.skill, { source: skill.source, skill_id: skill.skill_id });
+        assert.ok(button.choices.some(choice => choice.id === button.default_choice));
+        for (const { id } of button.choices) {
+          const selected: readonly { prompt_id: string }[] = button.instructions.filter(entry => !entry.options || entry.options.includes(id));
+          assert.equal(selected.length, 1, `${button.recipe}/${id}`);
+          const prompt = manifest.prompts!.find(entry => entry.prompt_id === selected[0]!.prompt_id);
+          assert.ok(prompt && prompt_bodies![prompt.prompt_id]?.trim());
+          assert.deepEqual(prompt.skills, [button.skill]);
+          assert.equal(prompt.class, "editable");
+        }
+      }
+      const named = { ...agent, skill_round: { ...agent.skill_round, named: refs } };
+      const { results } = await client.invoke(named, ref(skillCatalogActions.readBodies), { refs }) as { results: SkillBodyReadResult[] };
+      assert.deepEqual(results.map(result => result.ref), refs);
+      for (const result of results) {
+        assert.equal(text(result).trimEnd(), readFileSync(join(directory, "methods", result.ref.skill_id + ".md"), "utf8").trimEnd());
+      }
+    });
+    await t.test("the assistant reads the eight declared plugin development chapters by name, without maintainer or Prologue material", async () => {
+      const directory = join(root, "plugins/content/plugin-development");
+      const { pluginId } = await readBundledPackOptions(directory);
+      const declared: { name: string; source: string }[] = JSON.parse(readFileSync(join(directory, "skill-sources.json"), "utf8"));
+      const sources = new Set(declared.map(item => item.source));
+      assert.equal(declared.length, 8);
+      assert.equal(sources.size, declared.length);
+      assert.ok(!sources.has("skills/molis-plugin-dev/host.md"));
+      assert.ok([...sources].every(path => !path.startsWith("skills/molis-prologue-ai/")));
+
+      const skills = await ours("en", pluginId);
+      const refs = skills.map(skill => skill.ref);
+      assert.deepEqual(refs.map(item => item.skill_id).sort(), declared.map(item => item.name).sort());
+      assert.ok(skills.every(skill => skill.applies_to === "assistant" && skill.state === "manual" && !skill.resources.length));
+      const unnamed = await client.invoke(agent, ref(skillCatalogActions.readBodies), { refs }) as { results: SkillBodyReadResult[] };
+      assert.deepEqual(unnamed.results, refs.map(ref => ({ ref, ok: false, reason: "not_named" })));
+      const named = { ...agent, skill_round: { ...agent.skill_round, named: refs } };
+      const { results } = await client.invoke(named, ref(skillCatalogActions.readBodies), { refs }) as { results: SkillBodyReadResult[] };
+      assert.deepEqual(results.map(result => result.ref), refs);
+      for (const result of results) {
+        const { source, ...fields } = declared.find(item => item.name === result.ref.skill_id)!;
+        const markdown = text(result);
+        assert.partialDeepStrictEqual(skillDeclarationFromFrontmatter(markdown), fields);
+        // The pack ships without the repository: its links keep only their words, or name the pack's Skill they point to.
+        const words = (body: string) => body.replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1").replace(/ \(Skill `[a-z0-9-]+`\)/g, "");
+        const shipped = stripSkillFrontmatter(markdown);
+        assert.ok(![...shipped.matchAll(/\]\(([^)\s]+)\)/g)].some(([, target]) => !/^(?:[a-z]+:|#)/i.test(target!)), `${source}: no repository link`);
+        assert.equal(words(shipped), words(stripSkillFrontmatter(readFileSync(join(root, source), "utf8"))), source);
+      }
+    });
+
     const seen = async () => (await client.invoke(agent, ref(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] }).skills.some(skill => skill.ref.skill_id === "work-analyze-decide" && skill.pack.plugin_id === PLUGIN_ID);
     assert.equal(await seen(), true, "an Agent sees it without anyone having enabled it");
     const set = (state: "off" | "auto" | "manual") => client.invoke(person, ref(skillCatalogActions.setState),

@@ -8,12 +8,12 @@ import { issuesManifest } from "./manifest.js";
 import { IssueStore } from "./store.js";
 import { issuesUiContribution } from "./ui.js";
 import { issuesSkills } from "./skills.js";
-import { ISSUES_INSTRUCTIONS } from "./prompts.js";
+import { promptBodies } from "./native-markdown.js";
 
 export function createIssuesPlugin(): PluginDefinition {
   return { manifest: issuesManifest,
     syncProjection: (_id, scope) => ({ records: issuesCollection, content: createIssueSyncContent(scope) }),
-    instructions: ISSUES_INSTRUCTIONS, methods: issuesSkills, async start(context) {
+    prompt_bodies: promptBodies, methods: issuesSkills, async start(context) {
     if (!context.actor_id || !context.services?.database) throw new Error("Issue needs the plugin database service of its partition");
     const store = new IssueStore(context.services.database, context.actor_id);
     return { actions: issueActionHandlers(store, context.services.model), views: [issuesUiContribution], routes: [

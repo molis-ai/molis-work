@@ -6,8 +6,8 @@ import { createTodoActionHandlers, todoActions } from "./actions.js";
 import { todoManifest } from "./manifest.js";
 import { todoOrganizeActions } from "./organize-actions.js";
 import { todoDateActions } from "./date-actions.js";
-import { todoSkills, todoPrompts } from "./roles.js";
-import { TODO_INSTRUCTIONS } from "./prompts.js";
+import { todoSkills } from "./roles.js";
+import { promptBodies } from "./native-markdown.js";
 import { TodoStore, type TodoStores } from "./store.js";
 import { todoDue } from "./overview.js";
 import { todoUiContribution } from "./ui.js";
@@ -20,7 +20,7 @@ import { todoUiContribution } from "./ui.js";
 export function createTodoPlugin(): PluginDefinition {
   return { manifest: todoManifest,
     syncProjection: (_id, scope) => ({ records: todoCollection(scope.projectId) }),
-    agent_prompts: todoPrompts, instructions: TODO_INSTRUCTIONS, methods: todoSkills, async start(context) {
+    prompt_bodies: promptBodies, methods: todoSkills, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const database = context.services?.database;
     if (!database) throw new ActionError("actions.unredeemed", "宿主未提供待办库");
@@ -32,7 +32,7 @@ export function createTodoPlugin(): PluginDefinition {
     const model = context.services?.model;
     return { views: [todoUiContribution], routes: todoRoutes(context),
       onDue: entry => stores.read(store => todoDue(entry.entry_key, entry.due_at, id => store.find(id))),
-      actions: createTodoActionHandlers({ ...stores, ui: context.services?.ui,
+      actions: createTodoActionHandlers({ ...stores, fixedVersions: context.services.fixedVersions, ui: context.services?.ui,
         modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" },
         ...(model ? { complete: (prompt, options) => model.complete(prompt, options) } : {}) }) };
   } };

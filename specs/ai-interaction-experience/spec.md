@@ -260,7 +260,7 @@ SDK 源码支持、分发包支持、适配器接入、插件真实可用须分�
 
 ## 10. 代码与资料入口
 
-本机仓库：Molis Work `/Users/yijunwang/code/goalboard`；Prologue `/Users/yijunwang/code/prologue`。隔离工作树中的仓库路径以实际检出为准。先读两仓适用 `AGENTS.md` 和受影响包 README。以下 Molis 链接使用仓库内相对路径，便于工作树和代码审阅。
+本机仓库：Molis Work `<molis-work-repo>`；Prologue `<prologue-repo>`。隔离工作树中的仓库路径以实际检出为准。先读两仓适用 `AGENTS.md` 和受影响包 README。以下 Molis 链接使用仓库内相对路径，便于工作树和代码审阅。
 
 ### 规范
 
@@ -278,7 +278,7 @@ SDK 源码支持、分发包支持、适配器接入、插件真实可用须分�
 - [助理合同](../../packages/contracts/src/services/assistant.ts)、[Agent 合同](../../packages/contracts/src/services/agent-host.ts)、[情境合同](../../packages/contracts/src/services/contextual.ts)。
 - [助理 Prompt](../../apps/local-host/src/assistant/assistant-agent.ts)、[助理服务](../../apps/local-host/src/assistant/assistant-service.ts)、[能力工具网关](../../horizontal/agent-host/src/adapters/prologue-action-gateway.ts)。
 - [Agent Host 适配器](../../horizontal/agent-host/src/adapters)、[Host 情境服务](../../apps/local-host/src/contextual)。
-- [设计系统](../../packages/design-system/src)、[项目讨论 UI](../../packages/im-ui/src)。
+- [设计系统](../../packages/design-system/src)、项目讨论 UI（已移除路径 `packages/im-ui/src`）。
 - [Coding](../../plugins/native/coding/src)、[插件创作台](../../horizontal/plugin-studio/src)、[灵光](../../plugins/native/lingguang/src)、`Alchemist`、[Cognia](../../plugins/native/cognia/src)、[Pages](../../plugins/native/pages/src)。其余按插件清单继续核对。
 
 ### Prologue 仓库内入口
@@ -804,7 +804,7 @@ SDK 源码支持、分发包支持、适配器接入、插件真实可用须分�
 
 ## 19. I0 独立组合切片（2026-10-11）
 
-本轮基准：`origin/main=d72fdc4c7`（开工 fetch 已核对），工作树 `/Users/yijunwang/code/molis-ai-interaction-i0`，分支 `feature/ai-interaction-i0`。从 `8d0d7dd84` 完整恢复本文、参考图与入口文档；原 §1–18 的目标、AC-01–12 和 D1–D6 保留。原主检出未跟踪目录已不存在，不在那里写文件。
+本轮基准：`origin/main=d72fdc4c7`（开工 fetch 已核对），工作树 `~/code/molis-ai-interaction-i0`，分支 `feature/ai-interaction-i0`。从 `8d0d7dd84` 完整恢复本文、参考图与入口文档；原 §1–18 的目标、AC-01–12 和 D1–D6 保留。原主检出未跟踪目录已不存在，不在那里写文件。
 
 本轮目标为可供下一独占浏览器时段验证的高保真预览代码；全线仍以「内部完整」为目标。现在不启动服务、不构建、不跑浏览器或真实模型；纯逻辑测试和局部无输出静态检查不等于完整工程验证、原型实操或用户验收。
 
@@ -880,7 +880,7 @@ I0 的交付、第二轮实物与 P2 的共享部件记录见[原型与验证](p
 
 口径：「已实现」= 代码在 main 上、有守它的用例；「部分」= 只做了一部分或只在一处入口；「未做」= main 上没有。证据只列代码与用例位置；实走截图另记（本节末）。三级证据分开：下表只是工程证据，不是真实产品实操，也不是用户验收。
 
-**内部完整（§1）：未达到。** 「AI 发起交互 → 用户填写或选择 → 原任务继续 → 结果与后续」在助理与 Coding 上只对**选择题**和**助理的操作卡**通了；混合字段、对象引用、Coding 的操作卡与下一步、单次插件的接续、第二批入口、文档与三个示例都还没有。
+**内部完整（§1）仍待验收。** 已有工程证据覆盖助理与 Coding 的选择、文字、数字、日期、日期时间和对象引用题。操作卡、下一步及单次插件接续见 AC-23～28。SDK 消费的剩余条件、示例和端到端体验按下表分别核对，尚未验收的部分保持开放。
 
 | 验收 | 判定 | 证据 / 缺口 |
 | --- | --- | --- |

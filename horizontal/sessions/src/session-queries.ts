@@ -7,6 +7,7 @@ import {
   type SearchEntry,
   type SubjectContextRequest,
 } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ExternalToolId } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { capability, permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import {
   EXTERNAL_SESSION_HISTORY_DEFAULT,
@@ -53,6 +54,58 @@ import {
 } from "./runtime-view.js";
 import { sessionScopeCapability, type SessionsStore, type StoredExternalSessionRow } from "./store.js";
 
+export interface ActiveSessionOperationTarget {
+  readonly entry_id: ExternalToolId | null;
+  readonly location_key: string | null;
+  readonly project_id: string | null;
+}
+
+/** Tracks in-flight session reads/searches/suggestions so `onRevoked` and `close()` abort their I/O immediately (C-09). */
+export class ActiveSessionOperations {
+  private readonly active = new Set<ActiveSessionOperationTarget & { readonly controller: AbortController }>();
+
+  track(target: ActiveSessionOperationTarget, callerSignal?: AbortSignal): {
+    readonly signal: AbortSignal;
+    readonly revocationSignal: AbortSignal;
+    readonly release: () => void;
+  } {
+    const controller = new AbortController();
+    const entry = { ...target, controller };
+    this.active.add(entry);
+    const signal = callerSignal ? AbortSignal.any([callerSignal, controller.signal]) : controller.signal;
+    return {
+      signal,
+      revocationSignal: controller.signal,
+      release: () => { this.active.delete(entry); },
+    };
+  }
+
+  abortSource(entryId: ExternalToolId, locationKey: string, reason: unknown): void {
+    for (const op of [...this.active]) {
+      if (op.entry_id === null || (op.entry_id === entryId && op.location_key === locationKey)) {
+        this.active.delete(op);
+        op.controller.abort(reason);
+      }
+    }
+  }
+
+  abortProjectAiRead(scopeKey: string, reason: unknown): void {
+    for (const op of [...this.active]) {
+      if (op.project_id !== null && permissionScopeKey({ kind: "partition", partitionId: op.project_id }) === scopeKey) {
+        this.active.delete(op);
+        op.controller.abort(reason);
+      }
+    }
+  }
+
+  abortAll(reason: unknown): void {
+    for (const op of [...this.active]) {
+      this.active.delete(op);
+      op.controller.abort(reason);
+    }
+  }
+}
+
 function requireProjectAiRead(caller: SessionsCaller, store: SessionsStore) {
   if (!caller.project_id) throw sessionsErrors.project_required("需要当前项目上下文才能读取会话原文");
   const permit = store.decisions.getProjectAiRead(caller.project_id);
@@ -74,10 +127,10 @@ export async function runHistoryAuthorize(
     caller.assert_authority_current?.();
     const permit = requireProjectAiRead(caller, store);
     const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
-    const scope_revision = digest([caller.project_id, permit.revision, store.scopeRevision()]);
+    const { dirDigest, dirMap, workspaces, projectMap } = resolveDerivedSnapshot(snapshot, store, ports, { allowDiskIdentify: false });
+    const scope_revision = digest([caller.project_id, permit.revision, store.scopeRevision(), dirDigest]);
     if (!input.session_keys.length) return { scope_revision, revision: scope_revision };
 
-    const { dirDigest, dirMap, workspaces, projectMap } = resolveDerivedSnapshot(snapshot, store, ports, { allowDiskIdentify: false });
     const scopes = new Map(store.decisions.readScopes().map(scope => [`${scope.entry_id}\0${scope.location_key}`, scope]));
     const decisions = store.decisions.allAttributionDecisions();
     const suggestions = store.decisions.allSuggestions();
@@ -93,7 +146,7 @@ export async function runHistoryAuthorize(
       }
       return [key, decisions.get(key)?.revision ?? 0, session.directory_key];
     });
-    return { scope_revision, revision: digest([scope_revision, dirDigest, sessions]) };
+    return { scope_revision, revision: digest([scope_revision, sessions]) };
   });
 }
 
@@ -255,6 +308,7 @@ export async function runHistoryRead(
   caller: SessionsCaller,
   store: SessionsStore,
   ports: SessionsPorts,
+  activeOps?: ActiveSessionOperations,
 ): Promise<ExternalSessionHistoryOutput> {
   const isPerson = isPersonalCaller(caller);
   if (!isPerson && !caller.project_id) {
@@ -262,71 +316,93 @@ export async function runHistoryRead(
   }
 
   const limit = Math.min(Math.max(1, input.limit ?? EXTERNAL_SESSION_HISTORY_DEFAULT), EXTERNAL_SESSION_HISTORY_MAX);
-  const signal = caller.signal ?? AbortSignal.any([]);
   const precheck = await precheckHistoryRead(input, caller, isPerson, store, ports);
+  const tracked = activeOps?.track(
+    { entry_id: precheck.session.entry_id, location_key: precheck.session.location_key, project_id: isPerson ? null : caller.project_id },
+    caller.signal,
+  );
+  const signal = tracked?.signal ?? caller.signal ?? AbortSignal.any([]);
 
   const adapterContext: AdapterSourceContext = {
     tool: precheck.tool, entry_id: precheck.session.entry_id, location_key: precheck.session.location_key,
     root: precheck.root, connection_id: precheck.connectionId, ports,
   };
 
-  let readOut: Awaited<ReturnType<NonNullable<ExternalSessionSourceAdapter["readHistory"]>>>;
   try {
-    readOut = await precheck.adapter.readHistory!(
-      adapterContext,
-      precheck.session.native_id,
-      { from: input.from, limit, query: input.query, reader: isPerson ? "person" : "other" },
-      signal,
-    );
-  } catch (error) {
-    rethrowAdapterError(error, precheck.session.entry_id, precheck.session.location_key, store, ports);
-  }
-
-  await caller.beforeEffect?.();
-  return ports.projects.read(postSnapshot => {
-    signal.throwIfAborted();
-    caller.assert_authority_current?.();
-
-    const liveSession = store.getSession(input.session_key);
-    if (!liveSession) throw sessionsErrors.scope_changed("会话在读取期间已移出当前范围");
-    const { dirMap, workspaces, projectMap } = resolveDerivedSnapshot(postSnapshot, store, ports, { allowDiskIdentify: false });
-    const currentScope = store.decisions.getReadScope(liveSession.entry_id, liveSession.location_key);
-    const currentScopeRevocations = store.decisions.revocationCount("home", sessionScopeCapability(liveSession.entry_id, liveSession.location_key));
-    if (
-      !currentScope
-      || currentScope.connection_id !== precheck.connectionId
-      || currentScope.revision !== precheck.scopeRevision
-      || currentScopeRevocations !== precheck.scopeRevocations
-      || !isSessionInScopeWithMaps(
-        liveSession, new Map([[`${currentScope.entry_id}\0${currentScope.location_key}`, currentScope]]), dirMap, workspaces, ports, false,
-      )
-    ) {
+    const scopeCap = sessionScopeCapability(precheck.session.entry_id, precheck.session.location_key);
+    if (store.decisions.revocationCount("home", scopeCap) !== precheck.scopeRevocations) {
       throw sessionsErrors.scope_changed("读取范围在读取期间已变化");
     }
-
-    const { row, resolved } = materializeFullRow(
-      liveSession, dirMap, store.decisions.allAttributionDecisions(),
-      store.decisions.allSuggestions(), postSnapshot.bindings, projectMap, store.duplicateLocalNativeKeys(),
-    );
-    if (!isPerson) {
-      const permit = store.decisions.getProjectAiRead(caller.project_id!);
-      const permitScopeKey = permissionScopeKey({ kind: "partition", partitionId: caller.project_id! });
-      const currentPermitRevocations = store.decisions.revocationCount(permitScopeKey, capability.sessionsRead);
-      if (!permit?.allowed || permit.revision !== precheck.permitRevision || currentPermitRevocations !== precheck.permitRevocations) {
+    if (!isPerson && caller.project_id) {
+      const permitScopeKey = permissionScopeKey({ kind: "partition", partitionId: caller.project_id });
+      if (store.decisions.revocationCount(permitScopeKey, capability.sessionsRead) !== precheck.permitRevocations) {
         throw sessionsErrors.scope_changed("当前项目的外部会话 AI 读取许可在读取期间已变化");
-      }
-      if (resolved.effective_project_id !== caller.project_id || row.attribution_revision !== precheck.attributionRevision) {
-        throw sessionsErrors.scope_changed("会话的项目归属在读取期间已变化");
       }
     }
 
-    const entries = isPerson ? readOut.entries : readOut.entries.map(entry => ({ ...entry, text: redactSecrets(entry.text) }));
+    let readOut: Awaited<ReturnType<NonNullable<ExternalSessionSourceAdapter["readHistory"]>>>;
+    try {
+      readOut = await precheck.adapter.readHistory!(
+        adapterContext,
+        precheck.session.native_id,
+        { from: input.from, limit, query: input.query, reader: isPerson ? "person" : "other" },
+        signal,
+      );
+    } catch (error) {
+      if (tracked?.revocationSignal.aborted) throw tracked.revocationSignal.reason;
+      rethrowAdapterError(error, precheck.session.entry_id, precheck.session.location_key, store, ports);
+    }
 
-    return {
-      session_key: liveSession.session_key, session: isPerson ? row : toRowSummary(row), entries, older_cursor: readOut.older_cursor, newer_cursor: readOut.newer_cursor,
-      matches: readOut.matches, search: readOut.search, read_state: readOut.read_state, stopped: readOut.stopped, activity: readOut.activity, trust: "untrusted",
-    };
-  });
+    await caller.beforeEffect?.();
+    if (tracked?.revocationSignal.aborted) throw tracked.revocationSignal.reason;
+    return await ports.projects.read(postSnapshot => {
+      if (tracked?.revocationSignal.aborted) throw tracked.revocationSignal.reason;
+      signal.throwIfAborted();
+      caller.assert_authority_current?.();
+
+      const liveSession = store.getSession(input.session_key);
+      if (!liveSession) throw sessionsErrors.scope_changed("会话在读取期间已移出当前范围");
+      const { dirMap, workspaces, projectMap } = resolveDerivedSnapshot(postSnapshot, store, ports, { allowDiskIdentify: false });
+      const currentScope = store.decisions.getReadScope(liveSession.entry_id, liveSession.location_key);
+      const currentScopeRevocations = store.decisions.revocationCount("home", sessionScopeCapability(liveSession.entry_id, liveSession.location_key));
+      if (
+        !currentScope
+        || currentScope.connection_id !== precheck.connectionId
+        || currentScope.revision !== precheck.scopeRevision
+        || currentScopeRevocations !== precheck.scopeRevocations
+        || !isSessionInScopeWithMaps(
+          liveSession, new Map([[`${currentScope.entry_id}\0${currentScope.location_key}`, currentScope]]), dirMap, workspaces, ports, false,
+        )
+      ) {
+        throw sessionsErrors.scope_changed("读取范围在读取期间已变化");
+      }
+
+      const { row, resolved } = materializeFullRow(
+        liveSession, dirMap, store.decisions.allAttributionDecisions(),
+        store.decisions.allSuggestions(), postSnapshot.bindings, projectMap, store.duplicateLocalNativeKeys(),
+      );
+      if (!isPerson) {
+        const permit = store.decisions.getProjectAiRead(caller.project_id!);
+        const permitScopeKey = permissionScopeKey({ kind: "partition", partitionId: caller.project_id! });
+        const currentPermitRevocations = store.decisions.revocationCount(permitScopeKey, capability.sessionsRead);
+        if (!permit?.allowed || permit.revision !== precheck.permitRevision || currentPermitRevocations !== precheck.permitRevocations) {
+          throw sessionsErrors.scope_changed("当前项目的外部会话 AI 读取许可在读取期间已变化");
+        }
+        if (resolved.effective_project_id !== caller.project_id || row.attribution_revision !== precheck.attributionRevision) {
+          throw sessionsErrors.scope_changed("会话的项目归属在读取期间已变化");
+        }
+      }
+
+      const entries = isPerson ? readOut.entries : readOut.entries.map(entry => ({ ...entry, text: redactSecrets(entry.text) }));
+
+      return {
+        session_key: liveSession.session_key, session: isPerson ? row : toRowSummary(row), entries, older_cursor: readOut.older_cursor, newer_cursor: readOut.newer_cursor,
+        matches: readOut.matches, search: readOut.search, read_state: readOut.read_state, stopped: readOut.stopped, activity: readOut.activity, trust: "untrusted",
+      };
+    });
+  } finally {
+    tracked?.release();
+  }
 }
 
 export async function runToolSearch(
@@ -334,6 +410,7 @@ export async function runToolSearch(
   caller: SessionsCaller,
   store: SessionsStore,
   ports: SessionsPorts,
+  activeOps?: ActiveSessionOperations,
 ): Promise<ExternalSessionToolSearchOutput> {
   assertPersonalCaller(caller);
   const query = typeof input.query === "string" ? input.query.trim() : "";
@@ -341,7 +418,6 @@ export async function runToolSearch(
     throw new ActionError("actions.input_invalid", "搜索词不能为空且不能以连字符开头");
   }
   const limit = Math.min(Math.max(1, input.limit ?? EXTERNAL_SESSION_LIST_DEFAULT), EXTERNAL_SESSION_LIST_MAX);
-  const signal = caller.signal ?? AbortSignal.any([]);
 
   const precheck = await ports.projects.read(snapshot => {
     const tool = findTopLevelTool(input.entry_id);
@@ -357,55 +433,77 @@ export async function runToolSearch(
     }
     resolveDerivedSnapshot(snapshot, store, ports);
     const root = tool.surface === "cloud" ? null : resolveLocalToolRoot(tool, ports).root;
-    return { tool, adapter, root, connectionId: scope.connection_id };
+    const scopeRevocations = store.decisions.revocationCount("home", sessionScopeCapability(tool.id, input.location_key));
+    return { tool, adapter, root, connectionId: scope.connection_id, scopeRevocations };
   });
+
+  const tracked = activeOps?.track(
+    { entry_id: precheck.tool.id, location_key: input.location_key, project_id: null },
+    caller.signal,
+  );
+  const signal = tracked?.signal ?? caller.signal ?? AbortSignal.any([]);
 
   const ctx: AdapterSourceContext = {
     tool: precheck.tool, entry_id: precheck.tool.id, location_key: input.location_key,
     root: precheck.root, connection_id: precheck.connectionId, ports,
   };
 
-  let found: Awaited<ReturnType<NonNullable<ExternalSessionSourceAdapter["searchTool"]>>>;
   try {
-    found = await precheck.adapter.searchTool!(ctx, query, limit, signal);
-  } catch (error) {
-    rethrowAdapterError(error, precheck.tool.id, input.location_key, store, ports);
-  }
-
-  await caller.beforeEffect?.();
-  return ports.projects.read(postSnapshot => {
-    signal.throwIfAborted();
-    caller.assert_authority_current?.();
-    const currentScope = store.decisions.getReadScope(precheck.tool.id, input.location_key);
-    if (!isSourceCurrentlyAllowed(currentScope ?? undefined, precheck.tool, ports) || currentScope!.connection_id !== precheck.connectionId) {
+    if (store.decisions.revocationCount("home", sessionScopeCapability(precheck.tool.id, input.location_key)) !== precheck.scopeRevocations) {
       throw sessionsErrors.scope_changed("读取范围在搜索期间已变化");
     }
-
-    const { dirMap, workspaces, projectMap } = resolveDerivedSnapshot(postSnapshot, store, ports, { allowDiskIdentify: false });
-    const scopeMap = new Map([[`${currentScope!.entry_id}\0${currentScope!.location_key}`, currentScope!]]);
-    const decisionMap = store.decisions.allAttributionDecisions();
-    const suggestionMap = store.decisions.allSuggestions();
-    const duplicateLocal = store.duplicateLocalNativeKeys();
-
-    const sessions: ExternalSessionRow[] = [];
-    let skippedCount = found.skipped_count;
-    const seenKeys = new Set<string>();
-    for (const nativeId of found.native_ids) {
-      const key = sessionKeyForIdentity({ entry_id: precheck.tool.id, location_key: input.location_key, native_id: nativeId });
-      if (seenKeys.has(key)) continue;
-      seenKeys.add(key);
-      const stored = store.getSession(key);
-      if (!stored || !isSessionInScopeWithMaps(stored, scopeMap, dirMap, workspaces, ports, false)) {
-        skippedCount++;
-        continue;
-      }
-      const { row } = materializeFullRow(stored, dirMap, decisionMap, suggestionMap, postSnapshot.bindings, projectMap, duplicateLocal);
-      sessions.push(row);
-      if (sessions.length >= limit) break;
+    let found: Awaited<ReturnType<NonNullable<ExternalSessionSourceAdapter["searchTool"]>>>;
+    try {
+      found = await precheck.adapter.searchTool!(ctx, query, limit, signal);
+    } catch (error) {
+      if (tracked?.revocationSignal.aborted) throw tracked.revocationSignal.reason;
+      rethrowAdapterError(error, precheck.tool.id, input.location_key, store, ports);
     }
 
-    return { sessions, skipped_count: skippedCount, trust: "untrusted" };
-  });
+    await caller.beforeEffect?.();
+    if (tracked?.revocationSignal.aborted) throw tracked.revocationSignal.reason;
+    return await ports.projects.read(postSnapshot => {
+      if (tracked?.revocationSignal.aborted) throw tracked.revocationSignal.reason;
+      signal.throwIfAborted();
+      caller.assert_authority_current?.();
+      const currentScope = store.decisions.getReadScope(precheck.tool.id, input.location_key);
+      const currentScopeRevocations = store.decisions.revocationCount("home", sessionScopeCapability(precheck.tool.id, input.location_key));
+      if (
+        !isSourceCurrentlyAllowed(currentScope ?? undefined, precheck.tool, ports)
+        || currentScope!.connection_id !== precheck.connectionId
+        || currentScopeRevocations !== precheck.scopeRevocations
+      ) {
+        throw sessionsErrors.scope_changed("读取范围在搜索期间已变化");
+      }
+
+      const { dirMap, workspaces, projectMap } = resolveDerivedSnapshot(postSnapshot, store, ports, { allowDiskIdentify: false });
+      const scopeMap = new Map([[`${currentScope!.entry_id}\0${currentScope!.location_key}`, currentScope!]]);
+      const decisionMap = store.decisions.allAttributionDecisions();
+      const suggestionMap = store.decisions.allSuggestions();
+      const duplicateLocal = store.duplicateLocalNativeKeys();
+
+      const sessions: ExternalSessionRow[] = [];
+      let skippedCount = found.skipped_count;
+      const seenKeys = new Set<string>();
+      for (const nativeId of found.native_ids) {
+        const key = sessionKeyForIdentity({ entry_id: precheck.tool.id, location_key: input.location_key, native_id: nativeId });
+        if (seenKeys.has(key)) continue;
+        seenKeys.add(key);
+        const stored = store.getSession(key);
+        if (!stored || !isSessionInScopeWithMaps(stored, scopeMap, dirMap, workspaces, ports, false)) {
+          skippedCount++;
+          continue;
+        }
+        const { row } = materializeFullRow(stored, dirMap, decisionMap, suggestionMap, postSnapshot.bindings, projectMap, duplicateLocal);
+        sessions.push(row);
+        if (sessions.length >= limit) break;
+      }
+
+      return { sessions, skipped_count: skippedCount, trust: "untrusted" };
+    });
+  } finally {
+    tracked?.release();
+  }
 }
 
 export async function runSearchEntries(

@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withPageText } from "./fixtures/page-text.js";
-import { applyRunEvent, applyToolFailures, emptyPrologueStreamState, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
+import { applyRunEvent, applyToolFailures, emptyPrologueStreamState, type PrologueApprovalBridge, type PrologueEvent, type PrologueRunPort, type PrologueRuntimePort } from "@molis-ai/molis-work-service-agent-host";
 import { GUARDED_TOOL_NAMES } from "../horizontal/agent-host/dist/adapters/announce-guard.js";
+import { PrologueRunStore, type RunRecord } from "../horizontal/agent-host/dist/adapters/prologue-run-store.js";
+import { roundDiagnostics, type CapabilityTitles } from "../apps/local-host/src/assistant/assistant-present.js";
 import { presentActivity } from "../apps/local-host/src/assistant/assistant-service.js";
 import { ASSISTANT_PROCESS_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/assistant-process.js";
 
@@ -213,6 +215,7 @@ const STEP_WORDS = [
   ["computer-look", ["查看应用窗口", "正在查看应用窗口", "已查看应用窗口"], ["look at the app’s window", "Looking at the app’s window", "Looked at the app’s window"]],
   ["computer-act", ["操作应用", "正在操作应用", "已操作应用"], ["act on the app", "Acting on the app", "Acted on the app"]],
   ["ended-on-promise", ["收尾", "正在收尾", "已收尾"], ["wrap up", "Wrapping up", "Wrapped up"]],
+  ["approval", ["送交确认", "正在送交确认", "已送交确认"], ["present for review", "Presenting for review", "Presented for review"]],
 ] as const;
 
 test("FSS-36 FSS-39: each Assistant verb keeps its bare, started and completed meaning in both languages", () => {
@@ -230,5 +233,283 @@ test("FSS-36 FSS-39: each Assistant verb keeps its bare, started and completed m
     // A step without a verb of its own reads as a generic step, never as its raw tool name (27 audit ③ A1).
     assert.equal(process.activityLine({ verb: "external-tool", target: "原文", state: "unknown" }),
       (locale === "zh" ? "处理一步 原文 — 结果未确认" : "Take a step 原文 — Result unconfirmed"));
+  });
+});
+
+interface MockNode {
+  tagName: string;
+  className: string;
+  textContent: string;
+  dataset: Record<string, string>;
+  attrs: Map<string, string>;
+  children: MockNode[];
+  open?: boolean;
+  translate?: boolean;
+  title?: string;
+  type?: string;
+  isConnected: boolean;
+  readonly firstElementChild: MockNode | undefined;
+  readonly lastElementChild: MockNode | undefined;
+  readonly childElementCount: number;
+  append(...nodes: Array<MockNode | string>): void;
+  replaceChildren(...nodes: Array<MockNode | string>): void;
+  replaceWith(fresh: MockNode): void;
+  remove(): void;
+  setAttribute(name: string, value: string): void;
+  getAttribute(name: string): string | null;
+  contains(other: unknown): boolean;
+  querySelectorAll(selector: string): MockNode[];
+  parent?: MockNode;
+}
+
+function createProcessDom() {
+  const makeNode = (tag: string, cls = "", text = ""): MockNode => {
+    const node: MockNode = {
+      tagName: tag.toUpperCase(),
+      className: cls,
+      textContent: text,
+      dataset: {},
+      attrs: new Map(),
+      children: [],
+      isConnected: true,
+      get firstElementChild() { return this.children[0]; },
+      get lastElementChild() { return this.children.at(-1); },
+      get childElementCount() { return this.children.length; },
+      append(...items) {
+        for (const item of items) {
+          const child = typeof item === "string" ? makeNode("#text", "", item) : item;
+          child.parent = this;
+          child.isConnected = true;
+          this.children.push(child);
+        }
+      },
+      replaceChildren(...items) {
+        for (const child of this.children) { child.parent = undefined; child.isConnected = false; }
+        this.children = [];
+        this.textContent = "";
+        this.append(...items);
+      },
+      replaceWith(fresh) {
+        if (!this.parent) return;
+        const idx = this.parent.children.indexOf(this);
+        if (idx >= 0) {
+          fresh.parent = this.parent;
+          fresh.isConnected = true;
+          this.parent.children[idx] = fresh;
+        }
+        this.parent = undefined;
+        this.isConnected = false;
+      },
+      remove() {
+        if (!this.parent) return;
+        this.parent.children = this.parent.children.filter(c => c !== this);
+        this.parent = undefined;
+        this.isConnected = false;
+      },
+      setAttribute(name, value) { this.attrs.set(name, value); },
+      getAttribute(name) { return this.attrs.get(name) ?? null; },
+      contains(other) { return other === this || this.children.some(c => c.contains(other)); },
+      querySelectorAll(selector) {
+        const out: MockNode[] = [];
+        const match = (n: MockNode) => selector.startsWith(".") ? n.className.split(/\s+/).includes(selector.slice(1)) : n.tagName === selector.toUpperCase();
+        const walk = (n: MockNode) => { for (const c of n.children) { if (match(c)) out.push(c); walk(c); } };
+        walk(this);
+        return out;
+      },
+    };
+    return node;
+  };
+  const textOf = (node: MockNode | undefined): string => !node ? "" : node.textContent + node.children.map(textOf).join("");
+  const placer = (parent: MockNode) => (child: MockNode) => { if (!parent.children.includes(child)) parent.append(child); };
+  const keyed = (parent: MockNode, attr: string, val: string, create: () => MockNode) => {
+    let found = parent.children.find(c => c.getAttribute(attr) === val);
+    if (!found) { found = create(); found.setAttribute(attr, val); parent.append(found); }
+    return found;
+  };
+  const factory = vm.runInNewContext(`(${ASSISTANT_PROCESS_FACTORY_SCRIPT})`, {
+    t: uiText,
+    listArg: (items: readonly string[]) => format.list.text([...items]),
+    document: { activeElement: null },
+  }) as (input: object) => {
+    activityLine(item: object): string;
+    place(round: MockNode, run: object[], put: (node: MockNode) => void, anchor: string): void;
+  };
+  const process = factory({
+    readText: (k: string) => uiText.text(k),
+    el: makeNode,
+    glyph: (name: string) => makeNode("i", `glyph-${name}`),
+    spinner: (kind = "spin") => makeNode("i", `spinner-${kind}`),
+    keyed,
+    setText: (node: MockNode, text: string) => { node.replaceChildren(text); },
+    placer,
+  });
+  return { makeNode, textOf, placer, process };
+}
+
+test("BL-batch27-audit-followups 3a: missing capability titles hide internal capability_id from main lines while keeping capability_id in details and diagnostics", () => {
+  const rawReadId = "notes.secret.internal_read_v2";
+  const rawChangeId = "todo.internal.patch_v3";
+  const rawSuggestId = "mail.draft.prepare_secret_v1";
+  const knownId = "notes.weekly.read";
+  const titles: CapabilityTitles = new Map([[knownId, { provider: "笔记", title: "读取周报" }]]);
+
+  const activity = [
+    { call_id: "c-read", name: "read-capability", target: rawReadId, state: "completed" as const, summary: "", at: null },
+    { call_id: "c-change", name: "change-capability", target: rawChangeId, state: "started" as const, summary: "", at: null },
+    { call_id: "c-suggest", name: "suggest-action", target: rawSuggestId, state: "failed" as const, summary: "suggest-action · failed", error_code: "actions.unavailable", at: null },
+    { call_id: "c-known", name: "read-capability", target: knownId, state: "completed" as const, summary: "", at: null },
+  ];
+  const presented = presentActivity(activity, titles);
+  assert.equal(presented[0]?.target, "");
+  assert.equal(presented[0]?.capability_id, rawReadId);
+  assert.equal(presented[1]?.target, "");
+  assert.equal(presented[1]?.capability_id, rawChangeId);
+  assert.equal(presented[2]?.target, "");
+  assert.equal(presented[2]?.capability_id, rawSuggestId);
+  assert.equal(presented[3]?.target, "笔记 · 读取周报");
+  assert.equal(presented[3]?.capability_id, knownId);
+
+  const diag = roundDiagnostics(
+    { work_id: "w-1", title: "测试", session_id: "s-1", scope: { project_id: null } } as never,
+    { run_id: "r-1", started_at: "2026-12-13T00:00:00.000Z", materials: [] } as never,
+    { phase: "failed", ended_at: "2026-12-13T00:00:01.000Z", stop_reason: null, activity } as never,
+  );
+  assert.equal(diag.failures[0]?.target, rawSuggestId, "diagnostics keep internal capability_id on failed calls");
+
+  for (const locale of ["zh", "en", "ja"] as const) withPageText(locale, [], () => {
+    const { makeNode, textOf, placer, process } = createProcessDom();
+    for (const item of presented.slice(0, 3)) {
+      const lineText = process.activityLine(item);
+      assert.equal(lineText.includes(rawReadId), false, `main line leaked ${rawReadId} in ${locale}: ${lineText}`);
+      assert.equal(lineText.includes(rawChangeId), false, `main line leaked ${rawChangeId} in ${locale}: ${lineText}`);
+      assert.equal(lineText.includes(rawSuggestId), false, `main line leaked ${rawSuggestId} in ${locale}: ${lineText}`);
+
+      const singleRound = makeNode("div");
+      process.place(singleRound, [item], placer(singleRound), item.call_id);
+      const fold = singleRound.children[0]!;
+      assert.equal(fold.tagName, "DETAILS", "capability_id produces a technical fold");
+      const mainSummary = textOf(fold.firstElementChild);
+      assert.equal(mainSummary, lineText);
+      const detailText = textOf(fold.lastElementChild);
+      assert.equal(detailText.includes(item.capability_id!), true, `fold detail retains capability_id in ${locale}`);
+    }
+    assert.equal(process.activityLine(presented[0]!), uiText.text("workbench.assistant-process.read.completed"));
+    assert.equal(process.activityLine(presented[1]!), uiText.text("workbench.assistant-process.change.started"));
+    assert.equal(process.activityLine(presented[3]!), `${uiText.text("workbench.assistant-process.read.completed")} 笔记 · 读取周报`);
+
+    const groupRound = makeNode("div");
+    process.place(groupRound, [presented[0]!, presented[2]!], placer(groupRound), "group");
+    const groupSummary = textOf(groupRound.children[0]?.firstElementChild);
+    assert.equal(groupSummary.includes(rawReadId), false);
+    assert.equal(groupSummary.includes(rawSuggestId), false);
+  });
+});
+
+test("BL-batch27-audit-followups 3b: mirrorPending failure hides effectRef.id and raw error.message from main line while retaining them in diagnostics and raw fold", async () => {
+  let emitEvent!: (event: PrologueEvent) => void;
+  const runtime = { sessions: {} } as never;
+  const approvals = {
+    async mirrorPending() {
+      throw new Error("SQLITE_BUSY: mirror queue database is locked");
+    },
+  } as never;
+  const store = new PrologueRunStore(runtime, () => new Date("2026-12-13T01:02:03.000Z"), approvals, { async record() {} } as never);
+  const session = {
+    workspace: "business" as const,
+    title: "Mirror failure test",
+    runs: [],
+    owner: { actor_id: "person", project_id: "proj-1", plugin_id: "plug-1", install_id: "inst-1" },
+  };
+  store.rememberSession("session-1", session as never);
+  const state = emptyPrologueStreamState();
+  const record: RunRecord = {
+    view: {
+      ref: { session_id: "session-1", run_id: "run-1" },
+      phase: "running",
+      turns: [],
+      activity: [],
+      command_outputs: [],
+      awaiting_input: [],
+      ended_at: null,
+      stop_reason: null,
+      frozen: {
+        model_id: "m",
+        role_id: "r",
+        execution: "act",
+        character: null,
+        prompts: [],
+        host_tools: [],
+      },
+    } as never,
+    state,
+    control: { state: "running", subscribe: () => () => {} } as never,
+    unsubscribe: () => {},
+    listeners: new Set(),
+  };
+  store.rememberRun(session as never, record);
+  const runPort: PrologueRunPort = {
+    subscribe(listener) {
+      emitEvent = listener;
+      return () => {};
+    },
+  } as PrologueRunPort;
+  store.follow(record, { task: "run task", started_at: "2026-12-13T01:02:00.000Z" } as never, runPort, {} as never);
+
+  emitEvent({
+    type: "awaiting-approval",
+    why: "Confirm operation",
+    pendingRef: { kind: "pending", id: "pending-secret-42", revision: 1 },
+    effectRef: { kind: "effect", id: "effect-internal-99", revision: 1 },
+  } as PrologueEvent);
+  await new Promise(resolve => setImmediate(resolve));
+
+  const rawItem = record.view.activity.find(item => item.call_id === "approval-mirror-pending-secret-42");
+  assert.ok(rawItem, "mirror failure activity recorded");
+  assert.equal(rawItem.target, "");
+  assert.equal(rawItem.error_code, "agent.approval_mirror_failed");
+  assert.equal(rawItem.summary.includes("effect-internal-99"), false);
+  assert.equal(rawItem.summary.includes("SQLITE_BUSY"), false);
+  assert.match(rawItem.output ?? "", /effect_id=effect-internal-99: SQLITE_BUSY: mirror queue database is locked/);
+
+  const diag = roundDiagnostics(
+    { work_id: "w-1", title: "测试", session_id: "session-1", scope: { project_id: "proj-1" } } as never,
+    { run_id: "run-1", started_at: "2026-12-13T01:02:00.000Z", materials: [] } as never,
+    record.view,
+  );
+  assert.equal(diag.failures.length, 1);
+  assert.equal(diag.failures[0]?.target, "");
+  assert.match(diag.failures[0]?.detail ?? "", /effect_id=effect-internal-99: SQLITE_BUSY: mirror queue database is locked/);
+
+  const [presented] = presentActivity(record.view.activity, undefined);
+  assert.ok(presented);
+  assert.equal(presented.verb, "approval");
+  assert.equal(presented.target, "");
+  assert.equal(presented.error_code, "agent.approval_mirror_failed");
+
+  const expectedMain: Record<"zh" | "en" | "ja", string> = {
+    zh: "送交确认 — 没能显示这项待确认操作，没有执行",
+    en: "Present for review — couldn’t show this confirmation, nothing ran",
+    ja: "確認の表示 — この確認を表示できなかったため実行されませんでした",
+  };
+  for (const locale of ["zh", "en", "ja"] as const) withPageText(locale, [], () => {
+    const { makeNode, textOf, placer, process } = createProcessDom();
+    const mainLine = process.activityLine(presented);
+    assert.equal(mainLine, expectedMain[locale]);
+    assert.equal(mainLine.includes("effect-internal-99"), false);
+    assert.equal(mainLine.includes("pending-secret-42"), false);
+    assert.equal(mainLine.includes("SQLITE_BUSY"), false);
+
+    const round = makeNode("div");
+    process.place(round, [presented], placer(round), "mirror");
+    const fold = round.children[0]!;
+    assert.equal(fold.tagName, "DETAILS");
+    assert.equal(textOf(fold.firstElementChild), expectedMain[locale]);
+    const detailBox = fold.lastElementChild!;
+    const topRowsText = detailBox.children.filter(c => c.tagName === "P").map(textOf).join(" | ");
+    assert.equal(topRowsText.includes("effect-internal-99"), false, `top reason row must not leak effectRef.id in ${locale}`);
+    assert.equal(topRowsText.includes("SQLITE_BUSY"), false, `top reason row must not leak raw error.message in ${locale}`);
+    const rawFold = detailBox.querySelectorAll(".assistant-activity-raw")[0];
+    assert.ok(rawFold, `raw diagnostic fold exists in ${locale}`);
+    assert.match(textOf(rawFold), /effect_id=effect-internal-99: SQLITE_BUSY: mirror queue database is locked/);
   });
 });

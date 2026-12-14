@@ -1,4 +1,4 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { GoalTreeProposalRecord } from "./contract/governance-collaboration.js";
 import { goalTreeProposalNeedsDecision } from "./decision-groups.js";
@@ -117,7 +117,7 @@ function renderGoalTreeProposalDecision(proposal: GoalTreeProposalRecord, view: 
     return issues
       .map((issue) => issue.message.trim())
       .filter(Boolean)
-      .map((message) => title ? `${title}${uiText.text("common.punctuation.label-separator")}${message}` : message);
+      .map((message) => title ? uiText.text("common.punctuation.label-value", { label: title, value: message }) : message);
   }))].join("\n");
   const narrative = proposal.narrative;
   const narrativeSummary = narrative
@@ -140,8 +140,8 @@ function renderGoalTreeProposalDecision(proposal: GoalTreeProposalRecord, view: 
     const semanticExplanation = `<dl class="goal-tree-proposal-item-explanation">
       <div><dt>${uiText("goals.proposal-ui.problem-addressed")}</dt><dd>${escapeHtml(explanation?.problem ?? item.reason)}</dd></div>
       ${explanation ? `<div><dt>${uiText("goals.proposal-ui.what-changes")}</dt><dd>${escapeHtml(explanation.expected_effect)}</dd></div>
-      <div><dt>${uiText("goals.proposal-ui.what-stays-unchanged")}</dt><dd>${explanation.non_goals.length ? escapeHtml(explanation.non_goals.join(uiText.text("common.punctuation.semicolon"))) : uiText("goals.proposal-ui.no-additional-boundary")}</dd></div>
-      <div><dt>${uiText("goals.proposal-ui.related-changes")}</dt><dd>${dependencyLabels.length ? escapeHtml(dependencyLabels.join(uiText.text("common.punctuation.semicolon"))) : uiText("goals.proposal-ui.can-be-understood-independently-no-prerequisite-change")}</dd></div>` : ""}
+      <div><dt>${uiText("goals.proposal-ui.what-stays-unchanged")}</dt><dd>${explanation.non_goals.length ? explanation.non_goals.map(escapeHtml).join("<br>") : uiText("goals.proposal-ui.no-additional-boundary")}</dd></div>
+      <div><dt>${uiText("goals.proposal-ui.related-changes")}</dt><dd>${dependencyLabels.length ? format.list(dependencyLabels) : uiText("goals.proposal-ui.can-be-understood-independently-no-prerequisite-change")}</dd></div>` : ""}
     </dl>`;
     const issueCopy = issuesByItem.get(item.item_id) ?? [];
     const blocked = item.state === "conflict" || issueCopy.length > 0;

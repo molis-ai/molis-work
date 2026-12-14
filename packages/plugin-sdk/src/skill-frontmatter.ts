@@ -31,7 +31,7 @@ export interface SkillFrontmatterOptions {
 /**
  * The declaration a SKILL.md says it is. `name` is the Skill's id (as in a Skills folder) and its name; `summary` is the frontmatter's,
  * else the head of `description`; `description`, `when_to_use`, `when_not_to_use`, `applies_to`, `user_invocable`, `argument_hint`,
- * `tools` and `connector_categories` are taken as written; `body` is always `skills/<id>/SKILL.md`. Other keys are left to the tools
+ * `native_only_reason`, `tools` and `connector_categories` are taken as written; `body` is always `skills/<id>/SKILL.md`. Other keys are left to the tools
  * that wrote them. The frontmatter is the flat subset Skills folders use: per line `key: value`, where a value is plain text, a quoted
  * string, `true`/`false` or a one-line `[a, b]` list; a nested or multi-line value is refused, not guessed. Plain text is kept as
  * written (decision 91): `007` stays `007`, and in the author's words (`description`,
@@ -43,11 +43,17 @@ export interface SkillFrontmatterOptions {
  * passes the same check as Manifest `methods` (so `description` must be written, and `applies_to` written or given), or the call is refused with `plugin.declaration_invalid` and its `details.problems`.
  */
 export function skillDeclarationFromFrontmatter(markdown: string, options: SkillFrontmatterOptions = {}): PluginMethodDeclaration {
+  return readSkillHeader(markdown, options).declaration;
+}
+
+/** Parse once for folder imports, where the caller also needs to know whether the author chose a scene. */
+export function readSkillHeader(markdown: string, options: SkillFrontmatterOptions, resourcesFor?: (id: string) => SkillResourceDeclaration[]) {
   const fields = frontmatterFields(markdown);
   const skill_id = fields.get("name");
   if (typeof skill_id !== "string") refuseDeclarations([{ reason: "SKILL.md 的 frontmatter 要有 name（Skill 的标识）" }]);
   const text = (key: string) => { const value = fields.get(key); return value === undefined ? undefined : String(value); };
   const description = text("description"), summary = text("summary") ?? (description === undefined ? undefined : cutHead(description, SUMMARY_UNITS));
+  const resources = resourcesFor?.(skill_id) ?? options.resources;
   const declaration: AgentSkillDeclaration = {
     skill_id, name: skill_id, summary: summary ?? "",
     tools: listOf(fields.get("tools")) ?? [],
@@ -56,18 +62,42 @@ export function skillDeclarationFromFrontmatter(markdown: string, options: Skill
     ...optional("user_invocable", fields.get("user_invocable") as boolean | undefined), ...optional("argument_hint", text("argument_hint")),
     ...optional("native_only_reason", text("native_only_reason")),
     body: skillBodyPath(skill_id),
-    ...optional("resources", options.resources?.map(resource => ({ ...resource }))),
+    ...optional("resources", resources?.length ? resources.map(resource => ({ ...resource })) : undefined),
     ...optional("connector_categories", listOf(fields.get("connector_categories"))),
   };
   const problems = inspectSkillDeclarations([declaration]);
   if (problems.length) refuseDeclarations(problems.map(problem => ({ ...problem, path: problem.path ?? skillBodyPath(skill_id) })));
   // The check above refuses a declaration without `description` or `applies_to` (written, or given in `options`).
-  return declaration as PluginMethodDeclaration;
+  return { declaration: declaration as PluginMethodDeclaration, applies_to_written: fields.has("applies_to") };
 }
 
-/** Whether this SKILL.md's frontmatter writes `applies_to` itself; refused as `skillDeclarationFromFrontmatter` refuses an unreadable one. */
-export function frontmatterWritesAppliesTo(markdown: string): boolean {
-  return frontmatterFields(markdown).has("applies_to");
+/**
+ * Strips a leading YAML frontmatter block (`---\nkey: value\n---`) while preserving Markdown content
+ * that begins with a horizontal rule (`---\n\n# Heading`, SKL-41-2-AU-07).
+ * Only for an installed package's SKILL.md: what the person wrote is their text as it is, so a caller never passes it here (decision 91).
+ */
+export function stripSkillFrontmatter(markdown: string): string {
+  const match = FRONTMATTER.exec(markdown);
+  if (!match) return markdown;
+  const lines = match[1]!.split(/\r?\n/u);
+  if (!lines[0]?.trim()) return markdown;
+  let hasField = false;
+  let inField = false;
+  for (const line of lines) {
+    if (!line.trim()) {
+      if (!hasField) return markdown;
+      continue;
+    }
+    if (/^\s*#/u.test(line)) continue;
+    if (FIELD.test(line)) {
+      hasField = true;
+      inField = true;
+      continue;
+    }
+    if (inField && /^[ \t]+(?:- |\S)/u.test(line)) continue;
+    return markdown;
+  }
+  return hasField ? markdown.slice(match[0].length).replace(/^(?:\r?\n)+/u, "") : markdown;
 }
 
 function optional<K extends string, V>(key: K, value: V | undefined): Partial<Record<K, V>> {
@@ -85,13 +115,21 @@ function frontmatterFields(markdown: string): Map<string, Value> {
   const fields = new Map<string, Value>();
   for (const [index, line] of block.split(/\r?\n/u).entries()) {
     if (!line.trim() || line.trimStart().startsWith("#")) continue;
-    const match = FIELD.exec(line), value = match?.[2] === undefined ? undefined : valueOf(match[2], WORDS.has(match[1]!));
-    if (!match || value === undefined) refuseDeclarations([{ reason: `SKILL.md 的 frontmatter 第 ${index + 2} 行要写成一行的 key: value（不支持嵌套和多行值）` }]);
+    const match = FIELD.exec(line), raw = match?.[2], value = raw === undefined ? undefined : valueOf(raw, WORDS.has(match![1]!));
+    if (!match || value === undefined) refuseDeclarations([{ reason: `SKILL.md 的 frontmatter 第 ${index + 2} 行${match && raw?.trim() ? unread(match[1]!, raw) : "要写成一行的 key: value（不支持嵌套和多行值）"}` }]);
     const spelled = match[1]!.replaceAll("-", "_");
     if (spelled !== match[1] && KEYS.has(spelled)) refuseDeclarations([{ reason: `SKILL.md 的 frontmatter 第 ${index + 2} 行的 ${match[1]} 要写成 ${spelled}（只认下划线的写法）` }]);
     fields.set(match[1]!, value);
   }
   return fields;
+}
+
+/** Why `valueOf` did not read a value that is there, by how it opens: words as the author meant them can be another kind of YAML. */
+function unread(key: string, raw: string): string {
+  const start = raw.trim()[0]!, quote = "要保留原话，请用引号包起来";
+  if (start === "[") return `的 ${key} 以 [ 开头会按一行列表读，但这一行读不成列表；${quote}`;
+  if (start === "\"" || start === "'") return `的 ${key} 引号写法读不出：引号要配对，后面只能接 # 注释`;
+  return `的 ${key} 以 ${start} 开头在 YAML 里另有含义（多行、嵌套或引用写法），这里不支持；${quote}`;
 }
 
 /** One value: a quoted string, a one-line list of scalars, or a plain scalar (words as written; otherwise any ` #` comment dropped). Undefined when it is none. */

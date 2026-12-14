@@ -46,8 +46,8 @@ async function seededHome(t: test.TestContext) {
   const store = new LocalProjectDatabase(project.database_path);
   // Feed has no sources until one is added; two give its source pages and their links something to show.
   const sources = createLocalFeedSourceService(store.db, project.project_id);
-  sources.register({ kind: "web_query", query: "整页门禁" });
-  sources.register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "page-gate" });
+  await sources.register({ kind: "web_query", query: "整页门禁" });
+  await sources.register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "page-gate" } });
   store.close();
   const server = createMolisWorkWebServer({ homeDirectory: directory, controlToken: "page-gate-test-control-token-0123456789" });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -120,7 +120,7 @@ test("every local address a seeded workbench links to is the workbench, leads in
 
 test("the workbench is one page: plugin content brings no page shell of its own", async t => {
   const { origin, prefix } = await seededHome(t);
-  const homePages = BUILTIN_PLUGIN_CATALOG.filter(entry => entry.manifest.runtime?.scope === "home").map(entry => `/plugins/${entry.project_plugin_id}`);
+  const homePages = BUILTIN_PLUGIN_CATALOG.filter(entry => entry.manifest.runtime?.scope === "home").map(entry => `/plugins/${entry.manifest.plugin_uuid}`);
   for (const address of [prefix + "/", ...homePages]) {
     const html = (await open(origin, address)).body;
     assert.ok(isWorkbench(html), address);

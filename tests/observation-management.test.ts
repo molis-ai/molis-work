@@ -1,4 +1,4 @@
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { CLEANUP_BATCH_ROWS, enforceDiskCap, measureStoredBytes } from "../horizontal/observation/dist/cleanup.js";
 import { readStoredSettings } from "../horizontal/observation/dist/management-state.js";
 import { RECORD_ROW_BYTES_SQL } from "../horizontal/observation/dist/queries.js";
@@ -10,7 +10,7 @@ import test from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { todoActions } from "@molis-ai/molis-work-plugin-todo";
+import { TODO_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
 import {
   ObservationLayer,
   observationKeys,
@@ -137,7 +137,7 @@ const exitDone = (startedAt: number, endedAt: number, input: unknown, result: un
   ...extra,
 });
 
-test("AC-09 record queries include queued work while preference reads leave the queue alone", async t => {
+test("ARCV-09 record queries include queued work while preference reads leave the queue alone", async t => {
   const f = createFixture(t, { flushDelayMs: 60_000 });
   const clock = Date.parse("2026-11-14T12:00:00.000Z");
   const callId = "queued-for-query";
@@ -152,7 +152,7 @@ test("AC-09 record queries include queued work while preference reads leave the 
   assert.equal(stored(), 1);
 });
 
-test("AC-09 record, management and hold actions report an unavailable observation store", async t => {
+test("ARCV-09 record, management and hold actions report an unavailable observation store", async t => {
   const f = createFixture(t);
   writeFileSync(join(f.home, "observation"), "a file blocks the store directory");
   const unavailable = { code: "observation.store_unavailable", kind: "unavailable" };
@@ -319,7 +319,7 @@ test("OCL-01 OCL-02 OCL-04 OCL-06 OCL-14: records.query filters by work, subject
 
 test("OCL-05: real Host resolves live, rewritten and deleted subjects on records.query and owner refs on evidence.get without copying plugin tables", { timeout: 120_000 }, async t => {
   const served = await openTestHome(t, { catalogPolicy: false });
-  const project = await served.createProject("Subject resolution", [builtinPluginUuid("todo")]);
+  const project = await served.createProject("Subject resolution", [TODO_PLUGIN_ID]);
   const client = typedActionClient(served.host.actionClient(project.reference));
   const personCaller: ActionCallContext = {
     actor_id: LOCAL_PERSON_ACTOR_ID,
@@ -456,12 +456,12 @@ test("OCL-08: coverage.get merges declared plan with measured counts, scopes ver
   clockMs = Date.parse("2026-11-14T09:00:00.000Z");
   f.layer.observed(agent({ project_id: "p2" }), writeAction, exitDone(clockMs - 5, clockMs, { body: "p2-v29" }, { ok: true }));
   await f.service.invoke(
-    pluginCaller("pages", "pages-install", {
+    pluginCaller(PAGES_PLUGIN_ID, "pages-install", {
       project_id: "p2",
-      host_plugin: { plugin_id: "pages", install_id: "pages-install", actor_id: "plugin:pages", project_id: "p2", declaration: { manifest: {} as never }, assertActive: () => {} },
+      host_plugin: { plugin_id: PAGES_PLUGIN_ID, install_id: "pages-install", actor_id: `plugin:${PAGES_PLUGIN_ID}`, project_id: "p2", declaration: { manifest: {} as never }, assertActive: () => {} },
     }),
     observationActions.report,
-    { facts: [{ fact: "pages.saved", outcome: "succeeded" }] },
+    { facts: [{ fact: `${PAGES_PLUGIN_ID}.saved`, outcome: "succeeded" }] },
   );
   f.layer.flush();
 
@@ -497,7 +497,7 @@ test("OCL-08: coverage.get merges declared plan with measured counts, scopes ver
   }
 });
 
-test("OCL-09: pausing flushes prior records, drops new records without consuming report quota or counting lost gaps, and resuming records a by_rule gap", async t => {
+test("OCL-09: pausing flushes prior records, drops new records without counting lost gaps, and resuming records a by_rule gap", async t => {
   let clockMs = Date.parse("2026-11-14T12:00:00.000Z");
   const f = createFixture(t, { now: () => new Date(clockMs) });
 
@@ -515,7 +515,7 @@ test("OCL-09: pausing flushes prior records, drops new records without consuming
   const duringPauseCov = await f.service.invoke(person(), observationActions.coverageGet, { use: "lookback" });
   assert.equal(duringPauseCov.recording.paused_at, "2026-11-14T12:00:00.000Z");
 
-  // While paused: exit calls, service sink writes, AND plugin `observation.report@1` calls drop cleanly without consuming `report_quota` or recording `lost` gaps.
+  // While paused: exit calls, service sink writes, AND plugin `observation.report@1` calls drop cleanly without recording `lost` gaps.
   clockMs = Date.parse("2026-11-14T12:10:00.000Z");
   f.layer.observed(agent(), writeAction, exitDone(clockMs - 5, clockMs, { step: "while-paused" }, { ok: true }));
   f.layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "p1" })
@@ -526,8 +526,6 @@ test("OCL-09: pausing flushes prior records, drops new records without consuming
   assert.deepEqual(reportWhilePaused, { accepted: 0, rejected: [] });
   f.layer.flush();
 
-  const quotaRows = f.db().prepare("SELECT COUNT(*) AS n FROM report_quota WHERE reporter = ?").get("install:notes-install") as { n: number };
-  assert.equal(quotaRows.n, 0, "short-circuited before admit(): report_quota untouched while paused");
   assert.ok(!readRecords(f.db(), { include_synthetic: true } as never).some(r => r.fact === "notes.while_paused" || r.fact === "agent.run"));
   assert.ok(!readCoverageGaps(f.db()).some(gap => gap.state === "lost"), "paused period never counts as lost");
 
@@ -649,7 +647,7 @@ test("OCL-12 PWA-111 PWA-112: retention shortfalls are reported without silent e
 
   // Real Host verification: cleaning up all work records in a project leaves the Todo business item intact!
   const served = await openTestHome(t, { catalogPolicy: false });
-  const project = await served.createProject("Cleanup keeps business", [builtinPluginUuid("todo")]);
+  const project = await served.createProject("Cleanup keeps business", [TODO_PLUGIN_ID]);
   const client = typedActionClient(served.host.actionClient(project.reference));
   const caller: ActionCallContext = {
     actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" },
@@ -676,8 +674,8 @@ test("OCL-12 OCL-15: space.get breaks down 5 record kinds, files and projects, a
   f.layer.observed(person({ project_id: "p1" }), systemWriteAction, exitDone(clock - 20, clock - 15, { grant: "mcp-1" }, { ok: true }));
   // 2) `content`: plugin write command (`notes.save`) + plugin fact (`pages.saved`)
   f.layer.observed(person({ project_id: "p1" }), writeAction, exitDone(clock - 10, clock - 5, { text: "content-write-payload" }, { ok: true }));
-  await f.service.invoke(pluginCaller("pages", "pages-install", { project_id: "p1" }), observationActions.report, {
-    facts: [{ fact: "pages.saved", outcome: "succeeded" }],
+  await f.service.invoke(pluginCaller(PAGES_PLUGIN_ID, "pages-install", { project_id: "p1" }), observationActions.report, {
+    facts: [{ fact: `${PAGES_PLUGIN_ID}.saved`, outcome: "succeeded" }],
   });
   // 3) `ai`: Agent round fact
   f.layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "p1" })
@@ -998,3 +996,22 @@ for (const reason of ["manual_cleanup", "disk_cap"] as const) {
     assert.equal(readStoredSettings(db).last_cleanup?.deleted_records, result.deleted_records);
   });
 }
+
+test("clearing the latest project does not hide later writes from an issued records cursor", async t => {
+  const f = createFixture(t);
+  const at = Date.parse("2026-11-14T10:00:00Z");
+  const log = (project_id: string, call_id: string) => {
+    f.layer.observed(agent({ project_id, call_id }), writeAction, exitDone(at - 1, at, {}, {}));
+    f.layer.flush();
+  };
+  log("p2", "first");
+  log("p1", "removed");
+  const query = (after_seq?: number) => f.service.invoke(person(), observationActions.recordsQuery, { use: "lookback", after_seq });
+  const before = await query();
+  assert.deepEqual(before.records.map(r => r.work.call_id), ["removed"]);
+  f.layer.clearProject("p1");
+  log("p1", "later");
+  const after = await query(before.next_seq!);
+  assert.deepEqual(after.records.map(r => r.work.call_id), ["later"]);
+  assert.deepEqual((await query(after.next_seq!)).records, []);
+});

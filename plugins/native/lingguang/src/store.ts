@@ -9,6 +9,7 @@ import {
   type LingguangConversation,
   type LingguangMessage,
   type LingguangMessageRole,
+  type LingguangSource,
   type LingguangSpark,
   type LingguangSparkSummary,
   type LingguangStatus,
@@ -22,6 +23,7 @@ interface SparkRow {
   title: string;
   body: string;
   source_kind: string;
+  source_json?: string | null;
   status: string;
   created_at: string;
   updated_at: string;
@@ -90,7 +92,7 @@ export class LingguangStore {
   listPage(page: LingguangList): Page<LingguangSparkSummary> {
     const after = page.cursor == null ? null : sparkCursor(page.cursor);
     const size = Math.min(validatePageSize(page.page_size, 50), Number.MAX_SAFE_INTEGER - 1);
-    const rows = this.db.all(`SELECT id, rowid AS position, title, substr(body, 1, ${LINGGUANG_SUMMARY_CHARS * 4}) AS body, source_kind, status, created_at, updated_at
+    const rows = this.db.all(`SELECT id, rowid AS position, title, substr(body, 1, ${LINGGUANG_SUMMARY_CHARS * 4}) AS body, source_kind, source_json, status, created_at, updated_at
       FROM sparks WHERE status = 'inbox' ${after ? "AND (created_at, rowid) < (?, ?)" : ""}
       ORDER BY created_at DESC, rowid DESC LIMIT ?`, [...after ?? [], size + 1]) as unknown as (SparkRow & { position: number })[];
     const items = rows.slice(0, size).map(row => {
@@ -114,12 +116,13 @@ export class LingguangStore {
    */
   create(input: LingguangCreate): LingguangSpark {
     const body = input.body ?? "";
-    const title = normalizeTitle(input.title ?? "", body) || "未命名灵光";
-    if (!input.request_id) return this.insertSpark(title, body);
-    return this.once(input.request_id, fingerprint("create", title, body), () => this.insertSpark(title, body));
+    const title = normalizeTitle(input.title ?? "", body);
+    const source = normalizeSource(input.source);
+    if (!input.request_id) return this.insertSpark(title, body, source);
+    return this.once(input.request_id, fingerprint("create", title, body, source ? JSON.stringify(source) : ""), () => this.insertSpark(title, body, source));
   }
 
-  private insertSpark(title: string, body: string): LingguangSpark {
+  private insertSpark(title: string, body: string, source?: LingguangSource): LingguangSpark {
     const now = new Date().toISOString();
     const record: LingguangSpark = {
       id: crypto.randomUUID(),
@@ -127,11 +130,15 @@ export class LingguangStore {
       title,
       body,
       source_kind: "manual",
+      ...(source ? { source } : {}),
       status: "inbox",
       created_at: now,
       updated_at: now,
     };
-    this.db.run("INSERT INTO sparks (id, title, body, source_kind, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)", [record.id, record.title, record.body, record.source_kind, record.status, record.created_at, record.updated_at]);
+    this.db.run(
+      "INSERT INTO sparks (id, title, body, source_kind, source_json, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      [record.id, record.title, record.body, record.source_kind, source ? JSON.stringify(source) : null, record.status, record.created_at, record.updated_at],
+    );
     return record;
   }
 
@@ -157,10 +164,9 @@ export class LingguangStore {
   update(id: string, patch: Omit<LingguangUpdate, "id">): LingguangSpark {
     return this.transaction(() => {
       const current = this.get(id);
-      // D6 non-interference: single-user local saves use LWW; `expected_updated_at` is an optional observation baseline.
       if (current.status !== "inbox") throw lingguangErrors.invalid("丢掉的灵光不能再改");
       const body = patch.body !== undefined ? patch.body : current.body;
-      const title = patch.title !== undefined ? (normalizeTitle(patch.title, body) || "未命名灵光") : current.title;
+      const title = patch.title !== undefined ? normalizeTitle(patch.title, body) : current.title;
       const next: LingguangSpark = {
         ...current,
         title,
@@ -184,9 +190,9 @@ export class LingguangStore {
     const shared = talks.some(row => (JSON.parse(row.spark_ids_json) as string[]).length > 1);
     const conversations = talks.map(row => JSON.stringify({ id: row.id, created_at: row.created_at, updated_at: row.updated_at,
       messages: this.listMessages(row.id).map(({ id: message, role, body, created_at }) => ({ id: message, role, body, created_at })) }));
-    const { title, body, status, created_at, updated_at } = current;
+    const { title, body, source, status, created_at, updated_at } = current;
     // A move must include child writes which do not advance the parent's edit version.
-    const record = { title, body, status, created_at, updated_at, shared, conversations };
+    const record = { title, body, ...(source ? { source_json: JSON.stringify(source) } : {}), status, created_at, updated_at, shared, conversations };
     const revision = createHash("sha256").update(JSON.stringify(record)).digest("hex");
     return { subject: { kind: "lingguang_spark", id }, revision, record };
   }
@@ -199,7 +205,11 @@ export class LingguangStore {
   putRecord(record: PlacementRecord, requestId: string, targetId?: string): LingguangSpark {
     const carried = carriedSpark(record);
     if (targetId === undefined) {
-      return this.once("copy:" + requestId, fingerprint("copy", carried.title, carried.body), () => this.insertSpark(carried.title, carried.body));
+      return this.once(
+        "copy:" + requestId,
+        fingerprint("copy", carried.title, carried.body, carried.source ? JSON.stringify(carried.source) : ""),
+        () => this.insertSpark(carried.title, carried.body, carried.source),
+      );
     }
     if (carried.shared) throw lingguangErrors.invalid("这条灵光和其他灵光在同一场头脑风暴里，移走会让那场对话缺了它；可以复制到别处");
     return this.transaction(() => {
@@ -215,8 +225,8 @@ export class LingguangStore {
         this.db.run("DELETE FROM messages WHERE conversation_id = ?", [talk.id]);
         this.db.run("DELETE FROM conversations WHERE id = ?", [talk.id]);
       }
-      this.db.run("INSERT INTO sparks (id, title, body, source_kind, status, created_at, updated_at) VALUES (?, ?, ?, 'manual', ?, ?, ?)",
-        [targetId, carried.title, carried.body, carried.status, carried.created_at, carried.updated_at]);
+      this.db.run("INSERT INTO sparks (id, title, body, source_kind, source_json, status, created_at, updated_at) VALUES (?, ?, ?, 'manual', ?, ?, ?, ?)",
+        [targetId, carried.title, carried.body, carried.source ? JSON.stringify(carried.source) : null, carried.status, carried.created_at, carried.updated_at]);
       for (const talk of carried.conversations) {
         this.db.run("INSERT INTO conversations (id, spark_key, spark_ids_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
           [talk.id, targetId, JSON.stringify([targetId]), talk.created_at, talk.updated_at]);
@@ -245,7 +255,7 @@ export class LingguangStore {
   }
 
   /**
-   * Move sparks out of the list, keeping their data. `expected_updated_at` is the same guard `update` has, per spark: the copy
+   * Move sparks out of the list, keeping their data. `expected_updated_at` is, per spark, the copy
    * the caller decided on. A spark that has changed since (words written elsewhere) is not discarded, and nothing in the batch is.
    */
   discard(ids: readonly string[], expected?: Readonly<Record<string, string>>): void {
@@ -356,13 +366,37 @@ function insertMessage(
   db.run("INSERT INTO messages (id, conversation_id, role, body, created_at) VALUES (?, ?, ?, ?, ?)", [crypto.randomUUID(), conversation_id, role, body, created_at]);
 }
 
+function normalizeSource(value: LingguangCreate["source"] | undefined): LingguangSource | undefined {
+  if (!value) return undefined;
+  const kind = value.kind.trim();
+  const id = value.id.trim();
+  if (!kind || !id) return undefined;
+  const title = value.title?.trim();
+  return { kind, id, ...(title ? { title } : {}) };
+}
+
+function parseSourceJson(raw: string | null | undefined): LingguangSource | undefined {
+  if (!raw) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+    const obj = parsed as Record<string, unknown>;
+    if (typeof obj.kind !== "string" || typeof obj.id !== "string") return undefined;
+    return normalizeSource({ kind: obj.kind, id: obj.id, ...(typeof obj.title === "string" ? { title: obj.title } : {}) });
+  } catch {
+    return undefined;
+  }
+}
+
 function fromSparkRow(row: SparkRow, partition: string): LingguangSpark {
+  const source = parseSourceJson(row.source_json);
   return {
     id: row.id,
     project_id: partition,
     title: row.title,
     body: row.body,
     source_kind: "manual",
+    ...(source ? { source } : {}),
     status: row.status as LingguangStatus,
     created_at: row.created_at,
     updated_at: row.updated_at,
@@ -395,12 +429,15 @@ function normalizeTitle(value: string, body: string): string {
 }
 
 /** A carried spark's record, as `exportRecord` wrote it; anything else is refused before a row is written. */
-function carriedSpark(record: PlacementRecord): { title: string; body: string; status: LingguangStatus; created_at: string; updated_at: string; shared: boolean;
+function carriedSpark(record: PlacementRecord): { title: string; body: string; source?: LingguangSource; status: LingguangStatus; created_at: string; updated_at: string; shared: boolean;
   conversations: Array<{ id: string; created_at: string; updated_at: string; messages: Array<{ id: string; role: LingguangMessageRole; body: string; created_at: string }> }> } {
-  const { title, body, status, created_at, updated_at, shared, conversations } = record;
+  const { title, body, source_json, status, created_at, updated_at, shared, conversations } = record;
   const invalid = () => lingguangErrors.invalid("带来的灵光内容不完整");
-  if (typeof title !== "string" || typeof body !== "string" || status !== "inbox" && status !== "discarded" || typeof created_at !== "string"
+  if (typeof title !== "string" || typeof body !== "string" || (source_json !== undefined && source_json !== null && typeof source_json !== "string")
+    || status !== "inbox" && status !== "discarded" || typeof created_at !== "string"
     || typeof updated_at !== "string" || typeof shared !== "boolean" || !Array.isArray(conversations) || conversations.some(row => typeof row !== "string")) throw invalid();
+  const source = typeof source_json === "string" ? parseSourceJson(source_json) : undefined;
+  if (typeof source_json === "string" && !source) throw invalid();
   const talks = (conversations as string[]).map(text => {
     let talk: { id?: unknown; created_at?: unknown; updated_at?: unknown; messages?: unknown };
     try { talk = JSON.parse(text) as typeof talk; } catch { throw invalid(); }
@@ -412,5 +449,5 @@ function carriedSpark(record: PlacementRecord): { title: string; body: string; s
     });
     return { id: talk.id, created_at: talk.created_at, updated_at: talk.updated_at, messages };
   });
-  return { title: normalizeTitle(title, body) || "未命名灵光", body, status, created_at, updated_at, shared, conversations: talks };
+  return { title: normalizeTitle(title, body), body, ...(source ? { source } : {}), status, created_at, updated_at, shared, conversations: talks };
 }

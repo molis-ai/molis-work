@@ -1,6 +1,5 @@
 import { agentHostCapabilities as agent, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingDraft } from "./drafts.js";
-import { CODING_SESSION_TITLE } from "./prompts.js";
 import { codingActions, type CodingBeforeWrite } from "./route-entry.js";
 import { readRound, roundTask, saveRound, withRound } from "./rounds.js";
 import type { CodingActivation } from "./route-activation.js";
@@ -24,13 +23,13 @@ const SESSION_TITLE_OUTPUT = {
 export async function nameUntitledSession(a: CodingActivation, execution: CodingExecution, sessionId: string, run: AgentRunRef,
   model: { provider_id: string; model_id: string } | null, beforeWrite: CodingBeforeWrite): Promise<void> {
   const record = execution.sessions.get(a.projectId, sessionId);
-  if (record.title !== DEFAULT_SESSION_TITLE || !record.runtime_session_id) return;
+  if (!record.untitled || !record.runtime_session_id) return;
   const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id }, actions = codingActions(a.context, beforeWrite);
   const first = (await actions.invoke(agent.readSession, [session])).runs[0];
   if (!first) return;
   const words = roundTask(withRound(a.context, await actions.invoke(agent.readRun, [session, first]))).trim();
   if (!words) return;
-  const drafted = await codingDraft(a.context, { purpose: "Name this coding conversation", prompt: CODING_SESSION_TITLE.prompt_id, output: SESSION_TITLE_OUTPUT, material: words,
+  const drafted = await codingDraft(a.context, { purpose: "Coding conversation title", prompt: "coding.session-title", output: SESSION_TITLE_OUTPUT, material: words,
     ...(model ? { model_selection: model } : {}) }, beforeWrite);
   if (drafted.json_invalid) {
     // A title attempt belongs to the round that asked, including a retry in a later round.

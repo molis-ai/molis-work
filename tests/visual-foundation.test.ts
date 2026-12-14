@@ -1,3 +1,5 @@
+import { runInNewContext } from "node:vm";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { createServer } from "node:http";
@@ -6,6 +8,7 @@ import test from "node:test";
 import {
   BASELINE_SKIN,
   COSS_CONTROL_STYLES,
+  DEVICE_PREFERENCES_CLIENT_SCRIPT,
   PRIMITIVE_STYLES,
   INTERACTION_TEXTURE_STYLES,
   MICRO_INTERACTION_CLIENT_SCRIPT,
@@ -507,12 +510,12 @@ const serveStatus = (pathname: string): Promise<number> => new Promise((resolve,
 });
 
 test("RAC-412: the same-origin plugin client route sends only bundles in the host build, never a directory entry", async () => {
-  const built = new Set(pluginWorkbenchPacks().map((pack) => pack.project_plugin_id));
+  const built = new Set(pluginWorkbenchPacks().map((pack) => pack.plugin_uuid));
   for (const id of ["not-built-in", "installed-elsewhere", "..", "__proto__", "constructor", "toString"]) {
     assert.ok(!built.has(id));
     assert.equal(pluginWorkbenchClientAsset(id), null, `${id} is not served`);
   }
-  const served = pluginWorkbenchPacks().filter((pack) => pack.clientFactory).map((pack) => pack.project_plugin_id);
+  const served = pluginWorkbenchPacks().filter((pack) => pack.clientFactory).map((pack) => pack.plugin_uuid);
   assert.ok(served.length > 0 && served.every((id) => pluginWorkbenchClientAsset(id) !== null));
   assert.equal(await serveStatus(`/assets/molis-work-plugins/${served[0]}.js`), 200, "a bundle in the host build is served");
   for (const pathname of ["/assets/molis-work-plugins/not-built-in.js", "/assets/molis-work-plugins/../../package.js", "/assets/molis-work-plugins/%2E%2E%2Fpackage.js", "/assets/molis-work-plugins/__proto__.js"]) {
@@ -522,7 +525,7 @@ test("RAC-412: the same-origin plugin client route sends only bundles in the hos
 
 test("inbox detail title uses full detail width and its rules load on demand", () => {
   const shared = renderMolisWorkWorkbenchStylesheet();
-  assert.doesNotMatch(shared, /\[data-inbox-workbench\]/, "Inbox-only rules load on demand in /assets/molis-work-plugins/inbox.css");
+  assert.doesNotMatch(shared, /\[data-inbox-workbench\]/, `Inbox-only rules load on demand in /assets/molis-work-plugins/${builtinPluginUuid("inbox")}.css`);
   const withPlugins = renderMolisWorkWorkbenchWithPluginStylesheets();
   assert.match(withPlugins, /\[data-inbox-workbench\] \.inbox-reference-detail > \.mw-detail-header h1 \{ width: 100%; max-width: none; \}/);
 });
@@ -531,4 +534,44 @@ test("modifier enter submits the focused enabled button and leaves other dialogs
   assert.match(MICRO_INTERACTION_CLIENT_SCRIPT, /form\.requestSubmit\(focused\)/);
   assert.match(MICRO_INTERACTION_CLIENT_SCRIPT, /else form\.requestSubmit\(\)/);
   assert.match(MICRO_INTERACTION_CLIENT_SCRIPT, /!button\.disabled && button\.form === form/);
+});
+
+test("a denied appearance write is retained for this document and announced until a successful save", () => {
+  const data: Record<string, string> = {}, note = { hidden: true }, values = new Map<string, string>();
+  let denied = true, click!: (event: { target: Choice }) => void;
+  class Choice {
+    constructor(readonly kind: string, readonly option: string) {}
+    closest(selector: string) { return selector === "[data-" + this.kind + "-option]" ? this : null; }
+    getAttribute() { return this.option; }
+  }
+  const context = {
+    document: {
+      documentElement: { dataset: data },
+      querySelectorAll: (selector: string) => selector === "[data-appearance-session-only]" ? [note] : [],
+      addEventListener: (type: string, handler: typeof click) => { if (type === "click") click = handler; },
+    },
+    window: { matchMedia: () => ({ matches: false }), addEventListener() {}, dispatchEvent() {} },
+    localStorage: { getItem: (key: string) => values.get(key), setItem: (key: string, value: string) => { if (denied) throw new Error("denied"); values.set(key, value); } },
+    Element: Choice, CustomEvent: class {},
+    molisWorkPreferences: undefined as { sync(): void; theme(): string; density(): string } | undefined,
+  };
+  runInNewContext(DEVICE_PREFERENCES_CLIENT_SCRIPT, context);
+  assert.ok(context.molisWorkPreferences);
+  const selections = [new Choice("theme", "dark"), new Choice("density", "compact"), new Choice("terminal-theme", "light")];
+  for (const target of selections) click({ target });
+  assert.equal(values.size, 0);
+  context.molisWorkPreferences.sync();
+  assert.equal(context.molisWorkPreferences.theme(), "dark");
+  assert.equal(context.molisWorkPreferences.density(), "compact");
+  assert.equal(data.terminalTheme, "light");
+  assert.equal(note.hidden, false);
+  denied = false;
+  for (const target of selections) {
+    assert.equal(note.hidden, false, "the notice stays while any preference is unsaved");
+    click({ target });
+  }
+  assert.equal(note.hidden, true);
+  assert.equal(values.get(MOLIS_WORK_THEME_STORAGE_KEY), "dark");
+  assert.equal(values.get(MOLIS_WORK_DENSITY_STORAGE_KEY), "compact");
+  assert.equal(values.get(MOLIS_WORK_TERMINAL_THEME_STORAGE_KEY), "light");
 });

@@ -1,4 +1,4 @@
-import { icon, renderObjectRow, renderSettingsSection, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { icon, renderNote, renderObjectRow, renderSettingsSection, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentDisplayModel } from "./settings-view.js";
 import { scriptJson } from "./plugin-directory.js";
 /**
@@ -20,6 +20,7 @@ export function renderPromptSettings({ displayModel }: { displayModel?: AgentDis
     </div>
     <div class="prompt-settings-body" data-prompt-body aria-live="polite"><p class="settings-muted mw-loading">${uiText("workbench.settings-prompts.loading")}</p></div>
     <template data-prompt-row-template>${renderObjectRow({ name: "", icon: "text", className: "prompt-row" })}</template>
+    <template data-prompt-sync-note>${renderNote({ text: "", tone: "warning" })}</template>
     <template data-prompt-group="system">${renderSettingsSection({ title: uiText("workbench.settings-prompts.group-system"), body: "", className: "prompt-group" })}</template>
     <template data-prompt-group="plugin">${renderSettingsSection({ title: uiText("workbench.settings-prompts.group-plugins"), body: "", className: "prompt-group" })}</template>
     <p class="prompt-settings-foot" role="note">${icon("info")}<span>${uiText("workbench.settings-prompts.editing-these-texts-never-changes-any-permission-which")}</span></p>
@@ -34,7 +35,7 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
   root.dataset.promptBound = "1";
   // The settings cover passes the address it loaded; the page itself reads its own.
   const address = context || { search: location.search };
-  const say = (key, values) => globalThis.t.text(key, values);
+  const say = globalThis.t.text;
   const body = root.querySelector("[data-prompt-body]");
   const search = root.querySelector("[data-prompt-search]");
   let prompts = [], roles = [], filter = "all", open = null;
@@ -47,11 +48,11 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
     const json = root.querySelector("script[data-agent-display-model]")?.textContent || "{}";
     if (json !== displayJson) { displayJson = json; displayModel = JSON.parse(json); }
     const owner = displayModel[record.owner_id], row = owner?.[kind][kind === "roles" ? record.role_id : record.prompt_id];
-    return owner && row && (kind === "roles" || row.version === record.default_version) && JSON.stringify(owner.source) === JSON.stringify(record.source) ? row[field] : record[field];
+    return owner && row && (kind === "roles" || row.hash === record.default_hash) && JSON.stringify(owner.source) === JSON.stringify(record.source) ? row[field] : record[field];
   };
   const bindDisplay = (node, kind, record) => {
     Object.assign(node.dataset, { agentDisplayOwner: record.owner_id, agentDisplayKind: kind, agentDisplayId: kind === "roles" ? record.role_id : record.prompt_id,
-      ...(kind === "roles" ? {} : { agentDisplayVersion: String(record.default_version) }), agentDisplaySource: JSON.stringify(record.source) });
+      ...(kind === "roles" ? {} : { agentDisplayHash: record.default_hash }), agentDisplaySource: JSON.stringify(record.source) });
     return node;
   };
   const displayField = (tag, className, kind, record, field) => {
@@ -76,6 +77,9 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
   // Rows and groups are the SDK's markup, drawn once by the page in templates; this script only fills in the words.
   const fromTemplate = (selector) => root.querySelector(selector).content.firstElementChild.cloneNode(true);
   const button = (label, variant) => { const node = el("button", "mw-btn mw-btn--" + variant + " mw-btn--sm", label); node.type = "button"; return node; };
+  // Why a saved edit stays on this device (prompt.sync_blocked): a few words on the row, the whole sentence in the editor.
+  const syncMark = { path: "workbench.settings-prompts.sync-mark-path", secret: "workbench.settings-prompts.sync-mark-secret", too_large: "workbench.settings-prompts.sync-mark-too-large" };
+  const syncNote = { path: "workbench.settings-prompts.sync-note-path", secret: "workbench.settings-prompts.sync-note-secret", too_large: "workbench.settings-prompts.sync-note-too-large" };
   const matches = (prompt) => {
     const role = focusedRole();
     if (role && !role.prompt_keys.includes(prompt.key)) return false;
@@ -109,9 +113,11 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
       open = null; paint(key); toast(say("common.control.undo"));
     } catch (failure) { if (board()) molisWorkRequest.toast(board(), failure, undefined, { ms: 5000 }); }
   };
+  const drafts = new Map();
   const resetOf = (prompt, error) => (trigger) => {
     const prevEffective = prompt.effective, prevBody = prompt.body;
     return write(trigger, "/prompt/reset?key=" + encodeURIComponent(prompt.key), {}, error, () => {
+      drafts.delete(prompt.key);
       open = null; paint(prompt.key);
       toast(say("workbench.settings-prompts.restored-default-toast"), prevEffective === "user" ? restorePrevious(prompt.key, prevEffective, prevBody) : null);
     });
@@ -119,7 +125,8 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
   const editor = (prompt) => {
     const box = el("div", "mw-object-row__body prompt-editor");
     const area = el("textarea", "mw-textarea prompt-editor-text");
-    area.value = prompt.body;
+    area.value = drafts.get(prompt.key) ?? prompt.body;
+    area.addEventListener("input", () => drafts.set(prompt.key, area.value));
     area.rows = Math.min(20, Math.max(8, prompt.body.split("\n").length + 1));
     area.setAttribute("aria-label", say("workbench.settings-prompts.edit-prompt-title", { title: display("prompts", prompt, "title") }));
     area.dataset.agentDisplayField = "title";
@@ -134,18 +141,39 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
     const cancel = button(say("common.control.cancel"), "secondary");
     const save = button(say("common.control.save"), "primary");
     reset.addEventListener("click", () => resetOf(prompt, error)(reset));
-    cancel.addEventListener("click", () => { open = null; paint(prompt.key); });
+    cancel.addEventListener("click", () => { drafts.delete(prompt.key); open = null; paint(prompt.key); });
     save.addEventListener("click", () => {
       // Clearing a prompt is not a way back to the default: that is 恢复默认, so the empty text says so where it is.
       if (!area.value.trim()) { error.textContent = say("workbench.settings-prompts.prompt-cannot-be-empty-use-restore-default-go"); error.hidden = false; area.focus(); return; }
       const prevEffective = prompt.effective, prevBody = prompt.body;
-      write(save, "/prompt?key=" + encodeURIComponent(prompt.key), { body: area.value }, error, () => {
-        open = null; paint(prompt.key);
+      const submitted = area.value;
+      write(save, "/prompt?key=" + encodeURIComponent(prompt.key), { body: submitted }, error, () => {
+        if (drafts.get(prompt.key) === submitted) drafts.delete(prompt.key);
+        if (open === prompt.key && !drafts.has(prompt.key)) open = null;
+        paint(prompt.key);
         toast(say("workbench.settings-prompts.saved-takes-effect-next-turn"), restorePrevious(prompt.key, prevEffective, prevBody));
       });
     });
     actions.append(reset, cancel, save);
-    box.append(area, error, actions);
+    box.append(area);
+    if (prompt.sync_blocked) {
+      const note = fromTemplate("template[data-prompt-sync-note]");
+      note.dataset.promptSyncBlocked = prompt.sync_blocked;
+      note.querySelector("span").textContent = say(syncNote[prompt.sync_blocked]);
+      box.append(note);
+    }
+    // The default moved on after this edit: shown beside it, so the person can take what they want from it or restore it whole.
+    if (prompt.default_updated) {
+      const more = el("details", "mw-collapsible");
+      more.dataset.slot = "collapsible"; more.dataset.promptNewDefault = "";
+      const latest = el("textarea", "mw-textarea prompt-editor-text");
+      latest.value = prompt.default_body; latest.readOnly = true; latest.rows = area.rows;
+      latest.setAttribute("aria-label", say("workbench.settings-prompts.new-default"));
+      const inside = el("div", "mw-collapsible__body"); inside.append(latest);
+      more.append(el("summary", "", say("workbench.settings-prompts.new-default")), inside);
+      box.append(more);
+    }
+    box.append(error, actions);
     return box;
   };
   const promptRow = (prompt) => {
@@ -155,7 +183,9 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
     const hint = el("span", "prompt-row-hint");
     // Where it is used (a plugin's own name, or what the system prompt is for) · whether it is the default or the person's.
     const where = prompt.source.kind === "plugin" ? el("span", "prompt-row-where", prompt.source.title) : displayField("span", "prompt-row-where", "prompts", prompt, "purpose");
-    hint.append(where, el("span", "prompt-row-state", " · " + say(prompt.effective === "user" ? "workbench.settings-prompts.edited-by-you" : "workbench.settings-prompts.default")));
+    hint.append(where, el("span", "prompt-row-state", " · " + say(prompt.effective === "user" ? "workbench.settings-prompts.edited-by-you" : "workbench.settings-prompts.default")
+      + (prompt.default_updated ? " · " + say("workbench.settings-prompts.default-updated") : "")
+      + (prompt.sync_blocked ? " · " + say(syncMark[prompt.sync_blocked]) : "")));
     copy.replaceChildren(displayField("strong", "", "prompts", prompt, "title"), hint);
     if (open === prompt.key) { row.append(editor(prompt)); return row; }
     const action = el("span", "mw-object-row__action");

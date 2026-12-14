@@ -78,7 +78,15 @@ test("Git index preparation writes nothing, stages exact bytes/modes and refuses
     await staged.execute(); assert.equal((await git("show", ":note")).stdout, body); assert.match((await git("ls-files", "--stage", "note")).stdout, /^100755/);
     const unstaged = await prepare("note", "unstage"); await unstaged.execute(); assert.equal((await git("show", ":note")).stdout, "base\n"); assert.equal(await readFile(path.join(root, "note"), "utf8"), body);
     const stale = await prepare("note", "stage"); await writeFile(path.join(root, "note"), "later\n");
-    await assert.rejects(stale.execute(), /改变/); assert.equal((await git("show", ":note")).stdout, "base\n");
+    await assert.rejects(stale.execute(), { code: "git.changed" }); assert.equal((await git("show", ":note")).stdout, "base\n");
+    const diffBeforeEdit = await readStatusOrDiff(context, { workspace_id: "w", path: ["note"], kind: "diff", side: "worktree" });
+    assert.equal(diffBeforeEdit.outcome, "diff");
+    await assert.rejects(prepareGitIndex(context, { workspace_id: "w", path: ["note"], action: "stage", revision: "stale-revision" }), { code: "git.changed" });
+    await git("config", "core.autocrlf", "true");
+    if (diffBeforeEdit.outcome === "diff") {
+      await assert.rejects(prepareGitIndex(context, { workspace_id: "w", path: ["note"], action: "stage", revision: diffBeforeEdit.revision }), { code: "git.invalid" });
+    }
+    await git("config", "core.autocrlf", "false");
     const locked = await prepare("note", "stage"); await writeFile(index + ".lock", "other writer");
     await assert.rejects(locked.execute(), { code: "vcs.index_locked" }); assert.equal(await readFile(index + ".lock", "utf8"), "other writer"); await rm(index + ".lock");
     // A folder no longer the project's is refused by the platform's executor before anything runs (batch 109-2: a structured code).
@@ -157,7 +165,7 @@ for (const applied of [false, true]) test(`Git recovery ${applied ? 'retains unc
     const input = { review_id: id, action: 'not-happened' as const, actor_id: 'tester', revision: initial.observation!.revision, reason: 'The fixture interrupted the execution before the index writer was called.' };
     if (applied) {
       await assert.rejects(queue.recover(input, observe, control), /不支持确认/);
-      await assert.rejects(adapter.pluginOperations!.prepare(another('next-operation'), { authority: held, check: prepared.check, execute: () => prepared.execute() }), /结果未知/);
+      await assert.rejects(adapter.pluginOperations!.prepare(another('next-operation'), { authority: held, check: prepared.check, execute: () => prepared.execute() }), (error: { code?: string; message?: string }) => error.code === "actions.conflict" && /结果未知/.test(error.message ?? ""));
       assert.equal((await git('show', ':note')).stdout, '\uFEFFafter🙂\r\n');
       assert.ok(queue.receipt(id)?.effect_uncertain); assert.equal(queue.receipt(id)?.reconciliation, undefined);
     } else {

@@ -6,6 +6,9 @@
 | --- | --- |
 | `design-accessibility/` | 设计与无障碍（BL-165）：`accessibility-review`、`design-critique`、`design-handoff`、`design-system`、`ux-copy` 五个 Skill |
 | `planning-methods/` | 规划与拆解（第 41 批）：按工作类型、领域、行业、附加约束分的 37 个拆解方法，给个人助理用。**随系统自带**（见下） |
+| `plugin-development/` | 插件开发，涵盖开发选路、Manifest、SDK、外部服务、插件视图、文字与外观、示例和界面设计。8 个 Skill 随系统自带，默认手动使用。 |
+
+`plugin-development/` 的正文只在仓库根目录的 `skills/` 维护。构建时，`scripts/build-bundled-drafts.mjs` 按包内的 `skill-sources.json` 读取原文，在临时目录用声明的文件头替换原文件头，再交给 `packSystemPack` 打包。
 
 两种提供方式（`pack-content.json` 决定，`pnpm build` 里的 `scripts/build-bundled-drafts.mjs` 照它打包）：
 
@@ -14,10 +17,9 @@
 
 每个包目录：
 
-- `skills/<skill_id>/SKILL.md`：frontmatter 每个值一行，写明 `name`、`description`、`when_to_use`、`when_not_to_use`、`argument_hint` 和 `applies_to`（无 `version` 字段，按决定 70 与决定 88 补充 A3）；附带文件只放在 `references/`，正文写明什么时候读它。
-- `skills/<skill_id>/SKILL.<语言>.md`（可选）：这个技能正文的译文，只有正文、不写 frontmatter；打包时记进声明的 `locales`，宿主按调用方的语言取，没有就用默认语言的 `SKILL.md`。译文的名称、说明写在语言文件里。
+- `skills/<skill_id>/SKILL.md` 只保留一份英文文件。沿用 [SDK 文件头合同](../../docs/platform/PLUGIN-DEVELOPMENT.md#skill-frontmatter)，附带资料放在 `references/`，正文写明读哪份、何时读。
 - `pack-content.json`：包身份与元数据（`plugin_uuid`、名称、摘要、发布者展示名与范围，无版本号）。`name_text`、`summary_text` 引用 `locales` 声明的随包语言文件。宿主读取打包产物中的声明和词，不直接读取此源文件（包不签名，决定 70）。
-- `locales/<语言>.json`：同一个包的显示词。技能目录按 `<主人>.skill.<skill_id>.<字段>` 读 `name`、`description`、`when-to-use`、`when-not-to-use`。没有对应词就显示技能声明的原文。参数提示沿用声明，技能正文来自它的 `SKILL.md`。
+- `locales/<语言>.json`：同一个包的显示词。技能目录按 `<主人>.skill.<skill_id>.<字段>` 读 `name`、`description`、`when-to-use`、`when-not-to-use`、`argument-hint`。没有对应词就显示技能声明的原文。分组名称和简介沿用包的显示词。
 
 打包：应用构建时由 `packBundledContent` 把每个包写进 `apps/local-host/dist/bundled-plugins/<plugin_uuid>.json`；作者自己打一个用 `molis-work-plugin pack plugins/content/<包>`，与从本机导入同一个打包函数（见 [plugin-cli](../../tooling/plugin-cli/README.md#打包与安装)）。包不签名（决定 70）。
 

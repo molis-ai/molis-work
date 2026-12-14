@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -14,6 +15,7 @@ import { SEARCH_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/sear
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
+import { compactionAnswer } from "./fixtures/connector-assistant-model.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -48,7 +50,7 @@ test("an Assistant round on the real Host finds the capability, searches unopene
 
   const requests: any[] = [];
   const script: Array<(body: any) => Response> = [
-    () => reply({ name: "find-capabilities", input: { query: "搜索 内容" } }),
+    () => reply({ name: "find-capabilities", input: {} }),
     body => {
       assert.ok(JSON.stringify(body.messages).includes("search.query"), "search is found in the Assistant's directory");
       return reply({ name: "read-capability", input: { capability_id: "search.query", provider_id: SEARCH_PROVIDER_ID, input: { query: "营业执照" } } });
@@ -63,13 +65,17 @@ test("an Assistant round on the real Host finds the capability, searches unopene
       return reply(undefined, "找到了：供应商准入问卷，要求核对营业执照与银行账户。");
     },
   ];
-  let turn = 0;
+  let turn = 0, compactions = 0;
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+    // A growing installed directory can trigger real compaction between tool calls. The compactor keeps the passage the next step needs:
+    // the round's capability directory before the search, the search result after it. It must still reach the next foreground turn.
+    const selection = compactionAnswer(body, turn <= 1 ? "search.query" : "供应商准入问卷", { context: true });
+    if (selection !== undefined) { compactions++; return reply(undefined, selection); }
     requests.push(body);
     return (script[turn++] ?? (() => reply()))(body);
   }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), agentHost = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), agentHost = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "c42cc842-680b-4a87-873e-67e96d998eb2", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only" });
@@ -83,7 +89,9 @@ test("an Assistant round on the real Host finds the capability, searches unopene
     assert.equal(sent.outcome, "started");
     const done = await until(async () => { const view = await service.read(sent.work.work_id); return ["completed", "failed"].includes(view.work.state) ? view : undefined; }, "round end");
     assert.equal(done.work.state, "completed", JSON.stringify(done.rounds.at(-1)?.activity));
-    assert.deepEqual(done.rounds[0]!.activity.map(item => `${item.verb}:${item.state}`), ["lookup:completed", "read:completed", "read:completed"]);
+    const steps = done.rounds[0]!.activity;
+    assert.deepEqual(steps.filter(item => item.verb === "compact").map(item => item.state), Array(compactions).fill("completed"));
+    assert.deepEqual(steps.filter(item => item.verb !== "compact").map(item => `${item.verb}:${item.state}`), ["lookup:completed", "read:completed", "read:completed"]);
     assert.equal(done.reviews.length, 0, "searching and reading ask the person nothing");
     assert.equal(requests.length, 4);
   } finally {

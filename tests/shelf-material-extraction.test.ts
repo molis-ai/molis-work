@@ -7,8 +7,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createExtractablePdf, hashBytes } from "@molis-ai/molis-work-module-shelf";
-import { shelfActions as a, shelfStorePorts, SHELF_ACTION_PERMISSIONS } from "@molis-ai/molis-work-module-shelf/surface";
+import { shelfActions as a, shelfAiPorts, shelfStorePorts, SHELF_ACTION_PERMISSIONS } from "@molis-ai/molis-work-module-shelf/surface";
 import { shelfStoreProvider, openTestShelfStore } from "./shelf-direct-actions.js";
 import { extractMaterial } from "../apps/local-host/src/material-extraction.js";
 import { materialImageTextAvailable, materialOcrLanguages } from "../apps/local-host/src/material-native.js";
@@ -201,4 +202,140 @@ test("an old running record without a live execution is preserved without replay
     assert.equal((await reopened.cancelJob("interrupted")).status, "cancelled");
     assert.equal(calls, 1); assert.equal((await reopened.snapshot()).results.length, 1);
   } finally { await rm(home, { recursive: true, force: true }); }
+});
+
+test("M24 Shelf 全部四处提取点均不挂固定墙钟、长耗时不被截杀、预览失败仍收原件且取消零写入", { timeout: 20_000 }, async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "shelf-m24-"));
+  const seenOptions: Array<{ file: string; timeoutMs: number | undefined; maxBytes: number | undefined; abortedOnEntry: boolean }> = [];
+  let gateQueue: Array<{ entered: PromiseWithResolvers<void>; release: PromiseWithResolvers<void> }> = [];
+  let failPreviewOnce = false;
+
+  const materials = {
+    extract: async (source: Parameters<typeof extractMaterial>[0], options: Parameters<typeof extractMaterial>[1]) => {
+      seenOptions.push({
+        file: source.file_name,
+        timeoutMs: options?.timeoutMs,
+        maxBytes: options?.limits?.maxBytes,
+        abortedOnEntry: Boolean(options?.signal?.aborted),
+      });
+      if (failPreviewOnce && source.file_name === "preview.pdf") {
+        failPreviewOnce = false;
+        throw new Error("preview parse boom");
+      }
+      const gate = gateQueue.shift();
+      if (gate) {
+        gate.entered.resolve();
+        await new Promise<void>((resolve, reject) => {
+          const onAbort = () => reject(options?.signal?.reason instanceof Error ? options.signal.reason : new DOMException("Aborted", "AbortError"));
+          if (options?.signal?.aborted) { onAbort(); return; }
+          options?.signal?.addEventListener("abort", onAbort, { once: true });
+          void gate.release.promise.then(() => {
+            options?.signal?.removeEventListener("abort", onAbort);
+            resolve();
+          });
+        });
+      }
+      return extractMaterial(source, options);
+    },
+  };
+  const model: PluginModelClient = {
+    choices: () => [{ provider_id: "fixture", model_id: "text", label: "Fixture", vision: false, reasoning_effort: false }],
+    availability: () => ({ available: true }),
+    async complete() {
+      return { text: "# 摘要\n\n长耗时提取后的摘要结果。", validateResult: () => {} };
+    },
+  };
+  const ai = shelfAiPorts(model, materials);
+  const service = typedActionClient(new ActionService());
+  const dispose = service.registerProvider(shelfStoreProvider(() => openTestShelfStore(home, materials, ai), ai));
+
+  try {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+      // 1) admissions.ts PDF 预览：越过原 12_000ms 墙钟（推进 20_000ms）不被截杀。
+      const admitGate = { entered: Promise.withResolvers<void>(), release: Promise.withResolvers<void>() };
+      gateQueue = [admitGate];
+      const admitPromise = service.invoke(caller, a.admit, { filename: "long.pdf", bytes_base64: pdf.toString("base64"), mime: "application/pdf" });
+      await admitGate.entered.promise;
+      t.mock.timers.tick(20_000);
+      admitGate.release.resolve();
+      const admittedPdf = (await admitPromise).item;
+      assert.match(admittedPdf.preview_text ?? "", /Preserve the original PDF/u);
+
+      // 入纯文本 .txt 原件供 AI 通用文本分支读取。
+      const admittedTxt = (await service.invoke(caller, a.admit, {
+        filename: "notes.txt",
+        bytes_base64: Buffer.from("Plain text facts for Shelf AI.", "utf8").toString("base64"),
+        mime: "text/plain",
+      })).item;
+
+      // 2) job-steps.ts 本地 extract_text：越过原 60_000ms 墙钟（推进 75_000ms）不被截杀。
+      const jobGate = { entered: Promise.withResolvers<void>(), release: Promise.withResolvers<void>() };
+      gateQueue = [jobGate];
+      const extractPromise = service.invoke(caller, a.extract, { recipe: "extract_text", item_id: admittedPdf.item_id });
+      await jobGate.entered.promise;
+      t.mock.timers.tick(75_000);
+      jobGate.release.resolve();
+      const extractedOut = await extractPromise;
+      assert.equal(extractedOut.job.status, "succeeded");
+      assert.match(extractedOut.result?.preview_text ?? "", /Preserve the original PDF/u);
+
+      // 3) surface/ai.ts PDF 分支 + 通用文本分支：双分支均越过原 60_000ms 墙钟（各推进 75_000ms）不被截杀。
+      const aiPdfGate = { entered: Promise.withResolvers<void>(), release: Promise.withResolvers<void>() };
+      const aiTxtGate = { entered: Promise.withResolvers<void>(), release: Promise.withResolvers<void>() };
+      gateQueue = [aiPdfGate, aiTxtGate];
+      const aiPromise = service.invoke(caller, a.generate, {
+        recipe: "summarize",
+        item_ids: [admittedPdf.item_id, admittedTxt.item_id],
+      });
+      await aiPdfGate.entered.promise;
+      t.mock.timers.tick(75_000);
+      aiPdfGate.release.resolve();
+      await aiTxtGate.entered.promise;
+      t.mock.timers.tick(75_000);
+      aiTxtGate.release.resolve();
+      const aiOut = await aiPromise;
+      assert.equal(aiOut.job.status, "succeeded");
+    } finally {
+      t.mock.timers.reset();
+    }
+
+    // 核对全部四处提取调用均未携带固定 timeoutMs，且保留 32 MiB 上限。
+    assert.equal(seenOptions.length, 4);
+    for (const entry of seenOptions) {
+      assert.equal(entry.timeoutMs, undefined, `${entry.file} 不得携带写死 timeoutMs`);
+      assert.equal(entry.maxBytes, 32 * 1024 * 1024, `${entry.file} 保留 32 MiB 上限`);
+    }
+
+    // 4) 入库预览非取消失败不拒收原件。
+    failPreviewOnce = true;
+    const fallbackPdf = (await service.invoke(caller, a.admit, {
+      filename: "broken-preview.pdf",
+      bytes_base64: pdf.toString("base64"),
+      mime: "application/pdf",
+    })).item;
+    assert.equal(fallbackPdf.preview_text ?? null, null);
+    const store = openTestShelfStore(home, materials, ai);
+    assert.equal(hashBytes(store.readFile(fallbackPdf.item_id).bytes), hashBytes(pdf));
+
+    // 5) AI 提取阶段被 AbortSignal 取消时零写入（C-09）：不落盘结果，也不提交失败产物。
+    const resultsBeforeAbort = (await store.snapshot()).results;
+    const cancelAiGate = { entered: Promise.withResolvers<void>(), release: Promise.withResolvers<void>() };
+    gateQueue = [cancelAiGate];
+    const abortAi = new AbortController();
+    const abortedAi = service.invoke({ ...caller, signal: abortAi.signal }, a.generate, {
+      recipe: "summarize",
+      item_id: fallbackPdf.item_id,
+    });
+    const rejectedAi = assert.rejects(abortedAi, { name: "AbortError" });
+    await cancelAiGate.entered.promise;
+    abortAi.abort();
+    cancelAiGate.release.resolve();
+    await rejectedAi;
+    assert.deepEqual((await store.snapshot()).results, resultsBeforeAbort);
+  } finally {
+    for (const g of gateQueue) g.release.resolve();
+    dispose();
+    await rm(home, { recursive: true, force: true });
+  }
 });

@@ -3,6 +3,7 @@
   "owner": "cb0f8d0e-0e49-4b43-a893-6385488e30fb",
   "locale": "zh",
   "messages": {
+    "lark.cli.note": "先运行 lark-cli config init 配置国际版 Lark 应用；CLI 只使用当前地区环境。",
     "lark.connection.auth-help": "Lark 国际版自建应用，格式 app_id:app_secret，与飞书凭据分开保存。导入正文需文档只读权限及文档共享，知识库链接还需知识库读取权限。Feed 拉会话另需 im 权限。",
     "lark.connection.inbound": "Feed 拉会话；成果导入文档",
     "lark.connection.summary": "国际版 Lark 的消息与文档。",
@@ -15,7 +16,20 @@
     "lark.guide.oauth-link": "查看 Lark 用户授权",
     "lark.guide.token-note": "国际版 Lark 自建应用需 app_id:app_secret。",
     "lark.setup.open-lark-open-platform": "打开 Lark 开放平台",
-    "lark.permission.network.reason": "读取 Lark 账号信息与最新动态",
-    "lark.permission.secret.reason": "使用已安全保存的 Lark 连接凭据"
+    "lark.permission.network.reason": "读取 Lark 群消息和文档，经你确认后发送和回复消息、创建文档",
+    "lark.permission.connections.reason": "使用你选择的账号执行你请求的操作",
+    "lark.permission.secret.reason": "使用已安全保存的 Lark 连接凭据",
+    "lark.chat.list": "查看Lark群聊",
+    "lark.chat.list.help": "查看机器人已加入的Lark群聊，需要 im:chat:readonly 权限。",
+    "lark.chat.messages": "读取Lark群消息",
+    "lark.chat.messages.help": "读取Lark机器人可见的群消息，需要 im:message.history:readonly 权限。",
+    "lark.document.read": "读取Lark文档",
+    "lark.document.read.help": "读取已共享的Lark文档纯文本，需要 docx:document:readonly 权限。",
+    "lark.message.send": "发送Lark消息",
+    "lark.message.send.help": "向Lark群聊发送文字。content 填写包含 text 字段的 JSON 字符串。",
+    "lark.message.reply": "回复Lark消息",
+    "lark.message.reply.help": "回复指定的Lark消息。content 填写包含 text 字段的 JSON 字符串。",
+    "lark.document.create": "新建Lark文档",
+    "lark.document.create.help": "按标题新建空白Lark文档，可以指定文件夹。"
   }
 }

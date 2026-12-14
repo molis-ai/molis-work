@@ -3,7 +3,7 @@ import { PROJECTS_CONTRACT_ID } from "@molis-ai/molis-work-contracts/modules/pro
 import type { ProjectCopyOwner } from "@molis-ai/molis-work-contracts/services/placement";
 import { previewProjectCopy, executeProjectCopy, type ProjectCopyPreviewView, type ProjectCopyReceipt, type ProjectCopySource } from "@molis-ai/molis-work-service-placement";
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
-import { openProjectCopyJournal } from "./project-copy-journal.js";
+import { openProjectCopyJournal, readProjectCopyReceipt } from "./project-copy-journal.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
 const errors = defineErrorCodes("host", { copy_space_invalid: "forbidden", copy_project_invalid: "invalid" });
@@ -168,6 +168,17 @@ export async function executeLocalProjectsCopy(
   }
   if (typeof input.fingerprint !== "string" || !/^[a-f0-9]{64}$/u.test(input.fingerprint)) {
     throw errors.copy_project_invalid("请先预览并确认当前复制内容");
+  }
+  // A completed copy belongs to the authorized target. Its source may have been recycled since publication.
+  // Read read-only before target Home initialization so a fresh personal Home never gets placement/ created prematurely.
+  const done = readProjectCopyReceipt(context.targetHome, context.targetSpaceId, input.operationId, checkSpaces);
+  if (done?.state === "complete") {
+    const selected = new Set(input.projectIds);
+    if (done.plan.sourceSpaceId !== source.spaceId || done.plan.targetSpaceId !== context.targetSpaceId
+      || done.plan.fingerprint !== input.fingerprint || selected.size !== done.plan.projects.length
+      || done.plan.projects.some(project => !selected.has(project.sourceId))) throw errors.copy_project_invalid("复制请求与已完成的项目不一致");
+    checkSpaces();
+    return { receipt: done, status: "local_ready_pending_sync" };
   }
   const all = await listCopyableLocalProjects(context.sourceHome, context.sourceWithCatalog, checkSpaces);
   const byId = new Map(all.map(item => [item.project_id, item]));

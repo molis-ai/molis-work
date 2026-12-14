@@ -1,7 +1,9 @@
+import { readWorkbenchText } from "./ui-error-words.js";
 import { installedAuthPins } from "./connectors/install-auth.js";
 import { projectDirectoryWords } from '@molis-ai/molis-work-ui-host';
 import { isPluginSceneName } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { builtinActiveSkillScenes, skillAudienceActive, skillSceneChoicesOf, type ActiveSkillScene } from './memory/memory-plugin-scene.js';
+import { buildRegistration } from './plugin-registry.js';
 import { directoryWordResolver, manifestWordResolver, registeredInstallationText } from './ui-text-provider.js';
 import { activeLocale } from './web-locale.js';
 /** A preview binds the package bytes to the person, project and installation they reviewed. */
@@ -11,6 +13,7 @@ import { declaresOnly, pluginErrors, type PluginInstanceRecord, type PluginManif
 import { hostLog } from "./host-log.js";
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
 import type { SkillInstallPreview, SkillSceneChoice } from '@molis-ai/molis-work-contracts/services/skills';
+import type { PluginInstallConfirmInput, PluginInstallPreviewInput } from './plugin-install-action-schema.js';
 import type { PluginInstalledView, PluginInstallPreview, PluginUninstallTarget, ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { assertIdUnowned, assertOwnedNames, declarationsNeedingConsent, inspectPluginHomeSchema, pluginPackageDigest, parsePluginPackage, type PluginConsentLedger } from '@molis-ai/molis-work-plugin-runtime';
 import { describeSqliteSchema, listSqliteObjects, openHomeSqliteFile } from '@molis-ai/molis-work-storage';
@@ -100,9 +103,6 @@ export interface BundledPluginList {
   refused: Array<{ file: string; code: string; message: string }>;
 }
 
-/** What a preview checks: a package handed in whole, or one this release ships, named by the UUID and digest the person saw. */
-export type PluginInstallPreviewInput = { bundle: unknown } | { bundled: { plugin_id: string; package_digest: string } };
-
 export interface PluginInstallPreviewResult {
   already_installed: boolean;
   already_installed_here: boolean;
@@ -166,12 +166,6 @@ interface Held extends PreviewOwner {
 
 /** What confirming answers: the installed plugin. */
 export interface PluginInstallConfirmResult { plugin_id: string }
-export interface PluginInstallConfirmInput {
-  preview_id: string;
-  consent: boolean;
-  /** Opt-in: copy lasting grants from `manifest.supersedes` intersected with this package's declared capabilities (default `false`, S14/C-11). */
-  inherit_predecessor_grants?: boolean;
-}
 
 export function assertInstallAuthority(caller?: InstallAuthority): void {
   const signal = caller?.signal;
@@ -228,7 +222,7 @@ export class PluginInstallService {
 
   /** Checks a package and says what installing it means. Writes nothing durable: the preview is held in memory for the confirmation. */
   async preview(input: PluginInstallPreviewInput, who: PreviewOwner, caller?: InstallAuthority): Promise<PluginInstallPreviewResult> {
-    const bundle = parsePluginPackage('bundled' in input ? await this.bundledBundle(input.bundled) : structuredClone(input.bundle));
+    const bundle = parsePluginPackage(input.bundled ? await this.bundledBundle(input.bundled) : structuredClone(input.bundle));
     assertSafeManifestPatterns(bundle.payload.manifest);
     const pkg = readKeptPackage(bundle.payload);
     const { manifest } = pkg, runtime_scope = scopeOf(manifest);
@@ -288,13 +282,15 @@ export class PluginInstallService {
     const preview_id = randomUUID();
     const word = connectorWords(pluginTextOwner(manifest), pkg.localePacks);
     const serviceDestinations = (service: NonNullable<PluginManifest['connection_services']>[number]): readonly string[] => {
-      if (service.origins?.length) return service.origins;
+      const destinations = new Set([...service.origins ?? [], ...service.account_origins ?? []]);
       if (service.tenant) {
-        const list = [`https://*.${service.tenant.domain}`];
-        if (service.tenant.gateway?.origin) list.push(service.tenant.gateway.origin);
-        return list;
+        destinations.add(`https://*.${service.tenant.domain}`);
+        if (service.tenant.gateway) destinations.add(service.tenant.gateway.origin);
       }
-      return [];
+      const reader = service.account_reader;
+      if (reader?.origin) destinations.add(reader.origin);
+      if (reader?.read_methods) destinations.add("account_reader.read_methods = " + reader.read_methods.join(", "));
+      return [...destinations];
     };
     const declaredOrigins = (services: PluginManifest['connection_services']) =>
       (services ?? []).map(service => ({ service, destinations: serviceDestinations(service) })).filter(entry => entry.destinations.length > 0);
@@ -310,7 +306,10 @@ export class PluginInstallService {
     const auth_pins = installedAuthPins(manifest).map(({ service_id, method, addresses }) => {
       const prior = previousPins?.find(pin => pin.service_id === service_id && pin.method === method);
       const added = previousPins && addresses.filter(address => !prior?.addresses.includes(address));
-      return { title: serviceTitles.get(service_id) ?? service_id, method, addresses, ...(added?.length ? { added } : {}) };
+      const label = method === "cli" ? readWorkbenchText("workbench.connector-methods.cli-run-program")
+        : method === "stdio" ? readWorkbenchText("workbench.connector-methods.mcp-run-program")
+        : method === "loopback" ? readWorkbenchText("workbench.connector-methods.mcp-desktop") : method;
+      return { title: serviceTitles.get(service_id) ?? service_id, method: label, addresses, ...(added?.length ? { added } : {}) };
     });
     const local = manifest.local_access, local_access = local && (local.files || local.network)
       ? { files: local.files === true, network: local.network === true, reason: resolveManifestText(pluginTextOwner(manifest), '', local.reason_text, resolve) } : undefined;
@@ -485,31 +484,21 @@ export class PluginInstallService {
    * An installed code package's saved package is read again for each listing, so one that can no longer be read (`plugin.package_invalid`) is
    * shown with that recovery code instead of its permissions.
    */
-  private assertPackageReadable(entry: InstalledPluginEntry): void {
-    if (!hasStoredPackage(entry.record) || !entry.manifest || declaresOnly(entry.manifest)) return;
-    this.ports.packages.load(entry.record.plugin_id, entry.record.package_digest);
-  }
-
-  private localeReaderFor(entry: InstalledPluginEntry) {
-    if (!hasStoredPackage(entry.record)) return registeredInstallationText(entry.record);
-    try {
-      return this.ports.packages.load(entry.record.plugin_id, entry.record.package_digest).packaged.localePacks ?? null;
-    } catch {
-      return null;
-    }
-  }
-
   private views(entries: InstalledPluginEntry[], locale?: string): PluginInstalledView[] {
     const targetLocale = locale ?? activeLocale();
     return installedPluginViews(entries.map(entry => {
+      const { record, manifest } = entry;
+      if (!hasStoredPackage(record)) return { ...entry, localePacks: registeredInstallationText(record),
+        iconDataUris: manifest && buildRegistration(manifest)?.iconDataUris };
       try {
-        this.assertPackageReadable(entry);
-        return entry;
+        const { localePacks, iconDataUris } = this.ports.packages.load(record.plugin_id, record.package_digest).packaged;
+        return { ...entry, localePacks, iconDataUris };
       } catch (error) {
+        if (!manifest || declaresOnly(manifest)) return entry;
         const code = (error as { code?: unknown } | null)?.code;
         return { ...entry, manifest: undefined, recoveryCode: typeof code === 'string' ? code : 'plugin.package_invalid' };
       }
-    }), this.ports.ledger, entry => manifestWordResolver(this.localeReaderFor(entry), targetLocale));
+    }), this.ports.ledger, entry => manifestWordResolver(entry.localePacks ?? null, targetLocale));
   }
 
   /** The personal space's plugins as the settings page shows them (「个人空间里的插件」): the same view as a project's. */

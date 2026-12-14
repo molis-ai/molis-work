@@ -426,6 +426,10 @@ test("UPP-06 overview-readers enforces assistant audit_actor_id, calling_plugin_
     ["project agent runtime audit_actor_id", { ...localPerson, audience: "agent", principal: { kind: "system" }, audit_actor_id: "agent:rt:s1" }],
     ["person with calling_plugin_uuid", { ...localPerson, calling_plugin_uuid: TODO_PLUGIN }],
     ["assistant with calling_plugin_uuid", { ...personalAssistant, calling_plugin_uuid: TODO_PLUGIN }],
+    ["person with scene_binding", { ...localPerson, scene_binding: { scene_id: "scene-1", binding_id: "binding-1" } }],
+    ["assistant with scene_binding", { ...personalAssistant, scene_binding: { scene_id: "scene-1", binding_id: "binding-1" } }],
+    ["person delegated_by plugin", { ...localPerson, delegated_by: TODO_PLUGIN }],
+    ["user audience with plugin principal", { ...localPerson, principal: { kind: "plugin", plugin_uuid: TODO_PLUGIN } }],
   ] as const) {
     assert.equal(overviewReaderKind(forged as ActionCallContext), null, label);
   }
@@ -819,7 +823,7 @@ async function openEvidenceProbe(t: TestContext) {
   const context = await home.host.localPersonContext(project.reference), client = home.host.actionClient(project.reference);
   const run = async (inside: keyof typeof probe.actions, use: EvidenceUse) => { probe.use(use); return await client.invoke(context, probe.actions[inside], {}) as EvidenceOutcome; };
   const bodies = runWithMolisWorkHome(home.home, () => createEvidenceContentStore());
-  return { run, bodies };
+  return { run, bodies, home: home.home, partition: project.project_id };
 }
 
 test("S-98: a partition instance is given services.evidence, and a body another holder keeps stays", { timeout: 60_000 }, async t => {
@@ -840,6 +844,29 @@ test("S-98: a partition instance is given services.evidence, and a body another 
   assert.equal((await run("command", services => services.evidence!.release("", []))).outcome, "actions.input_invalid");
   assert.equal((await run("command", services => services.evidence!.hold("x".repeat(201), []))).outcome, "actions.input_invalid");
   assert.equal((await run("command", services => services.evidence!.release("source-a", Array.from({ length: 5_001 }, (_, index) => `x${index}`)))).outcome, "actions.input_invalid");
+});
+
+test("S-98: a valid 5001-reference batch persists across reopen, preserves shared content, and rejects an invalid tail atomically", { timeout: 60_000 }, async t => {
+  const { run, home, partition, bodies } = await openEvidenceProbe(t);
+  const shared = bodies.write("also used in a report").contentRef;
+  const refs = [...Array.from({ length: 5_000 }, (_, i) => ref(i + 1)), shared];
+  const hold = (items: string[]) => run("command", services => services.evidence!.hold("many", items));
+  assert.equal((await hold(["invalid-reference"])).outcome, "actions.input_invalid");
+  assert.equal((await hold([...refs.slice(0, -1), "invalid-reference"])).outcome, "actions.input_invalid");
+  assert.deepEqual(await hold(refs), { outcome: "ok", value: { held: refs.length } });
+  assert.deepEqual(await hold(refs), { outcome: "ok", value: { held: 0 } });
+  using reopened = new DatabaseSync(homeSqlitePath(home, "home"), { readOnly: true });
+  const rows = reopened.prepare("SELECT content_ref FROM evidence_holds WHERE partition_id = ? AND holder_key = ? ORDER BY content_ref").all(partition, "many");
+  assert.deepEqual(rows.map(row => row.content_ref), [...refs].sort());
+  assert.deepEqual(await run("command", services => services.evidence!.hold("report", [shared])), { outcome: "ok", value: { held: 1 } });
+  const release = await run("command", services => services.evidence!.release("many", refs));
+  assert.equal(release.outcome, "ok");
+  assert.equal((release.value as { holds_released: number }).holds_released, refs.length);
+  assert.equal(bodies.has(shared), true);
+  assert.deepEqual(reopened.prepare("SELECT holder_key FROM evidence_holds WHERE partition_id = ? AND content_ref = ?").all(partition, shared).map(row => row.holder_key), ["report"]);
+  assert.deepEqual(await run("command", services => services.evidence!.reclaim("report", [shared])),
+    { outcome: "ok", value: { holds_released: 1, bodies_deleted: 1, bodies_kept: 0 } });
+  assert.equal(bodies.has(shared), false);
 });
 
 test("S-98: a services.evidence handle kept past its call is refused outside every action and deletes nothing", { timeout: 60_000 }, async t => {

@@ -50,8 +50,9 @@ function momentOf(at: string): Moment | null {
   const match = ISO_AT.exec(at);
   if (match === null) return null;
   const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
-  const calendar = new Date(Date.UTC(year, month - 1, day));
-  if (calendar.getUTCMonth() !== month - 1 || calendar.getUTCDate() !== day) return null;
+  const calendar = new Date(0);
+  calendar.setUTCFullYear(year, month - 1, day);
+  if (calendar.getUTCFullYear() !== year || calendar.getUTCMonth() !== month - 1 || calendar.getUTCDate() !== day) return null;
   if (match[4] === undefined) return { ms: calendar.getTime(), dateOnly: true };
   const ms = new Date(at).getTime();
   return Number.isNaN(ms) ? null : { ms, dateOnly: false };
@@ -97,8 +98,14 @@ export function formatNumber(value: number, locale: Locale, style: TextNumberSty
   return new Intl.NumberFormat(locale, NUMBER_OPTIONS[style]).format(value);
 }
 
+/** A list the way the language joins one, with its own separator ("A、B、C", "A, B, C"). */
+export function formatList(items: readonly string[], locale: Locale): string {
+  return new Intl.ListFormat(locale, { style: "narrow", type: "conjunction" }).format(items);
+}
+
 function argText(arg: TextArg, locale: Locale, options: MessageFormatOptions): string {
   if (arg.kind === "text") return arg.text;
+  if (arg.kind === "list") return formatList(arg.items, locale);
   if (arg.kind === "date") return formatDate(arg.at, arg.style, locale, { ...options, time_zone: arg.time_zone });
   // A plain number may be a year, a port or a version, and none of those are grouped: grouping is asked for by a style.
   return arg.style === undefined ? new Intl.NumberFormat(locale, { useGrouping: false, maximumFractionDigits: 20 }).format(arg.number) : formatNumber(arg.number, locale, arg.style);

@@ -1,3 +1,4 @@
+import { promptHash, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -8,7 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
-import { activeLocale, AssistantService, AssistantStore, assistantRoundActions, captureHostLog, lastUsedLocale, LOCALE_COOKIE, LocalHost, MolisWorkLocalHost, pageLocale, readUiLocale, rememberUiLocale, replyLanguagePrompt, runBackgroundWork, runWithLocale, UI_LOCALE_RELATIVE_PATH, type HostLogEntry, type WebLocale } from "@molis-ai/molis-work-app-local-host";
+import { activeLocale, homePrompts, installHostUiText, AssistantService, AssistantStore, assistantRoundActions, captureHostLog, lastUsedLocale, LOCALE_COOKIE, LocalHost, MolisWorkLocalHost, pageLocale, readUiLocale, rememberUiLocale, replyLanguage, runBackgroundWork, runWithLocale, UI_LOCALE_RELATIVE_PATH, type HostLogEntry, type WebLocale } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
@@ -20,8 +21,8 @@ import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
-const EN = replyLanguagePrompt("en").body, ZH = replyLanguagePrompt("zh").body, JA = replyLanguagePrompt("ja").body;
-const VERSION = replyLanguagePrompt("en").version;
+const lineOf = (locale: WebLocale) => replyLanguageLine(replyLanguage(locale).name);
+const EN = lineOf("en"), ZH = lineOf("zh"), JA = lineOf("ja");
 
 async function until<T>(read: () => T | Promise<T>, what: string): Promise<NonNullable<T>> {
   for (let i = 0; i < 600; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 20)); }
@@ -64,7 +65,7 @@ async function assistantOn(t: TestContext, answer: (request: { system: unknown; 
     return answer(request, requests.length);
   }));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "a5926474-eebb-4910-a330-5bd2345ea338", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -124,8 +125,8 @@ async function servedHome(t: TestContext, standIn: Parameters<typeof startModelS
   const finished = (workId: string, locale: WebLocale) => until(async () => (await work(workId, locale)).work.state === "completed", "the round ends");
   /** What the latest model call told it, and what the work's latest round recorded. */
   const lastRound = async (workId: string, locale: WebLocale) => {
-    const { rounds } = await (await request("/api/assistant/diagnostics", locale)).json() as { rounds: Array<{ work_id: string; frozen: { prompts: Array<{ prompt_id: string; version: number }> } | null }> };
-    return { record: rounds.findLast(item => item.work_id === workId)!.frozen!.prompts, body: JSON.parse(model.bodies.at(-1)!) as { messages: Array<{ role: string; content: unknown }> } };
+    const { rounds } = await (await request("/api/assistant/diagnostics", locale)).json() as { rounds: Array<{ work_id: string; frozen: { prompts: Array<{ prompt_id: string; hash: string }> } | null }> };
+    return { record: rounds.find(item => item.work_id === workId)!.frozen!.prompts, body: JSON.parse(model.bodies.at(-1)!) as { messages: Array<{ role: string; content: unknown }> } };
   };
   /**
    * The record cannot be written while `step` runs. A page's use of a language moves the record first, so a round that
@@ -153,13 +154,13 @@ test("FSS-71 a round from an English page is told English and from a Chinese pag
     return lastRound(workId, locale);
   };
 
-  const english = await round("en", "用中文问的一句", { reply_locale: "zh", reply_language: { prompt_id: "reply-language", version: 99, body: "forged" } });
-  assert.deepEqual(english.record.filter(prompt => prompt.prompt_id === "reply-language").map(prompt => prompt.version), [VERSION], "the record names the prompt and its version");
+  const english = await round("en", "用中文问的一句", { reply_locale: "zh", reply_language: { locale: "zh", name: "forged" } });
+  assert.deepEqual(english.record.filter(prompt => prompt.prompt_id === "reply-language").map(prompt => prompt.hash), [promptHash(EN)], "the record names exactly the line it was told");
   const { system } = systemOf(english.body);
   assertToldOnly({ system }, "en", "the English page");
   assert.ok(!system.includes("forged"), "words in the body reach no prompt");
   const base = "You are the person's work assistant in Molis Work.";
-  assert.ok(system.includes(base), "the running role uses its English body");
+  assert.ok(system.includes(base), "the running role's body");
   assert.match(system, /reply language for the entire newly written response and deliverable, including headings, lists and tables/u);
   assert.ok(system.indexOf(base) < system.indexOf(sayEnglish), "the language authority follows the base instructions");
   assert.equal(readUiLocale(home), "en", "sending is using the language");
@@ -168,9 +169,9 @@ test("FSS-71 a round from an English page is told English and from a Chinese pag
   assert.equal(statSync(onDisk).mode & 0o777, 0o600);
 
   const chinese = await round("zh", "second question");
-  assert.deepEqual(chinese.record.filter(prompt => prompt.prompt_id === "reply-language").map(prompt => prompt.version), [VERSION]);
+  assert.deepEqual(chinese.record.filter(prompt => prompt.prompt_id === "reply-language").map(prompt => prompt.hash), [promptHash(ZH)]);
   assertToldOnly(systemOf(chinese.body), "zh", "the Chinese page");
-  assert.match(told(systemOf(chinese.body)), /你是 Molis Work 的个人工作助理/);
+  assert.match(told(systemOf(chinese.body)), /You are the person's work assistant in Molis Work/);
   assert.equal(readUiLocale(home), "zh");
 
   // A window left open in another language only reads: the record moves when the person acts, not when a page opens.
@@ -210,7 +211,7 @@ test("FSS-71 a card prepared again follows the page that asked, not the record a
   await served.recordStuck(prepareAgain);
   const { record, body } = await served.lastRound(workId, "zh");
   assertToldOnly(systemOf(body), "zh", "the page that asked");
-  assert.deepEqual(record.filter(prompt => prompt.prompt_id === "reply-language").map(prompt => prompt.version), [VERSION]);
+  assert.deepEqual(record.filter(prompt => prompt.prompt_id === "reply-language").map(prompt => prompt.hash), [promptHash(ZH)]);
   assert.equal(readUiLocale(served.home), "en", "the record could not move, and the round did not read it");
 
   await prepareAgain();
@@ -237,12 +238,13 @@ test("FSS-71 the round after an answer to a question parked at a restart follows
 
   const { record, body } = await served.lastRound(workId, "zh");
   assertToldOnly(systemOf(body), "zh", "the page that answered");
-  assert.deepEqual(record.filter(prompt => prompt.prompt_id === "reply-language").map(prompt => prompt.version), [VERSION]);
+  assert.deepEqual(record.filter(prompt => prompt.prompt_id === "reply-language").map(prompt => prompt.hash), [promptHash(ZH)]);
   assert.equal(readUiLocale(served.home), "en", "the record could not move, and the round did not read it");
 });
 
 test("FSS-71 a timed round reads the language last used when it starts, not the page that set it up; a change reaches the next time", { timeout: 90_000 }, async t => {
   const a = await assistantOn(t);
+  installHostUiText();
   rememberUiLocale(a.home, "en");
   const seen: Array<WebLocale | null> = [];
   const start = a.host.start.bind(a.host);
@@ -256,19 +258,42 @@ test("FSS-71 a timed round reads the language last used when it starts, not the 
     return result;
   });
   assertToldOnly(a.requests[0], "en", "the person's own round");
-  assert.deepEqual((await a.frozen(sent.work.work_id)).prompts.filter(prompt => prompt.prompt_id === "reply-language").map(prompt => prompt.version), [VERSION]);
+  assert.deepEqual((await a.frozen(sent.work.work_id)).prompts.filter(prompt => prompt.prompt_id === "reply-language").map(prompt => prompt.hash), [promptHash(EN)]);
 
   // The other browser moves before the time comes.
   rememberUiLocale(a.home, "zh");
-  await a.completed(sent.work.work_id, 2);
+  const second = await a.completed(sent.work.work_id, 2);
   assertToldOnly(a.requests.at(-1), "zh", "a timed round after the switch");
+  const labelKey = "label-only ➜ 予定";
+  const request = "Check 📋\n会議の結果を原文でまとめて";
+  const timed = second.rounds.at(-1)!;
+  assert.ok(timed.text.includes("一次") && timed.text.includes("汇总"));
+  assert.ok(!JSON.stringify(a.requests.at(-1)!.messages).includes(timed.text), "the localized opening belongs only to the conversation");
   assert.equal((await a.frozen(sent.work.work_id)).prompts.at(-1)?.prompt_id, "reply-language", "the last of the composed prompts");
   assert.deepEqual(seen, ["en", "zh"], "the round starts in a scope of the language it reads, with no page's left over");
 
-  rememberUiLocale(a.home, "en");
-  await a.service.followUps.save({ work_id: sent.work.work_id, text: "再汇总", at: new Date(Date.now() + 300).toISOString(), label: "又一次" });
-  await a.completed(sent.work.work_id, 3);
-  assertToldOnly(a.requests.at(-1), "en", "the next time follows the record again");
+  const register = homePrompts(a.home);
+  for (const [i, locale] of (["en", "ja", "zh"] as const).entries()) {
+    rememberUiLocale(a.home, locale);
+    await a.service.followUps.save({ work_id: sent.work.work_id, text: request, at: new Date(Date.now() + 300).toISOString(), label: labelKey });
+    await a.completed(sent.work.work_id, i + 3);
+    const wire = a.requests.at(-1)!;
+    assertToldOnly(wire, locale, "the next time follows the record again");
+    assert.ok(!JSON.stringify(wire).includes(labelKey), "the display label was never an instruction");
+    assert.ok(!told(wire).includes("会議の結果"));
+    assert.ok(JSON.stringify(wire.messages).includes(JSON.stringify(request).slice(1, -1)));
+    const round = a.store.rounds(sent.work.work_id).at(-1)!;
+    assert.deepEqual([round.written_by, round.text], ["host", request]);
+    assert.equal(register.uses("system:assistant/round.scheduled").length, i + 2);
+  }
+  const shown = await Promise.all((["zh", "en", "ja"] as const).map(locale =>
+    runWithLocale(locale, async () => {
+      const round = (await a.service.read(sent.work.work_id)).rounds.at(-1)!;
+      assert.equal(round.turns.find(turn => turn.kind === "user" && !turn.steer)?.text, round.text);
+      return round.text;
+    })));
+  assert.equal(new Set(shown).size, 3);
+  assert.ok(shown.every(text => text.includes(request) && text.includes(labelKey)));
 });
 
 test("FSS-71 a continuation reads the language last used, not the page whose round registered the wait", { timeout: 90_000 }, async t => {
@@ -327,7 +352,7 @@ test("FSS-71 a Home with no record gets the default language, and the base instr
   const sent = await a.service.send({ text: "hi", request_id: "req-default-1" }, {});
   await a.completed(sent.work.work_id, 1);
   assertToldOnly(a.requests[0], "zh", "a Home with no record");
-  assert.match(told(a.requests[0]), /按本轮说明的回复语言写整份新内容，包括正文、标题、列表和表格/u);
+  assert.match(told(a.requests[0]), /Use the round's reply language for the entire newly written response and deliverable, including headings, lists and tables/u);
   assert.doesNotMatch(told(a.requests[0]), /- 用用户使用的语言/, "the old sentence is gone");
 });
 
@@ -461,22 +486,19 @@ test("FSS-69 page provenance remains distinct from the live language scope", asy
   assert.equal(runWithLocale("en", () => runBackgroundWork("zh", () => pageLocale())), "en");
 });
 
-test("FSS-71 Japanese reply-language/ja.md reaches the model, persists as ja, and isolates concurrent zh/en/ja scopes", { timeout: 90_000 }, async t => {
-  assert.equal(replyLanguagePrompt("ja").prompt_id, "reply-language");
-  assert.equal(replyLanguagePrompt("ja").version, VERSION);
-  assert.match(JA, /このターンの返信言語：日本語/u);
-  assert.match(JA, /です・ます調/u);
+test("FSS-71 a Japanese reply language reaches the model, persists as ja, and isolates concurrent zh/en/ja scopes", { timeout: 90_000 }, async t => {
+  assert.match(JA, /^Reply language: 日本語\./u);
 
   const { home, send, finished, lastRound } = await servedHome(t);
   const workId = await send("ja", "Please answer this question", {
     reply_locale: "en",
-    reply_language: { prompt_id: "reply-language", version: 99, body: "forged" },
+    reply_language: { locale: "zh", name: "forged" },
   });
   await finished(workId, "ja");
   const japanese = await lastRound(workId, "ja");
   assert.deepEqual(
-    japanese.record.filter(prompt => prompt.prompt_id === "reply-language").map(prompt => prompt.version),
-    [VERSION],
+    japanese.record.filter(prompt => prompt.prompt_id === "reply-language").map(prompt => prompt.hash),
+    [promptHash(JA)],
   );
   const { system } = systemOf(japanese.body);
   assertToldOnly({ system }, "ja", "the Japanese page");

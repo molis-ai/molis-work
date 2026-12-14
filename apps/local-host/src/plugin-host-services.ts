@@ -24,6 +24,7 @@ import {
   createPluginOutputsClient,
   currentPluginInvocation,
   inPluginInstance,
+  isFrozenRegisteredManifest,
   type StoppedServiceCalls,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { createPluginUiClient } from "@molis-ai/molis-work-ui-host";
@@ -42,6 +43,7 @@ import { registerPluginAgentDefinitions } from "./plugin-instructions.js";
 import { pluginModelFor } from "./plugin-model-service.js";
 import { pluginDueFor, pluginPersonSettingsFor } from "./plugin-partition-services.js";
 import { pluginImageGenerationFor } from "./plugin-image-generation-service.js";
+import { pluginPageFiles } from "./plugin-page-files.js";
 import { pluginOwnerFilesFor } from "./plugin-sandbox-owner-files.js";
 import { pluginMaterialsFor } from "./plugin-materials-service.js";
 import { pluginLocalToolsFor } from "./plugin-local-tools-service.js";
@@ -188,7 +190,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       localTools: pluginLocalToolsFor(definition, context, assertActive),
       materials: pluginMaterialsFor(options.home, definition, context, assertActive, options.project_id), connections: pluginConnectionsFor(options.home, definition, context, assertActive),
       sourcePull: pluginSourcePullFor(definition, context, assertActive, options.projectLibrary?.db,
-        { ...(options.sourcePullFetch ? { fetch: options.sourcePullFetch } : {}), ...(options.sourcePullGit ? { git: options.sourcePullGit } : {}), ...(options.sourcePullIntegrations ? { integrations: options.sourcePullIntegrations } : {}), ...(options.home ? { home: options.home.directory } : {}) }),
+        { partitionId: options.project_id, ...(options.sourcePullFetch ? { fetch: options.sourcePullFetch } : {}), ...(options.sourcePullGit ? { git: options.sourcePullGit } : {}), ...(options.sourcePullIntegrations ? { integrations: options.sourcePullIntegrations } : {}), ...(options.home ? { home: options.home.directory } : {}) }),
       evidence: pluginEvidenceFor(context, options.project_id, options.home?.directory, assertActive),
       background: background?.client, directory: directory?.client, terminal: terminal?.client, vcs: vcs?.client,
       // Person-reviewed operations of the plugin's own declared kinds (batch 109-2, S-50). An approved execution gets the writing executor
@@ -203,12 +205,14 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       projects: pluginProjectsFor(context, options.home?.directory, assertActive, options.projects) });
     const record = readRecord();
     // The page's connection card keys this instance's image connections (ASC-70, §13.5): the namespace its own image service binds under.
+    const authorizePage = (permission?: string) => { assertActive(); if (permission) pageGrant(context, permission); };
     withdrawPages = options.home ? pluginPagesFor(options.home.directory).connect({ manifest, provider_id: providerId, install_id: context.install_id, instance: context, project_id: options.project_id, actor_id: options.actor_id,
       ...(images ? { image_generation: images.declaration } : {}),
       release: record && definition.package_digest !== undefined ? installedPageRelease(record) : undefined,
       invoke: pluginPageActions(manifest, context, { client: options.actions.client, actions: hosted.services?.actions, caller: pluginCaller, provider: providerId }),
       // A page whose installation does not hold the permission it uses has lost its authority: the same 403 a Home instance's page answers.
-      assertCurrent: permission => { assertActive(); if (permission) pageGrant(context, permission); } }) : undefined;
+      resolveFiles: ownerFiles && manifest.owner_files ? pluginPageFiles(ownerFiles.base, manifest.owner_files, authorizePage) : undefined,
+      assertCurrent: authorizePage }) : undefined;
     return { syncLibrary, context: servicesUntilStopped(hosted, () => stopped, stoppedCalls), starting: run => background ? background.starting(run) : run(),
       stopProjectJobs: async projectId => { await background?.stopProjectJobs(projectId); },
       hasProjectWork: projectId => !!background?.hasProjectWork(projectId) || !!terminal?.live(),
@@ -314,7 +318,10 @@ function hostPluginCaller(options: PluginHostExecutorOptions, definition: Plugin
   return Object.freeze({
     plugin_id: manifest.plugin_uuid, install_id: context.install_id, actor_id: options.actor_id,
     project_id: options.actions.project_id,
-    declaration: structuredClone({ manifest, agent_prompts: definition.agent_prompts, agent_skills: definition.agent_skills }),
+    declaration: {
+      manifest: isFrozenRegisteredManifest(manifest) ? manifest : structuredClone(manifest),
+      ...structuredClone({ prompt_bodies: definition.prompt_bodies, agent_skills: definition.agent_skills }),
+    },
     signal,
     assertActive: () => {
       assertActive();
@@ -350,7 +357,7 @@ interface SessionParts {
   readonly materials: ReturnType<typeof pluginMaterialsFor>;
   /** Requests through the accounts the person bound to the Manifest's slots, only when it declares `connections:use` (`pluginConnectionsFor`). */
   readonly connections: ReturnType<typeof pluginConnectionsFor>;
-  /** Pulling public sources and reading evidence bodies and research libraries, only when the Manifest declares `sources:pull_public_feed`, `sources:pull_query`, `evidence:read` or `sources:read_repository` (`pluginSourcePullFor`). */
+  /** Pulling sources and reading evidence bodies under the permissions the Manifest declares (`pluginSourcePullFor`). */
   readonly sourcePull: ReturnType<typeof pluginSourcePullFor>;
   /** This instance's holds in the platform's evidence ledger (`pluginEvidenceFor`, S-98); every call asks the permission service for `evidence:collect`. */
   readonly evidence: import("@molis-ai/molis-work-contracts/platform/plugin-source-pull").PluginEvidenceClient | undefined;

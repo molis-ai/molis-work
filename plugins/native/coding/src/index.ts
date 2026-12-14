@@ -1,5 +1,5 @@
 export {refreshCodingSavedHistory} from './saved-history.js';
-export { CODING_INSTRUCTIONS, CODING_AUTO_SKILL_CATALOG, CODING_COMMIT_DRAFT, CODING_HISTORY_SUMMARY } from "./prompts.js";
+export { codingPrompts } from "./prompts.js";
 export { goalContextDigest } from "./goal-context.js";
 export { codingReportPreview } from "./report.js";
 export { codingChangeSetPreview, codingNetChange } from "./changeset.js";
@@ -8,7 +8,7 @@ export { codingResultDocumentHandler } from "./results-document.js";
 export { codingOutputReferences, codingOutputs } from "./outputs.js";
 export { codingFollowUps, CODING_NEXT_STEP, type CodingFollowUpRun } from "./next-steps.js";
 export { codingInteractionHtml } from "./interaction-html.js";
-export { codingContinuation, CONTINUATION_MARKER, MENTIONS_MARKER } from "./continuation.js";
+export { codingContinuation, codingRetryRequest } from "./continuation.js";
 export { roundRequest, roundTask, saveRound, withRound, type CodingRound, type CodingRunView } from "./rounds.js";
 export { createCodingCodePaint } from "./code-paint-client.js";
 export { commitDraftMaterial } from "./commit-draft.js";
@@ -23,7 +23,6 @@ export { codingRunForDisplay, codingRunSummary, codingSessionUsage, summaryCache
 
 export {
   CODING_PLUGIN_ID,
-  CODING_PROJECT_PLUGIN_ID,
   codingManifest,
 } from "./manifest.js";
 export {
@@ -111,7 +110,6 @@ export {
   CODING_WRITERS_ROLE,
   CODING_WRITER_ROLE,
   codingAgentManifest,
-  codingPrompts,
   type CodingRoleId,
 } from "./roles.js";
 export { createCodingPlugin, type CodingPluginPorts } from "./plugin.js";

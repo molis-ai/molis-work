@@ -94,6 +94,8 @@ export async function load(page: CogniaPage, signal?: AbortSignal, more = false)
   const id = ++page.seq;
   const query = new URLSearchParams({ q: filterValue(page, "search"), domain_id: filterValue(page, "domain"), source_id: filterValue(page, "source") });
   const filterKey = query.toString();
+  const filterChanged = page.loaded && filterKey !== page.filterKey;
+  if (filterChanged) page.selected.clear();
   const append = more && filterKey === page.filterKey && page.nextCursor !== null;
   const previous = page.state;
   const materials = append ? [...previous.materials] : [], domains = append ? [...previous.domains] : [];
@@ -114,6 +116,14 @@ export async function load(page: CogniaPage, signal?: AbortSignal, more = false)
   } while (!next.context_complete && cursor !== null);
   page.nextCursor = cursor;
   page.filterKey = filterKey;
+  if (filterChanged) {
+    page.selected.clear();
+  } else {
+    const visible = new Set(materials.map((m) => m.id));
+    for (const selectedId of page.selected) {
+      if (!visible.has(selectedId)) page.selected.delete(selectedId);
+    }
+  }
   page.state = { materials, domains, sources, drafts, ai_available: next.ai_available,
     ai_runtime: next.ai_runtime, ai_unavailable_reason: next.ai_unavailable_reason };
   page.loaded = true;

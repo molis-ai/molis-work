@@ -14,7 +14,7 @@ const MINUTE = 60_000;
  * User 12-06 §5.3 ("错过的定时任务不补"): Feed's scheduled pulls missed while off or asleep are never caught up,
  * never queued into a 7-day missed list, and advance straight to the next future interval.
  */
-function harness(t: TestContext) {
+function harness(t: TestContext, outcome?: "failed" | "reconciliation_required" | "completed") {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-feed-missed-"));
   const databasePath = join(directory, "molis-work.sqlite");
   seedDemoBoard(databasePath);
@@ -24,14 +24,15 @@ function harness(t: TestContext) {
     service: createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, undefined, () => clock.now),
     scheduler: createLocalFeedSourceScheduler(store.db, DEMO_PROJECT_ID, async (source, key) => {
       pulls.push(`${source.source_id}:${key}`);
+      if (outcome) return { source, run: { phase: "terminal", outcome, error_code: null } } as never;
     }, () => clock.now),
   });
   let current = open();
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
   return {
     clock, pulls,
-    source(catalogIndex = 0) {
-      const source = current.service.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[catalogIndex]!.id }).source;
+    async source(catalogIndex = 0) {
+      const source = (await current.service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[catalogIndex]!.id, values: {} })).source;
       current.service.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 15 });
       return source.source_id;
     },
@@ -46,7 +47,7 @@ function harness(t: TestContext) {
 }
 
 test("User 12-06 §5.3 missed Feed pulls past grace are skipped and advance to the next interval without queueing catch-up", async t => {
-  const h = harness(t), sourceId = h.source();
+  const h = await harness(t), sourceId = await h.source();
   // 09:15 due, wakes at 10:00 (past 10m grace): never pulled, never queued, advances to 10:15.
   h.clock.now = new Date("2026-11-10T10:00:00.000Z");
   const skipped = await h.tick();
@@ -68,4 +69,14 @@ test("User 12-06 §5.3 missed Feed pulls past grace are skipped and advance to t
   assert.deepEqual(onTime, { due: 1, completed: 1, failed: 0, skipped: 0 });
   assert.equal(h.pulls.length, 1);
   assert.equal(h.next(sourceId), "2026-11-10T10:30:00.000Z");
+});
+
+test("a resolved pull still counts as a failure if its receipt reports failure or pending reconciliation", async t => {
+  for (const outcome of ["failed", "reconciliation_required", "completed"] as const) {
+    const h = harness(t, outcome), id = await h.source();
+    h.clock.now = new Date("2026-11-10T09:15:00Z");
+    const completed = Number(outcome === "completed");
+    assert.deepEqual(await h.tick(), { due: 1, completed, failed: 1 - completed, skipped: 0 });
+    assert.equal(h.next(id), "2026-11-10T09:30:00.000Z");
+  }
 });

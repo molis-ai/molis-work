@@ -57,6 +57,24 @@ export type MatchedPluginConnectionSlot = NonNullable<ReturnType<typeof matchPlu
 
 export type PluginConnectionMethod = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE";
 
+/**
+ * The person's credential is the Host's to add; a plugin cannot write one of its own beside or instead of it, in any header a service
+ * takes it in (`ConnectorRequestCredential`).
+ */
+export const CREDENTIAL_HEADERS = new Set(["authorization", "proxy-authorization", "cookie", "private-token", "x-figma-token"]);
+/** Headers the connection itself owns. */
+export const TRANSPORT_HEADERS = new Set(["host", "connection", "content-length", "transfer-encoding", "upgrade", "keep-alive", "te", "trailer", "proxy-connection", "expect"]);
+export const HEADER_NAME = /^[a-z0-9!#$%&'*+.^_`|~-]{1,128}$/u;
+/** Node's own rule for a header value: one it would throw on is refused here, as the plugin's error, before anything is sent. */
+export const HEADER_VALUE_INVALID = /[^\t\x20-\x7e\x80-\xff]/u;
+
+export const METHOD_OVERRIDE_HEADERS = new Set(["x-http-method-override", "x-http-method", "x-method-override"]);
+
+/** C-08. An operation must be a query (including the anonymous selection form). Veto a second operation that can change state. */
+export function isGraphqlRead(document: unknown): document is string {
+  return typeof document === "string" && /^\s*(?:query\b|\{)/u.test(document) && !/\b(?:mutation|subscription)\b/u.test(document);
+}
+
 export interface PluginConnectionRequest {
   /** An https address on the slot's service origin. */
   readonly url: string;
@@ -99,4 +117,8 @@ export interface PluginConnectionDescription {
   readonly state?: "connected" | "reauth_required" | "disconnected";
   /** For a service on each tenant's own origin (Salesforce, Jira, Confluence): the origin the account's requests go to, when bound. */
   readonly origin?: string;
+  /** Non-secret auth method when an OAuth account requires method-aware endpoint or header routing (e.g. Cloudflare, HuggingFace, GitLab). */
+  readonly auth_method?: "oauth";
+  /** Non-secret OAuth routing context captured during authorization (e.g. `team_id`, `org`, `cloud_id`, `workspace_id`); never credentials. */
+  readonly auth_context?: Readonly<Record<string, string>>;
 }

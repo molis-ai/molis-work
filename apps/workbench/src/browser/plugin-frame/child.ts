@@ -224,7 +224,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     ...(config.realtime ? { realtime: frameRealtime(route('/api/host/plugin-realtime'), fetchThroughPort, scope.signal) } : {}),
     mount: config.mount, search: config.search, connectionSlot: childConnectionSlot(port, scope), connectionNeed: childConnectionNeed(port, scope), packageInstall: childPackageInstall(port, scope),
     openView: (selection: import("@molis-ai/molis-work-contracts/platform/ui").UiViewSelection) => send({ type: "view-open", selection }),
-    ...pageDialogs(scope, uiText.text), pickMaterialText: childMaterialPaste(port, scope), confirmBox: pageConfirmBox(scope, uiText.text), drafts: childDrafts(port, scope, config.teamDrafts),
+    ...pageDialogs(scope, uiText.text), pickMaterialText: childMaterialPaste(port, scope), confirmBox: pageConfirmBox(scope, uiText.text), drafts: childDrafts(port, scope, config.teamDrafts, config.realtime),
     reviews: childReviews(port, scope), view: childView(port, scope, config.task), workspaces: childWorkspaces(port, scope, credentials.take),
     returns: childReturns(port, scope),
     ...pageFiles(port, scope, globalThis.molisWorkRequest, copyText, credentials.take),
@@ -269,7 +269,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     showToast: (...args: unknown[]) => intent("showToast", args.map(toastArgument)), page: () => config.page,
     status: (status: unknown) => intent("status", [status]), interaction: (element: HTMLElement, options: { onSubmit?: () => void }) => ui.interaction(element, {
       references: (source: string, query: string) => call<SearchReferencesResponse>(route("/api/host/plugin-page-actions"), {
-        body: { reference: { capability_id: "search.references" }, input: { kinds: source.split(","), query, limit: 8 } }, scope,
+        body: { reference: { capability_id: "search.references" }, input: { kinds: source.split(","), query } }, scope,
       }).then(found => ({ items: found.candidates.map(item => ({ value: item.kind + " " + item.id, label: item.label, meta: item.plugin_title })) })),
       ...options,
     }), receipts: ui.receipts,

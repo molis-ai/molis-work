@@ -4,7 +4,7 @@ import type { PluginFolderBusyNotice } from "@molis-ai/molis-work-contracts/plat
 import { defineActionUsagesAction, defineSearchEntriesAction, defineSubjectContextAction, type ActionAudience, type ActionDefinition, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineKitReportAction } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { characterRoleActions, type CharacterRecord } from "@molis-ai/molis-work-contracts/modules/characters";
-import { createInput, executionInput, id, launchInput, runsInput, stateInput, text, updateInput } from "./action-schema.js";
+import { createInput, executionInput, id, importFileInput, importInput, launchInput, runsInput, sourceFileInput, stateInput, text, updateInput } from "./action-schema.js";
 import type { CharacterNativeRun } from "./runs.js";
 
 /** Local files and processes on this computer: imports read Agent configuration folders, launch starts a native Agent. */
@@ -17,7 +17,7 @@ const run = object({ run_id: id, panel_id: id, title: text, created_at: text, ch
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema,
   permissions: readonly string[], audiences: readonly ActionAudience[] = SHARED) =>
   createActionDefinition<InferActionInput<S>, O>(`characters.${name}`, operation, {
-    title, description, audiences, permissions, subject_kinds: ["character"], input_schema: input, output_schema: output,
+    title, description, audiences, ...(audiences.includes("plugin") ? {} : { plugin: false as const }), permissions, subject_kinds: ["character"], input_schema: input, output_schema: output,
   });
 
 /** Owner-bound: originals and members belong to the person who wrote them; the Host's provider redeems each action (action-bindings.ts). */
@@ -35,17 +35,17 @@ export const charactersActions = {
   memberSection: characterRoleActions.memberSection,
   memberState: characterRoleActions.memberState,
   defaults: characterRoleActions.defaults,
-  actions: define<{ actions: unknown[] }>()("actions.catalog", "角色可选能力", "读取已开放给内置 AI 的能力列表，用于设定角色的可用能力范围",
+  actions: define<{ actions: unknown[] }>()("actions.catalog", "角色可选能力", "List capabilities available to built-in AI as choices when setting a role's allowed capabilities.",
     "query", object({}), object({ actions: { type: "array" } }), ["artifact:read"]),
   create: define<{ character: CharacterRecord }>()("create", "新建角色",
-    "按给出的名称、做事方式与工具范围新建我的一个角色，保存后即可使用", "local_write",
+    "Create a personal role using the supplied name, working instructions and tool scope. It becomes available on save.", "local_write",
     createInput, object({ character }), []),
-  update: define<{ character: CharacterRecord }>()("update", "保存角色", "保存标题、做事方式与工具范围，立即用于新任务",
+  update: define<{ character: CharacterRecord }>()("update", "保存角色", "Save a role's title, working instructions and tool scope. New tasks use the changes immediately.",
     "local_write", updateInput, object({ character }), []),
   state: createActionDefinition<InferActionInput<typeof stateInput>, { character: CharacterRecord }>("characters.state", "destructive", {
-    title: "启用或停用角色", description: "选择你有权编辑的角色原件，再选择启用、停用或删除。",
+    title: "启用或停用角色", description: "Enable, disable or delete an original role that the caller may edit. Confirm the intended operation and exact target.",
     description_text: { key: "workbench.capability-library.system-characters--characters-state.description" },
-    audiences: SHARED, permissions: [], subject_kinds: ["character"],
+    audiences: SHARED, plugin: false, permissions: [], subject_kinds: ["character"],
     input_schema: stateInput, output_schema: object({ character }),
   }),
   /** Sessions cleanup SC-2: Characters' own records, without the terminal output. */
@@ -54,10 +54,10 @@ export const charactersActions = {
   discover: define<{ candidates: unknown[] }>()("imports.discover", "扫描可导入的 AI 工具", "在电脑上已安装的 AI 工具设置文件夹中查找可导入的规则与技能",
     "query", { type: "object" }, object({ candidates: { type: "array" } }), [], LOCAL),
   importFile: define<unknown>()("imports.file", "预览导入文件", "预览可导入设定中的单个文件内容", "query",
-    { type: "object", required: ["candidate_id"] }, { type: "object" }, [], LOCAL),
+    importFileInput, { type: "object" }, [], LOCAL),
   import: define<{ character: unknown; replayed: boolean }>()("imports.import", "导入为角色", "将电脑上 AI 工具的规则与技能导入为新角色或更新现有角色",
-    "local_write", { type: "object", required: ["candidate_id", "selection"] }, { type: "object", required: ["character", "replayed"] }, [], LOCAL),
-  sourceFile: define<unknown>()("source.file", "预览角色来源文件", "预览角色导入备份中的单个文件", "query", { type: "object", required: ["id"] }, { type: "object" }, [], LOCAL),
+    "local_write", importInput, { type: "object", required: ["character", "replayed"] }, [], LOCAL),
+  sourceFile: define<unknown>()("source.file", "预览角色来源文件", "预览角色导入备份中的单个文件", "query", sourceFileInput, { type: "object" }, [], LOCAL),
   execution: define<unknown>()("execution", "角色运行准备", "查看外部工具与项目目录",
     "query", executionInput, { type: "object" }, [], LOCAL),
   /** Where a capability sits in this person's Character scopes; the capability library reads it next to other owners' references. */
@@ -70,8 +70,19 @@ export const charactersActions = {
       // A plugin's approved operation changing the folder right now is told, never refused (batch 109-2 B4).
       folder_busy: object({ text: OWNED_TEXT_REF_SCHEMA, plugin_text: OWNED_TEXT_REF_SCHEMA }) }, ["run", "spawn"]), [], LOCAL),
   /** System search: the person's Characters (not deleted) by title and how they work. */
-  searchEntries: defineSearchEntriesAction("characters.search.entries", [{ kind: "character", title: "角色", surface: "characters" }], "角色", []),
-  subject: defineSubjectContextAction("characters.subject.read", "character", "角色", []),
+  searchEntries: defineSearchEntriesAction("characters.search.entries", [{ kind: "character", title: "角色", surface: "characters" }], "characters", []),
+  /** Subject context stays private from plugins (S-15, matching `characters.content.read`). */
+  subject: (() => {
+    const defined = defineSubjectContextAction("characters.subject.read", "character", "character", []);
+    return {
+      ...defined,
+      action: {
+        ...defined.action,
+        audiences: defined.action.audiences.filter(audience => audience !== "plugin"),
+        plugin: false as const,
+      },
+    };
+  })(),
 };
 export const CHARACTERS_ACTIONS: readonly ActionDefinition[] = Object.values(charactersActions);
 /** What the person must hold to reach every Characters action (the Host adds them to the local owner's permissions). */

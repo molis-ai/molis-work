@@ -8,7 +8,16 @@ export const ASSISTANT_MATERIALS_PART = String.raw`  /* ─── Sending ──
   let contextStrip = null;
   let lastSurface = null;
   let sel = null;
-  let files = [];
+  let files = [], materialRevision = 0;
+  const filesByProject = new Map();
+  const changeMaterialProject = (next) => {
+    materialRevision++;
+    if (files.length) filesByProject.set(project?.id ?? null, files);
+    const key = next?.id ?? null;
+    files = filesByProject.get(key) ?? [];
+    filesByProject.delete(key);
+    sel = null; lastSurface = null; removed.clear(); joined.clear();
+  };
   // The files and picks on the composer's own strip, as 待发送 names them; the composer part fills it in once the composer is there.
   let stripPending = () => [];
   let externalMentions = () => [];
@@ -103,7 +112,7 @@ export const ASSISTANT_MATERIALS_PART = String.raw`  /* ─── Sending ──
     }
     files.forEach((file) => {
       const extRef = isExternalSessionObj(file.object);
-      items.push({ key: "file:" + file.material_id, label: (file.reference ? readText("workbench.assistant-materials.quote-named", { title: file.title }) : file.title), auto: false, put: true,
+      items.push({ key: "file:" + file.material_id, label: (file.reference ? readText("workbench.assistant-materials.quote-named", { title: file.title }) : materialTitle(file)), auto: false, put: true,
         ...(extRef ? { inlineNote: live ? runningWhy : summaryOnce, note: live ? runningWhy : summaryHint } : {}) });
     });
     externalMentions().forEach((mention) => {
@@ -119,7 +128,7 @@ export const ASSISTANT_MATERIALS_PART = String.raw`  /* ─── Sending ──
     else if (item.key.startsWith("file:")) files = files.filter((file) => "file:" + file.material_id !== item.key); else removed.add(item.key);
   }
   const stripNode = island.querySelector("[data-assistant-context-strip]");
-  const sideContext = (${ASSISTANT_SIDE_CONTEXT_FACTORY_SCRIPT})({ readText, el, kinds: MATERIAL_KIND, tile, glyph, group, sideAct, paintBlock, keepFocus, sidePanelHere, readBack, openObject, objectState, objectTitle, objectDetail, objectGlyph, surfaceName, addFiles,
+  const sideContext = (${ASSISTANT_SIDE_CONTEXT_FACTORY_SCRIPT})({ readText, el, tile, glyph, group, sideAct, paintBlock, keepFocus, sidePanelHere, readBack, openObject, objectState, objectTitle, objectDetail, objectGlyph, surfaceName, addFiles,
     current: () => (view && view.work.work_id === curId ? view : null), pickFile, expired: EXPIRED_IMAGE, block: () => blocks.materials,
     pending: () => materialsNow().filter((item) => !item.optional && !item.infoOnly).map((item) => ({ kind: item.key === "draft" ? "text" : item.key === "selection" ? "selection" : item.key.startsWith("file:") ? (files.find((file) => "file:" + file.material_id === item.key) || {}).kind || "file" : "object", title: item.label })).concat(stripPending()) });
   const surroundings = (${ASSISTANT_SIDE_SURROUNDINGS_FACTORY_SCRIPT})({ readText, el, card, group, stack, paintBlock, keepFocus, api, environmentBlock: () => blocks.environment, toolsBlock: () => blocks.tools });
@@ -160,7 +169,12 @@ export const ASSISTANT_MATERIALS_PART = String.raw`  /* ─── Sending ──
     return list;
   };
   const takeMaterials = (sent, sameTarget) => {
-    files = files.filter(file => !sent.files.includes(file));
+    if (sent.materialProject === (project?.id ?? null)) files = files.filter(file => !sent.files.includes(file));
+    else if (filesByProject.has(sent.materialProject)) {
+      const kept = filesByProject.get(sent.materialProject).filter(file => !sent.files.includes(file));
+      if (kept.length) filesByProject.set(sent.materialProject, kept);
+      else filesByProject.delete(sent.materialProject);
+    }
     if (sel === sent.selection) sel = null;
     if (sameTarget) { sent.removed.forEach(key => removed.delete(key)); sent.joined.forEach(key => joined.delete(key)); }
     paintMats();

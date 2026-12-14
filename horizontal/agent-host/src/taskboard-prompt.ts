@@ -1,22 +1,16 @@
 import { readFileSync } from "node:fs";
-import { readLocalizedMarkdown } from "@molis-ai/molis-work-plugin-sdk";
-import type { AgentPromptRegistration } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import { definePlatformPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 
 /**
  * How a round uses the task board: one English text the Agent Host owns (prompt governance G-3), written once and given to every round
  * that works on a board, a sub-task's included (`prologue-run.ts`, `prologue-child-setup.ts`). The board tools' own descriptions say
- * what each tool does and refuses; this says when to use them. Registered and `protected` (not edited in settings): the rules and the
- * tools' semantics move together. Whether settings show protected prompts is decided once for all of them (U line).
+ * what each tool does and refuses; this says when to use them. It is `internal`: the rules and the tools' semantics move together, so it
+ * is registered but neither shown in settings nor edited.
  */
 export const TASKBOARD_PROMPT_OWNER = "system:agent-host";
 
-export const TASKBOARD_PROMPT: AgentPromptRegistration = {
-  prompt_id: "taskboard", version: 3, kind: "agent", layer: "base", override_policy: "protected",
-  title: "任务板的用法", purpose: "告诉在任务板上干活的每一轮（含子任务）什么时候报告、什么时候分派、怎样等待，以及子任务的自述为什么不算证据",
-  used_by: [
-    { key: "workbench.agent-agent-host-prompt.taskboard.used-by-1", fallback: "编程代理" },
-    { key: "workbench.agent-agent-host-prompt.taskboard.used-by-2", fallback: "个人助理" },
-    { key: "workbench.agent-agent-host-prompt.taskboard.used-by-3", fallback: "子任务" },
-  ],
-  ...readLocalizedMarkdown(new URL("../prompts/", import.meta.url), "taskboard", [], file => readFileSync(file, "utf8")),
-};
+export const TASKBOARD_PROMPT = definePlatformPrompt({
+  owner_id: TASKBOARD_PROMPT_OWNER, prompt_id: "taskboard", kind: "agent", class: "internal", reply_language: "none", layer: "base",
+  title: { key: "workbench.agent-agent-host-prompt.taskboard.title" }, purpose: { key: "workbench.agent-agent-host-prompt.taskboard.purpose" },
+  body: readFileSync(new URL("../prompts/taskboard.md", import.meta.url), "utf8").trimEnd(),
+});

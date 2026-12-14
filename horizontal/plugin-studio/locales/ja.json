@@ -3,7 +3,6 @@
   "owner": "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca",
   "locale": "ja",
   "messages": {
-    "plugin-builder.agent-studio.exec": "プログラム実行",
     "plugin-builder.directory.name": "プラグインスタジオ",
     "plugin-builder.directory.summary": "普段の言葉で自分のプラグインを設計・作成して使えます。",
     "plugin-builder.directory.view-directory": "プラグインスタジオ",
@@ -15,19 +14,16 @@
     "plugin-builder.help.scope": "設計と生成には接続済みのテキストモデルを使用します（プロバイダの料金体系に従います）。生成されたプラグインは隔離環境で動作し、あなたが許可した権限のみ付与されます。",
     "plugin-builder.help.advanced-summary": "プラグインの権限とアップデート",
     "plugin-builder.help.advanced": "試用中は本番のプロジェクトデータを変更しません。あとから改良したときは、あなたの確認を経て既存データを保ったまま新バージョンへ更新されます。",
-    "plugin-builder.agent-studio.rebuilding": "作成スタジオはコードを書く作成アシスタントに作り替え中のため、このバージョンではまだ新しいプラグインを作れません。",
     "plugin-builder.agent-role.plugin-builder.name": "プラグイン作成アシスタント",
     "plugin-builder.agent-role.plugin-builder.purpose": "対話しながら下書きフォルダでプラグインを書き、隔離サンドボックスで確認します",
     "plugin-builder.agent-role.plugin-reviewer.name": "プラグインレビュー",
     "plugin-builder.agent-role.plugin-reviewer.purpose": "下書きを読んで問題を指摘します。ファイルは変更しません",
     "plugin-builder.agent-prompt.plugin-studio-standards.title": "開発の基準",
-    "plugin-builder.agent-prompt.plugin-studio-standards.purpose": "作成スタジオの詳細設定から来ます。そちらで調整してください",
     "plugin-builder.agent-prompt.plugin-builder.title": "プラグイン作成アシスタント",
     "plugin-builder.agent-prompt.plugin-reviewer.title": "プラグインレビュー",
     "plugin-builder.agent-prompt.plugin-studio-compaction.title": "以前の内容の整理",
     "plugin-builder.agent-prompt.plugin-studio-compaction.purpose": "長い会話がコンテキストの上限に近づいたときに以前の内容を整理します",
     "plugin-builder.studio.drafts-heading": "プラグイン下書き",
-    "plugin-builder.studio.new-draft": "新しい下書き",
     "plugin-builder.studio.new-draft-placeholder": "プラグイン名を入力",
     "plugin-builder.studio.create-draft": "作成",
     "plugin-builder.studio.empty-drafts": "下書きはまだありません。新しく作成して始めましょう。",
@@ -50,6 +46,9 @@
     "plugin-builder.studio.preview-no-client": "サンドボックスを起動しました（アクション {count} 件）。画面を表示するには src/client.ts を追加してください。",
     "plugin-builder.studio.preview-ready": "サンドボックスプレビューが起動しました。操作は隔離サンドボックス内だけで動きます。",
     "plugin-builder.studio.preview-failed": "プレビューを開始できませんでした：{reason}",
-    "plugin-builder.studio.sandbox-reset-done": "サンドボックスを初期化しました。次回は空の状態から始まります。"
+    "plugin-builder.studio.sandbox-reset-done": "サンドボックスを初期化しました。次回は空の状態から始まります。",
+    "plugin-builder.studio.load-failed": "プラグイン下書きを読み込めませんでした。もう一度お試しください。",
+    "plugin-builder.studio.retry": "再試行",
+    "plugin-builder.studio.action-failed": "操作を完了できませんでした。もう一度お試しください。"
   }
 }

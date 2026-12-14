@@ -3,6 +3,10 @@
   "owner": "53f66fd0-d205-4d48-9d95-e6cfb0c90d21",
   "locale": "en",
   "messages": {
+    "clickup.task.search": "ClickUp · Find tasks",
+    "clickup.task.search.help": "Filter ClickUp workspace tasks by status, assignee or tag.",
+    "clickup.task.read": "ClickUp · Read a task",
+    "clickup.task.read.help": "Read one ClickUp task and its comments.",
     "clickup.connection.auth-help": "Create an API token in ClickUp Settings › Apps. Send it in the Authorization header without the Bearer prefix.",
     "clickup.connection.inbound": "Feed retrieves tasks and documents",
     "clickup.connection.summary": "Tasks and documents.",
@@ -12,7 +16,14 @@
     "clickup.guide.mcp-note": "The official ClickUp MCP service is in public beta. Molis Work hasn’t integrated it yet.",
     "clickup.guide.oauth-link": "View ClickUp OAuth",
     "clickup.setup.open-clickup-apps-settings": "Open ClickUp Apps settings",
-    "clickup.permission.network.reason": "Read your ClickUp account info and latest updates",
-    "clickup.permission.secret.reason": "Use your securely stored ClickUp connection credentials"
+    "clickup.permission.network.reason": "Read, create, update and comment on tasks in authorized ClickUp workspaces",
+    "clickup.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
+    "clickup.permission.secret.reason": "Use your securely stored ClickUp connection credentials",
+    "clickup.task.create": "ClickUp · Create a task",
+    "clickup.task.create.help": "Create a task in a list. Supply due_date in Unix milliseconds.",
+    "clickup.task.update": "ClickUp · Update a task",
+    "clickup.task.update.help": "Change the name, status, assignees or due date in Unix milliseconds.",
+    "clickup.task.comment": "ClickUp · Comment on a task",
+    "clickup.task.comment.help": "Post a plain-text comment and choose whether to notify the task creator."
   }
 }

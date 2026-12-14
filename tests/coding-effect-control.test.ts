@@ -1,3 +1,5 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
+import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -12,7 +14,7 @@ import { SqlitePluginPrivateStorage, installIdentity } from "@molis-ai/molis-wor
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, registerAgentHostCapabilities } from "@molis-ai/molis-work-service-agent-host";
-import { createCodingPlugin, codingAgentManifest, codingManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { createCodingPlugin, codingAgentManifest, codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -28,7 +30,7 @@ for (const output of ["report", "changeset", "plan"] as const) for (const stop o
     const home = await realpath(await mkdtemp(join(tmpdir(), "coding-effect-"))); await seedConfiguredModels(home, [{ provider_id: "fixture", model_id: "fixture" }]); seedDemoBoard(join(home, "project.db")); const store = new LocalProjectDatabase(join(home, "project.db"));
     // Coding starts as the per-partition assembly starts it: with the Home's install table and the scope of its one partition.
     const installs = openHomePluginStore(home), partitionScope = partitionPluginScope(home, DEMO_PROJECT_ID, codingManifest.plugin_uuid, installIdentity(codingManifest));
-    const sessions = codingSessions(home, DEMO_PROJECT_ID), reviews = new AgentReviewQueue({ permissions: testPermissionService() }), agentHost = new AgentHost({ reviews });
+    const sessions = codingSessions(home, DEMO_PROJECT_ID), reviews = new AgentReviewQueue({ permissions: testPermissionService() }), agentHost = new AgentHost({ prompts: declaredPrompts, reviews });
     const adapter = await createPrologueNodeAdapter({ permissions: reviews.permissions, boardPermission: sameProjectBoards, app: { appId: "0d50f2c3-e712-4874-b77d-f84690501e9b", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: reviews,
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" }); agentHost.register(adapter);
     // A Home-less Host's own permission chain (113 P 0a): Coding is enabled in its space, so its calls to the Agent Host's actions reach them (PW-6).
@@ -79,7 +81,7 @@ for (const output of ["report", "changeset", "plan"] as const) for (const stop o
     t.mock.method(adapter, "read", async (...args: Parameters<typeof read>) => { const result = await read(...args); if (holding) { entered.resolve(); await release.promise; } return result; });
     const controller = new AbortController(), assert_current = () => { controller.signal.throwIfAborted(); if (!valid) throw new ActionError("actions.forbidden", "original invocation revoked"); };
     const before = sessions.plan(DEMO_PROJECT_ID, "app"), route = output === "plan" ? path + "/plan" : path + `/runs/${run.run_id}/${output}`;
-    const pending = router.dispatch({ method: "POST", pathname: route, actor_id: "web-user", body: output === "plan" ? { run_id: run.run_id, expected_revision: 0 } : {},
+    const pending = router.dispatch({ method: "POST", pathname: route, actor_id: "web-user", body: output === "plan" ? { run_id: run.run_id } : {},
       execution: { signal: controller.signal, beforeEffect: async () => { assert_current(); }, assert_authority_current: assert_current } });
     try {
       await entered.promise;

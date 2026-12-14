@@ -1,10 +1,11 @@
+import type { MaterialNotices } from "../platform/model-prompts.js";
 import { isUuid } from "../platform/uuid.js";
 import { MAX_TIMER_MS } from "../platform/timer.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "./assistant-budgets.js";
 /** The agent-host contract (`services/agent-host`): what a run is started with, frozen when it starts — workspace, materials, references, budget, the Character and its role, the action client — and the authority checks the Host adds. */
 import type { UiLanguageTag } from "../platform/ui-text.js";
 import { ActionError } from "../platform/action-errors.js";
-import type { ActionCallOrigin, ActionReference, ActionSubject, ExactActionReference, ActionView } from "../platform/actions.js";
+import type { ActionSkillRound, ActionCallOrigin, ActionReference, ActionSubject, ExactActionReference, ActionView } from "../platform/actions.js";
 import type { ArtifactReference } from "../modules/artifacts.js";
 import type { ModelThinking } from "../modules/model-providers.js";
 import type { MaterialRef } from "../platform/project-materials.js";
@@ -102,7 +103,7 @@ export interface AgentMaterialOrigin {
   overflow_materials?: AgentMaterialChecklistItem[];
 }
 
-export type AgentTextMaterial = {
+export type AgentTextMaterial = MaterialNotices & {
   material_id: string;
   title: string;
   /** Verbatim text the model may read. Frozen before the Run starts. */
@@ -111,16 +112,19 @@ export type AgentTextMaterial = {
   read_by_range?: true;
   /**
    * Optional registered instruction prompt ID owned by the calling plugin (`request.plugin_id`). When set, the Agent
-   * Host resolves the effective prompt (user override or localized default) at run start, prepends it whole ahead of `text`
-   * (the material keeps its own `title`), and records one prompt use once the run is accepted. Prompt and text are never cut:
+   * Host resolves the effective prompt (user override or declared default) at run start, prepends it whole ahead of `text`
+   * (the material keeps its own `title`), and records a use only on dispatch with that instruction. A reference
+   * alone does not count. Prompt and text are never cut:
    * past one material (`AGENT_TEXT_MATERIAL_CHARS`) they go as several parts in order, `<material_id>.<n>` titled
-   * `<title> (<n>/<count>)`, split only between whole characters.
+   * `<title> (<n>/<count>)`, split only between whole characters. A requested range read, a generated label
+   * beyond the title or id limit or a collision with a supplied id keeps the original id and title and uses
+   * the round text reader. A workspace without that reader cannot accept this delivery.
    */
   instruction_prompt_id?: string;
 } & AgentMaterialSource & AgentMaterialOrigin;
 
 /** Whole, run-local data available through a material read, outside the initial prompt. */
-export type AgentOnDemandTextMaterial = Pick<AgentTextMaterial, "material_id" | "title" | "text"> & { delivery: "on-demand" };
+export type AgentOnDemandTextMaterial = Pick<AgentTextMaterial, "material_id" | "title" | "text" | "material_notice_offsets"> & { delivery: "on-demand" };
 
 /** The runtime's UTF-8 resource allocation limits for one item and one batch. */
 export const RUN_MATERIAL_BYTES = { item: 32 * 1024 * 1024, batch: 128 * 1024 * 1024, minimumPerResource: 4 * 1024 } as const;
@@ -147,7 +151,7 @@ const inlineMaterialHeader = (material: AgentTextMaterial) => JSON.stringify(mat
   ? { title: material.title, version_uuid: material.source_version_uuid }
   : { title: material.title, material_id: material.material_id });
 
-/** Carry a pinned plan whole through the range reader when its inline representation would exceed the context budget. */
+/** Keep a material whole through the range reader when its header and verbatim body exceed the inline budget. */
 export function planTextMaterial(material: AgentTextMaterial, maxChars = AGENT_TEXT_MATERIAL_CHARS): AgentTextMaterial {
   checkTextMaterial(material);
   if (material.read_by_range || (material.title.length <= AGENT_INLINE_MATERIAL_TITLE_CHARS
@@ -173,7 +177,7 @@ function checkTextMaterial(material: AgentTextMaterial): void {
 export function agentTextMaterialContent(material: AgentTextMaterial, maxChars = AGENT_TEXT_MATERIAL_CHARS): string {
   checkTextMaterial(material);
   if (!material.read_by_range && material.title.length > AGENT_INLINE_MATERIAL_TITLE_CHARS) throw new ActionError("actions.input_invalid", "固定材料的标题、来源或版本无效", { kind: "invalid" });
-  if (material.read_by_range === true) return JSON.stringify({ material_id: material.material_id, tool: "read-round-text", units: material.title.length + 2 + material.text.length, content: "Original title, then two newlines, then original text. Read the ranges needed for the task." });
+  if (material.read_by_range === true) return JSON.stringify({ material_id: material.material_id, tool: "read-round-text", units: material.title.length + 2 + material.text.length, layout: ["title", "\n\n", "text"] });
   const header = inlineMaterialHeader(material);
   const content = `${header}\n\n${material.text}`;
   if (content.length > maxChars) throw new ActionError("agent.material_too_large", `材料连同来源超过 ${String(maxChars).replace(/\B(?=(\d{3})+$)/g, ",")} 字符，请在文件中选择较小片段后重新保存`, { kind: "too_large" });
@@ -322,11 +326,12 @@ interface AgentFrozenStartFields {
   character?: AgentFrozenCharacter;
   role_id: string;
   execution: AgentRoleExecution;
+  provider_id?: string;
   model_id: string;
   /** Host-frozen context selection policy, absent when not wired for this runtime. */
-  compaction?: { prompt_id: string; version: number; above_tokens: number };
+  compaction?: { prompt_id: string; hash: string; above_tokens: number };
   /** The ending review's prompt (D1②), the person's edit included; absent when the Agent declares none. */
-  ending_review?: { prompt_id: string; version: number; user_revision?: number };
+  ending_review?: { prompt_id: string; hash: string; user_revision?: number };
   /**
    * The window this Run was packed against (the model's own, narrowed only by an explicit budget cap), and whether the provider's input
    * count already includes cached prompt tokens. `stated_window_tokens` is recorded when a budget cap narrowed the model's stated window;
@@ -347,7 +352,7 @@ interface AgentFrozenStartFields {
    * Plugin role, or project. Without it the list is a flat set of ids that
    * nobody can attribute, which is the state this used to be in.
    */
-  prompts: Array<{ prompt_id: string; version: number; layer: AgentPromptLayer;
+  prompts: Array<{ prompt_id: string; owner_id?: string; hash: string; layer: AgentPromptLayer;
     /** Present when the run used the person's edit of this prompt (its revision) instead of the default. */
     user_revision?: number }>;
   skills: AgentFrozenSkill[];
@@ -400,7 +405,7 @@ export type AgentCreateSessionRequest = AgentCreateSessionInput & AgentSessionOw
  */
 export interface AgentFrozenSubagentRole {
   role_id: string; name: string; execution: AgentRoleExecution;
-  prompts: AgentPromptText[]; host_tools: string[];
+  prompts: Array<AgentPromptText & { position?: "after_character" | "round_tail" }>; host_tools: string[];
 }
 
 /** A writing child's own directory: one of the Host's worktrees of the output, named by its `worktree_id` (never a directory of the project). */
@@ -445,7 +450,8 @@ export interface AgentDeliveryReport {
 
 /** A delegated work with requirements records its delivery through this, on its own object and as itself; the Host names the object and the round. */
 export interface AgentDelivery {
-  report(input: AgentDeliveryReport, signal?: AbortSignal): Promise<AgentDelegatedAcceptance & { note: string }>;
+  /** Authoritative standing and number of checks actually recorded. The tool owns the model-facing explanation. */
+  report(input: AgentDeliveryReport, signal?: AbortSignal): Promise<readonly [standing: AgentDelegatedAcceptance, recorded: number]>;
 }
 
 export interface AgentDelegatedWork {
@@ -488,6 +494,8 @@ export interface AgentDelegation {
 }
 
 /**
+ * Memory receipts carry a closed outcome key in `note`. The gateway supplies and tracks the
+ * corresponding internal instruction for the next send. Human-readable diagnostics stay with the owner.
  * A round's own memory tools follow its read and formation permissions. `remember` and `forget` rest on the person's own words and wishes, so a delegated work, whose only words are the delegating work's brief, gets neither.
  */
 interface AgentMemoryToolControl {
@@ -499,27 +507,31 @@ interface AgentMemoryToolControl {
 export interface AgentMemoryTools {
   /**
    * Passed through the platform's write gate (specs/archive/memory-system §6.2); it throws with the reason when the write is refused
-   * (switched off, refused). What the person asks to keep is kept, a password included (user decision 61); `memory.erase` takes it out again. It is recorded as the person's own words (“you said”) only when `text` is the whole of one message they typed in this work, as the Host saved it, apart from case, width, spacing, quotation-mark style and one sentence mark at the very end (nothing else: a superscript, a ligature or an invisible character is not a space or the plain form). A paraphrase, a part of a message, words of two messages joined, a project's name put in: not theirs. It is left as the Assistant's suggestion for them to accept: the result then has an empty `memory_id`, the suggestion's `candidate_id`, and a `note` saying it was not kept directly and why the reason is on the card (D32). The judgement is against the saved message, never against `said`, which is only a pointer, and what is kept is the saved message as they wrote it, not the text given here. `note` says it was already kept.
+   * (switched off, refused). What the person asks to keep is kept, a password included (user decision 61); `memory.erase` takes it out again. It is recorded as the person's own words (“you said”) only when `text` is the whole of one message they typed in this work, as the Host saved it, apart from case, width, spacing, quotation-mark style and one sentence mark at the very end (nothing else: a superscript, a ligature or an invisible character is not a space or the plain form). A paraphrase, a part of a message, words of two messages joined, a project's name put in: not theirs. It is left as the Assistant's suggestion for them to accept: the result then has an empty `memory_id`, the suggestion's `candidate_id`, and the `memoryCandidate` receipt (D32). The judgement is against the saved message, never against `said`, which is only a pointer, and what is kept is the saved message as they wrote it, not the text given here. A duplicate reports whether the existing item is active, disabled or expired.
    */
   remember?(input: { text: string; scope: "personal" | "project" | "character"; said: string; kind?: "preference" | "convention" | "fact" | "experience"; replaces?: string;
     /** A future ISO time when the person said it holds only for a while (today, this week…): kept short-term until then. Absent: long-term. */
-    expires_at?: string }, control: AgentMemoryToolControl): Promise<{ memory_id: string; scope: "personal" | "project" | "character"; applies: string; note?: string; candidate_id?: string }>;
+    expires_at?: string }, control: AgentMemoryToolControl): Promise<{ memory_id: string; scope: "personal" | "project" | "character"; note?: "memoryCandidate" | "memoryDuplicate" | "memoryDisabled" | "memoryExpired"; candidate_id?: string }>;
   /** What is kept and in effect, returned as the tool's own output; it is not admitted into the Run's memory Context and is not recorded as used. */
   list(control: AgentMemoryToolControl): Promise<Array<{ memory_id: string; scope: "personal" | "project" | "character"; text: string }>>;
   /** Switches one off (not a delete: the person can switch it on again or delete it in settings), as the Assistant's change. */
-  forget?(memoryId: string, control: AgentMemoryToolControl): Promise<{ forgotten: boolean; note?: string }>;
+  forget?(memoryId: string, control: AgentMemoryToolControl): Promise<{ forgotten: boolean; note?: "memoryForgotten" }>;
   /**
    * Takes one passage (a password, a key) out of one memory for good, on the person's asking: their asking is the consent (user decision 61).
    * The memory keeps everything else under a new id with the passage as ••••; the old one, its versions and its ledger copies are purged. The
    * one permission check of every memory edit decides it for the Assistant's own call. Absent where `forget` is.
    */
-  erase?(input: { memory_id: string; passage: string }, control: AgentMemoryToolControl): Promise<{ erased: boolean; memory_id?: string; text?: string; note?: string }>;
+  erase?(input: { memory_id: string; passage: string }, control: AgentMemoryToolControl): Promise<{ erased: boolean; memory_id?: string; text?: string; note?: "memoryErased" | "memoryErasedUnrecorded" }>;
   /** Suggest keeping something the person did not ask for: a candidate only, until they accept it. Absent: this round may not suggest. */
-  propose?(input: { text: string; scope: "personal" | "project"; why: string; applies: string }, control: AgentMemoryToolControl): Promise<{ candidate_id: string; note: string }>;
+  propose?(input: { text: string; scope: "personal" | "project"; why: string; applies: string }, control: AgentMemoryToolControl): Promise<{ candidate_id: string; note: "memorySuggested" }>;
 }
 
 /** Original proposal authority; it never carries the later approver's transport lifetime. */
-export interface AgentActionReviewControl { beforeEffect(): void | Promise<void>; assertCurrent(): void }
+export interface AgentActionReviewControl {
+  readonly accountSelection?: import("../platform/actions.js").ServiceSelection;
+  readonly reviewedAccount?: import("../platform/actions.js").ActionCallContext["reviewed_account"];
+  beforeEffect(): void | Promise<void>; assertCurrent(): void;
+}
 
 /** The Host's original installed provider and actual target owners, resolved with the original action registration. */
 export interface AgentActionReviewAuthority extends AgentActionReviewControl {
@@ -564,7 +576,8 @@ export interface AgentActionClient {
    */
   direct?(view: ActionView): boolean;
   invoke(reference: ExactActionReference, input: unknown, signal?: AbortSignal,
-    memorySelection?: { assert_current(): void }, review?: AgentActionReviewControl): Promise<unknown>;
+    memorySelection?: { assert_current(): void }, review?: AgentActionReviewControl,
+    holdRead?: ActionSkillRound["hold_read"]): Promise<unknown>;
   /**
    * Trusted Host composition only: the frozen model's text budget for the `auto` Skills this round reads of its own choice
    * (`skillAutoChars` of its context window, user decision D-15). The client writes it into the `skill_round.auto_chars` of its
@@ -572,6 +585,8 @@ export interface AgentActionClient {
    * subagent's client keeps it; the child is budgeted from the window of the model it runs on when it is bound.
    */
   budgetSkills?(autoChars: number): void;
+  /** Host-verified selections delivered by a supplement, only in the round that actually took it. */
+  includeSkills?(named: readonly SkillSelection[], categories: readonly string[]): void;
 }
 
 export interface AgentFrozenRole {
@@ -612,8 +627,11 @@ export interface AgentFrozenRole {
   host_tools: string[];
 }
 
-interface AgentStartInputFields {
-  /** Start only from this ended Run and consume this exact original queued answer under the Session's admission lock. */
+interface AgentStartInputFields extends MaterialNotices {
+  /** Ask a closed question again using the attached, unconfirmed draft. Never confers authority or proves personal input. */
+  reask?: true;
+  /** Require this exact queued answer from the ended Run through acceptance. Only an explicit queued: "carry"
+   * also consumes the rest of the Session queue. A subtask continuation requests just [queued_input_id]. */
   resume_answer?: { run_id: string; pending_id: string; queued_input_id: string };
   /** Host-proven original text before assembly. Mutually exclusive with continued_from; person requires Host authority. */
   original_input?: import("./agent-inputs.js").AgentOriginalInputDraft;

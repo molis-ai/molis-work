@@ -1,3 +1,4 @@
+import { UNMARKED_IMAGES } from "@molis-ai/molis-work-service-agent-host";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ModelRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
@@ -366,7 +367,7 @@ test("SYS-12 ISSUE-54 /api/settings/models preserves all three image-capability 
       issues++;
       assert.equal(namings.length, previousNamings + 1);
       assert.match(namings.at(-1)!, /"type":"image"/u, "the screenshot goes with the naming call unless the model is marked as not reading images");
-      assert.equal(namings.at(-1)!.includes("看不到图片内容就直接说看不到"), value === "", "only an unmarked model is told to say when it cannot see");
+      assert.equal(namings.at(-1)!.includes(UNMARKED_IMAGES.body), value === "", "only an unmarked model is told to say when it cannot see");
       const list = await (await f.request(`${issuesApi}/list`)).json() as IssueListResult;
       assert.equal(list.items.length, issues);
       const read = await (await f.request(`${issuesApi}/read?id=${encodeURIComponent(named.issue.id)}`)).json() as Issue;

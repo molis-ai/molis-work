@@ -1,3 +1,4 @@
+import { sqliteCreations } from "./sqlite-statement-shape.js";
 import { closeSync, existsSync, openSync, readSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -47,12 +48,13 @@ export function sqliteVersionRefusal(path: string, found: number, expected: numb
 
 /** Rewrites plain `CREATE TABLE/INDEX/TRIGGER/VIEW` DDL into idempotent `IF NOT EXISTS` form. */
 export function idempotentSqliteSchema(schema: string): string {
-  return schema
-    .replace(/\bCREATE\s+VIRTUAL\s+TABLE\s+(?!IF\s+NOT\s+EXISTS\b)/giu, "CREATE VIRTUAL TABLE IF NOT EXISTS ")
-    .replace(/\bCREATE\s+TABLE\s+(?!IF\s+NOT\s+EXISTS\b)/giu, "CREATE TABLE IF NOT EXISTS ")
-    .replace(/\bCREATE\s+(UNIQUE\s+)?INDEX\s+(?!IF\s+NOT\s+EXISTS\b)/giu, "CREATE $1INDEX IF NOT EXISTS ")
-    .replace(/\bCREATE\s+TRIGGER\s+(?!IF\s+NOT\s+EXISTS\b)/giu, "CREATE TRIGGER IF NOT EXISTS ")
-    .replace(/\bCREATE\s+VIEW\s+(?!IF\s+NOT\s+EXISTS\b)/giu, "CREATE VIEW IF NOT EXISTS ");
+  let result = "", start = 0;
+  for (const { insertAt } of sqliteCreations(schema).objects) {
+    if (insertAt === undefined) continue;
+    result += schema.slice(start, insertAt) + "IF NOT EXISTS ";
+    start = insertAt;
+  }
+  return result + schema.slice(start);
 }
 
 const declaredObjectsCache = new Map<string, readonly string[]>();
@@ -60,13 +62,7 @@ const declaredObjectsCache = new Map<string, readonly string[]>();
 function declaredSqliteObjectNames(schema: string): readonly string[] {
   const cached = declaredObjectsCache.get(schema);
   if (cached) return cached;
-  const names = new Set<string>();
-  const pattern = /\bCREATE\s+(?:(?:VIRTUAL\s+)?TABLE|(?:UNIQUE\s+)?INDEX|TRIGGER|VIEW)\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:(?:"([^"]+)"|`([^`]+)`|\[([^\]]+)\]|([A-Za-z_][A-Za-z0-9_$]*))\s*\.\s*)?(?:"([^"]+)"|`([^`]+)`|\[([^\]]+)\]|([A-Za-z_][A-Za-z0-9_$]*))/giu;
-  for (let match = pattern.exec(schema); match; match = pattern.exec(schema)) {
-    const name = match[5] ?? match[6] ?? match[7] ?? match[8];
-    if (name) names.add(name.toLowerCase());
-  }
-  const list = [...names];
+  const list = [...new Set(sqliteCreations(schema).objects.map(object => object.name))];
   if (declaredObjectsCache.size > 512) declaredObjectsCache.clear();
   declaredObjectsCache.set(schema, list);
   return list;
@@ -273,7 +269,7 @@ const versions = (db: DatabaseSync) => ({
   data: Number((db.prepare("PRAGMA data_version").get() as { data_version: number }).data_version),
   schema: Number((db.prepare("PRAGMA schema_version").get() as { schema_version: number }).schema_version),
 });
-const identity = (file: string) => { const s = statSync(file, { throwIfNoEntry: false }); return s ? { dev: s.dev, ino: s.ino } : undefined; };
+const identity = (file: string) => { const s = statSync(file, { throwIfNoEntry: false }); return s && s.size > 0 ? { dev: s.dev, ino: s.ino } : undefined; };
 function spaceFileIdentity(home: string): string {
   const s = statSync(join(home, "storage-space.json"), { throwIfNoEntry: false });
   return s ? `${s.dev}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}` : "absent";
@@ -286,10 +282,13 @@ function dropSlot(slots: HeldSlots, kind: "ro" | "rw"): void {
   closeHeld(current);
   if (!slots.ro && !slots.rw) held.delete(slots.file);
 }
-function slotFresh(file: string, homeRoot: string, current: Held): boolean {
+function sameFile(file: string, homeRoot: string, current: Held): boolean {
   if (!current.db.isOpen) return false;
   const now = identity(file);
-  if (!now || now.dev !== current.dev || now.ino !== current.ino || spaceFileIdentity(homeRoot) !== current.space) return false;
+  return !!now && now.dev === current.dev && now.ino === current.ino && spaceFileIdentity(homeRoot) === current.space;
+}
+function slotFresh(file: string, homeRoot: string, current: Held): boolean {
+  if (!sameFile(file, homeRoot, current)) return false;
   const seen = versions(current.db);
   return seen.data === current.data && seen.schema === current.schema;
 }
@@ -342,6 +341,31 @@ export function heldHomeSqlite(home: string, storeName: string, baseline: Sqlite
   const db = openBaselineHomeSqlite(home, storeName, baseline);
   try { prepare?.(db); return rememberSlot(home, storeName, "rw", db, prepare, baseline).db; }
   catch (error) { db.close(); throw error; }
+}
+
+/**
+ * A snapshot reader keys its results by the stamp, never by the connection. A data-only commit can therefore
+ * keep the read-only connection after checking ownership again. A changed file, space or schema needs a new one.
+ */
+export function readHomeSqliteSnapshot<T>(home: string, storeName: string, baseline: SqliteBaseline,
+  read: (db: DatabaseSync, stamp: string) => T, { allowUnbound }: { allowUnbound: boolean }): T | undefined {
+  const homeRoot = canonicalPath(home), file = resolve(homeSqlitePath(homeRoot, storeName));
+  const slots = held.get(file), entry = slots?.ro;
+  if (slots && entry && sameFile(file, homeRoot, entry) && !entry.db.isTransaction) {
+    const seen = versions(entry.db);
+    if (seen.schema === entry.schema && (allowUnbound || !entry.unbound)) {
+      if (seen.data === entry.data) return read(entry.db, entry.stamp);
+      try {
+        assertExistingHomeSpace(entry.db, file, home, allowUnbound);
+        slots.ro = { ...entry, ...seen, unbound: readDatabaseSpace(entry.db) === null, stamp: String(++nextSlotGeneration), prepared: new WeakSet() };
+      } catch (error) {
+        dropSlot(slots, "ro");
+        throw error;
+      }
+      return read(entry.db, slots.ro.stamp);
+    }
+  }
+  return withHeldHomeSqlite(home, storeName, baseline, read, { existingOnly: true, allowUnbound });
 }
 
 /** Depth of active `withHeldHomeSqlite` RW callbacks per canonical DB file so true nested callbacks share via SAVEPOINT while external `heldHomeSqlite` transactions still get an isolated connection (`B103-02`). */

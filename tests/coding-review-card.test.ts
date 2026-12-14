@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { pageText, withPageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -88,7 +89,7 @@ test("A4-1 Coding index → 审查卡：真实 writer 轮次调用 coding.find-s
   const { join } = await import("node:path");
   const { fileURLToPath } = await import("node:url");
   const { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, languageServersFrom } = await import("@molis-ai/molis-work-service-agent-host");
-  const { codingAgentManifest, codingPrompts } = await import("@molis-ai/molis-work-plugin-coding");
+  const { codingAgentManifest } = await import("@molis-ai/molis-work-plugin-coding"), { codingPrompts } = await import("./fixtures/shipped-prompts.js");
   const root = mkdtempSync(join(tmpdir(), "molis-coding-index-review-"));
   const runtimeDir = mkdtempSync(join(tmpdir(), "molis-coding-index-runtime-"));
   const fakeLsp = join(fileURLToPath(new URL(".", import.meta.url)), "fixtures/fake-lsp-server.mjs");
@@ -171,7 +172,7 @@ test("A4-1 Coding index → 审查卡：真实 writer 轮次调用 coding.find-s
     resolveCredential: () => "test-only",
   });
   try {
-    const host = new AgentHost({ reviews: queue });
+    const host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
     host.register(adapter);
     const owner = { project_id: "proj-card", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "inst-card", actor_id: "user" };
     const directory = { canonical_path: root, realpath_verified: true };
@@ -187,7 +188,7 @@ test("A4-1 Coding index → 审查卡：真实 writer 轮次调用 coding.find-s
       await new Promise((resolve) => setTimeout(resolve, 10));
       pendingReviews = queue.list("proj-card", "pending");
     }
-    assert.match(observedIndexOutput, /symbol greet in src\/a\.ts/);
+    assert.match(observedIndexOutput, /Definitions and references · greet · src\/a\.ts/);
     assert.match(observedIndexOutput, /src\/a\.ts:3:10/);
     assert.match(readFileSync(join(root, "src/a.ts"), "utf8"), /return 'hi'/, "file on disk is untouched while awaiting Host review");
     const realPending: CodingPendingReview[] = pendingReviews.map((review) => ({
@@ -226,7 +227,7 @@ test("K-1 BL-302 PA-27 PA-29 子任务写后检查 → 子 SessionIndex → 审�
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } = await import("@molis-ai/molis-work-service-agent-host");
-  const { codingAgentManifest, codingPrompts } = await import("@molis-ai/molis-work-plugin-coding");
+  const { codingAgentManifest } = await import("@molis-ai/molis-work-plugin-coding"), { codingPrompts } = await import("./fixtures/shipped-prompts.js");
   const { kept } = await import("./fixtures/after-write-round.js");
 
   const exists = (path: string) => access(path).then(() => true, () => false);
@@ -322,7 +323,7 @@ test("K-1 BL-302 PA-27 PA-29 子任务写后检查 → 子 SessionIndex → 审�
   });
   try {
     await adapter.writeCheckers.save(owner.project_id, "app", 0, [kept(nodeChecker)]);
-    const host = new AgentHost({ reviews: queue });
+    const host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
     host.register(adapter);
     const directory = { canonical_path: mainDir, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Parallel writers after-write" });

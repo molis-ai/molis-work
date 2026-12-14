@@ -19,8 +19,14 @@ type ClosingPlatform = Pick<PluginPlatform, "runtime" | "supervisor">;
  * has been closed.
  */
 export async function closePlugin(platform: ClosingPlatform, pluginId: string, installId: string | null, failures: unknown[]): Promise<void> {
+  const failed = failures.length;
   if (installId) await shutdownStop(platform, installId, failures);
-  platform.supervisor.revoke(pluginId);
+  platform.supervisor.revoke(pluginId, { preserve_enabled: true });
+  // A start, recovery or upgrade already under way (an input's first delivery can begin one) sees the revoke when it ends and stops
+  // what it started, kept enabled as this close's own stop is; the close waits for that, so nothing it started outlives the platform.
+  // One still live then, whose stop above did not already fail (a rollback could not stop it), is stopped here, and that failure is this close's.
+  await platform.supervisor.settle(pluginId);
+  if (installId && failures.length === failed && platform.runtime.contribution(installId) !== null) await shutdownStop(platform, installId, failures);
 }
 
 /**

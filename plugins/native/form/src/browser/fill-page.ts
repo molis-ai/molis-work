@@ -11,7 +11,8 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
   const { request } = page;
   const stage = make("div", "form-fill-page");
   stage.setAttribute("role", "dialog");
-  stage.setAttribute("aria-label", uiText.text("form.fill.title") + " · " + record.title);
+  const displayTitle = record.title || uiText.text("form.untitled");
+  stage.setAttribute("aria-label", uiText.text("form.fill.title") + " · " + displayTitle);
   const sheet = make("form", "form-fill-sheet");
   const leave = () => { document.removeEventListener("keydown", onKey, true); stage.remove(); if (page.tab === "results") void loadResults(page); };
   const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); leave(); } };
@@ -29,7 +30,7 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
   const draw = () => {
     sheet.replaceChildren();
     const kicker = make("p", "form-fill-kicker", uiText.text("form.fill.kicker"));
-    const heading = make("h1", "", record.title);
+    const heading = make("h1", "", displayTitle);
     sheet.append(kicker, heading);
     if (record.description) { const lede = make("p", "form-fill-lede", record.description); sheet.append(lede); }
     const fields = make("div", "form-fill-fields");

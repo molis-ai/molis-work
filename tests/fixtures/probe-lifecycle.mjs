@@ -1,5 +1,7 @@
 // Run against the app that ships the probe or the unmodified app that installs its package.
 // Restart in a fresh process so the Host loads the rebuilt registration and the kept package from disk.
+import { mock } from "node:test";
+import { oauthNetwork } from "./oauth-network.ts";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -7,11 +9,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
-import { declaredUndo } from "@molis-ai/molis-work-contracts/platform/actions";
+import { declaredUndo, objectLinkAt } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { createDesktopWebCore, openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { bindPersonalSpaceAuthority, discoverRuntimeSyncCollections, homeAgentDefinitions, MolisWorkLocalHost, molisWorkHostProjectReference,
+import { withConnectorConnections, bindPersonalSpaceAuthority, discoverRuntimeSyncCollections, homeAgentDefinitions, homeIntegrationRegistry, existingPartitionPluginHost, MolisWorkLocalHost, molisWorkHostProjectReference,
   installDatabaseOf, pluginInstallRecords, pluginPackageExport, projectArtifactDeclaration, runningPluginDirectory, runningPluginPlatform, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 
 const [mode, scratch, saved] = process.argv.slice(2);
@@ -40,6 +42,11 @@ async function page(prefix, surface, record) {
   const html = await shell.text();
   assert.equal(shell.status, 200);
   const section = html => html.split('data-work-surface="' + surface + '"')[1]?.split("</section>")[0];
+  const label = section(html)?.match(/data-work-surface-label="([^"]+)"/)?.[1];
+  assert.ok(html.includes(`data-side-tab="plugin:${id}/aside"`));
+  const side = prefix + "/side/" + id + "/aside";
+  const aside = await request(side);
+  assert.ok(aside.body.includes(`data-work-surface="${id}"`));
   const source = section(html)?.match(/data-plugin-page-source="([^"]+)"/)?.[1]?.replaceAll("&amp;", "&");
   const frame = source && await fetch(origin + source);
   const body = section(frame ? await frame.text() : html);
@@ -68,7 +75,7 @@ async function page(prefix, surface, record) {
     return url.pathname.replace(prefix, "/projects/:project") + url.search;
   };
   return {
-    stage: address(stage),
+    stage: address(stage), side: [address(side), aside.status], label,
     frame: source ? [address(source), frame.status, projection.status] : null,
     style: style ? [style, (await request(style)).status] : null,
     script: [script, bundleResponse.status],
@@ -77,12 +84,34 @@ async function page(prefix, surface, record) {
   };
 }
 
+async function serviceCalls(registry, partition) {
+  const control = { signal: new AbortController().signal, current() {}, async beforeEffect() {} };
+  const source = await registry.bind("probe-source", "source", { source_id: "notebook", connection_id: "private",
+    credential_ref: "secret:private", config: {} }, undefined, partition);
+  const poll = await source.connector_driver.poll({ cursor: null, intent: {} }, control);
+  const provider = registry.webSearchProviders(partition).find(item => item.id === "probe");
+  const search = await (await provider.resolve()).search({ query: "notes", count: 1 }, control);
+  const account = { async request({ url }) { return { status: 200, body: new URL(url).pathname + new URL(url).search, authenticated: true, headers: {} }; } };
+  const url = "https://probe.example.org/note";
+  const document = await registry.accountRead("documents", "probe-document", partition).reader.read({ url }, { ...control, account });
+  const messages = await registry.accountRead("recent_mail", "probe-mail", partition).reader.read({ days: 7 }, { ...control, account });
+  const response = (final_url, text) => ({ final_url, data: new TextEncoder().encode(text), status: 200, type: "text/plain" });
+  const page = await registry.siteReader("probe.example.org", partition).reader.read(url, response(url, "Note"), {
+    signal: control.signal, async fetch(target) { return response(target, new URL(target).pathname); },
+  });
+  return { owner: registry.connectionService("probe")?.owner, cursor: poll.cursor_after, title: search.results[0].title,
+    document: document.content, mail: messages[0].text, page: page.text };
+}
+
 async function walk() {
+  if (mode === "personal") out.global = await serviceCalls(await homeIntegrationRegistry(home));
   const created = restart ? null : await request("/api/settings/projects", "POST", { display_name: "Probe project", user_confirmed: true });
   if (created) assert.equal(created.status, 201, JSON.stringify(created.body));
   const { project_id: projectId, database_path: databasePath } = created ? created.body.project : restart;
   const ref = molisWorkHostProjectReference({ databasePath, projectId });
   const prefix = `/projects/${projectId}`, notes = `${prefix}/api/plugins/${id}/notes`, trust = prefix + "/api/plugin-trust";
+  const toggle = (permission, enabled) => host.permissions.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: projectId },
+    { scope: { kind: "partition", partitionId: projectId }, subjectKey: `plugin:${id}`, capability: `service:${permission}`, enabled });
   const owner = () => host.localPersonContext(ref);
   const client = host.actionClient(ref);
   const call = async (capability_id, input) => client.invoke(await owner(), { capability_id, provider_id: id }, input);
@@ -91,7 +120,7 @@ async function walk() {
   const actions = async () => (await client.discover(await owner())).filter(view => view.provider.plugin_id === id)
     .sort((a, b) => a.capability_id.localeCompare(b.capability_id));
   const methods = () => homeAgentDefinitions(home).methods().filter(method => method.owner_id === id).map(method => method.skill_id);
-  const prompts = () => homeAgentDefinitions(home).prompts().filter(view => view.owner_id === id).map(view => [view.prompt_id, view.source.state]);
+  const prompts = () => homeAgentDefinitions(home).prompts.views().filter(view => view.owner_id === id).map(view => [view.prompt_id, view.source.state]);
   const platform = () => host.withProject(ref, runtime => runningPluginPlatform(runtime.store, projectId, id));
   const records = () => host.withProject(ref, runtime => pluginInstallRecords(installDatabaseOf(runtime.store.db)).list().filter(row => row.plugin_id === id));
   const overview = async () => (await request(trust + "/overview")).body.plugins.filter(row => row.plugin_id === id);
@@ -105,6 +134,32 @@ async function walk() {
     const expected_revision = await projectPluginRevision({ get: async path => (await request(path)).body }, projectId);
     return request(`/api/settings/projects/${projectId}/plugins`, method, { plugin_id: id, expected_revision });
   };
+  if (mode === "personal") {
+    const registry = await homeIntegrationRegistry(home);
+    const personal = await withCatalog({ homeDirectory: home }, catalog => catalog.ensurePersonalSpace());
+    const spaceRef = molisWorkHostProjectReference({ databasePath: personal.database_path, projectId: personal.project_id });
+    const invoke = async reference => {
+      const person = await host.localPersonContext(reference), client = host.actionClient(reference);
+      const view = (await client.discover(person)).find(item => item.capability_id === "probe.service.read" && item.provider.plugin_id === id);
+      return view ? client.invoke(person, { capability_id: view.capability_id, provider_id: id }, {}) : null;
+    };
+    out.project = await invoke(ref);
+    out.personal = await invoke(spaceRef);
+    out.source = await serviceCalls(registry, projectId);
+    // The partition switch records the implicit member and its off bit together (rememberSwitch).
+    await withCatalog({ homeDirectory: home }, catalog => {
+      const current = catalog.projectPluginMembershipWithRevision(projectId);
+      assert.ok(!current.plugins.includes(id));
+      catalog.setProjectPlugin(projectId, "owner", { plugin_id: id, enabled: true, expected_revision: current.revision });
+      assert.ok(catalog.setPartitionPluginDisabled(projectId, id, "owner", true));
+    });
+    assert.deepEqual(await existingPartitionPluginHost(home).refresh(projectId), []);
+    out.off = await invoke(ref);
+    assert.equal(registry.sourceAccount("probe-source", projectId), undefined);
+    out.still = await invoke(spaceRef);
+    out.sync = await serviceCalls(registry);
+    return out;
+  }
   const install = async file => {
     if (mode === "shipped") {
       const result = await membership("POST");
@@ -131,15 +186,37 @@ async function walk() {
     out.official = official ?? null;
     assert.equal(project_id, projectId);
     out.provider = provider;
+    out.service = await serviceCalls(await homeIntegrationRegistry(home), projectId);
+    const account = withConnectorConnections(home, store => store.createToken({ serviceId: "probe", displayName: "Notes", token: "private-notes-key" }));
+    let restore, withdraw;
+    const sent = oauthNetwork({ mock, after(fn) { restore = fn; } }, async (url, init) => {
+      assert.equal(init.headers.authorization, "Bearer private-notes-key");
+      await withdraw?.();
+      return Response.json({ title: new URL(url).pathname });
+    });
+    try {
+      out.accountRead = await call("probe.account.read", {});
+      withdraw = async () => {
+        await toggle("connections:use", false);
+        await toggle("connections:use", true);
+      };
+      await assert.rejects(call("probe.account.read", {}), { code: "actions.plugin_permission" });
+      withdraw = () => withConnectorConnections(home, store => store.setEnabled(account.connection_id, false));
+      await assert.rejects(call("probe.account.read", { account: account.connection_id }), { code: "service.account_unavailable" });
+      assert.deepEqual(sent.map(url => new URL(url).pathname), ["/first", "/second", "/first", "/first"]);
+    } finally {
+      restore();
+      withConnectorConnections(home, store => store.remove(account.connection_id));
+    }
     const running = await platform();
     const directoryFor = locale => runWithLocale(locale, () => runningPluginDirectory(running.supervisor, home).find(entry => entry.plugin_id === id));
     const directory = directoryFor("zh");
     out.locales = { zh: directory.name, en: directoryFor("en").name, ja: directoryFor("ja").name };
     const [original] = await records();
     out.package_digest = !!original.package_digest;
-    out.chosen = directory.chosen;
+    assert.equal("chosen" in directory, false);
     out.views = directory.ui.views.map(view => view.slot);
-    Object.assign(out, await page(prefix, directory.id, original));
+    Object.assign(out, await page(prefix, directory.plugin_id, original));
 
     const settingsPath = "/settings/" + id, query = "?project=" + projectId;
     const listed = async suffix => (await request("/settings/appearance" + suffix)).body.includes(settingsPath);
@@ -175,9 +252,17 @@ async function walk() {
       if (i) await delay(250);
       const search = await request(prefix + "/api/search/query", "POST", { query: note.title });
       const hit = search.body.hits?.find(row => row.subject.kind === "probe_note" && row.subject.id === note.id);
-      out.search = hit?.title;
+      out.search = { title: hit?.title, surface: hit?.open?.surface };
       out.event = (await list()).delivered === note.id;
-      if (hit && out.event) break;
+      if (hit && out.event) {
+        assert.equal(hit.open.id, note.id);
+        const deepLink = objectLinkAt(prefix, hit.open);
+        const opened = await request(deepLink);
+        assert.equal(opened.status, 200);
+        assert.ok(opened.body.includes(`data-work-surface="${hit.open.surface}"`));
+        out.deep_link = deepLink.replace(prefix, "/projects/:project").replace(encodeURIComponent(note.id), ":note");
+        break;
+      }
     }
     const sources = (await request(prefix + "/api/side/files/sources")).body.sources;
     const source = sources.find(item => item.kinds.some(kind => kind.kind === "probe_note"));
@@ -223,19 +308,37 @@ async function walk() {
     installation: await installation() };
 
   out.disable = (await membership("DELETE")).status;
+  const registry = await homeIntegrationRegistry(home);
+  assert.equal(registry.integration("probe-source"), undefined);
+  assert.equal(registry.webSearchProviders(projectId).some(item => item.id === "probe"), false);
   out.disabled = { ...await visible(), state: (await installation()).state, type: await artifactType() };
   out.reenable = (await membership("POST")).status;
+  out.serviceAgain = await serviceCalls(registry, projectId);
   out.reenabled = { notes: titles((await request(notes)).body), state: (await installation()).state };
 
   const running = await platform(), { install_id } = upgraded;
-  const toggle = enabled => host.permissions.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: projectId },
-    { scope: { kind: "partition", partitionId: projectId }, subjectKey: `plugin:${id}`, capability: "service:probe:write", enabled });
   await running.runtime.stop(install_id);
-  await toggle(false);
+  await toggle("probe:write", false);
+  await running.runtime.start(install_id);
+  const readable = await request(notes);
+  const denied = await request(notes, "POST", { title: "cannot write" });
+  assert.deepEqual((await list()).notes, restarted.notes);
+  out.readOnly = { route: readable.status, notes: titles(readable.body), write: denied.status, code: denied.body.code };
+  await toggle("probe:write", true);
+  const createdAgain = await request(notes, "POST", { title: "allowed again" });
+  assert.equal(createdAgain.status, 200, JSON.stringify(createdAgain.body));
+  out.writable = { route: createdAgain.status, notes: titles(await list()) };
+  const undo = declaredUndo((await actions()).find(view => view.capability_id === "probe.notes.create"), createdAgain.body);
+  await client.invoke(await owner(), undo.reference, undo.input);
+  assert.deepEqual((await list()).notes, restarted.notes);
+
+  // The startup job itself needs private storage. Deny that job separately from the write action.
+  await running.runtime.stop(install_id);
+  await toggle("storage:private", false);
   let refused = null;
   try { await running.runtime.start(install_id); } catch (error) { refused = error.code; }
   out.revoked = { start: refused, route: (await request(notes)).status, actions: (await actions()).map(view => view.capability_id) };
-  await toggle(true);
+  await toggle("storage:private", true);
   await running.runtime.recover(install_id);
   out.restored = (await request(notes)).status;
 

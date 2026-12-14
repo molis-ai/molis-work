@@ -15,7 +15,7 @@ export const MEMORY_MODEL_CALIBRATION = {
   maxRequestBytes: 12000,
   maxDurationMs: 90_000,
 } as const;
-const manifest: AgentManifest = { roles: [{ role_id: "reader", name: "记忆机制校准", workspace: "none", execution: "read-only", host_tools: [], prompts: [] }], prompts: [] };
+const manifest: AgentManifest = { roles: [{ role_id: "reader", name: "记忆机制校准", workspace: "none", execution: "read-only", host_tools: [], prompts: [] }] };
 type ModelPorts = Pick<PrologueNodeAdapterOptions, "modelConfiguration" | "resolveCredential">;
 type Environment = Awaited<ReturnType<typeof memoryEvaluationEnvironment>>;
 

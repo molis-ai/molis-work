@@ -1,8 +1,10 @@
 import { existsSync, lstatSync } from "node:fs";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { publishedVersionUuids as readPublishedVersionUuids } from "@molis-ai/molis-work-service-placement";
 import { FIXED_VERSIONS_TABLE, fixedVersionRows, openAssetBlobStore, openHomeSqliteFile, type FixedVersionsDatabase } from "@molis-ai/molis-work-storage";
 import { assertOwnPartitionFile } from "./partition-platform-services.js";
 import { partitionPluginScope } from "./partition-plugin-assembly.js";
+import { hasPersonalLibrary, withPartitionLibrary } from "./publishing-record.js";
 
 /**
  * A moved object takes the versions its owner keeps along (batch 111, contract-identity-design §11.3.8): their records go from the owner's
@@ -20,6 +22,11 @@ export function carryKeptVersions(home: string, object: { readonly kind: string;
     if (!hasTable(sourceDb)) return false;
     const versions = fixedVersionRows(sourceDb as unknown as FixedVersionsDatabase).list(object.kind, object.id);
     if (!versions.length) return false;
+    // Published versions stay anchored to the personal space (asset_blobs.partition_id = "personal") so moving the original
+    // into a project — and later deleting that project — never breaks or destroys valid published references in other projects.
+    const published = from === PERSONAL_SPACE_PROJECT_ID ? publishedVersionUuids(home, versions.map(version => version.version_uuid)) : new Set<string>();
+    const carry = versions.filter(version => !published.has(version.version_uuid));
+    if (!carry.length) return false;
     const target = libraryFile(home, to, ownerPluginId);
     // The owner put the object there, so its library there exists; one that does not leaves the versions where they are, for the next call.
     if (!target) throw new ActionError("placement.target_unavailable", "目标项目里还没有这个插件的库，固定版本留在原处");
@@ -29,14 +36,19 @@ export function carryKeptVersions(home: string, object: { readonly kind: string;
       const rows = fixedVersionRows(targetDb as unknown as FixedVersionsDatabase);
       targetDb.exec("BEGIN IMMEDIATE");
       try {
-        for (const version of versions) if (!rows.get(version.version_uuid)) rows.insert(version);
+        for (const version of carry) if (!rows.get(version.version_uuid)) rows.insert({ ...version, local_refs_json: null });
         // One pinned there before these arrived took a number they already had.
         rows.renumber(object.kind, object.id);
         targetDb.exec("COMMIT");
       } catch (error) { targetDb.exec("ROLLBACK"); throw error; }
     } finally { targetDb.close(); }
-    openAssetBlobStore(home).relocate(ownerPluginId, versions.map(version => version.version_uuid), to);
-    sourceDb.prepare(`DELETE FROM ${FIXED_VERSIONS_TABLE} WHERE object_kind = ? AND object_id = ?`).run(object.kind, object.id);
+    openAssetBlobStore(home).relocate(ownerPluginId, carry.map(version => version.version_uuid), to);
+    sourceDb.exec("BEGIN IMMEDIATE");
+    try {
+      const remove = sourceDb.prepare(`DELETE FROM ${FIXED_VERSIONS_TABLE} WHERE version_uuid = ?`);
+      for (const version of carry) remove.run(version.version_uuid);
+      sourceDb.exec("COMMIT");
+    } catch (error) { sourceDb.exec("ROLLBACK"); throw error; }
     return true;
   } finally { sourceDb.close(); }
 }
@@ -52,4 +64,9 @@ function libraryFile(home: string, partitionId: string, pluginId: string): strin
 
 function hasTable(db: ReturnType<typeof openHomeSqliteFile>): boolean {
   return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(FIXED_VERSIONS_TABLE));
+}
+
+function publishedVersionUuids(home: string, versionUuids: readonly string[]): Set<string> {
+  if (!versionUuids.length || !hasPersonalLibrary(home)) return new Set();
+  return withPartitionLibrary(home, PERSONAL_SPACE_PROJECT_ID, false, db => readPublishedVersionUuids(db, versionUuids));
 }

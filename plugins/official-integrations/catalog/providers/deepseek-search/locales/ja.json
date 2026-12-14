@@ -9,6 +9,7 @@
     "deepseek-search.connection.token-label": "DeepSeek API Key",
     "deepseek-search.setup.open-deepseek-api-keys": "DeepSeek API キーを開く",
     "deepseek-search.permission.network.reason": "DeepSeek Search でのウェブ検索とアカウント確認に使用します",
+    "deepseek-search.permission.connections.reason": "選択したアカウントでウェブを検索します",
     "deepseek-search.permission.secret.reason": "安全に保存された DeepSeek Search の接続資格情報を使用します"
   }
 }

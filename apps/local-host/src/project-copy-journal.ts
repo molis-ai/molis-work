@@ -16,8 +16,8 @@ export function openProjectCopyJournal(home:string,targetSpaceId:string,authoriz
  const storage=createAtomicFileDocument(join(directory,'project-copies.json'),check);return createProjectCopyJournal(storage,targetSpaceId,check);
 }
 
-/** Read-only lookup of target project IDs belonging to incomplete local-to-personal copies (never creates directories). */
-export function readUnpublishedCopyProjectIds(home: string, targetSpaceId: string, authorize: () => void): ReadonlySet<string> {
+/** Open the copy journal read-only if it already exists on disk; never creates directories. */
+function readExistingProjectCopyJournal(home: string, targetSpaceId: string, authorize: () => void) {
   const root = resolve(home);
   const directory = join(root, 'placement');
   const file = join(directory, 'project-copies.json');
@@ -34,7 +34,7 @@ export function readUnpublishedCopyProjectIds(home: string, targetSpaceId: strin
     dirStat = lstatSync(directory);
   } catch (error) {
     if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') {
-      return new Set();
+      return null;
     }
     throw error;
   }
@@ -45,12 +45,23 @@ export function readUnpublishedCopyProjectIds(home: string, targetSpaceId: strin
     lstatSync(file);
   } catch (error) {
     if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') {
-      return new Set();
+      return null;
     }
     throw error;
   }
-  const journal = createProjectCopyJournal(createAtomicFileDocument(file, check), targetSpaceId, check);
+  return createProjectCopyJournal(createAtomicFileDocument(file, check), targetSpaceId, check);
+}
+
+/** Read-only lookup of one copy operation receipt without creating directories on a fresh target Home. */
+export function readProjectCopyReceipt(home: string, targetSpaceId: string, operationId: string, authorize: () => void) {
+  return readExistingProjectCopyJournal(home, targetSpaceId, authorize)?.get(operationId) ?? null;
+}
+
+/** Read-only lookup of target project IDs belonging to incomplete local-to-personal copies (never creates directories). */
+export function readUnpublishedCopyProjectIds(home: string, targetSpaceId: string, authorize: () => void): ReadonlySet<string> {
+  const journal = readExistingProjectCopyJournal(home, targetSpaceId, authorize);
   const unpublished = new Set<string>();
+  if (!journal) return unpublished;
   for (const receipt of journal.list()) {
     if (receipt.state === 'complete') continue;
     const published = new Set(receipt.published);

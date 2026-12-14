@@ -54,7 +54,7 @@ export function eventDeliverables(host: { readonly route: Route; readonly goalId
       edited.forEach(item => { if (item.checked) chosen.add(key(item.reference)); else chosen.delete(key(item.reference)); });
       const named = (item: RecordedDeliverable) => item.title ?? globalThis.t.text("goals.inputs.version-can-t-be-found");
       // Proposals from the assistant, Coding or a workflow stay unticked: ticking one is the person's confirmation.
-      const rows: LibraryVersion[] = [...recorded.filter(item => item.proposed).map(item => ({ reference: item.reference, version: item.version, title: named(item), type_title: globalThis.t.text("goals.event-document-deliverables.proposed-assistant") + (item.reason ? globalThis.t.text("common.punctuation.label-separator") + item.reason : "") })),
+      const rows: LibraryVersion[] = [...recorded.filter(item => item.proposed).map(item => ({ reference: item.reference, version: item.version, title: named(item), type_title: item.reason ? globalThis.t.text("goals.event-document-deliverables.proposed-reason", { reason: item.reason }) : globalThis.t.text("goals.event-document-deliverables.proposed-assistant") })),
         ...recorded.filter(item => !item.proposed).map(item => ({ reference: item.reference, version: item.version, title: named(item), type_title: "" })),
         ...(library.versions || []).filter(item => !listed.has(key(item.reference)))];
       const option = (fieldName: string, value: unknown, checked: boolean, title: string, meta: string) => {

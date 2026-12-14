@@ -1,3 +1,4 @@
+import { declaredPrompts, agentPrompt } from "./fixtures/agent-prompts.js";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -37,7 +38,6 @@ const MANIFEST: AgentManifest = {
     { role_id: "writer", name: "Writer", execution: "text-edit", prompts: ["p"], host_tools: [] },
     { role_id: "builder", name: "Builder", execution: "workspace-write", prompts: ["p"], host_tools: [] },
   ],
-  prompts: [{ prompt_id: "p", version: 1 }],
 };
 
 function pendingLedger() {
@@ -93,7 +93,7 @@ function runtimeDouble() {
 const AUTHORITY = {
   manifest: MANIFEST,
   authorizedDirectories: [DIRECTORY.canonical_path],
-  prompts: [{ prompt_id: "p", version: 1, body: "你是一个改代码的助手" }],
+  prompts: [agentPrompt("p", "你是一个改代码的助手")],
 };
 
 function startRequest(roleId: string): AgentStartRequest {
@@ -148,7 +148,7 @@ test("挂上审批桥之后写入才算支持；命令不跟着变，因为回�
 test("没挂桥时改文件的角色被拒；挂上之后它才能起跑", async () => {
   const bare = adapterFor();
   await bare.adapter.createSession({ project_id: BOARD, plugin_id: PLUGIN, install_id: "install", actor_id: "user", directory: { ...DIRECTORY }, title: "改重试次数" });
-  const withoutBridge = new AgentHost({ permissions: testPermissionService() });
+  const withoutBridge = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   withoutBridge.register(bare.adapter);
   await assert.rejects(
     () => withoutBridge.start("prologue", startRequest("writer"), AUTHORITY),
@@ -158,7 +158,7 @@ test("没挂桥时改文件的角色被拒；挂上之后它才能起跑", async
 
   const wired = adapterFor(bridgeFor());
   await wired.adapter.createSession({ project_id: BOARD, plugin_id: PLUGIN, install_id: "install", actor_id: "user", directory: { ...DIRECTORY }, title: "改重试次数" });
-  const host = new AgentHost({ permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   host.register(wired.adapter);
   const handle = await host.start("prologue", startRequest("writer"), AUTHORITY);
   assert.equal(handle.frozen.execution, "text-edit");
@@ -167,7 +167,7 @@ test("没挂桥时改文件的角色被拒；挂上之后它才能起跑", async
 test("要跑命令的角色，挂了桥也照样被拒——命令回执没有来源", async () => {
   const wired = adapterFor(bridgeFor());
   await wired.adapter.createSession({ project_id: BOARD, plugin_id: PLUGIN, install_id: "install", actor_id: "user", directory: { ...DIRECTORY }, title: "改重试次数" });
-  const host = new AgentHost({ permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   host.register(wired.adapter);
   await assert.rejects(
     () => host.start("prologue", startRequest("builder"), AUTHORITY),
@@ -184,7 +184,7 @@ test("Run 停下来等的副作用，会先出现在宿主审查队列里", asyn
   });
   const { adapter, emit } = adapterFor(bridge);
   await adapter.createSession({ project_id: BOARD, plugin_id: PLUGIN, install_id: "install", actor_id: "user", directory: { ...DIRECTORY }, title: "改重试次数" });
-  const host = new AgentHost({ permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   host.register(adapter);
   // 经宿主起跑，角色才是冻结过的——adapter 自己不发明角色
   await host.start("prologue", startRequest("writer"), AUTHORITY);
@@ -231,7 +231,7 @@ test("command requires both review and receipts; capability overrides cannot wid
   assert.equal(bare.descriptor.capabilities["command.receipts"], "supported");
   const adapter = make(bridgeFor());
   const session = await adapter.createSession({ project_id: BOARD, plugin_id: PLUGIN, install_id: "install", actor_id: "user", directory: { ...DIRECTORY }, title: "执行检查" });
-  const host = new AgentHost({ permissions: testPermissionService() });host.register(adapter);
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });host.register(adapter);
   const handle = await host.start("prologue", startRequest("builder"), AUTHORITY);
   double.emit({ type: "command-receipt", callId: "check", commandId: "command", effectRef: { kind: "effect", id: "e", revision: 1 }, receiptRef: { kind: "resource", id: "r", revision: 1 } });
   assert.deepEqual((await adapter.read(handle.ref)).command_outputs, [{ run_id: "run-1", call_id: "check" }]);
@@ -252,7 +252,7 @@ test("a long command stops saying awaiting-review only after SDK accepts the dec
     const bridge = new PrologueApprovalBridge({ queue, pendings: ledger.port, now: () => new Date("2026-09-19T00:00:00.000Z") });
     const { adapter, emit } = adapterFor(bridge);
     await adapter.createSession({ project_id: BOARD, plugin_id: PLUGIN, install_id: "install", actor_id: "user", directory: { ...DIRECTORY }, title: "long command" });
-    const host = new AgentHost({ permissions: testPermissionService() });host.register(adapter);
+    const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });host.register(adapter);
     const handle = await host.start("prologue", startRequest("writer"), AUTHORITY);
     emit({ type: "awaiting-approval", effectRef: ledger.pending.effectRef!, pendingRef: ledger.pending.ref, why: "waiting" });
     await new Promise<void>(resolve => setImmediate(resolve));

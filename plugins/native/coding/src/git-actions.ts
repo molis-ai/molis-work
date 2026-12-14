@@ -1,5 +1,5 @@
 import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
-import type { ActionDefinition, ActionSchema, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionSchema, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 // Git's actions as Coding calls them (git-plugin-contract-design §2(d), batch 109-2): by id and version, with the fields Coding reads. A
@@ -13,10 +13,9 @@ export const GIT_PLUGIN_ID = "920e5488-c8d1-41dc-a336-5bcfd3581a69";
  * not Git's contract: the Host resolves the registered action from the id and version and runs that action's own schema, audience and
  * permission checks.
  */
-function consumed<Input, Output>(capability_id: string, operation: "query" | "operation", input_schema: ActionSchema): ActionDefinition<Input, Output> {
-  return createActionDefinition<Input, Output>(capability_id, operation === "query" ? "query" : "local_write", { title: capability_id, description: `Git action ${capability_id}, called by Coding`,
+const consumed = <O>() => <const S extends ActionSchema>(capability_id: string, operation: "query" | "operation", input_schema: S) =>
+  createActionDefinition<InferActionInput<S>, O>(capability_id, operation === "query" ? "query" : "local_write", { title: capability_id, description: `Git action ${capability_id}, called by Coding`,
     kind: operation, audiences: ["plugin"], subject_kinds: ["workspace"], input_schema, permissions: ["workspace:read"] });
-}
 
 // The fields Coding sends, as schemas its call types are read from (`InferActionInput`); Git's own registered schema is the one that is checked.
 const str = { type: "string" } as const;
@@ -25,23 +24,25 @@ const summaryInput = { type: "object", properties: { workspace_id: str, kind: { 
 const removeWriterInput = { type: "object", properties: { workspace_id: str, worktree_id: str, operation_id: str }, required: ["workspace_id", "worktree_id", "operation_id"] } as const;
 const writerInput = { type: "object", properties: { workspace_id: str, operation_id: str }, required: ["workspace_id", "operation_id"] } as const;
 const sourceProperties = { session_id: str, run_id: str, subagent_id: str } as const;
+/** Which round's result to bring back: a child of a session's round, or (without a child) the worktree the round itself ran in. */
 const sourceInput = { type: "object", properties: sourceProperties, required: ["session_id", "run_id"] } as const;
+export type WriterIntegrationSource = InferActionInput<typeof sourceInput>;
 const integrationInput = { type: "object", properties: { ...sourceProperties, operation_id: str, files: { type: "array", items: { type: "object",
   properties: { path: { type: "array", items: str }, revision: str, resolution: str }, required: ["path", "revision"] } } },
   required: ["session_id", "run_id", "operation_id", "files"] } as const;
 const resultsInput = { type: "object", properties: { workspace_id: str } } as const;
 
 export const GIT_ACTIONS = {
-  inspect: consumed<InferActionInput<typeof summaryInput>, GitSummaryRead>("git.inspect", "query", summaryInput),
-  writersList: consumed<InferActionInput<typeof workspaceInput>, WriterDirectory[]>("git.writers.list", "query", workspaceInput),
-  writersRemoved: consumed<InferActionInput<typeof workspaceInput>, string[]>("git.writers.removed", "query", workspaceInput),
-  writersRemove: consumed<InferActionInput<typeof removeWriterInput>, { review_id: string }>("git.writers.remove", "operation", removeWriterInput),
-  writersPrepare: consumed<InferActionInput<typeof writerInput>, { review_id: string; directory: Omit<WriterDirectory, "canonical_path" | "problem"> }>(
+  inspect: consumed<GitSummaryRead>()("git.inspect", "query", summaryInput),
+  writersList: consumed<WriterDirectory[]>()("git.writers.list", "query", workspaceInput),
+  writersRemoved: consumed<string[]>()("git.writers.removed", "query", workspaceInput),
+  writersRemove: consumed<{ review_id: string }>()("git.writers.remove", "operation", removeWriterInput),
+  writersPrepare: consumed<{ review_id: string; directory: Omit<WriterDirectory, "canonical_path" | "problem"> }>()(
     "git.writers.prepare", "operation", writerInput),
-  integrationRead: consumed<InferActionInput<typeof sourceInput>, unknown>("git.writers.integration.read", "query", sourceInput),
-  integrationPrepare: consumed<InferActionInput<typeof integrationInput>, { review_id: string }>(
+  integrationRead: consumed<unknown>()("git.writers.integration.read", "query", sourceInput),
+  integrationPrepare: consumed<{ review_id: string }>()(
     "git.writers.integration.prepare", "operation", integrationInput),
-  integrationResults: consumed<InferActionInput<typeof resultsInput>, readonly WriterIntegrationResult[]>("git.writers.integration.results", "query", resultsInput),
+  integrationResults: consumed<readonly WriterIntegrationResult[]>()("git.writers.integration.results", "query", resultsInput),
 };
 
 /** Whether Git answers this call now (installed, enabled, running): asked before every call, so a project without Git degrades calmly. */
@@ -73,9 +74,6 @@ export interface WriterDirectory {
   canonical_path: string;
   problem?: string;
 }
-
-/** Which round's result to bring back: a child of a session's round, or (without a child) the worktree the round itself ran in. */
-export interface WriterIntegrationSource { session_id: string; run_id: string; subagent_id?: string }
 
 /** What became of one integration Coding asked Git for: its review's outcome and each file as the person approved it. */
 export interface WriterIntegrationResult {

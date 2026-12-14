@@ -36,7 +36,7 @@ export interface WorkbenchRendererPorts {
 
 /** Compose application pages from registered UI owners; request state belongs to the Host. */
 export function createWorkbenchRenderer(ports: WorkbenchRendererPorts) {
-  const { readText, currentLocale, htmlLang, dateTimeLocale, listJoin, localeSwitchHref } = ports.locale;
+  const { readText, currentLocale, htmlLang, dateTimeLocale, localeSwitchHref } = ports.locale;
   const { bootstrapScript: NATIVE_DESKTOP_BOOTSTRAP_SCRIPT } = ports.desktop;
   const helpers = createRendererHelpers({ readText, dateTimeLocale });
   const { prefixLocalLinks } = helpers;
@@ -46,7 +46,7 @@ export function createWorkbenchRenderer(ports: WorkbenchRendererPorts) {
     (ports.localWorkbench ? '<meta name="molis-local-workbench" content="true">' : '');
 
   const { settingsContextHref, renderProjectSwitcher, renderProjectCorner, renderDesktopProjectChrome, renderSettingsNavigation, renderProjectSettingsNavigation } = createWorkbenchSettingsNavigation({ readText, escapeHtml, icon });
-  const stages = createWorkbenchStageRenderers({ readText, dateTimeLocale, currentLocale, listJoin, helpers, settingsContextHref });
+  const stages = createWorkbenchStageRenderers({ readText, dateTimeLocale, currentLocale, helpers, settingsContextHref });
 
   const projectChooserRenderer = createWorkbenchProjectChooserRenderer({ readText, escapeHtml, icon, htmlLang, renderIconSprite, controlTokenMeta, themeBootstrapScript: THEME_BOOTSTRAP_SCRIPT, visualFoundationClientScript: VISUAL_FOUNDATION_CLIENT_SCRIPT, dateTimeLocale, accountRegistration, environmentName: ports.environmentName, appearance: ports.appearance });
 

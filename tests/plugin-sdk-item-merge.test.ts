@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { itemsAfterSave, itemsForSave } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { liveMarks, mergeLine, mergeLines, mergeUnseenItems, stampItems, type BothChanged, type StampedItem } from "@molis-ai/molis-work-plugin-sdk";
 
 // A whole-page save of a list lands on the latest record and keeps what the page had not seen (decision 70): one case per
@@ -13,6 +14,25 @@ let counter = 0;
 const newId = () => `copy-${++counter}`;
 const merge = (server: Item[], body: Item[], edited: string[] | undefined, bothChanged: BothChanged<Item> = "keep_both", readVersion = 1) =>
   mergeUnseenItems({ server, body, readVersion, edited: edited && new Set(edited), same, bothChanged, newId });
+
+test("a page can move an unchanged item, delete another and edit a third without overwriting concurrent changes", () => {
+  const before = [item("a", "First"), item("b", "Second"), item("c", "Third"), item("d", "Fourth")];
+  const edited = new Set(["c"]);
+  const sent = itemsForSave(before, [before[3]!, before[0]!, item("c", "Mine")], edited)!;
+  const server = [before[0]!, before[1]!, before[2]!, item("d", "Theirs", 1, 2)];
+  const saved = merge(server, sent.map(entry => "text" in entry ? entry : { id: entry.id, text: "" }), [...edited]);
+  assert.deepEqual(saved.items, [item("d", "Theirs", 1, 2), before[0], item("c", "Mine")]);
+});
+
+test("an editor keeps typing on the right item while a save returns a new order", () => {
+  const sent = [item("a", "First"), item("b", "Second")];
+  const mine = item("a", "Still typing");
+  const receipt = { server: sent.toReversed(), readVersion: 1, edited: new Set(["a"]), same, bothChanged: "mine" as const };
+  assert.deepEqual(itemsAfterSave(sent, { ...receipt, body: [mine, sent[1]!] }), [sent[1], mine]);
+  assert.deepEqual(itemsAfterSave(sent, { ...receipt, body: [mine] }), [mine]);
+  const moved = [sent[1]!, mine];
+  assert.deepEqual(itemsAfterSave(sent, { ...receipt, server: sent, body: moved }), moved);
+});
 
 test("an item added elsewhere after the read stays, after the nearest earlier stored item that stays", () => {
   const server = [item("a", "A"), item("x", "X", 2), item("b", "B"), item("y", "Y", 3)];
@@ -107,10 +127,13 @@ test("保存合并: one line both changed differently keeps the person's, then t
   assert.equal(result.text, lines("a", "mine", "theirs", "c"));
   // The mark names the line the other version starts on, and holds it; it is not written into the text.
   assert.deepEqual(result.marks, [{ start: 2, text: "theirs\n" }]);
-  // Touching changes count as both changed: nothing is spliced line by line.
+  // Adjacent lines are independent, two inserts at the same point are both kept.
   const touching = mergeLines({ base, mine: lines("A", "b", "c"), theirs: lines("a", "B", "c") });
-  assert.equal(touching.text, lines("A", "b", "a", "B", "c"));
-  assert.deepEqual(touching.marks.map(mark => mark.text), [lines("a", "B")]);
+  assert.equal(touching.text, lines("A", "B", "c"));
+  assert.deepEqual(touching.marks, []);
+  const inserted = mergeLines({ base, mine: lines("a", "mine", "b", "c"), theirs: lines("a", "theirs", "b", "c") });
+  assert.equal(inserted.text, lines("a", "mine", "theirs", "b", "c"));
+  assert.deepEqual(inserted.marks.map(mark => mark.text), [lines("theirs")]);
   // The person deleted a line the other changed: the other's version comes back, marked.
   const deleted = mergeLines({ base, mine: lines("a", "c"), theirs: lines("a", "B", "c") });
   assert.equal(deleted.text, lines("a", "B", "c"));
@@ -182,4 +205,12 @@ test("保存合并: mergeLine keeps the person's value in the field and the othe
   assert.deepEqual(mergeLine({ base: "t", mine: "same", theirs: "same" }), { text: "same", other: null });
   assert.deepEqual(mergeLine({ base: "t", mine: "mine", theirs: "theirs" }), { text: "mine", other: "theirs" });
   assert.deepEqual(mergeLine({ base: undefined, mine: "mine", theirs: "theirs" }), { text: "mine", other: "theirs" });
+});
+
+test("many additions under one anchor keep their relative order exactly once", () => {
+  const a = item("a", "A"), b = item("b", "B");
+  const added = Array.from({length: 4000}, (_, i) => item(String(i), String(i), 2));
+  const result = merge([a, ...added, b], [b, a], []);
+  assert.deepEqual(result.items, [b, a, ...added]);
+  assert.deepEqual(result.kept, ids(added));
 });

@@ -1,3 +1,4 @@
+import { declaredRule, declaredScene } from "./fixtures/declared-rules.js";
 import { ActionError, intakeMaterial } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -6,10 +7,11 @@ import { assertManifest, inspectActionDeclarations, parsePluginManifest } from "
 import type { ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, ONBOARDING_TAKE_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
+import { agentPrompt, declarationsOf, instructionPrompt } from "./fixtures/agent-prompts.js";
 import { declarationManifest } from "./fixtures/declaration-manifest.js";
 
 // An earlier import of the package root can hide an initialization cycle in these handlers.
-test("AC-08 plugin action and sync handlers load before their manifest is imported", () => {
+test("ARCV-08 plugin action and sync handlers load before their manifest is imported", () => {
   for (const file of [
     "../plugins/native/schedule/dist/missed-runs.js",
     "../plugins/native/coding/dist/onboarding-take.js",
@@ -85,11 +87,6 @@ function currentManifest(): Record<string, unknown> {
         { role_id: "reader", name: "Reader" },
         { role_id: "writers", name: "Writers", subagent_workspaces: "required" },
       ],
-      prompts: [
-        { prompt_id: "reader", version: 1 },
-        { prompt_id: "writers", version: 1 },
-        { prompt_id: "subagent-writer", version: 1 },
-      ],
       subagents: {
         parent_role_ids: ["writers"],
         roles: [
@@ -97,6 +94,7 @@ function currentManifest(): Record<string, unknown> {
         ],
       },
     },
+    prompts: declarationsOf(["reader", "writers", "subagent-writer"].map(id => agentPrompt(id, ""))),
   };
 }
 
@@ -196,8 +194,7 @@ test("agent block is checked against the Plugin's own ports, prompts and subagen
   // instructions at all, so it is still rejected — only the wording moved once
   // roles were allowed to name their own prompts.
   rejects((manifest) => {
-    const agent = manifest.agent as { prompts: unknown[] };
-    agent.prompts = [{ prompt_id: "writers", version: 1 }, { prompt_id: "subagent-writer", version: 1 }];
+    manifest.prompts = declarationsOf([agentPrompt("writers", ""), agentPrompt("subagent-writer", "")]);
   }, "既没有声明 prompts，也没有同名 Prompt");
   // Naming a prompt the Manifest never declared is its own error.
   rejects((manifest) => {
@@ -205,8 +202,8 @@ test("agent block is checked against the Plugin's own ports, prompts and subagen
     agent.roles[0]!.prompts = ["nowhere"];
   }, "引用了未声明的 Prompt");
   // A child in the main workspace may run commands (each reviewed) but never write files.
-  const checker = currentManifest(), declared = checker.agent as { prompts: unknown[]; subagents: { parent_role_ids: string[]; roles: Array<Record<string, unknown>> } };
-  declared.subagents.parent_role_ids.push("reader");declared.prompts.push({ prompt_id: "checker", version: 1 });
+  const checker = currentManifest(), declared = checker.agent as { subagents: { parent_role_ids: string[]; roles: Array<Record<string, unknown>> } };
+  declared.subagents.parent_role_ids.push("reader");(checker.prompts as unknown[]).push(...declarationsOf([agentPrompt("checker", "")]));
   declared.subagents.roles.push({ role_id: "checker", name: "Checker", execution: "workspace-write", parent_role_ids: ["reader"], host_tools: ["read-file", "run-command"] });
   assert.doesNotThrow(() => parsePluginManifest(checker));
   (declared.subagents.roles.at(-1)!.host_tools as string[]).push("write");
@@ -333,4 +330,15 @@ test("A1 DOC-10 S-105 parsePluginManifest rejects unknown top-level fields and u
       assert.throws(() => validate(extra), { code: "plugin.manifest_invalid", details: { reason: "unknown_field", field } });
     }
   }
+});
+
+test("a scene's default rule cannot share its instruction identity with a second declaration", () => {
+  const scene = declaredScene("fixture.route", declaredRule("example_next"));
+  const input = declarationManifest({
+    permissions: ["fixture:read", "fixture:write"].map(permission => ({ permission, reason: "Route the selected item" })),
+    action_scenes: [scene],
+  });
+  const withPrompt = (id: string) => ({ ...input, prompts: declarationsOf([instructionPrompt(id, "")]) });
+  assert.doesNotThrow(() => parsePluginManifest(withPrompt("judgment.unrelated")));
+  assert.throws(() => parsePluginManifest(withPrompt("judgment.example-next")), { code: "plugin.declaration_invalid" });
 });

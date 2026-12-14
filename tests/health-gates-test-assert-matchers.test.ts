@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { findMissingAssertMatchers, findStringAssertMatchers, testAssertMatcherProblems } from "../scripts/gates/test-assert-matchers.mjs";
+import { findMissingAssertMatchers, findStringAssertMatchers, findTautologicalAssertMatchers, testAssertMatcherProblems } from "../scripts/gates/test-assert-matchers.mjs";
 
 // F-TEST-03 (scripts/gates/test-assert-matchers.mjs): a refusal test must check what was refused, so an `assert.throws` /
 // `assert.rejects` with no matcher, or whose second argument is a string or undefined (Node then accepts ANY error), is refused.
@@ -39,15 +39,38 @@ test("F-TEST-03 findMissingAssertMatchers forbids 1-argument assert.throws and a
   assert.equal(findMissingAssertMatchers("packages/alpha/src/index.ts", "assert.throws(() => f());").length, 0);
 });
 
-test("F-TEST-03 the snapshot check names each offending test line and skips files outside tests/", () => {
+test("F-TEST-03 findTautologicalAssertMatchers forbids always-true matchers across root and package test files", () => {
+  const files = ["tests/example.test.ts", "packages/test-kit/tests/browser.test.mjs", "apps/sync-worker/runtime.test.mjs"];
+  for (const file of files) {
+    assert.equal(findTautologicalAssertMatchers(file, "assert.throws(() => f(), () => true);").length, 1, file);
+    assert.equal(findTautologicalAssertMatchers(file, "await assert.rejects(p(), () => true, label);").length, 1, file);
+    assert.equal(findTautologicalAssertMatchers(file, "assert.throws(() => f(), (_err: unknown) => true);").length, 1, file);
+    assert.equal(findTautologicalAssertMatchers(file, "assert.throws(() => f(), () => { return true; });").length, 1, file);
+    assert.equal(findTautologicalAssertMatchers(file, "assert.throws(() => f(), function () { return true; });").length, 1, file);
+    assert.equal(findTautologicalAssertMatchers(file, "assert.throws(() => f(), Boolean);").length, 1, file);
+    assert.equal(findTautologicalAssertMatchers(file, "assert.throws(() => f(), {});").length, 1, file);
+    assert.equal(findTautologicalAssertMatchers(file, "assert.throws(() => f(), /.*/);").length, 1, file);
+    assert.equal(findTautologicalAssertMatchers(file, 'assert.throws(() => f(), { code: "host.owner_file_unsafe" });').length, 0, file);
+    assert.equal(findTautologicalAssertMatchers(file, 'await assert.rejects(p(), (err: { code?: string }) => { assert.equal(err.code, "x"); return true; });').length, 0, file);
+    assert.equal(findTautologicalAssertMatchers(file, "await assert.rejects(p(), (err: unknown) => err instanceof Error);").length, 0, file);
+  }
+  assert.equal(findTautologicalAssertMatchers("packages/alpha/src/index.ts", "assert.throws(() => f(), () => true);").length, 0);
+  assert.equal(findTautologicalAssertMatchers("specs/archive/old/contracts.test.mjs", "assert.throws(() => f(), () => true);").length, 0);
+});
+
+test("F-TEST-03 the snapshot check names each offending test line across workspace tests and skips non-test files", () => {
   const texts: Record<string, string> = {
     "tests/bad-matcher.test.ts": 'import assert from "node:assert/strict";\nassert.throws(() => { throw new Error("x"); }, "forgot matcher");\n',
     "tests/good-matcher.test.ts": 'import assert from "node:assert/strict";\nassert.throws(() => { throw new Error("x"); }, /x/);\n',
     "tests/no-matcher.test.ts": 'import assert from "node:assert/strict";\n\nawait assert.rejects(Promise.reject(new Error("x")));\n',
+    "packages/demo/tests/tautology.test.mjs": 'import assert from "node:assert/strict";\nawait assert.rejects(Promise.reject(new Error("x")), () => true);\n',
+    "apps/demo/feature.test.mjs": 'import assert from "node:assert/strict";\nawait assert.rejects(Promise.reject(new Error("x")));\n',
     "packages/alpha/src/index.ts": 'assert.throws(() => f(), "not a test file");\n',
   };
   const problems = testAssertMatcherProblems({ files: Object.keys(texts), read: (file: string) => texts[file] ?? null });
-  assert.equal(problems.length, 2, problems.join("\n"));
+  assert.equal(problems.length, 4, problems.join("\n"));
   assert.match(problems[0], /^tests\/bad-matcher\.test\.ts:2: assert\.throws\(\) with 2 arguments passes a string or undefined as validateError/);
   assert.match(problems[1], /^tests\/no-matcher\.test\.ts:3: assert\.rejects\(\) with 1 argument accepts any error/);
+  assert.match(problems[2], /^packages\/demo\/tests\/tautology\.test\.mjs:2: assert\.rejects\(\) uses a tautological matcher/);
+  assert.match(problems[3], /^apps\/demo\/feature\.test\.mjs:2: assert\.rejects\(\) with 1 argument accepts any error/);
 });

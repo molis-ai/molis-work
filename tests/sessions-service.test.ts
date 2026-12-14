@@ -10,7 +10,7 @@ import path from "node:path";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { sessionsActions, type ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
+import { EXTERNAL_SESSION_LIST_MAX, sessionsActions, type ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
 import { MolisWorkLocalHost, createHostPermissions, createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import {
@@ -90,7 +90,7 @@ for (const source of ["claude-code", "codex"] as const) {
       })).join("\n") + "\n");
       let captured: string[] = [];
       const state = { searchEvents: 0, snapshot: { projects: [{ project_id: "p1", display_name: "Project" }], directories: [], bindings: [] },
-        suggester: { promptVersion: () => 1, suggest: async (input, _signal, beforeDispatch) => {
+        suggester: { promptFingerprint: () => "1", suggest: async (input, _signal, beforeDispatch) => {
           await beforeDispatch?.(); captured = input.groups[0]!.opening;
           return { items: [{ group: 0, project: 0, alternatives: [], reason: "Original purpose", evidence: [] }] };
         } } satisfies SessionAttributionSuggester };
@@ -126,7 +126,7 @@ for (const change of ["disable", "narrow"] as const) for (const stage of ["openi
         searchEvents: 0,
         snapshot: { projects: [{ project_id: "p1", display_name: "Project" }], directories: [], bindings: [] },
         suggester: {
-          promptVersion: () => 1,
+          promptFingerprint: () => "1",
           suggest: async (input, _signal, beforeDispatch) => {
             await beforeDispatch?.();
             dispatched++;
@@ -216,7 +216,7 @@ test("SRB-14 SRB-15 nine attribution levels, later_suggestion, tool_reported_oth
       searchEvents: 0,
       nowIso: "2026-11-10T11:00:00.000Z",
       suggester: {
-        promptVersion: () => 1,
+        promptFingerprint: () => "1",
         suggest: async input => ({
           items: input.groups.map(g => ({
             group: g.ref,
@@ -295,19 +295,23 @@ test("SRB-14 SRB-15 nine attribution levels, later_suggestion, tool_reported_oth
       assert.equal(leftUnfiled.attribution.state === "unfiled" ? leftUnfiled.attribution.reason : undefined, "left_unfiled");
       assert.equal(leftUnfiled.attribution_revision, 2);
 
+      const restored = await svc.attributionSet({ session_key: targetRow.session_key, decision: { kind: "undo" } }, PERSON_CALLER);
+      assert.equal(restored.attribution.state === "confirmed" && restored.attribution.project.project_id, "proj-b");
+      assert.equal(restored.attribution_revision, 3);
+
       const cleared = await svc.attributionSet(
         { session_key: targetRow.session_key, decision: { kind: "clear" } },
         PERSON_CALLER,
       );
       assert.equal(cleared.attribution.state === "unfiled" ? cleared.attribution.reason : undefined, "no_relation");
-      assert.equal(cleared.attribution_revision, 3, "clear never resets attribution_revision to 0");
+      assert.equal(cleared.attribution_revision, 4, "clear never resets attribution_revision to 0");
 
       const noCas = await svc.attributionSet(
         { session_key: targetRow.session_key, decision: { kind: "project", project_id: "proj-a" } },
         PERSON_CALLER,
       );
       assert.equal(noCas.attribution.state, "confirmed", "Decision 70 / P1-05: single-user save succeeds without CAS rejection");
-      assert.equal(noCas.attribution_revision, 4);
+      assert.equal(noCas.attribution_revision, 5);
 
       // Confirm `targetRow` to `proj-b` at 11:00, then run a suggestion at 12:00 pointing to `proj-a`: surfaces `later_suggestion` without altering `confirmed`!
       const reconfirmed = await svc.attributionSet(
@@ -362,7 +366,7 @@ test("SRB-12 SRB-15 SRB-16 scope counts, project AI read CAS, suggestion caching
     const state: { snapshot: SessionProjectSnapshot; suggester?: SessionAttributionSuggester | null; searchEvents: number } = {
       searchEvents: 0,
       suggester: {
-        promptVersion: () => 1,
+        promptFingerprint: () => "1",
         suggest: async input => {
           suggestCalls++;
           return {
@@ -471,6 +475,45 @@ test("SRB-12 SRB-15 SRB-16 scope counts, project AI read CAS, suggestion caching
   });
 });
 
+test("history authorization detects an earlier page losing its project while checking the next page", async () => {
+  await withTempDir("molis-sessions-paged-auth-", async root => {
+    const home = path.join(root, "home"), user = path.join(root, "user"), folder = path.join(root, "project");
+    await mkdir(home);
+    await mkdir(path.join(folder, ".git"), { recursive: true });
+    const now = "2026-11-10T10:00:00.000Z";
+    for (let i = 0; i <= EXTERNAL_SESSION_LIST_MAX; i++) {
+      await writeClaudeSession(user, "project", "session-" + i, folder, "Conversation " + i, now);
+    }
+    const agent: ActionCallContext = { actor_id: "agent:prologue", project_id: "p", audience: "agent", principal: { kind: "assistant" }, permissions: [] };
+    const service = new SessionsService(home, buildTestPorts(home, user, { searchEvents: 0, nowIso: now, snapshot: {
+      projects: [{ project_id: "p", display_name: "Project" }], bindings: [],
+      directories: [{ workspace_id: "ws", canonical_path: folder, realpath_verified: true, display_name: "project",
+        project_ids: ["p"], person_project_ids: ["p"], created_at: now, updated_at: now }],
+    } }));
+    try {
+      await service.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
+      await service.waitForDiscoveryIdle();
+      await service.projectAiReadSet({ allowed: true }, personInProject("p"));
+      const page = await service.list({ view: "project", limit: EXTERNAL_SESSION_LIST_MAX }, agent);
+      assert.equal(page.sessions.length, EXTERNAL_SESSION_LIST_MAX);
+      assert.ok(page.next_cursor);
+      const last = await service.list({ view: "project", cursor: page.next_cursor }, agent);
+      assert.equal(last.sessions.length, 1);
+      const first = { session_keys: page.sessions.map(row => row.session_key) };
+      const rest = { session_keys: last.sessions.map(row => row.session_key) };
+      const checked = await service.historyAuthorize(first, agent);
+      assert.equal((await service.historyAuthorize(rest, agent)).scope_revision, checked.scope_revision);
+      const changed = await service.historyAuthorize(rest, { ...agent, beforeEffect: async () => {
+        await service.attributionSet({ session_key: first.session_keys[0]!, decision: { kind: "leave_unfiled" } }, PERSON_CALLER);
+      } });
+      await assert.rejects(service.historyAuthorize(first, agent), { code: "sessions.not_found" });
+      assert.notEqual(changed.scope_revision, checked.scope_revision);
+    } finally {
+      service.close();
+    }
+  });
+});
+
 test("F-horiz-runtime-44: cold-start historyAuthorize succeeds in linked_projects and root-exact modes from persisted ws_* workspace cache", async () => {
   await withTempDir("molis-sessions-cold-auth-", async root => {
     const homeDir = path.join(root, "home");
@@ -522,6 +565,7 @@ test("F-horiz-runtime-44: cold-start historyAuthorize succeeds in linked_project
       };
       const auth2 = await svc2.historyAuthorize({ session_keys: [sessionKey] }, agentCaller);
       assert.ok(auth2.revision.length > 0 && auth2.revision !== auth1.revision);
+      assert.notEqual(auth2.scope_revision, auth1.scope_revision);
 
       // Unlinking the root-exact directory still revokes automatic attribution (ws_* never clobbered dir_* session row).
       state.snapshot = { ...state.snapshot, directories: [] };
@@ -637,7 +681,7 @@ test("Decision 70: attribution suggestions keep >120-char reason, >4 evidence it
     assert.ok(longEvidenceText.length > 260);
     const snapshot: SessionProjectSnapshot = { projects: [{ project_id: "p1", display_name: "Alpha" }], directories: [], bindings: [] };
     const suggester: SessionAttributionSuggester = {
-      promptVersion: () => 1,
+      promptFingerprint: () => "1",
       suggest: async () => ({
         items: [{
           group: 0, project: 0, alternatives: [],
@@ -897,7 +941,7 @@ test("C-02 ai-04: attribution suggest redacts secrets in the opening messages, t
     let capturedDirectory = "";
     let capturedProjectName = "";
     const suggester: SessionAttributionSuggester = {
-      promptVersion: () => 1,
+      promptFingerprint: () => "1",
       suggest: async input => {
         capturedTitle = input.groups[0]?.titles[0] ?? "";
         capturedOpening = input.groups[0]?.opening[0] ?? "";

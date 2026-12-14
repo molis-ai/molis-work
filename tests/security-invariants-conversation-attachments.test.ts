@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { attachConversationFile, forgetInstallationAttachments, forgetProjectAttachments, holdsConversationAttachment, readConversationAttachment } from "@molis-ai/molis-work-app-local-host";
+import { attachConversationFile, forgetInstallationAttachments, holdsConversationAttachment, homeProjectOwners, readConversationAttachment } from "@molis-ai/molis-work-app-local-host";
 import { attachedImages } from "@molis-ai/molis-work-service-agent-host";
 
 const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=", "base64");
@@ -17,6 +17,11 @@ const coding = { plugin_id: "8441aa1f-13a5-4769-b950-5efc7f17e409", install_id: 
 const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 const blobs = (home: string) => join(home, "conversation-attachments", "blobs");
 const notFound = { code: "material.attachment.not_found" };
+const clearProjectAttachments = async (home: string, projectId: string): Promise<void> => {
+  const owner = homeProjectOwners(home).find(entry => entry.id === "conversation-attachments");
+  assert.ok(owner, "homeProjectOwners must include conversation-attachments");
+  await owner.clear(projectId);
+};
 
 async function inHome(run: (home: string) => Promise<void>) {
   const home = await mkdtemp(join(tmpdir(), "molis-attachments-"));
@@ -104,7 +109,7 @@ test("B35-R4 a cancelled publication leaves no blob and a same-byte reattach aft
   assert.deepEqual(first, repeated, "both offers return the recorded attachment and its title");
   const other = { ...coding, project_id: "project-b" };
   const attaching = attachConversationFile(home, other, upload("other.png", pixel), {
-    beforeEffect: () => forgetProjectAttachments(home, coding.project_id),
+    beforeEffect: () => clearProjectAttachments(home, coding.project_id),
   });
   const kept = await attaching;
   await assert.rejects(readConversationAttachment(home, coding, kept.ref, { as: "original" }), notFound);
@@ -121,7 +126,7 @@ test("S-conversation-attachments CATT-05 a deleted project or a removed installa
   await assert.rejects(readConversationAttachment(home, coding, mine.ref, { as: "image" }), notFound);
   assert.equal(existsSync(join(blobs(home), sha(Buffer.from("only mine")))), false, "bytes no one names are removed");
   assert.equal(holdsConversationAttachment(home, other, mine.ref), true, "the other installation's copy of the same bytes stays");
-  await forgetProjectAttachments(home, coding.project_id);
+  await clearProjectAttachments(home, coding.project_id);
   assert.equal(holdsConversationAttachment(home, other, mine.ref), false);
   assert.deepEqual(await readdir(blobs(home)), []);
   assert.ok(words);
@@ -147,7 +152,7 @@ test("MR19-01 deleting the last owner while another project claims the same pict
   let clearing: Promise<void> | undefined;
   const added = await attachConversationFile(home, other, upload("same.png", pixel), { beforeEffect() {
     // Let the old owner's cleanup race the new owner's publication.
-    queueMicrotask(() => queueMicrotask(() => { clearing = forgetProjectAttachments(home, coding.project_id); }));
+    queueMicrotask(() => queueMicrotask(() => { clearing = clearProjectAttachments(home, coding.project_id); }));
   } });
   assert.ok(clearing);
   await clearing;

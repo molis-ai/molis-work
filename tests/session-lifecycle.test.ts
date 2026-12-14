@@ -1,3 +1,4 @@
+import { declaredPrompts, offeredAction } from "./fixtures/agent-prompts.js";
 import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
@@ -267,7 +268,7 @@ test("MEM-V0-A4-L Assistant protected HTTP owns only its own Session and reports
 test("MEM-V0-A4-L lifecycle actions keep current issued plugin/actor/project/install ownership and unavailable adapters fail closed", async t => {
   const home = await mkdtemp(join(tmpdir(), "lifecycle-authority-")), projectId = "lifecycle-project";
   const host = new MolisWorkLocalHost(), reference = molisWorkHostProjectReference({ databasePath: join(home, "project.db"), projectId });
-  const composition = composeAgentHost({ localHost: host, workspaceFor: () => null });
+  const composition = composeAgentHost({ prompts: declaredPrompts, localHost: host, workspaceFor: () => null });
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.lifecycle", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), modelConfiguration: async () => null });
   composition.agentHost.register(adapter);
   const store = new LocalProjectDatabase(join(home, "plugins.db"));
@@ -362,7 +363,7 @@ test("MEM-V0-A4-L nonempty task memory stays current after start returns and the
     if (selection) return cogniaScriptedResponse({ name: "submit_answer", input: selection });
     seen.push(given);
     if (seen.length === 1) {
-      const tool = given.tools?.find(item => item.name.startsWith("molis-action-") && item.description?.includes(memoryActions.list.action.title));
+      const tool = offeredAction(given.tools, MEMORY_PROVIDER_ID, memoryActions.list.capability_id);
       assert.ok(tool); return cogniaScriptedResponse({ name: tool.name, input: { scope: "project", query: "Release checklist" } });
     }
     return cogniaScriptedResponse(undefined, "核对完成。");

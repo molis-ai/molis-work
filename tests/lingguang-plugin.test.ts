@@ -1,13 +1,16 @@
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
+import { buildSync } from "esbuild";
 
 import {
   islandEntries, pluginMarketCards, railEntries,
 } from "@molis-ai/molis-work-app-workbench";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { LINGGUANG_CLIENT_FACTORY_SCRIPT, LINGGUANG_UI_CONTRIBUTION_ID, LINGGUANG_PROJECT_PLUGIN_ID, lingguangActions, lingguangManifest } from "@molis-ai/molis-work-plugin-lingguang";
+import { LINGGUANG_CLIENT_FACTORY_SCRIPT, LINGGUANG_UI_CONTRIBUTION_ID, LINGGUANG_PLUGIN_ID, lingguangActions, lingguangManifest } from "@molis-ai/molis-work-plugin-lingguang";
 import { openLingguangStore } from "./fixtures/plugin-home-stores.js";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
@@ -93,7 +96,7 @@ test("灵光由项目按分区启用（第 107 批做法 A），岛上叫灵光�
   const entry = islandEntries([...enabled]).find((item) => item.id === lingguangManifest.plugin_uuid);
   assert.equal(entry?.label, "灵光");
   assert.equal(entry?.glyph, "idea");
-  const market = pluginMarketCards(builtinMarketDirectory()).find((card) => card.surface === "lingguang");
+  const market = pluginMarketCards(builtinMarketDirectory()).find((card) => card.surface === LINGGUANG_PLUGIN_ID);
   assert.equal(market?.id, lingguangManifest.plugin_uuid);
   assert.equal(market?.copy, "先记下想法，再决定留下或丢掉。");
   parsePluginManifest(lingguangManifest);
@@ -106,7 +109,7 @@ test("PRR-12 the Manifest fallback only renders stages no host path already rend
     ...emptyView(),
     enabled_plugins: ["goals", "lingguang", "issues"].map(builtinPluginUuid),
     plugin_stage_surfaces: [{ contribution_id: LINGGUANG_UI_CONTRIBUTION_ID, surface: "workbench" }],
-    plugin_stages: ['<section data-work-surface="lingguang" data-stage="host"></section>'],
+    plugin_stages: [`<section data-work-surface="${LINGGUANG_PLUGIN_ID}" data-stage="host"></section>`],
   } as MolisWorkWebView;
   const owner = renderMolisWorkWeb(hostFacts(view));
   const html = owner + pluginDocuments(owner).join("\n");
@@ -123,7 +126,7 @@ test("PRR-12 the Manifest fallback only renders stages no host path already rend
 test("PRR-12 工作台挂上灵光空态、确认框和快记区，工作面由 Manifest 的 stage view 渲染", () => {
   const owner = renderMolisWorkWeb(hostFacts(emptyView()));
   const html = owner + pluginDocuments(owner).join("\n");
-  assert.match(html, /data-work-surface-open="lingguang"/);
+  assert.match(html, new RegExp(String.raw`data-work-surface-open="${LINGGUANG_PLUGIN_ID}"`));
   // Top strip (WLN-16, 第 32 批): the start page behind ＋ lists every entry of the project, then the person's own tray and
   // the project button; the Assistant sits in the work line at the foot. 灵光 is a tab of the side panel, right after
   // Shelf, the platform part, and still opens as a full stage from the start page.
@@ -139,8 +142,8 @@ test("PRR-12 工作台挂上灵光空态、确认框和快记区，工作面由 
   const tabsAt = html.search(/data-side-tabs[ >]/);
   const strip = html.slice(tabsAt, html.indexOf("</div></div>", tabsAt));
   const tabs = [...strip.matchAll(/data-side-tab="([^"]+)"/g)].map(match => match[1]);
-  assert.deepEqual(tabs.slice(0, 6), ["plugin:shelf/side", "plugin:lingguang/side", "files", "browser", "computer", "discussion"], "侧栏的格按 order 排：Shelf（平台部件）、灵光、文件、浏览器、电脑、讨论，没写 order 的插件格排在后面");
-  assert.match(stack.slice(stripAt, sideAt), /data-work-surface-open="lingguang"/, "插件切换列表是项目的全部入口，灵光也在其中");
+  assert.deepEqual(tabs.slice(0, 6), [`plugin:${SHELF_PLUGIN_ID}/side`, `plugin:${LINGGUANG_PLUGIN_ID}/side`, "files", "browser", "computer", "discussion"], "侧栏的格按 order 排：Shelf（平台部件）、灵光、文件、浏览器、电脑、讨论，没写 order 的插件格排在后面");
+  assert.match(stack.slice(stripAt, sideAt), new RegExp(String.raw`data-work-surface-open="${LINGGUANG_PLUGIN_ID}"`), "插件切换列表是项目的全部入口，灵光也在其中");
   assert.match(stack, /data-assistant-island/);
   assert.doesNotMatch(stack, /data-assistant-toggle/, "助手是 Dock 里的一个容器，不再是浮窗开关");
   assert.match(stack, /data-assistant-composer/);
@@ -205,7 +208,7 @@ test("RAC-31 RAC-32 快记、重开还在；项目隔离；丢掉后离开列表
 test("RAC-31 改正文会写入原库；头脑风暴使用注入模型并保存真实回复", async t => {
   const f = await serveLingguang(t, { completeText: async () => "可以先记录明天窗边光线的变化。" });
   const { spark } = await f.http<{ spark: LingguangSpark }>("", { title: "种子", body: "从这一句往下聊" });
-  const updated = await f.http<{ spark: LingguangSpark }>(`/${spark.id}`, { title: "种子", body: "改过的正文", expected_updated_at: spark.updated_at });
+  const updated = await f.http<{ spark: LingguangSpark }>(`/${spark.id}`, { title: "种子", body: "改过的正文" });
   assert.equal(updated.spark.body, "改过的正文");
   const opened = await f.http<LingguangConversationState>("/conversations", { spark_ids: [spark.id] });
   assert.equal(opened.sparks[0]?.body, "改过的正文");
@@ -213,4 +216,49 @@ test("RAC-31 改正文会写入原库；头脑风暴使用注入模型并保存�
   assert.deepEqual(replied.messages.map(row => [row.role, row.body]), [["user", "明天试试"], ["assistant", "可以先记录明天窗边光线的变化。"]]);
   const reopened = openLingguangStore(f.home, f.project.project_id);
   try { assert.deepEqual(reopened.openConversation([spark.id]).messages, replied.messages); } finally { reopened.close(); }
+});
+
+test("P1-01 129-5 lingguang panePlugin deep link matches plugin_uuid and rejects deprecated short name", () => {
+  const bundled = buildSync({
+    entryPoints: [fileURLToPath(new URL("../plugins/native/lingguang/src/browser/commands.ts", import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: "LingguangCommands",
+  }).outputFiles[0]!.text;
+  const runSearch = (search: string, hostPluginId?: string) => {
+    const win = new EventTarget();
+    const ctx: Record<string, unknown> = {
+      t: { text: (k: string) => k },
+      window: win,
+      location: { search },
+      URLSearchParams,
+      CustomEvent,
+      AbortController,
+    };
+    ctx.globalThis = ctx;
+    runInNewContext(bundled, ctx);
+    const { installCommands } = ctx.LingguangCommands as { installCommands(page: unknown): void };
+    const state = { wantedId: null as string | null, wantedByLink: false as boolean | "quiet", records: [], fates: new Map(), loadingFor: null, picks: new Set<string>(), selected: null, fresh: new Map() };
+    const target = { addEventListener() {}, dispatchEvent() {}, querySelector: () => null, contains: () => false };
+    installCommands({
+      s: state,
+      el: { workbench: target, workspace: target, list: target, titleInput: { focus() {}, select() {} } },
+      host: { pluginId: hostPluginId ?? "" },
+      request: async () => ({}),
+      api: "/api/lingguang",
+      life: new AbortController(),
+      showNote() {},
+      save: async () => {},
+      copyDispatch: async () => {},
+      syncTodo() {},
+      queueSave() {},
+      renderList() {},
+      leaveOnFold() {},
+      openWanted: async () => {},
+      loadList: async () => {},
+      listFailed() {},
+    });
+    return state.wantedId;
+  };
+  assert.equal(runSearch(`?panePlugin=${LINGGUANG_PLUGIN_ID}&paneItem=spark-42`, LINGGUANG_PLUGIN_ID), "spark-42", "matches host plugin_uuid");
+  assert.equal(runSearch(`?panePlugin=${LINGGUANG_PLUGIN_ID}&paneItem=spark-99`), "spark-99", "falls back to LINGGUANG_PLUGIN_ID");
+  assert.equal(runSearch("?panePlugin=lingguang&paneItem=spark-old", LINGGUANG_PLUGIN_ID), null, "ignores deprecated short name");
 });

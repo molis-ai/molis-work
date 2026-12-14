@@ -1,3 +1,4 @@
+import type { DeepReadonly } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
 import { OFFSET_TIMESTAMP_FORMAT, nullableSchema as nullable, objectSchema as object, arraySchema as array, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 
@@ -26,8 +27,8 @@ const fieldInput = {
   due_date: { ...nullable({ ...date, format: "date" }), title: "截止日期（YYYY-MM-DD）" },
   due_time: { ...nullable(time), title: "截止时间（HH:MM）" },
   planned_date: { ...nullable({ ...date, format: "date" }), title: "计划处理日期（YYYY-MM-DD）" },
-  remind_at: { ...nullable({ ...instant, format: "date-time" }), title: "提醒时间（带时区）", description: `${OFFSET_TIMESTAMP_FORMAT}；按本轮时区取目标时间的偏移量` },
-  important: { type: "boolean", title: "重要（只能由本人设置）" },
+  remind_at: { ...nullable({ ...instant, format: "date-time" }), title: "提醒时间（带时区）", description: `${OFFSET_TIMESTAMP_FORMAT}. Use the offset in this turn’s time zone at the target date and time.` },
+  important: { type: "boolean", title: "重要（只能由本人设置）", description: "Only the person may set this field. Omit it when acting as an agent." },
   waiting: { ...nullable(waiting), title: "在等谁、等什么、何时跟进" },
 } as const;
 const sourceInput = object({ ...provenance, title: text, excerpt: text, reason: text,
@@ -42,8 +43,7 @@ export const batchChange = {
 } as const;
 export type TodoBatchChange = InferActionInput<typeof batchChange>;
 
-export const createInput = object({ ...fieldInput, status: { ...status, title: "状态" }, sources: { ...array(sourceInput), maxItems: 20, title: "来源与形成原因" }, request_id: { ...id, title: "请求号" } }, ["title"]);
-type DeepReadonly<T> = { readonly [K in keyof T]: DeepReadonly<T[K]> };
+export const createInput = object({ ...fieldInput, status: { ...status, title: "状态" }, sources: { ...array(sourceInput), title: "来源与形成原因" }, request_id: { ...text, minLength: 1, title: "请求号" } }, ["title"]);
 export type TodoCreateInput = DeepReadonly<InferActionInput<typeof createInput>>;
 /** `read_*` is what the caller read before editing: title and notes written from an older reading merge with what changed since (roadmap item 75). */
 export const updateInput = object({ id, read_revision: revision, read_title: text, read_notes: text, ...fieldInput }, ["id"]);

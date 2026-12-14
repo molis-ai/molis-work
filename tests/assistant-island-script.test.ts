@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { pageText } from "./fixtures/page-text.js";
 import { ASSISTANT_ISLAND_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/assistant-island.js";
+import { ASSISTANT_PAGE_MESSAGES_PART } from "../apps/workbench/dist/scripts/client/assistant-page-messages.js";
 import { assistantWorkFixture } from "./fixtures/assistant-browser-contract.js";
 import { LOGIN_URLS_OPENED, LOGIN_URLS_REFUSED, loginOpens } from "./fixtures/connection-login-urls.js";
 
@@ -13,7 +14,7 @@ test("the Assistant's bottom-bar script parses as one function", () => {
 
 // What the person did not write must not reach the Host as something they typed (memory's 「你说过」 rests on it): the Send the bottom bar composes itself
 // carries the page's mark, and so does a plugin's hand-over that goes out on a click. A Send added later without the mark fails here.
-test("every Send the bottom bar writes itself is marked as the page's; only the composer's own Send can carry the person's words", () => {
+test("every Send the bottom bar writes itself is marked as the page's; only the composer's own Send can carry the person's words", async () => {
   const script = ASSISTANT_ISLAND_FACTORY_SCRIPT;
   // The argument of each api("/send", "POST", …) call: up to the parenthesis that closes it, skipping what is inside quotes.
   const calls = [...script.matchAll(/api\("\/send", "POST", /g)].map(found => {
@@ -36,10 +37,30 @@ test("every Send the bottom bar writes itself is marked as the page's; only the 
   for (const call of calls.filter(call => call !== "intent.body, intent.route" && call !== correction)) assert.match(call, /written_by: "page"/, call.slice(0, 100));
   // K3: the one Send carries the mark it is given; the composer gives none (the words are the person's), a page's hand-over gives the page's.
   assert.match(script, /const body = \{[^\n]*\n[^\n]*\.\.\.\(extra\.written_by \? \{ written_by: extra\.written_by \} : \{\}\)/, "the one Send marks what it is told is the page's");
-  assert.match(script, /void say\(message\.text, \{ named: "msg-" \+ message\.message_id, written_by: "page" \}\);/, "a hand-over with words goes out as the page's");
-  const delegate = script.match(/const delegate = async \(message\) => \{[\s\S]*?\n  \};/)?.[0] ?? "";
-  assert.ok(delegate, "the delegated Send is found");
-  assert.doesNotMatch(delegate, /input\.value =|setWords\(/, "and never through the input, where the person's words would mix with it");
+  assert.ok(script.includes(ASSISTANT_PAGE_MESSAGES_PART), "the island uses the page hand-over under test");
+  const sent: Array<[string, { named: string; written_by: string }]> = [];
+  const delegate = new Function("say", `
+    const document = { addEventListener() {} }, window = document;
+    const materialRevision = 0, sending = false, files = [], paintMats = () => {};
+    const aboutObject = async () => {}, ensureExecutors = async () => {};
+    ${ASSISTANT_PAGE_MESSAGES_PART}
+    return delegate;
+  `)((...args: typeof sent[number]) => sent.push(args));
+  assert.doesNotMatch(delegate.toString(), /input\.value =|setWords\(/, "the page's words never go through the person's input");
+  const text = "from the page", long = "page-message-".repeat(8);
+  for (const message_id of ["handover", long + "a", long + "a", long + "b"]) {
+    await delegate({ message_id, text, materials: [] });
+  }
+  assert.equal(sent.length, 4);
+  for (const [words, options] of sent) {
+    assert.equal(words, text);
+    assert.equal(options.written_by, "page");
+    assert.match(options.named, /^[A-Za-z0-9-]{8,80}$/u, "the Host accepts the request key");
+  }
+  const keys = sent.map(([, options]) => options.named);
+  assert.equal(keys[0], "msg-handover");
+  assert.equal(keys[1], keys[2], "retrying a long message keeps its request key");
+  assert.notEqual(keys[1], keys[3], "the last character of a long message id still counts");
 });
 
 // A sentence the person reads is one translated text with its own punctuation: gluing a translated word to a Chinese colon
@@ -244,4 +265,45 @@ test("slash catalogs follow the new work selection or saved work and discard rep
   const saved = menu.readCatalog(); checkRequests("saved")(); await saved;
   finishBoard(); await board;
   assert.deepEqual(menu.rows(), { capabilities: [{ title: "saved", enabled: true }], methods: [{ name: "saved" }] });
+});
+
+test("the context pane keeps both previews for identically named files and lists a reused file only once", async () => {
+  const { ASSISTANT_SIDE_CONTEXT_FACTORY_SCRIPT } = await import("../apps/workbench/dist/scripts/client/assistant-side-context.js");
+  const create = new Function("globalThis", "window", `return (${ASSISTANT_SIDE_CONTEXT_FACTORY_SCRIPT});`)({ t: { text: pageText("zh") } }, {});
+  const previews: string[] = [], node = { dataset: {} };
+  const file = (material_id: string) => ({ kind: "text", material_id, title: "budget.txt" });
+  const rounds = [{ run_id: "r1", materials: [file("a")] }, { run_id: "r2", materials: [file("b"), file("a")] }];
+  const el = () => ({ append() {}, addEventListener() {} });
+  const client = create({ el, group: el, tile: el, glyph: el, sideAct: el, kinds: {}, paintBlock() {},
+    block: () => node, keepFocus: (_: unknown, paint: () => void) => paint(), sidePanelHere: () => true,
+    current: () => ({ work: { work_id: "w1" }, rounds }), pending: () => [],
+    readBack: (material: { material_id: string }) => { previews.push(material.material_id); } });
+  client.paint();
+  assert.deepEqual(previews, ["b", "a"]);
+  rounds[1]!.materials[0] = file("c");
+  client.paint();
+  assert.deepEqual(previews.slice(2), ["c", "a"], "replacing one file by another with the same name refreshes the preview");
+});
+
+test("the sidebar starts reading a new work or revision immediately and ignores old surroundings", async () => {
+  const { ASSISTANT_SIDE_SURROUNDINGS_FACTORY_SCRIPT } = await import("../apps/workbench/dist/scripts/client/assistant-side-context.js");
+  const factory = new Function("globalThis", "return (" + ASSISTANT_SIDE_SURROUNDINGS_FACTORY_SCRIPT + ");")({ t: { text: pageText("zh") } });
+  const env = { dataset: {} }, tools = {}, reads: Array<{ url: string; answer: (title: string) => void }> = [];
+  const shown: string[] = [];
+  const sidebar = factory({ environmentBlock: () => env, toolsBlock: () => tools, el: () => ({ children: [], append() {} }),
+    keepFocus: (_node: unknown, fn: () => void) => fn(), card: (value: unknown) => value, stack: (values: unknown[]) => values, group: () => null,
+    paintBlock(node: unknown, _label: string, _icon: string, rows: Array<{ title: string }> | null) { if (node === env && rows) shown.push(rows[0]!.title); },
+    api: (url: string) => new Promise(resolve => reads.push({ url, answer: title => resolve({ environment: { scope: { project_id: "sample", title } },
+      connections: [], tools: { callable: [], unavailable: { items: [], next_cursor: null } } }) })),
+  });
+  sidebar.paint({ work_id: "a", revision: 1 });
+  sidebar.paint(null);
+  sidebar.paint({ work_id: "b", revision: 1 });
+  sidebar.paint({ work_id: "b", revision: 2 });
+  assert.deepEqual(reads.map(read => read.url.split("/")[2]), ["a", "b", "b"]);
+  reads[2]!.answer("latest");
+  reads[1]!.answer("stale");
+  reads[0]!.answer("older");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(shown, ["latest"]);
 });

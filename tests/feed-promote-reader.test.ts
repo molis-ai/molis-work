@@ -20,7 +20,7 @@ test("the Feed reader shows 「升格为 Goal」 only while the project has Goal
     if (!catalog.listProjectPlugins(projectId).includes(builtinPluginUuid("feed"))) catalog.addProjectPlugin({ project_id: projectId, plugin_id: builtinPluginUuid("feed"), actor_id: "test" });
     const store = new LocalProjectDatabase(catalog.getProject(projectId).database_path);
     try {
-      const source = createLocalFeedSourceService(store.db, projectId).register({ kind: "web_query", query: "Review external input" }).source;
+      const source = (await createLocalFeedSourceService(store.db, projectId).register({ kind: "web_query", query: "Review external input" })).source;
       itemId = createLocalFeedApplication(store.db).ingestItem({ source, externalId: "reader", title: "Reader item", summary: "s", body: "b", priority: "high",
         occurredAt: "2026-09-08T00:00:00.000Z", attention: false }).item.item_id;
     } finally { store.close(); }
@@ -33,7 +33,7 @@ test("the Feed reader shows 「升格为 Goal」 only while the project has Goal
     const address = server.address();
     assert.ok(address && typeof address === "object");
     const detail = async () => {
-      const response = await fetch(`http://127.0.0.1:${address.port}/projects/${encodeURIComponent(projectId)}/api/stage/feed/objects/${encodeURIComponent(itemId)}?surface=persisted-detail`);
+      const response = await fetch(`http://127.0.0.1:${address.port}/projects/${encodeURIComponent(projectId)}/api/stage/${builtinPluginUuid("feed")}/objects/${encodeURIComponent(itemId)}?surface=persisted-detail`);
       assert.equal(response.status, 200);
       return response.text();
     };

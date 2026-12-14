@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import { noticeText, savedText } from "./fixtures/assistant-saved-text.js";
 import assert from "node:assert/strict";
@@ -47,7 +48,7 @@ test("a standing request is kept by Prologue's durable queue: it runs once per d
   const requests: any[] = [];
   let hold: Promise<void> | null = null;
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async (_url: unknown, init: RequestInit) => { if (hold) await hold; requests.push(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array))); return reply("今天完成了三件事。"); }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-followups-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -75,6 +76,7 @@ test("a standing request is kept by Prologue's durable queue: it runs once per d
     assert.deepEqual(store.rounds(sent.work.work_id).map(round => round.written_by ?? "person"), ["person", "host"], "a timed round is marked as the Host's words when it is written");
     const after = service.followUps.list(sent.work.work_id)[0]!;
     assert.equal(after.last?.outcome, "started");
+    assert.equal(after.first_at, due.toISOString());
     assert.equal(after.next_at, new Date(due.getTime() + 86_400_000).toISOString(), "tomorrow at the same time");
     assert.equal(schedule.find(`fu-${after.followup_id}-${due.getTime() + 86_400_000}`)?.state, "queued", "and that time is queued");
     assert.equal(schedule.find(key)?.state, "done");
@@ -106,9 +108,23 @@ test("a standing request is kept by Prologue's durable queue: it runs once per d
     hold = new Promise(resolve => { release = resolve; });
     const releaseRound = () => { hold = null; release(); };
     t.signal.addEventListener("abort", releaseRound, { once: true });
+    const checked = Promise.withResolvers<void>(), next = Promise.withResolvers<void>();
+    const send = service.send.bind(service);
+    const pause = t.mock.method(service, "send", async (...args: Parameters<typeof send>) => {
+      if (args[1].schedule_label) { checked.resolve(); await next.promise; }
+      return send(...args);
+    });
     try {
+      // The clock saw an idle work. A human message wins the race before the due request reaches dispatch.
+      const racing = await service.followUps.save({ work_id: sent.work.work_id, text: "SCHEDULED_ONLY_17", at: new Date(Date.now() + 450).toISOString(), label: "待执行" });
+      await checked.promise;
       await service.send({ work_id: sent.work.work_id, text: "再补一句", request_id: "req-followups-2" }, {});
       await until(async () => (await service.read(sent.work.work_id)).work.state === "running", "the person's round");
+      next.resolve();
+      const late = await until(() => service.followUps.list(sent.work.work_id).find(item => item.followup_id === racing.followup_id && item.last), "skipped after the work became busy");
+      assert.deepEqual([late.last!.outcome, late.last!.detail], ["skipped", { owner: "workbench", key: "workbench.assistant-followup.busy" }]);
+      const active = await service.read(sent.work.work_id);
+      assert.ok(!active.rounds.at(-1)!.turns.some(turn => turn.kind === "user" && turn.text.includes("SCHEDULED_ONLY_17")));
       const soon = await service.followUps.save({ work_id: sent.work.work_id, text: "看一眼", at: new Date(Date.now() + 400).toISOString(), label: "一会儿看一眼" });
       const skipped = await until(() => service.followUps.list(sent.work.work_id).find(item => item.followup_id === soon.followup_id && item.last), "skipped");
       const last = skipped.last!;
@@ -116,11 +132,14 @@ test("a standing request is kept by Prologue's durable queue: it runs once per d
       assert.equal(savedText(last.detail, "zh"), "上一轮还没结束，这一轮未启动");
       assert.equal(savedText(last.detail, "en"), "The previous turn was still running, so this turn did not start.");
     } finally {
+      next.resolve(); pause.mock.restore();
       t.signal.removeEventListener("abort", releaseRound);
       releaseRound();
     }
     const done = await until(async () => { const view = await service.read(sent.work.work_id); return view.work.state === "completed" ? view : undefined; }, "the person's round ends");
     assert.equal(done.rounds.length, 3, "only the person's own round ran");
+    assert.ok(!JSON.stringify(requests).includes("SCHEDULED_ONLY_17"));
+    assert.equal(done.queued_inputs?.length ?? 0, 0);
 
     // A time that came while no runner was attached (the Host still starting) is decided when it attaches: on time
     // enough it runs, otherwise it is reported as missed — never left silently undone.
@@ -149,6 +168,10 @@ test("a standing request is kept by Prologue's durable queue: it runs once per d
 });
 
 test("BSH-09 a daily time keeps the person's wall-clock time across a daylight-saving change", () => {
+  // The next Sunday skips 02:30, but Monday must return to the requested hour.
+  const first = Date.parse("2027-03-13T10:30:00.000Z"), zone = "America/Los_Angeles";
+  const sunday = sameLocalTimeLater(first, 1, zone);
+  assert.equal(new Date(sameLocalTimeLater(sunday, 1, zone, first)).toISOString(), "2027-03-15T09:30:00.000Z");
   // 2026-10-31 18:00 PDT; clocks go back on 2026-11-01, so the next six o'clock is 18:00 PST (02:00Z).
   assert.equal(new Date(sameLocalTimeLater(Date.parse("2026-11-01T01:00:00.000Z"), 1, "America/Los_Angeles")).toISOString(), "2026-11-02T02:00:00.000Z");
   assert.equal(new Date(sameLocalTimeLater(Date.parse("2026-11-01T01:23:45.678Z"), 1, "America/Los_Angeles")).toISOString(), "2026-11-02T02:23:45.678Z");
@@ -163,7 +186,7 @@ test("archiving a work puts its timed rounds away: queued times are cancelled, a
   const requests: any[] = [];
   let hold: Promise<void> | null = null;
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async (_url: unknown, init: RequestInit) => { if (hold) await hold; requests.push(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array))); return reply("好的。"); }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-followups-archive-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -199,7 +222,8 @@ test("archiving a work puts its timed rounds away: queued times are cancelled, a
     await assert.rejects(service.followUps.save({ work_id: workId, text: "x", at: new Date(Date.now() + 60_000).toISOString(), label: "归档后" }), (error: unknown) => error instanceof ActionError && error.code === "assistant.state" && error.kind === "conflict");
 
     // A time that still reaches a work archived since (it was queued before the Host last started) starts nothing and is not repeated.
-    const straggler: AssistantFollowUp = { followup_id: "fu-straggler-1", work_id: workId, label: "漏网的一次", text: "不该运行", repeat: "daily", next_at: new Date(Date.now() + 300).toISOString(),
+    const first = new Date(Date.now() + 300).toISOString();
+    const straggler: AssistantFollowUp = { followup_id: "fu-straggler-1", work_id: workId, label: "漏网的一次", text: "不该运行", repeat: "daily", first_at: first, next_at: first,
       time_zone: "Asia/Shanghai", enabled: true, created_at: new Date().toISOString() };
     store.followUps.save("web-user", straggler);
     const stragglerKey = `fu-${straggler.followup_id}-${Date.parse(straggler.next_at!)}`;

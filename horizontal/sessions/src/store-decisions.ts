@@ -51,7 +51,7 @@ export interface StoredSuggestionRow {
   reason: string;
   evidence: Array<{ kind: "directory" | "title" | "message"; text: string }>;
   input_digest: string;
-  prompt_version: number;
+  prompt_fingerprint: string;
   created_at: string;
 }
 
@@ -133,7 +133,7 @@ function parseSuggestionRow(raw: Record<string, unknown>): StoredSuggestionRow {
     ...(raw.reason_code === "material_too_large" || raw.reason_code === "material_capacity_full" ? { reason_code: raw.reason_code } : {}),
     evidence,
     input_digest: String(raw.input_digest ?? ""),
-    prompt_version: Number(raw.prompt_version ?? 0),
+    prompt_fingerprint: String(raw.prompt_fingerprint ?? ""),
     created_at: String(raw.created_at),
   };
 }
@@ -341,6 +341,14 @@ export class SessionsDecisionStore {
     };
   }
 
+  previousAttribution(sessionKey: string): Pick<StoredAttributionDecision, "decision" | "project_id" | "basis"> | null {
+    const row = this.db.prepare(`
+      SELECT previous_decision AS decision, previous_project_id AS project_id, previous_basis AS basis
+      FROM session_attributions WHERE session_key = ?
+    `).get(sessionKey);
+    return row as Pick<StoredAttributionDecision, "decision" | "project_id" | "basis"> | undefined ?? null;
+  }
+
   allAttributionDecisions(): Map<string, StoredAttributionDecision> {
     const rows = this.db.prepare("SELECT * FROM session_attributions").all() as Record<string, unknown>[];
     const map = new Map<string, StoredAttributionDecision>();
@@ -370,6 +378,9 @@ export class SessionsDecisionStore {
       INSERT INTO session_attributions (session_key, decision, project_id, basis, revision, decided_by, decided_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(session_key) DO UPDATE SET
+        previous_decision = session_attributions.decision,
+        previous_project_id = session_attributions.project_id,
+        previous_basis = session_attributions.basis,
         decision = excluded.decision,
         project_id = excluded.project_id,
         basis = excluded.basis,
@@ -412,7 +423,7 @@ export class SessionsDecisionStore {
   upsertSuggestion(row: StoredSuggestionRow): void {
     this.db.prepare(`
       INSERT INTO session_suggestions (
-        session_key, status, project_id, alternatives, reason, reason_code, evidence, input_digest, prompt_version, created_at
+        session_key, status, project_id, alternatives, reason, reason_code, evidence, input_digest, prompt_fingerprint, created_at
       )
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(session_key) DO UPDATE SET
@@ -423,7 +434,7 @@ export class SessionsDecisionStore {
         reason_code = excluded.reason_code,
         evidence = excluded.evidence,
         input_digest = excluded.input_digest,
-        prompt_version = excluded.prompt_version,
+        prompt_fingerprint = excluded.prompt_fingerprint,
         created_at = excluded.created_at
     `).run(
       row.session_key,
@@ -434,7 +445,7 @@ export class SessionsDecisionStore {
       row.reason_code ?? null,
       JSON.stringify(row.evidence),
       row.input_digest,
-      row.prompt_version,
+      row.prompt_fingerprint,
       row.created_at,
     );
   }

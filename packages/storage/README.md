@@ -67,7 +67,7 @@ LocalSqliteStorage 打开连接并配置 `WAL`、`synchronous=NORMAL`、外键�
 
 工作区依赖：`@molis-ai/molis-work-contracts` 与 `@molis-ai/molis-work-plugin-sdk`。后者提供凭据封套读取时的对象判断和同步回执比较用的规范化 JSON。其他运行依赖见 [package.json](package.json)。
 
-`createEvidenceContentStore` 为 Feed 保存受限大小的加密正文，Host 显式选择目录并固定 Home。SEL 的持久化（`createSearchOpaqueBlobStore`、`createSearchAead`、`createSearchSecretStore`）在 `horizontal/search`，用本包的 `openLocalAead`/`sealLocalAead`。Feed 正文只使用 `security/evidence/`；共用 `system:evidence:content-key:v1` 一把密钥。缺钥、错钥或损坏密文拒绝读取和同内容写入，不生成恢复副本或替代密钥。`molis-work-evidence/sha256/...` 引用、现行密文格式及 `opaque_blobs` 表名保持不变；旧的 `createFeedSearch*` 三个导出名已删，只剩 `createSearch*` 一套，不保留第二份存储。来源游标、研究策略和条目处置归消费者。正文按内容寻址、整个 Home 共用，本包看不到谁在引用：`EvidenceContentStore.delete` 删一份正文，`collect({ candidates, isReferenced })` 只删调用方数过引用、确认无人持有的候选；`createSearchOpaqueBlobStore` 返回的 `collect({ namespace, discard })` 按键删 SEL 操作记录（值保持密封、不被读取）。数引用的一方（Feed 删除来源）负责数全。
+`createEvidenceContentStore` 为 Feed 保存受限大小的加密正文，Host 显式选择目录并固定 Home。Feed 正文只使用 `security/evidence/`；共用 `system:evidence:content-key:v1` 一把密钥。缺钥、错钥或损坏密文拒绝读取和同内容写入，不生成恢复副本或替代密钥。`molis-work-evidence/sha256/...` 引用、现行密文格式及 `opaque_blobs` 表名保持不变；旧的 `createFeedSearch*` 三个导出名已删，只剩 `createSearch*` 一套，不保留第二份存储。来源游标、研究策略和条目处置归消费者。正文按内容寻址、整个 Home 共用，本包看不到谁在引用：`EvidenceContentStore.delete` 删一份正文，`collect({ candidates, isReferenced })` 只删调用方数过引用、确认无人持有的候选；`createSearchOpaqueBlobStore` 返回的 `collect({ namespace, discard })` 按键删 SEL 操作记录（值保持密封、不被读取）。数引用的一方（Feed 删除来源）负责数全。
 
 ## 本地开发
 
@@ -148,7 +148,7 @@ SQLite 自己的授权回调：`SqliteDatabase.setAuthorizer` 接 Node 的 `setA
   - 正文由读取器提供的条目，只对能读该种类的调用来源返回。
   - 项目被删除时清掉它在个人库里的行：`forgetHomeProject` 对已存在的块在一个写事务里运行表主人声明的 `forgetProject`（块不存在就不创建）。
 - 知识卡（`horizontal/knowledge`）与搜索索引（`horizontal/search`）的 SQLite 语句读取整数使用 BigInt，避免全文索引遗留的 64 位内部行号使已成功的写入在返回结果时抛错；对外卡片、用量和回执仍沿原合同。回归：`tests/knowledge-cards.test.ts` 的 K01-01 与 `tests/model-first-setup.e2e.test.ts`。
-- 跨分区证据持有账本（`src/adapters/evidence-ledger.ts`，`EVIDENCE_HOME_TABLES`，`S-98`）：持有者和持有记录类型从本包根导出，回收权限使用平台合同的 `PLUGIN_EVIDENCE_COLLECT_PERMISSION`。表 `evidence_holds` 落在 `home/home.db`，单事务登记/释放并回收无引用的加密正文（`evidence-content.ts`）。回归：`tests/feed-evidence-holds.test.ts`、`tests/partition-platform-services.test.ts`。
+- 跨分区证据持有账本（`src/adapters/evidence-ledger.ts`，`EVIDENCE_HOME_TABLES`，`S-98`）：持有者和持有记录类型从本包根导出，回收权限使用平台合同的 `PLUGIN_EVIDENCE_COLLECT_PERMISSION`。表 `evidence_holds` 落在 `home/home.db`，释放和登记候选在同一事务提交，随后持写锁复查并回收无引用的加密正文。回收失败的候选保留至下次重试（`evidence-content.ts`）。回归：`tests/feed-evidence-holds.test.ts`、`tests/partition-platform-services.test.ts`。
 - 改动后必跑：`node scripts/run-tests.mjs tests/sqlite-driver-conformance.test.ts tests/sqlite-build-options.test.ts tests/storage-baseline.test.ts tests/versioned-file.test.ts tests/security-invariants-versioned-file.test.ts tests/home-store-baselines.test.ts tests/secret-store-keychain-retry.test.ts tests/secret-store-format.test.ts tests/home-backup-recovery.test.ts tests/plugin-private-storage.test.ts tests/system-search.test.ts tests/feed-local-history-delete.test.ts tests/project-deletion-owners.test.ts tests/project-deletion-studios.test.ts tests/security-invariants-secret-snapshot.test.ts tests/secret-store-missing-key.test.ts`
 
 - 空间归属改动另跑：`node scripts/run-tests.mjs tests/space-ownership.test.ts tests/web-home-isolation.test.ts`。

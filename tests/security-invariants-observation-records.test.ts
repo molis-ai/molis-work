@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OBSERVATION_LIMITS, observationActions } from "@molis-ai/molis-work-contracts/services/observation";
+import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { createHostObservation, installHostUiText, observationShellDoor, webEntryDoor, type HostObservation } from "@molis-ai/molis-work-app-local-host";
@@ -136,22 +136,21 @@ test("S-observation-records 7: the draft rule is refused to every caller but the
   assert.deepEqual(by(LOCAL_PERSON_ACTOR_ID), [["input", "missing", "by_rule"], ["result", "missing", "by_rule"]], "the person's own unsent draft still keeps no words");
 });
 
-test("S-observation-records 5: a reporter past its day's quota is turned down whole, while other reporters keep their own", async t => {
+test("S-observation-records 5: after restart the same installation can continue, with the same owner checks", async t => {
   const { directory, service, observation } = home(t);
   assert.deepEqual(await service.invoke(plugin("notes"), observationActions.report, facts("notes.saved")), { accepted: 1, rejected: [] });
   observation.layer.flush();
-  // The day's bytes as the next start finds it: this installation is at the 64 MiB daily byte guard (`L5-15`).
-  observed(observation.layer, db => db.prepare("UPDATE report_quota SET bytes = ? WHERE reporter = ? AND day = ?")
-    .run(OBSERVATION_LIMITS.content_bytes_per_reporter_day, "install:notes-install", new Date().toISOString().slice(0, 10)));
   observation.close();
   const reopened = createHostObservation(directory), next = new ActionService(undefined, { pluginPermits: permitsInOneSpace });
   t.after(() => reopened.close());
   next.registerProvider(reopened.provider);
-  await assert.rejects(next.invoke(plugin("notes"), observationActions.report, facts("notes.second")), refused("observation.report_quota_exceeded"));
-  assert.deepEqual(await next.invoke(plugin("todo"), observationActions.report, facts("todo.saved")), { accepted: 1, rejected: [] }, "another installation's quota is its own");
+  assert.deepEqual(await next.invoke(plugin("notes"), observationActions.report, facts("notes.second")), { accepted: 1, rejected: [] });
+  assert.deepEqual(await next.invoke(plugin("notes"), observationActions.report, facts("todo.forged")),
+    { accepted: 0, rejected: [{ index: 0, code: "observation.fact_not_owned" }] });
+  assert.deepEqual(await next.invoke(plugin("todo"), observationActions.report, facts("todo.saved")), { accepted: 1, rejected: [] });
   reopened.layer.flush();
   const kept = observed(reopened.layer, db => readRecords(db))!.value.map(record => record.fact);
-  assert.ok(!kept.includes("notes.second") && kept.includes("todo.saved"));
+  assert.ok(kept.includes("notes.second") && kept.includes("todo.saved") && !kept.includes("todo.forged"));
 });
 
 test("S-observation-records 8: cross-project and Home-context reads are refused outside the caller's reach", async t => {
@@ -572,4 +571,96 @@ test("C-02 ai-04 redactSecrets and observation.evidence.get redact JSON Cookie, 
   }
   assert.ok(serialized.includes("safe-session-id"), "safe session_id stays readable");
   assert.ok(serialized.includes("visible-arg"), "non-secret nested JSON argument stays readable");
+});
+
+test("P0-03 observation access enforces isDirectHuman across management, use, scope, and record evidence checks", async t => {
+  const { service, observation } = home(t, {
+    catalogProjects: async () => ["proj-a", "proj-b"],
+    openProjects: () => [{ project_id: "proj-a", state: "ready" } as never, { project_id: "proj-b", state: "ready" } as never],
+  });
+  const seed = {
+    capability_id: "test.obs_direct_human",
+    operation: "command" as const,
+    action: {
+      title: "seed", description: "seed", kind: "operation" as const, scope: "home" as const, effect: "local_write" as const,
+      audiences: ["user" as const], permissions: [], subject_kinds: [],
+      input_schema: { type: "object" }, output_schema: { type: "object" },
+    },
+  };
+  service.registerProvider({
+    provider: { provider_id: "system.obs-direct", title: "Seed", kind: "system" },
+    definitions: [seed],
+    handlers: [{ capability_id: "test.obs_direct_human", handle: () => ({ ok: true }) }],
+  });
+  await service.invoke(person({ project_id: "proj-a" }), seed, {});
+  await service.invoke(person({ project_id: "proj-b" }), seed, {});
+  await service.invoke(person({ project_id: null }), seed, {});
+  observation.layer.flush();
+  const all = observed(observation.layer, db => readRecords(db, { fact: "action.call" }))!.value;
+  const recB = all.find(r => r.project_id === "proj-b")!.record_id;
+  const recHome = all.find(r => r.project_id === null)!.record_id;
+
+  for (const [label, indirect] of [
+    ["scene_binding", person({ project_id: "proj-a", scene_binding: { scene_id: "s1", binding_id: "b1" } })],
+    ["plugin principal on user audience", person({ project_id: "proj-a", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN } })],
+    ["calling_plugin_uuid", person({ project_id: "proj-a", calling_plugin_uuid: UNNAMED_TEST_PLUGIN })],
+    ["host_plugin", person({ project_id: "proj-a", host_plugin: { plugin_id: UNNAMED_TEST_PLUGIN, install_id: "inst-1" } })],
+    ["delegated_by", person({ project_id: "proj-a", delegated_by: UNNAMED_TEST_PLUGIN })],
+  ] as const) {
+    // Management actions require direct human.
+    await assert.rejects(service.invoke(indirect, observationActions.settingsSet, { uses: { assistant: false } }), refused("observation.forbidden"), `${label}: settingsSet`);
+    await assert.rejects(service.invoke(indirect, observationActions.cleanupPreview, { time_range: "before_30d" }), refused("observation.forbidden"), `${label}: cleanupPreview`);
+    await assert.rejects(service.invoke(indirect, retentionActions.read, { keys: [RETENTION_KEY] }), refused("observation.forbidden"), `${label}: retention read`);
+    // Read actions downgrade indirect user callers to non-person (no lookback, no all_projects, no cross-project/Home evidence).
+    await assert.rejects(service.invoke(indirect, observationActions.recordsQuery, { use: "lookback" }), refused("observation.forbidden"), `${label}: lookback query`);
+    await assert.rejects(service.invoke(indirect, observationActions.recordsQuery, { use: "assistant", all_projects: true }), refused("observation.forbidden"), `${label}: all_projects`);
+    await assert.rejects(service.invoke(indirect, observationActions.recordsQuery, { use: "assistant", project_id: "proj-b" }), refused("observation.forbidden"), `${label}: cross-project query`);
+    await assert.rejects(service.invoke(indirect, observationActions.evidenceGet, { use: "assistant", record_id: recB }), refused("observation.forbidden"), `${label}: cross-project evidence`);
+    await assert.rejects(service.invoke(indirect, observationActions.evidenceGet, { use: "assistant", record_id: recHome }), refused("observation.forbidden"), `${label}: Home evidence`);
+    // With project_id: null, indirect user callers must fail closed BEFORE querying records (no observation.not_found existence oracle).
+    const homeIndirect = { ...indirect, project_id: null };
+    await assert.rejects(service.invoke(homeIndirect, observationActions.evidenceGet, { use: "assistant", record_id: recHome }), refused("observation.forbidden"), `${label}: null-project existing evidence`);
+    await assert.rejects(service.invoke(homeIndirect, observationActions.evidenceGet, { use: "assistant", record_id: "nonexistent-record-id" }), refused("observation.forbidden"), `${label}: null-project missing evidence (no oracle)`);
+  }
+});
+
+test("P1-25 observation records redact secrets in subjects, conditions, stage, and work, and never allow overriding platform_version", async t => {
+  const { service, records } = home(t);
+  const join2 = (...parts: string[]) => parts.join("");
+  const ghSecret = join2("ghp_", "ObservationSecretToken1234567890");
+  const stripeSecret = join2("sk_live_", "ObsConditionSecret1234567890");
+  const npmSecret = join2("npm_", "ObsStageSecretToken1234567890");
+  const hfSecret = join2("hf_", "ObsWorkRunSecret1234567890");
+  const awsSecret = join2("AKIA", "OBSWORKREF123456");
+
+  const reported = await service.invoke(plugin("notes"), observationActions.report, {
+    facts: [{
+      fact: "notes.reported",
+      outcome: "succeeded",
+      stage: `deploy:${npmSecret}`,
+      subjects: [{ kind: `doc:${ghSecret}`, id: `id-${ghSecret}`, version: `v-${ghSecret}` }],
+      work: { run_id: `run-${hfSecret}`, work_ref: `ref-${awsSecret}` },
+      conditions: {
+        platform_version: "forged-9.9.9",
+        model: { provider: "custom", model_id: `model-${stripeSecret}` },
+        tools: [`tool-${ghSecret}`],
+        prompts: [{ key: `prompt-${npmSecret}`, version: `ver-${stripeSecret}` }],
+        plugin: { id: `plug-${hfSecret}` },
+      } as never,
+    }],
+  });
+  assert.equal(reported.accepted, 1);
+  const stored = records().find(rec => rec.fact === "notes.reported");
+  assert.ok(stored, "reported fact persisted");
+  assert.notEqual(stored.conditions.platform_version, "forged-9.9.9", "callers must never override platform_version");
+  assert.ok(typeof stored.conditions.platform_version === "string" && stored.conditions.platform_version.length > 0);
+  const serialized = JSON.stringify(stored);
+  for (const leak of [ghSecret, stripeSecret, npmSecret, hfSecret, awsSecret]) {
+    assert.equal(serialized.includes(leak), false, `observation record must redact secret ${leak.slice(0, 8)}`);
+  }
+  assert.ok(stored.stage?.includes("[REDACTED TOKEN]"));
+  assert.ok(stored.subjects[0]?.id.includes("[REDACTED TOKEN]"));
+  assert.ok(stored.work.run_id?.includes("[REDACTED TOKEN]"));
+  assert.ok(stored.work.work_ref?.includes("[REDACTED TOKEN]"));
+  assert.ok(stored.conditions.model?.model_id.includes("[REDACTED TOKEN]"));
 });

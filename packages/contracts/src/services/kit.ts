@@ -5,7 +5,8 @@ import {
   KIT_ENTRY_SCHEMA, KIT_MANAGE_LINK_SCHEMA, KIT_PACK_ID_SCHEMA, KIT_PLUGIN_SOURCE_SCHEMA,
   type KitEntry, type KitEntryKey, type KitKind, type KitManageLink, type KitPackId, type KitReportedEntry, type KitSource,
 } from "../platform/kit-report.js";
-import type { PromptOverridesFile, SkillSelection } from "./agent-definitions.js";
+import type { SkillSelection } from "./agent-definitions.js";
+import type { PromptOverridesFile } from "./prompts.js";
 import { SKILL_SCENE_CHOICE_SCHEMA, type SkillSceneChoice } from "./skills.js";
 
 /** The system provider of `kit.catalog.list`, registered once for the Home: every project sees the same query. */
@@ -67,7 +68,6 @@ export interface KitCatalog {
 }
 
 /** The answer of the plugin install service's `plugins.package.export@1` (a Host action, the person's own): a content package as kept. */
-export interface PluginPackageExportRequest { install_id: string }
 export interface PluginPackageExport {
   plugin_id: string;
   filename: string;
@@ -119,8 +119,8 @@ export const KIT_PACK_SCHEMA: ActionSchema = object({
  */
 export const kitCatalogActions = {
   list: { capability_id: "kit.catalog.list", operation: "query", action: {
-    title: "列出能力包", title_text: { key: "workbench.kit-catalog.list.title" },
-    description: "列出这个范围里的能力包：每个插件的安装、Molis Work 自带、你的角色；每个包里的角色（带提示词）、技能、MCP 和工具，以及包的状态。只读，不连接服务器、不调用工具。",
+    title: "List AI kits", title_text: { key: "workbench.kit-catalog.list.title" },
+    description: "List AI kits in this scope, including installed plugins, Molis Work built-ins, and your roles, with each pack’s roles, prompts, skills, MCP items, tools, and status; read-only, without connecting servers or calling tools.",
     description_text: { key: "workbench.kit-catalog.list.description" },
     kind: "query", scope: "home", effect: "read", scheduling: "concurrent", audiences: ["user"], permissions: [KIT_READ_PERMISSION], subject_kinds: [],
     input_schema: inputSchemaFor<KitCatalogListRequest>()(object({})),

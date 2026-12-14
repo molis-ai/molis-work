@@ -1,8 +1,8 @@
+import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { workExecutorRoleOf, WORK_EXECUTOR_ROLES, type ActionDefinition, type ActionExecutionContext, type ActionReference, type ActionUserAction, type ActionView, type BoundActionClient, type ExactActionReference,
+import { workExecutorRoleOf, WORK_EXECUTOR_ROLES, type ActionExecutionContext, type ActionReference, type ActionUserAction, type ActionView, type BoundActionClient, type ExactActionReference,
   type WorkExecutorCalls, type WorkExecutorRole, type WorkExecutorRunControl, type WorkExecutorSession, type WorkExecutorState } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMcpServerView, AgentMcpToolRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AgentInputSend, AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { AssistantExecutorOffer } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -107,11 +107,11 @@ export class WorkExecutor {
 
   private async call<R extends WorkExecutorRole>(role: R, input: WorkExecutorCalls[R]["input"]): Promise<WorkExecutorCalls[R]["output"]> {
     const view = this.provider.roles[role];
-    const definition: ActionDefinition<WorkExecutorCalls[R]["input"], WorkExecutorCalls[R]["output"]> = { capability_id: view.capability_id, 
+    const definition = { capability_id: view.capability_id,
       operation: view.operation, action: view.action, provider_id: view.provider.provider_id };
     // The dispatch's control is asked before anything is sent, then again by the person's client at validation, its last synchronous check and each effect.
     this.dispatch?.assert_authority_current?.();
-    return await this.actions.invoke(definition, input, this.dispatch);
+    return await this.actions.invoke<WorkExecutorCalls[R]["input"], WorkExecutorCalls[R]["output"]>(definition, input, this.dispatch);
   }
 
   state(): Promise<WorkExecutorState> { return this.call("state", {}); }
@@ -139,18 +139,13 @@ export class WorkExecutor {
    * A new round with the session's own settings, or the executor's defaults: it refuses in its own words when it cannot. The Skills go
    * by their exact references; whether a `manual` one was named is what the Host bound to this call, not this input (§2.3).
    */
-  async start(sessionId: string, task: string, skills: readonly SkillSelection[] = [], resumeAnswer?: WorkExecutorCalls["run.start"]["input"]["resume_answer"], material?: WorkExecutorCalls["run.start"]["input"]["material"]): Promise<string> {
-    return (await this.call("run.start", { session_id: sessionId, task, ...(material ? { material } : {}), ...(skills.length ? { skills: [...skills] } : {}), ...(resumeAnswer ? { resume_answer: resumeAnswer } : {}) })).run_id;
+  async start(sessionId: string, { text: task, material_notice_offsets }: MaterialText, skills: readonly SkillSelection[] = [], resumeAnswer?: WorkExecutorCalls["run.start"]["input"]["resume_answer"], material?: WorkExecutorCalls["run.start"]["input"]["material"]): Promise<string> {
+    return (await this.call("run.start", { session_id: sessionId, task, ...(material_notice_offsets ? { material_notice_offsets } : {}),
+      ...(material ? { material } : {}), ...(skills.length ? { skills: [...skills] } : {}), ...(resumeAnswer ? { resume_answer: resumeAnswer } : {}) })).run_id;
   }
 
   async control(sessionId: string, runId: string, control: ExecutorRunControl): Promise<WorkExecutorCalls["run.control"]["output"]> {
     return this.call("run.control", { session_id: sessionId, run_id: runId, ...control } as WorkExecutorRunControl);
-  }
-
-  /** A supplement through the executor's own control; its receipt says whether the round took it or it waits for the next one. */
-  async send(sessionId: string, runId: string, input: AgentInputSend): Promise<AgentSteerReceipt | undefined> {
-    const { original: _original, ...send } = input;
-    return (await this.call("run.control", { session_id: sessionId, run_id: runId, kind: "steer", ...send })).receipt;
   }
 
   /** Takes back a supplement through the executor's own control, before its model saw it. */

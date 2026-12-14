@@ -6,7 +6,8 @@ import test from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { CharacterTemplateAdoptionInput } from "@molis-ai/molis-work-contracts/modules/characters";
 import { forgetHomeProject } from "@molis-ai/molis-work-storage";
-import { CHARACTERS_HOME_TABLES, createCharactersActionHandlers, openCharacters } from "@molis-ai/molis-work-module-characters";
+import { CHARACTERS_HOME_TABLES, openCharacters } from "./fixtures/characters-store.js";
+import { createCharactersActionHandlers } from "@molis-ai/molis-work-module-characters";
 
 // The role service (specs/onboarding-coverage/role-service-design.md §2–§4, §9): members whose two sections each follow the original
 // or are the project's own, the prompt when the original changes, how a new task's role is chosen, template adoption and the reads
@@ -21,6 +22,22 @@ function space(t: { after(callback: () => void): void }, actor = "actor-a") {
   return store.service;
 }
 const refused = (code: string) => (error: unknown) => (error as { code?: string }).code === code;
+
+test("undo removal brings back the same member's local instructions and effective project default", t => {
+  const service = space(t), original = service.create(content);
+  const member = service.roles.addMember(PROJECT, original.character_id);
+  const ref = { kind: "project" as const, member_id: member.current.member_id };
+  service.roles.saveMember(PROJECT, ref.member_id, { work_style: { instructions: "Local instructions" } });
+  service.roles.setDefault(PROJECT, { layer: "project", selection: ref });
+  service.roles.setMemberState(PROJECT, ref.member_id, "removed");
+  assert.equal(service.roles.effective(PROJECT).kind, "assistant");
+  service.roles.setMemberState(PROJECT, ref.member_id, "active", true);
+  assert.deepEqual(service.roles.effective(PROJECT), { kind: "role", source: "project", role: member.current });
+  assert.equal(service.roles.content(PROJECT, ref).content.instructions, "Local instructions");
+  service.roles.setMemberState(PROJECT, ref.member_id, "removed");
+  service.roles.addMember(PROJECT, original.character_id);
+  assert.throws(() => service.roles.setMemberState(PROJECT, ref.member_id, "active", true), refused("characters.conflict"));
+});
 
 // QEA-148 verifies that merged role settings still resolve and persist through the Characters owner.
 test("ROLE-02: a member follows the original's latest version in both sections; overriding one keeps the other following and an earlier override", t => {
@@ -253,7 +270,7 @@ test("ROLE-13: one roles.list read holds everything the picker and both settings
   assert.deepEqual([personal.in_project, personal.members, personal.defaults.project], [true, [], null]);
 });
 
-test("ROLE-15: the kit catalog reads originals Home-wide with how many projects use them, and this project's members with the sections they changed", async t => {
+test("ROLE-15: the kit catalog reads originals Home-wide and this project's members, with no description line of their own", async t => {
   const service = space(t), action = { capability_id: "io.molis.work.goals.list", provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" } as const;
   const mine = service.create({ ...content, action_tools: [action] } as never), other = service.create({ ...content, title: "写作者" });
   const member = service.roles.addMember(PROJECT, mine.character_id);
@@ -267,8 +284,8 @@ test("ROLE-15: the kit catalog reads originals Home-wide with how many projects 
   const mineRef = { kind: "personal", character_id: mine.character_id };
   const personalSource = original.source, memberSource = inProject.source;
   assert.ok(personalSource?.kind === "character"); assert.ok(memberSource?.kind === "character");
-  assert.deepEqual([original.scope, original.description, personalSource.role], ["home", "1 个项目在用", mineRef]);
-  assert.deepEqual([inProject.scope, inProject.description, memberSource.role], ["project", "本项目改过：做事方式", { kind: "project", member_id: member.current.member_id }]);
+  assert.deepEqual([original.scope, original.description, personalSource.role], ["home", "", mineRef]);
+  assert.deepEqual([inProject.scope, inProject.description, memberSource.role], ["project", "", { kind: "project", member_id: member.current.member_id }]);
   assert.equal(report.entries.length, 4);
   // `usages` reports by what each role can call: the original and its member, not the other role.
   const usages = handlers.usages({ action } as never).usages.map(usage => usage.usage_id);

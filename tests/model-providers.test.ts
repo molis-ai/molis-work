@@ -154,12 +154,14 @@ test("最大窗口和压缩率各有输入框：填过的照样显示，没填�
     providers: [provider({ models: [{ model_id: "x", enabled: true, ...model }] })],
     health: [providerHealth(provider(), true)], selected_provider_id: "minimax", primitives: p,
   }).split("<template")[0]!;
-  const filled = row({ context_tokens: 1_000_000, compact_at_percent: 80, vision: true });
+  const filled = row({ context_tokens: 1_000_000, max_output_tokens: 16_000, compact_at_percent: 80, vision: true });
   assert.match(filled, /data-model-window value="1M"/);
+  assert.match(filled, /data-model-max-output value="16K"/);
   assert.match(filled, /data-model-compact value="80"/);
   assert.match(filled, /class="model-badge">视觉</);
   const empty = row({});
   assert.match(empty, /data-model-window value="" placeholder="120K"/);
+  assert.match(empty, /data-model-max-output value=""/);
   assert.match(empty, /data-model-compact value=""/);
 });
 

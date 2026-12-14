@@ -93,9 +93,10 @@ export function installList(page: LingguangPage): void {
     const leading = document.createElement("span");
     leading.className = "mw-stage-leading";
     const title = document.createElement("strong");
+    const displayTitle = record.title || uiText.text("lingguang.untitled");
     title.dataset.lingguangPreview = "true";
-    title.title = record.title;
-    title.textContent = record.title;
+    title.title = displayTitle;
+    title.textContent = displayTitle;
     leading.append(title);
     const snippet = textCell("plugin-stage-fact", previewOf(record));
     snippet.dataset.lingguangSnippet = "true";

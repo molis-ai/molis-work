@@ -6,7 +6,7 @@ import { workspaceFileIndex, workspaceFileReader } from "./mentions.js";
 import { withRound } from "./rounds.js";
 import { parseCodingPlan } from "./plan-content.js";
 import { confirmedPlan, planFromRun, planMaterial, planLine, portableCodingPlan } from "./plans.js";
-import { type CodingActivation, selected } from "./route-activation.js";
+import { type CodingActivation, runCoalescedRead, selected } from "./route-activation.js";
 import { bodyOf, savedActions } from "./route-selections.js";
 import { codingActions, codingActionControl } from "./route-entry.js";
 import { filled, text } from "./run-inputs.js";
@@ -34,7 +34,7 @@ const ROUTES: RouteMaker[] = [
       let character_error: string | undefined;
       const say = codingText;
       try {
-        if (saved === "unreadable") throw new Error(say("coding.server.character-gone"));
+        if (saved === "unreadable") throw codingFailure("coding.server.character-gone");
         if (characterRef) characterTools = await execution.characters.actionTools(characterRef, codingActionControl(beforeWrite));
       }
       catch (error) { beforeWrite.assert_current(); character_error = error instanceof Error ? error.message : say("coding.server.character-gone"); }
@@ -153,19 +153,20 @@ const ROUTES: RouteMaker[] = [
         defaults: catalog.defaults, effective: catalog.effective, character_skill_ids: savedCharacterSkills(context, record.session_id), limits_verified: limited };
     });
   },
-  // The files a person can name with @: read through the Host's read-only workspace file action, briefly remembered.
+  // The files a person can name with @: read live through the Host's read-only workspace file action, coalesced in-flight with no TTL cache.
   (a) => {
     const { context, fileIndexes, route } = a;
-    return route("coding.files", async (request, api, execution) => {
+    return route("coding.files", async (request, api, execution, beforeWrite) => {
       selected(a, request, execution);
       const workspaceId = text(request.query?.workspace_id, "coding.field.workspace", 200);
       const workspaces = await projectFolders(api!);
       if (!workspaces.some(entry => entry.workspace_id === workspaceId && entry.realpath_verified)) throw codingFailure("coding.server.authorize-workspace");
-      const held = fileIndexes.get(workspaceId);
-      if (held && Date.now() - held.at < 30_000) return await held.value;
-      const value = workspaceFileIndex(workspaceFileReader(context), workspaceId);
-      fileIndexes.set(workspaceId, { at: Date.now(), value });
-      try { return await value; } catch (error) { fileIndexes.delete(workspaceId); throw error; }
+      return runCoalescedRead(
+        fileIndexes,
+        workspaceId,
+        fence => workspaceFileIndex(workspaceFileReader(context, codingActionControl(fence)), workspaceId),
+        beforeWrite,
+      );
     });
   },
   // The definitions in one file a person can name as "@path#name", read through the same read-only action.

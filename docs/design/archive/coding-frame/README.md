@@ -1,6 +1,6 @@
 # Coding 样张共用框架
 
-画 Coding 定样的共用外壳，叠在组件板实件 [`../kit/`](../kit/README.md) 和 12 的布局层 [`../coding-execution-states/styles.css`](../coding-execution-states/README.md) 之上。kit 只放组件板、由 D 轨管；这里是 B 轨（Coding）自己的，手写。
+画 Coding 定样的共用外壳，叠在组件板实件 [`../kit/`](../../kit/README.md) 和 12 的布局层 [`../coding-execution-states/styles.css`](../coding-execution-states/README.md) 之上。kit 只放组件板、由 D 轨管；这里是 B 轨（Coding）自己的，手写。
 
 | 文件 | 是什么 |
 | --- | --- |

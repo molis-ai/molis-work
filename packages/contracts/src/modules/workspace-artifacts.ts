@@ -1,6 +1,7 @@
 import { defineErrorCodes } from "../platform/action-errors.js";
 import { isRecord } from "../platform/json.js";
-import type { ActionDefinition, ActionMetadata } from "../platform/actions.js";
+import { inputSchemaFor } from "../platform/action-input.js";
+import type { ActionDefinition, ActionMetadata, ActionSchema } from "../platform/actions.js";
 
 /** Host reads are always scoped to a currently linked workspace, never an absolute path. */
 export interface WorkspaceFileQuery {
@@ -34,8 +35,6 @@ export type WorkspaceFileResult =
 export type GitFileMode = "100644" | "100755";
 
 export const workspaceArtifactErrors = /* @__PURE__ */ defineErrorCodes("work.workspace", {
-  invalid_ref: "invalid",
-  handle_not_opaque: "invalid",
   invalid_path: "invalid",
   invalid_payload: "invalid",
 });
@@ -49,55 +48,11 @@ function requiredText(value: unknown, field: string, maxLength: number): string 
 }
 
 /* ------------------------------------------------------------------ *
- * Workspace reference
+ * Workspace identity in snapshots and change sets
  * ------------------------------------------------------------------ */
-
-export const WORKSPACE_REF_TYPE = "workspace.ref.v1";
-export const WORKSPACE_REF_SCHEMA_VERSION = 1;
 
 export const WORKSPACE_NAME_MAX_LENGTH = 256;
 export const WORKSPACE_HANDLE_MAX_LENGTH = 128;
-
-export interface WorkspaceRef {
-  /** Stable across renames. Equal to the Host handle. */
-  workspace_id: string;
-  /** What the user calls this project. Display only. */
-  name: string;
-  /**
-   * Opaque Host token that resolves to a directory. Never a path: Artifacts
-   * travel, and a real path inside one would leak the user's disk layout to
-   * every consumer, including Plugins never granted filesystem access.
-   */
-  handle: string;
-}
-
-/** A handle may only be an opaque token, so a path can never ride in as one. */
-export function isOpaqueHandle(handle: string): boolean {
-  return /^[A-Za-z0-9._-]+$/u.test(handle) && !handle.includes("..");
-}
-
-export function parseWorkspaceRef(content: unknown): WorkspaceRef {
-  if (!isRecord(content)) throw workspaceArtifactErrors.invalid_ref("Workspace 不是对象");
-  const handle = requiredText(content.handle, "handle", WORKSPACE_HANDLE_MAX_LENGTH);
-  if (!isOpaqueHandle(handle)) {
-    throw workspaceArtifactErrors.handle_not_opaque("目录引用不能包含路径");
-  }
-  const workspace_id = requiredText(content.workspace_id, "workspace_id", WORKSPACE_HANDLE_MAX_LENGTH);
-  if (workspace_id !== handle) {
-    // Two identities for one directory would let a consumer key its own state
-    // on the wrong one and then disagree with the Host about what it is bound to.
-    throw workspaceArtifactErrors.invalid_ref("workspace_id 必须等于目录句柄");
-  }
-  return { workspace_id, name: requiredText(content.name, "name", WORKSPACE_NAME_MAX_LENGTH), handle };
-}
-
-/**
- * The scope key the Host compares when deciding whether two inputs belong
- * together. It only ever compares keys; it never reads fields back out.
- */
-export function workspaceScopeKey(ref: WorkspaceRef): string {
-  return `${WORKSPACE_REF_TYPE}:${ref.workspace_id}`;
-}
 
 /* ------------------------------------------------------------------ *
  * Workspace-relative paths
@@ -469,7 +424,7 @@ export type { DiffLine, DiffOp, TextDiff, TextDiffRow, SplitPair } from "./works
 export function parseCodingChangeSet(value: unknown): CodingChangeSet {
   if (!isRecord(value) || value.scope !== "run-frozen"
     || typeof value.run_id !== "string" || !value.run_id || typeof value.applied !== "boolean"
-    || !Array.isArray(value.files) || value.files.length > 1000) throw new Error("固定变更格式无效");
+    || !Array.isArray(value.files)) throw new Error("固定变更格式无效");
   const files = value.files.map((file): CodingFileChange => {
     if (!isRecord(file) || typeof file.path !== "string" || !["added", "modified", "deleted"].includes(String(file.kind))
       || !Number.isSafeInteger(file.added_lines) || Number(file.added_lines) < 0
@@ -495,9 +450,9 @@ export function parseCodingChangeSet(value: unknown): CodingChangeSet {
  * and declare it as `required_actions` where an action cannot work without the read. A repository read is the Git plugin's
  * own inspect action (batch 109-2).
  */
-const workspaceRead = (title: string, description: string, input: Record<string, unknown>, required: readonly string[], audiences: ActionMetadata["audiences"] = ["user", "agent", "workflow", "mcp"]): ActionMetadata => ({
+const workspaceRead = (title: string, description: string, input_schema: ActionSchema, audiences: ActionMetadata["audiences"] = ["user", "agent", "workflow", "mcp"]): ActionMetadata => ({
   title, description, kind: "query", effect: "read", scope: "project", audiences, permissions: ["workspace:read"], subject_kinds: ["workspace"],
-  input_schema: { type: "object", properties: input, required }, output_schema: { type: "object" },
+  input_schema, output_schema: { type: "object" },
 });
 export interface WorkspaceDocumentSymbol {
   name: string;
@@ -510,17 +465,19 @@ export type WorkspaceSymbols =
 
 export const workspaceReadActions = {
   readiness: { capability_id: "projects.workspace.languages.read", operation: "query",
-    action: /* @__PURE__ */ workspaceRead("查看语言服务", "查看工作目录使用的语言及已安装的服务", { workspace_id: { type: "string" } }, ["workspace_id"], ["plugin"]),
+    action: /* @__PURE__ */ workspaceRead("Check language services", "List the languages used in a working folder and the language services installed for them.",
+      /* @__PURE__ */ inputSchemaFor<{ workspace_id: string }>()({ type: "object", properties: { workspace_id: { type: "string" } }, required: ["workspace_id"] }), ["plugin"]),
   } as ActionDefinition<{ workspace_id: string }, import("../services/agent-host-start.js").AgentRunCodeIntelligence>,
   symbols: { capability_id: "projects.workspace.symbols.read", operation: "query",
-    action: /* @__PURE__ */ workspaceRead("读取文件定义", "用已安装的只读语言服务列出授权文件里的定义", {
-      workspace_id: { type: "string" }, path: { type: "array", items: { type: "string" } },
-    }, ["workspace_id", "path"], ["plugin"]),
+    action: /* @__PURE__ */ workspaceRead("Read file symbols", "List definitions in an authorized file using an installed read-only language service.",
+      /* @__PURE__ */ inputSchemaFor<{ workspace_id: string; path: readonly string[] }>()({ type: "object", properties: {
+        workspace_id: { type: "string" }, path: { type: "array", items: { type: "string" } },
+      }, required: ["workspace_id", "path"] }), ["plugin"]),
   } as ActionDefinition<{ workspace_id: string; path: readonly string[] }, WorkspaceSymbols>,
   file: { capability_id: "projects.workspace.files.read", operation: "query",
-    action: /* @__PURE__ */ workspaceRead("读取项目目录文件", "按路径列出当前项目已关联工作目录中的条目，或读取一个文本文件；只读，路径相对于工作目录。kind 为 bytes（整份文件，供图片、PDF 预览）时，只有宿主运行的、持有 workspace:read 的插件能用；其他调用方（用户、内置 Agent、工作流、MCP 客户端、生成的沙箱插件）用 bytes 会被拒绝（actions.forbidden），请读目录或文本",
-      { workspace_id: { type: "string", minLength: 1, title: "工作目录" }, path: { type: "array", items: { type: "string", minLength: 1 }, maxItems: 256, title: "路径" },
+    action: /* @__PURE__ */ workspaceRead("Read a project workspace file", "List a directory or read text in a linked project workspace using a relative path. Use kind=directory or text. Whole-file bytes for image or PDF previews require a host-run plugin with workspace:read. People, built-in agents, workflows, MCP clients and generated sandbox plugins receive actions.forbidden for bytes. Read only.",
+      /* @__PURE__ */ inputSchemaFor<WorkspaceFileQuery>()({ type: "object", properties: { workspace_id: { type: "string", minLength: 1, title: "Working folder" }, path: { type: "array", items: { type: "string", minLength: 1 }, maxItems: 256, title: "Path" },
         max_bytes: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
-        kind: { enum: ["directory", "text", "bytes"], title: "读取目录、文本，或整份文件（bytes，仅限宿主运行的插件）" } }, ["workspace_id", "path", "kind"]),
+        kind: { enum: ["directory", "text", "bytes"], title: "Read a directory, text or a whole file. Only host-run plugins may request bytes." } }, required: ["workspace_id", "path", "kind"] })),
   } as ActionDefinition<WorkspaceFileQuery, WorkspaceFileResult>,
 } as const;

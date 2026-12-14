@@ -53,9 +53,23 @@ export function studioClient(host: StudioHost): void {
 
   let drafts: StudioDraft[] = [];
   let selectedId: string | null = null;
+  let selectionSeq = 0;
+  let refreshSeq = 0;
+  let previewGeneration = 0;
+  let hasLoaded = false;
+  let loadError: string | null = null;
   let busy = false;
 
   const selected = (): StudioDraft | undefined => drafts.find(item => item.build_uuid === selectedId);
+
+  function isAborted(error: unknown): boolean {
+    return host.scope.signal.aborted || (error instanceof DOMException && error.name === "AbortError");
+  }
+
+  function errorMessage(error: unknown, fallback: string): string {
+    const request = (globalThis as { molisWorkRequest?: { text(value: unknown, fallback?: string): string } }).molisWorkRequest;
+    return request ? request.text(error, fallback) : fallback;
+  }
 
   function setFeedback(text: string, tone: "info" | "warn" = "info"): void {
     if (!feedbackEl) return;
@@ -70,7 +84,18 @@ export function studioClient(host: StudioHost): void {
     feedbackEl.textContent = text;
   }
 
+  function showActionError(error: unknown, forSelection?: number): void {
+    const message = errorMessage(error, t("plugin-builder.studio.action-failed"));
+    if (forSelection !== undefined && selectionSeq !== forSelection) {
+      host.showToast(message, true);
+      return;
+    }
+    if (selected()) setFeedback(message, "warn");
+    else host.showToast(message, true);
+  }
+
   function clearPreview(): void {
+    previewGeneration++;
     if (openPreviewLink) {
       openPreviewLink.hidden = true;
       openPreviewLink.removeAttribute("href");
@@ -98,9 +123,28 @@ export function studioClient(host: StudioHost): void {
   function renderDrafts(): void {
     if (!draftsList) return;
     draftsList.replaceChildren();
-    if (!drafts.length) {
+    if (loadError && !hasLoaded) {
+      const box = document.createElement("div");
+      box.className = "as-load-error";
+      box.setAttribute("role", "alert");
+      box.dataset.studioLoadError = "true";
+      const note = document.createElement("p");
+      note.className = "as-draft-id";
+      note.textContent = loadError;
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "mw-btn mw-btn--sm";
+      retry.dataset.studioRetry = "true";
+      retry.textContent = t("plugin-builder.studio.retry");
+      retry.addEventListener("click", () => {
+        void loadDrafts();
+      });
+      box.append(note, retry);
+      draftsList.append(box);
+    } else if (!drafts.length) {
       const empty = document.createElement("p");
       empty.className = "as-draft-id";
+      empty.dataset.studioEmptyDrafts = "true";
       empty.textContent = t("plugin-builder.studio.empty-drafts");
       draftsList.append(empty);
     } else {
@@ -120,10 +164,10 @@ export function studioClient(host: StudioHost): void {
         button.addEventListener("click", () => {
           if (selectedId === draft.build_uuid) return;
           selectedId = draft.build_uuid;
+          selectionSeq += 1;
           setFeedback("");
           clearPreview();
           renderDrafts();
-          renderDetail();
         });
         draftsList.append(button);
       }
@@ -137,6 +181,13 @@ export function studioClient(host: StudioHost): void {
     if (!current) {
       emptyView.hidden = false;
       detailView.hidden = true;
+      if (loadError && !hasLoaded) {
+        emptyView.textContent = loadError;
+        emptyView.dataset.tone = "warn";
+      } else {
+        emptyView.textContent = t("plugin-builder.studio.select-draft");
+        delete emptyView.dataset.tone;
+      }
       syncButtons();
       return;
     }
@@ -148,27 +199,61 @@ export function studioClient(host: StudioHost): void {
   }
 
   async function refreshDrafts(preferId?: string): Promise<void> {
+    const seq = ++refreshSeq;
     const listed = await callStudio<StudioDraftsListResult>("plugin_builder.drafts.list", {});
-    if (host.scope.signal.aborted) return;
+    if (host.scope.signal.aborted || seq !== refreshSeq) return;
+    hasLoaded = true;
+    loadError = null;
     drafts = [...listed.drafts];
-    if (preferId && drafts.some(item => item.build_uuid === preferId)) selectedId = preferId;
-    else if (!selectedId || !drafts.some(item => item.build_uuid === selectedId)) selectedId = drafts[0]?.build_uuid ?? null;
+    const nextSelected = preferId && drafts.some(item => item.build_uuid === preferId)
+      ? preferId
+      : selectedId && drafts.some(item => item.build_uuid === selectedId)
+        ? selectedId
+        : drafts[0]?.build_uuid ?? null;
+    if (nextSelected !== selectedId) {
+      selectedId = nextSelected;
+      selectionSeq += 1;
+      clearPreview();
+    }
     renderDrafts();
   }
 
-  async function withBusy(work: () => Promise<void>): Promise<void> {
+  async function loadDrafts(preferId?: string): Promise<void> {
+    const seq = refreshSeq + 1;
+    try {
+      await refreshDrafts(preferId);
+    } catch (error) {
+      if (isAborted(error) || seq !== refreshSeq) return;
+      const message = errorMessage(error, t("plugin-builder.studio.load-failed"));
+      loadError = message;
+      if (!hasLoaded) {
+        renderDrafts();
+      } else if (selected()) {
+        setFeedback(message, "warn");
+      } else {
+        host.showToast(message, true);
+      }
+    }
+  }
+
+  async function withBusy(work: () => Promise<void>, forSelection?: number): Promise<void> {
     if (busy) return;
     busy = true;
     syncButtons();
     try {
       await work();
+    } catch (error) {
+      if (isAborted(error)) return;
+      showActionError(error, forSelection);
     } finally {
       busy = false;
       syncButtons();
     }
   }
 
-  function renderPreview(preview: StudioSandboxPreview): void {
+  function renderPreview(preview: StudioSandboxPreview, draftId: string, atSelection: number): void {
+    const sameDraft = () => !host.scope.signal.aborted && selectedId === draftId && selectionSeq === atSelection;
+    if (!sameDraft()) return;
     if (!preview.ok) {
       clearPreview();
       const reason = preview.problems[0]?.text ?? preview.problems[0]?.code ?? "";
@@ -198,19 +283,23 @@ export function studioClient(host: StudioHost): void {
         btn.dataset.studioSandboxAction = action.capability_id;
         btn.textContent = action.capability_id;
         btn.addEventListener("click", () => {
+          const current = selected();
+          if (!current) return;
+          const activeDraft = current.build_uuid;
+          const activeSelection = selectionSeq;
           void withBusy(async () => {
-            const current = selected();
-            if (!current) return;
+            const generation = previewGeneration;
             const res = await callStudio<StudioSandboxCall>("plugin_builder.sandbox.invoke", {
-              build_uuid: current.build_uuid,
+              build_uuid: activeDraft,
               capability_id: action.capability_id,
               input: {},
             });
+            if (host.scope.signal.aborted || generation !== previewGeneration || selectedId !== activeDraft || selectionSeq !== activeSelection) return;
             if (previewOutput) {
               previewOutput.hidden = false;
               previewOutput.textContent = JSON.stringify(res, null, 2);
             }
-          });
+          }, activeSelection);
         });
         previewActions.append(btn);
       }
@@ -233,6 +322,7 @@ export function studioClient(host: StudioHost): void {
       }
       void withBusy(async () => {
         const created = await callStudio<StudioDraftCreateResult>("plugin_builder.drafts.create", { title });
+        if (host.scope.signal.aborted) return;
         titleInput.value = "";
         clearPreview();
         setFeedback("");
@@ -243,91 +333,111 @@ export function studioClient(host: StudioHost): void {
 
   if (buildBtn) {
     host.scope.listen(buildBtn, "click", () => {
+      const current = selected();
+      if (!current) return;
+      const draftId = current.build_uuid;
+      const atSelection = selectionSeq;
       void withBusy(async () => {
-        const current = selected();
-        if (!current) return;
-        const built = await callStudio<StudioBuildResult>("plugin_builder.build", { build_uuid: current.build_uuid });
+        const built = await callStudio<StudioBuildResult>("plugin_builder.build", { build_uuid: draftId });
+        if (host.scope.signal.aborted || selectedId !== draftId || selectionSeq !== atSelection) return;
         if (built.ok) setFeedback(t("plugin-builder.studio.build-ok"), "info");
         else setFeedback(t("plugin-builder.studio.build-has-errors", { count: built.errors.length }), "warn");
-      });
+      }, atSelection);
     });
   }
 
   if (previewBtn) {
     host.scope.listen(previewBtn, "click", () => {
+      const current = selected();
+      if (!current) return;
+      const draftId = current.build_uuid;
+      const atSelection = selectionSeq;
       void withBusy(async () => {
-        const current = selected();
-        if (!current) return;
-        const preview = await callStudio<StudioSandboxPreview>("plugin_builder.sandbox.preview", { build_uuid: current.build_uuid });
-        renderPreview(preview);
-      });
+        const generation = ++previewGeneration;
+        const preview = await callStudio<StudioSandboxPreview>("plugin_builder.sandbox.preview", { build_uuid: draftId });
+        if (generation === previewGeneration) renderPreview(preview, draftId, atSelection);
+      }, atSelection);
     });
   }
 
   if (resetBtn) {
     host.scope.listen(resetBtn, "click", () => {
+      const current = selected();
+      if (!current) return;
+      const draftId = current.build_uuid;
+      const atSelection = selectionSeq;
       void withBusy(async () => {
-        const current = selected();
-        if (!current) return;
-        await callStudio<{ ok: true }>("plugin_builder.sandbox.reset", { build_uuid: current.build_uuid });
+        await callStudio<{ ok: true }>("plugin_builder.sandbox.reset", { build_uuid: draftId });
+        if (host.scope.signal.aborted || selectedId !== draftId || selectionSeq !== atSelection) return;
         clearPreview();
         setFeedback(t("plugin-builder.studio.sandbox-reset-done"), "info");
-      });
+      }, atSelection);
     });
   }
 
   if (deleteBtn) {
     host.scope.listen(deleteBtn, "click", () => {
+      const current = selected();
+      if (!current) return;
+      const draftId = current.build_uuid;
+      const draftTitle = current.title;
+      const atSelection = selectionSeq;
       void withBusy(async () => {
-        const current = selected();
-        if (!current) return;
-        const ok = await host.confirm(t("plugin-builder.studio.delete-confirm", { title: current.title }), {
-          danger: true,
+        const ok = await host.confirm({
+          title: t("plugin-builder.studio.delete-draft"),
+          body: t("plugin-builder.studio.delete-confirm", { title: draftTitle }),
           confirmLabel: t("plugin-builder.studio.delete-draft"),
+          tone: "danger",
         });
-        if (!ok) return;
-        await callStudio<StudioDraftDeleteResult>("plugin_builder.drafts.delete", { build_uuid: current.build_uuid });
-        clearPreview();
-        setFeedback("");
+        if (!ok || host.scope.signal.aborted || selectedId !== draftId || selectionSeq !== atSelection) return;
+        await callStudio<StudioDraftDeleteResult>("plugin_builder.drafts.delete", { build_uuid: draftId });
+        if (!host.scope.signal.aborted && selectedId === draftId && selectionSeq === atSelection) {
+          clearPreview();
+          setFeedback("");
+        }
         await refreshDrafts();
-      });
+      }, atSelection);
     });
   }
 
   if (installBtn && installSlot) {
     host.scope.listen(installBtn, "click", () => {
+      const current = selected();
+      if (!current) return;
+      const draftId = current.build_uuid;
+      const atSelection = selectionSeq;
+      const sameDraft = () => !host.scope.signal.aborted && selectedId === draftId && selectionSeq === atSelection;
       void withBusy(async () => {
-        const current = selected();
-        if (!current) return;
         let packaged: StudioPackageResult;
         try {
-          packaged = await callStudio<StudioPackageResult>("plugin_builder.package", { build_uuid: current.build_uuid });
+          packaged = await callStudio<StudioPackageResult>("plugin_builder.package", { build_uuid: draftId });
         } catch (error) {
+          if (isAborted(error)) return;
           const code = (error as { code?: string })?.code;
-          setFeedback(
-            code === "plugin_builder.package_unbuilt"
-              ? t("plugin-builder.studio.package-unbuilt")
-              : t("plugin-builder.studio.install-failed"),
-            "warn",
-          );
+          const message = code === "plugin_builder.package_unbuilt"
+            ? t("plugin-builder.studio.package-unbuilt")
+            : t("plugin-builder.studio.install-failed");
+          if (sameDraft()) setFeedback(message, "warn");
+          else host.showToast(message, true);
           return;
         }
+        if (!sameDraft()) return;
         // Advisories never block the person's install decision (Decision 70 & 3b plan).
         if (!packaged.build_ok) setFeedback(t("plugin-builder.studio.package-build-warning"), "warn");
         const outcome = await host.packageInstall(installSlot, { bundle: packaged.bundle });
+        if (host.scope.signal.aborted) return;
         if (outcome.status === "installed") {
-          setFeedback(t("plugin-builder.studio.install-done"), "info");
+          if (sameDraft()) setFeedback(t("plugin-builder.studio.install-done"), "info");
           host.showToast(t("plugin-builder.studio.install-done"));
         } else if (outcome.status === "cancelled") {
-          setFeedback(t("plugin-builder.studio.install-cancelled"), "info");
+          if (sameDraft()) setFeedback(t("plugin-builder.studio.install-cancelled"), "info");
         } else {
-          setFeedback(t("plugin-builder.studio.install-failed"), "warn");
+          if (sameDraft()) setFeedback(t("plugin-builder.studio.install-failed"), "warn");
+          else host.showToast(t("plugin-builder.studio.install-failed"), true);
         }
-      });
+      }, atSelection);
     });
   }
 
-  void refreshDrafts().catch(() => {
-    renderDrafts();
-  });
+  void loadDrafts();
 }

@@ -12,6 +12,7 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestHome } from "./fixtures/test-home.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
+import { installProducers } from "./fixtures/installed-producers.js";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
@@ -32,11 +33,15 @@ test("a 成果 version becomes a Goal's input from its detail, shows on the Goal
   const projectOrigin = `${origin}/projects/${encodeURIComponent(DEMO_PROJECT_ID)}`;
   const fetchProject = (path: string, init?: RequestInit) => globalThis.fetch(path.startsWith(origin) ? projectOrigin + path.slice(origin.length) : path, init);
   t.after(async () => { store.close(); });  await (await fetchProject(origin + "/health")).text();
-  const ids = [1, 2].map(version => library.artifacts.commands.registerVersion({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", artifact_id: "pages-brief", version,
-    artifact_type_id: "io.molis.work.pages.document", schema_version: 1,
-    producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", binding_signature: "official-pages-binding" },
-    content: { kind: "inline", payload: { title: "需求说明", body: { type: "doc", content: [] } } }, ...pinnedArtifact("需求说明", { kind: "pages_document", id: "brief" }, String(version)),
-    ...(version > 1 ? { supersedes_version: 1 } : {}) }).artifact.version_uuid);
+  const releasePages = installProducers(store.db, { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", artifact_types: ["io.molis.work.pages.document"] });
+  let ids: string[];
+  try {
+    ids = [1, 2].map(version => library.artifacts.commands.registerVersion({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", artifact_id: "pages-brief", version,
+      artifact_type_id: "io.molis.work.pages.document", schema_version: 1,
+      producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", binding_signature: "official-pages-binding" },
+      content: { kind: "inline", payload: { title: "需求说明", body: { type: "doc", content: [] } } }, ...pinnedArtifact("需求说明", { kind: "pages_document", id: "brief" }, String(version)),
+      ...(version > 1 ? { supersedes_version: 1 } : {}) }).artifact.version_uuid);
+  } finally { releasePages(); }
   const post = (body: unknown) => fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/artifact-inputs`, { method: "POST",
     headers: { "content-type": "application/json", origin, "x-molis-work-control-token": controlToken, "x-molis-work-idempotency-key": randomUUID() }, body: JSON.stringify(body) });
   const detail = async (version: number) => await (await fetchProject(`${origin}/artifacts/versions/${ids[version - 1]}`, { headers: { "x-molis-work-fragment": "artifact-workbench" } })).text();
@@ -54,7 +59,7 @@ test("a 成果 version becomes a Goal's input from its detail, shows on the Goal
   assert.equal((await (await post({ reference: { version_uuid: ids[1]! }, used: true })).json() as { replayed: boolean }).replayed, true);
   assert.match(await (await fetchProject(`${origin}/api/goals/V1/document`)).text(), /data-placement-input-fixed>[\s\S]*?<strong>[^<]+<\/strong><\/a><span class="goal-input-mode" data-placement-input-mode="fixed">固定的第 2 版<\/span>/);
   // Listed under Goals and opened as a workbench item (BL-646, RAC-2085).
-  assert.match(await detail(2), /data-artifact-linked-plugin="1bb0edb2-133e-4ec8-a8aa-f6461b1ba891"><li><a href="#" data-workbench-item-plugin="goals" data-workbench-item-id="V1" data-workbench-item-title="[^"]+" translate="no">[^<]+<\/a><span>输入<\/span>/u);
+  assert.match(await detail(2), new RegExp(`data-artifact-linked-plugin="${builtinPluginUuid("goals")}"><li><a href="#" data-workbench-item-plugin="${builtinPluginUuid("goals")}" data-workbench-item-id="V1" data-workbench-item-title="[^"]+" translate="no">[^<]+</a><span>输入</span>`, "u"));
 
   // An archived version is neither offered nor accepted; removing keeps the version itself.
   library.artifacts.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", version_uuid: ids[0]! });

@@ -2,11 +2,10 @@ import { keptVersionsChanged } from "./plugin-refresh.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ledgerDatabase } from "./context-ledger-database.js";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionHandlerBinding, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionHandlerBinding, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import {
-  PLACEMENT_PROVIDER_ID, placementActions, placementAttachActions, publishingActions, type PlacedObject, type PlacementTargetPage, type PlacementConvertRequest, type PlacementCreateRequest, type PlacementSpaceView,
+  PLACEMENT_PROVIDER_ID, placementActions, placementAttachActions, publishingActions, type PlacedObject, type PlacementSpaceView,
 } from "@molis-ai/molis-work-contracts/services/placement";
 import { CarrySettling, type PublishingService, PlacementService, PLACEMENT_LEDGER_ACCESS, placementRelationsFor, type PlacementPorts } from "@molis-ai/molis-work-service-placement";
 import { CONTEXT_LEDGER_HOME_TABLES, createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
@@ -123,7 +122,7 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
       .record({ fact: "home.placement_carry_settle", outcome: pass.failed ? "failed" : pass.left < pass.pending ? "succeeded" : "no_action",
         stage: "settle", occurred_at: pass.started_at, detail: { pending: pass.pending, left: pass.left } });
   } });
-  const publishingIn = (scope: PlacementPorts["scope"]) => createPublishing({ homeDirectory: ports.homeDirectory, permissions: ports.permissions, scope, ledger,
+  const publishingIn = (call: Pick<PlacementPorts, "scope" | "ledger">) => createPublishing({ homeDirectory: ports.homeDirectory, permissions: ports.permissions, scope: call.scope, ledger: call.ledger,
     published: (caller, publication, projects) => {
       liveObservation(ports.homeDirectory)?.sink("home").bind({ kind: "background", entry: "background", actor_id: caller.audit_actor_id ?? caller.actor_id, project_id: null })
         .record({ fact: "home.placement_published", outcome: "succeeded", stage: "publish", occurred_at: publication.published_at,
@@ -131,7 +130,7 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
       void servicePorts.spaces().then(spaces => raisePublishedNotices(ports.homeDirectory, { version_uuid: publication.version.asset_uuid, title: publication.version.snapshot.title },
         projects.map(({ partition_id, finished }) => ({ project_id: partition_id, finished, title: spaces.find(space => space.project_id === partition_id)?.title ?? partition_id })))).catch((error: unknown) => hostLog.warn("placement", "published_notice_failed", error));
     } });
-  const publishing = publishingIn(servicePorts.scope);
+  const publishing = publishingIn(servicePorts);
   // The same for a publishing cut short here, or one another of the person's devices recorded: one pass at a time, again after a while.
   const canPublish = () => !closed && hasPersonalLibrary(ports.homeDirectory);
   const settling = new CarrySettling({ pendingCarryRecords: () => (canPublish() ? publishing.unsettled() : []), settleCarries: async () => (canPublish() ? publishing.settle() : 0) },
@@ -147,19 +146,20 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
     return new PlacementService(surfacePlacementCallPorts(servicePorts, caller, () => !closed));
   };
   const handlers: ActionHandlerBinding[] = [
-    { ...placementActions.describe, handle: (caller, input) => forCall(caller).describe((input as { object: PlacedObject }).object) },
-    { ...placementActions.spaces, handle: async (caller) => ({ spaces: await forCall(caller).spaces() }) },
-    { ...placementActions.related, handle: async (caller, input) => ({ items: await forCall(caller).related((input as { project_id: string }).project_id) }) },
-    { ...placementActions.locate, handle: (caller, input) => forCall(caller).locate((input as { object: PlacedObject }).object) },
-    { ...placementActions.link, handle: (caller, input) => { const value = input as { object: PlacedObject; project_id: string }; return forCall(caller).link(value.object, value.project_id); } },
-    { ...placementActions.unlink, handle: (caller, input) => forCall(caller).unlink((input as { key: string }).key) },
-    { ...placementActions.move, handle: (caller, input) => { const value = input as { object: PlacedObject; to_project_id: string }; return forCall(caller).move(value.object, value.to_project_id); } },
-    { ...placementActions.copy, handle: (caller, input) => { const value = input as { object: PlacedObject; to_project_id: string; request_id: string }; return forCall(caller).copy(value.object, value.to_project_id, value.request_id); } },
-    { ...placementActions.convert, handle: (caller, input) => forCall(caller).convert(input as PlacementConvertRequest) },
-    { ...placementAttachActions.targets, handle: async (caller, input) => { const value = input as { project_id: string; object: PlacedObject } & PlacementTargetPage; return { kinds: await forCall(caller).attachTargets(value.project_id, value.object, value) }; } },
-    { ...placementAttachActions.attach, handle: (caller, input) => { const value = input as { object: PlacedObject; project_id: string; target: { kind: string; id: string }; read_revision?: string; mode?: "live" | "fixed"; material_ref?: MaterialRef }; return forCall(caller).attach(value.object, value.project_id, value.target, value.read_revision, { ...(value.mode ? { mode: value.mode } : {}), ...(value.material_ref ? { material_ref: value.material_ref } : {}) }); } },
-    { ...placementAttachActions.create, handle: (caller, input) => forCall(caller).create(input as PlacementCreateRequest) },
-    ...publishingHandlers(caller => { assertOpen(); return publishingIn(placementCallPorts(servicePorts, caller, () => !closed).scope); }, settlePublishing),
+    bindActionHandler(placementActions.describe, (input, caller) => forCall(caller).describe(input.object)),
+    bindActionHandler(placementActions.spaces, async (_input, caller) => ({ spaces: await forCall(caller).spaces() })),
+    bindActionHandler(placementActions.related, async (input, caller) => ({ items: await forCall(caller).related(input.project_id) })),
+    bindActionHandler(placementActions.locate, (input, caller) => forCall(caller).locate(input.object)),
+    bindActionHandler(placementActions.link, (input, caller) => forCall(caller).link(input.object, input.project_id)),
+    bindActionHandler(placementActions.unlink, (input, caller) => forCall(caller).unlink(input.key)),
+    bindActionHandler(placementActions.move, (input, caller) => forCall(caller).move(input.object, input.to_project_id)),
+    bindActionHandler(placementActions.copy, (input, caller) => forCall(caller).copy(input.object, input.to_project_id, input.request_id)),
+    bindActionHandler(placementActions.convert, (input, caller) => forCall(caller).convert(input)),
+    bindActionHandler(placementAttachActions.targets, async (input, caller) => ({ kinds: await forCall(caller).attachTargets(input.project_id, input.object, input) })),
+    bindActionHandler(placementAttachActions.attach, (input, caller) => forCall(caller).attach(input.object, input.project_id, input.target, input.read_revision,
+      { ...(input.mode ? { mode: input.mode } : {}), ...(input.material_ref ? { material_ref: input.material_ref } : {}) })),
+    bindActionHandler(placementAttachActions.create, (input, caller) => forCall(caller).create(input)),
+    ...publishingHandlers(caller => { assertOpen(); return publishingIn(placementCallPorts(servicePorts, caller, () => !closed)); }, settlePublishing),
   ];
   const dispose = ports.registry.registerProvider({ provider: { provider_id: PLACEMENT_PROVIDER_ID, title: "放置", title_text: { owner: "workbench", key: "workbench.provider.placement" }, kind: "system" },
     definitions: [...Object.values(placementActions), ...Object.values(placementAttachActions), ...Object.values(publishingActions)], handlers });

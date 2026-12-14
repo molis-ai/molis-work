@@ -9,7 +9,7 @@ import { listenerErrors } from "./store/listener.js";
 import type { ConnectorAuthStatus } from "./connector-auth-status.js";
 import type { FeedApplication } from "./application.js";
 import { FeedConnectorSync } from "./connector-sync.js";
-import { connectorSlotOf, integrationKeyOf } from "./integration-key.js";
+import { accountSyncKind, connectorSlotOf, integrationKeyOf } from "./integration-key.js";
 import type { FeedSourceRecord } from "./projection.js";
 import { ListenerHost, readListenerCheckpoint, type FeedRawEventAdapter, type FeedSql } from "./store/index.js";
 
@@ -193,6 +193,8 @@ export function providerItemOf(payload: ConnectorRawEvent["payload"]): Integrati
   if (typeof externalId !== "string" || typeof title !== "string" || typeof summary !== "string") throw listenerErrors.delivery_failed("连接器事件缺少消息的必要字段");
   const body = text(payload.body), url = text(payload.url), occurredAt = text(payload.occurredAt), author = text(payload.author), attention = attentionOf(payload.attention);
   return { externalId, title, summary,
+    ...(typeof payload.sourceCreatedAt === "string" ? { sourceCreatedAt: payload.sourceCreatedAt } : {}),
+    ...(typeof payload.sourceUpdatedAt === "string" ? { sourceUpdatedAt: payload.sourceUpdatedAt } : {}),
     ...(body === undefined ? {} : { body }), ...(url === undefined ? {} : { url }), ...(occurredAt === undefined ? {} : { occurredAt }), ...(author === undefined ? {} : { author }),
     ...(KINDS.has(kind) ? { kind: kind as IntegrationProviderItem["kind"] } : {}), ...(PRIORITIES.has(priority) ? { priority: priority as IntegrationProviderItem["priority"] } : {}),
     ...(Array.isArray(tags) ? { tags: tags.filter((tag): tag is string => typeof tag === "string") } : {}),
@@ -216,8 +218,7 @@ export function authorizeRuntimeSource(connections: PluginConnectionsClient | un
 /** The Home-wide answer behind `feed.connections.status`: only whether there is an account, never which one. */
 export async function runtimeConnectorStatus(connector: PluginConnectorSourceClient): Promise<ConnectorAuthStatus> {
   const [catalog, answer] = await Promise.all([connector.catalog(), connector.accounts()]);
-  // R8 product preset (BL-917): GitHub notifications and Gmail scopes have dedicated setup forms.
-  const others = catalog.filter(entry => entry.integration_id !== entry.service_id || (entry.service_id !== "github" && entry.service_id !== "gmail"))
+  const others = catalog.filter(entry => !entry.setup && accountSyncKind(entry.service_id, entry.integration_id) === "connector")
     .map(({ service_id, integration_id, plugin_id, label_ref }) => {
       const status = Object.hasOwn(answer, service_id) ? answer[service_id] : undefined;
       return { service_id, integration_id, plugin_id, label_ref, ...(status ? { bound: status.bound } : {}) };

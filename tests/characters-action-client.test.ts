@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { characterActionClient } from "../apps/workbench/src/browser/characters/action-client.ts";
-import { installTextForTest, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, installTextForTest, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedPack } from "./fixtures/shipped-language-file.js";
 
 type ActionHost = Parameters<typeof characterActionClient>[0];
@@ -80,8 +80,8 @@ test("BCRC-02 current action controls keep the exact draft choice when the catal
   });
   const file = new URL("../apps/workbench/resources/locales/zh.json", import.meta.url);
   const restore = installTextForTest({ locale: "zh", packs: [shippedPack(file)] });
-  Object.assign(globalThis, { t: uiText });
-  t.after(() => { restore(); Reflect.deleteProperty(globalThis, "t"); });
+  Object.assign(globalThis, { t: uiText, format });
+  t.after(() => { restore(); Reflect.deleteProperty(globalThis, "t"); Reflect.deleteProperty(globalThis, "format"); });
 
   const { q, inherit, field, list, status, refresh } = actionParts();
   const chosen = { capability_id: "generated.82933d7e.notes.add", provider_id: "plugin:x" };

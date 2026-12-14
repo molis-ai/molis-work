@@ -12,7 +12,7 @@ import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/a
 import { MATERIAL_REF_SCHEMA, type MaterialRef, type MaterialsPinnedResult, type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { GOAL_MATERIAL_SNAPSHOT_SOURCE, GOAL_PLUGIN_OBJECT_SOURCE, goalMaterialSnapshotRef, goalPluginObjectRef, parseGoalMaterialSnapshotRef, parseGoalPluginObjectRef,
   type GoalAcceptanceReading, type GoalInputBindingRecord, type GoalInputBindingsApi } from "./contract/goals.js";
-import { CONTEXT_LEDGER_WRITE_PERMISSION, goalAction, goalActor, personAsked, usingServices } from "./action-contract.js";
+import { CONTEXT_LEDGER_WRITE_PERMISSION, goalAction, goalActor, isDirectGoalHuman, personAsked, usingServices } from "./action-contract.js";
 import { text, identifier, boolean, object, enumeration, goalConfirmedInputSchema, goalEntryActions, type GoalConfirmedInput } from "./contract/goal-actions.js";
 export type { GoalConfirmedInput } from "./contract/goal-actions.js";
 
@@ -68,14 +68,14 @@ const confirmedView = (record: GoalInputBindingRecord, source: GoalConfirmedInpu
  * subject; it neither copies nor moves the object, and releasing keeps the receipt as history (specs/archive/work-placement §3.2).
  */
 export const goalsInputActions = {
-  bind: usingServices(goalAction<{ binding: GoalBoundObject; replayed: boolean }>()("goals.inputs.bind", "把资料关联到目标", "把一份资料（文档、演示稿、问卷、数据表、Shelf 材料等）记为目标的绑定资料；不复制、不移动原对象，重复关联返回原记录。也可以给平台资料固定下来的快照或选区的精确引用：目标先向资料服务核对这一版，只记它的 id 与版本", "local_write",
+  bind: usingServices(goalAction<{ binding: GoalBoundObject; replayed: boolean }>()("goals.inputs.bind", "把资料关联到目标", "Link a material or pinned snapshot or selection to a goal without copying or moving it. Goals checks pinned references and stores the ID and version. Rebinding returns the same record.", "local_write",
     bindInput, object({ binding: bound, replayed: boolean })), []),
   confirm: usingServices(goalEntryActions.inputsConfirm, [CONTEXT_LEDGER_WRITE_PERMISSION]),
-  accept: userOnly(goalAction<{ binding: GoalConfirmedInput; replayed: boolean }>()("goals.inputs.accept", "认可待确认的输入", "用户本人认可一条由助理、Agent、工作流或外部工具提议的输入，把「待确认」记为「已确认」，摘要和理由不变；只有用户本人能调用；已确认的返回原记录，已移除的不能再认可", "local_write",
+  accept: userOnly(goalAction<{ binding: GoalConfirmedInput; replayed: boolean }>()("goals.inputs.accept", "认可待确认的输入", "Only the person can accept a proposed input. Preserve its digest and reason. A confirmed input returns the same record and a removed one cannot be accepted.", "local_write",
     object({ goal_id: identifier, binding_id: identifier }), object({ binding: confirmed, replayed: boolean }))),
-  release: goalAction<{ released: boolean }>()("goals.inputs.release", "移除目标的输入", "结束一条输入（绑定的资料，或来源材料的输入）；原对象和原材料不受影响，记录保留为历史；已确认的来源输入只能由用户移除，其他调用者只能撤回待确认的提议", "local_write",
+  release: goalAction<{ released: boolean }>()("goals.inputs.release", "移除目标的输入", "End an input link without modifying the source or deleting its history. Only the person can remove a confirmed source input. Other callers may withdraw a pending proposal.", "local_write",
     object({ goal_id: identifier, binding_id: identifier }), object({ released: boolean })),
-  list: usingServices(goalAction<Page<GoalBoundObject>>()("goals.inputs.list", "目标的绑定资料", "列出目标绑定的插件资料，或某份资料绑定到了哪些目标；只含仍然有效的绑定。固定的平台资料按读取的人此刻的授权读回出处，读不了的只给版本", "query",
+  list: usingServices(goalAction<Page<GoalBoundObject>>()("goals.inputs.list", "目标的绑定资料", "Lists active materials bound to a goal, or goals bound to a material, resolving details within your access.", "query",
     object({ goal_id: nullable(identifier), subject: nullable(subject), ...pageFields }, []), pageSchema(bound)), []),
 } as const;
 
@@ -148,7 +148,7 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
   };
   /** A fixed version, checked with the materials service as the caller before anything is written: it must be its own snapshot, readable now. */
   const bindFixed = async (caller: ActionExecutionContext, value: MaterialBinding) => {
-    const ref = value.ref as MaterialRef;
+    const ref = value.ref;
     if (ref.pin.mode !== "snapshot") throw new ActionError("actions.input_invalid", "这里只收平台资料固定下来的版本；跟着原文的资料请按对象关联");
     ports.read(() => requireGoal(value.goal_id));
     const read = await ports.readMaterial(caller, ref);
@@ -199,7 +199,8 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
       inputs.register(record);
       return { binding: view(record), replayed: false };
     }),
-    bindActionHandler(goalsInputActions.accept, value => {
+    bindActionHandler(goalsInputActions.accept, (value, caller) => {
+      if (!isDirectGoalHuman(caller)) throw new ActionError("actions.forbidden", "只有用户本人可以认可待确认的输入");
       if (!goalExists(value.goal_id)) throw new ActionError("goals.not_found", "找不到这个目标");
       const find = () => inputs.list().find(item => item.binding_id === value.binding_id && item.goal_id === value.goal_id);
       const found = find(), source = found && keptSource(found);
@@ -219,7 +220,7 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
       const bound = found?.source_type === GOAL_PLUGIN_OBJECT_SOURCE || found?.source_type === GOAL_MATERIAL_SNAPSHOT_SOURCE;
       if (!found || (!bound && !keptSource(found))) throw new ActionError("goals.not_found", "找不到这条输入");
       // The person decides what a Goal took as input: others withdraw what they proposed, and only the person takes off a confirmed one.
-      if (!bound && found.state === "confirmed" && caller.audience !== "user") throw new ActionError("goals.input_confirmed", "已确认的输入只能由用户移除");
+      if (!bound && found.state === "confirmed" && !isDirectGoalHuman(caller)) throw new ActionError("goals.input_confirmed", "已确认的输入只能由用户移除");
       if (!inputs.deactivate) throw new ActionError("actions.unavailable", "当前环境不能移除输入");
       return { released: inputs.deactivate(value.binding_id) };
     }),
@@ -255,7 +256,7 @@ export function createGoalSourceReviewHandlers(projectId: string, inputs: GoalIn
   };
   return [
     bindActionHandler(goalEntryActions.inputsReviewSource, async ({ request_id, draft }, caller): Promise<GoalSourceReviewOffer> => {
-      if (caller.user_action?.source !== "web") throw new ActionError("actions.forbidden", "请在目标页面复核这条来源");
+      if (!isDirectGoalHuman(caller) || caller.user_action?.source !== "web") throw new ActionError("actions.forbidden", "请在目标页面复核这条来源");
       if (!isRecord(draft) || typeof draft.goal_id !== "string" || typeof draft.expected_old_digest !== "string"
         || typeof draft.observed_new_digest !== "string" || (draft.note !== undefined && typeof draft.note !== "string")) {
         throw new ActionError("actions.input_invalid", "请先查看原文的当前版本");
@@ -280,7 +281,7 @@ export function createGoalSourceReviewHandlers(projectId: string, inputs: GoalIn
         const { goal_id, binding_id, expected_old_digest, observed_new_digest, decision, note } = input;
         const { binding } = find(goal_id, binding_id, expected_old_digest);
         const target = proof.review.target;
-        if (!observed_new_digest || target.subject.kind !== "goal" || target.subject.id !== goal_id
+        if (target.subject.kind !== "goal" || target.subject.id !== goal_id
           || target.version !== sourceReviewVersion(binding, observed_new_digest)) throw stale();
         if (!inputs.acknowledgeSourceChange) throw new ActionError("actions.unavailable", "当前无法保存来源复核结果");
         const nextDigest = decision === "adopt_latest" ? observed_new_digest : null;

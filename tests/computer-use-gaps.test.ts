@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -13,7 +14,8 @@ import { pageText } from "./fixtures/page-text.js";
 
 import { AgentHost, surfaceRules } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionService } from "@molis-ai/molis-work-kernel";
 import type { HostSurfaceAction } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import {
   ASSISTANT_RULES_PROVIDER,
@@ -43,6 +45,7 @@ import {
 import { createUiRequest } from "@molis-ai/molis-work-ui-host";
 import type { UiRequestCall } from "@molis-ai/molis-work-contracts/platform/ui";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
 
 installHostUiText();
 /** The Host whose action service carries the person's decisions (B9): one for this file, in a temporary Home. */
@@ -97,7 +100,7 @@ function pending(reviewId: string, projectId: string, sessionId: string): AgentR
 }
 
 test("the review HTTP follows the holding round", async () => {
-  const agentHost = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }) }), host = await hostForReviews();
+  const agentHost = new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }) }), host = await hostForReviews();
   let now = 5_000;
   const holder = { sessionId: "hold", projectId: "project-a" };
   const server = createServer((request, response) => {
@@ -143,7 +146,7 @@ test("switching a desktop app is asked about, not denied before a confirm card e
 });
 
 test("no project selected still lists and decides the personal round's confirm", async () => {
-  const agentHost = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }) }), host = await hostForReviews();
+  const agentHost = new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }) }), host = await hostForReviews();
   let now = 10_000;
   const holder = { sessionId: "hold", projectId: null as string | null };
   const server = createServer((request, response) => {
@@ -173,12 +176,35 @@ test("no project selected still lists and decides the personal round's confirm",
   }
 });
 
+test("a web host that just started lists the records no project owns", async () => {
+  const home = mkdtempSync(path.join(tmpdir(), "cu-records-host-"));
+  const server = createSingleHomeTestWebServer({ homeDirectory: home, controlToken: "cu-records-host-control-token-0123456789" });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`, source = encodeURIComponent(COMPUTER_RECORD_SOURCE_ID);
+  const read = async (path: string) => {
+    const response = await fetch(`${origin}/api/side/files/${path}`, { headers: { origin, "x-molis-work-control-token": "cu-records-host-control-token-0123456789" } });
+    assert.equal(response.status, 200, await response.clone().text());
+    return await response.json() as { page: { entries: Array<{ subject: { id: string } }> }; content: { data: string } };
+  };
+  try {
+    const loose = new ComputerRecords(home).start({ session_id: "s-0", run_id: null, project_id: null, goal: "没选项目的操作" });
+    assert.deepEqual((await read(`entries?source=${source}`)).page.entries.map(entry => entry.subject.id), [loose.id]);
+    assert.match((await read(`content?source=${source}&kind=computer_record&id=${loose.id}`)).content.data, /没选项目的操作/);
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("operation records are listed for the project that owns them, including no project selected", async () => {
   assert.equal(COMPUTER_RECORD_SOURCE_ID, `${ASSISTANT_RULES_PROVIDER}|computer.records.entries|1`);
   const home = mkdtempSync(path.join(tmpdir(), "cu-records-"));
+  const actions = new ActionService();
+  actions.registerProvider({ provider: { provider_id: ASSISTANT_RULES_PROVIDER, title: "助理", kind: "system" }, ...computerRecordFileSource(home) });
+  const person = bindActionClient(actions, () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }));
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
-    void handleUnscopedComputerFiles(request, response, url, home).then(handled => { if (!handled) { response.writeHead(404); response.end(); } });
+    void handleUnscopedComputerFiles(request, response, url, person).then(handled => { if (!handled) { response.writeHead(404); response.end(); } });
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -196,6 +222,21 @@ test("operation records are listed for the project that owns them, including no 
     await assert.rejects(async () => await content.handle(caller("project-a"), { subject: { kind: "computer_record", id: foreign.id } }), (error: { code?: string }) => error.code === "computer.not_found");
     const own = await content.handle(caller("project-a"), { subject: { kind: "computer_record", id: owned.id } }) as { data: string };
     assert.match(own.data, /项目甲的操作/);
+    const inspect = async () => {
+      const input = { subject: { kind: "computer_record", id: owned.id } };
+      const result = await content.handle(caller("project-a"), input) as { revision: string; data: string };
+      const listing = await entries.handle(caller("project-a"), { cursor: null, limit: 50 }) as { entries: Array<{ revision: string; size: number }> };
+      assert.equal(listing.entries[0]!.revision, result.revision);
+      assert.equal(listing.entries[0]!.size, Buffer.byteLength(result.data));
+      return result.revision;
+    };
+    const start = await inspect();
+    records.step(owned.id, { kind: "look", app: null, summary: "新步骤" }, new Uint8Array([1]));
+    assert.notEqual(await inspect(), start);
+    records.finish(owned.id, { outcome: "completed", unfinished: [] });
+    const finished = await inspect();
+    assert.equal(records.sweep(Date.now() + 31 * 86_400_000), 1);
+    assert.notEqual(await inspect(), finished);
 
     const listed = await (await fetch(`${base}/api/side/files/sources`)).json() as { sources: Array<{ id: string }> };
     assert.deepEqual(listed.sources.map(item => item.id), [COMPUTER_RECORD_SOURCE_ID]);
@@ -237,8 +278,9 @@ test("every computer step is still in the round after it finishes", t => {
   const records = new ComputerRecords(home);
   const record = records.start({ session_id: "s", run_id: null, project_id: null, goal: "Document the review" });
   const summaries = Array.from({ length: 410 }, (_, i) => `Reviewed entry ${i}`);
-  for (const summary of summaries) records.step(record.id, { kind: "note", app: null, summary });
+  for (const summary of summaries) records.step(record.id, { kind: "note", app: null, summary }, new Uint8Array([1]));
   records.finish(record.id, { outcome: "completed", unfinished: [] });
+  assert.equal(records.sweep(Date.now() + 31 * 86_400_000), summaries.length);
   assert.deepEqual(new ComputerRecords(home).get(record.id)?.steps.map(step => step.summary), summaries);
 });
 
@@ -423,7 +465,7 @@ test("a refused picture is not saved or exposed after a confirmed action", async
   const steps: { kind?: string }[] = [];
   const clicked = desktop(seen("com.apple.TextEdit", "TextEdit", "Notes"), probe, shot, { steps });
   const receipt = await performSurface(new ComputerDriver(clicked).surface(), { what: "pointer", x: 1, y: 1, button: "left", clicks: 1 }, surfaceContext("s"));
-  assert.deepEqual(receipt, { tree: "操作已完成，请重新观察窗口。" });
+  assert.deepEqual(receipt, { tree: JSON.stringify({ action: "completed", observation: "unavailable" }) });
   assert.equal(steps.filter(step => step.kind === "act").length, 1);
   assert.equal(steps.filter(step => step.kind === "refused").length, 0);
   assert.equal((clicked as DeskContext & { injected(): number }).injected(), 1);
@@ -517,6 +559,15 @@ test("RAC-910 RAC-911: the Host puts a record on the Shelf only through Shelf's 
     assert.deepEqual(await post(wordsOnly.id, { title: "只有文字", text: "想了想" }), { status: 200, body: { item_id: "item-1", shot: false } });
     assert.equal(admitted.length, 1);
 
+    reset();
+    const full = { title: "长标题".repeat(80), text: "t".repeat(200_001) + "完整结尾🌿" };
+    assert.equal((await post(wordsOnly.id, full)).status, 200);
+    assert.deepEqual(admitted, [full]);
+    reset();
+    const oversized = await post(wordsOnly.id, { title: "太大", text: "字".repeat(100_001) });
+    assert.equal(oversized.status, 413);
+    assert.deepEqual(admitted, []);
+
     // The screenshot's admit fails: the text copy is taken back, and the person is told it did not go on the Shelf.
     reset({ admit: async (_input, n) => { if (n === 2) throw new Error("Shelf 写不进"); return { item: { item_id: "shelf-1" } }; } });
     const shotFailed = await post(withShot.id, { title: "算一笔", text: "目标：算一笔" });
@@ -600,6 +651,9 @@ test("PF-A15: verifiable local app discovery lists human-readable app names, pre
       const found = withCommented.find(a => a.bundle_id === "com.example.Commented");
       assert.equal(found?.name, "Commented App", "P2-10: XML plist with comment falls back to plutil on macOS");
     }
+    for (let i = 0; i < 201; i++) makeApp("fixture-" + i, "example.app" + i, "App " + i);
+    const many = await listVerifiableComputerApps([], { directories: [root] });
+    assert.equal(many.filter(app => app.bundle_id.startsWith("example.app")).length, 201);
   } finally {
     rmSync(root, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });

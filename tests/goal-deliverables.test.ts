@@ -7,6 +7,7 @@ import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestHome } from "./fixtures/test-home.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
+import { installProducers } from "./fixtures/installed-producers.js";
 import { GOAL_PLUGIN_OBJECT_SOURCE, goalPluginObjectRef } from "@molis-ai/molis-work-plugin-goals/contract";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
 
@@ -27,11 +28,16 @@ test("a Goal records, lists and removes deliverables from the 成果库, and its
   const fetchProject = (path: string, init?: RequestInit) => globalThis.fetch(path.startsWith(origin) ? projectOrigin + path.slice(origin.length) : path, init);
   t.after(async () => { store.close(); });  await (await fetchProject(origin + "/health")).text();
   const goalId = "V1";
-  const register = (artifact_id: string, version: number, title: string) => library.artifacts.commands.registerVersion({ project_id: DEMO_PROJECT_ID, actor_id: "web-user",
-    artifact_id, version, artifact_type_id: "io.molis.work.pages.document", schema_version: 1,
-    producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", binding_signature: "94020ba8-1177-4976-a21a-f2ee58b702e2" },
-    content: { kind: "inline", payload: { title, body: { type: "doc", content: [] } } }, ...pinnedArtifact(title, { kind: "pages_document", id: artifact_id }, String(version)),
-    ...(version > 1 ? { supersedes_version: version - 1 } : {}) });
+  const register = (artifact_id: string, version: number, title: string) => {
+    const release = installProducers(store.db, { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", artifact_types: ["io.molis.work.pages.document"] });
+    try {
+      return library.artifacts.commands.registerVersion({ project_id: DEMO_PROJECT_ID, actor_id: "web-user",
+        artifact_id, version, artifact_type_id: "io.molis.work.pages.document", schema_version: 1,
+        producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", binding_signature: "94020ba8-1177-4976-a21a-f2ee58b702e2" },
+        content: { kind: "inline", payload: { title, body: { type: "doc", content: [] } } }, ...pinnedArtifact(title, { kind: "pages_document", id: artifact_id }, String(version)),
+        ...(version > 1 ? { supersedes_version: version - 1 } : {}) });
+    } finally { release(); }
+  };
   const firstId = register("pages-plan", 1, "计划初稿").artifact.version_uuid;
   const secondId = register("pages-plan", 2, "计划终稿").artifact.version_uuid;
   const headers = { "content-type": "application/json", origin, "x-molis-work-control-token": controlToken };

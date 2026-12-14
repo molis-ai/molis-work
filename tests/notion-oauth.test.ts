@@ -1,3 +1,4 @@
+import { startService } from "./fixtures/integration-plugins.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { callbackEnding } from "./fixtures/connector-callback-page.js";
@@ -34,6 +35,7 @@ const CLIENT = { serviceId: "notion", displayName: "Notion", clientId: "notion-a
 /** A Home and a local server for the connector routes, the way the Host mounts them (aliases included). */
 async function served(t: TestContext) {
   const home = mkdtempSync(join(tmpdir(), "molis-notion-oauth-"));
+  await startService(home, "notion");
   const server: Server = createServer(async (req, res) => {
     const url = new URL(req.url!, `http://${req.headers.host}`);
     if (await handleConnectorApiMethodsHttp(req, res, url, home, noop, noop)) return;
@@ -167,6 +169,8 @@ test("RAC-2534: only Notion's alias has a host: Gmail, which has an alias withou
   const f = await served(t);
   notion(t);
   // A service with an alias of its own that names no host keeps the origin it started from, and does not take localhost.
+  await startService(f.home, "gmail");
+  await startService(f.home, "asana");
   const gmail = await startApiOAuth(f.home, { serviceId: "gmail", displayName: "Gmail", clientId: "gmail-app", clientSecret: "gmail-secret", origin: f.origin });
   assert.equal(gmail.redirect_uri, `${f.origin}/api/feed/connectors/gmail/oauth/callback`);
   const atLocalhost = await f.getAt(f.localhost, `/api/feed/connectors/gmail/oauth/callback?state=${stateOf(gmail.authorization_url)}&code=c`);
@@ -224,6 +228,7 @@ test("RAC-2535: the token request is Basic with a JSON body and the workspace is
 
 test("RAC-2536: a Notion connection of the dedicated flow's shape is reauth_required with a note, never read or refreshed, and nothing is sent for it", async t => {
   const home = mkdtempSync(join(tmpdir(), "molis-notion-oauth-")); t.after(() => rmSync(home, { recursive: true, force: true }));
+  await startService(home, "notion");
   const sent: string[] = [];
   oauthNetwork(t, async url => { sent.push(url); throw new Error(`unexpected request to ${url}`); });
   t.mock.method(globalThis, "fetch", async (url: unknown) => { sent.push(String(url)); throw new Error(`unexpected request to ${String(url)}`); });
@@ -250,6 +255,7 @@ test("RAC-2536: a Notion connection of the dedicated flow's shape is reauth_requ
 
 test("RAC-2537: Notion's product client comes from MOLIS_WORK_CONNECTOR_NOTION_OAUTH_CLIENT_ID/SECRET only: the old names and the saved settings client are not read", async t => {
   const home = mkdtempSync(join(tmpdir(), "molis-notion-oauth-")); t.after(() => rmSync(home, { recursive: true, force: true }));
+  await startService(home, "notion");
   const names = ["MOLIS_WORK_CONNECTOR_NOTION_OAUTH_CLIENT_ID", "MOLIS_WORK_CONNECTOR_NOTION_OAUTH_CLIENT_SECRET", "MOLIS_WORK_NOTION_CLIENT_ID", "MOLIS_WORK_NOTION_CLIENT_SECRET",
     "MOLIS_WORK_CONNECTOR_BROKER_ORIGIN", "MOLIS_WORK_CONNECTOR_BROKER_SERVICES"];
   const saved = names.map(name => process.env[name]);
@@ -274,6 +280,7 @@ const PORT = 19358, HOME_ORIGIN = `http://127.0.0.1:${PORT}`;
 
 async function connectedNotion(t: TestContext) {
   const home = mkdtempSync(join(tmpdir(), "molis-notion-refresh-")); t.after(() => rmSync(home, { recursive: true, force: true }));
+  await startService(home, "notion");
   const started = await startApiOAuth(home, { ...CLIENT, origin: HOME_ORIGIN });
   await completeApiOAuth(home, { origin: HOME_ORIGIN, callback: `http://localhost:${PORT}${ALIAS}`, state: stateOf(started.authorization_url), code: "code-from-provider" },
     (async (url: unknown) => String(url) === TOKEN
@@ -307,6 +314,7 @@ const cancelled = () => new DOMException("caller cancelled", "AbortError");
 test("RAC-2538 FI-C-02 concurrent refreshes share a request only within the same Home: two Homes holding the same connection id each send their own and write their own tokens", async t => {
   const alpha = await connectedNotion(t), beta = mkdtempSync(join(tmpdir(), "molis-notion-refresh-")); t.after(() => rmSync(beta, { recursive: true, force: true }));
   cpSync(alpha.home, beta, { recursive: true });
+  await startService(beta, "notion");
   connectorProtocolSecrets(beta, alpha.id).put("oauth", "beta-refresh");
   let release!: () => void;
   const waiting = new Promise<void>(resolve => { release = resolve; });

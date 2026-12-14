@@ -1,3 +1,5 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
+import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -5,7 +7,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { agentQuestionHtml, QUESTION_CARD_TYPES, hostReferenceKinds, questionErrors } from "@molis-ai/molis-work-app-local-host";
 import { AgentHost, AgentReviewQueue, boundReferenceKinds, createPrologueNodeAdapter, type ReferenceKindCandidate, type ReferenceKindsFor } from "@molis-ai/molis-work-service-agent-host";
-import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import type { AgentPendingQuestion, AgentQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
@@ -35,9 +37,16 @@ test("AC-28-2: a reference question is drawn as a search of its own kinds, listi
   assert.ok(labels);
   t.after(installPageClientText("zh", packs));
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const status = { textContent: "" };
-  const search = { id: "goal-search", value: "计划", matches: (selector: string) => selector === "[data-ix-ref-query]", closest: () => box };
-  const list = { hidden: true, replaceChildren() {} };
+  // A new query must clear the previous results and active option before the next search resolves.
+  const status = { textContent: "previous" };
+  const attributes = new Map([["aria-activedescendant", "goal-search-o0"]]);
+  const search = { id: "goal-search", value: "计划", ariaExpanded: "true",
+    matches: (selector: string) => selector === "[data-ix-ref-query]", closest: () => box,
+    removeAttribute(name: string) { attributes.delete(name); } };
+  let offered = ["goal previous"];
+  const list = { hidden: false, replaceChildren(...options: { dataset: { ixRefOption: string } }[]) {
+    offered = options.map(option => option.dataset.ixRefOption);
+  } };
   const row = { content: { firstElementChild: { cloneNode: () => ({ dataset: {}, firstElementChild: {}, lastElementChild: {} }) } } };
   const nodes: Record<string, object> = { "[data-ix-ref-query]": search, "[role=listbox]": list, "[data-ix-ref-status]": status, "template[data-ix-ref-row]": row };
   const box = { dataset: { ixRefLabels: labels, ixRefSource: "goal" }, querySelector: (selector: string) => nodes[selector] };
@@ -46,9 +55,17 @@ test("AC-28-2: a reference question is drawn as a search of its own kinds, listi
     return { items: [{ value: "goal g1", label: "计划一" }, { value: "goal g2", label: "计划二" }] };
   } }, interactionFields(box as never), () => {});
   assert.equal(client.input(search as never), true);
+  assert.equal(attributes.has("aria-activedescendant"), false);
+  assert.equal(search.ariaExpanded, "false");
+  assert.equal(list.hidden, true);
+  assert.deepEqual(offered, []);
+  assert.equal(status.textContent, "");
   t.mock.timers.tick(250);
   await Promise.resolve();
-  assert.equal(status.textContent, "2 个结果", "the browser announces the count in its selected language");
+  assert.equal(search.ariaExpanded, "true");
+  assert.equal(list.hidden, false);
+  assert.deepEqual(offered, ["goal g1", "goal g2"]);
+  assert.equal(status.textContent, say("common.interaction.reference-results", { count: 2 }), "the browser announces the count in its selected language");
 });
 
 test("AC-28-3: a drafted pick is drawn again as a chip; the label is the person's draft only", () => {
@@ -60,8 +77,8 @@ test("AC-28-3: a drafted pick is drawn again as a chip; the label is the person'
 test("AC-28-3: the card's picks read back as objects; an empty optional pick is nothing picked", () => {
   const read = questionAnswer({ r0: [{ value: "goal g1", label: "内部试用" }, { value: "page a b", label: "x".repeat(300) }], r1: [] });
   assert.ok(read && "answers" in read);
-  assert.deepEqual(read.answers[0], { question: 0, value: [{ kind: "goal", id: "g1", label: "内部试用" }, { kind: "page", id: "a b", label: "x".repeat(200) }] },
-    "split at the first space (a kind has none), the page's label kept short: the Host replaces it with the owner's");
+  assert.deepEqual(read.answers[0], { question: 0, value: [{ kind: "goal", id: "g1", label: "内部试用" }, { kind: "page", id: "a b", label: "x".repeat(300) }] },
+    "split at the first space (a kind has none), the page's label preserved: the Host replaces it with the owner's");
   assert.deepEqual(read.answers[1], { question: 1, value: [] });
 });
 
@@ -166,7 +183,7 @@ async function dispatchQuestionChild(t: TestContext, manifest: typeof codingAgen
     questionTypes: QUESTION_CARD_TYPES, referenceKinds: hostReferenceKinds(), referenceKindsFor: async () => [external("x_note", "笔记")],
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   t.after(() => adapter.close());
-  const host = new AgentHost({ reviews: queue }); host.register(adapter);
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
   const coding = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
   const session = await adapter.createSession({ ...coding, directory, title: "Parent" });
   const handle = await host.start("prologue", { ...coding, session, directory, role_id: "coordinator", task: "Delegate one question." },

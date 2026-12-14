@@ -1,4 +1,5 @@
 import { parseExactActionReferences } from "@molis-ai/molis-work-contracts/platform/actions";
+import { parseSkillRefs } from "@molis-ai/molis-work-contracts/services/skills";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import type { CharacterImportSnapshot, CharacterImportSelection, CharacterRecord, CharacterMemberSaveInput, CharacterRoleContent, CharacterState, CharactersCommand, CharactersQuery } from "@molis-ai/molis-work-contracts/modules/characters";
 import { parseCharacterTools, selectCharacterImportSnapshot } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -24,8 +25,8 @@ export class CharactersService implements CharactersQuery, CharactersCommand {
     const at = this.now();
     const record: CharacterRecord = { character_id: crypto.randomUUID(), owner_actor_id: this.actorId, state: "active",
       title: content.title, instructions: content.instructions, host_tools: content.host_tools,
-      ...(content.action_tools === undefined ? {} : { action_tools: content.action_tools }), ...(content.import_snapshot ? { import_snapshot: content.import_snapshot } : {}),
-      created_at: at, updated_at: at };
+      ...(content.action_tools === undefined ? {} : { action_tools: content.action_tools }), ...(content.skills?.length ? { skills: content.skills } : {}),
+      ...(content.import_snapshot ? { import_snapshot: content.import_snapshot } : {}), created_at: at, updated_at: at };
     this.repository.insert(record);
     return record;
   }
@@ -51,7 +52,8 @@ export class CharactersService implements CharactersQuery, CharactersCommand {
       if (previous) return { character: previous, replayed: true };
       const at = this.now();
       const draft: CharacterRecord = { character_id: crypto.randomUUID(), owner_actor_id: this.actorId, state: "active",
-        title: `${externalTool(selected.runtime_id).display_name} 角色`, instructions: "遵循已导入规则的适用范围，按选定技能的方法完成任务。可在这里补充个人要求。",
+        // Imported rules already belong to the snapshot. Only the person's own additions go in instructions.
+        title: externalTool(selected.runtime_id).display_name, instructions: "",
         host_tools: null, created_at: at, updated_at: at, import_snapshot: selected };
       this.repository.insert(draft);
       return { character: draft, replayed: false };
@@ -61,11 +63,11 @@ export class CharactersService implements CharactersQuery, CharactersCommand {
   /** Replace the current content in one write. */
   update(id: string, patch: Omit<CharacterUpdateInput, "id">): CharacterRecord {
     return this.repository.immediate(() => {
-      const current = this.current(id), content = this.content(patch, current.action_tools);
-      const { action_tools: _previous, ...rest } = current;
+      const current = this.current(id), content = this.content(patch, current.action_tools, current.skills);
+      const { action_tools: _previous, skills: _skills, ...rest } = current;
 
       return this.save({ ...rest, title: content.title, instructions: content.instructions, host_tools: content.host_tools,
-        ...(content.action_tools === undefined ? {} : { action_tools: content.action_tools }) });
+        ...(content.action_tools === undefined ? {} : { action_tools: content.action_tools }), ...(content.skills?.length ? { skills: content.skills } : {}) });
     });
   }
 
@@ -77,21 +79,27 @@ export class CharactersService implements CharactersQuery, CharactersCommand {
         const original = this.current(member.current.original.character_id), patch = normalizeMemberSections(input.original);
         const next = { ...original, ...patch.work_style, ...patch.capabilities };
         if (patch.capabilities && patch.capabilities.action_tools === undefined) delete next.action_tools;
+        if (patch.capabilities && !patch.capabilities.skills?.length) delete next.skills;
         this.save(next);
       }
       return { role: this.roles.saveMember(projectId, input.member_id, input, input.follow) };
     });
   }
 
-  private content(patch: CharacterCreateInput, previousActions?: CharacterRecord["action_tools"]): CharacterRoleContent {
-    if (!patch.title.trim()) throw characterErrors.invalid("角色名称不能为空且指令须为文字");
+  private content(patch: CharacterCreateInput, previousActions?: CharacterRecord["action_tools"], previousSkills?: CharacterRecord["skills"]): CharacterRoleContent {
+    const title = patch.title.trim();
+    if (!title) throw characterErrors.invalid("角色名称不能为空");
     let host_tools: string[] | null;
     try { host_tools = parseCharacterTools(patch.host_tools); }
     catch (error) { throw characterErrors.invalid((error as Error).message); }
     let action_tools = previousActions;
     try { if (patch.action_tools !== undefined) action_tools = patch.action_tools === null ? null : parseExactActionReferences(patch.action_tools); }
     catch (error) { throw characterErrors.invalid((error as Error).message); }
-    return { title: patch.title.trim(), instructions: patch.instructions, host_tools, ...(action_tools === undefined ? {} : { action_tools }) };
+    let skills = previousSkills;
+    try { if (patch.skills !== undefined) skills = parseSkillRefs(patch.skills); }
+    catch (error) { throw characterErrors.invalid((error as Error).message); }
+    return { title, instructions: patch.instructions, host_tools, ...(action_tools === undefined ? {} : { action_tools }),
+      ...(skills?.length ? { skills } : {}) };
   }
 
   setState(id: string, state: CharacterState): CharacterRecord {
@@ -115,7 +123,8 @@ export class CharactersService implements CharactersQuery, CharactersCommand {
   }
 
   private save(record: CharacterRecord): CharacterRecord {
-    const next = { ...record, updated_at: this.now() };
+    const at = this.now();
+    const next = { ...record, updated_at: at > record.updated_at ? at : new Date(Date.parse(record.updated_at) + 1).toISOString() };
     this.repository.replace(next);
     return next;
   }

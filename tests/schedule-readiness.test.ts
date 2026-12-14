@@ -217,8 +217,19 @@ async function scheduleDialog() {
     },
     close: () => { pane.hidden = true; },
     modelReady: async () => { for (const listener of documentListeners["molis-work:model-ready"] ?? []) await listener({}); await flush(); },
+    setDraft: (title: string, instructions: string) => {
+      const form = workbench.querySelector("[data-schedule-create-form]");
+      form.querySelector("[name=title]").value = title;
+      form.querySelector("[name=instructions]").value = instructions;
+    },
+    draft: () => {
+      const form = workbench.querySelector("[data-schedule-create-form]");
+      return { title: form.querySelector("[name=title]").value, instructions: form.querySelector("[name=instructions]").value };
+    },
     clickHint: async (kind: string, link: boolean) => {
-      for (const listener of hints.get(kind)!.listeners.click ?? []) await listener({ target: { closest: (selector: string) => link && selector === "a" ? {} : null } });
+      const target = { closest: (selector: string) => link && selector === "a" ? {} : null };
+      for (const listener of hints.get(kind)!.listeners.click ?? []) await listener({ target });
+      for (const listener of workbench.listeners.click ?? []) await listener({ target });
     },
     restore() {
       restoreText();
@@ -262,7 +273,7 @@ test("a readiness answer that lands late does not speak for the edit form or for
 });
 
 // The page that showed "no model" listens for molis-work:model-ready (skills/molis-prologue-ai/SKILL.md step 6). The browser journey is in
-// model-ready-surfaces.e2e.test.ts; here the rules of the form around it.
+// settings-return-trips.e2e.test.ts; here the rules of the form around it.
 test("a model that becomes ready takes its hint away from the new-task form that is open, and from no other form", async () => {
   const page = await scheduleDialog();
   try {
@@ -298,13 +309,15 @@ test("a model that becomes ready takes its hint away from the new-task form that
   } finally { page.restore(); }
 });
 
-test("a link in a hint leaves the form where it is: the settings open over the page, and the draft is still there after them", async () => {
+test("a link in a hint leaves the form open and preserves the draft while settings open over the page", async () => {
   const page = await scheduleDialog();
   try {
     await page.openNew();
+    page.setDraft("Daily digest", "Summarize open risks");
     await page.asked[0]!({ model: false, workspace: false });
     await page.clickHint("model", true);
     await page.clickHint("workspace", true);
     assert.equal(page.form.open, true, "nothing to leave first: the form is part of the page, not a dialog over it");
+    assert.deepEqual(page.draft(), { title: "Daily digest", instructions: "Summarize open risks" }, "clicking readiness hint links must not clear the person's draft");
   } finally { page.restore(); }
 });

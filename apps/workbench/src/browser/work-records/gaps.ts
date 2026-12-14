@@ -39,7 +39,6 @@ function reasonCause(reason: string | null | undefined, count: number): string {
   if (reason === "write_failed" || reason === "store_unavailable") return readText("workbench.settings-work-records.cause-storage-failed", { count: fmtNum(count || 1) });
   if (reason === "queue_full") return readText("workbench.settings-work-records.cause-queue-full", { count: fmtNum(count || 1) });
   if (reason === "plugin_data_cleared") return readText("workbench.settings-work-records.cause-plugin-cleared");
-  if (reason === "report_quota") return readText("workbench.settings-work-records.cause-report-quota", { count: fmtNum(count || 1) });
   if (reason === "evidence_key") return readText("workbench.settings-work-records.cause-evidence-key", { count: fmtNum(count || 1) });
   if (reason === "unknown_exit") return readText("workbench.settings-work-records.cause-unknown-exit");
   if (reason === "exit_failed" || reason === "record_failed") return readText("workbench.settings-work-records.cause-record-failed", { count: fmtNum(count || 1) });
@@ -196,7 +195,7 @@ export function renderGapsTab(S: WorkRecordsState): string {
     if (k) set.add(k.name);
   }
   const okBody = okByOwner.size
-    ? `<ul class="mw-items">${[...okByOwner.entries()].map(([owner, kset]) => itemHtml(markHtml("check"), owner, [...kset].join(readText("common.list.separator")), "")).join("")}</ul>`
+    ? `<ul class="mw-items">${[...okByOwner.entries()].map(([owner, kset]) => itemHtml(markHtml("check"), owner, globalThis.format.list.text([...kset]), "")).join("")}</ul>`
     : `<p class="wr-sub">${esc(readText("workbench.settings-work-records.empty-group"))}</p>`;
 
   const naEntries = entries.filter((e) => e.state === "not_applicable" || e.state === "by_rule");

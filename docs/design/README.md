@@ -16,6 +16,7 @@
 
 ## 2. 视觉与壳层参考
 
+- [工作台底栏 · Mention](workbench-mention/Mention.html) · [已选角色](workbench-mention/Mention.html?draft=multi) · [长稿与附件](workbench-mention/Mention.html?draft=long)。在本地浏览器中打开，输入 `@` 选择本条消息的角色。三种状态共用一页和组件板实件。仅供 91B-1 与 111-3a 组合设计参考，内容与操作均为模拟，不变更工作台约定或插件接入要求。
 - [组装层设计语言对照稿](composition-language/README.md)展示同一组内容的不同排法。现行口径见[页面组合](DESIGN.md#composition)，采用情况见[组件板任务](../../specs/catalog-consolidation/spec.md)。
 - [逐屏打磨第一轮：高保真样稿（含第十三版底栏 `helm.html`）](screen-polish/README.md)
 - [Folio 配色定样](folio-baseline/README.md)
@@ -26,7 +27,7 @@
 
 - [助理三条路径定样](assistant-proactive-paths/README.md)
 - [37-1 · 生成页面运行、采用与恢复定样（原型）](generated-page-adoption/README.md)
-- [第 37 批合并定样：36A 第一页挂载与事项工作台](batch-37-workbench/README.md) — 2026-11-23 新增，待用户确认；实现与定样同一个 PR，落地后移入归档
+- [第 37 批合并定样与事项工作台](batch-37-workbench/README.md) 已于 2026-11-23 确认设计，工程交付见 [#2288](https://github.com/molis-ai/molis-work/pull/2288)。实机体验另验。
 - [Onboarding 全程：可点的定样（路线书第 04 批）](onboarding-full-journey/README.md)
 - [运行与恢复定样（第 25、26 批）](runtime-and-recovery/README.md)
 - [主线：顶部事项切换定样（第 37-2 批）](work-mainline-switch/README.md)

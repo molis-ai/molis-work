@@ -86,7 +86,7 @@ test("D0017 unknown HTTP failures expose only a correlated code and preserve exp
     assert.doesNotMatch(JSON.stringify(body)+line,/private credential|local\/path|invalid\\ncredential/);
     diagnostic.length=0;failure=Object.assign(new Error("private access diagnostic"),{code:"im.forbidden"});
     const denied=await fetch(server.origin+"/im/api/session");assert.equal(denied.status,403);
-    assert.deepEqual(await denied.json(),{code:"im.forbidden",error:"你没有这个群的访问权限"});
+    assert.deepEqual(await denied.json(),{code:"im.forbidden",error:"No access to this group"});
     assert.equal(diagnostic.some(line=>line.includes("server.request_failed")),false);
     // R-07: structured ActionError instances keep their HTTP status instead of collapsing to 503.
     failure=new ActionError("actions.conflict","state moved",{kind:"conflict"});
@@ -96,7 +96,7 @@ test("D0017 unknown HTTP failures expose only a correlated code and preserve exp
   } finally {await server.close();storage.close();await rm(directory,{recursive:true,force:true});}
 });
 
-test("Q-modules-server-02 (A5): GET /im/api/session rate-limits anonymous issuance, purges expired anonymous sessions, and connect revokes active continuity requests", async () => {
+test("Q-modules-server-02 (A5): GET /im/api/session rate-limits anonymous issuance, purges expired anonymous sessions, and connect revokes active continuity requests", async t => {
   const directory = await mkdtemp(join(tmpdir(), "continuity-q02-"));
   let clock = Date.now();
   const storage = openServerDatabase(join(directory, "server"));
@@ -156,6 +156,14 @@ test("Q-modules-server-02 (A5): GET /im/api/session rate-limits anonymous issuan
     });
     assert.equal(firstRes.status, 200);
     const firstCookie = firstRes.headers.get("set-cookie")!.split(";")[0]!;
+    const subscribe = () => fetch(server.origin + "/continuity/api/projects/p1/events", {
+      headers: { cookie: firstCookie }, signal: AbortSignal.timeout(5000),
+    });
+    t.mock.method(events, "list", () => { throw new Error("events temporarily unavailable"); }, { times: 1 });
+    const interrupted = await (await subscribe()).text();
+    assert.match(interrupted, /event: ready/);
+    assert.doesNotMatch(interrupted, /event: revoked/);
+    const reconnected = await subscribe();
     const inFlight = fetch(server.origin + "/continuity/api/projects/p1", { headers: { cookie: firstCookie } });
     await reached;
     const secondCode = identity.code("bootstrap", owner.id).code;
@@ -165,6 +173,8 @@ test("Q-modules-server-02 (A5): GET /im/api/session rate-limits anonymous issuan
       body: JSON.stringify({ code: secondCode, display_name: "Owner", device_label: "D2" }),
     });
     assert.equal(secondRes.status, 200);
+    events.notify();
+    assert.match(await reconnected.text(), /event: revoked/);
     const revokedRes = await inFlight;
     assert.equal(abortedByRevoke, true, "connect must trigger continuity.deviceRevoked for the replaced session");
     assert.equal(revokedRes.status, 401);

@@ -15,16 +15,24 @@ interface FakeNode {
   dataset: Record<string, string>; style: Record<string, string>; children: FakeNode[];
   listeners: Record<string, (event: unknown) => void | Promise<void>>;
   classList: { toggle(): void; add(): void; remove(): void };
-  setAttribute(name?: string, value?: string): void; getAttribute(): null; append(...nodes: FakeNode[]): void; replaceChildren(...nodes: FakeNode[]): void;
+  setAttribute(name?: string, value?: string): void; getAttribute(): null; toggleAttribute(name: string, force?: boolean): boolean; append(...nodes: FakeNode[]): void; replaceChildren(...nodes: FakeNode[]): void;
   querySelector(selector?: string): FakeNode | null; querySelectorAll(): FakeNode[]; closest(): null; contains(): boolean;
   focus(): void; select(): void; removeEventListener(): void; showModal(): void; close(): void;
   addEventListener(type: string, fn: (event: unknown) => void): void;
   readonly lastElementChild: FakeNode;
 }
 function element(): FakeNode {
+  const attrs = new Map<string, string>();
   const node: FakeNode = {
     hidden: true, textContent: "", value: "", title: "", className: "", innerHTML: "", draggable: false, dataset: {}, style: {}, children: [], listeners: {},
-    classList: { toggle() {}, add() {}, remove() {} }, setAttribute() {}, getAttribute() { return null; },
+    classList: { toggle() {}, add() {}, remove() {} },
+    setAttribute(name, value) { if (name !== undefined) attrs.set(name, String(value ?? "")); },
+    getAttribute() { return null; },
+    toggleAttribute(name, force) {
+      const keep = force === undefined ? !attrs.has(name) : force;
+      if (keep) attrs.set(name, ""); else attrs.delete(name);
+      return keep;
+    },
     append(...nodes) { node.children.push(...nodes); }, replaceChildren(...nodes) { node.children = nodes.flat(); },
     querySelector() { return element(); }, querySelectorAll() { return []; }, closest() { return null; }, contains() { return false; },
     focus() {}, select() {}, removeEventListener() {}, showModal() {}, close() {},
@@ -78,9 +86,12 @@ async function mounted(t: TestContext, initial: Doc[]) {
   dialogParts.set("[data-pages-import-documents]", Object.assign(element(), { querySelectorAll: () => importedChecks }));
   parts.set("[data-pages-import-dialog]", dialog);
   (workbench as { querySelectorAll(selector?: string): FakeNode[] }).querySelectorAll = selector => selector === "[data-pages-import]" ? [importButton] : [];
+  const docListeners = new Map<string, Array<(event: unknown) => void>>();
   Object.assign(globalThis, {
     document: { querySelector: (selector: string) => selector === "[data-pages=workbench]" ? workbench : null, createElement: () => element(),
-      addEventListener() {}, activeElement: null, hidden: false, body: { dataset: { routePrefix: "" } } },
+      addEventListener(type: string, fn: (event: unknown) => void) { const list = docListeners.get(type) ?? []; list.push(fn); docListeners.set(type, list); },
+      dispatchEvent(event: { type: string }) { for (const fn of docListeners.get(event.type) ?? []) fn(event); },
+      activeElement: null, hidden: false, body: { dataset: { routePrefix: "" } } },
     window: {
       listeners: new Map<string, Array<(event: { type?: string; detail?: unknown }) => void>>(),
       dispatchEvent(event: { type: string; detail?: unknown }) { for (const fn of this.listeners.get(event.type) ?? []) fn(event); },
@@ -286,5 +297,32 @@ test("BP pages blank documents stay: a 「新建文档」 left with nothing writ
     assert.deepEqual(page.discards(), [], "no leaving takes a document back");
     assert.deepEqual([...page.store.keys()].sort(), ["A", "I6", "N1", "N2", "N3", "N4", "N5", "N7"], "every blank document is still there");
     assert.equal(page.note.textContent, "");
+  } finally { page.restore(); }
+});
+
+test("P1-09 lightweight title edit omits body and saveOnDraftFlush persists dirty drafts before reload", async t => {
+  const page = await mounted(t, [existing("A", "原标题", text("原始正文"))]);
+  try {
+    await page.fire(click("button[data-page-id]", { pageId: "A" }));
+    const beforeCalls = page.calls.length;
+    await page.write({ title: "仅改标题" }, true);
+    const titleSave = page.calls.slice(beforeCalls).find(call => call.method === "POST" && call.path.endsWith("/pages/A"));
+    assert.ok(titleSave, "title-only edit persisted");
+    assert.equal(titleSave!.body.title, "仅改标题");
+    assert.equal("body" in titleSave!.body, false, "title-only edit omits body so concurrent block reorders are preserved");
+    assert.equal("edited_blocks" in titleSave!.body, false, "title-only edit omits edited_blocks");
+
+    // Draft flush (language/account switch before the 400ms debounce timer fires) flushes dirty draft via waitUntil.
+    await page.write({ title: "切语言前未落盘" }, false);
+    assert.equal(page.store.get("A")?.title, "仅改标题", "still debounced before flush");
+    const pendingFlushes: Promise<unknown>[] = [];
+    (globalThis.document as unknown as { dispatchEvent(event: { type: string; detail: { waitUntil(p: Promise<unknown>): void } }): void }).dispatchEvent({
+      type: "molis-work:draft-flush",
+      detail: { waitUntil(promise) { pendingFlushes.push(promise); } },
+    });
+    assert.equal(pendingFlushes.length, 1, "saveOnDraftFlush registered its in-flight flush promise");
+    await Promise.all(pendingFlushes);
+    await flush();
+    assert.equal(page.store.get("A")?.title, "切语言前未落盘", "dirty draft was persisted before reload");
   } finally { page.restore(); }
 });

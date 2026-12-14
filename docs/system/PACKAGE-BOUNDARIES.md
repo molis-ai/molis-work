@@ -94,7 +94,7 @@ F2 创建目标地图里的全部 package。每个 package 必须有：
 照这个顺序做；`horizontal/knowledge` 是最近的完整样例。
 
 1. 目录 `horizontal/<名>/`，包名 `@molis-ai/molis-work-service-<名>`；合同放 `packages/contracts/src/services/<名>.ts`（公开 subpath）。
-2. 在 `scripts/workspace-packages.mjs` 加一条 `entry(路径, 包名, "horizontal", 合同子路径, 迁移目标, 一句话, 不负责什么, 旧来源, 状态)`。归属由 `scripts/package-owners.mjs` 的规则算出：`node scripts/package-owners.mjs --write` 刷新 SSOT 的「归属」列与 `.github/CODEOWNERS`。
+2. 在 `scripts/workspace-packages.mjs` 中登记 `entry(路径, 合同子路径, 状态对象)`，以 `entry("horizontal/knowledge", "@molis-ai/molis-work-contracts/services/knowledge", { maturity: "production", capabilities: ["knowledge.recall.v1"], extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage"] })` 为例。按本包实际情况填写成熟度、能力和额外工作区依赖。包名取自 `package.json`，类别与归属按目录规则计算。用 `node scripts/package-owners.mjs --write` 刷新 SSOT 归属列与 `.github/CODEOWNERS`。
 3. 包 README 写「开发要求」（写法见 `docs/system/DEVELOPMENT-REQUIREMENTS.md`），并在 `docs/horizontal/` 加手册。
 4. 要给页面、工作流、Agent、MCP、插件用的，都写成动作：动作定义写 `audiences`；Host 的装配点是 `apps/local-host/src/<名>-actions.ts`，返回 `registration: { provider, definitions, handlers }`（样例 `knowledge-actions.ts`）。插件直接经 `services.actions.invoke` 调它，按决定 70 同域跨能力默认放行（`scope_default`），能不能调只问统一权限服务与 `C-01..C-12` 安全底线，Manifest 不列二次白名单（见 [安全不变量](SECURITY-INVARIANTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与第 8 节）。
 5. 改了公开合同就在 PR 里写对调用方的影响（公开 API 快照与 `pnpm api:update` 已随 `113-2` 退役）。
@@ -107,6 +107,7 @@ F2 创建目标地图里的全部 package。每个 package 必须有：
 
 技能目录（`system.skills`：`skills.catalog.list`、`skills.body.read`、`skills.resource.read`、`skills.settings.set`、`skills.import.preview`、`skills.import.confirm`、`skills.kit.report`，以及 `skills.cases.*`、`skills.trials.run`、`skills.authored.revise`、`skills.sources.read`、`skills.lineage.dismiss`；保存在 `plugin-install`）没有自己的 `horizontal/` 包，是宿主 Agent 定义登记的扩展。这是有意的，不是漏建：
 
+- `horizontal/prompts` 不依赖技能目录：指令要照的技能正文由 `apps/local-host` 装配层读好，经 `PromptRequest.methods` 交给 `prepare()`（第 127 批 127-3）。角色装配的技能由 `horizontal/agent-host` 经 `AgentRoundSkillCatalog.assembled` 列出，读取规则仍归技能目录。
 - 技能和提示词、角色一样是插件声明给 Agent 的东西。Agent 定义登记已经按插件 UUID 安装状态与范围算出谁在用、谁停用（决定 70 已取消运行期发布者签名与信任分级）；另起一个服务包，就要再读一遍安装记录、再存一份状态，成了第二份事实（[SSOT](../SSOT-MATRIX.md)「Skill 包、目录和范围设置」）。
 - 归属：技能的声明和正文归提供它的插件（Manifest 的 `methods`，内容包里的正文与资源，运行期无发布者验签，SDK 的 `skill-declarations.ts`、`skill-files.ts` 读写）；目录、开关、用量、已知答案与来源归 `apps/local-host/src/agent-definitions/`（`skill-catalog*.ts`、`skill-settings*.ts`、`skill-cases.ts`，Agent 定义库里的 `skill_settings`、`skill_uses`、`skill_cases`、`skill_lineage` 四张表）；合同在 `packages/contracts/src/services/skills.ts` 与 `services/agent-definitions.ts`（`SkillRef`）；一轮冻结与读正文在 `horizontal/agent-host`。
 - 消费者：助理、Coding、委派（都只认目录给的 `SkillRef`，在一轮开始时由宿主核对）和能力包（`horizontal/kit` 读 `skills.kit.report`）。
@@ -120,7 +121,7 @@ F2 创建目标地图里的全部 package。每个 package 必须有：
 - SQLite、Filesystem、Blob：`packages/storage/src/adapters/`
 - PTY：`horizontal/runtime-host/src/adapters/`
 - Tauri、Keychain、Updater：`apps/desktop/adapters/`
-- GitHub、Gmail、RSS 等官方集成：统一收口于 `plugins/official-integrations/catalog/`（官方集成 4 合 1）。来源拉取与连接账号的网页搜索由 `ExtensionHost` 运行，凭据在宿主账号请求发出时附加。账号检查与预览、文档导入、邮箱引导、CLI、公共 Feed 与仓库读取仍使用宿主加载的 `integrations/host-drivers.cjs`；该包也提供品牌图标、OAuth 回调别名、本机 MCP 声明和测试替代入口。
+- GitHub、Gmail、RSS 等插件的服务声明和实现位于 `plugins/official-integrations/catalog/`。来源拉取、账号检查和预览、网页搜索、文档导入、最近邮件与网站解析由 `ExtensionHost` 运行。宿主只向确认的地址附加凭据，负责公开抓取与本机命令执行。该包也提供品牌图标、OAuth 回调别名、本机 MCP 声明。
 
 Adapter 只翻译 Port 与具体技术调用，不拥有业务事实。只有形成独立发布物或多个真实消费者的版本压力时，才升格为 package。
 
@@ -151,10 +152,10 @@ Linux 先构建一次，各作业共用同一次构建的产物。`113-2`（决�
 - 每个文件经 `scripts/run-tests.mjs` 单独跑（环境和本地一样，每个文件一份新的 `MOLIS_WORK_HOME`），CI 里同时跑两个（`--jobs 2`）；失败的文件重跑一次（`--retries 1`），重跑通过的记为 `flaky`；每次尝试最多 10 分钟（`--timeout-seconds 600`），超时记 `timeout` 且不重跑；整体开始新文件的时间上限 85 分钟（`--budget-minutes 85`，每片各自），剩下的记 `not-run`，作业本身硬上限 120 分钟（每片各自，到点按取消处理，见下）。
 - 每个文件按自己的源码（连同它引用的 `tests/` 下的辅助文件：沿着相对路径的 import 一路跟下去，测试里写的 `./fixtures/x.js` 指的是 `x.ts`，也跟）打标记。这是读文本的静态规则，看不到 `tests/` 以外的文件、拼出来的路径、测试起的子进程里发生的事，所以标记是线索不是证明。规则在 `scripts/ci-linux-probe/select.mjs`：`browser` 是文件名带 `.e2e.test.`，或出现 Chrome 的路径、调试端口，或引用 test-kit 的浏览器子路径 `@molis-ai/molis-work-test-kit/browser`（不跑，记 `excluded`）；`darwin` 是平台判断、Seatbelt、Keychain、launchctl、Swift 助手、`/Applications/` 这类 macOS 专有的路径与工具（照跑并标出，失败时先当作平台差异读）；`live` 是文件名带 `live`，或用 `MOLIS_WORK_LIVE_*` 这类真实模型、真实网络的开关（探针不把这些开关传给测试，所以文件里的 live 测试会跳过）。整个文件只有 live 测试的（如 `tests/prologue-node-live.test.ts`）记 `skipped`，不算通过；文件里还有别的测试在跑的，没失败就是 `pass`，跳过的个数记在 `report.json` 的 `skipped`，摘要里列在「Passed with some tests skipped」下，仍进 `pass.txt`（通过的只是在 Linux 上真正跑到的那一部分）。
 - 结果：`pass`（至少一个测试体跑过且没有失败，文件里跳过的测试只计数）、`flaky`、`skipped`（整个文件没有测试体运行）、`fail`、`timeout`、`not-run`（没有结果：时间上限用完、或这次运行被取消时还没出结果，包括当时正在跑的那个）、`excluded`。测试文件失败是数据，探针照常以 0 退出；退出 2 只表示探针自己跑不了（参数错、没选中文件、平台不是 `--expect-platform`）；被信号取消时退出 128 加信号号，部分报告已经写好。
-- 写出三个文件，作为名为 `linux-probe-<k>` 的产物保留 30 天（k 为 1 到 6，每片一份；上传步骤是 `if: always()`），摘要在运行结束时每片各附一次到作业摘要里，被排除的浏览器文件只由第 1 片报告：`report.json`（每个文件的标记、计数、耗时、尝试次数和失败信息节选，`endedBy` 记这次怎么结束）、`pass.txt`（通过的文件，一行一个，将成为 W2-16 的 `tests/ci-product-subset.txt` 的底稿）、`summary.md`（没有 darwin 或 live 标记却失败的文件列在最前，那些先看）。
-- 被取消也有结果。`ci.yml` 的 `concurrency` 是 `cancel-in-progress: true`（同一个 PR 或 `main` 上有更新的推送，正在跑的 CI 就被取消），作业到 `timeout-minutes` 也被停掉，约 100 分钟的运行常遇到这种事。所以三个文件在每个文件跑完后都重写一次（先写临时文件再改名，被杀在写的当口留下的是上一份完整的）；收到 SIGINT、SIGTERM、SIGHUP（取消和超时发的就是这些）时，探针先停掉正在跑的测试进程，写一份部分报告并附到作业摘要，再以 128 加信号号退出（130、143、129）；没出结果的文件记 `not-run`，`endedBy` 写信号名，摘要最上面写明「Incomplete」。被 `kill -9` 这类拦不住的方式杀掉时，留下最后一次逐文件报告（`endedBy: "running"`），没有作业摘要。部分报告只覆盖已跑到的文件（顺序固定，按文件名）；要完整的一份，等一次没被取消的运行，或勾上 `linux_probe` 手动触发（`workflow_dispatch`，选 `main` 以外的分支：并发组按分支，`main` 上的合并取消不到它）。
+- 旧 `linux-probe` 按六片产出报告。读历史运行 `37895261962` 时，`report.json` 记录逐文件标记、计数、耗时、尝试次数、失败节选和结束原因，`pass.txt` 是当时筛选产品子集的依据，`summary.md` 汇总异常。
+- 探针逐文件保存进度。取消或超时留下的部分报告只覆盖已跑到的文件。检查 `endedBy`、`Incomplete` 和 `not-run`，不能把未执行项算作通过。当前 `ci.yml` 没有 `linux_probe` 触发参数。`full-suite.yml` 手动选文件的输入为 `only_files`。
 
-本地：`node scripts/ci-linux-probe.mjs --list` 只列选择和标记、什么都不跑；`--only <正则>` 限定文件，`--shard <k>/<n>` 只跑其中一片。本机跑出来的结果不是 Linux 结果，摘要里会写明。规则的测试是 `tests/ci-linux-probe.test.ts`，在 CI `checks` 作业的护栏与 CI 脚本自测一步里跑。探针本身一直只记录、不挡合并（一片跑不完全部文件，所以分六片跑）；它第一次在 main 上的运行（run 37895261962）是产品子集清单的底稿，并入 `Verify` 的是下面的产品子集作业。
+本机 `node scripts/ci-linux-probe.mjs --list` 只列出选择和标记。`--only <正则>` 限定文件，`--shard <k>/<n>` 选择其中一片。结果只代表实际运行平台。规则测试见 `tests/ci-linux-probe.test.ts`。
 
 
 ### 产品子集作业（W2-16，决定 #14）
@@ -175,7 +176,7 @@ Linux 先构建一次，各作业共用同一次构建的产物。`113-2`（决�
   - 合法跳过：只在 PR 或 `merge_group` 上、选择器明确成功且对应 mode 为 `none` 时跳过该作业（`account-login`、`security-invariants`、`product-subset` 同理）。`Verify` 直接读取选择器结果和对应 mode，分别核每项的 `skipped`；`some`/`whole`、空或未知 mode、选择失败/取消都不能豁免。
   - 其他事件：直推 `main`、每晚和手动运行不挑，完整运行全部 3 片；合并队列已验过的 `push main` 和别的挡合并作业一样跳过（`queue-check`）。
   - `security-invariants` 作业按同一个办法挑 `test:security` 的文件（完整 5 片 Linux；macOS 两片在 PR 与 `merge_group` 均跳过，夜间/手动照跑）。
-  - `native-checks`（macOS 的 Rust 和 Swift 检查）读同一个选择的 `native_mode`：`none` 才跳过，PR 和合并队列条目都适用；按决定 85 Item #3，若仅修改 `.github/workflows/ci.yml` 中非原生的 Linux 作业（未触及顶层配置、`native-checks:` 作业块、尾随顶层键或原生源码且基线可读），`decideNative` 返回 `none` 避免饿死 `macos-latest`，其余一律 fail-closed 回落 `whole`（规则与触发路径见 `tooling/gates/README.md`「Rust、Swift、shell 与 Python」；`tests/ci-test-selection.test.ts` RAC-1766、`tests/ci-queue-verified.test.ts` RAC-1907）。
+  - `native-checks`（macOS 的 Rust 和 Swift 检查）读同一个选择的 `native_mode`：`none` 才跳过，PR 和合并队列条目都适用；按决定 85 Item #3，若仅修改 `.github/workflows/ci.yml` 中非原生的 Linux 作业（未触及顶层配置、`native-checks:` 作业块、尾随顶层键或原生源码且基线可读），`decideNative` 返回 `none` 避免饿死 `macos-latest`；工作台词典文件只在其中桌面词（`workbench.native-*`）与基线不同时才算（决定 97、127-4b），其余一律 fail-closed 回落 `whole`（规则与触发路径见 `tooling/gates/README.md`「Rust、Swift、shell 与 Python」；`tests/ci-test-selection.test.ts` RAC-1766、`tests/ci-queue-verified.test.ts` RAC-1907）。
   - 规则钉在 `tests/ci-test-selection.test.ts`（`checks` 作业里跑）。
 - **本机**：`node scripts/ci-product-subset.mjs --list` 只列会跑什么、哪些被隔离、哪些已到期，什么也不跑；`--only <正则>` 限定文件，可以在本机试一两个文件（本机的结果不是 Linux 结果，摘要里会写明）。
 - **并入 `Verify`**（决定 #14，本次窄合同）：`product-subset` 和 `security-invariants` 在 `verify` 作业的 `needs` 和它最后一步的检查里，没有 `continue-on-error`，作业名不再写「not required yet」；`tests/ci-product-subset.test.ts` 和 `tests/ci-queue-verified.test.ts`（RAC-1901 到 RAC-1903）钉住这个状态。必需检查仍然只有 `Verify`，名字与分支保护都不变。`test-selection` 和 `queue-check` 是辅助 needs，不算九项必须成功的测试结果；失败的选择器不妨碍整套实际成功的结果通过。
@@ -193,6 +194,7 @@ Linux 先构建一次，各作业共用同一次构建的产物。`113-2`（决�
 - Module 入口不新增 `…Repository`/`…Store` 导出（§3）。
 - 对外只走动作，不再新增 typed 能力定义或注册口（N-12）。
 - `APP_IMPORT_ALLOWLIST`、`PLUGIN_MODULE_IMPORT_ALLOWLIST` 只删不加；名单里用不到的边仍由 `pnpm boundary:check` 的 `layer-exception-unused` 拒绝。
+- 插件包用 `manifest.plugin_uuid` 声明身份。宿主与工作台从声明读取页面和资源的键，不从包名、贡献名或源码目录推算。
 - 新的内置插件只经 Plugin Runtime 装配，包名不出现在它自己的包和生成的登记表之外（`tests/plugin-registry-generation.test.ts` 仍会核对）。
 - 内核核心不导入、不转出情境排序（情境排序走子入口 `@molis-ai/molis-work-kernel/contextual`）；情境排序只读 `contracts/platform/actions`、`contracts/services/contextual` 与 `node:crypto`，不做 I/O、不持有模块级可变状态，不点名插件或能力 id。其中导入方向按[决定 89](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-89)又回到 `pnpm boundary:check`（`scripts/check-package-boundaries.mjs` 的 `checkKernelContextualBoundary`，测试 `tests/kernel-contextual-boundary.test.mjs`）。
 
@@ -223,7 +225,7 @@ Repository 仅内部可见是目标约束；当前 Goals/Artifacts 等 public en
 | 状态 | 代码里的判定 |
 | --- | --- |
 | 在用 | 从产品入口 `apps/desktop` 可达，且不是内置插件 |
-| Runtime | 可达的内置插件，其登记声明工厂（`create`、`package_name`、`factory_export`；目录插件不得写 `runtime: { scope: "home" }`），或项目监督器 `apps/local-host/src/project-plugins.ts` 包含其包名 |
+| Runtime | 可达的内置插件，其登记声明工厂（`create`、`package_name`、`factory_export`；预装插件可在 Manifest 中声明 `runtime: { scope: "home" }`，外部包安装到个人空间须经本人确认，见 S-80），或项目监督器 `apps/local-host/src/project-plugins.ts` 包含其包名 |
 | 构建期 | 可达的内置插件，没有上述 Runtime 声明且项目监督器没有其包名；旧路径冻结名单在 `tests/builtin-plugin-assembly-gate.test.ts`，只许减少 |
 | 非产品 | 从产品入口不可达；有自己的启动器或仅被测试导入不等于从产品入口可达 |
 
@@ -252,6 +254,7 @@ Repository 仅内部可见是目标约束；当前 Goals/Artifacts 等 public en
 | `horizontal/permissions` | 横向 | 11 | 1,617 | `permission-service.ts` 552 | 1 | 3 | 1 | 在用 | 中 | 待审 |
 | `horizontal/placement` | 横向 | 6 | 1,321 | `index.ts` 1,023 | 1 | 2 | 1 | 在用 | 中 | 已审 |
 | `horizontal/plugin-studio` | 横向 | 18 | 1,902 | `build.ts` 385 | 2 | 3 | 2 | 在用 | 中 | 已审 |
+| `horizontal/prompts` | 横向 | 7 | 488 | `register.ts` 282 | 1 | 4 | 2 | 在用 | 浅 | 待审 |
 | `horizontal/runtime-host` | 横向 | 4 | 668 | `adapters/terminal-pty-env.ts` 322 | 1 | 1 | 2 | 在用 | 浅 | 已审 |
 | `horizontal/scheduler` | 横向 | 2 | 392 | `due-registry.ts` 362 | 1 | 3 | 1 | 在用 | 中 | 已审 |
 | `horizontal/search` | 横向 | 3 | 1,137 | `index.ts` 830 | 1 | 2 | 1 | 在用 | 中 | 已审 |
@@ -300,6 +303,7 @@ Repository 仅内部可见是目标约束；当前 Goals/Artifacts 等 public en
 | `plugins/official-integrations/catalog` | 插件 | 59 | 7,983 | `catalog.ts` 1,012 | 4 | 2 | 1 | 非产品 | 中 | 已审 |
 | `tooling/design-board` | 工具 | 46 | 5,803 | `catalog.ts` 678 | 1 | 6 | 0 | 在用 | 中 | 已审 |
 | `tooling/plugin-cli` | 工具 | 9 | 745 | `cli.ts` 167 | 1 | 3 | 0 | 在用 | 浅 | 已审 |
+| `tooling/translation-check` | 工具 | 4 | 1,230 | `scan.ts` 754 | 1 | 2 | 1 | 在用 | 中 | 待审 |
 
 ## 8. 第 113 批的终态与五条主链
 

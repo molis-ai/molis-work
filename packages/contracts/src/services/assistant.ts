@@ -4,7 +4,7 @@ export type { AssistantSubtaskBinding, AssistantSubtaskAnswer, AssistantSubtaskR
 import type { CharacterRoleRef, PersonalCharacterRef, ProjectCharacterMemberRef } from "../modules/characters.js";
 import type { ModelThinking } from "../modules/model-providers.js";
 import type { MaterialRef } from "../platform/project-materials.js";
-import type { SkillSelection } from "./agent-definitions.js";
+import type { SkillRef, SkillSelection } from "./agent-definitions.js";
 import type { SkillCatalogEntry, SkillPick } from "./skills.js";
 import type { AssistantMemoryCandidate, AssistantRoundMemory } from "./assistant-memory.js";
 export type { AssistantMemory, AssistantMemoryCandidate, AssistantMemoryPrefs, AssistantRoundMemory } from "./assistant-memory.js";
@@ -15,7 +15,7 @@ import type { AssistantPendingReview } from "./assistant-review.js";
 export type { AssistantActivity, AssistantActivityFailure } from "./assistant-activity.js";
 import type { DirectoryReadOrigin } from "../platform/plugin-directory.js";
 import type { OwnedTextRef } from "../platform/ui-text.js";
-import type { AgentRetryWait, AgentRunPhase, AgentRunUsage, AgentRuntimeDiagnostics, AgentTurnView } from "./agent-host.js";
+import type { AgentRetryWait, AgentRunPhase, AgentRunUsage, AgentUsageCoverage, AgentRuntimeDiagnostics, AgentTurnView } from "./agent-host.js";
 import type { AgentPendingQuestion, AgentQuestionReask } from "./agent-interaction.js";
 import type { AgentInputSend, AgentQueuedInput, AgentSteerMode } from "./agent-inputs.js";
 import type { PartitionId } from "../platform/partition-scope.js";
@@ -240,6 +240,13 @@ export interface AssistantMaterial {
   /** For `image`: the picture the person added, kept by the platform's material service as a conversation attachment (only its reference here). */
   image?: { attachment: MaterialRef; media_type: string; byte_length: number };
   file_attachment?: MaterialRef;
+  /** For a document the Host read: how many pages it has, as the reader counted them. */
+  pages?: number;
+  /** How many parts its text is delivered in, and the whole text's length, when it is longer than one part. */
+  chunks?: number;
+  total_chars?: number;
+  /** The reader took only the first part of the document. The page words these facts at display time; the title stays the file name. */
+  truncated?: boolean;
   /** In a work's view: an image whose bytes are no longer kept (removed, or brought before attachments were kept); it cannot be shown or sent again. */
   expired?: boolean;
   /** True when the person added it themselves; false when it came from the current page and they left it in. */
@@ -478,9 +485,9 @@ export interface AssistantWorkView {
   /**
    * What this work used, as the runtime reported its finished rounds (input plus output tokens; its sub-tasks counted
    * with it, and a sub-task shows its delegating work's total). `unreported_rounds` of the
-   * `rounds` were not fully reported by the provider: `tokens` leaves out what they did not report, so it is a floor.
+   * `rounds` were not fully reported by the provider: `tokens` leaves out what they did not report, and marks estimated portions in `coverage`.
    */
-  usage?: { tokens: number; rounds: number; unreported_rounds: number };
+  usage?: AssistantUsageTotals & { tokens: number };
   /** Why the work cannot run now, when it cannot (no model, a busy session…), with one next step. */
   problem?: { message: string; action?: string; action_kind?: AssistantProblemActionKind };
   /**
@@ -536,6 +543,8 @@ export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
    * one free-text question, `steer` adds the words to the round. Absent is `steer`: the Host never decides it is an answer.
    */
   target?: "answer" | "steer";
+  /** Required for an answer. The round and question revision the person saw when sending. */
+  answer_to?: { run_id: string; pending_id: string; pending_revision: number };
   /**
    * How a supplement reaches the round under way (specs/ai-input-receipts §4.1; specs/unified-input-voice §4): `next-boundary`
    * (补充) when absent, `interrupt` (打断并改向) or `after-run` (下一轮再做). Only for an existing work's supplement: refused
@@ -544,6 +553,7 @@ export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
    * refuses them (`assistant.state`).
    */
   delivery?: AgentSteerMode;
+  /** A new turn for a closed question on an idle work. It never steers, answers or queues behind another round. */
   reask?: AgentQuestionReask;
   /** `false`: 「这次不用技能」 (SKL-11) — the round this Send starts picks no Skill by itself; named ones still go. That round only; no setting changes. */ auto_skills?: false;
   /** Identifies the content of this attempt when recovering a lost Send with the same request_id. Echoed only for the attempt that claimed it. */
@@ -622,13 +632,26 @@ export interface AssistantBackgroundJob {
 }
 
 /** What the Assistant's own rounds used today (as the runtime reported them). */
+export interface AssistantTokenUsage {
+  input: number;
+  output: number;
+  cached_input: number;
+  /** Numeric fields hold known subtotals. Never present an unknown subtotal as a reported zero. */
+  coverage: Record<"input" | "output" | "cached_input", AgentUsageCoverage>;
+}
+
+export interface AssistantUsageTotals extends AssistantTokenUsage {
+  rounds: number;
+  unreported_rounds: number;
+}
+
 export interface AssistantUsage {
   /**
    * Today in the person's time zone: finished rounds' reported tokens. Cached input is shown apart and not counted.
-   * `unreported_rounds` of the `rounds` were not fully reported by the provider, so the sums are a floor, never a 0 in
+   * `unreported_rounds` of the `rounds` were not fully reported by the provider, so the sums describe only known portions, never a 0 in
    * place of an unknown.
    */
-  today: { input: number; output: number; cached_input: number; rounds: number; unreported_rounds: number };
+  today: AssistantUsageTotals;
 }
 
 /**
@@ -646,6 +669,30 @@ export type AssistantMethodSelection =
 export type AssistantMethod =
   | { kind: "skill"; skill: SkillCatalogEntry }
   | (Extract<AssistantMethodSelection, { kind: "role" }> & { plugin_title: string; name: string; summary: string });
+
+export const DIRECTORY_NOTICE_KEYS = {
+  read: {
+    person: "workbench.assistant-directory.read-person",
+    agent: "workbench.assistant-directory.read-agent",
+    workflow: "workbench.assistant-directory.read-workflow",
+    mcp: "workbench.assistant-directory.read-mcp",
+    background: "workbench.assistant-directory.read-background",
+  },
+  denied: {
+    person: "workbench.assistant-directory.denied-person",
+    agent: "workbench.assistant-directory.denied-agent",
+    workflow: "workbench.assistant-directory.denied-workflow",
+    mcp: "workbench.assistant-directory.denied-mcp",
+    background: "workbench.assistant-directory.denied-background",
+  },
+  incomplete: {
+    person: "workbench.assistant-directory.incomplete-person",
+    agent: "workbench.assistant-directory.incomplete-agent",
+    workflow: "workbench.assistant-directory.incomplete-workflow",
+    mcp: "workbench.assistant-directory.incomplete-mcp",
+    background: "workbench.assistant-directory.incomplete-background",
+  },
+} as const satisfies Record<string, Record<DirectoryReadOrigin, string>>;
 
 /**
  * `material`: new items elsewhere (Feed, Inbox…) that share a Goal with the work — a light notice, merged per work.
@@ -752,6 +799,8 @@ export interface AssistantFollowUp {
   label: string;
   text: string;
   repeat: "none" | "daily" | "weekly";
+  /** The requested first occurrence (ISO). Recurrences keep its local clock time even after a skipped hour. */
+  first_at: string;
   /** The next time it is due (ISO); absent once a one-time follow-up has run or been missed. */
   next_at?: string;
   time_zone: string;
@@ -791,14 +840,14 @@ export interface AssistantRoundDiagnostics {
     role: { id: string };
     execution: string;
     character: { ref: CharacterRoleRef; title: string } | null;
-    prompts: Array<{ prompt_id: string; version: number; layer: string; user_revision?: number }>;
+    prompts: Array<{ prompt_id: string; hash: string; layer: string; user_revision?: number }>;
     history?: "digest";
     thinking?: ModelThinking;
   } | null;
   /** What the round was given, and whether the person added it or it came from the page. */
   materials: Array<{ kind: AssistantMaterial["kind"]; title: string; explicit: boolean; draft?: boolean; object?: AssistantObjectRef;
     capability?: { capability_id: string; provider_id: string }; method?: AssistantMaterial["method"] }>;
-  usage: { input: number; output: number; cached_input: number } | null;
+  usage: AssistantTokenUsage | null;
   /** Calls that failed or whose outcome is not known, with the tool's own name and summary. */
   failures: Array<{ tool: string; target: string; state: "failed" | "unknown"; summary: string;
     /** The runtime's own words for the failure, bounded; when a summary only names a generic code, the rule that refused the call and its reason are here. */
@@ -835,3 +884,7 @@ export interface AssistantReplyDelivery {
   run_id: string;
   body: string;
 }
+
+/** One of the Assistant's own methods (the Host lists them as its content), as a role's `skills` or an instruction's names it. */
+export const assistantMethod = (skill_id: "project-materials" | "connecting-services" | "skill-authoring"): SkillRef =>
+  ({ source: { kind: "plugin", plugin_id: ASSISTANT_PLUGIN_ID }, skill_id });

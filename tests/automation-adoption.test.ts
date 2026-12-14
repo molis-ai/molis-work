@@ -1,3 +1,4 @@
+import { fixtureIntegrations, serviceInstance } from "./fixtures/integration-plugins.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, rmdir, writeFile } from "node:fs/promises";
@@ -9,7 +10,7 @@ import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http"
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ONBOARDING_DOCUMENTS_INPUT_SCHEMA, ONBOARDING_DOCUMENTS_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
-import { homeAgentDefinitions, homeConnectorDirectory, homeIntegrationRegistry, offerProjectAutomation, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { homeAgentDefinitions, homeConnectorDirectory, homeIntegrationRegistry, IntegrationRegistry, offerProjectAutomation, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { observationActions, type ObservationQueryOutput } from "@molis-ai/molis-work-contracts/services/observation";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { AUTOMATION_ADOPTION_PROVIDER_ID, automationAdoptionActions, type AutomationOfferResult, type AutomationReport, type AutomationReportSaveResult } from "@molis-ai/molis-work-contracts/services/automation-recommender";
@@ -44,6 +45,50 @@ async function forgetLastLook(home: string) {
   for (const row of state.rows) row.looked_at = "2000-01-01T00:00:00.000Z";
   await writeFile(offersFile(home), JSON.stringify(state) + "\n");
 }
+
+test("AUT-07 open reports survive scans elsewhere and keep their original save request until the project is replaced", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-automation-reports-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const owner = { actor: "person", project: "project", incarnation: "current" };
+  const other = { ...owner, project: "other" };
+  const service = new AutomationRecommender(home);
+  const control = { assertCurrent() {}, beforeEffect() {} };
+  let current = true;
+  const ports = { directories: [], assertCurrent() { if (!current) throw new Error("source changed"); },
+    read: async () => assert.fail("No directory to scan"), candidates: async () => ({ rows: [], gaps: [], assertCurrent() {} }) };
+  const first = await service.scan(owner, ports, control);
+  const second = await service.scan(owner, ports, control);
+  const saves: string[] = [];
+  const save = (report: AutomationReport, who = owner, target = service) =>
+    target.save(who, report.save_token, control, async (input, guard) => {
+      guard.assertCurrent();
+      saves.push(input.request_id);
+      return { status: "selection_required", candidates: [] };
+    });
+  const expired = { code: "actions.conflict" };
+  for (let n = 1; n <= 64; n++) {
+    const background = await service.scan(other, { ...ports, background: true }, control);
+    if (n < 63) continue;
+    await assert.rejects(save(background, other), expired);
+    assert.equal(saves.length, n - 63);
+    await save(first);
+  }
+  for (let n = 1; n <= 65; n++) await service.scan(other, ports, control);
+  await save(second);
+  await save(first);
+  assert.notEqual(saves[0], saves[2]);
+  assert.deepEqual(saves, [saves[0], saves[0], saves[2], saves[0]]);
+  await assert.rejects(save(first, other), expired);
+  await assert.rejects(save(first, { ...owner, actor: "different" }), expired);
+  await assert.rejects(save(first, owner, new AutomationRecommender(home)), expired);
+  current = false;
+  await assert.rejects(save(first), /source changed/u);
+  current = true;
+  await service.scan({ ...owner, incarnation: "replacement" }, ports, control);
+  await assert.rejects(save(first), expired);
+  await assert.rejects(save(second), expired);
+  assert.equal(saves.length, 4);
+});
 
 test("BLIND-28 keeps every preference and its full title across reopening and editing", async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-automation-preferences-"));
@@ -132,6 +177,8 @@ test("§7 AUT-02: skills and roles are suggested on the text model's verdict, as
 
 test("§7 AUT-03 SCAF-04: a cold report takes hints from declared dependencies, files and Git remotes", { timeout: 60_000 }, async t => {
   const fixture = await openTestHome(t);
+  // Register in a separate instance so the cold scan sees only the services saved in the Home.
+  await fixtureIntegrations(() => assert.fail("a scan never binds a provider"), undefined, new IntegrationRegistry({}, fixture.home));
   const project = await fixture.createProject("Hints project");
   const folder = join(fixture.home, "hinted");
   await mkdir(join(folder, ".git"), { recursive: true });
@@ -437,7 +484,7 @@ test("B61 P1-E5: Home-scoped skill packs can be adopted and undone per project, 
 
   // 1. Register a CLI-only service (no token, no ready OAuth) and verify offerProjectAutomation never puts CLI-only or MCP-only services onto a proactive card.
   const registry = await homeIntegrationRegistry(fixture.home);
-  const attached = await registry.attach({
+  const attached = registry.attach(serviceInstance({
     plugin_uuid: "a7d2b72b-0aed-4273-9b68-82bb9fe11e8d",
     name: "CLI Only Fixture",
     publisher: { publisher_id: "example" },
@@ -453,12 +500,12 @@ test("B61 P1-E5: Home-scoped skill packs can be adopted and undone per project, 
       group_id: "work",
       summary: "CLI-only service fixture",
       auth_kind: "none",
-      auth: { methods: [{ kind: "cli" }] },
+      auth: { methods: registry.connectionService("github")!.declaration.auth.methods.filter(method => method.kind === "cli") },
       capabilities: [{ label: "阅读", fulfillment: "live" }],
       project_hints: { files: ["cli-only.marker"] },
     }],
     integrations: [{ integration_id: "cli-only-fixture", kind: "source", service_id: "cli-only-fixture" }],
-  }, "install-cli-only", () => null, () => true);
+  }, "install-cli-only"));
   assert.equal(attached, true);
 
   let placedCards = 0;

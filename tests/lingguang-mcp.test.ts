@@ -8,6 +8,7 @@ import test from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { lingguangActions } from "@molis-ai/molis-work-plugin-lingguang";
 import { serveTestHost, type TestHostServer } from "./fixtures/test-home.js";
 import { openLingguangStore } from "./fixtures/plugin-home-stores.js";
 
@@ -40,15 +41,21 @@ test("official stdio MCP clients share Lingguang Runtime, scoped grants and pers
       if (clientId === "reader") await web!.revoke(clientId, project.project_id, all.filter(view => !readsOnly(view)));
     }
     const a = await connect(first.project_id), b = await connect(second.project_id, "other"), reader = await connect(first.project_id, "reader");
-    const available = (await a.listTools()).tools.map(row => row.name);
-    assert.ok(available.includes("lingguang.conversation.message"));
+    const available = (await a.listTools()).tools;
+    for (const { capability_id, action } of [lingguangActions.create, lingguangActions.update, lingguangActions.message]) {
+      const tool = available.find(row => row.name === capability_id);
+      assert.ok(tool);
+      assert.equal(tool.description, action.description, "the MCP client gets the declared model description");
+      assert.doesNotMatch(tool.description!, /\p{Script=Han}/u);
+    }
+    assert.ok(!(await reader.listTools()).tools.some(row => row.name === lingguangActions.message.capability_id));
     // A project named in the arguments is dropped before the handler (W1-b): the spark is made in the connection's own project, never in B.
     const { spark } = await call(a, "lingguang.create", { title: "External", body: "Written through MCP", project_id: "b" });
     assert.equal((await call(reader, "lingguang.get", { id: spark.id })).spark.body, "Written through MCP");
     assert.deepEqual((await call(b, "lingguang.list", {})).items, []);
     assert.equal((await b.callTool({ name: "lingguang.get", arguments: { id: spark.id } })).isError, true);
     assert.equal((await reader.callTool({ name: "lingguang.create", arguments: { title: "Denied" } })).isError, true);
-    await call(a, "lingguang.update", { id: spark.id, body: "Updated", expected_updated_at: spark.updated_at });
+    await call(a, "lingguang.update", { id: spark.id, body: "Updated" });
     const { conversation } = await call(a, "lingguang.conversation.open", { spark_ids: [spark.id] });
     const result = await call(a, "lingguang.conversation.message", { id: conversation.id, body: "Next step?" });
     assert.equal(result.messages.at(-1).role, "assistant");

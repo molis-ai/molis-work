@@ -1,32 +1,20 @@
 import { randomBytes } from "node:crypto";
 import { prepareKnowledgeDispatch, type KnowledgeCatalogAccess, type PreparedKnowledgeCatalog } from "./knowledge-dispatch.js";
 import type { AgentSessionLifecycleCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ActionError, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, actionReachesAudience, isSubjectReader, isSearchEntriesSource, searchRevisionOf, type ActionSubjectState } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, actionReachesAudience, isSubjectReader, isSearchEntriesSource, searchRevisionOf, type ActionSubjectState } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionCallContext, ActionExecutionContext, ActionHandlerBinding, ActionProviderRegistration, ActionReference, ActionSubject, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { fencedMaterials, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import {
   KNOWLEDGE_PROVIDER_ID,
   KNOWLEDGE_READ_PERMISSION,
   knowledgeActions,
   knowledgeManageActions,
-  type KnowledgeCardsRequest,
-  type KnowledgeEditRequest,
-  type KnowledgeExcludeRequest,
-  type KnowledgeGlobRequest,
-  type KnowledgeGrepRequest,
-  type KnowledgeListRequest,
-  type KnowledgeLocateRequest,
-  type KnowledgeOrganizeRequest,
-  type KnowledgeOutlineRequest,
-  type KnowledgeReadRequest,
-  type KnowledgeReceiptsRequest,
-  type KnowledgeSearchRequest,
 } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { searchSourceKey, type SearchIndexPort } from "@molis-ai/molis-work-contracts/services/search";
 import { KnowledgeCards, KnowledgeOrganizer, KnowledgeService, knowledgeCatalog, knowledgeCutPieces, knowledgeLocateData, knowledgeReader, locateSections, type KnowledgeAccess, type KnowledgeDraft, type KnowledgeLocateDraft, type KnowledgeCatalogSnapshot, type KnowledgeLocator, type KnowledgeWriter, type KnowledgeSource, type KnowledgeSourceState, knowledgeCardSource, openKnowledgeCards } from "@molis-ai/molis-work-service-knowledge";
 import type { SearchService } from "@molis-ai/molis-work-service-search";
 import { KNOWLEDGE_LOCATE, KNOWLEDGE_ORGANIZE } from "./agent-definitions/system-prompts.js";
-import { resolveModelPrompt } from "./agent-definitions/instructions.js";
+import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { hostTextGeneration, type HostTextGeneration } from "./host-complete-text.js";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { runBackgroundWorkIn } from "./ui-locale-memory.js";
@@ -84,18 +72,14 @@ const CARD_SCHEMA = { type: "object", properties: { title: { type: "string" }, b
 export function knowledgeModelWriter(homeDirectory: string, generate: HostTextGeneration | undefined = hostTextGeneration({ homeDirectory })): KnowledgeWriter | null {
   if (!generate) return null;
   return async (input, signal, beforeDispatch, reader) => {
-    let recordUse: (() => void) | undefined;
     // Plain-text section titles may be an entire paragraph. The preview already shows its opening; the offset addresses the rest.
     const data = input.material ? { ...input, sections: input.sections.map(({ anchor, offset }) => ({ anchor, offset })) } : input;
-    const prompt = resolveModelPrompt(homeDirectory, instructed(KNOWLEDGE_ORGANIZE, fencedMaterials(data, randomBytes(8).toString("hex"))), KNOWLEDGE_ORGANIZE.prompt_id,
-      { onDispatch: record => { recordUse = record; } });
-    // The use is recorded when the call is dispatched, not when its text is read: a call refused first (the generation log's
-    // `actions.forbidden`) is no use of the prompt, and counting it made two generations over the same Home differ.
+    const prompt = preparePrompt(homeDirectory, { material_notice_offsets: [0], ...KNOWLEDGE_ORGANIZE, data: fencedMaterials(data, randomBytes(8).toString("hex")) });
     // The Host's clock ends only the wait for an answer; the card is sized by the model's window, not by a number of ours (D-30).
-    const result = await generate(prompt, {
+    const result = await generate(prompt.user, promptRequest(prompt, {
       structured: { name: "knowledge_card", schema: CARD_SCHEMA as never }, signal,
       ...(reader ? { readText: reader.read, assertDispatchCurrent: reader.assertCurrent } : {}),
-      beforeDispatch: async () => { beforeDispatch?.(); await reader?.prepare(); recordUse?.(); }, maxOutputTokens: "model-window" });
+      beforeDispatch: async () => { beforeDispatch?.(); await reader?.prepare(); }, maxOutputTokens: "model-window" }));
     return keptCard(result);
   };
 }
@@ -109,7 +93,7 @@ function keptCard(result: { structured?: unknown; value: string }): KnowledgeDra
   const value = result.structured as Partial<Record<keyof KnowledgeDraft, unknown>> | undefined;
   const written = (field: unknown) => typeof field === "string" && field.trim().length > 0;
   if (value && typeof value === "object" && !Array.isArray(value) && (written(value.title) || written(value.brief))) return value as KnowledgeDraft;
-  return { title: "", brief: result.value.trim() };
+  return { title: "", brief: result.value.trim(), unstructured_reply: true };
 }
 
 const LOCATE_SCHEMA = { type: "object", properties: { sections: { type: "array", items: { type: "object",
@@ -120,12 +104,9 @@ export function knowledgeModelLocator(homeDirectory: string): KnowledgeLocator |
   const generate = hostTextGeneration({ homeDirectory });
   if (!generate) return null;
   return async input => {
-    let recordUse: (() => void) | undefined;
-    const prompt = resolveModelPrompt(homeDirectory, instructed(KNOWLEDGE_LOCATE, knowledgeLocateData(input, randomBytes(8).toString("hex"))), KNOWLEDGE_LOCATE.prompt_id,
-      { onDispatch: record => { recordUse = record; } });
-    // Dispatched like a card's call: recorded at dispatch, so a refused locate call is no use of the prompt either.
-    const result = await generate(prompt, { structured: { name: "knowledge_sections", schema: LOCATE_SCHEMA as never },
-      beforeDispatch: async () => { recordUse?.(); }, maxOutputTokens: "model-window" });
+    const prompt = preparePrompt(homeDirectory, { material_notice_offsets: [0], ...KNOWLEDGE_LOCATE, data: knowledgeLocateData(input, randomBytes(8).toString("hex")) });
+    const result = await generate(prompt.user, promptRequest(prompt, { structured: { name: "knowledge_sections", schema: LOCATE_SCHEMA as never },
+      maxOutputTokens: "model-window" }));
     // Only an answer that fits the schema names sections; `locateSections` keeps the picks that are real.
     const draft = result.structured as KnowledgeLocateDraft | undefined;
     if (!draft || typeof draft !== "object") throw new Error("模型没有给出合格式的选节结果");
@@ -321,37 +302,36 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
     if (projectId && subjects.some(subject => !store.get(projectId, subject))) await organizer.reconcile(projectId).catch(error => ports.onError?.(error, "knowledge.reconcile"));
   };
   const handlers: ActionHandlerBinding[] = [
-    { ...knowledgeActions.list, handle: async (caller, input) => service.list(await access(caller, knowledgeActions.list), input as KnowledgeListRequest, await caughtUp(caller)) },
+    bindActionHandler(knowledgeActions.list, async (input, caller) => service.list(await access(caller, knowledgeActions.list), input, await caughtUp(caller))),
     // A search brings the project's sources current; what it found new is organized shortly after.
-    { ...knowledgeActions.search, handle: async (caller, input) => { const found = await service.search(await access(caller, knowledgeActions.search), input as KnowledgeSearchRequest);
+    bindActionHandler(knowledgeActions.search, async (input, caller) => { const found = await service.search(await access(caller, knowledgeActions.search), input);
       await known(caller.project_id, found.cards.map(card => card.subject)); changed(caller.project_id);
-      return { ...found, cards: await service.activeResults(await access(caller, knowledgeActions.search), found.cards) }; } },
-    { ...knowledgeActions.outline, handle: async (caller, input) => service.outline(await access(caller, knowledgeActions.outline), input as KnowledgeOutlineRequest) },
-    { ...knowledgeActions.read, handle: async (caller, input) => service.read(await access(caller, knowledgeActions.read), input as KnowledgeReadRequest) },
-    { ...knowledgeActions.grep, handle: async (caller, input) => { const found = await service.grep(await access(caller, knowledgeActions.grep), input as KnowledgeGrepRequest);
+      return { ...found, cards: await service.activeResults(await access(caller, knowledgeActions.search), found.cards) }; }),
+    bindActionHandler(knowledgeActions.outline, async (input, caller) => service.outline(await access(caller, knowledgeActions.outline), input)),
+    bindActionHandler(knowledgeActions.read, async (input, caller) => service.read(await access(caller, knowledgeActions.read), input)),
+    bindActionHandler(knowledgeActions.grep, async (input, caller) => { const found = await service.grep(await access(caller, knowledgeActions.grep), input);
       await known(caller.project_id, found.found.map(piece => piece.subject));
       if (found.found.length) {
         const asked = await access(caller, knowledgeActions.grep);
         const views = await discoverViews(asked);
         for (const piece of found.found) await service.assertActive(asked, piece.subject, views);
       }
-      return found; } },
-    { ...knowledgeActions.glob, handle: async (caller, input) => service.glob(await access(caller, knowledgeActions.glob), input as KnowledgeGlobRequest) },
+      return found; }),
+    bindActionHandler(knowledgeActions.glob, async (input, caller) => service.glob(await access(caller, knowledgeActions.glob), input)),
     // Waits on the model: the section trees are read with the caller's authority, and a call no longer current answers nothing.
-    { ...knowledgeActions.locate, handle: async (caller, input) => { const asked = await access(caller, knowledgeActions.locate);
-      const request = input as KnowledgeLocateRequest;
-      const selected = service.named(asked, request.subjects);
-      return locateSections({ ...request, subjects: selected }, subject => service.outline(asked, { subject }), (ports.locator ?? (() => knowledgeModelLocator(ports.homeDirectory)))(),
-        async () => { await caller.beforeEffect(); if (selected.length) { const views = await discoverViews(asked); for (const subject of selected) await service.assertActive(asked, subject, views); } }); } },
+    bindActionHandler(knowledgeActions.locate, async (input, caller) => { const asked = await access(caller, knowledgeActions.locate);
+      const selected = service.named(asked, input.subjects);
+      return locateSections({ ...input, subjects: selected }, subject => service.outline(asked, { subject }), (ports.locator ?? (() => knowledgeModelLocator(ports.homeDirectory)))(),
+        async () => { await caller.beforeEffect(); if (selected.length) { const views = await discoverViews(asked); for (const subject of selected) await service.assertActive(asked, subject, views); } }); }),
     // A page past the first comes from the same catch-up as the first: paging through every card catches up once. Cards named by
     // key are for a list that shows those pieces: the project is not caught up for them, and a piece with no card yet gets one.
-    { ...knowledgeManageActions.cards, handle: async (caller, input) => { const asked = input as KnowledgeCardsRequest;
+    bindActionHandler(knowledgeManageActions.cards, async (asked, caller) => {
       if (asked.subjects) { await known(caller.project_id, asked.subjects); return cards.list(caller, asked); }
-      return cards.list(caller, asked, asked.offset ? false : await caughtUp(caller)); } },
-    { ...knowledgeManageActions.receipts, handle: (caller, input) => cards.receipts(caller, input as KnowledgeReceiptsRequest) },
-    { ...knowledgeManageActions.edit, handle: async (caller, input) => { await caller.beforeEffect(); return cards.edit(caller, input as KnowledgeEditRequest); } },
-    { ...knowledgeManageActions.exclude, handle: async (caller, input) => { await caller.beforeEffect(); return cards.exclude(caller, input as KnowledgeExcludeRequest); } },
-    { ...knowledgeManageActions.organize, handle: async (caller, input) => { await caller.beforeEffect(); return cards.organize(caller, input as KnowledgeOrganizeRequest); } },
+      return cards.list(caller, asked, asked.offset ? false : await caughtUp(caller)); }),
+    bindActionHandler(knowledgeManageActions.receipts, (input, caller) => cards.receipts(caller, input)),
+    bindActionHandler(knowledgeManageActions.edit, async (input, caller) => { await caller.beforeEffect(); return cards.edit(caller, input); }),
+    bindActionHandler(knowledgeManageActions.exclude, async (input, caller) => { await caller.beforeEffect(); return cards.exclude(caller, input); }),
+    bindActionHandler(knowledgeManageActions.organize, async (input, caller) => { await caller.beforeEffect(); return cards.organize(caller, input); }),
   ];
   return {
     registration: { provider: { provider_id: KNOWLEDGE_PROVIDER_ID, title: "项目资料", title_text: { owner: "workbench", key: "workbench.provider.knowledge" }, kind: "system" },

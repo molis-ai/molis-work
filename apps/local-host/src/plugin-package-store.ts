@@ -4,9 +4,10 @@ import { join } from 'node:path';
 import { atomicWriteFileSync, readSnapshotFile, resolveHomeDirectory } from '@molis-ai/molis-work-storage';
 import { pluginErrors, PLUGIN_PACKAGE_FILES, type PluginInstanceRecord, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { isPluginUuid } from '@molis-ai/molis-work-contracts/platform/plugin-identity';
-import { parsePluginPackage, pluginPackageDigest, pluginManifestDigest, SqlitePluginRuntimeRepository } from '@molis-ai/molis-work-plugin-runtime';
+import { parsePluginPackage, pluginPackageDigest, pluginManifestDigest } from '@molis-ai/molis-work-plugin-runtime';
 import { isCodePackage, isContentPackage, readKeptPackage, type KeptPackage } from './plugin-package.js';
 import type { InstalledRelease } from './installed-release.js';
+import { pluginInstallRecords } from './plugin-install-records.js';
 import { withReadOnlyHomePluginStore } from './home-plugin-store.js';
 
 export const BUNDLE_FILE = 'bundle.json';
@@ -25,7 +26,7 @@ export function packagedRelease(pkg: KeptPackage, directory: string, publishedAt
     pluginId: manifest.plugin_uuid, directory, publishedAt, digest,
     packaged: { manifest, localePacks: pkg.localePacks, ...('agentBodies' in pkg ? { agentBodies: pkg.agentBodies } : {}),
       ...(isCodePackage(pkg) && pkg.agentSkillBodies ? { agentSkillBodies: pkg.agentSkillBodies } : {}),
-      ...('agentPrompts' in pkg ? { agentPrompts: pkg.agentPrompts } : {}),
+      ...('promptBodies' in pkg ? { promptBodies: pkg.promptBodies } : {}),
       ...(isContentPackage(pkg) && pkg.blueprint ? { blueprint: pkg.blueprint } : {}),
       ...(isCodePackage(pkg) && pkg.iconDataUris ? { iconDataUris: pkg.iconDataUris } : {}),
       ...(isCodePackage(pkg) ? { code: { entrySha256: sha256(pkg.code), ...(pkg.client ? { clientSha256: sha256(pkg.client) } : {}) } } : {}) },
@@ -75,7 +76,7 @@ export class PluginPackageStore {
   constructor(home: string) { this.home = resolveHomeDirectory(home); }
 
   record(id: string): PluginInstanceRecord | null {
-    return withReadOnlyHomePluginStore(this.home, db => new SqlitePluginRuntimeRepository(db).get(id)) ?? null;
+    return withReadOnlyHomePluginStore(this.home, db => pluginInstallRecords(db).get(id)) ?? null;
   }
 
   private directory(id: string, digest: string): string {

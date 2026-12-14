@@ -1,5 +1,6 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { readPages } from "./request.js";
+import { usesBriefPreset } from "../template-fields.js";
 import type { WorkflowLink } from "../model.js";
 import { ruleKey } from "./chain.js";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -13,8 +14,9 @@ export const stateKey = (page: WorkflowsPage) => "molis-workflows:" + page.host.
 
 /** A plugin as the chain editor knows it; `action` is the step that runs one action. */
 export const stnMeta = (page: WorkflowsPage, plugin: string): StationInfo => plugin === "action"
-  ? { plugin, label: uiText.text("workflows.station.action"), icon: "zap", supported: true }
-  : page.ui.stations.find((info) => info.plugin === plugin) || { plugin, label: plugin, icon: "grid", supported: false };
+  ? { plugin, label: uiText.text("workflows.station.action"), icon: "zap", supported: true, can_start_blank: false }
+  : page.ui.stations.find((info) => info.plugin === plugin || info.plugin_uuid === plugin || info.provider?.plugin_id === plugin)
+    || { plugin, label: plugin, icon: "grid", supported: false, can_start_blank: false };
 
 export const label = (page: WorkflowsPage, value: Station | string) => typeof value === "string"
   ? stnMeta(page, value).label
@@ -41,7 +43,7 @@ export function readyState(page: WorkflowsPage, link: WorkflowLink): Ready {
     return (link.pass || []).length ? { ready: true, reason: "" } : { ready: false, reason: uiText.text("workflows.ready.no-pass") };
   }
   if (link.kind === "function") return link.body_template.trim() ? { ready: true, reason: "" } : { ready: false, reason: uiText.text("workflows.ready.no-template") };
-  if (!link.instructions.trim()) return { ready: false, reason: uiText.text("workflows.ready.no-instructions") };
+  if (!usesBriefPreset(link) && !link.instructions.trim()) return { ready: false, reason: uiText.text("workflows.ready.no-instructions") };
   if (!ui.ai) return { ready: false, reason: uiText.text("workflows.ready.no-model"), needsModel: true };
   return { ready: true, reason: "" };
 }

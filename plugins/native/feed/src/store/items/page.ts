@@ -12,11 +12,12 @@ export function feedPageSelection(page: FeedItemPage): { where: string; values: 
   if (page.status === "active") add("disposition <> ?", "archived");
   else if (page.status && page.status !== "all") add("disposition = ?", page.status);
   if (page.unread) clauses.push("read_at IS NULL");
-  if (page.since) add("source_updated_at >= ?", page.since);
+  if (page.since) add("coalesce(source_updated_at, source_created_at, imported_at) >= ?", new Date(page.since).toISOString());
   if (page.provider) add("provider = ?", page.provider);
   if (page.source_label) add("COALESCE(NULLIF(source_label, ''), source_kind) = ?", page.source_label);
   if (page.search) add("instr(lower(title || ' ' || summary || ' ' || source_label), lower(?)) > 0", page.search);
-  const sort = page.sort ?? "newest", column = feedSortColumn[sort];
+  const sort = page.sort ?? "newest", key = feedSortColumn[sort];
+  const column = key === "source_updated_at" ? "coalesce(source_updated_at, source_created_at, imported_at)" : key;
   if (page.cursor != null) {
     const [value, id] = cursorPair(page.cursor);
     clauses.push(`(${column} ${sort === "newest" ? "<" : ">"} ? OR (${column} = ? AND item_id > ?))`);

@@ -35,7 +35,7 @@ function fixture() {
   return { root, directories, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
 const fileRef = (n: number, revision = sha(`file ${n}`)): MaterialRef => ({ subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId("ws1", [`${n}.md`]) }, pin: { mode: "current", read_revision: revision } });
-const caller = (audience: "user" | "plugin"): ActionCallContext => ({ actor_id: audience === "user" ? "local-person" : "plugin:goals", project_id: "p", audience, principal: simulatedPrincipal(audience), permissions: [],
+const caller = (audience: "user" | "plugin"): ActionCallContext => ({ actor_id: audience === "user" ? "local-person" : `plugin:${builtinPluginUuid("goals")}`, project_id: "p", audience, principal: simulatedPrincipal(audience), permissions: [],
   ...(audience === "plugin" ? { calling_plugin_uuid: builtinPluginUuid("goals") } : {}) });
 
 const view = (capability_id: string, provider: ActionView["provider"], options: { kinds?: string[]; available?: boolean; reader?: boolean } = {}): ActionView => ({
@@ -304,4 +304,97 @@ test("SSC-12: “最近用过” keeps only what the caller can read now, says n
     const person = await read.handle(call("user"), {}) as { items: { ref: MaterialRef; origin: { state: string } | null }[] };
     assert.deepEqual(person.items.map(item => item.origin?.state ?? null), [null, "forbidden"], "the person sees each line, and why");
   } finally { db.close(); cleanup(); }
+});
+
+test("P0-10: readMaterialOrigins coalescer isolates caller aborts, rejects mid-flight revocation, and isolates distinct non-human principals", async () => {
+  const { directories, cleanup } = fixture();
+  try {
+    const { client } = catalog();
+    const asked: MaterialOriginQuery[] = [{ ref: fileRef(1) }];
+
+    // 1. First caller aborts mid-check: second waiter survives on the same single check, shared signal stays un-aborted.
+    const slot1 = Promise.withResolvers<void>();
+    const entered1 = Promise.withResolvers<void>();
+    let checks1 = 0;
+    let sharedSignal1: AbortSignal | undefined;
+    const ports1 = ports(directories, client, {
+      check: async (query, workspaces, hash, signal) => {
+        checks1 += 1;
+        sharedSignal1 = signal;
+        entered1.resolve();
+        await slot1.promise;
+        return checkWorkspaceFile(query, workspaces, hash);
+      },
+    }).ports;
+    const c1 = new AbortController(), c2 = new AbortController();
+    const p1 = readMaterialOrigins({ ...caller("user"), signal: c1.signal }, asked, { compare: true }, ports1);
+    await entered1.promise;
+    const p2 = readMaterialOrigins({ ...caller("user"), signal: c2.signal }, asked, { compare: true }, ports1);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(checks1, 1, "same principal coalesces into one file check");
+    c1.abort();
+    await assert.rejects(p1, { code: "actions.cancelled" });
+    assert.equal(sharedSignal1?.aborted, false, "aborting first caller must not abort shared check while second waits");
+    slot1.resolve();
+    const res2 = await p2;
+    assert.equal(res2[0]!.origin?.state, "ok");
+    assert.equal(checks1, 1);
+
+    // 2. Second waiter aborts immediately while first completes; and a mid-flight revoked waiter is rejected on wakeup without leaking the result.
+    const slot2 = Promise.withResolvers<void>();
+    const entered2 = Promise.withResolvers<void>();
+    let checks2 = 0;
+    let revoked = false;
+    const ports2 = ports(directories, client, {
+      check: async (query, workspaces, hash) => {
+        checks2 += 1;
+        entered2.resolve();
+        await slot2.promise;
+        return checkWorkspaceFile(query, workspaces, hash);
+      },
+    }).ports;
+    const cKeep = new AbortController(), cDrop = new AbortController();
+    const pKeep = readMaterialOrigins({ ...caller("user"), signal: cKeep.signal }, asked, { compare: true }, ports2);
+    await entered2.promise;
+    const pDrop = readMaterialOrigins({ ...caller("user"), signal: cDrop.signal }, asked, { compare: true }, ports2);
+    const pRevoked = readMaterialOrigins({
+      ...caller("user"),
+      assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "mid-flight revoked"); },
+    }, asked, { compare: true }, ports2);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(checks2, 1);
+    cDrop.abort();
+    await assert.rejects(pDrop, { code: "actions.cancelled" });
+    revoked = true;
+    slot2.resolve();
+    const [keepRes] = await Promise.all([
+      pKeep,
+      assert.rejects(pRevoked, { code: "actions.forbidden" }),
+    ]);
+    assert.equal(keepRes[0]!.origin?.state, "ok");
+
+    // 3. Two distinct non-human principals (assistant vs plugin) never coalesce into each other's file check.
+    const held: Array<() => void> = [];
+    let checks3 = 0;
+    const ports3 = ports(directories, client, {
+      check: async (query, workspaces, hash) => {
+        checks3 += 1;
+        await new Promise<void>(resolve => held.push(resolve));
+        return checkWorkspaceFile(query, workspaces, hash);
+      },
+    }).ports;
+    const assistantCaller: ActionCallContext = {
+      actor_id: "assistant:1", project_id: "p", audience: "agent",
+      principal: { kind: "assistant" }, permissions: [],
+    };
+    const pluginCaller = caller("plugin");
+    const pAssistant = readMaterialOrigins(assistantCaller, asked, { compare: true }, ports3);
+    const pPlugin = readMaterialOrigins(pluginCaller, asked, { compare: true }, ports3);
+    for (let tick = 0; tick < 20 && checks3 < 2; tick += 1) await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(checks3, 2, "distinct non-human principals must run independent checks so path authorizers cannot be bypassed");
+    for (const release of held.splice(0)) release();
+    const [rA, rP] = await Promise.all([pAssistant, pPlugin]);
+    assert.equal(rA[0]!.origin?.state, "ok");
+    assert.equal(rP[0]!.origin?.state, "ok");
+  } finally { cleanup(); }
 });

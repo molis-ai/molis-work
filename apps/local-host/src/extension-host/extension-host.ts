@@ -139,6 +139,7 @@ class PluginChannel {
   readonly activation: HostCall;
   readonly peer: Peer<HostCall>;
   loading?: { resolve(definition: PluginDefinition): void; reject(error: unknown): void };
+  idle?: { lastUsed: number; hasResults(): boolean; unload(): Promise<void> };
   #syncWatches = 0;
   #syncTimer?: ReturnType<typeof setTimeout>;
 
@@ -177,6 +178,7 @@ class PluginChannel {
       const end = () => setImmediate(() => {
         this.kept.delete(kept);
         this.peer.table.drop(kept);
+        if (this.idle) this.idle.lastUsed = Date.now();
       });
       Promise.resolve(until).then(end, end);
       return kept;
@@ -230,13 +232,16 @@ class PluginChannel {
     const end = () => {
       this.calls.delete(call.token);
       this.peer.table.drop(call);
+      if (this.idle) this.idle.lastUsed = Date.now();
     };
     return { token: call.token, binding: call, end };
   }
 
   activationScope = (): CallScope<HostCall> => {
     this.activation.renew();
-    return { token: this.activation.token, binding: this.activation };
+    return { token: this.activation.token, binding: this.activation, end: () => {
+      if (this.idle) this.idle.lastUsed = Date.now();
+    } };
   };
 
   definition(sent: unknown): PluginDefinition {
@@ -287,6 +292,7 @@ export class ExtensionHost {
   /** Messages that arrived while the Host was blocked on another plugin: handled once the Host's stack has unwound. */
   readonly #deferred: FromRelay[] = [];
   #process?: RunningProcess;
+  #closed = false;
 
   constructor(private readonly options: ExtensionHostOptions) {}
 
@@ -303,6 +309,7 @@ export class ExtensionHost {
     /** Host-side cleanup when the channel ends, including a worker or process crash. */
     readonly onEnd?: () => void;
   } = {}): Promise<PluginDefinition> {
+    if (this.#closed) throw pluginStopped(about.plugin_uuid);
     if (this.running(instance)) throw new Error(`The plugin instance ${instance} is already loaded`);
     const worker = workerOf(instance, ++this.#serial);
     this.#instances.set(instance, worker);
@@ -343,6 +350,23 @@ export class ExtensionHost {
 
   /** Whether the instance's worker is running (loaded, or loading). */
   running(instance: string): boolean { return this.#instances.has(instance); }
+
+  /** Only a fully started worker can be idle. Its definition owns unloading and releasing local access. */
+  unloadWhenIdle(instance: string, unload: () => Promise<void>): void {
+    const channel = this.#plugins.get(this.#instances.get(instance)!)!;
+    channel.idle = { lastUsed: Date.now(), hasResults: channel.peer.trackCallResults(), unload };
+  }
+
+  async sweepIdle(cutoff: number): Promise<void> {
+    const ending: Promise<void>[] = [];
+    for (const channel of this.#plugins.values()) {
+      const { idle } = channel;
+      if (idle && idle.lastUsed <= cutoff && channel.calls.size === 1 && !channel.kept.size && !idle.hasResults()) {
+        ending.push(idle.unload());
+      }
+    }
+    await Promise.all(ending);
+  }
 
   /** Drop a worker that ended: its channel, and its instance's name for it when it is still the current one. */
   #forget(worker: string): void {
@@ -407,6 +431,7 @@ export class ExtensionHost {
 
   /** End the ExtensionHost process and every plugin in it. */
   async stop(): Promise<void> {
+    this.#closed = true;
     const running = this.#process;
     this.#process = undefined;
     const stopError = new Error("The ExtensionHost stopped");
@@ -518,8 +543,11 @@ export class ExtensionHost {
         running.unloading.clear();
         if (this.#process !== running) return;
         this.#process = undefined;
+        // A synchronous call can see the exit while another load awaits ready without a channel yet.
+        this.#instances.clear();
+        this.#passive.clear();
         for (const [plugin, channel] of [...this.#plugins]) {
-          this.#forget(plugin);
+          this.#plugins.delete(plugin);
           const error = pluginStopped(channel.about.plugin_uuid);
           this.#fail(channel, error);
           this.options.onExit?.(instanceOf(plugin), error);

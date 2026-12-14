@@ -1,10 +1,8 @@
-import type { PluginActionClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentBodyIn } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PluginActionClient, PluginExecutionControl, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILL_EXCERPT_CHARS, skillCatalogActions, type SkillUnavailableReason } from "@molis-ai/molis-work-contracts/services/skills";
-import { activeUiLocale, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { CodingActivation } from "./route-activation.js";
-import { unlessMissing } from "./route-selections.js";
+import { ownMethodText } from "./material-labels.js";
 import { codingSkills } from "./skills.js";
 
 /** One Skill the method menu offers: Coding's own, or one of the shared catalog (`skills.catalog.list@1`); never its body. */
@@ -32,22 +30,35 @@ export function ownSkillRefs(context: Pick<PluginStartContext, "plugin_id" | "in
   return codingSkills.map(skill => ({ skill, ref: { source, skill_id: skill.skill_id, install_id: context.install_id } }));
 }
 
+/** The UI view of the catalog, under the same installation and request as the method menu. A revoked catalog
+ * must not prevent the person from viewing completed work. Cancellation still cancels the read. */
+export async function displayCatalog(actions: PluginActionClient | undefined, control?: PluginExecutionControl) {
+  if (!actions) return [];
+  try {
+    return (await actions.invoke(skillCatalogActions.list, { applies_to: "coding", states: ["auto", "manual"] }, control)).skills;
+  } catch (error) {
+    const failure = error as { code?: string; kind?: string } | undefined;
+    if (!control?.signal?.aborted && (failure?.kind === "forbidden" || failure?.kind === "unavailable"
+      || failure?.code === "actions.dependency_missing" || failure?.code === "actions.forbidden" || failure?.code === "actions.plugin_permission")) return [];
+    throw error;
+  }
+}
+
 /**
  * The Skills the method menu lists: Coding's own, then the catalog's for Coding (an Assistant-only one is not among them, SKP-03) that
  * are on in this scope, read as this installation with its own `skills:read`. A host without the catalog lists only Coding's own.
  */
 export async function codingSkillChoices(a: CodingActivation, actions: PluginActionClient): Promise<CodingSkillChoice[]> {
-  const locale = activeUiLocale()?.split("-")[0];
   const own = ownSkillRefs(a.context).map(({ ref, skill }) => ({
     ref,
-    name: tryUiText(`coding.skill.${skill.skill_id}.name`) ?? skill.name,
-    description: tryUiText(`coding.skill.${skill.skill_id}.description`) ?? skill.summary,
-    excerpt: [...agentBodyIn(skill, locale)].slice(0, SKILL_EXCERPT_CHARS).join(""),
+    name: ownMethodText(skill.skill_id, "name", skill.name),
+    description: ownMethodText(skill.skill_id, "description", skill.summary),
+    excerpt: [...skill.body].slice(0, SKILL_EXCERPT_CHARS).join(""),
     available: true,
     assistant_only: false,
   }));
-  const listed = await unlessMissing(actions.invoke(skillCatalogActions.list, { applies_to: "coding", states: ["auto", "manual"] }), { skills: [] });
-  return [...own, ...listed.skills.map(entry => ({ ref: entry.ref, name: entry.name, description: entry.description, excerpt: entry.excerpt,
+  const listed = await displayCatalog(actions);
+  return [...own, ...listed.map(entry => ({ ref: entry.ref, name: entry.name, description: entry.description, excerpt: entry.excerpt,
     available: entry.availability.available, ...(entry.availability.available ? {} : { reason: entry.availability.reason }),
     assistant_only: entry.state === "manual" && entry.ref.install_id !== a.context.install_id }))];
 }

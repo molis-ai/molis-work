@@ -2,7 +2,7 @@ import type { ConnectorDirectoryGroupId } from "@molis-ai/molis-work-contracts/s
 import type { IntegrationProviderItem } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConnectionWord } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { asList, asRecord, bearer, CatalogLiveError, nestedText, splitParts, text, tokenContext, USER_AGENT } from "./http.js";
+import { asList, asRecord, bearer, CatalogLiveError, nestedText, text, USER_AGENT } from "./http.js";
 import { setupLinksFor } from "./setup-links.js";
 import { atlassianBase, catalogCloudOrigin } from "./targets.js";
 import type { CatalogAuthContext, CatalogConnectorSpec, CatalogHttpRequest } from "./types.js";
@@ -45,14 +45,14 @@ function post(url: string, headers: Record<string, string>, body: unknown): Cata
   return { url, method: "POST", headers: { "content-type": "application/json", ...headers }, body };
 }
 
-function spec(
-  id: string,
+function spec<Id extends string>(
+  id: Id,
   title: string,
   group_id: ConnectorDirectoryGroupId,
   summary: PluginConnectionWord,
   inbound: PluginConnectionWord,
   rest: Omit<CatalogConnectorDraft, "id" | "title" | "group_id" | "summary" | "inbound">,
-): CatalogConnectorDraft {
+): CatalogConnectorDraft & { id: Id } {
   return {
     id,
     title,
@@ -71,7 +71,7 @@ function graphHeaders(ctx: CatalogAuthContext): Record<string, string> {
   return bearer(ctx);
 }
 
-const CATALOG: CatalogConnectorDraft[] = [
+const CATALOG = [
   spec("google-calendar", "Google Calendar", "mail", { key: "google-calendar.connection.summary" }, { key: "google-calendar.connection.inbound" }, {
     token_label: { key: "google-calendar.connection.token-label" },
     token_placeholder: "ya29.…",
@@ -172,6 +172,9 @@ const CATALOG: CatalogConnectorDraft[] = [
         externalId: `sharepoint-${text(row.id)}`,
         title: text(row.displayName, row.name) || catalogFallback("catalog.fallback.sharepoint-site", undefined, ctx.locale),
         url: text(row.webUrl) || undefined,
+        sourceCreatedAt: text(row.createdDateTime),
+        sourceUpdatedAt: text(row.lastModifiedDateTime),
+        occurredAt: text(row.lastModifiedDateTime, row.createdDateTime),
       })),
     },
   }),
@@ -179,7 +182,7 @@ const CATALOG: CatalogConnectorDraft[] = [
     token_label: { key: "dropbox.connection.token-label" },
     token_placeholder: "sl.…",
     auth_help: { key: "dropbox.connection.auth-help" },
-    permission_host: "api.dropboxapi.com",
+    permission_host: "api.dropboxapi.com", additional_permission_hosts: ["content.dropboxapi.com"],
     identity: {
       request: (ctx) => post("https://api.dropboxapi.com/2/users/get_current_account", bearer(ctx), null),
       read: (json) => text(nestedText(asRecord(json), ["email"]), nestedText(asRecord(json), ["name", "display_name"])),
@@ -198,7 +201,7 @@ const CATALOG: CatalogConnectorDraft[] = [
     token_label: { key: "box.connection.token-label" },
     token_placeholder: "E…",
     auth_help: { key: "box.connection.auth-help" },
-    permission_host: "api.box.com",
+    permission_host: "api.box.com", additional_permission_hosts: ["upload.box.com", "dl.boxcloud.com"],
     identity: {
       request: (ctx) => get("https://api.box.com/2.0/users/me", bearer(ctx)),
       read: (json) => text(asRecord(json)?.login, asRecord(json)?.name),
@@ -235,7 +238,10 @@ const CATALOG: CatalogConnectorDraft[] = [
       read: (json, ctx) => mapList(json, "notion", (row) => {
         const properties = asRecord(row.properties);
         const titleProp = properties ? Object.values(properties).map((value) => asRecord(value)).find((value) => value?.type === "title") : null;
-        const titleText = nestedText(asRecord(asList(titleProp?.title)[0]), ["plain_text"]);
+        const titleText = asList(titleProp?.title).map(part => {
+          const value = asRecord(part)?.plain_text;
+          return typeof value === "string" ? value : "";
+        }).join("").trim();
         return item({
           externalId: `notion-${text(row.id)}`,
           title: titleText || catalogFallback("catalog.fallback.untitled-page", undefined, ctx.locale),
@@ -307,27 +313,9 @@ const CATALOG: CatalogConnectorDraft[] = [
     token_placeholder: "cli_…:app_secret",
     auth_help: { key: "feishu.connection.auth-help" },
     permission_host: "open.feishu.cn",
-    parseToken: (raw) => raw === "lark-cli" ? tokenContext(raw) : splitParts(raw, ":", 2, ["app_id", "app_secret"]),
-    async prepare(ctx, http) {
-      if (ctx.accessToken === "lark-cli") return ctx;
-      const result = await http.json(post("https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal", { "content-type": "application/json" }, {
-        app_id: ctx.extra.app_id,
-        app_secret: ctx.extra.app_secret,
-      }));
-      const token = text(asRecord(result.json)?.tenant_access_token);
-      if (!token) throw new CatalogLiveError("configuration", undefined, "飞书 app_id:app_secret 无法换到 tenant_access_token");
-      return { ...ctx, accessToken: token };
-    },
     identity: {
-      request: (ctx) => (ctx.accessToken === "lark-cli" || ctx.extra.auth_method === "oauth")
-        ? get("https://open.feishu.cn/open-apis/authen/v1/user_info", bearer(ctx))
-        : post("https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal", { "content-type": "application/json" }, {
-        app_id: ctx.extra.app_id,
-        app_secret: ctx.extra.app_secret,
-      }),
-      read: (json, ctx) => (ctx.accessToken === "lark-cli" || ctx.extra.auth_method === "oauth")
-        ? text(nestedText(asRecord(json), ["data", "name"]), nestedText(asRecord(json), ["data", "open_id"]))
-        : text(asRecord(json)?.tenant_access_token) ? (text(ctx.extra.app_id)) : "",
+      request: (ctx) => get("https://open.feishu.cn/open-apis/authen/v1/user_info", bearer(ctx)),
+      read: (json) => text(nestedText(asRecord(json), ["data", "name"]), nestedText(asRecord(json), ["data", "open_id"])),
     },
     source_available: false,
     feed: { async collect() { return []; } },
@@ -337,26 +325,9 @@ const CATALOG: CatalogConnectorDraft[] = [
     token_placeholder: "cli_…:app_secret",
     auth_help: { key: "lark.connection.auth-help" },
     permission_host: "open.larksuite.com",
-    parseToken: (raw) => splitParts(raw, ":", 2, ["app_id", "app_secret"]),
-    async prepare(ctx, http) {
-      const result = await http.json(post("https://open.larksuite.com/open-apis/auth/v3/tenant_access_token/internal", { "content-type": "application/json" }, {
-        app_id: ctx.extra.app_id,
-        app_secret: ctx.extra.app_secret,
-      }));
-      const token = text(asRecord(result.json)?.tenant_access_token);
-      if (!token) throw new CatalogLiveError("configuration", undefined, "Lark app_id:app_secret 无法换到 tenant_access_token");
-      return { ...ctx, accessToken: token };
-    },
     identity: {
-      request: (ctx) => ctx.extra.auth_method === "oauth"
-        ? get("https://open.larksuite.com/open-apis/authen/v1/user_info", bearer(ctx))
-        : post("https://open.larksuite.com/open-apis/auth/v3/tenant_access_token/internal", { "content-type": "application/json" }, {
-        app_id: ctx.extra.app_id,
-        app_secret: ctx.extra.app_secret,
-      }),
-      read: (json, ctx) => ctx.extra.auth_method === "oauth"
-        ? text(nestedText(asRecord(json), ["data", "name"]), nestedText(asRecord(json), ["data", "open_id"]))
-        : text(asRecord(json)?.tenant_access_token) ? text(ctx.extra.app_id) : "",
+      request: (ctx) => get("https://open.larksuite.com/open-apis/authen/v1/user_info", bearer(ctx)),
+      read: (json) => text(nestedText(asRecord(json), ["data", "name"]), nestedText(asRecord(json), ["data", "open_id"])),
     },
     source_available: false,
     feed: { async collect() { return []; } },
@@ -366,19 +337,9 @@ const CATALOG: CatalogConnectorDraft[] = [
     token_placeholder: "ww…:secret",
     auth_help: { key: "wechat.connection.auth-help" },
     permission_host: "qyapi.weixin.qq.com",
-    parseToken: (raw) => splitParts(raw, ":", 2, ["corpid", "corpsecret"]),
-    async prepare(ctx, http) {
-      const result = await http.json(get(
-        `https://qyapi.weixin.qq.com/cgi-bin/gettoken?corpid=${encodeURIComponent(ctx.extra.corpid ?? "")}&corpsecret=${encodeURIComponent(ctx.extra.corpsecret ?? "")}`,
-        { "User-Agent": USER_AGENT },
-      ));
-      const token = text(asRecord(result.json)?.access_token);
-      if (!token) throw new CatalogLiveError("configuration", undefined, "企业微信 corpid:secret 无法换到 access_token");
-      return { ...ctx, accessToken: token };
-    },
     identity: {
-      request: (ctx) => get(`https://qyapi.weixin.qq.com/cgi-bin/get_api_domain_ip?access_token=${encodeURIComponent(ctx.accessToken)}`, { "User-Agent": USER_AGENT }),
-      read: (_json, ctx) => text(ctx.extra.corpid) || "企业微信",
+      request: () => get("https://qyapi.weixin.qq.com/cgi-bin/get_api_domain_ip", { "User-Agent": USER_AGENT }),
+      read: (json) => text(asRecord(json)?.login),
     },
     source_available: false,
     feed: { async collect() { return []; } },
@@ -408,11 +369,17 @@ const CATALOG: CatalogConnectorDraft[] = [
     auth_help: { key: "gitlab.connection.auth-help" },
     permission_host: "gitlab.com",
     identity: {
-      request: (ctx) => get("https://gitlab.com/api/v4/user", ctx.extra.auth_method === "oauth" ? bearer(ctx) : { "PRIVATE-TOKEN": ctx.accessToken, Accept: "application/json", "User-Agent": USER_AGENT }),
+      request: (ctx) => get("https://gitlab.com/api/v4/user", { "PRIVATE-TOKEN": ctx.accessToken, Accept: "application/json", "User-Agent": USER_AGENT }),
       read: (json) => text(asRecord(json)?.username, asRecord(json)?.name),
     },
     feed: {
-      request: (ctx) => get("https://gitlab.com/api/v4/events?per_page=20", ctx.extra.auth_method === "oauth" ? bearer(ctx) : { "PRIVATE-TOKEN": ctx.accessToken, Accept: "application/json", "User-Agent": USER_AGENT }),
+      request: (ctx) => get("https://gitlab.com/api/v4/events?per_page=20", { "PRIVATE-TOKEN": ctx.accessToken, Accept: "application/json", "User-Agent": USER_AGENT }),
+      nextPage: (_json, headers) => {
+        const page = headers.get("x-next-page")?.trim();
+        if (!page) return null;
+        if (!/^[1-9][0-9]*$/u.test(page)) throw new CatalogLiveError("provider", undefined, "GitLab 返回了无效页码");
+        return { page };
+      },
       read: (json, ctx) => mapList(json, "gitlab", (row) => item({
         externalId: `gitlab-${text(row.id)}`,
         title: text(row.action_name, nestedText(asRecord(row.target_title ? { t: row.target_title } : row), ["t"])) || catalogFallback("catalog.fallback.gitlab-activity", undefined, ctx.locale),
@@ -428,9 +395,8 @@ const CATALOG: CatalogConnectorDraft[] = [
     token_placeholder: { key: "bitbucket.connection.token-placeholder" },
     auth_help: { key: "bitbucket.connection.auth-help" },
     permission_host: "api.bitbucket.org",
-    parseToken: parseBitbucketToken,
     identity: {
-      request: (ctx) => get("https://api.bitbucket.org/2.0/user", bitbucketHeaders(ctx)),
+      request: (ctx) => get("https://api.bitbucket.org/2.0/user", bearer(ctx)),
       read: (json) => text(asRecord(json)?.display_name, asRecord(json)?.username),
     },
     source_available: false,
@@ -462,9 +428,8 @@ const CATALOG: CatalogConnectorDraft[] = [
     auth_help: { key: "cloudflare.connection.auth-help" },
     permission_host: "api.cloudflare.com", additional_permission_hosts: ["dash.cloudflare.com"],
     identity: {
-      request: (ctx) => get(ctx.extra.auth_method === "oauth" ? "https://dash.cloudflare.com/oauth2/userinfo" : "https://api.cloudflare.com/client/v4/user/tokens/verify", bearer(ctx)),
-      read: (json, ctx) => {
-        if (ctx.extra.auth_method === "oauth") return text(asRecord(json)?.email, asRecord(json)?.sub);
+      request: (ctx) => get("https://api.cloudflare.com/client/v4/user/tokens/verify", bearer(ctx)),
+      read: (json) => {
         const result = asRecord(asRecord(json)?.result);
         if (asRecord(json)?.success !== true || result?.status !== "active") throw new CatalogLiveError("needs_auth", 401, "Cloudflare API Token 已失效");
         return text(result.id);
@@ -472,11 +437,15 @@ const CATALOG: CatalogConnectorDraft[] = [
     },
     feed: {
       request: (ctx) => get("https://api.cloudflare.com/client/v4/zones?per_page=20", bearer(ctx)),
-      read: (json) => mapList(asRecord(json)?.result, "cloudflare", (row) => item({
-        externalId: `cloudflare-${text(row.id)}`,
-        title: text(row.name) || "Cloudflare Zone",
-        summary: text(row.status),
-      })),
+      read: (json) => {
+        const zones = asRecord(json);
+        if (zones?.success !== true || !Array.isArray(zones.result)) throw new CatalogLiveError("provider", 200, "Invalid Cloudflare zone list");
+        return mapList(zones.result, "cloudflare", (row) => item({
+          externalId: `cloudflare-${text(row.id)}`,
+          title: text(row.name) || "Cloudflare Zone",
+          summary: text(row.status),
+        }));
+      },
     },
   }),
   spec("huggingface", "Hugging Face", "code", { key: "huggingface.connection.summary" }, { key: "huggingface.connection.inbound" }, {
@@ -485,9 +454,9 @@ const CATALOG: CatalogConnectorDraft[] = [
     auth_help: { key: "huggingface.connection.auth-help" },
     permission_host: "huggingface.co",
     identity: {
-      request: (ctx) => get(ctx.extra.auth_method === "oauth" ? "https://huggingface.co/oauth/userinfo" : "https://huggingface.co/api/whoami-v2", bearer(ctx)),
+      request: (ctx) => get("https://huggingface.co/api/whoami-v2", bearer(ctx)),
       read: (json, ctx) => {
-        const name = ctx.extra.auth_method === "oauth" ? text(asRecord(json)?.preferred_username) : text(asRecord(json)?.name);
+        const name = text(asRecord(json)?.name);
         if (name) ctx.extra.name = name;
         return name;
       },
@@ -556,11 +525,11 @@ const CATALOG: CatalogConnectorDraft[] = [
     auth_help: { key: "linear.connection.auth-help" },
     permission_host: "api.linear.app",
     identity: {
-      request: (ctx) => post("https://api.linear.app/graphql", linearHeaders(ctx), { query: "{ viewer { id name email } }" }),
+      request: (ctx) => post("https://api.linear.app/graphql", bareHeaders(ctx), { query: "{ viewer { id name email } }" }),
       read: (json) => text(nestedText(asRecord(json), ["data", "viewer", "name"]), nestedText(asRecord(json), ["data", "viewer", "email"])),
     },
     feed: {
-      request: (ctx) => post("https://api.linear.app/graphql", linearHeaders(ctx), {
+      request: (ctx) => post("https://api.linear.app/graphql", bareHeaders(ctx), {
         query: "{ issues(first: 20) { nodes { id identifier title url updatedAt assignee { name } } } }",
       }),
       read: (json) => mapList(nestedTextList(asRecord(json), ["data", "issues", "nodes"]), "linear", (row) => item({
@@ -578,13 +547,12 @@ const CATALOG: CatalogConnectorDraft[] = [
     token_placeholder: "your-site.atlassian.net|you@email|api-token",
     auth_help: { key: "jira.connection.auth-help" },
     permission_host: "atlassian.net", additional_permission_hosts: ["api.atlassian.com"],
-    parseToken: (raw) => splitParts(raw, "|", 3, ["site", "email", "token"]),
     identity: {
-      request: (ctx) => get(`${atlassianBase(ctx, "jira")}/rest/api/3/myself`, jiraHeaders(ctx)),
+      request: (ctx) => get(`${atlassianBase(ctx, "jira")}/rest/api/3/myself`, bearer(ctx)),
       read: (json) => text(asRecord(json)?.displayName, asRecord(json)?.emailAddress),
     },
     feed: {
-      request: (ctx) => get(`${atlassianBase(ctx, "jira")}/rest/api/3/search/jql?jql=${encodeURIComponent("assignee=currentUser() ORDER BY updated DESC")}&maxResults=20&fields=summary,updated`, jiraHeaders(ctx)),
+      request: (ctx) => get(`${atlassianBase(ctx, "jira")}/rest/api/3/search/jql?jql=${encodeURIComponent("assignee=currentUser() ORDER BY updated DESC")}&maxResults=20&fields=summary,updated`, bearer(ctx)),
       read: (json, ctx) => mapList(asRecord(json)?.issues, "jira", (row) => {
         const fields = asRecord(row.fields);
         return item({
@@ -602,13 +570,12 @@ const CATALOG: CatalogConnectorDraft[] = [
     token_placeholder: "your-site.atlassian.net|you@email|api-token",
     auth_help: { key: "confluence.connection.auth-help" },
     permission_host: "atlassian.net", additional_permission_hosts: ["api.atlassian.com"],
-    parseToken: (raw) => splitParts(raw, "|", 3, ["site", "email", "token"]),
     identity: {
-      request: (ctx) => get(`${atlassianBase(ctx, "confluence")}/wiki/rest/api/user/current`, jiraHeaders(ctx)),
+      request: (ctx) => get(`${atlassianBase(ctx, "confluence")}/wiki/rest/api/user/current`, bearer(ctx)),
       read: (json) => text(asRecord(json)?.displayName, asRecord(json)?.email),
     },
     feed: {
-      request: (ctx) => get(`${atlassianBase(ctx, "confluence")}/wiki/rest/api/content/search?cql=${encodeURIComponent("type=page order by lastmodified desc")}&limit=20`, jiraHeaders(ctx)),
+      request: (ctx) => get(`${atlassianBase(ctx, "confluence")}/wiki/rest/api/content/search?cql=${encodeURIComponent("type=page order by lastmodified desc")}&limit=20`, bearer(ctx)),
       read: (json, ctx) => mapList(asRecord(json)?.results, "confluence", (row) => {
         const path = nestedText(asRecord(row._links), ["webui"]);
         return item({
@@ -654,16 +621,16 @@ const CATALOG: CatalogConnectorDraft[] = [
     auth_help: { key: "clickup.connection.auth-help" },
     permission_host: "api.clickup.com",
     identity: {
-      request: (ctx) => get("https://api.clickup.com/api/v2/user", clickupHeaders(ctx)),
+      request: (ctx) => get("https://api.clickup.com/api/v2/user", bareHeaders(ctx)),
       read: (json) => text(nestedText(asRecord(json), ["user", "username"]), nestedText(asRecord(json), ["user", "email"])),
     },
     feed: {
       collect: async (ctx, http) => {
-        const teams = await http.json(get("https://api.clickup.com/api/v2/team", clickupHeaders(ctx)));
+        const teams = await http.json(get("https://api.clickup.com/api/v2/team", bareHeaders(ctx)));
         const team = asRecord(asList(asRecord(teams.json)?.teams)[0]);
         const teamId = text(team?.id);
         if (!teamId) return [];
-        const tasks = await http.json(get(`https://api.clickup.com/api/v2/team/${encodeURIComponent(teamId)}/task?page=0`, clickupHeaders(ctx)));
+        const tasks = await http.json(get(`https://api.clickup.com/api/v2/team/${encodeURIComponent(teamId)}/task?page=0`, bareHeaders(ctx)));
         return mapList(asRecord(tasks.json)?.tasks, "clickup", (row) => item({
           externalId: `clickup-${text(row.id)}`,
           title: text(row.name) || catalogFallback("catalog.fallback.clickup-task", undefined, ctx.locale),
@@ -724,7 +691,7 @@ const CATALOG: CatalogConnectorDraft[] = [
     auth_help: { key: "figma.connection.auth-help" },
     permission_host: "api.figma.com",
     identity: {
-      request: (ctx) => get("https://api.figma.com/v1/me", ctx.extra.auth_method === "oauth" ? bearer(ctx) : { "X-Figma-Token": ctx.accessToken, "User-Agent": USER_AGENT }),
+      request: (ctx) => get("https://api.figma.com/v1/me", { "X-Figma-Token": ctx.accessToken, "User-Agent": USER_AGENT }),
       read: (json) => text(asRecord(json)?.handle, asRecord(json)?.email),
     },
     source_available: false,
@@ -754,9 +721,8 @@ const CATALOG: CatalogConnectorDraft[] = [
     token_placeholder: { key: "adobe.connection.token-placeholder" },
     auth_help: { key: "adobe.connection.auth-help" },
     permission_host: "adobelogin.com",
-    parseToken: parseAdobeToken,
     identity: {
-      request: (ctx) => get(adobeUserinfoUrl(ctx), bearer(ctx, adobeApiKey(ctx))),
+      request: (ctx) => get("https://ims-na1.adobelogin.com/ims/userinfo/v2", bearer(ctx)),
       read: (json) => text(asRecord(json)?.email, asRecord(json)?.name, asRecord(json)?.sub),
     },
     source_available: false,
@@ -767,7 +733,6 @@ const CATALOG: CatalogConnectorDraft[] = [
     token_placeholder: "https://your.my.salesforce.com|00D…",
     auth_help: { key: "salesforce.connection.auth-help" },
     permission_host: "salesforce.com",
-    parseToken: (raw) => splitParts(raw, "|", 2, ["instance", "token"]),
     identity: {
       request: (ctx) => get(`${salesforceInstance(ctx)}/services/oauth2/userinfo`, bearer(ctx)),
       read: (json) => text(asRecord(json)?.preferred_username, asRecord(json)?.name),
@@ -834,6 +799,13 @@ const CATALOG: CatalogConnectorDraft[] = [
     },
     feed: {
       request: (ctx) => get("https://api.stripe.com/v1/events?limit=20", bearer(ctx)),
+      nextPage: json => {
+        const result = asRecord(json);
+        if (!result?.has_more) return null;
+        const last = asRecord(asList(result.data).at(-1))?.id;
+        if (typeof last !== "string" || !last) throw new CatalogLiveError("provider", undefined, "Stripe 缺少下一页的事件标识");
+        return { starting_after: last };
+      },
       read: (json, ctx) => mapList(asRecord(json)?.data, "stripe", (row) => item({
         externalId: `stripe-${text(row.id)}`,
         title: text(row.type) || catalogFallback("catalog.fallback.stripe-event", undefined, ctx.locale),
@@ -898,13 +870,11 @@ function nestedTextList(record: Record<string, unknown> | null, path: string[]):
 }
 
 function discordHeaders(ctx: CatalogAuthContext): Record<string, string> {
-  if (ctx.extra.auth_method === "oauth") return bearer(ctx);
   const token = ctx.accessToken.startsWith("Bot ") ? ctx.accessToken : `Bot ${ctx.accessToken}`;
   return { Authorization: token, "User-Agent": USER_AGENT };
 }
 
-function clickupHeaders(ctx: CatalogAuthContext): Record<string, string> {
-  if (ctx.extra.auth_method === "oauth") return bearer(ctx);
+function bareHeaders(ctx: CatalogAuthContext): Record<string, string> {
   return { Authorization: ctx.accessToken, Accept: "application/json", "User-Agent": USER_AGENT };
 }
 
@@ -919,61 +889,20 @@ function mondayHeaders(ctx: CatalogAuthContext): Record<string, string> {
   };
 }
 
-function adobeUserinfoUrl(ctx: CatalogAuthContext): string {
-  const clientId = text(ctx.extra.api_key, ctx.extra.client_id);
-  const base = "https://ims-na1.adobelogin.com/ims/userinfo/v2";
-  return clientId ? `${base}?client_id=${encodeURIComponent(clientId)}` : base;
-}
-
 function jiraHost(ctx: CatalogAuthContext): string {
   return catalogCloudOrigin(ctx.extra.site_url ?? ctx.extra.site ?? "", "atlassian.net").slice(8);
-}
-
-function jiraHeaders(ctx: CatalogAuthContext): Record<string, string> {
-  if (ctx.extra.auth_method === "oauth") return bearer(ctx);
-  const basic = Buffer.from(`${ctx.extra.email}:${ctx.accessToken}`).toString("base64");
-  return { Authorization: `Basic ${basic}`, Accept: "application/json", "User-Agent": USER_AGENT };
-}
-
-function parseBitbucketToken(raw: string): CatalogAuthContext {
-  if (raw.includes(":") && !raw.startsWith("http")) {
-    const ctx = splitParts(raw, ":", 2, ["username", "token"]);
-    ctx.extra.basic = Buffer.from(`${ctx.extra.username}:${ctx.accessToken}`).toString("base64");
-    return ctx;
-  }
-  return tokenContext(raw);
-}
-
-function bitbucketHeaders(ctx: CatalogAuthContext): Record<string, string> {
-  if (ctx.extra.basic) {
-    return { Authorization: `Basic ${ctx.extra.basic}`, Accept: "application/json", "User-Agent": USER_AGENT };
-  }
-  return bearer(ctx);
-}
-
-function parseAdobeToken(raw: string): CatalogAuthContext {
-  if (raw.includes("|")) return splitParts(raw, "|", 2, ["api_key", "token"]);
-  return tokenContext(raw);
-}
-
-function adobeApiKey(ctx: CatalogAuthContext): Record<string, string> {
-  const key = ctx.extra.api_key || ctx.extra.client_id;
-  return key ? { "X-Api-Key": key } : {};
 }
 
 function salesforceInstance(ctx: CatalogAuthContext): string {
   return catalogCloudOrigin(ctx.extra.instance ?? "", "salesforce.com");
 }
 
-export const CATALOG_CONNECTORS: readonly CatalogConnectorSpec[] = CATALOG.map((entry) => ({ ...SERVICE_TRAITS[entry.id], ...entry, setup_links: setupLinksFor(entry.id) }));
+export type CatalogConnectorId = typeof CATALOG[number]["id"];
+export const CATALOG_CONNECTORS: readonly (CatalogConnectorSpec & { id: CatalogConnectorId })[] = CATALOG.map((entry) => ({ ...SERVICE_TRAITS[entry.id], ...entry, setup_links: setupLinksFor(entry.id) }));
 
-const BY_ID = new Map(CATALOG_CONNECTORS.map((entry) => [entry.id, entry]));
+const BY_ID = new Map<string, typeof CATALOG_CONNECTORS[number]>(CATALOG_CONNECTORS.map((entry) => [entry.id, entry]));
 
-export function isCatalogConnectorId(id: string): boolean {
-  return BY_ID.has(id);
-}
-
-export function getCatalogSpec(id: string): CatalogConnectorSpec {
+export function getCatalogSpec(id: string): typeof CATALOG_CONNECTORS[number] {
   const spec = BY_ID.get(id);
   if (!spec) throw new Error(`unsupported_catalog_connector:${id}`);
   return spec;
@@ -983,9 +912,6 @@ export function catalogConnectorIds(): readonly string[] {
   return CATALOG_CONNECTORS.map((entry) => entry.id);
 }
 
-function linearHeaders(ctx: CatalogAuthContext): Record<string, string> {
-  return ctx.extra.auth_method === "oauth" ? bearer(ctx) : { Authorization: ctx.accessToken, Accept: "application/json", "User-Agent": USER_AGENT };
-}
 function vercelUrl(path: string, ctx: CatalogAuthContext): string {
   const url = new URL(path, "https://api.vercel.com");
   if (ctx.extra.team_id) url.searchParams.set("teamId", ctx.extra.team_id);

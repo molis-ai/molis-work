@@ -1,7 +1,8 @@
+import { promptCall } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+
 import type { PluginModelFailure } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { HostCompleteText, HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
 import { deferred, homeProbe, person } from "./fixtures/home-runtime.js";
@@ -44,7 +45,7 @@ for (const outcome of ["answer", "failure"] as const) {
     };
     const { client, caller } = await serve(t, completeText, probe);
     probe.behavior.ask = async context => {
-      try { result = (await context.services!.model!.complete(instructed(probe.instruction, "材料"), { onText: delta => chunks.push(delta) })).text; }
+      try { result = (await context.services!.model!.complete(promptCall(probe.instruction, "材料"), { onText: delta => chunks.push(delta) })).text; }
       catch (error) { refusal = error; }
       settled.resolve(); await release.promise; return "action finished";
     };
@@ -83,7 +84,7 @@ for (const [invalidation, expected] of [["action-cancel", { name: "AbortError" }
     const { client, caller, platform, install, host, space } = await serve(t, completeText, probe);
     probe.behavior.ask = async context => {
       try {
-        const result = await context.services!.model!.complete(instructed(probe.instruction, "材料"), {
+        const result = await context.services!.model!.complete(promptCall(probe.instruction, "材料"), {
           signal: requestAbort.signal, onText: delta => chunks.push(delta),
         });
         handed = true; context.services!.storage!.set("late", result.text); return result.text;
@@ -129,7 +130,7 @@ test("RAC-23 an action that returns before its model refuses subsequent text and
   };
   const { client, caller } = await serve(t, completeText, probe);
   probe.behavior.ask = async context => {
-    const pending = context.services!.model!.complete(instructed(probe.instruction, "材料"), { onText: delta => chunks.push(delta) });
+    const pending = context.services!.model!.complete(promptCall(probe.instruction, "材料"), { onText: delta => chunks.push(delta) });
     refused = assert.rejects(pending, { code: "actions.expired" });
     await entered.promise; return "action returned";
   };

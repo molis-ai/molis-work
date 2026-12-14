@@ -79,8 +79,8 @@ export const PROJECT_SETTINGS_CLIENT_SCRIPT = PERSONAL_CROSS_SPACE_CLIENT_SCRIPT
       const show=state=>{
         revision=state.revision;
         const gone=state.selected&&!state.runtimes.some(item=>item.runtime_id===state.selected);
-        root.hidden=state.runtimes.length<2&&!state.problem;
-        select.replaceChildren(new Option(globalThis.t.text("workbench.project-settings.default-runtime"),''),...state.runtimes.map(item=>new Option(item.display_name,item.runtime_id)),...(gone?[new Option(state.selected+globalThis.t.text("workbench.project-settings.unavailable"),state.selected)]:[]));
+        root.hidden=state.runtimes.length<2&&!state.problem&&!state.selected;
+        select.replaceChildren(new Option(globalThis.t.text("workbench.project-settings.default-runtime"),''),...state.runtimes.map(item=>new Option(item.display_name,item.runtime_id)),...(gone?[new Option(globalThis.t.text("workbench.project-settings.unavailable", { name: state.selected }),state.selected)]:[]));
         select.value=state.selected||'';error.textContent=state.problem||'';error.hidden=!state.problem;
       };
       select.addEventListener('change',async ()=>{
@@ -173,7 +173,7 @@ export const PROJECT_SETTINGS_CLIENT_SCRIPT = PERSONAL_CROSS_SPACE_CLIENT_SCRIPT
           return molisWorkRequest("/api/settings/projects/" + encodeURIComponent(form.dataset.projectDelete) + "/delete-scope")
             .then((result) => {
               if (turn !== scopeTurn || !dialog.open || !dialog.isConnected) return;
-              if (document.documentElement.dataset.uiLanguageTag === language) names.textContent = result.owners.map((owner) => owner.label).join(globalThis.t.text("workbench.project-deletion.separator"));
+              if (document.documentElement.dataset.uiLanguageTag === language) names.textContent = globalThis.format.list.text(result.owners.map((owner) => owner.label));
               // Only this initial output check sets the question. Preparing language HTML never checks it or changes the choice.
               if (!deletionKey) { asks = result.default_output === "has_files"; paint(); }
             }).catch(() => null);

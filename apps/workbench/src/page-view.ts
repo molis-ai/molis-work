@@ -21,6 +21,8 @@ export interface MolisWorkWebView {
   enabled_plugins?: import("@molis-ai/molis-work-contracts/modules/projects").ProjectPluginId[];
   /** The plugins the page shows (the ones the partition has), as the Host works it out (W5-02 B1). */
   shown_plugins?: readonly string[];
+  /** Ordered user-pinned navigation plugin IDs stored per Home (seeded once on a fresh Home; freely unpinnable/reorderable). */
+  pinned_plugins?: readonly string[];
   /** The Catalog observation used to draw the project's plugin picker. */
   project_plugin_revision?: string;
   can_manage_project_plugins?: boolean;
@@ -42,18 +44,20 @@ export interface MolisWorkWebView {
    * and installed at run time alike (W5-06 余项 2). Absent means a page drawn with no Runtime, which reads the built-in catalog's.
    */
   plugin_directory?: PluginDirectory;
+  /** The settings forms offered by active plugins in this project, alongside custom settings views. */
+  dynamic_plugin_settings?: readonly import("./settings-view.js").DynamicPluginSettingsNavItem[];
   project: WebProjectNavigation | null;
   projects: WebProjectNavigation[];
   /** Empty only for in-process test fixtures; normal Web URLs are project-scoped. */
   route_prefix: string;
   demo: boolean;
   /**
-   * The answers of the plugins' declared stage reads (`stage_data`), by project plugin id, read per request as the person (T-133). A
+   * The answers of the plugins' declared stage reads (`stage_data`), by plugin UUID, read per request as the person (T-133). A
    * plugin that is not shown, declares none, or is not there to answer has no key; its stage is drawn without `data`.
    */
   stage_data?: Readonly<Record<string, unknown>>;
   /**
-   * The request parameters each shown plugin's stage names in its `stage_data.input`, by project plugin id (T-116): those its own
+   * The request parameters each shown plugin's stage names in its `stage_data.input`, by plugin UUID (T-116): those its own
    * `page_routes` declare and the request carried, as strings, and nothing else of the request. A stage that names none has no key.
    */
   stage_request?: Readonly<Record<string, Readonly<Record<string, string>>>>;

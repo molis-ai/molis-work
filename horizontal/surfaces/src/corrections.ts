@@ -1,4 +1,5 @@
 import { ActionError, requireSynchronous, type ActionCallContext, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { FormKind } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { SurfaceCorrectionInput, SurfaceCorrectionResult, SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
 
@@ -52,11 +53,19 @@ function effectiveCorrections(rows: readonly CorrectionRow[]): SurfaceCorrection
   });
 }
 
+type SurfaceCorrectionCaller = Pick<ActionCallContext, "actor_id" | "audience" | "principal" | "delegated_by" | "scene_binding" | "host_plugin" | "calling_plugin_uuid">
+  & Partial<Pick<ActionCallContext, "project_id">>;
+
 /** The host binds the caller and project from the same action context. The store never opens a connection. */
-export function createSurfaceCorrections(database: SurfaceCorrectionsDatabase, { actor_id: actorId, audience }: Pick<ActionCallContext, "actor_id" | "audience">) {
+export function createSurfaceCorrections(database: SurfaceCorrectionsDatabase, caller: SurfaceCorrectionCaller) {
+  const actorId = caller.actor_id;
+  const directHuman = caller.audience === "user"
+    && isDirectHuman({ ...caller, project_id: caller.project_id ?? null })
+    && !caller.host_plugin
+    && !caller.calling_plugin_uuid;
   return {
     read(slot: SurfaceSlot): SurfaceCorrectionsSnapshot {
-      if (audience !== "user") return { revision: "0", corrections: [] };
+      if (!directHuman) return { revision: "0", corrections: [] };
       const rows = database.prepare<[string, string], CorrectionRow>(`
         SELECT subject_kind, subject_id, correction, form, position, revision
         FROM surface_corrections WHERE actor_id = ? AND slot_key = ? ORDER BY revision DESC
@@ -67,7 +76,7 @@ export function createSurfaceCorrections(database: SurfaceCorrectionsDatabase, {
       };
     },
     async correct(input: SurfaceCorrectionInput, control: CorrectionControl, now: () => string): Promise<SurfaceCorrectionResult> {
-      if (audience !== "user") throw new ActionError("actions.forbidden", "Only the person may change their surface corrections");
+      if (!directHuman) throw new ActionError("actions.forbidden", "Only the person may change their surface corrections");
       const key = slotKey(input.slot);
       await control.beforeEffect();
       requireSynchronous(control.current());

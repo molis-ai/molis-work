@@ -94,7 +94,7 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
 
 export type NodeHost = ReturnType<typeof createNodeHost>;
 export type DispatchGuard = NonNullable<AgentStartExecution["beforeDispatch"]>;
-export type DispatchControl = ReviewDecisionControl & { readonly mcp?: McpDispatch; readonly modelIdleMs?: number; prepareDispatch?: DispatchGuard };
+export type DispatchControl = ReviewDecisionControl & { readonly mcp?: McpDispatch; readonly modelIdleMs?: number; prepareDispatch?: DispatchGuard; bindModelDispatch?(callId: string): (() => void) | undefined };
 export type DispatchGuards = AsyncLocalStorage<DispatchControl>;
 export type CommandEvent = Extract<ModelEvent, { type: "command-receipt" }>;
 /** The kinds of ending a round's stop check holds once each. */
@@ -102,6 +102,7 @@ export type HeldKind = "memory" | "button" | "saved" | "announce";
 
 /** What the rounds of this runtime keep beside the SDK, in memory, by session or by run. */
 export interface RoundState {
+  childPromptDispatch?: import("../model-dispatch.js").ChildPromptDispatch;
   readonly registeredMethods: Map<string, Skill>;
   readonly sessions: Map<string, ExactRef<"session">>;
   readonly actionToolSessions: Set<string>;
@@ -128,7 +129,7 @@ export interface RoundState {
   readonly roundFacts: Map<string, RoundFacts>;
   readonly actionControllers: Map<string, AbortController>;
   readonly runRoots: Map<string, ExactRef<"authorized-root">>;
-  readonly activeRuns: Map<string, { live(): boolean; assertAuthority(): void; steer(text: string): Promise<void>;
+  readonly activeRuns: Map<string, { readonly selectPrompt?: import("../model-dispatch.js").SelectPrompt; live(): boolean; assertAuthority(): void; steer(text: string, prompt: import("@molis-ai/molis-work-contracts/platform/model-prompts").OwnedPrompt): Promise<void>;
     usePolicy?(id: string, assertCurrent: () => void): void; useExact?(id: string, control: ReviewDecisionControl): void;
     stop?(): Promise<void>; readonly policy?: PolicySnapshot; readonly work?: PrologueWorkDelegation; readonly workSelection?: boolean; readonly mcp?: RoundMcp }>;
   /** Run ids started during this adapter process lifetime; historical restore only reads earlier processes. */

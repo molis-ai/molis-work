@@ -1,6 +1,8 @@
+import { REJECTED_EDIT, hostNote } from "../coordination-prompts.js";
 import { isDeepStrictEqual } from "node:util";
 import { WORKSPACE_COMMAND_KIND, isAfterWriteCheckOperationKey, type ExactRef, type Runtime } from "@prologue/sdk";
 import type { AgentReviewReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { GATEWAY_TOOLS } from "../gateway-prompts.js";
 import { actionToolReview, gatewayReview, isGatewayChange } from "./prologue-action-gateway.js";
 import { agentActionToolName, MOLIS_ACTION_TOOL_PREFIX } from "./prologue-action-tools.js";
 import { PrologueApprovalBridge, type ProloguePendingPort } from "./prologue-approvals.js";
@@ -52,16 +54,19 @@ async function actionCard(deps: ReviewDeps, pending: Pending, effect: Effect, su
   if (isGatewayChange(subject.name)) {
     if (typeof subject.input !== "string") throw new Error("所请求修改的参数不可读，不能批准");
     const { attempt } = await attemptOf(deps, pending);
-    const gateway = effect.state === "awaiting-approval" && deps.state.activeRuns.get(pending.origin!.run!)?.live()
-      ? deps.state.gatewayRuns.get(pending.origin!.session!) : undefined;
-    if (!attempt?.frozen.action_gateway) throw new Error("这项修改不属于本轮的能力网关，不能批准");
+    const live = effect.state === "awaiting-approval" && deps.state.activeRuns.get(pending.origin!.run!)?.live();
+    const fixed = !attempt?.frozen.action_gateway && subject.name === GATEWAY_TOOLS.change && attempt?.frozen.action_tools;
+    if (fixed) {
+      const args = jsonObject(subject.input, "Invalid action arguments");
+      if (!fixed.some(ref => ref.capability_id === args.capability_id && ref.provider_id === args.provider_id)) throw new Error("Action is outside this run's frozen tools");
+    } else if (!attempt?.frozen.action_gateway) throw new Error("这项修改不属于本轮的能力网关，不能批准");
     // History is drawn from the original proposal, never today's directory or
     // a recreated live gateway. This card cannot authorize execution.
-    if (!gateway) return presentToolReview({ kind: "tool-operation", tool: subject.name, summary: effect.proposal.summary },
+    if (!live || !fixed && !deps.state.gatewayRuns.has(pending.origin!.session!)) return presentToolReview({ kind: "tool-operation", tool: subject.name, summary: effect.proposal.summary },
       [reviewField("本次完整参数", subject.input, "exact-arguments", { format: "exact" })]);
     const selected = deps.state.actionReviews.get(pending.origin!.session!)?.forEffect(effect);
     if (!selected) throw new Error("原能力审查授权不可读取");
-    return gatewayReview(subject.input, selected.view, subject.name);
+    return gatewayReview(subject.input, selected.view, subject.name, selected.control.accountSelection);
   }
   if (subject.name.startsWith(MOLIS_ACTION_TOOL_PREFIX)) {
     if (typeof subject.input !== "string") throw new Error("Action arguments are unavailable");
@@ -70,8 +75,8 @@ async function actionCard(deps: ReviewDeps, pending: Pending, effect: Effect, su
     if (!selected) throw new Error("Action is outside this run's frozen tools");
     const args = jsonObject(subject.input, "Invalid action arguments");
     const held = deps.state.actionReviews.get(pending.origin!.session!)?.forEffect(effect);
-    if (held?.view.action.agent_scenario?.review && held.view.capability_id === selected.capability_id && held.view.provider.provider_id === selected.provider_id)
-      return actionToolReview(held.view, subject.name, args);
+    if ((held?.view.action.agent_scenario?.review || held?.control.accountSelection) && held.view.capability_id === selected.capability_id && held.view.provider.provider_id === selected.provider_id)
+      return actionToolReview(held.view, subject.name, args, held.control.accountSelection);
     return presentToolReview({ kind: "tool-operation", tool: subject.name, summary: effect.proposal.summary }, [
       reviewField("Capability", selected.capability_id, "capability"),
       reviewField("Provider", selected.provider_id, "provider"), reviewField("Arguments", JSON.stringify(args, null, 2), "arguments"),
@@ -141,8 +146,7 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
       const seen = project === undefined || !mine ? { overlaps: [] } : await boards.project.read(project, { session_id: sessionId, directory: mine.directory, paths: [review.path] });
       concurrent = seen.overlaps.map(({ conversation }) => {
         const title = conversation.title, running = conversation.state === "running";
-        if (concurrencyWords.length) concurrencyWords.push({ owner: "workbench", key: "common.list.separator" });
-        concurrencyWords.push(reviewText(running ? "overlap-running" : "overlap-waiting", { title }));
+        concurrencyWords.push(reviewText(running ? "workbench.assistant-review.overlap-running" : "workbench.assistant-review.overlap-waiting", { title }));
         return `会话「${title}」（${running ? "进行中" : "等待开始"}）`;
       });
     } catch { /* the card still shows the change itself */ }
@@ -315,21 +319,29 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort,
     async recordDecision(pending, receipt) {
       if (!pending.origin?.session) throw new Error("审查缺少会话归属，不能保存决定");
       await remember(pending.origin.session, pending.ref.id, receipt);
-      if (receipt.status === "rejected") deps.state.actionReviews.get(pending.origin.session)?.releaseEffect(pending.effectRef ? deps.runtime.effects.get(pending.effectRef) : undefined);
-      // Save the existing Host decision and durable steer before denying the
-      // pending: the next model boundary must not race ahead of the feedback.
-      // Failure keeps the original delivery_error path; never claim receipt.
-      if (receipt.status === "rejected" && receipt.note?.trim()) {
-        const active = pending.origin.run && deps.state.activeRuns.get(pending.origin.run);
-        if (!active || !active.live()) throw new Error("原执行已结束，修改意见尚未交给 Agent");
-        const request = queue.get(receipt.review_id)!;
-        const document = request.document;
-        const target = document.kind === "text-edit" ? document.target_path
-          : document.kind === "command" ? [document.command, ...document.args].join(" ")
-          : document.kind === "tool-operation" ? `${document.tool}：${document.summary}`
-          : document.kind === "mcp" ? `${document.server} / ${document.tool}` : request.kind;
-        await active.steer(`用户拒绝了这一次待审操作，并给出修改意见。原审查：${JSON.stringify(receipt.review_id)}；对象：${JSON.stringify(target)}。\n用户意见：\n${receipt.note}\n\n这条意见不批准任何写入，也不撤销已发生的其他操作。请结合当前任务核对并修改提案；新的操作仍须经过原宿主审查。`);
+      if (receipt.status !== "rejected") return;
+      const action = deps.state.actionReviews.get(pending.origin.session)?.releaseEffect(
+        pending.effectRef ? deps.runtime.effects.get(pending.effectRef) : undefined);
+      // The SDK already reports a bare refusal of its own tool. Steering again could keep a declined
+      // permission open after the round lost authority. Host actions need their bound identity, and
+      // a person's note always needs an explicit handoff.
+      if (receipt.source?.kind !== "person" || (!action && !receipt.note?.trim())) return;
+      // Deliver once to the original live run before denying. A second session-level input could race
+      // completion and leave this decision for an unrelated round. A saved reason must never be silently lost.
+      const active = pending.origin.run && deps.state.activeRuns.get(pending.origin.run);
+      if (!active || !active.live()) {
+        if (receipt.note?.trim()) throw new Error("原执行已结束，修改意见尚未交给 Agent");
+        return;
       }
+      const request = queue.get(receipt.review_id)!;
+      const document = request.document;
+      const target = document.kind === "text-edit" ? document.target_path
+        : document.kind === "command" ? [document.command, ...document.args].join(" ")
+        : document.kind === "tool-operation" ? { tool: document.tool, ...action }
+        : document.kind === "mcp" ? { server: document.server, tool: document.tool } : request.kind;
+      await active.steer(hostNote(REJECTED_EDIT, {
+        source: "review-rejected", review_id: receipt.review_id, target, reason: receipt.note,
+      }), REJECTED_EDIT);
     },
   });
 }

@@ -1,15 +1,14 @@
+import type { FreshRule, JudgmentRuleDraftPatch, RuleContent, SampleInput } from "./action-schema.js";
 import type { ActionSceneBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openHomeBlockDatabase, rollbackPreservingError } from "@molis-ai/molis-work-storage";
 import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import {
   FUNCTIONS_DEFAULT_MODEL,
-  type JudgmentRuleDraftPatch,
   type JudgmentRuleRecord,
   type JudgmentRuleSample,
   type JudgmentRuleSceneMap,
   type JudgmentRulePreviewRecord,
-  type JudgmentRulePrimitive,
   type JudgmentRecord,
   type JudgmentSubject,
 } from "@molis-ai/molis-work-contracts/modules/functions";
@@ -21,18 +20,12 @@ import {
 } from "./judgments.js";
 import { functionsErrors, assertFunctionKey, suggestFunctionKey } from "./keys.js";
 import {
-  assertAvailableKey, uniqueKey, assertPrimitive, assertSceneReference, defaultCriteria, normalizeActionMap,
+  assertAvailableKey, uniqueKey, assertSceneReference, defaultCriteria, normalizeActionMap,
   normalizeCriteria, normalizeDraftInstructions,  normalizeSampleInput, normalizeSampleLabel, normalizeSceneId,
   normalizeSceneMap, normalizeSubjectKinds, pruneSceneMap,
 } from "./record-rules.js";
 import { buildRecord, fromRow, insert, readRuleDefinition, type FunctionRow } from "./record-rows.js";
 import { FUNCTIONS_HOME_TABLES } from "./store-schema.js";
-
-/** A rule created from its full content (undoing a delete saves it again this way): its definition and samples; the id, hash and times are the store's. */
-export interface RuleContent {
-  readonly definition: unknown;
-  readonly samples?: unknown;
-}
 
 /** The next `updated_at`: always later, even within one millisecond. It moves only when the definition changes. */
 const laterThan = (previous: string) => new Date(Math.max(Date.now(), Date.parse(previous) + 1)).toISOString();
@@ -66,8 +59,8 @@ export class FunctionsStore {
     return row ? fromRow(row) : null;
   }
 
-  create(input: { primitive?: JudgmentRulePrimitive; name?: string; function_key?: string } = {}): JudgmentRuleRecord {
-    const primitive = assertPrimitive(input.primitive ?? "choice");
+  create(input: FreshRule = {}): JudgmentRuleRecord {
+    const primitive = input.primitive ?? "choice";
     const now = new Date().toISOString();
     const name = (input.name ?? "").trim();
     const function_key = uniqueKey(
@@ -110,14 +103,13 @@ export class FunctionsStore {
   /** The rule `createFrom` would write, without writing it: what a caller checks before saving it. */
   planCreateFrom(input: RuleContent): JudgmentRuleRecord {
     const now = new Date().toISOString();
-    const given = input.definition;
-    const definition = readRuleDefinition(given && typeof given === "object" && !Array.isArray(given) ? { ...given, created_at: now } : given);
+    const definition = readRuleDefinition({ ...input.definition, created_at: now });
     const samples = readSamples(input.samples);
     if (this.getByKey(definition.function_key)) throw functionsErrors.key_conflict("函数 key 已被占用");
     return buildRecord({ ...definition, id: crypto.randomUUID(), updated_at: now, last_preview: null, samples });
   }
 
-  createChoice(input: { name?: string; function_key?: string } = {}): JudgmentRuleRecord {
+  createChoice(input: Omit<FreshRule, "primitive"> = {}): JudgmentRuleRecord {
     return this.create({ ...input, primitive: "choice" });
   }
 
@@ -202,33 +194,33 @@ export class FunctionsStore {
    * Keeps a trial's result on the rule when it was run on the rule as it now is; a trial of a definition changed meanwhile is returned to
    * its caller but not kept (the page shows that the current rule has not been tried).
    */
-  savePreview(id: string, preview: JudgmentRulePreviewRecord): JudgmentRuleRecord {
-    const current = this.require(id);
-    if (preview.config_hash !== current.config_hash) return current;
-    this.db.prepare("UPDATE functions SET last_preview_json = ? WHERE id = ? AND config_hash = ?").run(JSON.stringify(preview), id, preview.config_hash);
+  savePreview(id: string, preview: JudgmentRulePreviewRecord, storedHash: string): JudgmentRuleRecord {
+    // The effective hash in the result can belong to a different installation of this declaration.
+    // Compare and swap against the library row we actually read, never overwrite an intervening edit.
+    this.db.prepare("UPDATE functions SET last_preview_json = ? WHERE id = ? AND config_hash = ?").run(JSON.stringify(preview), id, storedHash);
     return this.require(id);
   }
 
-  addSample(id: string, input: { label?: string; input: string }): JudgmentRuleRecord {
+  addSample(id: string, input: SampleInput, view: (row: JudgmentRuleRecord) => JudgmentRuleRecord): JudgmentRuleRecord {
     return this.immediate(() => {
-      const current = this.require(id);
+      const current = view(this.require(id));
       const sample: JudgmentRuleSample = {
         id: crypto.randomUUID(),
         label: normalizeSampleLabel(input.label, current.samples.length),
         input: normalizeSampleInput(input.input),
       };
-      return this.writeSamples(current.id, [...current.samples, sample]);
+      return this.writeSamples(current, [...current.samples, sample]);
     });
   }
 
-  removeSample(id: string, sampleId: string): JudgmentRuleRecord {
+  removeSample(id: string, sampleId: string, view: (row: JudgmentRuleRecord) => JudgmentRuleRecord): JudgmentRuleRecord {
     return this.immediate(() => {
-      const current = this.require(id);
+      const current = view(this.require(id));
       const samples = current.samples.filter((item) => item.id !== sampleId);
       if (samples.length === current.samples.length) {
         throw functionsErrors.sample_not_found("样例不存在");
       }
-      return this.writeSamples(current.id, samples);
+      return this.writeSamples(current, samples);
     });
   }
 
@@ -302,22 +294,17 @@ export class FunctionsStore {
     }
   }
 
-  private writeSamples(id: string, samples: readonly JudgmentRuleSample[]): JudgmentRuleRecord {
+  private writeSamples(current: JudgmentRuleRecord, samples: readonly JudgmentRuleSample[]): JudgmentRuleRecord {
     // Inside the caller's IMMEDIATE transaction: a sample edit never moves `updated_at`, which tracks the definition only.
-    this.db.prepare("UPDATE functions SET samples_json = ? WHERE id = ?").run(JSON.stringify(samples), id);
-    return this.require(id);
+    this.db.prepare("UPDATE functions SET samples_json = ? WHERE id = ?").run(JSON.stringify(samples), current.id);
+    return { ...current, samples };
   }
 }
 
-function readSamples(value: unknown): JudgmentRuleSample[] {
-  if (value === undefined) return [];
-  if (!Array.isArray(value)) throw functionsErrors.invalid("样例无效");
-  return value.map((item, index) => {
-    const sample = item as Partial<JudgmentRuleSample> | null;
-    if (!sample || typeof sample.id !== "string" || !sample.id || typeof sample.input !== "string"
-      || (sample.label !== undefined && typeof sample.label !== "string")) throw functionsErrors.invalid("样例无效");
-    return { id: sample.id, label: normalizeSampleLabel(sample.label, index), input: normalizeSampleInput(sample.input) };
-  });
+function readSamples(value: RuleContent["samples"]): JudgmentRuleSample[] {
+  return (value ?? []).map((sample, index) => ({
+    id: sample.id, label: normalizeSampleLabel(sample.label, index), input: normalizeSampleInput(sample.input),
+  }));
 }
 
 export function openFunctionsStore(homeDirectory: string): FunctionsStore {

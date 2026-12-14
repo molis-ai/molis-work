@@ -1,4 +1,4 @@
-import { withdrawInstalledConnectorCredentials } from "./connectors/oauth.js";
+import { uninstallConnectionServices } from "./connectors/oauth.js";
 import { observationPluginDataCleared } from "./observation-host.js";
 import { reconcileSkillSettings } from "./agent-definitions/skill-settings-lifecycle.js";
 import { pluginErrors, type PluginInstallationCleanup, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -6,7 +6,7 @@ import { forgetDeclaredRulesIn, forgetInstallJudgmentsIn } from "@molis-ai/molis
 import { closeInstallationMcpSessions } from "./connectors/mcp-transport.js";
 import { forgetInstallationAttachments } from "./material-attachments.js";
 import { hostLog } from "./host-log.js";
-import { installedIn, readHolders, sameInstallScope, type InstallHolders, type InstallScope } from "./plugin-holders.js";
+import { installedIn, pluginHeldElsewhereExcluding, readHolders, sameInstallScope, type InstallHolders, type InstallScope } from "./plugin-holders.js";
 import { forgetPluginImageBindings, hasPluginImageBindings } from "./plugin-image-generation-service.js";
 import { removePluginOwnerFiles, type PluginOwnerFilesScope } from "./plugin-sandbox-owner-files.js";
 import { noteRetained } from "./uninstall-retained.js";
@@ -17,14 +17,6 @@ function installedElsewhereExcluding(holders: InstallHolders, installId: string,
   return holders === null || holders.some(held => held.record.state !== "uninstalled"
     && held.record.install_id === installId
     && !excludeScopes.some(scope => sameInstallScope(held.scope, scope)));
-}
-
-/** A Home that could not be read (`holders` null) counts the plugin as held: its rules stay. */
-function pluginHeldElsewhereExcluding(holders: InstallHolders, pluginId: string, installId: string, excludeScopes: readonly InstallScope[]): boolean {
-  // Every row is the Home's one install table's since batch 109 (scope `home`), so the installation being cleaned is its own row whichever
-  // partition cleans it: it never holds the rules against itself. Another installation of the plugin still holds.
-  return holders === null || holders.some(held => held.record.plugin_id === pluginId
-    && !(held.record.install_id === installId && (held.scope.kind === "home" || excludeScopes.some(scope => sameInstallScope(held.scope, scope)))));
 }
 
 /**
@@ -40,7 +32,7 @@ export function forgetInstallationRecords(scope: PluginOwnerFilesScope, record: 
   // An uninstallation is installed nowhere (the Home's one install row, BL-b47): its Skill settings go in every scope, the
   // Home's own layer included (a personal Skill pack's, user decision 2026-11-28).
   const settingsScope = record.state === "uninstalled" ? "home" : scope.project_id ?? "home";
-  if (record.state === "uninstalled") withdrawInstalledConnectorCredentials(scope.home.directory, record.install_id);
+  if (record.state === "uninstalled") uninstallConnectionServices(scope.home.directory, record.plugin_id);
   reconcileSkillSettings(scope.home.directory, settingsScope, record.install_id, null);
   void closeInstallationMcpSessions(scope.home.directory, record); // Its open MCP sessions close now, in every project (C-09).
   forgetInstallationPlatformRecords(scope.home.directory, record.install_id, scope.project_id, { dataGoes: false, installedElsewhere: true });

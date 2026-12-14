@@ -29,7 +29,7 @@ export type AssistantNoticesLinks = Pick<AssistantWorkReads, "assistantPart" | "
  * other collaborators come through `link`.
  */
 export class AssistantNotices {
-  constructor(private readonly store: Pick<AssistantStore, "hasWorkGraph" | "get" | "list" | "observed" | "openNotices" | "raiseNotice" | "relations" | "rounds" | "rules" | "setSetting" | "setting" | "settleNotices">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantNoticesLinks) {}
+  constructor(private readonly store: Pick<AssistantStore, "hasWorkGraph" | "get" | "list" | "observed" | "openNotices" | "raiseNotice" | "relations" | "rounds" | "rules" | "setSetting" | "setting" | "settleNotices">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantNoticesLinks, private readonly lifetime: AbortSignal) {}
 
   /** Original child executions identify news; reading or restarting must not raise it again. */
   subtaskResult(parent: StoredWork, title: string, key: string): void {
@@ -143,16 +143,20 @@ export class AssistantNotices {
    * Become the runner for timed rounds, make sure each standing one is queued again, and hear the background jobs that
    * end. Called when the Host starts.
    */
-  async attachSchedule(): Promise<boolean> {
+  async attachSchedule(server?: AbortSignal): Promise<boolean> {
+    const signal = server ? AbortSignal.any([server, this.lifetime]) : this.lifetime;
+    if (signal.aborted) return false;
     this.link.continuations.attach();
     const schedule = await this.schedule().catch(() => null);
-    if (!schedule) return false;
+    if (!schedule || signal.aborted) return false;
     // Jobs that ended while the Host was away are told now; the runtime looks again at those still followed.
-    await this.link.jobs.attach().catch(() => undefined);
+    await this.link.jobs.attach(signal).catch(() => undefined);
+    if (signal.aborted) return false;
     await this.link.followUps.attach(schedule);
+    if (signal.aborted) return false;
     // Works whose sub-tasks all came back while the Host was away go on now.
-    await this.link.delegations.attach().catch(() => undefined);
-    return true;
+    await this.link.delegations.attach(signal).catch(() => undefined);
+    return !signal.aborted;
   }
 
   async schedule(): Promise<AgentScheduleCapability> {

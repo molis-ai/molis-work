@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -29,7 +30,7 @@ test("BL Goals: generic search, selection, persisted references and visible owne
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: b.projectId!, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...LOCAL_OWNER_PERMISSIONS, "risk:read", "risk:write", "search:manage"] };
   const { risk } = await client.invoke(person, riskActions.create, { title: "供应商交付延期", statement: "演示设备晚两周到货", impact: "high", likelihood: "medium" }) as { risk: { risk_id: string } };
   await client.invoke(person, searchActions.rebuild, {});
-  const route = prefix + "/goals/" + goalId + "?openPlugin=goals&openItem=" + goalId + "&openView=work";
+  const route = prefix + "/goals/" + goalId + `?openPlugin=${builtinPluginUuid("goals")}&openItem=` + goalId + "&openView=work";
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=zh&next=" + encodeURIComponent(route) }, b.sessionId));
   await b.openGoalWork(goalId);
   const g = b.goals;
@@ -142,7 +143,10 @@ test("BL Coding: create, inspect dirty removal, confirm and refresh an owned wor
   };
   t.after(async () => { await screenshot(b, "coding-final").catch(() => {}); });
   const owner = await c.start("检查独立工作树移除");
+  // The footer moves when the first read fills the blank list, even when there are no worktrees.
+  const empty = () => c.waitFor("!!document.querySelector('[data-coding-writer-directories-list] > p:only-child')", 20000);
   await openDirectories();
+  await empty();
   // Where the card sits in the results panel on every frame it shows: nothing may come in above it once it can be pressed.
   await c.evaluate(`(() => { const card = document.querySelector('[data-coding-writer-directory-reviews]'), at = window.__cardAt = [];
     const frame = () => { if (card.checkVisibility() && card.offsetHeight && at.at(-1) !== card.offsetTop) at.push(card.offsetTop); requestAnimationFrame(frame); }; frame(); })()`);
@@ -163,10 +167,10 @@ test("BL Coding: create, inspect dirty removal, confirm and refresh an owned wor
   await c.waitFor("document.querySelectorAll('[data-coding-writer-directories-list] section').length===1", 20000);
   const tree = await c.evaluate<string>("document.querySelector('[data-coding-writer-directories-list] section p').textContent");
   await writeFile(join(tree, "unfinished.txt"), "preserve until confirmed\n");
-  const route = `/projects/${b.projectId}/?openPlugin=coding&openItem=${owner}`;
+  const route = `/projects/${b.projectId}/?openPlugin=${builtinPluginUuid("coding")}&openItem=${owner}`;
   for (const locale of ["zh", "en"]) {
     await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=" + locale + "&next=" + encodeURIComponent(route) }, b.sessionId));
-    await b.surfaceReady("coding");
+    await b.surfaceReady(builtinPluginUuid("coding"));
     await c.waitFor(`document.querySelector('[data-coding-session][aria-current=true]')?.dataset.codingSession === ${JSON.stringify(owner)} && document.querySelector('[data-coding-workspace-label]')?.textContent.includes('coding-first-read')`);
     await openDirectories();
     try { await c.waitFor("document.querySelectorAll('[data-coding-writer-directories-list] section').length===1"); } catch (error) { t.diagnostic(await c.evaluate("document.querySelector('[data-coding-writer-directories-dialog]').innerText")); throw error; }
@@ -184,7 +188,7 @@ test("BL Coding: create, inspect dirty removal, confirm and refresh an owned wor
   await screenshot(b, "coding-dirty-removal-review");
   await approve();
   await openDirectories();
-  await c.waitFor("document.querySelectorAll('[data-coding-writer-directories-list] section').length===0", 20000);
+  await empty();
   await assert.rejects(access(tree), { code: "ENOENT" });
   await screenshot(b, "coding-worktree-removed");
   // A's historical receipt cannot announce success for a different B that is still pending or failed.

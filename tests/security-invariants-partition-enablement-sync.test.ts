@@ -148,3 +148,18 @@ test('S-sync-enablement-own-choice Host receive end to end: prepare, then the mu
   assert.equal(breakFollow,false,'following the record was attempted');
   await withMolisWorkProjectCatalog({homeDirectory:home},c=>assert.deepEqual(c.disabledPartitionPlugins('personal'),[],'the committed record stands'));
 });
+
+test('P1-08 syncing enabled:false for a home-scoped package without a prior partition_plugins row upserts disabled state and stops reach',t=>{
+  const f=moduleFixture(t),p=f.create('project-home-disable');f.drain();
+  const homePkg='c2d3e4f5-6789-4abc-8def-1234567890ab',key=partitionEnablementKey(p.project_id,homePkg);
+  assert.equal(f.projects.query.listProjectPlugins(p.project_id).includes(homePkg),false,'home-scoped package has no explicit partition_plugins row initially');
+  assert.equal(f.projects.query.disabledPartitionPlugins(p.project_id).includes(homePkg),false,'not disabled initially');
+
+  f.replica.receive({key,operationId:'remote:disable-home-pkg',base:0,revision:1,value:entry(p.project_id,homePkg,false,later)});
+  assert.ok(f.projects.query.disabledPartitionPlugins(p.project_id).includes(homePkg),'synced disable must upsert a disabled row in partition_plugins');
+  assert.equal(f.replica.counts().pending,0,'passive apply must not echo');
+
+  f.replica.receive({key,operationId:'remote:reenable-home-pkg',base:1,revision:2,value:entry(p.project_id,homePkg,true,'2026-12-10T02:00:00.000Z')});
+  assert.equal(f.projects.query.disabledPartitionPlugins(p.project_id).includes(homePkg),false,'re-enabling clears disabled_at');
+  assert.equal(f.projects.query.listProjectPlugins(p.project_id).includes(homePkg),true,'re-enabled row is active in partition_plugins');
+});

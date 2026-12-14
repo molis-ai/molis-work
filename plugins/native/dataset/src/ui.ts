@@ -1,3 +1,4 @@
+import { DATASET_PLUGIN_ID } from "./contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {
   UiContribution,
@@ -22,7 +23,6 @@ export interface DatasetUiModel {
 export const datasetUiDescriptor: UiContributionDeclaration = {
   contribution_id: DATASET_UI_CONTRIBUTION_ID,
   kind: "primary-page",
-  navigation_id: "dataset",
   label: "Dataset",
   surfaces: [
     { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
@@ -47,7 +47,7 @@ export const datasetUiContribution: UiContribution<DatasetUiModel> = {
 
 export function renderDatasetWorkbench(_model: DatasetUiModel): string {
   return renderPluginStageShell({
-    surface: "dataset",
+    surface: DATASET_PLUGIN_ID,
     label: "Dataset",
     dataset: "dataset",
     body: `
@@ -91,7 +91,6 @@ export function renderDatasetWorkbench(_model: DatasetUiModel): string {
         <div class="dataset-toolbar" data-dataset-toolbar hidden>
           <label class="mw-input-group dataset-filter">${icon("search")}<input class="mw-input" type="search" data-dataset-filter autocomplete="off" placeholder="${uiText("dataset.filter.placeholder")}" aria-label="${uiText("dataset.filter.placeholder")}"></label>
         </div>
-        <p class="dataset-note" data-dataset-publication-note hidden></p>
         <div class="dataset-table-wrap" data-dataset-kept data-draft-kept>
           <div class="dataset-starter" data-dataset-table-empty hidden>
             <div class="dataset-ghost" aria-hidden="true">

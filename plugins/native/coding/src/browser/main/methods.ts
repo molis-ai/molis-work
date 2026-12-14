@@ -1,3 +1,4 @@
+import { BUILTIN_METHOD_WORDS } from "../../material-labels.js";
 import { el } from "../dom.js";
 import { shut } from "./composer-state.js";
 import type { Page } from "./page.js";
@@ -71,13 +72,6 @@ export function renderMcp(page: Page) {
   if (!tools && !sources) list.textContent = readText("coding.mcp.none");
 }
 
-
-const BUILTIN_METHOD_WORDS: Readonly<Record<string, { name: string; description: string }>> = {
-  "coding-review-change": { name: "coding.skill.coding-review-change.name", description: "coding.skill.coding-review-change.description" },
-  "coding-diagnose-fix": { name: "coding.skill.coding-diagnose-fix.name", description: "coding.skill.coding-diagnose-fix.description" },
-  "coding-implement-change": { name: "coding.skill.coding-implement-change.name", description: "coding.skill.coding-implement-change.description" },
-  "coding-git-delivery": { name: "coding.skill.coding-git-delivery.name", description: "coding.skill.coding-git-delivery.description" },
-};
 
 function methodWords(page: Page, skill: SkillChoice) {
   const { source, skill_id } = skill.ref;

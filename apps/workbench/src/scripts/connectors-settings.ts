@@ -83,8 +83,8 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
         try {
           const read = await usagesOf(node.dataset.connectionUsages);
           const titles = (read.usages || []).map(usage => usage.title).filter(Boolean), issues = read.issues || [];
-          node.textContent = titles.length > 2 ? globalThis.t.text("workbench.connectors-settings.list-more-count", { list: titles.slice(0, 2).join(globalThis.t.text("common.list.separator")), count: titles.length })
-            : titles.length ? titles.join(globalThis.t.text("common.list.separator")) : issues.length ? globalThis.t.text("workbench.connectors-settings.couldn-t-check-everywhere") : globalThis.t.text("workbench.connectors-settings.nothing-uses-yet");
+          node.textContent = titles.length > 2 ? globalThis.t.text("workbench.connectors-settings.list-more-count", { list: globalThis.listArg(titles.slice(0, 2)), count: titles.length })
+            : titles.length ? globalThis.format.list.text(titles) : issues.length ? globalThis.t.text("workbench.connectors-settings.couldn-t-check-everywhere") : globalThis.t.text("workbench.connectors-settings.nothing-uses-yet");
           node.title = [...titles, ...issues].join('\\n');
         } catch { node.textContent = globalThis.t.text("workbench.connectors-settings.cannot-be-read-now"); delete node.dataset.loaded; }
       });
@@ -164,6 +164,7 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
       const protocolBody = area => {
         const body = { service_id: area.dataset.protocolService, display_name: nameFor(detailOf(area)), settings: {} };
         if (area.dataset.connectionId || box.dataset.setupConnection) body.connection_id = area.dataset.connectionId || box.dataset.setupConnection;
+        if (area.dataset.addScope && area.dataset.connectionId) body.additional_scopes = [area.dataset.addScope];
         if (box.dataset.setupId) body.setup_id = box.dataset.setupId;
         area.querySelectorAll('[data-protocol-field]').forEach(input => {
           const key = input.dataset.protocolField;
@@ -364,7 +365,7 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
           try {
             saved = target
               ? await api(connectionPath(target), { token, setup_id: box.dataset.setupId }, 'PATCH')
-              : await api('connections', { service_id: service, display_name: nameFor(detailOf(form)), token, setup_id: box.dataset.setupId });
+              : await api('connections', { service_id: service, generation: form.dataset.serviceGeneration, display_name: nameFor(detailOf(form)), token, setup_id: box.dataset.setupId });
           } catch (error) {
             if (!unsaved(form, result, error, Boolean(target))) throw error;
             restoreState(item); step(form, 'key', 1, error.code === 'connector.check.rate_limited' ? 'hold' : 'failed'); return;
@@ -388,6 +389,10 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
           await reload(scope.dataset.connectionService, { message: !replacing ? globalThis.t.text("workbench.connectors-settings.connection-name-updated") : globalThis.t.text(saved.verification ? "workbench.connectors-settings.new-key-checked-place" : "workbench.connectors-settings.new-key-place-check-where-used") });
         });
       }));
+      connectionAction('[data-confirm-addresses]', async (scope, button) => {
+        await api(connectionPath(scope.dataset.connectionScope), { confirm_addresses: button.dataset.confirmAddresses, revision: button.dataset.revision }, 'PATCH');
+        await reload(scope.dataset.connectionService, { id: scope.dataset.connectionScope, message: globalThis.t.text("workbench.connectors-settings.connection-status-updated") });
+      });
       connectionAction('[data-connection-disconnect], [data-connection-manage]', async (scope, button) => {
         const action = button.dataset.connectionManage;
         const result = await api(connectionPath(scope.dataset.connectionScope) + (action ? '/manage' : ''), action ? { action, expected_revision: scope.dataset.connectionRevision } : undefined, action ? 'POST' : 'DELETE');
@@ -471,6 +476,7 @@ export const CONNECTORS_SETTINGS_CLIENT_SCRIPT = `
         const area = panel.querySelector('[data-protocol="' + method + '"]');
         if (!area) return;
         // MCP names no stable account, so logging in again is a new connection; the old one stays until the person moves its uses (ASC-59).
+        if (button.dataset.addScope) area.dataset.addScope = button.dataset.addScope; else delete area.dataset.addScope;
         expand(area); unname(panel); if (method === 'oauth') { area.dataset.connectionId = button.dataset.connectionReauthorize; delete area.dataset.replaces; } else {
           delete area.dataset.connectionId; area.dataset.replaces = button.dataset.connectionReauthorize;
           // The same server as before: only a login at the old connection's address is offered as its replacement.

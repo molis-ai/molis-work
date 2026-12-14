@@ -1,3 +1,5 @@
+const LIST_HINT = { now: "workbench.work-line.list-now-hint", next: "workbench.work-line.list-next-hint", done: "workbench.work-line.list-done-hint" } as const;
+
 /**
  * The foot of the workbench and the information column's lists (specs/screen-polish §4「底栏第十三版」; specs/work-line §2, §4):
  * from what the page's one attention read (`molis-work:attention`, scripts/client/attention.ts) says is on this project's line it
@@ -17,7 +19,7 @@ import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/acti
 import type { StateRingState, UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { BackgroundTasksReadResult, MainlineIssue, WorkLineEvent, WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { format, t as uiText, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { EARLIER_AFTER, WORK_LISTS, renderLineChecking, renderLineEvent, renderLineUnreadable, renderListEarlier, glyphOfEvent, renderListGroup, renderParkedList, renderStateGlyph, renderPlaceCard, renderReplyPlaced, renderReplyWaiting, renderStackCard, renderStackEmpty, renderStackLook, renderStackOtherItems, type LineEventState, type LineEventView, type LineOwnerView, type WorkListId } from "../work-line-parts.js";
+import { EARLIER_AFTER, WORK_LISTS, workListName, renderLineChecking, renderLineEvent, renderLineUnreadable, renderListEarlier, glyphOfEvent, renderListGroup, renderParkedList, renderStateGlyph, renderPlaceCard, renderReplyPlaced, renderReplyWaiting, renderStackCard, renderStackEmpty, renderStackLook, renderStackOtherItems, type LineEventState, type LineEventView, type LineOwnerView, type WorkListId } from "../work-line-parts.js";
 import { installAcceptance } from "./work-acceptance.js";
 import { installEventCards, type EventCardHandle, type EventCardOpen, type PositionViews } from "./work-event-card.js";
 import { ASKS, FAILED, installTasks, type SubtaskRef } from "./work-tasks.js";
@@ -71,6 +73,12 @@ function stateOf(event: WorkLineEvent): LineEventState {
   if (event.waiting || (ring && ASKS.has(ring))) return "wait";
   if (!ring) return event.tasks.running > 0 ? "running" : "";
   return FAILED.has(ring) ? "failed" : CHECK.has(ring) ? "verify" : STOPPED.has(ring) ? "stopped" : RUNNING.has(ring) ? "running" : QUEUED.has(ring) ? "queued" : DONE.has(ring) ? "done" : "";
+}
+
+function drawIfChanged(node: HTMLElement, html: string): void {
+  if (node.dataset.drawn === html) return;
+  node.innerHTML = html;
+  node.dataset.drawn = html;
 }
 
 /** A plugin's hue on the tab strip is its hue on the line; one that declares none is drawn in the neutral ink. */
@@ -199,10 +207,7 @@ function installLists({ line, counts, column, tabs, lists, body, sources, headin
         slot.innerHTML = renderParkedList({ id, rows: "" });
       }
       const rows = slot.querySelector<HTMLElement>("[data-parked-rows]")!, html = rowsOf(id, true, () => false);
-      if (rows.dataset.drawn !== html) {
-        rows.dataset.drawn = html;
-        rows.innerHTML = html;
-      }
+      drawIfChanged(rows, html);
     }
     read.parkedChanged();
   };
@@ -232,7 +237,7 @@ function installLists({ line, counts, column, tabs, lists, body, sources, headin
     }
     const handed = read.wing("now").some(fresh);
     for (const key of [...counts.querySelectorAll<HTMLElement>("[data-work-list]"), ...tabs.querySelectorAll<HTMLElement>("[data-info-tab]:not([data-info-tab=info])")]) {
-      const id = (key.dataset.workList ?? key.dataset.infoTab) as WorkListId, n = read.wing(id).length, name = uiText.text(`workbench.work-line.list-${id}`);
+      const id = (key.dataset.workList ?? key.dataset.infoTab) as WorkListId, n = read.wing(id).length, name = workListName(id);
       key.querySelector("[data-n]")!.textContent = String(n);
       key.toggleAttribute("data-zero", n === 0);
       key.setAttribute("aria-label", uiText.text("workbench.work-line.list-count", { name, n }));
@@ -255,10 +260,7 @@ function installLists({ line, counts, column, tabs, lists, body, sources, headin
     // 信息 with no event in front says how the place stands, from the same read.
     if (place) {
       const html = renderPlaceCard({ waiting: read.waiting(), counts: { done: read.wing("done").length, now: read.wing("now").length, next: read.wing("next").length }, tasks: read.unplaced() });
-      if (place.dataset.drawn !== html) {
-        place.dataset.drawn = html;
-        place.innerHTML = html;
-      }
+      drawIfChanged(place, html);
     }
     titled();
     paintParked();
@@ -274,7 +276,7 @@ function installLists({ line, counts, column, tabs, lists, body, sources, headin
     lists.hidden = open === "info";
     if (open !== "info") {
       lists.setAttribute("aria-labelledby", `info-tab-${open}`);
-      foot.textContent = uiText.text(`workbench.work-line.list-${open}-hint`);
+      foot.textContent = uiText.text(LIST_HINT[open]);
     }
     titled();
     for (const rows of body.querySelectorAll<HTMLElement>("[data-work-list-rows]")) rows.hidden = rows.dataset.workListRows !== open;
@@ -394,7 +396,7 @@ function installStack({ line, counts, stack }: FootParts & { readonly stack: HTM
     if (chip) { chip.hidden = !all.length; chip.querySelector("[data-n]")!.textContent = String(all.length); chip.setAttribute("aria-label", uiText.text("workbench.work-line.your-turn-n", { n: all.length })); }
     if (!all.length) {
       const hadFocus = stack.contains(document.activeElement);
-      front = ""; close(); stack.innerHTML = renderStackEmpty(); stack.removeAttribute("data-count");
+      front = ""; close(); drawIfChanged(stack, renderStackEmpty()); stack.removeAttribute("data-count");
       // The keys inside the input are away while the conversation is open: then the column's chosen tab, else the input.
       const seen = (node: HTMLElement) => node.getClientRects().length > 0;
       if (hadFocus) ([...counts.querySelectorAll<HTMLElement>("[data-work-list]"), ...line.querySelectorAll<HTMLElement>('[data-info-tab][aria-selected="true"]')].find(seen) ?? line.querySelector<HTMLElement>(".mw-composer__input"))?.focus({ preventScroll: true });
@@ -404,10 +406,7 @@ function installStack({ line, counts, stack }: FootParts & { readonly stack: HTM
     const item = (!held && prefer ? all.find(one => one.id === prefer) : undefined) ?? all.find(one => one.id === front) ?? all[0]!;
     front = item.id;
     const focusSelector = stackFocusTarget(document.activeElement, stack), html = item.draw(all.length - 1);
-    if (stack.dataset.drawn !== html) {
-      stack.dataset.drawn = html;
-      stack.innerHTML = html;
-    }
+    drawIfChanged(stack, html);
     stack.dataset.count = String(all.length);
     if (focusSelector && !stack.contains(document.activeElement)) (stack.querySelector<HTMLElement>(focusSelector) ?? stack.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true });
   };
@@ -537,7 +536,15 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     const direct = directOf(qs);
     return direct ? { decision: { task: direct.task, id: direct.id, busy: direct.busy || line.hasAttribute("data-checking"), answers: direct.answers as ("approve" | "reject")[] } } : {};
   };
-  const waitingEvents = () => [...events.values()].filter(asksYou).sort((a, b) => Number(a.wing !== "now") - Number(b.wing !== "now") || a.rank - b.rank);
+  const waitingEvents = () => {
+    const ranked = [...events.values()].filter(asksYou).sort((a, b) => Number(a.wing !== "now") - Number(b.wing !== "now") || a.rank - b.rank);
+    const bySubject = new Map<string, WorkLineEvent>();
+    for (const event of ranked) {
+      const key = keyOf(event.subject);
+      if (!bySubject.has(key)) bySubject.set(key, event);
+    }
+    return [...bySubject.values()];
+  };
   // What wants a look and is not already a card here: one object is never two cards. (An event about another object — an
   // Inbox entry about a source — does not cover that object: its row in the list is where it is corrected or put away.)
   const covered = (subject: ActionSubject) => waitingEvents().some(event => keyOf(event.subject) === keyOf(subject)) || tasks.loose().some(task => keyOf(task.subject) === keyOf(subject));
@@ -577,6 +584,8 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   const putAway = () => { if (!dialog.hidden) host.dialog?.(false); };
   document.addEventListener("pointerdown", event => {
     const target = event.target instanceof Element ? event.target : null;
+    // This rail button explicitly opens the conversation. A deferred dismissal would undo its click.
+    if (target?.closest("[data-discussion-return-bottom]")) return;
     if (dialog.hidden || !target?.closest("[data-tab-workspace], .immersive-titlebar, [data-side-panel]") || target.closest("[data-work-line], [data-work-task-float], [popover], dialog, .mw-menu, .mw-ctx, .mw-ctx-menu")) return;
     // After the press has ended and its click has gone out, not on the press: putting the conversation away lays the page
     // out again (a side panel that shared the width takes it back), and a key that moved from under the pointer between
@@ -664,7 +673,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     // Who registered it, then how it stands: the owner's own line about it, or that it waits for the person.
     parts: event => {
       const said = view(event, false), group = groupOf(event);
-      return { owner: event.origin.title, state: said.stateLabel || said.note || uiText.text(group === "you" ? "workbench.work-line.waiting-for-you" : `workbench.work-line.list-${group}`), glyph: glyphOfEvent(said) };
+      return { owner: event.origin.title, state: said.stateLabel || said.note || (group === "you" ? uiText.text("workbench.work-line.waiting-for-you") : workListName(group)), glyph: glyphOfEvent(said) };
     },
     facts: event => { const { stateLabel, note } = view(event, false); return [uiText.text("workbench.work-line.registered-by", { plugin: event.origin.title }), stateLabel || note].filter(Boolean).join(" · "); } });
 

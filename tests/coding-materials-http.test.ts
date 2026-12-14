@@ -1,3 +1,4 @@
+import { requestData } from "./coding-request-data.js";
 import { pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -111,16 +112,23 @@ test("RAC-2923 PMAT-18 Coding keeps fixed knowledge versions and live Page revis
     assert.equal(started.status, 200, JSON.stringify(started.body));
     assert.deepEqual(reads.map(read => { const s = read.subject as ActionSubject; return `${s.kind}:${s.id}`; }), ["page:p1", `artifact:${REPORT}`, "page:long"]);
     const materials = starts[0]!.text_materials ?? [];
+    assert.deepEqual(materials.map(item => item.material_notice_offsets), [[0], [0], [0]]);
+    assert.equal(starts[0]!.material_notice_offsets, undefined, "the request itself is ordinary text");
     assert.deepEqual(materials.map(item => [item.material_id, item.title, item.source_version_uuid]), [
       ["page:p1@4", "试用说明", undefined],
       [`artifact:${REPORT}@2`, "执行报告", REPORT],
       ["page:long@1", "长文", undefined],
     ], "a fixed version keeps its identity; a live object is named by its subject and revision");
-    assert.match(materials[0]!.text, /已向它的主人读取（版本 4）[\s\S]*试用期两周。/u);
+    assert.deepEqual(requestData(materials[0]!.text, "knowledge.read"), {
+      subject: { kind: "page", id: "p1" }, revision: "4", text: "试用期两周。",
+    });
     for (const item of [materials[0]!, materials[2]!]) {
       assert.equal(Object.hasOwn(item, "source_version_uuid"), false);
     }
-    assert.match(materials[2]!.text, /后面还有没放进来的部分；需要时用 knowledge\.read/u, "a long piece goes as its opening part, said as such");
+    const partial = requestData(materials[2]!.text, "knowledge.read");
+    assert.deepEqual(partial.next, { subject: { kind: "page", id: "long" }, expected_revision: "1", offset: partial.text.length });
+    assert.equal(partial.text + "长".repeat(partial.remaining), "长".repeat(20_000));
+    assert.ok(partial.remaining > 0);
     const summary = codingRunSummary(latest!);
     assert.deepEqual(summary.frozen.text_materials, materials.map(({ text: _text, ...metadata }) => metadata), "ordinary material ids and titles survive the lightweight projection");
     const taskboard = await request("/taskboard");
@@ -128,10 +136,29 @@ test("RAC-2923 PMAT-18 Coding keeps fixed knowledge versions and live Page revis
     assert.deepEqual(taskboard.body.taskboard_plans, [], "mixed materials do not become fixed execution plans or crash their source filter");
     assert.deepEqual(taskboard.body.runs[0].frozen.text_materials, summary.frozen.text_materials);
 
+    const redo = { repeat_run_id: "run", auto_skills: false, intent: "discuss", workspace_id: "work", provider_id: "p", model_id: "m" };
+    const page = pieces.get("page:p1")!;
+    page.refuse = "不再供 Agent 使用";
+    const refused = await request("/runs", "POST", redo);
+    assert.equal(refused.body.code, "coding.material_unreadable");
+    assert.equal(refused.body.details.failed_materials[0].failure_kind, "forbidden");
+    assert.equal(starts.length, 1, "a stored round cannot bypass a revoked source");
+    assert.equal((await request()).body.draft, "保留草稿");
+    delete page.refuse;
+    assert.notEqual((await request("/runs", "POST", { ...redo, repeat_run_id: "missing" })).status, 200);
+    assert.equal(starts.length, 1, "a different run view does not establish a missing round");
+
     // Words the page sends with a pick are not the material: only what knowledge.read gives is.
     assert.equal((await start([{ ...pick("page", "p1", "伪造名称"), text: "伪造正文" }])).status, 200);
     assert.ok(!starts[1]!.text_materials?.some(item => item.text.includes("伪造正文") || item.title === "伪造名称"));
     assert.equal((await start([])).status, 200);
     assert.deepEqual(starts[2]!.text_materials, []);
+    assert.equal((await request("", "PATCH", { materials: [] })).status, 200);
+    assert.equal((await start([pick("page", "p1")])).status, 200, "a one-time pick is not a session selection");
+    const orphaned = await request("/runs", "POST", redo);
+    assert.equal(orphaned.status, 400);
+    assert.equal(starts.length, 4, "a run id alone cannot re-grant or skip the one-time pick");
+    assert.equal((await request("/runs", "POST", { ...redo, materials: [pick("page", "p1")] })).status, 200);
+    assert.equal(requestData(starts[4]!.text_materials![0]!.text, "knowledge.read").text, page.text);
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
 });

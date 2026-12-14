@@ -3,6 +3,9 @@
   "owner": "41df8c2c-f1c7-4cd6-8f20-e59848760bc1",
   "locale": "en",
   "messages": {
+    "inbox.client.custom-instructions": "Custom instructions",
+    "inbox.client.combine-documents": "Combine the documents into a new draft. Identify shared conclusions, disagreements and practical recommendations, citing the source for each.",
+    "inbox.directory.name": "Inbox",
     "inbox.directory.summary": "See only what needs your attention.",
     "inbox.judgment.capability-bound": "Judgment rule connected",
     "inbox.judgment.rule-unbound": "No rule connected yet",
@@ -17,7 +20,7 @@
     "inbox.client.open-pages": "Open in Pages",
     "inbox.client.research-draft": "Research draft",
     "inbox.client.resume": "Resume",
-    "inbox.client.return-material": "Return to material",
+    "inbox.client.return-material": "Return to material: {title}",
     "inbox.client.saved-pages-original-inbox-items-still-await-review": "Saved to Pages. The original Inbox items still wait for your decision.",
     "inbox.client.select-least-one-material": "Select at least one material",
     "inbox.client.suggestions-updated-review-each-item-choose-its-next": "Suggestions updated. Review each item and choose its next step.",
@@ -123,6 +126,9 @@
     "inbox.permission.journal-project.reason": "Record judgment results in item history",
     "inbox.permission.actions-delegate.reason": "Read Feed items, ask Pages to draft documents, and read judgment rules with your access",
     "inbox.permission.connections-use.reason": "Read the original from the source accounts you connected when drafting a document",
+    "inbox.next.title": "Inbox next steps",
+    "inbox.next.rule.title": "Suggest an Inbox next step",
+    "inbox.next.rule.description": "Recommend an available action for this Inbox item and leave the decision to the person.",
     "inbox.actions.stage-read.title": "Read Inbox view",
     "inbox.actions.stage-read.description": "Reads current items, source summaries, and valid next-step suggestions. Keeps the item record even if its original source is gone.",
     "inbox.actions.actions-prepare.title": "Available Inbox actions",
@@ -130,7 +136,7 @@
     "inbox.actions.list.title": "List Inbox items",
     "inbox.actions.list.description": "Lists Inbox items in this project and their current versions, one page at a time.",
     "inbox.actions.entry-status.title": "Update item status",
-    "inbox.actions.entry-status.description": "Updates an item’s status against the version you read, refusing to overwrite newer changes.",
+    "inbox.actions.entry-status.description": "Records how you handled the version you saw. The latest action on this device wins. A newer source version may bring the item back.",
     "inbox.actions.pages-results.title": "Generated documents",
     "inbox.actions.pages-results.description": "Lists a page of Inbox drafts and their progress. Filter by source item to see its drafts.",
     "inbox.actions.pages-generate.title": "Draft into a document",
@@ -171,6 +177,8 @@
     "inbox.work-event.original-unavailable": "The original item can’t be read right now. This entry is still here, so you can check the original item.",
     "inbox.work-event.fact-from": "From",
     "inbox.work-event.fact-state": "Status",
-    "inbox.work-event.fact-attached": "Attached to"
+    "inbox.work-event.fact-attached": "Attached to",
+    "inbox.ui.partial-load": "Some sources could not be read. Refresh your inbox later.",
+    "inbox.ui.source-recovery": "Source “{source}” needs manual recovery."
   }
 }

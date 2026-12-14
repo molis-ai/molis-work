@@ -1,14 +1,22 @@
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { statusOf } from "./dom.js";
-import { KIND_KEYS } from "./list.js";
+import { kindLabel } from "./list.js";
 import { isPending } from "./page.js";
-import { issueNoteModels, issueNoteText } from "./note.js";
 import type { Issue, IssuesPage } from "./types.js";
 
 const t = globalThis.t;
 
 const VIA_KEYS: Record<string, string> = { assistant: "issues.via.assistant", manual: "issues.via.manual", mcp: "issues.via.mcp" };
+
+export function retainDraft(page: IssuesPage): void {
+  const { current, edits } = page.state;
+  if (!isPending(current)) return;
+  current.text = page.el.detailInput.value;
+  current.images = edits;
+  current.card = { title: page.el.titleInput.value, type: page.el.editor.dataset.type ?? "" };
+  page.remember();
+}
 
 export function reportUnreadable(page: IssuesPage, id: string, error: unknown, quiet = false): void {
   const status = statusOf(error);
@@ -47,7 +55,7 @@ export function installDetail(page: IssuesPage): void {
     if (state.editing) page.scope.frame(() => page.fit(el.detailInput));
   };
   const draw = (issue: Issue) => {
-    $("type").textContent = KIND_KEYS[issue.type] ? t.text(KIND_KEYS[issue.type]!) : issue.type;
+    $("type").textContent = kindLabel(issue.type);
     $("when").textContent = t.text("issues.detail.date", { time: dateArg(issue.created_at, "datetime") });
     $("title").textContent = issue.title;
     $("text").textContent = issue.description;
@@ -96,7 +104,7 @@ export function installDetail(page: IssuesPage): void {
       state.current = item;
       state.editing = true;
       page.fill(item.card ? { ...item, ...item.card } : item);
-      page.flag(issueNoteText(item.note, item.missingShots), issueNoteModels(item.note));
+      page.flag(item.note, item.missingShots);
       el.home.hidden = true;
       el.detail.hidden = false;
       page.mode();
@@ -114,9 +122,7 @@ export function installDetail(page: IssuesPage): void {
   page.back = async (signal = page.scope.signal) => {
     const current = state.current;
     if (isPending(current)) {
-      current.text = el.detailInput.value;
-      current.images = state.edits;
-      current.card = { title: el.titleInput.value, type: el.editor.dataset.type ?? "" };
+      retainDraft(page);
     } else if (state.editing && Object.keys(page.changed()).length && !await page.confirm(t.text("issues.editor.leave-title"), t.text("issues.editor.leave-text"), t.text("issues.editor.leave-ok"))) return;
     void page.stopReview();
     const id = current?.id;
@@ -150,19 +156,10 @@ export function installDetail(page: IssuesPage): void {
     state.saving = el.editor.inert = saveButton.disabled = true;
     try {
       if (isPending(target)) { await page.keep(target, data); return; }
-      try {
-        const issue = await page.api<Issue>("update", { id: target.id, expected_version: target.version, ...patch });
-        state.rows = state.rows.map((row) => (row.id === issue.id ? issue : row));
-        page.show(issue);
-        page.toast(t.text("issues.editor.saved"));
-      } catch (error) {
-        if (statusOf(error) !== 409) throw error;
-        // Someone else saved first: their fields stay, this person's edits go on top, and nothing is written until they save again.
-        const latest = await page.read(target.id);
-        state.current = latest;
-        page.fill({ ...latest, ...patch });
-        page.flag(t.text("issues.editor.merged"));
-      }
+      const issue = await page.api<Issue>("update", { id: target.id, ...patch });
+      state.rows = state.rows.map((row) => (row.id === issue.id ? issue : row));
+      page.show(issue);
+      page.toast(t.text("issues.editor.saved"));
     } finally {
       state.saving = el.editor.inert = saveButton.disabled = false;
       if (state.editing) focus?.focus();

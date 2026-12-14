@@ -1,31 +1,33 @@
+import { pagesPrompts } from "./prompts.js";
 import { PAGES_ACTIONS, PAGES_ACTION_PERMISSIONS } from "./actions.js";
 import { localizeManifestActions, localizeManifestPermissions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT, PERMISSION_REASONS } from "./action-text.js";
 import { pagesContentActions } from "./content-actions.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { IMPORTED_DOCUMENT_READ_TYPES } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { PAGES_PLUGIN_ID, PAGES_PROJECT_PLUGIN_ID, PAGES_ARTIFACT_TYPE_ID, PAGES_ARTIFACT_SCHEMA_VERSION } from "./contract.js";
+import { PAGES_PLUGIN_ID, PAGES_ARTIFACT_TYPE_ID, PAGES_ARTIFACT_SCHEMA_VERSION } from "./contract.js";
 import { PAGES_UI_CONTRIBUTION_ID } from "./ui.js";
 import { pagesSkills } from "./skills.js";
 import { PAGES_DATABASE } from "./database.js";
 import { pagesSyncDeclaration } from './sync-declaration.js';
 import { PAGES_SUBJECT_KIND, pagesPresentation } from "./presentation.js";
 
-export { PAGES_PLUGIN_ID, PAGES_PROJECT_PLUGIN_ID };
+export { PAGES_PLUGIN_ID };
 
 const PAGES_BODY_BYTES = 1_000_000;
-/** An import carries the uploaded files themselves (base64), up to a hundred of them. */
-const PAGES_IMPORT_BYTES = 15_000_000;
+/** L5-16. The larger document envelope covers UTF-8, block identities and edited_blocks, or base64 files for import. */
+const PAGES_DOCUMENT_BYTES = 15_000_000;
 
 export const pagesManifest: PluginManifest = {
+  prompts: pagesPrompts,
   plugin_uuid: PAGES_PLUGIN_ID,
   sync: pagesSyncDeclaration,
   realtime: { rooms: true },
   presentation: pagesPresentation,
-  name: "Pages",
-  summary: "写文档，可导出 Markdown / PDF。", summary_text: { key: "pages.directory.summary" },
+  name: "Pages", name_text: { key: "pages.directory.name" },
+  summary: "Write documents and export them to Markdown or PDF.", summary_text: { key: "pages.directory.summary" },
   // Offered to other Agents for business work; bodies in ./skills.ts.
-  methods: pagesSkills.map(({ body: _body, body_by_locale: _localized, ...declared }) => ({ ...declared, tools: [...declared.tools] })),
+  methods: pagesSkills.map(({ body: _body, ...declared }) => ({ ...declared, tools: [...declared.tools] })),
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   // Declaration order is match order: the fixed paths come before the ones that take a document id.
@@ -37,9 +39,9 @@ export const pagesManifest: PluginManifest = {
     { route_id: "pages.folders.list", method: "GET", path: "/pages/folders" },
     { route_id: "pages.folders.get", method: "GET", path: "/pages/folders/:id" },
     { route_id: "pages.templates", method: "GET", path: "/pages/templates" },
-    { route_id: "pages.create", method: "POST", path: "/pages", max_body_bytes: PAGES_BODY_BYTES },
-    { route_id: "pages.import.preview", method: "POST", path: "/pages/import/preview", max_body_bytes: PAGES_IMPORT_BYTES },
-    { route_id: "pages.import", method: "POST", path: "/pages/import", max_body_bytes: PAGES_IMPORT_BYTES },
+    { route_id: "pages.create", method: "POST", path: "/pages", max_body_bytes: PAGES_DOCUMENT_BYTES },
+    { route_id: "pages.import.preview", method: "POST", path: "/pages/import/preview", max_body_bytes: PAGES_DOCUMENT_BYTES },
+    { route_id: "pages.import", method: "POST", path: "/pages/import", max_body_bytes: PAGES_DOCUMENT_BYTES },
     { route_id: "pages.folders.create", method: "POST", path: "/pages/folders", max_body_bytes: PAGES_BODY_BYTES },
     { route_id: "pages.folders.update", method: "POST", path: "/pages/folders/:id", max_body_bytes: PAGES_BODY_BYTES },
     { route_id: "pages.folders.delete", method: "POST", path: "/pages/folders/:id/delete", max_body_bytes: PAGES_BODY_BYTES },
@@ -49,7 +51,7 @@ export const pagesManifest: PluginManifest = {
     { route_id: "pages.versions.diff", method: "GET", path: "/pages/:id/versions/diff" },
     { route_id: "pages.versions.list", method: "GET", path: "/pages/:id/versions" },
     { route_id: "pages.get", method: "GET", path: "/pages/:id" },
-    { route_id: "pages.update", method: "POST", path: "/pages/:id", max_body_bytes: PAGES_BODY_BYTES },
+    { route_id: "pages.update", method: "POST", path: "/pages/:id", max_body_bytes: PAGES_DOCUMENT_BYTES },
     { route_id: "pages.delete", method: "POST", path: "/pages/:id/delete", max_body_bytes: PAGES_BODY_BYTES },
     { route_id: "pages.discard", method: "POST", path: "/pages/:id/discard", max_body_bytes: PAGES_BODY_BYTES },
   ],

@@ -2,7 +2,7 @@ import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workflowStartPage } from "@molis-ai/molis-work-plugin-sdk";
 import { afterWrite, indexedTopics, notifyingWrite, refreshMetadata } from "./refresh.js";
 import { bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PPT_SUBJECT_KIND, type PptOutline, type PptRecord } from "./contract.js";
+import { PPT_SUBJECT_KIND, type PptOutline } from "./contract.js";
 import { pptErrors } from "./error.js";
 import type { PptStores } from "./store.js";
 
@@ -16,11 +16,11 @@ export const pptContentActions = {
 };
 
 /** The deck as an outline: one `##` per slide, its bullets, notes as a quote. */
-export function pptMarkdown(record: PptRecord): string {
+export function pptMarkdown(record: PptOutline & { description: string }): string {
   const lines = [`# ${record.title}`];
   if (record.description) lines.push("", record.description);
   for (const slide of record.slides) {
-    lines.push("", `## ${slide.title || "（未命名一页）"}`);
+    lines.push("", `## ${slide.title}`);
     for (const bullet of slide.bullets) lines.push(`- ${bullet}`);
     if (slide.notes) lines.push("", ...slide.notes.split(/\r?\n/u).map(line => `> ${line}`));
   }
@@ -42,9 +42,9 @@ export function slidesFromMarkdown(markdown: string, fallbackTitle = ""): PptOut
   for (const raw of lines) {
     const line = raw.trim();
     if (!line) continue;
-    const heading = /^(#{1,3})\s+(.*)$/u.exec(line);
+    const heading = /^(#{1,3})(?:\s+(.*))?$/u.exec(line);
     if (heading) {
-      const text = clean(heading[2]!);
+      const text = clean(heading[2] ?? "");
       if (heading[1] === "#" && !title && !slides.length) { title = text; continue; }
       current = { title: text, bullets: [], notes: [], headed: true };
       slides.push(current);
@@ -73,6 +73,6 @@ export function createPptContentHandlers(stores: PptStores): ActionHandlerBindin
       const deck = store.receive(request_id, outline.title, outline.slides);
       return { subject: { kind: PPT_SUBJECT_KIND, id: deck.id }, title: deck.title || t.text("ppt.deck.untitled") };
     }),
-    create: ({ title }, caller) => stores.write(caller, store => { const deck = store.create({ title }); return { subject: { kind: PPT_SUBJECT_KIND, id: deck.id }, title: deck.title || t.text("ppt.deck.untitled") }; }),
+    create: ({ title, request_id }, caller) => stores.write(caller, store => { const deck = store.createOnce(title, request_id); return { subject: { kind: PPT_SUBJECT_KIND, id: deck.id }, title: deck.title || t.text("ppt.deck.untitled") }; }),
   });
 }

@@ -1,8 +1,9 @@
+import { joinMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { AgentDraftTextResult, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { HISTORY_DIGEST_MARKER, HISTORY_DIGEST_TASK_HEAD } from "./continuation.js";
-import { roundTask, type CodingRunView } from "./rounds.js";
-import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { personalSupplement, roundTaskText, type CodingRunView } from "./rounds.js";
+import { planTextMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { activeLeafSteps } from "./recovery-parts.js";
 
 /**
@@ -50,13 +51,18 @@ const wordsAre = (carried: boolean) => carried ? `in full in the material "${EAR
   : `not included here; the round after this summary carries them in full in the material "${EARLIER_WORDS_TITLE}", so refer to them rather than restate them`;
 const quote = (text: string, room: number, carried: boolean) => text.length <= room ? text : `(the person's words, ${text.length} characters, ${wordsAre(carried)})`;
 
+/** Only complete, directly quoted passages retain coordinates. A model-written summary is a new text. */
+function paragraphs(parts: readonly (string | MaterialText)[]): MaterialText {
+  return joinMaterialText(...parts.flatMap((part, i) => i ? ["\n\n", part] : [part]));
+}
+
 /** Every earlier round's request and supplements, whole, for the model to read when the digest points to them. */
 export function earlierWordsMaterial(runs: readonly CodingRunView[]): AgentTextMaterial | null {
   if (!runs.length) return null;
   const supplements = standingSupplements(runs);
-  const sections = runs.map((run, index) => [`## Round ${index + 1}`, `Request:\n${roundTask(run)}`,
-    ...supplements.filter(turn => turn.round === index + 1).map(turn => `Supplement (input ${turn.input_id}):\n${turn.text}`)].join("\n\n"));
-  return { material_id: `coding-earlier-words-${runs.at(-1)!.ref.run_id}`, title: EARLIER_WORDS_TITLE, text: sections.join("\n\n") };
+  const sections = runs.flatMap((run, index) => [`## Round ${index + 1}`, joinMaterialText("Request:\n", roundTaskText(run)),
+    ...supplements.filter(turn => turn.round === index + 1).map(turn => `Supplement (input ${turn.input_id}):\n${turn.text}`)]);
+  return planTextMaterial({ material_id: `coding-earlier-words-${runs.at(-1)!.ref.run_id}`, title: EARLIER_WORDS_TITLE, ...paragraphs(sections) });
 }
 
 const changedFiles = (run: AgentRunView) =>
@@ -94,22 +100,25 @@ function roundVerificationFacts(run: AgentRunView): {
   return { failedCommands, unknownCommands, staleAfterEdit, unfinishedSteps };
 }
 
-function round(run: CodingRunView, number: number, detailed: boolean, carried: boolean): string {
-  const asked = roundTask(run), answer = [...run.turns].reverse().find(turn => turn.kind === "assistant")?.text ?? "";
+function round(run: CodingRunView, number: number, detailed: boolean, carried: boolean): MaterialText {
+  const asked = roundTaskText(run), answer = [...run.turns].reverse().find(turn => turn.kind === "assistant")?.text ?? "";
   const files = changedFiles(run);
   const verify = roundVerificationFacts(run);
   const phaseLabel = run.phase === "completed"
     ? (verify.unknownCommands.length ? "本轮结束，含待核对结果" : verify.unfinishedSteps.length ? "本轮结束，计划未做完" : PHASE.completed)
     : (PHASE[run.phase] ?? run.phase);
-  const lines = [`第 ${number} 轮（${phaseLabel}）`, `- 要求：${quote(asked.trim(), detailed ? 1500 : 300, carried)}`];
+  const limit = detailed ? 1500 : 300;
+  const request = asked.text.length <= limit ? asked : quote(asked.text, limit, carried);
+  const lines: string[] = [];
   if (answer.trim()) lines.push(`- 结论：${clip(answer, detailed ? 3000 : 600)}`);
   if (files.length) lines.push(`- 改动文件：${files.slice(0, 20).join("、")}${files.length > 20 ? ` 等 ${files.length} 个` : ""}`);
-  if (verify.failedCommands.length) lines.push(`- 失败命令：${verify.failedCommands.slice(0, 8).join(" | ")}`);
-  if (verify.unknownCommands.length) lines.push(`- 结果未知（待核对，不视作已完成）：${verify.unknownCommands.slice(0, 8).join(" | ")}`);
+  const commands = (items: string[]) => items.slice(0, 8).join(" | ") + (items.length > 8 ? `（另有 ${items.length - 8} 条未列出）` : "");
+  if (verify.failedCommands.length) lines.push(`- 失败命令：${commands(verify.failedCommands)}`);
+  if (verify.unknownCommands.length) lines.push(`- 结果未知（待核对，不视作已完成）：${commands(verify.unknownCommands)}`);
   if (verify.staleAfterEdit) lines.push(`- 验证提醒：最后一次通过的检查之后又改过文件，旧检查不算最新验证`);
   if (verify.unfinishedSteps.length) lines.push(`- 未完成计划步骤：${verify.unfinishedSteps.slice(0, 10).join(", ")}${verify.unfinishedSteps.length > 10 ? ` 等 ${verify.unfinishedSteps.length} 步` : ""}`);
   if (run.phase !== "completed" && run.stop_reason) lines.push(`- 结束原因：${clip(run.stop_reason, 200)}`);
-  return lines.join("\n");
+  return joinMaterialText(`第 ${number} 轮（${phaseLabel}）\n- 要求：`, request, lines.length ? "\n" + lines.join("\n") : "");
 }
 
 /**
@@ -121,7 +130,11 @@ function round(run: CodingRunView, number: number, detailed: boolean, carried: b
 function standingSupplements(runs: readonly AgentRunView[]): Array<{ round: number; input_id: string; text: string }> {
   const latest = new Map<string, { round: number; input_id: string; text: string; state: string }>();
   runs.forEach((run, index) => {
-    for (const turn of run.turns) if (turn.kind === "user" && turn.steer && turn.text.trim()) latest.set(turn.steer.id, { round: index + 1, input_id: turn.steer.id, text: turn.text.trim(), state: turn.steer.state });
+    for (const turn of run.turns) {
+      if (!turn.steer) continue;
+      const text = personalSupplement(turn) ?? latest.get(turn.steer.id)?.text;
+      if (text?.trim()) latest.set(turn.steer.id, { round: index + 1, input_id: turn.steer.id, text, state: turn.steer.state });
+    }
   });
   return [...latest.values()].filter(entry => entry.state === "applied" || entry.state === "read").map(({ state: _state, ...entry }) => entry);
 }
@@ -139,23 +152,24 @@ function standingSection(runs: readonly AgentRunView[], carried: boolean): strin
 
 /** The digest of every earlier round, newest in most detail, fitted to a fixed size by shortening the oldest first. */
 /** A digest round's text: the account of earlier rounds, then the round's own request. */
-const withDigest = (account: string, task: string) => HISTORY_DIGEST_MARKER + account + HISTORY_DIGEST_TASK_HEAD + task;
+const withDigest = (account: MaterialText, task: string | MaterialText) =>
+  joinMaterialText(HISTORY_DIGEST_MARKER, account, HISTORY_DIGEST_TASK_HEAD, task);
 
 export function codingHistoryDigest(runs: readonly CodingRunView[], task: string): string {
-  return withDigest(recordsAccount(runs), task);
+  return withDigest(recordsAccount(runs), task).text;
 }
 
 /** The Host's own record-based account of every earlier round, newest in most detail, fitted by shortening the oldest first. */
-function recordsAccount(runs: readonly CodingRunView[]): string {
+function recordsAccount(runs: readonly CodingRunView[]): MaterialText {
   const head = `本会话前 ${runs.length} 轮的记录由宿主根据执行记录整理。工具输出的原文没有带入这一轮：需要文件内容时请重新读取，不要凭记忆。已改动的文件以工作区当前内容为准。`;
   const detailed = new Set(runs.slice(-3)), standing = standingSection(runs, true);
   let parts = runs.map((run, index) => round(run, index + 1, detailed.has(run), true));
   let omitted = 0;
-  const size = () => head.length + standing.length + parts.reduce((sum, part) => sum + part.length + 2, 0);
+  const size = () => head.length + standing.length + parts.reduce((sum, part) => sum + part.text.length + 2, 0);
   // Oldest rounds give way first: to one line pointing at their words, then left out with a count, never silently and never cut.
-  for (let index = 0; size() > LIMIT && index < parts.length - 3; index++) parts[index] = `Round ${index + 1} (${runs[index]!.phase}): its request is ${wordsAre(true)}.`;
+  for (let index = 0; size() > LIMIT && index < parts.length - 3; index++) parts[index] = { text: `Round ${index + 1} (${runs[index]!.phase}): its request is ${wordsAre(true)}.` };
   while (size() > LIMIT && parts.length > 3) { parts = parts.slice(1); omitted++; }
-  return [head, ...(standing ? [standing] : []), ...(omitted ? [`${omitted} earlier rounds are left out here (what the person said in them is ${wordsAre(true)}).`] : []), ...parts].join("\n\n");
+  return paragraphs([head, ...(standing ? [standing] : []), ...(omitted ? [`${omitted} earlier rounds are left out here (what the person said in them is ${wordsAre(true)}).`] : []), ...parts]);
 }
 
 /** The account a digest round carried ahead of its own request, as Coding recorded it when the round started. */
@@ -174,11 +188,11 @@ export function historySummaryMaterial(runs: readonly CodingRunView[]): string {
     if (carried) { from = index; previous = carried; break; }
   }
   const later = runs.slice(from);
-  let parts = later.map((run, index) => round(run, from + index + 1, true, false));
+  let parts = later.map((run, index) => round(run, from + index + 1, true, false).text);
   let omitted = 0;
   const head = previous ? `此前的摘要（概括第 1–${from} 轮）：\n${clip(previous, 24_000)}` : "", standing = standingSection(runs, false);
   const size = () => head.length + standing.length + parts.reduce((sum, part) => sum + part.length + 2, 0);
-  for (let index = 0; size() > MATERIAL_LIMIT && index < parts.length - 3; index++) parts[index] = round(later[index]!, from + index + 1, false, false);
+  for (let index = 0; size() > MATERIAL_LIMIT && index < parts.length - 3; index++) parts[index] = round(later[index]!, from + index + 1, false, false).text;
   // Whole rounds give way, never a cut through the middle of what the person said.
   while (size() > MATERIAL_LIMIT && parts.length > 1) { parts = parts.slice(1); omitted++; }
   return [head, standing, ...(omitted ? [`之后又有 ${omitted} 轮从略。`] : []), ...parts].filter(Boolean).join("\n\n");
@@ -186,25 +200,24 @@ export function historySummaryMaterial(runs: readonly CodingRunView[]): string {
 
 /** The model's summary as the digest a round carries, with the Host's own facts beside it. */
 export function summaryDigest(runs: readonly CodingRunView[], summary: string, task: string): string {
-  return withDigest(modelAccount(runs, summary), task);
+  return withDigest(modelAccount(runs, summary), task).text;
 }
 
 /** The model's summary as the account a round carries, with the Host's own facts beside it. */
-function modelAccount(runs: readonly CodingRunView[], summary: string): string {
+function modelAccount(runs: readonly CodingRunView[], summary: string): MaterialText {
   const head = `本会话前 ${runs.length} 轮的摘要由模型根据执行记录整理，宿主核实的事实附在后面，两者不一致时以宿主的为准。工具输出的原文没有带入这一轮：需要文件内容时请重新读取，不要凭记忆。已改动的文件以工作区当前内容为准。`;
   const files = [...new Set(runs.flatMap(changedFiles))];
   const facts = [
     `宿主核实的事实：`,
     files.length ? `- 前 ${runs.length} 轮改动过的文件：${files.slice(0, 60).join("、")}${files.length > 60 ? ` 等 ${files.length} 个` : ""}` : `- 前 ${runs.length} 轮没有改动文件`,
-    `- 最近一轮：\n${round(runs.at(-1)!, runs.length, true, true)}`,
+    "- 最近一轮：",
   ].join("\n");
+  const latest = joinMaterialText(facts, "\n", round(runs.at(-1)!, runs.length, true, true));
   const standing = standingSection(runs, true);
-  return [head, summary, facts, ...(standing ? [standing] : [])].join("\n\n");
+  return paragraphs([head, summary, latest, ...(standing ? [standing] : [])]);
 }
 
-export interface HistoryDigest {
-  /** The round's text as the model reads it: the account, then the round's own request. */
-  text: string;
+export interface HistoryDigest extends MaterialText {
   /** The account of earlier rounds alone, kept with the round so a later digest builds on it. */
   account: string;
   /** How many earlier rounds it covers. */
@@ -221,17 +234,24 @@ export interface HistoryDigest {
  * (a summary, or a failure such as the timeout) and before anything is recorded: a call withdrawn meanwhile (cancelled,
  * revoked, stopped) ends there instead of falling back to the record-based digest and going on to start the round.
  */
-export async function writeHistoryDigest(runs: readonly CodingRunView[], task: string, draft: (material: string) => Promise<AgentDraftTextResult>,
+export async function writeHistoryDigest(runs: readonly CodingRunView[], task: MaterialText, draft: (material: string) => Promise<AgentDraftTextResult>,
   beforeWrite: () => Promise<void>, recordUsage: (usage: { input: number; output: number }) => void): Promise<HistoryDigest> {
-  const told = (account: string) => ({ account, rounds: runs.length, text: withDigest(account, task) });
-  const fromRecords = (error: unknown): HistoryDigest => ({ ...told(recordsAccount(runs)), source: "records", truncated: false, problem: error instanceof Error ? error.message : "模型没有写出摘要" });
+  // Keep the visible account (also the seed for a future summary) free of injected evidence.
+  // The actual dispatch retains complete quoted material and its original attribution.
+  const told = (make: (source: readonly CodingRunView[]) => MaterialText) => {
+    const sent = make(runs);
+    const account = sent.material_notice_offsets?.length
+      ? make(runs.map(run => run.round?.model_origin ? { ...run, round: { ...run.round, model_origin: undefined } } : run)) : sent;
+    return { account: account.text, rounds: runs.length, ...withDigest(sent, task) };
+  };
+  const fromRecords = (error: unknown): HistoryDigest => ({ ...told(recordsAccount), source: "records", truncated: false, problem: error instanceof Error ? error.message : "模型没有写出摘要" });
   let answer: AgentDraftTextResult | undefined, failure: unknown;
   try { answer = await draft(historySummaryMaterial(runs)); } catch (error) { failure = error; }
   await beforeWrite();
   if (!answer) return fromRecords(failure);
   try {
     if (answer.usage) recordUsage(answer.usage);
-    return { ...told(modelAccount(runs, answer.text)), source: "model", truncated: answer.truncated, ...(answer.usage ? { usage: answer.usage } : {}) };
+    return { ...told(source => modelAccount(source, answer.text)), source: "model", truncated: answer.truncated, ...(answer.usage ? { usage: answer.usage } : {}) };
   } catch (error) { return fromRecords(error); }
 }
 

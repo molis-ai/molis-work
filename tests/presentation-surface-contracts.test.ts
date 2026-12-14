@@ -1,3 +1,4 @@
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -139,7 +140,7 @@ test("SSC-18 (schema half): the overview action carries the platform's two schem
   assert.deepEqual(await service.invoke({ ...context("user"), permissions: ["notes:read"] }, reference(overview), { project_id: "other" } as never), answer);
 });
 
-const search = defineSearchEntriesAction("notes.search.entries", [{ kind: "note", title: "笔记", surface: "notes" }], "笔记", []);
+const search = defineSearchEntriesAction("notes.search.entries", [{ kind: "note", title: "笔记", surface: DECLARATION_PLUGIN_ID }], "笔记", []);
 const command = (capabilityId: string, kinds: string[]) => ({ capability_id: capabilityId, operation: "command", action: { title: "笔记操作",
   description: "改一篇笔记", kind: "operation", scope: "project", effect: "local_write", permissions: [], subject_kinds: kinds, audiences: ["user"], input_schema: { type: "object" } } });
 const ownValues = definePresentationValuesAction("notes.presentation.values", ["note"], "笔记的显示字段", []);
@@ -331,7 +332,11 @@ test("SSC-10 (words): every word on a composed surface is bound to its owner, or
 
 test("presentationText: one line per text line from the owner's values, its words bound to the owner without throwing; stale values say so", () => {
   const messages = { "declaration-rules.note.title": "标题", "declaration-rules.note.edited": "改了正文", "declaration-rules.note.kept": "留着" };
-  const revoke = installTextForTest({ locale: "zh-CN", packs: [{ format_version: 1, owner: DECLARATION_PLUGIN_ID, locale: "zh-CN", messages }], owners: [DECLARATION_TEXT_OWNER] });
+  const revoke = installTextForTest({ locale: "zh", packs: [
+    shippedPagePack("workbench", "zh"), shippedPagePack("workbench", "en"), shippedPagePack("workbench", "ja"),
+    { format_version: 1, owner: DECLARATION_PLUGIN_ID, locale: "zh", messages },
+    { format_version: 1, owner: DECLARATION_PLUGIN_ID, locale: "en", messages: { "declaration-rules.note.title": "Title", "declaration-rules.note.edited": "Edited", "declaration-rules.note.kept": "Keep" } },
+  ], owners: [DECLARATION_TEXT_OWNER] });
   try {
     const object: OwnedPresentationObject = { ...noteObject, owner: DECLARATION_PLUGIN_ID, owner_prefix: DECLARATION_TEXT_PREFIX,
       fields: [...noteObject.fields, { key: "activity", role: "activity" }, { key: "call", role: "judgment" }] as OwnedPresentationObject["fields"],
@@ -339,6 +344,7 @@ test("presentationText: one line per text line from the owner's values, its word
     const values = { title: "周报", state: "draft", activity: { key: "declaration-rules.note.edited" }, call: { label: { key: "declaration-rules.note.kept" }, reason: { literal: "下周还要用" } } };
     const item: PresentationValueItem = { subject: note, revision: "r1", state: "ok", values };
     assert.equal(presentationText(object, item, "zh-CN"), "标题：周报\ndraft\n改了正文\n留着（下周还要用）");
+    assert.equal(presentationText(object, { ...item, values: { ...values, title: "Paper", call: { ...values.call, reason: { literal: "OK" } } } }, "en"), "Title: Paper\ndraft\nEdited\nKeep(OK)");
     const unavailable = say.text({ owner: "workbench", key: "common.text.unavailable" }, { locale: "zh-CN" });
     const forged = presentationText(object, { ...item, values: { ...values, activity: { key: "goals.note.edited" } } }, "zh-CN");
     assert.equal(forged.split("\n")[2], unavailable, "a word under another owner's prefix shows as unavailable, never as that owner's");
@@ -372,7 +378,7 @@ const item = { subject: note, owner_plugin_id: "notes", form: "row", state: "ok"
   actions: [{ ref: "notes.publish", provider_id: "notes", primary: true, prepared_input: { note_id: "id" }, consequence: ["external"] }, { ref: "open", primary: false }] };
 const description = (groups: unknown[]): SurfaceDescription => ({ composed_by: "rules", revision: "d1", corrections_revision: "0", groups } as SurfaceDescription);
 const otherNote = { ...item, subject: { kind: "note", id: "n2" }, actions: [{ ref: "open", primary: true }] };
-const todo = { ...item, subject: { kind: "todo", id: "t1" }, owner_plugin_id: "todo", actions: [] };
+const todo = { ...item, subject: { kind: "todo", id: "t1" }, owner_plugin_id: builtinPluginUuid("todo"), actions: [] };
 const notesGroup = { kind: "plugin", owner_plugin_id: "notes", state: "ok", items: [item, otherNote] };
 const attentionGroup = { kind: "attention", state: "ok", items: [todo] };
 
@@ -412,7 +418,7 @@ test("SSC-07 (contract half): a composed description holds references and forms 
   const service = serving(SURFACES_PROVIDER_ID, [compose], [answering(compose, () => answer)]);
   const ask = () => service.invoke(context("user"), reference(compose), { slot: { kind: "attention" } });
   const title = { owner: "workbench", key: "common.surface.attention" };
-  const merged = [{ subject: { kind: "todo", id: "t1" }, owner_plugin_id: "todo", relation: CONTEXT_RELATION_TYPES.created_from }];
+  const merged = [{ subject: { kind: "todo", id: "t1" }, owner_plugin_id: builtinPluginUuid("todo"), relation: CONTEXT_RELATION_TYPES.created_from }];
   answer = description([{ kind: "attention", state: "ok", title, items: [{ ...item, merged }],
     hidden_above: { count: 2, label: { owner: "workbench", key: "common.surface.hidden-above", args: [{ name: "count", kind: "number", number: 2 }] } } }]);
   assert.deepEqual(await ask(), answer);
@@ -444,7 +450,7 @@ test("a group leaves out only disabled plugins: the person's description may say
   const service = serving(SURFACES_PROVIDER_ID, [compose], [answering(compose, () => answer)]);
   const ask = (audience: ActionCallContext["audience"]) => service.invoke(context(audience), reference(compose), { slot: { kind: "attention" } });
   // What each audience is given is the service's to decide (batch 15 S-1); the contract carries both shapes and nothing else.
-  answer = description([{ kind: "attention", state: "ok", items: [], excluded: [{ reason: "disabled", count: 3, owner_plugin_id: "inbox" }] }]);
+  answer = description([{ kind: "attention", state: "ok", items: [], excluded: [{ reason: "disabled", count: 3, owner_plugin_id: builtinPluginUuid("inbox") }] }]);
   assert.deepEqual(await ask("user"), answer);
   answer = description([{ kind: "attention", state: "ok", items: [], excluded: [{ reason: "disabled" }] }]);
   assert.deepEqual(await ask("plugin"), answer);
@@ -479,9 +485,9 @@ test("SSC-10: the assistant's choice keeps only what the candidates have, record
   assert.deepEqual(checked.dropped, [{ subject: note, action: "notes.delete" }, { subject: { kind: "note", id: "n9" } }, { subject: { kind: "note", id: "n2" } }]);
   const malformed: ReadonlyArray<readonly [string, unknown]> = [
     ["a group the candidates do not have", { ...chosen, groups: [{ kind: "continue", state: "ok", items: [] }] }],
-    ["an owner on an attention group", { ...chosen, groups: [{ ...attentionGroup, owner_plugin_id: "todo" }] }],
+    ["an owner on an attention group", { ...chosen, groups: [{ ...attentionGroup, owner_plugin_id: builtinPluginUuid("todo") }] }],
     ["a plugin group without its owner", { ...chosen, groups: [{ kind: "plugin", state: "ok", items: [] }] }],
-    ["another plugin's group", { ...chosen, groups: [{ ...notesGroup, owner_plugin_id: "todo", items: [] }] }],
+    ["another plugin's group", { ...chosen, groups: [{ ...notesGroup, owner_plugin_id: builtinPluginUuid("todo"), items: [] }] }],
     ["one group twice", { ...chosen, groups: [attentionGroup, { ...attentionGroup, items: [] }] }],
     ["two primary actions", { ...chosen, groups: [{ ...notesGroup, items: [{ ...item, actions: item.actions.map(action => ({ ...action, primary: true })) }] }] }],
     ["one object twice", { ...chosen, groups: [{ ...attentionGroup, items: [todo, todo] }] }],
@@ -519,7 +525,7 @@ test("SCS-14 SCS-15 the assistant cannot redirect a provider, rewrite a notice o
 
 test("SSC-10 (IUI-05): a group's facts are the candidates'; the value's state, read_at, excluded and hidden_above do not take effect", () => {
   const candidates = description([attentionGroup]);
-  const forged = { ...attentionGroup, state: "stale", read_at: "2026-11-08T09:00:00.000Z", excluded: [{ reason: "disabled", count: 3, owner_plugin_id: "todo" }],
+  const forged = { ...attentionGroup, state: "stale", read_at: "2026-11-08T09:00:00.000Z", excluded: [{ reason: "disabled", count: 3, owner_plugin_id: builtinPluginUuid("todo") }],
     hidden_above: { count: 9, label: { owner: "workbench", key: "common.surface.hidden-above" } } };
   assert.deepEqual(assertSurfaceDescription({ ...candidates, groups: [forged] }, candidates).description.groups, [attentionGroup], "the assistant cannot say a value is old, or that something was left out");
   const held = description([{ ...attentionGroup, state: "stale", read_at: "2026-11-08T09:00:00.000Z", excluded: [{ reason: "disabled" }],
@@ -529,7 +535,7 @@ test("SSC-10 (IUI-05): a group's facts are the candidates'; the value's state, r
   const wrong: ReadonlyArray<readonly [string, unknown]> = [
     ["disabled outside a plugin group", { ...attentionGroup, state: "disabled" }],
     ["undeclared outside a plugin group", { ...attentionGroup, state: "undeclared" }],
-    ["an owner on an attention group", { ...attentionGroup, owner_plugin_id: "todo" }],
+    ["an owner on an attention group", { ...attentionGroup, owner_plugin_id: builtinPluginUuid("todo") }],
     ["a plugin group without its owner", { ...attentionGroup, kind: "plugin" }],
     ["a plugin group holding another plugin's item", { ...attentionGroup, kind: "plugin", owner_plugin_id: "notes" }],
     ["stale without read_at", { ...attentionGroup, state: "stale" }],

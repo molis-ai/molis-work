@@ -9,9 +9,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, runWithLocale, seedDemoBoard, BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, runWithLocale, seedDemoBoard, BUILTIN_PLUGIN_IDS, PLATFORM_PLUGIN_REGISTRATIONS } from "@molis-ai/molis-work-app-local-host";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
-import { BUILTIN_PLUGIN_CATALOG, CLIENT_SCRIPT } from "@molis-ai/molis-work-app-workbench";
+import { CLIENT_SCRIPT } from "@molis-ai/molis-work-app-workbench";
 import { buildMolisWorkWebView } from "./fixtures/web-view.js";
 import { renderMolisWorkWeb, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
 import { withHostPluginFacts } from "./fixtures/host-plugin-facts.js";
@@ -46,7 +46,7 @@ const showing = (view: MolisWorkWebView, enabled: readonly string[]) => ({ ...vi
 const hiding = (view: MolisWorkWebView, hidden: readonly string[]) => ({ ...view, enabled_plugins: EVERYTHING.filter(id => !hidden.map(builtinPluginUuid).includes(id)) }) as MolisWorkWebView;
 const only = (view: MolisWorkWebView, keep: readonly string[]) => ({ ...view,
   enabled_plugins: [builtinPluginUuid("goals"), ...keep.map(builtinPluginUuid)] }) as MolisWorkWebView;
-const creates = (html: string) => [...pluginDocument(html, "goals").matchAll(/data-placement-create="([^"]*)" data-placement-create-title="([^"]*)"[^>]*>([^<]*)</gu)]
+const creates = (html: string) => [...pluginDocument(html, builtinPluginUuid("goals")).matchAll(/data-placement-create="([^"]*)" data-placement-create-title="([^"]*)"[^>]*>([^<]*)</gu)]
   .map(([, station, title, label]) => ({ station, title, label }));
 
 test("RAC-600 the Goal's 「为这个 Goal 新建」 buttons are the shown plugins' declared `creates`, in the declared order", () => {
@@ -97,11 +97,11 @@ test("RAC-600 RAC-602 page defaults, an explicit empty selection, plugins listed
     // PEQ-02: a default project does not enable Goals, so without enabled_plugins no Goal surface is drawn.
     const defaultHtml = draw(defaults, goalId);
     assert.deepEqual(creates(defaultHtml), []);
-    assert.doesNotMatch(defaultHtml, /<[^>]+\b(?:data-work-surface="goals"|data-goal-inputs\b)/u);
+    assert.doesNotMatch(defaultHtml, new RegExp(String.raw`<[^>]+\b(?:data-work-surface="${builtinPluginUuid("goals")}"|data-goal-inputs\b)`, "u"));
 
     const emptyHtml = draw({ ...defaults, enabled_plugins: [] }, goalId);
     assert.deepEqual(creates(emptyHtml), [], "an unshown Goals owner draws no Goal input buttons");
-    assert.doesNotMatch(emptyHtml, /<[^>]+\b(?:data-work-surface="goals"|data-goal-inputs\b)/u);
+    assert.doesNotMatch(emptyHtml, new RegExp(String.raw`<[^>]+\b(?:data-work-surface="${builtinPluginUuid("goals")}"|data-goal-inputs\b)`, "u"));
 
     // Batch 107: the creating plugins are project plugins like any other; a Goal offers the creates of the ones the project added.
     assert.deepEqual(creates(draw({ ...defaults, enabled_plugins: [builtinPluginUuid("goals")] }, goalId)), [], "a plugin the project did not add offers no create");
@@ -121,14 +121,15 @@ test("RAC-600 RAC-602 page defaults, an explicit empty selection, plugins listed
 test("RAC-600 RAC-602 a shown project plugin's declared create reaches the real page, remains absent when unshown, and stays escaped", t => {
   // Today's other creates all belong to the creating plugins. Give a project plugin a legal create declaration so that
   // the page's wrong empty fallback cannot pass just because their declarations hide the difference.
-  const goals = BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === "goals");
+  // The shipped declaration is frozen and shared, so the test ships a changed copy and puts the original back.
+  const registrations = PLATFORM_PLUGIN_REGISTRATIONS as typeof PLATFORM_PLUGIN_REGISTRATIONS[number][];
+  const index = registrations.findIndex(entry => entry.manifest.plugin_uuid === builtinPluginUuid("goals"));
+  const goals = registrations[index];
   assert.ok(goals);
-  const original = Object.getOwnPropertyDescriptor(goals.manifest.ui, "views");
-  assert.ok(original);
   const views = goals.manifest.ui.views!.map(view => view.slot === "navigator"
     ? { ...view, creates: { station: "default-goal", title: '默认 "</button><script>&' } } : view);
-  Object.defineProperty(goals.manifest.ui, "views", { ...original, value: views });
-  t.after(() => Object.defineProperty(goals.manifest.ui, "views", original));
+  registrations[index] = { ...goals, manifest: { ...goals.manifest, ui: { ...goals.manifest.ui, views } } };
+  t.after(() => { registrations[index] = goals; });
 
   withView((view, goalId) => {
     const defaults = { ...view };
@@ -140,12 +141,12 @@ test("RAC-600 RAC-602 a shown project plugin's declared create reaches the real 
     assert.deepEqual(creates(goalHtml).map(kind => kind.station), ["default-goal", "pages", "form", "dataset", "ppt"]);
     assert.deepEqual(creates(goalHtml)[0], { station: "default-goal", title: "默认 &quot;&lt;/button&gt;&lt;script&gt;&amp;", label: "默认 &quot;&lt;/button&gt;&lt;script&gt;&amp;" });
     assert.doesNotMatch(goalHtml, /默认 "<\/button><script>&/u);
-    assert.doesNotMatch(pluginDocument(goalHtml, "goals"), /默认 "<\/button><script>&/u);
+    assert.doesNotMatch(pluginDocument(goalHtml, builtinPluginUuid("goals")), /默认 "<\/button><script>&/u);
     assert.doesNotMatch(goalHtml, /data-home-starts|起点 "<\/script>&/u);
 
     const empty = draw({ ...defaults, enabled_plugins: [] }, goalId);
     assert.deepEqual(creates(empty), []);
-    assert.doesNotMatch(empty, /<[^>]+\b(?:data-work-surface="goals"|data-goal-inputs\b)/u);
+    assert.doesNotMatch(empty, new RegExp(String.raw`<[^>]+\b(?:data-work-surface="${builtinPluginUuid("goals")}"|data-goal-inputs\b)`, "u"));
   });
 });
 

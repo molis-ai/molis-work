@@ -11,19 +11,21 @@ export interface FilePreviewContent {
   readonly truncated: boolean;
 }
 
-export function renderFilePreviewHtml(file: FilePreviewContent, primitives: { escape(value: string): string; text(value: string): string }): string {
+export function renderFilePreviewHtml(file: FilePreviewContent, primitives: { escape(value: string): string; text(key: string, args?: { type: string }): string }): string {
   const esc = primitives.escape;
+  // `text` returns plain words, which are escaped here with whatever they were filled with.
+  const words = (key: string, args?: { type: string }) => esc(primitives.text(key, args));
   const type = file.media_type.split(";")[0]!.trim().toLowerCase();
-  const truncated = file.truncated ? `<p class="file-preview-truncated">${primitives.text("workbench.file-preview.only-beginning-shown")}</p>` : "";
+  const truncated = file.truncated ? `<p class="file-preview-truncated">${words("workbench.file-preview.only-beginning-shown")}</p>` : "";
   if (file.encoding === "base64") {
     if (/^image\/(?:png|jpeg|gif|webp|avif)$/u.test(type)) return `<img class="file-preview-image" alt="${esc(file.title)}" src="data:${type};base64,${file.data.replace(/[^A-Za-z0-9+/=]/gu, "")}">`;
-    return `<p class="file-preview-note">${primitives.text("workbench.file-preview.kind-file-can-t-be-previewed-here-download")}（${esc(type)}）</p>`;
+    return `<p class="file-preview-note">${words("workbench.file-preview.kind-file-can-t-be-previewed-here-download", { type })}</p>`;
   }
   if (/markdown/u.test(type)) return truncated + markdown(file.data, esc);
   if (type === "text/csv") {
     const rendered = table(file.data, esc);
     const notice = file.truncated || rendered.omitted > 0
-      ? `<p class="file-preview-truncated"${rendered.omitted > 0 ? ` data-omitted-rows="${rendered.omitted}"` : ""}>${primitives.text("workbench.file-preview.only-beginning-shown")}</p>`
+      ? `<p class="file-preview-truncated"${rendered.omitted > 0 ? ` data-omitted-rows="${rendered.omitted}"` : ""}>${words("workbench.file-preview.only-beginning-shown")}</p>`
       : "";
     return notice + rendered.html;
   }
@@ -31,11 +33,12 @@ export function renderFilePreviewHtml(file: FilePreviewContent, primitives: { es
 }
 
 function markdown(text: string, esc: (value: string) => string): string {
-  const inline = (line: string) => esc(line)
-    .replace(/`([^`]+)`/gu, "<code>$1</code>")
+  const formatted = (line: string) => esc(line)
     .replace(/\*\*([^*]+)\*\*/gu, "<strong>$1</strong>")
     .replace(/(^|[^*])\*([^*]+)\*/gu, "$1<em>$2</em>")
     .replace(/\[([^\]]+)\]\((https?:[^)\s"]+)\)/gu, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  const inline = (line: string) => line.split(/(`[^`]+`)/gu)
+    .map((part, index) => index % 2 ? "<code>" + esc(part.slice(1, -1)) + "</code>" : formatted(part)).join("");
   const out: string[] = [];
   let fence: string[] | null = null, list: "ul" | "ol" | null = null;
   const closeList = () => { if (list) { out.push(`</${list}>`); list = null; } };
@@ -64,23 +67,24 @@ function markdown(text: string, esc: (value: string) => string): string {
 function table(text: string, esc: (value: string) => string): { html: string; omitted: number } {
   const maxDataRows = 500;
   const rows: string[][] = [];
-  let row: string[] = [], cell = "", quoted = false, totalRows = 0;
+  let row: string[] = [], cell = "", quoted = false, totalRows = 0, pending = false;
   const finishRow = () => {
     totalRows++;
+    pending = false;
     if (rows.length <= maxDataRows) rows.push(row);
     row = [];
     cell = "";
   };
   for (let index = 0; index < text.length; index++) {
     const c = text[index]!;
+    pending = true;
     if (quoted) { if (c === '"' && text[index + 1] === '"') { cell += '"'; index++; } else if (c === '"') quoted = false; else cell += c; continue; }
     if (c === '"') quoted = true;
     else if (c === ",") { if (rows.length <= maxDataRows) row.push(cell); cell = ""; }
     else if (c === "\n" || c === "\r") { if (c === "\r" && text[index + 1] === "\n") index++; if (rows.length <= maxDataRows) row.push(cell); finishRow(); }
     else if (rows.length <= maxDataRows) cell += c;
-    else if (c !== " " && c !== "\t") cell = "1";
   }
-  if (cell || row.length) { if (rows.length <= maxDataRows) row.push(cell); finishRow(); }
+  if (pending) { if (rows.length <= maxDataRows) row.push(cell); finishRow(); }
   const [header = [], ...rest] = rows;
   const shown = rest.slice(0, maxDataRows);
   const dataRowCount = Math.max(0, totalRows - 1);

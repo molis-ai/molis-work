@@ -1,3 +1,4 @@
+import { sourcePublication, rulePublication } from "./publication.js";
 import { feedInformationPlanAction } from "./information-plan.js";
 import { feedRunsActions } from "./missed-pulls.js";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -28,7 +29,7 @@ const SCENE = ["attention:write", "judgments:write"];
 
 /**
  * The permissions an action's calls need of the platform beyond Feed's own: the platform lets a call use a service only when its action
- * declares the permission. Describing a source uses the vocabulary, deleting one forgets its search records, a sync pulls (a web query
+ * declares the permission. Describing a source uses its declaration, a sync pulls (a web query
  * has its own permission).
  */
 const PLATFORM_NEEDS: ReadonlyMap<ActionDefinition, readonly string[]> = new Map<ActionDefinition, readonly string[]>([
@@ -40,9 +41,9 @@ const PLATFORM_NEEDS: ReadonlyMap<ActionDefinition, readonly string[]> = new Map
   // An account source is pulled with the account the person bound to it (`sources:pull_connector`), whose state it asks (`connections:use`),
   // and one whose account needs the person is recorded in the Inbox (`attention:write`).
   // New items are judged as the sync ends, which reads their retained bodies (`evidence:read`) for the capture rules.
-  [feedSourceActions.sync, [FEED_PULL, QUERY_PULL, REPOSITORY_READ, CONNECTIONS, CONNECTOR_PULL, "attention:write", EVIDENCE, CAPTURE]],
-  // A tick runs the syncs, so it needs what they need, and it records a source's fault in the Inbox.
-  [feedSourceActions.tick, [FEED_PULL, QUERY_PULL, REPOSITORY_READ, "attention:write", CONNECTIONS, CONNECTOR_PULL, EVIDENCE, CAPTURE]],
+  [feedSourceActions.sync, [FEED_PULL, QUERY_PULL, REPOSITORY_READ, CONNECTIONS, CONNECTOR_PULL, "attention:write", EVIDENCE_COLLECT, EVIDENCE, CAPTURE]],
+  // Sync and tick reclaim bodies left by interrupted pulls before fetching again (S-98).
+  [feedSourceActions.tick, [FEED_PULL, QUERY_PULL, REPOSITORY_READ, "attention:write", CONNECTIONS, CONNECTOR_PULL, EVIDENCE_COLLECT, EVIDENCE, CAPTURE]],
   // Disconnecting an account source takes the person's binding off it.
   [feedSourceActions.disconnect, [CONNECTIONS]],
   // Reading an item's material asks whether its source's account still works. Whether the Home has an account at all (the status) is a pure
@@ -68,7 +69,7 @@ const PLATFORM_NEEDS: ReadonlyMap<ActionDefinition, readonly string[]> = new Map
   [feedItemActions.promote, ["attention:write", "context-ledger:write", EVIDENCE]],
 ]);
 /** Actions that commit for themselves, because what they write comes after something they must wait for. */
-export const SELF_COMMITTING: ReadonlySet<ActionDefinition> = new Set<ActionDefinition>([feedSourceActions.add_account, feedSourceActions.sync, feedSourceActions.delete, feedSourceActions.tick, feedRuleActions.create, feedRuleActions.update,
+export const SELF_COMMITTING: ReadonlySet<ActionDefinition> = new Set<ActionDefinition>([feedSourceActions.register, feedSourceActions.update, feedSourceActions.add_account, feedSourceActions.sync, feedSourceActions.delete, feedSourceActions.tick, feedRuleActions.create, feedRuleActions.update,
   // A promotion writes after Goals has answered, and Goals is asked through the caller's own directory.
   feedItemActions.promote]);
 /**
@@ -84,7 +85,7 @@ export const runtimeAction = (definition: ActionDefinition): ActionDefinition =>
   // pass via `scope_default`; another plugin calling as itself must explicitly declare and hold `feed:read`.
   const explicitFeedRead = permissions.includes("feed:read");
   return needs.length === 0 && !concurrent && definition.operation !== "command" && !explicitFeedRead ? definition
-    : { ...definition, action: { ...definition.action, ...(definition.operation === "command" ? { invalidates: [] } : {}),
+    : { ...definition, action: { ...definition.action, ...(definition.operation === "command" && !definition.action.invalidates ? { invalidates: [] } : {}),
       permissions, ...(explicitFeedRead ? { explicit_plugin_permissions: ["feed:read"] as const } : {}),
       ...(concurrent ? { scheduling: "concurrent" as const } : {}) } };
 };
@@ -101,7 +102,9 @@ export const FEED_PROJECT_ACTIONS: ActionDefinition[] = [
 ];
 
 /** Every action of Feed's Manifest: what each partition's instance answers. */
-export const FEED_ACTIONS: ActionDefinition[] = FEED_PROJECT_ACTIONS;
+export const FEED_ACTIONS: ActionDefinition[] = [
+  ...FEED_PROJECT_ACTIONS, ...sourcePublication.actions.map(runtimeAction), ...rulePublication.actions.map(runtimeAction),
+];
 
 /** Every permission a caller needs to use all of Feed: its actions' (with what they ask of the platform) and the capture scene's. */
 export const FEED_ACTION_PERMISSIONS: string[] = [...new Set([...FEED_ACTIONS.flatMap(definition => definition.action.permissions), ...feedRuntimeCaptureScene.permissions])];

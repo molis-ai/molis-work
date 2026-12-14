@@ -16,7 +16,6 @@ export interface CogniaPage {
   selected: Set<string>;
   /** The material open in the reader. */
   cur: Material | null;
-  etag: string;
   preview: Preview | null;
   receipt: Receipt | null;
   draft: Draft | null;
@@ -50,7 +49,7 @@ export function cogniaPage(host: CogniaClientHost, root: HTMLElement): CogniaPag
     dialog: part<HTMLDialogElement>("[data-cognia-dialog]"), form: part<HTMLFormElement>("[data-cognia-form]"),
     content: part("[data-cognia-dialog-content]"), submit: part<HTMLButtonElement>("[data-cognia-submit]"),
     state: { materials: [], domains: [], sources: [], drafts: [], ai_available: false, ai_runtime: null, ai_unavailable_reason: null },
-    selected: new Set(), cur: null, etag: "", preview: null, receipt: null, draft: null, flow: "", busy: false, loaded: false, seq: 0, nextCursor: null, filterKey: "", opened: 0,
+    selected: new Set(), cur: null, preview: null, receipt: null, draft: null, flow: "", busy: false, loaded: false, seq: 0, nextCursor: null, filterKey: "", opened: 0,
     timer: undefined, returnFocus: null, listScroll: 0, listFocus: null,
   };
 }
@@ -72,10 +71,16 @@ export function notice(page: CogniaPage, message: string): void {
   const text = el.querySelector("span");
   if (text) text.textContent = message;
 }
-export function fail(page: CogniaPage, message: string): void {
+export function fail(page: CogniaPage, message: string, reply?: string): void {
   const el = q(page, "[data-cognia-error]");
   el.hidden = !message;
   el.textContent = message;
+  if (reply !== undefined) {
+    const original = document.createElement("span");
+    original.textContent = reply;
+    el.append(original);
+    el.scrollTop = 0;
+  }
 }
 
 export const filterValue = (page: CogniaPage, name: "search" | "domain" | "source"): string => q<HTMLInputElement>(page, `[data-cognia-${name}]`).value;

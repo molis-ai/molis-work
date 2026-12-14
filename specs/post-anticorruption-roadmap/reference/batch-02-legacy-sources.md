@@ -14,7 +14,7 @@
 | 15～16 · T-154、T-157／158 | 助理到期提醒标题已改为一次 `cutHead` 共用，BL-971 于 2026-11-30 以提醒回归核实后删除（[墓碑](../../../docs/backlog-removed.md)）。Pages 导出文件名、图注、选区及光标上下文随 [#1563](https://github.com/molis-ai/molis-work/pull/1563) 合入；导入预览、引文和评论侧栏随 [#1608](https://github.com/molis-ai/molis-work/pull/1608) 合入。浏览器实际导出及预览边界所在文件分别通过 6/6、4/4。 |
 | 17～18 · T-167、T-184 | S-03 漏列的旧 Goals 地址重放拒绝归 BL-914。另存文件名在 [T-223](https://github.com/molis-ai/molis-work/commit/bb5f4ce566) 保住扩展名；RAC-2164 真实保存了 100 个 emoji 加 `.html`。 |
 | 19 · 旧名扫描 | 四份报告所列手册在旧 PR 后已有改动，须用原名和现行入口区分已消失的路径与仍指错的叙述，归 BL-1010。 |
-| 20～22 · T-183、T-192 | Host 情境请求上限、工作台选区和标题分别由 [#1462](https://github.com/molis-ai/molis-work/pull/1462)、[#1687](https://github.com/molis-ai/molis-work/pull/1687) 保留整字；相应用例文件 11/11、16/16。W4-11 在 [运行时迁移历史](../../../docs/system/RUNTIME-MIGRATION.md)已注明 #542 合入，以及后来改由 Manifest 声明库的时间。 |
+| 20～22 · T-183、T-192 | Host 情境请求上限、工作台选区和标题分别由 [#1462](https://github.com/molis-ai/molis-work/pull/1462)、[#1687](https://github.com/molis-ai/molis-work/pull/1687) 保留整字；相应用例文件 11/11、16/16。W4-11 在 运行时迁移历史（已移除路径 `docs/system/RUNTIME-MIGRATION.md`）已注明 #542 合入，以及后来改由 Manifest 声明库的时间。 |
 | 23 · T-189 | Workflow 仍按 60,000 单元截给模型的正文节选。原行允许保留此内部节选；字段映射和步骤输入已用共用的按字符截取函数。 |
 | 24、41、47、51、82～83 · 字符工具 | [#1681](https://github.com/molis-ai/molis-work/pull/1681) 在 SDK 区分按单元和按码点截取。Scheduler 和宿主起草已用 cutHead，Images 与 Runtime 都用 exceedsCharacters；RAC-2726 所在文件 4/4。T-262 的 request_id 和 RAC-2196 已改，按码点截取仍有重复，归 BL-977。 |
 | 25 · T-124 | 缺记录时即使 stop 钩子同步抛错，授权仍先撤下，RAC-2400 所在文件 39/39。损坏的已有记录是另一种情形；现行关闭用例要求其余实例继续停，旧单保留 T-037 对坏记录的既定处理。 [`23496ba071`](https://github.com/molis-ai/molis-work/commit/23496ba071) |

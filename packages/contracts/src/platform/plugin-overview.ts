@@ -1,3 +1,4 @@
+import { inputSchemaFor } from "./action-input.js";
 import type { TextRef } from "./ui-text.js";
 import type { Page, PageRequest, PluginRefreshPolicy } from "./refresh.js";
 import type { StateRingState } from "./ui-state-rings.js";
@@ -179,15 +180,15 @@ export const overviewReadAction = {
   capability_id: "overview.read", operation: "query",
   action: {
     kind: "query", effect: "read", scope: "home", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
-    title: "读取跨项目总览",
-    description: "读取各项目与个人空间的总览摘要：待办、日程、通知、简报、后台任务与定时运行。本人可读全部；个人助理只读本人在个人空间「空间配置」中开启并勾选的空间。只给摘要，不给原文与附件。",
-    input_schema: {
+    title: "Read a cross-project overview",
+    description: "Read summaries of to-dos, calendar, notifications, briefs, background tasks and scheduled runs across projects and personal space. The person can see all. Their assistant sees only spaces the person enabled and selected in personal space settings. Never include originals or attachments.",
+    input_schema: inputSchemaFor<OverviewReadRequest>()({
       type: "object",
       properties: {
         kinds: { type: "array", uniqueItems: true, items: { type: "string", enum: [...OVERVIEW_KINDS] } },
         cursor: { type: ["string", "null"] }, page_size: { type: "integer", minimum: 1 },
       },
-    },
+    }),
     output_schema: {
       type: "object", required: ["items", "next_cursor"],
       properties: {

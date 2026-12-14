@@ -72,6 +72,11 @@ export class IsolatedHostBoundaryError extends Error {
 
 const baseKey = (ref: Pick<ActionReference, "capability_id">) => `${ref.capability_id}`;
 const exactKey = (ref: ActionReference) => (ref.provider_id ? `${ref.provider_id}:${baseKey(ref)}` : baseKey(ref));
+const viewProviderId = (view: ActionView): string | undefined => view.provider?.provider_id ?? view.provider_id;
+const exactKeyForView = (view: ActionView) => {
+  const providerId = viewProviderId(view);
+  return providerId ? `${providerId}:${baseKey(view)}` : baseKey(view);
+};
 
 const DEFAULT_CALLER: ActionCallContext = {
   actor_id: LOCAL_PERSON_ACTOR_ID,
@@ -107,39 +112,37 @@ export function createIsolatedPluginHarness(options: IsolatedPluginHarnessOption
     mountedIds.add(plugin.id);
     stores.set(plugin.id, new Map<string, unknown>());
     for (const rawView of plugin.actions) {
-      const view: ActionView = rawView.provider_id ? rawView : { ...rawView, provider_id: plugin.id };
+      const providerId = viewProviderId(rawView) ?? plugin.id;
+      const view: ActionView = rawView.provider?.provider_id
+        ? rawView
+        : { ...rawView, provider: { provider_id: providerId, title: providerId, kind: "plugin", plugin_id: plugin.id } };
       views.push(view);
-      pluginHandlers.set(exactKey(view), { plugin, view });
-      if (!pluginHandlers.has(baseKey(view))) {
-        pluginHandlers.set(baseKey(view), { plugin, view });
-      }
+      pluginHandlers.set(exactKeyForView(view), { plugin, view });
     }
   }
 
   for (const stub of stubs) {
-    const kExact = exactKey(stub.view);
+    const kExact = exactKeyForView(stub.view);
     if (pluginHandlers.has(kExact) || stubHandlers.has(kExact)) {
       throw new Error(`Duplicate isolated action view: ${kExact}`);
     }
     views.push(stub.view);
     stubHandlers.set(kExact, stub);
-    if (!stubHandlers.has(baseKey(stub.view))) {
-      stubHandlers.set(baseKey(stub.view), stub);
-    }
+
   }
 
   const actions: ActionClient = fakeActionClient({
     discover: async () => views.map((view) => ({ ...view })),
     invoke: async (caller, reference, input) => {
-      const kExact = exactKey(reference);
-      const kBase = reference.provider_id ? kExact : baseKey(reference);
-      const mounted = pluginHandlers.get(kExact) ?? pluginHandlers.get(kBase);
-      if (mounted && (!reference.provider_id || mounted.view.provider_id === reference.provider_id)) {
+      const selected = actionViewFor(views, reference);
+      const kExact = selected ? exactKeyForView(selected) : exactKey(reference);
+      const mounted = selected && pluginHandlers.get(kExact);
+      if (mounted) {
         const runtime = runtimeFor(mounted.plugin.id, caller);
         return await mounted.plugin.invoke(reference, input, caller, runtime);
       }
-      const stub = stubHandlers.get(kExact) ?? stubHandlers.get(kBase);
-      if (stub && (!reference.provider_id || stub.view.provider_id === reference.provider_id)) {
+      const stub = selected && stubHandlers.get(kExact);
+      if (stub) {
         return await stub.invoke(input, caller);
       }
       throw new IsolatedHostBoundaryError(

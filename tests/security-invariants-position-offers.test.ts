@@ -51,7 +51,7 @@ async function feedItem(t: Parameters<typeof serveHomeRuntime>[0], f: Runtime, p
   const store = new LocalProjectDatabase(project.database_path, { existingOnly: true });
   t.after(() => store.close());
   const feed = createLocalFeedApplication(store.db), sources = createLocalFeedSourceService(store.db, project.project_id);
-  const source = sources.register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "position-offers" }).source;
+  const source = (await sources.register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "position-offers" } })).source;
   const { item } = feed.ingestItem({ source, externalId: "offer", title: "Original object attached to a position", summary: "An owner value", occurredAt: new Date().toISOString(), attention: false });
   const { entry } = feed.ensureInboxEntryForFeedItem(project.project_id, item.item_id, "manual");
   return { item, entry, current: () => feed.getFeedItem(project.project_id, item.item_id), attention: () => feed.getInboxEntry(project.project_id, entry.entry_id) };
@@ -208,7 +208,7 @@ function watchReceiver(t: Parameters<typeof serveHomeRuntime>[0], receive = "pag
   };
 }
 
-test("AC-18 S-protected-position-commands IUI-07 IUI-08 IUI-10 IUI-13: a discussion card links and converts through the original Placement and receiver", { timeout: 90_000 }, async t => {
+test("ARCV-18 S-protected-position-commands IUI-07 IUI-08 IUI-10 IUI-13: a discussion card links and converts through the original Placement and receiver", { timeout: 90_000 }, async t => {
   const swap = watchReceiver(t);
   const f = await serveHomeRuntime(t), project = await f.project("Card source", ["goals", "pages", "dataset"].map(builtinPluginUuid)), target = await f.project("A real linked project");
   const prefix = "/projects/" + project.project_id;
@@ -342,7 +342,7 @@ test("IUI-07 IUI-08 IUI-10: an Attention peek clears old content on close and a 
   const store = new LocalProjectDatabase(project.database_path, { existingOnly: true });
   t.after(() => store.close());
   const feed = createLocalFeedApplication(store.db), sources = createLocalFeedSourceService(store.db, project.project_id);
-  const source = sources.register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "protected-peek" }).source;
+  const source = (await sources.register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "protected-peek" } })).source;
   const samples = ["Filter a live original after refresh", "Actually confirm an original offer"].map((title, index) => {
     const { item } = feed.ingestItem({ source, externalId: "peek-" + index, title, summary: "Only the current owner projection",
       occurredAt: new Date().toISOString(), attention: false });

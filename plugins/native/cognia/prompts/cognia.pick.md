@@ -1,2 +1,3 @@
-下面先给出用户的问题，再给出用户资料的目录：每一项有标签、标题、路径、标签词和别名。
-挑出回答这个问题要用到其内容的资料，最相关的排在前面。只用目录里给出的标签。没有相关资料时就不选。
+The first line contains the person's question. The catalog that follows lists each material's label, title, path, tags and aliases.
+
+Select the materials needed to answer the question, most relevant first. Return their catalog labels in `labels`. Leave the list empty if none are relevant.

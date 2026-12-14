@@ -1,4 +1,5 @@
 // Stages 1c and 3b-1 of specs/ai-input-receipts (§4.6, §7, §11): a supplement is taken once, one that misses the end of its round waits for the next, and the withdraw action reaches only the caller's round.
+import { declaredPrompts, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AgentHost, PrologueAgentAdapter, emptyCapabilityMatrix, registerAgentHostCapabilities, runViewVersion, type PrologueEvent, type PrologueRuntimePort } from "@molis-ai/molis-work-service-agent-host";
@@ -38,7 +39,7 @@ async function adapterFor(options: { steer: (input: Steer) => unknown; queue?: b
   await adapter.createSession({ ...owner, title: "t", directory });
   const handle = await adapter.start({
     ...owner, session: { session_id: "session-1", runtime_id: "prologue" }, task: "看看这段代码", role_id: "reader", directory,
-    role: { role_id: "reader", execution: "read-only", prompts: [{ prompt_id: "p", version: 1, body: "b" }], host_tools: [] },
+    role: { role_id: "reader", execution: "read-only", prompts: [resolvedPrompt("p", "b")], host_tools: [] },
   });
   const send = (input: AgentInputSend, beforeQueue?: () => void) => adapter.inputs.send(handle.ref, input, beforeQueue);
   return { adapter, ref: handle.ref, send, steered, queued, taken, emit: (event: PrologueEvent) => { for (const listener of listeners) listener(event); } };
@@ -121,7 +122,7 @@ const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97ba
 
 /** `agent.inputs.*` as the Host registers them, over a runtime that records each supplement it is handed or asked to take back. */
 function registered() {
-  const host = new AgentHost({ permissions: testPermissionService() }), handlers = new Map<string, Function>(), sent: AgentInputSend[] = [], withdrawn: string[] = [];
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }), handlers = new Map<string, Function>(), sent: AgentInputSend[] = [], withdrawn: string[] = [];
   let read = false;
   const adapter = { descriptor: { runtime_id: "fixture", display_name: "Fixture", provider_version: "1", capabilities: emptyCapabilityMatrix() },
     async readSession(ref) { return { session: ref, owner, title: "Owned", runs: [{ session_id: "own-session", run_id: "own-run" }], latest_run: null }; },
@@ -130,7 +131,7 @@ function registered() {
   } as AgentRuntimeAdapter;
   host.register(adapter);
   registerAgentHostCapabilities({ register(definition, handler) { handlers.set(definition.capability_id, handler); return () => {}; } },
-    { agentHost: () => host, projectId: () => owner.project_id, authority: () => ({ manifest: { roles: [], prompts: [] }, authorizedDirectories: [] }) });
+    { agentHost: () => host, projectId: () => owner.project_id, authority: () => ({ manifest: { roles: [] }, authorizedDirectories: [] }) });
   const call = (input: Record<string, unknown>, invocation: Record<string, unknown>) => handlers.get(agentInputActions.send.capability_id)!({}, input, invocation);
   const withdraw = (input: Record<string, unknown>, invocation: Record<string, unknown>) => handlers.get(agentInputActions.withdraw.capability_id)!({}, input, invocation);
   return { call, withdraw, sent, withdrawn, read: () => read };

@@ -79,14 +79,14 @@ async function fixture(t: TestContext, slowEvents?: "declared" | "undeclared") {
   const slow = defineWorkEventsAction("surface-dual.events", ["surface-dual-item"], "Slow work line", [dual.read], slowEvents === "declared" ? ["saved"] : undefined);
   dual.manifest.actions = [...dual.manifest.actions ?? [], overview, ...(slowEvents ? [slow] : [])];
   let eventReads = 0, fastReads = 0;
-  const answer = (id: string, at: string) => ({ source: { surface: "notes", title: "Notes", icon: "note" }, events: [{
+  const answer = (surface: string, id: string, at: string) => ({ source: { surface, title: "Notes", icon: "note" }, events: [{
     event_id: id, event_kind: "saved", subject: { id, kind: "surface-dual-item" }, title: id, summary: "", content: "", facts: [],
     placement: "occurred" as const, category: "personal" as const, needs_attention: false, open: null, occurred_at: at,
   }] });
   const fast = probePlugin("surface-fast");
   const fastAction = defineWorkEventsAction("surface-fast.events", ["surface-dual-item"], "Fast source", [fast.read], ["saved"]);
   fast.manifest.actions = [...fast.manifest.actions ?? [], fastAction];
-  const fastPlugin = fast.definition(() => ({ actions: [bindActionHandler(fastAction, input => { fastReads++; return answer("fast", input.now); })] }));
+  const fastPlugin = fast.definition(() => ({ actions: [bindActionHandler(fastAction, input => { fastReads++; return answer(fast.id, "fast", input.now); })] }));
   const eventRelease = deferred(); t.after(() => eventRelease.resolve());
   dual.manifest.presentation = { objects: [], overview: { capability_id: overview.capability_id, 
     note: { key: `${dual.id}.note` }, start: [start] } };
@@ -98,7 +98,7 @@ async function fixture(t: TestContext, slowEvents?: "declared" | "undeclared") {
     if (paused) { paused.entered.resolve(); await paused.release.promise; }
     return { summary: { key: `${dual.id}.project-summary`, args: [{ name: "project", kind: "text" as const, text: caller.project_id! }] }, items: [], next_cursor: null, start: [start] };
   }), ...(slowEvents ? [bindActionHandler(slow, async input => { eventReads++; await eventRelease.promise;
-    return answer("slow", input.now); })] : [])] }));
+    return answer(dual.id, "slow", input.now); })] : [])] }));
   const counted: PluginDefinition = { ...projectHalf, start(context) { starts++; return projectHalf.start(context); } };
   const crashing = probePlugin("surface-crashing");
   const crashed: PluginDefinition = { manifest: { ...crashing.manifest, actions: [], ports: undefined, events: undefined, routes: [],

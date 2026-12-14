@@ -6,8 +6,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, createChosen, handleContextualHttp, intakeKey, molisWorkHostProjectReference, undoCreated, type DraftPorts } from "@molis-ai/molis-work-app-local-host";
-import { FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { MolisWorkLocalHost, createChosen, draftIntake, handleContextualHttp, intakeKey, molisWorkHostProjectReference, undoCreated, type DraftPorts } from "@molis-ai/molis-work-app-local-host";
+import { FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, takesSelectedText, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
 import { contextualCandidates, fragmentCandidates } from "@molis-ai/molis-work-kernel/contextual";
@@ -20,7 +21,7 @@ const live = new AbortController().signal;
  * when the Item changed since. Without an undo, as a proposal or with a field left to fill, it is a draft for a card.
  */
 const OWNER = { project: "s1", actor: "user" };
-const ports: DraftPorts = { instruction: () => "DRAFT-INSTRUCTION", screen: screenModelMaterial, today: () => "2026-10-18" };
+const ports: DraftPorts = { instruction: () => ({ system: "DRAFT-INSTRUCTION" }), screen: screenModelMaterial, today: () => "2026-10-18" };
 const PASSAGE = "下周三前完成新手引导改版，周五发给二十个老用户试用并收集反馈。";
 const focus = (context_id: string, text = PASSAGE): SurfaceFocus => ({ context_id, plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", activity: "selecting", granularity: "range",
   object: { kind: "pages_document", id: "doc-1", version: 3, title: "留存计划" }, targets: [{ kind: "text_range", role: "paragraph", text }] });
@@ -45,19 +46,20 @@ test("W4-1 Q02/Q04/Q08: 记成待办 and 记下灵光 are creation entries, made
     assert.ok(entries.some(item => item.title === "记成待办") && entries.some(item => item.title === "记下灵光"), entries.map(item => item.title).join(" / "));
     const create = (verb: string, at: SurfaceFocus, request: string) => createChosen(OWNER, directory, at, undefined, keyOf(verb, at), request, { actions, ports, signal: live });
 
-    // 记下灵光: made at once from the provider's own prepare, once per request, the source named in its body.
+    // 记下灵光: made at once from the provider's own prepare, once per request, with verbatim body and structured source (Decision 91 / P1-23).
     const spark = await create("记下灵光", focus("c1"), "req-spark");
     assert.deepEqual([spark.created, spark.draft.basis, spark.subject?.kind], [true, "prepared", "lingguang_spark"]);
     const again = await create("记下灵光", focus("c1"), "req-spark");
     assert.equal(again.subject?.id, spark.subject?.id, "the same request makes it once");
     const listed = () => invoke<{ items: { id: string; title: string; updated_at: string }[] }>("lingguang.list", {});
-    // The list carries each spark's first line only; the body is read with lingguang.get.
-    const bodies = async () => Promise.all((await listed()).items.map(item => invoke<{ spark: { body: string } }>("lingguang.get", { id: item.id }).then(out => out.spark.body)));
-    assert.equal((await bodies()).filter(body => body.includes("出自：留存计划")).length, 1);
+    // The list carries each spark's first line only; the body and structured source are read with lingguang.get.
+    const createdSpark = (await invoke<{ spark: { body: string; source?: { kind: string; id: string; title?: string } } }>("lingguang.get", { id: spark.subject!.id })).spark;
+    assert.equal(createdSpark.body, "下周三前完成新手引导改版，周五发给二十个老用户试用并收集反馈。", "selected body is stored verbatim without appended source suffix");
+    assert.deepEqual(createdSpark.source, { kind: "pages_document", id: "doc-1", title: "留存计划" });
 
     // Changed since it was made: 撤销 is refused by the owner and neither discards nor changes it; the token is spent.
     const before = (await listed()).items.find(item => item.id === spark.subject!.id)!;
-    await invoke("lingguang.update", { id: before.id, title: "改过的标题", expected_updated_at: before.updated_at });
+    await invoke("lingguang.update", { id: before.id, title: "改过的标题" });
     await assert.rejects(undoCreated(OWNER, spark.undo_token!, actions), /别处修改/u);
     const edited = (await listed()).items.find(item => item.id === before.id);
     assert.equal(edited?.title, "改过的标题", "still there, as edited");
@@ -223,6 +225,18 @@ async function openHost(permissions: string[]) {
 }
 type PagesDocument = { id: string; title: string; version: number; body: { content?: { type: string; content?: { text?: string }[] }[] } };
 const paragraphs = (document: PagesDocument) => (document.body.content ?? []).map(node => (node.content ?? []).map(part => part.text ?? "").join(""));
+
+test("W4-2-03: draft with the prepared document alone, or put the passage in Markdown when there is no offer", async () => {
+  const { intake, input_schema } = pagesActions.create.action;
+  assert.ok(intake && takesSelectedText(intake));
+  const text = "  **literal**  ";
+  const draft = { target: { ...intake, input_schema }, material: { text }, request_id: "selection" };
+  const body = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] };
+  const prepared = await draftIntake({ ...draft, prepared: { input: { body } } }, ports, live);
+  assert.deepEqual(prepared.input, { body, request_id: draft.request_id });
+  const plain = await draftIntake(draft, ports, live);
+  assert.deepEqual(plain.input, { markdown: text, request_id: draft.request_id });
+});
 
 test("W4-2-03 W4-2-04: 存为文档 is made at once by Pages, in Pages too, and taken back only while no one has changed it", { timeout: 60_000 }, async () => {
   const { actions, invoke, close } = await openHost(["pages:read", "pages:write"]);

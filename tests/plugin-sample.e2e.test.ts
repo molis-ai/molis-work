@@ -13,7 +13,7 @@ import { type SqliteDatabase } from "@molis-ai/molis-work-test-kit/sqlite";
 import { runPluginCli } from "@molis-ai/molis-work-plugin-cli";
 import { PluginHostExecutor, standalonePartitionPluginScope, installHostUiText, runWithLocale, runWithPluginText } from "@molis-ai/molis-work-app-local-host";
 import { registerPluginText } from "@molis-ai/molis-work-ui-host";
-import { t as hostT } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createTextReader, escapeHtml, formatMessage, listArg, t as hostT, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { build } from "esbuild";
 import { PluginRuntime, SqlitePluginPrivateStorage, loadDevelopmentPlugin, pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -23,6 +23,12 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+
+function sampleWords(directory: string, locale: string) {
+  const pack = JSON.parse(readFileSync(join(directory, "locales", locale + ".json"), "utf8"));
+  const read = createTextReader({ locale, packs: [pack] });
+  return (key: string, args: Parameters<typeof textArgs>[0] = {}) => read({ owner: pack.owner, key, args: textArgs(args) });
+}
 
 test("clean developer project uses packed public SDK from CLI scaffold through installation and a real private Artifact/UI result", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-plugin-sample-"));
@@ -47,8 +53,10 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const validated = JSON.parse(execFileSync(process.execPath, [cli, "pack", project, join(directory, "checked.json")], { encoding: "utf8" }));
     assert.equal(validated.packed, true);
     assert.equal(validated.plugin_id, pluginId);
-    const createdManifest = JSON.parse(readFileSync(join(project, "manifest.json"), "utf8")) as { permissions: Array<{ reason_text?: { key?: string } }>; artifacts: { produces: { artifact_type_id: string }[] } };
-    assert.equal(createdManifest.permissions.every(permission => permission.reason_text?.key?.startsWith(`${pluginId}.permission.`)), true,
+    const createdManifest = JSON.parse(readFileSync(join(project, "manifest.json"), "utf8")) as { ui: { locales: { text_prefix: string; available: string[] } }; permissions: Array<{ reason_text?: { key?: string } }>; artifacts: { produces: { artifact_type_id: string }[] } };
+    const prefix = createdManifest.ui.locales.text_prefix;
+    const english = sampleWords(project, "en");
+    assert.equal(createdManifest.permissions.every(permission => permission.reason_text?.key?.startsWith(`${prefix}.permission.`)), true,
       "CLI scaffold generates localized permissions[].reason_text keys");
     // SMP-04: the CLI generates and validates the same declaration the isolated sample uses.
     const sampleManifest = JSON.parse(readFileSync(join(root, "examples/plugin-sample/manifest.json"), "utf8"));
@@ -61,7 +69,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     assert.equal(validated.state_machines[0].machine_id, `${pluginId}.result`);
     // FSS-62: the language files are checked too; a placeholder broken in one language fails the check, and fixing it passes again.
     const zhPath = join(project, "locales/zh.json"), zhSource = readFileSync(zhPath, "utf8");
-    writeFileSync(zhPath, zhSource.replace("已保存的结果：{count}", "已保存的结果：{count"));
+    writeFileSync(zhPath, zhSource.replace("{count}", "{count"));
     const brokenOutput = join(directory, "broken-placeholder.json");
     const brokenPlaceholder = spawnSync(process.execPath, [cli, "pack", project, brokenOutput], { encoding: "utf8" });
     assert.equal(brokenPlaceholder.status, 1, brokenPlaceholder.stdout);
@@ -261,34 +269,28 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
         assert.equal(artifact.scope, "personal");
         assert.deepEqual(artifact.payload, { title: "Local sample result", sequence: version });
       }
-      assert.match(result.rendered_ui[0].html, new RegExp(`Saved results: ${sequence}`));
-      // FSS-60: no --locale is the plugin's default language, en, with its plural forms.
-      assert.match(result.rendered_ui[0].html, sequence === 1 ? /1 result saved/ : /2 results saved/);
+      for (const key of ["main.saved", "main.saved-count"]) {
+        assert.ok(result.rendered_ui[0].html.includes(english(prefix + "." + key, { count: sequence })));
+      }
     }
     // FSS-60 FSS-62: the real `molis-work plugin dev` command draws in the language it is given, from the plugin's own files.
     const devIn = (locale: string, target: string) => spawnSync(process.execPath,
       ["--disable-warning=ExperimentalWarning", appCli, "plugin", "dev", project, "--state", join(directory, target), "--locale", locale], { encoding: "utf8" });
-    const inEnglish = devIn("en", "state-en"), inChinese = devIn("zh", "state-zh");
-    const inJapanese = devIn("ja", "state-ja");
-    assert.equal(inJapanese.status, 0, inJapanese.stderr);
-    const japanese = JSON.parse(inJapanese.stdout).rendered_ui[0].html as string;
-    assert.match(japanese, /ローカルプラグインサンプル/);
-    assert.match(japanese, /保存済みの結果：1/);
-    assert.match(japanese, /1 件の結果を保存しました/);
-    assert.ok(japanese.includes("出典：Tom&#039;s R&amp;D notes"), japanese);
-    assert.equal(inEnglish.status, 0, inEnglish.stderr);
-    assert.equal(inChinese.status, 0, inChinese.stderr);
-    const english = JSON.parse(inEnglish.stdout).rendered_ui[0].html as string, chinese = JSON.parse(inChinese.stdout).rendered_ui[0].html as string;
-    assert.match(english, /Local Plugin Sample/);
-    assert.match(english, /Saved results: 1/);
-    assert.match(english, /1 result saved/);
-    assert.match(chinese, /本地插件样例/);
-    assert.match(chinese, /已保存的结果：1/);
-    assert.match(chinese, /已保存 1 个结果/);
-    // A name with ' and & is escaped once, by `t`: never left raw, never twice.
-    assert.ok(english.includes("Source: Tom&#039;s R&amp;D notes"), english);
-    assert.ok(chinese.includes("来源：Tom&#039;s R&amp;D notes"), chinese);
-    for (const html of [english, chinese, japanese]) assert.equal(/&amp;(?:amp|#039);/u.test(html), false, html);
+    for (const locale of ["en", "zh", "ja"]) {
+      const result = devIn(locale, "state-" + locale);
+      assert.equal(result.status, 0, result.stderr);
+      const html = JSON.parse(result.stdout).rendered_ui[0].html as string;
+      const words = sampleWords(project, locale);
+      const names = listArg(["Tom's R&D notes", "Team digest"]);
+      assert.ok(html.includes(words(prefix + ".main.title")), html);
+      for (const key of ["main.saved", "main.saved-count"]) {
+        assert.ok(html.includes(words(prefix + "." + key, { count: 1 })), html);
+      }
+      assert.ok(html.includes(words(prefix + ".main.source", { names })), html);
+      const languages = listArg(createdManifest.ui.locales.available);
+      assert.ok(html.includes(escapeHtml(formatMessage("{languages}", textArgs({ languages }), locale))), html);
+      assert.equal(/&amp;(?:amp|#039);/u.test(html), false, html);
+    }
     const undeclared = devIn("fr", "state-fr");
     assert.equal(undeclared.status, 1, undeclared.stderr);
     assert.equal(JSON.parse(undeclared.stderr).code, "actions.input_invalid");
@@ -296,22 +298,29 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     assert.match(undeclared.stderr, /en、zh、ja/, "the error lists the languages it can draw in");
     // BL-plugin-dev-state-dir-before-locale-check: the language is checked before the state directory is made, so a refusal leaves none behind.
     assert.equal(existsSync(join(directory, "state-fr")), false, "a refused --locale makes no state directory");
-    // FSS-60 FSS-62 (#1976 review ① item 4): dev compares the language it draws in with the default, as validate does. Arguments that differ
-    // would leave `{name}` on the page, so the run stops and names both files; a language short of a key only shows the default's word.
-    writeFileSync(zhPath, zhSource.replace("来源：{name}", "来源：{who}"));
+    // The CLI checks each declared language, even when drawing in a different language.
+    writeFileSync(zhPath, zhSource.replace("{names}", "{who}"));
     const differingArgs = devIn("zh", "state-zh-args");
     assert.equal(differingArgs.status, 1, differingArgs.stderr);
     assert.equal(JSON.parse(differingArgs.stderr).code, "plugin.package_invalid");
-    assert.ok(differingArgs.stderr.includes(`locales/zh.json ${pluginId}.main.source`), differingArgs.stderr);
+    assert.ok(differingArgs.stderr.includes(`locales/zh.json ${prefix}.main.source`), differingArgs.stderr);
     assert.match(differingArgs.stderr, /locales\/en\.json/);
     assert.equal(existsSync(join(directory, "state-zh-args")), false, "a broken language file makes no state directory");
     const zhWithoutTitle = JSON.parse(zhSource) as { messages: Record<string, unknown> };
-    delete zhWithoutTitle.messages[`${pluginId}.main.title`];
+    delete zhWithoutTitle.messages[`${prefix}.main.title`];
     writeFileSync(zhPath, JSON.stringify(zhWithoutTitle, null, 2) + "\n");
-    const shortOfOne = devIn("zh", "state-zh-short");
-    assert.equal(shortOfOne.status, 0, shortOfOne.stderr);
-    assert.match(JSON.parse(shortOfOne.stdout).rendered_ui[0].html as string, /Local Plugin Sample/);
+    const shortOfOne = devIn("en", "state-zh-short");
+    assert.equal(shortOfOne.status, 1, shortOfOne.stdout);
+    assert.equal(refusal(shortOfOne).code, "plugin.package_invalid");
+    assert.equal(existsSync(join(directory, "state-zh-short")), false);
     writeFileSync(zhPath, zhSource);
+    const dynamic = join(project, "status.mts");
+    writeFileSync(dynamic, 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; export const label = (state: string) => t(`status.${state}`);');
+    const noted = devIn("zh", "state-with-notes");
+    assert.equal(noted.status, 0, noted.stderr);
+    const notes: { code: string; file: string }[] = JSON.parse(noted.stdout).locale_notes;
+    assert.ok(notes.some(note => note.code === "ui.locale_dynamic_key" && note.file === "status.mts"));
+    rmSync(dynamic);
     const manifestPath = join(project, "manifest.json");
     const originalManifest = readFileSync(manifestPath, "utf8");
     // FSS-60: a plugin that declares no languages has none to pick; asking for one says what to write first.
@@ -321,12 +330,15 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     delete unlocalized.summary_text;
     for (const permission of unlocalized.permissions ?? []) delete permission.reason_text;
     writeFileSync(manifestPath, JSON.stringify(unlocalized));
+    // Keep this case free of SDK word calls so the Host gets to validate the requested language.
+    writeFileSync(join(project, "index.mjs"), "export default {};\n");
     const noLanguages = devIn("en", "state-unlocalized");
     assert.equal(noLanguages.status, 1, noLanguages.stderr);
     assert.equal(JSON.parse(noLanguages.stderr).code, "actions.input_invalid");
     assert.match(noLanguages.stderr, /ui\.locales/);
     assert.equal(existsSync(join(directory, "state-unlocalized")), false);
     writeFileSync(manifestPath, originalManifest);
+    writeFileSync(join(project, "index.mjs"), original);
 
     const repositorySample = join(directory, "repository-sample");
     mkdirSync(repositorySample);
@@ -373,8 +385,9 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       console.log(JSON.stringify({ pack: pack.ok, owner: pack.value.owner, before, skin: skin.ok ? true : skin.problems, locale: environment.locale.tag, title, none }));`],
     { cwd: repositorySample, encoding: "utf8" });
     assert.equal(texts.status, 0, texts.stderr);
+    const exampleZh = sampleWords(repositorySample, "zh"), exampleEn = sampleWords(repositorySample, "en");
     assert.deepEqual(JSON.parse(texts.stdout), { pack: true, owner: sampleManifest.plugin_uuid, before: "ui.text_no_context", skin: true, locale: "zh",
-      title: "已保存的结果：2", none: { code: "ui.text_no_context", key: true } });
+      title: exampleZh("notes.main.saved", { count: 2 }), none: { code: "ui.text_no_context", key: true } });
     // The SDK's `/ui` goes into a browser page: bundled for the browser it reaches no Node built-in module.
     const forBrowser = await build({ stdin: { contents: 'export * from "@molis-ai/molis-work-plugin-sdk/ui";', resolveDir: repositorySample, loader: "js" },
       bundle: true, write: false, format: "esm", platform: "browser", metafile: true, logLevel: "silent" });
@@ -389,8 +402,8 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const activation = { install_id: "bundled-example", installation_generation: "test" };
     const copyWords = registerPluginText(pluginLocaleReader(copy.default.manifest, path => existsSync(join(repositorySample, path)) ? readFileSync(join(repositorySample, path), "utf8") : null)!, { t: true, activation });
     try {
-      assert.equal(runWithLocale("zh", () => runWithPluginText(activation, () => copy.t("notes.main.title"))), "本地插件样例");
-      assert.equal(runWithLocale("en", () => runWithPluginText(activation, () => copy.t("notes.main.source", { name: "Tom's" }))), "Source: Tom&#039;s");
+      assert.equal(runWithLocale("zh", () => runWithPluginText(activation, () => copy.t("notes.main.title"))), exampleZh("notes.main.title"));
+      assert.equal(runWithLocale("en", () => runWithPluginText(activation, () => copy.t("notes.main.source", { names: "Tom's" }))), exampleEn("notes.main.source", { names: "Tom's" }));
     } finally { copyWords(); }
     assert.ok(existsSync(join(repositorySample, "node_modules/@molis-ai/molis-work-plugin-sdk/dist/page-globals.d.ts")));
     const repositoryRun = dev(join(directory, "repository-state"), repositorySample);
@@ -399,7 +412,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     assert.equal(repositoryResult.installation.state, "uninstalled");
     assert.equal(repositoryResult.health.ok, true);
     assert.equal(repositoryResult.poll.ok, true);
-    assert.match(repositoryResult.rendered_ui[0].html, /Saved results: 0/);
+    assert.ok(repositoryResult.rendered_ui[0].html.includes(exampleEn("notes.main.saved", { count: 0 })));
 
     // QRF-08: two independent authors keep both generated plugins installed in the same runtime.
     const secondProject = join(directory, "drafts");
@@ -461,7 +474,8 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const contribution = runtime.contribution(installId)!;
     assert.ok(contribution.sources?.["local-results"]);
     const binding = { source_id: "sample", connection_id: null, credential_ref: null, has_account: false, config: {} };
-    const first = await contribution.sources["local-results"](binding).connector_driver.poll({ cursor: null }, connectorControl());
+    const bound = await contribution.sources["local-results"](binding);
+    const first = await bound.connector_driver.poll({ cursor: null }, connectorControl());
     assert.equal(first.ok, true);
     assert.equal(first.events.length, 1);
     const line = installId + ":sample-result";
@@ -494,20 +508,21 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     await secondRuntime.uninstall(secondId);
     const render = () => ui.mount({ slot: { slot_id: "plugin.main", accepts: ["html"] },
       contribution: { contribution_id: definition.manifest.ui.contributions[0]!, surface: "main", model: null } }).html;
-    assert.match(render(), /Saved results: 1/);
+    assert.ok(render().includes(english(prefix + ".main.saved", { count: 1 })));
     assert.equal(registeredPublications, 1, "the real connector poll invoked the registered publishing action");
     assert.deepEqual(await actions.client.invoke(caller, readResult, {}), { count: 1, latest: { ...reference, version: 1, payload: { title: "Local sample result", sequence: 1 } } });
     await runtime.reportCrash(installId);
     assert.deepEqual(ui.list(), []);
     await runtime.recover(installId);
-    assert.match(render(), /Saved results: 1/);
+    assert.ok(render().includes(english(prefix + ".main.saved", { count: 1 })));
     const recovered = runtime.contribution(installId)!; assert.ok(recovered.sources?.["local-results"]);
-    assert.equal((await recovered.sources["local-results"](binding).connector_driver.poll({ cursor: first.cursor_after }, connectorControl())).ok, true);
-    assert.match(render(), /Saved results: 2/);
+    const rebound = await recovered.sources["local-results"](binding);
+    assert.equal((await rebound.connector_driver.poll({ cursor: first.cursor_after }, connectorControl())).ok, true);
+    assert.ok(render().includes(english(prefix + ".main.saved", { count: 2 })));
     assert.equal(artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, line).length, 2);
     const third = await actions.client.invoke(caller, publishResult, {});
     assert.deepEqual(third, { version_uuid: artifacts.query.latestArtifactVersion(DEMO_PROJECT_ID, line)!.version_uuid, version: 3, payload: { title: "Local sample result", sequence: 3 } });
-    assert.equal(registeredPublications, 3); assert.match(render(), /Saved results: 3/);
+    assert.equal(registeredPublications, 3); assert.ok(render().includes(english(prefix + ".main.saved", { count: 3 })));
     assert.equal(artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, line).length, 3);
     await runtime.uninstall(installId);
     assert.equal((await actions.client.discover(caller)).some(row => row.provider.provider_id === providerId), false);

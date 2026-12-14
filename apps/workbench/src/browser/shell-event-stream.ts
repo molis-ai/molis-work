@@ -24,29 +24,65 @@ export function subscribeShellEvents(reader: Reader, fromRenderedPage = false) {
     let gap = false;
     let leading = false;
     let followerGap = false;
+    let followerSaved: string | undefined;
+    let resumed = false;
     const channel = session && typeof BroadcastChannel === "function" && navigator.locks ? new BroadcastChannel("molis-work-events:" + session.slice(32)) : undefined;
-    if (channel && atRender) try {
-      const saved = localStorage.getItem(key);
-      if (saved && (saved.split(":")[0] !== atRender.split(":")[0] || Number(saved.split(":")[1]) > Number(atRender.split(":")[1]))) followerGap = true;
-    } catch { /* The stream can still resume from the document cursor. */ }
+    const parseCursor = (value: string | null | undefined): [string, number] | null => {
+      if (typeof value !== "string") return null;
+      const sep = value.indexOf(":");
+      if (sep <= 0) return null;
+      const seq = Number(value.slice(sep + 1));
+      if (!Number.isSafeInteger(seq) || seq < 0 || value !== value.slice(0, sep) + ":" + seq) return null;
+      return [value.slice(0, sep), seq];
+    };
+    const checkFollowerGap = () => {
+      const cursor = parseCursor(last ?? atRender);
+      if (!channel || !cursor) return;
+      try {
+        const saved = localStorage.getItem(key);
+        const parsed = parseCursor(saved);
+        if (parsed && (parsed[0] !== cursor[0] || parsed[1] > cursor[1])) {
+          followerGap = true;
+          followerSaved = saved!;
+        }
+      } catch { /* The stream can still resume from the document cursor. */ }
+    };
+    checkFollowerGap();
     let lease: AbortController | undefined, connection: AbortController | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined, delay = 1000, lost = false;
     const project = () => document.querySelector<HTMLElement>(".chooser")?.dataset.selected || document.body.dataset.projectId || null;
     let goneProject: string | null | undefined, suspended = false;
     const status = (value: Status) => { for (const item of readers) item.status?.(value); };
-    const receive = (id: string, frame: ShellEventFrame) => {
+    const receive = (id: string, frame: ShellEventFrame, fromChannel = false, prev?: string) => {
       if (!frame || !Number.isSafeInteger(frame.seq) || typeof id !== "string") return;
       const epoch = id.split(":")[0];
       if (!epoch || id !== epoch + ":" + frame.seq) return;
       const previousCursor = last ?? atRender;
+      let missed = false;
       if (previousCursor && frame.kind !== "reset") {
         const [previous, seq] = previousCursor.split(":");
         if (previous === epoch && frame.seq <= Number(seq)) return;
-        if (previous !== epoch) for (const item of readers) item.frame({ kind: "reset", seq: frame.seq });
+        if (previous !== epoch) missed = true;
+        else if (fromChannel) {
+          if (typeof prev === "string") {
+            if (prev !== previousCursor) missed = true;
+          } else if (frame.seq > Number(seq) + 1) {
+            missed = true;
+          }
+        }
       }
-      if (!leading && followerGap) { gap = true; followerGap = false; }
-      if (previousCursor && previousCursor.split(":")[0] !== epoch || frame.kind === "reset") { history.length = 0; gap = true; }
-      if (atRender && (atRender.split(":")[0] !== epoch || frame.seq > Number(atRender.split(":")[1])) && (frame.kind === "invalidate" || frame.kind === "home_recent" || frame.kind === "directory")) {
+      if (fromChannel && !leading && followerGap) { missed = true; followerGap = false; followerSaved = undefined; }
+      if (missed) {
+        history.length = 0;
+        gap = true;
+        resumed = false;
+        for (const item of readers) item.frame({ kind: "reset", seq: frame.seq });
+      } else if (frame.kind === "reset") {
+        history.length = 0;
+        gap = true;
+        resumed = false;
+      }
+      if (atRender && (atRender.split(":")[0] !== epoch || frame.seq > Number(atRender.split(":")[1])) && (frame.kind === "invalidate" || frame.kind === "home_recent" || frame.kind === "directory" || (frame.kind === "platform" && frame.topic === "appearance"))) {
         if (frame.kind !== "invalidate") history.push(frame);
         else { const { subjects: _subjects, ...hint } = frame; history.push(hint); }
         if (history.length > 256) { history.shift(); gap = true; }
@@ -59,7 +95,7 @@ export function subscribeShellEvents(reader: Reader, fromRenderedPage = false) {
       if (data === "lost") status("lost");
       else if (data === "open") status("open");
       else if (data?.status === "gone") gone(data.project);
-      else receive(data?.id, data?.frame);
+      else receive(data?.id, data?.frame, true, data?.prev);
     };
     const release = () => { clearTimeout(retry); connection?.abort(); connection = undefined; lease?.abort(); lease = undefined; };
     const gone = (id: string | null) => {
@@ -109,8 +145,9 @@ export function subscribeShellEvents(reader: Reader, fromRenderedPage = false) {
             const frame: ShellEventFrame = JSON.parse(line.slice(6));
             if (!Number.isSafeInteger(frame.seq)) continue;
             heard = true; lost = false; delay = 1000;
+            const prev = last ?? atRender;
             if (channel) try { localStorage.setItem(key, id); } catch { /* volatile transport */ }
-            channel?.postMessage({ id, frame }); receive(id, frame);
+            channel?.postMessage({ id, frame, ...(prev ? { prev } : {}) }); receive(id, frame, false);
           }
         }
       } catch { /* The next leader or connection resumes from the last complete frame. */ }
@@ -124,13 +161,20 @@ export function subscribeShellEvents(reader: Reader, fromRenderedPage = false) {
       }
     };
     const start = () => {
-      if (suspended || document.hidden || goneProject === project()) { release(); return; }
+      if (suspended || document.hidden || goneProject === project()) {
+        if (document.hidden && lease) resumed = true;
+        release();
+        return;
+      }
       if (lease) return;
+      checkFollowerGap();
       const held = new AbortController(); lease = held;
       const lead = async () => {
         if (held.signal.aborted) return;
         leading = true;
-        if (last === undefined) followerGap = false;
+        followerGap = false;
+        followerSaved = undefined;
+        resumed = false;
         void connect(held.signal);
         await new Promise<void>(resolve => held.signal.addEventListener("abort", () => resolve(), { once: true }));
         leading = false;
@@ -142,9 +186,16 @@ export function subscribeShellEvents(reader: Reader, fromRenderedPage = false) {
             if (held.signal.aborted) return;
             if (lock) { await lead(); return; }
             if (followerGap) {
+              const savedCursor = followerSaved;
               gap = true;
               followerGap = false;
-              for (const item of rendered) if (item.visible?.() !== false) item.frame({ kind: "reset", seq: Number(last?.split(":")[1]) || 0 });
+              followerSaved = undefined;
+              history.length = 0;
+              if (savedCursor) last = savedCursor;
+              const resetSeq = Number(last?.split(":")[1]) || 0;
+              const targets = resumed ? readers : rendered;
+              resumed = false;
+              for (const item of targets) if (item.visible?.() !== false) item.frame({ kind: "reset", seq: resetSeq });
             }
             await acquire();
           }).catch(() => {});
@@ -155,8 +206,14 @@ export function subscribeShellEvents(reader: Reader, fromRenderedPage = false) {
         void lead();
       }
     };
-    const hide = () => { suspended = true; release(); };
-    const show = () => { suspended = false; start(); };
+    const hide = () => { suspended = true; resumed = true; release(); };
+    const show = (event?: Event) => {
+      const persisted = Boolean((event as PageTransitionEvent | undefined)?.persisted);
+      if (suspended || persisted) resumed = true;
+      suspended = false;
+      if (persisted) release();
+      start();
+    };
     document.addEventListener("visibilitychange", start);
     window.addEventListener("pagehide", hide);
     window.addEventListener("pageshow", show);
@@ -174,5 +231,5 @@ export function subscribeShellEvents(reader: Reader, fromRenderedPage = false) {
     streams.set(key, bus);
   }
   bus.readers.add(reader); if (fromRenderedPage) { bus.rendered.add(reader); bus.catchUp(reader); } bus.start();
-  return { reconnect: bus.reconnect, close() { bus.readers.delete(reader); bus.rendered.delete(reader); if (!bus.readers.size) bus.stop(); } };
+  return { reconnect: bus.reconnect, close() { if (!bus.readers.delete(reader)) return; bus.rendered.delete(reader); if (!bus.readers.size) bus.stop(); } };
 }

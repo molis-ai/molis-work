@@ -1,4 +1,6 @@
+import { PROMPT_HOME_TABLES } from "@molis-ai/molis-work-service-prompts";
 import { CLOUD_IM_TABLES } from "./cloud-im-cache.js";
+import { TEAM_PUBLICATION_TABLES } from "./team-memory-publications.js";
 import { TEAM_PAGE_DRAFT_TABLES } from "./team-page-drafts.js";
 import { DUE_REGISTRY_HOME_TABLES } from "@molis-ai/molis-work-service-scheduler";
 import { PERSON_SETTINGS_HOME_TABLES } from "./person-settings/index.js";
@@ -8,7 +10,7 @@ import { KNOWLEDGE_HOME_TABLES } from "@molis-ai/molis-work-service-knowledge";
 import { NATIVE_SESSION_FILE } from "./personal-native-session.js";
 import { APPEARANCE_HOME_TABLES, UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-service-appearance";
 import { ARTIFACTS_HOME_STORE } from "@molis-ai/molis-work-module-artifacts";
-import { CHARACTERS_HOME_TABLES } from "@molis-ai/molis-work-module-characters";
+import { charactersStore } from "./characters-store.js";
 import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-ledger";
 import { MAINLINE_HOME_TABLES } from "@molis-ai/molis-work-service-mainline";
 import { FUNCTIONS_HOME_TABLES } from "@molis-ai/molis-work-module-judgment-rules";
@@ -22,6 +24,7 @@ import { RUN_HOME_STORE } from "./host-presence.js";
 import { AUTOMATION_OFFERS_PATH, AUTOMATION_PREFERENCES_PATH } from "./automation-recommender/index.js";
 import { CONNECTORS_HOME_TABLES } from "./connectors/store.js";
 import { WEB_SEARCH_HOME_TABLES } from "./web-search-store.js";
+import { NAVIGATION_PINS_HOME_TABLES } from "./navigation-pins-store.js";
 import { OBSERVATION_HOME_TABLES } from "@molis-ai/molis-work-service-observation";
 import { BLUEPRINTS_HOME_TABLES } from "@molis-ai/molis-work-service-blueprints";
 import { EVALUATION_HOME_TABLES } from "@molis-ai/molis-work-service-evaluation";
@@ -59,18 +62,21 @@ export const HOME_DATABASE_TABLES: readonly HomeTables[] = [
   HOME_PLUGIN_RUNTIME_HOME_TABLES,
   ASSISTANT_HOME_TABLES,
   TEAM_PAGE_DRAFT_TABLES,
+  TEAM_PUBLICATION_TABLES,
   PLACEMENT_HOME_TABLES,
   AGENT_DEFINITIONS_HOME_TABLES,
+  PROMPT_HOME_TABLES,
   AGENT_DECLARATIONS_HOME_TABLES,
   CONNECTORS_HOME_TABLES,
   OUTBOUND_MCP_HOME_TABLES,
   WEB_SEARCH_HOME_TABLES,
+  NAVIGATION_PINS_HOME_TABLES,
   PERSON_SETTINGS_HOME_TABLES,
   ORIGINAL_FILES_HOME_TABLES,
   CONVERSATION_ATTACHMENTS_HOME_TABLES,
   FUNCTIONS_HOME_TABLES,
   DUE_REGISTRY_HOME_TABLES,
-  CHARACTERS_HOME_TABLES,
+  charactersStore.tables,
   BLUEPRINTS_HOME_TABLES,
   EXTERNAL_SESSIONS_HOME_TABLES,
   MEMORY_LEDGER_HOME_TABLES,

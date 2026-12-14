@@ -3,7 +3,7 @@ import type { PluginVcsClient, PluginVcsSourceRun } from "@molis-ai/molis-work-c
 import { gitPlatformRefusal, gitRefusal, gitWriterErrors, writerSourceRefusal } from "./errors.js";
 import { prepareWriterIntegration, readWriterIntegration } from "./integration.js";
 import { gitText } from "./review-text.js";
-import { GIT_OPERATION_META_KEY, proposalFingerprint, type GitPlatform, type OperationMeta } from "./reviewed-actions.js";
+import { GIT_OPERATION_META_KEY, operationMetaKey, proposalFingerprint, type GitPlatform, type OperationMeta } from "./reviewed-actions.js";
 import type { IntegrationPrepareInput, WriterPrepareInput, WriterRemoveInput } from "./action-schema.js";
 import type { PreparedWriterDirectory, WriterIntegrationResult, WriterIntegrationSource } from "./types.js";
 import { createGitWorktreePort, writerId } from "./worktrees.js";
@@ -82,7 +82,7 @@ export async function prepareWriterRemoval(platform: GitPlatform, input: WriterR
   };
   await beforeWrite();
   const ticket = await platform.reviews().prepare({ kind: "git-worktree-remove", operation_id: input.operation_id, workspace_id: input.workspace_id,
-    quiet_derived: [tree.worktree_id], remove_derived: { name: tree.worktree_id, discard_changes: Boolean(status) }, proposal_fingerprint: proposalFingerprint([input, tree, status]),
+    quiet_derived: [tree.worktree_id], remove_derived: { name: tree.worktree_id, discard_changes: Boolean(status) }, proposal_fingerprint: proposalFingerprint([input, caller.calling_install_id ?? null, tree, status]),
     document: { shape: "operation", action_text: gitText("git.review.remove-worktree.action"),
       boundary_text: gitText(status ? "git.review.remove-worktree.dirty" : "git.review.remove-worktree.clean"),
       fields: [{ label_text: gitText("git.review.field.branch"), value: tree.branch },
@@ -94,7 +94,7 @@ export async function prepareWriterRemoval(platform: GitPlatform, input: WriterR
       await createGitWorktreePort(vcs, input.workspace_id).remove(vcs, tree, Boolean(status));
     },
   });
-  platform.remember(GIT_OPERATION_META_KEY, input.operation_id, { tool: "git-worktree-remove", worktree_id: tree.worktree_id,
+  platform.rememberOnce(GIT_OPERATION_META_KEY, operationMetaKey("git-worktree-remove", input.operation_id), { tool: "git-worktree-remove", worktree_id: tree.worktree_id,
     ...(caller.calling_install_id ? { caller_install_id: caller.calling_install_id } : {}) } satisfies OperationMeta);
   return { review_id: ticket.review_id };
 }
@@ -114,10 +114,8 @@ export async function prepareIntegration(platform: GitPlatform, input: Integrati
   const prepared = await fromSource(input, () => prepareWriterIntegration(platform.readContext(client), { workspace_id: output.workspace_id, source_run: sourceRun(input), files: input.files }));
   await beforeWrite();
   const source = sourceRun(input);
-  platform.remember(GIT_OPERATION_META_KEY, input.operation_id, { tool: "git-integration",
-    ...(caller.calling_install_id ? { caller_install_id: caller.calling_install_id } : {}), source } satisfies OperationMeta);
-  return fromSource(input, () => platform.reviews().prepare({ kind: "git-integration", operation_id: input.operation_id, workspace_id: output.workspace_id, document: prepared.document,
-    proposal_fingerprint: proposalFingerprint([input, prepared.view.target_path, prepared.view.source_path, prepared.view.branch, prepared.view.base_commit, prepared.files]),
+  const ticket = await fromSource(input, () => platform.reviews().prepare({ kind: "git-integration", operation_id: input.operation_id, workspace_id: output.workspace_id, document: prepared.document,
+    proposal_fingerprint: proposalFingerprint([input, caller.calling_install_id ?? null, prepared.view.target_path, prepared.view.source_path, prepared.view.branch, prepared.view.base_commit, prepared.files]),
     // The output and the run's worktree stay quiet while it runs: the platform holds the review's folder and the `source_run`'s place itself
     // (`quiet_directories` names other folders of the project, by id).
     source_run: source }, {
@@ -131,24 +129,34 @@ export async function prepareIntegration(platform: GitPlatform, input: Integrati
       await prepared.execute(vcs);
     },
   }));
+  // Write metadata only after `reviews().prepare` accepts the proposal (S-50): a colliding `operation_id` from another plugin cannot hijack ownership.
+  platform.rememberOnce(GIT_OPERATION_META_KEY, operationMetaKey("git-integration", input.operation_id), { tool: "git-integration",
+    ...(caller.calling_install_id ? { caller_install_id: caller.calling_install_id } : {}), source } satisfies OperationMeta);
+  return ticket;
 }
 
 /** What became of the integrations the calling installation asked for (replaces the platform's integration special case, 109-2). */
 export async function readIntegrationResults(platform: GitPlatform, workspaceId: string | undefined, caller: ActionExecutionContext): Promise<WriterIntegrationResult[]> {
+  if (!caller.calling_install_id) return [];
   const meta = platform.readJson<OperationMeta>(GIT_OPERATION_META_KEY);
   const records = await platform.reviews().list({ kind: "git-integration", ...(workspaceId ? { workspace_id: workspaceId } : {}) });
-  return records.filter(record => meta[record.operation_id]?.caller_install_id === caller.calling_install_id).map(record => ({
-    operation_id: record.operation_id, review_id: record.review_id, source: meta[record.operation_id]?.source ?? null, outcome: record.outcome,
-    files: record.document.shape === "file-changes" ? record.document.files.map(file => ({ path: file.path, before_text: file.before_text, after_text: file.after_text })) : [],
-    ...(record.failure_reason ? { failure_reason: record.failure_reason } : {}), requested_at: record.requested_at, decided_by: record.decided_by, decided_at: record.decided_at }));
+  return records.filter(record => meta[operationMetaKey("git-integration", record.operation_id)]?.caller_install_id === caller.calling_install_id).map(record => {
+    const detail = meta[operationMetaKey("git-integration", record.operation_id)];
+    return {
+      operation_id: record.operation_id, review_id: record.review_id, source: detail?.source ?? null, outcome: record.outcome,
+      files: record.document.shape === "file-changes" ? record.document.files.map(file => ({ path: file.path, before_text: file.before_text, after_text: file.after_text })) : [],
+      ...(record.failure_reason ? { failure_reason: record.failure_reason } : {}), requested_at: record.requested_at, decided_by: record.decided_by, decided_at: record.decided_at,
+    };
+  });
 }
 
 /** Only persisted successful review receipts retire bindings; a missing list row proves nothing. */
 export async function removedWriters(platform: GitPlatform, workspaceId: string, caller: ActionExecutionContext): Promise<string[]> {
+  if (!caller.calling_install_id) return [];
   const meta = platform.readJson<OperationMeta>(GIT_OPERATION_META_KEY);
   const records = await platform.reviews().list({ kind: "git-worktree-remove", workspace_id: workspaceId });
   return records.flatMap(record => {
-    const detail = meta[record.operation_id];
+    const detail = meta[operationMetaKey("git-worktree-remove", record.operation_id)];
     return record.outcome === "succeeded" && detail?.caller_install_id === caller.calling_install_id && detail.worktree_id ? [detail.worktree_id] : [];
   });
 }

@@ -6,7 +6,7 @@ import test from "node:test";
 
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineSearchEntriesAction, defineSubjectContextAction, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ArtifactsModule, createArtifactsSchema, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, ARTIFACT_ACTIONS } from "@molis-ai/molis-work-module-artifacts";
 import { createContextLedger, createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
 import { createArtifactActionHandlers } from "@molis-ai/molis-work-module-artifacts";
@@ -62,8 +62,88 @@ test("search.open on an Artifact version kept only as a file reference is unavai
   const later = await f.search.query(caller, { query: "季度预算" });
   assert.equal(later.hits.length, 2, "an unreadable version is not evicted from the shared index");
   assert.equal(later.status, "complete");
+  // Preserving collection_revision on a pending doc keeps healthy siblings visible in indexedCatalog() instead of marking the plugin unsettled.
+  const catalogView = await f.search.indexedCatalog(caller);
+  assert.deepEqual(catalogView.unsettled(), [], "a single unreadable version must not drop the whole source into unsettled()");
+  const catalogEntries = catalogView.catalog(projectId).entries;
+  assert.ok(catalogEntries.some(entry => entry.title === "季度预算 正文"), "healthy sibling remains visible in catalog()");
   // Withdrawn by its owner, the same version leaves the listing, and opening it then says so.
   f.artifacts.commands.archiveVersion({ project_id: projectId, version_uuid: file.version_uuid, actor_id: person.actor_id });
   assert.equal((await f.search.open(caller, { hit_id: hit.hit_id })).state, "missing");
   assert.deepEqual((await f.search.query(caller, { query: "季度预算" })).hits.map(candidate => candidate.title), ["季度预算 正文"]);
+});
+
+test("search pending-doc retry backs off within RETRY_MS and recovers full context once readable", async t => {
+  const home = await mkdtemp(join(tmpdir(), "search-pending-backoff-"));
+  const index = openTextSearchIndex({ homeDirectory: home });
+  let now = 1_000_000, lists = 0, brokenReads = 0, brokenReadable = false;
+  const actions = new ActionService();
+  const listDef = defineSearchEntriesAction("notes.search.entries", [{ kind: "note", title: "Note", surface: "notes" }], "Notes", []);
+  const readDef = defineSubjectContextAction("notes.subject.read", "note", "Note", []);
+  actions.registerProvider({
+    provider: { provider_id: "notes", plugin_id: "notes", title: "Notes", kind: "plugin", project_id: projectId },
+    definitions: [
+      { ...listDef, action: { ...listDef.action, search_source: { ...listDef.action.search_source!, refresh: { on_events: ["notes.changed"] } } } },
+      readDef,
+    ],
+    handlers: [
+      {
+        capability_id: "notes.search.entries",
+        handle: async () => {
+          lists += 1;
+          return {
+            collection_revision: "rev-1",
+            next_cursor: null,
+            entries: [
+              { subject: { kind: "note", id: "ok" }, revision: "1", title: "Healthy Doc", summary: "ok summary", content: "context", updated_at: "2026-10-07T00:00:00.000Z" },
+              { subject: { kind: "note", id: "flaky" }, revision: "1", title: "Flaky Doc", summary: "flaky summary", content: "context", updated_at: "2026-10-07T00:00:00.000Z" },
+            ],
+          };
+        },
+      },
+      {
+        capability_id: "notes.subject.read",
+        handle: async (_caller, raw) => {
+          const id = (raw as { subject_id: string }).subject_id;
+          if (id === "flaky") {
+            brokenReads += 1;
+            if (!brokenReadable) throw new Error("temporarily locked");
+            return { subject: { kind: "note", id }, revision: "1", title: "Flaky Doc", content: "recovered body keyword" };
+          }
+          return { subject: { kind: "note", id }, revision: "1", title: "Healthy Doc", content: "healthy body content" };
+        },
+      },
+    ],
+  });
+  const search = new SearchService({ index, clock: () => now, budgetMs: 5_000, refreshDelayMs: 5, indexer: async () => ({ client: actions, caller: person }) });
+  t.after(async () => { await search.close(); index.close(); await rm(home, { recursive: true, force: true }); });
+  const caller = { client: actions, caller: person };
+
+  const first = await search.query(caller, { query: "healthy body" });
+  assert.equal(first.hits.length, 1);
+  assert.equal(lists, 1);
+  assert.equal(brokenReads, 1);
+
+  // Healthy sibling stays visible in catalog() and source is not unsettled.
+  const cat = await search.indexedCatalog(caller);
+  assert.deepEqual(cat.unsettled(), []);
+  assert.equal(cat.catalog(projectId).entries.find(e => e.object_id === "ok")?.has_content, true);
+
+  // Querying again before RETRY_MS must not re-list or re-read the pending doc.
+  now += 2_000;
+  await search.query(caller, { query: "Flaky" });
+  assert.equal(lists, 1, "must back off instead of re-listing on every keystroke");
+  assert.equal(brokenReads, 1);
+
+  // After RETRY_MS, once readable, the pending doc recovers its full context and stops retrying.
+  brokenReadable = true;
+  now += 10_000;
+  const recovered = await search.query(caller, { query: "recovered body keyword" });
+  assert.equal(recovered.hits.length, 1);
+  assert.equal(recovered.hits[0]?.subject.id, "flaky");
+  assert.equal(brokenReads, 2);
+
+  now += 30_000;
+  await search.query(caller, { query: "recovered body keyword" });
+  assert.equal(brokenReads, 2, "once recovered, no more pending retries occur while collection_revision is unchanged");
 });

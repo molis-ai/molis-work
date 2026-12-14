@@ -1,10 +1,10 @@
 import { scheduleCollection } from "./replication.js";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createScheduleRouteHandlers } from "./route-handlers.js";
 import { scheduleManifest } from "./manifest.js";
 import { scheduleUiContribution } from "./ui.js";
-import { schedulePrompts } from "./roles.js";
+import { promptBodies } from "./native-markdown.js";
 import { SCHEDULE_RECONCILE_JOB, SCHEDULE_TASK_WAKEUP_CAPABILITY, scheduleRoundReport, scheduleWakeupActions } from "./background-actions.js";
 import { scheduleRuntimeDatabase } from "./runtime-database.js";
 import { scheduleRuntimeActions, type ScheduleRuntime } from "./runtime-actions.js";
@@ -12,7 +12,7 @@ import { scheduleRuntimeWakeup, tellOpenPages } from "./runtime-wakeups.js";
 import { reconcileSchedule } from "./runtime-reconcile.js";
 import { reconcileScheduledOperations } from "./operations.js";
 import { rescheduleEnabledConversationTasks } from "./wakeup.js";
-import type { ScheduleWakeupInput } from "@molis-ai/molis-work-contracts/services/scheduler";
+import type { ScheduleWakeupReply } from "@molis-ai/molis-work-contracts/services/scheduler";
 
 export function createSchedulePlugin(): PluginDefinition {
   let problem: string | null = null;
@@ -20,7 +20,7 @@ export function createSchedulePlugin(): PluginDefinition {
   return {
     manifest: scheduleManifest,
     syncProjection: (_id, scope) => ({ records: scheduleCollection(scope.projectId) }),
-    agent_prompts: schedulePrompts,
+    prompt_bodies: promptBodies,
     async start(context) {
       // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
       const projectId = context.project_id, services = context.services, actions = services?.actions;
@@ -32,7 +32,7 @@ export function createSchedulePlugin(): PluginDefinition {
       runtime.syncDue();
       services.background.keep(SCHEDULE_RECONCILE_JOB, control => reconcileSchedule(runtime, services.installations!, control, value => { problem = value; },
         () => services.ui.invalidate({ topics: ["self", "search", "overview"] })));
-      const wakeups = new Set(Object.values(scheduleWakeupActions).map(item => item.capability_id));
+      const wakeups = new Map(Object.values(scheduleWakeupActions).map(item => [item.capability_id, item]));
       return {
 
         views: [scheduleUiContribution],
@@ -59,7 +59,8 @@ export function createSchedulePlugin(): PluginDefinition {
             return new Date(Number.isFinite(dueMs) && dueMs > current ? dueMs : current);
           };
           try {
-            let reply: { status?: string } | undefined;
+            const started_at = wakeNow().toISOString();
+            let reply: ScheduleWakeupReply | undefined;
             try {
               reply = await actions.invoke(action, {
                 job_id: job.job_id,
@@ -71,12 +72,13 @@ export function createSchedulePlugin(): PluginDefinition {
                 signal: exec.signal,
                 beforeEffect: assertCurrent,
                 assert_authority_current: () => { exec.signal.throwIfAborted(); delivery.beforeEffect(); },
-              }) as { status?: string } | undefined;
+              }) as ScheduleWakeupReply | undefined;
             } catch (error) {
               if (delivery.signal.aborted) throw error;
               try { delivery.beforeEffect(); } catch { throw error; }
               // Job paused/deleted/replaced while running: leave new state intact and settle the stale entry.
               if (exec.signal.aborted) return {};
+              reply = { status: "failed" };
             }
             if (exec.signal.aborted) return {};
             if (reply?.status === "plugin_unavailable") {
@@ -85,7 +87,7 @@ export function createSchedulePlugin(): PluginDefinition {
             }
             await runtime.write(assertCurrent, () => {
               const at = wakeNow();
-              runtime.schedule.advanceAfterWake(job.job_id, entry.due_at, at);
+              runtime.schedule.advanceAfterWake(job.job_id, entry.due_at, at, { ...reply, started_at });
               reconcileScheduledOperations(runtime.db, runtime.schedule);
               rescheduleEnabledConversationTasks(runtime.db, runtime.schedule, () => at);
             });
@@ -94,21 +96,22 @@ export function createSchedulePlugin(): PluginDefinition {
           }
           return {};
         },
-        actions: scheduleManifest.actions!.map(definition => ({
-          ...definition,
-          handle: async (caller, input) => {
-            if (definition.capability_id === scheduleRoundReport.capability_id) {
+        actions: scheduleManifest.actions!.map(definition => {
+          if (definition.capability_id === scheduleRoundReport.capability_id) {
+            return bindActionHandler(scheduleRoundReport, async (input, caller) => {
               // The Host returns this receipt to the waiting wakeup, which saves it atomically with this round's reply.
               if (caller.audience !== "agent" || !caller.runtime_session_id || caller.principal.kind !== "plugin" || caller.principal.plugin_uuid !== context.plugin_id) {
                 throw new ActionError("actions.forbidden", "报告只接受本插件的 Agent 回合");
               }
               await caller.beforeEffect();
               return input;
-            }
-            // The Host tells a command's `invalidates` only after it succeeds. A round that failed
-            // still wrote why, so a wakeup that throws tells the same topics itself, naming its task when it ran one.
-            if (wakeups.has(definition.capability_id)) {
-              const wakeup = input as ScheduleWakeupInput;
+            });
+          }
+          // The Host tells a command's `invalidates` only after it succeeds. A round that failed
+          // still wrote why, so a wakeup that throws tells the same topics itself, naming its task when it ran one.
+          const wake = wakeups.get(definition.capability_id);
+          if (wake) {
+            return bindActionHandler(wake, async (wakeup, caller) => {
               try {
                 return await scheduleRuntimeWakeup(services, runtime, context.install_id, caller, wakeup);
               } catch (error) {
@@ -116,11 +119,13 @@ export function createSchedulePlugin(): PluginDefinition {
                   ...definition.capability_id === SCHEDULE_TASK_WAKEUP_CAPABILITY ? { subjects: [{ kind: "schedule_task", id: wakeup.object_ref }] } : {} });
                 throw error;
               }
-            }
+            });
+          }
+          return bindActionHandler(definition, async (input, caller) => {
             const bindings = await scheduleRuntimeActions(projectId, services, runtime, caller, definition.capability_id);
             return bindings.find(binding => binding.capability_id === definition.capability_id)!.handle(caller, input);
-          },
-        })),
+          });
+        }),
         routes: scheduleManifest.routes!.map(({ route_id }) => ({
           route_id,
           async handle(request: PluginRouteRequest) {

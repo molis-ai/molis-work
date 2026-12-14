@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import { syncRoundResponse } from './fixtures/sync-round.js';
 import test, {type TestContext} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,rmSync,readFileSync,writeFileSync} from 'node:fs';
+import fs, {mkdtempSync,rmSync,readFileSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setImmediate} from 'node:timers/promises';
@@ -53,9 +53,27 @@ test('PCSYNC-02/05 choices persist independently per account and resume after re
   a.sync.close();const restarted=f.create();assert.deepEqual(restarted.sync.status().device,{automatic:true});
   const before=f.requests();restarted.sync.start();await restarted.sync.run();assert.equal(f.requests(),before+1);assert.deepEqual(f.paths.slice(before),['/v1/round']);
   f.offline();t.mock.timers.tick(30000);await restarted.sync.run();assert.equal(restarted.sync.status().error?.[0]?.code,'sync.offline');
-  f.online();t.mock.timers.tick(20000);await restarted.sync.run();assert.equal(restarted.sync.status().error,null);
+  await restarted.sync.setDevice(false);
+  assert.equal(restarted.sync.status().error?.[0]?.code, 'sync.offline');
+  f.online();await restarted.sync.setDevice(true);t.mock.timers.tick(20000);await restarted.sync.run();assert.equal(restarted.sync.status().error,null);
   await restarted.sync.setDevice(false);const disabled=f.requests();t.mock.timers.tick(60000);
   assert.equal(f.requests(),disabled);assert.deepEqual(f.create().sync.status().device,{automatic:false});
+});
+
+test('a failed device preference replacement keeps the saved schedule and permits a retry', async t => {
+  const f = fixture(t), { sync } = f.create();
+  await sync.setDevice(true);
+  await sync.run();
+  t.mock.method(fs, 'renameSync', () => { throw new Error('device preference replacement failed'); }, { times: 1 });
+  await assert.rejects(sync.setDevice(false), /device preference replacement failed/);
+  assert.equal(sync.status().device.automatic, true);
+  await sync.run();
+  const before = f.requests();
+  t.mock.timers.tick(30000);
+  await setImmediate();
+  assert.ok(f.requests() > before);
+  await sync.setDevice(false);
+  assert.equal(sync.status().device.automatic, false);
 });
 
 test('PCSYNC-OPT-06 empty rounds slow down, and Retry-After applies to automatic and manual requests',async t=>{
@@ -490,6 +508,7 @@ test('P1-09 native-01 data-11: PersonalSync round and save preserve unknown top-
   const selA = { plugin_uuid: 'c6dcb00f-7498-4d19-91e4-18d43d1b683c', collection_id: 'notes', cascade_children: true as const };
   const selB = { plugin_uuid: 'c736532b-cf53-402b-bc66-b0f6ca08da68', collection_id: 'tasks' };
   const nsA = syncNamespace(selA);
+  let tasksChecked = false;
   let putBody: Record<string, unknown> | undefined;
   let serverPolicy: Record<string, unknown> = {
     spaceId: space.spaceId,
@@ -503,7 +522,7 @@ test('P1-09 native-01 data-11: PersonalSync round and save preserve unknown top-
     authority: { signal: new AbortController().signal, assertCurrent() {}, accessToken: async () => 'synthetic' },
     registrations: [
       { selection: selA, title: 'Notes', async refresh() {}, async prepare() {}, withReplica: run => run(noopReplica()) },
-      { selection: selB, title: 'Tasks', async refresh() {}, async prepare() {}, withReplica: run => run(noopReplica()) },
+      { selection: selB, title: 'Tasks', async refresh() { tasksChecked = true; }, async prepare() {}, withReplica: run => run(noopReplica()) },
     ],
     fetch: async (input, init) => {
       const url = new URL(String(input));
@@ -513,7 +532,7 @@ test('P1-09 native-01 data-11: PersonalSync round and save preserve unknown top-
           extraSummaryField: 'ignored-safely',
           policy: serverPolicy,
           quota: { limitBytes: 100_000_000, usedBytes: 0, extraQuotaField: 1 },
-          heads: [{ namespace: nsA, revision: 0, extraHeadField: 'ok' }],
+          heads: [{ namespace: nsA, revision: 0, extraHeadField: 'ok' }, ...(putBody ? [{ namespace: syncNamespace(selB), revision: 0 }] : [])],
         });
       }
       if (url.pathname === '/v1/policy' && init?.method === 'PUT') {
@@ -527,6 +546,7 @@ test('P1-09 native-01 data-11: PersonalSync round and save preserve unknown top-
   t.after(() => sync.close());
   await sync.run();
   assert.equal(sync.status().error, null);
+  assert.equal(sync.indicatorStatus().progress.complete, true);
   // Save edits selections (adding selB and attempting to spoof cascade_children on selB):
   // previously cached unknown fields (`note`, `future`) and caller unknown fields survive round-trip; host-declared `cascade_children` wins.
   await sync.save({
@@ -538,6 +558,12 @@ test('P1-09 native-01 data-11: PersonalSync round and save preserve unknown top-
       { plugin_uuid: selB.plugin_uuid, collection_id: selB.collection_id, cascade_children: true, clientExtra: 42 },
     ],
   });
+  assert.equal(sync.indicatorStatus().progress.complete, false);
+  assert.equal(sync.status().progress.complete, false);
+  assert.equal(tasksChecked, false);
+  await sync.run();
+  assert.equal(tasksChecked, true);
+  assert.equal(sync.status().progress.complete, true);
   assert.ok(putBody);
   assert.equal(putBody.note, 'future-top-level');
   assert.equal(putBody.editorFuture, 'kept');

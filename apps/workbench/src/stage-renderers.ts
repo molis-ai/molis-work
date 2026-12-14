@@ -18,11 +18,10 @@ export function createWorkbenchStageRenderers(ports: {
   readText: RendererLocale["readText"];
   dateTimeLocale: RendererLocale["dateTimeLocale"];
   currentLocale: RendererLocale["currentLocale"];
-  listJoin: RendererLocale["listJoin"];
   settingsContextHref: (path: string, project: { project_id: string } | null) => string;
   helpers: ReturnType<typeof createRendererHelpers>;
 }) {
-  const { readText, dateTimeLocale, currentLocale, listJoin } = ports;
+  const { readText, dateTimeLocale, currentLocale } = ports;
   const { prefixLocalLinks, formatDate, renderList } = ports.helpers;
   const primitives: StagePagePrimitives = {
     escape: escapeHtml, text: readText, icon,
@@ -33,26 +32,24 @@ export function createWorkbenchStageRenderers(ports: {
       return new Intl.DateTimeFormat(dateTimeLocale(), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(date);
     },
   };
-  const sharedStageModel = (projectPluginId: string, view?: Partial<MolisWorkWebView>, owner?: string): StagePageModel => {
+  const sharedStageModel = (pluginId: string, view?: Partial<MolisWorkWebView>): StagePageModel => {
     const directory = pluginDirectoryFor(view?.plugin_directory);
-    const pluginId = owner ?? projectPluginId;
     return {
       route_prefix: view?.route_prefix ?? "", shown_plugins: view?.shown_plugins ?? view?.enabled_plugins ?? [],
       ...(view?.stage_data && pluginId in view.stage_data ? { data: view.stage_data[pluginId] } : {}),
       ...(view?.stage_request?.[pluginId] ? { request: view.stage_request[pluginId] } : {}), primitives,
       context: { project: view?.project ?? null, demo: view?.demo ?? false, cli_availability: view?.cli_availability ?? {} },
-      drawing: { mount: mountContributionsOf(pluginId), currentLocale, listJoin, formatDocumentDate: formatDate, renderList, prefixLocalLinks,
+      drawing: { mount: mountContributionsOf(pluginId), currentLocale, formatDocumentDate: formatDate, renderList, prefixLocalLinks,
         renderReference: createArtifactReferenceRenderer({ escape: escapeHtml, icon, text: readText }),
         creatableKinds: creatableKinds(view ? shownPagePlugins(view) : [], directory),
         settingsContextHref: ports.settingsContextHref,
         renderHint: options => renderHint({ ...options, iconName: options.iconName as PluginIconName | undefined }) },
     };
   };
-  const declaredStageModel = (projectPluginId: string, view: MolisWorkWebView, owner?: string): StagePageModel => sharedStageModel(projectPluginId, view, owner);
 
-  function stageFragmentModel(projectPluginId: string, context: Pick<MolisWorkWebView, "route_prefix" | "shown_plugins" | "project" | "demo" | "plugin_directory">,
-    data: unknown, object?: StagePageModel["object"], owner?: string): StagePageModel {
-    return { ...sharedStageModel(projectPluginId, context, owner), data, ...(object ? { object } : {}) };
+  function stageFragmentModel(pluginId: string, context: Pick<MolisWorkWebView, "route_prefix" | "shown_plugins" | "project" | "demo" | "plugin_directory">,
+    data: unknown, object?: StagePageModel["object"]): StagePageModel {
+    return { ...sharedStageModel(pluginId, context), data, ...(object ? { object } : {}) };
   }
 
   function declaredPageSurface(pluginId: string, surface: string, view: MolisWorkWebView, data: unknown,
@@ -65,12 +62,12 @@ export function createWorkbenchStageRenderers(ports: {
     const entry = WORKBENCH_SURFACE_CATALOG.find(item => item.manifest.plugin_uuid === pluginId);
     const contributionId = entry && declaredStageContributionId(entry);
     return entry && contributionId ? renderWorkbenchContribution(contributionId, surface,
-      { ...sharedStageModel(entry.project_plugin_id, view, entry.manifest.plugin_uuid), data, request }) : "";
+      { ...sharedStageModel(pluginId, view), data, request }) : "";
   }
 
   return {
     declaredPageSurface,
-    declaredStageModel,
+    declaredStageModel: sharedStageModel,
     stageFragmentModel,
   };
 }

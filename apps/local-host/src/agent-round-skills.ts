@@ -3,9 +3,9 @@ import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
 import { ActionError, type ActionCallContext, type ActionClient, type ActionNamedSkills, type ActionSkillRound } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION, skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import type { AgentRoundSkillCatalog, AgentSkillSource } from "@molis-ai/molis-work-service-agent-host";
+import type { AgentRoleSkillList, AgentRoundSkillCatalog, AgentSkillSource } from "@molis-ai/molis-work-service-agent-host";
 
 /**
  * The named list the Host bound to the plugin action this round starts in (specs/capability-pack/contract-design.md §2.3): the routed
@@ -35,6 +35,15 @@ export interface RoundSkillReaders {
   workspaceConsumer: string;
 }
 
+/** A round's own catalog call: `skill_round` is written only here, so nothing a plugin or a model sends can carry it. */
+function skillReading(caller: ActionCallContext, consumer: NonNullable<ActionSkillRound["consumer"]>, named: readonly SkillSelection[], assembled?: readonly SkillRef[]): ActionCallContext {
+  if (caller.audience === "plugin" && !caller.permissions.includes(SKILLS_READ_PERMISSION)) {
+    throw new ActionError("actions.forbidden", "这个插件没有获准读技能目录（skills:read），这一轮只能用它自己的技能");
+  }
+  return { ...caller, skill_round: { consumer, named: structuredClone(named), ...(assembled ? { assembled: structuredClone(assembled) } : {}) },
+    allowed_actions: [skillCatalogActions.list, skillCatalogActions.readBodies].map(action => ({ capability_id: action.capability_id, provider_id: SKILLS_PROVIDER_ID })) };
+}
+
 /**
  * The shared catalog for one round (§3.1, §3.4). References are read as the plugin unless the Host's own delegation named them; each
  * reader gets one `skills.catalog.list@1` and one `skills.body.read@1` with all its references, so a round asks at most twice of each.
@@ -46,21 +55,24 @@ export function roundSkillCatalog(readers: RoundSkillReaders): AgentRoundSkillCa
     const own = refs.filter(ref => !delegated.includes(ref));
     return [...(own.length ? [{ caller: readers.plugin, refs: own }] : []), ...(delegated.length ? [{ caller: readers.delegated!.person, refs: delegated }] : [])];
   };
-  const reading = (caller: ActionCallContext, consumer: NonNullable<ActionSkillRound["consumer"]>): ActionCallContext => {
-    if (caller.audience === "plugin" && !caller.permissions.includes(SKILLS_READ_PERMISSION)) {
-      throw new ActionError("actions.forbidden", "这个插件没有获准读技能目录（skills:read），这一轮只能用它自己的技能");
-    }
-    return { ...caller, skill_round: { consumer, named: structuredClone(readers.named) },
-      allowed_actions: [skillCatalogActions.list, skillCatalogActions.readBodies].map(action => ({ capability_id: action.capability_id, provider_id: SKILLS_PROVIDER_ID })) };
-  };
+  const reading = (caller: ActionCallContext, consumer: NonNullable<ActionSkillRound["consumer"]>) => skillReading(caller, consumer, readers.named);
   const list = { capability_id: skillCatalogActions.list.capability_id, provider_id: SKILLS_PROVIDER_ID };
   const read = { capability_id: skillCatalogActions.readBodies.capability_id, provider_id: SKILLS_PROVIDER_ID };
   return {
     named: readers.named,
     workspaceConsumer: readers.workspaceConsumer,
     list: async (consumer, refs) => (await Promise.all(groups(refs).map(async group =>
-      (await readers.client.invoke(reading(group.caller, consumer), list, {}) as { skills: SkillCatalogEntry[] }).skills))).flat(),
+      (await readers.client.invoke(reading(group.caller, consumer), list, { view: "model" }) as { skills: SkillCatalogEntry[] }).skills))).flat(),
     readBodies: async (consumer, refs) => (await Promise.all(groups(refs).map(async group =>
       (await readers.client.invoke(reading(group.caller, consumer), read, { refs: group.refs }) as { results: SkillBodyReadResult[] }).results))).flat(),
   };
+}
+
+/**
+ * The catalog as the plugin's round reads it, with the Skills its role works with (`skill_round.assembled`, Host-written here). A plugin
+ * not granted `skills:read` is not offered the catalog, so its round lists none.
+ */
+export function roundRoleSkills(readers: RoundSkillReaders): AgentRoleSkillList {
+  return async (consumer, refs) => !readers.plugin.permissions.includes(SKILLS_READ_PERMISSION) ? [] : (await readers.client.invoke(skillReading(readers.plugin, consumer, readers.named, refs),
+    { capability_id: skillCatalogActions.list.capability_id, provider_id: SKILLS_PROVIDER_ID }, { view: "model" }) as { skills: SkillCatalogEntry[] }).skills;
 }

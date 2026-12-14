@@ -1,30 +1,23 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test, { type TestContext } from "node:test";
-import { fileURLToPath } from "node:url";
-import ts from "typescript";
 import type { IntegrationProviderPort } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { AccountDriver, CliDriver, DocumentDriver, IntegrationDriverDefinition, IntegrationDrivers, MailboxDriver } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
-import type { IntegrationBinding, IntegrationSourceBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { IntegrationSourceBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { createGithubProvider } from "@molis-ai/molis-work-integration-catalog";
 import { createGmailProvider } from "@molis-ai/molis-work-integration-catalog";
-import { completeApiOAuth, connectorDirectory, connectorProtocolSecrets, homeIntegrationRegistry, IntegrationRegistry, integrationDriverDirectory, sourceAccountClientFor, startApiOAuth, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { completeApiOAuth, connectorDirectory, connectorProtocolSecrets, homeIntegrationRegistry, IntegrationRegistry, sourceAccountClientFor, startApiOAuth, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { catalogConnectorIds, createCatalogProvider } from "@molis-ai/molis-work-integration-catalog";
 import { createFileSecretStore } from "@molis-ai/molis-work-storage";
+import { openTestHome } from "./fixtures/test-home.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { withIntegrationHome } from "./fixtures/integration-home.js";
 import { oauthNetwork, type OAuthNetworkAnswer } from "./fixtures/oauth-network.js";
 
-// T-120 (BL-740 group; specs/archive/repository-anti-corruption/slices/pg046-integrations-from-manifest.md): which connector reads a source's
-// credential is decided where the built-in integrations are listed, one per kind, and not by a function that guesses the kind from the
-// integration id. The cases that say "unchanged" were run on the tree before the move and passed there.
-
-const root = fileURLToPath(new URL("..", import.meta.url));
 const FIXTURE = "dummy-fixture-token";
 const BUILTIN_IDS = ["github", "gmail", ...catalogConnectorIds()];
 
 /** The source ids the Host serves. A service may register without offering a feed. */
-const served = (registry: { integration(id: string): unknown }) => BUILTIN_IDS.filter(id => registry.integration(id));
+const served = (registry: IntegrationRegistry) => BUILTIN_IDS.filter(id => { const source = registry.integration(id); return source && !source.declaration.setup; });
 
 const binding = (extra: Partial<IntegrationSourceBinding> = {}): IntegrationSourceBinding => ({ source_id: "source-1", connection_id: null, credential_ref: null, config: {}, ...extra });
 
@@ -48,21 +41,32 @@ function accountControl(home: string, registry: IntegrationRegistry, service: st
   return connectionId ? { ...base, account: sourceAccountClientFor(home, registry, service, connectionId, base) } : base;
 }
 
-test("RAC-2660 integration-providers.ts imports no connector and names no integration: the kinds are wired where the built-in integrations are listed", () => {
-  const file = "apps/local-host/src/integration-providers.ts";
-  const source = ts.createSourceFile(file, readFileSync(`${root}${file}`, "utf8"), ts.ScriptTarget.Latest, true);
-  const imported: string[] = [], literals: string[] = [], comparisons: string[] = [];
-  const visit = (node: ts.Node): void => {
-    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) imported.push(node.moduleSpecifier.text);
-    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && ts.isStringLiteral(node.arguments[0])) imported.push(node.arguments[0].text);
-    if (ts.isStringLiteral(node) && !ts.isImportDeclaration(node.parent) && !ts.isExportDeclaration(node.parent)) literals.push(node.text);
-    if (ts.isBinaryExpression(node) && [ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken].includes(node.operatorToken.kind)) comparisons.push(node.getText(source));
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
-  assert.deepEqual(imported.filter(specifier => specifier.startsWith("./")), [], "it imports no Host file, so no connector");
-  assert.deepEqual(literals.filter(text => BUILTIN_IDS.includes(text)), [], "it names no integration");
-  assert.deepEqual(comparisons, [], "it chooses nothing by comparison");
+test("a running source loses its in-flight and next request in the partition where the person withdrew its grant", async t => {
+  const { host, home, createProject } = await openTestHome(t);
+  const registry = await homeIntegrationRegistry(home);
+  const project = await createProject("Source permission");
+  await host.withProject(project.reference, () => {}, { activatePlugins: true });
+  const id = registry.integration("github")!.plugin_id;
+  const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "Work", token: FIXTURE }));
+  const client = (partitionId?: string) => sourceAccountClientFor(home, registry, "github", connection.connection_id, connectorControl(), { partitionId });
+  const inProject = client(project.project_id), personal = client();
+  const request = { url: "https://api.github.com/user" };
+  const entered = Promise.withResolvers<AbortSignal | undefined>(), reply = Promise.withResolvers<void>();
+  const sent = oauthNetwork(t, (_url, { signal }) => {
+    entered.resolve(signal);
+    return reply.promise.then(() => Response.json({ login: "owner" }));
+  });
+  const pending = inProject.request(request);
+  try {
+    const signal = await Promise.race([entered.promise, pending.then(() => assert.fail("the request must reach the transport"))]);
+    await setServiceSwitch(host.permissions!.service, id, project.project_id, "connections:use", false);
+    await assert.rejects(pending, { code: "actions.forbidden" });
+    assert.equal(signal?.aborted, true);
+    await assert.rejects(inProject.request(request), { code: "actions.forbidden" });
+    assert.deepEqual(sent, [request.url]);
+  } finally { reply.resolve(); }
+  assert.equal((await personal.request(request)).status, 200);
+  assert.deepEqual(sent, [request.url, request.url]);
 });
 
 test("RAC-2661 every built-in integration reads through the connector of its own kind (unchanged)", async t => {
@@ -86,22 +90,6 @@ test("RAC-2661 every built-in integration reads through the connector of its own
     });
     assert.deepEqual(calls, [], "no request left for the network");
   });
-});
-
-test("RAC-2662 a Host that brings its own provider factory is asked once for each built-in integration, by its id, with its binding, and gets a registry of its own (unchanged)", async () => {
-  const asked: Array<{ id: string; source_id: string }> = [];
-  const stand: IntegrationProviderPort = {
-    type: "stand-in",
-    async health() { return { ok: true, status: "connected", message: "stand-in" }; },
-    async sync() { return { ok: true, mode: "fixture", items: [], cursor: {} }; },
-  };
-  const factory = (id: string, seen: IntegrationBinding): IntegrationProviderPort => { asked.push({ id, source_id: seen.source_id }); return stand; };
-  const registry = await homeIntegrationRegistry("unused-home", factory);
-  const ids = served(registry);
-  assert.ok(ids.length > 3);
-  for (const id of ids) await registry.bind(id, "source", binding({ source_id: `source-${id}` }));
-  assert.deepEqual(asked, ids.map(id => ({ id, source_id: `source-${id}` })));
-  assert.notEqual(await homeIntegrationRegistry("unused-home", factory), registry, "a caller's own factory shares nothing");
 });
 
 test("RAC-2663 RAC-2861 each source reads its current connection through ExtensionHost + control.account: an old credential_ref cannot select another account, and no binding sends nothing", async t => {
@@ -145,7 +133,7 @@ test("RAC-2663 RAC-2861 each source reads its current connection through Extensi
   });
 });
 
-test("RAC-2663 plugins-06 every shipped kind:source official integration dispatches through ExtensionHost + control.account, and app-secret/non-source services declare source_available: false", async t => {
+test("RAC-2663 plugins-06 each shipped account source dispatches through ExtensionHost + control.account, and app-secret/non-source services declare source_available: false", async t => {
   await withIntegrationHome(async home => {
     const seen: Array<{ url: string; method: string; headers: Record<string, string> }> = [];
     oauthNetwork(t, async (url, init) => {
@@ -158,7 +146,7 @@ test("RAC-2663 plugins-06 every shipped kind:source official integration dispatc
     });
     const registry = await homeIntegrationRegistry(home.directory);
     const sourceIds = registry.listIntegrations()
-      .filter(item => item.declaration.kind === "source" && item.declaration.integration_id !== "rss")
+      .filter(item => item.declaration.kind === "source" && !item.declaration.setup)
       .map(item => item.declaration.integration_id);
     assert.ok(sourceIds.length >= 30, `expected all live official sources, got ${sourceIds.length}`);
 
@@ -197,6 +185,65 @@ test("RAC-2663 plugins-06 every shipped kind:source official integration dispatc
         credentialValues.some(value => value.includes(FIXTURE) || value.includes(expectedBasic)),
         `${id}: Host control.account must inject the real connection credential`,
       );
+    }
+  });
+});
+
+test("GitHub notifications return an empty successful poll when the account answers 304", async t => {
+  await withIntegrationHome(async home => {
+    const registry = await homeIntegrationRegistry(home.directory);
+    const { connection_id } = withConnectorConnections(home.directory, store =>
+      store.createToken({ serviceId: "github", displayName: "Work", token: FIXTURE }));
+    const modified = "Sun, 01 Nov 2026 12:00:00 GMT";
+    const validators: (string | undefined)[] = [];
+    oauthNetwork(t, (url, init) => {
+      if (new URL(url).pathname === "/user") return accountResponse("github", url);
+      validators.push(headerOf(init.headers, "if-modified-since"));
+      if (validators.length > 1) return new Response(null, { status: 304 });
+      const response = accountResponse("github", url);
+      response.headers.set("last-modified", modified);
+      return response;
+    });
+    const source = (await registry.bind("github", "source", binding({ connection_id }))).connector_driver;
+    const poll = (cursor: unknown) => source.poll({ cursor }, accountControl(home.directory, registry, "github", connection_id));
+    const first = await poll(null);
+    assert.ok(first.ok && first.events.length > 0);
+    assert.ok(first.cursor_after && typeof first.cursor_after === "object");
+    const second = await poll({ ...first.cursor_after, next_poll_at: new Date(0).toISOString() });
+    assert.deepEqual(validators, [undefined, modified]);
+    assert.ok(second.ok);
+    assert.deepEqual(second.events, []);
+  });
+});
+
+test("Cloudflare and Hugging Face sources read with both OAuth and token connections", async t => {
+  await withIntegrationHome(async home => {
+    const registry = await homeIntegrationRegistry(home.directory);
+    const origin = "http://127.0.0.1:19404";
+    const sent = oauthNetwork(t, (url, init) => {
+      if (url.endsWith("/token")) return Response.json({ access_token: "fixture-access" });
+      if (url === "https://dash.cloudflare.com/oauth2/userinfo") return Response.json({ sub: "cf-user", email: "ada@example.test" });
+      if (url === "https://huggingface.co/oauth/userinfo") return Response.json({ sub: "hf-user", preferred_username: "ada" });
+      assert.equal(headerOf(init.headers, "authorization"), "Bearer fixture-access");
+      if (url === "https://api.cloudflare.com/client/v4/zones?per_page=20") return Response.json({ success: true, result: [{ id: "zone", name: "example.org", status: "active" }] });
+      if (url === "https://huggingface.co/api/whoami-v2") return Response.json({ name: "ada" });
+      if (url === "https://huggingface.co/api/models?author=ada&limit=20") return Response.json([{ id: "ada/demo" }]);
+      throw new Error("unexpected request " + url);
+    });
+    for (const serviceId of ["cloudflare", "huggingface"]) {
+      const started = await startApiOAuth(home.directory, { serviceId, displayName: "Work", clientId: "app", clientSecret: "fixture-secret", origin,
+        ...(serviceId === "cloudflare" && { settings: { api_scopes: "zone.read", client_auth: "basic" } }) });
+      await completeApiOAuth(home.directory, { state: new URL(started.authorization_url).searchParams.get("state")!, code: "fixture-code", origin });
+      const pasted = withConnectorConnections(home.directory, store => store.createToken({ serviceId, displayName: "Personal", token: "fixture-access" }));
+      for (const connection_id of [started.connection_id, pasted.connection_id]) {
+        const source = (await registry.bind(serviceId, "source", binding({ connection_id }))).connector_driver;
+        const control = () => accountControl(home.directory, registry, serviceId, connection_id);
+        assert.ok((await source.health(control())).ok);
+        sent.length = 0;
+        const result = await source.poll({ cursor: null }, control());
+        assert.ok(result.ok && result.events.length === 1);
+        assert.deepEqual(sent.map(url => new URL(url).pathname), serviceId === "cloudflare" ? ["/client/v4/zones"] : ["/api/whoami-v2", "/api/models"]);
+      }
     }
   });
 });
@@ -256,6 +303,8 @@ test("RAC-2863 concurrent sources in one Home and in another Home retain their o
   let apiAnswer: OAuthNetworkAnswer = async () => { throw new Error("no active answer"); };
   oauthNetwork(t, (url, init) => apiAnswer(url, init));
   await withIntegrationHome(async first => withIntegrationHome(async second => {
+    // Creating the accounts confirms the addresses each Home has registered for the service.
+    await Promise.all([homeIntegrationRegistry(first.directory), homeIntegrationRegistry(second.directory)]);
     for (const service of CURRENT_SERVICES) {
       const accounts = [first.directory, first.directory, second.directory].map((home, index) => ({ home, token: `fixture-${service}-account-${index}`,
         connection: withConnectorConnections(home, store => store.createToken({ serviceId: service, displayName: `Account ${index}`, token: `fixture-${service}-account-${index}` })) }));
@@ -382,105 +431,5 @@ test("RAC-2862 Gmail's 401 without refresh material is not retried, and a refuse
     }
     oauth.onApi(null);
     assert.equal(oauth.sent.filter(call => call.grant === "refresh_token").length, 1);
-  });
-});
-
-test("44C-2 PSD-08 the Host does not start on two integrations that declare the same service's driver, the same return address, or two of a single driver", () => {
-  const cli: CliDriver = { binary: "one", login: ["login"], identity: ["whoami"], install: "https://example.com/install" };
-  const account: AccountDriver = { check: "identity" };
-  const documents: DocumentDriver = { read: async () => { throw new Error("not read"); }, refused: () => false };
-  const mailbox: MailboxDriver = { service: "mail-a", title: "Mail", account_title: "Mail account", origin: "https://mail.example.com/", readRecent: async () => [] };
-  const feed = () => { throw new Error("made at start"); };
-  const declared: ReadonlyArray<readonly [IntegrationDrivers, RegExp]> = [
-    [{ cli: { "service-a": cli } }, /two integrations declare the CLI of service-a/u],
-    [{ accounts: { "service-a": account } }, /two integrations declare the account of service-a/u],
-    [{ marks: { "service-a": "<svg/>" } }, /two integrations declare the mark of service-a/u],
-    [{ local_mcp_servers: { "service-a": { endpoint: "http://127.0.0.1:1/mcp", loopback: true } } }, /two integrations declare the local MCP server of service-a/u],
-    [{ oauth_callback_aliases: [{ service: "service-a", path: "/oauth/a", project: false }] }, /two integrations declare the OAuth return address \/oauth\/a/u],
-    [{ documents }, /two integrations declare the document driver/u],
-    [{ mailbox }, /two integrations declare the mailbox driver/u],
-    [{ public_feed: feed }, /two integrations declare the public-feed driver/u],
-    [{ repository: { read: async () => { throw new Error("not read"); } } }, /two integrations declare the repository driver/u],
-  ];
-  for (const [driver, refused] of declared) {
-    assert.doesNotThrow(() => integrationDriverDirectory([{ ...driver }, {}]), "one declaration is taken as it is");
-    assert.throws(() => integrationDriverDirectory([{ ...driver }, { ...driver }]), refused);
-  }
-  const other = integrationDriverDirectory([{ cli: { "service-a": cli } }, { cli: { "service-b": cli } }]);
-  assert.deepEqual(Object.keys(other.cli()), ["service-a", "service-b"], "different services stand side by side");
-  assert.throws(() => other.mailbox(), /no integration declares a mailbox driver/u);
-  // Disjoint document_source drivers coexist and resolve by source; a duplicate document_source throws.
-  const docDef = (pluginId: string, source: string): IntegrationDriverDefinition => ({
-    manifest: {
-      plugin_uuid: pluginId,
-      name: pluginId,
-      publisher: { publisher_id: "test" },
-      entrypoints: [{ deployment: "local", entrypoint: "./e.mjs" }],
-      permissions: [],
-      capabilities: { provides: [] },
-      artifacts: { produces: [], consumes: [] },
-      ui: { contributions: [] },
-      integrations: [{ integration_id: source, kind: "document_import", service_id: source, document_source: source }],
-    },
-    start: async () => ({}),
-  });
-  const docA: DocumentDriver = { read: async () => { throw new Error("a"); }, refused: () => false };
-  const docB: DocumentDriver = { read: async () => { throw new Error("b"); }, refused: () => false };
-  const multiDocs = integrationDriverDirectory([
-    { integrations: () => [docDef("2dda25da-fa83-4c79-bcca-ed353e047f01", "source-a")], documents: docA },
-    { integrations: () => [docDef("72cd2d55-5997-478a-b0fe-a13213f0b51a", "source-b")], documents: docB },
-  ]);
-  assert.equal(multiDocs.documentDriver("source-a"), docA);
-  assert.equal(multiDocs.documentDriver("source-b"), docB);
-  assert.equal(multiDocs.documentDriver("source-c"), undefined);
-  assert.throws(() => integrationDriverDirectory([
-    { integrations: () => [docDef("2dda25da-fa83-4c79-bcca-ed353e047f01", "source-a")], documents: docA },
-    { integrations: () => [docDef("72cd2d55-5997-478a-b0fe-a13213f0b51a", "source-a")], documents: docB },
-  ]), /two integrations declare the document driver of source-a/u);
-  const mailB: MailboxDriver = { service: "mail-b", title: "Mail B", account_title: "Mail B account", origin: "https://mail-b.example.com/", readRecent: async () => [] };
-  const multiMail = integrationDriverDirectory([{ mailbox: mailB }, { mailbox }]);
-  assert.deepEqual(multiMail.mailboxes().map(driver => driver.service), ["mail-b", "mail-a"], "mailboxes stand in the order they are declared");
-  assert.equal(multiMail.mailboxDriver("mail-a"), mailbox);
-  assert.equal(multiMail.mailboxDriver("mail-b"), mailB);
-  assert.equal(multiMail.mailboxDriver("mail-c"), undefined);
-});
-
-test("44C-2 PSD-08 retries only the failed built-in driver and releases its failed start", async t => {
-  const original = IntegrationRegistry.prototype.enable;
-  const starts: string[] = [], stops: string[] = [];
-  let interrupted: string | undefined;
-  t.mock.method(IntegrationRegistry.prototype, "enable", function (this: IntegrationRegistry, driver: Parameters<IntegrationRegistry["enable"]>[0]) {
-    const id = driver.manifest.plugin_uuid;
-    return original.call(this, { ...driver,
-      execution: undefined,
-      async start() {
-        starts.push(id);
-        if (starts.length === 2) { interrupted = id; throw new Error("temporary device failure"); }
-        return {
-          sources: Object.fromEntries((driver.manifest.integrations ?? []).filter(i => i.kind === "source").map(i => [i.integration_id, () => { throw new Error("unused"); }])),
-          web_search: Object.fromEntries((driver.manifest.integrations ?? []).filter(i => i.kind === "web_search").map(i => [i.integration_id, { search() { throw new Error("unused"); } }])),
-          ...(driver.manifest.source_presentations?.length ? { presentSource: () => ({}) } : {}),
-        };
-      },
-      async stop() { stops.push(id); },
-    });
-  });
-  await withIntegrationHome(async home => {
-    const registry = await homeIntegrationRegistry(home.directory);
-    assert.ok(interrupted);
-    assert.deepEqual(stops, [interrupted]);
-    assert.ok(starts.length > 2);
-    const activeBefore = registry.listIntegrations().map(item => item.declaration.integration_id);
-    assert.ok(activeBefore.length > 0);
-    assert.equal(registry.pluginName(interrupted), undefined);
-    const count = starts.length;
-    const [first, concurrent] = await Promise.all([homeIntegrationRegistry(home.directory), homeIntegrationRegistry(home.directory)]);
-    assert.equal(first, registry);
-    assert.equal(concurrent, registry);
-    assert.deepEqual(starts.slice(count), [interrupted]);
-    assert.ok(registry.pluginName(interrupted));
-    assert.ok(activeBefore.every(id => registry.integration(id)));
-    assert.equal(await homeIntegrationRegistry(home.directory), registry);
-    assert.equal(starts.length, count + 1);
   });
 });

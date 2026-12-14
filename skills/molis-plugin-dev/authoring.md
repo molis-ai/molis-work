@@ -5,6 +5,7 @@
 - **No versions, no schema lock on replacement (D11)**: Packages have no `version` and no cryptographic signature. Keep the same `plugin_uuid` when updating in place: identical bytes reuse the install; changed bytes ask the person to confirm replacement once. Same-UUID replacement does **not** lock `databases.partition` schema — plugins add incremental columns/tables on open, while breaking upgrades may still ship as a new plugin with a new UUID (`supersedes`).
 - **Three-state install source**: Install cards display strictly **Created by you**, **Built into Molis Work**, or **Installed from package** (package publisher labels stay secondary text, never a trust badge).
 - **Isolated unit testing (preferred)**: Use `createIsolatedPluginHarness` from `@molis-ai/molis-work-test-kit` (`<5 ms` startup, zero unrelated built-in plugins, stub sibling actions explicitly) instead of booting a full `MolisWorkLocalHost` unless testing full-host HTTP/sync wiring.
+- For service tests use an isolated Home and script the network response. Exercise the registered worker, the selected account and the returned data together. See [source tests](../../tests/builtin-integration-providers.test.ts).
 - **Locale & CSS token checks**: Put every action's title/description key pair in `manifest-action-text.ts` and wrap `actions: localizeManifestActions(ACTIONS, ACTION_TEXT)` in `manifest.ts`; keep `locales/{zh,en,ja}.json` in lockstep and verify CSS tokens via `tests/plugin-css-tokens.test.mjs` (`pnpm boundary:test:built`) and copy via `scripts/audit-ui-copy.mjs` ([text-and-appearance.md](text-and-appearance.md)).
 
 ## One Schema per Action Input
@@ -29,7 +30,7 @@ const updateItem = createActionDefinition<InferActionInput<typeof updateInput>, 
 bindActionHandler(updateItem, async (input, caller) => { await caller.beforeEffect(); return { item: store.update(input) }; });
 ```
 
-- Do not write a second type for the same input, neither `input as X` in the handler nor an interface beside the store. A record the store owns is a different fact and keeps its own type.
+- Do not write a second type for the same input, neither `input as X` in the handler nor an interface beside the store. A record the store owns is a different fact and keeps its own type. (To check store/handler coupling beyond lint, rename a schema field and confirm TypeScript flags every consumer.)
 - Keep the literals: `as const` on every shared fragment, `maxItems` on a tuple, `nullableSchema` for a value that may be null, no conditional spread among the properties. A fragment without `as const` reads as `unknown`, or turns an `enum` into any string.
 - Do not repeat a check the schema makes. Keep what it cannot say: a blank string that has length, two fields that depend on each other, anything that needs the database.
 - With many actions, let a small helper carry the shared parts: `define<Output>()(name, …, input, output)`, as `plugins/native/risk/src/actions.ts` does.

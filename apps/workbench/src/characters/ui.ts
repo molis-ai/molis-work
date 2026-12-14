@@ -42,6 +42,12 @@ function renderDrawer(): string {
           <div class="roles-inline"><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-character-actions-refresh>${icon("refresh")}<span>${uiText("workbench.characters.refresh-directory")}</span></button><a class="roles-link" href="/settings/runtimes?client=agent%3Aprologue">${uiText("workbench.characters.manage-grants")}</a></div>
           ${renderNote({ text: uiText.text("workbench.roles.narrow-only"), icon: "shield" })}
         </section>
+        <section class="roles-dsec" aria-labelledby="roles-skills-title">
+          <div class="roles-dsec__head"><h3 id="roles-skills-title">${uiText("workbench.roles.skills")}</h3></div>
+          <p class="mw-field__hint">${uiText("workbench.characters.skills-hint")}</p>
+          <div data-character-skills-list></div>
+          <p class="mw-field__hint" data-character-skills-status role="status"></p>
+        </section>
         ${renderCharacterSource()}
       </div>
       <footer class="mw-form__footer roles-drawer__foot" data-character-drawer-foot></footer>

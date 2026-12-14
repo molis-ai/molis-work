@@ -12,13 +12,13 @@ const ownerId = "system.project-runtime";
 export const runtimeSettingsActions = defineSettingsActions({
   scope: "project",
   read: { capability_id: "projects.settings.read", 
-    title: "读取项目设置", description: "读取项目运行时、来源和修改版本", permissions: [] },
+    title: "读取项目设置", description: "Read the project runtime setting, where it comes from and the revision used when updating it.", permissions: [] },
   write: { capability_id: "projects.settings.write", effect: "local_write",
     title: "修改项目设置", description: "根据已查看的版本选择或恢复项目运行时", permissions: ["projects:settings"] },
 });
 export const projectRuntimeDeclaration: SettingsDeclaration = {
   entries: [{ key: PROJECT_RUNTIME_KEY, title: { key: "workbench.project-settings-folds.agent-runtime" },
-    layers: ["project"], schema: { type: "string", minLength: 1, maxLength: 200 }, consequence: ["reach"] }],
+    layers: ["project"], schema: { type: "string", minLength: 1 }, consequence: ["reach"] }],
   read: { capability_id: runtimeSettingsActions.read.capability_id },
   write: { capability_id: runtimeSettingsActions.write.capability_id },
 };

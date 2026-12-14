@@ -45,7 +45,7 @@ export interface ProjectPluginPorts {
   /** The Host's permission service for the platform services this partition's plugins use (batch 113 P3). */
   servicePermits?: import("./plugin-platform.js").PluginPlatformOptions["servicePermits"];
   /** Q3: record the current build's declared permissions for an admitted member of this partition before its start uses them. */
-  recordBuildMemberPermissions?: (pluginId: string) => Promise<void>;
+  recordBuildMemberPermissions?: (pluginIds: readonly string[]) => Promise<void>;
   routePrefix?: string;
   homeDirectory?: string;
   /**
@@ -363,7 +363,7 @@ async function openStandalonePartitionPlugins(ports: ProjectPluginPorts): Promis
     const pluginId = entry.definition.manifest.plugin_uuid;
     const scope = standalonePartitionPluginScope(rootDirectory, ports.projectId, pluginId, installIdentity(entry.definition.manifest));
     try {
-      const instance = await startPartitionPluginInstance(ports, scope, [entry], installDb, peers);
+      const instance = await startPartitionPluginInstance(ports, scope, [entry], installDb, peers, { openingPartition: true });
       instances.set(pluginId, instance);
     } catch (error) {
       const code = error instanceof ActionError && typeof error.details?.code === "string" ? error.details.code : error instanceof ActionError ? error.code : null;
@@ -382,7 +382,7 @@ async function openStandalonePartitionPlugins(ports: ProjectPluginPorts): Promis
  * test's bare instance) it works with no other instance.
  */
 export async function startPartitionPluginInstance(ports: ProjectPluginPorts, scope: PartitionPluginScope, entries: readonly PluginPlatformEntry[],
-  installDatabase: PluginRuntimeDatabase, peers?: PartitionPeers, options: { keepFailedInstallation?: boolean } = {}): Promise<PartitionPluginInstance> {
+  installDatabase: PluginRuntimeDatabase, peers?: PartitionPeers, options: { keepFailedInstallation?: boolean; openingPartition?: boolean } = {}): Promise<PartitionPluginInstance> {
   if (scope.partition_id !== ports.projectId) throw new Error("分区插件实例的分区与入口不一致");
   // An installed package is its own (package, partition) instance, started bare:
   // its installed-plugin host installs, restores and upgrades the package on it as on any platform, and nothing else runs there.
@@ -405,9 +405,9 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
     const uninstalled = installationSwitchedOff(platform, scope.plugin_id);
     // C-10: only the definition the build registered can exercise its confirmation.
     if (!uninstalled && ports.recordBuildMemberPermissions && platform.runtime.owns(entry.definition)) {
-      await ports.recordBuildMemberPermissions(scope.plugin_id);
+      await ports.recordBuildMemberPermissions([scope.plugin_id]);
     }
-    const report = await platform.start([{ ...entry, enabled: !uninstalled }]);
+    const report = await platform.start([{ ...entry, enabled: !uninstalled }], { openingPartition: options.openingPartition });
     // An uninstalled one is held back (`plugin.revoked`), which is not a failed start.
     const failed = uninstalled ? undefined : report.failed.find(item => item.plugin_id === scope.plugin_id) ?? report.blocked.find(item => item.plugin_id === scope.plugin_id);
     const lifecycle = failed && heldInstallation(platform, failed.install_id) ? platform.runtime.get(failed.install_id!) : null;
@@ -495,7 +495,7 @@ function instanceObservers(platform: PluginPlatform, ports: ProjectPluginPorts, 
 }
 
 /**
- * The built-in plugins every partition may run, before fixtures and refusals: each registration's factory (`create`, `package_name`, `factory_export`; PG-067),
+ * The built-in plugins every partition may run, before fixtures and refusals: each declaration's bundled entrypoint,
  * executed inside the Home's single confined ExtensionHost (`113-5 ②`, `SLIM-07` / `C-10`). Independent companions start together
  * so their Artifact inputs and outputs can connect; browsing roots come from current-project settings capabilities.
  */

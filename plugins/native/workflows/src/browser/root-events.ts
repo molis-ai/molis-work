@@ -14,6 +14,8 @@ const manualFields = (form: HTMLFormElement) => ({
 export function wireRoot(page: WorkflowsPage) {
   const { root, pop, ui, view, dlg, formEl } = page;
 
+  let titleComposing = false;
+
   const saveName = (input: HTMLInputElement) => {
     flushSave(page);
     if (!ui.workflow) return;
@@ -21,11 +23,24 @@ export function wireRoot(page: WorkflowsPage) {
     if (title !== ui.workflow.title) saveFlow(page, { title });
   };
 
+  root.addEventListener("compositionstart", (event) => {
+    if (targetOf(event)?.closest("[data-wf-title]")) titleComposing = true;
+  });
+  root.addEventListener("compositionend", (event) => {
+    const title = targetOf(event)?.closest<HTMLInputElement>("[data-wf-title]");
+    if (!title) return;
+    titleComposing = false;
+    if (ui.workflow) debounce(page, ui.workflow, { title: title.value.trim() }, "title", 600);
+  });
   root.addEventListener("input", (event) => {
     const el = targetOf(event);
     if (!el || pop.contains(el)) return;
     const title = el.closest<HTMLInputElement>("[data-wf-title]");
-    if (title) { if (ui.workflow) debounce(page, ui.workflow, { title: title.value.trim() }, "title", 600); return; }
+    if (title) {
+      if (titleComposing || (event as InputEvent).isComposing) return;
+      if (ui.workflow) debounce(page, ui.workflow, { title: title.value.trim() }, "title", 600);
+      return;
+    }
     const filter = el.closest<HTMLInputElement>("[data-wf-pick-filter]");
     if (filter) { filterPicks(page, filter.value); return; }
     const manual = el.closest<HTMLFormElement>("[data-wf-manual]");
@@ -33,7 +48,7 @@ export function wireRoot(page: WorkflowsPage) {
   });
   root.addEventListener("change", (event) => {
     const input = targetOf(event)?.closest<HTMLInputElement>("[data-wf-title]");
-    if (input) saveName(input);
+    if (input && !titleComposing) saveName(input);
   });
   root.addEventListener("focusin", (event) => {
     const el = targetOf(event);
@@ -52,6 +67,7 @@ export function wireRoot(page: WorkflowsPage) {
       return;
     }
     if (tgt.matches("[data-wf-title]")) {
+      if (titleComposing || event.isComposing || event.keyCode === 229) return;
       const input = tgt as HTMLInputElement;
       if (event.key === "Enter") { event.preventDefault(); input.blur(); }
       if (event.key === "Escape") { input.value = ui.workflow?.title ?? input.value; clearTimeout(page.pendingEdits.get("title")?.timer); page.pendingEdits.delete("title"); input.blur(); }
@@ -101,6 +117,11 @@ export function wireRoot(page: WorkflowsPage) {
     await resumeRun(page, ui.handoff!.index, manualFields(form));
   });
 
+  dlg.addEventListener("change", () => {
+    if (page.submitForm && dlg.querySelector("input[name=start]:checked") && !dlg.querySelector("[data-loading]")) {
+      required<HTMLButtonElement>(dlg, "[data-wf-dialog-submit]").disabled = false;
+    }
+  });
   // Esc and Close do not pretend to cancel a submit on its way (VUX-29).
   dlg.addEventListener("cancel", (event) => { if (dlg.querySelector("[data-loading]")) event.preventDefault(); });
   formEl.addEventListener("submit", async (event) => {

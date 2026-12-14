@@ -15,7 +15,7 @@ const WORKSHOP_ROUTES = new Map<string, ActionDefinition>([
   ["/api/skills/cases/list", skillWorkshopActions.listCases], ["/api/skills/cases/put", skillWorkshopActions.putCase], ["/api/skills/cases/remove", skillWorkshopActions.removeCase],
   ["/api/skills/trial", skillWorkshopActions.runTrial], ["/api/skills/revise", skillWorkshopActions.revise], ["/api/skills/sources/read", skillWorkshopActions.readSource],
 ] as Array<[string, ActionDefinition]>);
-/** The routes that carry the form or a known answer: a 20,000-char UTF-8 body plus a 20,080-char known answer (~125 KB in CJK). */
+/** The routes that carry the form or a known answer: use the same physical JSON limit as the editor. */
 const FORM_ROUTES = new Set(["/api/skills/trial", "/api/skills/revise", "/api/skills/cases/put"]);
 
 /** The partition URL (including personal space) supplies the caller's project; the global URL supplies no project. */

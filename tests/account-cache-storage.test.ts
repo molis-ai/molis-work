@@ -159,3 +159,19 @@ test("ui-02 C-11 installAccountCache partitions and clears SSE cursor keys and o
   assert.throws(() => indexedDB.open(ONBOARDING_UPLOADS_DB, 1), /Account page has expired/u,
     "revoked page cannot reopen its onboarding IndexedDB after leave");
 });
+
+test("leave treats JSON-looking words as literal text in plain-text editors", async t => {
+  const { local, session } = installFakeBrowserStorage(t);
+  const owner = installAccountCache("literal-drafts");
+  local.setItem("molis.work-line.parked:project", "[]");
+  session.setItem("molis.characters.drafts:project", "{}");
+  assert.equal(await owner.hasDrafts(), false);
+  for (const [area, key] of [[local, "molis.discussion.draft:room"], [session, "molis-review-feedback:r"], [local, "molis.assistant.new-draft"]] as const) {
+    for (const typed of ["null", "{}", "[]"]) {
+      area.setItem(key, typed);
+      assert.equal(await owner.hasDrafts(), true, key + " " + typed);
+    }
+    area.removeItem(key);
+  }
+  await owner.clear();
+});

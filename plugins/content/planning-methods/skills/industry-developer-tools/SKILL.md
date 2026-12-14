@@ -1,61 +1,61 @@
 ---
 name: industry-developer-tools
-summary: "围绕开发工作流、集成契约、反馈速度、兼容性和可调试性组织工具产品。"
-description: "围绕开发工作流、集成契约、反馈速度、兼容性和可调试性组织工具产品。行业；适用于：SDK、API 产品、CLI 与开发平台。要拆解这类目标、排出依赖和完成证据时使用。"
-when_to_use: "要把「开发者工具」这类目标拆成可独立交付、可验收的结果，并理清谁依赖谁、各自拿什么证明完成。"
+summary: "Design around developer workflow, integration contracts, fast feedback, compatibility and debuggability."
+description: "Design around developer workflow, integration contracts, fast feedback, compatibility and debuggability. Industry; for: SDKs, API products, CLI and developer platforms. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+when_to_use: "You want a goal of the kind “Developer tools” broken into results that can be delivered and accepted on their own, with what depends on what and what proves each is done."
 applies_to: assistant
 ---
 
-# 开发者工具
+# Developer tools
 
-围绕开发工作流、集成契约、反馈速度、兼容性和可调试性组织工具产品。
+Design around developer workflow, integration contracts, fast feedback, compatibility and debuggability.
 
-适用于：SDK、API 产品、CLI 与开发平台。
+For: SDKs, API products, CLI and developer platforms.
 
-## 规划路径
+## Planning path
 
-1. 明确开发者任务、现有工作流、环境和成功时间
-2. 固定 API、SDK、CLI、配置和扩展点契约
-3. 设计安装、首次成功、反馈、调试和本地到 CI 路径
-4. 建立版本、兼容、弃用、迁移和生态集成策略
-5. 用真实项目、失败诊断、性能和升级路径验证
+1. Define the task, workflow, environment and time to success
+2. Fix public API, SDK, CLI, configuration and extensions
+3. Design installation, first success, feedback, debugging and local-to-CI path
+4. Establish versions, deprecation, migration and ecosystem integration
+5. Verify real projects, diagnostics, performance and upgrades
 
-## 必须覆盖
+## Required coverage
 
 | area | label | question |
 | --- | --- | --- |
-| developer_job | 开发者任务 | 开发者在什么工作流中要完成什么，现有摩擦在哪里？ |
-| integration_contract | 集成契约 | API、SDK、CLI、配置和扩展点的输入输出与错误是什么？ |
-| time_to_success | 首次成功 | 从发现到安装、认证和第一个真实结果需要什么？ |
-| feedback_debugging | 反馈与调试 | 错误、日志、追踪和诊断信息能否指导下一步？ |
-| compatibility_versioning | 兼容与版本 | 版本、弃用、迁移和多环境支持如何演进？ |
-| docs_examples | 文档与样例 | 文档、参考、示例和实际行为如何保持一致？ |
+| developer_job | Developer task | What is the job and its current friction? |
+| integration_contract | Integration contract | What are inputs, outputs and errors for API, SDK, CLI, configuration and extensions? |
+| time_to_success | First success | What takes discovery through install, authentication and first real result? |
+| feedback_debugging | Feedback | Do errors, logs, tracing and diagnostics make the next step clear? |
+| compatibility_versioning | Versioning | How do compatibility, deprecation, migrations and environments evolve? |
+| docs_examples | Docs and examples | How do they stay aligned with behavior? |
 
-## 依赖规则
+## Dependency rules
 
 | rule_id | statement | direction_hint |
 | --- | --- | --- |
-| clients-after-contract | SDK、CLI、文档和集成实现消费稳定且可测试的公共契约。 | clients and docs depend_on public contract |
-| release-after-compatibility | 新版本发布消费兼容性、迁移、错误诊断和真实项目验证。 | release depends_on compatibility evidence |
+| clients-after-contract | SDK, CLI, docs and integrations need stable, testable public contracts. | clients and docs depend_on public contract |
+| release-after-compatibility | Release requires compatibility, migration, diagnostics and real project evidence. | release depends_on compatibility evidence |
 
-## 完成证据
+## Completion evidence
 
-- 真实项目中的首次成功时间和主路径
-- 公共契约、错误模型和兼容性测试
-- 安装、升级、迁移与调试记录
+- Time to first success and real path
+- Public contract, error and compatibility tests
+- Install, upgrade, migration and debug record
 
-## 收口检查
+## Closeout checks
 
-- 文档和示例可在干净环境复现
-- 错误信息能让开发者自行定位下一步
-- 公共契约变更有明确兼容与迁移路径
+- Documentation and examples work in a clean environment
+- Error messages guide the next action
+- Public contract changes have a path for compatibility and migration
 
-## 常见误拆
+## Common mistakes
 
-- 只实现 API 不验证开发者工作流
-- 用源码或内部知识代替文档和诊断
-- 发布破坏性变更但没有迁移窗口
+- Implementing API without testing the workflow
+- Substituting source or internal knowledge for docs
+- Releasing breaking changes without migration
 
-## 怎样用这份方法
+## How to use this method
 
-按「规划路径」把每个可独立交付、有限可验收的结果拆成一项；覆盖「必须覆盖」相关问题（缺事实列待确认）；依赖只按结果消费连边、其余并行；逐项标明「完成证据」并过「收口检查」；先给用户确认，再按要求用对应工具写入。
+Use the path to plan independently verifiable outcomes. Address relevant questions and flag unknowns. Link only work that needs a predecessor’s output. Keep unrelated work independent. Give evidence for each outcome and check completion. A request to discuss a plan authorizes no writes. When asked to act, stay within the scope granted by the person and the host.

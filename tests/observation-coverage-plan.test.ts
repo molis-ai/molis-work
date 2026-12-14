@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import test from "node:test";
+import { WORKSPACE_PACKAGES } from "../scripts/workspace-packages.mjs";
 import { OBSERVATION_SERVICE_PREFIXES } from "@molis-ai/molis-work-contracts/services/observation";
 import { OBSERVATION_COVERAGE_PLAN, type CoveragePlanEntry } from "@molis-ai/molis-work-service-observation";
 import { PLATFORM_PLUGIN_REGISTRATIONS } from "@molis-ai/molis-work-app-local-host";
@@ -30,7 +31,7 @@ function stripComments(source: string): string {
 }
 
 const writeSourceFiles = [join(root, "apps/local-host/src"), ...readdirSync(join(root, "horizontal")).map(name => join(root, "horizontal", name, "src")),
-  ...readdirSync(join(root, "plugins/native")).map(name => join(root, "plugins/native", name, "src")), join(root, "apps/workbench/src")]
+  ...WORKSPACE_PACKAGES.filter(entry => entry.kind === "plugin").map(entry => join(root, entry.path, "src")), join(root, "apps/workbench/src")]
   .filter(path => { try { return statSync(path).isDirectory(); } catch { return false; } })
   .flatMap(sources)
   .map(path => ({ rel: relative(root, path).replaceAll("\\", "/"), path }))
@@ -38,9 +39,11 @@ const writeSourceFiles = [join(root, "apps/local-host/src"), ...readdirSync(join
   .map(({ rel, path }) => ({ rel, text: stripComments(readFileSync(path, "utf8")) }));
 
 const code = writeSourceFiles.map(file => file.text).join("\n");
-const pluginDirs = new Map<string, string>(
-  PLATFORM_PLUGIN_REGISTRATIONS.map(registration => [`plugin:${registration.manifest.plugin_uuid}`, `plugins/native/${registration.project_plugin_id}/src/`]),
-);
+const pluginDirs = new Map<string, string>(PLATFORM_PLUGIN_REGISTRATIONS.map(({ package_name, manifest }) => {
+  const entry = WORKSPACE_PACKAGES.find(item => item.name === package_name);
+  assert.ok(entry, package_name);
+  return [`plugin:${manifest.plugin_uuid}`, `${entry.path}/src/`] as const;
+}));
 
 function ownerWriteFiles(owner: string): ReadonlyArray<{ rel: string; text: string }> {
   if (owner === "shell") return writeSourceFiles.filter(file => file.rel.startsWith("apps/workbench/src/"));

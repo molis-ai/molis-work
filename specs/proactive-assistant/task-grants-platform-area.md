@@ -191,7 +191,7 @@ readonly taskGrants: UiPageTaskGrants<Element>;
 
 ## 4. 新的安全不变量（问题 3）
 
-名称：**`S-task-grants-area`**（记录在 [`docs/system/security-invariants/S-task-grants-area.md`](../../docs/system/security-invariants/S-task-grants-area.md)；起草时暂编 S-1xx、P3-1 写手暂编 S-142，main 改成每条一个文件、按语义命名之后用名字，不再取号）。P2 的「按任务的授权主体」那条是 [`S-task-grant-subjects`](../../docs/system/security-invariants/S-task-grant-subjects.md)。
+名称：**`S-task-grants-area`**（记录在 `docs/system/security-invariants/S-task-grants-area.md`；起草时暂编 S-1xx、P3-1 写手暂编 S-142，main 改成每条一个文件、按语义命名之后用名字，不再取号）。P2 的「按任务的授权主体」那条是 [`S-task-grant-subjects`](../../docs/system/security-invariants/S-task-grant-subjects.md)。
 
 **一句话**：插件页面里那块「能读的数据」只由工作台画在插件框外、只由本人对它的真实点按改动：插件只给位置与自己任务的 key，读不到其中的类别与开关（高度也只按宽度取档），不能让它透明、移位、被盖住，也不能替本人点；不满足时开关不响应、不写任何记录。
 

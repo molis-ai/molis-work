@@ -82,6 +82,14 @@ test("A3 B35-R6 a pasted picture is kept by the platform as Coding's attachment,
     assert.equal(started.status, 200, JSON.stringify(started.body));
     assert.deepEqual(f.starts.at(-1)!.image_materials, [{ material_id: "image-1", title: image.title, media_type: "image/png", attachment: image.attachment }]);
 
+    const repeat = { repeat_run_id: "run", auto_skills: false, intent: "edit", workspace_id: "work", provider_id: "p", model_id: "m" };
+    const redo = await f.request("/runs", "POST", repeat);
+    assert.equal(redo.status, 200, JSON.stringify(redo.body));
+    assert.deepEqual(f.starts[1]!.image_materials, f.starts[0]!.image_materials, "the Host rechecks the original attachment references");
+    assert.equal(f.starts[1]!.task, "照这张图改首屏");
+    assert.notEqual((await f.request("/runs", "POST", { ...repeat, images: [] })).status, 200);
+    assert.equal(f.starts.length, 2);
+
     const back = await f.request("/runs/run/images");
     assert.equal(back.status, 200, JSON.stringify(back.body));
     assert.deepEqual(back.body, { images: [{ material_id: "image-1", title: image.title, media_type: "image/png", data: PNG }] });

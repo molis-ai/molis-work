@@ -1,7 +1,6 @@
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { BRIEF_KIND, WORK_BRIEF_VIEW_ID } from "../identity.js";
 import { failureOf } from "./page.js";
-import { text } from "./parts.js";
 import type { BriefPage, BriefVersionHead, BriefView } from "./types.js";
 
 /** Replace the open history window, or append the next page the person asked for. */
@@ -17,16 +16,16 @@ export async function loadVersions(page: BriefPage, more = false, signal = page.
       ...(more ? { cursor: previous!.next_cursor } : previous?.items.length ? { page_size: previous.items.length } : {}) });
     if (current()) state.history = more ? { ...result, items: [...previous!.items, ...result.items] } : result;
   } catch (error) {
-    if (current()) page.toast(error instanceof Error ? error.message : text("error.failed"), true);
+    if (current()) page.toast(error instanceof Error ? error.message : globalThis.t.text("work-brief.error.failed"), true);
   } finally {
     if (current()) { state.historyLoading = false; page.render(); }
   }
 }
 
 /** Read the saved brief first. The comparison and any open historical version follow under the same read lifetime. */
-export async function loadHead(page: BriefPage, options: { quiet?: boolean; finishWrite?: boolean; signal?: AbortSignal } = {}): Promise<void> {
+export async function loadHead(page: BriefPage, options: { quiet?: boolean; finishWrite?: boolean; signal?: AbortSignal } = {}): Promise<boolean> {
   const { state } = page, signal = options.signal ?? page.scope.signal;
-  if (signal.aborted || page.scope.signal.aborted) return;
+  if (signal.aborted || page.scope.signal.aborted) return false;
   const request = ++state.headRead;
   const current = () => !signal.aborted && !page.scope.signal.aborted && request === state.headRead;
   const read = async (input: Record<string, unknown>) => {
@@ -35,8 +34,8 @@ export async function loadHead(page: BriefPage, options: { quiet?: boolean; fini
   };
   if (!options.quiet) { state.loading = true; page.render(); }
   try {
-    const head = await read({});
-    if (!current()) return;
+    const head = await read(state.briefId ? { brief_id: state.briefId } : {});
+    if (!current()) return false;
     if (options.finishWrite) state.busy = "";
     if (state.old && (!head.version || state.old.brief?.brief_id !== head.brief?.brief_id)) state.old = null;
     if (state.delta && state.delta.version !== head.brief?.current_version) state.delta = null;
@@ -49,11 +48,11 @@ export async function loadHead(page: BriefPage, options: { quiet?: boolean; fini
     state.error = "";
     state.loading = false;
     page.render();
-    if (!head.brief || !head.version) return;
+    if (!head.brief || !head.version) return Boolean(head.brief || !state.briefId);
     const brief_id = head.brief.brief_id, base = head.version.base_version;
     if (base) {
       const compared = await read({ brief_id, version: head.version.version, compare_with: base });
-      if (!current()) return;
+      if (!current()) return false;
       state.head = { ...head, changes: compared.changes ?? [] };
       if (!state.editing && !state.busy) page.render();
     }
@@ -62,25 +61,27 @@ export async function loadHead(page: BriefPage, options: { quiet?: boolean; fini
       let updated: BriefView | null;
       try { updated = await read({ brief_id, version: old.version.version }); }
       catch (error) { if (failureOf(error).code !== "work_brief.not_found") throw error; updated = null; }
-      if (!current()) return;
+      if (!current()) return false;
       if (state.old === old) { state.old = updated; page.render(); }
     }
     if (state.pop === "ver") await loadVersions(page, false, signal);
+    return true;
   } catch (error) {
-    if (!current()) return;
+    if (!current()) return false;
     state.loading = false;
     // A failed reread after a write must offer a retry before enabling the old controls.
-    if (state.head && options.quiet && !(options.finishWrite && state.busy)) return;
+    if (state.head && options.quiet && !(options.finishWrite && state.busy)) return false;
     if (options.finishWrite) state.busy = "";
-    state.error = error instanceof Error && error.message ? error.message : text("error.failed");
+    state.error = error instanceof Error && error.message ? error.message : globalThis.t.text("work-brief.error.failed");
     page.render();
+    return false;
   }
 }
 
 export async function refreshView(page: BriefPage, { signal, target }: RefreshEvent): Promise<void> {
   if (target?.topics && !target.topics.some(topic => topic === "self" || topic === `view:${WORK_BRIEF_VIEW_ID}`)) return;
-  const brief = page.state.head?.brief;
-  if (target?.subjects && !target.subjects.some(subject => subject.kind === BRIEF_KIND && (!brief || subject.id === brief.brief_id))) return;
+  const briefId = page.state.briefId ?? page.state.head?.brief?.brief_id;
+  if (target?.subjects && !target.subjects.some(subject => subject.kind === BRIEF_KIND && (!briefId || subject.id === briefId))) return;
   await page.whenIdle(signal);
   if (!signal.aborted) await loadHead(page, { quiet: Boolean(page.state.head), signal });
 }

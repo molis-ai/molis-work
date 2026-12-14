@@ -18,7 +18,6 @@ interface Overview { updating?: boolean; state: "running"; waiting: { network: b
   unavailable_sources: Array<{ project_id: string | null; provider_id: string | null; code: string }> }
 
 const page = globalThis as typeof globalThis & { molisWorkRequest?: UiRequest };
-const text = (key: string, values?: Record<string, string | number>) => globalThis.t.text(`workbench.runtime-panel.${key}`, values);
 
 const language = () => document.documentElement.lang || undefined;
 function when(value: string): string {
@@ -31,13 +30,13 @@ function when(value: string): string {
 /** The stretch the missed runs fall in, in the person's words: asleep, or the hours it was not running. */
 function missedTitle(view: Overview): string {
   const count = view.missed.length, latest = view.gaps[0];
-  if (latest?.cause === "sleep") return text("missed-during-sleep", { count });
-  if (latest) return text("missed-while-stopped", { from: when(latest.from), to: when(latest.to), count });
-  return text("missed", { count });
+  if (latest?.cause === "sleep") return globalThis.t.text("workbench.runtime-panel.missed-during-sleep", { count });
+  if (latest) return globalThis.t.text("workbench.runtime-panel.missed-while-stopped", { from: when(latest.from), to: when(latest.to), count });
+  return globalThis.t.text("workbench.runtime-panel.missed", { count });
 }
 
 /** Which owners skipped how many, in the person's words: 「定时任务 2 件 · Feed 来源 1 件」. */
-const expiredSources = (expired: Expired) => expired.sources.map(source => text("expired-source", { title: source.title, count: source.count })).join(" · ");
+const expiredSources = (expired: Expired) => expired.sources.map(source => globalThis.t.text("workbench.runtime-panel.expired-source", { title: source.title, count: source.count })).join(" · ");
 const seenAttrs = (expired: Expired) => ({ "data-runtime-expired-seen": expired.through });
 const decideAttrs = (run: Run, decision: "run_now" | "skip") => ({ "data-runtime-decide": decision, "data-run": run.run_id, "data-provider": run.source.provider_id,
   "data-scope": run.source.scope_project_id ?? "" });
@@ -49,16 +48,16 @@ const mwButton = (label: string, attrs: Record<string, string>, primary = false)
 
 function renderHomeExpired(expired: Expired, updated = false): string {
   if (!expired.count) return "";
-  const notice = updated ? `<p role="status" data-runtime-expired-notice>${escapeHtml(text("expired-updated"))}</p>` : "";
-  return `<div class="mw-alert" data-slot="alert" role="status" data-runtime-expired><strong>${escapeHtml(text("expired", { count: expired.count }))}</strong><div class="runtime-rows"><div class="mw-dir-row mw-dir-row--meta runtime-row" data-runtime-row="expired"><span class="mw-dir-row__copy"><span class="mw-dir-row__headline">${escapeHtml(expiredSources(expired))}</span></span><span class="runtime-row__actions">${mwButton(text("expired-seen"), seenAttrs(expired))}</span></div></div>${notice}</div>`;
+  const notice = updated ? `<p role="status" data-runtime-expired-notice>${escapeHtml(globalThis.t.text("workbench.runtime-panel.expired-updated"))}</p>` : "";
+  return `<div class="mw-alert" data-slot="alert" role="status" data-runtime-expired><strong>${escapeHtml(globalThis.t.text("workbench.runtime-panel.expired", { count: expired.count }))}</strong><div class="runtime-rows"><div class="mw-dir-row mw-dir-row--meta runtime-row" data-runtime-row="expired"><span class="mw-dir-row__copy"><span class="mw-dir-row__headline">${escapeHtml(expiredSources(expired))}</span></span><span class="runtime-row__actions">${mwButton(globalThis.t.text("workbench.runtime-panel.expired-seen"), seenAttrs(expired))}</span></div></div>${notice}</div>`;
 }
 
 function renderHome(view: Overview, handled: boolean, expiredUpdated: boolean): string {
   const expired = renderHomeExpired(view.expired, expiredUpdated);
-  if (!view.missed.length) return (handled ? `<div class="mw-alert mw-alert--success" data-slot="alert" role="status"><strong>${escapeHtml(text("all-handled"))}</strong></div>` : "") + expired;
+  if (!view.missed.length) return (handled ? `<div class="mw-alert mw-alert--success" data-slot="alert" role="status"><strong>${escapeHtml(globalThis.t.text("workbench.runtime-panel.all-handled"))}</strong></div>` : "") + expired;
   const rows = view.missed.map(run => {
     const title = escapeHtml(run.title);
-    return `<div class="mw-dir-row mw-dir-row--meta runtime-row" data-runtime-row="${escapeHtml(run.run_id)}"><span class="mw-dir-row__copy"><span class="mw-dir-row__headline"><strong title="${title}">${title}</strong></span><small>${escapeHtml(run.source.title)} · ${escapeHtml(when(run.due_at))}</small></span><span class="runtime-row__actions">${mwButton(text("run-now"), decideAttrs(run, "run_now"), true)}${mwButton(text("skip"), decideAttrs(run, "skip"))}</span></div>`;
+    return `<div class="mw-dir-row mw-dir-row--meta runtime-row" data-runtime-row="${escapeHtml(run.run_id)}"><span class="mw-dir-row__copy"><span class="mw-dir-row__headline"><strong title="${title}">${title}</strong></span><small>${escapeHtml(run.source.title)} · ${escapeHtml(when(run.due_at))}</small></span><span class="runtime-row__actions">${mwButton(globalThis.t.text("workbench.runtime-panel.run-now"), decideAttrs(run, "run_now"), true)}${mwButton(globalThis.t.text("workbench.runtime-panel.skip"), decideAttrs(run, "skip"))}</span></div>`;
   }).join("");
   return `<div class="mw-alert mw-alert--warning" data-slot="alert"><strong>${escapeHtml(missedTitle(view))}</strong><div class="runtime-rows">${rows}</div></div>${expired}`;
 }
@@ -106,14 +105,15 @@ if (root && request) {
       line?.querySelector("[data-runtime-failed]")?.remove();
       try {
         await request("/api/runtime/runs/decide", { method: "POST", body: { scope_project_id: choice.dataset.scope || null, provider_id: choice.dataset.provider,
-          run_id: choice.dataset.run, decision: choice.dataset.runtimeDecide }, fallback: text("decide-failed") });
+          run_id: choice.dataset.run, decision: choice.dataset.runtimeDecide }, fallback: globalThis.t.text("workbench.runtime-panel.decide-failed") });
         if (view) {
-          view = { ...view, missed: view.missed.filter(run => run.run_id !== choice.dataset.run) };
+          view = { ...view, missed: view.missed.filter(run => run.run_id !== choice.dataset.run
+            || run.source.provider_id !== choice.dataset.provider || run.source.scope_project_id !== (choice.dataset.scope || null)) };
           paint();
         }
       } catch {
         controls.forEach(control => { control.disabled = false; });
-        line?.insertAdjacentHTML("beforeend", `<small class="runtime-failed" role="alert" data-runtime-failed>${escapeHtml(text("decide-failed"))}</small>`);
+        line?.insertAdjacentHTML("beforeend", `<small class="runtime-failed" role="alert" data-runtime-failed>${escapeHtml(globalThis.t.text("workbench.runtime-panel.decide-failed"))}</small>`);
       }
       return;
     }
@@ -126,12 +126,12 @@ if (root && request) {
         const result = await request("/api/runtime/expired/seen", {
           method: "POST",
           body: { through: seen.dataset.runtimeExpiredSeen! },
-          fallback: text("decide-failed"),
+          fallback: globalThis.t.text("workbench.runtime-panel.decide-failed"),
         }) as { applied?: boolean } | undefined;
         if (result?.applied === false) {
           if (!(await load(true))) {
             seen.disabled = false;
-            line?.insertAdjacentHTML("beforeend", `<small class="runtime-failed" role="alert" data-runtime-failed>${escapeHtml(text("decide-failed"))}</small>`);
+            line?.insertAdjacentHTML("beforeend", `<small class="runtime-failed" role="alert" data-runtime-failed>${escapeHtml(globalThis.t.text("workbench.runtime-panel.decide-failed"))}</small>`);
           }
           return;
         }
@@ -145,7 +145,7 @@ if (root && request) {
           if (await load(true)) return;
         }
         seen.disabled = false;
-        line?.insertAdjacentHTML("beforeend", `<small class="runtime-failed" role="alert" data-runtime-failed>${escapeHtml(text("decide-failed"))}</small>`);
+        line?.insertAdjacentHTML("beforeend", `<small class="runtime-failed" role="alert" data-runtime-failed>${escapeHtml(globalThis.t.text("workbench.runtime-panel.decide-failed"))}</small>`);
       }
     }
   });

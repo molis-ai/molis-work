@@ -3,6 +3,7 @@ import { lstatSync } from "node:fs";
 import { lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest, type PluginPackageBundle, type PluginPackageFile } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { codePackageFiles, parsePluginPackageManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ensurePlatformOwnerFilesBase, withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { buildDraft, type StudioBuildInput, type StudioBuildResult } from "./build.js";
@@ -143,6 +144,9 @@ export class StudioDrafts {
   async package(buildUuid: string): Promise<{ bundle: PluginPackageBundle; build_ok: boolean }> {
     const draft = this.get(buildUuid), { build } = this.folders(draft.build_uuid);
     const unbuilt = () => studioErrors.package_unbuilt("先成功构建一次：安装包要有 manifest.json 和 index.mjs", { build_uuid: draft.build_uuid });
+    // A successful build replaces the directory in one rename. Paths alone can't distinguish two generations.
+    const generation = lstatSync(build, { bigint: true, throwIfNoEntry: false });
+    if (!generation?.isDirectory()) throw unbuilt();
     const report = await readFile(join(build, "build-result.json"), "utf8").then(text => JSON.parse(text) as StudioBuildResult, () => null);
     if (!report || !report.outputs.includes(PLUGIN_PACKAGE_FILES.manifest) || !report.outputs.includes(PLUGIN_PACKAGE_FILES.entry)) throw unbuilt();
     const changed = () => studioErrors.package_changed("打包时构建被换掉了，请再试一次", { build_uuid: draft.build_uuid });
@@ -155,12 +159,17 @@ export class StudioDrafts {
     try { written = JSON.parse((await read(PLUGIN_PACKAGE_FILES.manifest)).toString("utf8")); }
     catch (error) { if (error instanceof SyntaxError) throw unbuilt(); throw error; }
     if (!written || typeof written !== "object" || Array.isArray(written)) throw unbuilt();
-    const manifest = { ...written, plugin_uuid: draft.plugin_uuid } as PluginPackageBundle["payload"]["manifest"];
+    const manifest = parsePluginPackageManifest({ ...written, plugin_uuid: draft.plugin_uuid });
+    const { paths } = codePackageFiles(manifest);
     const files: PluginPackageFile[] = [];
     for (const path of report.outputs) {
+      if (!paths.has(path)) continue;
       const bytes = path === PLUGIN_PACKAGE_FILES.manifest ? Buffer.from(JSON.stringify(manifest, null, 2) + "\n") : await read(path);
       files.push({ path, content_base64: bytes.toString("base64") });
     }
+    const current = lstatSync(build, { bigint: true, throwIfNoEntry: false });
+    if (!current?.isDirectory() || current.dev !== generation.dev || current.ino !== generation.ino
+      || current.birthtimeNs !== generation.birthtimeNs) throw changed();
     return { bundle: { payload: { manifest, files } }, build_ok: report.ok };
   }
 

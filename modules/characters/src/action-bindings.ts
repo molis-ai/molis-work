@@ -32,9 +32,12 @@ export function bindCharactersActions(actorId: string, handlersFor: (caller: Act
       const owner = availability(caller);
       if (!owner.available) throw new ActionError(owner.code, owner.reason);
       const guard = characterCallGuard(caller);
-      if (definition.operation !== "query") await guard.beforeWrite();
+      guard.current();
       const handlers = handlersFor(caller, guard, definition.action.effect);
-      try { return await handle(handlers, input, guard, caller); } finally { handlers.dispose(); }
+      try {
+        if (definition.operation !== "query") await guard.beforeWrite();
+        return await handle(handlers, input, guard, caller);
+      } finally { handlers.dispose(); }
     }, { availability });
   const a = charactersActions;
   return [
@@ -63,7 +66,7 @@ export function bindCharactersActions(actorId: string, handlersFor: (caller: Act
     own(a.sourceFile, (h, input) => h.sourceFile(input)),
     own(a.execution, (h, input) => h.execution(input)),
     own(a.usages, (h, input) => h.usages(input)),
-    own(a.kitReport, h => h.kitReport()),
+    own(a.kitReport, (h, _input, _guard, caller) => h.kitReport(caller.locale)),
     own(a.launch, (h, input, guard) => h.launch(input, { beforeStart: guard.beforeWrite, assert_current: guard.current })),
   ];
 }

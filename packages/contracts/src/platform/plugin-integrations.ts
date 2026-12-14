@@ -1,3 +1,4 @@
+import type { UiIconDeclaration } from "./ui-views.js";
 import type { TextRef } from "./ui-text.js";
 
 export type ConnectorAuthKind = "oauth" | "token" | "none";
@@ -43,32 +44,67 @@ export interface IntegrationConnectionGuide {
   readonly links: readonly PluginConnectionLink[];
 }
 
-/**
- * What a plugin says about the accounts it works with and what it does with them (PG-046, specs/archive/repository-anti-corruption/slices/
- * feed-inbox-integration-registry.md). The platform builds one registry per Home from the declarations of the plugins installed in it;
- * nothing else names a service or an integration. Declaring a service gives no right to any connection: connections are granted per
- * installation (S-57), and a binding carries only the references of the connection a source already holds.
- */
-
-/**
- * What an integration does with a service's account: a Feed pulls from it, the 成果库 imports a document through it, or the platform's
- * web search (`web_search.query@1`, specs/assistant-service-connections §13.7) asks it when the person made it the default source.
- */
-export const INTEGRATION_KINDS = ["source", "document_import", "web_search"] as const;
+/** The reads a plugin can declare. Site readers work on public pages without an account. */
+export const INTEGRATION_KINDS = ["source", "document_import", "web_search", "recent_mail", "site_reader"] as const;
 export type IntegrationKind = (typeof INTEGRATION_KINDS)[number];
 
 /**
  * One way to connect to a service. `token` carries its card text; `oauth` carries its whole flow as data (W5-11 §2.1), read by the
- * platform's one interpreter; a remote `mcp` carries its server configuration. Local `mcp` and `cli` remain slots.
+ * platform's one interpreter; an `mcp` can describe a remote server, a desktop app or a program the Host starts.
  */
 export type PluginAuthMethodDeclaration =
   | { readonly kind: "token"; readonly label: PluginConnectionWord; readonly placeholder?: PluginConnectionWord }
   | PluginOAuthMethodDeclaration
   | PluginMcpMethodDeclaration
-  | { readonly kind: "cli" | "mcp" };
+  | PluginCliMethodDeclaration
+  | { readonly kind: "mcp" };
 
-/** A remote MCP server. An installed package confirms its endpoint and OAuth origins on the install sheet. */
-export interface PluginMcpMethodDeclaration {
+export interface PluginCliMethodDeclaration {
+  readonly kind: "cli";
+  readonly binary: string;
+  readonly install: string;
+  readonly login: readonly string[];
+  readonly setup?: readonly string[];
+  readonly version: readonly string[];
+  readonly powershell_module?: string;
+  readonly identity: readonly string[];
+  /** First matching identity shape. Fields are JSON pointers or line:<label> for text clients. */
+  readonly account: readonly {
+    readonly when?: Readonly<Record<string, string | boolean | number>>;
+    readonly label: readonly string[];
+    readonly stable: readonly { from: readonly string[]; format?: "origin" | "lowercase" | "digits"; optional?: true }[];
+    /** Exactly one row must match the label. Its id completes the fingerprint. */
+    readonly follow_up?: { args: readonly string[]; match: string; id: string };
+  }[];
+  readonly read?: readonly string[];
+  readonly verify_read?: true;
+  readonly environment?: Readonly<Record<string, string>>;
+  readonly login_environment?: readonly { name: string; label: PluginConnectionWord; secret: boolean }[];
+  readonly note?: PluginConnectionWord;
+  /** GET only. A whole argument is the path. When present, query parameters are one JSON argument. */
+  readonly api?: { origin: string; paths: readonly string[]; args: readonly string[]; params: string };
+}
+
+export function declaredMcpMethod(method: PluginAuthMethodDeclaration): method is PluginMcpMethodDeclaration {
+  return method.kind === "mcp" && ("endpoint" in method || "loopback" in method);
+}
+
+export interface PluginMcpStdioDeclaration {
+  readonly package: string;
+  readonly entry: string;
+  readonly args: readonly string[];
+  /** Values interpolate {client_id}, {client_secret}, {origin} and {access_token}. An absent token omits its variable. */
+  readonly environment: Readonly<Record<string, string | { readonly with_token: string; readonly without_token: string }>>;
+}
+
+export type PluginMcpMethodDeclaration =
+  | { readonly kind: "mcp"; readonly endpoint: string; readonly stdio: PluginMcpStdioDeclaration }
+  | { readonly kind: "mcp"; readonly loopback: string }
+  | PluginRemoteMcpMethodDeclaration;
+
+/** A remote server may also offer a desktop app. Its fixed loopback address is the default unless HTTPS is requested. */
+export interface PluginRemoteMcpMethodDeclaration {
+  readonly loopback?: string;
   readonly kind: "mcp";
   readonly endpoint: string;
   readonly auth: "oauth" | "bearer" | "either" | "none";
@@ -178,6 +214,8 @@ export interface OAuthSettingDeclaration {
 export interface PluginOAuthMethodDeclaration {
   readonly kind: "oauth";
   readonly grant: OAuthGrant;
+  /** Registered return address for the code flow. Only a declared project path accepts a leading /projects/<segment>. */
+  readonly callback?: { readonly path: string; readonly host?: "localhost"; readonly project?: true };
   readonly authorize_url?: string;
   readonly token_url: string;
   readonly refresh_url?: string;
@@ -257,8 +295,12 @@ export type ConnectionServiceCategory = (typeof CONNECTION_SERVICE_CATEGORIES)[n
 /** R8 catalog data. This is the documented category of a service without an explicit declaration. */
 export const DEFAULT_CONNECTION_SERVICE_CATEGORY = "personal" satisfies ConnectionServiceCategory;
 
-/** A service the plugin works with and the card shown for it where a person connects accounts. The declaring plugin owns the card. */
+/** A service the plugin registers in the Home, including its connection methods and the words shown in settings. This grants no account access. */
 export interface PluginConnectionServiceDeclaration {
+  /** Extra OAuth scopes the person can grant on an existing account. */
+  readonly additional_scopes?: readonly string[];
+  readonly scope_upgrade?: "incremental" | "reconnect";
+  readonly mark?: Exclude<UiIconDeclaration, string>;
   readonly service_id: string;
   readonly title: PluginConnectionWord;
   readonly group_id: ConnectorDirectoryGroupId;
@@ -283,8 +325,12 @@ export interface PluginConnectionServiceDeclaration {
    * `services.connections` requests (S-69, RAC-1082).
    */
   readonly account_origins?: readonly string[];
+  /** Identity checks use the service profile, or a separate exact origin for an identity-only service. */
+  readonly account_reader?: { readonly origin?: string; readonly read_methods?: readonly IntegrationSourceReadMethod[] };
   /** Per-tenant origin configuration (e.g. Salesforce, Atlassian sites & gateway); mutually exclusive with `origins`. */
   readonly tenant?: ConnectorRequestTenant;
+  /** Request headers reserved for action JSON parameters. */
+  readonly parameter_headers?: readonly string[];
   /** How the Host attaches saved credentials on outbound requests. Defaults to `{ token: "bearer", oauth: "bearer" }`. */
   readonly request_credential?: { readonly token?: ConnectorRequestCredential; readonly oauth?: ConnectorRequestCredential };
   /** Whether the Host may refresh OAuth credentials on 401 (`"host"` or `"none"`, default `"none"`). */
@@ -344,7 +390,9 @@ export interface PluginConnectionCardDeclaration {
 export interface PluginConnectionCredentialDeclaration {
   readonly separator: ":" | "|";
   /** In the order they are joined, 2 to 4. */
-  readonly fields: readonly { readonly label: PluginConnectionWord; readonly type: "text" | "email" | "url" | "password"; readonly placeholder?: string }[];
+  readonly exchange?: { readonly url: string; readonly username: string; readonly secret: string; readonly result: string; readonly expires_in: string; readonly as_query?: string };
+  readonly fields: readonly { readonly role: "site" | "username" | "secret" | { header: "x-api-key"; query: "client_id" };
+    readonly label: PluginConnectionWord; readonly type: "text" | "email" | "url" | "password"; readonly placeholder?: string }[];
 }
 
 export interface PluginServiceProjectHints {
@@ -353,16 +401,35 @@ export interface PluginServiceProjectHints {
   readonly dependencies?: readonly string[];
 }
 
-/** One thing the plugin does with a service of its own `connection_services`. */
-export interface PluginIntegrationDeclaration {
-  /** Unique across the Home's registry. */
+/** A source describes its inputs and the one destination a pull can reach. */
+export interface SourceSetup<Word = PluginConnectionWord> {
+  readonly fields: readonly {
+    readonly key: string;
+    readonly label: Word;
+    readonly pattern?: string;
+    readonly default?: string;
+    readonly editable?: boolean;
+  }[];
+  readonly presets?: readonly {
+    readonly id: string;
+    readonly label: Word;
+    readonly values: Readonly<Record<string, string>>;
+    readonly group?: Word;
+    readonly limitations?: readonly Word[];
+  }[];
+  readonly target: { readonly transport: "https"; readonly url_field: string }
+    | { readonly transport: "https"; readonly url_template: string }
+    | { readonly transport: "git"; readonly origin: string; readonly repository_field: string };
+}
+
+/** A site reader claims public hostnames. Document and mail readers use a service of their own. */
+export type PluginIntegrationDeclaration = {
   readonly integration_id: string;
-  readonly kind: IntegrationKind;
-  /** A `connection_services` entry of the same Manifest. */
-  readonly service_id: string;
   /** Only `document_import`: the name of the document source it reads, such as `google-docs`. */
   readonly document_source?: string;
-  /** Only `document_import`: what the source is called where a person picks it; the service's title without it. */
+  readonly setup?: SourceSetup;
+  readonly presentation?: string;
+  /** What the source is called where a person picks it; the service's title without it. */
   readonly title?: PluginConnectionWord;
   /**
    * Only `document_import`, and required there: the ways of connecting to the service its reading works with. The import takes a
@@ -371,7 +438,12 @@ export interface PluginIntegrationDeclaration {
   readonly connection_methods?: readonly ConnectorMethodKind[];
   /** For a source or web search: optional read-only HTTP methods allowed on `control.account.request` (defaults to `["GET", "HEAD"]`). */
   readonly read_methods?: readonly IntegrationSourceReadMethod[];
-}
+  /** Only `web_search`: maximum query length in Unicode code points. */
+  readonly max_query_characters?: number;
+} & (
+  | { readonly kind: "site_reader"; readonly hosts: readonly string[]; readonly service_id?: never }
+  | { readonly kind: Exclude<IntegrationKind, "site_reader">; readonly service_id: string; readonly hosts?: never }
+);
 
 /**
  * How a source's account reads after a pull, as its plugin says: the label shown for the source, and any other fields the
@@ -393,10 +465,8 @@ export interface SourcePresentation {
 }
 
 /**
- * What the platform gives a plugin for one source: references only, never a secret. The connection is the one the source
- * already holds, never one looked up by `service_id`. An installed package learns only whether the source has an account (`has_account`):
- * the registry hands it `connection_id` and `credential_ref` as `null` and its pulls reach the account through `ConnectorCallControl.account`
- * (S-95, C7). All shipped official integrations run through `ExtensionHost` with the same confined binding.
+ * A plugin learns only whether the person bound an account. Both references are null (S-95, C7).
+ * The call's ConnectorCallControl.account is the only way to use the selected account.
  */
 export interface IntegrationBinding {
   readonly source_id: string;

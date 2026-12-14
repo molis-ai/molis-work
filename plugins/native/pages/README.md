@@ -25,13 +25,15 @@ Pages 不读旧库，也不自动迁移：错版的库直接拒绝，开发期�
 
 Pages 的业务和标准动作由 `PAGES_ACTIONS` 声明，通过同一组处理器供 HTTP、工作流和已授权的 MCP 客户端调用。工作流内容交接沿用调用者的身份和权限。
 
-`pages.list`、`pages.folders.list`、`pages.comments.list`、`pages.generations.list`、`pages.templates` 和 `pages.versions.list` 接受可选的 `cursor` 与 `page_size`，每页默认 50 项。结果含 `items` 和 `next_cursor`。从首页读起，将收到的游标传给下一次调用，直到它为 `null`。评论带 `page_id`，固定版本号列表带文档 `id`。目录、文件夹和侧栏评论按需读完，固定版本选择器可点「显示更早版本」续读。
+`pages.list`、`pages.folders.list`、`pages.comments.list`、`pages.generations.list`、`pages.templates` 和 `pages.versions.list` 接受可选的 `cursor` 与 `page_size`，每页默认 50 项。结果含 `items` 和 `next_cursor`。从首页读起，将收到的游标传给下一次调用，直到它为 `null`。评论带 `page_id`，固定版本列表带文档 `id`。每项返回 `version_uuid` 与显示用的 `ordinal`，按版本 UUID 翻页和保持选择。`pages.artifacts.diff` 的 `before_version`、`after_version` 及比较路由的 `before`、`after` 均传版本 UUID，避免多设备同步重排后选错内容。目录、文件夹和侧栏评论按需读完，固定版本选择器可点「显示更早版本」续读。
 
 目录重新可见或获得焦点、评论侧栏重新可见时，宿主通过 `host.onRefresh` 交给页面处理。文档实际改变会刷新该文档及搜索，文件夹改名只刷新目录，评论只刷新该文档的侧栏。条件写入在事务提交后发出通知。编辑中的草稿保留原来的版本基线，已保存文档在当前编辑器内接收变化。
 
 `pages.create` 接受可选 `request_id`，只有本次真正新建才在 `page_creations` 账本写入并返回一次性 `creation_token`，供 `pages.discard` 在文档未修改时一步撤销（决定 88 / 口径二十八 D1，C-08）；重放交回当前文档但不提供 `creation_token`。它替换 1，MCP 工具为 `pages.create`；固定旧版本的工作流、绑定和外部插件须重新发现、绑定当前版本。HTTP `/pages` 路径不变，其他 Pages 动作的版本不变。
 
 内部与 MCP 的项目来自可信调用上下文；HTTP 的项目由 Runtime 实例所在项目绑定，query/body 中声明不同项目会拒绝。`pages.update` 带 `read_version`（与 `edited_blocks`）时按顶层块合并（路线书 75）：读后别处加的、改的块留下，两边都改了的块留这次的、紧跟着放别处那份作副本（`attrs.copy_of`，编辑器标「别处的修改」，一改就去掉标记）；标题照写这次的；不带 `read_version` 是整份替换。块 id 在顶层块的 `attrs.id`（嵌套块不带，粘贴的块发新 id），加入与改过的版本记在 `block_stamps_json`；Markdown 与助理发来的没带 id 的块先按顺序对上库里的块（内容相同或同位改过的沿用原 id），对不上的才发新 id。编辑器保存总带这两个字段，返回的正文按块收进编辑器，发出后又打的字留着；助理、流程和「放进左边」的修改记下原样，可用 `pages.revert` 撤回。发布（`pages.promote`）固定文档此刻的内容；发布结果里别处刚写的正文同样按块收进编辑器，之后的保存落在这个版本上。写作助手（`pages.ai`）只出候选，等模型时继续打字也保留结果，候选落在跟随编辑移动的冻结范围上。提取任务/知识页和删除文件夹各自在原 SQLite 库事务内完成。原表、文档 ID、导入请求和历史均保留。
+
+编辑器调用 `pages.ai` 只取写作候选，命令和样式传稳定枚举，选区在带来源的资料块里。确认前不改文档。生成文稿走 `pages.generate-from-materials`，原始快照和标题单独传给模型。`mode` 只在没有本人要求时随生成记录保存，用于恢复所选的整理、核查或合成。用户编辑后只存 `instructions` 原文。完成的请求再次提交只取原文稿，保留后续编辑。
 
 Inbox 通过 `pages.generations.get/list`、`pages.get` 和 `pages.generate` 读写文稿；项目上下文采纳通过 `pages.documents.import` 保存来源与摘要。`request_id` 与 `request_hash` 表示调用方已确认的稳定意图，保留旧值以支持历史重试，不用它们证明权限或来源。文档按 canonical project_id 分区；库只认当前 schema 基线（`PAGES_DATABASE`）。
 
@@ -57,7 +59,7 @@ Inbox 通过 `pages.generations.get/list`、`pages.get` 和 `pages.generate` 读
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`（`defineErrorCodes`，错误码都是 `pages.<原因>`，状态由错误种类决定，Pages 不自带状态表）；第三方依赖见 `package.json`。方向：只依赖合同、SDK 与声明过的 Module/Service/UI 包；不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
   - 发布失败后的 GET 是当前文稿读取，不是本次编辑的保存回执：无新输入时在当前编辑器内吸收新版本，有草稿时保留原版本基线。搜索切换在真正离开前保存等待中新增的输入；页面同步接管 select-item，框架不再补点旧目标行。翻译另存冻结 request_id/内容，未知结果可明确重试；创建已受理后的导航失败不重置身份，取消旧候选约束保存等待后的导航。发布与编辑回归见 `tests/pages-publication.test.ts` 与 `tests/pages-actions.e2e.test.ts`。
-  - Pages 的未保存上下文按完整 JSON 的 UTF-16 长度保持在接收方的 32,000 严格上限内，只缩至多 20,000 的正文摘要且不拆完整代理项对；没有空间时省略可选摘要，对象身份、版本、标题与 unsaved 不改。纯元数据自身超限仍由原接收方拒绝。回归见 `tests/pages-surface-naming.test.ts` 的 PAGESCTX-01..04 与 `tests/pages-actions.e2e.test.ts` 的 PAGESCTX-05。
+  - 未保存文稿以完整的 `draft_text` 连同文档身份与版本交给已获授权的接收方。见 `tests/pages-actions.e2e.test.ts` 和 `tests/pages-body-from-markdown.test.ts`。
   - 导入、模板选择、命名和确认弹窗复用 `mw-dialog--form`：内容单独滚动，底部操作始终留在弹窗内；长列表、展开预览、错误提示和矮窗口不把按钮推到裁切区域。导入与交互回归见 `tests/pages-actions.e2e.test.ts`。
   - 新建、导入打开和提取返回时，先核对正在编辑的文档与本次编辑状态；新输入通过原版本保存，提取与输入冲突时保留草稿并明确报错，不用返回值确认未显示过的编辑。
   - 不支持的正文结构只读保留；返回、导入打开、发布、提取、导出和打印不把编辑器占位正文写回或当成原文。图片读取、写作候选及卡片浮层属于打开它们的文档；切文档结束这些资源，同文档的延迟图片沿原插入位置映射。
@@ -92,10 +94,10 @@ Inbox 通过 `pages.generations.get/list`、`pages.get` 和 `pages.generate` 读
 
 评论回归：`node scripts/run-tests.mjs tests/pages-comments.test.ts tests/assistant-thread-reply.test.ts`。第二项经过真实 Host/Prologue（本机流式模型夹具）。
 
-评论浏览器控制器位于现有 Pages 编辑器资源包。目录工厂用 getter 提供当前编辑器状态；侧栏文档在挂载前加载同一份已声明的客户端依赖，首次独立打开侧栏也可用。草稿键、所属插件请求、来源检查与上下文 epoch 保持不变（PAS-14）。评论、块备注与引用的原文按输入原样整段保存，输入框、动作 schema（`src/comment-actions.ts`）和库（`src/comments-store.ts`）都不设字数上限、不截断；只去掉首尾空白。交给助理的评论上下文受宿主 100,000 单位上限约束：正文与较早的讨论各取至多 30,000 单位并标明只取了部分，引用原文不截断，放不下时明确拒绝。
+评论浏览器控制器位于现有 Pages 编辑器资源包。目录工厂用 getter 提供当前编辑器状态；侧栏文档在挂载前加载同一份已声明的客户端依赖，首次独立打开侧栏也可用。草稿键、所属插件请求、来源检查与上下文 epoch 保持不变（PAS-14）。评论、块备注与引用的原文按输入原样整段保存，输入框、动作 schema（`src/action-schema.ts`）和库（`src/comments-store.ts`）都不设字数上限、不截断；只去掉首尾空白。交给助理的评论上下文受宿主 100,000 单位上限约束：正文与较早的讨论各取至多 30,000 单位并标明只取了部分，引用原文不截断，放不下时明确拒绝。
 
 ### Team editing
 
-Pages opts into SDK realtime rooms for shared editing. The editor tracks text operations and presence separately, reconnects using its last observed sequence and retains unsent text for recovery. Room access follows the signed-in member’s current tenant and seat.
+Pages opts into SDK realtime rooms for shared editing. The editor tracks text operations and presence separately, reconnects using its last observed sequence and retains unsent text for recovery. The SDK saves title and body operations before sending and checks their original IDs against replay on reopen. The editor tracks surviving human input in ProseMirror transactions and title input events separately from the team operation, excluding AI, seed and replay content from personal recovery. Only confirmed edits enter the document store. Room access follows the signed-in member’s current tenant, seat, live project and enabled plugin.
 
 In a team Home, the Comments & Notes side view keeps unsent comment and note text in `host.drafts`. A reload restores the selected comment draft. Revocation recovers locally typed additions to the person's Shelf. Saving the corresponding comment or note clears its matching draft.

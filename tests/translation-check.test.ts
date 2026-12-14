@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { scanFile, scanTree, summarise, workingTreeSnapshot } from "../scripts/gates/translations.mjs";
+import { checkPluginTranslations, repositoryProblems, scanFile, scanTree, summarise, workingTreeSnapshot } from "../scripts/gates/translations.mjs";
 
 const DIR = "plugins/native/alpha", ID = "example.publisher.alpha";
 const ZH = DIR + "/locales/zh.json", EN = DIR + "/locales/en.json", UI = DIR + "/src/ui.ts";
@@ -25,11 +25,193 @@ function read(files: Record<string, string>) {
   return scanTree({ files: Object.keys(files), read: (file: string) => files[file] ?? null });
 }
 
+test("the repository retains its TypeScript source scope and readText convention", () => {
+  const files = core();
+  const result = read({ ...files,
+    [DIR + "/src/view.spec.ts"]: 'readText("alpha.page.missing");',
+    [DIR + "/src/view.mts"]: 'const captions = ["原文"]; readText(captions[i]);',
+    [DIR + "/src/view.test.mts"]: 'readText("alpha.page.test");',
+    [DIR + "/src/view.tsx"]: 'readText("alpha.page.tsx");',
+    [DIR + "/src/view.js"]: 'readText("alpha.page.js");',
+  });
+  assert.deepEqual(result.calls.filter(call => call.callee === "readText").map(call => call.key).sort(), ["alpha.page.missing", "原文"]);
+});
+
+test("PRM-10 4c: an unused word, a key built at runtime, a missing translation and a different argument each block the repository, and pass once undone", () => {
+  const words = (zh: Record<string, string>, en: Record<string, string>) => ({ [ZH]: messages("zh", zh), [EN]: messages("en", en) });
+  const zh = { "alpha.page.open": "打开{name}", "alpha.page.close": "关闭" }, en = { "alpha.page.open": "Open {name}", "alpha.page.close": "Close" };
+  const clean = { ...core(), ...words(zh, en) };
+  const blocks = (files: Record<string, string>) => repositoryProblems(read(files));
+  assert.deepEqual(blocks(clean), []);
+  assert.equal(blocks({ ...clean, ...words({ ...zh, "alpha.page.extra": "多" }, { ...en, "alpha.page.extra": "More" }) }).length, 1, "a word nothing reads");
+  assert.equal(blocks({ ...clean, [DIR + "/src/state.ts"]: 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; export const said = (state: string) => t.text("alpha.page." + state);' }).length, 1,
+    "a key built at runtime");
+  assert.ok(blocks({ ...clean, ...words(zh, { "alpha.page.open": "Open {name}" }) })
+    .some(issue => issue.includes("ui.locale_missing_key alpha.page.close")));
+  assert.ok(blocks({ ...clean, ...words(zh, { ...en, "alpha.page.open": "Open {title}" }) })
+    .some(issue => issue.includes("ui.locale_args alpha.page.open")));
+});
+
 test("FSS-53 the locale gate reads the declared owner, t aliases, constants and both languages", () => {
   const result = read(core());
   assert.deepEqual(result.problems, []);
   assert.deepEqual(new Set(result.calls.map(call => call.key)), new Set(["alpha.page.open", "alpha.page.close"]));
   assert.deepEqual(result.dead, ["alpha.page.unused"]);
+});
+
+test("only a computed table index reads every possible word", () => {
+  const render = (value: string) => read({ ...core(), [UI]: `const view = { title: "alpha.page.open", route: "alpha.page.route" }; readText(${value});` });
+  for (const field of ["view.title", 'view["title"]']) {
+    assert.deepEqual(render(field).calls.map(call => call.key), ["alpha.page.open"]);
+  }
+  assert.deepEqual(render("view[state]").calls.map(call => call.key).sort(), ["alpha.page.open", "alpha.page.route"]);
+  const shorthand = read({ ...core(), [UI]: 'const title = "alpha.page.open"; const view = { title, route: makeRoute() }; readText(view.title);' });
+  assert.deepEqual(shorthand.calls.map(call => call.key), ["alpha.page.open"]);
+  assert.deepEqual(shorthand.dynamicCalls, []);
+});
+
+test("a string table parameter cannot vouch for a translation or a TextRef", () => {
+  const result = read({ ...core(), [UI]: [
+    'import { t } from "@molis-ai/molis-work-plugin-sdk/ui";',
+    'function show(labels: Record<string, string>, s: string) { return t.text(labels[s]); }',
+    'type Labels = Readonly<{ [K in "open" | "close"]: string }>;',
+    'function mapped(labels: Labels) { return t(labels.open); }',
+    'function pair(labels: readonly [string, string]) { return t(labels[0]); }',
+    'const mk = (keys: Record<string, string>) => ({ key: keys.x });',
+    'mk({ x: `alpha.page.${s}` });',
+    'const mixed = { open: "alpha.page.open", close: `alpha.page.${s}` } as const;',
+    'type Mixed = (typeof mixed)[keyof typeof mixed];',
+    'function fromMixed(keys: Record<string, Mixed>) { return t(keys.close); }',
+  ].join("\n") });
+  assert.deepEqual(result.dynamicCalls.map(call => [call.line, call.callee]), [[2, "t.text"], [4, "t"], [5, "t"], [6, "key"], [10, "t"]]);
+});
+
+test("a table parameter exposes its literal keys at the read, including a misspelling", () => {
+  const result = read({ ...core(), [UI]: [
+    'const labels = { open: "alpha.page.opne", close: "alpha.page.close" } as const;',
+    'type Label = (typeof labels)[keyof typeof labels];',
+    'type Labels = Readonly<Record<string, Label>>;',
+    'function show(words: Labels, s: string) { return readText(words[s]); }',
+    'const topics = { page: { open: "alpha.page.open", close: "alpha.page.close" } } as const;',
+    'type Topic = (typeof topics)[keyof typeof topics]["open" | "close"];',
+    'type Words = { titles: { [K in "page"]: Topic }; pair: readonly [first: Topic, second: Topic] };',
+    'function help({ titles, pair }: Words) { return readText(titles.page) + readText(pair[0]); }',
+  ].join("\n") });
+  assert.deepEqual(result.dynamicCalls, []);
+  assert.deepEqual(result.problems, [UI + ":4: no registered default word for alpha.page.opne"]);
+  assert.deepEqual(new Set(result.calls.map(call => call.key)), new Set(["alpha.page.opne", "alpha.page.close", "alpha.page.open"]));
+});
+
+test("an SDK helper reads the owner's actual const table when constructing a TextRef", () => {
+  const sdk = "packages/plugin-sdk/src/words.ts";
+  const check = (value: string) => read({ ...core(),
+    [sdk]: 'export function word<const Keys extends Record<string, string>>(keys: Keys) { return { key: keys.open }; }',
+    [UI]: 'import { word as ref } from "@molis-ai/molis-work-plugin-sdk"; ref({ open: ' + value + ' });',
+  });
+  assert.deepEqual(check('"alpha.page.open"').dynamicCalls, []);
+  assert.deepEqual(check('"alpha.page.opne"').problems, [sdk + ":1: no registered default word for alpha.page.opne"]);
+  assert.deepEqual(check('`alpha.page.${s}`').dynamicCalls.map(call => call.callee), ["key"]);
+});
+
+test("TextRefs are checked where made and only text references pass their keys on", () => {
+  const result = read({ ...core(), [UI]: [
+    'const labels = { ready: "alpha.page.open", done: "alpha.page.close" } as const;',
+    'const ref = { key: labels[state] }; readText(ref.key);',
+    'const built = { key: "alpha.page." + state };',
+    'const refusal = { reason, text_key: `alpha.page.${state}` }; readText(refusal.text_key);',
+    'function show(word: TextRef) { return readText(word.key); }',
+    'function keydown(event: KeyboardEvent) { return readText(event.key); }',
+    'readText(record.key);',
+    'const owned = { owner, key: makeKey(state), args };',
+    'const row = { key: `row.${id}`, value };',
+    'const key = `alpha.page.${state}`; const pending = { key };',
+    'function field(event: Record<string, string>) { return readText(event.key); }',
+    'const changed: TextRef = { ...ref, key: makeKey(state) };',
+    'const partial = { ready: "alpha.page.open", done: makeKey(state) }; const bad = { key: partial[state] };',
+  ].join("\n") });
+  assert.deepEqual(result.dynamicCalls.map(call => call.line), [3, 4, 6, 7, 8, 10, 11, 12, 13]);
+});
+
+test("a lone key handed to a function names a record unless the function reads words", () => {
+  const result = read({ ...core(), [UI]: [
+    'import { say } from "@molis-ai/molis-work-plugin-sdk/ui";',
+    'export function find(key: string) { return lookup({ key }); }',
+    'export function open(row: { id: string }) {',
+    '  const key = row.id; lookup({ key }); lookup({ key: row.id }); lookup({ key: `row.${row.id}` }); find("session-7");',
+    '  say.text({ key: row.id });',
+    '}',
+  ].join("\n") });
+  assert.deepEqual(result.dynamicCalls.map(call => [call.line, call.callee]), [[5, "key"]]);
+  assert.deepEqual(result.problems, []);
+});
+
+test("a built-in plugin reads under the text_prefix it declares, whatever its folder is called", () => {
+  const dir = "plugins/native/beta-kit", owner = "example.publisher.beta", ui = dir + "/src/ui.ts";
+  const result = read({ ...core(),
+    [dir + "/src/manifest.ts"]: 'export const manifest = { plugin_uuid: "' + owner + '", ui: { contributions: [], locales: { default: "zh", available: ["en", "zh"], text_prefix: "bk" } } };',
+    [dir + "/locales/zh.json"]: messages("zh", { "bk.page.open": "打开" }, owner),
+    [dir + "/locales/en.json"]: messages("en", { "bk.page.open": "Open" }, owner),
+    [ui]: 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; t("bk.page.open"); t("alpha.page.open", { name });',
+  });
+  assert.deepEqual(result.problems, [ui + ":1: alpha.page.open belongs to another producer"]);
+});
+
+test("same-owner named imports carry only exported translation parameters across modules", () => {
+  const words = DIR + "/src/words.ts", errors = DIR + "/src/errors.ts";
+  const result = read({ ...core(),
+    [UI]: [
+      'import { failure as fail } from "./errors.js";',
+      'import { privateLabel, unrelated } from "./words.js";',
+      'fail("alpha.raw-id", "alpha.page.typo");',
+      'fail("alpha.raw-id", `alpha.page.${state}`);',
+      'privateLabel("alpha.private"); unrelated("alpha.id");',
+    ].join("\n"),
+    [errors]: 'import { label } from "./words.js"; export function failure(id, key) { return label(key); }',
+    [words]: 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; export const label = key => t.text(key); const privateLabel = key => t(key); export const unrelated = id => id;',
+    "plugins/native/beta/src/view.ts": 'import { label } from "../../alpha/src/words.js"; label("beta.unrelated");',
+  });
+  assert.deepEqual(result.calls.map(call => call.key), ["alpha.page.typo"]);
+  assert.equal(result.problems.length, 1);
+  assert.ok(result.problems[0]?.includes("alpha.page.typo"));
+  assert.deepEqual(result.dynamicCalls.map(call => [call.file, call.line]), [[UI, 4]]);
+});
+
+test("Manifest TextRefs and declared methods and roles count only their display fields", () => {
+  const files = core();
+  const words = {
+    "alpha.directory.title": "A", "alpha.permission.reason": "B", "alpha.skill.guide.description": "C",
+    "alpha.skill.guide.when-to-use": "D", "alpha.skill.guide.when-not-to-use": "E",
+    "alpha.agent-role.team-lead.name": "F", "alpha.agent-role.team-lead.purpose": "G", "alpha.agent-role.other.name": "H",
+  };
+  const result = read({ ...files, [ZH]: messages("zh", words), [EN]: messages("en", words),
+    [manifest]: 'import { methods } from "./ui.js";' + files[manifest].replace("ui: {", `name_text: { key: "alpha.directory.title" },
+      permissions: [{ reason_text: { key: "alpha.permission.reason" } }],
+      methods, agent: { roles: [{ role_id: "team.lead", name: "Lead" }] }, ui: {`),
+    [DIR + "/src/id.ts"]: files[DIR + "/src/id.ts"] + 'export const GUIDE = "guide";',
+    [UI]: `import { GUIDE as id } from "./id.js";
+      export const methods = [{ skill_id: id, name: "Guide", summary: "Help", tools: [], description: "Help", when_to_use: "Now" }];
+      const selection = { role_id: "other" };`,
+  });
+  assert.deepEqual(result.problems, []);
+  assert.deepEqual(result.dead.sort(), ["alpha.agent-role.other.name", "alpha.skill.guide.when-not-to-use"]);
+});
+
+test("content words follow pack TextRefs and SDK-parsed SKILL.md declarations, independent of the body", () => {
+  const root = "plugins/content/handbook/", body = root + "skills/guide/SKILL.md";
+  const words = { "alpha.directory.name": "A", "alpha.directory.summary": "B", "alpha.skill.guide.name": "C",
+    "alpha.skill.guide.description": "D", "alpha.skill.guide.when-not-to-use": "E", "alpha.skill.else.name": "F" };
+  const files = {
+    [root + "pack-content.json"]: JSON.stringify({ plugin_uuid: ID, name_text: { key: "alpha.directory.name" },
+      summary_text: { key: "alpha.directory.summary" }, locales: { default: "zh", available: ["zh", "en"], text_prefix: "alpha" } }),
+    [root + "locales/zh.json"]: messages("zh", words), [root + "locales/en.json"]: messages("en", words),
+    [body]: "---\nname: guide\ndescription: Example\napplies_to: both\n---\nalpha.skill.else.name",
+  };
+  const result = read(files);
+  assert.deepEqual(result.problems, []);
+  assert.deepEqual(result.dead.sort(), ["alpha.skill.else.name", "alpha.skill.guide.when-not-to-use"]);
+  const wrongId = read({ ...files, [body]: files[body].replace("name: guide", "name: different") });
+  assert.ok(wrongId.problems.some(problem => problem.includes(body)));
+  assert.ok(wrongId.dead.includes("alpha.skill.guide.description"));
 });
 
 // 47-1 C (user 2026-11-22): a platform package's framed surface (the plugin studio) declares its words in its Manifest, as a plugin does.
@@ -93,9 +275,16 @@ test("FSS-53 SDK translator aliases cannot hide a missing or source-language key
 test("FSS-53 only platform common words cross a plugin owner boundary", () => {
   const registry = "packages/design-system/resources/registry.json", owner = "apps/workbench/resources/locales/";
   const file = core()[UI] + '\nsayOwn("workbench.control.private"); sayOwn("common.control.save");';
-  const platform = (locale: string) => messages(locale, { "workbench.control.private": "Private", "common.control.save": "Save" }, "workbench");
+  const platform = (locale: string) => messages(locale, { "workbench.control.private": "Private", "common.control.save": "Save",
+    "workbench.skin.name": "Skin", "workbench.skin.title": "Title", "workbench.skin.unused": "Unused" }, "workbench");
   const result = read({ ...core(), [UI]: file,
-    [registry]: JSON.stringify({ resources: [{ kind: "locale", owner: "workbench", package: "@molis/workbench", path: "resources/locales" }] }),
+    [registry]: JSON.stringify({ resources: [
+      { kind: "locale", owner: "workbench", package: "@molis/workbench", path: "resources/locales" },
+      { kind: "skin", owner: "design-system", package: "@molis/workbench", path: "resources/skin.json",
+        title_text: { key: "workbench.skin.title" } },
+    ] }),
+    "apps/workbench/resources/skin.json": JSON.stringify({ name: { key: "workbench.skin.name" }, id: "workbench.skin.unused" }),
+    "apps/workbench/resources/other.json": JSON.stringify({ name: { key: "workbench.skin.unused" } }),
     "apps/workbench/package.json": JSON.stringify({ name: "@molis/workbench" }),
     "apps/workbench/resources/languages.json": JSON.stringify({ format_version: 1, default: "zh", languages: [
       { tag: "zh", html_lang: "zh-CN", intl: "zh-CN", direction: "ltr", name: "简体中文" },
@@ -104,6 +293,7 @@ test("FSS-53 only platform common words cross a plugin owner boundary", () => {
     [owner + "zh.json"]: platform("zh"), [owner + "en.json"]: platform("en"),
   });
   assert.deepEqual(result.problems, [UI + ":5: workbench.control.private belongs to another producer"]);
+  assert.deepEqual(result.dead.sort(), ["alpha.page.unused", "workbench.skin.unused"]);
 });
 
 test("FSS-52 the gate flags the removed translator and manifest fields even with an otherwise valid pack", () => {
@@ -184,8 +374,51 @@ test("D5-07 FSS-53 the one integrations package: own words, each service's Manif
   assert.ok(retired.includes(MAIL_INDEX + ": retired ui text fields"), retired.join("\n"));
 });
 
+test("P1-28 literal text_key and TextRef.key are validated in both repository mode and CLI plugin mode (including files without t imports)", () => {
+  const files = core();
+  const repoResult = read({ ...files,
+    [DIR + "/src/errors.ts"]: [
+      'export const badErr = () => ({ text_key: "alpha.error.missing" });',
+      'export const badRef = () => ({ key: "alpha.page.missing" });',
+      'export const goodErr = () => ({ text_key: "alpha.page.open" });',
+    ].join("\n"),
+  });
+  assert.ok(repoResult.problems.some(p => p.includes("alpha.error.missing")), repoResult.problems.join("\n"));
+  assert.ok(repoResult.problems.some(p => p.includes("alpha.page.missing")), repoResult.problems.join("\n"));
+  assert.ok(!repoResult.problems.some(p => p.includes("alpha.page.open")), repoResult.problems.join("\n"));
+
+  const pluginManifest = {
+    plugin_uuid: ID,
+    ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "alpha" } },
+  };
+  const pluginFiles: Record<string, string> = {
+    "locales/zh.json": messages("zh", { "alpha.error.known": "已知", "alpha.page.open": "打开" }),
+    "locales/en.json": messages("en", { "alpha.error.known": "Known", "alpha.page.open": "Open" }),
+    // No t() import at all — only error text_key and defineErrorCodes 3rd-arg { key }
+    "src/errors.js": [
+      'export const a = () => ({ text_key: "alpha.error.missing" });',
+      'export const b = () => errs.bad("msg", undefined, { key: "alpha.error.typo" });',
+      'export const c = (k) => ({ text_key: "alpha.error." + k });',
+      'export const d = () => ({ text_key: "alpha.error.known" });',
+    ].join("\n"),
+    // CJS require tryUiText
+    "src/cjs.js": [
+      'const ui = require("@molis-ai/molis-work-plugin-sdk/ui");',
+      'export const label = () => ui.tryUiText("alpha.page.absent") ?? ui.t("alpha.page.open");',
+    ].join("\n"),
+  };
+  const issues = checkPluginTranslations({ files: Object.keys(pluginFiles), read: f => pluginFiles[f] ?? null }, pluginManifest);
+  assert.ok(issues.some(i => i.code === "ui.locale_missing_key" && i.key === "alpha.error.missing" && i.blocking), JSON.stringify(issues));
+  assert.ok(issues.some(i => i.code === "ui.locale_missing_key" && i.key === "alpha.error.typo" && i.blocking), JSON.stringify(issues));
+  assert.ok(issues.some(i => i.code === "ui.locale_missing_key" && i.key === "alpha.page.absent" && i.blocking), JSON.stringify(issues));
+  assert.ok(issues.some(i => i.code === "ui.locale_dynamic_key" && i.prefix === "alpha.error."), JSON.stringify(issues));
+  assert.ok(!issues.some(i => i.key === "alpha.error.known"), JSON.stringify(issues));
+});
+
 test("FSS-53 the real working tree has registered packs and no translation violations", () => {
-  const result = summarise(scanTree(workingTreeSnapshot(process.cwd())));
+  const scan = scanTree(workingTreeSnapshot(process.cwd()));
+  assert.deepEqual(repositoryProblems(scan), []);
+  const result = summarise(scan);
   assert.ok(result.packs > 2);
   assert.ok(result.calls > 100);
   assert.deepEqual(result.errors, []);

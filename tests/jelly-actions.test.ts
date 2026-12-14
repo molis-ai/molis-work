@@ -1,3 +1,5 @@
+import { publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
+import { publishingProject } from "./fixtures/published-object.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
@@ -107,6 +109,10 @@ test("a single entry is created, moved as a whole, completed, changed on what it
   const stale = await f.bound.invoke(a.restore, { rows: restore });
   assert.deepEqual([stale.skipped, stale.rows.items], [[item.id], []]);
   assert.equal((await f.month()).items[0]?.title, "改过");
+  // A row put back keeps its title as it was stored; the next change, whatever it changes, trims the blanks around it.
+  const { restore: last } = await f.bound.invoke(a.deleteItem, { id: item.id });
+  await f.bound.invoke(a.restore, { rows: { items: last.items!.map(row => ({ ...row, title: "  改过  " })) } });
+  assert.equal((await f.bound.invoke(a.updateItem, { id: item.id, patch: { completed: true } })).item.title, "改过");
 });
 
 test("C-08 jelly.item.discard refuses non-creators, cross-item tokens, and replayed tokens with zero rows deleted", async t => {
@@ -372,6 +378,18 @@ test("an occurrence moved before its series' first date still shows in the range
   assert.deepEqual((await f.month()).items.map(entry => [entry.id, entry.start_date, entry.end_date]), [[`${series.id}@2026-10-05`, "2026-09-25", "2026-09-25"]]);
 });
 
+test("an agent changing a line retains a concurrent append without reviving the replaced line", async t => {
+  const f = fixture(t);
+  const base = "# 要点\n\n- 订会议室";
+  const { note } = await f.bound.invoke(a.saveNote, { title: "会议", body: base });
+  const read = { id: note.id, read_title: note.title, read_revision: note.revision, read_body: base };
+  await f.bound.invoke(a.saveNote, { ...read, body: base + "\n- 带投影" });
+  await f.service.invoke({ ...f.caller, audience: "agent" }, a.saveNote, { ...read, body: "# 要点（周一）\n\n- 订大会议室" });
+  const { note: merged } = await f.bound.invoke(a.note, { id: note.id });
+  assert.equal(merged.body, "# 要点（周一）\n\n- 订大会议室\n- 带投影");
+  assert.deepEqual(merged.body_marks, []);
+});
+
 test("notes keep plain text or Markdown, pin to a day, list by day or words, merge a stale save by line and come back after delete", async t => {
   const f = fixture(t);
   const calendarBeforeNotes = await f.month();
@@ -394,20 +412,25 @@ test("notes keep plain text or Markdown, pin to a day, list by day or words, mer
   const read = note.body;
   const saved = (await f.bound.invoke(a.saveNote, { id: note.id, read_revision: 1, read_body: read, body: "# 要点\n\n- 订会议室\n- 带投影" })).note;
   assert.deepEqual([saved.title, saved.body, saved.day, saved.revision, saved.body_marks], ["周一", "# 要点\n\n- 订会议室\n- 带投影", "2026-09-07", 2, []]);
-  // #75 (was: refused as jelly.conflict): a save on revision 1 lands on revision 2. A line only the other side changed takes
-  // theirs; the line both changed keeps the person's with the other's right after it, marked; nothing goes into the title.
+  // #75: appending a line after the room did not change the room. Keep the new wording and the addition once each.
   const merged = (await f.bound.invoke(a.saveNote, { id: note.id, read_revision: 1, read_body: read, body: "# 要点（周一）\n\n- 订大会议室" })).note;
-  assert.equal(merged.body, "# 要点（周一）\n\n- 订大会议室\n- 订会议室\n- 带投影");
-  assert.deepEqual([merged.revision, merged.body_marks, merged.other_title], [3, [{ start: 3, text: "- 订会议室\n- 带投影" }], null]);
+  assert.equal(merged.body, "# 要点（周一）\n\n- 订大会议室\n- 带投影");
+  assert.deepEqual([merged.revision, merged.body_marks, merged.other_title], [3, [], null]);
+  // A second editor of revision 2 really did change the same line. Only the other version of that line is marked.
+  const conflict = (await f.bound.invoke(a.saveNote, { id: note.id, read_revision: saved.revision, read_body: saved.body, body: "# 要点\n\n- 订小会议室\n- 带投影" })).note;
+  assert.equal(conflict.body, "# 要点（周一）\n\n- 订小会议室\n- 订大会议室\n- 带投影");
+  assert.deepEqual([conflict.revision, conflict.body_marks, conflict.other_title], [4, [{ start: 3, text: "- 订大会议室\n" }], null]);
   // Without the read text the lines both share stand in for it: nothing either side holds is lost.
-  const unread = (await f.bound.invoke(a.saveNote, { id: note.id, read_revision: 2, body: "# 要点（周一）\n\n- 另起一行" })).note;
-  assert.equal(unread.body, "# 要点（周一）\n\n- 另起一行\n- 订大会议室\n- 订会议室\n- 带投影");
+  const unread = (await f.bound.invoke(a.saveNote, { id: note.id, read_revision: merged.revision, body: "# 要点（周一）\n\n- 另起一行" })).note;
+  assert.equal(unread.body, "# 要点（周一）\n\n- 另起一行\n- 订小会议室\n- 订大会议室\n- 带投影");
+  assert.deepEqual(unread.body_marks, [{ start: 3, text: "- 订小会议室\n- 订大会议室\n- 带投影" }]);
   // A title both sides changed differently keeps the person's and shows the other beside it until the next title save.
-  await f.service.invoke({ ...f.caller, audience: "agent" }, a.saveNote, { id: note.id, read_revision: 4, read_title: "周一", title: "周一例会" });
-  const titled = (await f.bound.invoke(a.saveNote, { id: note.id, read_revision: 4, read_title: "周一", title: "周一晨会" })).note;
+  await f.service.invoke({ ...f.caller, audience: "agent" }, a.saveNote, { id: note.id, read_revision: unread.revision, read_title: "周一", title: "周一例会" });
+  const titled = (await f.bound.invoke(a.saveNote, { id: note.id, read_revision: unread.revision, read_title: "周一", title: "周一晨会" })).note;
   assert.deepEqual([titled.title, titled.other_title, titled.body], ["周一晨会", "周一例会", unread.body]);
   // Marks follow the text: lines the person later changes or deletes are no longer marked.
-  const edited = (await f.bound.invoke(a.saveNote, { id: note.id, read_revision: 6, read_body: titled.body, body: "前言\n" + titled.body.replace("- 订会议室\n", "") })).note;
+  const edited = (await f.bound.invoke(a.saveNote, { id: note.id, read_revision: titled.revision, read_body: titled.body, body: "前言\n" + titled.body.replace("- 订大会议室\n", "") })).note;
+  assert.equal(edited.body, "前言\n# 要点（周一）\n\n- 另起一行\n- 订小会议室\n- 带投影");
   assert.deepEqual(edited.body_marks, [], "the marked run lost a line, so it is no longer the other side's text");
   assert.equal(edited.other_title, "周一例会", "a save that leaves the title keeps the other one shown");
   // No read revision is an intended whole replacement: written as given, no merge.
@@ -538,8 +561,16 @@ test("B112-01 editing a recurring series from an exception only propagates field
   };
   const listeners = new Map<string, Array<(event: unknown) => void>>();
   const view = {
+    // The form becomes visible only when the client installs the template fragment.
+    firstElementChild: null,
+    ownerDocument: {
+      createElement(tag: string) {
+        assert.equal(tag, "template");
+        return { innerHTML: "", get content() { return { firstElementChild: null, markup: this.innerHTML }; } };
+      },
+    },
     get innerHTML() { return html; },
-    set innerHTML(next: string) { html = next; parseFormFields(next); },
+    replaceChildren(fragment: { markup: string }) { html = fragment.markup; parseFormFields(html); },
     addEventListener(type: string, fn: (event: unknown) => void) { (listeners.get(type) ?? listeners.set(type, []).get(type)!).push(fn); },
     contains: () => false,
     querySelector: (selector: string) => {
@@ -639,4 +670,151 @@ test("B112-01 editing a recurring series from an exception only propagates field
     assert.deepEqual(items.map(item => item.title), ["all", scope, scope, scope]);
     assert.deepEqual(items.filter(item => item.completed_at).map(item => item.start_date), [completed]);
   }
+});
+
+test("published notes and calendar entries are independent, including a series with a private override", async t => {
+  const { personal, project, publish, me } = await publishingProject(t, jellyManifest);
+  const { note } = await personal.invoke(a.saveNote, { title: "Trip", day: "2026-09-07", body: "**train**" });
+  const copy = await (await publish("jelly_note", note.id)).save();
+  assert.equal((await project.invoke(a.note, { id: copy })).note.body, "**train**");
+  await project.invoke(a.saveNote, { id: copy, title: "Schedule", body: "new" });
+  assert.equal((await personal.invoke(a.note, { id: note.id })).note.title, "Trip");
+  const { category } = await personal.invoke(a.saveCategory, { name: "Home", color: "#3366CC" });
+  const event = { title: "Meet", start_date: "2026-09-07", category_id: category.id, start_time: 570, end_time: 585, reminder_minutes: 10 };
+  const { item } = await personal.invoke(a.createItem, { item: event });
+  await assert.rejects(personal.invoke(a.createSeries, { series: { ...event, id: item.id, weekdays: [1] } }), { code: "jelly.invalid" });
+  const one = await (await publish("jelly_item", item.id)).save();
+  const saved = (await project.invoke(a.item, { id: one })).item!;
+  assert.deepEqual([saved.category_id, saved.reminder_minutes, saved.start_time], ["uncategorized", null, 570]);
+  const { series } = await personal.invoke(a.createSeries, { series: { ...event, weekdays: [1, 3] } });
+  await assert.rejects(personal.invoke(a.createItem, { item: { ...event, id: series.id } }), { code: "jelly.invalid" });
+  const day = "2026-09-09";
+  await personal.invoke(a.updateSeries, { id: series.id, original_date: day, scope: "onlyThis",
+    patch: { title: "Remote", category_id: category.id, reminder_minutes: 15 } });
+  const weekly = await publish("jelly_item", series.id);
+  assert.ok(!weekly.file.data.includes(category.id));
+  const repeated = (await project.invoke(a.item, { id: await weekly.save() })).series!;
+  assert.deepEqual(repeated.weekdays, [1, 3]);
+  assert.deepEqual(repeated.exceptions[day]?.patch, { title: "Remote" });
+
+  const completed = "2026-09-14";
+  await personal.invoke(a.updateSeries, { id: series.id, original_date: completed, scope: "onlyThis", patch: { completed: true } });
+  const { here, version_uuid } = await publish("jelly_item", series.id);
+  const latest = await me.invoke(publishingActions.open, { ...here, version_uuid });
+  assert.ok(latest.file.data.includes("✓ " + completed));
+  assert.equal((await me.invoke(publishingActions.open, here)).file.data, weekly.file.data);
+  assert.ok(!weekly.file.data.includes(completed));
+  const { object } = await me.invoke(publishingActions.saveCopy, { ...here, version_uuid, request_id: "series-with-completion" });
+  const updated = (await project.invoke(a.item, { id: object.id })).series!;
+  assert.ok(updated.completions[completed]);
+  assert.deepEqual(repeated.completions, {});
+});
+
+test("Wave 2C Jelly quickAdd ignores IME composition Enter and preserves typed text when creation fails", async () => {
+  const createdTitles: string[] = [];
+  let failCreate = false;
+  let pending = 0;
+  let idleResolve: (() => void) | null = null;
+  const waitIdle = async () => {
+    for (let i = 0; i < 40; i++) {
+      await new Promise<void>(resolve => setImmediate(resolve));
+      if (pending === 0) return;
+      await new Promise<void>(resolve => { idleResolve = resolve; });
+    }
+  };
+  const listeners = new Map<string, Array<(event: unknown) => void>>();
+  const view = {
+    innerHTML: "",
+    firstElementChild: null,
+    ownerDocument: {
+      createElement() {
+        const tpl = { innerHTML: "", content: { firstElementChild: null, html: () => tpl.innerHTML } };
+        return tpl;
+      },
+    },
+    replaceChildren(node: { html?: () => string }) { this.innerHTML = node?.html?.() ?? ""; },
+    addEventListener(type: string, fn: (event: unknown) => void) { (listeners.get(type) ?? listeners.set(type, []).get(type)!).push(fn); },
+    contains: () => false,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  };
+  const root = {
+    dataset: {} as Record<string, string>,
+    attributes: new Map<string, string>(),
+    querySelector: (selector: string) => selector === "[data-jelly-page]" ? view : null,
+    getAttribute(name: string) { return this.attributes.get(name) ?? null; },
+    setAttribute(name: string, value: string) { this.attributes.set(name, value); },
+    removeAttribute(name: string) { this.attributes.delete(name); },
+    addEventListener() {},
+    dispatchEvent() { return true; },
+  };
+  const host = {
+    invokeAction: async (ref: { capability_id: string }, input: unknown) => {
+      pending++;
+      try {
+        if (ref.capability_id === "jelly.calendar") return { items: [], categories: [], notes: [], sources: [], sync: [] };
+        if (ref.capability_id === "jelly.item.create") {
+          if (failCreate) throw Object.assign(new Error("Storage offline"), { code: "jelly.unavailable" });
+          createdTitles.push((input as { item: { title: string } }).item.title);
+          return { item: { id: "j1", title: createdTitles.at(-1) } };
+        }
+        return {};
+      } finally {
+        pending--;
+        if (pending === 0 && idleResolve) { const fn = idleResolve; idleResolve = null; fn(); }
+      }
+    },
+    onRefresh: () => () => {},
+    showToast: () => {},
+    readRefusal: () => null,
+  };
+  class FakeElement {}
+  class FakeInput extends FakeElement {
+    value = "";
+    disabled = false;
+    matches(selector: string) { return selector === "[data-jelly-quick]"; }
+  }
+  class FakeTextarea extends FakeElement {}
+  const ctx = vm.createContext({
+    document: { documentElement: { lang: "zh" }, activeElement: null, querySelector: (selector: string) => selector === '[data-jelly="workbench"]' ? root : null },
+    window: new EventTarget(),
+    HTMLElement: FakeElement, HTMLInputElement: FakeInput, HTMLTextAreaElement: FakeTextarea,
+    CustomEvent, Event, AbortController, Intl, Date, setTimeout, clearTimeout, console,
+  });
+  vm.runInContext(pageTextScript("zh", "jelly"), ctx);
+  (vm.runInContext(`(${JELLY_CLIENT_FACTORY_SCRIPT})`, ctx) as (h: typeof host) => void)(host);
+  await waitIdle();
+
+  const quickInput = new FakeInput();
+  const pressEnter = (extra: Record<string, unknown> = {}) => {
+    let prevented = false;
+    for (const fn of listeners.get("keydown") ?? []) {
+      fn({ key: "Enter", isComposing: false, keyCode: 13, target: quickInput, preventDefault() { prevented = true; }, ...extra });
+    }
+    return prevented;
+  };
+
+  // 1. IME composing Enter (isComposing: true or keyCode: 229) must not submit or clear the input.
+  quickInput.value = "开会";
+  assert.equal(pressEnter({ isComposing: true }), false);
+  assert.equal(pressEnter({ keyCode: 229 }), false);
+  await waitIdle();
+  assert.deepEqual(createdTitles, []);
+  assert.equal(quickInput.value, "开会");
+
+  // 2. Failed jelly.item.create keeps typed text intact and restores input.disabled = false.
+  failCreate = true;
+  assert.equal(pressEnter(), true);
+  await waitIdle();
+  assert.deepEqual(createdTitles, []);
+  assert.equal(quickInput.value, "开会", "failed quickAdd must never wipe user input");
+  assert.equal(quickInput.disabled, false);
+
+  // 3. Successful jelly.item.create clears the input and restores input.disabled = false.
+  failCreate = false;
+  assert.equal(pressEnter(), true);
+  await waitIdle();
+  assert.deepEqual(createdTitles, ["开会"]);
+  assert.equal(quickInput.value, "");
+  assert.equal(quickInput.disabled, false);
 });

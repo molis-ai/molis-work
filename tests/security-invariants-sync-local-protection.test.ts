@@ -7,9 +7,8 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import type { SyncLocalProtection } from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import { createLazyFileSecretStore, createLocalPayloadProtection } from '@molis-ai/molis-work-storage';
+import { createLazyFileSecretStore, createLocalPayloadProtection, openLocalAead, sealLocalAead } from '@molis-ai/molis-work-storage';
 import { createSqliteReplica, initializeReplica, queueReplicaChange, replicaSchemaSql } from '@molis-ai/molis-work-sync-journal';
-import { createSearchAead } from '@molis-ai/molis-work-service-search';
 import { createSyncConflictState } from '@molis-ai/molis-work-plugin-sdk';
 
 // A real AEAD provider exercises the technical port. This fixture is not product key management.
@@ -37,7 +36,7 @@ function storedBy(prefix: string, key: Uint8Array, aad: Uint8Array, text: string
   return [prefix, iv.toString('base64url'), cipher.getAuthTag().toString('base64url'), encrypted.toString('base64url')].join('.');
 }
 
-test('VG-21 both sealed formats keep the prefix they always had, and what they sealed before still opens', async t => {
+test('VG-21 both sealed formats keep the prefix they always had, and what they sealed before still opens', t => {
   const root = mkdtempSync(join(tmpdir(), 'sealed-prefixes-'));t.after(() => rmSync(root, {recursive:true,force:true}));
   const secrets = createLazyFileSecretStore(root), keyRef = 'system:test:sealed-prefixes', scope = 'alice:work:history', binding = 'asset';
   const local = createLocalPayloadProtection({ secrets, keyRef, scope, authorize() {}, hasProtectedData: () => false });
@@ -46,9 +45,12 @@ test('VG-21 both sealed formats keep the prefix they always had, and what they s
   const localKey = Buffer.from(secrets.get(keyRef)!, 'base64'), localAad = Buffer.from(JSON.stringify([prefix, scope, binding]), 'utf8');
   assert.equal(Buffer.from(local.open(Buffer.from(storedBy(prefix, localKey, localAad, '存量正文')), binding)).toString('utf8'), '存量正文');
 
-  const search = createSearchAead(), key = randomBytes(32), aad = Buffer.from('search-entry');
-  assert.ok((await search.seal({ key, aad, plaintext: Buffer.from('搜索') })).startsWith('molis-work-opaque-aead-v1.'));
-  assert.equal(Buffer.from(await search.open({ key, aad, encrypted: storedBy('molis-work-opaque-aead-v1', key, aad, '存量搜索') })).toString('utf8'), '存量搜索');
+  const opaque = 'molis-work-opaque-aead-v1', key = randomBytes(32), aad = Buffer.from('search-entry');
+  const sealed = sealLocalAead(opaque, { key, aad, plaintext: Buffer.from('搜索') });
+  assert.ok(sealed.startsWith('molis-work-opaque-aead-v1.'));
+  const encrypted = storedBy('molis-work-opaque-aead-v1', key, aad, '存量搜索');
+  assert.equal(Buffer.from(openLocalAead(opaque, { key, aad, encrypted })).toString('utf8'), '存量搜索');
+  assert.throws(() => openLocalAead(prefix, { key, aad, encrypted }), { code: 'storage.local_payload_invalid' });
 });
 
 test('S-109 PCSYNC-23 protected outbox, conflicts and recovery bodies round-trip without persisting plaintext', t => {

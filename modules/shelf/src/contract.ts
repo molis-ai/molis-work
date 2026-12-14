@@ -1,3 +1,4 @@
+import type { PLATFORM_RECEIVE_STATION, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { BoundedInferenceReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { FILE_COPY_INTAKE_INPUT_TYPE, FILE_COPY_INTAKE_OUTPUT_TYPE, type ActionDefinition, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -7,13 +8,15 @@ import type { PluginOwnerFilesReader } from "@molis-ai/molis-work-contracts/plat
 import { admitInput } from "./action-schema.js";
 export type { ShelfAdmitActionInput, ShelfRunJobInput } from "./action-schema.js";
 
+export const SHELF_PLUGIN_ID = "system.shelf" satisfies typeof PLATFORM_RECEIVE_STATION;
+
 // L5-16: the Host parses Shelf's complete JSON write request in memory.
 export const SHELF_WRITE_BODY_BYTES = 3_000_000;
 
 /** Execution authority is supplied by the Host, never by a serialized Shelf request. */
 /** The result of fetching a website. Only the item is stored in the shelf catalog. */
 export interface ShelfWebsiteReceipt { item: ShelfItemRecord; status?: number }
-export interface ShelfExecutionControl { signal?: AbortSignal; beforeEffect?(): void | Promise<void> }
+export interface ShelfExecutionControl { signal?: AbortSignal; beforeEffect?(): void | Promise<void>; assertCurrent?(): void }
 /**
  * The platform's material readers, as Shelf's store uses them. The original-file three are the platform's register of the file the
  * person handed in, kept under the Shelf item's id: the store never names a path.
@@ -82,7 +85,7 @@ export interface ShelfTextMaterial {
 export const SHELF_ADMIT_ACTION: ActionDefinition<InferActionInput<typeof admitInput>, { item: ShelfItemRecord }> = {
   capability_id: "shelf.items.admit", operation: "command",
   action: {
-    title: "放进 Shelf", description: "把一段文字或一个文件副本放进置物架；文字里的网址按链接保存，不抓取网页", kind: "operation", effect: "local_write",
+    title: "放进 Shelf", description: "Place a copy of a file or text on the Shelf. Keep URLs in the text as links without fetching pages. The original stays unchanged.", kind: "operation", effect: "local_write",
     title_text: { key: "shelf.action.items-admit.title" }, description_text: { key: "shelf.action.items-admit.description" },
     scope: "home", scheduling: "concurrent", audiences: ["user", "workflow", "agent", "mcp"], permissions: ["shelf:read", "shelf:write", "materials:read"], subject_kinds: ["shelf_item"],
     input_type: FILE_COPY_INTAKE_INPUT_TYPE, output_type: FILE_COPY_INTAKE_OUTPUT_TYPE,
@@ -93,7 +96,7 @@ export const SHELF_ADMIT_ACTION: ActionDefinition<InferActionInput<typeof admitI
       required: ["item"],
     },
     result_view: { summary: "已接收材料", title_pointer: "/item/name",
-      link: { label: "打开材料", href_template: objectLinkTemplate({ surface: "shelf", id: "{/item/item_id}", title: "{/item/name}" }) } },
+      link: { label: "打开材料", href_template: objectLinkTemplate({ surface: SHELF_PLUGIN_ID, id: "{/item/item_id}", title: "{/item/name}" }) } },
   },
 };
 
@@ -191,18 +194,17 @@ export interface ShelfClipboardRecord {
 
 export type ShelfRecipeTone = "slate" | "blue" | "ochre" | "plum" | "clay";
 
-/** One option row on the confirmation drawer: 篇幅 / 抽取 / 译成 / 范围 / 版式. */
-export interface ShelfRecipeChoice {
+export interface ShelfRecipeChoice<Words = TextRef> {
   readonly id: string;
-  readonly title: string;
+  readonly title: Words;
 }
 
-export interface ShelfRecipeAvailability {
+export interface ShelfRecipeAvailability<Words = TextRef> {
   readonly recipe: ShelfRecipeId;
   readonly available: boolean;
-  readonly label: string;
-  readonly short_title: string;
-  readonly blurb: string;
+  readonly label: Words;
+  readonly short_title: Words;
+  readonly blurb: Words;
   readonly tone: ShelfRecipeTone;
   readonly reason: string | null;
   readonly accepts: readonly ShelfItemKind[];
@@ -210,9 +212,9 @@ export interface ShelfRecipeAvailability {
   readonly needs_network: boolean;
   readonly requires_agent: boolean;
   readonly minimum_count: number;
-  readonly choice_label: string;
-  readonly choice_hint: string;
-  readonly choices: readonly ShelfRecipeChoice[];
+  readonly choice_label: Words;
+  readonly choice_hint?: Words;
+  readonly choices: readonly ShelfRecipeChoice<Words>[];
   readonly default_choice: string;
 }
 

@@ -1,3 +1,5 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
+import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,7 +10,7 @@ import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { LocalHost } from "@molis-ai/molis-work-app-local-host";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { reply } from "./fixtures/fixture-replies.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -52,7 +54,7 @@ async function world(t: TestContext, script: (hold: () => PromiseWithResolvers<v
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only",
     checks: { workAuthority } });
   let adapter = await open();
-  const host = new AgentHost({ reviews: queue }); host.register(adapter);
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
   t.after(async () => { for (const go of held) go(); await adapter.close(); await local.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "person" };
   const directory = { canonical_path: root, realpath_verified: true };
@@ -86,6 +88,7 @@ test("W2-18-JOB-STEP-01: a followed job is a step under the root no session hold
   assert.deepEqual(await w.follow(), { node_id: "job.k1" });
   const following = await w.step("job.k1");
   assert.deepEqual([following?.parent, following?.session_id, following?.state, following?.job?.job_id, following?.job?.ended], ["work", undefined, "running", "job-1", undefined]);
+  assert.deepEqual(following?.job?.action, { provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278", capability_id: "fixture.jobs.status" });
   const before = await w.read();
   assert.deepEqual(await w.follow(), { node_id: "job.k1" }, "the same key is the same step");
   assert.deepEqual(await w.read(), before, "following it again changes nothing");

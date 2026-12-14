@@ -1,7 +1,8 @@
+import { resolveActionLibraryWords, type ActionLocaleReaders } from "./action-words.js";
 import { artifactReadCallers } from "./plugin-callers.js";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { ActionError, delegationPersonEntry, requireSynchronous, withControlChecks, type ActionCallContext, type ActionClient, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, delegationPersonEntry, requireSynchronous, withControlChecks, type ActionView, type ActionCallContext, type ActionClient, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory, PluginExecutionControl, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertActionInput, pluginPrincipalCall } from "@molis-ai/molis-work-kernel";
 import { assertCapturedPluginActionCurrent, currentPluginAction, inPluginInstance, enclosingPluginsOf } from "@molis-ai/molis-work-plugin-runtime";
@@ -25,7 +26,7 @@ export const declaresActionDelegation = (manifest: PluginManifest): boolean => m
  * the Host's permission service as that plugin's new call of the target (batch 113 P 0a). The delegating plugin's own check narrows that decision.
  */
 export function pluginActionDirectory(context: PluginStartContext, manifest: PluginManifest,
-  options: { client: ActionClient; project_id?: string; assertActive(): void; pluginCaller: HostPluginCaller }): PluginActionDirectory {
+  options: { client: ActionClient; projectReaders?: ActionLocaleReaders; project_id?: string; assertActive(): void; pluginCaller: HostPluginCaller }): PluginActionDirectory {
   const grant = () => { options.assertActive(); context.requireGrant(ACTIONS_DELEGATE_PERMISSION); };
   /** The running action of this installation whose caller the call is made for; the grant first, so a revoked grant is said as one. */
   const originOf = () => {
@@ -72,20 +73,29 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
       validate_permissions: async permissions => { source(); await original.validate_permissions?.(permissions); source(); } };
     return { caller, check, source, retain: plugin ? undefined : { audience: "workflow" as const } };
   };
+  // Project only the person-facing directory. The checked target, schema, model descriptions and provider ids stay intact.
+  const present = (views: readonly ActionView[], caller: ActionCallContext) => {
+    if (caller.delegated_audience !== "user") return views;
+    const words = resolveActionLibraryWords(views, { projectReaders: options.projectReaders, locale: caller.locale });
+    return views.map(view => ({ ...view,
+      provider: { ...view.provider, title: words.providers.get(view) ?? view.provider.title },
+      action: { ...view.action, title: words.titles.get(view) ?? view.action.title, description: words.descriptions.get(view) ?? view.action.description },
+    }));
+  };
   return {
     discover: async () => {
       const { caller, source } = delegate(originOf());
       source();
       const views = await options.client.discover(caller);
       source();
-      return views;
+      return present(views, caller);
     },
     discoverOne: async (reference: ActionReference) => {
       const ref = checkedReference(reference), { caller, source } = delegate(originOf());
       source();
       const view = await options.client.discoverOne(caller, ref);
       source();
-      return view;
+      return view && present([view], caller)[0];
     },
     invoke: async <Output>(reference: ActionReference, input: unknown, control?: PluginExecutionControl) => {
       const ref = checkedReference(reference), scope = originOf(), original = scope.caller, { caller, check, source, retain } = delegate(scope, control);

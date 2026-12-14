@@ -1,6 +1,6 @@
 import { hasStoredPackage, isPersonalScopePackage, type InstalledPackageRepair } from './installed-release.js';
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
-import { homeInstallationDirectory } from "./effective-plugin-manifests.js";
+import { homeInstallationDirectory, pluginReachDirectory } from "./effective-plugin-manifests.js";
 import { installedManifestMatches } from "./installed-stage-identity.js";
 import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -9,7 +9,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import { observeReviewSettlements, type AgentWritePlaces } from "./review-settlement-events.js";
 import { agentContinuationStarts } from "./agent-continuation-starts.js";
-import { ensureInstalledPlugins, runningInstalledPlugins, type InstalledPluginHostOptions } from "./installed-plugin-host.js";
+import { currentInstalledPluginHost, ensureInstalledPlugins, runningInstalledPlugins, type InstalledPluginHostOptions } from "./installed-plugin-host.js";
 import { installedPluginEntries, installedPluginManifest } from "./plugin-installation-directory.js";
 import { recordBuildMemberPermissions } from "./permission-host.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
@@ -25,14 +25,12 @@ import { hostDependencyCheck } from "./plugin-actions-client.js";
 import type { ShelfPart } from "./shelf-part.js";
 import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
 import { holdsInstalledEdition, readPluginRuntimeRecords } from "@molis-ai/molis-work-plugin-runtime";
-import { perPartitionPlugins } from "./partition-plugin-host.js";
+import { existingPartitionPluginHost, perPartitionPlugins } from "./partition-plugin-host.js";
 import type { ProjectPackageControl } from "./plugin-install-service.js";
-import type { PartitionMembers } from "./installed-plugin-host.js";
 import type { SurfaceInstallCatalog } from "./surface-installation.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
-import type { MolisWorkProjectCatalog } from "./project-catalog.js";
-import { projectPluginJudge, projectReachStamp } from "./project-action-availability.js";
-import { personalSpaceMembershipOf, readPartitionMembership, readPartitionPluginMembershipSet } from "./project-plugin-enablement.js";
+import { projectMembership, projectReachState } from "./project-action-availability.js";
+import { personalSpaceMembershipOf, readPartitionMembership, readPartitionPluginMembershipSet, withPartitionMembershipCatalog } from "./project-plugin-enablement.js";
 import { controlOutcome, type PackageControlOutcome } from "./uninstall-retained.js";
 import { isPendingUninstall } from "./installed-release.js";
 import { runningPluginTextIn } from "./running-plugin-text.js";
@@ -58,35 +56,10 @@ export interface ProjectPluginHost {
 /** What a partition enables, read from the project catalog: where a package counts as installed (batch 109-3). */
 const catalogProject = (catalog: { listPartitions(): readonly { project_id: string }[] }, projectId: string) => catalog.listPartitions().some(row => row.project_id === projectId);
 
-/**
- * Each partition's members as last read, kept while the catalog stays at the same live stamp (`projectReachStamp`): the installed plugins of a
- * partition read them again before every prepared request (`refreshPublicActions`), and any write to the catalog, a membership change among
- * them, changes the stamp before the next read. A catalog inside a transaction has no stamp and is read live.
- */
-const membersRead = new WeakMap<object, Map<string, { readonly stamp: string; readonly members: PartitionMembers | null }>>();
-
-function readPartitionMembers(catalog: MolisWorkProjectCatalog, projectId: string): PartitionMembers | null {
-  const before = projectReachStamp(catalog), kept = before === null ? undefined : membersRead.get(catalog)?.get(projectId);
-  if (kept && kept.stamp === before) return kept.members;
-  // A partition the catalog does not list has no membership to read: unknown (`readPartitionMembership`), so nothing starts, stops or is written.
-  const members = catalogProject(catalog, projectId)
-    ? { plugins: catalog.projectPluginMembership(projectId).plugins, disabled: catalog.disabledPartitionPlugins(projectId) } : null;
-  if (before !== null && projectReachStamp(catalog) === before) {
-    let entries = membersRead.get(catalog);
-    if (!entries) membersRead.set(catalog, entries = new Map());
-    entries.set(projectId, { stamp: before, members });
-    for (const oldest of entries.keys()) {
-      if (entries.size <= 64) break;
-      entries.delete(oldest);
-    }
-  }
-  return members;
-}
-
 /** A project page and a prepared action can each be first to open this owner. Both restore only this partition's installations and switches. */
 export function ensureProjectInstalledPlugins(options: InstalledPluginHostOptions) {
   return ensureInstalledPlugins({ ...options, membership: () => readPartitionMembership(options.homeDirectory,
-    catalog => readPartitionMembers(catalog, options.projectId)) });
+    catalog => projectMembership(catalog, options.projectId)?.stored ?? null) });
 }
 
 /**
@@ -201,13 +174,22 @@ export async function prepareInstalledPlugins(source: ProjectPluginHost, referen
 
 /** Prepare the actual providers for the action entrance; a preview reads the prepared directory and cannot reconcile it. */
 export async function prepareProjectActionDirectory(source: ProjectPluginHost, reference: LocalHostProjectReference, signal?: AbortSignal): Promise<void> {
-  const opened = await ensureProjectPluginActions(source, reference);
-  signal?.throwIfAborted();
-  if (inLanguagePreview()) return;
-  await source.agents()?.restoreExternalMcp(reference);
-  signal?.throwIfAborted();
-  await source.host.withRuntime(reference, runtime => prepareInstalledPlugins(source, reference, runtime, opened));
-  signal?.throwIfAborted();
+  const prepare = async () => {
+    const opened = await ensureProjectPluginActions(source, reference);
+    signal?.throwIfAborted();
+    if (inLanguagePreview()) return;
+    await source.agents()?.restoreExternalMcp(reference);
+    signal?.throwIfAborted();
+    await source.host.withRuntime(reference, runtime => prepareInstalledPlugins(source, reference, runtime, opened));
+    signal?.throwIfAborted();
+  };
+  const home = source.options.homeDirectory;
+  return home && !inLanguagePreview() ? withPartitionMembershipCatalog(home, prepare) : prepare();
+}
+
+// Directory lookups already run inside the project. Consult the currently installed release without reopening a runtime.
+function projectReaders(runtime: MolisWorkProjectRuntime): import("./action-words.js").ActionLocaleReaders {
+  return { get: id => currentInstalledPluginHost(runtime.store, runtime.project_id)?.releaseFor(id)?.packaged.localePacks };
 }
 
 async function installedPluginsOf(source: ProjectPluginHost, reference: LocalHostProjectReference, runtime: MolisWorkProjectRuntime, platformOpen = false) {
@@ -217,7 +199,7 @@ async function installedPluginsOf(source: ProjectPluginHost, reference: LocalHos
   return ensureProjectInstalledPlugins({ store: runtime.store, projectId: runtime.project_id, homeDirectory: options.homeDirectory!, actorId: LOCAL_PERSON_ACTOR_ID,
     routePrefix: options.projectRoutePrefix?.(reference.project_id) ?? `/projects/${encodeURIComponent(reference.project_id)}`,
     dependencyCheck: hostDependencyCheck(host.client(reference)), servicePermits: source.servicePermits(runtime.project_id),
-    actions: { registry: host.actionRegistry(reference), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, scenes: host.sceneClient(reference), project_id: reference.project_id,
+    actions: { registry: host.actionRegistry(reference), projectReaders: projectReaders(runtime), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, scenes: host.sceneClient(reference), project_id: reference.project_id,
       // This internal directory is already in a prepared Host; recursing through the public entry would wait on itself.
       inspect: caller => host.inspectActions(caller, reference) } });
 }
@@ -382,13 +364,18 @@ export async function installedPluginsInProject(source: ProjectPluginHost, proje
   await ensureProjectPluginActions(source, reference);
   const entries = await source.host.withRuntime(reference, async runtime => {
     const installed = source.options.homeDirectory ? await installedPluginsOf(source, reference, runtime, true) : undefined;
-    // Why a package of this project is not running, when its plugin host knows; a plugin of the Host's build has none here.
+    const partition = source.options.homeDirectory ? existingPartitionPluginHost(source.options.homeDirectory) : undefined;
     // An uninstall whose clean-up did not finish stays listed, stopped, so the person can retry it with the same choice (BL-915).
     const pending = (installed?.pendingUninstalls() ?? []).map(record => ({ record, manifest: undefined }));
     // A package is listed where it is installed (enabled in this partition, batch 109-3); the Home's row of one installed elsewhere is not this partition's.
     const here = installed ? new Set(installed.records().map(record => record.plugin_id)) : undefined;
     const elsewhere = (record: InstalledPluginEntry["record"]) => !!here && hasStoredPackage(record) && record.state !== "uninstalled" && !here.has(record.plugin_id);
-    return [...installedPluginEntries(runtime.store.db, keptFor).filter(entry => !isPendingUninstall(entry.record) && !elsewhere(entry.record)), ...pending].map(entry => ({ ...entry, recoveryCode: installed?.recoveryErrors.code(entry.record.plugin_id) }));
+    return [...installedPluginEntries(runtime.store.db, keptFor).filter(entry => !isPendingUninstall(entry.record) && !elsewhere(entry.record)), ...pending].map(entry => {
+      const { record } = entry, id = record.plugin_id;
+      if (record.state !== "uninstalled" && installed?.switchedOffHere(id)) return { ...entry, record: { ...record, state: "disabled" as const }, recoveryCode: installed.recoveryErrors.code(id) };
+      const failure = record.state === "disabled" ? undefined : partition?.failure(id, projectId);
+      return { ...entry, recoveryCode: installed?.recoveryErrors.code(id) ?? (failure ? failure.code ?? "plugin.executor_failed" : undefined) };
+    });
   });
   return entries;
 }
@@ -449,20 +436,21 @@ function projectPluginPorts(source: ProjectPluginHost, reference: LocalHostProje
   return {
     store: runtime.store, artifacts: runtime.artifacts, processItems: runtime.processItems, projectId: runtime.project_id, actorId: LOCAL_PERSON_ACTOR_ID, homeDirectory: options.homeDirectory,
     dependencyCheck: hostDependencyCheck(host.client(reference)), servicePermits: source.servicePermits(runtime.project_id),
-    recordBuildMemberPermissions: permissions ? async pluginId => {
-      const record = () => recordBuildMemberPermissions(permissions, options.homeDirectory, runtime.project_id, pluginId);
+    recordBuildMemberPermissions: permissions ? async pluginIds => {
       const catalog = source.catalog?.();
       if (catalog && options.homeDirectory) {
         // C-09: opening a sleeping partition may have yielded since acquire checked membership. Check at the write.
-        await catalog({ homeDirectory: options.homeDirectory }, current => {
-          if (projectPluginJudge(current, runtime.project_id)(pluginId) === true) record();
+        await readPartitionMembership(options.homeDirectory, current => {
+          const directory = pluginReachDirectory(options.homeDirectory);
+          recordBuildMemberPermissions(permissions, runtime.project_id, pluginIds, directory,
+            id => projectReachState(current, runtime.project_id, options.homeDirectory, directory)(id) === "reachable");
         });
       } else if (options.membersWithoutCatalog === "every shipped plugin") {
         // R8 product decision: a disposable Host may explicitly declare all shipped plugins as members.
-        record();
+        recordBuildMemberPermissions(permissions, runtime.project_id, pluginIds, pluginReachDirectory(options.homeDirectory), () => true);
       }
     } : undefined,
-    actions: { registry: host.actionRegistry(reference), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, scenes: host.sceneClient(reference), project_id: reference.project_id },
+    actions: { registry: host.actionRegistry(reference), projectReaders: projectReaders(runtime), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, scenes: host.sceneClient(reference), project_id: reference.project_id },
     ...(agents() ? { observeReviewSettlements: listener => observeReviewSettlements(agents()!.agentHost.reviews, runtime.project_id, listener,
       agentWritePlaces(source, runtime.project_id)), observeContinuations: listener => agentContinuationStarts(agents()!.agentHost).observeProject(runtime.project_id, listener) } : {}),
   };

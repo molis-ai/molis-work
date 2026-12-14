@@ -1,11 +1,8 @@
-import { QUESTION_REASK, questionDraftMaterial } from "@molis-ai/molis-work-plugin-sdk";
+import { questionDraftMaterial } from "@molis-ai/molis-work-plugin-sdk";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { assistantErrors } from "./assistant-errors.js";
 import type { StoredWork } from "./assistant-store.js";
-
-/** The round's words: the Host writes them, the page names only the question. */
-export const reaskTask = (): string => QUESTION_REASK.task;
 
 /**
  * 「请 AI 重新问」 on one of the Assistant's closed question cards (specs/ai-interaction-experience D5): the person's Send

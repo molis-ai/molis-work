@@ -1,4 +1,5 @@
 import { LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionAvailability, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { SettingLayer, SettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/settings";
 import { MEMORY_CONFIGURE_PERMISSION, MEMORY_PROVIDER_ID, memoryPreferenceMarkerPrefix, type MemoryLedgerPort } from "@molis-ai/molis-work-contracts/services/memory";
 import { bindSettingsHandlers, defineSettingsActions, type SettingSnapshot, type SettingsOwner, type SettingsOwnerScope,
@@ -12,7 +13,7 @@ export const MEMORY_SETTING_KEYS = { personal: "memory.personal_preferences", pr
 const actions = defineSettingsActions({
   scope: "home",
   read: { capability_id: "memory.preferences.read", 
-    title: "读取记忆偏好", description: "本人查看当前记忆偏好和各层选择", permissions: [MEMORY_CONFIGURE_PERMISSION] },
+    title: "读取记忆偏好", description: "Let the person view current memory preferences and the choice made at each level.", permissions: [MEMORY_CONFIGURE_PERMISSION] },
   write: { capability_id: "memory.preferences.write", effect: "local_write",
     title: "修改记忆偏好", description: "本人采用或恢复已查看的记忆设置", permissions: [MEMORY_CONFIGURE_PERMISSION] },
 });
@@ -90,7 +91,7 @@ export function memorySettingHandlers(ledger: MemoryLedgerPort, assertActive: ()
   const refusal = memoryErrors.forbidden("只有本人可以管理记忆偏好");
   const denied = { available: false, code: refusal.code, kind: refusal.kind, reason: refusal.message } as const;
   function availability(caller: ActionCallContext): ActionAvailability {
-    return caller.actor_id === LOCAL_PERSON_ACTOR_ID && caller.audience === "user" && caller.principal.kind === "human" && !caller.host_plugin && !caller.delegated_by
+    return caller.actor_id === LOCAL_PERSON_ACTOR_ID && caller.audience === "user" && isDirectHuman(caller) && !caller.host_plugin && !caller.calling_plugin_uuid
       ? { available: true } : denied;
   }
   function forPerson(binding: ActionHandlerBinding): ActionHandlerBinding {

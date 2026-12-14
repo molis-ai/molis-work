@@ -55,11 +55,11 @@ const SPECS: Readonly<Record<Owner, OwnerSpec>> = {
   pages: { pkg: "@molis-ai/molis-work-plugin-pages", declarations: "pagesErrors", removed: ["PagesError", "pagesRouteErrorResponse"],
     status: { invalid: 400, body_too_large: 400, not_found: 404, conflict: 409, unavailable: 409, unsupported: 400 } },
   ppt: { pkg: "@molis-ai/molis-work-plugin-ppt", declarations: "pptErrors", removed: ["PptError", "pptRouteErrorResponse"],
-    status: { invalid: 400, not_found: 404, conflict: 409, unavailable: 409, publication_pending: 409, publication_conflict: 409 } },
+    status: { invalid: 400, not_found: 404, conflict: 409, unavailable: 409 } },
   dataset: { pkg: "@molis-ai/molis-work-plugin-dataset", declarations: "datasetErrors", removed: ["DatasetError", "datasetRouteErrorResponse"],
-    status: { invalid: 400, not_found: 404, conflict: 409, too_large: 413, unavailable: 409, publication_pending: 409, publication_conflict: 409 } },
+    status: { invalid: 400, not_found: 404, conflict: 409, too_large: 413, unavailable: 409 } },
   form: { pkg: "@molis-ai/molis-work-plugin-form", declarations: "formErrors", removed: ["FormError", "formRouteErrorResponse"],
-    status: { invalid: 400, not_found: 404, conflict: 409, unavailable: 409, closed: 409, request_conflict: 409, publication_pending: 409, publication_conflict: 409, answer_invalid: 400 } },
+    status: { invalid: 400, not_found: 404, conflict: 409, unavailable: 409, closed: 409, request_conflict: 409, answer_invalid: 400 } },
   lingguang: { pkg: "@molis-ai/molis-work-plugin-lingguang", declarations: "lingguangErrors", removed: ["LingguangError", "lingguangRouteErrorResponse"],
     status: { invalid: 400, not_found: 404, conflict: 409, request_conflict: 409, empty_reply: 400 } },
   workflows: { pkg: "@molis-ai/molis-work-plugin-workflows", declarations: "workflowsErrors", removed: ["WorkflowError", "workflowsRouteErrorResponse"],
@@ -98,16 +98,17 @@ test("a platform code answers one status at all six document plugins, with the o
   }
 });
 
-test("a failure with no code of ours is a bug or an outage: 500 actions.execution_failed, with its message and nothing of its own code", () => {
+test("a failure with no code of ours is a bug or an outage: 500 actions.execution_failed with common.error.internal and never leaks raw Error.message (Ruling A6 / C-02)", () => {
+  const hidden = { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } };
   for (const owner of OWNERS) {
-    assert.deepEqual(actionErrorResponse(new Error("boom")), { status: 500, body: { error: "boom", code: "actions.execution_failed" } }, `${owner}: a plain Error`);
-    assert.deepEqual(actionErrorResponse(Object.assign(new Error("磁盘上没有这个文件"), { code: "ENOENT" })), { status: 500, body: { error: "磁盘上没有这个文件", code: "actions.execution_failed" } }, `${owner}: a system error code`);
-    assert.deepEqual(actionErrorResponse("a thrown string"), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } }, `${owner}: not an Error`);
+    assert.deepEqual(actionErrorResponse(new Error("boom")), hidden, `${owner}: a plain Error`);
+    assert.deepEqual(actionErrorResponse(Object.assign(new Error("磁盘上没有这个文件"), { code: "ENOENT" })), hidden, `${owner}: a system error code`);
+    assert.deepEqual(actionErrorResponse("a thrown string"), hidden, `${owner}: not an Error`);
   }
 });
 
 // The declared body limit of each Runtime edge's create route; Lingguang accepts files up to 36 MB, a Dataset table route a whole table of 8 MB.
-const BODY_LIMIT: Readonly<Record<Owner, number>> = { pages: 1_000_000, ppt: 1_000_000, dataset: 8_000_000, form: 1_000_000, lingguang: 36_000_000, workflows: 400_000 };
+const BODY_LIMIT: Readonly<Record<Owner, number>> = { pages: 15_000_000, ppt: 1_000_000, dataset: 8_000_000, form: 1_000_000, lingguang: 36_000_000, workflows: 400_000 };
 
 test("a request body that is too large answers 413 and one that is not JSON answers 400, each with its platform code", async t => {
   const factories = { pages: pagesRoutes, ppt: pptRoutes, dataset: datasetRoutes, form: formRoutes, workflows: workflowsRoutes };
@@ -267,7 +268,7 @@ test("BSH-09 Runtime document routes reject mismatching query or body project fi
   }
 });
 
-test("real routes: a save made on a version another writer has since changed merges at PPT, Dataset and Form (决定 70); Workflows refuses explicit stale revision (409 workflows.conflict) while saving directly without revision", async t => {
+test("real routes: a save made on a version another writer has since changed merges at PPT, Dataset and Form (决定 70); at Workflows the last save stands (D6)", async t => {
   const recordOf = (body: Record<string, unknown>) => Object.values(body).find((value): value is { id: string; version: number; title: string; description: string } =>
     typeof value === "object" && value !== null && "id" in value && "version" in value);
   for (const [owner, routes] of [["form", await formRoutes(t)], ["dataset", await datasetRoutes(t)], ["ppt", await pptRoutes(t)]] as const) {
@@ -285,12 +286,11 @@ test("real routes: a save made on a version another writer has since changed mer
   const flows = await workflowsRoutes(t);
   const workflow = await flows.post("", { title: "流程" });
   assert.equal(workflow.status, 200, JSON.stringify(workflow.body));
-  const saved = workflow.body.workflow as { workflow_id: string; revision: number };
-  const answer = await flows.post(`/${saved.workflow_id}`, { title: "改过", revision: saved.revision + 40 });
-  assert.deepEqual([answer.status, answer.body.code], [409, "workflows.conflict"], JSON.stringify(answer.body));
-  const noRevision = await flows.post(`/${saved.workflow_id}`, { title: "无版本号保存" });
-  assert.equal(noRevision.status, 200, JSON.stringify(noRevision.body));
-  assert.equal((noRevision.body.workflow as { title: string }).title, "无版本号保存");
+  const saved = workflow.body.workflow as { workflow_id: string };
+  for (const title of ["改过", "别处又改过"]) {
+    const answer = await flows.post(`/${saved.workflow_id}`, { title });
+    assert.deepEqual([answer.status, (answer.body.workflow as { title: string }).title], [200, title], JSON.stringify(answer.body));
+  }
 });
 
 test("real routes: a publish in an environment with no publisher is refused by the plugin's availability object: 409 <owner>.unavailable at Pages, PPT, Dataset and Form", async t => {
@@ -343,10 +343,16 @@ test("W5-01-WORKFLOWS-02: real routes: Workflows' Runtime edge reads up to the 4
   assert.equal(created.status, 200, JSON.stringify(created.body));
 });
 
-test("W5-01-PAGES-02: real routes: Pages' Runtime edge reads up to the 1 MB its routes declare, answers more with 413 and a broken body with 400", async t => {
+test("W5-01-PAGES-02: document creation accepts exactly 15 MB, folders retain 1 MB, broken JSON returns 400", async t => {
   const documents = await pagesRoutes(t);
-  const large = await documents.raw("", JSON.stringify({ title: "大", padding: " ".repeat(1_000_000) }));
-  assert.deepEqual([large.status, large.body.code, large.body.details], [413, "actions.input_too_large", { max_bytes: 1_000_000 }]);
+  const payload = JSON.stringify({ title: "大" });
+  const atLimit = payload + " ".repeat(15_000_000 - Buffer.byteLength(payload));
+  const accepted = await documents.raw("", atLimit);
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
+  const large = await documents.raw("", atLimit + " ");
+  assert.deepEqual([large.status, large.body.code, large.body.details], [413, "actions.input_too_large", { max_bytes: 15_000_000 }]);
+  const folder = await documents.raw("/folders", payload + " ".repeat(1_000_001 - Buffer.byteLength(payload)));
+  assert.deepEqual([folder.status, folder.body.code, folder.body.details], [413, "actions.input_too_large", { max_bytes: 1_000_000 }]);
   const broken = await documents.raw("", "{not json");
   assert.deepEqual([broken.status, broken.body.code], [400, "actions.input_invalid"], JSON.stringify(broken.body));
   const created = await documents.post("", { title: "边界" });

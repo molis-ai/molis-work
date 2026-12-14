@@ -4,20 +4,20 @@ import { bindActionHandler, defineSearchEntriesAction, defineSubjectContextActio
 import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction,
   type PresentationDeclaration, type PresentationLede, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { WORK_BRIEF_READ } from "./actions.js";
+import { briefReader, type BriefPorts } from "./briefs.js";
 import { workBriefErrors } from "./error.js";
-import { BRIEF_KIND, WORK_BRIEF_PROJECT_PLUGIN_ID } from "./identity.js";
+import { BRIEF_KIND, WORK_BRIEF_PLUGIN_ID } from "./identity.js";
 import { briefSubjectKey, type BriefRecord, type BriefVersion } from "./model.js";
-import type { BriefStore } from "./store.js";
 
 const values = definePresentationValuesAction("work-brief.presentation.values", [BRIEF_KIND], "简报显示字段", [...WORK_BRIEF_READ]);
 const overview = definePresentationOverviewAction("work-brief.presentation.overview", "简报首页概况", [...WORK_BRIEF_READ]);
-const subjectReader = defineSubjectContextAction("work-brief.subject.read", BRIEF_KIND, "简报", [...WORK_BRIEF_READ]);
-const searchKinds = [{ kind: BRIEF_KIND, title: "简报", surface: WORK_BRIEF_PROJECT_PLUGIN_ID }];
-const listed = defineSearchEntriesAction("work-brief.search.entries", searchKinds, "简报", [...WORK_BRIEF_READ]);
+const subjectReader = defineSubjectContextAction("work-brief.subject.read", BRIEF_KIND, "brief", [...WORK_BRIEF_READ]);
+const searchKinds = [{ kind: BRIEF_KIND, title: "简报", surface: WORK_BRIEF_PLUGIN_ID }];
+const listed = defineSearchEntriesAction("work-brief.search.entries", searchKinds, "briefs", [...WORK_BRIEF_READ]);
 // The source announces its own changes (an empty policy), so the index trusts a listed revision until it is invalidated.
 const entries = { ...listed, action: { ...listed.action, search_source: { kinds: searchKinds, refresh: {} } } };
 export const WORK_BRIEF_SEARCH_ENTRIES = entries.capability_id;
-const subject = { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } };
+const subject = { ...subjectReader, action: { ...subjectReader.action, scheduling: "concurrent" as const, execution: { cost: "none" as const } } };
 export const workBriefPresentationActions = [values, overview, entries, subject];
 
 /** How a brief shows as a chip, row or card elsewhere: its title, whether something in it waits for the person, when it was last made. */
@@ -38,10 +38,13 @@ const waitingIn = (version: BriefVersion | null) => version?.attention.length ??
 /** A project's own brief has no title of its own: it shows under the plugin's words for it, in the reader's language. */
 const titleOf = (brief: BriefRecord) => brief.title || { key: "work-brief.presentation.home-title" };
 
-/** The words a reader gets: the sentences as stored, their bases by title. Stored values, never translated sentences. */
+/** The words a reader gets: the sentences as stored, their readable bases by title. Stored values, never translated sentences. */
 function contentOf(version: BriefVersion | null): string {
   if (!version) return "";
-  return [...version.claims.map(claim => `- ${claim.text}${claim.cites.length ? ` [${claim.cites.map(cite => cite.title).join("; ")}]` : ""}`),
+  return [...version.claims.map(claim => {
+    const titles = claim.cites.filter(cite => cite.title).map(cite => cite.title);
+    return `- ${claim.text}${titles.length ? ` [${titles.join("; ")}]` : ""}`;
+  }),
     ...version.attention.map(item => `! ${item.why} (${item.subject.kind}:${item.subject.id})`), ...version.next.map(option => `> ${option.text}: ${option.why}`)].join("\n");
 }
 
@@ -69,8 +72,9 @@ function ledeOf(version: BriefVersion | null, before: BriefVersion | null): Pres
     }) };
 }
 
-export function createPresentationHandlers(read: <T>(run: (store: BriefStore) => T) => T): ActionHandlerBinding[] {
-  const open = (brief: BriefRecord) => ({ surface: WORK_BRIEF_PROJECT_PLUGIN_ID, id: brief.brief_id });
+export function createPresentationHandlers(ports: Pick<BriefPorts, "read" | "directory">): ActionHandlerBinding[] {
+  const { read } = ports;
+  const open = (brief: BriefRecord) => ({ surface: WORK_BRIEF_PLUGIN_ID, id: brief.brief_id });
   return [
     bindPresentationValuesHandler(values, input => read(store => ({ items: input.subjects.map((item: ActionSubject): PresentationValueItem => {
       const brief = item.kind === BRIEF_KIND ? store.find(item.id) : null;
@@ -96,11 +100,15 @@ export function createPresentationHandlers(read: <T>(run: (store: BriefStore) =>
         summary: searchText(store.version(brief)?.claims.map(claim => claim.text).join(" ") ?? "", 400), updated_at: brief.updated_at, content: "context" as const, open: open(brief) })),
         next_cursor: page.next_cursor === null ? null : cursor.encode(page.next_cursor), collection_revision: store.searchRevision() };
     })),
-    bindActionHandler(subject, (input, caller) => read(store => {
-      const brief = store.find(input.subject_id);
-      if (!brief) throw workBriefErrors.not_found("这份简报已不存在", { brief_id: input.subject_id });
-      return subjectContextPage({ subject: { kind: BRIEF_KIND, id: brief.brief_id }, revision: String(brief.revision), title: brief.title || "Work Brief",
-        content: contentOf(store.version(brief)), open: open(brief) }, input, caller);
-    })),
+    bindActionHandler(subject, async (input, caller) => {
+      const stored = read(store => {
+        const brief = store.find(input.subject_id);
+        if (!brief) throw workBriefErrors.not_found("这份简报已不存在", { brief_id: input.subject_id });
+        return { brief, version: store.version(brief) };
+      });
+      const visible = stored.version ? (await briefReader(ports.directory(), stored.version))(stored.version) : null;
+      return subjectContextPage({ subject: { kind: BRIEF_KIND, id: stored.brief.brief_id }, revision: String(stored.brief.revision),
+        title: stored.brief.title || "Work Brief", content: contentOf(visible), open: open(stored.brief) }, input, caller);
+    }),
   ];
 }

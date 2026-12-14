@@ -1,3 +1,4 @@
+import { emptyFixedVersions } from "./fixtures/published-object.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext, ActionView, WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -11,6 +12,8 @@ import {
   workflowsActions as w,
   type WorkflowsStore,
 } from "@molis-ai/molis-work-plugin-workflows";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { workflowChoices } from "./fixtures/workflows-actions.js";
 
 type ActionStepPage = Awaited<ReturnType<typeof invokeActionSteps>>;
@@ -72,6 +75,37 @@ function stationStubs(getItems: () => WorkflowStartItem[]): IsolatedActionStub[]
     { view: make("create", "command"), invoke: () => ({ item_id: "blank", title: "blank" }) },
   ];
 }
+
+test("a saved station refuses a replacement action or provider, and reports the missing role in the current language", async () => {
+  const ports = (stubs: IsolatedActionStub[]) => createWorkflowContentPorts(
+    createIsolatedPluginHarness({ defaultCaller: callerContext(), stubs }).boundActions,
+  );
+  const station = { plugin: "stub-notes", station_id: "step" };
+  const original = stationStubs(() => []);
+  const saved = await ports(original).resolveStation(station);
+  assert.equal(saved.content?.provider_id, "stub-notes-plugin");
+  assert.equal(saved.content?.actions.read?.capability_id, "stub.notes.read");
+  const changedAction = ports(original.map(stub => stub.view.action.workflow_content?.role === "read"
+    ? { ...stub, view: { ...stub.view, capability_id: "stub.notes.read-new" } } : stub));
+  assert.equal((await changedAction.resolveStation(station)).content?.actions.read?.capability_id, "stub.notes.read-new");
+  const provider_id = "other-notes-plugin";
+  const changedProvider = ports(original.map(stub => ({ ...stub, view: { ...stub.view, provider_id,
+    provider: { ...stub.view.provider, provider_id } } })));
+  assert.equal((await changedProvider.resolveStation(station)).content?.provider_id, provider_id);
+
+  await assert.rejects(changedProvider.resolveStation(saved), { code: "workflows.unavailable" });
+
+  for (const locale of ["zh", "en", "ja"]) {
+    const packs = [shippedPagePack("workflows", locale)];
+    const words = pageTextForPacks(locale, packs), restore = installTextForTest({ locale, packs });
+    try {
+      await assert.rejects(changedAction.resolveStation(saved), {
+        code: "workflows.unavailable",
+        message: words("workflows.content-client.saved-role-unavailable", { role: words("workflows.content-client.role-read") }),
+      });
+    } finally { restore(); }
+  }
+});
 
 function stepStub(id: string, title: string, providerId: string, providerTitle: string, effect: "local_write" | "destructive" = "local_write"): IsolatedActionStub {
   return {
@@ -135,7 +169,7 @@ function mountWorkflows(options: {
         if (!handlers.size) {
           const allViews = async () => [...await runtime.actions.discover(), ...(options.getDynamicViews?.() ?? [])];
           const bindings = createWorkflowsActionHandlers(PROJECT, {
-            ...ownWorkflowsStores(run => run(unusedStore)),
+            ...ownWorkflowsStores(run => run(unusedStore)), fixedVersions: emptyFixedVersions,
             content: () => createWorkflowContentPorts(runtime.actions),
             actions: () => ({
               discover: allViews,

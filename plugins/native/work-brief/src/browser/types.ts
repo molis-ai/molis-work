@@ -13,12 +13,15 @@ export interface Scope extends UiClientScope {
 
 /** What the workbench hands the brief page's client. */
 export type WorkBriefHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "root" | "mount" | "invokeAction" | "view" | "readRefusal" | "projectTitle" | "projectId" | "onRefresh"> & {
+  "root" | "mount" | "invokeAction" | "view" | "readRefusal" | "projectTitle" | "projectId" | "onRefresh">
+  & Partial<Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "onOpenRecord">> & {
   mountPluginClient(root: HTMLElement): Scope | null;
 };
 
 export interface BriefPageState {
   loading: boolean;
+  /** Which brief is open (`null`: the partition's home brief; string: a topic brief or saved 111-2 copy). */
+  briefId: string | null;
   /** The brief could not be read: says so, never shows an empty brief. */
   error: string;
   /** The current version with everything around it; `changes` compares it with the version before. */

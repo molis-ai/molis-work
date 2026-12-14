@@ -3,7 +3,7 @@ import { bindActionHandler, type ActionDefinition, type ActionHandlerBinding, ty
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { arraySchema as array, canonicalJsonText, createActionDefinition, liveMarks, mergeLine, mergeLines, nullableSchema as nullable, objectSchema as object, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { JellyCategory, JellyItem, JellyNote, JellyOccurrence, JellyRestoreReceipt, JellyRestoreRows, JellySeries } from "./contract.js";
-import { assertJellyDateRange, changeJellySeries, JELLY_UNCATEGORIZED_ID, jellyAddDays, jellyDaysBetween } from "./calendar.js";
+import { assertJellyDateRange, changeJellySeries, JELLY_UNCATEGORIZED_ID, jellyAddDays, jellyDaysBetween, pickOccurrence } from "./calendar.js";
 import { isJellyFailure, jellyAssert, jellyErrors } from "./error.js";
 import { type JellyRowKind, type JellyRows, type JellyStore, type JellyStores } from "./store.js";
 import * as s from "./action-schema.js";
@@ -32,52 +32,52 @@ const undoGuard = (kind: "item" | "series", row: JellyItem | JellySeries) => ({ 
 
 export const jellyActions = {
   calendar: define<Page<JellyOccurrence> & { categories: JellyCategory[] }>()("calendar.list", "读取日历",
-    "按日期范围（含两端，最长 400 天）分页展开单次和重复日程，第一页附全部分类。重复日程的一次的 id 是「系列 id@原日期」", "query", JELLY_ITEM_SUBJECT_KIND,
+    "Page through one-off events and recurring occurrences from start to end, inclusive. Dates may be at most 400 days apart. The first page includes all categories. Occurrence IDs use series_id@original_date.", "query", JELLY_ITEM_SUBJECT_KIND,
     object({ start: s.date, end: s.date, ...s.pageRequest }, ["start", "end"]), object({ ...s.pageFields(s.occurrence), categories: array(s.category) })),
   item: define<{ item?: JellyItem; series?: JellySeries }>()("item.get", "读取一条日程",
-    "按 id 读取单次日程（item）或重复系列及其规则（series）；传重复日程某一次的 id 时读它所属的系列", "query", JELLY_ITEM_SUBJECT_KIND,
+    "Read an item or a recurring series with its rule by ID. An occurrence ID returns the series it belongs to.", "query", JELLY_ITEM_SUBJECT_KIND,
     object({ id: s.id }), object({ item: s.item, series: s.series }, [])),
   noteDays: define<Page<string>>()("note.days", "查看有随手记的日期",
-    "按日期分页列出所选范围内写有随手记的日期", "query", JELLY_NOTE_SUBJECT_KIND,
+    "Page through dates that have notes within the selected range.", "query", JELLY_NOTE_SUBJECT_KIND,
     object({ start: s.date, end: s.date, ...s.pageRequest }, ["start", "end"]), object(s.pageFields(s.date))),
   notes: define<Page<Pick<JellyNote, "id" | "title" | "day" | "revision" | "updated_at"> & { excerpt: string }>>()("note.list", "列出随手记",
-    "分页列出随手记（最近改过的在前），可只看某一天的（day）、没挂日期的（day 为 null）或含某段文字的（query）；只给开头一段，正文用 jelly.note.get 读", "query", JELLY_NOTE_SUBJECT_KIND,
-    object({ day: nullable(s.date), query: s.text, ...s.pageRequest }, []), object(s.pageFields(s.noteSummary))),
-  note: define<{ note: JellyNote }>()("note.get", "读取一篇随手记", "按 id 读取一篇随手记的全文（纯文本或 Markdown）与 revision", "query", JELLY_NOTE_SUBJECT_KIND,
+    "List note previews by most recent edit. Filter by day, use day=null for undated notes or query for text. Read full notes with jelly.note.get.", "query", JELLY_NOTE_SUBJECT_KIND,
+    s.notesInput, object(s.pageFields(s.noteSummary))),
+  note: define<{ note: JellyNote }>()("note.get", "读取一篇随手记", "Read a note's complete plain text or Markdown and its revision by ID.", "query", JELLY_NOTE_SUBJECT_KIND,
     object({ id: s.id }), object({ note: s.note })),
 
   // A new entry can be taken back while unchanged using the one-time creation_token this call issues (Decision 88 / Ruling 28 D1, C-08).
-  createItem: define<{ item: JellyItem; creation_token: string }>()("item.create", "新建日程", "新建一条单次日程或待办；不填时间是全天，时区默认本机；返回一次性 creation_token 供未修改前撤销新建", "local_write", JELLY_ITEM_SUBJECT_KIND,
+  createItem: define<{ item: JellyItem; creation_token: string }>()("item.create", "新建日程", "Create a one-off event or task. Omit both times for an all-day item. The time zone defaults to the device's. Keep the single-use creation_token to undo creation while the item is unchanged.", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ item: s.itemInput }), object({ item: s.item, creation_token: s.creationToken }),
     { ...changed("item"), invalidates: calendarTopics, undo: { capability_id: "jelly.item.discard", input: { id: "item.id", creation_token: "creation_token" } } }),
   // Taking a new entry back requires the one-time creation_token returned by jelly.item.create and deletes only while unchanged (Decision 88 / Ruling 28 D1, C-08).
-  discardItem: define<{ ok: true }>()("item.discard", "撤销新建日程", "撤回刚新建的单次日程：必须携带本次新建返回的一次性 creation_token，且只在新建后没被改过时删除；改过、凭据无效或已使用就不删并说明", "local_write", JELLY_ITEM_SUBJECT_KIND,
+  discardItem: define<{ ok: true }>()("item.discard", "撤销新建日程", "Undo creation of an unchanged one-off item using its ID and the single-use creation_token from jelly.item.create. Changed items and requests with invalid or spent tokens are refused.", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ id: s.id, creation_token: s.creationToken }), object({ ok: { const: true } }), { effect: "local_write", invalidates: calendarTopics }),
-  updateItem: define<{ item: JellyItem }>()("item.update", "修改日程", "修改一条单次日程，落在它此刻的内容上，可标完成（completed）；只改开始日期时整段跟着移", "local_write", JELLY_ITEM_SUBJECT_KIND,
+  updateItem: define<{ item: JellyItem }>()("item.update", "修改日程", "Patch the current one-off item or mark it completed. Changing only start_date moves the entire date range.", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ id: s.id, patch: s.itemPatch }), object({ item: s.item }), { ...changed("item"), invalidates: calendarTopics }),
-  deleteItem: define<{ restore: JellyRestoreRows }>()("item.delete", "删除日程", "删除一条单次日程；可用 jelly.restore 撤销", "local_write", JELLY_ITEM_SUBJECT_KIND,
+  deleteItem: define<{ restore: JellyRestoreRows }>()("item.delete", "删除日程", "Delete one nonrecurring item. Keep the restore receipt for jelly.restore.", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ id: s.id }), object({ restore: s.rows }), { effect: "local_write", undo: restoreUndo, invalidates: calendarTopics }),
-  createSeries: define<{ series: JellySeries }>()("series.create", "新建每周重复日程", "新建一条按星期重复的日程（weekdays 1 是周一），可设结束日", "local_write", JELLY_ITEM_SUBJECT_KIND,
+  createSeries: define<{ series: JellySeries }>()("series.create", "新建每周重复日程", "Create a weekly series on the specified weekdays (1 is Monday, 7 is Sunday) with an optional end date.", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ series: s.seriesInput }), object({ series: s.series }), { ...changed("series"), invalidates: calendarTopics }),
   updateSeries: define<{ series: JellySeries; ended: JellySeries | null }>()("series.update", "修改重复日程",
-    "修改重复日程的某一次（original_date）：只这一次、这次和以后（拆出新系列，结果是新系列，ended 是到前一天为止的原系列）或整个系列；只标完成时只能是这一次", "local_write", JELLY_ITEM_SUBJECT_KIND,
+    "Use original_date and scope to change one occurrence, this and following occurrences, or the whole series. When split, series is the new series and ended is the original through the preceding day. Mark completion only with onlyThis.", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ id: s.id, original_date: s.date, scope: s.scope, patch: s.seriesPatch }), object({ series: s.series, ended: nullable(s.series) }), { ...changed("series"), invalidates: [] }),
   deleteSeries: define<{ series: JellySeries | null; restore: JellyRestoreReceipt }>()("series.delete", "删除重复日程",
-    "删除重复日程的某一次、这次和以后或整个系列；series 是删后剩下的系列（全删了是 null）；可用 jelly.restore 撤销", "local_write", JELLY_ITEM_SUBJECT_KIND,
+    "Delete one occurrence, this and following occurrences, or the entire series. Returns the remaining series or null if none remains. Keep the restore receipt for jelly.restore.", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ id: s.id, original_date: s.date, scope: s.scope }), object({ series: nullable(s.series), restore: s.restoreInput }), { effect: "local_write", undo: restoreUndo, invalidates: calendarTopics }),
   saveCategory: define<{ category: JellyCategory }>()("category.save", "新建或修改分类",
-    "不带 id 或 id 不存在时新建（要名字）；改已有分类可改名字、颜色（#RRGGBB）和排序，带上读到的 revision（read_revision）与当时的名字（read_name）。这一条在你读过之后别处也改了名字、且和你改的不同时，你的名字照写，另一处的名字放在 other_name，下次改名时清掉；颜色和排序照写。不带 read_revision 视为有意整条替换，照写不合并；带了 read_revision 而这条已删掉会报 jelly.not_found。「未分类」只能改颜色", "local_write", JELLY_CATEGORY_SUBJECT_KIND,
+    "Create a named category if the ID is missing or new. To update name, color (#RRGGBB) or order, supply read_revision and read_name from the read. Conflicting renames keep the submitted name and preserve the other in other_name until the next rename. Without read_revision, supplied fields replace existing values without merging. With it, a deleted category returns jelly.not_found. Only change the color of Uncategorized.", "local_write", JELLY_CATEGORY_SUBJECT_KIND,
     object({ id: s.id, name: nameText, color: { type: "string", pattern: "^#[0-9A-Fa-f]{6}$" }, sort_index: s.revision, ...read, read_name: { type: "string" } }, []), object({ category: s.category }), readSubject),
   deleteCategory: define<{ restore: JellyRestoreReceipt }>()("category.delete", "删除分类",
-    "删除分类，它下面的日程归到「未分类」；可用 jelly.restore 撤销", "local_write", JELLY_CATEGORY_SUBJECT_KIND,
+    "Delete the category and move its events to Uncategorized. Keep the restore receipt for jelly.restore.", "local_write", JELLY_CATEGORY_SUBJECT_KIND,
     object({ id: s.id }), object({ restore: s.restoreInput }), { effect: "local_write", undo: restoreUndo, invalidates: [] }),
   saveNote: define<{ note: JellyNote }>()("note.save", "写随手记",
-    "不带 id 或 id 不存在时新写一篇；改已有的带上读到的 revision（read_revision）与当时的标题和正文（read_title、read_body）。这篇在你读过之后别处也改了时按行合并：只一边改的段落取那一边；两边改的是同一段且改得不同，留你的，紧跟着放另一处改的那几行并在 body_marks 标出（不写进正文以外的地方）；标题两边改得不同时留你的，另一处的放在 other_title，下次改标题时清掉。不带 read_body 时以两边共有的行为准，别处删掉的行可能回来。不带 read_revision 视为有意整篇替换，标题和正文照写不合并；带了 read_revision 而这篇已删掉会报 jelly.not_found。正文是纯文本或 Markdown，可挂到某一天（day）", "local_write", JELLY_NOTE_SUBJECT_KIND,
+    "Create or edit plain text or Markdown, optionally attached to a day. For edits, pass read_revision, read_title and read_body as read. Concurrent edits merge by line. Conflicting lines follow the submitted lines and are marked in body_marks. A conflicting title is kept in other_title until the next title edit. Without read_body, deleted lines can reappear. Without read_revision, submitted text replaces existing text without merging. A missing ID creates a note unless read_revision was supplied, in which case a deleted note returns jelly.not_found.", "local_write", JELLY_NOTE_SUBJECT_KIND,
     object({ id: s.id, title: s.text, body: s.text, day: nullable(s.date), ...read, read_title: s.text, read_body: s.text }, []), object({ note: s.note }), { ...changed("note"), ...readSubject, invalidates: noteTopics }),
-  deleteNote: define<{ restore: JellyRestoreRows }>()("note.delete", "删除随手记", "删除一篇随手记；可用 jelly.restore 撤销", "local_write", JELLY_NOTE_SUBJECT_KIND,
+  deleteNote: define<{ restore: JellyRestoreRows }>()("note.delete", "删除随手记", "Delete a note and keep its restore receipt for jelly.restore.", "local_write", JELLY_NOTE_SUBJECT_KIND,
     object({ id: s.id }), object({ restore: s.rows }), { effect: "local_write", undo: restoreUndo, invalidates: noteTopics }),
   restore: define<{ rows: Required<JellyRestoreRows>; skipped: string[] }>()("restore", "撤销删除",
-    "把删除命令返回的 restore 原样传入，放回删除或移动前的行；只放回已经不在、或仍是删除命令留下样子的行。之后又被改过的行不放回，id 列在 skipped 里；「未分类」不经这里改", "local_write", JELLY_ITEM_SUBJECT_KIND,
+    "Pass the deletion's restore receipt unchanged. Restore only rows still absent or unchanged since deletion or reassignment. Later changes are preserved and their IDs returned in skipped. Uncategorized remains untouched.", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ rows: s.restoreInput }), object({ rows: s.rows, skipped: array(s.id) }), { effect: "local_write", invalidates: [] }),
 };
 export const JELLY_ACTIONS: readonly ActionDefinition[] = [...Object.values(jellyActions), ...Object.values(jellySearchActions), ...Object.values(jellyContentActions)];
@@ -128,8 +128,8 @@ export function createJellyActionHandlers(stores: JellyStores, ui: JellyRefreshU
     })),
     bindActionHandler(jellyActions.updateItem, (input, caller) => write(caller, (store, now) => {
       const before = store.require("item", input.id);
-      const { completed, ...patch } = input.patch;
-      const item: JellyItem = { ...before, ...patch, ...schedule(before, patch), title: (patch.title ?? before.title).trim(),
+      const { completed, time_zone = before.time_zone } = input.patch, fields = pickOccurrence(input.patch);
+      const item: JellyItem = { ...before, ...fields, ...schedule(before, fields), title: fields.title ?? before.title.trim(), time_zone,
         completed_at: completed === undefined ? before.completed_at : completed ? before.completed_at ?? now : null, revision: before.revision + 1, updated_at: now };
       return { item: store.replace("item", item, before.revision) };
     })),

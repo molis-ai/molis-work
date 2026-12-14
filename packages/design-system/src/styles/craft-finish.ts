@@ -1222,8 +1222,8 @@ const CRAFT_PAGES_STYLES = `  /* A phone: two rows at the foot, the Assistant li
   .prompt-role-focus { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 16px; padding: 12px 12px; border-radius: 8px; background: var(--nav-hover); font-size: 13px; }
   .prompt-role-focus p { margin: 4px 0 0; color: var(--muted); }
   .prompt-row-hint { display: flex; min-width: 0; }
-  .prompt-row-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .prompt-row-state { flex: none; white-space: pre; }
+  .prompt-row-where { flex-shrink: 100; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .prompt-row-state { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
   .prompt-editor { display: grid; gap: 8px; }
   .prompt-editor-text { width: 100%; line-height: 1.6; }
   .prompt-editor-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
@@ -1261,7 +1261,7 @@ const CRAFT_PAGES_STYLES = `  /* A phone: two rows at the foot, the Assistant li
     transition: opacity var(--dur-press) var(--ease-quint), transform var(--dur-press) var(--ease-quint);
   }
   .craft-tip[data-shown] { opacity: 1; transform: translate(var(--tip-x, 0), var(--tip-y, 0)); }
-  .craft-tip[data-cut] { width: max-content; max-width: min(420px, calc(100vw - 12px)); white-space: normal; overflow-wrap: anywhere; }
+  .craft-tip[data-cut] { width: max-content; max-width: min(420px, calc(100vw - 12px)); white-space: pre-wrap; overflow-wrap: anywhere; }
   .craft-tip kbd { margin-left: 8px; padding: 0 4px; border-radius: 4px; background: color-mix(in srgb, var(--tip-ink) 16%, transparent); color: inherit; font: inherit; font-size: 11px; opacity: .8; }
 
   /* ─── Directory: rows on the desk; the selected one takes the neutral selection fill ── */

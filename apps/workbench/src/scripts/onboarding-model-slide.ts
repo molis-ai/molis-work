@@ -127,8 +127,8 @@ export const ONBOARDING_MODEL_SLIDE_CLIENT = String.raw`
     + '</div>';
   const view = () => {
     const offer = host.startOffer();
-    const proceed = draw.primary(offer.label, 'start', { disabled: offer.disabled || saving });
-    const skipGhost = draw.btn({ variant: 'ghost', label: readText(offer.label), disabled: offer.disabled || saving, attrs: { 'data-action': 'start' } });
+    const proceed = draw.primaryText(offer.label, 'start', { disabled: offer.disabled || saving });
+    const skipGhost = draw.btn({ variant: 'ghost', label: offer.label, disabled: offer.disabled || saving, attrs: { 'data-action': 'start' } });
     return {
       kind: 'onboard', view: 'model', step: 'model',
       left: draw.question(readText("workbench.onboarding-model-slide.connect-text-model"), readText("workbench.onboarding-model-slide.originals-kept-device-connect-write-summary-later")) + leftNotes() + (host.scopeDeltaHtml ? host.scopeDeltaHtml() : ''),

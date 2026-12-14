@@ -9,33 +9,50 @@ const secretName = /(?:^|[_ .-])(?:password|passwd|secrets?|tokens?|credentials?
 const secretValue = /-----BEGIN [^-\r\n]*PRIVATE KEY-----|\b(?:Bearer\s+[A-Za-z0-9._~+/=-]{12,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b|\b(?:password|passwd|secret|token|credentials?|api[_ -]?key|private[_ -]?key)["']?\s*[:=]\s*["']?[^\s"',;}]{4,}/iu;
 const physicalPath = /(?:^|[\s="'`([,:])(?:file:\/\/|~[\\/]|[a-z]:[\\/]|\\\\|\/(?!\/)[^\s/]+(?:\/[^\s]*|(?=$|[\s"'`,)])))/iu;
 
-/** The owner checks the DTO's meaning. This common guard also rejects unsafe text in otherwise valid fields. */
-export function assertPortableConfig(value: unknown, maximumBytes?: number): void {
+/** What keeps a value from leaving this device. `shape`: it is not plain JSON of a bounded size in nodes and depth. */
+export type PortableConfigProblem = 'path' | 'secret' | 'too_large' | 'shape';
+
+/** The first thing in a value that may not be exported, walking it in order. */
+function contentProblem(value: unknown, maximumBytes?: number): PortableConfigProblem | null {
   let nodes = 0;
-  const inspect = (item: unknown, depth: number): void => {
-    if (++nodes > 20_000 || depth > 24) throw invalid();
+  const inspect = (item: unknown, depth: number): PortableConfigProblem | null => {
+    if (++nodes > 20_000 || depth > 24) return 'shape';
     if (typeof item === 'string') {
-      if ((maximumBytes !== undefined && Buffer.byteLength(item) > maximumBytes)
-        || physicalPath.test(item)
-        || secretValue.test(item)
-        || SECRET_TOKEN_PATTERNS.some(({ pattern }) => pattern.test(item))) throw invalid();
-      return;
+      if (maximumBytes !== undefined && Buffer.byteLength(item) > maximumBytes) return 'too_large';
+      if (physicalPath.test(item)) return 'path';
+      return secretValue.test(item) || SECRET_TOKEN_PATTERNS.some(({ pattern }) => pattern.test(item)) ? 'secret' : null;
     }
-    if (item === null || typeof item === 'boolean' || typeof item === 'number' && Number.isFinite(item)) return;
+    if (item === null || typeof item === 'boolean' || typeof item === 'number' && Number.isFinite(item)) return null;
     if (Array.isArray(item)) {
-      for (const element of item) inspect(element, depth + 1);
-      return;
+      for (const element of item) {
+        const found = inspect(element, depth + 1);
+        if (found) return found;
+      }
+      return null;
     }
-    if (!isRecord(item)) throw invalid();
+    if (!isRecord(item)) return 'shape';
     for (const [key, nested] of Object.entries(item)) {
       const normalized = key.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/([A-Z])([A-Z][a-z])/g, '$1_$2');
-      if (secretName.test(normalized)) throw invalid();
-      inspect(key, depth + 1);
-      inspect(nested, depth + 1);
+      if (secretName.test(normalized)) return 'secret';
+      const found = inspect(key, depth + 1) ?? inspect(nested, depth + 1);
+      if (found) return found;
     }
+    return null;
   };
-  inspect(value, 0);
-  if (maximumBytes !== undefined && Buffer.byteLength(JSON.stringify(value)) > maximumBytes) throw syncActionError('actions.input_invalid', 'sync.config_too_large');
+  return inspect(value, 0);
+}
+
+const overBudget = (value: unknown, maximumBytes?: number) => maximumBytes !== undefined && Buffer.byteLength(JSON.stringify(value)) > maximumBytes;
+
+/** Why `assertPortableConfig` would refuse this value, or null. For an owner that keeps such a value here and tells the person why. */
+export function portableConfigProblem(value: unknown, maximumBytes?: number): PortableConfigProblem | null {
+  return contentProblem(value, maximumBytes) ?? (overBudget(value, maximumBytes) ? 'too_large' : null);
+}
+
+/** The owner checks the DTO's meaning. This common guard also rejects unsafe text in otherwise valid fields. */
+export function assertPortableConfig(value: unknown, maximumBytes?: number): void {
+  if (contentProblem(value, maximumBytes)) throw invalid();
+  if (overBudget(value, maximumBytes)) throw syncActionError('actions.input_invalid', 'sync.config_too_large');
 }
 
 /** Static SQL supplied by the same owner that declares the business table. */
@@ -58,21 +75,34 @@ export function personalConfigReplica(db: ReplicaDatabase, namespace: string, co
   canUpload?(key: string): boolean;
   belongsToProject?(key: string, project: string): boolean;
 }) {
-  const unseal = (value: unknown): { data: unknown; rest: Record<string, unknown> } | null => {
+  // A value this device holds: its envelope and space are checked, not whether it may leave (`unseal` adds that).
+  const envelopeOf = (value: unknown): { data: unknown; rest: Record<string, unknown> } | null => {
     if (value === null) return null;
-    assertPortableConfig(value, owner.maximumBytes);
     const { fields: row, rest } = splitFields(value, ['space_id', 'data'], refuse);
     if (!('space_id' in row) || !('data' in row)) refuse();
     if (row.space_id !== context.spaceId || row.data === null) throw syncActionError('actions.forbidden', 'sync.config_space_mismatch');
     return { data: row.data, rest };
   };
+  // What is sent or received passes the export check first (C-02).
+  const unseal = (value: unknown) => {
+    if (value !== null) assertPortableConfig(value, owner.maximumBytes);
+    return envelopeOf(value);
+  };
   const replicaDb = namespacedReplicaDatabase(db, namespace);
   const envelopeKey = (key: string) => `${key}\0envelope`;
+  const put = (key: string, parsed: ReturnType<typeof envelopeOf>) => {
+    owner.apply(key, parsed === null ? null : parsed.data);
+    writeReplicaExtras(replicaDb, envelopeKey(key), parsed && Object.keys(parsed.rest).length > 0 ? parsed.rest : undefined);
+  };
   return createSqliteReplica(replicaDb, {
     authorize: context.authorize, conflictState: createSyncConflictState,
     authorizeKey(key, value) {
       owner.key(key);
       if (value !== undefined) unseal(value);
+    },
+    authorizeHeld(key, value) {
+      owner.key(key);
+      envelopeOf(value);
     },
     ...(owner.canUpload ? { canUpload: owner.canUpload } : {}),
     belongsToProject: owner.belongsToProject ?? (() => false),
@@ -84,7 +114,7 @@ export function personalConfigReplica(db: ReplicaDatabase, namespace: string, co
       if (data === null) return null;
       const envelope = readReplicaExtras(replicaDb, envelopeKey(key));
       const value = envelope ? { ...envelope, space_id: context.spaceId, data } : { space_id: context.spaceId, data };
-      unseal(value);
+      envelopeOf(value);
       return value;
     },
     readReceived(key, value) {
@@ -94,9 +124,10 @@ export function personalConfigReplica(db: ReplicaDatabase, namespace: string, co
       return { ...parsed.rest, space_id: context.spaceId, data: owner.readReceived(key, parsed.data) };
     },
     apply(key, value) {
-      const parsed = unseal(value);
-      owner.apply(key, parsed === null ? null : parsed.data);
-      writeReplicaExtras(replicaDb, envelopeKey(key), parsed && Object.keys(parsed.rest).length > 0 ? parsed.rest : undefined);
+      put(key, unseal(value));
+    },
+    restore(key, value) {
+      put(key, envelopeOf(value));
     },
   });
 }

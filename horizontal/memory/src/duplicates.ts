@@ -6,10 +6,15 @@ import type { MemoryCaller, MemoryService } from "./service.js";
 import type { MemoryOperations } from "./operations.js";
 import type { MemoryPromotion } from "./promotion.js";
 import type { Located, MemoryScopeCommands } from "./scope-commands.js";
-import { disableEarlierContentUndo, visibleTo } from "./places.js";
+import { disableEarlierContentUndo, isExpired, visibleTo } from "./places.js";
 import { memoryErrors } from "./errors.js";
 import { toEntryMeta } from "./facts.js";
 import { sameRestatement } from "./text.js";
+
+/** The duplicate's existing state is authoritative for the person and for the Agent's receipt. */
+export function memoryDuplicateState(item: Pick<MemoryMetaRecord, "expires_at" | "state">, now: Date) {
+  return isExpired(item, now) ? "expired" : item.state;
+}
 
 export const EXPLICIT_SOURCES: readonly MemorySource[] = ["said", "manual", "accepted", "imported"];
 
@@ -20,6 +25,7 @@ interface Input {
   kind: MemoryMetaRecord["kind"]; applies: MemoryMetaRecord["applies"]; expires_at: string | null;
 }
 interface Ports {
+  now(): Date;
   ledger: MemoryLedgerPort; operations: MemoryOperations; scopes: MemoryScopeCommands; promotions: MemoryPromotion;
   beforeEffect?: () => void | Promise<void>;
   isForgotten: MemoryService["isForgotten"];
@@ -32,13 +38,15 @@ export class MemoryDuplicates {
 
   async settle(caller: MemoryCaller, input: Input, entries: Located[], retrying: boolean, unsaid: string | null, appliesText: string): Promise<MemoryWriteResult | null> {
     const matches = (one: Located) => one.entry.text === input.text && visibleTo(caller, one.meta)
+      && one.meta.kind === input.kind && isDeepStrictEqual(one.meta.applies, input.applies)
+      && (one.meta.expires_at === input.expires_at || !input.retainedMeta && isExpired(one.meta, this.ports.now()))
       && (!input.retainedMeta || isDeepStrictEqual(
-        [one.entry.meta.classification, one.entry.meta.session_ref, one.entry.meta.namespace, one.meta.expires_at, one.meta.kind, one.meta.applies],
-        [input.retainedMeta.classification, input.retainedMeta.session_ref, input.retainedMeta.namespace, input.expires_at, input.kind, input.applies]));
+        [one.entry.meta.classification, one.entry.meta.session_ref, one.entry.meta.namespace],
+        [input.retainedMeta.classification, input.retainedMeta.session_ref, input.retainedMeta.namespace]));
     const importing = input.source === "imported" && this.ports.operations.find(caller, "import") !== undefined;
     const key = importing ? "import-duplicate" : "duplicate", mark = this.ports.operations.find(caller, key);
     const same = mark ? entries.find(one => one.entry.memory_id === mark.memory_id && one.scope === mark.scope && one.owner === mark.owner)
-      : entries.find(matches);
+      : entries.find(one => matches(one) && !isExpired(one.meta, this.ports.now())) ?? entries.find(matches);
     if (mark && (!same || !matches(same))) throw memoryErrors.conflict("原重复项已变化或不可用，不能另建条目");
     if (mark || same && !retrying) return this.selected(caller, input, same!, appliesText, key, unsaid);
     if (retrying && !this.ports.operations.find(caller, "append")
@@ -72,7 +80,7 @@ export class MemoryDuplicates {
     const importing = key === "import-duplicate", previous = operations.find(caller, key);
     const adoptKind = importing ? "import-adopt" : `${input.source}-adopt`;
     const skipKind = importing ? "import-skip" : `${input.source}-${unsaid ? "unverified" : "skip"}`;
-    const adopting = previous ? previous.kind === adoptKind : EXPLICIT_SOURCES.includes(input.source) && same.meta.source === "auto" && !unsaid;
+    const adopting = previous ? previous.kind === adoptKind : EXPLICIT_SOURCES.includes(input.source) && same.meta.source === "auto" && !unsaid && !isExpired(same.meta, this.ports.now());
     const mark = operations.begin(caller, key, { kind: previous?.kind ?? (adopting ? adoptKind : skipKind),
       scope: same.scope, owner: same.owner, memory_id: same.entry.memory_id, expected_version: previous?.expected_version ?? same.entry.version,
       ...(!importing ? { evidence_count: input.evidence.length } : {}) });
@@ -133,7 +141,8 @@ export class MemoryDuplicates {
   private result(one: Located, appliesText: string): MemoryWriteResult {
     if (this.ports.isForgotten(one.scope, one.owner, "memory", one.entry.memory_id))
       throw memoryErrors.conflict("原重复项已经接受遗忘，不能返回旧正文");
-    return { outcome: "duplicate", reason: one.meta.state === "disabled" ? "已经记着这一条（目前停用）" : "已经记着这一条了", applies_text: appliesText,
+    const state = memoryDuplicateState(one.meta, this.ports.now());
+    return { outcome: "duplicate", reason: state === "expired" ? "这条记忆已经过期，请在原记忆上续期" : state === "disabled" ? "已经记着这一条（目前停用）" : "已经记着这一条了", applies_text: appliesText,
       memory: this.ports.scopes.item(one), candidate: null, change_id: null };
   }
 }

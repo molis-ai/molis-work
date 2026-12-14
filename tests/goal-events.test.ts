@@ -9,7 +9,7 @@ import test from "node:test";
 import {
   GoalsModule,
 } from "./fixtures/goals-modules.js";
-import { createGoalsApplication } from "@molis-ai/molis-work-plugin-goals";
+import { createGoalsApplication, goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
 import { ownedPartitionAttention } from "./fixtures/goal-application.js";
@@ -647,6 +647,7 @@ test("event pages keep server order without gaps or duplicates; bad cursor, limi
       () => data.module.events.listLatestEvents(BOARD, GOAL, { before_cursor: 0 }),
       (error: unknown) => error instanceof ActionError && error.code === "goals.event_list.invalid_cursor",
     );
+    assert.equal((goalsActions.latestEvents.action.input_schema.properties as Record<string, { minimum?: number }>).before_cursor?.minimum, 1);
   } finally {
     close(data);
   }

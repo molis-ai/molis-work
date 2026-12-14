@@ -34,7 +34,8 @@ export { OVERFLOW_FADE_SAMPLES, OVERFLOW_FADE_WIDTH, overflowSides } from "./ove
 export { OVERFLOW_FADE_STYLES } from "./styles/overflow-fade.js";
 export { HIDDEN_SCROLLBAR_STYLES } from "./styles/scrollbars.js";
 export { DIFF_VIEW_STYLES } from "./styles/diff-view.js";
-export { LIST_STAGE_STYLES, STAGE_DETAIL_BAR_STYLES } from "./styles/list-stage.js";
+export { LIST_STAGE_STYLES, RESTING_STATE_STYLES, STAGE_DETAIL_BAR_STYLES } from "./styles/list-stage.js";
+export { CATALOG_PRIMITIVE_STYLES } from "./styles/catalog-primitives.js";
 export { NOTICE_STYLES } from "./styles/notices.js";
 export { CHART_STYLES } from "./styles/charts.js";
 export { COMPOSITION_STYLES } from "./styles/composition.js";
@@ -93,7 +94,7 @@ export {
   type MwHueId,
 } from "./palette.js";
 export { BASELINE_DEFINITIONS, BASELINE_FONT, BASELINE_REGISTRY, BASELINE_SKIN, BASELINE_SPEC, baselinePackageFile, baselineToken } from "./baseline.js";
-export { renderSkinScope, renderFontScope, renderMonoScope } from "./appearance-tokens.js";
+export { renderSkinScope, renderFontScope, renderMonoScope, jaFontOverrides } from "./appearance-tokens.js";
 export { BASELINE_FONT_NAME, renderLookCanvas, renderLookCard, renderLookGroup, renderLookProof, type AppearanceLook, type LookCardState, type LookProofOptions, type LookSay, type LookTheme } from "./primitives/look-parts.js";
 export { APPEARANCE_PARTS_STYLES } from "./styles/look-parts.js";
 export { LOOK_FADE_CLIENT_SCRIPT } from "./page-clients.js";

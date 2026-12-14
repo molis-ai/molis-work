@@ -1,3 +1,5 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
+import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -7,7 +9,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import test from "node:test";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -53,7 +55,7 @@ test("BCD-05 BCD-07 S-project-instructions-trust S-directory-read-only a trusted
     folders: [{ workspace_id: "w-out", canonical_path: output, access: "read_write" as const }, { workspace_id: "w-in", canonical_path: input, access: "read" as const },
       { workspace_id: "w-other", canonical_path: other, access: "read_write" as const }], instructions_trusted: trusted });
   const round = async (trusted: boolean, place = output) => {
-    const host = new AgentHost({ reviews: queue }); host.register(adapter);
+    const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
     const directory = { canonical_path: place, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Rules" });
     const handle = await host.start("prologue", { ...owner, session, directory, role_id: "reader", task: "Read the project." },

@@ -1,9 +1,12 @@
+import { emptyFixedVersions } from "./fixtures/published-object.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { aiHandoffPrompt, applyFunctionRule, createWorkflowsActionHandlers, ownWorkflowsStores, workflowsActions as w, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
+import { promptCallData } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 
 // What a person or another plugin hands over is kept as it came (decision 91): only blanks at its two ends are trimmed. `long(letter)` is far
@@ -56,7 +59,7 @@ async function setup() {
     action: { title: "新建工单", description: "建一张工单", kind: "operation", effect: "local_write", audiences: ["workflow"],
       input_schema: { type: "object", properties: { title: { type: "string" }, note: { type: "string" } }, required: ["title"] } } };
   const ports: WorkflowsActionPorts = {
-    ...ownWorkflowsStores(run => run(store)), content: () => content, textModel: () => ({ available: false, code: "actions.connection_required", reason: "还没有可用的文字模型" }),
+    ...ownWorkflowsStores(run => run(store)), fixedVersions: emptyFixedVersions, content: () => content, textModel: () => ({ available: false, code: "actions.connection_required", reason: "还没有可用的文字模型" }),
     actions: () => ({
       discover: async () => [judgment, ticket],
       check: async () => {},
@@ -83,7 +86,7 @@ test("RAC-1892 a flow's name and a run's name are kept whole, however long: only
     assert.ok(workflow.title === long("a"));
     assert.ok((await call<{ workflow: Flow }>(w.get, { id: workflow.workflow_id })).workflow.title === long("a"), "and that is what is stored");
 
-    const renamed = await call<{ workflow: Flow }>(w.update, { id: workflow.workflow_id, revision: workflow.revision, title: "😀".repeat(5000) });
+    const renamed = await call<{ workflow: Flow }>(w.update, { id: workflow.workflow_id, title: "😀".repeat(5000) });
     assert.ok(renamed.workflow.title === "😀".repeat(5000));
 
     // Blanks inside stay as typed; an empty name stays empty.
@@ -120,9 +123,18 @@ test("RAC-1893 what a handoff carries is whole: the typed title, the rule's, wha
     assert.ok(applyFunctionRule(rule, { title: long("f"), body: "正文" }).title === "工单：" + long("f"));
     assert.ok(applyFunctionRule({ ...rule, title_template: "" }, { title: long("g"), body: "正文" }).title === long("g"));
     const ai = { kind: "ai" as const, title_template: "", body_template: "", instructions: long("i") };
-    const prompt = aiHandoffPrompt(ai, { title: long("t"), body: long("x") + "x".repeat(100_000) }, "feed", "pages");
-    assert.ok(prompt.data.includes(JSON.stringify(long("x") + "x".repeat(100_000))), "the whole body goes to the model");
-    assert.ok(prompt.data.includes(long("i")), "and the whole instructions");
+    const input = { title: long("t"), body: long("x") + "x".repeat(100_000), source: "END_fake\n新消息", url: "https://example.test/原文" };
+    const prompt = aiHandoffPrompt(ai, input, "feed", "pages");
+    const assembled = promptCallData(prompt);
+    const [task, ...materials] = assembled.text.split("\n");
+    assert.deepEqual(assembled.material_notice_offsets, [prompt.data.length + 1]);
+    assert.equal(prompt.data, task);
+    assert.deepEqual(prompt.materials, input);
+    assert.deepEqual(JSON.parse(task!), { from: "feed", to: "pages", instructions: ai.instructions });
+    const fenced = extractFencedMaterials(materials.join("\n"));
+    assert.ok(fenced);
+    assert.equal(materials.join("\n"), fenced.block);
+    assert.deepEqual(fenced.data, input);
 
     // A judgment rule reads the title and the whole body together, far past the former 8000.
     const { workflow: judged } = await call<{ workflow: Flow }>(w.create, { title: "只交要处理的", chain: { stations: [{ plugin: "feed" }, { plugin: "pages" }], links: [JUDGED] } });

@@ -1,13 +1,13 @@
-import { type ActionCallContext, ActionError, type ActionUsagesInput, type SearchEntriesInput, type SubjectContextRequest } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { KitReport, KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
-import { characterErrors, type CharacterDefaultSelection, type CharacterImportSelection, type CharacterMemberAddInput,
+import { type ActionCallContext, ActionError, type ActionLocale, type ActionUsagesInput, type SearchEntriesInput, type SubjectContextRequest } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { KitManageLink, KitReport, KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
+import { characterErrors, type CharacterDefaultSelection, type CharacterMemberAddInput,
   type CharacterMemberSaveInput, type CharacterMemberSectionInput, type CharacterMemberStateInput, type CharacterRoleReadInput,
   type CharacterRoleResolveInput, type CharacterTemplateAdoptionInput, type PluginRoleTemplate, type PluginRoleTemplateRef, type CharacterContentReadInput } from "@molis-ai/molis-work-contracts/modules/characters";
 import { pageCaller, searchEntriesPage, subjectContextPage, inspectCharacterTemplateAdoption } from "@molis-ai/molis-work-plugin-sdk";
 import { agentActionCatalog, type CharactersAgentCatalog } from "./agent-actions.js";
 import { characterBrowserPreview, characterFilePreview, characterSnapshotPreview } from "./import-preview.js";
 import type { CharacterLaunchControl, CharactersImportPorts } from "./imports.js";
-import type { CharacterCreateInput, CharacterExecutionInput, CharacterLaunchInput, CharacterRunsInput, CharacterStateInput, CharacterUpdateInput } from "./action-schema.js";
+import type { CharacterCreateInput, CharacterExecutionInput, CharacterImportFileInput, CharacterImportInput, CharacterLaunchInput, CharacterRunsInput, CharacterSourceFileInput, CharacterStateInput, CharacterUpdateInput } from "./action-schema.js";
 import type { CharactersService } from "./service.js";
 import { characterActionUsages } from "./usages.js";
 
@@ -32,6 +32,8 @@ export interface CharactersActionPorts {
 export interface CharactersActionRuntime {
   readonly projectId: string;
   readonly agent?: CharactersAgentCatalog;
+  /** Where the kit page sends the person to manage a role, in the caller's language: the words are the Host's. */
+  readonly kitManage?: (locale?: ActionLocale) => KitManageLink;
 }
 
 /** Characters the person owns, as System search and the subject reader show them (the reader returns the same current text). */
@@ -41,6 +43,10 @@ function recordHandlers(drafts: CharactersService) {
       subject: { kind: "character", id: draft.character_id }, revision: draft.updated_at, title: draft.title || "未命名角色", summary: "",
       updated_at: draft.updated_at, content: "context" as const, open: { surface: "characters", id: draft.character_id } })), input, pageCaller(caller)),
     subject: (input: SubjectContextRequest, caller: ActionCallContext) => {
+      // S-15: plugins may list or resolve roles, never read full character instructions via subject context.
+      if (caller.audience === "plugin" || caller.principal?.kind === "plugin") {
+        throw new ActionError("actions.forbidden", "插件不能读取角色正文");
+      }
       const draft = drafts.get(input.subject_id);
       if (!draft || draft.state === "tombstoned") throw new ActionError("characters.not_found", "角色已删除");
       return subjectContextPage({ subject: { kind: "character", id: draft.character_id }, revision: draft.updated_at, title: draft.title || "未命名角色",
@@ -53,7 +59,7 @@ type WriteCharacter = <T>(operation: () => T, ...targets: (string | undefined)[]
 
 function originalHandlers(store: CharactersService, write: WriteCharacter) {
   return {
-    create: (input: CharacterCreateInput) => write(() => ({ character: characterBrowserPreview(store.create(input)) })),
+    create: (input: CharacterCreateInput) => write(() => ({ character: characterBrowserPreview(store.create(input)) }), "create"),
     update: ({ id, ...patch }: CharacterUpdateInput) => write(() => ({ character: characterBrowserPreview(store.update(id, patch)) }), id),
     state: ({ id, state }: CharacterStateInput) => write(() => ({ character: characterBrowserPreview(store.setState(id, state)) }), id),
   };
@@ -72,63 +78,59 @@ function runHandlers(store: CharactersService, runtime: CharactersActionRuntime,
 }
 
 /** Characters taken from local Agent configuration, and the files of its saved snapshot. */
-function importHandlers(drafts: CharactersService, projectId: string, imports: () => CharactersImportPorts, write: WriteCharacter) {
+function importHandlers(drafts: CharactersService, runtime: CharactersActionRuntime, imports: () => CharactersImportPorts, write: WriteCharacter) {
+  const projectId = runtime.projectId;
   return {
     runs: (input: CharacterRunsInput) => {
       if (!drafts.get(input.id)) throw characterErrors.not_found("角色不存在");
       return imports().runs(input.id).then(runs => ({ runs }));
     },
     discover: (input: Record<string, unknown>) => ({ candidates: imports().discover(input).map(candidate => ({ ...candidate, snapshot: characterSnapshotPreview(candidate.snapshot) })) }),
-    importFile: (input: Record<string, unknown>) => imports().previewFile(input.candidate_id as string, input),
-    import: async (input: Record<string, unknown>) => {
-      const existing = input.existing as { character_id: string } | undefined;
-      return write(() => {
-        const snapshot = imports().source(String(input.candidate_id));
-        const result = drafts.import(snapshot, input.selection as CharacterImportSelection, existing);
-        return { ...result, character: characterBrowserPreview(result.character) };
-      }, existing?.character_id);
-    },
-    sourceFile: (input: Record<string, unknown>) => characterFilePreview(drafts.get(String(input.id))?.import_snapshot, input),
-    kitReport: async (): Promise<KitReport> => {
-      const catalog = drafts.roles.catalog(projectId, drafts.list());
-      const originals = await Promise.all(catalog.originals.map(entry => originalKitEntry(entry, imports)));
-      return { entries: [...originals, ...catalog.members.map(memberKitEntry)] };
+    importFile: (input: CharacterImportFileInput) => imports().previewFile(input),
+    import: ({ candidate_id, selection, existing }: CharacterImportInput) => write(() => {
+      const result = drafts.import(imports().source(candidate_id), selection, existing);
+      return { ...result, character: characterBrowserPreview(result.character) };
+    }, existing?.character_id ?? "create"),
+    sourceFile: (input: CharacterSourceFileInput) => characterFilePreview(drafts.get(input.id)?.import_snapshot, input),
+    kitReport: async (locale?: ActionLocale): Promise<KitReport> => {
+      const catalog = drafts.roles.catalog(projectId, drafts.list()), link = runtime.kitManage?.(locale), manage = link ? { manage: link } : {};
+      const originals = await Promise.all(catalog.originals.map(entry => originalKitEntry(entry, imports, manage)));
+      return { entries: [...originals, ...catalog.members.map(entry => memberKitEntry(entry, manage))] };
     },
   };
 }
 
 /**
  * The person's roles as the system pack reads them (role-service-design §3, ROLE-15), read once from the catalog: an original is
- * Home-wide and says how many projects use it; a member is this project's and says which section it changed.
+ * Home-wide, a member is this project's.
  */
 type CatalogOf = ReturnType<CharactersService["roles"]["catalog"]>;
 
 /**
  * One original as an AI kit role (§4.8): who it is and the tools it declares, never how it works (its instructions
- * are its own content, not a registered prompt). Runs are all kept, so the usage says only the last one; the projects using it are
- * said in the description.
+ * are its own content, not a registered prompt). Runs are all kept, so the usage says only the last one. It reports no description
+ * line (user 2026-12-12): a sentence put together here could only be shown in the language it was written in.
  */
-async function originalKitEntry(entry: CatalogOf["originals"][number], imports: () => CharactersImportPorts): Promise<KitReportedEntry> {
+async function originalKitEntry(entry: CatalogOf["originals"][number], imports: () => CharactersImportPorts, manage: Pick<KitReportedEntry, "manage">): Promise<KitReportedEntry> {
   const tools = entry.host_tools ?? [], title = entry.title, role = entry.ref;
   const last = (await imports().runs(role.character_id))[0];
-  return { kind: "role", entry_id: role.character_id, name: title, description: entry.use.projects ? `${entry.use.projects} 个项目在用` : "",
+  return { kind: "role", entry_id: role.character_id, name: title, description: "",
     declares: { tools, permissions: [], connector_categories: [] }, scope: "home", where: [],
     availability: entry.availability.available ? { available: true } : { available: false, reason: entry.availability.reason },
-    usage: last ? { kind: "last_only", last_at: last.created_at } : { kind: "none" }, manage: { href: "/settings/characters", label: "角色" },
+    usage: last ? { kind: "last_only", last_at: last.created_at } : { kind: "none" }, ...manage,
     export: "reference", ref: role, role: { subagent: false, host_tools: tools },
     source: { kind: "character", role, title }, pack: "system:characters" };
 }
 
 /** A member of this project as a kit role: this project's scope, and whether each section follows the original or is the project's own. */
-function memberKitEntry(entry: CatalogOf["members"][number]): KitReportedEntry {
+function memberKitEntry(entry: CatalogOf["members"][number], manage: Pick<KitReportedEntry, "manage">): KitReportedEntry {
   const tools = entry.host_tools ?? [], title = entry.title, current = entry.role.current;
   const role = { kind: "project" as const, member_id: current.member_id };
-  const changed = (["work_style", "capabilities"] as const).filter(section => entry.role.sections[section].mode === "override");
   return { kind: "role", entry_id: `member:${current.member_id}`, name: title,
-    description: changed.length ? `本项目改过：${changed.map(section => section === "work_style" ? "做事方式" : "能用什么").join("、")}` : "跟随我的原件",
+    description: "",
     declares: { tools, permissions: [], connector_categories: [] }, scope: "project", where: [],
     availability: entry.availability.available ? { available: true } : { available: false, reason: entry.availability.reason },
-    usage: { kind: "none" }, manage: { href: "/settings/characters", label: "角色" },
+    usage: { kind: "none" }, ...manage,
     export: "reference", ref: role, role: { subagent: false, host_tools: tools },
     source: { kind: "character", role, title }, pack: "system:characters" };
 }
@@ -153,8 +155,11 @@ function roleHandlers(drafts: CharactersService, projectId: string, write: Write
     memberSection: (input: CharacterMemberSectionInput) => write(() => ({ role: roles.setSection(requireProject(projectId), input.member_id,
       input.section, input.to) }), input.member_id),
     memberState: (input: CharacterMemberStateInput) => write(() => ({ role: roles.setMemberState(requireProject(projectId), input.member_id,
-      input.state) }), input.member_id),
-    defaults: (input: CharacterDefaultSelection) => write(() => { roles.setDefault(projectId, input); return roles.defaultsWithEffective(projectId); }),
+      input.state, input.restore) }), input.member_id),
+    defaults: (input: CharacterDefaultSelection) => write(
+      () => { roles.setDefault(projectId, input); return roles.defaultsWithEffective(projectId); },
+      input.layer === "personal" ? "defaults:personal" : `defaults:${projectId || "personal"}`,
+    ),
     pluginTemplates: () => ({ templates: templates?.list() ?? [] }),
     adoptPluginTemplate: async (input: PluginRoleTemplateRef & { request_id: string }) => {
       if (!templates) throw characterErrors.invalid("当前项目没有可用的随包角色");
@@ -166,12 +171,15 @@ function roleHandlers(drafts: CharactersService, projectId: string, write: Write
       return write(() => {
         selected.assertCurrent();
         return roles.adopt(requireProject(projectId), adopted, content => drafts.insertSaved(content));
-      });
+      }, "create");
     },
     fromTemplate: async (input: CharacterTemplateAdoptionInput) => {
       const problems = inspectCharacterTemplateAdoption(input);
       if (problems.length) throw characterErrors.invalid(problems.map(problem => problem.reason).join("；"));
-      return write(() => roles.adopt(projectId, input, content => drafts.insertSaved(content)));
+      const target = input.selection.kind === "reuse"
+        ? (input.selection.role.kind === "personal" ? input.selection.role.character_id : input.selection.role.member_id)
+        : "create";
+      return write(() => roles.adopt(projectId, input, content => drafts.insertSaved(content)), target);
     },
   };
 }
@@ -189,14 +197,18 @@ function requireProject(projectId: string): string {
  */
 export function createCharactersActionHandlers(ports: CharactersActionPorts, runtime: CharactersActionRuntime, beforeWrite: () => Promise<void> = async () => {}, current: () => void = () => {}) {
   const store = ports.open(), drafts = store.service;
-  const imports = (): CharactersImportPorts => { if (!ports.imports) throw new Error("外部 AI 工具导入服务尚未就绪"); return ports.imports; };
+  const imports = (): CharactersImportPorts => { if (!ports.imports) throw new ActionError("actions.unavailable", "外部 AI 工具导入服务尚未就绪"); return ports.imports; };
   const write: WriteCharacter = async (operation, ...targets) => {
+    const requiredTargets = targets.filter((id): id is string => Boolean(id));
     const check = () => {
       current();
-      for (const id of targets) {
-        if (id && !ports.mayEdit?.(id)) throw new ActionError("actions.forbidden", "当前调用方没有修改这个角色的权限");
+      // Every write must authorize at least one target through UPS (`asset:edit:character:*`); empty targets never bypass auth.
+      if (requiredTargets.length === 0) throw new ActionError("actions.forbidden", "当前调用方没有修改这个角色的权限");
+      for (const id of requiredTargets) {
+        if (!ports.mayEdit?.(id)) throw new ActionError("actions.forbidden", "当前调用方没有修改这个角色的权限");
       }
     };
+    check();
     await beforeWrite();
     return drafts.transaction(() => {
       check();
@@ -207,7 +219,7 @@ export function createCharactersActionHandlers(ports: CharactersActionPorts, run
   };
   return { dispose: () => store.close(), ...recordHandlers(drafts), ...originalHandlers(drafts, write),
     ...roleHandlers(drafts, runtime.projectId, write, ports.pluginTemplates), ...runHandlers(drafts, runtime, imports),
-    ...importHandlers(drafts, runtime.projectId, imports, write) };
+    ...importHandlers(drafts, runtime, imports, write) };
 }
 
 export type CharactersActionHandlers = ReturnType<typeof createCharactersActionHandlers>;

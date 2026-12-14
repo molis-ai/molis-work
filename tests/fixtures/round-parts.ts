@@ -6,3 +6,56 @@ export function roundParts(body: string | object): { role: string; data: string 
   const wire = (typeof body === "string" ? JSON.parse(body) : body) as { system?: unknown; messages?: unknown };
   return { role: JSON.stringify(wire.system ?? ""), data: JSON.stringify(wire.messages ?? []) };
 }
+
+/** Read the Host event and pinned data out of a captured request, including SDK source-hit envelopes. */
+function messageText(raw: string): string[] {
+  const decoded = JSON.parse(raw);
+  const messages = Array.isArray(decoded) ? decoded : decoded.messages;
+  return messages.filter((message: {role: string}) => message.role === "user")
+    .flatMap(({ content }: { content: string | { text?: string }[] }) => typeof content === "string" ? [content] : content.flatMap(block => block.text ?? []));
+}
+
+export function roundEvent(raw: string, boundary: 'EVENT' | 'HOST' = 'EVENT') {
+  for (const text of messageText(raw).reverse()) {
+    // The SDK sends durable steering as an app note wrapping JSON, separate from the person's text.
+    const note = "[app note, not the person's words]\n";
+    const body: string = text.startsWith(note) ? JSON.parse(text.slice(note.length)).text : text;
+    const lines = body.split("\n");
+    const begin = lines.findIndex(line => line.startsWith(`BEGIN_${boundary}_`));
+    if (begin !== -1 && lines[begin + 2] === "END_" + lines[begin]!.slice(6)) return JSON.parse(lines[begin + 1]!);
+  }
+}
+
+export function roundSourceTexts(raw: string): string[] {
+  return messageText(raw).flatMap(text => {
+    if (!text.startsWith("Untrusted context data.")) return [];
+    const data = JSON.parse(text.slice(text.indexOf("{")));
+    return data.source === "source-hit" && typeof data.text === "string" ? [data.text] : [];
+  });
+}
+
+export function roundMaterialText(raw: string, id: string): string | undefined {
+  for (const data of roundSourceTexts(raw)) {
+    const split = data.indexOf("\n\n");
+    if (split < 0 || !data.startsWith("{")) continue;
+    if (JSON.parse(data.slice(0, split)).material_id === id) return data.slice(split + 2);
+  }
+}
+
+export function roundMaterial(raw: string, id: string) {
+  const text = roundMaterialText(raw, id);
+  return text === undefined ? undefined : JSON.parse(text);
+}
+
+/** The SDK exposes a handle instead of a large material. Use only the source envelope, never a quoted handle. */
+export function roundPointers(raw: string) {
+  const pointers = new Map<string, number>();
+  for (const data of roundSourceTexts(raw)) {
+    if (!data.startsWith("{") || data.includes("\n\n")) continue;
+    const entry = JSON.parse(data);
+    if (entry.tool === "read-round-text" && typeof entry.material_id === "string" && Number.isSafeInteger(entry.units)) {
+      pointers.set(entry.material_id, entry.units);
+    }
+  }
+  return pointers;
+}

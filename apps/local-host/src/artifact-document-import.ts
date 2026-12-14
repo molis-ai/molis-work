@@ -3,17 +3,14 @@ import type { IncomingMessage } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { readOriginalText } from "./artifact-original-text.js";
 import { readMaterialHtml } from "./material-extraction.js";
-import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { builtinDocumentDriverFor } from "./builtin-drivers.js";
+import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  documentErrors, importArtifactDocument, storeArtifactOriginal,
+  documentErrors, importArtifactDocument, stageArtifactOriginal,
   type ArtifactDocumentImportPorts, type ArtifactDocumentSourceOffer, type OfferedOriginal,
 } from "@molis-ai/molis-work-module-artifacts";
 import { resolveConfiguredHome } from "./product-home.js";
-import { listConnectorConnectionViews } from "./connectors/access.js";
-import { resolveApiConnection } from "./connectors/access.js";
-import { withConnectorConnections } from "./connectors/store.js";
-import { withConnectorRequest } from "./connectors/store.js";
+import { listConnectorConnectionViews, resolveApiConnection, withAccount } from "./connectors/access.js";
+import { withConnectorConnections, withConnectorRequest } from "./connectors/store.js";
 import { homeIntegrationRegistry } from "./integration-registry.js";
 
 /**
@@ -32,20 +29,18 @@ const artifactImportErrors = defineErrorCodes("artifacts.document", {
 });
 
 /**
- * Each document source's import, from the integrations of kind `document_import` this Home's registry declares now: a built-in plugin's
- * and a package installed in the Home alike (the Host build's snapshot would see only the former). It is read on each call, so a package
- * attached or detached is seen at once, and a registry that cannot be built fails the call rather than reading as no sources.
+ * List only providers that can answer in the importing partition. A registry failure fails the call.
  */
-export async function documentImports(home: string): Promise<Record<string, { service: string; methods: readonly string[] }>> {
+export async function documentImports(home: string, partitionId: string) {
   const registry = await homeIntegrationRegistry(home);
-  return Object.fromEntries(registry.listIntegrations("document_import").map(entry => [entry.declaration.document_source!,
-    { service: entry.declaration.service_id, methods: entry.declaration.connection_methods ?? [] }]));
+  return Object.fromEntries(registry.listIntegrations("document_import", partitionId).map(entry => [entry.declaration.document_source!,
+    { id: entry.declaration.integration_id, service: entry.declaration.service_id, methods: entry.declaration.connection_methods as readonly string[] }]));
 }
 
 /** The sources a person can pick, with the name each was declared with: its own, or its service's. */
-export async function documentImportOffers(home = resolveConfiguredHome()): Promise<ArtifactDocumentSourceOffer[]> {
+export async function documentImportOffers(home: string, partitionId: string): Promise<ArtifactDocumentSourceOffer[]> {
   const registry = await homeIntegrationRegistry(home), services = registry.connectionServices();
-  return registry.listIntegrations("document_import").flatMap(({ declaration }) => {
+  return registry.listIntegrations("document_import", partitionId).flatMap(({ declaration }) => {
     const service = services.find(item => item.declaration.service_id === declaration.service_id);
     return service ? [{ source: declaration.document_source!, service_id: declaration.service_id, ...catalogLabel(service, declaration.title) }] : [];
   });
@@ -55,12 +50,12 @@ type ConnectionView = ReturnType<typeof listConnectorConnectionViews>[number];
 const readsWith = (row: ConnectionView, entry: { service: string; methods: readonly string[] }) =>
   row.service_id === entry.service && entry.methods.includes(row.auth_method);
 
-export async function documentImportConnections(home = resolveConfiguredHome()) {
-  const imports = Object.values(await documentImports(home));
+export async function documentImportConnections(home: string, partitionId: string) {
+  const imports = Object.values(await documentImports(home, partitionId));
   return listConnectorConnectionViews(home).filter(row => imports.some(entry => readsWith(row, entry)));
 }
-export async function documentImportConnectionStatus(home = resolveConfiguredHome()): Promise<Record<string, boolean>> {
-  const imports = await documentImports(home), connections = listConnectorConnectionViews(home);
+export async function documentImportConnectionStatus(home: string, partitionId: string): Promise<Record<string, boolean>> {
+  const imports = await documentImports(home, partitionId), connections = listConnectorConnectionViews(home);
   return Object.fromEntries(Object.entries(imports).map(([source, entry]) => [source, connections.some(row => readsWith(row, entry) && row.state === "connected")]));
 }
 
@@ -73,16 +68,18 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
   beforeDispatch?(): void | Promise<void>;
 }) {
   const home = resolveConfiguredHome();
+  let checkReader: (() => void) | undefined;
   let usedConnection: string | undefined;
   let usedRevision: string | undefined;
   const assertConnection = () => {
+    checkReader?.();
     if (!usedConnection) return;
     const active = withConnectorConnections(home, store => { const row = store.require(usedConnection!); return store.state(row) === "connected" && row.updated_at === usedRevision; }, "required");
     if (!active) throw artifactImportErrors.connection_revoked("读取期间连接已断开或改变，请重新授权后导入");
   };
   const offered = ports.offeredPath ? await offeredOriginal(home, ports.projectId, ports.offeredPath, ports.signal) : undefined;
-  let cachedImports: Promise<Record<string, { service: string; methods: readonly string[] }>> | undefined;
-  const loadImports = () => (cachedImports ??= documentImports(home));
+  let cachedImports: ReturnType<typeof documentImports> | undefined;
+  const loadImports = () => (cachedImports ??= documentImports(home, ports.projectId));
   return importArtifactDocument(input, {
     ...ports,
     externalSources: ports.externalSources ?? (async () => Object.keys(await loadImports())),
@@ -100,11 +97,16 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
     async readExternal(document) {
       const imports = await loadImports(), entry = imports[document.source], service = entry?.service;
       if (!entry) throw documentErrors.source_invalid("请选择支持的文档来源");
-      const driver = builtinDocumentDriverFor(document.source);
-      if (!driver) throw artifactImportErrors.driver_unavailable("该文档来源的读取驱动当前不可用");
+      const registry = await homeIntegrationRegistry(home);
+      const provider = registry.accountRead("documents", entry.id, ports.projectId);
+      checkReader = provider.current;
       const candidates = listConnectorConnectionViews(home, entry.service).filter(row => readsWith(row, entry) && row.state === "connected");
       const id = document.connection_id || (candidates.length === 1 ? candidates[0]!.connection_id : undefined);
       if (!id) throw artifactImportErrors.connection_required(candidates.length ? "该来源有多个账号，请选择要使用的连接" : "请先在连接器设置中连接所选文档工具，并授予文档读取权限");
+      const selected = candidates.find(row => row.connection_id === id);
+      if (!selected) throw artifactImportErrors.credentials_unavailable("所选连接不可用，请在连接器设置中重新授权");
+      usedConnection = id;
+      usedRevision = withConnectorConnections(home, store => store.require(id, service).updated_at, "required");
       try { return await withConnectorRequest(home, id, ports.signal, async signal => {
         const beforeDispatch = async () => { await ports.beforeDispatch?.(); signal.throwIfAborted(); assertConnection(); };
         await beforeDispatch();
@@ -112,18 +114,25 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
         let access: Awaited<ReturnType<typeof resolveApiConnection>>;
         try { access = await resolveApiConnection(home, id, control, service); }
         catch { signal.throwIfAborted(); throw artifactImportErrors.credentials_unavailable("所选连接不可用，请在连接器设置中重新授权"); }
-        usedConnection = id;
-        usedRevision = access.connection.updated_at;
-        const read = async () => ({ ...await driver.read(document, { token: access.token, fetch: access.fetchImpl, signal, beforeDispatch,
-          ...(access.connection.auth_method === "oauth" ? { tokenKind: "access_token" as const } : {}) }), source: document.source });
-        try { return { ...await read(), connection_id: id }; }
+        const read = async () => {
+          const result = await withAccount(home, provider.service.declaration, { kind: "document_import", access }, provider.scope, control,
+            call => provider.reader.read({ url: document.url }, call));
+          const { source_id, source_url, title, content, format, warnings } = result ?? {};
+          if (typeof source_id !== "string" || !source_id || typeof source_url !== "string" || typeof title !== "string"
+            || typeof content !== "string" || format !== "text" && format !== "markdown" || !Array.isArray(warnings)
+            || warnings.some(warning => typeof warning?.key !== "string")) {
+            throw artifactImportErrors.driver_unavailable("该文档来源的读取驱动当前不可用");
+          }
+          return { source: document.source, source_id, source_url, title, content, format, warnings, connection_id: id };
+        };
+        try { return await read(); }
         catch (error) {
           signal.throwIfAborted();
           assertConnection();
-          if (access.connection.auth_method !== "oauth" || !driver.refused(error)) throw error;
+          if (access.connection.auth_method !== "oauth" || !(error instanceof ActionError) || error.details?.credential_refused !== true) throw error;
           await beforeDispatch();
           access = await resolveApiConnection(home, id, control, service, true);
-          return { ...await read(), connection_id: id };
+          return read();
         }
       }); }
       catch (error) {
@@ -139,7 +148,7 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
 async function offeredOriginal(home: string, projectId: string, path: string, signal?: AbortSignal): Promise<OfferedOriginal> {
   const info = await stat(path).catch(() => undefined);
   if (!info?.isFile()) throw documentErrors.original_not_offered("交给宿主的原文件已经不在了，请重新选择");
-  return { size_bytes: info.size, read: () => readFile(path, signal ? { signal } : {}), store: () => storeArtifactOriginal(home, projectId, path, signal) };
+  return { size_bytes: info.size, read: () => readFile(path, signal ? { signal } : {}), stage: () => stageArtifactOriginal(home, projectId, path, signal) };
 }
 
 // L5-16: bound the complete JSON request buffer. Larger files can use the raw upload route.

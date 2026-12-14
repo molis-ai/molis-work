@@ -18,12 +18,15 @@ import { checkProposedWrite, type ServerCapabilities } from "./write-check.js";
 import { CheckCauseError } from "./check-cause.js";
 import { codeIntelligenceReadiness, type FindProgram } from "./readiness.js";
 
-import { FIND_SYMBOL_TOOL, unconfiguredSymbolIndex } from "./symbol-tools.js";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
+import type { SelectPrompt } from "../model-dispatch.js";
+import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
+import { FIND_SYMBOL_TOOL, noSymbolServer } from "./symbol-tools.js";
 
-export type { LanguageServerSpec } from "./lsp-client.js";
+export type { LanguageServerSpec, LspRequestOptions } from "./lsp-client.js";
 export { ensureTool } from "./tool-fetcher.js";
 export type { ToolInstallSpec } from "./tool-fetcher.js";
-export { unconfiguredSymbolIndex };
 
 export interface CodeIntelligence {
   /** The `coding.symbol-index` executor; the official coding pack's `coding.find-symbol` calls it. */
@@ -130,14 +133,11 @@ function isRelativeInside(relative: string): boolean {
  * **Both sides are resolved through symlinks** before comparing: a link inside the root that points outside it would
  * otherwise pass a plain string-prefix check and read a file the round was never granted.
  */
-async function insideRoot(rootPath: string, requested: string): Promise<string> {
-  const refused = () => new Error(`${FIND_SYMBOL_TOOL} only reads inside this round's directory; "${requested}" is outside it`);
-  const root = await realpath(path.resolve(rootPath));
-  const real = await realpath(path.resolve(rootPath, requested)).catch(() => {
-    throw new Error(`${FIND_SYMBOL_TOOL} cannot read "${requested}": no such file in this round's directory`);
+async function insideRoot(root: string, candidate: string, select?: SelectPrompt): Promise<string> {
+  const real = await realpath(candidate).catch(() => {
+    throw new Error(toolReply(TOOL_PROMPTS.symbolNoFile, select));
   });
-  const relative = path.relative(root, real);
-  if (!isRelativeInside(relative)) throw refused();
+  if (!isRelativeInside(path.relative(root, real))) throw new Error(toolReply(TOOL_PROMPTS.symbolOutside, select));
   return real;
 }
 
@@ -182,6 +182,18 @@ async function resolveSpec(
   return { ...spec, command: tool.command };
 }
 
+function waitWithSignal<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  const aborted = () => signal.reason instanceof Error
+    ? signal.reason
+    : new DOMException(signal.reason !== undefined ? String(signal.reason) : "The operation was aborted.", "AbortError");
+  if (signal.aborted) return Promise.reject(aborted());
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(aborted());
+    signal.addEventListener("abort", onAbort, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
 /** Negotiate the server features used by the symbol and write checks. */
 async function initializeServer(client: LspClient, rootPath: string, initializationOptions: unknown): Promise<ServerCapabilities> {
   const started = await client.request<{ readonly capabilities?: ServerCapabilities }>("initialize", {
@@ -206,6 +218,7 @@ async function initializeServer(client: LspClient, rootPath: string, initializat
  * configuration lists; `rootPath` is this round's directory.
  */
 export function createCodeIntelligence(input: {
+  readonly selectPrompt?: SelectPrompt;
   readonly servers: readonly LanguageServerSpec[];
   readonly rootPath: string;
   readonly timeoutMs?: number;
@@ -214,6 +227,7 @@ export function createCodeIntelligence(input: {
   /** Finds a server's program, and npm for a download, on this machine; the Host's `resolveLocalExecutable`. */
   readonly findProgram: FindProgram;
 }): CodeIntelligence {
+  const select = input.selectPrompt;
   const clients = new Map<string, LspClient>();
   const starting = new Map<string, Promise<LspClient>>();
   const spawning = new Set<LspClient>();
@@ -270,24 +284,27 @@ export function createCodeIntelligence(input: {
     finally { if (fileOperations.get(file) === current) fileOperations.delete(file); }
   };
 
-  const clientFor = async (file: string, signal = lifetime.signal, onInstallStarted?: () => void): Promise<{ readonly client: LspClient; readonly languageId: string; readonly name: string; readonly capabilities: ServerCapabilities }> => {
+  const clientFor = async (file: string, callSignal?: AbortSignal, onInstallStarted?: () => void): Promise<{ readonly client: LspClient; readonly languageId: string; readonly name: string; readonly capabilities: ServerCapabilities }> => {
     if (closed) throw new Error("this round has ended; code intelligence is closed");
     const found = serverFor(input.servers, file);
     if (found === undefined) {
       throw new CheckCauseError("no-server", `no language server is configured for ${path.extname(file) || "this file"}; ${FIND_SYMBOL_TOOL} reports itself unavailable`);
     }
-    const resolved = await resolveSpec(found.spec, input.tools, input.findProgram, signal, onInstallStarted);
-    signal.throwIfAborted();
+    const installSignal = callSignal ? AbortSignal.any([lifetime.signal, callSignal]) : lifetime.signal;
+    const resolved = await resolveSpec(found.spec, input.tools, input.findProgram, installSignal, onInstallStarted);
+    callSignal?.throwIfAborted();
     const key = `${resolved.command}\u0000${(resolved.args ?? []).join("\u0000")}`;
-    const client = await ensureClient(key, resolved, found.spec);
+    const ensured = ensureClient(key, resolved, found.spec);
+    const client = callSignal ? await waitWithSignal(ensured, callSignal) : await ensured;
     return { client, languageId: found.languageId, name: path.basename(resolved.command), capabilities: abilities.get(client) ?? {} };
   };
 
-  const open = async (absolute: string, signal: AbortSignal, onInstallStarted?: () => void): Promise<{ readonly client: LspClient; readonly text: string }> => {
+  const open = async (absolute: string, callSignal?: AbortSignal, onInstallStarted?: () => void): Promise<{ readonly client: LspClient; readonly text: string }> => {
     // The server (or its absence) is decided first: a file type nobody configured gets the honest message, not a broken call.
-    const { client, languageId } = await clientFor(absolute, signal, onInstallStarted);
+    const { client, languageId } = await clientFor(absolute, callSignal, onInstallStarted);
     const text = await readFile(absolute, "utf8");
-    if (text.length > MAX_TEXT_CHARS) throw new Error(`${FIND_SYMBOL_TOOL} does not read files above 2,000,000 characters`);
+    if (text.length > MAX_TEXT_CHARS) throw new ActionError("actions.input_too_large",
+      fillPrompt(toolReply(TOOL_PROMPTS.symbolSize, select), { limit: MAX_TEXT_CHARS }));
     const previous = texts.get(absolute);
     // A restarted server has never seen the document, even when its text did not change while it was down.
     if (previous === undefined || openWith.get(absolute) !== client) {
@@ -308,15 +325,33 @@ export function createCodeIntelligence(input: {
   const symbolIndex: ToolRunner = async (call) => {
     const args = call.args;
     const requested = typeof args.path === "string" && args.path.length > 0 ? args.path : undefined;
-    if (requested === undefined) throw new Error(`${FIND_SYMBOL_TOOL} needs a path inside this round's directory`);
+    if (requested === undefined) throw new Error(toolReply(TOOL_PROMPTS.symbolPath, select));
     const symbol = typeof args.symbol === "string" && args.symbol.trim().length > 0 ? args.symbol.trim() : undefined;
-    if (symbol !== undefined && symbol.length > MAX_SYMBOL_CHARS) throw new Error(`${FIND_SYMBOL_TOOL} takes a symbol name of at most 200 characters`);
-    const realRoot = await realpath(path.resolve(input.rootPath));
-    const absolute = await insideRoot(input.rootPath, requested);
-    const signal = call.signal ? AbortSignal.any([lifetime.signal, call.signal]) : lifetime.signal;
+    if (symbol !== undefined && symbol.length > MAX_SYMBOL_CHARS) {
+      throw new Error(fillPrompt(toolReply(TOOL_PROMPTS.symbolName, select), { limit: MAX_SYMBOL_CHARS }));
+    }
+    const realRoot = await realpath(path.resolve(input.rootPath)).catch(() => {
+      throw new Error(toolReply(TOOL_PROMPTS.symbolNoFile, select));
+    });
+    const absolute = await insideRoot(realRoot, path.resolve(input.rootPath, requested), select);
+    const callSignal = call.signal;
     const collect = call.afterDispatch;
     const notice = collect ? installStartNotice() : undefined;
-    const result = withDocument(absolute, () => symbolsFor(absolute, realRoot, requested, symbol, args, signal, notice?.notify));
+    // Translate the actual outcome before handing either an immediate or deferred result
+    // to the SDK. A transport diagnostic or configuration value is never a tool instruction.
+    const result = withDocument(absolute, () => symbolsFor(absolute, realRoot, requested, symbol, args, callSignal, notice?.notify)).catch(error => {
+      call.signal?.throwIfAborted();
+      if (closed) throw new Error(toolReply(TOOL_PROMPTS.symbolClosed, select), { cause: error });
+      if (error instanceof ActionError) {
+        if (error.code === "actions.input_invalid") throw new ActionError(error.code, toolReply(TOOL_PROMPTS.symbolInvalidPage, select), { cause: error });
+        throw error;
+      }
+      if (error instanceof CheckCauseError && error.check_cause === "no-server") {
+        throw new Error(noSymbolServer(absolute, select), { cause: error });
+      }
+      const missing = error instanceof CheckCauseError && error.check_cause === "missing";
+      throw new Error(toolReply(missing ? TOOL_PROMPTS.symbolMissing : TOOL_PROMPTS.symbolFailed, select), { cause: error });
+    });
     if (!collect || !notice) return result;
     // Once npm has been dispatched, the round owns the child. The SDK can collect the lookup after the
     // dispatch receipt closes, with the same caller/round cancellation as a locally installed server.
@@ -326,22 +361,23 @@ export function createCodeIntelligence(input: {
     return "";
   };
 
-  const symbolsFor = async (absolute: string, realRoot: string, requested: string, symbol: string | undefined, page: SymbolPageInput, signal: AbortSignal, onInstallStarted?: () => void) => {
-    signal.throwIfAborted();
-    const { client, text } = await open(absolute, signal, onInstallStarted);
+  const symbolsFor = async (absolute: string, realRoot: string, requested: string, symbol: string | undefined, page: SymbolPageInput, callSignal?: AbortSignal, onInstallStarted?: () => void) => {
+    callSignal?.throwIfAborted();
+    const { client, text } = await open(absolute, callSignal, onInstallStarted);
+    const reqOpts = callSignal ? { signal: callSignal } : undefined;
     if (symbol === undefined) {
-      const symbols = await client.request<readonly unknown[]>("textDocument/documentSymbol", { textDocument: { uri: fileUri(absolute) } });
-      return symbolPage(symbols ?? [], realRoot, requested, page);
+      const symbols = await client.request<readonly unknown[]>("textDocument/documentSymbol", { textDocument: { uri: fileUri(absolute) } }, reqOpts);
+      return symbolPage(symbols ?? [], realRoot, requested, page, select);
     }
     const position = findSymbolPosition(text, symbol);
-    if (position === undefined) return locationPage(null, null, realRoot, requested, symbol, page);
+    if (position === undefined) return locationPage(null, null, realRoot, requested, symbol, page, select);
     const definitions = await client.request<readonly LocationLike[] | LocationLike | null>("textDocument/definition", {
       textDocument: { uri: fileUri(absolute) }, position,
-    });
+    }, reqOpts);
     const references = await client.request<readonly LocationLike[] | null>("textDocument/references", {
       textDocument: { uri: fileUri(absolute) }, position, context: { includeDeclaration: false },
-    });
-    return locationPage(definitions, references, realRoot, requested, symbol, page);
+    }, reqOpts);
+    return locationPage(definitions, references, realRoot, requested, symbol, page, select);
   };
 
   return {
@@ -377,9 +413,4 @@ function findSymbolPosition(text: string, symbol: string): { readonly line: numb
     }
   }
   return undefined;
-}
-
-/** The executor a round gets when the optional `language-servers.json` exists but could not be used: report it, per call. */
-export function unavailableSymbolIndex(reason: string): ToolRunner {
-  return async () => { throw new Error(reason); };
 }

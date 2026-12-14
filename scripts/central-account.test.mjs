@@ -134,7 +134,7 @@ try {
   // not the platform administrator endpoint's authorization contract.
   await proxy.env.DB.prepare("UPDATE auth_user SET status='DISABLED' WHERE id=?").bind(initial.user.userId).run();
   assert.equal((await manager.readSession(control)).state, 'EXPIRED');
-  await assert.rejects(manager.invoke('listMyTenants', {}, control));
+  await assert.rejects(manager.invoke('listMyTenants', {}, control), { code: 'account.login_required' });
   await host.close(); manager = await startHost();
   assert.notEqual((await manager.readSession(control)).state, 'AUTHENTICATED');
   process.stdout.write('PASS high-priority unfinished attempt restart and centrally disabled identity refusal\n');

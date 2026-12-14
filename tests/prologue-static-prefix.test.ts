@@ -1,3 +1,4 @@
+import { resolvedPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -31,8 +32,8 @@ test("decision 92 ⑤: two rounds of one session send the same cached static sys
   const session = await adapter.createSession({ ...owner, title: "Prefix" });
   const round = async (task: string, reply: string): Promise<AgentRunView> => {
     const role: NonNullable<AgentStartRequest["role"]> = { role_id: "reader", execution: "read-only", host_tools: ["read-file"], prompts: [
-      { prompt_id: "base", version: 1, layer: "base", body: "You read the files the person names." },
-      { prompt_id: "reply-language", version: 1, body: reply, position: "round_tail" }] };
+      resolvedPrompt("base", "You read the files the person names.", { layer: "base" }),
+      { ...resolvedPrompt("reply-language", reply), position: "round_tail" }] };
     const handle = await adapter.start({ ...owner, session, role_id: "reader", task, role });
     return new Promise<AgentRunView>((resolve, reject) => {
       let off = () => {}; const timeout = setTimeout(() => reject(new Error("the round did not end")), 10_000);

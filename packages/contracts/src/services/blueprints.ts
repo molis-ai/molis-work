@@ -131,7 +131,8 @@ const skipReasons = ["invalid_proposal", "undeclared", "owner_disabled", "not_se
 const appliedCurrentStates = ["changed", "owner_unavailable"] as const;
 const pendingCurrentStates = ["owner_unavailable", "owner_replaced"] as const;
 type BlueprintApprovalStep = { page_id: string; version: number; approval_request_id: string };
-type BlueprintStepError = { code: string; message: string };
+/** Non-shared plugin keys carry the dictionary owner from the setting's binding. The message is diagnostic only. */
+export type BlueprintStepError = { code: string; message: string; text_key?: string; text_owner?: string; text_args?: Record<string, string | number> };
 type InterruptedStep =
   | ({ state: "needs_approval" } & BlueprintApprovalStep)
   | { state: "failed"; error: BlueprintStepError }
@@ -287,9 +288,16 @@ const previewResult = objectSchema({
 const part = { part_id: token };
 const receipt = objectSchema({ action: exactAction, subject: ACTION_SUBJECT_SCHEMA, revision: ADOPTION_REVISION_SCHEMA });
 const approval = { page_id: token, version, approval_request_id: token };
+const stepError = objectSchema({
+  code: token,
+  message: token,
+  text_key: token,
+  text_owner: token,
+  text_args: { type: "object", additionalProperties: { type: ["string", "number"] } },
+}, ["code", "message"]);
 const interrupted = [
   objectSchema({ ...part, state: { const: "needs_approval" }, ...approval }),
-  objectSchema({ ...part, state: { const: "failed" }, error: objectSchema({ code: token, message: token }) }),
+  objectSchema({ ...part, state: { const: "failed" }, error: stepError }),
   objectSchema({ ...part, state: { const: "pending_verification" }, request_id: token, current: { enum: pendingCurrentStates } }, ["part_id", "state", "request_id"]),
   objectSchema({ ...part, state: { const: "skipped" }, reason: { enum: skipReasons } }),
 ] as const;
@@ -340,15 +348,15 @@ export const blueprintActions: {
   remove: ActionDefinition<BlueprintAdoptionUndoInput, BlueprintAdoptionUndoResult<"remove">>;
   packSave: ActionDefinition<BlueprintPackSaveInput, BlueprintPackSaveResult>;
 } = {
-  library: blueprintAction("blueprints.library.read", "查看场景草稿和采用记录", "在当前范围继续本人之前的场景采用", "query", person, libraryInput, libraryOutput, false),
-  draftSave: blueprintAction("blueprints.drafts.save", "保存场景草稿", "保存场景正文的新稿或更新现有草稿，后写胜出并回传旧版以便撤销", "command", drafting, saveDraftInput, draftResult, false),
-  draftRead: blueprintAction("blueprints.drafts.read", "读取场景草稿", "读取草稿正文和固定的当前修订", "query", drafting, draftReadInput, draftResult, false),
-  preview: blueprintAction("blueprints.adoption.preview", "预览场景采用", "核对选中部分和各主人，返回短期预览及影响", "command", person, previewInput, previewResult),
-  apply: blueprintAction("blueprints.adoption.apply", "采用场景", "按本人确认的预览采用选中部分，回读各主人结果", "command", person, applyInput, applyResult),
-  read: blueprintAction("blueprints.adoption.read", "读取场景采用", "回读采用历史与最近一次撤销或移除的结果", "query", person, readInput, readResult),
-  revert: blueprintAction("blueprints.adoption.revert", "撤销场景采用", "按各主人当前凭据尝试恢复本次采用改过的部分", "command", person, undoInput, undoOutput("revert")),
-  remove: blueprintAction("blueprints.adoption.remove", "移除已采用场景", "解除本次场景绑定并回报各部分实际结果", "command", person, undoInput, undoOutput("remove")),
-  packSave: blueprintAction("blueprints.packs.save", "另存个人场景包", "将固定草稿或采用的快照另存为个人场景包并返回安装预览", "command", person, packInput, packResult),
+  library: blueprintAction("blueprints.library.read", "View scenario drafts and adoption history", "List drafts and previous adoptions in the current scope so the person can resume one.", "query", person, libraryInput, libraryOutput, false),
+  draftSave: blueprintAction("blueprints.drafts.save", "Save scenario draft", "Save a new scenario draft or update an existing one. The last write wins. The response includes the previous version for undo.", "command", drafting, saveDraftInput, draftResult, false),
+  draftRead: blueprintAction("blueprints.drafts.read", "Read scenario draft", "Read the scenario draft and its pinned current revision.", "query", drafting, draftReadInput, draftResult, false),
+  preview: blueprintAction("blueprints.adoption.preview", "Preview scenario adoption", "Check selected parts and their owners. Return a short-lived preview and its impact.", "command", person, previewInput, previewResult),
+  apply: blueprintAction("blueprints.adoption.apply", "Adopt a scenario", "Apply the selected parts of the preview confirmed by the person. Read back each owner's result.", "command", person, applyInput, applyResult),
+  read: blueprintAction("blueprints.adoption.read", "Read scenario adoption history", "Read the adoption history and the result of the latest undo or removal.", "query", person, readInput, readResult),
+  revert: blueprintAction("blueprints.adoption.revert", "Undo scenario adoption", "Use each owner's current receipt to attempt to restore the parts changed by this adoption.", "command", person, undoInput, undoOutput("revert")),
+  remove: blueprintAction("blueprints.adoption.remove", "Remove an adopted scenario", "Detach this adoption and report the actual outcome for each part.", "command", person, undoInput, undoOutput("remove")),
+  packSave: blueprintAction("blueprints.packs.save", "Save a personal scenario pack", "Save a pinned draft or adoption snapshot as a personal scenario pack and return the installation preview.", "command", person, packInput, packResult),
 };
 
 function blueprintAction<Input, Output>(capability_id: string, title: string, description: string,

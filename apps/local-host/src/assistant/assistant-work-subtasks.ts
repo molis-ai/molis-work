@@ -1,3 +1,4 @@
+import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionReviewControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { holdAssistantWorkLifetime } from "./assistant-work-permissions.js";
@@ -12,7 +13,6 @@ import { subtaskInputSessions } from "./assistant-subtask-inputs.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import { assertSubtaskGraph, assertSubtaskNodes, assertSubtaskRun, assertSubtaskWork } from "./assistant-subtask-binding.js";
 import { assistantErrors } from "./assistant-errors.js";
-import { PARKED_ANSWER_TASK } from "./assistant-parked-answer.js";
 
 type Links = Pick<AssistantDispatch, "dispatch" | "executorOf"> & Pick<AssistantDelegations, "parentOf"> & {
   outcomes: AssistantOutcomes;
@@ -117,9 +117,8 @@ export class AssistantWorkSubtasks {
       if (prepared) return;
       const latest = await this.latest(work); current(); assertSubtaskRun(binding, latest, queue ? "continue" : undefined);
       if (queue) {
-        const queued = (await this.link.read(work.work_id)).queued_inputs?.some(input => input.input_id === queue.queued_input_id
-          && input.key === `answer.${queue.pending_id}` && input.left_by?.run_id === binding.run.run_id && !input.left_by.applied);
-        current(); if (!queued) throw assistantErrors.stale("原问题的已接受答案已不在此执行的队列中");
+        const queued = queuedAnswerFor((await this.link.read(work.work_id)).queued_inputs, binding.run.run_id, queue.pending_id);
+        current(); if (!queued || queued.input_id !== queue.queued_input_id) throw assistantErrors.stale("原问题的已接受答案已不在此执行的队列中");
       }
     };
     try { await beforeEffect(); prepared = true; return { work, adapter, current, beforeEffect, dispose: () => { dispose(); input.release(); }, accepted: () => { accepted = true; } }; } catch (error) { dispose(); throw error; }
@@ -135,7 +134,7 @@ export class AssistantWorkSubtasks {
 
   async answer(workId: string, input: AssistantSubtaskAnswer, caller: AssistantCaller | AssistantRoundControl = {}): Promise<AssistantWorkView> {
     const frozen = structuredClone(input);
-    return this.run(workId, frozen, "answer", caller, async (scope, handed, accepted) => {
+    return this.run(workId, { operation: "answer", input: frozen }, caller, async (scope, handed, accepted) => {
       return this.link.outcomes.answer(workId, { ...frozen, run_id: frozen.subtask.run.run_id }, caller, {
         beforeEffect: scope.beforeEffect, assertCurrent: scope.current, handed, accepted,
       });
@@ -144,9 +143,9 @@ export class AssistantWorkSubtasks {
 
   async resume(workId: string, input: AssistantSubtaskResumeAnswer, caller: AssistantRoundControl = {}): Promise<AssistantWorkView> {
     const frozen = structuredClone(input);
-    return this.run(workId, frozen, "resume-answer", caller, async (scope, handed, accepted) => {
-      const result = await this.link.dispatch(scope.work, PARKED_ANSWER_TASK, [], null, undefined, "host", () => { scope.current(); return true; },
-        scope.beforeEffect, scope.current, { byHost: true, subtask: { binding: frozen.subtask, operation: "continue" }, handed, draftCurrent: () => false,
+    return this.run(workId, { operation: "resume-answer", input: frozen }, caller, async (scope, handed, accepted) => {
+      const result = await this.link.dispatch(scope.work, "", [], null, undefined, "host", () => { scope.current(); return true; },
+        scope.beforeEffect, scope.current, { byHost: true, event: { source: "parked-answer" }, subtask: { binding: frozen.subtask, operation: "continue" }, handed, draftCurrent: () => false,
           resume_answer: { run_id: frozen.subtask.run.run_id, pending_id: frozen.pending_id, queued_input_id: frozen.queued_input_id },
           ...(caller.reply_locale ? { reply_locale: caller.reply_locale } : {}) }, { assertCurrent: scope.current, accepted: scope.accepted });
       accepted(result);
@@ -154,9 +153,11 @@ export class AssistantWorkSubtasks {
     });
   }
 
-  private async run(workId: string, input: AssistantSubtaskAnswer | AssistantSubtaskResumeAnswer, operation: "answer" | "resume-answer", caller: AssistantRoundControl,
+  private async run(workId: string, request: { operation: "answer"; input: AssistantSubtaskAnswer } | { operation: "resume-answer"; input: AssistantSubtaskResumeAnswer },
+    caller: AssistantRoundControl,
     execute: (scope: Awaited<ReturnType<AssistantWorkSubtasks["scope"]>>, handed: () => void, accepted: (result?: AssistantSendResult) => void) => Promise<AssistantWorkView>) {
-    if (input.subtask?.work_id !== workId || !input.pending_id || operation === "answer" && (!Number.isSafeInteger((input as AssistantSubtaskAnswer).pending_revision) || (input as AssistantSubtaskAnswer).pending_revision < 1)) throw assistantErrors.invalid("原问题的执行引用不完整");
+    const { operation, input } = request;
+    if (input.subtask?.work_id !== workId || !input.pending_id || operation === "answer" && (!Number.isSafeInteger(input.pending_revision) || input.pending_revision < 1)) throw assistantErrors.invalid("原问题的执行引用不完整");
     this.store.get(this.actor, workId);
     const question: NonNullable<AssistantSendResult["question_request"]> = { operation, binding: input.subtask, pending_id: input.pending_id,
       fingerprint: createHash("sha256").update(JSON.stringify(canonical(input))).digest("hex") };
@@ -164,7 +165,7 @@ export class AssistantWorkSubtasks {
     if (!claim.claimed) return this.link.read(workId);
     let handed = false, accepted = false, scope: Awaited<ReturnType<AssistantWorkSubtasks["scope"]>> | undefined;
     try {
-      scope = await this.scope(input.subtask, caller, operation === "resume-answer" ? input as AssistantSubtaskResumeAnswer : undefined);
+      scope = await this.scope(input.subtask, caller, operation === "resume-answer" ? input : undefined);
       const before = await this.link.read(workId);
       const submit = () => execute(scope!, () => { handed = true; }, result => {
         this.store.requests.finishRequest(this.actor, input.request_id, { ...(result ?? { outcome: "answered", work: before.work, run_id: input.subtask.run.run_id }), question_request: question });

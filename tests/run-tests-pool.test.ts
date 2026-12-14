@@ -9,6 +9,7 @@ import path from "node:path";
 import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
 import { plan, readDurations, runQueue, writeDurations } from "../scripts/run-tests/pool.mjs";
+import { readTestRetryPolicy } from "../scripts/run-tests/security-invariant-records.mjs";
 import { gateRuleFiles, isGateMetaTest, isVisualAuditTest, VISUAL_AUDIT_TESTS } from "../scripts/run-tests/strata.mjs";
 
 const runner = fileURLToPath(new URL("../scripts/run-tests.mjs", import.meta.url));
@@ -184,6 +185,9 @@ test("TSA-04 --skip-macos-only runs mixed files, skips declared files, and keeps
   const empty = execute(native);
   assert.equal(empty.status, 0, empty.stdout + empty.stderr);
   assert.match(empty.stdout, /0 of 0 files/);
+  const strict = execute("--fail-on-all-skipped", native);
+  assert.notEqual(strict.status, 0);
+  assert.match(strict.stderr, /no applicable files.*macOS/);
   assert.deepEqual(readFileSync(seen, "utf8").trim().split("\n").sort(), ran);
 });
 
@@ -232,6 +236,17 @@ test("TSA-04 --with-macos-cases adds once every file with a test only macOS runs
   const both =execute("--with-macos-cases", "--skip-macos-only", mixed);
   assert.equal(both.run.status, 2, both.run.stdout + both.run.stderr);
   assert.deepEqual(both.ran, [], "nothing runs when the two options are given together");
+});
+
+test("a loaded file without a single registered case fails alone and in the pool", () => {
+  const made = directory(), empty = path.join(made, "empty.test.mjs"), registered = path.join(made, "ok.test.mjs");
+  writeFileSync(empty, "export const value = 1;");
+  writeFileSync(registered, 'import test from "node:test"; test("ok", () => {});');
+  for (const files of [[empty], [registered, empty]]) {
+    const result = spawnSync(process.execPath, [runner, ...files], { encoding: "utf8", timeout: 120_000 });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stdout + result.stderr, /No tests registered/);
+  }
 });
 
 test("TSA-04 a skipped file is reported separately and an empty retry cannot erase a failure", () => {
@@ -485,4 +500,21 @@ test("a local run expected to take more than 30 minutes is refused before it que
   assert.equal(readdirSync(environment.MOLIS_WORK_SLOT_DIR).length, 0, "refused before taking a ticket or a slot");
   const shard = spawnSync(process.execPath, [runner, "--shard", "1/400", ...files], { encoding: "utf8", env: environment, timeout: 15_000 });
   assert.doesNotMatch(shard.stderr, /would take about/, "a shard is not refused");
+});
+
+test("D15 readTestRetryPolicy gives zero retries to S-*.md prose references, package.json test:security entries, and *-security.test.* files", () => {
+  const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+  const retriesFor = readTestRetryPolicy(repoRoot, 2);
+  // Cited in S-*.md prose outside Markdown tables (root & non-root)
+  for (const file of ["tests/memory-service-cas.test.ts", "tests/sessions-service.test.ts", "apps/sync-worker/history.test.mjs", "scripts/central-account.test.mjs"]) {
+    assert.equal(retriesFor(file), 0, `D15 S-*.md prose reference must not retry: ${file}`);
+  }
+  // Listed in package.json test:security even without an S-*.md table row
+  for (const file of ["tests/assistant-input-correct.test.ts", "tests/code-intelligence.test.ts", "tests/goals-decision-actions.test.ts", "tests/plugin-sync-service.test.ts", "tests/sync-tracking.test.ts"]) {
+    assert.equal(retriesFor(file), 0, `D15 test:security entry must not retry: ${file}`);
+  }
+  // Named *-security.test.*
+  assert.equal(retriesFor("tests/feed-security.test.ts"), 0, "D15 *-security.test.* must not retry");
+  // Ordinary non-security test keeps configured retry budget
+  assert.equal(retriesFor("tests/ordinary-non-security-example.test.ts"), 2);
 });

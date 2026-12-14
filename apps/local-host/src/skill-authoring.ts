@@ -5,11 +5,10 @@
  * with every other Skill as it was, and takes effect at once (decision 70: only the latest is kept, same-name skills allowed);
  * taking the last one away takes the package off. Only text: no resources, no scripts.
  */
-import { randomBytes } from 'node:crypto';
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionExecutionContext } from '@molis-ai/molis-work-contracts/platform/actions';
-import { fencedMaterials, instructed, composeInstructedPrompt, type InstructedPrompt } from '@molis-ai/molis-work-contracts/platform/model-prompts';
+import type { SkillModel } from './agent-definitions/skill-workshop.js';
 import { CONTENT_PACKAGE_FILES, type PluginAgentBody } from '@molis-ai/molis-work-contracts/platform/plugin';
-import { SKILL_LIMITS, type PluginMethodDeclaration } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
+import { type PluginMethodDeclaration } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { SKILL_AUTHORED_PLUGIN_UUIDS, skillErrors, type SkillAuthoredFields, type SkillAuthoredRemoveRequest, type SkillAuthoredRemoveResult,
   type SkillAuthoredSaveRequest, type SkillAuthoredSaveResult, type SkillFieldsProposal, type SkillScope } from '@molis-ai/molis-work-contracts/services/skills';
 import type { SkillCaseStore } from './agent-definitions/skill-cases.js';
@@ -19,7 +18,7 @@ import { t } from '@molis-ai/molis-work-plugin-sdk/ui';
 import { cutHead } from '@molis-ai/molis-work-plugin-sdk/whole-units';
 import { SKILL_DRAFT } from './agent-definitions/system-prompts.js';
 import { SKILL_DRAFT_OUTPUT, type SkillFieldReply } from './agent-definitions/skill-field-reply.js';
-import { textModelRequired, type HostTextForCommit, type HostTextRequestOptions } from './host-complete-text.js';
+import { textModelRequired, type HostTextRequestOptions } from './host-complete-text.js';
 import { hostLog } from './host-log.js';
 import type { SkillImportPorts } from './skill-import.js';
 
@@ -39,6 +38,11 @@ export interface SkillAuthoringPorts extends Pick<SkillImportPorts, 'installed' 
    * unwanted changes is the permission service's, not the package's origin). Absent, nobody may.
    */
   mayEdit?(skillId: string, caller: ActionExecutionContext): boolean;
+  /**
+   * Epoch-pinned `asset:edit:skill:<id>` guard (`holdAssetEditPermission`), captured before async awaits so a revoke -> immediate re-grant
+   * still invalidates this pre-revocation save or removal (C-09).
+   */
+  holdEdit?(skillId: string, caller: ActionExecutionContext): () => boolean;
 }
 
 /** Personal-space authoring targets the person's content pack. Its enablement is independently scoped by SkillCatalog. */
@@ -52,7 +56,7 @@ const bodyPath = (skillId: string) => `${CONTENT_PACKAGE_FILES.skills}/${skillId
 
 /**
  * The fields as they are kept: as written, only trimmed, the body's own line ends included (decision 91). Only structural
- * emptiness, a single-line name and Prologue's body budget are checked (A7).
+ * emptiness and a single-line name are checked. Delivery budgets never restrict saving.
  */
 function checkedFields(input: SkillAuthoredFields): SkillAuthoredFields {
   const refuse = (field: string, message: string): never => { throw skillErrors.authored_invalid(message, { field }); };
@@ -62,11 +66,10 @@ function checkedFields(input: SkillAuthoredFields): SkillAuthoredFields {
   if (/[\r\n]/u.test(name)) refuse('name', '名称只能写一行');
   if (!description) refuse('description', '请写什么时候用它');
   if (!body) refuse('body', '请写怎么做');
-  if (body.length > SKILL_LIMITS.bodyChars) refuse('body', `正文限 ${SKILL_LIMITS.bodyChars} 字`);
   return { name, description, applies_to: input.applies_to, body, ...(whenNot ? { when_not_to_use: whenNot } : {}), ...(hint ? { argument_hint: hint } : {}) };
 }
 
-// `summary` is the package's short listing line (the SDK takes at most 300 characters): display-only, the description is kept whole
+// `summary` is the package's short listing line: display-only, the description is kept whole
 // next to it, and the form, the catalog and the model read that.
 const declarationOf = (skillId: string, fields: SkillAuthoredFields): PluginMethodDeclaration => ({
   skill_id: skillId, name: fields.name, summary: cutHead(fields.description, SUMMARY_CHARS), tools: [], description: fields.description,
@@ -94,14 +97,24 @@ export class SkillAuthoringService {
     return contentPackageDraft({ plugin_uuid: SKILL_AUTHORED_PLUGIN_UUIDS[scope], name: PACKAGE_NAME, scope, skills });
   }
 
-  private assertMayEdit(skillId: string, caller: ActionExecutionContext): void {
-    if (!this.ports.mayEdit?.(skillId, caller)) throw new ActionError('actions.forbidden', '没有修改这个技能的权限');
+  private holdMayEdit(skillId: string, caller: ActionExecutionContext): () => void {
+    const check = this.ports.holdEdit
+      ? this.ports.holdEdit(skillId, caller)
+      : () => Boolean(this.ports.mayEdit?.(skillId, caller));
+    return () => {
+      if (!check()) throw new ActionError('actions.forbidden', '没有修改这个技能的权限');
+    };
   }
 
-  /** Commit the chosen Skills through the ordinary install preview. */
-  private async publish(draft: ReturnType<typeof contentPackageDraft>, who: Who, caller: ActionExecutionContext, complete?: () => void) {
+  /** Commit the chosen Skills through the ordinary install preview, re-checking held edit authority across every async yield (C-09). */
+  private async publish(draft: ReturnType<typeof contentPackageDraft>, who: Who, caller: ActionExecutionContext, assertEdit: () => void, complete?: () => void) {
+    assertEdit();
     const { preview_id } = await this.ports.preview(draft, who, caller);
-    return this.ports.install.confirm({ preview_id, consent: true }, who, caller, complete);
+    assertEdit();
+    return this.ports.install.confirm({ preview_id, consent: true }, who, caller, () => {
+      assertEdit();
+      complete?.();
+    });
   }
 
   /**
@@ -112,6 +125,9 @@ export class SkillAuthoringService {
   async save(input: SkillSave, who: Who, caller: ActionExecutionContext, complete?: (skillId: string) => void): Promise<SkillAuthoredSaveResult> {
     assertScopeInPartition(input.scope, who);
     const fields = checkedFields(input);
+    // Removed Skills can still have drafts and usage records after their package bytes are gone.
+    const targetSkillId = input.skill_id ?? mintAssetUuid();
+    const assertEdit = this.holdMayEdit(targetSkillId, caller);
     const active = this.ports.activeScenes ? await this.ports.activeScenes(input.scope, who.project_id, caller.locale) : builtinActiveSkillScenes();
     if (!skillAudienceActive(fields.applies_to, active)) {
       throw skillErrors.authored_invalid('「给谁用」所选的场景当前不可用，请改选其他对象', { field: 'applies_to' });
@@ -120,11 +136,10 @@ export class SkillAuthoringService {
     const current = held.find(skill => skill.declaration.skill_id === input.skill_id)?.declaration;
     if (input.skill_id !== undefined && !current) throw skillErrors.authored_unknown('这个范围里没有你写的这个技能');
     const others = held.filter(skill => skill.declaration.skill_id !== input.skill_id);
-    // Removed Skills can still have drafts and usage records after their package bytes are gone.
-    const declaration = declarationOf(current?.skill_id ?? mintAssetUuid(), fields);
-    this.assertMayEdit(declaration.skill_id, caller);
+    const declaration = declarationOf(current?.skill_id ?? targetSkillId, fields);
+    assertEdit();
     const draft = this.draftOf([...others, folderSkill(declaration, fields.body)], input.scope);
-    const result = await this.publish(draft, who, caller,
+    const result = await this.publish(draft, who, caller, assertEdit,
       complete && (() => complete(declaration.skill_id)));
     return { ...result, skill_id: declaration.skill_id };
   }
@@ -132,13 +147,17 @@ export class SkillAuthoringService {
   /** Takes one of the person's own Skills away, updating the package in place or uninstalling it when it was the last. */
   async remove(input: SkillAuthoredRemoveRequest, who: Who, caller: ActionExecutionContext): Promise<SkillAuthoredRemoveResult> {
     assertScopeInPartition(input.scope, who);
+    const assertEdit = this.holdMayEdit(input.skill_id, caller);
     const installed = await this.ports.installed(SKILL_AUTHORED_PLUGIN_UUIDS[input.scope], input.scope, who.project_id), held = this.held(installed);
     const current = held.find(skill => skill.declaration.skill_id === input.skill_id)?.declaration;
     if (!current) throw skillErrors.authored_unknown('这个范围里没有你写的这个技能');
-    this.assertMayEdit(current.skill_id, caller);
+    assertEdit();
     const rest = held.filter(skill => skill.declaration.skill_id !== input.skill_id);
-    if (rest.length) await this.publish(this.draftOf(rest, input.scope), who, caller);
-    else await this.ports.uninstall(input.scope, who, caller);
+    if (rest.length) await this.publish(this.draftOf(rest, input.scope), who, caller, assertEdit);
+    else {
+      assertEdit();
+      await this.ports.uninstall(input.scope, who, caller);
+    }
     return { skill_id: input.skill_id, remaining: rest.length };
   }
 }
@@ -164,15 +183,13 @@ export async function saveOwnSkill(service: SkillAuthoringService, cases: SkillC
  * 70, D-34): nothing is cut to the form's limits, and an answer that is not the fields as JSON opens as the body of an empty form,
  * marked `json_invalid`. Only a cancel or a withdrawn model connection (C-09) ends it without an answer.
  */
-export async function draftSkill(intent: string, complete: HostTextForCommit | undefined, authority: HostTextRequestOptions | undefined,
-  resolve: (prompt: InstructedPrompt) => string = value => composeInstructedPrompt(value.instruction.body, value.data),
+export async function draftSkill(intent: string, complete: SkillModel | undefined, authority: HostTextRequestOptions | undefined,
   declared: (appliesTo: unknown) => boolean = appliesTo => skillAudienceActive(appliesTo, builtinActiveSkillScenes())): Promise<SkillFieldsProposal> {
   const asked = intent.trim();
   if (!asked) throw skillErrors.authored_invalid('请说想让这个技能做什么', { field: 'intent' });
   if (!complete) throw textModelRequired('起草技能');
   await authority?.beforeDispatch?.();
-  const answer = await complete(resolve(instructed(SKILL_DRAFT, fencedMaterials({ intent: asked }, randomBytes(8).toString('hex')))),
-    { ...authority, structured: SKILL_DRAFT_OUTPUT });
+  const answer = await complete(SKILL_DRAFT, { intent: asked }, { ...authority, structured: SKILL_DRAFT_OUTPUT });
   await authority?.beforeDispatch?.();
   answer.validateResult();
   const truncated = answer.kept === 'truncated';

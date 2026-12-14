@@ -1,3 +1,5 @@
+import type { SelectPrompt } from "../model-dispatch.js";
+import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
 import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import path from "node:path";
@@ -29,7 +31,7 @@ function describePage(title: string, page: Page<string> & { remaining: number })
   return JSON.stringify({ title, ...page, text: [title, ...page.items].join("\n") });
 }
 
-export function symbolPage(symbols: readonly unknown[], root: string, file: string, input: SymbolPageInput): string {
+export function symbolPage(symbols: readonly unknown[], root: string, file: string, input: SymbolPageInput, select?: SelectPrompt): string {
   const names = symbols.flatMap(symbol => {
     const one = symbol as { readonly name?: unknown; readonly range?: LocationLike["range"] } | null;
     if (typeof one?.name !== "string") return [];
@@ -37,35 +39,36 @@ export function symbolPage(symbols: readonly unknown[], root: string, file: stri
     return [typeof line === "number" ? `${one.name}:${line + 1}` : one.name];
   });
   const { rows, remaining, next_cursor } = pageOf(names, root, [file], input);
-  return describePage(`top-level symbols in ${file}`, { items: rows, remaining, next_cursor });
+  return describePage(`${toolReply(TOOL_PROMPTS.symbolList, select)} · ${file}`, { items: rows, remaining, next_cursor });
 }
 
 export async function locationPage(definitions: readonly LocationLike[] | LocationLike | null, references: readonly LocationLike[] | null,
-  root: string, file: string, symbol: string, input: SymbolPageInput): Promise<string> {
+  root: string, file: string, symbol: string, input: SymbolPageInput, select?: SelectPrompt): Promise<string> {
   const defs: readonly LocationLike[] = Array.isArray(definitions) ? definitions : definitions ? [definitions as LocationLike] : [];
   const entries = [...defs.map(location => ({ kind: "definition", location })), ...(references ?? []).map(location => ({ kind: "references", location }))];
   const { rows, remaining, next_cursor } = pageOf(entries, root, [file, symbol], input);
-  const lines = await Promise.all(rows.map(async row => `${row.kind}: ${await describeLocation(row.location, root)}`));
-  const heading = entries.length ? `symbol ${symbol} in ${file}` : `no definition or references for "${symbol}" in ${file}`;
+  const lines = await Promise.all(rows.map(async row => `${row.kind}: ${await describeLocation(row.location, root, select)}`));
+  const description = toolReply(entries.length ? TOOL_PROMPTS.symbolLocations : TOOL_PROMPTS.symbolNone, select);
+  const heading = `${description} · ${symbol} · ${file}`;
   return describePage(heading, { items: lines, remaining, next_cursor });
 }
 
-async function describeLocation(one: LocationLike, realRoot: string): Promise<string> {
+async function describeLocation(one: LocationLike, realRoot: string, select?: SelectPrompt): Promise<string> {
   const uri = typeof one.uri === "string" ? one.uri : typeof one.targetUri === "string" ? one.targetUri : "";
   const range = one.range ?? one.targetSelectionRange ?? one.targetRange;
   const line = typeof range?.start?.line === "number" ? range.start.line + 1 : undefined;
   const character = typeof range?.start?.character === "number" ? range.start.character + 1 : undefined;
   const suffix = line === undefined ? "" : `:${line}${character === undefined ? "" : `:${character}`}`;
-  if (!uri.startsWith("file://")) return `${uri || "(nowhere)"}${suffix}`;
+  if (!uri.startsWith("file://")) return `${uri || toolReply(TOOL_PROMPTS.symbolUnknown, select)}${suffix}`;
   let decoded: string;
   try { decoded = fileURLToPath(uri); } catch {
     try { decoded = decodeURIComponent(uri.slice("file://".length)); } catch { decoded = uri.slice("file://".length); }
   }
-  if (!decoded || !path.isAbsolute(decoded)) return `${decoded || "(nowhere)"}${suffix}`;
+  if (!decoded || !path.isAbsolute(decoded)) return `${decoded || toolReply(TOOL_PROMPTS.symbolUnknown, select)}${suffix}`;
   const resolved = await realpath(decoded).catch(() => path.resolve(decoded));
   const rel = path.relative(realRoot, resolved);
   if (rel && rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel)) {
     return `${rel.split(path.sep).join("/")}${suffix}`;
   }
-  return `${path.basename(decoded) || "(outside)"}${suffix} (outside this round's directory)`;
+  return `${path.basename(decoded)}${suffix} (${toolReply(TOOL_PROMPTS.symbolExternal, select)})`;
 }

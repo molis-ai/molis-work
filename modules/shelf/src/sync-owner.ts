@@ -1,3 +1,4 @@
+import { SHELF_PLUGIN_ID } from "./contract.js";
 import type {SyncReplicaAdapter} from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { createHash } from 'node:crypto';
 import type { SyncDocumentOwner } from '@molis-ai/molis-work-plugin-sdk';
@@ -45,7 +46,8 @@ export function shelfCatalogOwner(context:ShelfSyncOptions,assertIdle?: (catalog
         if(incoming){
           const relative=stageShelfPortableFiles(context.storage.files!,incoming,context.authorize),{artifact_source:source,...record}=incoming.record;
           const localSource=old?.artifact_source;
-          const item:StoredItem={...record,relative_path:relative,origin_realpath:old?.origin_hash===incoming.record.origin_hash?old.origin_realpath:null,
+          const item:StoredItem={...record,relative_path:relative,
+            ...(old?.retained_paths ? {retained_paths:old.retained_paths} : {}),origin_realpath:old?.origin_hash===incoming.record.origin_hash?old.origin_realpath:null,
             ...(source?{artifact_source:{...source,project_path:localSource?.project_id===source.project_id?localSource.project_path:''}}:{})};
           data.items=data.items.filter(row=>row.item_id!==id);data.items.unshift(item);
         }else data.items=data.items.filter(row=>row.item_id!==id);
@@ -60,5 +62,5 @@ export function shelfCatalogOwner(context:ShelfSyncOptions,assertIdle?: (catalog
 
 /** Independent Home copies retain provenance, never project ownership. Cursor access preserves the account/format fence. */
 export function shelfHomeReplica(replica:SyncReplicaAdapter,collect?:()=>number):SyncReplicaAdapter {
- return {...replica,...(collect?{maintain(){replica.cursor();collect();replica.cursor();}}:{}),hasProjectChanges(_projectId){replica.cursor();return false;},locate(key){replica.cursor();const {id}=shelfSyncKey(key);return objectLinkAt('',{surface:'shelf',id});}};
+ return {...replica,...(collect?{maintain(){replica.cursor();collect();replica.cursor();}}:{}),hasProjectChanges(_projectId){replica.cursor();return false;},locate(key){replica.cursor();const {id}=shelfSyncKey(key);return objectLinkAt('',{surface:SHELF_PLUGIN_ID,id});}};
 }

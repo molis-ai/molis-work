@@ -1,11 +1,14 @@
+import { isDeepStrictEqual } from "node:util";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FormDraftRequest } from "./action-schema.js";
-import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { planPromptMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { FormQuestionInput, FormQuestionType, FormRecord } from "./contract.js";
-import type { AgentQuestion, AgentQuestionProblem, InteractionRequest } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { AGENT_QUESTION_ID_PATTERN, type AgentQuestion, type AgentQuestionProblem, type InteractionRequest } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { questionAnswer, questionProblems, questionSetFlaw } from "@molis-ai/molis-work-plugin-sdk";
-import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginModelRequest, PluginModelResult, PluginModelRetry, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { formErrors } from "./error.js";
-import { FORM_DRAFT_QUESTIONS } from "./prompts.js";
 
 /**
  * 「AI 生成题目」(specs/ai-interaction-experience S1): the model drafts a few questions from the person's request, or first
@@ -26,14 +29,12 @@ const askedQuestion = { type: "object", properties: { index, id: string, prompt:
 export const formDraftOutputSchema = (record: Record<string, unknown>) => ({ type: "object", properties: { status: { enum: ["done", "needs_input"] }, form: record, raw_reply: string,
   interaction: { type: "object", properties: { interaction_id: string, why: string, note: string, questions: { type: "array", items: askedQuestion } },
     required: ["interaction_id", "why", "questions"] } }, required: ["status"] });
-const KEPT = 32, LIFETIME_MS = 24 * 60 * 60 * 1000;
-/** The card's footer line: what answering leads to here (the Host draws the card and puts it in the reader's language). */
-const ANSWER_NOTE = "回答后接着生成题目。";
+const LIFETIME_MS = 24 * 60 * 60 * 1000;
 const TYPES: readonly FormQuestionType[] = ["text", "singleChoice", "multiChoice", "dropdown", "rating", "date"];
 /** A question it drafted, in Form's terms. A missing title gets the form's own "question n"; options are for the choice types. */
 const replyDrafted = { type: "object", properties: { title: string, type: { enum: TYPES }, required: bool, options: { type: "array", items: string } }, required: ["type"] };
 /** A question it asks first: a choice question the shared card draws. */
-const replyAsked = { type: "object", properties: { id: string, prompt: string, required: bool, multiple: bool, allow_other: bool,
+const replyAsked = { type: "object", properties: { id: { ...string, pattern: AGENT_QUESTION_ID_PATTERN }, prompt: string, required: bool, multiple: bool, allow_other: bool,
   options: { type: "array", items: { type: "object", properties: { label: string, description: string, recommended: bool }, required: ["label"] } } }, required: ["prompt", "options"] };
 /**
  * What the model hands back, through the Host's structured output (hardcoding-remediation Q7: never text Form parses): "done" with
@@ -46,7 +47,13 @@ export const FORM_DRAFT_REPLY_SCHEMA = { type: "object", anyOf: [
 interface DraftedRow { title?: string; type: FormQuestionType; required?: boolean; options?: string[] }
 interface AskedRow { id?: string; prompt: string; required?: boolean; multiple?: boolean; allow_other?: boolean; options: Array<{ label: string; description?: string; recommended?: boolean }> }
 type FormDraftReply = { status: "done"; questions: DraftedRow[] } | { status: "needs_input"; why?: string; questions: AskedRow[] };
-interface Asked { form_id: string; project_id: string; prompt: string; why: string; questions: AgentQuestion[]; at: number; earlier: Heard[] }
+interface Drafted { status: "drafted"; questions: FormQuestionInput[]; raw_reply?: string }
+interface Asked {
+  form_id: string; project_id: string; prompt: string; questions: AgentQuestion[]; at: number; earlier: Heard[];
+  actor: string;
+  pending?: { answers: Heard[]; result: Drafted; retry: PluginModelRetry };
+  refusal?: Pick<ActionError, "code" | "message">;
+}
 type Heard = ReturnType<typeof heard>[number];
 
 /**
@@ -65,55 +72,58 @@ function drafted(rows: readonly DraftedRow[]): FormQuestionInput[] {
   return questions;
 }
 
-/** At most `units` UTF-16 units of `text`, in whole characters: the question rules count an option's description in units, not characters. */
-function clipUnits(text: string, units: number): string {
-  let kept = "", used = 0;
-  for (const character of text) {
-    if (used + character.length > units) break;
-    kept += character;
-    used += character.length;
-  }
-  return kept;
-}
-
-/** What it asks first, as questions the shared card draws: choice questions only, numbered in order, bounded and well formed. */
+/** What it asks first, as questions the shared card draws: choice questions only, numbered in order and well formed. */
 function asked(rows: readonly AskedRow[]): AgentQuestion[] {
-  const questions: AgentQuestion[] = rows.slice(0, 4).map((item, index) => ({ index, prompt: [...item.prompt.trim()].slice(0, 300).join(""), type: "choice",
+  const questions: AgentQuestion[] = rows.map((item, index) => ({ index, prompt: item.prompt.trim(), type: "choice",
     required: item.required !== false, ...(item.id !== undefined ? { id: item.id } : {}), multiple: item.multiple === true, allow_other: item.allow_other === true,
-    options: item.options.map((option, at) => ({ index: at, label: [...option.label.trim()].slice(0, 120).join(""),
-      ...(option.description?.trim() ? { description: clipUnits(option.description.trim(), 300) } : {}), ...(option.recommended === true ? { recommended: true } : {}) })) }));
+    options: item.options.map((option, at) => ({ index: at, label: option.label.trim(),
+      ...(option.description?.trim() ? { description: option.description.trim() } : {}), ...(option.recommended === true ? { recommended: true } : {}) })) }));
   if (!questions.length || questions.some(question => !question.prompt || question.options.some(option => !option.label)) || questionSetFlaw(questions)) {
     throw formErrors.invalid("模型想先问几个问题，但问题写得不完整，请把要求写得更具体后重试");
   }
   return questions;
 }
 
-/** The answer in the model's words: each question with the options picked and what the person wrote. */
+/** Retain the person's choices and text separately from the question and labels the model supplied. */
 function heard(questions: readonly AgentQuestion[], answers: ReadonlyArray<{ question: number; indexes: number[]; other?: string } | { question: number; value: unknown }>) {
   // Only choice questions are asked here, and the answer passed their rules, so each answer is a pick.
   return answers.flatMap(answer => "indexes" in answer ? [answer] : []).map(answer => {
     const question = questions.find(item => item.index === answer.question)!;
-    return { question: question.prompt, picked: answer.indexes.map(index => question.options.find(option => option.index === index)?.label ?? ""), ...(answer.other ? { other: answer.other } : {}) };
+    const selected = answer.indexes.map(index => ({ index, label: question.options.find(option => option.index === index)!.label }));
+    return { question: question.prompt, selected, ...(answer.other ? { other: answer.other } : {}) };
   });
 }
 
 /** One call to the Host's text model for an answer in `output`'s structure: `value` when it fits, the text with `json_invalid` when not. */
-export type FormModelCall = (prompt: InstructedPrompt, request: { output: PluginModelSchemaOutput; signal?: AbortSignal; beforeDispatch?: () => Promise<void> })
-  => Promise<Pick<PluginModelResult, "text" | "value" | "json_invalid">>;
+export type FormModelCall = (prompt: PromptCall, request: Pick<PluginModelRequest, "signal" | "text_materials" | "retain_for_retry"> & { output: PluginModelSchemaOutput; beforeDispatch: ActionExecutionContext["beforeEffect"] })
+  => Promise<Pick<PluginModelResult, "text" | "value" | "json_invalid" | "retry">>;
 interface FormDraftPorts {
   complete: FormModelCall;
   now?(): number;
 }
 
-/** One drafting conversation per form at a time, kept by this plugin for the person to answer. */
+/** A follow-up stays with its form until the answer is saved or the conversation expires. */
 export function createFormDrafting(ports: FormDraftPorts) {
   const kept = new Map<string, Asked>();
   const now = () => ports.now?.() ?? Date.now();
-  const forget = () => { for (const [id, row] of kept) if (now() - row.at > LIFETIME_MS) kept.delete(id); while (kept.size > KEPT) kept.delete(kept.keys().next().value!); };
+  const forget = (id?: string) => {
+    if (!id) return;
+    kept.get(id)?.pending?.retry.release();
+    kept.delete(id);
+  };
+  const expire = () => {
+    const cutoff = now() - LIFETIME_MS;
+    for (const [id, row] of kept) {
+      if (row.at >= cutoff) break;
+      forget(id);
+    }
+  };
   /** The questions asked before, answered: refused with each field's reason, or when they no longer fit the form. */
-  const answered = (input: FormDraftRequest, form: FormRecord) => {
+  const answered = (input: FormDraftRequest, form: FormRecord, actor: string) => {
     const row = kept.get(input.interaction!.interaction_id);
-    if (!row || row.form_id !== form.id || row.project_id !== form.project_id) throw formErrors.invalid("这几个补充问题已失效，请重新生成");
+    if (!row || row.actor !== actor || row.form_id !== form.id || row.project_id !== form.project_id || row.prompt !== input.prompt.trim())
+      throw formErrors.invalid("这几个补充问题已失效，请重新生成");
+    if (row.refusal) throw new ActionError(row.refusal.code, row.refusal.message);
     const answer = questionAnswer(input.interaction!.values);
     const answers = answer && "answers" in answer ? answer.answers : [];
     const problems: AgentQuestionProblem[] = questionProblems(row.questions, answers);
@@ -122,33 +132,72 @@ export function createFormDrafting(ports: FormDraftPorts) {
   };
   return {
     /** Drops an answered question set once its questions are stored. Until then the same card can be sent again. */
-    forget(id: string | undefined) { if (id) kept.delete(id); },
-    async draft(input: FormDraftRequest, form: FormRecord, call: { signal?: AbortSignal; beforeEffect(): Promise<void> }): Promise<FormDraftResult | { status: "drafted"; questions: FormQuestionInput[]; raw_reply?: string }> {
-      forget();
-      const prior = input.interaction ? answered(input, form) : null;
+    forget,
+    // PG-047 is terminal for this card, even if a later action restores the original endpoint.
+    refuse(id: string, error: ActionError) {
+      const row = kept.get(id);
+      if (!row) return;
+      row.pending?.retry.release();
+      delete row.pending;
+      row.refusal = { code: error.code, message: error.message };
+    },
+    async draft(input: FormDraftRequest, form: FormRecord, call: Pick<ActionExecutionContext, "actor_id" | "audience" | "signal" | "beforeEffect">): Promise<FormDraftResult | Drafted> {
+      expire();
+      const id = input.interaction?.interaction_id;
+      const prior = input.interaction ? answered(input, form, call.actor_id) : null;
       const request = prior ? prior.row.prompt : input.prompt.trim();
       if (!request) throw formErrors.invalid("请写下要生成什么样的题目");
       // The form's own questions stay on this computer: only the request and the answers go to the model.
       const answers = prior ? [...prior.row.earlier, ...heard(prior.row.questions, prior.answers)] : [];
-      const data = { request, ...(answers.length ? { answers } : {}) };
-      const answer = await ports.complete(instructed(FORM_DRAFT_QUESTIONS, fencedMaterials(data, "FORM_" + crypto.randomUUID().replaceAll("-", ""))),
-        { output: { schema: FORM_DRAFT_REPLY_SCHEMA, name: "form_draft" }, signal: call.signal, beforeDispatch: call.beforeEffect });
-      call.signal?.throwIfAborted();
-      if (answer.json_invalid) {
-        const preserved = answer.text.trim();
-        if (!preserved) throw formErrors.invalid("模型没有返回有效题目，请调整提示后重试");
-        // Non-interference (P1-07 / plugins-04): an answer outside the structure is still paid for, so it is kept whole as an editable draft.
-        return { status: "drafted", questions: [{ type: "text", title: preserved, required: false }], raw_reply: preserved };
+      // A write may fail after the model has answered. Retry that write for the same answers until it succeeds.
+      if (prior?.row.pending) {
+        const pending = prior.row.pending;
+        if (isDeepStrictEqual(pending.answers, answers)) {
+          await pending.retry.recheck();
+          call.signal?.throwIfAborted();
+          return pending.result;
+        }
+        pending.retry.release();
+        delete prior.row.pending;
       }
-      const reply = answer.value as FormDraftReply;
-      if (reply.status === "needs_input") {
-        // Asked again after an answer: shown like the first time, and what was answered before goes along with the next answer.
-        const questions = asked(reply.questions), interaction_id = `draft-${crypto.randomUUID()}`;
-        const why = reply.why?.trim() || "生成前想先确认几件事";
-        kept.set(interaction_id, { form_id: form.id, project_id: form.project_id, prompt: request, why, questions, at: now(), earlier: answers });
-        return { status: "needs_input", interaction: { interaction_id, why, questions, note: ANSWER_NOTE } };
+      const data = JSON.stringify({ request, ...(answers.length ? { answers: answers.map(({ selected, other }) => ({
+        picked: selected.map(option => option.index), other,
+      })) } : {}) });
+      const { materials, text_materials } = answers.length ? planPromptMaterials({
+        source: "form-clarification", questions: answers.map(({ question, selected }) => ({ question, selected })),
+      }, "Clarification questions and selected labels", AGENT_TEXT_MATERIAL_CHARS) : {};
+      const answer = await ports.complete({ prompt_id: "form.draft-questions", data, materials },
+        { output: { schema: FORM_DRAFT_REPLY_SCHEMA, name: "form_draft" }, signal: call.signal, text_materials, beforeDispatch: () => call.beforeEffect(),
+          ...(prior ? { retain_for_retry: true } : {}) });
+      try {
+        call.signal?.throwIfAborted();
+        if (id && kept.get(id) !== prior?.row) throw formErrors.invalid("这几个补充问题已失效，请重新生成");
+        const reply = answer.value as FormDraftReply;
+        let result: Drafted;
+        if (answer.json_invalid) {
+          const preserved = answer.text.trim();
+          if (!preserved) throw formErrors.invalid("模型没有返回有效题目，请调整提示后重试");
+          // P1-07: keep the whole answer as an editable draft even when it missed the requested structure.
+          result = { status: "drafted", questions: [{ type: "text", title: preserved, required: false }], raw_reply: preserved };
+        } else if (reply.status === "needs_input") {
+          const questions = asked(reply.questions), interaction_id = `draft-${crypto.randomUUID()}`;
+          // A page can supply a title and footer in the reader's language. A tool receives the model's words.
+          const page = call.audience === "user";
+          const why = reply.why?.trim() || (page && tryUiText("form.ai.ask-title")) || questions[0]!.prompt;
+          const note = page ? tryUiText("form.ai.answer-note") : undefined;
+          forget(id);
+          kept.set(interaction_id, { form_id: form.id, project_id: form.project_id, actor: call.actor_id,
+            prompt: request, questions, at: now(), earlier: answers });
+          return { status: "needs_input", interaction: { interaction_id, why, questions, ...(note ? { note } : {}) } };
+        } else result = { status: "drafted", questions: drafted(reply.questions) };
+        if (prior) {
+          if (!answer.retry) throw new ActionError("actions.unavailable", "无法复核这份回答，未写入题目");
+          prior.row.pending = { answers, result, retry: answer.retry };
+        }
+        return result;
+      } finally {
+        if (answer.retry && prior?.row.pending?.retry !== answer.retry) answer.retry.release();
       }
-      return { status: "drafted", questions: drafted(reply.questions) };
     },
   };
 }

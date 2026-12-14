@@ -1,16 +1,26 @@
 /// <reference path="../packages/plugin-sdk/tooling/hosted-browser-text.d.ts" />
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setImmediate } from "node:timers/promises";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { RealtimeDraftChange } from "@molis-ai/molis-work-contracts/platform/realtime";
+import { ensureStorageSpace, homeSqlitePath, readSqliteStore, registerHomeTables, releaseHeldHomeSqlite, teamStorageSpace } from "@molis-ai/molis-work-storage";
+import { TEAM_PAGE_DRAFT_TABLES, teamPageDraft, recoverPageDrafts } from "../apps/local-host/dist/team-page-drafts.js";
 import { DatabaseSync } from "node:sqlite";
 import { readSharedPage } from "../plugins/native/pages/src/realtime-join.js";
 import { PagesStore, PAGES_DATABASE } from "../plugins/native/pages/src/store.js";
 import { readTeamPage } from "../plugins/native/pages/src/browser/shared.js";
 import type { PlacementPutInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { Slice } from "prosemirror-model";
 import { EditorState, TextSelection, type Transaction } from "prosemirror-state";
 import type { RealtimeBridge, RealtimeEvent, RealtimeMessage, RealtimeParticipant } from "@molis-ai/molis-work-contracts/platform/realtime";
 import { pagesSchema as schema } from "../plugins/native/pages/src/schema.js";
 import { applyPageEdits, pageEdits } from "../plugins/native/pages/src/realtime-blocks.js";
 import { connectPageEditor, editorRoom, pageOperations, PageReplica } from "../plugins/native/pages/src/realtime-room.js";
+import { PendingWords } from "../plugins/native/pages/src/realtime-words.js";
 import { cursorAt, cursorDecorations, peerCursorPlugin, peerCursors, readCursor } from "../plugins/native/pages/src/realtime-presence.js";
 
 const page = (...blocks: [string, string][]) => schema.node("doc", null, blocks.map(([id, text]) =>
@@ -272,4 +282,182 @@ test("Pages coalesces cursor updates, sends the latest selection, and skips dupl
   close();
   t.mock.timers.tick(150);
   assert.equal(presence().length, 2);
+});
+
+test("Pages reloads unconfirmed operations by id but takes only surviving human input to Shelf", async t => {
+  const home = mkdtempSync(join(tmpdir(),"room-reopen-"));
+  t.after(()=>{ releaseHeldHomeSqlite(home); rmSync(home,{recursive:true,force:true}); });
+  registerHomeTables(TEAM_PAGE_DRAFT_TABLES);
+  ensureStorageSpace(home,teamStorageSpace("https://auth.test","work","t"));
+  const owner = {actor_id:LOCAL_PERSON_ACTOR_ID,plugin_id:"external",install_id:"install",project_id:"p",realtime:true};
+  const draft = (change?: RealtimeDraftChange) => JSON.parse(String(teamPageDraft(home,owner,{
+    key:"doc",room:true,...(change ? {value:JSON.stringify(change)} : {}),
+  }).value ?? "[]"));
+  const recovery = () => readSqliteStore(homeSqlitePath(home,"home"),db=>recoverPageDrafts(db).map(d=>d.text).sort());
+  const base = page(["a","同段"]);
+  const seed: RealtimeEvent = {type:"op",seq:1,id:"seed",participant:alice,value:{seed:base.toJSON(),title:"公共标题"}};
+  async function mount(log: RealtimeEvent[]) {
+    let receive!: (e:RealtimeEvent)=>void, title = "公共标题";
+    const sent: Extract<RealtimeMessage,{type:"op"}>[] = [];
+    const host = {
+      realtime: {open(_id:string,_after:number,handler:typeof receive) {
+        receive=handler; return {send(frame:RealtimeMessage){if(frame.type==="op")sent.push(frame);},close(){}};
+      }},
+      drafts: {teamRecovery:true as const,async read(){return null;},async write(){},async compareAndSwap(){return false;},
+        async room(key:string,change?:RealtimeDraftChange){assert.equal(key,"doc");return draft(change);}},
+    };
+    const view = {isDestroyed:false,state:EditorState.create({doc:base}), dispatch(tr:Transaction) {
+      const before=view.state;
+      view.state=before.apply(tr);
+      editorRoom(view)?.updated(before.doc,view.state.doc,false,[tr],tr.getMeta("test-input"));
+    }};
+    const close=connectPageEditor(view,host,"doc",()=>{},"seed",{title:()=>title, receiveTitle(value){title=value;},rejected(){assert.fail();}});
+    t.after(close);
+    await setImmediate();
+    for(const event of log)receive(event);
+    receive({type:"ready",participant:alice,readOnly:false,aiAllowed:true});
+    await setImmediate();
+    return {view,close,sent,receive,session:editorRoom(view)!,title:()=>title};
+  }
+  const first=await mount([seed]);
+  first.receive({type:"disconnected"});
+  await tick();
+  const {view,session}=first;
+  view.dispatch(view.state.tr.insertText("候选",2).setMeta("test-input","候选"));
+  view.dispatch(view.state.tr.insertText("中文",2,4).setMeta("test-input","中文"));
+  view.dispatch(view.state.tr.insertText("粘贴",4).setMeta("test-input","粘贴"));
+  view.dispatch(view.state.tr.insertText("撤销",6).setMeta("test-input","撤销"));
+  view.dispatch(view.state.tr.delete(6,8));
+  session.setTitle("公共标题 🌿",{before:"公共标题",end:7,inserted:" 🌿"});
+  assert.equal(await session.confirm(),false);
+  assert.deepEqual(recovery(),["中文粘贴"," 🌿"].sort());
+  const pending=draft();
+  first.close();
+  releaseHeldHomeSqlite(home);
+  const remote:RealtimeEvent={type:"op",seq:2,id:"remote",participant:ai,value:{edits:pageEdits(base,page(["a","远同段"]))}};
+  const second=await mount([seed,remote]);
+  assert.equal(second.view.state.doc.textContent,"远同中文粘贴段");
+  assert.equal(second.title(),"公共标题 🌿");
+  assert.deepEqual(second.sent.map(op=>op.id),pending.map((row:{op:{id:string}})=>row.op.id));
+  const [old,newer]=second.sent;
+  second.receive({...old!,type:"op",seq:3,participant:alice});
+  await setImmediate();
+  assert.deepEqual(recovery(),["中文粘贴"," 🌿"].sort());
+  second.receive({...newer!,type:"op",seq:4,participant:alice});
+  await setImmediate();
+  assert.deepEqual(recovery(),["粘贴"," 🌿"].sort());
+  second.session.aiWriting=true;
+  second.view.dispatch(second.view.state.tr.insertText("AI生成",1).setMeta("test-input","AI生成"));
+  second.session.aiWriting=false;
+  await setImmediate();
+  assert.deepEqual(recovery(),["粘贴"," 🌿"].sort());
+  let seq=4;
+  for (const op of second.sent.slice(2)) second.receive({...op,type:"op",seq:++seq,participant:op.ai?ai:alice});
+  await setImmediate();
+  assert.equal(await second.session.confirm(),true);
+  assert.deepEqual(draft(),[]);
+  assert.deepEqual(recovery(),[]);
+});
+
+test("P1-09 shared Pages offline recovery tracks multi-paragraph, CRLF, Markdown, HTML, and title pastes while rejecting AI/remote text", async t => {
+  const home = mkdtempSync(join(tmpdir(), "room-paste-"));
+  t.after(() => { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); });
+  registerHomeTables(TEAM_PAGE_DRAFT_TABLES);
+  ensureStorageSpace(home, teamStorageSpace("https://auth.test", "work", "t"));
+  const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: "external", install_id: "install", project_id: "p", realtime: true };
+  const draft = (change?: RealtimeDraftChange) => {
+    const row = teamPageDraft(home, owner, {
+      key: "paste-doc", room: true, ...(change ? { value: JSON.stringify(change) } : {}),
+    });
+    return JSON.parse(String("value" in row ? (row.value ?? "[]") : "[]"));
+  };
+  const recovery = () => readSqliteStore(homeSqlitePath(home, "home"), db => recoverPageDrafts(db).map(d => d.text).sort());
+
+  const base = page(["a", "开头"]);
+  const seed: RealtimeEvent = { type: "op", seq: 1, id: "seed", participant: alice, value: { seed: base.toJSON(), title: "原标题" } };
+  let receive!: (e: RealtimeEvent) => void;
+  let title = "原标题";
+  const host = {
+    realtime: {
+      open(_id: string, _after: number, handler: typeof receive) {
+        receive = handler;
+        return { send() {}, close() {} };
+      },
+    },
+    drafts: {
+      teamRecovery: true as const,
+      async read() { return null; },
+      async write() {},
+      async compareAndSwap() { return false; },
+      async room(key: string, change?: RealtimeDraftChange) {
+        assert.equal(key, "paste-doc");
+        return draft(change);
+      },
+    },
+  };
+  const view = {
+    isDestroyed: false,
+    state: EditorState.create({ doc: base }),
+    dispatch(tr: Transaction) {
+      const before = view.state;
+      view.state = before.apply(tr);
+      editorRoom(view)?.updated(before.doc, view.state.doc, false, [tr], tr.getMeta("test-input"));
+    },
+  };
+  const close = connectPageEditor(view, host, "paste-doc", () => {}, "seed", {
+    title: () => title,
+    receiveTitle(value) { title = value; },
+    rejected() { assert.fail("unexpected rejection"); },
+  });
+  t.after(close);
+  await setImmediate();
+  receive(seed);
+  receive({ type: "ready", participant: alice, readOnly: false, aiAllowed: true });
+  await setImmediate();
+  receive({ type: "disconnected" });
+  await tick();
+
+  const session = editorRoom(view)!;
+  // 1. Multi-paragraph + CRLF paste: ProseMirror pastes an open Slice(1, 1) at cursor pos 3 while raw clipboard carried \r\n.
+  const multiSlice = new Slice(page(["a", "第一段"], ["b", "第二段"]).content, 1, 1);
+  const multiTr = view.state.tr.replace(3, 3, multiSlice).setMeta("test-input", "第一段\r\n第二段");
+  view.dispatch(multiTr);
+
+  // 2. HTML & Markdown formatted pastes: clipboard carried HTML tags or Markdown syntax; doc stores clean plain text.
+  const posAfterSecond = view.state.doc.content.size - 1;
+  view.dispatch(view.state.tr.insertText(" 重点说明", posAfterSecond).setMeta("test-input", "<strong> 重点说明</strong>"));
+  const posAfterHtml = view.state.doc.content.size - 1;
+  view.dispatch(view.state.tr.insertText(" 列表项", posAfterHtml).setMeta("test-input", "- **列表项**"));
+
+  // 3. Title paste where InputEvent.data is null (derived from before/after + start/end boundaries).
+  title = "原粘贴标题";
+  session.setTitle(title, { before: "原标题", start: 1, end: 3, inserted: null });
+
+  // 4. Unattributed / AI text must NOT enter recovery drafts.
+  session.aiWriting = true;
+  view.dispatch(view.state.tr.insertText("AI暗插", 1).setMeta("test-input", "AI暗插"));
+  session.aiWriting = false;
+
+  assert.equal(await session.confirm(), false);
+  const storedRecovery = recovery();
+  assert.ok(storedRecovery.some(text => text.includes("第一段") && text.includes("第二段")), `multi-paragraph CRLF paste recorded: ${JSON.stringify(storedRecovery)}`);
+  assert.ok(storedRecovery.some(text => text.includes("重点说明")), `HTML paste recorded: ${JSON.stringify(storedRecovery)}`);
+  assert.ok(storedRecovery.some(text => text.includes("列表项")), `Markdown paste recorded: ${JSON.stringify(storedRecovery)}`);
+  assert.ok(storedRecovery.includes("粘贴"), `title paste with data:null recorded: ${JSON.stringify(storedRecovery)}`);
+  assert.equal(storedRecovery.some(text => text.includes("AI暗插")), false, "AI text never enters recovery drafts");
+
+  // 5. Shorter prefix-matching title replacement paste ("abab" selecting "ab" -> paste "a" -> "aab" with inserted: null),
+  // contrasting with pure Backspace ("abab" cursor at 2 -> delete "b" -> "aab" with inserted: null).
+  const words = new PendingWords();
+  assert.deepEqual(
+    words.title("paste-shorter", "aab", { before: "abab", start: 0, end: 1, inserted: null }),
+    [{ id: "paste-shorter", spans: [{ field: "title", from: 0, text: "a" }] }],
+    "shorter prefix-matching title paste with inserted:null records pasted 'a' instead of treating as pure deletion",
+  );
+  const delWords = new PendingWords();
+  assert.deepEqual(
+    delWords.title("backspace-b", "aab", { before: "abab", start: 2, end: 1, inserted: null }),
+    [],
+    "pure Backspace with inserted:null records no pasted text",
+  );
 });

@@ -1,3 +1,15 @@
+import { WORKBENCH_LANGUAGES } from "@molis-ai/molis-work-app-workbench";
+import { seedConfiguredModels } from "./fixtures/configured-models.js";
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
+import { inferenceMaterialReader } from "../horizontal/agent-host/dist/adapters/prologue-inference-materials.js";
+import { allowedEditor } from "./fixtures/agent-prompts.js";
+import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
+import { preparePrompt, homePrompts, promptRequest } from "../apps/local-host/dist/agent-definitions/instructions.js";
+import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
+import { ASSISTANT_WORK_TITLE } from "../apps/local-host/dist/agent-definitions/system-prompts.js";
+import { replyLanguageLine, REPLY_LANGUAGE } from "@molis-ai/molis-work-service-prompts";
+import { ROLE_POINTER, READ_MATERIALS } from "@molis-ai/molis-work-service-agent-host";
+import { MATERIALS_NOTICE, fencedMaterials, fencedMaterialText, promptCallData } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -7,9 +19,9 @@ import { join } from "node:path";
 import test from "node:test";
 import { createServer } from "node:http";
 import { createPrologueNodeAdapter, truncateForModel } from "@molis-ai/molis-work-service-agent-host";
-import { hostTextGeneration } from "../apps/local-host/src/host-complete-text.js";
-import { fitKey, modelAutomationFit } from "../apps/local-host/src/automation-recommender/fit.js";
-import { scanProjectAutomation } from "../apps/local-host/src/automation-recommender/scan.js";
+import { hostTextGeneration } from "../apps/local-host/dist/host-complete-text.js";
+import { fitKey, modelAutomationFit } from "../apps/local-host/dist/automation-recommender/fit.js";
+import { scanProjectAutomation } from "../apps/local-host/dist/automation-recommender/scan.js";
 import { createPrologueInference } from "../horizontal/agent-host/dist/adapters/prologue-inference.js";
 import { PrologueCredentialBridge } from "@molis-ai/molis-work-service-agent-host";
 import { isDispatchRefusal } from "@molis-ai/molis-work-service-agent-host";
@@ -217,9 +229,10 @@ test("automation fit gives both root instruction files to the model as fenced ma
     assert.equal(refused, 1);
     assert.equal(verdicts.get(fitKey(candidate))?.fits, true);
     assert.deepEqual(read.map(material => {
-      const fenced = /BEGIN_(PROJECT_DOCUMENT_\w+)\n([\s\S]*?)\nEND_\1/u.exec(material);
-      assert.ok(fenced && material.startsWith("下面 BEGIN_"));
-      return JSON.parse(fenced[2]!).text;
+      const envelope = extractFencedMaterials(material);
+      assert.ok(envelope);
+      assert.ok(envelope.boundary.startsWith("PROJECT_DOCUMENT_") && envelope.block === material);
+      return (envelope.data as { text: string }).text;
     }), [...original.values()]);
   } finally { await adapter.close(); }
 });
@@ -249,7 +262,7 @@ test("#2693 a model check's temporary key is destroyed after success, a refusal 
 });
 
 test("#2693 a keyless model is refused past this machine with its own reason, and reached on loopback", { timeout: 20_000 }, async () => {
-  const { modelCheckReason } = await import("../apps/local-host/src/model-provider-checks.js");
+  const { modelCheckReason } = await import("../apps/local-host/dist/model-provider-checks.js");
   const home = await mkdtemp(join(tmpdir(), "prologue-keyless-probe-"));
   let requests = 0, authorization: string | undefined;
   const server = createServer((request, response) => {
@@ -584,4 +597,527 @@ test("D8 createPrologueInference has no wall-clock kill for text or images, pres
   } finally {
     await inference.close();
   }
+});
+
+test("a first-answer deadline stops a silent call but cannot cancel an active material-reading run", async t => {
+  let clock = new AbortController();
+  t.mock.method(AbortSignal, "timeout", () => clock.signal);
+  let cancelled = 0, archived = 0;
+  type Emit = (event: { type: string; text?: string }) => void;
+  let ready = Promise.withResolvers<Emit>();
+  const run = {
+    ref: { kind: "run", id: "reading", revision: 1 },
+    cancel: async () => { cancelled++; },
+    subscribe(emit: Emit) { ready.resolve(emit); return () => {}; },
+  };
+  const runtime = {
+    sessions: { create: async () => ({ ref: { id: "timer-test" }, startRun: async () => run, archive: async () => { archived++; } }) },
+    startAgentRun: async () => ({ run }),
+  };
+  const inference = createPrologueInference(runtime as never, async () => ({ ref: "test" as never, assertCurrent: async () => {} }), (_guard, work) => work());
+  const input = { protocol: "openai-compatible" as const, endpoint: "https://example.com", model: "fixture",
+    credential_ref: "test", resolveCredential: () => "test", prompt: "reply", timeout_ms: 100, max_output_tokens: 64 };
+  try {
+    const silent = inference.completeTextResult(input);
+    await ready.promise;
+    clock.abort(new DOMException("deadline", "TimeoutError"));
+    await assert.rejects(silent, { name: "TimeoutError" });
+    assert.equal(cancelled, 1);
+
+    ready = Promise.withResolvers<Emit>();
+    clock = new AbortController();
+    const reading = inference.completeTextResult({ ...input, text_materials: [{ material_id: "source", title: "Notes", text: "body", delivery: "on-demand" }] });
+    const emit = await ready.promise;
+    emit({ type: "text-delta", text: "先看材料" });
+    clock.abort(new DOMException("deadline", "TimeoutError"));
+    for (let i = 0; i < 15; i++) {
+      emit({ type: "text-delta", text: "进行中".repeat(200) });
+      emit({ type: "tool-result" });
+    }
+    emit({ type: "text-delta", text: "最终结论" });
+    emit({ type: "completed" });
+    const answer = await reading;
+    assert.deepEqual([answer.value, answer.kept], ["最终结论", undefined]);
+    assert.equal(cancelled, 1);
+  } finally { await inference.close(); }
+  assert.equal(archived, 2);
+});
+
+test("P1-03: provider max_tokens/length truncation reports kept='truncated' and preserves paid output across Anthropic and OpenAI", { timeout: 30_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "prologue-p103-truncation-"));
+  let partial = "Halfway through the paid answer";
+  const server = createServer(async (request, response) => {
+    request.resume();
+    await new Promise<void>(resolve => request.once("end", resolve));
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    if (request.url?.endsWith("/messages")) {
+      const emit = (type: string, value: object) => response.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
+      emit("message_start", { message: { id: "m-trunc", type: "message", role: "assistant", model: "fixture", content: [], usage: { input_tokens: 10, output_tokens: 0 } } });
+      if (partial) {
+        emit("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
+        emit("content_block_delta", { index: 0, delta: { type: "text_delta", text: partial } });
+        emit("content_block_stop", { index: 0 });
+      }
+      emit("message_delta", { delta: { stop_reason: "max_tokens" }, usage: { output_tokens: 12 } });
+      emit("message_stop", {});
+      response.end();
+      return;
+    }
+    if (partial) {
+      response.write(`data: ${JSON.stringify({ model: "fixture", choices: [{ index: 0, delta: { content: partial }, finish_reason: null }] })}\n\n`);
+    }
+    response.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "length" }], usage: { prompt_tokens: 10, completion_tokens: 12 } })}\n\n`);
+    response.end("data: [DONE]\n\n");
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address(); assert.ok(address && typeof address !== "string");
+  const adapter = await createPrologueNodeAdapter({
+    permissions: testPermissionService(),
+    boardPermission: sameProjectBoards,
+    app: { appId: "io.molis.p103-trunc.test", appVersion: "1.0.0" },
+    storageRoot: join(home, "runtime"),
+    modelConfiguration: async () => { throw new Error("unused"); },
+  });
+  t.after(async () => {
+    await adapter.close();
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    await rm(home, { recursive: true, force: true });
+  });
+
+  for (const format of ["anthropic-messages", "openai-chat-completions"] as const) {
+    const generate: NonNullable<ReturnType<typeof hostTextGeneration>> = hostTextGeneration({
+      homeDirectory: home,
+      resolveInference: async () => adapter.inference,
+      env: {
+        MOLIS_WORK_TEXT_API_KEY: "fixture-key",
+        MOLIS_WORK_TEXT_API_FORMAT: format,
+        MOLIS_WORK_TEXT_BASE_URL: `http://127.0.0.1:${address.port}/v1`,
+        MOLIS_WORK_TEXT_MODEL: "fixture",
+      },
+    })!;
+    partial = `Paid partial (${format})`;
+    const plain = await generate("write a long summary");
+    assert.equal(plain.kept, "truncated", `${format}: max_tokens/length must surface kept='truncated'`);
+    assert.equal(plain.value, partial, `${format}: paid partial output must be preserved`);
+
+    partial = '{"title":"valid-but-cut-short"}';
+    const structuredFull = await generate("return json", {
+      structured: { schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] } },
+    });
+    assert.equal(structuredFull.kept, "truncated", `${format}: max_tokens/length must surface kept='truncated' even if JSON parses`);
+    assert.equal(structuredFull.value, partial);
+    assert.equal("structured" in structuredFull, false);
+
+    partial = '{"title":"cut off';
+    const structuredPartial = await generate("return json", {
+      structured: { schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] } },
+    });
+    // On Anthropic (tool route), SDK emits stopReason="max-tokens" -> kept="truncated".
+    // On OpenAI (native structured route), upstream @prologue/sdk/dist/session/core/run.js:510 overwrites
+    // stopReason="max-tokens" with MODEL_STRUCTURED_INVALID before emitting; paid output is still preserved without `structured`.
+    assert.equal(structuredPartial.kept, format === "anthropic-messages" ? "truncated" : "structure_invalid");
+    assert.equal(structuredPartial.value, partial);
+    assert.equal("structured" in structuredPartial, false);
+
+    partial = "";
+    await assert.rejects(generate("empty truncation"), (error: { code?: string; message?: string }) =>
+      error.code === "MODEL_OUTPUT_TRUNCATED" && /输出达到上限/.test(error.message ?? ""), `${format}: empty truncation surfaces MODEL_OUTPUT_TRUNCATED`);
+  }
+});
+
+test("P1-03: MODEL_OUTPUT_TRUNCATED failure event preserves paid partial text instead of discarding it", async () => {
+  let emitPartial = true;
+  const ref = { kind: "run", id: "trunc-run", revision: 1 };
+  const runtime = {
+    sessions: {
+      create: async () => ({
+        ref: { id: "trunc-session" },
+        startRun: async () => ({
+          ref,
+          cancel: async () => {},
+          subscribe(emit: (event: { type: string; text?: string; error?: { code: string; message: string } }) => void) {
+            if (emitPartial) emit({ type: "text-delta", text: "已经生成的付费正文" });
+            emit({ type: "failed", error: { code: "MODEL_OUTPUT_TRUNCATED", message: "max continuations reached" } });
+            return () => {};
+          },
+        }),
+        archive: async () => {},
+      }),
+    },
+  };
+  const inference = createPrologueInference(runtime as never, async () => ({ ref: "test" as never, assertCurrent: async () => {} }), (_guard, work) => work());
+  try {
+    const generate = hostTextGeneration({
+      resolveInference: async () => inference,
+      env: {
+        MOLIS_WORK_TEXT_API_KEY: "fixture-key",
+        MOLIS_WORK_TEXT_API_FORMAT: "openai-chat-completions",
+        MOLIS_WORK_TEXT_BASE_URL: "https://model.example/v1",
+        MOLIS_WORK_TEXT_MODEL: "fixture",
+      },
+    })!;
+    const preserved = await generate("write long");
+    assert.equal(preserved.kept, "truncated");
+    assert.equal(preserved.value, "已经生成的付费正文");
+
+    emitPartial = false;
+    await assert.rejects(generate("write long"), (error: { code?: string; message?: string }) =>
+      error.code === "MODEL_OUTPUT_TRUNCATED" && /输出达到上限/.test(error.message ?? ""));
+  } finally {
+    await inference.close();
+  }
+});
+
+test("reply language cannot move an identical saved instruction across the inline budget", async t => {
+  const home = await mkdtemp(join(tmpdir(), "language-at-budget-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const key = `${ASSISTANT_WORK_TITLE.owner_id}/${ASSISTANT_WORK_TITLE.prompt_id}`;
+  const register = homePrompts(home), tail = "END_OF_PERSONAL_TITLE_RULE";
+  const languages = WORKBENCH_LANGUAGES.languages.map(({ tag }) => ({ locale: tag, line: replyLanguageLine(replyLanguage(tag).name) }));
+  const room = DEFAULT_ASSISTANT_BUDGETS.instructionChars - Math.min(...languages.map(({ line }) => line.length)) - 2;
+  const prefix = "a".repeat(room - tail.length);
+  register.save(key, prefix + tail, allowedEditor("web-user"));
+  const requests: { system: string; messages: string; readers: string[] }[] = [];
+  const endpoint = await loopbackModel(t, async (_url, request) => {
+    const body = JSON.parse(request.body);
+    const system = typeof body.system === "string" ? body.system : body.system.map((part: { text: string }) => part.text).join("\n");
+    const readers = (body.tools ?? []).map((tool: { name: string }) => tool.name);
+    const messages = JSON.stringify(body.messages);
+    requests.push({ system, messages, readers });
+    if (readers.includes("read-role-prompt") && !messages.includes(tail)) {
+      return cogniaScriptedResponse({ name: "read-role-prompt", input: { prompt: key, offset: prefix.length, characters: tail.length } });
+    }
+    return cogniaScriptedResponse(undefined, "Summary");
+  });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    storageRoot: join(home, "runtime"), app: { appId: "io.molis.language-budget.test", appVersion: "1.0.0" },
+    modelConfiguration: async () => { throw new Error("unused"); } });
+  t.after(() => adapter.close());
+  const generate = hostTextGeneration({ homeDirectory: home, resolveInference: async () => adapter.inference, env: {
+    MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: new URL(endpoint).origin, MOLIS_WORK_TEXT_MODEL: "fixture",
+  } })!;
+  const prefixes = new Set<string>();
+  for (const { locale, line: language } of languages) {
+    assert.ok(language.length <= REPLY_LANGUAGE.body.length, `${locale} exceeds the shared character reserve`);
+    const start = requests.length;
+    const prepared = preparePrompt(home, { ...ASSISTANT_WORK_TITLE, locale, data: "My task" });
+    await generate(prepared.user, promptRequest(prepared));
+    const pair = requests.slice(start);
+    assert.deepEqual(pair.map(r => r.readers), [["read-role-prompt"], ["read-role-prompt"]], locale);
+    assert.ok(pair[1]!.messages.includes(tail), locale);
+    for (const { system } of pair) {
+      assert.ok(system.endsWith(language) && !system.includes(tail), locale);
+      assert.equal(system.split(language).length, 2);
+      prefixes.add(system.slice(0, -language.length));
+    }
+  }
+  assert.equal(prefixes.size, 1);
+  assert.equal(register.uses(key).length, languages.length);
+});
+
+test("BL-1002 one structured request keeps a long saved instruction separate from a document through the last reader turn", async t => {
+  const home = await mkdtemp(join(tmpdir(), "one-shot-instructions-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const key = `${ASSISTANT_WORK_TITLE.owner_id}/${ASSISTANT_WORK_TITLE.prompt_id}`;
+  const prefix = "🪁 単発の指示\r\n".repeat(12_000), last = "END_OF_INSTRUCTION_127";
+  const document = "END_OF_DOCUMENT_127", register = homePrompts(home);
+  register.save(key, prefix + last, allowedEditor("web-user"));
+  const data = fencedMaterials({ source: "picked", material_id: "source" }, "TEST_127");
+  const prepare = () => preparePrompt(home, { ...ASSISTANT_WORK_TITLE, locale: "ja", data, material_notice_offsets: [0] });
+  const preview = prepare();
+  assert.equal(preview.system, `${prefix}${last}\n\n${replyLanguageLine("日本語")}`);
+  assert.equal(register.uses(key).length, 0);
+  const instructionUses: number[] = [];
+  const requests: { system: string; messages: string; tools: string[] }[] = [];
+  const endpoint = await loopbackModel(t, async (_url, request) => {
+    const body = JSON.parse(request.body);
+    const system = typeof body.system === "string" ? body.system : body.system.map((part: { text: string }) => part.text).join("\n");
+    instructionUses.push(register.uses(key).length);
+    requests.push({ system, messages: JSON.stringify(body.messages), tools: body.tools.map((tool: { name: string }) => tool.name).sort() });
+    if (requests.length === 1) return cogniaScriptedResponse({ name: "read-role-prompt", input: { prompt: key, offset: prefix.length, characters: 200 } });
+    if (requests.length === 2) return cogniaScriptedResponse({ name: "read_text_material", input: { material_id: "source", page_size: 200 } });
+    return cogniaScriptedResponse(undefined, '{"ok":true}');
+  });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    storageRoot: join(home, "runtime"), app: { appId: "io.molis.single-read.test", appVersion: "1.0.0" },
+    modelConfiguration: async () => { throw new Error("unused"); } });
+  try {
+    const generate = hostTextGeneration({ homeDirectory: home, resolveInference: async () => adapter.inference, env: {
+      MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: new URL(endpoint).origin, MOLIS_WORK_TEXT_MODEL: "fixture",
+    } })!;
+    const original = prepare();
+    const reply = await generate(original.user, promptRequest(original, {
+      text_materials: [{ material_id: "source", title: "Document", text: document, delivery: "on-demand" }],
+      structured: { schema: { type: "object" } },
+    }));
+    assert.deepEqual(reply.structured, { ok: true });
+    assert.equal(requests.length, 3);
+    for (const { system, tools } of requests) {
+      assert.deepEqual(tools, ["read-role-prompt", "read_text_material"]);
+      assert.ok(system.includes(key) && system.includes(READ_MATERIALS.body));
+      assert.equal(system.split(replyLanguageLine("日本語")).length, 2);
+      assert.ok(system.trimEnd().endsWith(replyLanguageLine("日本語")));
+      assert.ok(!system.includes(last) && !system.includes(document) && !system.includes("TEST_127"));
+    }
+    assert.ok(!requests[0]!.messages.includes(last) && !requests[0]!.messages.includes(document));
+    assert.ok(requests[1]!.messages.includes(last) && !requests[1]!.messages.includes(document));
+    assert.ok(requests[2]!.messages.includes(document));
+    assert.deepEqual(instructionUses, [0, 1, 1], "charge a real instruction page once, only when sent");
+    const call = register.uses(key);
+    assert.equal(call.length, 1);
+    assert.ok(call[0]!.user_revision);
+    for (const clause of [READ_MATERIALS, ROLE_POINTER, MATERIALS_NOTICE, REPLY_LANGUAGE]) {
+      const records = register.uses(`${clause.owner_id}/${clause.prompt_id}`);
+      assert.deepEqual(records.map(entry => entry.call_id), [call[0]!.call_id]);
+      assert.ok(!JSON.stringify(records).includes(document));
+    }
+  } finally { await adapter.close(); }
+});
+
+test("BL-1002 a multibyte document reaches the last sentence by the model's own cursors within the existing turn budget", async t => {
+  const home = await mkdtemp(join(tmpdir(), "reader-cjk-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const material = { material_id: "review", title: "原始资料", delivery: "on-demand" as const,
+    text: "持续核对原文".repeat(30_001) + "\r\n最後の一行🌱" };
+  const budgets = { ...DEFAULT_ASSISTANT_BUDGETS, untrustedChars: 18_500, observationBytes: 50 * 1024 };
+  const pages: string[] = [];
+  const endpoint = await loopbackModel(t, async (_url, request) => {
+    const body = JSON.parse(request.body);
+    const reader = body.tools.find((tool: { name: string }) => tool.name === "read_text_material");
+    assert.ok(reader);
+    assert.equal(reader.input_schema.properties.page_size.maximum, budgets.untrustedChars);
+    const result = body.messages.at(-1)?.content;
+    const block = Array.isArray(result) && result.find(part => part.type === "tool_result");
+    let cursor: string | undefined;
+    if (block) {
+      const raw = typeof block.content === "string" ? block.content : block.content[0].text;
+      assert.ok(Buffer.byteLength(raw) <= budgets.observationBytes && raw.length <= budgets.untrustedChars);
+      const page = JSON.parse(raw);
+      pages.push(page.text);
+      if (page.next_cursor === null) return cogniaScriptedResponse(undefined, JSON.stringify({ last: page.text.split("\n").at(-1) }));
+      cursor = page.next_cursor;
+    } else assert.equal(pages.length, 0, "a requested page must arrive as a tool result");
+    return cogniaScriptedResponse({ name: reader.name, input: { material_id: material.material_id, page_size: reader.input_schema.properties.page_size.maximum, ...(cursor && { cursor }) } });
+  });
+  // Select a model whose stated window can hold this transcript. The SDK's default window cannot.
+  await seedConfiguredModels(home, [{ provider_id: "test", model_id: "fixture", context_tokens: 1_000_000 }], new URL(endpoint).origin);
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, budgets,
+    storageRoot: join(home, "runtime"), app: { appId: "io.molis.cjk-pages", appVersion: "1.0.0" },
+    modelConfiguration: async () => { throw new Error("unused"); } });
+  try {
+    const generate = hostTextGeneration({ homeDirectory: home, resolveInference: async () => adapter.inference })!;
+    const request = preparePrompt(home, { ...ASSISTANT_WORK_TITLE, data: JSON.stringify({ material_id: material.material_id }) });
+    const reply = await generate(request.user, promptRequest(request, { text_materials: [material], structured: { schema: { type: "object" } } }));
+    assert.deepEqual(reply.structured, { last: "最後の一行🌱" });
+    assert.ok(pages.length > 1 && pages.length < budgets.childTurns);
+    assert.equal(pages.join(""), material.text);
+  } finally { await adapter.close(); }
+});
+
+test("a bad material cursor lets the model restart on the same source without leaking the diagnostic or spending the page early", async t => {
+  const home = await mkdtemp(join(tmpdir(), "notice-retry-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const register = homePrompts(home), errorKey = "system:agent-host/tool.read-material.cursor";
+  const evidence = fencedMaterialText({ source: "mail", body: "SELECTED_ORIGINAL_87 唯一の末尾" });
+  const samples: { correction: number; evidence: number; last: string }[] = [];
+  const endpoint = await loopbackModel(t, async (_url, request) => {
+    const body = JSON.parse(request.body);
+    samples.push({ correction: register.uses(errorKey).length,
+      evidence: register.uses(`${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`).length,
+      last: JSON.stringify(body.messages.at(-1)) });
+    if (samples.length > 2) return cogniaScriptedResponse(undefined, "Read.");
+    return cogniaScriptedResponse({ name: "read_text_material",
+      input: { material_id: "picked", page_size: 1000, ...(samples.length === 1 ? { cursor: "stale-position" } : {}) } });
+  });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    storageRoot: join(home, "runtime"), app: { appId: "io.molis.material-retry", appVersion: "1.0.0" },
+    modelConfiguration: async () => { throw new Error("unused"); } });
+  try {
+    const generate = hostTextGeneration({ homeDirectory: home, resolveInference: async () => adapter.inference, env: {
+      MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: new URL(endpoint).origin, MOLIS_WORK_TEXT_MODEL: "fixture",
+    } })!;
+    const prepared = preparePrompt(home, { ...ASSISTANT_WORK_TITLE, locale: "en", data: "Use the attachment." });
+    const result = await generate(prepared.user, promptRequest(prepared, { text_materials: [
+      { material_id: "picked", title: "Original", ...evidence, delivery: "on-demand" },
+    ] }));
+    assert.equal(result.value, "Read.");
+    assert.deepEqual(samples.map(s => s.last.includes("SELECTED_ORIGINAL_87")), [false, false, true]);
+    assert.doesNotMatch(samples[1]!.last, /翻页位置|重新读取/);
+    assert.match(samples[1]!.last, /cursor/i);
+    assert.deepEqual(samples.map(s => [s.correction, s.evidence]), [[0, 0], [1, 0], [1, 1]]);
+    assert.ok(samples[1]!.last.includes(register.inForce("system:agent-host", "tool.read-material.cursor").body));
+    assert.deepEqual(register.uses(errorKey).map(row => row.call_id), register.uses(prepared.use.key).map(row => row.call_id));
+    assert.doesNotMatch(JSON.stringify(register.uses(errorKey)), /SELECTED_ORIGINAL_87|stale-position/);
+  } finally { await adapter.close(); }
+});
+
+test("material paging respects live authority, cancellation and the encoded budget even with escapes or a budget too small for one page", async () => {
+  const material = { material_id: "one", delivery: "on-demand" as const, title: "private title", text: '🌱\n\\\t"'.repeat(500) };
+  const budgets = { ...DEFAULT_ASSISTANT_BUDGETS, observationBytes: 500 };
+  let allowed = true;
+  const ranges: [string, number, number][] = [];
+  const make = (bytes: number, session = "current") => inferenceMaterialReader([material], async () => { if (!allowed) throw new Error("revoked"); },
+    1000, { ...budgets, observationBytes: bytes }, session, undefined, (...range) => ranges.push(range));
+  const reader = make(budgets.observationBytes);
+  const read = (tool: typeof reader, cursor?: string, signal?: AbortSignal, session = "current") => Promise.resolve(tool.run({
+    registration: tool.registration, origin: { session }, args: { material_id: material.material_id, page_size: 10_000, cursor }, signal,
+  })) as Promise<string>;
+  const raw = await read(reader);
+  assert.ok(Buffer.byteLength(raw) <= budgets.observationBytes);
+  const { text, next_cursor } = JSON.parse(raw);
+  assert.ok(next_cursor && text && material.text.startsWith(text));
+  assert.deepEqual(ranges, [[material.material_id, 0, text.length]], "only the chosen page, never a sizing attempt");
+  // A one-shot caller's explicit reply limit also applies to the reader, even below the default output reserve.
+  const narrow = (output: number) => inferenceMaterialReader([material], async () => {}, 1000, budgets, "current", 800, undefined, undefined, output);
+  const first = JSON.parse(await read(narrow(100)));
+  assert.ok(first.text && material.text.startsWith(first.text) && first.next_cursor);
+  assert.throws(() => narrow(800), { code: "CONTEXT_BUDGET_EXCEEDED" });
+  await assert.rejects(read(make(2)), /budget/);
+  await assert.rejects(read(reader, undefined, undefined, "other"), /session/);
+  await assert.rejects(read(make(budgets.observationBytes, "other"), next_cursor, undefined, "other"), { code: "actions.input_invalid" });
+  await assert.rejects(read(reader, next_cursor, AbortSignal.abort()), { name: "AbortError" });
+  allowed = false;
+  await assert.rejects(read(reader, next_cursor), /revoked/);
+  assert.equal(ranges.length, 1);
+});
+
+test("a smaller provider window gets one retry with separate readers for the long instruction and input, retaining existing attachments", async t => {
+  const home = await mkdtemp(join(tmpdir(), "inference-smaller-window-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const register = homePrompts(home), key = `${ASSISTANT_WORK_TITLE.owner_id}/${ASSISTANT_WORK_TITLE.prompt_id}`;
+  const rule = "Write a title using only the supplied material. ".repeat(8) + "RULE_END";
+  register.save(key, rule, allowedEditor("web-user"));
+  const data = "入力と原文のまま。".repeat(1_000) + "DATA_END";
+  const prepared = preparePrompt(home, { ...ASSISTANT_WORK_TITLE, data, locale: "en" });
+  const calls: string[] = [];
+  let originalId: string | undefined;
+  let overflowAfterRead = false;
+  const endpoint = await loopbackModel(t, async (_url, request) => {
+    calls.push(request.body);
+    if (overflowAfterRead && calls.length === 1) return cogniaScriptedResponse({ name: "read_text_material", input: { material_id: "existing", page_size: 200 } });
+    if (overflowAfterRead || calls.length === 1) return Response.json({ error: { message: "The request exceeds the maximum context length." } }, { status: 400 });
+    if (calls.length === 2) {
+      const body = JSON.parse(request.body);
+      const content = body.messages.at(-1).content;
+      originalId = JSON.parse(typeof content === "string" ? content : content[0].text).material_id;
+      return cogniaScriptedResponse({ name: "read_text_material", input: { material_id: originalId, page_size: 18_000 } });
+    }
+    if (calls.length === 3) return cogniaScriptedResponse({ name: "read-role-prompt", input: { prompt: key, offset: 0, characters: 1_000 } });
+    if (calls.length === 4) return cogniaScriptedResponse({ name: "read_text_material", input: { material_id: "existing", page_size: 200 } });
+    return cogniaScriptedResponse(undefined, "Read both documents");
+  });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    storageRoot: join(home, "runtime"), app: { appId: "io.molis.small-window", appVersion: "1.0.0" },
+    modelConfiguration: async () => { throw new Error("unused"); } });
+  try {
+    const generate = hostTextGeneration({ homeDirectory: home, resolveInference: async () => adapter.inference, env: {
+      MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: new URL(endpoint).origin, MOLIS_WORK_TEXT_MODEL: "fixture",
+    } })!;
+    const result = await generate(prepared.user, promptRequest(prepared, {
+      text_materials: [{ material_id: "existing", title: "Earlier attachment", text: "ATTACHMENT_END", delivery: "on-demand" }],
+    }));
+    assert.equal(result.value, "Read both documents");
+    assert.equal(calls.length, 5);
+    assert.ok(originalId && originalId !== "existing");
+    assert.ok(calls[0]!.includes("DATA_END") && calls[0]!.includes("RULE_END"));
+    assert.ok(!calls[1]!.includes("DATA_END") && !calls[1]!.includes("RULE_END"));
+    assert.ok(calls[2]!.includes(data) && calls[3]!.includes(rule) && calls[4]!.includes("ATTACHMENT_END"));
+    const [first] = register.uses(key);
+    assert.equal(register.uses(key).length, 1);
+    for (const part of [READ_MATERIALS, ROLE_POINTER]) {
+      assert.deepEqual(register.uses(`${part.owner_id}/${part.prompt_id}`).map(use => use.call_id), [first!.call_id]);
+    }
+
+    // The first turn has already consumed a material. Shrinking the original request cannot
+    // fix later window exhaustion without replaying a paid tool round.
+    calls.length = 0;
+    overflowAfterRead = true;
+    const next = preparePrompt(home, { ...ASSISTANT_WORK_TITLE, data, locale: "en" });
+    await assert.rejects(generate(next.user, promptRequest(next, {
+      text_materials: [{ material_id: "existing", title: "Earlier attachment", text: "ATTACHMENT_END", delivery: "on-demand" }],
+    })), { code: "MODEL_CONTEXT_OVERFLOW" });
+    assert.ok(calls[1]!.includes("ATTACHMENT_END"));
+    assert.equal(calls.length, 2);
+    assert.equal(register.uses(key).length, 2);
+  } finally { await adapter.close(); }
+});
+
+test("a quoted notice in a paged request and an unrelated attachment do not count as the Host's evidence notice", async t => {
+  const home = await mkdtemp(join(tmpdir(), "inference-notice-page-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const register = homePrompts(home), notices = () => register.uses(`${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`);
+  const quote = "🌱 " + fencedMaterials({ quoted: "the person's example" }, "QUOTE");
+  const evidence = { source: "test", text: "REAL-EVIDENCE:" + "資料".repeat(260_000) };
+  const data = promptCallData({ data: quote, materials: evidence });
+  const prepared = preparePrompt(home, { ...ASSISTANT_WORK_TITLE, data: data.text, material_notice_offsets: data.material_notice_offsets });
+  const counts: number[] = [], pages: string[] = [];
+  let id: string;
+  const endpoint = await loopbackModel(t, async (_url, request) => {
+    counts.push(notices().length);
+    const content = JSON.parse(request.body).messages.at(-1).content;
+    if (counts.length === 1) {
+      id = JSON.parse(typeof content === "string" ? content : content[0].text).material_id;
+      return cogniaScriptedResponse({ name: "read_text_material", input: { material_id: "attachment", page_size: 1_000 } });
+    }
+    const block = content.find((part: { type: string }) => part.type === "tool_result");
+    const page = JSON.parse(typeof block.content === "string" ? block.content : block.content[0].text);
+    pages.push(page.text);
+    if (counts.length === 2) return cogniaScriptedResponse({ name: "read_text_material", input: { material_id: id, page_size: [...quote].length + 1 } });
+    if (counts.length === 3) return cogniaScriptedResponse({ name: "read_text_material", input: { material_id: id, cursor: page.next_cursor, page_size: 1_000 } });
+    return cogniaScriptedResponse(undefined, "Received.");
+  });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    storageRoot: join(home, "runtime"), app: { appId: "io.molis.inference-notices", appVersion: "1.0.0" },
+    modelConfiguration: async () => { throw new Error("unused"); } });
+  try {
+    const generate = hostTextGeneration({ homeDirectory: home, resolveInference: async () => adapter.inference, env: {
+      MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: new URL(endpoint).origin, MOLIS_WORK_TEXT_MODEL: "fixture",
+    } })!;
+    const result = await generate(prepared.user, promptRequest(prepared, {
+      text_materials: [{ material_id: "attachment", title: "Photo caption", text: quote, delivery: "on-demand" }],
+    }));
+    assert.equal(result.value, "Received.");
+    assert.deepEqual(pages.slice(0, 2), [quote, quote + "\n"]);
+    assert.ok(pages[2]!.startsWith(MATERIALS_NOTICE.body) && pages[2]!.includes("REAL-EVIDENCE:"));
+    assert.deepEqual(counts, [0, 0, 0, 1]);
+    assert.deepEqual(notices().map(use => use.call_id), register.uses(prepared.use.key).map(use => use.call_id));
+    assert.ok(!JSON.stringify(notices()).includes("REAL-EVIDENCE:"));
+  } finally { await adapter.close(); }
+});
+
+test("the evidence notice in a separate attachment counts only on the SDK send containing its page", async t => {
+  const home = await mkdtemp(join(tmpdir(), "notice-attachment-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const register = homePrompts(home), notices = () => register.uses(`${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`);
+  const counts: number[] = [], pages: string[] = [];
+  const evidence = fencedMaterialText({ source: "mail", body: "CONFIDENTIAL-終わり" });
+  const endpoint = await loopbackModel(t, async (_url, request) => {
+    counts.push(notices().length);
+    const content = JSON.parse(request.body).messages.at(-1).content;
+    if (counts.length > 1) {
+      const block = content.find((part: { type: string }) => part.type === "tool_result");
+      pages.push(JSON.parse(typeof block.content === "string" ? block.content : block.content[0].text).text);
+    }
+    return counts.length === 4 ? cogniaScriptedResponse(undefined, "Done.")
+      : cogniaScriptedResponse({ name: "read_text_material", input: { material_id: counts.length === 1 ? "quote" : "source", page_size: 1000 } });
+  });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    storageRoot: join(home, "runtime"), app: { appId: "io.molis.attachment-notice", appVersion: "1.0.0" },
+    modelConfiguration: async () => { throw new Error("unused"); } });
+  try {
+    const generate = hostTextGeneration({ homeDirectory: home, resolveInference: async () => adapter.inference, env: {
+      MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: new URL(endpoint).origin, MOLIS_WORK_TEXT_MODEL: "fixture",
+    } })!;
+    const prepared = preparePrompt(home, { ...ASSISTANT_WORK_TITLE, data: "Compare the two attachments." });
+    const result = await generate(prepared.user, promptRequest(prepared, { text_materials: [
+      { material_id: "quote", title: "Quoted words", text: evidence.text, delivery: "on-demand" },
+      { material_id: "source", title: "Original email", ...evidence, delivery: "on-demand" },
+    ] }));
+    assert.equal(result.value, "Done.");
+    assert.deepEqual(pages, [evidence.text, evidence.text, evidence.text]);
+    assert.deepEqual(counts, [0, 0, 1, 1]);
+    assert.deepEqual(notices().map(row => row.call_id), register.uses(prepared.use.key).map(row => row.call_id));
+    assert.ok(!JSON.stringify(notices()).includes("CONFIDENTIAL"));
+  } finally { await adapter.close(); }
 });

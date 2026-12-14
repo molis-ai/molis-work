@@ -6,13 +6,13 @@ import type { StateMachineDeclaration } from "./plugin-state-machines.js";
 import type { STATE_VOCABULARIES } from "./state-vocabulary.js";
 export type { PluginBackgroundClient, PluginBackgroundExecution, PluginJobControl, PluginJobDeclaration, PluginKeptJob } from "./plugin-background.js";
 export type { PluginInteractionClient, PluginInteractionNextSteps, PluginInteractionStep } from "./plugin-interaction.js";
+import type { IntegrationBinding } from "./plugin-integrations.js";
 import type { ConnectorDriver } from "../services/connector-host.js";
 import type { RawEventAdapter } from "./plugin-source-pull.js";
 import type { UiContribution } from "./ui.js";
 import type { PluginEventRecord, PluginEventDeliveryContext, PluginEventType } from "./plugin-events.js";
 import type { PluginInputDeliveryContext, PluginUpstreamReadyInputs, PluginUpstreamUnavailableReason } from "./plugin-wiring.js";
-import type { AgentPromptText, AgentSkillDefinition, PluginMethodDefinition } from "./plugin-agent.js";
-import type { InstructionPrompt } from "./model-prompts.js";
+import type { AgentSkillDefinition, PluginMethodDefinition } from "./plugin-agent.js";
 export type { PluginMaterialsClient, PluginMaterialRequest, PluginMaterialSourceRequest, PluginMaterialDocumentsRequest, PluginLocalPageRequest, PluginOriginalRequest, PluginOriginalContent, PluginOriginalRangeRequest, PluginOriginalRangeContent, MaterialSourceContent } from "./plugin-materials.js";
 export type { ArtifactLineReference, PluginArtifactClient, PluginArtifactPublishInput, PluginArtifactWriter, PluginProcessItemClient, PluginProcessItemInput, PluginProcessItemHead, PluginConsumableVersion, PluginConsumableFilter } from "./plugin-artifacts.js";
 export type { PluginPackageFile, PluginAgentBody, PluginPackagePayload, PluginPackageBundle, ContentPackageDraft } from "./plugin-package.js";
@@ -81,7 +81,10 @@ export interface PluginInstanceRecord {
 }
 
 /** Bind a source to the current connection and settings without restarting the plugin. */
-export type PluginSource = (binding: import("./plugin-integrations.js").IntegrationBinding) => {
+export type PluginSource = (binding: IntegrationBinding) => BoundSource | Promise<BoundSource>;
+
+export interface BoundSource {
+  normalize?(values: Readonly<Record<string, string>>): Readonly<Record<string, string>> | Promise<Readonly<Record<string, string>>>;
   connector_driver: ConnectorDriver;
   signal_adapter: RawEventAdapter;
   /**
@@ -89,14 +92,27 @@ export type PluginSource = (binding: import("./plugin-integrations.js").Integrat
    * Without it the source's account label and configuration stay as they are.
    */
   account?(cursor: unknown, current_account_label: string | null): import("./plugin-integrations.js").IntegrationAccountPresentation | null;
-};
+}
+
+export type AccountIdentity =
+  | { ok: true; login: string; account_id?: string; scopes?: readonly string[] }
+  | { ok: false; failure: string; message: string; http_status?: number; retryAfterAt?: string };
+
+export interface PluginAccountReader {
+  identity(control: import("../services/connector-host.js").ConnectorCallControl): Promise<AccountIdentity>;
+}
 
 /** Implementations delivered at start, checked against the Manifest before use. */
 export interface PluginContribution {
-  /** One implementation per source integration_id. */
+  /** Keyed by the service this Manifest brings. Only the Host knows which credential backs a call. */
+  accounts?: Readonly<Record<string, PluginAccountReader>>;
+  /** Binding a source may first load its worker. */
   sources?: Readonly<Record<string, PluginSource>>;
   /** Search implementations keyed by their Manifest integration_id. The Host owns the selected account. */
-  web_search?: Readonly<Record<string, import("./integration-drivers.js").WebSearchDriver>>;
+  web_search?: Readonly<Record<string, import("./plugin-readers.js").WebSearchReader>>;
+  documents?: Readonly<Record<string, import("./plugin-readers.js").DocumentReader>>;
+  recent_mail?: Readonly<Record<string, import("./plugin-readers.js").RecentMailReader>>;
+  site_readers?: Readonly<Record<string, import("./plugin-readers.js").SiteReader>>;
   presentSource?(id: string, input: import("./plugin-integrations.js").SourcePresentationInput): import("./plugin-integrations.js").SourcePresentation | Promise<import("./plugin-integrations.js").SourcePresentation>;
   /** Resolved by the executor. Partition libraries always use the Host's declared adapter. */
   sync?: readonly import('./plugin-sync.js').PluginSyncBinding[];
@@ -173,19 +189,10 @@ export interface PluginDefinition {
   readonly package_digest?: string;
   /** Validators for the event types this Plugin publishes. */
   event_types?: readonly PluginEventType[];
-  /** Prompt bodies for the Agent block. */
-  agent_prompts?: readonly AgentPromptText[];
-  /** Display metadata for declared prompts; never execution authority. */
-  agent_prompt_names?: Readonly<Record<string, { title: string; purpose: string }>>;
+  /** The body of each of the Manifest's `prompts`, by prompt id: the package's `prompts/<prompt_id>.md`. */
+  prompt_bodies?: Readonly<Record<string, string>>;
   /** Skill bodies for the Agent block. */
   agent_skills?: readonly AgentSkillDefinition[];
-  /**
-   * The instructions this plugin sends the model through `services.model`, registered while it runs so the person sees and edits
-   * them in “Prompt 与 Character”. Each is the plugin's own (`owner_id` is its plugin id). For a plugin the catalog registers nothing
-   * for: one with a catalog entry declares its instructions on that entry, and a definition that carries them for an owner the catalog
-   * registers anything for (instructions, Agent prompts, roles or methods) does not start, because an owner's definitions are in one place.
-   */
-  instructions?: readonly InstructionPrompt[];
   /**
    * Bodies of the Manifest's `methods`, matched by id and version, for a plugin the catalog registers nothing for. An installed
    * package's are its own declarations with the bodies it ships, checked again at start: registered while it runs, as the catalog's are when the Host starts, and withdrawn when it stops (disabled,
@@ -199,7 +206,7 @@ export interface PluginDefinition {
 
 export interface PluginExecutorHandle {
   contribution: PluginContribution;
-  /** Host-trusted owner actor of this activation, used to evaluate `owner_only` action bindings in the Host. */
+  /** Host-trusted owner actor of this activation, used to evaluate `owner_only` action declarations in the Host. */
   readonly actor_id?: string;
 }
 
@@ -211,8 +218,14 @@ export interface PluginInstallationCleanup {
   readonly owner_files: boolean;
 }
 
+export interface PluginStartControl {
+  assertCurrent?: () => void;
+  /** Only a partition opening or waking in the background may defer loading code. */
+  openingPartition?: boolean;
+}
+
 export interface PluginExecutor {
-  start(definition: PluginDefinition, context: PluginStartContext): Promise<PluginExecutorHandle>;
+  start(definition: PluginDefinition, context: PluginStartContext, openingPartition?: boolean): Promise<PluginExecutorHandle>;
   stop(definition: PluginDefinition, context: PluginStartContext): Promise<void>;
   /** The installation is uninstalled and its row saved: remove what the Host kept for it (PG-051 Q1 b). Must be idempotent: uninstall retries call this again, including after a cleanup failure or a completed uninstall. */
   uninstalled?(record: PluginInstanceRecord, cleanup: PluginInstallationCleanup): Promise<void> | void;
@@ -222,7 +235,7 @@ export interface PluginExecutor {
 
 export interface PluginRuntimeRepository {
   get(installId: string): PluginInstanceRecord | null;
-  list(): PluginInstanceRecord[];
+  list(pluginId?: string): PluginInstanceRecord[];
   save(record: PluginInstanceRecord, manifest?: PluginManifest): void;
 }
 
@@ -251,7 +264,7 @@ export interface PluginRuntimeApi {
    */
   holds(installId: string, permission: string): boolean;
   /** A controlled start rechecks the caller under the installation lock and after redemption before saving. */
-  start(installId: string, control?: { beforeEffect?: () => Promise<void>; assertCurrent?: () => void }): Promise<PluginLifecycleReceipt>;
+  start(installId: string, control?: PluginStartControl & { beforeEffect?: () => Promise<void> }): Promise<PluginLifecycleReceipt>;
   /**
    * Stop an installation without uninstalling it; restart goes back through `start`. A running one is stopped. A crashed or never-started
    * one is switched off (disabled) without calling its stop hook, and keeps its crash code. An already disabled one answers as it is.
@@ -269,12 +282,16 @@ export interface PluginRuntimeApi {
 }
 
 export interface IntegrationProviderItem {
+  material?: import("../services/connector-host.js").SourceMaterial;
+  version?: string;
   externalId: string;
   title: string;
   summary: string;
   body?: string;
   url?: string;
   occurredAt?: string;
+  sourceCreatedAt?: string;
+  sourceUpdatedAt?: string;
   kind?: "message" | "notification" | "issue" | "pr" | "mention" | "update";
   priority?: "low" | "medium" | "high" | "urgent";
   tags?: string[];
@@ -309,7 +326,7 @@ export function integrationLiveFailure(
   };
 }
 
-export type IntegrationProviderSyncResult =
+export type IntegrationProviderSyncResult = { details?: import("../services/connector-host.js").PollDetails } & (
   | {
       ok: true;
       mode: "live" | "fixture";
@@ -324,7 +341,8 @@ export type IntegrationProviderSyncResult =
       action?: string;
       httpStatus?: number;
       retryAfterAt?: string;
-    };
+      cursor?: unknown;
+    });
 
 export interface IntegrationProviderPort {
   readonly type: string;

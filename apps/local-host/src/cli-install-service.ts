@@ -1,4 +1,5 @@
 import { cliFlagValue as flag, cliText, printCliJson, printCliLine } from "@molis-ai/molis-work-app-cli";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { installMolisWorkHome } from "./installer/home.js";
 import type { MolisWorkHomeInstallResult } from "./installer/home-contract.js";
 import { MolisWorkWebServiceManager } from "./installer/web-service.js";
@@ -65,6 +66,10 @@ export async function runLocalInstallCli(args: string[], defaultSourceDirectory:
     homeDirectory: flag(args, "--home"),
     sourceDirectory: flag(args, "--source") ?? defaultSourceDirectory(),
     version: flag(args, "--version"),
+    ifInstalled: args.includes("--if-installed") ? flag(args, "--if-installed") ?? "" : undefined,
+  }).catch((error: unknown) => {
+    if (error instanceof ActionError && error.text_key) throw new Error(cliText(error.text_key, error.text_args), { cause: error });
+    throw error;
   });
   if (args.includes("--json")) printCliJson(result);
   else printInstallResult(result);

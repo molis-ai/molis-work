@@ -1,3 +1,5 @@
-下面先给出用户任务，再给出资料。按任务整理这些资料，或回答问题。
+The first line gives the mode and the person's task. The sources that follow are fixed versions of their materials.
 
-给草稿起一个简短的标题。正文中的具体说法用给出的资料标签引用，比如 [S1]。只列出实际用到的来源。
+For `query`, answer the question in `task`. For `synthesize`, organize the sources as requested. If `task` is null, identify common themes, differences, conclusions and gaps in the evidence.
+
+Give the draft a short title. Cite specific claims in the body with the supplied source labels, for example [S1]. In `cited`, list only the labels you used, such as S1. If no source supports an answer, explain what is missing and leave `cited` empty.

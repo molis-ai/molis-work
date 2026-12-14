@@ -1,11 +1,21 @@
 import { HOST_EVENT_TYPES } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import { PLUGIN_PACKAGE_FILES, contributionPolicies } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { AgentManifest, AgentPromptDeclaration, AgentRoleDeclaration, AgentSubagentRoleDeclaration, AgentSubagentsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import type { AgentManifest, AgentRoleDeclaration, AgentSubagentRoleDeclaration, AgentSubagentsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import type { PromptDeclaration } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { OwnedTextRef, UiFileProblem } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "./json-value.js";
 import { isInvalidateTopic } from "./manifest-refresh.js";
 import { SYNC_COLLECTION_FIELDS, SYNC_DECLARATION_FIELDS } from "./plugin-sync.js";
 import { PLATFORM_TEXT_OWNER } from "./ui/text-keys.js";
+
+const REFRESH_KEYS = {
+  "query-invalidates": "common.plugin-refresh.query-invalidates",
+  "unsubscribed-trigger": "common.plugin-refresh.unsubscribed-trigger",
+  "undeclared-refresh-action": "common.plugin-refresh.undeclared-refresh-action",
+  "short-refresh-interval": "common.plugin-refresh.short-refresh-interval",
+  "invalidate-without-receiver": "common.plugin-refresh.invalidate-without-receiver",
+  "unknown-invalidate-topic": "common.plugin-refresh.unknown-invalidate-topic",
+} as const;
 
 /** Build tools use the same file and field locations as other author diagnostics. The presenter resolves the message. */
 export interface ManifestAdvisory extends Pick<UiFileProblem, "file" | "path"> {
@@ -19,18 +29,18 @@ const list = (value: unknown): readonly unknown[] => Array.isArray(value) ? valu
 const record = (value: unknown) => isRecord(value) ? value : undefined;
 const SUGGESTED_MIN_INTERVAL_MS = 1_000;
 
-const agentFields = { directory_input_port: true, text_sources: true, roles: true, prompts: true, compaction: true,
+const agentFields = { work_policies: true, directory_input_port: true, text_sources: true, roles: true, compaction: true,
   ending_review: true, skills: true, mcp: true, characters: true, subagents: true } satisfies Record<keyof AgentManifest, true>;
 const roleFields = { role_id: true, name: true, execution: true, workspace: true, prompts: true,
-  host_tools: true, result_schema: true, subagent_workspaces: true } satisfies Record<keyof AgentRoleDeclaration, true>;
-const promptFields = { prompt_id: true, version: true, layer: true, override_policy: true } satisfies Record<keyof AgentPromptDeclaration, true>;
+  skills: true, host_tools: true, result_schema: true, subagent_workspaces: true } satisfies Record<keyof AgentRoleDeclaration, true>;
+const promptFields = { prompt_id: true, kind: true, class: true, reply_language: true, title: true, purpose: true, used_by: true,
+  layer: true, role_id: true, skills: true } satisfies Record<keyof PromptDeclaration, true>;
 const subagentFields = { parent_role_ids: true, roles: true } satisfies Record<keyof AgentSubagentsDeclaration, true>;
 const subagentRoleFields = { role_id: true, name: true, execution: true, host_tools: true,
   parent_role_ids: true } satisfies Record<keyof AgentSubagentRoleDeclaration, true>;
 
-function agentFieldAdvisories(agent: unknown): ManifestAdvisory[] {
+function agentFieldAdvisories(agent: unknown, prompts: unknown): ManifestAdvisory[] {
   const notes: ManifestAdvisory[] = [];
-  if (!isRecord(agent)) return notes;
   function inspect(value: unknown, fields: object, path: string): void {
     if (!isRecord(value)) return;
     for (const key of Object.keys(value)) {
@@ -38,9 +48,10 @@ function agentFieldAdvisories(agent: unknown): ManifestAdvisory[] {
         path: `${path}.${key}`, message: { owner: PLATFORM_TEXT_OWNER, key: "common.plugin-manifest.unknown-agent-field" } });
     }
   }
+  for (const [i, prompt] of list(prompts).entries()) inspect(prompt, promptFields, `prompts[${i}]`);
+  if (!isRecord(agent)) return notes;
   inspect(agent, agentFields, "agent");
   for (const [i, role] of list(agent.roles).entries()) inspect(role, roleFields, `agent.roles[${i}]`);
-  for (const [i, prompt] of list(agent.prompts).entries()) inspect(prompt, promptFields, `agent.prompts[${i}]`);
   const subagents = record(agent.subagents);
   inspect(subagents, subagentFields, "agent.subagents");
   for (const [i, role] of list(subagents?.roles).entries()) inspect(role, subagentRoleFields, `agent.subagents.roles[${i}]`);
@@ -104,9 +115,9 @@ function evolutionFieldAdvisories(manifest: Record<string, unknown>): ManifestAd
 
 export function manifestAdvisories(manifest: unknown, files?: ReadonlyMap<string, string>): ManifestAdvisory[] {
   if (!isRecord(manifest)) return [];
-  const notes = [...agentFieldAdvisories(manifest.agent), ...syncFieldAdvisories(manifest.sync), ...evolutionFieldAdvisories(manifest)];
+  const notes = [...agentFieldAdvisories(manifest.agent, manifest.prompts), ...syncFieldAdvisories(manifest.sync), ...evolutionFieldAdvisories(manifest)];
   const note = (code: Exclude<ManifestAdvisory["code"], "unknown-agent-field" | "unknown-sync-field" | "unknown-evolution-field">, path: string, file: string = PLUGIN_PACKAGE_FILES.manifest) => {
-    notes.push({ code, file, path, message: { owner: PLATFORM_TEXT_OWNER, key: `common.plugin-refresh.${code}` } });
+    notes.push({ code, file, path, message: { owner: PLATFORM_TEXT_OWNER, key: REFRESH_KEYS[code] } });
   };
   const actions = list(manifest.actions);
   const actionIds = new Set(actions.map(definition => record(definition)?.capability_id));

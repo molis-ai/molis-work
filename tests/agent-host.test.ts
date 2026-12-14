@@ -1,3 +1,5 @@
+import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { agentPrompt, declaredPrompts, instructionPrompt, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
@@ -35,10 +37,6 @@ const manifest: AgentManifest = {
   roles: [
     { role_id: "reader", name: "Reader" },
     { role_id: "builder", name: "Builder", execution: "workspace-write" },
-  ],
-  prompts: [
-    { prompt_id: "reader", version: 1 },
-    { prompt_id: "builder", version: 2 },
   ],
 };
 
@@ -137,6 +135,70 @@ function startInput(roleId: string): AgentStartInput {
 }
 
 const authority = { manifest, authorizedDirectories: [DIRECTORY] };
+
+test("task and material receipts follow structured positions only, with no authority over the original input", async () => {
+  const recorded: string[] = [];
+  const host = new AgentHost({ permissions: testPermissionService(), prompts: { ...declaredPrompts, recordUse: use => recorded.push(use.key) } });
+  const adapter = adapterFor({ runtimeId: "receipts" });
+  let starts = 0;
+  host.register({ ...adapter, async start(request, execution) {
+    starts++;
+    assert.equal(request.original_input, undefined);
+    const fence = await execution!.beforeDispatch!();
+    fence?.();
+    return adapter.start(request, execution);
+  } });
+  const part = fencedMaterialText({ source: "notes", data: "read me" });
+  const combined = joinMaterialText("👋\n\n", part, "\n", part);
+  const offsets = [4, 5 + part.text.length];
+  assert.deepEqual(combined.material_notice_offsets, offsets);
+  const run = (positions?: readonly number[], attach = false) => host.start("receipts", { ...startRequest("reader", "receipts"),
+    task: combined.text, material_notice_offsets: positions,
+    ...(attach ? { text_materials: [{ material_id: "notes", title: "Notes", ...part }] } : {}) }, authority);
+  await run();
+  assert.deepEqual(recorded, [], "text matching a notice is not a declaration");
+  for (const invalid of [[-1], [0], [3], [4.5], [4, 4], [...offsets].reverse(), [combined.text.length]]) {
+    await assert.rejects(run(invalid), { code: "agent.capability_unavailable" });
+  }
+  assert.equal(starts, 1, "a stale or forged position fails before starting a round");
+  await run(offsets, true);
+  assert.deepEqual(recorded, [`${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`]);
+});
+
+test("a round counts only its dispatched role and material instructions, once even on a retry or a failed call", async () => {
+  const recorded: string[] = [], sent = [`${PLUGIN}/guide`, `${PLUGIN}/reader`];
+  const host = new AgentHost({ permissions: testPermissionService(), prompts: { ...declaredPrompts, recordUse: use => recorded.push(use.key) } });
+  const adapter = adapterFor({ runtimeId: "dispatch" });
+  let mode = "start", checks = 0;
+  host.register({ ...adapter, async start(request, execution) {
+    const dispatch = async () => {
+      const fence = await execution!.beforeDispatch!();
+      fence?.();
+    };
+    await dispatch();
+    if (mode === "retry") await dispatch();
+    if (mode === "fail") throw new Error("model failed");
+    return adapter.start(request, execution);
+  } });
+  const run = () => host.start("dispatch", { ...startRequest("reader", "dispatch"),
+    text_materials: [{ material_id: "notes", title: "Notes", text: "The notes", instruction_prompt_id: "guide" }] }, {
+    ...authority, manifest: { ...manifest, roles: [{ role_id: "reader", name: "Reader", prompts: ["reader"] }] },
+    prompts: [agentPrompt("reader", "Read"), agentPrompt("other", "Not selected"), instructionPrompt("guide", "Use the notes")],
+    beforeStart: () => { if (mode === "start") throw new Error("start refused"); },
+    beforeDispatch: async () => () => { checks++; if (mode === "refuse") throw new Error("revoked"); },
+  });
+  await assert.rejects(run(), /start refused/);
+  assert.deepEqual(recorded, []);
+  mode = "refuse"; await assert.rejects(run(), /revoked/);
+  assert.deepEqual(recorded, []);
+  mode = "success"; await run();
+  assert.deepEqual(recorded.splice(0).sort(), sent);
+  mode = "fail"; await assert.rejects(run(), /model failed/);
+  assert.deepEqual(recorded.splice(0).sort(), sent);
+  mode = "retry"; checks = 0; await run();
+  assert.equal(checks, 2);
+  assert.deepEqual(recorded.sort(), sent);
+});
 const pluginManifest: PluginManifest = { plugin_uuid: PLUGIN, name: "Fixture",
   publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
   capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, agent: manifest };
@@ -214,7 +276,7 @@ function prologueRig() {
 }
 
 test("a Runtime reports what it really supports, and roles it cannot carry say so", () => {
-  const host = new AgentHost({ permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   host.register(adapterFor({ runtimeId: "prologue", supported: ["text-edit", "command"] }));
   host.register(adapterFor({ runtimeId: "fixture-read-only" }));
 
@@ -230,7 +292,7 @@ test("a Runtime reports what it really supports, and roles it cannot carry say s
 });
 
 test("BL-371 letters between sessions are reported from what the adapter wired, never wider than its own descriptor", () => {
-  const host = new AgentHost({ permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   const letters = { async sendForPeople() { throw new Error("not called"); }, async act() { throw new Error("not called"); } };
   host.register({ ...adapterFor({ runtimeId: "wired", supported: ["session.message"] }), messages: letters as never });
   host.register(adapterFor({ runtimeId: "claims-only", supported: ["session.message"] }));
@@ -242,7 +304,7 @@ test("BL-371 letters between sessions are reported from what the adapter wired, 
 });
 
 test("a role the Plugin never declared cannot start", async () => {
-  const host = new AgentHost({ permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   host.register(adapterFor({ runtimeId: "prologue", supported: ["text-edit", "command"] }));
   await assert.rejects(
     () => host.start("prologue", startRequest("smuggled"), authority),
@@ -260,7 +322,7 @@ test("a role the Plugin never declared cannot start", async () => {
 });
 
 test("a writing role is refused on a Runtime that cannot write", async () => {
-  const host = new AgentHost({ permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   host.register(adapterFor({ runtimeId: "fixture-read-only" }));
   await assert.rejects(
     () => host.start("fixture-read-only", startRequest("builder", "fixture-read-only"), authority),
@@ -273,7 +335,7 @@ test("a writing role is refused on a Runtime that cannot write", async () => {
 });
 
 test("an unverified or unauthorized directory never reaches the Runtime", async () => {
-  const host = new AgentHost({ permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   host.register(adapterFor({ runtimeId: "prologue", supported: ["text-edit", "command"] }));
 
   await assert.rejects(
@@ -296,7 +358,7 @@ test("an unverified or unauthorized directory never reaches the Runtime", async 
 
 test("a Runtime that returns wider authority than the Manifest froze has its run cancelled", async () => {
   let cancelled = false;
-  const host = new AgentHost({ permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   host.register(adapterFor({
     runtimeId: "prologue",
     supported: ["text-edit", "command"],
@@ -418,7 +480,7 @@ test("stopping a run withdraws everything still pending for it", async () => {
   assert.equal(queue.receipt("review-5")?.status, "approved");
 });
 
-test("AC-05: terminal phases are final, while a round needing reconciliation has stopped progressing", () => {
+test("ARCV-05: terminal phases are final, while a round needing reconciliation has stopped progressing", () => {
   for (const phase of ["completed", "failed", "cancelled", "stopped"]) {
     assert.equal(isTerminalAgentPhase(phase), true, phase);
     assert.equal(isTerminalOrReconcilingAgentPhase(phase), true, phase);
@@ -467,7 +529,7 @@ test("the Prologue adapter runs a read-only role and refuses a writing one", asy
     role: {
       role_id: "reader",
       execution: "read-only",
-      prompts: [{ prompt_id: "reader", version: 1, body: "你只读代码。" }],
+      prompts: [resolvedPrompt("reader", "你只读代码。")],
       host_tools: ["read"],
     },
   });
@@ -504,7 +566,7 @@ test("the Prologue adapter runs a read-only role and refuses a writing one", asy
       role: {
         role_id: "builder",
         execution: "workspace-write",
-        prompts: [{ prompt_id: "builder", version: 2, body: "你可以改。" }],
+        prompts: [resolvedPrompt("builder", "你可以改。")],
         host_tools: [],
       },
     }),
@@ -597,7 +659,7 @@ test("Plugins reach the Agent Host only through registered Capabilities", async 
   const { registerAgentHostCapabilities } = await import("@molis-ai/molis-work-service-agent-host");
   const { agentHostCapabilities } = await import("@molis-ai/molis-work-contracts/services/agent-host");
 
-  const host = new AgentHost({ permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   host.register(adapterFor({ runtimeId: "prologue", supported: ["text-edit", "command"] }));
   host.register(adapterFor({ runtimeId: "fixture-read-only" }));
 
@@ -722,7 +784,7 @@ test("review replay preserves consumed approval and refuses changed content unde
 });
 
 test("selected own Skills freeze only declared bodies and reject undeclared, duplicate, wider or ignored selections", async () => {
-  const host = new AgentHost({ permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   const definition = { skill_id: "read-method", version: 1, name: "Read", summary: "Read evidence", tools: ["read-file"], body: "Use actual source evidence." };
   const source = { source: { kind: "plugin" as const, plugin_id: PLUGIN }, install_id: "install-1" };
   const own = { ...source, skill_id: definition.skill_id };
@@ -751,7 +813,7 @@ test("selected own Skills freeze only declared bodies and reject undeclared, dup
 });
 
 test("MCP selections require declared authority, canonical provenance and exact runtime freezing", async () => {
-  const host=new AgentHost({ permissions: testPermissionService() });let starts=0,cancels=0;
+  const host=new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });let starts=0,cancels=0;
   const selected={server:'configured-server',tool:'write-note',version:'shape-1',configuration_version:3};
   const granted={...authority,manifest:{...manifest,mcp:true},mcp_owner:{project_id:BOARD,plugin_id:PLUGIN}};
   const adapter=adapterFor({runtimeId:'prologue',supported:['mcp','text-edit','command'],onCancel:()=>cancels++,mcpLibrary:{
@@ -772,26 +834,26 @@ test("MCP selections require declared authority, canonical provenance and exact 
   await assert.rejects(host.start('prologue',request,granted),/已取消/);assert.equal(cancels,1);
 });
 
-test("Host resolves compaction separately from role prompts and rejects missing versions or false frozen policy", async () => {
-  const host = new AgentHost({ permissions: testPermissionService() });
+test("Host resolves compaction separately from role prompts and rejects a missing body or a false frozen policy", async () => {
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   const adapter = adapterFor({ runtimeId: "compact", supported: ["compaction"] });
   let observed: AgentStartRequest | undefined, lie = false;
   const start = adapter.start.bind(adapter);
   adapter.start = async request => {
     observed = request; const handle = await start(request);
     const policy = request.role?.compaction;
-    if (policy && !lie) handle.frozen.compaction = { prompt_id: policy.prompt.prompt_id, version: policy.prompt.version, above_tokens: policy.above_tokens };
+    if (policy && !lie) handle.frozen.compaction = { prompt_id: policy.prompt.prompt_id, hash: policy.prompt.hash, above_tokens: policy.above_tokens };
     return handle;
   };
   host.register(adapter);
-  const granted = { ...authority, manifest: { ...manifest, compaction: { prompt_id: "select", above_tokens: 12000 }, prompts: [...manifest.prompts!, { prompt_id: "select", version: 2 }] },
-    prompts: [{ prompt_id: "reader", version: 1, body: "Read only" }, { prompt_id: "select", version: 2, body: "Select originals" }] };
-  const request = { ...startRequest("reader", "compact"), role: { role_id: "reader", execution: "read-only" as const, prompts: [], host_tools: [], compaction: { prompt: { prompt_id: "fake", version: 9, body: "Override" }, above_tokens: 1 } } };
+  const granted = { ...authority, manifest: { ...manifest, compaction: { prompt_id: "select", above_tokens: 12000 } },
+    prompts: [agentPrompt("reader", "Read only"), agentPrompt("select", "Select originals")] };
+  const request = { ...startRequest("reader", "compact"), role: { role_id: "reader", execution: "read-only" as const, prompts: [], host_tools: [], compaction: { prompt: resolvedPrompt("fake", "Override"), above_tokens: 1 } } };
   const run = await host.start("compact", request, granted);
-  assert.deepEqual(run.frozen.compaction, { prompt_id: "select", version: 2, above_tokens: 12000 });
+  assert.deepEqual(run.frozen.compaction, { prompt_id: "select", hash: resolvedPrompt("select", "Select originals").hash, above_tokens: 12000 });
   assert.equal(observed?.role?.compaction?.prompt.body, "Select originals");
   assert.deepEqual(observed?.role?.prompts.map(p => p.body), ["Read only"]);
-  await assert.rejects(host.start("compact", request, { ...granted, prompts: granted.prompts.map(p => ({ ...p, version: 1 })) }), /对应版本/);
+  await assert.rejects(host.start("compact", request, { ...granted, prompts: granted.prompts.filter(p => p.prompt_id !== "select") }), /缺少对应的正文/);
   lie = true; await assert.rejects(host.start("compact", request, granted), /已取消/);
 });
 

@@ -4,7 +4,7 @@ import { pluginErrors, type PluginLocalesDeclaration, type PluginPackageBundle }
 import type { ContentPackageDraft } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { completeContentPackagePayload } from '@molis-ai/molis-work-plugin-sdk';
 import { parsePluginPackage } from '@molis-ai/molis-work-plugin-runtime';
-import { contentDraftFromFolder, contentPayloadFromFolder, type PackContentOptions } from './pack-content.js';
+import { contentDraftFromFolder, prepareContentDraft, type PackContentOptions } from './pack-content.js';
 
 /** The file beside `skills/` that writes a content pack's publishing choices. */
 export const BUNDLED_PACK_OPTIONS_FILE = 'pack-content.json';
@@ -54,12 +54,14 @@ export async function readSystemPackChoice(directory: string): Promise<{ default
  * `<outputDirectory>/<plugin_uuid>.json` in the Host's build output. The Host reads it as its own content, as it reads a built-in
  * plugin's methods; nobody installs or signs it.
  */
-export async function packSystemPack(directory: string, outputDirectory: string): Promise<{ draft: ContentPackageDraft; file: string }> {
+export async function packSystemPack(directory: string, outputDirectory: string, outputs?: Set<string>): Promise<{ draft: ContentPackageDraft; file: string }> {
   const options = await readBundledPackOptions(directory), system = await readSystemPackChoice(directory);
   if (!system) invalid('这个包没有写 system');
   const draft = await contentDraftFromFolder(join(directory, 'skills'), options);
   completeContentPackagePayload(draft, { publisher_id: options.publisherId });
   const file = join(outputDirectory, `${options.pluginId}.json`);
+  if (outputs?.has(file)) invalid("同一批次有两个包使用相同的插件编号");
+  outputs?.add(file);
   await mkdir(outputDirectory, { recursive: true });
   await rm(file, { force: true });
   await writeFile(file, JSON.stringify({ ...draft, default_state: system!.default_state }) + '\n', { flag: 'wx' });
@@ -68,13 +70,22 @@ export async function packSystemPack(directory: string, outputDirectory: string)
 
 /** The content package a directory with `pack-content.json` and `skills/` makes, in memory: what `pack` and `install` make of it. */
 export async function bundleContentProject(directory: string): Promise<PluginPackageBundle> {
-  return parsePluginPackage({ payload: await contentPayloadFromFolder(join(directory, 'skills'), await readBundledPackOptions(directory)) });
+  return (await prepareContentProject(directory, 'pack')).bundle;
+}
+
+export async function prepareContentProject(directory: string, mode: 'pack' | 'install') {
+  const options = await readBundledPackOptions(directory);
+  const { draft, localeNotes } = await prepareContentDraft(join(directory, 'skills'), options, mode);
+  const payload = completeContentPackagePayload(draft, { publisher_id: options.publisherId });
+  return { bundle: parsePluginPackage({ payload }), localeNotes };
 }
 
 /** Builds the release's ordinary installable content package. */
-export async function packBundledContent(directory: string, outputDirectory: string): Promise<{ bundle: PluginPackageBundle; file: string }> {
+export async function packBundledContent(directory: string, outputDirectory: string, outputs?: Set<string>): Promise<{ bundle: PluginPackageBundle; file: string }> {
   const bundle = await bundleContentProject(directory), payload = bundle.payload;
   const file = join(outputDirectory, `${payload.manifest.plugin_uuid}.json`);
+  if (outputs?.has(file)) invalid("同一批次有两个包使用相同的插件编号");
+  outputs?.add(file);
   await mkdir(outputDirectory, { recursive: true });
   await rm(file, { force: true });
   await writeFile(file, JSON.stringify(bundle) + '\n', { flag: 'wx' });

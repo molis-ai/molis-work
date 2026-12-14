@@ -35,6 +35,7 @@ import {
   type MemoryListResponse,
   type MemoryMetaRecord,
   type MemoryPrefs,
+  type MemoryPrefsChange,
   type MemoryPrefsView,
   type MemoryPreset,
   type MemoryRecallRequest,
@@ -236,7 +237,7 @@ export class MemoryService {
     this.edits = new MemoryEdits({ ...ports, operations: this.operations, scopes: this.scopeCommands, now: this.now, record: (caller, input) => this.recordChange(caller, input) });
     this.managementPages = new MemoryManagementPages({ ...ports, scopes: this.scopeCommands, now: this.now, limits: ports.managementPages,
       isForgotten: (scope, owner, kind, id) => this.isForgotten(scope, owner, kind, id) });
-    this.duplicates = new MemoryDuplicates({ ledger: ports.ledger, operations: this.operations, scopes: this.scopeCommands,
+    this.duplicates = new MemoryDuplicates({ now: this.now, ledger: ports.ledger, operations: this.operations, scopes: this.scopeCommands,
       promotions: this.promotions, beforeEffect: ports.beforeEffect,
       isForgotten: (scope, owner, kind, id) => this.isForgotten(scope, owner, kind, id),
       saveFacts: (caller, located, meta, before) => this.saveFacts(caller, located, meta, before) });
@@ -270,7 +271,7 @@ export class MemoryService {
 
   prefsFor(actorId: string, scope: MemoryScope, projectId: string | null): MemoryPrefs { return this.preferences.prefsFor(actorId, scope, projectId); }
   prefs(caller: MemoryCaller, scope?: MemoryScope): MemoryPrefsView { return this.preferences.prefs(caller, scope); }
-  savePrefs(caller: MemoryCaller, scope: MemoryScope | undefined, input: Partial<MemoryPrefs> | MemoryPreset): MemoryPrefsView {
+  savePrefs(caller: MemoryCaller, scope: MemoryScope | undefined, input: MemoryPrefsChange | MemoryPreset): MemoryPrefsView {
     return this.preferences.savePrefs(caller, scope, input);
   }
   assistantPrefs(actorId: string) { return this.preferences.assistantPrefs(actorId); }
@@ -344,11 +345,11 @@ export class MemoryService {
     const query = [request.query, request.situation?.task].filter(Boolean).join(" ").trim();
     const method = query ? "full-text" : "unfiltered";
     const now = this.now();
-    const offScopes: string[] = [];
+    const offScopes: MemoryScope[] = [];
     const candidates: Located[] = [];
     for (const where of scopes) {
       const access = consumerAccess(this.scopeCommands.prefsAt(caller.actor_id, where), caller.consumer, caller.plugin_id, options.readMode, where.scope);
-      if (!access.allowed) { offScopes.push(where.scope === "personal" ? "个人记忆" : where.scope === "character" ? "角色记忆" : "项目记忆"); continue; }
+      if (!access.allowed) { offScopes.push(where.scope); continue; }
       for (const located of await refusedAsNothing(this.scopeCommands.located(caller, where.scope, where.owner))) {
         const meta = located.meta;
         if (meta.state !== "active" || isExpired(meta, now) || !visibleTo(caller, meta)) continue;
@@ -358,10 +359,18 @@ export class MemoryService {
         candidates.push(located);
       }
     }
+    // MCP returns this field to the external model. A reason code and scope ids suffice.
+    const reason = !offScopes.length ? null : caller.consumer === "mcp" ? `memory.off: ${offScopes.join(", ")}`
+      : `你关掉了“${CONSUMER_LABELS[caller.consumer]}”使用${offScopes.map(scope => scope === "personal" ? "个人记忆" : scope === "character" ? "角色记忆" : "项目记忆").join("和")}`;
     if (!candidates.length && offScopes.length && offScopes.length === scopes.length)
-      return { state: "off", reason: `你关掉了“${CONSUMER_LABELS[caller.consumer]}”使用${offScopes.join("和")}`, items: [], omitted: [], method, receipt_id };
-    const matches = query ? this.ports.backend.rank(query, candidates.map(({ entry, meta }) => [entry.text, meta.applies.task].filter(Boolean).join("\n")))
-      .map(position => candidates[position]!) : candidates;
+      return { state: "off", reason, items: [], omitted: [], method, receipt_id };
+    // All reads may have waited. Recheck time at the delivery boundary before ranking, budgeting and accounting.
+    await options.beforeEffect?.();
+    caller.signal?.throwIfAborted();
+    const delivered = this.now();
+    const eligible = candidates.filter(one => !isExpired(one.meta, delivered) && applies(one.meta.applies, request.situation, delivered));
+    const matches = query ? this.ports.backend.rank(query, eligible.map(({ entry, meta }) => [entry.text, meta.applies.task].filter(Boolean).join("\n")))
+      .map(position => eligible[position]!) : eligible;
     const ranked = [...matches];
     const items: MemoryRecalled[] = [], omitted: MemoryRecallResponse["omitted"] = [];
     // Two that contradict each other (a pair the person has not settled yet): only the stronger one goes in, the other is named.
@@ -384,10 +393,8 @@ export class MemoryService {
         origin: located.entry.origin, applies: located.meta.applies });
     }
     const title = useTitle(caller, request.used_for);
-    const at = now.toISOString(), work_id = caller.work?.work_id ?? null;
+    const at = delivered.toISOString(), work_id = caller.work?.work_id ?? null;
     // The receipts are this call's only effect, and it waited for the store: a call stopped or revoked meanwhile records none.
-    await options.beforeEffect?.();
-    caller.signal?.throwIfAborted();
     const finalForgetting = this.forgetting.readPhase(), finalPrefs = this.scopeCommands.prefsPhase();
     if (matches.some(located => {
       const prefs = finalPrefs.at(caller.actor_id, located);
@@ -403,8 +410,7 @@ export class MemoryService {
       ...items.map((item): MemoryUseRecord => ({ memory_id: item.memory_id, memory_version: item.version, receipt_id, at, consumer: caller.consumer, title, work_id, source: "recall", state: "returned" })),
       ...omitted.map((item): MemoryUseRecord => ({ memory_id: item.memory_id, receipt_id, at, consumer: caller.consumer, title, work_id, source: "recall", state: "omitted" })),
     ]);
-    const partlyOff = offScopes.length ? `你关掉了“${CONSUMER_LABELS[caller.consumer]}”使用${offScopes.join("和")}` : null;
-    return { state: "ok", reason: partlyOff, items, omitted, method, receipt_id };
+    return { state: "ok", reason, items, omitted, method, receipt_id };
   }
 
   /** What one recall or one work used and left out, for 用到的记忆. Deleted memories are not listed. */
@@ -451,7 +457,7 @@ export class MemoryService {
       classificationMeta: requestedMemoryClassification(caller, request.expires_at ?? null, request.classification),
       source: caller.person ? "manual" : "said", basis: "explicit",
       evidence: [...(said ? [{ kind: "said" as const, text: said, at: stamp.at }] : []),
-        ...(request.rests_on ? [{ kind: "object" as const, ref: { kind: String(request.rests_on.kind).slice(0, 200), id: String(request.rests_on.id).slice(0, 200), project_id: request.scope === "project" ? caller.project_id : null },
+        ...(request.rests_on ? [{ kind: "object" as const, ref: { kind: request.rests_on.kind, id: request.rests_on.id, project_id: request.scope === "project" ? caller.project_id : null },
           at: stamp.at }] : [])],
       approved_by: { by: "person" }, ...(request.replaces ? { replaces: request.replaces } : {}), said, ...(options.originals ? { originals: options.originals } : {}), ...(options.sources ? { sources: options.sources } : {}),
     });
@@ -521,7 +527,8 @@ export class MemoryService {
     if (duplicate) return duplicate;
     if (input.replaces && !namedTarget) throw memoryErrors.not_found("要替换的那条记忆不在这个范围里（可能已删除，或属于别的范围）");
     const canRestate = !input.replaces && !hold && (input.source === "manual" || input.source === "said" && spoken !== null);
-    const restated = await this.duplicates.restatement(caller, text, entries, canRestate, retrying);
+    const restated = await this.duplicates.restatement(caller, text, entries.filter(one =>
+      one.meta.kind === input.kind && one.meta.expires_at === input.expires_at && isDeepStrictEqual(one.meta.applies, input.applies)), canRestate, retrying);
     const target = restated?.target ?? namedTarget;
     const asCandidate = async (why: string, basis: MemoryBasis | null = input.basis): Promise<MemoryWriteResult> => {
       if (!formationKind) return refused("正式扩展类别不能自动形成候选");
@@ -821,10 +828,10 @@ export class MemoryService {
       return sameText(item.text, text);
     };
     if (!replay && earlier.some(alreadySuggested))
-      throw memoryErrors.invalid("这条已经建议过了（用户认可、拒绝或还在等），不要再提");
-    if (!replay && formal.some(located => sameText(located.entry.text, text))) throw memoryErrors.invalid("已经记着这一条了");
+      throw memoryErrors.invalid("这条已经建议过了（用户认可、拒绝或还在等），不要再提", { reason: "already-suggested" });
+    if (!replay && formal.some(located => sameText(located.entry.text, text))) throw memoryErrors.invalid("已经记着这一条了", { reason: "already-kept" });
     if (!replay && work && earlier.filter(item => item.work?.work_id === work.work_id && item.state === "pending").length >= PENDING_PER_WORK)
-      throw memoryErrors.limit(`这项工作已有 ${PENDING_PER_WORK} 条建议在等用户，先不要再提`);
+      throw memoryErrors.limit(`这项工作已有 ${PENDING_PER_WORK} 条建议在等用户，先不要再提`, { reason: "pending-full" });
     const target = input.supersedes ? formal.find(item => item.entry.memory_id === input.supersedes) : undefined;
     const formalExpiry = options.formal_expires_at === undefined ? target?.meta.expires_at ?? null : options.formal_expires_at;
     if (formalExpiry !== null && !Number.isFinite(Date.parse(formalExpiry))) throw memoryErrors.invalid("候选的正式期限不合格");
@@ -893,7 +900,8 @@ export class MemoryService {
     const target = candidate?.replacement ? entries.find(located => located.entry.memory_id === candidate.replacement!.memory_id) : original
       ? (original.memory_id ? entries.find(located => located.entry.memory_id === original.memory_id) : undefined)
       : (record.supersedes ? entries.find(located => located.entry.memory_id === record.supersedes) : undefined)
-        ?? entries.find(located => sameWords(located.entry.text, text));
+        ?? entries.find(located => located.meta.kind === record.kind && located.meta.expires_at === record.formal_expires_at
+          && isDeepStrictEqual(located.meta.applies, record.applies) && sameWords(located.entry.text, text));
     if ((original?.memory_id || candidate?.replacement) && !target) throw memoryErrors.conflict("原候选决定的目标已不可读，请核对原操作");
     if (target) this.ports.bindEditTargets?.([target.entry.memory_id]);
     const decision = this.operations.begin(caller, `accept:${candidateId}`, { kind: "accept", scope: record.scope, owner: record.owner,

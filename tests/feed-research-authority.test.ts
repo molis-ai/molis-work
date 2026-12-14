@@ -13,6 +13,7 @@ import { FEED_ACTION_PERMISSIONS, feedSourceActions } from "@molis-ai/molis-work
 import { DEMO_PROJECT_ID, seedDemoBoard, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { repositoryDns } from "./fixtures/research-library.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
 const exec = promisify(execFile), hash = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -21,6 +22,7 @@ for (const mode of ["revoked", "reconfigured", "cancelled"] as const) {
   test(`research repository ${mode}: real Git fetch and verified package read cannot commit after authority changes; retry preserves original material identity`, { timeout: 20_000 }, async t => {
     const home = await mkdtemp(join(tmpdir(), "feed-research-authority-")), repository = join(home, "remote"), bin = join(home, "bin");
     await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+    repositoryDns(t, "93.184.216.34");
     const realGit = (await exec("which", ["git"])).stdout.trim(), oldPath = process.env.PATH;
     const research = JSON.stringify({ source_records: [{ id: "source-1", title: "Original evidence", url: "https://example.com/one", summary: "A bounded observation" }], findings: [{ id: "finding-1", claim: "One verifiable finding", source_ids: ["source-1"] }] });
     const report = "# Original report\nOne verifiable finding", packagePath = "packages/observations/daily-v1";
@@ -48,7 +50,7 @@ const fs = require('node:fs'), cp = require('node:child_process');
       await new Promise(resolve => setTimeout(resolve, 10));
     }
   }
-  try { process.stdout.write(cp.execFileSync(${JSON.stringify(realGit)}, ['-c', ${JSON.stringify(`url.${pathToFileURL(repository).href}.insteadOf=https://github.com/fixture/research.git`)}, ...process.argv.slice(2)], { encoding: 'utf8' })); }
+  try { process.stdout.write(cp.execFileSync(${JSON.stringify(realGit)}, ['-c', 'protocol.file.allow=always', '-c', ${JSON.stringify(`url.${pathToFileURL(repository).href}.insteadOf=https://github.com/fixture/research.git`)}, ...process.argv.slice(2)], { encoding: 'utf8' })); }
   catch (error) { process.exit(error.status || 1); }
 })();
 `, { mode: 0o755 });
@@ -67,13 +69,13 @@ const fs = require('node:fs'), cp = require('node:child_process');
     const abort = () => { controller.abort(); void writeFile(release, "").catch(() => undefined); };
     t.signal.addEventListener("abort", abort, { once: true });
     try {
-      const source = sources.register({ kind: "research_library", repository: "fixture/research", research_source: "observations" }).source;
-      const client = typedActionClient(host.actionClient(reference)), input = { source_id: source.source_id, idempotency_key: "research-authority-1" };
+      const source = (await sources.register({ kind: "configured", integration_id: "research-library", values: { repository: "fixture/research", research_source: "observations" } })).source;
+      const client = typedActionClient(host.actionClient(reference)), input = { source_id: source.source_id };
       const pending = client.invoke({ ...context, signal: controller.signal }, feedSourceActions.sync, input);
       const rejected = assert.rejects(pending, mode === "cancelled" ? { name: "AbortError" } : { code: mode === "revoked" ? "actions.revoked" : "feed.source_configuration_changed" });
       await Promise.race([entered.promise, pending.then(() => { throw new Error("Research sync did not reach Git fetch"); })]);
       if (mode === "revoked") allowed = false;
-      if (mode === "reconfigured") sources.update(source.source_id, { scope: "Reconfigured during fetch" });
+      if (mode === "reconfigured") await sources.update(source.source_id, { scope: "Reconfigured during fetch" });
       if (mode === "cancelled") controller.abort();
       const before = sources.feed.snapshot(DEMO_PROJECT_ID);
       await writeFile(release, ""); await rejected;
@@ -85,7 +87,7 @@ const fs = require('node:fs'), cp = require('node:child_process');
       assert.equal(material.length, 1);
       assert.match(sources.feed.getFeedItem(DEMO_PROJECT_ID, material[0]!.item_id).body!, /One verifiable finding/);
       assert.equal(sources.feed.getFeedItem(DEMO_PROJECT_ID, material[0]!.item_id).materials[0]!.provenance.manifest_sha256, hash(manifest));
-      assert.equal((await client.invoke(context, feedSourceActions.sync, input) as { replayed: boolean }).replayed, true);
+      assert.equal((await client.invoke(context, feedSourceActions.sync, input) as { created: number }).created, 0);
       assert.deepEqual(sources.feed.snapshot(DEMO_PROJECT_ID).feed_items.filter(item => item.source_id === source.source_id), material);
     } finally {
       t.signal.removeEventListener("abort", abort);

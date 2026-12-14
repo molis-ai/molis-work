@@ -21,6 +21,9 @@ export function withDispatchControl<T>(guards: DispatchGuards, control: Dispatch
   return guards.run({
     assertCurrent,
     mcp: control.mcp ?? inherited?.mcp,
+    modelIdleMs: control.modelIdleMs ?? inherited?.modelIdleMs,
+    // A nested model request has its own prompts, even when both owners must authorize it.
+    bindModelDispatch: control.bindModelDispatch,
     prepareDispatch,
     beforeEffect: async () => {
       const fence = await prepareDispatch();

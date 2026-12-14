@@ -1,6 +1,6 @@
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { DEFAULT_PAGE_SIZE } from "../pagination.js";
-import { pagePath } from "./directory.js";
+import { pagePath, type DirectoryEntry } from "./directory.js";
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FormRecord } from "../contract.js";
 import { arrive, firstLine, icon, make, textCell } from "./dom.js";
@@ -9,24 +9,23 @@ import { hasUnsaved, type FormList, type FormPage } from "./page.js";
 import { loadResults } from "./results.js";
 import { renderQuestions } from "./questions.js";
 import { paintStatus, publishContext, showNote } from "./status.js";
-import type { Translate } from "./types.js";
 
 const uiText = globalThis.t;
 
 /** The list of forms and which one is open in the editor. */
-// A row's only label is its state: a fixed version exists, or one is still being saved. Nothing repeats the plugin's name.
-const fixedCell = (_L: Translate, record: FormRecord) => {
+const fixedCell = (record: DirectoryEntry) => {
   const node = make("span", "mw-status mw-status--plain mw-entry-status");
-  if (record.publication_pending) { node.dataset.mwState = "unsaved"; node.classList.add("mw-status--attention"); node.textContent = uiText.text("form.fixed.unfinished"); }
-  else if (record.artifact_version > 0) { node.dataset.mwState = "saved"; node.classList.add("mw-status--done"); node.textContent = uiText.text("form.fixed.label") + " v" + record.artifact_version; }
+  if (record.fixed_ordinal) {
+    node.dataset.mwState = "saved";
+    node.classList.add("mw-status--done");
+    node.textContent = uiText.text("form.fixed.label", { version: record.fixed_ordinal });
+  }
   else node.setAttribute("aria-hidden", "true");
   return node;
 };
 
-const artifactLabel = (_L: Translate, record: FormRecord | null) => record?.publication_pending ? uiText.text("form.fixed.resume") : record && record.artifact_version > 0 ? uiText.text("form.fixed.again") : uiText.text("form.fixed.save");
-
-const listRow = (page: FormPage, record: FormRecord) => {
-  const { readText, sel } = page;
+const listRow = (page: FormPage, record: DirectoryEntry) => {
+  const { sel } = page;
   const item = make("article", "mw-stage-item creative-artifact-row");
   const row = document.createElement("button");
   row.type = "button";
@@ -34,8 +33,9 @@ const listRow = (page: FormPage, record: FormRecord) => {
   row.dataset.formId = record.id;
   row.setAttribute("aria-selected", String(sel?.id === record.id));
   const leading = make("span", "mw-stage-leading");
-  const title = make("strong", "", record.title);
-  title.title = record.title;
+  const displayTitle = record.title || uiText.text("form.untitled");
+  const title = make("strong", "", displayTitle);
+  title.title = displayTitle;
   leading.append(title);
   const published = record.status === "published";
   const status = document.createElement("span");
@@ -46,7 +46,7 @@ const listRow = (page: FormPage, record: FormRecord) => {
     textCell("plugin-stage-fact", uiText.text("form.list.question-count", { count: (record.questions || []).length })),
     textCell("plugin-stage-meta", firstLine(record.description, formatDirectoryDate(record.updated_at, uiText))),
     status,
-    fixedCell(readText, record),
+    fixedCell(record),
   );
   item.append(row);
   return item;
@@ -59,8 +59,6 @@ export const renderList = (page: FormPage) => {
   page.one<HTMLButtonElement>("[data-form-more]")!.hidden = page.directory.next === null;
   page.rowsEl.replaceChildren();
   page.directory.records.forEach((record) => page.rowsEl.append(listRow(page, record)));
-  const bar = page.one("[data-form-artifact-bar]");
-  if (bar) bar.textContent = artifactLabel(page.readText, page.sel);
   if (page.list) page.list.scrollTop = top;
 };
 
@@ -77,6 +75,8 @@ const resetEditing = (page: FormPage) => {
   clearTimeout(page.saveTimer);
   page.editRev = page.savedRevision = 0;
   page.saveError = null;
+  page.savePromise = null;
+  page.editorSeq += 1;
   page.dirty = false;
   page.submitCall = null;
   page.resultsSeq += 1;
@@ -101,7 +101,7 @@ export const fillEditor = (page: FormPage, record: FormRecord) => {
   page.bench.setAttribute("data-expanded", "true");
   page.workspace.hidden = false;
   if (opening) arrive(page.workspace);
-  page.titleEl.textContent = record.title;
+  page.titleEl.textContent = record.title || uiText.text("form.untitled");
   paintStatus(page, record);
   page.titleInput.value = record.title;
   page.descriptionInput.value = record.description || "";
@@ -113,6 +113,7 @@ export const fillEditor = (page: FormPage, record: FormRecord) => {
 export const closeEditor = (page: FormPage) => {
   resetEditing(page);
   page.sel = null;
+  page.bench.querySelector("[data-form-kept]")?.setAttribute("data-draft-kept", "");
   page.bench.setAttribute("data-expanded", "false");
   page.workspace.hidden = true;
   publishContext(page);
@@ -123,7 +124,7 @@ export const remember = (page: FormPage, record: FormRecord, redraw: boolean) =>
   page.sel = record;
   page.directory.applyChanges(new Map([[record.id, record]]));
   renderList(page);
-  page.titleEl.textContent = record.title;
+  page.titleEl.textContent = record.title || uiText.text("form.untitled");
   paintStatus(page, record);
   markSelected(page, record.id);
   if (redraw) fillEditor(page, record);
@@ -144,7 +145,10 @@ export const loadList = (page: FormPage, more = false) =>
   page.directory.read(() => readList(page, more, page.host.scope.signal));
 
 const readRecord = async (page: FormPage, id: string, signal: AbortSignal) => {
-  try { return (await page.request<{ form: FormRecord }>("GET", "/" + encodeURIComponent(id), undefined, signal)).form; }
+  try {
+    const { form, fixed_ordinal } = await page.request<{ form: FormRecord; fixed_ordinal: number }>("GET", "/" + encodeURIComponent(id), undefined, signal);
+    return { ...form, fixed_ordinal };
+  }
   catch (error) { if ((error as { code?: string }).code === "form.not_found") return null; throw error; }
 };
 
@@ -153,7 +157,7 @@ export const refreshForm = (page: FormPage, { signal, target }: RefreshEvent) =>
   const opened = page.sel;
   let fresh: FormRecord | null | undefined;
   if (target?.subjects) {
-    const changes = new Map<string, FormRecord | null>();
+    const changes = new Map<string, DirectoryEntry | null>();
     for (const { kind, id } of target.subjects) {
       if (kind !== "form" || changes.has(id)) continue;
       const row = await readRecord(page, id, signal);

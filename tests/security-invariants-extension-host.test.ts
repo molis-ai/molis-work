@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { execFile } from "node:child_process";
+import { type ChildProcess, execFile } from "node:child_process";
+import { channel } from "node:diagnostics_channel";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
@@ -88,6 +89,26 @@ test("a plugin's functions answer the Host synchronously, and call the Host back
   // The Host calls the plugin, the plugin the Host, and the Host the plugin's callback, all on one stack.
   assert.equal(definition.nested({ twice: (fn: (x: number) => number, x: number) => fn(fn(x)) }), 7);
   assert.equal(await definition.later("done"), "done!");
+});
+
+test("a synchronous process exit drops a load queued before its channel exists", async t => {
+  // Exit on the first synchronous call, while the Host can only hear the relay through its mailslot.
+  const crash = 'process.on("message", message => { if (message.t === "to_worker") process.exit(1); });';
+  const dying = new ExtensionHost({ launch: {
+    command: process.execPath, cwd: EXTENSION_HOST_DIRECTORY,
+    args: ["--import", `data:text/javascript,${encodeURIComponent(crash)}`, ...confinedNodeArgs(extensionHostCodeRoots(home))],
+  } });
+  t.after(() => dying.stop());
+  const { plugin, definition } = await load("export default { probe() { return true; } };", undefined, dying);
+  const entry = join(home, "plugin-packages", plugin, "index.mjs");
+  const about = { plugin_uuid: plugin, name: "Queued" };
+  const queued = assert.rejects(dying.load("queued", entry, about), { code: "extension_host.plugin_stopped" });
+  assert.throws(() => definition.probe(), { code: "extension_host.plugin_stopped" });
+  await nextTurn();
+  assert.equal(dying.running("queued"), false);
+  await queued;
+  await dying.load("queued", entry, about);
+  await dying.unload("queued");
 });
 
 test("the plugin's calls back run in the Host context of the call they belong to", async () => {
@@ -429,6 +450,139 @@ test("S-plugin-network-forwarder an installed network worker is refused if its t
   await f.grant(capability.localNetwork);
   await assert.rejects(async () => f.definition.start(f.context("project")), { code: "extension_host.runtime_unavailable" });
   assert.equal(f.loads.mock.callCount(), 0);
+});
+
+for (const [scope, acquire, close] of [
+  ["Home", homeExtensionHost, closeHomeExtensionHost],
+  ["standalone", standaloneExtensionHost, closeStandaloneExtensionHost],
+] as const) {
+  test(`a closing ${scope} pool refuses a late acquisition until its host has stopped`, async t => {
+    const first = await acquire(home);
+    const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    const stop = first.stop.bind(first);
+    t.mock.method(first, "stop", async () => { entered.resolve(); await release.promise; await stop(); });
+    const closing = close(home);
+    t.after(() => close(home));
+    try {
+      await entered.promise;
+      await assert.rejects(acquire(home), { code: "extension_host.runtime_unavailable" });
+      let closed = false;
+      const concurrent = close(home).then(() => { closed = true; });
+      await nextTurn();
+      assert.equal(closed, false);
+      release.resolve();
+      await concurrent;
+    } finally { release.resolve(); await closing; }
+    assert.notEqual(await acquire(home), first);
+  });
+}
+
+function observeForwarder(t: TestContext) {
+  const children = channel("child_process");
+  const listening: ChildProcess[] = [];
+  const watch = (event: unknown) => {
+    const { process: child } = event as { process: ChildProcess };
+    child.once("message", reply => {
+      if (typeof reply === "object" && reply && "t" in reply && reply.t === "listening") listening.push(child);
+    });
+  };
+  children.subscribe(watch);
+  t.after(() => { children.unsubscribe(watch); });
+  return listening;
+}
+
+test("a failed network launch closes the listening forwarder when both network tiers fail", async t => {
+  const broken = join(home, "broken");
+  await mkdir(broken);
+  t.after(() => closeHomeExtensionHost(broken));
+  const confined = await homeExtensionHost(broken);
+  await symlink(home, join(broken, "plugin-packages"));
+  const listening = observeForwarder(t);
+  await Promise.all([false, true].map(files => assert.rejects(
+    homeExtensionHost(broken, { network: true, files }), { code: "extension_host.code_root_refused" },
+  )));
+  assert.equal(listening.length, 1);
+  assert.ok(listening[0].exitCode !== null || listening[0].signalCode !== null);
+  assert.equal(await homeExtensionHost(broken), confined);
+});
+
+test("a network launch failure leaves the other tier's forwarder usable", async t => {
+  const shared = join(home, "shared");
+  await mkdir(shared);
+  t.after(() => closeHomeExtensionHost(shared));
+  const network = await homeExtensionHost(shared, { network: true });
+  await symlink(home, join(shared, "plugin-packages"));
+  await assert.rejects(homeExtensionHost(shared, { network: true, files: true }), { code: "extension_host.code_root_refused" });
+  assert.ok(network.forwarder);
+  await network.forwarder.revoke(await network.forwarder.issue());
+  assert.equal(await homeExtensionHost(shared, { network: true }), network);
+});
+
+test("a forwarder IPC error before process exit still lets Home close reap the child", async t => {
+  const listening = observeForwarder(t);
+  t.after(() => closeHomeExtensionHost(home));
+  const network = await homeExtensionHost(home, { network: true });
+  assert.ok(network.forwarder);
+  const [child] = listening;
+  assert.ok(child?.pid);
+  const pid = child.pid;
+  const alive = () => child.exitCode === null && child.signalCode === null;
+  const first = await network.forwarder.issue(), second = await network.forwarder.issue();
+  const release = Promise.withResolvers<void>();
+  const stop = network.stop.bind(network);
+  t.mock.method(network, "stop", async () => { await release.promise; await stop(); });
+  try {
+    const revoking = network.forwarder.revoke(first).then(alive);
+    child.emit("error", new Error("IPC send failed"));
+    const revokedAfterError = network.forwarder.revoke(second).then(alive);
+    await assert.rejects(network.forwarder.issue(), { code: "FORWARDER_UNAVAILABLE" });
+    await nextTurn();
+    assert.equal(alive(), true, "the network tier still holds the listener");
+    release.resolve();
+    await closeHomeExtensionHost(home);
+    assert.equal(alive(), false);
+    assert.deepEqual(await Promise.all([revoking, revokedAfterError]), [false, false], "both revocations wait for the child to exit");
+  } finally {
+    release.resolve();
+    if (alive()) {
+      const exited = once(child, "exit");
+      process.kill(pid, "SIGTERM");
+      await exited;
+    }
+  }
+});
+
+test("a forwarder exit retires both network tiers and leaves the confined host alone", async t => {
+  const listening = observeForwarder(t);
+  const release = Promise.withResolvers<void>();
+  t.after(async () => { release.resolve(); await closeHomeExtensionHost(home); });
+  const network = await homeExtensionHost(home, { network: true });
+  const both = await homeExtensionHost(home, { network: true, files: true });
+  const confined = await homeExtensionHost(home);
+  assert.ok(network.forwarder && network.forwarder === both.forwarder);
+  assert.equal(listening.length, 1);
+  const child = listening[0];
+  assert.ok(child.pid);
+  const stop = network.stop.bind(network);
+  const stopping = t.mock.method(network, "stop", async () => { await release.promise; await stop(); });
+  const exited = once(child, "exit");
+  process.kill(child.pid, "SIGTERM");
+  await exited;
+  const replacement = await homeExtensionHost(home, { network: true });
+  const shared = await homeExtensionHost(home, { network: true, files: true });
+  assert.notEqual(replacement, network);
+  assert.notEqual(shared, both);
+  assert.equal(await homeExtensionHost(home), confined);
+  assert.ok(replacement.forwarder && replacement.forwarder === shared.forwarder);
+  await replacement.forwarder.revoke(await replacement.forwarder.issue());
+  assert.equal(stopping.mock.callCount(), 1);
+  let closed = false;
+  const closing = closeHomeExtensionHost(home).then(() => { closed = true; });
+  await nextTurn();
+  assert.equal(closed, false);
+  release.resolve();
+  await closing;
+  await assert.rejects(replacement.forwarder.issue(), { code: "FORWARDER_UNAVAILABLE" });
 });
 
 async function homeForwarders(t: TestContext) {
@@ -2003,4 +2157,27 @@ test("SEC: a partition denial replaces inherited OS access before the next worke
   assert.equal(await read(), "contents of the local fixture");
   await denyIn("p1");
   await assert.rejects(async () => read(), { code: "ERR_ACCESS_DENIED" });
+});
+
+test("P2 homeExtensionHost recovers automatically after the cached network forwarder crashes or closes", { timeout: 60_000 }, async t => {
+  const crashHome = await realpath(await mkdtemp(join(tmpdir(), "extension-host-forwarder-crash-")));
+  await mkdir(join(crashHome, "plugin-packages"), { recursive: true });
+  t.after(async () => {
+    await closeHomeExtensionHost(crashHome);
+    await rm(crashHome, { recursive: true, force: true });
+  });
+  const first = await homeExtensionHost(crashHome, { network: true });
+  assert.ok(first.forwarder, "network tier starts with a live forwarder");
+  const firstPort = first.forwarder.port;
+  // Simulate forwarder death/exit
+  await (first.forwarder as { close(): Promise<void> }).close();
+  // Next acquisition must evict the dead forwarder AND the stale network-tier host, spawning fresh live instances.
+  const second = await homeExtensionHost(crashHome, { network: true });
+  assert.ok(second.forwarder, "fresh forwarder started after crash");
+  assert.notEqual(second.forwarder, first.forwarder, "dead forwarder reference was invalidated");
+  assert.notEqual(second, first, "network-tier ExtensionHost bound to dead forwarder was evicted");
+  assert.notEqual(second.forwarder.port, firstPort, "recovered forwarder binds a fresh listener");
+  const token = await second.forwarder.issue();
+  assert.ok(typeof token === "string" && token.length > 0, "recovered forwarder issues working credentials");
+  await second.forwarder.revoke(token);
 });

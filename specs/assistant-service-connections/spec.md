@@ -30,11 +30,13 @@
 
 | 已有基础 | 尚缺的闭环 | 代码依据 |
 | --- | --- | --- |
-| 服务连接的 MCP 工具及资源读取可登记到共同动作目录，包含 Agent 调用入口 | 发现结果依赖检查连接等路径；OAuth 完成返回能力，但回调路径没有同步登记它们 | [连接 MCP 目录](../../apps/local-host/src/connector-mcp-actions.ts)、[授权和检查路由](../../apps/local-host/src/web-connector-methods.ts) |
-| Coding 等入口的外部 MCP 也能登记到共同目录 | 其动作的 audiences 未含 agent，个人助理不能因此直接复用；连接仍与入口 owner 关联 | [外部 MCP 目录](../../apps/local-host/src/external-mcp-actions.ts) |
-| 有 HTTP、stdio 的 MCP 配置和运行能力 | 不能据此宣称个人助理已具备通用安装、连接和恢复流程 | [Prologue MCP 适配](../../horizontal/agent-host/src/adapters/prologue-mcp.ts) |
-| 已有 OAuth、token、CLI、MCP 连接方式及账号读取动作 | 连接管理主要是设置页流程；账号读取不代表所有业务 API 已登记 | [连接方式](../../apps/local-host/src/host-connector-methods.ts)、[账号动作](../../apps/local-host/src/connector-account-actions.ts) |
-| 个人助理按自己的身份使用当前作用域中的 Agent 动作，并有停用和操作确认机制 | 不能直接借用 Coding 或外部 Agent 的授权；需要让同一连接在正确授权下跨入口复用 | [助理授权](../../apps/local-host/src/assistant/assistant-authority.ts) |
+| 服务连接的 MCP 工具及资源读取可登记到共同动作目录，包含 Agent 调用入口 | 发现结果依赖检查连接等路径；OAuth 完成返回能力，但回调路径没有同步登记它们 | [连接 MCP 目录](https://github.com/molis-ai/molis-work/blob/afe440dd874249291ee0f82463dbd8d76e8fe8e9/apps/local-host/src/connector-mcp-actions.ts)、[授权和检查路由](https://github.com/molis-ai/molis-work/blob/afe440dd874249291ee0f82463dbd8d76e8fe8e9/apps/local-host/src/web-connector-methods.ts) |
+| Coding 等入口的外部 MCP 也能登记到共同目录 | 其动作的 audiences 未含 agent，个人助理不能因此直接复用；连接仍与入口 owner 关联 | [外部 MCP 目录](https://github.com/molis-ai/molis-work/blob/afe440dd874249291ee0f82463dbd8d76e8fe8e9/apps/local-host/src/external-mcp-actions.ts) |
+| 有 HTTP、stdio 的 MCP 配置和运行能力 | 不能据此宣称个人助理已具备通用安装、连接和恢复流程 | [Prologue MCP 适配](https://github.com/molis-ai/molis-work/blob/afe440dd874249291ee0f82463dbd8d76e8fe8e9/horizontal/agent-host/src/adapters/prologue-mcp.ts) |
+| 已有 OAuth、token、CLI、MCP 连接方式及账号读取动作 | 连接管理主要是设置页流程；账号读取不代表所有业务 API 已登记 | [连接方式](https://github.com/molis-ai/molis-work/blob/afe440dd874249291ee0f82463dbd8d76e8fe8e9/apps/local-host/src/host-connector-methods.ts)、[账号动作](https://github.com/molis-ai/molis-work/blob/afe440dd874249291ee0f82463dbd8d76e8fe8e9/apps/local-host/src/connector-account-actions.ts) |
+| 个人助理按自己的身份使用当前作用域中的 Agent 动作，并有停用和操作确认机制 | 不能直接借用 Coding 或外部 Agent 的授权；需要让同一连接在正确授权下跨入口复用 | [助理授权](https://github.com/molis-ai/molis-work/blob/afe440dd874249291ee0f82463dbd8d76e8fe8e9/apps/local-host/src/assistant/assistant-authority.ts) |
+
+现行实现可对照[连接目录](../../apps/local-host/src/connectors/directory.ts)、[CLI](../../apps/local-host/src/connectors/cli.ts)、[MCP 目录与调用](../../apps/local-host/src/connectors/outbound-mcp.ts)、[账号动作](../../apps/local-host/src/connectors/actions.ts)、[助理动作上下文](../../apps/local-host/src/assistant/assistant-round-actions.ts)和[连接授权](../../apps/local-host/src/assistant/assistant-connection-authority.ts)。
 
 ### 1.2 本次范围
 
@@ -48,7 +50,7 @@
 
 ### 1.3 本次支持范围
 
-下表是本次要交付的支持边界，不是已实现或已实测的声明。既有 Connector 的盘点基准固定为 §1.1 的主线：服务以[连接目录](../../apps/local-host/src/connector-directory.ts)和[官方 Integration 目录](../../plugins/official-integrations/catalog/src/catalog.ts)为准，连接方式以[宿主装配后的连接方式](../../apps/local-host/src/host-connector-methods.ts)及实际处理器为准。目录里的说明链接、`availability: live` 或 `login_ready` 单独都不能证明能调用业务能力；本节不成为另一份运行时服务名单。
+下表是本次要交付的支持边界，不是已实现或已实测的声明。既有 Connector 的盘点基准固定为 §1.1 的主线：服务以[连接目录](https://github.com/molis-ai/molis-work/blob/afe440dd874249291ee0f82463dbd8d76e8fe8e9/apps/local-host/src/connector-directory.ts)和[官方 Integration 目录](https://github.com/molis-ai/molis-work/blob/afe440dd874249291ee0f82463dbd8d76e8fe8e9/plugins/official-integrations/catalog/src/catalog.ts)为准，连接方式以[宿主装配后的连接方式](https://github.com/molis-ai/molis-work/blob/afe440dd874249291ee0f82463dbd8d76e8fe8e9/apps/local-host/src/host-connector-methods.ts)及实际处理器为准。目录里的说明链接、`availability: live` 或 `login_ready` 单独都不能证明能调用业务能力；本节不成为另一份运行时服务名单。
 
 | 接入类别 | 本次必须支持 | 边界与不满足时的处理 |
 | --- | --- | --- |
@@ -56,7 +58,7 @@
 | 受管理的本地 stdio MCP | 已有本地可执行程序/脚本；有明确包名、版本和启动说明的 Node/npm 包、Python 包；检查本机已装的运行时与依赖（2026-12-03 作废「补装」与「Node/npm 包、Python 包」的代装，依据第 113 批 D5-04（`specs/slimming-and-unified-permissions/spec.md:962`：Host 不代装 CLI 与本机 MCP 程序，只探测本机有没有装；没装给官方安装指引，本人点「检查这台电脑」或「装好了，再检查」再查）），配置参数、工作目录和受控凭据注入 | 复用现有包管理器或官方用户级发行物，Python 使用隔离环境；不自行编写包管理器。源码工程的任意构建、容器/虚拟机部署和系统级提权安装不作为通用自动安装承诺，需说明具体条件和本人操作后可继续的位置 |
 | 已有本机 HTTP MCP | 接入用户已启动的回环地址服务，协议与认证按远程 MCP 的对应方式处理 | 不接管或终止用户拥有的进程；进程未启动时提供启动说明或已支持的受控启动入口，不显示已连接 |
 | 已有 Connector 的 OAuth、token 与免登录方式 | 当前产品已有接入处理器的方式均可由对话发起；覆盖专用 OAuth 与通用 API OAuth、已有服务所需的 token/应用凭据字段和免登录方式 | 不要求每个服务都实现所有认证方式；Client Secret、授权返回地址等敏感输入走专用表单。产品已实现但仅缺助理入口的流程必须补齐 |
-| 已有 Connector 的 CLI 方式 | [CLI 适配表](../../apps/local-host/src/connector-cli.ts)已有的账号检测、登录和用户可用业务操作；缺少 CLI 时只说明这台电脑缺什么并给正式安装入口，本人装好后点「装好了，再检查」接续，产品不代装（2026-12-03 起，依据第 113 批 D5-04） | 只复用产品能够核对的 CLI 登录；不会从其他应用私有目录搜 token。CLI 所依赖的地区、租户或运行环境不符时给出具体原因 |
+| 已有 Connector 的 CLI 方式 | [CLI 适配表](https://github.com/molis-ai/molis-work/blob/afe440dd874249291ee0f82463dbd8d76e8fe8e9/apps/local-host/src/connector-cli.ts)已有的账号检测、登录和用户可用业务操作；缺少 CLI 时只说明这台电脑缺什么并给正式安装入口，本人装好后点「装好了，再检查」接续，产品不代装（2026-12-03 起，依据第 113 批 D5-04） | 只复用产品能够核对的 CLI 登录；不会从其他应用私有目录搜 token。CLI 所依赖的地区、租户或运行环境不符时给出具体原因 |
 | 仅有外部说明的连接方式 | 能识别“服务商提供此方式，但 Molis Work 尚无可执行适配”；给可用的已实现方式或上述自定义 MCP 路径 | 不把一个官方链接算成对话接入已支持；没有完成状态检测与业务调用适配的，明确不可用，不能虚报完成 |
 | 模型、图像、判断服务与无需账号的来源型 Integration | 保留现有产品入口对应的接入和业务操作，助理经共同动作与既有业务 owner 使用；账号类复用统一连接 | 不因本需求新造模型调用通道，也不为 RSS 等无需账号的来源强造账号连接；来源配置仍归原 owner |
 
@@ -949,7 +951,7 @@ Molis 第 86 轮新增 ASC-11/ASC-26/ASC-34 三条真实资源到 Pages 的业�
    - 入口：`host.connectionNeed(place, target, { signal })`，只在插件页面里有（`UiPluginClientHost`）。生成插件的页面由平台按 UI 目录画，同一张卡作为 UI 目录的部件给它们，紧接一片做（统筹 11-06 定，BL-1057）。
    - `target` 两种：`{ kind: "slot", slot_id, record_key? }`，即 Manifest `connections.slots` 里的槽，按记录的必须带记录键、按安装的不许带（与 S-71 一致）；`{ kind: "image" } & PluginImageTarget`（`packages/contracts/src/platform/plugin-image-generation.ts`，`slot_id`、`base_url`），只给声明了 `image_generation` 的插件。
    - **核授予，不只核声明**：槽要这个安装已获授予 `connections:use`（S-57），图像要已获授予 `image_generation.write_permission`；没有就不出卡。现有 `connectionSlot` 只核声明，C2 一并补上。
-   - **卡上的字**：服务名、平台标头「Molis Work · 连接」、插件显示名由外壳从目录取。槽的 `reason` 是插件 Manifest 里的文字，在卡里标成引用（「Feed 说：…」），限 80 个字符、超出截断，和平台自己的话分开排，不当作平台的说明。图像目标的地址只显示外壳规范化出的 origin（第 3 条）。
+   - **卡上的字**：服务名、平台标头「Molis Work · 连接」、插件显示名由外壳从目录取。槽的 `reason` 是插件 Manifest 里的文字，在卡里标成引用（「Feed 说：…」），保留全文和换行，长文在正文区滚动，和平台自己的话分开排，不当作平台的说明。图像目标的地址只显示外壳规范化出的 origin（第 3 条）。
    - 可信身份：安装、项目、本人都从页面授权来，插件给不出；卡里每一次写之前，C2 都核这份页面授权仍是当前的，写前 `beforeEffect`。
    - 插件要卡这一步**不写任何记录**：卡只是画出来。授权记录要等人在卡里点「连接」才由 `connectors.setup.prepare@1` 以本人身份建，所以「被取消、撤权、停用的调用不写记录」天然成立。
    - **限量与防刷**：同一页面同一个目标只有一张卡，再要就复用并请框把空元素滚进视野。连接卡与 18 P3 的平台区域合计一页至多 4 块（共用一个上限），审查卡的 8、嵌入的 4 各自不变。[第 113 批第 127 条已取消该上限](../slimming-and-unified-permissions/spec.md#decisions-2026-12-05)。人取消之后，同一页同一目标再要，只出收起的那一行「没有连上 · 再连一次」，人点开才展开。页面不可见、视图换了、页面授权撤了就不出。
@@ -1022,7 +1024,7 @@ C2 调这些动作都以本人身份（页面授权里的 actor），和现在�
 
 | # | 改什么 | 在哪里 | 影响 |
 | --- | --- | --- | --- |
-| C1 | `UiPluginClientHost` 加 `connectionNeed(place: Element, target: UiConnectionNeedTarget, options?: { signal?: AbortSignal }): Promise<UiConnectionNeedOutcome>`；`UiConnectionNeedTarget = { kind: "slot"; slot_id; record_key? } \| ({ kind: "image" } & PluginImageTarget)`；`UiConnectionNeedOutcome = { status: "connected"; account: { label } } \| { status: "cancelled" }`；页面关闭以 `AbortError` 拒，和 `connectionSlot` 一样 | `packages/contracts/src/platform/ui.ts` | contracts 的 `platform/ui` API 快照变；SDK 在 `packages/plugin-sdk/src/index.ts` 再导出这几个类型名，SDK 快照也变（只是类型再导出）。和 18 P3 的 `taskGrants` 改同一个文件、同一种签名：18 P3 的合同 PR 先，本片叠在它后面。contracts 与 SDK 都算共享核心，按共享核心跑全量（统筹起）。**合同 PR 已落**：类型照左列，另加 `UI_CONNECTION_NEED_REASON_MAX = 80`（卡上引用槽的 `reason` 截到的字数）；页面的连接类型（原有的 `UiConnectionSlotChoice`、`UiConnectionSlotRequest` 连同新的三项）挪进同目录的 `ui-connections.ts`，由 `ui.ts` 原样再导出，`platform/ui` 子路径与它的 API 快照不受影响（`ui.ts` 加上 18 P3-0a 与本片会超过 800 行的文件上限，而它本来就混着几件事，按职责拆出这一块，不登巨大单元）；工作台 `child.ts` 先给拒绝的占位，与 18 P3-0a 的 `taskGrants.place` 共用一个 `unavailable`，一律以固定的 `Error("Unavailable")` 拒、不发框通道消息，外壳实现换成框里报位置的那一半 |
+| C1 | `UiPluginClientHost` 加 `connectionNeed(place: Element, target: UiConnectionNeedTarget, options?: { signal?: AbortSignal }): Promise<UiConnectionNeedOutcome>`；`UiConnectionNeedTarget = { kind: "slot"; slot_id; record_key? } \| ({ kind: "image" } & PluginImageTarget)`；`UiConnectionNeedOutcome = { status: "connected"; account: { label } } \| { status: "cancelled" }`；页面关闭以 `AbortError` 拒，和 `connectionSlot` 一样 | `packages/contracts/src/platform/ui.ts` | contracts 的 `platform/ui` API 快照变；SDK 在 `packages/plugin-sdk/src/index.ts` 再导出这几个类型名，SDK 快照也变（只是类型再导出）。和 18 P3 的 `taskGrants` 改同一个文件、同一种签名：18 P3 的合同 PR 先，本片叠在它后面。contracts 与 SDK 都算共享核心，按共享核心跑全量（统筹起）。**合同 PR 已落**：类型照左列，按决定 70 全文引用槽的 `reason`，用超过 80 字的多行日语说明核对换行、结尾与来源；页面的连接类型（原有的 `UiConnectionSlotChoice`、`UiConnectionSlotRequest` 连同新的三项）挪进同目录的 `ui-connections.ts`，由 `ui.ts` 原样再导出，`platform/ui` 子路径与它的 API 快照不受影响（`ui.ts` 加上 18 P3-0a 与本片会超过 800 行的文件上限，而它本来就混着几件事，按职责拆出这一块，不登巨大单元）；工作台 `child.ts` 先给拒绝的占位，与 18 P3-0a 的 `taskGrants.place` 共用一个 `unavailable`，一律以固定的 `Error("Unavailable")` 拒、不发框通道消息，外壳实现换成框里报位置的那一半 |
 | C2 | 宿主的页面路由（新开一条，或扩 `/api/host/plugin-page-slot`）：只认外层加的页面头，输入只有目标与本人选的账号；三第 4 条表里标「C2」的几步都在这里；核授予（`connections:use`、`image_generation.write_permission`），同时给 `connectionSlot` 补上；图像目标的存密钥、钉地址、接上一次做完；图像绑定没有对 `user` 开放的动作，C2 复用 `createPluginImageGenerationPort(...).bind`（`apps/local-host/src/plugin-image-generation-service.ts`），沙箱插件的命名空间照 `sandbox-image-generation.ts` 的推导（S-91、BL-491），不另写 SQL；换用经 `connectors.plugin_slot.switch@1` | `apps/local-host/src/plugin-connection-slots-http.ts`、`plugin-page-authority.ts` | 不是动作，不进动作快照；是安全边界，见 C3 |
 | C3 | [安全不变量](../../docs/system/SECURITY-INVARIANTS.md)新开一条独立记录，用语义 ID，不取连续编号（#1904 起每条不变量一个文件、新增用 `S-<语义名称>.md`）：**[`S-plugin-connection-card`](../../docs/system/security-invariants/S-plugin-connection-card.md)**（④c-1 原先取的连续号在合并 main 时改成这个语义 ID）。前提照 18 P3 §4：路由的信任只靠外层的页面头，同源文档里不跑插件代码（S-21、S-47）。行文草案与拒绝测试见下。④c-1 在记录里先写宿主一半与它的测试，浏览器一半由 ④c-2 补进同一行（`tests/security-invariants-connection-card.e2e.test.ts`，只在本机跑） | `docs/system/security-invariants/S-plugin-connection-card.md` | 表行连同十组拒绝测试随实现 PR 一起进（安全表的门禁要求行里点名的测试存在，合同 PR 只改本节的草案）。宿主一半随 ④c-1 已进；浏览器一半与外壳同一个 PR 补进同一行 |
 | C4（可选） | 页面事件 `molis-work:connection-settled`（草案见三第 6 条） | `packages/contracts/src/platform/dom-events.ts` | 本片不加；④a 要用时再加，跑 `pnpm api:update` |

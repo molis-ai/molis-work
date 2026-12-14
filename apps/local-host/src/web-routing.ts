@@ -1,4 +1,3 @@
-import type { ServerResponse } from "node:http";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { projectNavigation } from "./web-project-presentation.js";
@@ -81,20 +80,4 @@ export async function resolveWebRequest(
       },
     };
   });
-}
-
-/** Preserve project and item context when opening the system rules page. */
-export function redirectFunctionsPage(method: string | undefined, response: ServerResponse, url: URL, resolved: ResolvedWebRequest): boolean {
-  if (method === "GET" && resolved.kind !== "project_not_found"
-    && (resolved.kind === "board" ? resolved.pathname === "/" : url.pathname === "/")
-    && (url.searchParams.get("openPlugin") === "functions" || url.searchParams.get("panePlugin") === "functions")) {
-    const next = new URL("/settings/judgment-rules", url.origin);
-    if (resolved.kind === "board" && resolved.options.project) next.searchParams.set("project", resolved.options.project.project_id);
-    const rule = url.searchParams.get("openItem") ?? url.searchParams.get("paneItem");
-    if (rule) next.searchParams.set("rule", rule);
-    response.writeHead(302, { location: next.pathname + next.search, "cache-control": "no-store" });
-    response.end();
-    return true;
-  }
-  return false;
 }

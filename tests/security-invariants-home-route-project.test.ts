@@ -5,11 +5,11 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
-import { ISSUES_PLUGIN_ID, issuesManifest } from "@molis-ai/molis-work-plugin-issues";
+import { ISSUES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-issues";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginExecutionControl, PluginRouteBinding, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { PLATFORM_PLUGIN_REGISTRATIONS, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { streamLines } from "./fixtures/plugin-stream.js";
 import { grantHomeProbe, grantPartitionFixture, homeProbe, partitionInstallation, serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -24,11 +24,13 @@ const issue = { title: "项目里的问题", type: "bug", description: "在项�
 
 test("S-31 W5-01-STREAM-01 a partition route keeps the Host-issued project's identity while forwarding real action progress", { timeout: 60_000 }, async t => {
   // Give the real Home action a streamed route for this test. Its owner, SQL and Host-issued project control stay unchanged. The route
-  // is declared in Issue's own Manifest before the Host starts and hands the definition over: the platform runs on the frozen copy it
+  // is declared in the Host's catalog before it hands the definition over: the platform runs on the frozen copy it
   // takes then, so a route changed on the running instance would never be read.
-  const declared = issuesManifest.routes!.find(candidate => candidate.route_id === "issues.create")!, originalStream = declared.stream;
-  declared.stream = "ndjson";
-  t.after(() => { if (originalStream === undefined) delete declared.stream; else declared.stream = originalStream; });
+  const registrations = PLATFORM_PLUGIN_REGISTRATIONS as typeof PLATFORM_PLUGIN_REGISTRATIONS[number][];
+  const index = registrations.findIndex(entry => entry.manifest.plugin_uuid === ISSUES_PLUGIN_ID), issues = registrations[index]!;
+  const routes = issues.manifest.routes!.map(route => route.route_id === "issues.create" ? { ...route, stream: "ndjson" as const } : route);
+  registrations[index] = { ...issues, manifest: { ...issues.manifest, routes } };
+  t.after(() => { registrations[index] = issues; });
   const { home, host, request, project } = await serveHomeRuntime(t), current = await project("Stream into this project", [builtinPluginUuid("issues")]);
   // The partition's instance starts when its route is first asked for.
   assert.equal((await request(`/projects/${current.project_id}/api/plugins/${ISSUES_PLUGIN_ID}/list`)).status, 200);

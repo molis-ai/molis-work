@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -12,7 +13,7 @@ import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { ActionError, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, type ActionDefinition, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { assistantRoundActions, AssistantStore, installHostUiText, LocalHost, stopOriginalRun, stopOriginalRunWithSettlement } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, assistantRoundActions, AssistantStore, installHostUiText, LocalHost, stopOriginalRun, stopOriginalRunWithSettlement } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService, presentActivity } from "../apps/local-host/dist/assistant/assistant-service.js";
 import { AssistantQuestionDrafts } from "../apps/local-host/dist/assistant/assistant-questions.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -56,9 +57,9 @@ test("an answer continues its own question; a rejection stays a rejection; a lat
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     requests.push(body);
-    return (script[requests.length - 1] ?? (() => reply(undefined, "再说一次。")))(body);
+    return (script[requests.length - 1] ?? (() => reply(undefined, "再说一次。")))();
   });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-answers-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -97,11 +98,11 @@ test("an answered question shows what was asked and what the person answered, wh
   const [written, picked, open] = presentActivity([
     { call_id: "q1", name: "ask-user", target: "截止日期定在哪天？", state: "completed", summary: "ask-user", output: JSON.stringify({ kind: "text", value: "下周一" }), at: null },
     { call_id: "q2", name: "ask-user", target: "放在哪里？", state: "completed", summary: "ask-user", at: null,
-      output: JSON.stringify({ kind: "questionnaire", picked: [{ question: 0, labels: ["本项目"], other: undefined }, { question: 1, labels: [], other: "等我回来再定" }] }) },
+      output: JSON.stringify({ kind: "questionnaire", picked: [{ question: 0, labels: ["本项目", "资料库"], other: undefined }, { question: 1, labels: [], other: "等我回来再定" }] }) },
     { call_id: "q3", name: "ask-user", target: "还要补充什么？", state: "started", summary: "ask-user", at: null },
   ] as never, undefined);
   assert.deepEqual([written!.verb, written!.target, written!.answer], ["ask", "截止日期定在哪天？", "下周一"]);
-  assert.equal(picked!.answer, "本项目；等我回来再定");
+  assert.equal(picked!.answer, "本项目、资料库\n等我回来再定");
   assert.equal(open!.answer, undefined, "not answered yet");
   // Decision 91: what the person answered is shown back whole, however long (a page may fold it, never cut it).
   const long = "第一行 🟢 答复\n".repeat(6_000);
@@ -365,7 +366,7 @@ test("CORE-02 AssistantService.control deferred stop settles remaining child del
   const finished: string[] = [];
   let parentRejected = false;
   const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
-  const host = new AgentHost({ reviews: queue });
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   host.register({
     descriptor: { runtime_id: "prologue", title: "Prologue", capabilities: { pause: true, stop: true, cancel: true, steer: true } },
     openSession: async () => { throw new Error("unused"); },
@@ -451,7 +452,7 @@ test("CORE-02 AssistantService.control deferred stop settles remaining child del
 });
 
 test("AssistantOutcomes.decide surfaces delivery_error instead of returning 200 or sending a false rejection steer", async () => {
-  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const run = { session_id: "session-deliv", run_id: "run-deliv" };
   const steers: string[] = [];
   host.register({

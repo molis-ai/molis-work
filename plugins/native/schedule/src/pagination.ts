@@ -1,19 +1,10 @@
-import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { finishCursorPage } from "@molis-ai/molis-work-plugin-sdk";
+import type { SchedulePageRequest } from "./action-schema.js";
 import { scheduleErrors } from "./error.js";
 
 /** Fifty rows is Schedule's default page, not a limit on what a project may hold. */
 export const SCHEDULE_PAGE_SIZE = 50;
-
-/** A page request as a read takes it. The stage passes its request parameters as text, so `page_size` may be a decimal string. */
-export interface SchedulePageRequest extends Omit<PageRequest, "page_size"> {
-  readonly page_size?: number | string;
-}
-
-export const pageFields = {
-  cursor: { type: ["string", "null"] },
-  page_size: { anyOf: [{ type: "integer", minimum: 1 }, { type: "string", pattern: "^[1-9][0-9]*$" }] },
-};
 
 const invalid = () => scheduleErrors.task_invalid("分页位置无效", undefined, { key: "schedule.error.page-invalid" });
 

@@ -1,22 +1,32 @@
+import { SHELF_PLUGIN_ID } from "../contract.js";
 import { bindFileEntriesHandler, bindSearchEntriesHandler, createActionDefinition, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import {
   ActionError, bindActionHandler, defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction,
   fileContentOf, searchRevisionOf, searchText, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA,
   type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionSubjectContext, type InferActionInput, type SearchEntry, type SubjectContextRequest,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { materialFormatOf, type MaterialExtractor } from "@molis-ai/molis-work-contracts/services/materials";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ShelfItemRecord, ShelfSnapshot } from "../contract.js";
 import { clipLabel } from "../clip-label.js";
 import { isShelfFailure, shelfErrors } from "../index.js";
+import { isDirectShelfHuman } from "./direct-human.js";
 
-const withActionText = <I, O>(definition: ActionDefinition<I, O>, slug: string): ActionDefinition<I, O> => ({
+const ACTION_TEXT = {
+  "search-entries": ["shelf.action.search-entries.title", "shelf.action.search-entries.description"],
+  "clipboard-search-entries": ["shelf.action.clipboard-search-entries.title", "shelf.action.clipboard-search-entries.description"],
+  "subject-read": ["shelf.action.subject-read.title", "shelf.action.subject-read.description"],
+  "documents-read": ["shelf.action.documents-read.title", "shelf.action.documents-read.description"],
+  "files-entries": ["shelf.action.files-entries.title", "shelf.action.files-entries.description"],
+  "files-content": ["shelf.action.files-content.title", "shelf.action.files-content.description"],
+} as const;
+
+const withActionText = <I, O>(definition: ActionDefinition<I, O>, slug: keyof typeof ACTION_TEXT): ActionDefinition<I, O> => ({
   ...definition,
   action: {
     ...definition.action,
-    title_text: { key: `shelf.action.${slug}.title` },
-    description_text: { key: `shelf.action.${slug}.description` },
+    title_text: { key: ACTION_TEXT[slug][0] },
+    description_text: { key: ACTION_TEXT[slug][1] },
   },
 });
 
@@ -26,13 +36,13 @@ const withActionText = <I, O>(definition: ActionDefinition<I, O>, slug: string):
  * clipboard action, so it is its own source open to `user` only: no Agent, workflow or external client finds it.
  */
 const entries = defineSearchEntriesAction("shelf.search.entries", 
-  [{ kind: "shelf_item", title: "置物架材料", surface: "shelf" }], "置物架材料", ["shelf:read"], "home", ["user", "agent", "workflow", "mcp"]);
+  [{ kind: "shelf_item", title: "置物架材料", surface: SHELF_PLUGIN_ID }], "Shelf materials", ["shelf:read"], "home", ["user", "agent", "workflow", "mcp"]);
 export const shelfSearchEntriesAction = withActionText({ ...entries, action: { ...entries.action, space: "home" as const } }, "search-entries");
 export const shelfClipboardSearchEntriesAction = withActionText(defineSearchEntriesAction("shelf.clipboard.search.entries", 
-  [{ kind: "shelf_clip", title: "剪贴板", surface: "shelf" }], "剪贴板", ["shelf:read"], "home", ["user"]), "clipboard-search-entries");
+  [{ kind: "shelf_clip", title: "剪贴板", surface: SHELF_PLUGIN_ID }], "clipboard history", ["shelf:read"], "home", ["user"]), "clipboard-search-entries");
 
 const sharedRead = { execution: { cost: "none" }, audiences: ["user", "workflow", "agent", "mcp"], space: "home" } as const;
-const reader = defineSubjectContextAction("shelf.subject.read", "shelf_item", "置物架材料", ["shelf:read"], "home");
+const reader = defineSubjectContextAction("shelf.subject.read", "shelf_item", "Shelf material", ["shelf:read"], "home");
 export const shelfSubjectAction = withActionText(
   { ...reader, action: { ...reader.action, ...sharedRead } },
   "subject-read",
@@ -41,16 +51,9 @@ export const shelfSubjectAction = withActionText(
 // Reuse the page schemas without registering a second default subject reader for shelf_item.
 export const shelfDocumentsReadAction = withActionText(createActionDefinition<InferActionInput<typeof SUBJECT_CONTEXT_INPUT_SCHEMA>, ActionSubjectContext>("shelf.documents.read", "query", {
   ...sharedRead, scope: "home", scheduling: "concurrent", subject_kinds: ["shelf_item"], permissions: ["shelf:read", "materials:read"],
-  title: "读取置物架文档正文", description: "从置物架中的 PDF、Office 等文档副本提取正文，支持分页。",
+  title: "读取置物架文档正文", description: "Extract text from a PDF, Office file or other document saved on the Shelf, with optional paging.",
   input_schema: SUBJECT_CONTEXT_INPUT_SCHEMA, output_schema: SUBJECT_CONTEXT_OUTPUT_SCHEMA,
 }), "documents-read");
-
-function isDirectShelfHuman(caller: ActionCallContext): boolean {
-  return caller.audience === "user"
-    && isDirectHuman(caller)
-    && !("parent_action" in caller && caller.parent_action)
-    && !("enclosing_plugins" in caller && Array.isArray(caller.enclosing_plugins) && caller.enclosing_plugins.length > 0);
-}
 
 type ReadShelfFile = (itemId: string) => { item: ShelfItemRecord; bytes: Buffer };
 type DocumentRead = { extract?: MaterialExtractor; signal?: AbortSignal };
@@ -121,7 +124,7 @@ async function shelfSubjectContext(snapshot: ShelfSnapshot, request: SubjectCont
   const { text, truncated = false } = item.sensitive ? { text: "" } : await subjectText(item, readFile, documents);
   const content = item.sensitive ? "" : [text, item.failure_reason].filter(Boolean).join("\n");
   return subjectContextPage({ subject: { kind: "shelf_item", id }, revision: searchRevisionOf([item.status, item.name, content]), title: item.name, content, truncated,
-    open: { surface: "shelf", id } }, request, caller);
+    open: { surface: SHELF_PLUGIN_ID, id } }, request, caller);
 }
 
 function shelfSearchEntries(snapshot: ShelfSnapshot, caller: ActionCallContext): SearchEntry[] {
@@ -131,18 +134,18 @@ function shelfSearchEntries(snapshot: ShelfSnapshot, caller: ActionCallContext):
     .map((item): SearchEntry => {
       const summary = item.sensitive ? "" : searchText([item.preview_text, item.failure_reason].filter(Boolean).join("\n"), 4000);
       return { subject: { kind: "shelf_item", id: item.item_id }, revision: searchRevisionOf([item.status, item.name, summary]), title: item.name, summary,
-        updated_at: item.created_at, content: "summary", open: { surface: "shelf", id: item.item_id } };
+        updated_at: item.created_at, content: "summary", open: { surface: SHELF_PLUGIN_ID, id: item.item_id } };
     });
 }
 
 function shelfClipboardSearchEntries(snapshot: ShelfSnapshot): SearchEntry[] {
   const untitled = tryUiText("shelf.search.clipboard") ?? "剪贴板";
   return snapshot.clipboard.map((clip): SearchEntry => ({ subject: { kind: "shelf_clip", id: clip.clip_id }, revision: clip.fingerprint,
-    title: clipLabel(clip) || untitled, summary: searchText(clip.body, 4000), updated_at: clip.created_at, content: "summary", open: { surface: "shelf", id: clip.clip_id } }));
+    title: clipLabel(clip) || untitled, summary: searchText(clip.body, 4000), updated_at: clip.created_at, content: "summary", open: { surface: SHELF_PLUGIN_ID, id: clip.clip_id } }));
 }
 
 /** The side panel's file tab (specs/archive/side-panel): what is on the shelf, originals previewed as themselves. Folders stay on the shelf. */
-const shelfFileKinds = [{ kind: "shelf_item", title: "置物架材料", surface: "shelf" }];
+const shelfFileKinds = [{ kind: "shelf_item", title: "置物架材料", surface: SHELF_PLUGIN_ID }];
 export const shelfFileEntriesAction = withActionText(defineFileEntriesAction("shelf.files.entries", shelfFileKinds, "置物架", ["shelf:read"], "home"), "files-entries");
 export const shelfFileContentAction = withActionText(defineFileContentAction("shelf.files.content", shelfFileKinds, "置物架", ["shelf:read"], "home"), "files-content");
 
@@ -156,9 +159,9 @@ function shelfFileEntries(snapshot: ShelfSnapshot, caller: ActionCallContext) {
   return [...snapshot.materials, ...snapshot.results]
     .filter(item => !item.hidden && !item.reference_only && (!item.sensitive || human) && item.kind !== "folder" && item.status !== "failed")
     .map(item => ({
-      subject: { kind: "shelf_item", id: item.item_id }, revision: searchRevisionOf([item.status, item.name, item.origin_hash]), title: item.name,
+      subject: { kind: "shelf_item", id: item.item_id }, revision: searchRevisionOf([item.status, item.name, item.origin_hash, item.relative_path]), title: item.name,
       folder: [item.group === "result" ? resultFolder : materialFolder], media_type: shelfMedia(item), size: item.size_bytes || null, updated_at: item.created_at,
-      open: { surface: "shelf", id: item.item_id } }));
+      open: { surface: SHELF_PLUGIN_ID, id: item.item_id } }));
 }
 
 export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promise<ShelfSnapshot>, readFile: ReadShelfFile, extract?: MaterialExtractor): ActionHandlerBinding[] {
@@ -177,7 +180,7 @@ export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promis
       if (item.reference_only) {
         throw shelfErrors.missing_output("此材料仅保存本机原件引用，无内置副本内容");
       }
-      const media = shelfMedia(item), revision = searchRevisionOf([item.status, item.name, item.origin_hash]);
+      const media = shelfMedia(item), revision = searchRevisionOf([item.status, item.name, item.origin_hash, item.relative_path]);
       // Links and captured text show as text (a link in it opens in the side panel's browser); files as their bytes.
       if (item.kind === "url" || item.kind === "website") {
         // The whole stored copy: the catalog's preview is display-only and may stop early.

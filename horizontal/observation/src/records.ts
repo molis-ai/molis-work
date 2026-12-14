@@ -116,6 +116,39 @@ function recordDetail(detail: ObservationDetail | undefined, replayId?: string):
     ...(replayId ? { evaluation_replay_id: replayId } : {}) }, cut: allowed.length !== entries.length };
 }
 
+/** Redact strings/objects recursively for `conditions` and enforce the Host's `platform_version` (never caller-overridable). */
+function redactConditionsValue(value: unknown): unknown {
+  if (typeof value === "string") return redactSecrets(value);
+  if (Array.isArray(value)) return value.map(redactConditionsValue);
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) out[redactSecrets(k)] = redactConditionsValue(v);
+    }
+    return out;
+  }
+  return value;
+}
+
+function recordConditions(raw: ObservationFactInput["conditions"], platformVersion: string): ObservationConditions {
+  if (!raw) return { platform_version: platformVersion };
+  const stripped: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (key === "platform_version" || value === undefined) continue;
+    stripped[key] = value;
+  }
+  let redacted: Record<string, unknown>;
+  try {
+    const parsed: unknown = JSON.parse(redactSecrets(JSON.stringify(stripped)));
+    redacted = parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : redactConditionsValue(stripped) as Record<string, unknown>;
+  } catch {
+    redacted = redactConditionsValue(stripped) as Record<string, unknown>;
+  }
+  return { ...redacted, platform_version: platformVersion } as ObservationConditions;
+}
+
 /** What only the exit knows: which call this was, which provider answered, and how a repeated read folds. */
 export interface CallFacts {
   readonly invocation_id?: string;
@@ -144,21 +177,26 @@ export function pendingRecord(env: ObservationEnvironment, owner: ObservationOwn
   const replayId = currentEvaluationReplayId();
   const source: ObservationSourceClass = replayId ? "replay" : call.source_class ?? currentObservationSource() ?? own ?? "real";
   const detail = recordDetail(input.detail, replayId);
-  const subjects: ObservationSubject[] = (input.subjects ?? []).map(subject => ({ kind: subject.kind,
-    id: subject.id, ...(subject.version !== undefined ? { version: subject.version } : {}) }));
+  const subjects: ObservationSubject[] = (input.subjects ?? []).map(subject => ({
+    kind: redactSecrets(subject.kind),
+    id: redactSecrets(subject.id),
+    ...(subject.version !== undefined ? { version: typeof subject.version === "string" ? redactSecrets(subject.version) : subject.version } : {}),
+  }));
   const evidence: PendingEvidence[] = call.evidence ? [...call.evidence] : (input.evidence ?? []).map(item => item.ref.kind === "content"
     ? { role: item.role, content: { media_type: item.ref.media_type, text: item.ref.text } }
     : { role: item.role, ref: item.ref });
-  const conditions: ObservationConditions = { platform_version: env.platformVersion, ...input.conditions };
+  const conditions = recordConditions(input.conditions, env.platformVersion);
   const entry = entryOf(origin);
   const row: RecordRow = {
     record_id: randomUUID(), owner_kind: owner.kind, owner_id: owner.kind === "shell" ? null : owner.id, fact: input.fact, provider_id: call.provider_id ?? null,
-    stage: input.stage ?? null, outcome: input.outcome,
+    stage: input.stage !== undefined ? redactSecrets(input.stage) : null, outcome: input.outcome,
     actor_id: background?.actor_id ?? context!.actor_id, principal_kind: context?.principal.kind ?? null, audience: context?.audience ?? "background",
     delegated_by: context?.delegated_by ?? null, entry, project_id: projectId, install_id: context?.plugin_install_id ?? context?.host_plugin?.install_id ?? background?.install_id ?? null,
     occurred_at: occurredAt, received_at: receivedAt, clock_adjusted: late ? 1 : 0,
     call_id: context?.call_id ?? background?.call_id ?? null, invocation_id: call.invocation_id ?? null, parent_invocation_id: call.parent_invocation_id ?? null,
-    runtime_session_id: context?.runtime_session_id ?? null, run_id: input.work?.run_id ?? null, work_ref: input.work?.work_ref ?? null,
+    runtime_session_id: context?.runtime_session_id ?? null,
+    run_id: input.work?.run_id !== undefined ? redactSecrets(input.work.run_id) : null,
+    work_ref: input.work?.work_ref !== undefined ? redactSecrets(input.work.work_ref) : null,
     source_class: source, subjects: JSON.stringify(subjects), conditions: JSON.stringify(conditions), detail: JSON.stringify(detail.value),
   };
   return { row, evidence, coverage: { owner: ownerName(owner), fact: input.fact, entry, project_id: projectId ?? "" }, cut: detail.cut,

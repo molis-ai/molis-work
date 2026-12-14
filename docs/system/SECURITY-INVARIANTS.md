@@ -6,12 +6,16 @@
 - 表由门禁看住：`pnpm health:check` 的 `security invariants` 规则（`scripts/gates/security-invariants.mjs`）检查每一行严格保持五列（防止未转义 `|` 静默错列）、点名的测试文件存在、每一个「标题片段」（一个文件后面可以连写几个，一个都不漏）确在文件里、「CI 里跑」一列的文件确实被 CI 跑到（`test:security`、`test:security:macos`、`test:contracts`、`ci.yml`，或 Verify 产品子集里列着、不在隔离表里的用例；子集清单本身有错时一条都不算），且标有 `@requires-platform darwin` 或带 darwin-only `skip` 的用例若列在「CI 里跑」一列，必须真正由 `.github/workflows/ci.yml` 中的 `macos-latest` 作业（`security-invariants-macos`）运行，不允许 Linux-only 作业下 0 执行报绿；桌面壳的 Rust 用例写成 `apps/desktop/…/文件.rs`「#[test] 函数名」，函数名必须是那个文件里一个 `#[test]` 函数的名字，列在「CI 里跑」一列时还要求 CI 有一个拦合并的作业跑 `node scripts/gates/native-checks.mjs rust`（它跑 `cargo test`；用户 2026-12-06 定，不再需要另挂一条查 Rust 源码的 TS 用例）；每个 `tests/security-invariants-*.test.ts` 与 `*.e2e.test.ts` 都被某一行点名；「代码位置」一列反引号里的每个 `.ts` 路径都是从仓库根写起的已跟踪文件（可带行号，行号不查），简称、越出根或别处同名文件都报记录与行。上游来源写成指向具体提交的 Markdown 链接，已删的文件用文字说明，不写成代码路径。改了测试名或搬了文件就改对应独立记录。
 - CI 里跑的集合是四处：根 `package.json` 的 `test:security`（Linux `security-invariants` 作业）、`test:security:macos`（macOS `security-invariants-macos` 作业，覆盖 `@requires-platform darwin` 及含 darwin-only 用例的安全不变量文件）、`test:contracts` 里已有的几条（动作网关、`beforeEffect`、MCP 授权），以及 `ci.yml` 其它作业/步骤单独跑的几条（例如 `checks` 作业的「Build product contracts hold」步骤跑 `tests/secret-scan.test.ts`）；门禁按这四处核对「CI 里跑」一列。尚未纳入 CI 的整机或浏览器用例列在「只在本机跑」一列。
 - **这一步挡合并**（决定 #14）。PR 与合并队列的 Linux 作业按 `security_mode` 执行：`some` 跑选中的文件，`none` 跳过，`whole` 或选择失败跑整套。按用户 2026-12-06 裁定，macOS 安全作业在 PR 和合并队列跳过。需要验证的 push、每晚及手动运行均跑完整的 Linux 和 macOS 清单。`Verify` 核对各作业的结果与允许跳过的条件，失败或取消均不放行。可信已验 push 复用队列结果。
-- **决定 88 D15**：`S-*.md` 两个测试列点名的文件，只要 CI 排到就只跑一次，首次失败即计失败。文件名以 `security-invariants-` 开头的测试同样只跑一次。此规则适用于安全作业、产品子集及全套测试。
+- **决定 88 D15**：`S-*.md` 全文（含两个测试列与散文说明）点名的测试文件、`package.json` `test:security` 列出的文件，以及文件名匹配 `security-invariants-*` 或 `*-security.test.*` 的测试，只要 CI 排到就只跑一次，首次失败即计失败。此规则适用于安全作业、产品子集及全套测试。
 - Computer Use 已在 main：助理电脑 socket 在 S-04，桌面动作的拒绝在 S-25。
 
 ### C-04　资料抓取的发起者
 
 本人在可信工作台粘贴的确切网址，只授权本次请求中当前安装的直接本人动作。宿主在动作队列中保留此次登记，请求结束即清除。插件自调（含 `parent_action`）、AI 调用、伪造的正文或插件请求头都不能取得这项授权。每一跳检查全部解析结果并固定连接目标。内网域名可以解析到 RFC 1918 或普通 IPv6 ULA。要读取回环，网址主机必须是 `localhost`、`127.0.0.1` 或 `[::1]`，且全部结果均为回环。其他主机出现任一回环结果、公网网页跳往回环或内网、链路本地、已知云元数据地址（含 Google Cloud 的 `fd20:ce::254`）或工作负载凭据地址、宿主自身回环端口均拒绝。只有同一内网来源的跳转可以沿用本次授权。模型、MCP、OAuth 及 S-44 的单独本机页服务各守自己的边界。拒绝本身与上游状态见 `tests/security-invariants-plugin-local-page.test.ts`、`tests/jelly-source-providers.test.ts`。
+
+### C-05　插件包内 SVG 图标与服务标识
+
+所有插件共用 [SVG 清洗器](../../packages/plugin-sdk/src/ui/svg-sanitize.ts)，清洗结果仅作为独立的 `<img>` 展示。除几何图形外，允许 `defs`、`linearGradient`、`radialGradient` 和 `stop`。只有 `fill`、`stroke` 的 `url(#id)` 和渐变的 `href="#id"` 可以引用清洗后同一文件中唯一的渐变。缺失的目标、外部或 data 引用、脚本、事件、样式、嵌入文档与动画均不进入结果。拒绝重复渐变 ID 和没有可展示几何图形的图标。[回归测试](../../tests/manifest-extensions.test.ts)覆盖引用与二次清洗。跨插件 HTML 的 [S-content-html](security-invariants/S-content-html.md) 仍拒绝 SVG 资源引用。
 
 ### C-08　批准文件修改前可查阅完整改动
 
@@ -19,9 +23,13 @@
 
 ## 1. 独立记录
 
+[无需账号的来源](security-invariants/S-97.md) 与 [仓库快照](security-invariants/S-source-repository.md) 共用服务登记和调用授权。SDK 核对声明、字段与提供方实现（S-15、S-60、S-105），账号绑定、凭据与源站核对仍按 S-57、S-69、S-71、S-95、S-104 执行。HTTPS 读取遵守 C-04 与 S-10。仓库读取由 Host 固定程序和参数，凭据留在本机，插件无命令入口（C-03、C-06、S-11、S-53、S-git-plugin-command-scope）。两端都要在等待后复核（C-09、C-11）。配置、绑定、计划和游标留在本机，外部材料按不可信内容处理，证据正文在 Home 加密并按持有回收（S-12、S-13、S-98、S-131、S-133）。
+
 子任务重启接续的授权边界见 [S-subtask-resume-original-directory](security-invariants/S-subtask-resume-original-directory.md)；受保护安全门控提示词防覆盖及未登记提示词拒绝边界见 [S-protected-prompt-override](security-invariants/S-protected-prompt-override.md)。统一工作分区的保留分区与分区隔离见 [S-personal-partition-reserved](security-invariants/S-personal-partition-reserved.md)、[S-partition-isolation](security-invariants/S-partition-isolation.md)（含同一分区各实例之间的事件与端口只在本分区内互通，`PluginEventBus.offer` 拒收别分区和不在本日志的记录），跨分区读与提醒不叫醒不相干的分区见 [S-partition-wake-scope](security-invariants/S-partition-wake-scope.md)，随本人设置不出本机见 [S-person-settings-private](security-invariants/S-person-settings-private.md)，分区的插件启用选择单独同步、只认本人的选择见 [S-sync-enablement-own-choice](security-invariants/S-sync-enablement-own-choice.md)，同步发往云端的内容里没有登录令牌与本机路径（门禁 G5）见 [S-sync-outbound-no-secrets](security-invariants/S-sync-outbound-no-secrets.md)。外部工具（MCP）碰个人空间要本人在自己页面上确认、且只按会话绑定，见 [S-mcp-personal-binding](security-invariants/S-mcp-personal-binding.md)。授了联网权限的插件只经宿主转发口联网，转发口拒掉云元数据、内网和回环（含解析结果与重绑定），见 [S-plugin-network-forwarder](security-invariants/S-plugin-network-forwarder.md)。非本人调用方（外部工具、内置 Agent、工作流）在「执行前先问」接上前到不了删除类与对外发送动作，见 [S-irreversible-callers](security-invariants/S-irreversible-callers.md)。平台身份（项目级平台动作的名称）从宿主启动起就是平台的，插件不能在平台懒登记前抢注，见 [S-platform-identities](security-invariants/S-platform-identities.md)。
 
 Manifest 顶层及安全块（`databases`、`owner_files`、`permissions`、`local_access`）遇未知键 fail-closed 硬拒；演进块（`agent`、`sync`、`refresh`、动作输入）运行期忽略未知键并经 `manifestAdvisories` 在开发与打包期提示。[S-105](security-invariants/S-105.md)
+
+服务登记在 Home，使用账号要有本人对该使用方的同意，凭据只发往本人确认的地址。卸载取消在途授权，已连接账号仍可用。[S-104](security-invariants/S-104.md)
 
 外部 MCP 客户端的连接凭据是 Home 密钥库里的密封条目，Home 里没有凭据明文文件；安装失败回滚与 Home 快照恢复都让凭据与安装记录回到同一时刻（`C-02`，第 129 批 129-3）。[S-mcp-client-credentials](security-invariants/S-mcp-client-credentials.md)
 

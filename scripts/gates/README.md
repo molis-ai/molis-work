@@ -150,7 +150,9 @@ the plugin directories and their Manifests' `plugin_uuid`, never written here; t
 per User 2026-12-06 approval #18, TS comments are stripped via the TS AST and generic HTML/VCS/PDF/UI/English bare words
 `form`/`git`/`diff`/`issues`/`pages`/`schedule`/`todo`/`inbox`/`risk`/`workflows`/`images`/`ppt` are not counted as bare strings,
 CSS/data selectors, or filenames, while plugin UUIDs, packages, `io.molis.work.*`, `<id>[.:_]<x>` compounds, legacy tokens, and
-distinct plugin names remain strictly blocked for all plugins) and compares each file with its line in
+distinct plugin names remain strictly blocked for all plugins). It also counts the words of each platform dictionary
+(`apps/workbench/resources/locales/<locale>.json`) that name a plugin by its display name in that language, read from the plugin's
+own `<prefix>.directory.name` (user 2026-12-14, decision 97; the generic short ids above are left out here too). It compares each file with its line in
 `tooling/gates/platform-plugin-names.json`: an unlisted file or a higher count fails, and a line its file no longer matches must
 be lowered or deleted. Tests: `tests/health-gates-platform-plugin-names.test.ts`.
 

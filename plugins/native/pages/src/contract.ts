@@ -1,5 +1,5 @@
+import type { DocumentGenerationMode } from "@molis-ai/molis-work-contracts/platform/actions";
 export const PAGES_PLUGIN_ID = "94020ba8-1177-4976-a21a-f2ee58b702e2";
-export const PAGES_PROJECT_PLUGIN_ID = "pages";
 export const PAGES_ARTIFACT_TYPE_ID = "io.molis.work.pages.document";
 export const PAGES_ARTIFACT_SCHEMA_VERSION = 1;
 
@@ -56,6 +56,7 @@ export interface PagesRecord {
 
 /** Exact material adopted for one local draft; source truth remains with its owner. */
 export interface PagesInputSnapshot {
+  readonly entry_plugin_uuid: string;
   readonly entry_id: string;
   readonly item_id: string;
   readonly revision: number;
@@ -74,6 +75,8 @@ export interface PagesGenerationRecord {
   readonly status: "running" | "failed" | "completed";
   readonly document_id: string | null;
   readonly inputs: readonly PagesInputSnapshot[];
+  /** Only for a request that used an unedited preset. */
+  readonly mode?: DocumentGenerationMode;
   readonly instructions: string;
   readonly title: string;
   readonly error: string | null;

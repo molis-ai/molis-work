@@ -1,3 +1,6 @@
+import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
+import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-prompts.js";
 import { randomUUID } from "node:crypto";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import assert from "node:assert/strict";
@@ -6,7 +9,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -33,12 +36,16 @@ const boardAdapter = (root: string, endpoint: string, budgets = DEFAULT_ASSISTAN
 
 test("only step-progress from the current holder changes confirmed-plan progress, and only success completes the step", { timeout: 45_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-held-step-"));
+  const home = await mkdtemp(join(tmpdir(), "molis-plan-register-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
   const run = Promise.withResolvers<AgentRunRef>();
   const note = "Review notes\nProgress (50%): draft checked";
   const basis = "Checked the draft\nand its references.";
   const progress = (step_id: string, percent: number, basis: string) => response("", { name: "step-progress", input: { step_id, percent, basis } });
   let afterNote: AgentStepBoard, afterRefusals: AgentStepBoard, afterHalf: AgentStepBoard, afterFull: AgentStepBoard;
-  let offered = false, turn = 0, boardVersion: number | undefined;
+  const sent: string[] = [];
+  let offered: { description: string; input_schema: { properties: Record<string, { description: string }> } } | undefined;
+  let turn = 0, boardVersion: number | undefined;
   const endpoint = await loopbackModel(t, async (_url, init) => {
     const body = JSON.parse(init.body);
     if (!body.tools?.length) return response('{"selections":[]}');
@@ -46,6 +53,7 @@ test("only step-progress from the current holder changes confirmed-plan progress
     const board = (await adapter.read(ref)).step_board!;
     const [first, second] = board.nodes;
     const messages = JSON.stringify(body.messages);
+    sent.push(messages);
     const cell = `plan-${board.plan}.${first!.id}`;
     // The model goes on with the last board version a tool told it: a long round may compact that result away (this fixture's
     // compaction keeps nothing), and the board's version does not move for step progress.
@@ -54,7 +62,7 @@ test("only step-progress from the current holder changes confirmed-plan progress
     const report = (state: string, text: string) => response("", { name: "board-report", input: { board: board.taskboard_id, node: cell, version: boardVersion, state, note: text } });
     switch (++turn) {
       case 1:
-        offered = body.tools.some((tool: { name: string }) => tool.name === "step-progress");
+        offered = body.tools.find((tool: { name: string }) => tool.name === "step-progress");
         return response("", { name: "board-open", input: { node: cell } });
       case 2: return report("running", note);
       case 3:
@@ -77,8 +85,9 @@ test("only step-progress from the current holder changes confirmed-plan progress
   });
   let adapter = await boardAdapter(root, endpoint);
   try {
-    const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
     const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
+    const prompts = await registeredCodingPrompts(home, owner.plugin_id);
+    const host = new AgentHost({ prompts, permissions: testPermissionService() }); host.register(adapter);
     const directory = { canonical_path: root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Progress" });
     const plan = { source: { version_uuid: randomUUID() }, title: "Check draft",
@@ -93,6 +102,22 @@ test("only step-progress from the current holder changes confirmed-plan progress
     });
     assert.equal(done.phase, "completed", done.stop_reason);
     assert.ok(offered, "the model was offered the progress tool");
+    const fields = offered.input_schema.properties;
+    const base = prompts.uses("system:agent-host/taskboard");
+    assert.equal(base.length, 1);
+    for (const [id, description] of [["tool.progress", offered.description], ["tool.progress.step", fields.step_id!.description],
+      ["tool.progress.basis", fields.basis!.description]] as const) {
+      assert.deepEqual(prompts.uses(`system:agent-host/${id}`).map(row => row.call_id), [base[0]!.call_id], id);
+      assert.equal(description, prompts.inForce("system:agent-host", id).body);
+    }
+    assert.equal(prompts.uses("system:agent-host/tool.submit-result").length, 0);
+    for (const why of ["recorded", "missing", "unheld", "invalid", "session"]) {
+      const id = "tool.progress." + why;
+      const text = prompts.inForce("system:agent-host", id).body;
+      const seen = sent.some(messages => messages.includes(text));
+      if (why === "recorded" || why === "unheld") assert.ok(seen, id);
+      assert.deepEqual(prompts.uses(`system:agent-host/${id}`).map(row => row.call_id), seen ? [base[0]!.call_id] : [], id);
+    }
     assert.equal(afterNote!.nodes[0]!.reports.at(-1)?.note, note);
     assert.equal(afterNote!.nodes[0]!.progress, undefined);
     assert.deepEqual(afterRefusals!, afterNote!);
@@ -159,7 +184,7 @@ test("after compaction drops the board version, a report on the held step is ref
   const manifest = { ...codingAgentManifest, compaction: { prompt_id: codingAgentManifest.compaction!.prompt_id, above_tokens: 4_000 } };
   let adapter = await boardAdapter(root, endpoint);
   try {
-    const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
+    const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
     const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
     const directory = { canonical_path: root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Compacted" });
@@ -170,7 +195,7 @@ test("after compaction drops the board version, a report on the held step is ref
     run.resolve(started.ref);
     const done = await until(async () => {
       const view = await adapter.read(started.ref);
-      return ["completed", "failed", "stopped", "cancelled"].includes(view.phase) && view;
+      return ["completed", "failed", "stopped", "cancelled"].includes(view.phase) ? view : undefined;
     });
     assert.equal(done.phase, "completed", done.stop_reason);
     assert.ok(compactions > 0, "the round's context was compacted");
@@ -191,13 +216,23 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
   const modelEndpoint = await loopbackModel(t, async(_url:unknown,init:RequestInit)=>{
     calls++;const body=JSON.parse(typeof init.body==='string'?init.body:new TextDecoder().decode(init.body as Uint8Array));
     // A history selection may run before any board turn, including the first plan's later steps.
-    if (!body.tools?.length && Array.isArray(JSON.parse(body.messages[0].content).older)) return response('{"selections":[]}');
+    if (!body.tools?.length && Array.isArray(parseFencedMaterials<{ older: unknown[] }>(body.messages[0].content).older)) return response('{"selections":[]}');
     turn++;
     const system=JSON.stringify(body.system),messages=JSON.stringify(body.messages);
     // The user's B (specs/prologue-adoption §4.6.10): a round's plan is on the project's board, in its session's block,
     // its steps named with the plan's prefix.
     const board=system.match(/Confirmed plan on conversation board (\S+):/)?.[1],prefix=system.match(/cells (plan-\d+)\./)?.[1];
-    if(stage==='ordinary'){assert.equal(board,undefined);assert.ok(!body.tools.some((tool:any)=>['board-read','board-report','step-progress'].includes(tool.name)));return response('Ordinary task has no graph.');}
+    if (stage === "ordinary") {
+      assert.equal(board, undefined);
+      const tools = body.tools.map((tool: { name: string }) => tool.name);
+      assert.ok(!tools.includes("step-progress"), "no confirmed-plan progress tool");
+      assert.ok(tools.includes("board-read") && tools.includes("board-report"), "the conversation still owns its board");
+      if (turn === 1) return response("", { name: "board-report", input: {
+        board: firstBoard, node: `${firstPrefix}.step-1`, version: 1, state: "running", note: "must not change another conversation",
+      } });
+      assert.match(JSON.stringify(body.messages.at(-1)), /TASKBOARD_NOT_BOUND/);
+      return response("Ordinary task has no confirmed plan.");
+    }
     assert.ok(board&&prefix,system);currentBoard=board;
     const version=Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1]||1);
     const report=(step:string,state:string,note:string,v=version)=>response('',{name:'board-report',input:{board,node:`${prefix}.${step}`,state,note,version:v}});
@@ -217,11 +252,10 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
       return response('Both steps reported. User acceptance pending.');
     }
     if(stage==='guards'){
-      // Another conversation's board may be read, and a report on its plan is refused (here because the step
-      // has ended; a live step of another session is refused as not this session's: tests/prologue-project-board.test.ts).
+      // A report against another conversation's board is refused before any step can change.
       if(turn===1)return response('',{name:'board-read',input:{board}});
       if(turn===2)return response('',{name:'board-report',input:{board:firstBoard,node:`${firstPrefix}.step-1`,state:'failed',note:'not mine',version}});
-      if(turn===3){assert.match(messages,/is already succeeded; it takes no further progress/);return open('step-2');}
+      if(turn===3){assert.match(JSON.stringify(body.messages.at(-1)),/TASKBOARD_NOT_BOUND/);return open('step-2');}
       if(turn===4)return response('',{name:'board-read',input:{board}});
       if(turn===5)return open('step-1');
       if(turn===6)return report('step-1','succeeded','过期版本不能保存',1);
@@ -232,7 +266,7 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
     if(stage==='same-session'){
       // The session's earlier plan is the person's to take up again: a later round cannot report on it.
       if(turn===1)return response('',{name:'board-report',input:{board:firstBoard,node:`${firstPrefix}.step-1`,version,state:'running',note:'old run must not change'}});
-      assert.match(messages,/之前那一轮计划的步骤；要接着做，请用户点「继续计划」/);return response('Old run graph denied.');
+      assert.match(JSON.stringify(body.messages.at(-1)),/TASKBOARD_NOT_BOUND/);return response('Old run graph denied.');
     }
     if(stage==='interrupted'){
       const own=++asked;
@@ -249,7 +283,7 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
   const plan={source:{version_uuid:randomUUID()},title:'Original plan',steps:[{id:'step-1',title:'读取 sample.txt',acceptance:'内容为 ORIGINAL PLAN EVIDENCE'},{id:'step-2',title:'核对材料',acceptance:'记录结果，不修改文件'}]};
   const material={material_id:'plan',source_version_uuid:plan.source.version_uuid,title:plan.title,text:JSON.stringify(plan)};
   try{
-    const host=new AgentHost({ permissions: testPermissionService() });host.register(adapter);const authority={manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root]};
+    const host=new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });host.register(adapter);const authority={manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root]};
     const session=await adapter.createSession({...owner,directory,title:'Original'}),other=await adapter.createSession({...owner,directory,title:'Other'});
     const request=(at=session)=>({...owner,session:at,directory,role_id:'builder',task:'Follow original steps.',execution_plan:plan,text_materials:[material]});
     const finish=async(ref:any)=>{const deadline=Date.now()+20_000;for(;;){const view=await adapter.read(ref);if(['completed','failed','stopped','cancelled'].includes(view.phase))return view;if(Date.now()>deadline)throw new Error('Timeout '+JSON.stringify(view));await new Promise(resolve=>setTimeout(resolve,10));}};
@@ -274,7 +308,12 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
     assert.deepEqual((await adapter.read(first.ref)).step_board,done.step_board,'foreign read or writes never change the old graph');
     stage='same-session';turn=0;const third=await host.start('prologue',request(),authority);await finish(third.ref);
     assert.deepEqual((await adapter.read(first.ref)).step_board,done.step_board);
-    stage='ordinary';turn=0;const ordinary=await host.start('prologue',{...request(other),execution_plan:undefined,text_materials:[]},authority);assert.equal((await finish(ordinary.ref)).step_board,undefined);
+    stage='ordinary';turn=0;const ordinary=await host.start('prologue',{...request(other),execution_plan:undefined,text_materials:[]},authority);const ordinaryDone = await finish(ordinary.ref);
+    assert.equal(ordinaryDone.phase, "completed");
+    assert.equal(ordinaryDone.step_board, undefined);
+    assert.equal(turn, 2);
+    assert.deepEqual((await adapter.read(first.ref)).step_board, done.step_board);
+    assert.deepEqual((await adapter.read(second.ref)).step_board, failedSteps.step_board);
     await assert.rejects(adapter.read({...first.ref,session_id:other.session_id}),/不属于/);
     stage='interrupted';turn=0;const interrupted=await host.start('prologue',request(other),authority);
     // Stop once the step is really running and the provider is inside the unfinished request.

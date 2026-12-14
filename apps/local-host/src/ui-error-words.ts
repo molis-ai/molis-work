@@ -1,9 +1,9 @@
 import { syncErrorKey } from "./sync-error-keys.js";
-import { isSharedRefusalTextKey, platformErrorKind, pluginMayNameTextKey, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isSharedRefusalTextKey, platformErrorKind, pluginMayNameTextKey, ACTION_ERROR_TEXT_KEYS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
-import type { TextArg } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { OwnedTextRef, TextArg } from "@molis-ai/molis-work-contracts/platform/ui";
 import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
-import { actionErrorResponse, isRecord, syncReasonTextKey, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorResponse, isRecord, syncReasonText, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader, firstLocaleMatch, matchLocale, say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { hasHostUiText, workbenchPlatformText } from "./ui-text-provider.js";
@@ -82,20 +82,6 @@ const COMMON_ERROR_KEYS = [
 ] as const;
 
 export type CommonErrorKey = (typeof COMMON_ERROR_KEYS)[number];
-
-const KIND_KEYS: Readonly<Record<ActionErrorKind, CommonErrorKey>> = {
-  invalid: "common.error.invalid",
-  forbidden: "common.error.forbidden",
-  not_found: "common.error.not-found",
-  conflict: "common.error.conflict",
-  too_large: "common.error.too-large",
-  rate_limited: "common.error.rate-limited",
-  cancelled: "common.error.cancelled",
-  internal: "common.error.internal",
-  upstream: "common.error.upstream",
-  unavailable: "common.error.unavailable",
-  timeout: "common.error.timeout",
-};
 
 const CODE_KEYS: Readonly<Record<string, CommonErrorKey>> = {
   // Platform codes (strictly validated against ACTION_ERROR_KINDS)
@@ -226,8 +212,12 @@ function fallbackReaderFor(locale: string) {
 
 /** Read any workbench locale key from its single source of truth (`apps/workbench/resources/locales/*.json`), with or without `installHostUiText()`. */
 export function readWorkbenchText(key: string, localeOverride?: string | null, args?: readonly TextArg[]): string {
+  return readWorkbenchRef({ owner: workbenchPlatformText.owner, key, ...(args?.length ? { args } : {}) }, localeOverride);
+}
+
+/** A saved Host message already binds its owner and arguments. Render it with the same locale selection and cached packs. */
+export function readWorkbenchRef(ref: Extract<OwnedTextRef, { key: string }>, localeOverride?: string | null): string {
   const locale = resolveWorkbenchLocale(localeOverride ?? activeLocale() ?? pageLocale() ?? DEFAULT_WEB_LOCALE);
-  const ref = { owner: workbenchPlatformText.owner, key, ...(args?.length ? { args } : {}) };
   if (hasHostUiText()) return say.text(ref, { locale });
   return fallbackReaderFor(locale).text(ref);
 }
@@ -415,7 +405,7 @@ function keyForError(code: string | undefined, details: unknown, status: number)
     if (code.startsWith("account.")) return "common.error.account-service-unavailable";
     if (code.startsWith("sync_replication.") || code.startsWith("sync.")) return "common.error.sync-unavailable";
     const platformKind = platformErrorKind(code);
-    if (platformKind) return KIND_KEYS[platformKind];
+    if (platformKind) return ACTION_ERROR_TEXT_KEYS[platformKind];
   }
   return statusToErrorKey(status);
 }
@@ -425,8 +415,12 @@ export function readSyncReason(code: string, options: {
 } = {}): string {
   const {count, collection_id, waiting, plugin} = options;
   if (plugin && code.includes(".error.")) {
-    const words = pluginRefusalWords({text_key: syncReasonTextKey(code)}, plugin());
-    if (words !== null) return words;
+    const reader = plugin(), pack = reader?.pack(reader.default);
+    const reference = pack && syncReasonText(code, pack.messages);
+    if (reference) {
+      const words = pluginRefusalWords(reference, reader);
+      if (words !== null) return words;
+    }
   }
   const key = syncErrorKey(code, collection_id) ?? (Object.hasOwn(CODE_KEYS, code) ? CODE_KEYS[code] : undefined)
     ?? (waiting ? "workbench.sync-error.dependency-pending" : "common.error.sync-unavailable");
@@ -586,23 +580,64 @@ export function resolveActionErrorText(error: unknown, localeOverride?: string |
   return readWorkbenchText(key, localeOverride, actionErrorTextArgs(candidate.text_args));
 }
 
+function stripTextKey(body: ActionErrorBody): ActionErrorBody {
+  if (body.text_key === undefined && body.text_args === undefined) return body;
+  const { text_key: _key, text_args: _args, ...stripped } = body;
+  return stripped;
+}
+
+export interface GatewayActionErrorOptions {
+  /**
+   * Set when the gateway error originated from a non-platform action provider (plugin or external MCP server),
+   * so forged `workbench.*` / host-only `text_key` values are stripped even when `refusingActivation` is absent (Decision 97).
+   */
+  readonly pluginTextPrefix?: string | null;
+}
+
 /**
  * A machine gateway's answer to a failure (`action-gateway-http.ts`, `mcp-context-gateway.ts`). A plugin's refusal in its own words reads
  * them the way the pages do (`resolveActionErrorText`, from the activation the Runtime's door recorded), in `locale` (user 12-05: MCP gets
- * the plugin's own sentence too); every other failure keeps its body as before. `sendLocalGatewayJson` still scrubs paths and stacks after.
+ * the plugin's own sentence too). If ownership or locale resolution rejects a plugin's `text_key`, strip `text_key` and `text_args` so a
+ * forwarding MCP process cannot later resolve spoofed `workbench.*` platform keys as if they were the Host's own (Decision 97).
+ * `sendLocalGatewayJson` still scrubs paths and stacks after.
  */
-export function gatewayActionErrorResponse(error: unknown, locale: string | null): { status: number; body: ActionErrorBody } {
+export function gatewayActionErrorResponse(
+  error: unknown,
+  locale: string | null,
+  options?: GatewayActionErrorOptions,
+): { status: number; body: ActionErrorBody } {
   const response = actionErrorResponse(error);
-  const words = refusingActivation(error) ? resolveActionErrorText(error, locale) : null;
-  return words === null ? response : { status: response.status, body: { ...response.body, error: words } };
+  const activation = refusingActivation(error);
+  if (activation) {
+    const words = resolveActionErrorText(error, locale);
+    if (words !== null) return { status: response.status, body: { ...response.body, error: words } };
+    return { status: response.status, body: stripTextKey(response.body) };
+  }
+  const key = response.body.text_key;
+  if (typeof key === "string") {
+    if (options && "pluginTextPrefix" in options) {
+      if (!isSharedRefusalTextKey(key)) return { status: response.status, body: stripTextKey(response.body) };
+    } else if (!workbenchHasKey(key.trim())) {
+      return { status: response.status, body: stripTextKey(response.body) };
+    }
+  }
+  return response;
+}
+
+/** Only the original refusal carries its trusted owner. A plugin's diagnostic message is never page text,
+ * even if it is in the page language. Unkeyed Host errors keep the transition rules below until 104-2. */
+function webRefusalWords(error: unknown, { status, body }: ReturnType<typeof actionErrorResponse>, locale?: string | null): string | null {
+  const keyed = resolveActionErrorText(error, locale);
+  if (keyed !== null || !refusingActivation(error)) return keyed;
+  return syncRefusalWords(body, locale) ?? readErrorWord(keyForError(body.code, body.details, status), locale);
 }
 
 /** Build a localized, sanitized `{ status, body }` from any thrown failure, preserving `code` and `details`. */
 export function localizeActionErrorResponse(error: unknown, localeOverride?: string | null): { status: number; body: ActionErrorBody } {
   const response = actionErrorResponse(error);
-  const keyed = resolveActionErrorText(error, localeOverride);
-  if (keyed !== null) {
-    return { status: response.status, body: { ...response.body, error: keyed } };
+  const words = webRefusalWords(error, response, localeOverride);
+  if (words !== null) {
+    return { status: response.status, body: { ...response.body, error: words } };
   }
   const localized = localizeWebErrorBody(response.status, response.body, localeOverride) as ActionErrorBody;
   return { status: response.status, body: localized };
@@ -621,9 +656,9 @@ export function localizeWebErrorMessage(
     if (locale && isWrongLanguageForLocale(error, locale)) return readErrorWord(fallbackKey, locale);
     return error.trim() || readErrorWord(fallbackKey, locale);
   }
-  const keyed = resolveActionErrorText(error, localeOverride);
-  if (keyed !== null) return keyed;
   const response = actionErrorResponse(error);
+  const words = webRefusalWords(error, response, locale);
+  if (words !== null) return words;
   const syncWords = syncRefusalWords(response.body, locale);
   if (syncWords !== null) return syncWords;
   const raw = response.body.error;

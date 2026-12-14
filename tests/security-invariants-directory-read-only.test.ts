@@ -1,15 +1,21 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { execFileSync } from "node:child_process";
+import { symlinkSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { gitActions, writerId } from "@molis-ai/molis-work-plugin-git";
 import type { CharacterContent } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { PtySpawnRequest } from "@molis-ai/molis-work-contracts/services/runtime-host";
 import { projectDirectoryActions, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { agentHostCapabilities, type AgentRuntimeAdapter, type AgentSessionOwner, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { LocalProjectDatabase, MolisWorkLocalHost, characterNativeExecution, composeAgentHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_NAME, AssistantStore, LocalProjectDatabase, MolisWorkLocalHost, characterNativeExecution, composeAgentHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { storedDirectoryAccess, writeDirectoryAccess } from "../apps/local-host/dist/directory-access.js";
+import { openHomeSqliteDatabase, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
 import { callerPlugin, startPlugin, withReaderRole } from "./fixtures/plugin-callers.js";
 import { testWorktreePort } from "./fixtures/test-vcs.js";
@@ -156,7 +162,7 @@ async function openAgentHost(t: TestContext) {
   const workspaceFor = () => f.output, workspacesFor = async () => f.folders, directoriesFor = () => structuredClone(f.directories);
   const host = new MolisWorkLocalHost({ completeText: null, workspacesFor, workspaceFor, directoriesFor });
   const reference = molisWorkHostProjectReference({ databasePath: join(f.root, "project.sqlite"), projectId: "project" });
-  const composition = composeAgentHost({ localHost: host, workspaceFor, workspacesFor, directoriesFor });
+  const composition = composeAgentHost({ prompts: declaredPrompts, localHost: host, workspaceFor, workspacesFor, directoriesFor });
   t.after(async () => { await composition.dispose(); await host.close(); });
   // The plugin is installed beside the project's own library, so the Host reads it among the project's installations (`projectPluginInstalls`)
   // and finds the worktrees made under its installation (batch 109-2: a Host worktree is an installation's derived directory of the default directory).
@@ -221,4 +227,78 @@ test("S-directory-read-only SSC-15 CODING-WORKTREE-01 CODING-WORKTREE-03 an Agen
   gitIn(h.output.canonical_path, "worktree", "remove", "--force", tree.canonical_path);
   await assert.rejects(h.actions.invoke(agentHostCapabilities.startRun, ["fixture", { session, task: "改代码", role_id: "reader", directory: tree }]), { code: "agent.directory_unauthorized" });
   assert.equal(h.starts.length, 1, "the Runtime was asked once, for the worktree that was there");
+});
+
+test("P1-26: directory-access and AssistantStore canonicalize symlinked and trailing-slash Home paths to one UPS singleton", { timeout: 60_000 }, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "ups-home-canon-")));
+  const standaloneReal = join(root, "standalone-real");
+  const standaloneAlias = join(root, "standalone-alias");
+  const hostReal = join(root, "host-real");
+  const hostAlias = join(root, "host-alias");
+  const repoDir = join(root, "repo");
+  await mkdir(standaloneReal, { recursive: true });
+  await mkdir(hostReal, { recursive: true });
+  await mkdir(repoDir, { recursive: true });
+  symlinkSync(standaloneReal, standaloneAlias);
+  symlinkSync(hostReal, hostAlias);
+
+  // 1. Standalone AssistantStore instances opened via canonical vs symlink+trailing-slash paths share one UPS singleton and onRevoked chain.
+  const dbA = openHomeSqliteDatabase(standaloneReal, ASSISTANT_STORE_NAME);
+  const dbB = openHomeSqliteDatabase(`${standaloneAlias}/`, ASSISTANT_STORE_NAME);
+  const storeA = new AssistantStore(dbA);
+  const storeB = new AssistantStore(dbB);
+  t.after(async () => {
+    storeA.close();
+    storeB.close();
+    releaseHeldHomeSqlite(standaloneReal);
+    releaseHeldHomeSqlite(hostReal);
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const holdStandalone = storeA.policies.hold(LOCAL_PERSON_ACTOR_ID, "demo.standalone");
+  storeB.setActionEnabled(LOCAL_PERSON_ACTOR_ID, "demo.standalone", false);
+  assert.equal(storeA.disabledActions(LOCAL_PERSON_ACTOR_ID).has("demo.standalone"), true, "standalone AssistantStore sees write through symlink alias without stale index");
+  assert.throws(() => holdStandalone(), { code: "assistant.action_revoked" }, "standalone AssistantStore receives onRevoked across symlink alias");
+  storeB.setActionEnabled(LOCAL_PERSON_ACTOR_ID, "demo.standalone", true);
+  assert.throws(() => holdStandalone(), { code: "assistant.action_revoked" }, "re-enable never clears prior revocation fence");
+
+  // 2. Active Host binds UPS on hostReal; directory-access & AssistantStore accessed via symlink+trailing-slash hit the exact active singleton.
+  const catalog = await openMolisWorkProjectCatalog({ homeDirectory: `${hostAlias}/` });
+  const project = await catalog.createProject({ display_name: "Canon Dir", actor_id: LOCAL_PERSON_ACTOR_ID });
+  const added = catalog.changeDirectories({
+    project_id: project.project_id,
+    actor_id: LOCAL_PERSON_ACTOR_ID,
+    change: { kind: "add", workspace_path: repoDir },
+    expected_revision: catalog.projectDirectories(project.project_id).revision,
+  });
+  const workspaceId = added.directories.find(item => item.canonical_path === repoDir)!.workspace_id;
+  catalog.close();
+
+  const host = new MolisWorkLocalHost({ homeDirectory: hostReal, completeText: null });
+  t.after(() => host.close());
+  const hostPermissions = host.permissions!.service;
+  const revokedCaps: string[] = [];
+  const stopRevoked = hostPermissions.onRevoked(event => revokedCaps.push(event.capability));
+  t.after(stopRevoked);
+
+  const readAccessViaAlias = storedDirectoryAccess(`${hostAlias}/`);
+  await writeDirectoryAccess(`${hostAlias}/`, { principal: { kind: "human", entry: "workbench" }, project_id: project.project_id }, project.project_id, workspaceId, "read_write");
+  assert.equal(hostPermissions.directoryAccess(project.project_id, workspaceId), "read-write", "Host UPS singleton reflects read-write set via symlink alias");
+  assert.equal(readAccessViaAlias(project.project_id, workspaceId), "read_write", "storedDirectoryAccess via symlink alias reads read-write from the same Host UPS singleton");
+  await writeDirectoryAccess(`${hostAlias}/`, { principal: { kind: "human", entry: "workbench" }, project_id: project.project_id }, project.project_id, workspaceId, "read");
+  assert.equal(hostPermissions.directoryAccess(project.project_id, workspaceId), "read-only", "Host UPS singleton immediately sees read-only switch via symlink alias");
+  assert.equal(readAccessViaAlias(project.project_id, workspaceId), "read", "storedDirectoryAccess via symlink alias immediately reads read-only from the same Host UPS singleton");
+  assert.ok(revokedCaps.includes(`dir:write:${workspaceId}`), "Host UPS singleton receives onRevoked when folder becomes read-only via symlink alias");
+
+  // AssistantStore opened via hostAlias also shares the active Host UPS singleton.
+  const hostStoreA = new AssistantStore(openHomeSqliteDatabase(hostReal, ASSISTANT_STORE_NAME));
+  const hostStoreB = new AssistantStore(openHomeSqliteDatabase(`${hostAlias}/`, ASSISTANT_STORE_NAME));
+  t.after(() => {
+    hostStoreA.close();
+    hostStoreB.close();
+  });
+  const holdActive = hostStoreB.policies.hold(LOCAL_PERSON_ACTOR_ID, "demo.active");
+  hostStoreA.setActionEnabled(LOCAL_PERSON_ACTOR_ID, "demo.active", false);
+  assert.equal(hostStoreB.disabledActions(LOCAL_PERSON_ACTOR_ID).has("demo.active"), true);
+  assert.throws(() => holdActive(), { code: "assistant.action_revoked" }, "AssistantStore on symlink alias receives onRevoked from active Host UPS singleton");
 });

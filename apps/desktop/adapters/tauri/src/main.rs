@@ -45,7 +45,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{
     image::Image,
-    menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
+    menu::{
+        AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID,
+        WINDOW_SUBMENU_ID,
+    },
     tray::TrayIconBuilder,
     webview::PageLoadEvent,
     Emitter, Manager, State, Url, WindowEvent,
@@ -212,12 +215,26 @@ pub(crate) fn reopen_host(app: tauri::AppHandle) {
                         show_main_window(&shown);
                     });
                 }
-                Err(error) => eprintln!("{error}"),
+                Err(error) => {
+                    let home = web_service::molis_work_home();
+                    let script =
+                        apply_startup_result(service_state.inner(), &home, &Err(error.clone()));
+                    eprintln!("{error}");
+                    if let Some(script) = script {
+                        let shown = app.clone();
+                        let _ = app.run_on_main_thread(move || {
+                            if let Some(window) = shown.get_webview_window("main") {
+                                let _ = window.eval(script);
+                            }
+                        });
+                    }
+                }
             }
         });
 }
 
 fn host_running_again(app: &tauri::AppHandle) {
+    app.state::<WebServiceState>().record_startup_failure(None);
     let runtime = app.state::<runtime::RuntimeState>();
     runtime.host_stopped.store(false, Ordering::Release);
     set_tray_status_kind(app, TrayStatusKind::Synced);
@@ -486,10 +503,15 @@ fn change_zoom(app: &tauri::AppHandle, menu_id: &str) {
     }
 }
 
-/// The app menu: the system's own, with the zoom commands added to its View menu.
-fn install_app_menu(app: &tauri::App) -> tauri::Result<()> {
-    let handle = app.handle();
-    let menu = Menu::default(handle)?;
+/// The app menu in the interface language: the commands of Tauri's default menu, every title read from the
+/// dictionary, with the zoom commands in View. Built at start and again when the page changes the language.
+fn app_menu(handle: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let info = handle.package_info();
+    let about = AboutMetadata {
+        name: Some(info.name.clone()),
+        version: Some(info.version.to_string()),
+        ..Default::default()
+    };
     let zoom_in = MenuItem::with_id(
         handle,
         "zoom_in",
@@ -511,29 +533,102 @@ fn install_app_menu(app: &tauri::App) -> tauri::Result<()> {
         true,
         Some("CmdOrCtrl+0"),
     )?;
-    let view = menu
-        .items()?
-        .into_iter()
-        .filter_map(|item| item.as_submenu().cloned())
-        .find(|submenu| submenu.text().is_ok_and(|text| text == "View"));
-    match view {
-        Some(view) => view.insert_items(
-            &[
-                &actual,
-                &zoom_in,
-                &zoom_out,
-                &PredefinedMenuItem::separator(handle)?,
-            ],
-            0,
-        )?,
-        None => menu.append(&Submenu::with_items(
-            handle,
-            text(words::APP_VIEW),
-            true,
-            &[&actual, &zoom_in, &zoom_out],
-        )?)?,
-    }
-    app.set_menu(menu)?;
+    let separator = || PredefinedMenuItem::separator(handle);
+    Menu::with_items(
+        handle,
+        &[
+            #[cfg(target_os = "macos")]
+            &Submenu::with_items(
+                handle,
+                info.name.clone(),
+                true,
+                &[
+                    &PredefinedMenuItem::about(
+                        handle,
+                        Some(text(words::APP_MENU_ABOUT)),
+                        Some(about),
+                    )?,
+                    &separator()?,
+                    &PredefinedMenuItem::services(handle, Some(text(words::APP_MENU_SERVICES)))?,
+                    &separator()?,
+                    &PredefinedMenuItem::hide(handle, Some(text(words::APP_MENU_HIDE)))?,
+                    &PredefinedMenuItem::hide_others(
+                        handle,
+                        Some(text(words::APP_MENU_HIDE_OTHERS)),
+                    )?,
+                    &separator()?,
+                    &PredefinedMenuItem::quit(handle, Some(text(words::APP_MENU_QUIT)))?,
+                ],
+            )?,
+            &Submenu::with_items(
+                handle,
+                text(words::APP_MENU_FILE),
+                true,
+                &[&PredefinedMenuItem::close_window(
+                    handle,
+                    Some(text(words::APP_MENU_CLOSE_WINDOW)),
+                )?],
+            )?,
+            &Submenu::with_items(
+                handle,
+                text(words::APP_MENU_EDIT),
+                true,
+                &[
+                    &PredefinedMenuItem::undo(handle, Some(text(words::APP_MENU_UNDO)))?,
+                    &PredefinedMenuItem::redo(handle, Some(text(words::APP_MENU_REDO)))?,
+                    &separator()?,
+                    &PredefinedMenuItem::cut(handle, Some(text(words::APP_MENU_CUT)))?,
+                    &PredefinedMenuItem::copy(handle, Some(text(words::APP_MENU_COPY)))?,
+                    &PredefinedMenuItem::paste(handle, Some(text(words::APP_MENU_PASTE)))?,
+                    &PredefinedMenuItem::select_all(
+                        handle,
+                        Some(text(words::APP_MENU_SELECT_ALL)),
+                    )?,
+                ],
+            )?,
+            &Submenu::with_items(
+                handle,
+                text(words::APP_VIEW),
+                true,
+                &[
+                    &actual,
+                    &zoom_in,
+                    &zoom_out,
+                    &separator()?,
+                    &PredefinedMenuItem::fullscreen(
+                        handle,
+                        Some(text(words::APP_MENU_FULL_SCREEN)),
+                    )?,
+                ],
+            )?,
+            &Submenu::with_id_and_items(
+                handle,
+                WINDOW_SUBMENU_ID,
+                text(words::APP_MENU_WINDOW),
+                true,
+                &[
+                    &PredefinedMenuItem::minimize(handle, Some(text(words::APP_MENU_MINIMIZE)))?,
+                    &PredefinedMenuItem::maximize(handle, Some(text(words::APP_MENU_ZOOM)))?,
+                    &separator()?,
+                    &PredefinedMenuItem::close_window(
+                        handle,
+                        Some(text(words::APP_MENU_CLOSE_WINDOW)),
+                    )?,
+                ],
+            )?,
+            &Submenu::with_id_and_items(
+                handle,
+                HELP_SUBMENU_ID,
+                text(words::APP_MENU_HELP),
+                true,
+                &[],
+            )?,
+        ],
+    )
+}
+
+fn install_app_menu(app: &tauri::App) -> tauri::Result<()> {
+    app.set_menu(app_menu(app.handle())?)?;
     app.on_menu_event(|app, event| {
         let id = event.id().as_ref();
         if matches!(id, "zoom_in" | "zoom_out" | "zoom_reset") {
@@ -774,6 +869,7 @@ fn native_set_locale(
     }
     let mut language = state.locale.lock().map_err(|error| error.to_string())?;
     let status_kind = state.current_status();
+    let revision = language.revision;
     let result = language.accept(document, sequence, projection, |locale| {
         update_tray_menu(&app, state.inner(), locale)?;
         let (title, tooltip) = locale.status(status_kind);
@@ -783,6 +879,11 @@ fn native_set_locale(
         native_language::set_current(language.displayed.clone());
         #[cfg(target_os = "macos")]
         drop_wheel_macos::refresh_labels();
+        if language.revision != revision {
+            if let Err(error) = app_menu(&app).and_then(|menu| app.set_menu(menu)) {
+                eprintln!("app menu not rebuilt in the new language: {error}");
+            }
+        }
     }
     result
 }
@@ -874,7 +975,7 @@ async fn platform_choose_file(app: tauri::AppHandle) -> Result<Option<ShelfFound
     #[cfg(not(target_os = "macos"))]
     {
         let _ = app;
-        Err(text(words::APP_CHOOSING_FILE_ISNT_SUPPORTED_ON).into())
+        Err(text(words::OTHER_PLATFORM_CHOOSING_FILE).into())
     }
 }
 
@@ -924,7 +1025,7 @@ async fn shelf_find_files(query: String) -> Result<Vec<ShelfFoundFile>, String> 
 
 fn shelf_find_files_blocking(query: String) -> Vec<ShelfFoundFile> {
     let needle = query.trim();
-    if needle.chars().count() < 2 {
+    if needle.is_empty() {
         return Vec::new();
     }
     let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
@@ -1059,7 +1160,7 @@ fn files_copy_blocking(endpoint: &str, page_id: &str, paths: &[String]) -> Resul
     #[cfg(not(target_os = "macos"))]
     {
         let _ = files;
-        Err(text(words::APP_COPYING_FILES_ISNT_SUPPORTED_ON).into())
+        Err(text(words::OTHER_PLATFORM_COPYING_FILES).into())
     }
 }
 
@@ -1081,7 +1182,7 @@ async fn files_drag_out(
             #[cfg(not(target_os = "macos"))]
             {
                 let _ = (&app, files, item_ids);
-                Err(text(words::APP_DRAGGING_FILES_OUT_ISNT_SUPPORTED).into())
+                Err(text(words::OTHER_PLATFORM_DRAGGING_FILES_OUT).into())
             }
         })
     })
@@ -1221,9 +1322,25 @@ fn install_molis_work_tray(app: &tauri::App) -> tauri::Result<()> {
 }
 
 /// Only the local bootstrap document can receive startup details. Values are data, including an unmodified failure reason.
-fn bootstrap_view(failure: Option<&str>) -> String {
-    let preferred = native_language::read_saved_home_locale(&web_service::molis_work_home());
-    let values = native_language::bootstrap_view_values(failure, preferred.as_deref());
+fn bootstrap_view_for_home(failure: Option<&str>, home: &std::path::Path) -> String {
+    let preferred = native_language::read_saved_home_locale(home);
+    let mut values = native_language::bootstrap_view_values(failure, preferred.as_deref());
+    if failure.is_some() {
+        if let Some(map) = values.as_object_mut() {
+            map.insert(
+                "log_path".to_string(),
+                serde_json::Value::String(host_log::path(home).display().to_string()),
+            );
+            map.insert(
+                "log_label".to_string(),
+                serde_json::Value::String(
+                    native_language::NativeLanguage::for_home(home)
+                        .open_logs_label()
+                        .to_string(),
+                ),
+            );
+        }
+    }
     format!(
         r#"((data) => {{
         const show = () => {{
@@ -1256,6 +1373,19 @@ fn bootstrap_view(failure: Option<&str>) -> String {
             const detail = host.querySelector('p');
             detail.textContent = data.failure || '';
             detail.hidden = data.failure === null;
+            let logLine = document.getElementById('molis-work-bootstrap-log');
+            if (data.failure !== null && typeof data.log_path === 'string' && data.log_path) {{
+                if (!logLine) {{
+                    logLine = document.createElement('p');
+                    logLine.id = 'molis-work-bootstrap-log';
+                    (detail.parentElement || host).appendChild(logLine);
+                }}
+                const prefix = typeof data.log_label === 'string' && data.log_label ? data.log_label + ': ' : '';
+                logLine.textContent = prefix + data.log_path;
+                logLine.hidden = false;
+            }} else if (logLine) {{
+                logLine.hidden = true;
+            }}
             if (data.failure !== null) host.dataset.failed = '1';
             host.hidden = false;
         }};
@@ -1264,9 +1394,41 @@ fn bootstrap_view(failure: Option<&str>) -> String {
     )
 }
 
+/// Persists startup failure state and logs the error so a fast-fail before placeholder `Finished`
+/// is replayed instead of getting lost under the looping M animation.
+fn apply_startup_result(
+    state: &WebServiceState,
+    home: &std::path::Path,
+    result: &Result<(), String>,
+) -> Option<String> {
+    match result {
+        Ok(()) => {
+            state.record_startup_failure(None);
+            None
+        }
+        Err(error) => {
+            state.record_startup_failure(Some(error.clone()));
+            host_log::record_startup_failure(home, error);
+            Some(bootstrap_view_for_home(Some(error), home))
+        }
+    }
+}
+
+/// Script evaluated on placeholder `PageLoadEvent::Finished`: replays any persisted startup failure
+/// with its log path so fast-fail never leaves the window stuck on the loading animation.
+fn placeholder_finished_script(state: &WebServiceState, home: &std::path::Path) -> String {
+    let failure = state.startup_failure();
+    bootstrap_view_for_home(failure.as_deref(), home)
+}
+
 /// Takes the main window from its placeholder page to the started Host, or says why it did not start.
 fn show_molis_work_web(app: &tauri::AppHandle, result: Result<(), String>) {
+    let home = web_service::molis_work_home();
+    let script = apply_startup_result(app.state::<WebServiceState>().inner(), &home, &result);
     let Some(window) = app.get_webview_window("main") else {
+        if let Err(error) = result {
+            eprintln!("{error}");
+        }
         return;
     };
     match result {
@@ -1279,7 +1441,9 @@ fn show_molis_work_web(app: &tauri::AppHandle, result: Result<(), String>) {
         }
         Err(error) => {
             eprintln!("{error}");
-            let _ = window.eval(bootstrap_view(Some(&error)));
+            if let Some(script) = script {
+                let _ = window.eval(script);
+            }
         }
     }
 }
@@ -1333,8 +1497,37 @@ fn main() {
         }
     };
     native_language::init_from_home(&home);
+    // B-02: use Tauri's normal resource resolver before native setup. The Host and
+    // WebKit start together. Only the main thread can grant capabilities and navigate.
+    let context = tauri::generate_context!();
+    let resource_dir =
+        tauri::utils::platform::resource_dir(context.package_info(), &tauri::Env::default()).ok();
+    let service = WebServiceState::default();
+    let state = service.clone();
+    let (window_ready, window) = std::sync::mpsc::channel::<tauri::AppHandle>();
+    desktop_config::defer_startup_writes(&home);
+    thread::spawn(move || {
+        let started = start_molis_work_web(resource_dir.as_deref(), &state);
+        // Confirmed exit owns both child shutdown and the final settings write.
+        if state.shutting_down.load(Ordering::Acquire) {
+            return;
+        }
+        if let Err(error) = desktop_config::flush_startup_writes() {
+            eprintln!("{error}");
+        }
+        let Ok(starting) = window.recv() else {
+            stop_owned_web_service(&state);
+            return;
+        };
+        let shown = starting.clone();
+        let _ = starting.run_on_main_thread(move || {
+            refresh_tray_quit_item(&shown);
+            show_molis_work_web(&shown, started);
+            start_web_health_monitor(shown, resource_dir);
+        });
+    });
     let app = tauri::Builder::default()
-    .manage(WebServiceState::default())
+    .manage(service)
     .manage(TrayState::for_home(&home))
     .manage(context_directories::ContextDirectoryState::default())
     .manage(runtime::RuntimeState::default())
@@ -1387,6 +1580,7 @@ fn main() {
       install_app_menu(app)?;
       build_main_window(app)?;
       install_molis_work_tray(app)?;
+      let _ = window_ready.send(app.handle().clone());
       if let Some(instance) = instance {
         let handle = app.handle().clone();
         instance.listen(move || {
@@ -1405,19 +1599,6 @@ fn main() {
       if let Err(error) = shelf_hotkeys_macos::install(app.handle()) {
         eprintln!("Molis Work 热键未装上：{error}");
       }
-      // B-02: the window is up at once with its placeholder page; the local service is installed, started and waited for on a
-      // thread of its own, so the first frame never waits on it. The result comes back to the main thread to grant and navigate.
-      let starting = app.handle().clone();
-      thread::spawn(move || {
-        let resource_dir = starting.path().resource_dir().ok();
-        let started = start_molis_work_web(resource_dir.as_deref(), starting.state::<WebServiceState>().inner());
-        let shown = starting.clone();
-        let _ = starting.run_on_main_thread(move || {
-          refresh_tray_quit_item(&shown);
-          show_molis_work_web(&shown, started);
-          start_web_health_monitor(shown.clone(), resource_dir);
-        });
-      });
       Ok(())
     })
     .on_page_load(|window, payload| {
@@ -1433,8 +1614,12 @@ fn main() {
           }
           PageLoadEvent::Finished => {
             traffic_lights::pin_from_handle(app);
-            apply_zoom(app, desktop_config::zoom(&web_service::molis_work_home()));
-            let _ = window.eval(bootstrap_view(None));
+            let home = web_service::molis_work_home();
+            apply_zoom(app, desktop_config::zoom(&home));
+            let _ = window.eval(placeholder_finished_script(
+                app.state::<WebServiceState>().inner(),
+                &home,
+            ));
             if native_language_source(window.label(), Some(payload.url()))
               && window.url().is_ok_and(|current| &current == payload.url()) {
               app.state::<runtime::RuntimeState>()
@@ -1483,7 +1668,7 @@ fn main() {
         }
       }
     })
-    .build(tauri::generate_context!())
+    .build(context)
     .expect("error while building Molis Work desktop");
     app.run(|app, event| {
         #[cfg(target_os = "macos")]
@@ -1506,12 +1691,20 @@ fn main() {
             }
         }
         if matches!(event, tauri::RunEvent::Exit) {
-            web_identity::clear_verified_process_id();
             let web_service = app.state::<WebServiceState>();
-            web_service.shutting_down.store(true, Ordering::Release);
-            stop_owned_web_service(web_service.inner());
+            finish_desktop_exit(web_service.inner());
         }
     });
+}
+
+// ExitRequested can still be cancelled. On confirmed exit, stop the child
+// before writing the last placement, even if the startup thread never returned.
+fn finish_desktop_exit(web_service: &WebServiceState) {
+    web_service.shutting_down.store(true, Ordering::Release);
+    stop_owned_web_service(web_service);
+    if let Err(error) = desktop_config::flush_startup_writes() {
+        eprintln!("{error}");
+    }
 }
 
 #[cfg(test)]
@@ -1596,7 +1789,9 @@ mod tests {
         assert!(alpha(28, 18) > 150);
         let transparent = icon
             .rgba()
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|pixel| pixel[3] == 0)
             .count();
         assert!(transparent > 800);
@@ -2041,5 +2236,51 @@ mod tests {
             assert_ne!(zh.0, ja.0);
             assert_ne!(en.0, ja.0);
         }
+    }
+
+    #[test]
+    fn p1_04_cold_start_fast_fail_persists_error_writes_log_and_replays_on_placeholder_finished() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let home = std::env::temp_dir().join(format!(
+            "molis-p1-04-bootstrap-{}-{stamp}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&home).unwrap();
+
+        let state = WebServiceState::default();
+        assert_eq!(state.startup_failure(), None);
+
+        // Cold-start fast-fail occurs BEFORE placeholder `PageLoadEvent::Finished`.
+        let failure = "Molis Work local service failed to start (fast-fail)";
+        let initial_script =
+            super::apply_startup_result(&state, &home, &Err(failure.to_string())).unwrap();
+        assert_eq!(state.startup_failure().as_deref(), Some(failure));
+        assert!(initial_script.contains(failure));
+        assert!(initial_script.contains("molis-work-bootstrap-log"));
+
+        // Failure was also recorded to `logs/desktop-host.log`.
+        let log_path = crate::host_log::path(&home);
+        let log_text = std::fs::read_to_string(&log_path).expect("startup log must be created");
+        assert!(log_text.contains(failure));
+
+        // When placeholder `Finished` arrives later, it replays the persisted failure + log path
+        // instead of resetting to loading (`failure: null`).
+        let replayed = super::placeholder_finished_script(&state, &home);
+        assert!(replayed.contains(failure));
+        assert!(replayed.contains(&log_path.display().to_string()));
+        assert!(replayed.contains("host.dataset.failed = '1'"));
+
+        // Subsequent recovery clears the persisted failure so future placeholder loads show loading.
+        assert!(super::apply_startup_result(&state, &home, &Ok(())).is_none());
+        assert_eq!(state.startup_failure(), None);
+        let cleared = super::placeholder_finished_script(&state, &home);
+        assert!(!cleared.contains(failure));
+        assert!(cleared.contains(r#""failure":null"#));
+
+        let _ = std::fs::remove_dir_all(&home);
     }
 }

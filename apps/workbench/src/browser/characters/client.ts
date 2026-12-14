@@ -1,5 +1,6 @@
 import type { CharacterRoleCatalog, CharacterRoleContent, PluginRoleTemplate } from "@molis-ai/molis-work-contracts/modules/characters";
 import { characterActionClient, type ActionClient } from "./action-client.js";
+import { characterSkillClient, type SkillClient } from "./skill-client.js";
 import { renderBuiltinRoles } from "./builtin.js";
 import { messageOf, pageRequest, partsOf, type CharacterRecord, type Method, type Part } from "./common.js";
 import { RoleDrawer } from "./drawer.js";
@@ -33,6 +34,7 @@ class RolesPage {
   private readonly scope: "project" | "personal";
   private readonly body: HTMLElement;
   private readonly actions: ActionClient;
+  private readonly skills: SkillClient;
   private readonly drawer: RoleDrawer;
   private readonly imports: ImportClient;
   private catalog: CharacterRoleCatalog | null = null;
@@ -50,7 +52,8 @@ class RolesPage {
     this.scope = root.dataset.characterScope === "personal" ? "personal" : "project";
     this.body = q("body");
     this.actions = characterActionClient({ q: find, request: this.request, changed: () => this.drawer.changed() });
-    this.drawer = new RoleDrawer({ q, scope: this.scope, storage: "molis.characters.drafts:" + this.api, request: this.request, actions: this.actions, catalog: () => this.catalog,
+    this.skills = characterSkillClient({ q: find, changed: () => this.drawer.changed() });
+    this.drawer = new RoleDrawer({ q, scope: this.scope, storage: "molis.characters.drafts:" + this.api, request: this.request, actions: this.actions, skills: this.skills, catalog: () => this.catalog,
       reload: () => this.load(), note: text => this.note(text), landed: key => this.flash(key),
       imported: (record, runnable) => { this.importing = record; this.imports.render(record); q("use-section").hidden = !runnable; } });
     this.imports = characterImportClient({ q, runtimeNames: JSON.parse(root.dataset.characterRuntimeNames ?? "{}") as Record<string, string>, request: this.request,
@@ -63,6 +66,7 @@ class RolesPage {
     this.bind();
     if (this.scope === "personal") void renderBuiltinRoles(this.q);
     void this.actions.refresh();
+    void this.skills.refresh();
     void this.act(() => this.load());
   }
 
@@ -138,6 +142,14 @@ class RolesPage {
     });
     // The open menu: arrows move, Esc closes it back to its button, a press elsewhere closes it.
     this.body.addEventListener("keydown", event => {
+      if (event.defaultPrevented || event.isComposing || this.busy) return;
+      if (event.key === "Escape" && !this.ui.menu && this.ui.add && event.target instanceof Element
+        && event.target.closest('[aria-labelledby="roles-add-title"], [data-roles-act="add"]')) {
+        event.preventDefault();
+        this.ui.add = false;
+        this.render('[data-roles-act="add"]');
+        return;
+      }
       if (!this.ui.menu) return;
       const items = [...this.body.querySelectorAll<HTMLElement>(".roles-more [role=menuitem]")];
       if (event.key === "Escape") { event.preventDefault(); const id = this.ui.menu; this.ui.menu = null; this.render(`[data-roles-act="more"][data-roles-arg="${CSS.escape(id)}"]`); }
@@ -216,11 +228,13 @@ class RolesPage {
     const member = this.member(id);
     if (!member) return;
     const prevState = member.role.state;
-    const origCharId = member.role.current.original.character_id;
     await this.request("POST", "/members/" + encodeURIComponent(id) + "/state", { state });
     await this.load();
     const undo = !allowUndo ? undefined
-      : state === "removed" ? () => this.addMember(origCharId, false)
+      : state === "removed" ? async () => {
+        await this.request("POST", "/members/" + encodeURIComponent(id) + "/state", { state: prevState, restore: true });
+        await this.load();
+      }
       : prevState === "active" || prevState === "disabled" ? () => this.memberState(id, prevState, false)
       : undefined;
     this.note(say(state === "active" ? "workbench.roles.turned-on" : state === "removed" ? "workbench.roles.removed" : "workbench.roles.turned-off-done", { name: member.title }), undo);

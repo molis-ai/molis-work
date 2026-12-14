@@ -1,4 +1,4 @@
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -18,6 +18,7 @@ import { cogniaActions } from "@molis-ai/molis-work-plugin-cognia";
 import { PERSONAL_SPACE_PROJECT_ID, pinProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { shelfActions } from "@molis-ai/molis-work-module-shelf/surface";
 import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
+import { encodeSearchHitId } from "@molis-ai/molis-work-service-search";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindSearchEntriesHandler, defineSearchEntriesAction, definePlugin, defineSubjectContextAction, subjectContext } from "@molis-ai/molis-work-plugin-sdk";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
@@ -64,7 +65,7 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     const first = await search(refA, "预算");
     assert.deepEqual(ids(first), ["94020ba8-1177-4976-a21a-f2ee58b702e2:pages_document"], JSON.stringify(first.sources));
     assert.equal(first.hits[0]!.title, "第四季度计划要点");
-    assert.deepEqual(first.hits[0]!.open, { surface: "pages", id: page.id });
+    assert.deepEqual(first.hits[0]!.open, { surface: builtinPluginUuid("pages"), id: page.id });
     assert.equal(first.hits[0]!.locator.text, "预算");
     assert.ok(first.sources.some(source => source.plugin_id === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" && source.state === "ready"));
     assert.deepEqual(ids(await search(refA, "OKR")), ["320281a5-951e-4d88-8059-982a0578e75e:form"]);
@@ -101,7 +102,7 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     assert.equal(clipHit.partition_label, null);
     const openedClip = await call(refA, searchActions.open, { hit_id: clipHit.hit_id });
     assert.equal(openedClip.state, "ok");
-    if (openedClip.state === "ok") assert.deepEqual(openedClip.open, { surface: "shelf", id: clipHit.subject.id });
+    if (openedClip.state === "ok") assert.deepEqual(openedClip.open, { surface: SHELF_PLUGIN_ID, id: clipHit.subject.id });
     const agent: ActionCallContext = { ...await owner(refA), actor_id: "agent:reader", audience: "agent" };
     const agentSees = await host.actionClient(refA).invoke(agent, searchActions.query, { query: "抹香鲸" }) as SearchQueryResponse;
     assert.deepEqual(ids(agentSees), ["system.shelf:shelf_item"], "an Agent never finds clipboard history");
@@ -111,6 +112,28 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     const shelfClient: ActionCallContext = { actor_id: "mcp:shelf-client", project_id: refA.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp:shelf-client" }, permissions: ["search:read", "shelf:read"],
       allowed_actions: [searchActions.query, shelfActions.searchEntries, shelfActions.clipboardSearchEntries].map(definition => ({ capability_id: definition.capability_id })) };
     assert.deepEqual(ids(await host.actionClient(refA).invoke(shelfClient, searchActions.query, { query: "暗号" }) as SearchQueryResponse), [], "a grant cannot widen a local-only source");
+
+    // Ruling A1 (P1-02): a sensitive Shelf copy stays out of shared search hits for Agents (C-03), while a direct human
+    // opening its hit via `search.open` succeeds (`state: "ok"`), and an Agent calling `search.open` on that hit gets
+    // `unavailable` (never `missing`).
+    const sensitive = (await host.homeActionClient().invoke(personalCaller, shelfActions.admit, {
+      filename: "db-prod-key.env",
+      bytes_base64: Buffer.from("SECRET_TOKEN=top-secret-ruling-a1", "utf8").toString("base64"),
+      sensitive: true,
+    }) as { item: { item_id: string } }).item;
+    assert.deepEqual(ids(await host.actionClient(refA).invoke(agent, searchActions.query, { query: "db-prod-key" }) as SearchQueryResponse), [], "Agent never sees sensitive Shelf filenames in shared search");
+    const sensitiveHitId = encodeSearchHitId({
+      project_id: null,
+      provider_id: SHELF_PLUGIN_ID,
+      capability_id: shelfActions.searchEntries.capability_id,
+      kind: "shelf_item",
+      id: sensitive.item_id,
+    });
+    const openedSensitive = await call(refA, searchActions.open, { hit_id: sensitiveHitId });
+    assert.equal(openedSensitive.state, "ok", "direct human opens sensitive Shelf hit via search.open");
+    if (openedSensitive.state === "ok") assert.deepEqual(openedSensitive.open, { surface: SHELF_PLUGIN_ID, id: sensitive.item_id });
+    const agentSensitiveOpen = await host.actionClient(refA).invoke(agent, searchActions.open, { hit_id: sensitiveHitId }) as { state: string };
+    assert.equal(agentSensitiveOpen.state, "unavailable", "Agent refused on sensitive Shelf hit reports unavailable, never missing");
 
     // A change through the owner's command is visible to the next query; the old words are gone.
     await call(refA, pagesActions.update, { id: page.id, read_version: page.version, body: doc("成本控制在六十万以内。") });
@@ -136,14 +159,15 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     assert.deepEqual(ids(await asClient([searchActions.query, formActions.searchEntries], "满意")), [], "reader-provided text needs the reader grant");
 
     // A plugin nobody told the Host about joins by declaring the protocol, through the real Plugin Runtime.
-    const entries = defineSearchEntriesAction("newcomer.search.entries", [{ kind: "newcomer-note", title: "新插件笔记", surface: "newcomer" }], "新插件笔记", ["newcomer:read"]);
+    const NEWCOMER_PLUGIN_ID = "edf5cad6-1693-4d6a-94d9-f99d769ed01c";
+    const entries = defineSearchEntriesAction("newcomer.search.entries", [{ kind: "newcomer-note", title: "新插件笔记", surface: NEWCOMER_PLUGIN_ID }], "新插件笔记", ["newcomer:read"]);
     const reader = defineSubjectContextAction("newcomer.subject.read", "newcomer-note", "新插件笔记", ["newcomer:read"]);
-    const plugin = definePlugin({ manifest: { plugin_uuid: "edf5cad6-1693-4d6a-94d9-f99d769ed01c", name: "新插件",
+    const plugin = definePlugin({ manifest: { plugin_uuid: NEWCOMER_PLUGIN_ID, name: "新插件",
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: "newcomer:read", reason: "读取笔记" }], actions: [entries, reader], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
       async start() { return { actions: [
         { ...entries, ...bindSearchEntriesHandler(entries, () => [{ subject: { kind: "newcomer-note", id: "n1" }, revision: "1", title: "新来的笔记", summary: "",
-          updated_at: null, content: "context", open: { surface: "newcomer", id: "n1" } }]) },
+          updated_at: null, content: "context", open: { surface: NEWCOMER_PLUGIN_ID, id: "n1" } }]) },
         { ...reader, handle: () => subjectContext({ subject: { kind: "newcomer-note", id: "n1" }, revision: "1", title: "新来的笔记", content: "插件自己的正文里有鲸鱼" }) },
       ] }; } });
     // The partition's own runtime instance (batch 109 / SLIM-05): what this Runtime saves is what the project's readers, the person's
@@ -156,7 +180,7 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     await runtime.start(installId);
     const newcomer = await search(refA, "鲸鱼");
     assert.deepEqual(newcomer.hits.map(item => item.title), ["新来的笔记"]);
-    assert.deepEqual(newcomer.hits[0]!.open, { surface: "newcomer", id: "n1" });
+    assert.deepEqual(newcomer.hits[0]!.open, { surface: NEWCOMER_PLUGIN_ID, id: "n1" });
     await runtime.stop(installId);
     assert.deepEqual(ids(await search(refA, "鲸鱼")), [], "a stopped plugin leaves nothing searchable");
 

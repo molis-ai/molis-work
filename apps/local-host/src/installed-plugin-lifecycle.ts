@@ -19,13 +19,10 @@ import { hostLog } from './host-log.js';
 import { existingPartitionPluginHost, installationChanged, installationMarked } from './partition-plugin-host.js';
 
 /** What the install lifecycle uses of a platform: a project's, or the Home's (BL-628). */
-export type InstalledPluginPlatform = Pick<PluginPlatform, 'runtime' | 'supervisor' | 'start' | 'consents' | 'upgrade'>;
+export type InstalledPluginPlatform = Pick<PluginPlatform, 'runtime' | 'installRecords' | 'supervisor' | 'start' | 'consents' | 'upgrade'>;
 /** `release` is one read from a package (`packaged`); the Runtime's row says what is installed. */
 export type InstalledLifecycle = (action: 'install' | 'upgrade' | 'disable' | 'enable' | 'uninstall', release: InstalledRelease, grants?: unknown) => Promise<void>;
 import type { RecoveryErrors } from './installed-recovery-errors.js';
-
-/** The one item, or none when there are none or several: a retry never picks among rows it cannot tell apart. */
-export const onlyOne = <Item>(items: readonly Item[]): Item | undefined => items.length === 1 ? items[0] : undefined;
 
 export interface InstalledLifecycleContext {
   platform: InstalledPluginPlatform;
@@ -53,8 +50,6 @@ export interface InstalledLifecycleContext {
   recordFor(pluginId: string, retryUninstall?: boolean): PluginInstanceRecord | undefined;
   releaseFor(pluginId: string): InstalledRelease | undefined;
   definition(release: InstalledRelease): PluginDefinition;
-  expose(release: InstalledRelease, onFailure?: 'caller', control?: Pick<EnableControl, 'beforeEffect' | 'assertCurrent'>): Promise<void>;
-  withdraw(pluginId: string): void;
   registerPrompts(release: InstalledRelease, state: 'enabled' | 'disabled'): void;
   /** Reminders and scheduled operations of one installation stop with it. */
   /** What the Host remembers of an uninstallation: its prompts and its code. */
@@ -104,7 +99,7 @@ async function enableInstalled(c: InstalledLifecycleContext, release: InstalledR
     const started = enable && platform.runtime.get(record.install_id);
     if (started && started.state === 'running' && started.installation_generation === record.installation_generation
       && !(error instanceof ActionError && error.code === 'actions.provider_replaced')) {
-      c.withdraw(pluginId); platform.supervisor.revoke(pluginId);
+      platform.supervisor.revoke(pluginId);
       await platform.runtime.stop(record.install_id).catch(() => { /* the refusal stays what the caller is told */ });
       c.registerPrompts(installed, 'disabled');
     }
@@ -115,15 +110,16 @@ async function enableInstalled(c: InstalledLifecycleContext, release: InstalledR
     // A start the platform refused (a structured refusal, such as the registry refusing the actions) leaves the installation off again, not
     // crashed, so the person can switch it on once more; a start the plugin's own entrypoint failed stays crashed, and its recovery budget
     // and quarantine decide from there.
-    if (state.message && !c.recoveryErrors.has(pluginId)) c.recoveryErrors.set(pluginId, state.message);
+    const failure = new ActionError(state.code ?? 'actions.plugin_unavailable', '启用没有完成：' + (state.message ?? ''));
+    c.recoveryErrors.set(pluginId, failure);
     const entrypointCrashed = platform.runtime.get(record.install_id)?.last_error_code === 'plugin.executor_failed';
     if (!entrypointCrashed && c.recordFor(pluginId)) {
-      c.withdraw(pluginId); platform.supervisor.revoke(pluginId);
+      platform.supervisor.revoke(pluginId);
       await platform.runtime.stop(record.install_id).catch((error: unknown) => {
         if (!(error instanceof ActionError && error.code === 'plugin.state_invalid')) throw error;
       });
     }
-    throw new Error('启用没有完成：' + (c.recoveryErrors.get(pluginId) ?? ''));
+    throw failure;
   }
   const generation = enable && platform.supervisor.generation(pluginId);
   const assertRunning = enable && (() => {
@@ -132,15 +128,12 @@ async function enableInstalled(c: InstalledLifecycleContext, release: InstalledR
   });
   try {
     if (enable) await enable.beforeEffect();
-    await c.expose(installed, undefined, enable && assertRunning && { beforeEffect: enable.beforeEffect, assertCurrent: assertRunning });
-    if (enable) await enable.beforeEffect();
     assertRunning?.();
   } catch (error) {
     // An enable refused at its last checks takes back at once what it started and published here (user decision 2026-11-28): the actions it
     // offered to the catalog and to Agents go, and the installation is off in this partition again, exactly as before the enable. Only this
     // enable's own activation is taken back; one that has since been replaced belongs to whoever replaced it.
     if (enable && generation !== undefined && platform.supervisor.generation(pluginId) === generation) {
-      c.withdraw(pluginId);
       platform.supervisor.revoke(pluginId);
       await platform.runtime.stop(record.install_id).catch(() => { /* the refusal stays what the caller is told */ });
       c.registerPrompts(installed, 'disabled');
@@ -184,7 +177,7 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
         undone = failure;
       }
     }
-    c.withdraw(release.pluginId); platform.supervisor.revoke(release.pluginId);
+    platform.supervisor.revoke(release.pluginId);
     if (!attempt) {
       await removeEverywhere(c, release.pluginId, () => removeInstallation(c, release.pluginId, record, keepData));
       return true;
@@ -211,8 +204,8 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
     const definition = c.definition(release);
     const declared = definition.manifest.permissions.map(item => item.permission);
     const entry = { definition, grants: [...new Set(declared)] };
-    const found = platform.runtime.list().find(item => item.plugin_id === pluginId);
-    const earlier = found?.state === 'uninstalled' ? found : undefined, kept = earlier?.retain_private_data === true;
+    const found = platform.installRecords.get(pluginId);
+    const earlier = found?.plugin_id === pluginId && found.state === 'uninstalled' ? found : undefined, kept = earlier?.retain_private_data === true;
     const assertCurrent = () => {
       if (c.closed() || grants.scopeOpen?.() === false) throw new ActionError('actions.host_closed', '原插件安装范围已经关闭');
       grants.assertCurrent?.();
@@ -245,10 +238,9 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
         c.registerPrompts(release, 'enabled');
         c.recoveryErrors.delete(pluginId);
       };
-      await c.expose(release, 'caller');
       await finishInstalledPackage(grants, verifyCommit, publish);
     } catch (error) {
-      // A separate stop or enable can run during exposure. Leave that later activation choice standing.
+      // A separate stop or enable can run during commit. Leave that later activation choice standing.
       if (startedGeneration !== undefined && activationChanged()) throw error;
       const unfinished: unknown[] = [];
       if (candidate) {
@@ -286,7 +278,7 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
     if (action === 'upgrade') return upgradePackage(release, record, grants);
     grants.assertCurrent?.();
     if (action === 'disable') {
-      c.withdraw(pluginId); platform.supervisor.revoke(pluginId);
+      platform.supervisor.revoke(pluginId);
       // The Runtime records the switch-off of a crashed or never-started installation as disabled; it refuses a quarantined one, which stays quarantined and is off all the same.
       await platform.runtime.stop(record.install_id).catch((error: unknown) => {
         if (!(error instanceof ActionError && error.code === 'plugin.state_invalid')) throw error;
@@ -350,7 +342,8 @@ export async function uninstallInstalledRecord(given: InstalledLifecycleContext,
   const c = found ? await onPlatformOf(given, pluginId, found.install_id, given.installedManifest?.(found)) : given;
   const { target } = input, live = c.recordFor(pluginId, true);
   // The same request again after it finished: the tombstone it named, answered as it is by the Runtime, nothing withdrawn or cleaned twice.
-  const record = live ?? (target ? c.platform.runtime.list().find(item => item.install_id === target.install_id && item.plugin_id === pluginId && item.state === 'uninstalled') : undefined);
+  const removed = !live && target ? c.platform.installRecords.get(target.install_id) : null;
+  const record = live ?? (removed?.plugin_id === pluginId && removed.state === 'uninstalled' ? removed : undefined);
   if (!record || !hasStoredPackage(record)) throw pluginErrors.state_invalid('这里没有从包装进来的这个插件');
   // Asked again under the Runtime's lock; asked here first so that nothing of a newer installation is withdrawn on an old request's account.
   if (target && !sameInstalledRelease(target, record)) {
@@ -358,7 +351,7 @@ export async function uninstallInstalledRecord(given: InstalledLifecycleContext,
   }
   if (!live) return await removeInstallation(c, pluginId, record, undefined, target, input.assertCurrent);
   input.assertCurrent?.();
-  c.withdraw(pluginId); c.platform.supervisor.revoke(pluginId);
+  c.platform.supervisor.revoke(pluginId);
   const keepData = record.state === 'uninstalled' ? input.keepData : input.keepData === true;
   return await removeEverywhere(c, pluginId, () => removeInstallation(c, pluginId, record, keepData, target, input.assertCurrent));
 }
@@ -420,11 +413,10 @@ async function changeInstalledVersion(c: InstalledLifecycleContext, release: Ins
     if (!moved || (off ? moved.state !== 'disabled' : state?.status !== 'running')) {
       throw new ActionError('actions.execution_failed', verb + '没有完成：' + (state?.message ?? '插件未能启动'), { details: { install_phase: 'start' } });
     }
-    // Stage 2: post-start exposure & transactional commit (C-09 cancel-before-commit & QEA-118/QEA-119 rollback if commit fails after upgrade succeeded).
+    // Stage 2: transactional commit (C-09 cancel-before-commit & QEA-118/QEA-119 rollback if commit fails after upgrade succeeded).
     try {
       if (c.closed()) throw new Error('安装运行入口已关闭，不能保存切换结果');
       assertAuthority();
-      if (!off) await c.expose(release, 'caller');
       await finishInstalledPackage(control, () => {
         assertAuthority();
         if (!same(moved)) throw new ActionError('actions.provider_replaced', '插件安装已变化，不能继续采用旧切换结果');
@@ -446,7 +438,6 @@ async function changeInstalledVersion(c: InstalledLifecycleContext, release: Ins
             || restored.state !== (off ? 'disabled' : 'running') || (!off && restoredState?.status !== 'running')) {
             throw new Error('原插件版本尚未恢复，请核对当前安装');
           }
-          if (!off) await c.expose(earlier, 'caller');
           if (!same(restored)) throw new Error('原安装已变化，不能继续写入恢复结果');
           c.registerPrompts(earlier, off ? 'disabled' : 'enabled');
         } catch (failure) { failures.push(failure); }

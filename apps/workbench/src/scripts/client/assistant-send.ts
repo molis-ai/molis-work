@@ -104,6 +104,7 @@ export const ASSISTANT_SEND_CLIENT_SCRIPT = String.raw`
       // Answering the round's question is its own target; the Host takes a way of delivering only with a supplement (K0b).
       const target = receipts.target();
       if (target) body.target = target;
+      if (target === "answer") body.answer_to = receipts.answerTo();
       if (target !== "answer" && extra.delivery && extra.delivery !== "next-boundary") body.delivery = extra.delivery;
     } else {
       body.scope = selectedPartition();
@@ -121,7 +122,7 @@ export const ASSISTANT_SEND_CLIENT_SCRIPT = String.raw`
     if (!again && !extra.named) again = pending.find(one => one.target === target && one.route === route && contentOf(one.body) === contentOf(body));
     if (again) recovering = false;
     const intent = again?.body.text === text ? again
-      : { body, unsentKey, current: scoped("current"), projectOnce: extra.projectOnce, work: curId, target, route, character, files: files.slice(), selection: sel, removed: [...removed], joined: [...joined] };
+      : { body, unsentKey, current: scoped("current"), projectOnce: extra.projectOnce, work: curId, target, route, character, materialProject: project?.id ?? null, files: files.slice(), selection: sel, removed: [...removed], joined: [...joined] };
     if (recovering) {
       if (await recoverSend(kept, unsentKey)) return { consumed: false };
       // The person may have changed receivers during the lookup; this click must not send to that new receiver.
@@ -180,7 +181,8 @@ export const ASSISTANT_RECEIPTS_FACTORY_SCRIPT = String.raw`({ readText, shared,
   let asked = "", ask = null, choice = "answer", drawn = "", block = null;
   const question = (round) => {
     const waiting = round && round.phase === "awaiting-input" ? round.awaiting_input || [] : [];
-    return waiting.find((item) => item.from_composer || item.draft_from_composer) || null;
+    const found = waiting.find((item) => item.from_composer || item.draft_from_composer);
+    return found ? { ...found, run_id: round.run_id } : null;
   };
   const first = () => ask?.draft_from_composer ? "draft" : "answer";
   // The chip above the input: its words are the choice the next Send makes, and one click switches to the other.
@@ -203,12 +205,13 @@ export const ASSISTANT_RECEIPTS_FACTORY_SCRIPT = String.raw`({ readText, shared,
     },
     /** Reads the round's question the composer can answer or fill; a new one starts at its default, and the chip shows only then. */
     paint(round) {
-      ask = question(round); const id = ask ? ask.pending_id + ":" + ask.pending_revision : "";
+      ask = question(round); const id = ask ? ask.run_id + ":" + ask.pending_id + ":" + ask.pending_revision : "";
       if (id !== asked) { asked = id; choice = first(); label(); }
       chip.hidden = !ask;
     },
     /** What the next Send does while the chip shows; nothing otherwise (the words go to the round as a supplement). */
     target: () => chip.hidden || choice === "draft" ? undefined : choice,
+    answerTo: () => ({ run_id: ask.run_id, pending_id: ask.pending_id, pending_revision: ask.pending_revision }),
     /** The question whose draft the next Send fills instead. */
     into: () => !chip.hidden && choice === "draft" ? ask : null,
     /**

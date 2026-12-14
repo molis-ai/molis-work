@@ -3,16 +3,17 @@
  * step's content, and the handoff made by rule, template, model or the person. `createWorkflowsActionHandlers` binds `prepareHandoff` to
  * `workflows.instances.continue`; nothing here keeps state.
  */
-import type { ActionDefinition, ActionExecutionContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionExecutionContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { aiHandoffPrompt, applyFunctionRule, handoffKey, holdInstance, linkReadiness,
   type WorkflowHandoff, type WorkflowInstance, type WorkflowLink, type WorkflowPayload, type WorkflowVerdict } from "./model.js";
-import type { WorkflowContentPorts, WorkflowsActionPorts, workflowsActions } from "./actions.js";
+import { BRIEF_PRESET, usesBriefPreset } from "./template-fields.js";
+import type { ContinueInput } from "./action-schema.js";
+import type { WorkflowContentPorts, WorkflowsActionPorts } from "./actions.js";
 import { withPending } from "./continuation.js";
 import { workflowsErrors } from "./error.js";
 import type { WorkflowsStore } from "./store.js";
-import { labelOf, readStep, resolveStation, type Pending, type Reach, type RunScope } from "./step-runner.js";
+import { readStep, resolveStation, type Pending, type Reach, type RunScope } from "./step-runner.js";
 
-type ContinueInput = (typeof workflowsActions.continue) extends ActionDefinition<infer I, unknown> ? I : never;
 const AI_HANDOFF_OUTPUT = {
   name: "workflow_handoff",
   schema: {
@@ -55,7 +56,7 @@ export function workflowJudgmentChoices(directory: readonly ActionView[]): Workf
 async function judge(reach: Reach, link: WorkflowLink, handed: WorkflowPayload): Promise<WorkflowVerdict> {
   const ref = link.judgment!;
   const view = await reach.find(ref);
-  if (!view) throw workflowsErrors.not_ready("这一段的判断规则已不可用或版本已变化；原引用已保留，请重新选择");
+  if (!view) throw workflowsErrors.not_ready("The saved judgment rule is unavailable. Select a new rule.", undefined, { key: "workflows.ready.rule-gone" });
   if (!view.availability.available) throw workflowsErrors.not_ready(`这一段的判断规则暂不可用：${view.availability.reason}`);
   const content = [handed.title, handed.body].filter(Boolean).join("\n\n");
   const result = await reach.invoke({ capability_id: ref.capability_id, provider_id: ref.provider_id }, { content }) as
@@ -105,7 +106,7 @@ export async function prepareHandoff(scope: HandoffScope, caller: ActionExecutio
     rule = { title_template: link.title_template, body_template: link.body_template };
   } else {
     if (!scope.ports.complete) throw workflowsErrors.not_ready("这一段还没接上：还没有可用的文字模型");
-    const prompt = aiHandoffPrompt(link, handed, await labelOf(content, current.chain.stations[from]!.plugin), await labelOf(content, current.chain.stations[from + 1]!.plugin));
+    const prompt = aiHandoffPrompt(link, handed, current.chain.stations[from]!.plugin, current.chain.stations[from + 1]!.plugin);
     caller.signal?.throwIfAborted();
     const answer = await scope.ports.complete(prompt, { output: AI_HANDOFF_OUTPUT, signal: caller.signal, beforeDispatch: caller.beforeEffect });
     // Keep a paid reply outside the schema whole so the person can read it in the handoff.
@@ -113,7 +114,7 @@ export async function prepareHandoff(scope: HandoffScope, caller: ActionExecutio
     output = { title: reply.title.trim() || handed.title, body: reply.body, url: handed.url ?? null, source: handed.source ?? null };
     validateModelAnswer = answer.validateResult;
     actor = "ai";
-    rule = link.instructions;
+    rule = usesBriefPreset(link) ? { preset: BRIEF_PRESET } : link.instructions;
   }
   if (!output.body.trim()) throw workflowsErrors.invalid("交接后的正文是空的，没有交过去");
   const pending: Pending = { key: handoffKey(current, from), kind: link.kind, actor, at: new Date().toISOString(), input: handed, output,

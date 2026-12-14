@@ -13,7 +13,7 @@ const STATES = { off: "workbench.skill-picks.state-off", auto: "workbench.skill-
 let scenes = [];
 const setScenes = next => { scenes = Array.isArray(next) ? next.slice() : []; };
 const forText = (value, list = scenes) => value === "assistant" ? readText("workbench.common.assistant") : value === "agent" ? readText("workbench.settings-skills.agent")
-  : value === "both" ? (list.length ? readText("workbench.settings-skills.assistant-and-plugins", { list: list.map(row => row.name).join(readText("common.list.separator")) }) : readText("workbench.common.assistant"))
+  : value === "both" ? (list.length ? readText("workbench.settings-skills.assistant-and-plugins", { list: globalThis.listArg(list.map(row => row.name)) }) : readText("workbench.common.assistant"))
   : list.find(row => row.scene === value)?.name || value;
 const WHY = { plugin_disabled: "workbench.settings-skills.the-plugin-is-disabled-your-settings-will-apply", resource_invalid: "workbench.settings-skills.the-skill-or-its-files-are-missing-reinstall", requires_unmet: "workbench.settings-skills.a-required-capability-is-unavailable", connection_missing: "workbench.settings-skills.connect-the-required-service-first", native_only: "workbench.settings-skills.this-skill-requires-a-local-agent", not_applicable: "workbench.settings-skills.not-applicable-to-the-current-execution-mode" };
 const LOCKED = new Set(["plugin_disabled", "resource_invalid"]);
@@ -34,8 +34,8 @@ finally { group.disabled = !skill.availability.available && LOCKED.has(skill.ava
 };
 const facts = (skill, list = scenes) => {
 const dl = el("dl", "mw-facts"), fact = (label, text) => { if (text) dl.append(el("dt", "", readText(label)), el("dd", "", text)); };
-fact("workbench.settings-skills.for", forText(skill.applies_to, list)); fact("workbench.settings-skills.local-agents-only", skill.native_only_reason); fact("workbench.settings-skills.when-to-use", skill.when_to_use); fact("workbench.settings-skills.when-not-to-use", skill.when_not_to_use); fact("workbench.settings-skills.tools-declared-not-granted", skill.tools.join(readText("common.list.separator")) || readText("workbench.settings-skills.no-declared-tools"));
-fact("workbench.settings-skills.connector-categories", (skill.connector_categories || []).join(readText("common.list.separator")));
+fact("workbench.settings-skills.for", forText(skill.applies_to, list)); fact("workbench.settings-skills.local-agents-only", skill.native_only_reason); fact("workbench.settings-skills.when-to-use", skill.when_to_use); fact("workbench.settings-skills.when-not-to-use", skill.when_not_to_use); fact("workbench.settings-skills.tools-declared-not-granted", globalThis.format.list.text(skill.tools) || readText("workbench.settings-skills.no-declared-tools"));
+fact("workbench.settings-skills.connector-categories", globalThis.format.list.text(skill.connector_categories || []));
 fact("workbench.settings-skills.included-files", skill.resources.map(r => r.path + " · " + r.bytes + " B" + (r.role === "script" ? " · " + readText("workbench.settings-skills.runs-code") : "")).join("\n") || readText("workbench.settings-skills.no-included-files"));
 fact("workbench.settings-skills.start-of-the-text", skill.excerpt); return dl;
 };
@@ -44,7 +44,7 @@ const listScenes = Array.isArray(previewScenes) ? previewScenes : scenes;
 panel.append(el("h3", "", readText("workbench.settings-skills.skills-in-this-package"))); const list = el("ul", "mw-items");
 for (const s of skills) { const row = el("li", "mw-item mw-item--stack"), text = el("span"); row.append(el("span", "mw-mark", "✦"), text); const name = el(s.change === "removed" ? "del" : "strong", "", s.name); text.append(name, el("small", "", s.description), el("small", "", forText(s.applies_to, listScenes)));
 const CHANGE = { added: "workbench.settings.add", body_changed: "workbench.settings-skills.body-changed", resources_changed: "workbench.settings-skills.files-changed", removed: "workbench.settings-skills.will-be-removed" };
-if (s.runs_scripts) text.append(el("small", "", readText("workbench.settings-skills.runs-code"))); if (s.connector_categories?.length) text.append(el("small", "", s.connector_categories.join(readText("common.list.separator")))); if (s.change) text.append(el("small", "", readText(CHANGE[s.change]))); if (s.state === "manual" && s.change !== "removed") text.append(el("small", "", readText("workbench.settings-skills.manual-setting-is-kept")));
+if (s.runs_scripts) text.append(el("small", "", readText("workbench.settings-skills.runs-code"))); if (s.connector_categories?.length) text.append(el("small", "", globalThis.format.list.text(s.connector_categories))); if (s.change) text.append(el("small", "", readText(CHANGE[s.change]))); if (s.state === "manual" && s.change !== "removed") text.append(el("small", "", readText("workbench.settings-skills.manual-setting-is-kept")));
 const detail = el("details", "mw-item__more"), summary = el("summary", "", readText("workbench.settings-skills.details")); detail.append(summary, facts(s, listScenes)); row.append(detail); list.append(row); } panel.append(list);
 };
 const enable = async (panel, project, pluginId, done) => {
@@ -98,7 +98,7 @@ const full = el("div"), open = button("workbench.settings-skills.read-full-text"
 if (skill.enabled) box.append(el("p", "settings-muted", readText("workbench.settings-skills.enabled") + " · " + globalThis.format.date(skill.enabled.at, "date") + " · " + skill.enabled.by + " · " + readText(skill.enabled.scope === "home" ? "workbench.settings-navigation.scope-global" : "workbench.settings-navigation.scope-project")));
 if (skill.last_used) box.append(el("p", "mw-list-detail__used", readText("workbench.settings-skills.last-used") + " · " + globalThis.format.date(skill.last_used.at, "datetime") + " · " + forText(skill.last_used.caller)));
 const nextStep = { plugin_disabled: "workbench.home-plugin-page.enable-plugin", resource_invalid: "workbench.settings-skills.reinstall" };
-const link = el("a", "mw-btn mw-btn--link", readText(nextStep[skill.availability.reason] || "workbench.settings-skills.manage-package")); link.href = "/projects/" + encodeURIComponent(project || "personal") + "/settings/plugins"; box.append(link);
+const link = el("a", "mw-btn mw-btn--link", readText(nextStep[skill.availability.reason] ? nextStep[skill.availability.reason] : "workbench.settings-skills.manage-package")); link.href = "/projects/" + encodeURIComponent(project || "personal") + "/settings/plugins"; box.append(link);
 return title;
 };
 globalThis.molisSkillUI = { setScenes, preview, enable, importPanel, detail };

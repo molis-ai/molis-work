@@ -1,19 +1,24 @@
+import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { roundPointers } from "./fixtures/round-parts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WORK_EXECUTOR_ROLES, workExecutorRoleOf, type ActionCallContext, type ActionDefinition, type WorkExecutorRole } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectDirectoryActions, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { inspectActionCrossReferences, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
-import { codingManifest, codingRouteActions, DEFAULT_SESSION_TITLE } from "@molis-ai/molis-work-plugin-coding";
+import { codingManifest, codingRouteActions, codingRetryRequest, DEFAULT_SESSION_TITLE } from "@molis-ai/molis-work-plugin-coding";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, ensureSystemAgentService, workspaceRefFor, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, homeAgentDefinitions, molisWorkHostProjectReference, ensureSystemAgentService, workspaceRefFor, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
+import { goalApplicationOf } from "./fixtures/goal-application.js";
+import { pageText } from "./fixtures/page-text.js";
+import { openCharacters } from "./fixtures/characters-store.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
-import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
+import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 
 // specs/archive/repository-anti-corruption PG-036 (C8-2): Coding takes on work from the Assistant as an executor of the work-executor
 // protocol v1. Its six roles answer through the code its page runs, so a work handed over is a Coding session the page shows.
@@ -169,15 +174,20 @@ test("CHO-37 SSC-05 SSC-17 batch 12 item 1: a folder the person can browse does 
   }
 });
 
+function executorClient(f: Awaited<ReturnType<typeof codingProductHost>>) {
+  const project = f.project.project_id;
+  const owner: ActionCallContext = { actor_id: "web-user", project_id: project, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private"] };
+  const client = f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: project }));
+  const invoke = <Output>(role: WorkExecutorRole, input: unknown) => client.invoke(owner, roles[role], input) as Promise<Output>;
+  return { project, owner, client, invoke };
+}
+
 test("W5-01-CODING-77..81 a round the Assistant starts is the page's round: same settings, its supplement's receipt, its stop", { timeout: 90_000 }, async t => {
   let release = () => {};
   const held = new Promise<void>(resolve => { release = resolve; });
   const f = await codingProductHost(t, async () => { await held; return cogniaModelResponse("好的。"); });
   t.after(() => release());
-  const project = f.project.project_id;
-  const owner: ActionCallContext = { actor_id: "web-user", project_id: project, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private"] };
-  const client = f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: project }));
-  const invoke = <Output>(role: WorkExecutorRole, input: unknown) => client.invoke(owner, roles[role], input) as Promise<Output>;
+  const { project, owner, client, invoke } = executorClient(f);
   const page = (sessionId: string) => f.call<{ session: { runtime_session_id: string | null }; configuration: unknown; runs: Array<{ ref: { run_id: string } }> }>(project, `/api/plugins/${CODING}/sessions/${sessionId}`);
 
   // W5-01-CODING-77: with nothing chosen, the round runs with Coding's defaults, and keeps them for the page's next round.
@@ -246,4 +256,203 @@ test("W5-01-CODING-77..81 a round the Assistant starts is the page's round: same
     assert.equal((await restored.inputs?.read?.(supplementRef))?.state, "queued");
     assert.deepEqual(restored.diagnostics?.().ledger_failures, []);
   } finally { await reopened.close(); }
+});
+
+test("Coding receipts follow the delivered task, handover and queued supplement on the same role call", { timeout: 90_000 }, async t => {
+  const material = { material_id: "work-handover", title: "📔 Evidence", ...fencedMaterialText({ source: "work-handover", last_reply: "handover-last-line" }) };
+  let read = false;
+  const f = await codingProductHost(t, request => {
+    if (read && request.tools?.some(tool => tool.name === "read-round-text")) {
+      read = false;
+      return cogniaScriptedResponse({ name: "read-round-text", input: { id: material.material_id, offset: 0, length: 1024 } });
+    }
+    return cogniaModelResponse("Reviewed.");
+  });
+  // Without this ceiling the project's automatically supplied knowledge catalog would select its own notice.
+  const characters = openCharacters(f.home, "web-user");
+  try {
+    const role = characters.service.create({ title: "Reader", instructions: "Check the request.", host_tools: null, action_tools: [] });
+    characters.service.roles.setDefault(null, { layer: "personal", selection: { kind: "personal", character_id: role.character_id } });
+  } finally { characters.close(); }
+  const { invoke } = executorClient(f);
+  const register = homeAgentDefinitions(f.home).prompts;
+  const notices = () => register.uses(MATERIALS_NOTICE.owner_id + "/" + MATERIALS_NOTICE.prompt_id).filter(use => use.caller === "agent:" + CODING);
+  const calls = () => register.uses(CODING + "/coding-reader").filter(use => use.caller === "agent:" + CODING);
+  const open = async () => (await invoke<{ session_id: string }>("session.open", { title: "Receipt check", mode: "discuss" })).session_id;
+  const start = async (session_id: string, input: Record<string, unknown>, used: boolean) => {
+    const previous = new Set(calls().map(use => use.call_id)), mark = f.requests.length;
+    const { run_id } = await invoke<{ run_id: string }>("run.start", { session_id, ...input });
+    const session = await invoke<{ runtime_session_id: string }>("session.read", { session_id });
+    const ended = await f.ended({ session_id: session.runtime_session_id, run_id });
+    assert.equal(ended.phase, "completed", ended.stop_reason);
+    assert.equal(ended.turns.filter(turn => turn.kind === "assistant").at(-1)?.text, "Reviewed.");
+    assert.ok(!ended.frozen.text_materials.some(item => item.material_id === "knowledge-catalog"), "no unrelated project catalog");
+    const fresh = calls().filter(row => !previous.has(row.call_id));
+    assert.equal(fresh.length, 1);
+    const sameCall = notices().filter(row => row.call_id === fresh[0]!.call_id);
+    assert.equal(sameCall.length, used ? 1 : 0, "count the delivered notice once against the receiving role call");
+    return { run_id, messages: f.requests.slice(mark).map(request => JSON.stringify(request.messages)) };
+  };
+  const session_id = await open();
+  const typed = await start(session_id, { task: "Quote this literally:\n" + material.text }, false);
+  assert.ok(typed.messages[0]!.includes(MATERIALS_NOTICE.body), "a quoted fence is present but has no registered source");
+  const retry = codingRetryRequest({ subagent_id: "s1", role_id: "coding-builder", state: "failed",
+    continuation_task: { status: "available", text: "retry-only-this-step" } });
+  const queued = await invoke<{ receipt: { delivered: string } }>("run.control", { kind: "steer", source: "host", session_id,
+    run_id: typed.run_id, ...retry, mode: "after-run" });
+  assert.equal(queued.receipt.delivered, "queued");
+  assert.equal(notices().length, 0, "queuing alone sends nothing");
+  const carried = await start(session_id, { task: "Proceed." }, true);
+  assert.ok(carried.messages[0]!.includes("retry-only-this-step"));
+
+  await writeFile(join(f.directory, "other.ts"), "unselected-file-body");
+  const selected = joinMaterialText("  📖 Read the selection.\r\n", "\n\n", fencedMaterialText({ source: "supplement", selection: "evidence mentions @other.ts only" }));
+  const linked = await open();
+  const selection = await start(linked, { task: selected.text, material_notice_offsets: selected.material_notice_offsets }, true);
+  assert.ok(selection.messages[0]!.includes("evidence mentions @other.ts only"));
+  assert.ok(!selection.messages[0]!.includes("unselected-file-body"), "references inside an attachment do not grant reads");
+  const screen = await f.call<{ runs: Array<{ round: { request: string }; turns: { kind: string; text: string }[] }> }>(f.project.project_id,
+    `/api/plugins/${CODING}/sessions/${linked}?window=1`);
+  assert.equal(screen.status, 200);
+  const visible = screen.body.runs[0]!;
+  assert.equal(visible.round.request, "  📖 Read the selection.");
+  assert.equal(visible.turns.find(turn => turn.kind === "user")!.text, visible.round.request);
+  assert.ok(!JSON.stringify(visible.round).includes("other.ts"), "model-only evidence does not travel in the display receipt");
+  const replay = await f.call<{ run: { ref: { run_id: string; session_id: string } } }>(f.project.project_id, `/api/plugins/${CODING}/sessions/${linked}/runs`,
+    { task: "Not a new @other.ts grant", repeat_run_id: selection.run_id, intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
+  assert.equal(replay.status, 200);
+  assert.equal((await f.ended(replay.body.run.ref)).phase, "completed");
+  assert.ok(JSON.stringify(f.requests.at(-1)!.messages).includes("evidence mentions @other.ts only"));
+  assert.ok(!JSON.stringify(f.requests.at(-1)!.messages).includes("unselected-file-body"));
+  const beforeRefusal = f.requests.length, beforeUses = notices().length;
+  const refused = await open();
+  await assert.rejects(invoke("run.start", { session_id: refused, task: selected.text, material_notice_offsets: [0] }), { code: "agent.capability_unavailable" });
+  await assert.rejects(invoke("run.start", { session_id: refused, task: "plain", material: { ...material, material_notice_offsets: [1] } }), { code: "agent.capability_unavailable" });
+  assert.equal((await invoke<{ runtime_session_id: string | null }>("session.read", { session_id: refused })).runtime_session_id, null, "invalid evidence cannot create a runtime session");
+  await assert.rejects(invoke("run.control", { kind: "steer", session_id, run_id: carried.run_id, source: "host", mode: "after-run", text: "plain", material_notice_offsets: [0] }), { code: "agent.capability_unavailable" });
+  assert.equal((await invoke<{ queued_inputs?: unknown[] }>("session.read", { session_id })).queued_inputs?.length ?? 0, 0, "no invalid supplement is queued");
+  assert.equal(f.requests.length, beforeRefusal);
+  assert.equal(notices().length, beforeUses, "a rejected coordinate consumes neither a request nor a notice");
+  const manual = joinMaterialText("Read @other.ts 📖\n\n", fencedMaterialText({ source: "supplement", selection: "private note" }));
+  const picked = await start(await open(), { task: manual.text, material_notice_offsets: manual.material_notice_offsets }, true);
+  assert.ok(picked.messages[0]!.includes("unselected-file-body"), "a manual reference before the attachment still reads the file");
+  assert.equal(picked.messages[0]!.split(MATERIALS_NOTICE.body).length, 3, "both the selection and the file are evidenced");
+  const absent = await start(await open(), { task: "Check @absent.ts" }, true);
+  assert.ok(absent.messages[0]!.includes("workspace_mentions") && absent.messages[0]!.includes("missing"));
+
+  const unrequested = await start(await open(), { task: "Summarize the title.", material }, false);
+  assert.ok(!unrequested.messages[0]!.includes("handover-last-line"));
+  read = true;
+  const separate = await open();
+  const requested = await start(separate, { task: "Read the handover.", material }, true);
+  assert.ok(!requested.messages[0]!.includes("handover-last-line"));
+  assert.ok(requested.messages.at(-1)!.includes("handover-last-line"));
+  assert.equal(requested.messages.at(-1)!.split(MATERIALS_NOTICE.body).length, 2, "a handover arrives with just its own fence");
+  const beforeRedo = f.requests.length;
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const refusal = await f.call<{ error: string }>(f.project.project_id, `/api/plugins/${CODING}/sessions/${separate}/runs`,
+      { repeat_run_id: requested.run_id, auto_skills: false, intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" }, locale);
+    assert.equal(refusal.status, 400);
+    assert.equal(refusal.body.error, pageText(locale, "coding")("coding.turn.redo-unavailable"));
+  }
+  assert.equal(f.requests.length, beforeRedo, "a separate handover cannot be skipped or silently reused by run id");
+});
+
+test("Long Goal and earlier words reach the directory reader in full, counting a notice only after its page is read", { timeout: 90_000 }, async t => {
+  const pages: Array<{ id: string; offset: number }> = [];
+  const f = await codingProductHost(t, request => {
+    // Several calls on this provider offer the same reader. Only the request holding this material may consume its page.
+    const page = pages[0];
+    if (!page || !request.tools?.some(tool => tool.name === "read-round-text")
+      || !roundPointers(JSON.stringify(request.messages)).has(page.id)) return cogniaModelResponse("Done.");
+    pages.shift();
+    return cogniaScriptedResponse({ name: "read-round-text", input: { ...page, length: 1536 } });
+  }, { plugins: [CODING, builtinPluginUuid("goals")], memoryExtractAside: true });
+  const characters = openCharacters(f.home, "web-user");
+  try {
+    const role = characters.service.create({ title: "Reader", instructions: "Check the request.", host_tools: null, action_tools: [] });
+    characters.service.roles.setDefault(null, { layer: "personal", selection: { kind: "personal", character_id: role.character_id } });
+  } finally { characters.close(); }
+  const { project, invoke } = executorClient(f);
+  const register = homeAgentDefinitions(f.home).prompts;
+  const calls = (key: string) => register.uses(key).filter(use => use.caller === "agent:" + CODING).map(use => use.call_id);
+  const notices = () => calls(MATERIALS_NOTICE.owner_id + "/" + MATERIALS_NOTICE.prompt_id);
+  const reader = () => calls(CODING + "/coding-reader");
+  const open = async () => (await invoke<{ session_id: string }>("session.open", { title: "Long material", mode: "discuss" })).session_id;
+  const path = (id: string) => `/api/plugins/${CODING}/sessions/${id}`;
+  const run = async (session_id: string, task: string, options: { material_notice_offsets?: readonly number[]; read?: string } = {}) => {
+    const { material_notice_offsets, read: materialId } = options;
+    const previous = new Set(reader()), mark = f.requests.length;
+    const { run_id } = await invoke<{ run_id: string }>("run.start", { session_id, task, ...(material_notice_offsets ? { material_notice_offsets } : {}) });
+    const read = await invoke<{ runtime_session_id: string }>("session.read", { session_id });
+    const ended = await f.ended({ session_id: read.runtime_session_id, run_id });
+    assert.equal(ended.phase, "completed", ended.stop_reason);
+    assert.ok(!ended.frozen.text_materials.some(item => item.material_id === "knowledge-catalog"));
+    const messages = f.requests.slice(mark).filter(req => req.tools?.some(item => item.name === "read-round-text"))
+      .map(req => JSON.stringify(req.messages)).filter(text => !materialId || roundPointers(text).has(materialId));
+    assert.ok(messages.length, "the receiving turn was sent with its range reader");
+    if (materialId) {
+      assert.equal(pages.length, 0, "the SDK offered every requested page");
+      assert.ok(messages.length > 1, "the model received the result of reading this material");
+    }
+    const ids = reader().filter(id => !previous.has(id));
+    assert.equal(ids.length, 1);
+    return { run_id, messages, material: ended.frozen.text_materials, used: notices().filter(id => id === ids[0]).length };
+  };
+  const history = await open();
+  const words = "甲".repeat(21_000) + "完整原件最后一句🌏";
+  const prior = joinMaterialText(words, "\n\n", fencedMaterialText({ source: "supplement", selection: "historical-evidence-tail" }));
+  const first = await run(history, prior.text, { material_notice_offsets: prior.material_notice_offsets });
+  assert.equal(first.used, 0, "the first request offered only a pointer");
+  const opening = async () => {
+    const screen = await f.call<{ runs: AgentRunView[] }>(project, path(history) + "?window=8");
+    assert.equal(screen.status, 200);
+    const run = screen.body.runs.find(entry => entry.ref.run_id === first.run_id)!;
+    const user = run.turns.filter(turn => turn.kind === "user" && !turn.steer);
+    return user.map(turn => turn.text);
+  };
+  const beforeRestart = await opening();
+  assert.equal((await f.call(project, path(history) + "/compact", { on: true })).status, 200);
+  const before = f.providerRequests.length;
+  await assert.rejects(invoke("run.start", { session_id: history, task: "plain", material_notice_offsets: [0] }), { code: "agent.capability_unavailable" });
+  assert.equal(f.providerRequests.length, before, "no billable history summary on a rejected input");
+  const earlier = "coding-earlier-words-" + first.run_id;
+  pages.push({ id: earlier, offset: 20_900 });
+  const unrelated = await run(await open(), "Check a separate session");
+  assert.equal(unrelated.used, 0);
+  assert.deepEqual(pages, [{ id: earlier, offset: 20_900 }], "an unrelated reader cannot take the history request");
+  const digest = await run(history, "继续", { read: earlier });
+  assert.equal(digest.material.find(item => item.material_id === earlier)?.delivery, "on-demand");
+  assert.ok(!digest.messages[0]!.includes("完整原件最后一句"));
+  assert.ok(digest.messages.at(-1)!.includes("完整原件最后一句🌏") && digest.messages.at(-1)!.includes("historical-evidence-tail"));
+  assert.equal(digest.used, 1, "the retrieved historical notice is counted for the digest round");
+
+  const outcome = "乙".repeat(21_000) + "目标最后一句🌲";
+  const ref = molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: project });
+  await f.host.withProject(ref, runtime => goalApplicationOf(runtime).goalEvents.createIntent({
+    project_id: project, goal_id: "long-goal", title: "Test goal", outcome, why: "Review it", business_logic: "Check first",
+    actor_id: "web-user", idempotency_key: "long-goal-request",
+  }));
+  const goal = await open();
+  const preview = await f.call<{ digest: string; material: { text: string }; snapshot: { goal: { outcome: string } } }>(project, `/api/plugins/${CODING}/goals/long-goal`);
+  assert.equal(preview.status, 200);
+  assert.equal(preview.body.snapshot.goal.outcome, outcome);
+  const pick = await f.call<{ selected: { reference: { version_uuid: string }; material: { text: string } } }>(project, path(goal) + "/goal",
+    { goal_id: "long-goal", expected_digest: preview.body.digest }, "zh", "PUT");
+  assert.equal(pick.status, 200);
+  const id = "coding-goal-context:" + pick.body.selected.reference.version_uuid;
+  const end = pick.body.selected.material.text.lastIndexOf("目标最后一句🌲");
+  assert.ok(end > 21_000);
+  pages.push({ id, offset: 0 }, { id, offset: end - 60 });
+  const selected = await run(goal, "核对目标最后一句", { read: id });
+  assert.ok(!selected.messages[0]!.includes("目标最后一句🌲") && !selected.messages[0]!.includes(MATERIALS_NOTICE.body));
+  assert.ok(selected.messages[1]!.includes(MATERIALS_NOTICE.body));
+  assert.ok(selected.messages.at(-1)!.includes("目标最后一句🌲"));
+  assert.equal(selected.material.find(item => item.material_id === id)?.source_version_uuid, pick.body.selected.reference.version_uuid);
+  assert.equal(selected.used, 1);
+  await f.restart();
+  const afterRestart = await opening();
+  assert.deepEqual([beforeRestart.length, afterRestart.length], [1, 1]);
+  assert.equal(beforeRestart[0], words);
+  assert.equal(afterRestart[0], words);
 });

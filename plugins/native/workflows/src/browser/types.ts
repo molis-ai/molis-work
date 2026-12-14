@@ -1,7 +1,7 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiPageView, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { WorkflowInstance, WorkflowStepSummary, WorkflowLink, WorkflowPayload, WorkflowPayloadField, WorkflowStation } from "../model.js";
+import type { WorkflowStationInfo, WorkflowInstance, WorkflowStepSummary, WorkflowLink, WorkflowPayload, WorkflowPayloadField, WorkflowStation } from "../model.js";
 
 export type { WorkflowPayload, WorkflowStartItem };
 
@@ -35,15 +35,7 @@ export type Run = Omit<WorkflowInstance, "chain"> & { readonly chain: { readonly
 /** A run in a workflow's list of runs: progress only, without what each action step received and returned. */
 export type RunSummary = Omit<Run, "steps"> & { readonly steps: readonly WorkflowStepSummary[] };
 
-/** A plugin the chain can use, as the Host lists it. */
-export interface StationInfo {
-  readonly plugin: string;
-  readonly label: string;
-  readonly icon: string;
-  readonly supported: boolean;
-  readonly can_start_blank?: boolean;
-  readonly receives?: boolean;
-}
+export type StationInfo = WorkflowStationInfo;
 
 export interface JudgmentChoice {
   readonly ref: ActionRef;
@@ -108,13 +100,13 @@ export interface Patch { chain?: Chain; title?: string; undoable?: boolean; anno
 /** What the open workflow has not saved yet. `pending` counts writes in flight. */
 export interface Edit { flow: Flow; patch: { chain?: Chain; title?: string }; pending: number; error: string | null }
 export interface PendingEdit { flow: Flow; patch: Patch; timer: ReturnType<typeof setTimeout> }
-export interface Undo { id: string; chain: Chain }
+export interface Undo { id: string; chain?: Chain; title?: string }
 
 export interface ListAnswer { items: FlowSummary[]; next_cursor: string | null; stations: StationInfo[]; ai_available: boolean }
 export interface FlowAnswer { workflow: Flow; ai_available: boolean }
 export interface RunsAnswer { items: RunSummary[]; next_cursor: string | null; total: number }
 export interface RunAnswer { instance: Run; workflow_title: string; ai_available: boolean }
 export interface InstanceAnswer { instance: Run }
-export interface SaveAnswer { workflow: Flow }
+export interface SaveAnswer { workflow: Flow; previous?: Flow }
 export interface PicksAnswer extends Page<WorkflowStartItem> { can_start_blank: boolean }
 export interface PreviewAnswer { input: WorkflowPayload }

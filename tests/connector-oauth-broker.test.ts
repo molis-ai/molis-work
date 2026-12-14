@@ -1,3 +1,4 @@
+import { oauthHost } from "./fixtures/connector-oauth-home.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
@@ -6,8 +7,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import ts from "typescript";
-import { catalogOAuthMethod } from "@molis-ai/molis-work-integration-catalog";
-import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { createOAuthBroker, type BrokerEnv } from "../apps/local-host/cloudflare/worker.ts";
 import { startApiOAuth, completeApiOAuth, resolveApiOAuthToken } from "../apps/local-host/src/connectors/oauth.ts";
 import { connectorProtocolSecrets } from "../apps/local-host/src/connectors/store.ts";
@@ -39,8 +38,10 @@ function setup(providerFailure?: Record<string, unknown>) {
   }) };
   let now = Date.now(); let consumed = false; let reject = false;
   const calls: URLSearchParams[] = [];
+  const signals: Array<AbortSignal | null | undefined> = [];
   const broker = createOAuthBroker((async (url, init) => {
     assert.equal(String(url), "https://app.asana.com/-/oauth_token");
+    signals.push(init?.signal);
     const body = new URLSearchParams(String(init?.body)); calls.push(body);
     assert.equal(body.get("client_secret"), "server-only-secret");
     if (reject) return Response.json({ error: "denied", error_description: "SECRET-UPSTREAM-BODY" }, { status: 400 });
@@ -64,8 +65,18 @@ function setup(providerFailure?: Record<string, unknown>) {
     assert.equal(target.origin + target.pathname, returnUri); assert.equal(target.searchParams.get("state"), localState);
     return { started, authorize, code: target.searchParams.get("code")! };
   };
-  return { env, broker, calls, request, start, ticket, advance: (ms: number) => { now += ms; }, reject: () => { reject = true; } };
+  return { env, broker, calls, signals, request, start, ticket, advance: (ms: number) => { now += ms; }, reject: () => { reject = true; } };
 }
+
+test("the broker requests only the selected extra permission for a service", async () => {
+  const f = setup();
+  f.env.OAUTH_APPS = JSON.stringify({ slack: { clientId: "app", clientSecret: "server-only-secret" } });
+  const start = (scope?: string) => f.start({ service_id: "slack", ...(scope && { additional_scopes: [scope] }) });
+  const first = new URL((await start()).authorization_url).searchParams.get("scope")!;
+  assert.ok(!first.split(",").includes("chat:write"));
+  assert.equal(new URL((await start("chat:write")).authorization_url).searchParams.get("scope"), first + ",chat:write");
+  assert.ok((await start("not-approved")).error);
+});
 
 test("broker binds loopback callback and host PKCE, exchanges once, and wraps refresh tokens", async () => {
   const f = setup(); const { started, authorize, code } = await f.ticket();
@@ -77,7 +88,9 @@ test("broker binds loopback callback and host PKCE, exchanges once, and wraps re
   assert.equal((await f.request("/token", { ...body, code_verifier: "x".repeat(43) })).status, 400);
   assert.equal((await f.request("/token", { ...body, service_id: "linear" })).status, 400);
   assert.equal(f.calls.length, 0);
-  const tokens = await (await f.request("/token", body)).json();
+  const exchange = new Request(base + "/token", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const tokens = await (await f.broker.fetch(exchange, f.env)).json();
+  assert.equal(f.signals[0], exchange.signal);
   assert.equal(tokens.access_token, "provider-access");
   assert.notEqual(tokens.refresh_token, "provider-refresh");
   assert.doesNotMatch(JSON.stringify(tokens), /server-only-secret|provider-refresh/);
@@ -162,6 +175,7 @@ test("independent app secrets preserve existing providers and never mix or fall 
 
 test("production Host uses the cloud broker for start, callback, identity and refresh without a local app secret", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-broker-host-")); const f = setup();
+  const host = oauthHost(directory);
   const keys = ["MOLIS_WORK_CONNECTOR_BROKER_ORIGIN", "MOLIS_WORK_CONNECTOR_BROKER_SERVICES"];
   const old = keys.map(k => process.env[k]); process.env[keys[0]!] = base; process.env[keys[1]!] = "asana";
   const transport = (async (url, init) => {
@@ -180,7 +194,11 @@ test("production Host uses the cloud broker for start, callback, identity and re
     assert.equal(await resolveApiOAuthToken(directory, started.connection_id, connectorControl(), true, transport), "provider-access");
     assert.doesNotMatch(connectorProtocolSecrets(directory, started.connection_id).get("client")!, /server-only-secret/);
     assert.equal(f.calls[1]!.get("refresh_token"), "provider-refresh");
-  } finally { keys.forEach((k, i) => { if (old[i] === undefined) delete process.env[k]; else process.env[k] = old[i]; }); rmSync(directory, { recursive: true, force: true }); }
+  } finally {
+    keys.forEach((k, i) => { if (old[i] === undefined) delete process.env[k]; else process.env[k] = old[i]; });
+    await host.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 

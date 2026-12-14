@@ -51,10 +51,10 @@ export interface PushTarget {
   readonly settled: boolean;
 }
 
-/** A field of the published content that only means something in the personal space (a folder, a Goal): left out when the version is fixed (R8). */
+/** Strip a private field, or replace a list of ActionSubjects with opaque lineages at this path (R8). */
 export interface PushLocalRefDeclaration {
   readonly path: string;
-  readonly on_push: "strip";
+  readonly on_push: "strip" | "remap";
 }
 
 /** Fixes the object's content as it is now and publishes it into each project; each project settles on its own (R7). */

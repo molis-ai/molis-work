@@ -1,4 +1,4 @@
-import { dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { el, errorMessage } from "../dom.js";
 import { controls } from "./controls.js";
 import type { Page } from "./page.js";
@@ -75,8 +75,9 @@ export async function readRecovery(page: Page) {
     const list = q("[data-coding-recovery-list]");
     list.replaceChildren(...report.runs.map((run, index) => recoverySection(page, run, index)));
     // What waits in the session goes with the next round; the runtime's input record says what it is.
-    if (report.inputs?.length) list.append(el("p", uiText.text("coding.recovery.inputs", { count: report.inputs.length, inputs: report.inputs.map(input => input.text).join(uiText.text("common.punctuation.semicolon")) })));
-    q("[data-coding-recovery-status]").textContent = report.blockers.length ? report.blockers.join(uiText.text("common.punctuation.semicolon")) : report.runs.length ? uiText.text("coding.recovery.checked") : uiText.text("coding.recovery.none");
+    if (report.inputs?.length) list.append(el("p", uiText.text("coding.recovery.inputs", { count: report.inputs.length })),
+      ...report.inputs.map(input => el("p", input.text, "coding-recovery-input")));
+    q("[data-coding-recovery-status]").textContent = report.blockers.length ? format.list.text(report.blockers) : report.runs.length ? uiText.text("coding.recovery.checked") : uiText.text("coding.recovery.none");
   } catch (error) {
     if (!lifetime.alive) return;
     if (s.current === id && ticket === s.generation) {
@@ -110,7 +111,7 @@ function checkpointMeta(page: Page, item: Checkpoint): HTMLElement {
 function checkpointRow(page: Page, item: Checkpoint): HTMLElement {
   const row = el("section"), button = el("button", "", "mw-btn");
   const word = el("span", item.rewound_at ? uiText.text("coding.checkpoints.preview-again") : uiText.text("coding.checkpoints.preview"));
-  const label = el("p", item.label), id = el("span", item.checkpoint_id), name = "coding-checkpoint-" + crypto.randomUUID();
+  const label = el("p", item.paths ? format.list.text(item.paths) : item.label), id = el("span", item.checkpoint_id), name = "coding-checkpoint-" + crypto.randomUUID();
   word.id = name + "-action"; label.id = name + "-label"; id.id = name + "-id";
   label.translate = false; id.translate = false; id.hidden = true;
   button.type = "button";

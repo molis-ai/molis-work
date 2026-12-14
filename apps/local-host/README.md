@@ -48,7 +48,7 @@
 
 ### 公共材料提取
 
-[src/material-extraction.ts](src/material-extraction.ts) 实现 `contracts/services/materials`，在有界 worker 中执行 UTF-8 / HTML / PDF / DOCX / ZIP 文本提取，原生 PDF/OCR 归 `native/materials`；取消或超时立即终止 worker 并清理临时文件。[src/material-web.ts](src/material-web.ts) 负责显式网页抓取与公网材料读取，逐跳钉住 IP、严格拦截内网与云元数据（`C-04`），遵守系统 HTTP(S) 代理与 `NO_PROXY`（详见 [Network access](../../docs/platform/NETWORK.en.md)）。公共网页搜索统一经平台默认 `WebSearchDriver` 与 `anysearch-transport.ts` 唯一出站通道。
+[src/material-extraction.ts](src/material-extraction.ts) 实现 `contracts/services/materials`，在有界 worker 中执行 UTF-8 / HTML / PDF / DOCX / ZIP 文本提取，原生 PDF/OCR 归 `native/materials`；取消或超时立即终止 worker 并清理临时文件。[src/material-web.ts](src/material-web.ts) 负责显式网页抓取与公网材料读取，逐跳钉住 IP、严格拦截内网与云元数据（`C-04`），遵守系统 HTTP(S) 代理与 `NO_PROXY`（详见 [Network access](../../docs/platform/NETWORK.en.md)）。公共网页搜索统一经平台默认 `WebSearchReader` 与 `anysearch-transport.ts` 唯一出站通道。
 
 ## 从哪里读代码
 

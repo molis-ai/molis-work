@@ -11,7 +11,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 import { feedSubjectAction, feedRuleActions, type FeedOutRuleRecord, type FeedRulePreview } from "@molis-ai/molis-work-plugin-feed";
-import { inboxActions, inboxNextScene, type InboxStageData } from "@molis-ai/molis-work-plugin-inbox";
+import { inboxActions, inboxNextScene, type InboxJudgmentState, type InboxStageData } from "@molis-ai/molis-work-plugin-inbox";
 import { inboxSubjectAction } from "../plugins/native/inbox/dist/content-actions.js";
 import { homeActions } from "../apps/local-host/dist/home-actions.js";
 import type { HomeEventsResult } from "../apps/local-host/dist/home-event-actions.js";
@@ -19,7 +19,7 @@ import type { HomeActionOffers } from "../apps/local-host/dist/home-offer-action
 import { withFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { functionContextActions } from "@molis-ai/molis-work-module-judgment-rules";
-import { sceneConfigurationActions, type ActionSceneTarget } from "@molis-ai/molis-work-contracts/platform/actions";
+import { sceneConfigurationActions, type ActionDefinition, type ActionSceneTarget } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
@@ -54,8 +54,8 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
   const context = { runtime_id: "home-client", stable_work_context_id: "home-session", host_declares_stable: true };
   const sdk = new Client({ name: "untrusted-display-name", version: "1" });
   try {
-    const item = await host.withProject(reference, runtime => {
-      const source = createLocalFeedSourceService(runtime.store.db, project.project_id).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "mcp-home" }).source;
+    const item = await host.withProject(reference, async runtime => {
+      const source = (await createLocalFeedSourceService(runtime.store.db, project.project_id).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "mcp-home" } })).source;
       return createLocalFeedApplication(runtime.store.db).ingestItem({ source, externalId: "home-mcp-material", title: "真实事项", summary: "待判断", body: "真实原文传入判断", occurredAt: new Date().toISOString(), attention: false }).item;
     });
     const entry = await host.withProject(reference, runtime => createLocalFeedApplication(runtime.store.db).ensureInboxEntryForFeedItem(project.project_id, item.item_id, "manual").entry);
@@ -93,6 +93,12 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
       assert.notEqual(result.isError, true, JSON.stringify(result));
       return JSON.parse((result.content as Array<{ text: string }>)[0]!.text) as T;
     };
+    // A Web binding can hold a localized title. The MCP response is independent of who configured it.
+    type HomeState = typeof homeActions.readJudgment extends ActionDefinition<infer _Input, infer Output> ? Output : never;
+    const homeState = await call<HomeState>(homeActions.readJudgment.capability_id, {});
+    assert.equal(homeState.binding?.title, "Home next steps");
+    assert.equal(homeState.functions.find(rule => rule.function_key === "system_pick_home_dock")?.name, "Suggest an action for a home event");
+    assert.equal(homeState.capabilities?.find(view => view.capability_id === "functions.rule.system_pick_home_dock")?.provider.title, "system.functions");
     await served.grant(clientId, project.project_id, views(Object.values(feedRuleActions).map(definition => definition.capability_id)));
     const capture = await call<{ rule: FeedOutRuleRecord }>(feedRuleActions.create.capability_id, { name: "原始资料规则", match: { source_id: item.source_id, contains: "真实" } });
     assert.equal(capture.rule.project_id, project.project_id);
@@ -183,6 +189,9 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     });
     const semantic = await call<{ rule: FeedOutRuleRecord }>(feedRuleActions.create.capability_id, { name: "MCP 自动入箱", match: { source_id: item.source_id },
       admission: "inbox", judgment: { capability_id: captureJudgment.capability_id, provider_id: captureJudgment.provider.provider_id } });
+    const choices = await call<{ items: { reference: { capability_id: string }; title: string }[]; usages: { title: string }[] }>(feedRuleActions.judgments.capability_id, {});
+    assert.equal(choices.items.find(choice => choice.reference.capability_id === captureJudgment.capability_id)?.title, "Decide whether to send to Inbox · system.functions");
+    assert.ok(choices.usages.some(usage => usage.title === "MCP 自动入箱"), "the person's rule name is data");
     await call(feedRuleActions.evaluate.capability_id, { item_ids: [captureItem.item_id] });
     const feedResult = withFunctionsService(home, service => service.latestJudgment("feed_item", captureItem.item_id, project.project_id, "feed.capture"))!;
     assert.equal(feedResult.outcome, "ok"); assert.deepEqual(feedResult.suggested_behavior_ids, ["inbox.admit"]);
@@ -202,6 +211,14 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     await served.grant(clientId, project.project_id, views([inboxActions.readJudgment.capability_id, inboxActions.writeJudgment.capability_id,
       inboxActions.recommendations.capability_id, functionContextActions.targets.capability_id,
       functionContextActions.configure.capability_id, ...Object.values(sceneConfigurationActions(inboxNextScene)).map(action => action.capability_id), "functions.rule.system_pick_inbox_next"]));
+    const readInboxRule = () => call<InboxJudgmentState>(inboxActions.readJudgment.capability_id, {});
+    const unbound = await readInboxRule();
+    assert.equal(unbound.summary?.name, null);
+    assert.equal(unbound.summary?.reason, "actions.binding_required");
+    assert.equal(unbound.functions.find(rule => rule.function_key === "system_pick_inbox_next")?.name, "Suggest an Inbox next step");
+    const next = unbound.capabilities?.find(view => view.capability_id === "functions.rule.system_pick_inbox_next");
+    assert.equal(next?.provider.title, "system.functions");
+    assert.equal(next?.action.title, "Suggest an Inbox next step");
     const inboxRule = withFunctionsService(home, service => service.list().find(row => row.function_key === "system_pick_inbox_next")!);
     const inboxTarget = async () => (await call<{ targets: ActionSceneTarget[] }>(functionContextActions.targets.capability_id, { id: inboxRule.id })).targets.find(row => row.scene_id === "inbox.next")!;
     const configureInbox = (target: ActionSceneTarget, enabled: boolean) => ({ id: inboxRule.id, scene_id: target.scene_id, scene_version: target.scene_version,
@@ -210,6 +227,10 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     const initialConfig = configureInbox(initialInboxTarget, true);
     await call(functionContextActions.configure.capability_id, initialConfig);
     assert.equal((await inboxTarget()).binding?.function.provider_id, "system.functions");
+    const bound = await readInboxRule();
+    assert.equal(bound.summary?.name, "Suggest an Inbox next step");
+    assert.equal(bound.binding?.title, "Inbox next steps");
+    assert.equal(bound.summary?.reason, null);
     // D6: re-sending with the earlier expected_revision succeeds LWW instead of blocking with CAS.
     assert.equal((await sdk.callTool({ name: molisWorkActionToolName(functionContextActions.configure), arguments: initialConfig })).isError, false, "D6: stale caller expected_revision succeeds LWW");
     await served.grant(clientId, project.project_id, views([inboxActions.evaluateJudgment.capability_id, "feed.items.content"]));
@@ -220,6 +241,7 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     const readInbox = async () => {
       const view = await (await fetch(`${prefix}/api/board`)).json() as { stage_data: { inbox: InboxStageData } };
       const stage = view.stage_data[builtinPluginUuid("inbox")];
+      assert.equal(stage.judgment?.name, "挑 Inbox 下一步", "the person's board uses the registered UI name after MCP configuration");
       assert.ok(stage.entries.some(entry => entry.entry_id === inboxEntry.entry_id), "the Web projection retains the original Inbox entry");
       return stage.judgments.find(record => record.subject.id === attentionEntryKey(inboxEntry)) ?? null;
     };
@@ -229,7 +251,9 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     assert.equal((await readInbox())?.judgment_id, inboxJudgment.judgments[0]!.judgment_id, "the local user keeps independent authority");
     const unavailableInbox = await inboxTarget();
     assert.equal(unavailableInbox.availability.available, false); assert.equal(unavailableInbox.configuration_availability.available, true);
+    assert.equal(unavailableInbox.availability.reason, unavailableInbox.availability.code);
     await call(functionContextActions.configure.capability_id, configureInbox(unavailableInbox, false));
+    assert.equal((await readInboxRule()).summary?.reason, "actions.binding_disabled");
     assert.equal(await readInbox(), null, "pausing the actual binding removes current advice from the cached page");
     assert.ok(withFunctionsService(home, service => service.listJudgments()).some(record => record.judgment_id === inboxJudgment.judgments[0]!.judgment_id));
 

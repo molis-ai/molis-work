@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync } from "node:fs";
+import { appendFileSync, cpSync, writeFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -57,7 +57,7 @@ function buildProbe(repository: string, file: string) {
 }
 
 type Walk = Record<string, unknown>;
-function phase(repository: string, mode: "shipped" | "installed", scratch: string, restart?: Walk): Walk {
+function phase(repository: string, mode: "shipped" | "installed" | "personal", scratch: string, restart?: Walk): Walk {
   const home = path.join(scratch, mode);
   if (!restart) mkdirSync(home);
   const stdout = run(repository, process.execPath, ["--disable-warning=ExperimentalWarning", "tests/fixtures/probe-lifecycle.mjs",
@@ -66,6 +66,8 @@ function phase(repository: string, mode: "shipped" | "installed", scratch: strin
 }
 
 const id = "5e20f0a3-18e4-472d-bdea-d804c0e6c437";
+const service = { owner: id, cursor: { source: "notebook", account: true, connection: null, credential: null }, title: "notes",
+  document: "/document", mail: "/mail?days=7", page: "Note/more" };
 const kept = ["kept probe note"];
 const assets = "/assets/molis-work-plugins/";
 const page = "/projects/:project/plugins/" + id;
@@ -77,13 +79,9 @@ const KNOWN_DIFFERENCES = {
   before: { shipped: { route: 403, code: "actions.plugin_disabled", actions: [], methods: [] },
     installed: { route: 404, code: null, actions: [], methods: [] } },
   official: { shipped: true, installed: null }, // 4.x
-  chosen: { shipped: true, installed: false }, // 4.x
   package_digest: { shipped: false, installed: true }, // 4.x
-  stage: { shipped: "/projects/:project/?openSurface=probe", installed: "/projects/:project/?openSurface=" + id }, // 1.3
   // The workbench supplies one document directly and loads the other from a pinned installation.
   frame: { shipped: null, installed: [page + "?frame=workbench&installation=project", 200, 200] }, // 3.x
-  style: { shipped: [assets + "probe.css", 200], installed: [assets + "installed-plugin.css", 200] }, // 3.x
-  script: { shipped: [assets + "probe.js", 200], installed: [assets + "installed-plugin.js", 200] }, // 3.x
   client: { shipped: null, installed: [page + "/client.mjs?v=digest&k=key", 200] }, // 3.x
   marker: { shipped: { document: true, script: true, module: false }, installed: { document: false, script: false, module: true } }, // 3.x
   // Re-enabling a shipped registration after uninstall leaves it uninstalled. Only content packages can be exported.
@@ -104,21 +102,26 @@ function checkLifecycle(walk: Walk, manifest: PluginManifest) {
   const installation = { state: "running", stored: ["installed"], listed: ["running"], execution: "sandbox", error: null, digest: true };
   const methods = ["probe-notes"];
   const discovered = manifest.actions!.map(({ capability_id, action }) => [capability_id, action.audiences]).sort();
-  const actions = ["probe.files.entries", "probe.notes.create", "probe.notes.list", "probe.notes.preview", "probe.notes.remove",
+  const actions = ["probe.account.read", "probe.files.entries", "probe.notes.create", "probe.notes.list", "probe.notes.preview", "probe.notes.remove",
     "probe.notes.share", "probe.search.entries", "probe.settings.read", "probe.settings.write"];
   const expected = {
-    enabled: 200, installation, discovered, views: ["navigator", "stage"],
+    enabled: 200, accountRead: { first: { title: "/first" }, second: { title: "/second" } }, service, serviceAgain: service, installation, discovered, stage: "/projects/:project/?openSurface=" + id, views: ["navigator", "stage", "side"],
+    side: ["/projects/:project/side/" + id + "/aside", 200], label: "探针笔记",
+    style: [assets + id + ".css", 200], script: [assets + id + ".js", 200],
     locales: { zh: "探针笔记", en: "Probe notes", ja: "テスト用ノート" },
     settings_listed: { personal: false, project: true, page: 200 },
     settings: [{ source: "provider_default", value: "Notes" }, { source: "personal", value: "Mine" },
       { source: "project", value: "Team" }, { source: "personal", value: "Mine" }],
     create_route: { status: 200, title: "first probe note" }, list_route: ["first probe note"],
-    undo: { result: { ok: true }, left: [] }, kept: 200, action: kept, search: kept[0],
+    undo: { result: { ok: true }, left: [] }, kept: 200, action: kept, search: { title: kept[0], surface: id },
+    deep_link: "/projects/:project/?openPlugin=" + id + "&openItem=:note",
     files: { plugin_id: id, titles: ["kept probe note.txt"] }, event: true, received: true,
     type: "探针笔记", preview: kept[0], notification: true, due: true, methods, prompts: [["read-notes", "enabled"]],
     restart: { notes: kept, same_note: true, methods, actions }, upgrade: { same: true, changed: true, installation },
     disable: 200, disabled: { route: 403, code: "actions.plugin_disabled", actions: [], methods: [], state: "installed", type: null },
     reenable: 200, reenabled: { notes: kept, state: "running" },
+    readOnly: { route: 200, notes: kept, write: 400, code: "plugin.grant_denied" },
+    writable: { route: 200, notes: [...kept, "allowed again"] },
     revoked: { start: "plugin.grant_denied", route: 503, actions: [] }, restored: 200,
     uninstalled: { state: "uninstalled", route: 404, code: "actions.missing", actions: [], methods: [] },
   };
@@ -155,6 +158,21 @@ test("RAC-579 RAC-792 the same notes plugin shipped and installed through the re
     const installed = phase(root, "installed", scratch, packaged);
     assert.deepEqual(differences(shipped, installed), KNOWN_DIFFERENCES);
     checkLifecycle(shipped, JSON.parse(readFileSync(initial, "utf8")).payload.manifest);
+
+    // A personal-scope probe has no project-only notebook, views or ports. Build the same service with just one action.
+    cpSync(path.join(root, "examples/probe-plugin/src/personal.ts"), path.join(repository, PROBE, "src/plugin.ts"));
+    writeFileSync(path.join(repository, PROBE, "src/registration.ts"), `
+      import { createProbePlugin } from "./plugin.js";
+      export const registration = { manifest: createProbePlugin().manifest, create: createProbePlugin,
+        package_name: "@molis-ai/molis-work-plugin-probe", factory_export: "createProbePlugin" };
+      export const workbench = { contributions: [] };
+    `);
+    build(repository, PROBE);
+    run(repository, process.execPath, ["scripts/build-builtin-plugins.mjs"]);
+    const ready = { ready: true };
+    assert.deepEqual(phase(repository, "personal", scratch), {
+      global: service, personal: ready, project: ready, source: service, off: null, still: ready, sync: service,
+    });
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

@@ -331,7 +331,7 @@ test("a missing or unknown argument is exit 2", () => {
   assert.equal(spawnSync(process.execPath, [script, "rust", "--package"], { encoding: "utf8" }).status, 2);
 });
 
-test("AC-15 native builds skip current outputs and rebuild on script, nested source or directory changes", () => {
+test("ARCV-15 native builds skip current outputs and rebuild on script, nested source or directory changes", () => {
   const dir = mkdtempSync(path.join(scratchRoot, "native build-"));
   const script = path.join(dir, "build.sh");
   const output = path.join(dir, "helper");

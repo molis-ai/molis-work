@@ -1,7 +1,11 @@
+import type {} from '@molis-ai/molis-work-plugin-sdk';
+import { isLoopbackHttpUrl } from '@molis-ai/molis-work-contracts/platform/loopback';
 import type { StorageSpace, TeamSpaceStatus } from '@molis-ai/molis-work-contracts/platform/storage';
 import type { TenantView } from '@molis-ai/molis-work-contracts/services/account';
 import { teamAiPanel } from './team-ai.js';
 import { teamMemoryPanel } from './team-memory.js';
+
+const ROLE_LABEL = { OWNER: "workbench.spaces.owner", ADMIN: "workbench.spaces.admin", MEMBER: "workbench.spaces.member" } as const;
 
 interface SpaceView {
   current: StorageSpace;
@@ -133,22 +137,23 @@ function openTeamDetailsDialog(view: SpaceView, currentTeam: string): void {
     const status = view.status;
     const fallback = t('workbench.spaces.unknown');
     const facts = [
-      ['workbench.spaces.role', t('workbench.spaces.' + status.role.toLowerCase())],
-      ['workbench.spaces.plan', status.planCode ?? (status.active ? t('workbench.spaces.active') : t('workbench.spaces.expired'))],
-      ['workbench.spaces.storage', t('workbench.spaces.bytes', { used: status.usedBytes.toLocaleString(), limit: status.limitBytes.toLocaleString() })],
-      ['workbench.spaces.credits', status.creditBalance?.toLocaleString() ?? fallback],
+      [t('workbench.spaces.role'), t(ROLE_LABEL[status.role])],
+      [t('workbench.spaces.plan'), status.planCode ?? (status.active ? t('workbench.spaces.active') : t('workbench.spaces.expired'))],
+      [t('workbench.spaces.storage'), t('workbench.spaces.bytes', { used: globalThis.format.number(status.usedBytes), limit: globalThis.format.number(status.limitBytes) })],
+      [t('workbench.spaces.credits'), status.creditBalance != null ? globalThis.format.number(status.creditBalance) : fallback],
     ];
     const list = element('dl', '');
-    for (const [key, value] of facts) list.append(element('dt', 'mw-muted', t(key!)), element('dd', '', value));
+    for (const [label, value] of facts) list.append(element('dt', 'mw-muted', label!), element('dd', '', value));
     body.append(list);
     if (status.active && status.seatAssigned) body.append(teamAiPanel(controller.signal));
     body.append(teamMemoryPanel(currentTeam, teamName, status.readOnly, controller.signal));
     if (status.readOnly) body.append(element('p', 'mw-muted', t('workbench.spaces.read-only')));
-    for (const [key, url] of [['workbench.spaces.auth-console', status.authConsoleUrl], ['workbench.spaces.billing-console', status.billingConsoleUrl]] as const) {
+    for (const [label, url] of [[t('workbench.spaces.auth-console'), status.authConsoleUrl], [t('workbench.spaces.billing-console'), status.billingConsoleUrl]] as const) {
       if (!url) continue;
-      const destination = new URL(url);
-      if (destination.protocol !== 'https:' && !(destination.protocol === 'http:' && destination.hostname === '127.0.0.1')) continue;
-      const link = element('a', 'mw-btn mw-btn--secondary', t(key));
+      let destination: URL;
+      try { destination = new URL(url); } catch { continue; }
+      if (destination.protocol !== 'https:' && !isLoopbackHttpUrl(destination)) continue;
+      const link = element('a', 'mw-btn mw-btn--secondary', label);
       link.href = destination.href;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
@@ -388,7 +393,7 @@ export async function openTeamSpaceSwitcher(
         const id = team.space.teamId!;
         const key = teamKey(id);
         const isCur = key === nextKey;
-        const roleText = team.role ? t('workbench.spaces.' + team.role.toLowerCase()) : t('workbench.spaces.team');
+        const roleText = team.role ? t(ROLE_LABEL[team.role]) : t('workbench.spaces.team');
         const readOnly = isCur && (view.seatUnconfirmed || view.status?.readOnly === true);
         const subtitle = readOnly ? `${roleText} · ${t('workbench.spaces.read-only')}` : roleText;
         teamBody.append(createRow({

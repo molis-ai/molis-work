@@ -62,7 +62,8 @@ test("W3-02-G1-01 real gateway preserves owner kind and details and marks only t
   const internal = await send({ operation: "invoke", instance_id, call_id: randomUUID(), capability: { capability_id: command.capability_id }, input: {} });
   assert.equal(internal.status, 500);
   const internalBody = await internal.json();
-  assert.deepEqual([internalBody.error, internalBody.code], ["存储读取失败", "actions.execution_failed"]);
+  assert.deepEqual([internalBody.error, internalBody.code], ["这次没能完成，请稍后再试。", "actions.execution_failed"]);
+  assert.ok(!JSON.stringify(internalBody).includes("存储读取失败"), "Ruling A6 / C-02: raw EIO error message is not exposed");
   assert.equal(Object.hasOwn(internalBody, "details"), false);
   assert.deepEqual(writes, [], "no refused gateway call writes business data");
 });
@@ -160,7 +161,8 @@ test("W3-02-G1-03 real Home, Placement and Contextual routes preserve owner deta
   for (const [path, body] of paths) {
     const refused = await post(path, body), answer = await refused.json();
     assert.equal(refused.status, 500, `${path}: ${JSON.stringify(answer)}`);
-    assert.deepEqual([answer.error, answer.code], ["存储暂时读不到", "actions.execution_failed"]);
+    assert.deepEqual([answer.error, answer.code], ["这次没能完成，请稍后再试。", "actions.execution_failed"]);
+    assert.ok(!JSON.stringify(answer).includes("存储暂时读不到"), "Ruling A6 / C-02: raw EIO error message is not exposed");
     assert.equal(Object.hasOwn(answer, "details"), false);
   }
   const same = await post("/api/placement/move", { object: { kind: "example_note", id: note.id, project_id: project.project_id }, to_project_id: project.project_id });
@@ -203,12 +205,15 @@ test("W3-02-G1-03 Search and Contextual HTTP preserve real Host refusals and unk
   directoryFailure = new Error("目录读取失败");
   const failedSearch = await search(), failedBody = await failedSearch.json();
   assert.equal(failedSearch.status, 500);
-  assert.deepEqual([failedBody.code, failedBody.error], ["actions.execution_failed", "目录读取失败"]);
+  assert.deepEqual([failedBody.code, failedBody.error], ["actions.execution_failed", "这次没能完成，请稍后再试。"]);
+  assert.ok(!JSON.stringify(failedBody).includes("目录读取失败"), "Ruling A6 / C-02: raw directory error message is not exposed");
   // Surfaces only ask search sources, so inject the discovery failure on an actual source.
   const rows = host.callLog!.recent(1000);
   const surfaces = await fetch(`${origin}/projects/${project.project_id}/api/contextual/surfaces`);
   assert.equal(surfaces.status, 500);
-  assert.deepEqual(await surfaces.json(), { code: "actions.execution_failed", error: "目录读取失败" });
+  const surfacesBody = await surfaces.json() as Record<string, unknown>;
+  assert.deepEqual([surfacesBody.code, surfacesBody.error], ["actions.execution_failed", "这次没能完成，请稍后再试。"]);
+  assert.ok(!JSON.stringify(surfacesBody).includes("目录读取失败"), "Ruling A6 / C-02: raw directory error message is not exposed");
   assert.equal(surfaces.headers.get("x-molis-work-call-id"), null);
   assert.deepEqual(host.callLog!.recent(1000), rows, "directory discovery does not claim an action row");
 });

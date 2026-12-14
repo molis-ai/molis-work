@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { skillDisplayKey } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { parseLocalePack, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { parseContentPackage } from "@molis-ai/molis-work-plugin-sdk";
@@ -28,7 +28,10 @@ const temporary = () => mkdtemp(join(tmpdir(), "molis-work-bundled-pack-"));
 test("08-10 BL-165 SKP-01 the design and accessibility pack builds with a test publisher key into a signed content package the Host's own reading takes", async () => {
   const out = await temporary();
   try {
-    const { file } = await packBundledContent(PACK, out);
+    const outputs = new Set<string>();
+    const { file } = await packBundledContent(PACK, out, outputs);
+    await assert.rejects(packBundledContent(PACK, out, outputs), { code: "plugin.package_invalid" });
+    assert.equal((await packBundledContent(PACK, out, new Set())).file, file);
     assert.equal(file, join(out, `${PLUGIN_ID}.json`), "named by its plugin id, as the Host's bundled folder wants");
     const bundle = parsePluginPackage(JSON.parse(await readFile(file, "utf8")));
     const { manifest, skills } = parseContentPackage(bundle.payload);
@@ -47,62 +50,63 @@ test("08-10 BL-165 SKP-01 the design and accessibility pack builds with a test p
     }
     assert.deepEqual(Object.fromEntries(methods.map(method => [method.skill_id, (method.resources ?? []).map(resource => [resource.path, resource.role])])), {
       "accessibility-review": [
-        ["skills/accessibility-review/references/wcag-21-aa-checklist.en.md", "reference"],
         ["skills/accessibility-review/references/wcag-21-aa-checklist.md", "reference"],
       ],
       "design-critique": [],
       "design-handoff": [
-        ["skills/design-handoff/references/handoff-template.en.md", "reference"],
         ["skills/design-handoff/references/handoff-template.md", "reference"],
       ],
       "design-system": [
-        ["skills/design-system/references/audit-checklist.en.md", "reference"],
         ["skills/design-system/references/audit-checklist.md", "reference"],
       ],
       "ux-copy": [
-        ["skills/ux-copy/references/zh-en-style.en.md", "reference"],
         ["skills/ux-copy/references/zh-en-style.md", "reference"],
       ],
-    }, "each resource is a reference (zh + en) the matching body points to; none runs");
-    for (const method of methods) {
-      assert.deepEqual(method.locales, ["en"], `${method.skill_id}: declares English translation`);
-    }
-    for (const { skill_id, body, body_by_locale } of skills) {
-      const english = body_by_locale?.en ?? "";
-      assert.ok(english.length > 0, `${skill_id}: ships English SKILL.en.md body`);
-      assert.doesNotMatch(english, /^---/u, `${skill_id}: English translation carries no frontmatter`);
-      assert.ok(body.length > 0 && body.length <= SKILL_LIMITS.bodyChars, `${skill_id}: zh within the body budget`);
-      assert.ok(english.length > 0 && english.length <= SKILL_LIMITS.bodyChars, `${skill_id}: en within the body budget`);
+    }, "each resource is a reference the matching body points to; none runs");
+    for (const { skill_id, body } of skills) {
+      assert.equal(body, await readFile(join(PACK, "skills", skill_id, "SKILL.md"), "utf8"));
       for (const resource of methods.find(method => method.skill_id === skill_id)?.resources ?? []) {
         const relative = resource.path.slice(`skills/${skill_id}/`.length);
-        const target = relative.endsWith(".en.md") ? english : body;
-        assert.ok(target.includes(relative), `${skill_id}: the matching body says when to read ${resource.path}`);
+        assert.ok(body.includes(relative), `${skill_id}: the matching body says when to read ${resource.path}`);
+        const original = await readFile(join(PACK, resource.path));
+        const file = bundle.payload.files.find(f => f.path === resource.path);
+        assert.equal(file?.content_base64, original.toString("base64"));
+        assert.ok(!body.includes(original.toString()), "a reference is not inlined");
       }
     }
   } finally { await rm(out, { recursive: true, force: true }); }
 });
 
-test("08-10 BL-165 the signed pack carries only its own matching Chinese and English display words", async () => {
+test("08-10 BL-165 the signed pack carries only its own matching Chinese, English and Japanese display words", async () => {
   const out = await temporary();
   try {
     const { bundle } = await packBundledContent(PACK, out);
     const { manifest, locale_files: files } = parseContentPackage(bundle.payload);
     assert.deepEqual(Object.keys(files ?? {}).sort(), ["locales/en.json", "locales/ja.json", "locales/zh.json"]);
     const expected = new Map([["design-accessibility.directory.name", manifest.name], ["design-accessibility.directory.summary", manifest.summary]]);
-    for (const method of manifest.methods ?? []) for (const field of ["description", "when_to_use", "when_not_to_use"] as const) {
-      expected.set(`design-accessibility.skill.${method.skill_id}.${field.replaceAll("_", "-")}`, method[field]);
+    const names = new Map<string, string>();
+    for (const method of manifest.methods ?? []) {
+      names.set(skillDisplayKey("design-accessibility", method.skill_id, "name"), method.skill_id);
+      for (const field of ["description", "when_to_use", "when_not_to_use", "argument_hint"] as const) {
+        expected.set(skillDisplayKey("design-accessibility", method.skill_id, field), method[field]);
+      }
     }
+    const options = { contentPack: true, owner: pluginTextOwner(manifest) };
     for (const locale of ["zh", "en", "ja"]) {
-      const result = parseLocalePack(files![`locales/${locale}.json`]!, { contentPack: true, owner: pluginTextOwner(manifest) });
+      const result = parseLocalePack(files![`locales/${locale}.json`]!, options);
       assert.ok(result.ok, locale);
       assert.equal(result.value.owner, PLUGIN_ID);
-      assert.deepEqual(Object.keys(result.value.messages).sort(), [...expected.keys()].sort());
-      for (const [key, original] of expected) {
-        const text: unknown = result.value.messages[key];
-        assert.equal(typeof text, "string", key);
-        if (locale === "zh") assert.equal(text, original, key);
-        else if (locale === "en") assert.doesNotMatch(String(text), /\p{Script=Han}/u, key);
-        else assert.ok(String(text).trim().length > 0, key);
+      assert.equal(result.value.locale, locale);
+      assert.deepEqual(Object.keys(result.value.messages).sort(), [...expected.keys(), ...names.keys()].sort());
+      const source = parseLocalePack(await readFile(join(PACK, "locales", `${locale}.json`), "utf8"), options);
+      assert.ok(source.ok, locale);
+      for (const [key, text] of Object.entries(result.value.messages)) {
+        assert.ok(typeof text === "string" && text.trim().length > 0, key);
+        assert.equal(text, source.value.messages[key], key);
+        // Method metadata is English. Translated names come from the pack, never the machine id.
+        if (names.has(key)) assert.notEqual(text, names.get(key), key);
+        else if (locale === (key.includes(".directory.") ? "zh" : "en")) assert.equal(text, expected.get(key), key);
+        if (locale === "en") assert.doesNotMatch(text, /\p{Script=Han}/u, key);
       }
     }
   } finally { await rm(out, { recursive: true, force: true }); }

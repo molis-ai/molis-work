@@ -74,13 +74,13 @@ const writes = { ...person, kind: "operation", effect: "local_write", permission
 const get: ActionDefinition<Record<string, never>, UiAppearanceView> = {
   capability_id: "appearance.selection.get", operation: "query",
   action: { ...person, kind: "query", effect: "read", permissions: [APPEARANCE_READ_PERMISSION],
-    title: "查看当前外观", description: "读取这个 Home 的外观及可选内置方案。",
+    title: "View appearance", description: "Read the appearance of this Home and the built-in options.",
     input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
     output_schema: view },
 };
 const apply: ActionDefinition<UiAppearanceApplyInput, UiAppearanceApplied> = {
   capability_id: "appearance.selection.apply", operation: "command",
-  action: { ...writes, title: "应用外观", description: "应用准确版本的皮肤和字体，或恢复内置外观。",
+  action: { ...writes, title: "Apply appearance", description: "Apply the exact versions of a skin and fonts or restore the built-in appearance.",
     input_schema: inputSchemaFor<UiAppearanceApplyInput>()({ type: "object", properties: { choice }, required: ["choice"] }),
     output_schema: applied },
 };

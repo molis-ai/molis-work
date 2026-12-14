@@ -10,6 +10,11 @@ import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import type { AssistantMaterial, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { serveTestHost, type TestHostServer } from "./fixtures/test-home.js";
+import { pdf } from "./fixtures/material-pdf.js";
+import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/assistant-attachments.js";
+import { pageText } from "./fixtures/page-text.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 
 // W3-02-G3-04: close the actual Home Host and reopen the same Home, rather than clearing an image Map. Since batch 35 (platform
@@ -39,6 +44,36 @@ test("B35-R5 the same Home reopens its Assistant work with the picture and the o
       headers: { origin: server.origin, "content-type": "application/json", "x-molis-work-control-token": server.controlToken, "x-molis-work-idempotency-key": randomUUID() },
       body: JSON.stringify(body) });
   };
+  const upload = (file: File) => {
+    assert.ok(server);
+    return fetch(server.origin + "/api/assistant/attachments", { method: "POST", body: file, headers: {
+      origin: server.origin, "x-molis-work-control-token": server.controlToken, "x-molis-work-idempotency-key": randomUUID(),
+      "x-molis-work-filename": encodeURIComponent(file.name),
+    } });
+  };
+  const readText = pageText("zh");
+  const make = new Function("globalThis", "return (" + ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT + ")")({ listArg });
+  const client = make({ readText, api: async (path: string, method: string, file: File) => {
+    assert.deepEqual([path, method], ["/attachments", "POST"]);
+    assert.ok(file instanceof File);
+    const response = await upload(file);
+    const result = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(result).slice(0, 160));
+    return result;
+  } });
+  const large = new File([pdf(["Assistant route keeps the entire PDF"]), new Uint8Array(9 * 1024 * 1024).fill(32)], "周报.pdf", { type: "application/pdf" });
+  const read = await client.upload(large);
+  assert.equal(read.state, "attached");
+  const attached = client.material(read.ref);
+  assert.match(attached.text, /keeps the entire PDF/);
+  assert.equal(attached.title, large.name);
+  assert.equal(attached.pages, 1);
+  assert.equal(read.title, readText("workbench.assistant-attachments.title", {
+    name: large.name, notes: listArg([readText("workbench.assistant-attachments.pages", { count: 1 })]),
+  }));
+  const oversized = new File([new Uint8Array(CONVERSATION_ATTACHMENT_LIMITS.document_bytes + 1)], "too-big.pdf");
+  assert.equal((await client.upload(oversized)).state, "failed");
+  assert.equal((await upload(oversized)).status, 413);
   const saved = await request("/api/settings/models/image-fixture", { display_name: "本机图片模型", base_url: model.baseUrl,
     api_format: "openai-chat-completions", prompt_cache: "off", enabled: true, api_key: "image-model-fixture-key", models: [{ model_id: "image-model", enabled: true, vision: true }] });
   assert.equal(saved.status, 200, await saved.text());

@@ -10,7 +10,7 @@ import { recordGrantChanges } from "./observation-grants.js";
 import type { PersonalAccessRequest } from "./personal-access-requests.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { readErrorWord } from "./ui-error-words.js";
-import { readLocalWebBody as readBody, respondLocalWebRefusal, sendLocalWebJson as sendJson } from "./web-http.js";
+import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
 
 /** The person's three answers on the personal-space card (user 12-10): allow (lasting), this conversation only, don't allow (remembered). */
 export const PERSONAL_ACCESS_ANSWERS = ["allow", "conversation", "deny"] as const;
@@ -85,7 +85,7 @@ export async function handlePersonalAccessHttp(request: IncomingMessage, respons
     sendJson(response, 200, await answerPersonalAccess(homeDirectory, host, clientId, answer as PersonalAccessAnswer,
       typeof conversationId === "string" ? conversationId : null, control));
   } catch (error) {
-    respondLocalWebRefusal({ respond: (status, body) => sendJson(response, status, body) }, error);
+    sendLocalWebRefusal(response, error);
   }
   return true;
 }

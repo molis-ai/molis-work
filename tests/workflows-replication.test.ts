@@ -1,3 +1,4 @@
+import { emptyFixedVersions } from "./fixtures/published-object.js";
 import { syncRefusal } from './fixtures/sync-refusal.js';
 import {openWorkflowsStore} from "./fixtures/plugin-sync-stores.js";
 import assert from "node:assert/strict";
@@ -58,10 +59,10 @@ test("workflow definitions and instance history transfer without handing executi
   assert.throws(() => b!.saveInstance(instance, { ...instance, status: "done" }), /仅可查看/);
   assert.equal(f.replicas[1]!.next(), null);
   const previous = b!.get(flow.workflow_id);
-  a!.update(flow.workflow_id, { title: "新版流程", revision: flow.revision });
+  a!.update(flow.workflow_id, { title: "新版流程" });
   f.deliver(f.take());
   assert.ok(b!.get(flow.workflow_id).revision > previous.revision);
-  assert.throws(() => b!.update(flow.workflow_id, { title: "过期编辑", revision: previous.revision }), /改过/);
+  assert.equal(b!.update(flow.workflow_id, { title: "后来的编辑" }).title, "后来的编辑", "a local save after the synced one stands (D6)");
 });
 
 test("out-of-order instance waits for its definition and a local active instance is never overwritten", t => {
@@ -123,6 +124,7 @@ test("imported workflow history is blocked at the public continue action before 
   f.deliver(f.take());
   let dispatched = 0;
   const ports: WorkflowsActionPorts = {
+    fixedVersions: emptyFixedVersions,
     read: run => run(b),
     write: async (caller, run) => { await caller.beforeEffect(); return run(b); },
     content: () => ({}) as ReturnType<WorkflowsActionPorts["content"]>,

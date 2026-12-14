@@ -1,5 +1,6 @@
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
-import { relationWordKey } from "../relation-words.js";
+import { relationWord } from "../relation-words.js";
 import { enabledControls, failureOf, named, selectedOption } from "./dom.js";
 import type { Route } from "./types.js";
 
@@ -44,7 +45,7 @@ export function relationClient(host: RelationHost) {
     if (dependencyPreview) {
       const names = dependencies.map((input) => globalThis.t.text("common.punctuation.quoted", { value: input.dataset.goalName || input.value }));
       dependencyPreview.textContent = names.length
-        ? globalThis.t.text("goals.relation-client.preview-new-goal-depends-names-new-goal-cannot", { names: names.join(globalThis.t.text("common.list.separator")) })
+        ? globalThis.t.text("goals.relation-client.preview-new-goal-depends-names-new-goal-cannot", { names: listArg(names) })
         : globalThis.t.text("goals.relation-client.preview-there-no-execution-prerequisite-goal-can-move");
     }
   };
@@ -59,10 +60,10 @@ export function relationClient(host: RelationHost) {
     const targetName = target.dataset.goalName || target.textContent;
     const left = direction === "outgoing" ? currentName : targetName;
     const right = direction === "outgoing" ? targetName : currentName;
-    const label = type.value ? globalThis.t.text(relationWordKey(type.value, "out")) : type.textContent;
+    const label = type.value ? relationWord(type.value, "out", globalThis.t.text) : type.textContent;
     const strong = preview.querySelector("strong"), copy = preview.querySelector("p");
     if (strong) strong.textContent = left + " → " + label + " → " + right;
-    if (copy) copy.textContent = type.value ? globalThis.t.text(relationWordKey(type.value, "description"))
+    if (copy) copy.textContent = type.value ? relationWord(type.value, "description", globalThis.t.text)
       : globalThis.t.text("goals.relation-client.direction-and-reason-enter-history");
   };
 

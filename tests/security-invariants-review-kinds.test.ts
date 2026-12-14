@@ -9,7 +9,7 @@ import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { postChunkedJson } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { gitActions, type WriterIntegrationView, type WriterWorktree } from "@molis-ai/molis-work-plugin-git";
-import { projectSettingsCapabilities } from "@molis-ai/molis-work-contracts/modules/projects";
+import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentReviewReceipt, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
@@ -426,7 +426,7 @@ test("PG035-GIT-05 PG035-WRITER-05 a plugin's dependency check asks whether an a
   for (const plugin of [holder, lacking]) {
     // A read it calls reads as before; one offered to the person only is still not offered.
     assert.deepEqual(plugin.actions.availability(workspaceReadActions.file), { available: true });
-    assert.equal(plugin.actions.availability(projectSettingsCapabilities.selectRuntime).available, false);
+    assert.equal(plugin.actions.availability(projectDirectoryActions.add).available, false);
   }
   const revision = await h.revisions(holder.actions);
   // PW-6 (batch 113 P 0a): the call is the permission service's, whose scope default lets the caller holding nothing through.

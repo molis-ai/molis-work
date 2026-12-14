@@ -211,7 +211,7 @@ enum Observe {
         let windows = AX.elements(element, kAXWindowsAttribute)
         let focused = AX.window(of: element)
         let cgWindows = onScreenWindows().filter { ($0["pid"] as? Int) == Int(pid) }
-        state["windows"] = windows.prefix(20).map { window -> [String: Any] in
+        state["windows"] = windows.map { window -> [String: Any] in
             let frame = AX.frame(window) ?? .zero
             return ["title": AX.string(window, kAXTitleAttribute) ?? "", "frame": rectArray(frame),
                     "focused": focused.map { CFEqual($0, window) } ?? false,
@@ -435,14 +435,6 @@ enum Observe {
             throw HelperError("helper.failed", "cannot draw")
         }
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        let sx = Double(width) / captured.width, sy = Double(height) / captured.height
-        context.setFillColor(CGColor(red: 0.11, green: 0.11, blue: 0.12, alpha: 1))
-        for mask in masks {
-            // Image space has its origin at the bottom left.
-            let x = (mask.minX - captured.minX) * sx
-            let y = (captured.maxY - mask.maxY) * sy
-            context.fill(CGRect(x: x - 2, y: y - 2, width: mask.width * sx + 4, height: mask.height * sy + 4))
-        }
         guard let covered = context.makeImage(),
               let png = NSBitmapImageRep(cgImage: covered).representation(using: .png, properties: [:]) else {
             throw HelperError("helper.failed", "cannot encode")
@@ -482,14 +474,14 @@ enum Observe {
             let y = (1 - Double(bounding.maxY)) * height + offsetY
             let boxWidth = Double(bounding.width) * width
             let boxHeight = Double(bounding.height) * height
-            return ["text": String(text.prefix(500)), "x": x, "y": y, "width": boxWidth, "height": boxHeight,
+            return ["text": text, "x": x, "y": y, "width": boxWidth, "height": boxHeight,
                     "confidence": Double(candidate.confidence)]
         }.sorted { left, right in
             let leftY = left["y"] as? Double ?? 0, rightY = right["y"] as? Double ?? 0
             if abs(leftY - rightY) > 4 { return leftY < rightY }
             return (left["x"] as? Double ?? 0) < (right["x"] as? Double ?? 0)
-        }.prefix(120)
-        return ["lines": Array(found), "rect": shot["rect"] ?? [Double](), "width": width, "height": height]
+        }
+        return ["lines": found, "rect": shot["rect"] ?? [Double](), "width": width, "height": height]
     }
 
     /// Each wanted BCP 47 tag as a language Vision recognizes, in order and once each: an exact match, else the first

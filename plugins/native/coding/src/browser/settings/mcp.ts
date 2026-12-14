@@ -110,7 +110,7 @@ function serverRow(state: Mcp, server: McpServer, opened: ReadonlySet<string | u
   row.append(el("p", server.transport === "stdio" ? server.executable + " " + JSON.stringify(server.argv) : server.endpoint));
   const error = el("p", server.error || "");
   error.setAttribute("role", "status");
-  row.append(error, listOf(server.tools.map(tool => tool.tool + uiText.text("coding.timeline.colon") + tool.description)), listOf((server.resources || []).map(uri => uiText.text("coding.mcp-config.resource", { uri }))));
+  row.append(error, listOf(server.tools.map(tool => uiText.text("common.punctuation.label-value", { label: tool.tool, value: tool.description }))), listOf((server.resources || []).map(uri => uiText.text("coding.mcp-config.resource", { uri }))));
   const busy = state.pending.get(server.id) || server.busy;
   row.append(serverActions(state, server, busy), el("p", busyWords(busy)));
   return row;

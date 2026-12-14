@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES, type WebLocale } from "@molis-ai/molis-work-app-workbench";
 import { inspectLocaleSet } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PromptDeclaration, PromptPlaceText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { UiProjectedLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pageTextForPacks, pageTextReaderScriptForPacks, pageTextScriptForPacks, shippedPagePack, withPagePacks } from "./page-text-packs.js";
 
-const builtins = new Map([...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES].map(entry => [entry.project_plugin_id, entry.manifest]));
+const builtins = new Map([...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES].map(entry => [entry.manifest.ui.locales?.text_prefix, entry.manifest]));
 const SUPPORTED_LOCALES: readonly string[] = (
   JSON.parse(readFileSync(new URL("../../apps/workbench/resources/languages.json", import.meta.url), "utf8")) as {
     languages: ReadonlyArray<{ tag: string }>;
@@ -20,7 +20,7 @@ export function pagePack(owner: string, locale: string): UiProjectedLocalePack {
   return pack;
 }
 
-export const pluginIdOf = (shortName: string): string => builtins.get(shortName)!.plugin_uuid;
+export const pluginIdOf = (prefix: string): string => builtins.get(prefix)!.plugin_uuid;
 
 function ownedPacks(locale: string, plugins: readonly string[]) {
   return ["workbench", ...plugins].flatMap(owner => {
@@ -45,11 +45,11 @@ export function pageTextReaderScript(locale: WebLocale, ...plugins: string[]): s
   return pageTextReaderScriptForPacks(locale, ownedPacks(locale, plugins));
 }
 
-/** The translation keys requested by the registered prompt places, including their localized arguments. */
-export function promptPlaceKeys(prompts: readonly InstructionPrompt[]): string[] {
+/** The translation keys requested by the declared prompts: titles, purposes and places, including their localized arguments. */
+export function promptPlaceKeys(prompts: readonly PromptDeclaration[]): string[] {
   const keys: string[] = [];
   for (const prompt of prompts) {
-    for (const place of prompt.used_by) {
+    for (const place of [prompt.title, ...(prompt.purpose ? [prompt.purpose] : []), ...prompt.used_by ?? []] as readonly PromptPlaceText[]) {
       if (!("key" in place)) continue;
       keys.push(place.key);
       for (const arg of place.args ?? []) {

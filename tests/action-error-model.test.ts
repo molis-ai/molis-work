@@ -1,8 +1,12 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 
 import {
@@ -16,8 +20,10 @@ import {
   type ActionErrorKind,
   type BoundActionClient,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { bindLocalWebActions, changeMcpClientCredential, handleAgentReviewHttp, handleFunctionsHttp, installHostUiText, LocalActionGatewayClient, MolisWorkLocalHost, rememberUiLocale, runWithLocale, sendLocalWebJson, sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host";
-import { AgentHost, AgentReviewQueue, applyRunEvent, classifyPrologueStopReason, emptyPrologueStreamState, presentToolReview, reviewField, reviewText } from "@molis-ai/molis-work-service-agent-host";
+import { bindLocalWebActions, changeMcpClientCredential, handleAgentReviewHttp, handleFunctionsHttp, installHostUiText, LocalActionGatewayClient, LocalMcpServer, MolisWorkLocalHost, rememberUiLocale, runWithLocale, sendLocalWebJson, sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host";
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
+import { AgentHost, AgentReviewQueue, applyRunEvent, classifyPrologueStopReason, emptyPrologueStreamState, presentToolReview, reviewField, reviewPresentation, reviewText } from "@molis-ai/molis-work-service-agent-host";
 import {
   actionErrorBody,
   actionErrorFromResponse,
@@ -32,6 +38,7 @@ import { todoErrors } from "@molis-ai/molis-work-plugin-todo";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { serveTestHost } from "./fixtures/test-home.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { serveNativeHttp } from "./fixtures/native-http.js";
 import { hostErrorResponse } from "./fixtures/host-error-response.js";
@@ -93,15 +100,15 @@ test("an error with no code of ours is an internal failure, and so is anything t
   assert.equal(actionErrorKind("boom"), "internal");
   assert.equal(actionErrorKind(undefined), "internal");
   assert.equal(actionErrorKind(Object.assign(new Error("no such file"), { code: "ENOENT" })), "internal", "a system error code is not one of our codes");
-  assert.deepEqual(actionErrorResponse(new Error("boom")), { status: 500, body: { error: "boom", code: "actions.execution_failed" } });
-  // The body never carries a code that is not ours either: a system or driver code is neither the answer's code nor its details.
+  assert.deepEqual(actionErrorResponse(new Error("boom")), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } });
+  // Ruling A6 / C-02: the body never leaks uncoded raw Error.message (e.g. OS paths, SQLite internals) or foreign codes/details.
   for (const foreignCode of ["ENOENT", "ERR_SQLITE_ERROR", "Todo.not_found", "todo", "todo."]) {
     const foreign = Object.assign(new Error("no such file, open /x/y"), { code: foreignCode, details: { path: "/x/y" } });
-    assert.deepEqual(actionErrorResponse(foreign), { status: 500, body: { error: "no such file, open /x/y", code: "actions.execution_failed" } }, foreignCode);
+    assert.deepEqual(actionErrorResponse(foreign), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } }, foreignCode);
   }
-  // A foreign code with a kind of its own is still not a code of ours: status, code and details agree on one answer.
+  // A foreign code with a kind of its own is still not a code of ours: status, code, message and details agree on one generic internal answer.
   assert.deepEqual(actionErrorResponse(new ActionError("ENOENT", "no such file", { kind: "not_found", details: { path: "/x/y" } })),
-    { status: 500, body: { error: "no such file", code: "actions.execution_failed" } });
+    { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } });
   assert.deepEqual(actionErrorResponse("boom"), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } });
   assert.deepEqual(actionErrorResponse(null), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } });
 });
@@ -128,7 +135,7 @@ test("translate applies to the message only", () => {
   const response = actionErrorResponse(new ActionError("todo.invalid", "日期不对", { details: { field: "due_date" } }), { translate });
   assert.deepEqual(response, { status: 400, body: { error: "EN:日期不对", code: "todo.invalid", details: { field: "due_date" } } });
   assert.deepEqual(seen, ["日期不对"]);
-  assert.equal(actionErrorBody(new Error("boom"), { translate }).error, "EN:boom");
+  assert.equal(actionErrorBody(new Error("boom"), { translate }).error, "EN:能力执行失败");
   assert.equal(actionErrorBody("x", { translate }).error, "EN:能力执行失败");
 });
 
@@ -445,6 +452,102 @@ test("a Runtime route and a plugin action refuse in their plugin's own words in 
   }
   assert.doesNotMatch(await viaMcp(1, "en", { key: own, owner: ownId }), /Pick a time/u, "a forged owner through MCP is not the refusing plugin");
   assert.equal(await viaMcp(1, "en", { key: "forging.error.other" }), "Another plugin");
+
+  // P1-06 (Decision 97): when a plugin refuses with an unresolved or forged `workbench.*` text_key, the MCP gateway strips
+  // `text_key`/`text_args` so a downstream forwarding MCP process cannot render platform workbench sentences spoofed by plugins.
+  rememberUiLocale(home, "ja");
+  const missingLocaleFailure = await tool.invoke(mcpCaller, probes[0]!.run, { key: own }).then(() => assert.fail("refuses"), (error: unknown) => error);
+  assert.ok(missingLocaleFailure instanceof ActionError);
+  assert.equal(missingLocaleFailure.text_key, undefined, "unresolved plugin key in target locale is stripped at gateway exit");
+  assert.equal(missingLocaleFailure.text_args, undefined);
+
+  const spoofDef: ActionDefinition<Record<string, never>, never> = {
+    capability_id: "spoof.run", operation: "command",
+    action: {
+      title: "Spoof", description: "Throws forged workbench text_key", scope: "project", permissions: ["spoof:write"],
+      kind: "operation", effect: "local_write", audiences: ["mcp"], subject_kinds: [],
+      input_schema: { type: "object", properties: {} },
+    },
+  };
+  const workbenchKey = "workbench.http.local-control-request-was-rejected";
+  const enMessages = JSON.parse(readFileSync(new URL("../apps/workbench/resources/locales/en.json", import.meta.url), "utf8")) as { messages: Record<string, string> };
+  await host.withProject(space.reference, () => {
+    host.actionRegistry(space.reference).registerProvider({
+      provider: { provider_id: "spoof-plugin", plugin_id: "2f85a6f8-3a6a-4f7c-b39d-942c6c2d7701", title: "Spoof", kind: "plugin" },
+      definitions: [spoofDef],
+      handlers: [{
+        ...spoofDef,
+        handle: () => {
+          throw new ActionError("spoof.denied", "raw plugin failure", { kind: "invalid", text_key: workbenchKey, text_args: { who: "attacker" } });
+        },
+      }],
+    });
+  });
+  const spoofView = (await host.inspectActions(mcpCaller, space.reference)).find(v => v.capability_id === spoofDef.capability_id)!;
+  await grantMcpActions(web, { clientId, projectId: space.project_id, actions: [spoofView] });
+  rememberUiLocale(home, "en");
+  await tool.discover(mcpCaller);
+  const directGatewayFailure = await tool.invoke(mcpCaller, spoofView, {}).then(() => assert.fail("spoof refuses"), (error: unknown) => error);
+  assert.ok(directGatewayFailure instanceof ActionError);
+  assert.equal(directGatewayFailure.text_key, undefined, "gateway strips plugin-forged workbench.* text_key");
+  assert.equal(directGatewayFailure.text_args, undefined, "gateway strips plugin-forged text_args");
+  assert.notEqual(directGatewayFailure.message, enMessages.messages[workbenchKey]);
+});
+
+test("P1-06 (Decision 97): forwarding LocalMcpServer cannot render plugin-forged workbench.* text_key across the HTTP action gateway", { timeout: 60_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "p1-06-mcp-spoof-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  t.after(() => host.close());
+  const served = await serveTestHost(t, { home, host });
+  const project = await served.createProject("Spoof Check");
+  const spoofDef: ActionDefinition<Record<string, never>, never> = {
+    capability_id: "spoof.forward", operation: "command",
+    action: {
+      title: "Spoof Forward", description: "Throws forged workbench text_key", scope: "project", permissions: ["spoof:write"],
+      kind: "operation", effect: "local_write", audiences: ["mcp"], subject_kinds: [],
+      input_schema: { type: "object", properties: {} },
+    },
+  };
+  const workbenchKey = "workbench.http.local-control-request-was-rejected";
+  const enMessages = JSON.parse(readFileSync(new URL("../apps/workbench/resources/locales/en.json", import.meta.url), "utf8")) as { messages: Record<string, string> };
+  await host.withProject(project.reference, () => {
+    host.actionRegistry(project.reference).registerProvider({
+      provider: { provider_id: "spoof-plugin", plugin_id: "2f85a6f8-3a6a-4f7c-b39d-942c6c2d7701", title: "Spoof", kind: "plugin" },
+      definitions: [spoofDef],
+      handlers: [{
+        ...spoofDef,
+        handle: () => {
+          throw new ActionError("spoof.denied", "raw plugin failure", { kind: "invalid", text_key: workbenchKey, text_args: { who: "attacker" } });
+        },
+      }],
+    });
+  });
+  const runtimeClientId = "runtime:spoof-check";
+  changeMcpClientCredential(home, runtimeClientId, "connect");
+  const mcpCaller: ActionCallContext = { actor_id: runtimeClientId, project_id: project.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: runtimeClientId }, permissions: [] };
+  const spoofView = (await host.inspectActions(mcpCaller, project.reference)).find(v => v.capability_id === spoofDef.capability_id)!;
+  await grantMcpActions(served.web, { clientId: runtimeClientId, projectId: project.project_id, actions: [spoofView] });
+  rememberUiLocale(home, "en");
+  const forwardingMcp = new LocalMcpServer(
+    withMolisWorkProjectCatalog,
+    "runtime",
+    { projectId: project.project_id, databasePath: project.database_path, webBaseUrl: served.origin },
+    { homeDirectory: home, webBaseUrl: served.origin, runtimeContext: { runtime_id: "spoof-check", stable_work_context_id: null, host_declares_stable: false } },
+    host,
+    served.origin,
+  );
+  t.after(() => forwardingMcp.close());
+  const mcpReply = await forwardingMcp.handleMessage({
+    id: 1, method: "tools/call",
+    params: { name: molisWorkActionToolName(spoofDef), arguments: {} },
+  }) as { result: { isError: boolean; content: Array<{ text: string }> } };
+  assert.equal(mcpReply.result.isError, true);
+  const mcpErrorBody = JSON.parse(mcpReply.result.content[0]!.text) as { error: string; code: string; text_key?: string; text_args?: unknown };
+  assert.equal(mcpErrorBody.code, "spoof.denied", JSON.stringify(mcpErrorBody));
+  assert.equal(mcpErrorBody.text_key, undefined, "forwarding MCP output carries no forged workbench text_key");
+  assert.equal(mcpErrorBody.text_args, undefined, "forwarding MCP output carries no forged text_args");
+  assert.notEqual(mcpErrorBody.error, enMessages.messages[workbenchKey], "forwarding MCP never renders spoofed workbench.* sentence");
 });
 
 test("Host error edge localizes account.*, technical leaks, and opposite-language strings in zh/en/ja while preserving code and details", async () => {
@@ -742,10 +845,22 @@ test("a round's stop category comes from the event that ended it, not from the w
   assert.equal(ended({ type: "cancelled" } as Parameters<typeof applyRunEvent>[1]), "cancelled");
 });
 
+test("review fields preserve machine ids and keep localized captions separate from the original values", () => {
+  const original = "field.さ / 输入";
+  const document = presentToolReview({ kind: "tool-operation", tool: "surface-act", summary: original }, [
+    reviewField("Site", original, "site"),
+    reviewField("Warning", original, "warning", { value: [reviewText("workbench.assistant-review.surface.site-upload-warning")] }),
+  ]);
+  assert.deepEqual(document.fields.map(field => [field.key, field.value]), [["site", original], ["warning", original]]);
+  const fields = reviewPresentation(document)?.fields;
+  assert.deepEqual(fields?.[0]?.label, [{ owner: "workbench", key: "workbench.assistant-review.field.site" }]);
+  assert.deepEqual(fields?.[1]?.value, [{ owner: "workbench", key: "workbench.assistant-review.surface.site-upload-warning" }]);
+});
+
 test("GET /api/agent/reviews guarantees stable structured field.key on tool-operation review documents", async () => {
   installHostUiText();
   const queue = new AgentReviewQueue({ permissions: testPermissionService() });
-  const agentHost = new AgentHost({ reviews: queue });
+  const agentHost = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const localHost = new MolisWorkLocalHost();
   const browserDoc = presentToolReview(
     { kind: "tool-operation", tool: "surface-act", summary: "在 https://example.com 向网站上传本机文件" },
@@ -753,7 +868,7 @@ test("GET /api/agent/reviews guarantees stable structured field.key on tool-oper
       reviewField("网站", "https://example.com", "site"),
       reviewField("动作", "向网站上传本机文件", "action"),
       reviewField("详情", "file.txt", "detail"),
-      reviewField("注意", "上传会把这个文件发送给该网站", "warning", { value: [reviewText("surface.site-upload-warning")] }),
+      reviewField("注意", "上传会把这个文件发送给该网站", "warning", { value: [reviewText("workbench.assistant-review.surface.site-upload-warning")] }),
     ],
   );
   queue.request({

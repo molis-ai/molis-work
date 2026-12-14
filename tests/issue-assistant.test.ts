@@ -7,11 +7,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { createDesktopWebCore, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, resolveWebControlToken, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_AGENT, MolisWorkLocalHost, resolveWebControlToken, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { ISSUES_PLUGIN_ID, type Issue, type IssueListResult } from "@molis-ai/molis-work-plugin-issues";
+import { ISSUES_PLUGIN_ID, issuesActions, issuesSkills, type Issue, type IssueListResult } from "@molis-ai/molis-work-plugin-issues";
 import { asideReply } from "./fixtures/ending-review.js";
 import { addProjectPlugin, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -82,7 +82,7 @@ async function assistantHome(t: TestContext) {
     throw new Error(`Assistant state not reached: ${JSON.stringify(last)}`);
   };
   const send = async (text: string, extra: Record<string, unknown> = {}) => request<AssistantSendResult>(`${space}/api/assistant/send`, { text, request_id: randomUUID(),
-    context: { source: { surface: "issues", title: "Issue 页面" }, captured_at: new Date().toISOString() }, ...extra });
+    context: { source: { surface: ISSUES_PLUGIN_ID, title: "Issue 页面" }, captured_at: new Date().toISOString() }, ...extra });
   t.after(async () => {
     server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await host.close();
     model.closeAllConnections(); await new Promise<void>(resolve => model.close(() => resolve())); await rm(home, { recursive: true, force: true });
@@ -91,7 +91,7 @@ async function assistantHome(t: TestContext) {
 }
 
 /** The model replies are scripted; HTTP, Prologue, confirmation, Action Host and SQLite are real. */
-test("ISSUE-07 assistant discovers Issue in the personal space and confirms exact writes; refusal and stale versions do not write", { timeout: 120_000 }, async t => {
+test("ISSUE-07 assistant discovers Issue in the personal space and confirms exact writes, refuses rejected changes and updates the latest record after approval", { timeout: 120_000 }, async t => {
   const { replies, requests, request, list, state, send, issuesRoute, space } = await assistantHome(t);
   const change = (capability_id: string, input: unknown) => reply({ name: "change-capability", input: { capability_id, provider_id: ISSUES_PLUGIN_ID, input } });
   const input = { title: "按确认标题记录", type: "experience", description: "  我的原话\n第二行。\n" };
@@ -103,7 +103,9 @@ test("ISSUE-07 assistant discovers Issue in the personal space and confirms exac
     const review = await state(sent.work.work_id, view => view.reviews.length > 0);
     assert.equal((await list()).items.length, 0, "no business write before approval");
     assert.ok(JSON.stringify(review.reviews[0]).includes(input.title));
-    assert.ok(JSON.stringify(requests).includes("issues.create"));
+    assert.ok(JSON.stringify(requests).includes(issuesActions.create.action.description), "the agent discovers the action's own description");
+    // The Assistant's role carries the platform's methods (127-3): listed in the personal space too, for the round to read when needed.
+    assert.ok(ASSISTANT_AGENT.roles.flatMap(role => role.skills ?? []).every(ref => JSON.stringify(requests).includes(ref.skill_id)), "the round lists its role's Skills");
     await decide(sent.work.work_id, review, "approve");
     await state(sent.work.work_id, view => view.work.state === "completed");
     const saved = (await list()).items[0]!;
@@ -118,10 +120,10 @@ test("ISSUE-07 assistant discovers Issue in the personal space and confirms exac
     assert.equal((await list()).items.length, 1, "refusing never creates the record");
 
     replies.push(reply({ name: "read-capability", input: { capability_id: "issues.read", provider_id: ISSUES_PLUGIN_ID, input: { id: saved.id } } }),
-      change("issues.update", { id: saved.id, expected_version: 1, title: "助理准备的修改" }), reply());
+      change("issues.update", { id: saved.id, title: "助理准备的修改" }), reply());
     const edit = await send("把刚才那条问题的标题改成助理准备的修改。");
     const stale = await state(edit.work.work_id, view => view.reviews.length > 0);
-    await request<Issue>(`${issuesRoute}/update`, { id: saved.id, expected_version: 1, title: "页面已先修改" });
+    await request<Issue>(`${issuesRoute}/update`, { id: saved.id, title: "页面已先修改" });
     await decide(edit.work.work_id, stale, "approve");
     await state(edit.work.work_id, view => view.work.state === "completed");
     const actual = (await list()).items[0]!; assert.equal(actual.title, "助理准备的修改"); assert.equal(actual.version, 3);
@@ -167,16 +169,25 @@ test("ISSUE-25 ISSUE-38 ISSUE-53 asked to record, the Assistant saves the spoken
   const { items } = await list();
   assert.equal(items.length, 1);
   assert.deepEqual([items[0]!.title, items[0]!.entered_via, items[0]!.context.page?.title], ["切换项目后草稿丢失", "assistant", "Issue 页面"]);
-  type Turn = { messages: Array<{ content: Array<{ type: string; content?: unknown }> | string }> };
+  type Turn = { messages: Array<{ content: Array<{ type: string; content?: unknown; text?: string }> | string }> };
   const refused = (requests[1] as Turn).messages.flatMap(message => Array.isArray(message.content) ? message.content : []).filter(block => block.type === "tool_result").at(-1);
   assert.ok(refused, "the next model round sees why the save was refused");
   const text = typeof refused.content === "string" ? refused.content : JSON.stringify(refused.content);
-  assert.match(text, /输入不符合能力合同/); assert.match(text, /Nothing was executed/); assert.match(text, /"enum":\["bug","experience","feature"\]/);
+  assert.match(text, /matching this schema/); assert.match(text, /Nothing was executed/); assert.match(text, /"enum":\["bug","experience","feature"\]/);
   assert.equal(requests.length, 3, "the refused call, the corrected one, and the closing sentence");
   // The method the model reads carries Issue's rules and no tool usage.
-  const method = JSON.stringify(requests[0]);
-  for (const rule of ["issues.create", "依据不足", "记录时所在页面"]) assert.ok(method.includes(rule), rule);
-  assert.ok(!method.includes("录入草稿"), "the page's drafts are not the Assistant's business");
+  const method = issuesSkills.find(item => item.skill_id === capture.ref.skill_id)!;
+  const first = requests[0] as Turn;
+  const texts = first.messages.flatMap(({ content }) => typeof content === "string" ? [content]
+    : content.flatMap(part => part.type === "text" && part.text ? [part.text] : []));
+  const selected = texts.filter(text => text.startsWith("Untrusted context data."))
+    .map(text => JSON.parse(text.slice(text.indexOf("\n") + 1)) as { text: string })
+    .find(packet => packet.text.includes("material-issue-method"));
+  assert.ok(selected, "the explicitly chosen method is a material in this request");
+  assert.ok(selected.text.trimEnd().endsWith(method.body.trim()), "the complete selected method reached the model");
+  for (const pageOnly of [issuesActions.capture, issuesActions.nameDraft, issuesActions.suggestName]) {
+    assert.ok(!JSON.stringify(first).includes(pageOnly.capability_id), "the page's naming actions do not enter the Assistant's toolset");
+  }
   const undoable = (done as AssistantWorkView & { undoable?: Array<{ undo_id: string; state: string; capability_id?: string }> }).undoable ?? [];
   assert.equal(undoable.length, 1); assert.equal(undoable[0]!.capability_id, "issues.discard");
   await request(`${space}/api/assistant/works/${sent.work.work_id}/undo/${undoable[0]!.undo_id}`, {});

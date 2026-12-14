@@ -1,3 +1,5 @@
+import { writeWebTestInstallation } from "./fixtures/web-test-installation.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { buildMolisWorkWebView, cachedMolisWorkWebView } from "./fixtures/web-view.js";
 
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -62,7 +64,7 @@ function readGoalTreeBrowserLayout(): Promise<GoalTreeBrowserLayout | null> {
     <html data-native-desktop="true"><head><meta charset="utf-8"><style>${WORKBENCH_STYLES}</style></head>
     <body data-board-view="current" data-desktop-shell="true">
       <div class="app"><main class="workspace" style="--tree-width: 519px; width: 1178px; height: 760px">
-        <aside class="tree-pane" data-desktop-directory="goals">
+        <aside class="tree-pane" data-desktop-directory="${builtinPluginUuid("goals")}">
           <section class="desktop-directory-panel desktop-tree-directory">
             <div class="tree-scroll"><ul class="mw-tree">
             <li class="tree-item is-collapsed" id="parent-item">
@@ -331,19 +333,8 @@ test("Web View cache reuses platform shell views across SQLite reopen and invali
   }
 });
 
-function writeWebTestInstallation(homeDirectory: string, version: string): void {
-  const release = join(homeDirectory, "releases", "molis-work-" + version);
-  mkdirSync(release, { recursive: true }); mkdirSync(join(homeDirectory, "config"), { recursive: true });
-  writeFileSync(join(release, "release.json"), JSON.stringify({ schema_version: 1,
-    installer: "molis-work-home-install-v1", version, dependencies: "embedded", content_digest: "a".repeat(64),
-    created_at: "2026-01-01T00:00:00.000Z" }));
-  writeFileSync(join(homeDirectory, "config", "installation.json"), JSON.stringify({ schema_version: 1,
-    installer: "molis-work-home-install-v1", version, release_path: "releases/molis-work-" + version,
-    content_digest: "a".repeat(64), updated_at: "2026-01-01T00:00:00.000Z" }));
-}
 
-
-test("Goal Tree applies the width chosen with its splitter", async (context) => {
+test("Goal Tree CSS lays out a pane at the supplied width", async (context) => {
   const layout = await readGoalTreeBrowserLayout();
   if (!layout) return context.skip("Headless Chrome is unavailable");
   assert.ok(Math.abs(layout.paneWidth - 519) <= 1, `expected 519px, received ${layout.paneWidth}px`);

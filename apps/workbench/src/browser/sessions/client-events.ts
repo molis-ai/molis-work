@@ -1,5 +1,5 @@
 import type { ProjectSelection } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { ExternalSessionRow, ExternalSessionSource } from "@molis-ai/molis-work-contracts/services/sessions";
+import type { ExternalSessionAttributionInput, ExternalSessionRow, ExternalSessionSource } from "@molis-ai/molis-work-contracts/services/sessions";
 import { copyPlainText, sessionsApi } from "./api.js";
 import { populateAttributionDialog, type DetailViewState } from "./detail-view.js";
 import { nextRovingTab } from "./poll.js";
@@ -37,7 +37,7 @@ export interface SessionsClientActions {
   loadEarlier(): Promise<void>;
   applyAttribution(
     row: ExternalSessionRow,
-    decision: { kind: "project"; project_id: string; suggestion_accepted?: boolean } | { kind: "leave_unfiled" } | { kind: "clear" },
+    decision: ExternalSessionAttributionInput["decision"],
   ): Promise<void>;
   kickPoller(): void;
   toast(msg: string, isError?: boolean): void;
@@ -166,6 +166,7 @@ export function bindSessionsClientEvents(ctx: SessionsSurfaceMutable, act: Sessi
   });
 
   ctx.root.addEventListener("keydown", (event) => {
+    if (event.isComposing || event.keyCode === 229) return;
     const target = event.target as HTMLElement | null;
     if (!target) return;
     if (event.key === "Enter" && target.hasAttribute("data-detail-query")) {
@@ -202,7 +203,7 @@ export function bindSessionsClientEvents(ctx: SessionsSurfaceMutable, act: Sessi
     const submitBtn = ctx.attrDialog.querySelector<HTMLButtonElement>("[data-sessions-attr-submit]");
     if (!detail || guards.busyAttr.has(detail.row.session_key) || submitBtn?.disabled) return;
     const val = ctx.attrDialog.querySelector<HTMLSelectElement>("[data-sessions-attr-select]")?.value || "";
-    const decision = val === "__unfiled__" ? { kind: "leave_unfiled" as const } : val === "__clear__" ? { kind: "clear" as const } : { kind: "project" as const, project_id: val };
+    const decision = val === "__unfiled__" ? { kind: "leave_unfiled" as const } : val === "__undo__" ? { kind: "undo" as const } : val === "__clear__" ? { kind: "clear" as const } : { kind: "project" as const, project_id: val };
     guards.busyAttr.add(detail.row.session_key);
     if (submitBtn) submitBtn.disabled = true;
     void act.applyAttribution(detail.row, decision).then(() => ctx.attrDialog.close()).catch((err: Error) => {

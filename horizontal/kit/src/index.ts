@@ -33,7 +33,8 @@ export interface KitSystemReporter {
  * by their contract types; a provider named here is believed only when the Host registered it (no plugin installation behind it).
  */
 export const KIT_SYSTEM_REPORTERS: Readonly<Record<string, KitSystemReporter>> = {
-  [SKILLS_PROVIDER_ID]: { kinds: ["skill"], sources: ["plugin"], packs: ["plugin"], scenes: true },
+  // Skills come from packages, and the platform modules' own methods from Molis Work itself.
+  [SKILLS_PROVIDER_ID]: { kinds: ["skill"], sources: ["plugin", "system"], packs: ["plugin", "system:builtin"], scenes: true },
   [KIT_AGENT_DEFINITIONS_PROVIDER_ID]: { kinds: ["prompt", "role"], sources: ["plugin", "system"], packs: ["plugin", "system:builtin"] },
   [KIT_AGENT_TOOLS_PROVIDER_ID]: { kinds: ["tool"], sources: ["runtime", "system"], packs: ["system:builtin"] },
   [CHARACTER_PLUGIN_ID]: { kinds: ["role"], sources: ["character"], packs: ["system:characters"] },
@@ -228,10 +229,19 @@ function assemble(systemWords: SystemPackWords, headers: ReadonlyMap<string, Kit
   const kept = entries.filter(entry => packs.has(entry.pack) && packs.get(entry.pack)!.state.kind !== "uninstalled");
   const assistant = kept.find(entry => entry.kind === "role" && entry.ref.kind === "assistant");
   const tools = kept.filter(entry => entry.kind === "tool");
-  for (const pack of packs.values()) fill(pack, kept.filter(entry => entry.pack === pack.pack_id), { assistant, tools }, headers, issues);
-  for (const tool of tools) tool.in_packs = [...packs.values()].filter(pack => pack.tools.includes(tool.key)).map(pack => pack.pack_id);
+  const byPack = new Map<KitPackId, KitEntry[]>();
+  for (const entry of kept) {
+    const group = byPack.get(entry.pack);
+    if (group) group.push(entry);
+    else byPack.set(entry.pack, [entry]);
+  }
+  const byTool = new Map(tools.map(tool => [tool.key, tool]));
+  for (const tool of tools) tool.in_packs = [];
   for (const pack of packs.values()) {
-    pack.state = stateOf(pack, kept, answers);
+    const own = byPack.get(pack.pack_id) ?? [];
+    fill(pack, own, { assistant, tools }, headers, issues);
+    for (const key of pack.tools) byTool.get(key)?.in_packs?.push(pack.pack_id);
+    pack.state = stateOf(pack, own, answers);
   }
   return { packs: [...packs.values()].sort(byAttention), entries: kept, ...(scenes !== undefined ? { scenes } : {}), issues };
 }

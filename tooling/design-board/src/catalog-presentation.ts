@@ -85,7 +85,7 @@ export function presentationSection(locale: string, plugins: readonly CatalogPre
       })}
     </li>`).join("")}</ul>
   </section>` : "";
-  return section("presentation-forms", escapeHtml(text("workbench.presentation.forms")), `<div class="mw-presentation-board" data-presentation-example>
+  return section("presentation-forms", text, `<div class="mw-presentation-board" data-presentation-example>
     <p class="mw-presentation-board__example">${escapeHtml(text("workbench.presentation.example"))}</p>
     <div class="mw-presentation-board__chip"><div id="presentation-board-chip-label">${chip}</div>${renderButton({
       label: peekLabel, variant: "ghost", iconOnly: true, className: "mw-presentation-board__trigger",

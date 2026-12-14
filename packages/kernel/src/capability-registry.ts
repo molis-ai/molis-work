@@ -1,7 +1,7 @@
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { ActionError, defineErrorCodes, requireSynchronous, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, defineErrorCodes, requireSynchronous, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inCheckPass, inCheckPassAsync, inDirectoryPass, inDirectoryPassAsync } from "./directory-pass.js";
-import { freezeActionDeclaration } from "./action-schema.js";
+import { freezeActionDeclaration, snapshotActionDeclaration } from "./action-schema.js";
 import { requireResolvedAction, resolveAction, SYSTEM_IDENTITY_REASON, type ActionCandidateFilter, type ActionResolutionReference } from "./action-resolution.js";
 
 export type CapabilityHandler<Context, Input, Output> = (
@@ -21,6 +21,7 @@ interface RegisteredCapability<Context> {
   handler: CapabilityHandler<Context, unknown, unknown>;
   availability?: (context: Context) => ActionAvailability;
   availabilityAsync?: (context: Context, ancestors?: ReadonlySet<string>) => ActionAvailability | Promise<ActionAvailability>;
+  recheckSync?: (context: Context) => ActionAvailability | null;
   metadataAvailability?: (context: Context) => ActionAvailability;
   metadataAvailabilityAsync?: (context: Context, ancestors?: ReadonlySet<string>) => ActionAvailability | Promise<ActionAvailability>;
   synchronous?: boolean;
@@ -37,8 +38,8 @@ function normalizedDescriptor(definition: HostCapabilityDescriptor): HostCapabil
   return {
     capability_id: capabilityId,
     operation: definition.operation,
-    ...(definition.action ? { action: structuredClone(definition.action) } : {}),
-    ...(definition.action_provider ? { action_provider: structuredClone(definition.action_provider) } : {}),
+    ...(definition.action ? { action: snapshotActionDeclaration(definition.action) } : {}),
+    ...(definition.action_provider ? { action_provider: snapshotActionDeclaration(definition.action_provider) } : {}),
     ...(definition.observation_source ? { observation_source: definition.observation_source } : {}),
   };
 }
@@ -89,6 +90,7 @@ export class CapabilityRegistry<Context> {
     options: {
       availability?: (context: Context) => ActionAvailability;
       availabilityAsync?: (context: Context, ancestors?: ReadonlySet<string>) => ActionAvailability | Promise<ActionAvailability>;
+      recheckSync?: (context: Context) => ActionAvailability | null;
       metadataAvailability?: (context: Context) => ActionAvailability;
       metadataAvailabilityAsync?: (context: Context, ancestors?: ReadonlySet<string>) => ActionAvailability | Promise<ActionAvailability>;
       synchronous?: boolean;
@@ -234,8 +236,29 @@ export class CapabilityRegistry<Context> {
     context: Context,
     definition: HostCapabilityDescriptor,
     input: Input,
+    afterAvailability?: () => void,
   ): Promise<Output> {
-    const registered = await this.requireCapabilityAsync(context, definition);
+    const key = capabilityKey({ capability_id: definition.capability_id.trim(), action_provider: definition.action_provider });
+    const registered = this.entries.get(key);
+    if (!registered || registered.descriptor.operation !== definition.operation) {
+      throw kernelErrors.capability_missing(`Capability 未注册: ${key}`);
+    }
+    if (!registered.availabilityAsync) {
+      const availability = requireSynchronous(inCheckPass(() => registered.availability?.(context)));
+      if (availability && !availability.available) throw actionErrorFromAvailability(availability);
+      return await registered.handler(context, input) as Output;
+    }
+    const availability = await inCheckPassAsync(() => Promise.resolve(registered.availabilityAsync!(context)));
+    if (availability && !availability.available) throw actionErrorFromAvailability(availability);
+    const signal = (context as { readonly signal?: AbortSignal } | null | undefined)?.signal;
+    signal?.throwIfAborted();
+    if (this.entries.get(key) !== registered) {
+      throw new ActionError("actions.provider_changed", "授权检查期间能力已重新加载，请重新执行");
+    }
+    const refused = registered.recheckSync?.(context);
+    if (refused && !refused.available) throw actionErrorFromAvailability(refused);
+    // Re-check caller/host authority synchronously right after async availability resolves and before entering handler (C-09).
+    afterAvailability?.();
     return await registered.handler(context, input) as Output;
   }
 
@@ -254,28 +277,7 @@ export class CapabilityRegistry<Context> {
       throw kernelErrors.capability_missing(`Capability 未注册: ${key}`);
     }
     const availability = requireSynchronous(inCheckPass(() => registered.availability?.(context)));
-    if (availability && !availability.available) throw new ActionError(availability.code, availability.reason, { kind: availability.kind });
-    return registered;
-  }
-
-  private async requireCapabilityAsync(context: Context, definition: HostCapabilityDescriptor): Promise<RegisteredCapability<Context>> {
-    const key = capabilityKey({ capability_id: definition.capability_id.trim(), action_provider: definition.action_provider });
-    const registered = this.entries.get(key);
-    if (!registered || registered.descriptor.operation !== definition.operation) {
-      throw kernelErrors.capability_missing(`Capability 未注册: ${key}`);
-    }
-    if (!registered.availabilityAsync) {
-      const availability = requireSynchronous(inCheckPass(() => registered.availability?.(context)));
-      if (availability && !availability.available) throw new ActionError(availability.code, availability.reason, { kind: availability.kind });
-      return registered;
-    }
-    const availability = await inCheckPassAsync(() => Promise.resolve(registered.availabilityAsync!(context)));
-    if (availability && !availability.available) throw new ActionError(availability.code, availability.reason, { kind: availability.kind });
-    const signal = (context as { readonly signal?: AbortSignal } | null | undefined)?.signal;
-    signal?.throwIfAborted();
-    if (this.entries.get(key) !== registered) {
-      throw new ActionError("actions.provider_changed", "授权检查期间能力已重新加载，请重新执行");
-    }
+    if (availability && !availability.available) throw actionErrorFromAvailability(availability);
     return registered;
   }
 }

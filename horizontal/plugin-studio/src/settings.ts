@@ -53,13 +53,13 @@ export const STUDIO_STANDARDS: readonly StudioStandard[] = [
   }) },
   { id: "gentle-wording", group: "language", enabled: true,
     text: "Write interface text that is warm, brief and precise: plain words, no engineering jargon, no exclamation, and only as much detail as the person needs." },
-  // ④ How deeply the sandbox tests.
+  // ④ How deeply the sandbox tests. Tool names match `STUDIO_ROUND_TOOLS` in `actions.ts`.
   { id: "sandbox-smoke", group: "sandbox", enabled: true,
-    text: "After each change, run `sandbox_build` and then `sandbox_test`: the plugin must load and start in the sandbox's ExtensionHost. Read the full output and fix what it reports." },
+    text: "After each change, run `plugin_builder.build` and then `plugin_builder.sandbox.test`: the plugin must load and start in the sandbox's ExtensionHost. Read the full output and fix what it reports." },
   { id: "core-path-tests", group: "sandbox", enabled: true,
-    text: "Write `tests/*.test.ts` for the plugin's core actions, and use `sandbox_invoke` to call them against the sandbox's own database; `sandbox_reset` starts from an empty one." },
+    text: "Write `tests/*.test.ts` for the plugin's core actions, and use `plugin_builder.sandbox.invoke` to call them against the sandbox's own database; `plugin_builder.sandbox.reset` starts from an empty one." },
   { id: "preview-self-check", group: "sandbox", enabled: true,
-    text: "When the plugin has views, open them with `sandbox_preview` and check them once yourself before handing over. A local browser is not required." },
+    text: "When the plugin has views, open them with `plugin_builder.sandbox.preview` and check them once yourself before handing over. A local browser is not required." },
   // ⑥ Platform collaboration through the Manifest (`platformIntegration`, spec §5.7).
   { id: "manifest-capabilities", group: "platform", enabled: true,
     text: "Join the workbench's shared places (home cards, search, notifications, badges, quick create, settings…) only through the Manifest's opt-in blocks, and only those this plugin needs. Leaving a block out means the plugin takes no part in it." },
@@ -165,7 +165,10 @@ const GROUP_HEADINGS: Readonly<Record<StudioStandardGroup, string>> = {
  * are given as written, line breaks included (decision 91).
  */
 export function renderStudioStandardsPrompt(settings: PluginStudioAdvancedSettings = {}, roleId?: string): string {
-  const effective = effectiveStudioSettings(settings, roleId);
+  return studioStandardsText(effectiveStudioSettings(settings, roleId));
+}
+
+export function studioStandardsText(effective: EffectiveStudioSettings): string {
   const lines = ["## Development standards", "",
     "The person set these in the Studio's Advanced Settings. Follow them unless the person asks otherwise; they are guidance, never a reason to refuse or stop."];
   for (const group of STUDIO_STANDARD_GROUPS) {

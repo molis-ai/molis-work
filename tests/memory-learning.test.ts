@@ -146,7 +146,7 @@ test("the drawing-out sends one registered instruction and the person's original
   setGeneration(reply((prompt: string) => ({ drafts: [{ slot_id: newProjectConvention(prompt), text, suggested_basis: "explicit", evidence: [{ source_id: "s0", quote: text }] }] })));
   const outcome = await learnFromWork(service, request);
   assert.equal(outcome.ran, true); assert.deepEqual(outcome.learned.map(item => item.outcome), ["candidate"]);
-  assert.ok(sent[0]!.prompt.startsWith(MEMORY_EXTRACT.body.slice(0, 20))); assert.match(sent[0]!.prompt, /以后周报都把风险放最前面/);
+  assert.ok(sent[0]!.options?.system?.startsWith(MEMORY_EXTRACT.body.slice(0, 20))); assert.ok(!sent[0]!.prompt.includes(MEMORY_EXTRACT.body.slice(0, 20))); assert.match(sent[0]!.prompt, /以后周报都把风险放最前面/);
   assert.equal(sent[0]!.options?.structured?.name, "memory_formation");
   setGeneration(reply(undefined));
   const bad = await learnFromWork(service, { caller: inWork("work-2", "x"), said: ["以后都用要点列表"], sources: [sources.add("bad-original", "以后都用要点列表")] });

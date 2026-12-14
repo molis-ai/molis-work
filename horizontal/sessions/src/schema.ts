@@ -23,6 +23,7 @@ const EXTERNAL_SESSIONS_SCHEMA = `
     last_activity_at TEXT NOT NULL,
     forked_from TEXT,
     gone_at TEXT,
+    seen_in_scan INTEGER NOT NULL DEFAULT 0,
     subagent INTEGER NOT NULL DEFAULT 0,
     UNIQUE (entry_id, location_key, native_id)
   );
@@ -69,6 +70,9 @@ const EXTERNAL_SESSIONS_SCHEMA = `
     decision TEXT NOT NULL,
     project_id TEXT,
     basis TEXT,
+    previous_decision TEXT NOT NULL DEFAULT 'clear',
+    previous_project_id TEXT,
+    previous_basis TEXT,
     revision INTEGER NOT NULL,
     decided_by TEXT NOT NULL,
     decided_at TEXT NOT NULL
@@ -84,7 +88,7 @@ const EXTERNAL_SESSIONS_SCHEMA = `
     reason_code TEXT,
     evidence TEXT NOT NULL,
     input_digest TEXT NOT NULL,
-    prompt_version INTEGER NOT NULL,
+    prompt_fingerprint TEXT NOT NULL,
     created_at TEXT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS session_meta (

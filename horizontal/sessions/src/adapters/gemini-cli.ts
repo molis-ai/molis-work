@@ -41,6 +41,7 @@ function parseGeminiMessages(rawObj: Record<string, unknown>): ParsedTranscriptR
   const rawMessages = Array.isArray(rawObj.messages) ? rawObj.messages : [];
   const entries: ExternalSessionEntry[] = [];
   const sourceBytes: number[] = [];
+  const entrySegments: Array<readonly string[] | undefined> = [];
 
   for (let msgIdx = 0; msgIdx < rawMessages.length; msgIdx++) {
     const msg = rawMessages[msgIdx];
@@ -48,9 +49,10 @@ function parseGeminiMessages(rawObj: Record<string, unknown>): ParsedTranscriptR
     const at = normalizeIsoTimestamp(msg.timestamp ?? msg.createdAt ?? msg.time);
     const rawType = typeof msg.type === "string" ? msg.type : typeof msg.role === "string" ? msg.role : "gemini";
     let partIdx = 0;
-    const push = (entry: Omit<ExternalSessionEntry, "position" | "truncated">, rawByteLen: number) => {
+    const push = (entry: Omit<ExternalSessionEntry, "position" | "truncated">, rawByteLen: number, segments?: readonly string[]) => {
       entries.push(makeEntry({ ...entry, position: `msg:${msgIdx}:${partIdx++}` }));
       sourceBytes.push(rawByteLen);
+      entrySegments.push(segments);
     };
 
     const role: ExternalSessionEntry["role"] =
@@ -103,8 +105,9 @@ function parseGeminiMessages(rawObj: Record<string, unknown>): ParsedTranscriptR
             : call.result !== undefined
               ? JSON.stringify(call.result)
               : "";
-        const combined = [argsStr, resStr].filter(Boolean).join("\n") || name;
-        push({ role: "tool_step", at, text: combined, step: { name, status } }, Buffer.byteLength(combined, "utf8"));
+        const segments = [argsStr, resStr].filter(Boolean);
+        const combined = segments.join("\n") || name;
+        push({ role: "tool_step", at, text: combined, step: { name, status } }, Buffer.byteLength(combined, "utf8"), segments.length > 1 ? segments : undefined);
       }
     }
   }
@@ -114,6 +117,7 @@ function parseGeminiMessages(rawObj: Record<string, unknown>): ParsedTranscriptR
     activity: "unknown",
     partial_stop: null,
     entry_source_bytes: sourceBytes,
+    entry_segments: entrySegments,
   };
 }
 

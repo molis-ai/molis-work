@@ -244,7 +244,7 @@ export interface ContextualLayoutPlan {
   readonly emphasis: string | null;
   /** The rest, grouped by declared intent, groups in the order the judgment ranks them. */
   /** Groups by declared intent, then `whole` (整篇): the whole-object actions, last and never in `primary`. */
-  readonly more: readonly { readonly intent: FragmentIntent | "whole"; readonly title: string; readonly keys: readonly string[] }[];
+  readonly more: readonly { readonly intent: FragmentIntent | "whole"; readonly keys: readonly string[] }[];
   /** The Assistant takes part only when the judgment thinks it is worth it. */
   readonly assistant: null | { readonly form: Exclude<AssistantForm, "none">; readonly intent: FragmentIntent; readonly keys: readonly string[] };
   /** Every available action for this context, for “全部操作”; independent of any judgment. */
@@ -256,7 +256,7 @@ export interface ContextualJudgeRequest {
   readonly focus: SurfaceFocus;
   /** Where it can be put, when the thing in hand is not on the left and the pane there has a landing. */
   readonly landing?: SurfaceLanding;
-  /** Titles of the person's last few actions here, without content. */
+  /** Stable candidate keys of the person's last few actions here, without content. */
   readonly recent?: readonly string[];
   /** Keys under the pointer or keyboard focus right now: the plan keeps their positions. */
   readonly pinned?: readonly string[];

@@ -57,7 +57,12 @@ try{
  authOnline=false;
  const signedOut=navigationTo(url=>url.searchParams.get('accountEntry')==='1');await page.click('.account-dialog [data-personal-action=logout]');await signedOut;
  // Auth is deliberately offline: the anonymous entry reports that sign-in is unavailable until it can load the methods.
- await page.wait("document.querySelector('.account-dialog[open] .account-message')?.textContent === '暂时无法完成，请重试或重新开始。'");
+ await page.wait(`(() => {
+   const entry = document.querySelector('[data-account-entry]');
+   const message = entry?.querySelector('.account-message');
+   const retry = entry?.querySelector('[data-account-entry-retry]');
+   return message?.checkVisibility() && message.textContent === '暂时无法完成，请重试或重新开始。' && retry?.checkVisibility() && !retry.disabled;
+ })()`);
  assert.equal(await page.evaluate("Boolean(document.querySelector('.account-dialog input[name=address]'))"),false);
  assert.equal((await json('/api/personal/status',undefined,200,{'x-molis-work-control-token':rootToken})).identity,null);
  assert.equal(cookieCleared,true,'logout clears the authenticated cookie before the new anonymous login begins');await browserCookie();assert.equal((await json('/api/personal/status',undefined,200,{'x-molis-work-control-token':rootToken})).identity,null);control=rootToken;authOnline=true;await login('+8613800000611',true);

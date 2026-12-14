@@ -171,7 +171,7 @@ export async function refreshAccountSourceStates(ports: FeedReconcilePorts, cont
 
 /**
  * Names every body the partition's library keeps in the platform's evidence ledger, in batches the ledger takes; a body already named stays named. Only the
- * ledger's own bodies are named, not what another library keeps (`research:<id>`). Covers active sources, retain_history retired sources,
+ * ledger's own bodies are named. Covers active sources, retain_history retired sources,
  * unassigned items (`source_id IS NULL`), and signals/revisions.
  */
 export async function holdKeptBodies(ports: FeedReconcilePorts): Promise<void> {
@@ -271,10 +271,12 @@ function keepReconcileJob(
   watch: ReturnType<typeof createConnectionWatch>,
   retryDelays: readonly number[],
 ): void {
+  const startedAt = new Date().toISOString();
   background?.keep(FEED_RECONCILE_JOB, async (control) => {
     try {
       await setTimeout(0, undefined, { signal: control.signal });
       await drainPendingHolds(ports, control, watch);
+      await ports.commit(control, () => ports.feed.sources.recoverInterrupted(startedAt));
       let named = await holdWithRetries(ports, control, watch, retryDelays);
       while (!control.signal.aborted) {
         await drainPendingHolds(ports, control, watch);

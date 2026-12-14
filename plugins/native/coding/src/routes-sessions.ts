@@ -4,12 +4,12 @@ import { readCodingSessions } from "./session-observation.js";
 import { characterSelection, characterSkillSelection, saveCharacter } from "./characters.js";
 import { materialSelection, resolveMaterials, resolveSupplementMaterials, savedMaterials } from "./materials.js";
 import { planForExecution } from "./plans.js";
-import { type Capabilities, type CodingActivation, selected } from "./route-activation.js";
+import { type Capabilities, type CodingActivation, runCoalescedRead, selected } from "./route-activation.js";
 import { codingActions, codingActionControl, type CodingBeforeWrite } from "./route-entry.js";
 import { codingError, codingFailure, codingText } from "./words.js";
 import { bodyOf, skillSelection, mcpSelection, mcpSources, unlessMissing } from "./route-selections.js";
 import type { CodingExecution } from "./routes.js";
-import { roundImages, chosenEffort, nextConfiguration, runControl, text, filled, codingBudgetSelection } from "./run-inputs.js";
+import { checkRoundNotices, roundImages, chosenEffort, nextConfiguration, runControl, text, filled, codingBudgetSelection } from "./run-inputs.js";
 import { projectRuntime, requireProjectRuntime, runtimeDirectory, supports } from "./runtime-choice.js";
 import { DEFAULT_SESSION_TITLE } from "./session-title.js";
 import { chosenWorktree, roleForIntent, roundAfterParkedAnswer, startRound } from "./start-round.js";
@@ -17,15 +17,17 @@ import { codingSkillChoices } from "./skill-choices.js";
 import { codingInputPatch } from "./inputs.js";
 import { modelUnavailableMessage } from "./models.js";
 import { codingWriterAssignments } from "./writers.js";
-import { configurationIn, nextUpdatedAt, writeConfigurationIn, type CodingSessionRecord } from "./store.js";
-import { sessionState, type CodingSessionState } from "./projection.js";
+import { codingStoreErrors } from "./store-errors.js";
+import { nextUpdatedAt, type CodingSessionRecord } from "./store.js";
+import { stateFromStatus, type CodingSessionState } from "./projection.js";
 import { projectDirectories, projectFolders } from "./project-folders.js";
 import { inspectCodingEnvironment } from "./environment-prep.js";
 import { ActionError, defineErrorCodes, parseExactActionReferences } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentInputActions } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import { searchEntriesPage, QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
+import { noticeFields, requestWords } from "./model-data.js";
+import { searchEntriesPage } from "@molis-ai/molis-work-plugin-sdk";
 
 /** A control for a round this session does not have, or for one that has ended (a second tab answering after the first, AC-08). */
 const codingRunErrors = defineErrorCodes("coding", { run_not_found: "not_found", round_ended: "conflict" });
@@ -35,7 +37,6 @@ const codingRunErrors = defineErrorCodes("coding", { run_not_found: "not_found",
 
 /** What this file refuses about a session that is archived, busy, or not waiting: each code says what sort of refusal it is (W3-02). */
 const codingSessionErrors = defineErrorCodes("coding", {
-  session_busy: "conflict",
   archived_edit: "conflict",
   archived_run: "conflict",
   waiting: "conflict",
@@ -95,6 +96,19 @@ const readState = async (a: CodingActivation, api: Capabilities, execution: Codi
   };
 };
 
+async function waitAbortable(promise: Promise<void> | null, signal: AbortSignal): Promise<void> {
+  if (!promise) return;
+  signal.throwIfAborted();
+  await new Promise<void>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason ?? Object.assign(new Error("The operation was aborted"), { name: "AbortError" }));
+    signal.addEventListener("abort", onAbort, { once: true });
+    void promise.finally(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    });
+  });
+}
+
 async function readWorkspaceEnvironment(
   a: CodingActivation,
   base: Awaited<ReturnType<typeof readState>>,
@@ -104,16 +118,13 @@ async function readWorkspaceEnvironment(
   const target = (requestedWorkspaceId ? base.workspaces.find(folder => folder.workspace_id === requestedWorkspaceId) : undefined) ?? base.workspace;
   if (!target?.realpath_verified) return null;
   const hasRunningSession = base.sessions.some(item => item.state === "running" || item.state === "waiting-approval" || item.state === "waiting-answer");
-  const cacheKey = `${target.workspace_id}:${hasRunningSession ? "live" : "idle"}`;
-  const cached = a.environmentChecks.get(cacheKey);
-  if (cached && Date.now() - cached.at < 15_000) return cached.value;
-  const forgetFailed = () => { if (a.environmentChecks.get(cacheKey)?.value === pending) a.environmentChecks.delete(cacheKey); };
-  const pending = inspectCodingEnvironment(a.context, target.workspace_id, target.canonical_path, hasRunningSession, beforeWrite).then(value => {
-    if (value?.status === "unavailable") forgetFailed();
-    return value;
-  }, error => { forgetFailed(); throw error; });
-  a.environmentChecks.set(cacheKey, { at: Date.now(), value: pending });
-  return pending;
+  const key = `${target.workspace_id}:${hasRunningSession ? "live" : "idle"}`;
+  return runCoalescedRead(
+    a.environmentChecks,
+    key,
+    fence => inspectCodingEnvironment(a.context, target.workspace_id, target.canonical_path, hasRunningSession, fence),
+    beforeWrite,
+  );
 }
 /** The workspace a send names, as the directory it will run in. */
 const directoryOf = async (api: Capabilities, workspaceId: unknown) => {
@@ -127,7 +138,8 @@ const overlapsFor = async (a: CodingActivation, api: Capabilities, execution: Co
   const directory = directoryOverride ?? await directoryOf(api, body.workspace_id);
   const draft = body.plan_revision !== undefined ? execution.sessions.plan(projectId, record.session_id) : null;
   const plan = planForExecution(context, record.session_id, body, draft, body.continue_plan_of !== undefined);
-  const text = [typeof body.task === "string" ? body.task : "", plan ? plan.source.task : "", ...(plan?.content.steps ?? []).map(step => `${step.title}\n${step.acceptance}`)].join("\n");
+  const task = typeof body.task === "string" ? requestWords({ text: body.task, ...noticeFields(body.material_notice_offsets) }) : "";
+  const text = [task, plan ? plan.source.task : "", ...(plan?.content.steps ?? []).map(step => `${step.title}\n${step.acceptance}`)].join("\n");
   const found = await codingActions(context, beforeWrite).invoke(agent.readProjectBoard, [record.runtime_id, { ...(record.runtime_session_id ? { session_id: record.runtime_session_id } : {}), directory, text }]);
   const sessions = execution.sessions.list(projectId);
   return { directory, text, overlaps: found.overlaps.map(overlap => {
@@ -148,7 +160,7 @@ const ROUTES: RouteMaker[] = [
   }),
   a => a.route("coding.list-sessions", async (request, _api, execution, beforeWrite) => {
     const archived = request.query.archived;
-    if (archived !== "true" && archived !== "false") throw new Error("请选择活动或已归档会话");
+    if (archived !== "true" && archived !== "false") throw new ActionError("actions.input_invalid", "请选择活动或已归档会话");
     beforeWrite.assert_current();
     const page = execution.sessions.page(a.projectId, archived === "true",
       { cursor: request.query.cursor ?? null, ...(request.query.page_size === undefined ? {} : { page_size: Number(request.query.page_size) }) });
@@ -157,16 +169,41 @@ const ROUTES: RouteMaker[] = [
   }),
   (a) => {
     const { route } = a;
-    return route("coding.state", async (request, api, execution, beforeWrite) => {
+    return route("coding.state", async (request, _api, execution, beforeWrite) => {
       // Every open page polls this, and each read asks the Host about every session, one call at a time in the
       // project's queue. However many pages ask, one read runs and at most one waits behind it; a request that arrives
-      // mid-read gets the next one, so it still sees what was just changed. Each caller gets its own copy, plus the
-      // environment readiness of the requested workspace (or the project's output folder by default).
-      const run = () => { a.state.read = readState(a, api!, execution, beforeWrite).finally(() => { a.state.read = null; }); return a.state.read; };
-      const basePromise = (!a.state.read
-        ? run()
-        : (a.state.next ??= a.state.read.catch(() => undefined).then(() => { a.state.next = null; return a.state.read ?? run(); }))) as Promise<Awaited<ReturnType<typeof readState>>>;
-      const base = structuredClone(await basePromise);
+      // mid-read gets the next one, so it still sees what was just changed. Each caller keeps independent cancellation
+      // and authority checks (`C-09` / `C-11`), gets its own copy, plus live environment readiness without TTL caching.
+      const pickSlot = (): "current" | "next" => {
+        const hasCurrent = a.state.coalescer.has("current");
+        const hasNext = a.state.coalescer.has("next");
+        if (!hasCurrent && !hasNext) return "current";
+        if (hasCurrent && !hasNext) return "next";
+        if (!hasCurrent && hasNext) return "current";
+        return a.state.running === "current" ? "next" : "current";
+      };
+      const base = structuredClone(await runCoalescedRead(
+        a.state.coalescer,
+        pickSlot,
+        async (fence, slot) => {
+          const otherSlot: "current" | "next" = slot === "current" ? "next" : "current";
+          const previous = a.state.gates[otherSlot];
+          let release!: () => void;
+          const gate = new Promise<void>(resolve => { release = resolve; });
+          a.state.gates[slot] = gate;
+          try {
+            await waitAbortable(previous, fence.signal!);
+            fence.signal!.throwIfAborted();
+            a.state.running = slot;
+            return await readState(a, codingActions(a.context, fence), execution, fence);
+          } finally {
+            if (a.state.running === slot) a.state.running = null;
+            if (a.state.gates[slot] === gate) a.state.gates[slot] = null;
+            release();
+          }
+        },
+        beforeWrite,
+      ) as Awaited<ReturnType<typeof readState>>);
       const requestedWorkspace = typeof request.query.workspace_id === "string" && request.query.workspace_id ? request.query.workspace_id : undefined;
       const environment_readiness = await readWorkspaceEnvironment(a, base, requestedWorkspace, beforeWrite);
       return environment_readiness ? { ...base, environment_readiness: structuredClone(environment_readiness) } : base;
@@ -178,8 +215,9 @@ const ROUTES: RouteMaker[] = [
       const body = bodyOf(request);
       // The project's picked Runtime, else the first one in the platform's directory that can host a session; with none, the session is refused and nothing is created.
       const runtime = requireProjectRuntime(await runtimeDirectory(codingActions(a.context, beforeWrite), api!));
+      const title = typeof body.title === "string" ? body.title.trim() : "";
       const record = await execution.sessions.create(beforeWrite, { project_id: projectId, session_id: crypto.randomUUID(),
-        title: filled(body.title ?? DEFAULT_SESSION_TITLE, "coding.field.session-title"), runtime_id: runtime.runtime_id, at: new Date().toISOString() });
+        untitled: !title, title: title || DEFAULT_SESSION_TITLE, runtime_id: runtime.runtime_id, at: new Date().toISOString() });
       return { session: record };
     });
   },
@@ -217,24 +255,25 @@ const ROUTES: RouteMaker[] = [
   // Like /compact: the next round starts from the digest of earlier rounds instead of replaying them verbatim.
   (a) => {
     const { context, route } = a;
-    return route("coding.compact-next", async (request, _api, execution) => {
+    return route("coding.compact-next", async (request, _api, execution, beforeWrite) => {
       const record = selected(a, request, execution);
       const on = bodyOf(request).on;
       if (typeof on !== "boolean") throw codingError(codingSessionErrors.compact_unclear, "coding.server.compact-unclear");
       if (on && !record.runtime_session_id) throw codingError(codingSessionErrors.compact_nothing, "coding.server.compact-nothing");
+      await beforeWrite(); beforeWrite.assert_current();
       if (on) context.services!.storage!.set(`compact-next:${record.session_id}`, "1");
       else context.services!.storage!.delete(`compact-next:${record.session_id}`);
       return { compact_requested: on };
     });
   },
   (a) => {
-    const { context, projectId, busy, route } = a;
+    const { context, busy, route } = a;
     return route("coding.update-session", async (request, _api, execution, beforeWrite) => {
       const record = selected(a, request, execution);
       const body = bodyOf(request);
       if (typeof body.archive === "boolean") return { session: await changeCodingSessionLifecycle(a, execution, record, body.archive, beforeWrite) };
       if (record.archived) throw codingError(codingSessionErrors.archived_edit, "coding.server.archived-edit");
-      const inputPatch=codingInputPatch(execution.sessions.inputs.read(record.session_id),body);
+      const inputPatch=codingInputPatch(body);
       const materials = body.materials === undefined ? undefined : materialSelection(body.materials);
       if (materials && busy.has(record.session_id)) throw codingError(codingSessionErrors.materials_busy, "coding.server.materials-busy");
       const configuration = body.configuration === undefined ? undefined : nextConfiguration(body.configuration);
@@ -248,7 +287,8 @@ const ROUTES: RouteMaker[] = [
       const skills = body.skills === undefined ? undefined : skillSelection(body.skills);
       const budget = body.budget === undefined ? undefined : codingBudgetSelection(body.budget);
       const title = body.title === undefined ? undefined : filled(body.title, "coding.field.session-title");
-      const savedInputs=inputPatch?await execution.sessions.inputs.write(beforeWrite,record.session_id,inputPatch.expected,inputPatch.value):null;
+      const { session, savedInputs } = await execution.sessions.saveEdit(beforeWrite, record, { inputs: inputPatch, configuration, title });
+      await beforeWrite(); beforeWrite.assert_current();
       if (actionTools !== undefined) context.services!.storage!.set(`actions:${record.session_id}`, JSON.stringify(actionTools));
       if (sources !== undefined) context.services!.storage!.set(`mcp-sources:${record.session_id}`,JSON.stringify(sources));
       if (tools !== undefined) context.services!.storage!.set(`mcp:${record.session_id}`, JSON.stringify(tools));
@@ -259,23 +299,8 @@ const ROUTES: RouteMaker[] = [
       if (budget === null) context.services!.storage!.delete(`budget:${record.session_id}`);
       else if (budget !== undefined) context.services!.storage!.set(`budget:${record.session_id}`, JSON.stringify(budget));
       if (materials) context.services!.storage!.set(`materials:${record.session_id}`, JSON.stringify(materials));
-      let current = record;
-      if (configuration) {
-        const previous = execution.sessions.configuration(record.session_id);
-        const oldIntent = previous === null ? undefined : (JSON.parse(previous) as { intent?: string }).intent;
-        if (oldIntent !== configuration.intent) {
-          // The settings are a table of Coding's own library: written after beforeWrite and the original record guard, in the same
-          // transaction as the session's new timestamp that invalidates its source, so both land or neither does.
-          current = await execution.sessions.setState(beforeWrite, projectId, record.session_id, record.state, new Date(Math.max(Date.now(), Date.parse(record.updated_at) + 1)).toISOString(), tx => {
-            const now = execution.sessions.get(projectId, record.session_id);
-            if (now.archived || now.updated_at !== record.updated_at || now.runtime_id !== record.runtime_id
-              || now.runtime_session_id !== record.runtime_session_id || configurationIn(tx, record.session_id) !== previous) throw codingSessionErrors.session_busy("会话在保存下一轮方式时发生变化，请重试");
-            writeConfigurationIn(tx, record.session_id, JSON.stringify(configuration));
-          });
-        } else await execution.sessions.saveConfiguration(beforeWrite, record.session_id, JSON.stringify(configuration));
-      }
       return {
-        session: title === undefined ? current : await execution.sessions.rename(beforeWrite, projectId, record.session_id, title, new Date(Math.max(Date.now(), Date.parse(current.updated_at) + 1)).toISOString()),
+        session,
         input_revision: savedInputs?.revision ?? execution.sessions.inputs.read(record.session_id).revision,
         ...(savedInputs?.previous ? { previous_inputs: savedInputs.previous } : {}),
       };
@@ -286,10 +311,22 @@ const ROUTES: RouteMaker[] = [
     return route("coding.start-run", async (request, api, execution, beforeWrite) => {
       const record = selected(a, request, execution);
       if (record.archived) throw codingError(codingSessionErrors.archived_run, "coding.server.archived-run");
-      if (busy.has(record.session_id)) throw codingError(codingSessionErrors.session_busy, "coding.server.busy");
+      if (busy.has(record.session_id)) throw codingError(codingStoreErrors.session_busy, "coding.server.busy");
       busy.add(record.session_id);
       try {
         const body = bodyOf(request);
+        // Only the activation's own wake loop can supply a stored origin or a wait outcome.
+        if (body.resumes !== undefined)
+          throw codingFailure("coding.server.no-run-record");
+        if (body.rerun_check !== undefined && (typeof body.rerun_check !== "string" || !body.rerun_check || !body.continued_from || body.nudge_reply !== undefined
+          || body.reask !== undefined || body.plan_revision !== undefined || body.continue_plan_of !== undefined
+          || body.task !== undefined || body.material_notice_offsets !== undefined || body.wait_for !== undefined
+          || body.executor_material !== undefined || body.resume_answer !== undefined))
+          throw codingFailure("coding.server.no-run-record");
+        // A skill redo takes its request entirely from one existing round. Never combine it with a different operation.
+        if (body.repeat_run_id !== undefined && ["wait_for", "continued_from", "continue_plan_of", "plan_revision", "plan_version_uuid",
+          "origin_task", "reask", "nudge_reply", "rerun_check", "resume_answer", "executor_material", "images"].some(key => body[key] !== undefined))
+          throw codingFailure("coding.turn.redo-unavailable");
         // A runtime without a task graph can still run a normal round. A saved wait always needs a live answer.
         const wait = await a.waits.openWaitOf(record).catch(error => {
           if (record.state !== "queued" && error?.code === "actions.dependency_missing") return undefined;
@@ -298,6 +335,7 @@ const ROUTES: RouteMaker[] = [
         if (wait) throw codingError(codingSessionErrors.waiting, "coding.server.waiting");
         // "等它完成后再开始": the round is held as an item waiting on the other work, and starts on its own when it is done.
         if (typeof body.wait_for === "string") {
+          checkRoundNotices(body);
           if (["running", "paused", "waiting-answer", "waiting-approval"].includes(record.state)) throw codingError(codingSessionErrors.wait_round_open, "coding.server.wait-round-open");
           const role = roleForIntent(body.intent);
           const savedInput = execution.sessions.inputs.read(record.session_id);
@@ -305,7 +343,9 @@ const ROUTES: RouteMaker[] = [
           const continueOf = body.continue_plan_of === undefined ? undefined : text(body.continue_plan_of, "coding.field.continued-run", 200);
           const draft = body.plan_revision === undefined || continueOf !== undefined ? null : execution.sessions.plan(projectId, record.session_id);
           const plan = planForExecution(context, record.session_id, body, draft, continueOf !== undefined);
-          const task = plan && continueOf === undefined ? plan.source.task : body.reask !== undefined ? QUESTION_REASK.task : filled(body.task, "coding.field.task", body.command_prompt === true);
+          const task = plan && continueOf === undefined ? plan.source.task : body.reask !== undefined ? codingText("coding.turn.ask-again")
+            : requestWords({ text: filled(body.task, "coding.field.task", body.command_prompt === true || body.material_notice_offsets !== undefined),
+              ...noticeFields(body.material_notice_offsets) }) || codingText("coding.turn.material");
           const workspaces = await projectFolders(api!);
           const workspace = workspaces.find(entry => entry.workspace_id === body.workspace_id);
           if (!workspace?.realpath_verified) throw codingError(codingSessionErrors.choose_workspace, "coding.server.choose-workspace");
@@ -315,11 +355,11 @@ const ROUTES: RouteMaker[] = [
           else if (codingWriterAssignments(body.writer_assignments ?? []).length) throw codingFailure("coding.server.parallel-only");
           const model = execution.models.list().find(entry => entry.provider_id === body.provider_id && entry.model_id === body.model_id);
           const modelRefusal = model ? execution.models.unavailable(model) : modelUnavailableMessage();
-          if (!model || modelRefusal !== undefined) throw new Error(modelRefusal);
+          if (!model || modelRefusal !== undefined) throw new ActionError("actions.input_invalid", modelRefusal ?? modelUnavailableMessage());
           chosenEffort(body, model);
           const roles = await codingActions(context, beforeWrite).invoke(agent.availableRoles, [record.runtime_id]);
           const availability = roles.find(entry => entry.role_id === role);
-          if (!availability?.available) throw availability?.reason ? new Error(availability.reason) : codingFailure("coding.server.role-unavailable");
+          if (!availability?.available) throw availability?.reason ? new ActionError("actions.input_invalid", availability.reason) : codingFailure("coding.server.role-unavailable");
           if (body.character !== undefined) characterSelection(body.character);
           if (body.character_skill_ids !== undefined) characterSkillSelection(body.character_skill_ids);
           if (body.action_tools !== undefined) parseExactActionReferences(body.action_tools);
@@ -343,6 +383,7 @@ const ROUTES: RouteMaker[] = [
           // A cell on this conversation's board waits on that conversation; the send is kept here, by the wait, to start when it is done.
           const item = await codingActions(context, beforeWrite).invoke(agent.queueProjectRound, [record.runtime_id, { session, directory, task, after: target.runtime_session_id, title: record.title }]);
           if (!item.wait_id) throw codingError(codingSessionErrors.wait_target_gone, "coding.server.wait-target-gone");
+          await beforeWrite(); beforeWrite.assert_current();
           a.waits.keepQueued(item.wait_id, rest);
           const cleared_input_revision = !plan && savedInput.draft === body.task && await execution.sessions.inputs.clearIfUnchanged(beforeWrite, record.session_id, savedInput.revision) ? savedInput.revision + 1 : undefined;
           const latest = execution.sessions.get(projectId, record.session_id);
@@ -360,7 +401,9 @@ const ROUTES: RouteMaker[] = [
     const { route } = a;
     return route("coding.scope-check", async (request, api, execution, beforeWrite) => {
       const record = selected(a, request, execution);
-      const { overlaps } = await overlapsFor(a, api!, execution, record, bodyOf(request), beforeWrite);
+      const body = bodyOf(request);
+      checkRoundNotices(body);
+      const { overlaps } = await overlapsFor(a, api!, execution, record, body, beforeWrite);
       return { overlaps };
     });
   },
@@ -378,20 +421,14 @@ const ROUTES: RouteMaker[] = [
           const status = await codingActions(a.context, beforeWrite)
             .invoke(agent.readSessionStatuses, [record.runtime_id, [record.runtime_session_id]])
             .then(list => list[0], () => undefined);
-          nextState = !status || "error" in status
-            ? "done"
-            : status.recovery
-              ? "reconcile-required"
-              : status.latest_phase
-                ? sessionState({ phase: status.latest_phase })
-                : "idle";
+          nextState = stateFromStatus(status);
         }
         const latest = execution.sessions.get(projectId, record.session_id);
         await execution.sessions.setState(beforeWrite, projectId, record.session_id, nextState, nextUpdatedAt(latest.updated_at));
         return { cancelled: true };
       }
       if (action !== "start") throw codingError(codingSessionErrors.wait_choose, "coding.server.wait-choose");
-      if (busy.has(record.session_id)) throw codingError(codingSessionErrors.session_busy, "coding.server.busy");
+      if (busy.has(record.session_id)) throw codingError(codingStoreErrors.session_busy, "coding.server.busy");
       busy.add(record.session_id);
       try {
         return await a.waits.goOn(api, execution, record, wait, beforeWrite);
@@ -442,13 +479,12 @@ const ROUTES: RouteMaker[] = [
         throw error;
       });
       if (control.kind !== "answer") return { accepted: true };
-      // The answer's receipt, in the words the page shows. A round parked at a restart ended with the answer; the next round
-      // takes it from the session's queue, or, refused, it waits there for 「从断点继续」.
+      // The answer was accepted. A missing follow-up receipt cannot establish what is still queued.
       const say = codingText;
       if (!question?.parked || body.continue_after_answer === false) return { accepted: true, message: say("coding.server.answered") };
       const next = busy.has(record.session_id) ? { started: false as const, reason: say("coding.server.submitting") } : await (async () => {
         busy.add(record.session_id);
-        try { return await roundAfterParkedAnswer(a, record, session, api!, execution, beforeWrite); } finally { busy.delete(record.session_id); }
+        try { return await roundAfterParkedAnswer(a, record, session, run.run_id, control.pending_id, api!, execution, beforeWrite); } finally { busy.delete(record.session_id); }
       })();
       return { accepted: true, next_round: next,
         message: next.started ? say("coding.server.answered-next") : say("coding.server.answered-not-next", { reason: next.reason }) };

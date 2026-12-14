@@ -43,9 +43,9 @@ pub(super) async fn authorize(
     admission::account(env, &personal_space).await?;
     let (space, team) = if let Some(id) = tenant {
         trace.enter("team");
-        let team = Team::load(env, &credentials, id, req.method(), url.path()).await?;
+        let team = Team::load(env, &credentials, &subject, id, req.method(), url.path()).await?;
         team.authorize(req.method(), url.path())?;
-        (team.space_id(&credentials)?, Some(team))
+        (team.access.space.clone(), Some(team))
     } else {
         (personal_space, None)
     };

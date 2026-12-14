@@ -2,7 +2,8 @@ import type { PluginUuid } from "../platform/plugin-identity.js";
 import { UUID_PATTERN } from "../platform/uuid.js";
 import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "../platform/refresh.js";
 import type { TextRef } from "../platform/ui.js";
-import { defineErrorCodes, inputSchemaFor, type ActionDefinition, type ActionMetadata, type ActionSchema } from "../platform/actions.js";
+import { defineErrorCodes, inputSchemaFor, type ActionDefinition, type ActionMetadata, type ActionSchema, type FlatUnion } from "../platform/actions.js";
+import { objectSchema } from "../platform/object-schema.js";
 import {
   MATERIAL_ORIGIN_ANSWER_SCHEMA, MATERIAL_ORIGIN_QUERY_SCHEMA, MATERIAL_ORIGIN_SCHEMA, MATERIAL_REF_SCHEMA,
   type MaterialOriginAnswer, type MaterialOriginQuery, type MaterialRef, type RecentMaterial,
@@ -344,6 +345,8 @@ export interface ProjectsQueryApi {
   listProjects(): ProjectRecord[];
   /** Every live partition, the personal space first: what a platform loop walks. A loop over partitions never uses `listProjects()` (G3). */
   listPartitions(): ProjectRecord[];
+  /** Only the requested ids that are still live, including the personal space. */
+  existingPartitionIds(ids: readonly string[]): ReadonlySet<string>;
   getProject(projectId: string): ProjectRecord;
   selections(): ProjectSelection[];
   listWorkspaceMemberships(): ProjectWorkspaceMembership[];
@@ -395,7 +398,7 @@ const WORKSPACE_SCHEMA = { type: "object", properties: {
   realpath_verified: { type: "boolean" }, display_name: { type: "string" },
 }, required: ["workspace_id", "canonical_path", "realpath_verified", "display_name"] };
 
-const RUNTIME_PICK_SCHEMA = { anyOf: [{ type: "string", minLength: 1, maxLength: 200 }, { type: "null" }] };
+const RUNTIME_PICK_SCHEMA = { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] } as const;
 
 /** Current-project settings: each item is its own action, asked of the permission service like any other.
  * No project selector, wildcard, private storage access, or arbitrary key bag.
@@ -405,21 +408,13 @@ export const projectSettingsCapabilities = {
   runtime: {
     capability_id: "projects.settings.runtime.read",
     operation: "query",
-    action: { title: "项目运行时", description: "读取当前项目选定的 Agent 运行时标识；没有选择时返回空值，表示用默认运行时", kind: "query", effect: "read", scope: "project",
+    action: { title: "View the project runtime", description: "Read the selected agent runtime ID for this project. A null result means the default runtime applies.", kind: "query", effect: "read", scope: "project",
       audiences: ["user", "agent", "workflow", "mcp"], permissions: [], subject_kinds: ["project"],
-      input_schema: { type: "array", maxItems: 0 }, output_schema: RUNTIME_PICK_SCHEMA, output_type: "project.runtime.optional" },
+      input_schema: inputSchemaFor<[]>()({ type: "array", maxItems: 0 }), output_schema: RUNTIME_PICK_SCHEMA, output_type: "project.runtime.optional" },
   } as ActionDefinition<[], string | null>,
-  /** Which Runtime this project's sessions run on is the person's own setting: the local user only. Null returns to the Home default. */
-  selectRuntime: {
-    capability_id: "projects.settings.runtime.select",
-    operation: "command",
-    action: { title: "选择项目运行时", description: "为当前项目选一个 Agent 运行时；空值恢复为默认运行时。选定的运行时不可用时，新会话与新一轮会被拒绝，不会换别的运行时", kind: "operation", effect: "local_write", scope: "project",
-      audiences: ["user"], permissions: ["projects:settings"], subject_kinds: ["project"],
-      input_schema: { type: "array", minItems: 1, maxItems: 1, items: RUNTIME_PICK_SCHEMA }, output_schema: RUNTIME_PICK_SCHEMA, output_type: "project.runtime.optional" },
-  } as ActionDefinition<[runtimeId: string | null], string | null>,
 } as const;
 
-const folderPath = { type: "string", minLength: 1, maxLength: 4096 }, folderId = { type: "string", minLength: 1, maxLength: 200 };
+const folderPath = { type: "string", minLength: 1, maxLength: 4096 } as const, folderId = { type: "string", minLength: 1, maxLength: 200 } as const;
 
 /** The provider for directories, project plugin membership, and recent materials, registered by the Host. */
 export const PROJECT_WORKSPACE_PROVIDER_ID = "system.project-workspaces";
@@ -438,15 +433,24 @@ const PROJECT_DIRECTORIES_SCHEMA: ActionSchema = { type: "object", properties: {
 }, required: ["project_id", "directories", "source_links", "instructions", "revision"] };
 
 const expectedRevision = { type: "string", minLength: 1, maxLength: 200 } as const;
-const closedInput = (properties: Record<string, unknown>): ActionSchema => ({ type: "object", properties: { ...properties, expected_revision: expectedRevision },
-  required: [...Object.keys(properties)] });
+const closedInput = <const P extends Readonly<Record<string, unknown>>>(properties: P) =>
+  objectSchema({ ...properties, expected_revision: expectedRevision }, Object.keys(properties) as (keyof P & string)[]);
+/** A directory change as it arrives: what it names, and the revision it was read at. */
+type Revised<Input> = Input & { expected_revision?: string };
 /** A change to this project's directories: the local user's, who stands for the confirmation. */
-const directoryCommand = <Input>(id: string, title: string, description: string, input_schema: ActionSchema, effect: ActionMetadata["effect"] = "local_write"): ActionDefinition<Input & { expected_revision?: string }, ProjectDirectories> => ({
+const directoryCommand = <Input>(id: string, title: string, description: string, input_schema: ActionSchema, effect: ActionMetadata["effect"] = "local_write"): ActionDefinition<Revised<Input>, ProjectDirectories> => ({
   capability_id: id, operation: "command", action: { title, description, kind: "operation", effect, scope: "project", audiences: ["user"], permissions: ["projects:settings"],
     subject_kinds: ["project"], input_schema, output_schema: PROJECT_DIRECTORIES_SCHEMA, output_type: "project.directories" },
 });
 
 const directoryAccess = { enum: ["read", "read_write"] } as const;
+// What each change names, written once: the definition's type and the schema's check both read it.
+type DirectoryRef = { workspace_id: string };
+type AddDirectory = { workspace_path: string; access?: DirectoryAccess };
+type DirectoryAccessChange = DirectoryRef & { access: DirectoryAccess };
+type DirectoryRepair = DirectoryRef & { workspace_path: string };
+type SourceRef = { source_workspace_id: string };
+type InstructionsSwitch = { off: boolean };
 
 /**
  * A project's folders, each 只读 or 可读写, one of them the default working directory (batch 113 D-10, the two-layer model). Reads and writes
@@ -456,38 +460,38 @@ export const projectDirectoryActions = {
   get: {
     capability_id: "projects.directories.get",
     operation: "query",
-    action: { title: "项目目录", description: "读取当前项目关联的文件夹：每个是只读还是可读写，哪个是默认工作目录；只读", kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin", "agent", "workflow", "mcp"],
-      permissions: [], subject_kinds: ["project"], input_schema: { type: "object", properties: {} },
+    action: { title: "Project directory", description: "List directories linked to the current project with read-only or read-write access and identify the default workspace. Do not change these settings.", kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin", "agent", "workflow", "mcp"],
+      permissions: [], subject_kinds: ["project"], input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
       output_schema: PROJECT_DIRECTORIES_SCHEMA, output_type: "project.directories" },
   } as ActionDefinition<Record<string, never>, ProjectDirectories>,
-  add: directoryCommand<{ workspace_path: string; access?: DirectoryAccess }>("projects.directories.add", "添加目录",
-    "把本机一个文件夹关联到当前项目，默认可读写，也可以选只读；同一个文件夹可以同时关联到几个项目；路径核实不了时拒绝",
-    { type: "object", properties: { workspace_path: folderPath, access: directoryAccess, expected_revision: expectedRevision }, required: ["workspace_path"] }),
+  add: directoryCommand<AddDirectory>("projects.directories.add", "Link a folder",
+    "Link a local folder to this project with read and write access by default or read-only access on request. A folder can be shared by several projects. Reject unverifiable paths.",
+    inputSchemaFor<Revised<AddDirectory>>()({ type: "object", properties: { workspace_path: folderPath, access: directoryAccess, expected_revision: expectedRevision }, required: ["workspace_path"] })),
   // The folder stays on disk and can be added again, so the `remove` in the id does not make this irreversible.
-  remove: directoryCommand<{ workspace_id: string }>("projects.directories.remove", "移除目录", "让一个文件夹不再关联到当前项目；磁盘上的文件不动。默认工作目录要先换掉才能移除",
-    closedInput({ workspace_id: folderId })),
-  setAccess: directoryCommand<{ workspace_id: string; access: DirectoryAccess }>("projects.directories.set_access", "设为只读或可读写",
-    "把当前项目的一个文件夹设为只读或可读写；只读的文件夹里不写入、不起进程。默认工作目录总是可读写",
-    closedInput({ workspace_id: folderId, access: directoryAccess })),
-  setDefault: directoryCommand<DirectoryTarget>("projects.directories.set_default", "设为默认工作目录",
-    "选当前项目的默认工作目录：没有指定文件夹的一轮、终端和写入都去这里。可以选一个可读写的文件夹、关联一个新文件夹，或设回默认位置；旧文件不搬移、不删除、不覆盖",
-    { ...closedInput({ workspace_id: folderId, workspace_path: folderPath, default_output: { const: true } }),
+  remove: directoryCommand<DirectoryRef>("projects.directories.remove", "Unlink a folder", "Unlink a project folder without touching its files. Choose a different default working folder before unlinking the current one.",
+    inputSchemaFor<Revised<DirectoryRef>>()(closedInput({ workspace_id: folderId }))),
+  setAccess: directoryCommand<DirectoryAccessChange>("projects.directories.set_access", "Change folder access",
+    "Allow reading only or both reading and writing. A read-only folder forbids writes and process starts. The default working folder must remain writable.",
+    inputSchemaFor<Revised<DirectoryAccessChange>>()(closedInput({ workspace_id: folderId, access: directoryAccess }))),
+  setDefault: directoryCommand<DirectoryTarget>("projects.directories.set_default", "Set the default working folder",
+    "Set the folder for turns, terminals and writes without an explicit path. Choose a writable folder, link a new one or restore the default. Existing files are never moved, removed or overwritten.",
+    inputSchemaFor<Revised<FlatUnion<DirectoryTarget>>>()({ ...closedInput({ workspace_id: folderId, workspace_path: folderPath, default_output: { const: true } }),
       required: [],
-      oneOf: [{ required: ["workspace_id"] }, { required: ["workspace_path"] }, { required: ["default_output"] }] }),
-  repair: directoryCommand<{ workspace_id: string; workspace_path: string }>("projects.directories.repair", "修复目录路径", "文件夹换了位置以后重新找到它：只在它失效时允许，目录的身份不变，关联它的每个项目一起跟着走",
-    closedInput({ workspace_id: folderId, workspace_path: folderPath })),
-  mapSource: directoryCommand<{ source_workspace_id: string } & DirectoryTarget>("projects.directories.map_source", "指定对应的文件夹",
-    "把另一台设备或已换走的一个目录对应到当前项目的文件夹；已有对应就换掉；读的时候换算，引用不变",
-    { ...closedInput({ source_workspace_id: folderId, workspace_id: folderId, workspace_path: folderPath, default_output: { const: true } }),
+      oneOf: [{ required: ["workspace_id"] }, { required: ["workspace_path"] }, { required: ["default_output"] }] })),
+  repair: directoryCommand<DirectoryRepair>("projects.directories.repair", "Repair a folder path", "Locate a folder only when its original path has stopped working. Preserve its identity and update every linked project.",
+    inputSchemaFor<Revised<DirectoryRepair>>()(closedInput({ workspace_id: folderId, workspace_path: folderPath }))),
+  mapSource: directoryCommand<SourceRef & DirectoryTarget>("projects.directories.map_source", "Map a folder",
+    "Map a moved or remote folder to one in this project, replacing any previous mapping. Resolve it at read time without changing references.",
+    inputSchemaFor<Revised<SourceRef & FlatUnion<DirectoryTarget>>>()({ ...closedInput({ source_workspace_id: folderId, workspace_id: folderId, workspace_path: folderPath, default_output: { const: true } }),
       required: ["source_workspace_id"],
-      oneOf: [{ required: ["workspace_id"] }, { required: ["workspace_path"] }, { required: ["default_output"] }] }),
+      oneOf: [{ required: ["workspace_id"] }, { required: ["workspace_path"] }, { required: ["default_output"] }] })),
   // The person's own switch: audiences ["user"] (directoryCommand), so no Agent, MCP client, workflow or plugin turns reading on.
-  setInstructions: directoryCommand<{ off: boolean }>("projects.directories.set_instructions", "读取仓库说明文件",
-    "开或关：每一轮是否读默认工作目录里的说明文件（AGENTS.md 等）。打开即确认当前默认工作目录是你选的；只决定读不读，不加任何权限",
-    closedInput({ off: { type: "boolean" } })),
-  unmapSource: directoryCommand<{ source_workspace_id: string }>("projects.directories.unmap_source", "取消对应的文件夹",
-    "取消对应；文件夹还是当前项目的目录，磁盘上的文件不动",
-    closedInput({ source_workspace_id: folderId })),
+  setInstructions: directoryCommand<InstructionsSwitch>("projects.directories.set_instructions", "Configure repository guidance",
+    "Choose whether to read files such as AGENTS.md in the default working folder each turn. Enabling confirms this folder choice and grants no additional permissions.",
+    inputSchemaFor<Revised<InstructionsSwitch>>()(closedInput({ off: { type: "boolean" } }))),
+  unmapSource: directoryCommand<SourceRef>("projects.directories.unmap_source", "Remove a folder mapping",
+    "Remove the mapping. Keep the folder linked to this project and leave files on disk untouched.",
+    inputSchemaFor<Revised<SourceRef>>()(closedInput({ source_workspace_id: folderId }))),
 };
 
 const pluginUuid = { type: "string", pattern: UUID_PATTERN } as const;
@@ -504,8 +508,8 @@ export const projectPluginActions = {
     capability_id: "projects.plugins.get",
     operation: "query",
     action: {
-      title: "项目插件成员",
-      description: "读取当前项目的插件成员和隐藏状态，返回供保存时核对的版本",
+      title: "View project plugins",
+      description: "Read the current project's plugin membership and visibility settings with a version to check when saving.",
       kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin", "agent"], permissions: [], subject_kinds: ["project"],
       input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
       output_schema: projectPluginMembershipSchema, output_type: "project.plugin_membership",
@@ -515,8 +519,8 @@ export const projectPluginActions = {
     capability_id: "projects.plugins.set",
     operation: "command",
     action: {
-      title: "更改项目插件成员",
-      description: "按读取时的版本在当前项目启用或移除一个插件，随行插件一起调整",
+      title: "Change project plugins",
+      description: "Use the version read earlier to enable or remove a project plugin and adjust its companion plugins.",
       kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: ["projects:settings"], subject_kinds: ["project"],
       input_schema: inputSchemaFor<SetProjectPluginInput>()({
         type: "object",
@@ -544,8 +548,8 @@ export const partitionPluginActions = {
     capability_id: "partitions.plugins.get",
     operation: "query",
     action: {
-      title: "分区插件成员",
-      description: "读取当前分区（个人空间或项目）启用了哪些插件，返回保存时要核对的版本",
+      title: "View enabled plugins",
+      description: "List enabled plugins in this personal or project partition and return the version to check when saving.",
       kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin", "agent"], permissions: [], subject_kinds: ["project"],
       input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
       output_schema: partitionPluginMembershipSchema, output_type: "partition.plugin_membership",
@@ -555,8 +559,8 @@ export const partitionPluginActions = {
     capability_id: "partitions.plugins.set",
     operation: "command",
     action: {
-      title: "更改分区插件成员",
-      description: "按读取时的版本，在当前分区（个人空间或项目）一次启用或移除几个插件，随行插件一起调整；要么全部生效，要么都不生效",
+      title: "Change plugins in this space",
+      description: "Enable or remove plugins and their companions in this personal space or project using the version read earlier. Apply all changes together or none.",
       kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: ["projects:settings"], subject_kinds: ["project"],
       input_schema: inputSchemaFor<SetPartitionPluginsInput>()({
         type: "object",
@@ -580,8 +584,8 @@ export const materialRecentActions = {
     capability_id: "materials.recent",
     operation: "query",
     // It asks each owner now, so it waits like a call to another service and does not hold the project's queue.
-    action: { title: "最近用过的资料", description: "按调用方和当前项目读取最近用过的资料，新的在前，出处是现读的", kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin"], scheduling: "concurrent",
-      permissions: [], subject_kinds: ["project"], input_schema: { type: "object", properties: PAGE_REQUEST_PROPERTIES },
+    action: { title: "List recently used materials", description: "Read this caller's recent materials in the current project, newest first. Resolve the sources at read time.", kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin"], scheduling: "concurrent",
+      permissions: [], subject_kinds: ["project"], input_schema: inputSchemaFor<PageRequest>()({ type: "object", properties: PAGE_REQUEST_PROPERTIES }),
       output_schema: { type: "object", properties: { next_cursor: NEXT_CURSOR_SCHEMA, items: { type: "array", items: { type: "object",
         properties: { ref: MATERIAL_REF_SCHEMA, origin: { anyOf: [MATERIAL_ORIGIN_SCHEMA, { type: "null" }] } }, required: ["ref", "origin"] } } }, required: ["items", "next_cursor"] },
       output_type: "materials.recent" },
@@ -591,8 +595,8 @@ export const materialRecentActions = {
     capability_id: "materials.recent.record",
     operation: "command",
     // Reading each reference's origin waits on its owner, so it is concurrent too and commits after `beforeEffect()`.
-    action: { title: "记下用过的资料", description: "在引用、加入任务或打开资料这件事提交成功之后调用；只记引用不记正文，调用方此刻读不了的引用不记", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "plugin"], scheduling: "concurrent",
-      permissions: [], subject_kinds: ["project"], input_schema: { type: "object", properties: { refs: { type: "array", items: MATERIAL_REF_SCHEMA, minItems: 1 } }, required: ["refs"] },
+    action: { title: "Record material use", description: "Call after a reference, task attachment or open operation commits. Record only readable references, never their contents.", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "plugin"], scheduling: "concurrent",
+      permissions: [], subject_kinds: ["project"], input_schema: inputSchemaFor<{ refs: MaterialRef[] }>()({ type: "object", properties: { refs: { type: "array", items: MATERIAL_REF_SCHEMA, minItems: 1 } }, required: ["refs"] }),
       output_schema: { type: "object", properties: {} } },
   } as ActionDefinition<{ refs: MaterialRef[] }, Record<string, never>>,
 };
@@ -602,9 +606,9 @@ export const materialOriginActions = {
   read: {
     capability_id: "materials.origins",
     operation: "query",
-    action: { title: "资料的出处", description: "按调用方此刻的授权现读每份引用的出处，按给的顺序一一返回；读不了的不说原因", kind: "query", effect: "read", scope: "project",
+    action: { title: "Read material sources", description: "Resolve each source in input order with the caller's current access. Do not disclose why a source is unavailable.", kind: "query", effect: "read", scope: "project",
       audiences: ["user", "plugin"], scheduling: "concurrent", permissions: [], subject_kinds: ["project"],
-      input_schema: { type: "object", properties: { items: { type: "array", items: MATERIAL_ORIGIN_QUERY_SCHEMA, minItems: 1 } }, required: ["items"] },
+      input_schema: inputSchemaFor<{ items: MaterialOriginQuery[] }>()({ type: "object", properties: { items: { type: "array", items: MATERIAL_ORIGIN_QUERY_SCHEMA, minItems: 1 } }, required: ["items"] }),
       output_schema: { type: "object", properties: { items: { type: "array", items: MATERIAL_ORIGIN_ANSWER_SCHEMA } }, required: ["items"] },
       output_type: "materials.origins" },
   } as ActionDefinition<{ items: MaterialOriginQuery[] }, { items: MaterialOriginAnswer[] }>,

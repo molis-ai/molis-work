@@ -68,7 +68,16 @@ test("the page's preview renderer is the design system's own, producing the same
   for (const file of files) assert.equal(renderFilePreview(file, primitives), renderFilePreviewHtml(file, primitives), file.title);
   assert.doesNotMatch(renderFilePreview(files[0]!, primitives), /<b>|<script>/);
   assert.match(renderFilePreview(files[2]!, primitives), /Only the beginning is shown\./u);
-  assert.match(renderFilePreview(files[3]!, primitives), /This kind of file can’t be previewed here; download it to open it\./u);
+  // One sentence with the type inside it: nothing is joined after the words, and the type is escaped with them.
+  assert.equal(renderFilePreview(files[3]!, primitives),
+    '<p class="file-preview-note">This kind of file (application/pdf) can’t be previewed here; download it to open it.</p>');
+  const hostile = { ...files[3]!, media_type: 'application/<img src=x>"' };
+  for (const render of [renderFilePreview, renderFilePreviewHtml]) {
+    assert.match(render(hostile, primitives), /\(application\/&lt;img src=x&gt;&quot;\)/u);
+    assert.doesNotMatch(render(hostile, primitives), /<img/u);
+  }
+  const japanese = renderFilePreviewHtml(files[3]!, { ...primitives, text: pageText("ja") });
+  assert.match(japanese, /この種類のファイル（application\/pdf）はここではプレビューできません。ダウンロードして開いてください。<\/p>/u);
 
   // sweep-02 / P1-10: a 600-row CSV never drops rows 501..600 silently; both server & client render explicit omitted notice.
   const csv600 = {
@@ -78,6 +87,14 @@ test("the page's preview renderer is the design system's own, producing the same
     data: ["col1,col2", ...Array.from({ length: 600 }, (_, i) => `r${i + 1},v${i + 1}`)].join("\n"),
     truncated: false,
   };
+  const emptyEnd = { ...csv600, data: 'a,b\n"",""' };
+  for (const render of [renderFilePreview, renderFilePreviewHtml]) {
+    assert.match(render(emptyEnd, primitives), /<tr><td><\/td><td><\/td><\/tr>/);
+    assert.match(render({ ...emptyEnd, data: 'a\n""' }, primitives), /<tr><td><\/td><\/tr>/);
+    assert.match(render({ ...csv600, data: csv600.data + "\n," }, primitives), /data-omitted-rows="101"/);
+    assert.match(render({ ...files[0]!, data: "`**literal** [x](https://example.com)` **bold**" }, primitives),
+      /<code>\*\*literal\*\* \[x\]\(https:\/\/example.com\)<\/code> <strong>bold<\/strong>/);
+  }
   const serverHtml = renderFilePreviewHtml(csv600, primitives);
   assert.equal(renderFilePreview(csv600, primitives), serverHtml);
   assert.match(serverHtml, /file-preview-truncated[^>]*data-omitted-rows="100"/u);

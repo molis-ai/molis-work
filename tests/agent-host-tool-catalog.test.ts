@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -41,7 +42,7 @@ test("CPK-07: the tool set matches the SDK's tools — each runtime tool exists 
 
 test("CPK-07: the contract's two tool lists, and every role of the built-in plugins, name only tools in the set", () => {
   assert.deepEqual([...BUSINESS_HOST_TOOLS, ...SKILL_TOOLS].filter(name => !isAgentTool(name)), []);
-  const host = new AgentHost({ permissions: testPermissionService() }); host.register(probe());
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(probe());
   for (const { manifest } of BUILTIN_PLUGIN_CATALOG) {
     if (!manifest.agent) continue;
     const named = [...manifest.agent.roles, ...manifest.agent.subagents?.roles ?? []].flatMap(role => role.host_tools ?? []);
@@ -52,8 +53,8 @@ test("CPK-07: the contract's two tool lists, and every role of the built-in plug
 
 test("CPK-07: a role or a child role naming a tool outside the set is not available, and its round is refused before the runtime starts", async () => {
   const starts: unknown[] = [];
-  const host = new AgentHost({ permissions: testPermissionService() }); host.register(probe(() => { starts.push(1); }));
-  const manifest: AgentManifest = { directory_input_port: "project", prompts: [], roles: [
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(probe(() => { starts.push(1); }));
+  const manifest: AgentManifest = { directory_input_port: "project", roles: [
     { role_id: "reader", name: "Reader", host_tools: ["read-file", "web-search"] },
     { role_id: "lead", name: "Lead", host_tools: ["read-file"] },
     { role_id: "fine", name: "Fine", host_tools: ["read-file", "search"] }],

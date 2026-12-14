@@ -1,4 +1,4 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { GoalProgressArtifactSource, GoalEventScope, GoalEventSystemPayload, GoalWorkEventRecord } from "./contract/goals.js";
 import type { GoalsDecisionEvent } from "./decision-view.js";
 import type { GoalsDocumentUiPrimitives } from "./document-ui-model.js";
@@ -6,38 +6,11 @@ import { renderAcknowledgementBody, type AcknowledgementContext } from "./event-
 import { reopenReasonText, shownTitle, unmetReasonText, workEventHeading } from "./event-title.js";
 import type { GoalHistoryIndexItem } from "./event-history-map.js";
 import { goalRelationLabel } from "./relation-presentation.js";
-
-/** Each record sort's words, by system operation, record kind or journal type. */
-export const HISTORY_TYPE_KEYS: Record<string, string> = {
-  progress_summary: "goals.history.type.progress-summary",
-  observation_note: "goals.history.type.observation-note",
-  concern_opened: "goals.history.type.concern-opened",
-  concern_resolved: "goals.history.type.concern-resolved",
-  concern_accepted: "goals.history.type.concern-accepted",
-  concern_overturned: "goals.history.type.concern-overturned",
-  decision_requested: "goals.history.type.decision-requested",
-  user_decision: "goals.history.type.user-decision",
-  decision_cited: "goals.history.type.decision-cited",
-  agreement_set: "goals.history.type.agreement-set",
-  closure_submitted: "goals.history.type.closure-submitted",
-  completion_reopened: "goals.history.type.completion-reopened",
-  work_resumed: "goals.history.type.work-resumed",
-  event_owner_continued: "goals.history.type.event-owner-continued",
-  input_acknowledged: "goals.history.type.input-acknowledged",
-  report: "goals.history.type.report",
-  configuration: "goals.history.type.configuration",
-  system: "goals.history.type.system",
-  "goal.created": "goals.history.journal.created",
-  "goal.updated": "goals.history.journal.updated",
-  "goal.accepted": "goals.history.journal.accepted",
-  "relation.added": "goals.history.journal.relation-added",
-  "relation.deactivated": "goals.history.journal.relation-deactivated",
-  record: "goals.history.type.record",
-};
+import { historyTypeLabel, isHistoryType } from "./event-history-keys.js";
 
 export function renderProgressSource(source: GoalProgressArtifactSource | undefined, escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"]): string {
   if (!source) return "";
-  return `<p>${escapeHtml(source.title)}</p><p><button type="button" class="mw-btn mw-btn--secondary" aria-label="${uiText("goals.event-history-body.open-fixed-artifact")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(source.title)}" data-workbench-item-plugin="${escapeHtml(source.origin.plugin_id)}" data-workbench-item-id="${escapeHtml(source.origin.item_id)}" data-workbench-item-title="${escapeHtml(source.title)}">${uiText("goals.event-history-body.open-fixed-artifact")}</button></p>`;
+  return `<p>${escapeHtml(source.title)}</p><p><button type="button" class="mw-btn mw-btn--secondary" aria-label="${uiText("common.punctuation.label-value", { label: uiText.text("goals.event-history-body.open-fixed-artifact"), value: source.title })}" data-workbench-item-plugin="${escapeHtml(source.origin.plugin_id)}" data-workbench-item-id="${escapeHtml(source.origin.item_id)}" data-workbench-item-title="${escapeHtml(source.title)}">${uiText("goals.event-history-body.open-fixed-artifact")}</button></p>`;
 }
 
 interface GoalHistoryBodyLookups {
@@ -56,7 +29,7 @@ export function renderHistoryItemBody(
   const { translate: readText, escapeHtml } = primitives;
   if (item.source === "event_work" && lookups.workEvent) return renderWorkEventBody(lookups.workEvent, readText, escapeHtml, lookups.requirementNames, lookups.acknowledgedActorKind);
   if (item.source === "journal" && lookups.journal) return renderJournal(lookups.journal, readText, escapeHtml, item.relation);
-  const fallbackType = item.type_key && Object.hasOwn(HISTORY_TYPE_KEYS, item.type_key) ? uiText.text(HISTORY_TYPE_KEYS[item.type_key]!) : item.type_label;
+  const fallbackType = isHistoryType(item.type_key) ? historyTypeLabel(item.type_key, uiText.text) : item.type_label;
   return `<article class="event"><h2>${escapeHtml(item.title)}</h2><p class="event-meta">${escapeHtml(fallbackType)} · ${escapeHtml(item.actor_id)}</p><p>${uiText("goals.event-history-body.original-text-currently-unreadable-record-still-keeps-original")}</p></article>`;
 }
 
@@ -71,7 +44,7 @@ export function renderWorkEventBody(
     ? (event.type?.name || uiText.text("goals.event-history-body.work-record"))
     : event.kind === "configuration"
       ? uiText.text("goals.event-history-body.config")
-      : (Object.hasOwn(HISTORY_TYPE_KEYS, event.payload.operation) ? uiText.text(HISTORY_TYPE_KEYS[event.payload.operation]!) : uiText.text("goals.event-history-body.system-record"));
+      : (isHistoryType(event.payload.operation) ? historyTypeLabel(event.payload.operation, uiText.text) : uiText.text("goals.event-history-body.system-record"));
   const meta = `${typeName} · ${event.actor_id} · ${formatEventTime(event.received_at)}`;
   if (event.kind === "report") {
     const fields = (event.type?.fields ?? []).map((field) => {
@@ -103,22 +76,22 @@ function renderSystemPayload(
   const heading = `<article class="event"><h2>${escapeHtml(title)}</h2><p class="event-meta">${escapeHtml(meta)}</p>`;
   switch (payload.operation) {
     case "progress_summary":
-      return `${heading}${renderProgressSource(payload.source, escapeHtml)}<p>${escapeHtml(payload.summary)}</p>${payload.next_step ? `<p>${uiText("goals.event-history-body.next")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(payload.next_step)}</p>` : ""}${payload.next_actor ? `<p>${uiText("goals.event-history-body.who-will-do")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(payload.next_actor)}</p>` : ""}</article>`;
+      return `${heading}${renderProgressSource(payload.source, escapeHtml)}<p>${escapeHtml(payload.summary)}</p>${payload.next_step ? `<p>${uiText("goals.event-history-body.next", { step: payload.next_step })}</p>` : ""}${payload.next_actor ? `<p>${uiText("goals.event-history-body.who-will-do", { actor: payload.next_actor })}</p>` : ""}</article>`;
     case "concern_opened":
       return `${heading}<p>${escapeHtml(payload.statement)}</p>${renderScope(payload.scope, readText, escapeHtml, requirementNames)}${renderCited(payload.cited_subjects ?? [], escapeHtml)}${payload.blocks_closure ? `<p>${uiText("goals.event-history-body.blocks-completion")}</p>` : ""}</article>`;
     case "concern_resolved":
     case "concern_accepted":
     case "concern_overturned":
-      return `${heading}${payload.reason ? `<p>${escapeHtml(payload.reason)}</p>` : ""}${payload.cited_decision_id ? `<p>${uiText("goals.event-history-body.referenced-decision")} ${escapeHtml(payload.cited_decision_id)}</p>` : ""}${payload.supporting_event_ids.length ? `<p>${uiText("goals.event-history-body.based-event")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(payload.supporting_event_ids.join(uiText.text("common.list.separator")))}</p>` : ""}</article>`;
+      return `${heading}${payload.reason ? `<p>${escapeHtml(payload.reason)}</p>` : ""}${payload.cited_decision_id ? `<p>${uiText("goals.event-history-body.referenced-decision", { id: payload.cited_decision_id })}</p>` : ""}${payload.supporting_event_ids.length ? `<p>${uiText("goals.event-history-body.based-event", { events: listArg(payload.supporting_event_ids) })}</p>` : ""}</article>`;
     case "decision_requested":
       return `${heading}<p>${escapeHtml(payload.question)}</p><ul>${payload.options.map((option) => `<li><strong>${escapeHtml(option.label)}</strong> · ${escapeHtml(option.impact)}</li>`).join("")}</ul>${renderScope(payload.scope, readText, escapeHtml, requirementNames)}</article>`;
     case "user_decision": {
-      const effects = payload.effects.map((item) => effectLabel(item.kind, readText) + (item.action ? uiText.text("common.punctuation.in-parens", { value: item.action }) : "")).join(uiText.text("common.list.separator"));
+      const effects = payload.effects.map((item) => effectLabel(item.kind, readText) + (item.action ? uiText.text("common.punctuation.in-parens", { value: item.action }) : ""));
       const option = payload.selected_option_id ? `<p>${uiText("goals.event-history-body.selected-option")} ${escapeHtml(payload.selected_option_id)}</p>` : "";
-      return `${heading}<p>${escapeHtml(payload.conclusion)}</p>${option}<p>${uiText("goals.event-history-body.effect")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(effects)}</p>${renderScope(payload.scope, readText, escapeHtml, requirementNames)}</article>`;
+      return `${heading}<p>${escapeHtml(payload.conclusion)}</p>${option}<p>${uiText("goals.event-history-body.effect", { effects: listArg(effects) })}</p>${renderScope(payload.scope, readText, escapeHtml, requirementNames)}</article>`;
     }
     case "decision_cited":
-      return `${heading}<p>${uiText("goals.event-history-body.referenced-decision")} ${escapeHtml(payload.decision_id)}</p>${renderScope(payload.scope, readText, escapeHtml, requirementNames)}</article>`;
+      return `${heading}<p>${uiText("goals.event-history-body.referenced-decision", { id: payload.decision_id })}</p>${renderScope(payload.scope, readText, escapeHtml, requirementNames)}</article>`;
     case "agreement_set":
       return `${heading}<p>${escapeHtml(payload.outcome)}</p><p>${uiText("goals.event-history-body.agreement-version")} ${payload.version} · ${uiText("goals.event-history-body.configuration-version")} ${payload.config_version}</p></article>`;
     case "closure_submitted": {
@@ -157,12 +130,12 @@ function renderScope(
   escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"],
   requirementNames: Readonly<Record<string, string>> = {},
 ): string {
-  const requirements = scope.requirement_ids.map((id) => escapeHtml(requirementNames[id] || id)).join(uiText.text("common.list.separator"));
+  const requirements = format.list(scope.requirement_ids.map((id) => requirementNames[id] || id));
   const events = scope.event_ids.map((id) => `<button type="button" class="mw-btn mw-btn--link" data-locate-event="${escapeHtml(id)}">${uiText("goals.event-history-body.related-event")}</button>`).join(" ");
   const parts = [
     requirements ? `${uiText.text("goals.event-history-body.requirement")} ${requirements}` : "",
     events ? `${uiText.text("goals.event-history-body.event")} ${events}` : "",
-    scope.concern_ids.length ? `${uiText.text("goals.event-history-body.concern")} ${escapeHtml(scope.concern_ids.join(uiText.text("common.list.separator")))}` : "",
+    scope.concern_ids.length ? `${uiText.text("goals.event-history-body.concern")} ${format.list(scope.concern_ids)}` : "",
     scope.action ? `${uiText.text("goals.event-history-body.action")} ${escapeHtml(scope.action)}` : "",
   ].filter(Boolean);
   return parts.length ? `<p>${uiText("goals.event-history-body.scope")}${uiText.text("common.punctuation.label-separator")}${parts.join(" · ")}</p>` : "";
@@ -187,7 +160,7 @@ function renderJournal(event: GoalsDecisionEvent, _readText: GoalsDocumentUiPrim
     ? uiText.text("goals.event-history-body.relation-between-type", { from: String(payload.from_goal_id), to: String(payload.to_goal_id), type: goalRelationLabel(payload.type, "out") ?? String(payload.type) })
     : "";
   const sentence = event.reason?.trim() || relation || uiText.text("goals.event-history-body.record-keeps-what-happened-time");
-  const typeName = Object.hasOwn(HISTORY_TYPE_KEYS, event.type) ? uiText.text(HISTORY_TYPE_KEYS[event.type]!) : uiText.text("goals.event-history-body.capture");
+  const typeName = isHistoryType(event.type) ? historyTypeLabel(event.type, uiText.text) : uiText.text("goals.event-history-body.capture");
   return `<article class="event"><h2>${escapeHtml(sentence)}</h2><p class="event-meta">${escapeHtml(typeName)} · ${escapeHtml(event.actor_id)} · ${escapeHtml(formatEventTime(event.at))}</p>
     <details class="form-disclosure"><summary>${uiText("goals.event-history-body.show-original-record-identifier")}</summary><code>${escapeHtml(event.object_id)}</code></details>
   </article>`;

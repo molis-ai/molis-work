@@ -73,6 +73,23 @@ function batch(id, hard = [], partial = []) {
     nodes: [{ id, hard, partial, items: [0] }] };
 }
 
+test('a paused delivery stays visible without a claim, an occupied track or permission to start', () => {
+  const b = batch('01');
+  Object.assign(b.items[0], { occ: true, mainTracks: ['E'] });
+  const data = { state: {}, batches: [b], progress: { 'item-01': { s: '暂停' } } };
+  const paused = project(data);
+  assert.equal(paused.state['01'], 'pause');
+  assert.equal(paused.batches[0].ready.length, 0);
+  assert.equal(paused.batches[0].claimed.length, 0);
+  assert.equal(Object.keys(paused.activeTracks).length, 0);
+
+  data.progress['item-01'] = { s: '实施中', who: 'developer' };
+  const active = project(data);
+  assert.equal(active.state['01'], 'doing');
+  assert.equal(active.batches[0].claimed[0].who, 'developer');
+  assert.ok(Object.values(active.activeTracks).some(ids => ids.has('01')));
+});
+
 test('whole-item dependencies wait for a verified merge or move; uncertainty cannot unlock work', () => {
   const data = {
     state: {}, progress: {}, batches: [batch('01'), batch('02', ['01']), batch('03', [], ['01']),
@@ -133,6 +150,39 @@ test('a task preparation handoff and the onboarding base are both required', () 
       assert.equal(project(data).state['118.4'], claimable ? 'open' : 'wait');
     }
   }
+});
+
+test('the detail view separates waivers, limited approvals and pending owner actions from the original requests', () => {
+  const el = (tag, className, text) => ({
+    tag, className, text, children: [], append(...children) { this.children.push(...children); },
+  });
+  const render = runInNewContext(section(html, 'function renderOwnerAction(', 'function renderDetail(') + 'renderOwnerAction', { el });
+  for (const [id, label, source] of [
+    ['09', '本人验收已豁免', 'batches/09.md#batch-09-closing-check'],
+    ['113', '已批准', 'decisions.md#decision-70'],
+    ['90', '待负责人处理', 'batches/90.md#batch-90'],
+  ]) {
+    const batch = snapshot.batches.find(row => row.id === id);
+    const box = el('div');
+    render(box,batch);
+    const [current, history] = box.children;
+    assert.equal(current.children[0].text, label);
+    assert.equal(current.className.includes('warn'), id === '90');
+    assert.ok(current.children.at(-1).href.endsWith('/' + source));
+    assert.equal(history.tag, 'details');
+    assert.ok(batch.historicalAsk);
+    assert.equal(history.children[1].text, batch.historicalAsk);
+    const unreviewed = el('div');
+    render(unreviewed, { historicalAsk: batch.historicalAsk });
+    assert.deepEqual(unreviewed.children.map(child => child.tag), ['details']);
+  }
+});
+
+test('56-3 is implementation work without a reserved track', () => {
+  const delivery = snapshot.batches.find(batch => batch.id === '56').items.find(item => item.anchor === 'batch-56-item-3');
+  assert.equal(delivery.kind, '实现');
+  assert.equal(delivery.occ, false);
+  assert.deepEqual(delivery.mainTracks, []);
 });
 
 test('the board renders one vertical stack per dependency level', () => {

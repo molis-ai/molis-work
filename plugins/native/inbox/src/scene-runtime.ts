@@ -1,13 +1,14 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
-import { ActionError, type ActionCallContext, type ActionReference, type ActionSceneBinding, type ActionSceneConfigureOptions, type ActionSceneExecutionContext, type ActionSceneHandlerBinding, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { judgmentViewForCaller, modelReadsAction, ActionError, type ActionCallContext, type ActionReference, type ActionSceneBinding, type ActionSceneConfigureOptions, type ActionSceneExecutionContext, type ActionSceneHandlerBinding, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ruleFunctionKey, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
+import { FEED_PLUGIN_ID } from "./identity.js";
 import { INBOX_NEXT_SCENE_ID } from "./scene-options.js";
 import type { PluginJudgmentsClient, PluginSceneClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { inboxActions, type InboxActionPorts, type InboxJudgment } from "./actions.js";
-import { createInboxSceneHandler, inboxNextScene, inboxSceneBindingId, type InboxJudgmentSubject } from "./scenes.js";
+import { createInboxSceneHandler, inboxNextModelTitle, inboxNextScene, inboxSceneBindingId, type InboxJudgmentSubject } from "./scenes.js";
 
 // The judgment side of Inbox's next-step scene (PG-034): which published rules may be bound, which saved judgments still hold, and how
 // a judgment is recorded. The plugin runs it over the platform's services: the scene client and the judgment ledger of its own scene,
@@ -24,7 +25,7 @@ export interface InboxFeedContent {
 }
 
 /** The entry as the judgment reads it. */
-export interface InboxSceneEntry { readonly entry_key: string; readonly revision: number; readonly status: string; readonly reason: string; readonly detail: unknown;
+export interface InboxSceneEntry { readonly owner_plugin_uuid?: string; readonly entry_key: string; readonly revision: number; readonly status: string; readonly reason: string; readonly detail: unknown;
   readonly subject_type: string; readonly subject_id: string }
 
 /** A rule the Functions owner has published, with the reference an action call or a binding names it by. */
@@ -141,20 +142,20 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
     if (stagingId !== undefined && (!staged || staged.entryKey !== entryKey)) {
       throw new ActionError("actions.subject_unavailable", "请通过 Inbox 的“判断下一步”运行这个场景");
     }
-    if (entry.subject_type !== "feed_item") return { ...subjectOf(entry, null), ...(staged ? { staging_id: staged.stagingId } : {}) };
+    if ((entry.owner_plugin_uuid && entry.owner_plugin_uuid !== FEED_PLUGIN_ID) || entry.subject_type !== "feed_item") return { ...subjectOf(entry, null), ...(staged ? { staging_id: staged.stagingId } : {}) };
     const item = (stagingId !== undefined ? staged!.content : (als?.content ?? staged?.content))?.get(entry.subject_id);
     if (!item) throw new ActionError("actions.subject_unavailable", "请通过 Inbox 的“判断下一步”运行这个场景");
     return { ...subjectOf(entry, item), ...(staged ? { staging_id: staged.stagingId } : {}) };
   };
   /** In an action: the resolved entry and a fresh read of the item's text. */
   const fetched = async (entry: InboxSceneEntry): Promise<{ subject: InboxJudgmentSubject; item: InboxFeedContent | null }> => {
-    const item = entry.subject_type === "feed_item" ? await options.content(entry.subject_id) : null;
+    const item = (!entry.owner_plugin_uuid || entry.owner_plugin_uuid === FEED_PLUGIN_ID) && entry.subject_type === "feed_item" ? await options.content(entry.subject_id) : null;
     return { subject: subjectOf(entry, item), item };
   };
   const bindingFor = (rule: InboxSceneRule): ActionSceneBinding => ({
     binding_id: inboxSceneBindingId(projectId), scene_id: inboxNextScene.scene_id, scene_version: inboxNextScene.version,
     project_id: projectId, function: rule.reference, enabled: true,
-    title: "Inbox 下一步", href: `/projects/${encodeURIComponent(projectId)}/`,
+    title: inboxNextScene.title, href: `/projects/${encodeURIComponent(projectId)}/`,
   });
   const publishedRules = (actions: readonly ActionView[]): InboxSceneRule[] => actions.flatMap(view => {
     const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
@@ -184,7 +185,8 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
     },
   });
   const ports: Pick<InboxActionPorts, "readJudgment" | "writeJudgment" | "evaluateJudgment" | "recommendations"> = {
-    readJudgment: async () => {
+    readJudgment: async caller => {
+      const model = modelReadsAction(caller);
       const current = bindings.get();
       const [allActions, usages] = await Promise.all([
         options.judgmentActions(),
@@ -194,17 +196,29 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
       const views = candidates.length
         ? await scenes.discoverScenesFor(candidates.map(action => ({ capability_id: action.capability_id, provider_id: action.provider.provider_id })))
         : [];
-      const capabilities = candidates.filter((_, index) => views[index]!.some(scene => scene.definition.scene_id === INBOX_NEXT_SCENE_ID && scene.compatible));
+      const capabilities = candidates.filter((_, index) => views[index]!.some(scene => scene.definition.scene_id === INBOX_NEXT_SCENE_ID && scene.compatible))
+        .map(view => judgmentViewForCaller(caller, view));
       const usage = usages.find(usage => usage.scene_id === INBOX_NEXT_SCENE_ID && usage.binding_id === inboxSceneBindingId(projectId));
       const selected = capabilities.find(action => action.capability_id === current?.function.capability_id && action.provider.provider_id === current.function.provider_id);
+      // The stage can read a binding's metadata without permission to list candidates. Never expand its directory.
+      const declared = inboxNextScene.default_rule;
+      const title = selected?.action.title ?? (caller.audience === "user" && usage && declared
+        && ruleFunctionKey(usage.function) === declared.function_key && usage.function_title === declared.name
+        ? uiText.text("inbox.next.rule.title") : usage?.function_title);
+      const reason = () => {
+        if (!current) return model ? "actions.binding_required" : uiText.text("inbox.judgment.rule-unbound");
+        if (!current.enabled) return model ? "actions.binding_disabled" : uiText.text("inbox.judgment.paused");
+        if (!usage) return model ? "actions.forbidden" : uiText.text("inbox.judgment.no-scene-access");
+        const state = usage.availability;
+        if (state.available) return null;
+        if (model) return state.code;
+        return state.text_key ? uiText.text(state.text_key, state.text_args) : state.reason ?? uiText.text("inbox.judgment.unavailable");
+      };
       return { function_key: current?.enabled ? ruleFunctionKey(current.function) : null,
         functions: publishedRules(capabilities).map(rule => ({ function_key: rule.function_key, name: rule.name })),
-        capabilities, binding: current,
-        summary: { name: usage?.function_title ?? selected?.action.title ?? (current ? uiText.text("inbox.judgment.capability-bound") : null), enabled: Boolean(current?.enabled),
-          available: Boolean(usage?.enabled && usage.availability.available),
-          // Words come in the language of the read: this plugin's own, or the shared words another owner's refusal names by key; a
-          // refusal without a key is shown as written. Nothing here is a translation key for the page to look up.
-          reason: !current ? uiText.text("inbox.judgment.rule-unbound") : !current.enabled ? uiText.text("inbox.judgment.paused") : usage && !usage.availability.available ? (usage.availability.text_key ? uiText.text(usage.availability.text_key, usage.availability.text_args) : usage.availability.reason ?? uiText.text("inbox.judgment.unavailable")) : !usage ? uiText.text("inbox.judgment.no-scene-access") : null },
+        capabilities, binding: model && current ? { ...current, title: inboxNextModelTitle } : current,
+        summary: { name: title ?? (!model && current ? uiText.text("inbox.judgment.capability-bound") : null), enabled: Boolean(current?.enabled),
+          available: Boolean(usage?.enabled && usage.availability.available), reason: reason() },
       };
     },
     recommendations: async (_caller, entryKeys, prefetchedEntries) => {

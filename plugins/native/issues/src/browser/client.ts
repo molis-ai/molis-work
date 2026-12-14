@@ -1,5 +1,5 @@
 import { installCapture } from "./capture.js";
-import { installDetail, reportUnreadable, returnToSavedIssue } from "./detail.js";
+import { installDetail, reportUnreadable, retainDraft, returnToSavedIssue } from "./detail.js";
 import { composerKey } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { installImages } from "./images.js";
@@ -29,7 +29,7 @@ async function onClick(page: IssuesPage, event: Event) {
   else if (is("delete") && current && !isPending(current)) {
     const target = current;
     if (!await page.confirm(t.text("issues.editor.delete-title"), target.title + "\n\n" + t.text("issues.editor.delete-text"), t.text("issues.detail.delete"),
-      () => page.api("delete", { id: target.id, expected_version: target.version }))) return;
+      () => page.api("delete", { id: target.id }))) return;
     state.rows = state.rows.filter((row) => row.id !== target.id);
     if (state.current === target) await page.back();
     page.toast(t.text("issues.editor.deleted"));
@@ -90,6 +90,7 @@ function listenToKeys(page: IssuesPage) {
       page.fit(el.desc);
       page.ready();
     }
+    if (target === el.detailInput || target === el.titleInput) retainDraft(page);
     if (target instanceof HTMLTextAreaElement && target.form === el.editor) page.fit(el.detailInput);
   });
 }

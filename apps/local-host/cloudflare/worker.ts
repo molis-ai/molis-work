@@ -120,6 +120,13 @@ export function createOAuthBroker(fetchImpl: typeof fetch = fetch, clock: () => 
         const provider = apiOAuthProvider(service, app.settings); const authorize = new URL(provider.authorize);
         authorize.searchParams.set("client_id", app.clientId); authorize.searchParams.set("redirect_uri", `${base}/callback`);
         authorize.searchParams.set("response_type", "code"); authorize.searchParams.set("state", state);
+        if (input.additional_scopes !== undefined) {
+          // The separately deployed broker pins its own reviewed additions for each product client.
+          if (!Array.isArray(input.additional_scopes) || !Object.hasOwn(API_OAUTH_PROVIDERS, service)) throw new Error("invalid_request");
+          const { default: allowed } = await import(`./scopes/${service}.mjs`);
+          if (input.additional_scopes.some(scope => !allowed.includes(scope))) throw new Error("invalid_request");
+          provider.scope = [provider.scope, ...input.additional_scopes].filter(Boolean).join(provider.scope.includes(",") ? "," : " ");
+        }
         if (provider.scope) authorize.searchParams.set("scope", provider.scope);
         for (const [k, v] of Object.entries(provider.parameters ?? {})) authorize.searchParams.set(k, v);
         if (provider.pkce) { authorize.searchParams.set("code_challenge", await digest(verifier)); authorize.searchParams.set("code_challenge_method", "S256"); }
@@ -156,7 +163,7 @@ export function createOAuthBroker(fetchImpl: typeof fetch = fetch, clock: () => 
         if (service === "clickup") { delete body.grant_type; delete body.redirect_uri; }
         const response = await fetchImpl(refreshing && provider.refresh ? provider.refresh : provider.token, {
           method: "POST", headers: upstreamHeaders, body: provider.format === "json" ? JSON.stringify(body) : new URLSearchParams(body).toString(),
-          redirect: "error", signal: AbortSignal.timeout(25_000),
+          redirect: "error", signal: request.signal,
         });
         const result = object(await response.json());
         if (!response.ok || result.error || result.ok === false || (typeof result.code === "number" && result.code !== 0) || !text(result.access_token)) return json({ error: "provider_rejected", message: "授权服务拒绝请求，请重新登录。" }, 400);

@@ -21,9 +21,11 @@ export {
   hostSearchPath,
   hostSearchPathNow,
   localSearchPath,
+  resolveLoginShell,
   resolveNvmBinDirectory,
 } from "./terminal-pty-env.js";
 
+// A rolling in-memory preview for reattaching clients. Never truncate the live terminal stream.
 const REPLAY_LIMIT = 200_000;
 const FORCE_KILL_GRACE_MS = 2_000;
 
@@ -146,7 +148,10 @@ function forceKillPtyProcess(session: PtyProcess): void {
 }
 
 function clipReplay(value: string): string {
-  return value.length > REPLAY_LIMIT ? value.slice(value.length - REPLAY_LIMIT) : value;
+  const start = value.length - REPLAY_LIMIT;
+  if (start <= 0) return value;
+  const code = value.charCodeAt(start);
+  return value.slice(code >= 0xdc00 && code <= 0xdfff ? start + 1 : start);
 }
 
 export class MolisWorkPtyHost {

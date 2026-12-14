@@ -12,13 +12,11 @@ import type { Fields } from "./editor.js";
 // sentence before a new Skill, the form's fields, what the form itself can tell, and whose a Skill is.
 
 type Field = keyof SkillAuthoredFields;
-export interface SkillWritingLimits { chars: number }
 
 /** A new Skill before its form: the one sentence, and where it will live. */
 export interface Asking { scope: SkillScope; intent: string; busy?: boolean; failure?: string }
 
 const page = globalThis as typeof globalThis & { molisWorkRequest: UiRequest };
-const say = (key: string, values?: Record<string, string | number>) => readText(`workbench.skill-authoring.${key}`, values);
 const lineCount = (text: string) => text ? text.split("\n").length : 0;
 
 const settingsPath = (project: string, path: string) => (project ? `/projects/${encodeURIComponent(project)}` : "") + `/api/skills/${path}`;
@@ -37,28 +35,24 @@ export const fieldsOfSource = (source: SkillAuthoredSource): SkillAuthoredFields
   ...(source.when_not_to_use ? { when_not_to_use: source.when_not_to_use } : {}), ...(source.argument_hint ? { argument_hint: source.argument_hint } : {}) });
 
 /** What the form itself can tell before saving (same-name Skills are allowed, identified by unique UUID). */
-export function check(fields: Fields, limits: SkillWritingLimits): Partial<Record<Field, string>> {
+export function check(fields: Fields): Partial<Record<Field, string>> {
   const { name, description, body } = fields, errors: Partial<Record<Field, string>> = {};
-  if (!name.trim()) errors.name = say("error-name");
-  if (!description.trim()) errors.description = say("error-description");
-  if (!body.trim()) errors.body = say("error-body");
-  else if (body.length > limits.chars) errors.body = say("error-long", { n: limits.chars });
+  if (!name.trim()) errors.name = readText("workbench.skill-authoring.error-name");
+  if (!description.trim()) errors.description = readText("workbench.skill-authoring.error-description");
+  if (!body.trim()) errors.body = readText("workbench.skill-authoring.error-body");
   return errors;
 }
 
-export const countOf = (body: string, limits: SkillWritingLimits) => {
-  const lines = lineCount(body), chars = body.length;
-  return { text: say("count", { l: lines, c: chars, mc: limits.chars }), over: chars > limits.chars };
-};
+export const countOf = (body: string) => readText("workbench.skill-authoring.count", { l: lineCount(body), c: [...body].length });
 
 /** The sentence before a new Skill's form: the assistant drafts from it, or the person writes it themself. */
 export function askingMarkup(a: Asking, inProject: boolean): string {
-  const failed = a.failure ? renderAlert({ title: say("draft-failed"), body: a.failure, tone: "danger", role: "alert", className: "au-failure", attrs: { tabindex: -1 } }) : "";
-  const scope = inProject ? toggles(say("where"), "scope", a.scope, [["project", say("scope-project")], ["home", say("scope-home")]], Boolean(a.busy)) : "";
-  return `<div class="au-ask" data-au><h3 tabindex="-1" id="au-title">${esc(say("ask-title"))}</h3><p class="kit-note">${esc(say("ask-about"))}</p>${failed}
-    <textarea class="mw-textarea" data-slot="textarea" rows="4" data-au-field="intent" aria-labelledby="au-title" placeholder="${esc(say("ask-placeholder"))}"${a.busy ? " disabled" : ""}>${esc(a.intent)}</textarea>
-    ${a.busy ? `<p class="au-drafting" role="status">${renderSpinner()}<span>${esc(say("drafting"))}</span></p>` : ""}${scope}
-    <div class="au-actions">${button(say("draft"), { variant: "primary", icon: "sparkles", attrs: act("au-draft"), disabled: a.busy || !a.intent.trim() })}${button(say("write-myself"), { attrs: act("au-self"), disabled: a.busy })}${
+  const failed = a.failure ? renderAlert({ title: readText("workbench.skill-authoring.draft-failed"), body: a.failure, tone: "danger", role: "alert", className: "au-failure", attrs: { tabindex: -1 } }) : "";
+  const scope = inProject ? toggles(readText("workbench.skill-authoring.where"), "scope", a.scope, [["project", readText("workbench.skill-authoring.scope-project")], ["home", readText("workbench.skill-authoring.scope-home")]], Boolean(a.busy)) : "";
+  return `<div class="au-ask" data-au><h3 tabindex="-1" id="au-title">${esc(readText("workbench.skill-authoring.ask-title"))}</h3><p class="kit-note">${esc(readText("workbench.skill-authoring.ask-about"))}</p>${failed}
+    <textarea class="mw-textarea" data-slot="textarea" rows="4" data-au-field="intent" aria-labelledby="au-title" placeholder="${esc(readText("workbench.skill-authoring.ask-placeholder"))}"${a.busy ? " disabled" : ""}>${esc(a.intent)}</textarea>
+    ${a.busy ? `<p class="au-drafting" role="status">${renderSpinner()}<span>${esc(readText("workbench.skill-authoring.drafting"))}</span></p>` : ""}${scope}
+    <div class="au-actions">${button(readText("workbench.skill-authoring.draft"), { variant: "primary", icon: "sparkles", attrs: act("au-draft"), disabled: a.busy || !a.intent.trim() })}${button(readText("workbench.skill-authoring.write-myself"), { attrs: act("au-self"), disabled: a.busy })}${
       button(readText("common.control.cancel"), { variant: "ghost", attrs: act("au-drop"), disabled: a.busy })}</div></div>`;
 }
 
@@ -78,19 +72,19 @@ const toggles = (label: string, name: "applies" | "scope", current: string, item
   })}${error ? `<p class="mw-field__error" id="au-${name}-error" data-au-error="${name === "applies" ? "applies_to" : name}">${esc(error)}</p>` : ""}</div>`;
 
 /** The form: the same fields a Skill has, with the body's count. */
-export function fieldsMarkup(fields: Fields, errors: Partial<Record<Field, string>>, limits: SkillWritingLimits, disabled: boolean, scope?: SkillScope): string {
-  const count = countOf(fields.body, limits);
-  return `${field(errors, "name", say("name"), say("name-hint"), control(fields, errors, "name", 0, disabled))}
-    ${field(errors, "description", say("when"), say("when-hint"), control(fields, errors, "description", 3, disabled))}
-    ${field(errors, "when_not_to_use", say("when-not"), say("when-not-hint"), control(fields, errors, "when_not_to_use", 2, disabled))}
-    ${toggles(say("for"), "applies", fields.applies_to, [["assistant", sceneWord("assistant")], ...skillScenes(scope).map(row => [row.scene, row.name] as [string, string]), ["both", bothWord(scope)]], disabled, errors.applies_to)}
-    <div class="mw-field au-field"><label class="mw-field__label" for="au-body">${esc(say("body"))}</label>${control(fields, errors, "body", 16, disabled)}${
-      renderTextCount({ hint: say("body-hint"), hintId: "au-body-hint", count: count.text, over: count.over, attrs: { "data-au-count": true } })}${errors.body ? `<p class="mw-field__error" id="au-body-error" data-au-error="body">${esc(errors.body)}</p>` : ""}</div>
-    <details class="au-more"${fields.argument_hint || errors.argument_hint ? " open" : ""}><summary>${esc(say("more"))}</summary>${field(errors, "argument_hint", say("hint"), say("hint-hint"), control(fields, errors, "argument_hint", 0, disabled))}</details>`;
+export function fieldsMarkup(fields: Fields, errors: Partial<Record<Field, string>>, disabled: boolean, scope?: SkillScope): string {
+  const count = countOf(fields.body);
+  return `${field(errors, "name", readText("workbench.skill-authoring.name"), readText("workbench.skill-authoring.name-hint"), control(fields, errors, "name", 0, disabled))}
+    ${field(errors, "description", readText("workbench.skill-authoring.when"), readText("workbench.skill-authoring.when-hint"), control(fields, errors, "description", 3, disabled))}
+    ${field(errors, "when_not_to_use", readText("workbench.skill-authoring.when-not"), readText("workbench.skill-authoring.when-not-hint"), control(fields, errors, "when_not_to_use", 2, disabled))}
+    ${toggles(readText("workbench.skill-authoring.for"), "applies", fields.applies_to, [["assistant", sceneWord("assistant")], ...skillScenes(scope).map(row => [row.scene, row.name] as [string, string]), ["both", bothWord(scope)]], disabled, errors.applies_to)}
+    <div class="mw-field au-field"><label class="mw-field__label" for="au-body">${esc(readText("workbench.skill-authoring.body"))}</label>${control(fields, errors, "body", 16, disabled)}${
+      renderTextCount({ hint: readText("workbench.skill-authoring.body-hint"), hintId: "au-body-hint", count, attrs: { "data-au-count": true } })}${errors.body ? `<p class="mw-field__error" id="au-body-error" data-au-error="body">${esc(errors.body)}</p>` : ""}</div>
+    <details class="au-more"${fields.argument_hint || errors.argument_hint ? " open" : ""}><summary>${esc(readText("workbench.skill-authoring.more"))}</summary>${field(errors, "argument_hint", readText("workbench.skill-authoring.hint"), readText("workbench.skill-authoring.hint-hint"), control(fields, errors, "argument_hint", 0, disabled))}</details>`;
 }
 
 /** In a Skill's detail: change or delete one's own, or start a copy of any other. */
 export function ownership(key: string, mine: boolean): string {
-  return mine ? `<div class="au-own">${button(say("edit"), { icon: "edit", attrs: act("skill-edit", key) })}${button(readText("common.control.delete"), { variant: "ghost", icon: "trash", attrs: act("skill-delete", key) })}</div>`
-    : `<div class="au-readonly"><span>${esc(say("read-only"))}</span>${button(say("copy-mine"), { icon: "copy", attrs: act("skill-copy", key) })}</div>`;
+  return mine ? `<div class="au-own">${button(readText("workbench.skill-authoring.edit"), { icon: "edit", attrs: act("skill-edit", key) })}${button(readText("common.control.delete"), { variant: "ghost", icon: "trash", attrs: act("skill-delete", key) })}</div>`
+    : `<div class="au-readonly"><span>${esc(readText("workbench.skill-authoring.read-only"))}</span>${button(readText("workbench.skill-authoring.copy-mine"), { icon: "copy", attrs: act("skill-copy", key) })}</div>`;
 }

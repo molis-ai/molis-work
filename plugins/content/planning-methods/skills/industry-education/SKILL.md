@@ -1,61 +1,61 @@
 ---
 name: industry-education
-summary: "围绕学习目标、学习活动、反馈评估和教学角色建立可验证的学习闭环。"
-description: "围绕学习目标、学习活动、反馈评估和教学角色建立可验证的学习闭环。行业；适用于：学习产品、教学服务、教育内容。要拆解这类目标、排出依赖和完成证据时使用。"
-when_to_use: "要把「教育」这类目标拆成可独立交付、可验收的结果，并理清谁依赖谁、各自拿什么证明完成。"
+summary: "Connect learning goals, activity, feedback, assessment and teaching roles to demonstrable learning."
+description: "Connect learning goals, activity, feedback, assessment and teaching roles to demonstrable learning. Industry; for: Learning products, Teaching services, Educational content. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+when_to_use: "You want a goal of the kind “Education” broken into results that can be delivered and accepted on their own, with what depends on what and what proves each is done."
 applies_to: assistant
 ---
 
-# 教育
+# Education
 
-围绕学习目标、学习活动、反馈评估和教学角色建立可验证的学习闭环。
+Connect learning goals, activity, feedback, assessment and teaching roles to demonstrable learning.
 
-适用于：学习产品、教学服务、教育内容。
+For: Learning products, Teaching services, Educational content.
 
-## 规划路径
+## Planning path
 
-1. 明确学习者起点、目标能力和真实应用情境
-2. 设计内容、练习、反馈、协作和教师介入方式
-3. 建立形成性评估、总结性评估和学习证据
-4. 补齐教师、家长、管理员与学习者的角色边界
-5. 用能力迁移、持续学习和公平可达性验证结果
+1. Define learner starting point, ability goal and real context
+2. Design content, practice, feedback, collaboration and teacher intervention
+3. Establish formative and summative assessment and learning evidence
+4. Define boundaries for teachers, parents, administrators and learners
+5. Verify transfer, continued learning and equitable access
 
-## 必须覆盖
+## Required coverage
 
 | area | label | question |
 | --- | --- | --- |
-| learner_context | 学习者情境 | 学习者已有基础、目标、限制和真实使用情境是什么？ |
-| learning_outcomes | 学习结果 | 完成后能做什么，如何区别记住、理解和迁移？ |
-| learning_experience | 学习体验 | 内容、练习、反馈和社交如何推动能力形成？ |
-| assessment_evidence | 评估证据 | 哪些表现能证明学习发生而非只完成流程？ |
-| educator_governance | 教学角色 | 教师、家长、管理员和 AI 分别观察、决定和介入什么？ |
-| access_inclusion | 可达与公平 | 不同能力、设备、语言和资源条件下如何参与？ |
+| learner_context | Learner context | What are their background, aims, constraints and situations? |
+| learning_outcomes | Outcomes | What can they do afterwards, and how do recall, understanding and transfer differ? |
+| learning_experience | Learning experience | How do content, practice, feedback and social learning build ability? |
+| assessment_evidence | Assessment | What performance proves learning rather than activity? |
+| educator_governance | Teaching roles | What can teachers, parents, admins and AI observe, decide or interrupt? |
+| access_inclusion | Equity and access | How do people with different abilities, devices, languages and resources participate? |
 
-## 依赖规则
+## Dependency rules
 
 | rule_id | statement | direction_hint |
 | --- | --- | --- |
-| experience-after-outcomes | 内容、练习和评估设计消费明确的学习目标与学习者起点。 | learning experience depends_on outcomes and learner context |
-| scale-after-learning-proof | 扩大课程或教学投入消费真实学习表现、迁移和可达性证据。 | education rollout depends_on learning evidence |
+| experience-after-outcomes | Content, practice and assessment need clear goals and learner baselines. | learning experience depends_on outcomes and learner context |
+| scale-after-learning-proof | Expanding teaching or courses needs learning, transfer and accessibility evidence. | education rollout depends_on learning evidence |
 
-## 完成证据
+## Completion evidence
 
-- 学习目标与评估任务的对应关系
-- 真实学习者的练习、反馈和能力变化记录
-- 教学角色、例外处理与可达性验证
+- Goal-to-assessment correspondence
+- Real learners' practice, feedback and change
+- Role, exception and accessibility checks
 
-## 收口检查
+## Closeout checks
 
-- 学习结果不是只用完成率或观看时长代表
-- 评估与真实目标能力一致
-- 涉及未成年人时已组合未成年人叠加层
+- Completion or viewing time does not stand in for learning
+- Assessment matches the intended ability
+- Add the minors overlay where relevant
 
-## 常见误拆
+## Common mistakes
 
-- 先堆课程内容再定义学习结果
-- 把答题正确等同于能力迁移
-- 只设计学习者端而忽略教师和管理员
+- Stockpiling course material before defining outcomes
+- Treating right answers as transfer
+- Ignoring teachers and administrators
 
-## 怎样用这份方法
+## How to use this method
 
-按「规划路径」把每个可独立交付、有限可验收的结果拆成一项；覆盖「必须覆盖」相关问题（缺事实列待确认）；依赖只按结果消费连边、其余并行；逐项标明「完成证据」并过「收口检查」；先给用户确认，再按要求用对应工具写入。
+Use the path to plan independently verifiable outcomes. Address relevant questions and flag unknowns. Link only work that needs a predecessor’s output. Keep unrelated work independent. Give evidence for each outcome and check completion. A request to discuss a plan authorizes no writes. When asked to act, stay within the scope granted by the person and the host.

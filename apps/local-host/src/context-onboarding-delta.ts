@@ -1,4 +1,4 @@
-import { builtinMailboxDrivers, mailboxDriver } from "./builtin-drivers.js";
+import { selectedMailbox } from "./connectors/oauth.js";
 import {
   readHeldSecretMaterialInMemory,
   stagePreparedHeldSecretReference,
@@ -151,13 +151,13 @@ export function mergeSourceIncrementally(previous: ContextSource | undefined, ne
   return withDigests;
 }
 
-export function readScopePathTags(sources: readonly ContextSource[]): string[] {
+export function readScopePathTags(home: string, sources: readonly ContextSource[]): string[] {
   const out: string[] = [];
   for (const s of sources) {
     if (!s.selected) continue;
     if (s.kind === "mail") {
       if (s.connection_id || s.references?.length || s.issues?.length || s.held_secrets?.length) {
-        const driver = (s.service_id ? mailboxDriver(s.service_id) : undefined) ?? builtinMailboxDrivers()[0];
+        const driver = selectedMailbox(home, s);
         const label = driver?.title ?? s.service_id ?? "邮箱";
         out.push(`mail:${label}（最近 ${s.days === 7 ? 7 : 30} 天）`);
       }
@@ -186,11 +186,11 @@ export function readScopePathTags(sources: readonly ContextSource[]): string[] {
 }
 
 /** Computes the incremental scope delta card payload (`ONB-40`, `ONB-42`, `C7`). */
-export function computeScopeDelta(journey: ContextJourney): ContextJourney["scope_delta"] {
+export function computeScopeDelta(home: string, journey: ContextJourney): ContextJourney["scope_delta"] {
   const prev = journey.last_read_paths;
   if (!prev?.length) return null;
   const prevSet = new Set(prev);
-  const current = readScopePathTags(journey.sources);
+  const current = readScopePathTags(home, journey.sources);
   const currSet = new Set(current);
   const stripKind = (tag: string) => tag.slice(tag.indexOf(":") + 1);
   const added = current.filter(t => !prevSet.has(t)).map(stripKind);
@@ -253,8 +253,9 @@ export async function stageHeldSecretDecision(
   home: string,
   journeyId: string,
   prepared: PreparedHeldSecretInMemory,
+  assertCurrent: () => void,
 ): Promise<Awaited<ReturnType<typeof stagePreparedHeldSecretReference>>> {
-  return stagePreparedHeldSecretReference(home, journeyId, prepared);
+  return stagePreparedHeldSecretReference(home, journeyId, prepared, assertCurrent);
 }
 
 /** Commits a user's `strip` | `raw` | `exclude` choice to a held secret material (`C2`, `S-onboarding-secret-hold`). */

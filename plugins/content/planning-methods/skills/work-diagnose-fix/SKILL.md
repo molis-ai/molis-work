@@ -1,56 +1,56 @@
 ---
 name: work-diagnose-fix
-summary: "先复现和定位根因，再修复、回归并恢复可信状态。"
-description: "先复现和定位根因，再修复、回归并恢复可信状态。工作类型；适用于：故障诊断、缺陷修复、质量问题。要拆解这类目标、排出依赖和完成证据时使用。"
-when_to_use: "要把「诊断与修复」这类目标拆成可独立交付、可验收的结果，并理清谁依赖谁、各自拿什么证明完成。"
+summary: "Reproduce and identify the cause, then fix, check regressions and restore confidence."
+description: "Reproduce and identify the cause, then fix, check regressions and restore confidence. Type of work; for: Incident diagnosis, Bug fixes, Quality problems. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+when_to_use: "You want a goal of the kind “Diagnose and fix” broken into results that can be delivered and accepted on their own, with what depends on what and what proves each is done."
 applies_to: assistant
 ---
 
-# 诊断与修复
+# Diagnose and fix
 
-先复现和定位根因，再修复、回归并恢复可信状态。
+Reproduce and identify the cause, then fix, check regressions and restore confidence.
 
-适用于：故障诊断、缺陷修复、质量问题。
+For: Incident diagnosis, Bug fixes, Quality problems.
 
-## 规划路径
+## Planning path
 
-1. 固定症状与复现条件
-2. 缩小影响面并提出可证伪根因
-3. 实施最小完整修复
-4. 回归原场景和相邻边界
+1. Record symptoms and reproduction
+2. Narrow impact and propose a falsifiable cause
+3. Implement a minimum complete fix
+4. Recheck the failure and nearby boundaries
 
-## 必须覆盖
+## Required coverage
 
 | area | label | question |
 | --- | --- | --- |
-| symptom | 症状 | 什么输入、环境和动作稳定产生问题？ |
-| root_cause | 根因 | 哪个契约或状态转移导致症状？ |
-| regression | 回归 | 如何证明修复且没有破坏相邻路径？ |
+| symptom | Symptoms | Which input, environment and action reproduce it? |
+| root_cause | Cause | Which contract or transition produces it? |
+| regression | Regression | How do we show the fix and protect adjacent paths? |
 
-## 依赖规则
+## Dependency rules
 
 | rule_id | statement | direction_hint |
 | --- | --- | --- |
-| fix-after-cause | 修复依赖已验证的根因，不依赖未经证实的猜测。 | fix depends_on root-cause evidence |
-| regression-after-fix | 回归验证消费已经完成的修复产物和原始失败基线。 | regression depends_on fix and failure baseline |
+| fix-after-cause | A fix needs a verified cause, not guesswork. | fix depends_on root-cause evidence |
+| regression-after-fix | Regression needs the completed fix and original failing baseline. | regression depends_on fix and failure baseline |
 
-## 完成证据
+## Completion evidence
 
-- 修复前失败证据
-- 修复后通过证据
-- 相邻路径回归
+- Failure before fix
+- Passing evidence after fix
+- Checks of adjacent paths
 
-## 收口检查
+## Closeout checks
 
-- 根因能解释全部关键症状
-- 修复没有靠补丁互相补偿
+- The cause explains all key symptoms
+- No patches compensating for one another
 
-## 常见误拆
+## Common mistakes
 
-- 看到报错就加条件
-- 只消除表面症状
-- 缺少修复前后对照
+- Adding a condition for each error
+- Removing only the visible symptom
+- No before/after comparison
 
-## 怎样用这份方法
+## How to use this method
 
-按「规划路径」把每个可独立交付、有限可验收的结果拆成一项；覆盖「必须覆盖」相关问题（缺事实列待确认）；依赖只按结果消费连边、其余并行；逐项标明「完成证据」并过「收口检查」；先给用户确认，再按要求用对应工具写入。
+Use the path to plan independently verifiable outcomes. Address relevant questions and flag unknowns. Link only work that needs a predecessor’s output. Keep unrelated work independent. Give evidence for each outcome and check completion. A request to discuss a plan authorizes no writes. When asked to act, stay within the scope granted by the person and the host.

@@ -461,7 +461,7 @@ test("W3-02-G1-01 RAC-105-A-GW-01 real context deletion HTTP and its forwarding 
   } finally { localHost.closeProject = original; }
 });
 
-test("W3-02-G1-01 an uncoded resident deletion failure keeps its message through MCP and uses the common internal code", { timeout: 60_000 }, async t => {
+test("W3-02-G1-01 an uncoded resident deletion failure uses the common internal code through MCP without leaking raw OS details", { timeout: 60_000 }, async t => {
   const { home } = await scratchHome(t);
   let withCatalog = withMolisWorkProjectCatalog;
   const project = (await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "目录不见了", actor_id: "test-user" })));
@@ -475,8 +475,9 @@ test("W3-02-G1-01 an uncoded resident deletion failure keeps its message through
 
   const failed = await callTool(mcp, "molis_work_v1_project_delete", { project_id: project.project_id, delete_confirmed: true, idempotency_key: "mcp-host-failure" });
   assert.equal(failed.isError, true);
-  assert.match(failed.content[0]?.text ?? "", /ENOENT/, "the message names what failed");
+  assert.doesNotMatch(failed.content[0]?.text ?? "", /ENOENT/, "C-02: raw OS error details are not leaked through MCP");
   assert.match(failed.content[0]?.text ?? "", /"code":"actions\.execution_failed"/, "an uncoded file failure uses the common internal code");
+  assert.match(failed.content[0]?.text ?? "", /"text_key":"common\.error\.internal"/, "an uncoded file failure uses the common internal text key");
   assert.doesNotMatch(failed.content[0]?.text ?? "", /transport_failed/);
   assert.equal((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjectDeletions())).length, 0, "nothing was recorded: the MCP process did not go on to delete in its own process");
 });

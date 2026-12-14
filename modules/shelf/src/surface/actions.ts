@@ -1,5 +1,5 @@
 import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, bindActionHandler, type ActionAvailability, type ActionResultView, type ActionAudience, type ActionCallContext, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type InferActionInput, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionAvailabilityForCaller, ActionError, bindActionHandler, type ActionAvailability, type ActionResultView, type ActionAudience, type ActionCallContext, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type InferActionInput, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -9,8 +9,9 @@ import type {
 } from "../contract.js";
 import { clipInput, id, jobInput, type ShelfClipboardOptions } from "../action-schema.js";
 import { SHELF_ADMIT_ACTION } from "../contract.js";
-import { hashBytes, isHttpUrl, shelfErrors, SHELF_RECIPES, SHELF_SHORTCUT_RECIPE } from "../index.js";
+import { isHttpUrl, shelfErrors, SHELF_BUTTONS } from "../index.js";
 import { shelfTextMaterial } from "./material.js";
+import { isDirectShelfHuman } from "./direct-human.js";
 import { createShelfSearchHandlers, shelfClipboardSearchEntriesAction, shelfDocumentsReadAction, shelfFileContentAction, shelfFileEntriesAction, shelfSearchEntriesAction, shelfSubjectAction } from "./search.js";
 
 const text = { type: "string" } as const;
@@ -26,24 +27,48 @@ const read = ["shelf:read"], write = [...read, "shelf:write"];
 const LOCAL: readonly ActionAudience[] = ["user"];
 const SHARED: readonly ActionAudience[] = ["user", "workflow", "agent", "mcp"];
 
-const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S,
+const ACTION_TEXT = {
+  snapshot: ["shelf.action.snapshot.title", "shelf.action.snapshot.description"],
+  "items.list": ["shelf.action.items-list.title", "shelf.action.items-list.description"],
+  "items.read": ["shelf.action.items-read.title", "shelf.action.items-read.description"],
+  "items.file": ["shelf.action.items-file.title", "shelf.action.items-file.description"],
+  "items.admit-folder": ["shelf.action.items-admit-folder.title", "shelf.action.items-admit-folder.description"],
+  "items.capture": ["shelf.action.items-capture.title", "shelf.action.items-capture.description"],
+  "items.original": ["shelf.action.items-original.title", "shelf.action.items-original.description"],
+  "sample.seed": ["shelf.action.sample-seed.title", "shelf.action.sample-seed.description"],
+  "items.hide": ["shelf.action.items-hide.title", "shelf.action.items-hide.description"],
+  "items.delete": ["shelf.action.items-delete.title", "shelf.action.items-delete.description"],
+  "items.use-material": ["shelf.action.items-use-material.title", "shelf.action.items-use-material.description"],
+  "items.edit": ["shelf.action.items-edit.title", "shelf.action.items-edit.description"],
+  "jobs.generate": ["shelf.action.jobs-generate.title", "shelf.action.jobs-generate.description"],
+  "jobs.extract": ["shelf.action.jobs-extract.title", "shelf.action.jobs-extract.description"],
+  "jobs.cancel": ["shelf.action.jobs-cancel.title", "shelf.action.jobs-cancel.description"],
+  "settings.read": ["shelf.action.settings-read.title", "shelf.action.settings-read.description"],
+  "clipboard.add": ["shelf.action.clipboard-add.title", "shelf.action.clipboard-add.description"],
+  "clipboard.delete": ["shelf.action.clipboard-delete.title", "shelf.action.clipboard-delete.description"],
+  "clipboard.material": ["shelf.action.clipboard-material.title", "shelf.action.clipboard-material.description"],
+  "material.preview": ["shelf.action.material-preview.title", "shelf.action.material-preview.description"],
+  "material.save": ["shelf.action.material-save.title", "shelf.action.material-save.description"],
+} as const;
+
+const define = <O>() => <const S extends ActionSchema>(name: keyof typeof ACTION_TEXT, title: string, description: string, operation: ActionShape, input: S,
   output: ActionSchema, permissions: readonly string[], audiences: readonly ActionAudience[], resultView?: ActionResultView) => {
-  const keyBase = `shelf.action.${name.replaceAll(".", "-")}`;
+  const [titleKey, descriptionKey] = ACTION_TEXT[name];
   // The existing HTTP surface never serialized Shelf: recipes run for minutes while the panel keeps reading and cancelling.
   return createActionDefinition<InferActionInput<S>, O>(`shelf.${name}`, operation, { title, description,
-    title_text: { key: `${keyBase}.title` }, description_text: { key: `${keyBase}.description` },
+    title_text: { key: titleKey }, description_text: { key: descriptionKey },
     scope: "home", scheduling: "concurrent", audiences, permissions, subject_kinds: ["shelf_item"], input_schema: input, output_schema: output, ...(resultView ? { result_view: resultView } : {}),
     // The shelf is the person's one Home-wide store, not a space's: a plugin working in a space never reads or changes it (batch 113 P3).
     space: "home" });
 };
 
-function jobDefinition<const S extends ActionSchema>(name: string, title: string, description: string, input: S,
+function jobDefinition<const S extends ActionSchema>(name: keyof typeof ACTION_TEXT, title: string, description: string, input: S,
   cost: "none" | "metered", permissions: readonly string[]): ActionDefinition<InferActionInput<S>, ShelfJobOutcome> {
   const definition = define<ShelfJobOutcome>()(name, title, description, "local_write", input,
     object({ job, result: { anyOf: [item, { type: "null" }] }, origin_hash: text }), permissions, SHARED);
   return { ...definition, action: { ...definition.action, execution: { cost } } };
 }
-const AI_RECIPES = [...SHELF_RECIPES, SHELF_SHORTCUT_RECIPE].filter(recipe => recipe.requires_agent).map(recipe => recipe.recipe);
+const AI_RECIPES = [...SHELF_BUTTONS.filter(button => button.requires_agent).map(button => button.recipe), "shortcut"] as const;
 
 export type { ShelfAdmitActionInput };
 export interface ShelfTextView { item_id: string; title: string; text: string; content_hash: string; fingerprint: string }
@@ -51,10 +76,10 @@ export const shelfActions = {
   snapshot: define<ShelfSnapshot>()("snapshot", "读取置物架面板",
     "读取置物架全部状态，含剪贴板历史、设备设置与本机目录，仅供本机界面使用", "query", object({}), { type: "object", required: ["materials", "results", "clipboard"] }, read, LOCAL),
   list: define<{ materials: ShelfItemRecord[]; results: ShelfItemRecord[]; running_jobs: ShelfJobRecord[] }>()("items.list", "Shelf 材料列表",
-    "列出置物架上的材料、处理结果和运行中的任务，不含剪贴板与设备设置", "query", object({}),
+    "List materials, results and running Shelf jobs, excluding clipboard history and device settings.", "query", object({}),
     object({ materials: { type: "array", items: item }, results: { type: "array", items: item }, running_jobs: { type: "array", items: job } }), read, SHARED),
   readText: define<ShelfTextView>()("items.read", "读取 Shelf 文字",
-    "读取一份文字材料的完整当前正文；图片、PDF 等需先在 Shelf 提取为文字", "query", itemId,
+    "Read the full current text of one material. Extract text first for images, PDFs and other non-text documents.", "query", itemId,
     object({ item_id: id, title: text, text, content_hash: text, fingerprint: text }), read, SHARED),
   file: define<{ name: string; mime: string; bytes_base64: string }>()("items.file", "读取 Shelf 原文件",
     "读取置物架副本或文件夹内文件的原始字节", "query", object({ item_id: id, child: { type: "string", maxLength: 1000 } }, ["item_id"]),
@@ -68,20 +93,20 @@ export const shelfActions = {
       bytes_base64: text, mime: { type: "string", maxLength: 200 } }, ["relative", "bytes_base64"]) }, sensitive: { type: "boolean" } }, ["name", "entries"]),
     object({ item }), write, LOCAL),
   capture: define<ShelfWebsiteReceipt>()("items.capture", "抓取网页放进 Shelf",
-    "把网页正文存为材料。在工作台粘贴的链接可以指向本机或内网，网站没有返回正文时保留链接。", "local_write",
+    "Save web page content as a material. Workbench links can point to the local computer or intranet. Keep the link if the site returns no usable content.", "local_write",
     object({ url: { type: "string", minLength: 1, maxLength: 4096 } }), object({ item, status: { type: "integer" } }, ["item"]), [...write, "materials:fetch", "materials:fetch_local"], SHARED),
   original: define<{ registered: true }>()("items.original", "登记原件",
     "把本机界面这次放进来的文件登记为这份副本的原件，处理前先核对原件没变；路径只由平台保存", "local_write",
     itemId, object({ registered: { const: true } }), [...read, "materials:original"], LOCAL),
   sample: define<{ item: ShelfItemRecord }>()("sample.seed", "放一份示例", "在置物架放入示例材料", "local_write", object({}), object({ item }), write, LOCAL),
-  hide: define<{ hidden: true }>()("items.hide", "从 Shelf 收起", "从列表收起一份材料，保留副本以便再次接收", "local_write", itemId, object({ hidden: { const: true } }), write, SHARED),
-  delete: define<{ deleted: true }>()("items.delete", "删除 Shelf 副本", "删除置物架里的副本；运行中的材料不能删除，原件不受影响", "destructive", itemId, object({ deleted: { const: true } }), [...write, "materials:original"], SHARED),
-  useAsMaterial: define<{ item: ShelfItemRecord }>()("items.use-material", "结果转为材料", "把处理结果复制为新的材料，供下一次处理", "local_write", itemId, object({ item }), write, SHARED),
-  edit: define<{ item: ShelfItemRecord; content_hash: string }>()("items.edit", "修改 Shelf 文字", "修改文字副本（原件不受影响，旧版本字节保留）；可选 expected_content_hash 仅作观察信息", "local_write",
+  hide: define<{ hidden: true }>()("items.hide", "从 Shelf 收起", "Hide an item from the list. Its copy remains available for later intake.", "local_write", itemId, object({ hidden: { const: true } }), write, SHARED),
+  delete: define<{ deleted: true }>()("items.delete", "删除 Shelf 副本", "Delete a Shelf copy. The original stays intact. A copy in use by a running job cannot be deleted.", "destructive", itemId, object({ deleted: { const: true } }), [...write, "materials:original"], SHARED),
+  useAsMaterial: define<{ item: ShelfItemRecord }>()("items.use-material", "结果转为材料", "Copy a result into a new material for another processing step.", "local_write", itemId, object({ item }), write, SHARED),
+  edit: define<{ item: ShelfItemRecord; content_hash: string }>()("items.edit", "修改 Shelf 文字", "Edit the text copy without changing the original. Previous bytes are retained. The optional expected_content_hash is advisory and cannot prevent an intervening edit.", "local_write",
     object({ item_id: id, text, expected_content_hash: { type: "string", pattern: "^[a-f0-9]{64}$" } }, ["item_id", "text"]), object({ item, content_hash: text }), write, SHARED),
-  generate: jobDefinition("jobs.generate", "用 AI 处理 Shelf 材料", "通过配置的模型和共享 Prologue 生成结果，可能产生模型费用；不执行终端命令", jobInput(AI_RECIPES), "metered", [...write, "model:invoke", "materials:read", "materials:original"]),
-  extract: jobDefinition("jobs.extract", "在本机提取 Shelf 文字", "在本机提取 PDF 或图片文字，不调用模型或联网", jobInput(["extract_text"]), "none", [...write, "materials:read", "materials:original"]),
-  cancelJob: define<{ job: ShelfJobRecord }>()("jobs.cancel", "取消 Shelf 任务", "中止一个运行中的处理任务并把它标为已取消；已经结束的任务原样返回，不报错", "local_write", object({ job_id: id }), object({ job }), write, SHARED),
+  generate: jobDefinition("jobs.generate", "用 AI 处理 Shelf 材料", "Process Shelf materials with the configured model. This may incur model costs. No terminal command is run.", jobInput(AI_RECIPES), "metered", [...write, "model:invoke", "materials:read", "materials:original"]),
+  extract: jobDefinition("jobs.extract", "在本机提取 Shelf 文字", "Extract text from a PDF or image locally without network access or a model call.", jobInput(["extract_text"]), "none", [...write, "materials:read", "materials:original"]),
+  cancelJob: define<{ job: ShelfJobRecord }>()("jobs.cancel", "取消 Shelf 任务", "Stop a running job and mark it canceled. Return an already finished job unchanged.", "local_write", object({ job_id: id }), object({ job }), write, SHARED),
   settings: define<ShelfDeviceSettings>()("settings.read", "读取 Shelf 设置", "读取本机快捷键、动作排序与模型选择", "query", object({}), { type: "object" }, read, LOCAL),
   clip: define<{ clip: ShelfClipboardRecord | null }>()("clipboard.add", "记录剪贴板",
     "记录本机剪贴板；密码等标记为隐藏的内容不会保存", "local_write",
@@ -105,7 +130,7 @@ export interface ShelfCaptureControl extends ShelfExecutionControl { readonly lo
 function captureControl(caller: ActionExecutionContext): ShelfCaptureControl {
   // A plugin page's HTTP route also has a human audience. Its source reader must check the exact paste (D-19).
   const localPages = caller.direct_person_entry === true && isDirectHuman(caller) && !caller.parent_action && caller.user_action?.source !== "web";
-  return { signal: caller.signal, beforeEffect: caller.beforeEffect, localPages };
+  return { signal: caller.signal, beforeEffect: caller.beforeEffect, assertCurrent: () => caller.assert_authority_current?.(), localPages };
 }
 
 /** The personal Shelf store, bound by the Host to this Home. */
@@ -124,7 +149,7 @@ export interface ShelfActionPorts {
   hide(itemId: string): void | Promise<void>;
   deleteCopy(itemId: string): void | Promise<void>;
   runJob(input: ShelfRunJobInput, control?: ShelfExecutionControl): Promise<ShelfJobOutcome>;
-  cancelJob(jobId: string): ShelfJobRecord | Promise<ShelfJobRecord>;
+  cancelJob(jobId: string, control?: ShelfExecutionControl): ShelfJobRecord | Promise<ShelfJobRecord>;
   useAsMaterial(itemId: string): ShelfItemRecord | Promise<ShelfItemRecord>;
   addClipboard(body: string, extra?: ShelfClipboardOptions): ShelfClipboardRecord | null | Promise<ShelfClipboardRecord | null>;
   clipboardToMaterial(clipId: string, control?: ShelfCaptureControl): Promise<ShelfItemRecord>;
@@ -133,13 +158,6 @@ export interface ShelfActionPorts {
   findItem?(itemId: string): ShelfItemRecord | undefined;
   readFile(itemId: string): { item: ShelfItemRecord; bytes: Buffer };
   extract?: ShelfMaterialPorts["extract"];
-}
-
-function isDirectShelfHuman(caller: ActionCallContext): boolean {
-  return caller.audience === "user"
-    && isDirectHuman(caller)
-    && !("parent_action" in caller && caller.parent_action)
-    && !("enclosing_plugins" in caller && Array.isArray(caller.enclosing_plugins) && caller.enclosing_plugins.length > 0);
 }
 
 function assertSensitiveReadable(item: ShelfItemRecord | undefined, caller: ActionCallContext): void {
@@ -157,7 +175,6 @@ async function resolveItem(ports: ShelfActionPorts, itemId: string): Promise<She
 export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandlerBinding[] {
   const runJob = async (input: ShelfRunJobInput, caller: ActionExecutionContext) => {
     const targetIds = input.item_ids?.length ? [...input.item_ids] : input.item_id ? [input.item_id] : [];
-    if (!targetIds.length) throw shelfErrors.invalid("请选择动作和材料");
     for (const targetId of targetIds) {
       const target = await resolveItem(ports, targetId);
       if (target?.sensitive) {
@@ -166,7 +183,7 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
     }
     const beforeEffect = () => caller.beforeEffect();
     await beforeEffect();
-    return ports.runJob(input, { signal: caller.signal, beforeEffect });
+    return ports.runJob(input, { signal: caller.signal, beforeEffect, assertCurrent: () => caller.assert_authority_current?.() });
   };
   const MAX_BASE64_LENGTH = 45_000_000;
   const MAX_FOLDER_ENTRIES = 10_000;
@@ -224,10 +241,8 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
         || (typeof caller.original_file?.path === "string" && isCredentialPath(caller.original_file.path));
       if (input.reference_only === true) {
         if (!isDirectShelfHuman(caller)) throw shelfErrors.forbidden("只有本人操作可以登记仅引用大文件");
-        if (!filename || input.size_bytes === undefined || !Number.isSafeInteger(input.size_bytes) || input.size_bytes <= 0) {
-          throw shelfErrors.invalid("仅引用材料缺少有效的文件名或大小");
-        }
-        return { item: await ports.admit({ filename, reference_only: true, size_bytes: input.size_bytes, mime: input.mime?.trim() || undefined, ...(sensitive ? { sensitive: true } : {}) }, control) };
+        if (!filename) throw shelfErrors.invalid("请选择要加入的文件");
+        return { item: await ports.admit({ filename, reference_only: true, size_bytes: input.size_bytes ?? 0, mime: input.mime?.trim() || undefined, ...(sensitive ? { sensitive: true } : {}) }, control) };
       }
       if (!filename || !input.bytes_base64) throw shelfErrors.invalid("请选择要加入的文件");
       return { item: await ports.admit({ filename, bytes: bytes(input.bytes_base64), mime: input.mime?.trim() || undefined, ...(sensitive ? { sensitive: true } : {}) }, control) };
@@ -257,11 +272,14 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
     }),
     bindActionHandler(shelfActions.edit, async (input, caller) => {
       assertSensitiveReadable(await resolveItem(ports, input.item_id), caller);
-      return { item: await ports.writeCopy(input.item_id, input.text, input.expected_content_hash), content_hash: hashBytes(Buffer.from(input.text, "utf8")) };
+      const edited = await ports.writeCopy(input.item_id, input.text, input.expected_content_hash);
+      return { item: edited, content_hash: shelfTextMaterial(ports.readFile(input.item_id)).payload.content_hash };
     }),
-    bindActionHandler(shelfActions.generate, runJob, ports.aiAvailability ? { availability: () => ports.aiAvailability!() } : undefined),
+    bindActionHandler(shelfActions.generate, runJob, ports.aiAvailability ? { availability: caller => actionAvailabilityForCaller(caller, ports.aiAvailability!()) } : undefined),
     bindActionHandler(shelfActions.extract, runJob),
-    bindActionHandler(shelfActions.cancelJob, async input => ({ job: await ports.cancelJob(input.job_id) })),
+    bindActionHandler(shelfActions.cancelJob, async (input, caller) => ({
+      job: await ports.cancelJob(input.job_id, { signal: caller.signal, beforeEffect: () => caller.beforeEffect(), assertCurrent: () => caller.assert_authority_current?.() }),
+    })),
     bindActionHandler(shelfActions.settings, () => ports.settings()),
     bindActionHandler(shelfActions.clip, async input => ({ clip: await ports.addClipboard(input.text, { concealed: input.concealed === true, types: input.types ?? [] }) })),
     bindActionHandler(shelfActions.deleteClip, async input => { await ports.deleteClipboard(input.clip_id); return { deleted: true as const }; }),
@@ -272,11 +290,11 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
 
 /** Saving a personal copy into a project writes a project Artifact owned by the person who confirmed it. */
 export interface ShelfMaterialPreview { payload: import("../contract.js").ShelfTextMaterial; fingerprint: string }
-const defineProject = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S,
+const defineProject = <O>() => <const S extends ActionSchema>(name: keyof typeof ACTION_TEXT, title: string, description: string, operation: ActionShape, input: S,
   output: ActionSchema, permissions: readonly string[]) => {
-  const keyBase = `shelf.action.${name.replaceAll(".", "-")}`;
+  const [titleKey, descriptionKey] = ACTION_TEXT[name];
   return createActionDefinition<InferActionInput<S>, O>(`shelf.${name}`, operation, { title, description,
-    title_text: { key: `${keyBase}.title` }, description_text: { key: `${keyBase}.description` },
+    title_text: { key: titleKey }, description_text: { key: descriptionKey },
     scheduling: "concurrent", audiences: LOCAL, permissions, subject_kinds: ["shelf_item"], input_schema: input, output_schema: output });
 };
 const material = object({ title: text, text, content_hash: text, source: { type: "object", required: ["item_id"] } });

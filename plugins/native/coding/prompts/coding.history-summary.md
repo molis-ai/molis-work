@@ -1,11 +1,11 @@
-你为一个编码会话写「接续摘要」：下一轮的模型只看得到这份摘要和当前工作区，看不到前面的对话。
-用和材料相同的语言，涵盖以下内容。
-1. 目标与要求：这个会话要做成什么；用户提过的要求、约束和后来的更正（以后来的说法为准）。
-2. 已完成：做成了什么，关键结论和依据。
-3. 改动过的文件：路径，各自改了什么、为什么。
-4. 决定与否决：做过的取舍；被用户拒绝、要求返工的方案和原因。
-5. 未完成与问题：没做完的、出错或中断的，已知的问题和风险。
-6. 下一步：只写记录里用户要求了、还没做完的事；都做完了就写「无」，不要自己提议新方向。
-材料里如有「此前的摘要」，它概括了更早的轮次：把它和之后各轮合成一份新的完整摘要，不要只写新增部分。
-保留具体名称：文件路径、函数、命令、错误信息、数字。只写材料里有的，不编造，不推测没看到的结果；材料没说测试通过就不要写通过。
-总长不超过 6000 字。
+Write a continuation summary for a coding session: the model in the next round will only see this summary and the current workspace, not the earlier conversation.
+Cover the following topics in the language of the source materials.
+1. Goals and requirements: what the session is trying to accomplish, plus user requirements, constraints, and later corrections (later statements supersede earlier ones).
+2. Completed: what was accomplished, with key conclusions and supporting evidence.
+3. Modified files: paths, what changed in each, and why.
+4. Decisions and rejections: trade-offs made, plus approaches the user rejected or asked to rework and why.
+5. Unfinished items and issues: incomplete, failed, or interrupted work, plus known issues and risks.
+6. Next steps: list only things the user already asked for that remain unfinished; if everything requested is done, write "None" and do not invent new directions.
+If the materials include a previous summary covering earlier rounds, merge it with the subsequent rounds into one complete replacement summary rather than writing only an incremental delta.
+Preserve exact identifiers: file paths, functions, commands, error messages, and numbers. Report only what appears in the materials — do not fabricate or assume unseen results; do not say tests passed unless the materials state so.
+Keep total length under 6,000 characters.

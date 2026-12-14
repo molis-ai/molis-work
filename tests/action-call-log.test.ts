@@ -71,7 +71,7 @@ test("commands that ran are recorded with caller, outcome and diagnostic id, suc
   }
 });
 
-test("two processes sharing a Home keep each other's records, and show consecutive repetitions as one entry", () => {
+test("two instances sharing a Home keep each other's records, and show consecutive repetitions as one entry", () => {
   const home = mkdtempSync(join(tmpdir(), "action-call-log-shared-"));
   const first = new ActionCallLog(home), second = new ActionCallLog(home);
   try {
@@ -87,6 +87,52 @@ test("two processes sharing a Home keep each other's records, and show consecuti
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("B-06 two processes append complete diagnostics after a shared start signal", { timeout: 30_000 }, () => logOf("processes", async home => {
+  const moduleUrl = new URL("../apps/local-host/dist/action-call-log.js", import.meta.url).href;
+  const writer = `
+    import { ActionCallLog } from ${JSON.stringify(moduleUrl)};
+    const log = new ActionCallLog(process.argv[1]);
+    process.once("message", ({ caller, action, body, repeat }) => {
+      const message = body.repeat(repeat);
+      process.once("message", () => log.record(caller, action, { ok: false, message }));
+      process.send("ready");
+    });
+  `;
+  const rows = [
+    { caller: callBy(), action: action("a.run"), body: "short", repeat: 1 },
+    { caller: callBy(), action: action("b.run"), body: "失败", repeat: 20_000 },
+  ];
+  const writers = rows.map(row => {
+    const child = spawn(process.execPath, ["--input-type=module", "--eval", writer, home], {
+      stdio: ["ignore", "ignore", "inherit", "ipc"], timeout: 20_000,
+    });
+    const ready = Promise.withResolvers<void>();
+    child.once("message", message => { if (message === "ready") ready.resolve(); });
+    const closed = new Promise<number | null>(resolve => {
+      child.once("error", ready.reject);
+      child.once("close", code => {
+        ready.reject(new Error("writer exited before ready"));
+        resolve(code);
+      });
+    });
+    child.send(row);
+    return { child, ready: ready.promise, closed };
+  });
+  try {
+    await Promise.all(writers.map(writer => writer.ready));
+    for (const { child } of writers) child.send("write");
+    assert.deepEqual(await Promise.all(writers.map(writer => writer.closed)), [0, 0]);
+  } finally {
+    for (const { child } of writers) if (child.exitCode === null && child.signalCode === null) child.kill();
+    await Promise.all(writers.map(writer => writer.closed));
+  }
+  const expected = rows.map(row => [row.action.capability_id, row.caller.call_id, row.body.repeat(row.repeat)]);
+  const file = lines(home).map(line => JSON.parse(line));
+  assert.deepEqual(file.map(row => [row.capability_id, row.call_id, row.message]).sort(), expected);
+  const reopened = new ActionCallLog(home).list(null);
+  assert.deepEqual(reopened.map(row => [row.capability_id, row.call_id, row.message]).sort(), expected);
+}));
 
 test("B-06 long diagnostic lines from different writers are complete and consecutive repetitions still fold", () => {
   const home = mkdtempSync(join(tmpdir(), "action-call-log-tail-"));
@@ -495,4 +541,39 @@ test("W1-b: a row notes the names of fields the action does not declare, never t
   const [plain, noted] = log.list(PROJECT);
   assert.deepEqual(noted!.undeclared_fields, ["actor_id", "item.owner"]);
   assert.equal(plain!.undeclared_fields, undefined);
+}));
+
+test("P1-25 (C-02): ActionCallLog redacts secrets before writing action-calls.jsonl and when serving diagnostics", () => logOf("redact-secrets", (home, log) => {
+  const ghToken = ["ghp", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4"].join("_");
+  const bearerToken = ["eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9", "eyJzdWIiOiJ1c2VyLTEyMzQ1Njc4OTAifQ", "signaturePart1234567890"].join(".");
+  const dbPass = "SuperSecretDbPass99";
+  const longMessage = `${"padding ".repeat(35)}Authorization: Bearer ${bearerToken} token=${ghToken} postgres://admin:${dbPass}@db.internal:5432/app`;
+
+  log.record(callBy(PROJECT), action("connector.sync"), { ok: false, code: "connector.failed", message: longMessage });
+  const rawOnDisk = readFileSync(join(home, "logs/action-calls.jsonl"), "utf8");
+  for (const secret of [ghToken, bearerToken, dbPass]) {
+    assert.equal(rawOnDisk.includes(secret), false, `action-calls.jsonl must never persist secret ${secret.slice(0, 8)}`);
+  }
+  const [recorded] = log.list(PROJECT);
+  assert.ok(recorded?.message);
+  assert.match(recorded.message, /\[REDACTED/u);
+  for (const secret of [ghToken, bearerToken, dbPass]) {
+    assert.equal(recorded.message.includes(secret), false, "listed diagnostic message stays redacted");
+  }
+
+  // Legacy/unredacted line on disk is also redacted when serving diagnostics via list()/find()/recent().
+  const legacySecret = ["sk", "proj", "legacySecretValue1234567890"].join("-");
+  const legacyId = randomUUID();
+  appendFileSync(join(home, "logs/action-calls.jsonl"), JSON.stringify({
+    at: new Date().toISOString(), call_id: legacyId, operation: "command", capability_id: "legacy.run",
+    provider_id: "system.test", provider_title: "Test", title: "legacy.run", actor_id: "web-user",
+    audience: "user", project_id: PROJECT, ok: false, code: "legacy.failed",
+    message: `upstream failed with key ${legacySecret}`,
+  }) + "\n", "utf8");
+  const found = log.find(legacyId.slice(0, 8));
+  assert.equal(found.length, 1);
+  assert.equal(found[0]!.message?.includes(legacySecret), false, "find() redacts unredacted legacy rows");
+  assert.match(found[0]!.message ?? "", /\[REDACTED/u);
+  const recent = log.recent(10, { failedOnly: true }).find(row => row.call_id === legacyId);
+  assert.equal(recent?.message?.includes(legacySecret), false, "recent() redacts unredacted legacy rows");
 }));

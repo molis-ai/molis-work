@@ -1,6 +1,6 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { TEXT_MODEL_API_FORMATS, type ModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { listProviderModels, modelListErrors, type ListedModel, type ModelListSend } from "@molis-ai/molis-work-service-agent-host";
 import { withConnectorConnections } from "./connectors/store.js";
 import { assertModelKeyMayFollow } from "./model-provider-setup.js";
@@ -14,16 +14,23 @@ import type { MolisWorkProjectCatalog } from "./project-catalog.js";
  * connection, no pin, no list.
  */
 
+const modelProviderListErrors = defineErrorCodes("model_provider", {
+  list_invalid: "invalid",
+  list_failed: "invalid",
+  connection_unavailable: "invalid",
+});
+
 export interface ModelListAsk { base_url: string; api_format: ModelApiFormat; api_key: string }
 
 /** Read the form's fields; throws the words the page shows. */
 export function readModelListBody(body: Record<string, unknown>): { base_url: string; api_format: ModelApiFormat; api_key: string; connection_id: string; keyless: boolean } {
-  if (typeof body.base_url !== "string" || !["anthropic-messages", "openai-chat-completions"].includes(String(body.api_format))
-    || (body.auth_mode !== undefined && !["key", "none"].includes(String(body.auth_mode)))
+  const format = TEXT_MODEL_API_FORMATS.find(value => value === body.api_format);
+  if (typeof body.base_url !== "string" || !format
+    || (body.auth_mode !== undefined && body.auth_mode !== "key" && body.auth_mode !== "none")
     || (body.api_key !== undefined && typeof body.api_key !== "string")
-    || (body.connection_id !== undefined && typeof body.connection_id !== "string")) throw new Error(uiText.text("workbench.model-provider-list.provider-settings-not-valid-format"));
+    || (body.connection_id !== undefined && typeof body.connection_id !== "string")) throw modelProviderListErrors.list_invalid(uiText.text("workbench.model-provider-list.provider-settings-not-valid-format"));
   return {
-    base_url: body.base_url.trim(), api_format: body.api_format as ModelApiFormat,
+    base_url: body.base_url.trim(), api_format: format,
     api_key: typeof body.api_key === "string" ? body.api_key.trim() : "",
     connection_id: typeof body.connection_id === "string" ? body.connection_id.trim() : "",
     keyless: body.auth_mode === "none",
@@ -39,21 +46,21 @@ export function modelListKey(catalog: MolisWorkProjectCatalog, home: string | un
   const { base_url, api_format, api_key, connection_id, keyless } = form;
   // A model reached without a key (D-30) is asked without one: no key is read or sent.
   if (keyless) return { base_url, api_format, api_key: "" };
-  if (api_key && connection_id) throw new Error(uiText.text("workbench.model-provider-list.choose-saved-connection-enter-new-api-key-not"));
+  if (api_key && connection_id) throw modelProviderListErrors.list_invalid(uiText.text("workbench.model-provider-list.choose-saved-connection-enter-new-api-key-not"));
   if (api_key) return { base_url, api_format, api_key };
-  if (!home) throw new Error(uiText.text("workbench.model-provider-list.local-connection-store-unavailable"));
-  try { new URL(base_url); } catch { throw new Error(uiText.text("workbench.model-provider-list.base-url-must-be-full-address")); }
+  if (!home) throw modelProviderListErrors.connection_unavailable(uiText.text("workbench.model-provider-list.local-connection-store-unavailable"));
+  try { new URL(base_url); } catch { throw modelProviderListErrors.list_invalid(uiText.text("workbench.model-provider-list.base-url-must-be-full-address")); }
   const saved = catalog.models.get(providerId)?.credential_ref;
-  if (!connection_id && !saved) throw new Error(uiText.text("workbench.model-provider-list.enter-api-key-choose-saved-connection"));
+  if (!connection_id && !saved) throw modelProviderListErrors.list_invalid(uiText.text("workbench.model-provider-list.enter-api-key-choose-saved-connection"));
   const key = withConnectorConnections(home, (store) => {
     const connection = connection_id ? store.require(connection_id, "model-api")
       : saved ? store.list("model-api").find((row) => row.credential_ref === saved) : undefined;
     if (!connection) return "";
-    if (store.state(connection) !== "connected") throw new Error(uiText.text("workbench.model-provider-list.chosen-connection-unavailable"));
+    if (store.state(connection) !== "connected") throw modelProviderListErrors.connection_unavailable(uiText.text("workbench.model-provider-list.chosen-connection-unavailable"));
     assertModelKeyMayFollow(catalog, store, connection, providerId, base_url);
     return store.resolveToken(connection.connection_id, "model-api");
   }, "required");
-  if (!key.trim()) throw new Error(uiText.text("workbench.model-provider-list.enter-api-key-choose-saved-connection"));
+  if (!key.trim()) throw modelProviderListErrors.list_invalid(uiText.text("workbench.model-provider-list.enter-api-key-choose-saved-connection"));
   return { base_url, api_format, api_key: key };
 }
 
@@ -81,6 +88,6 @@ export async function fetchModelsForSettings(ask: ModelListAsk, signal: AbortSig
   try { return await listProviderModels(ask, { signal, ...(send ? { send } : {}) }); }
   catch (error) {
     if (signal.aborted) throw error;
-    throw new Error(modelListProblem(error));
+    throw new ActionError("model_provider.list_failed", modelListProblem(error), { kind: "invalid", cause: error });
   }
 }

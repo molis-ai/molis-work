@@ -75,7 +75,7 @@ is gone. The release workflow still runs `scripts/verify-release-versions.mjs --
 | `table-owners.json` | The table-owner allowances: `shared` (tables several packages write on purpose: owner, users, reason; empty today), `same_name` (a table two packages each create in different databases; empty today), `areas` (a directory inside a package that owns its tables as a package would: Feed's `src/store`). Checked in both directions, so an entry that no longer matches the code fails | People, in review |
 | `page-asset-budgets.json` | Reference sizes for routes, total payloads and the four first-screen routes' cold and warm ceilings, read by the on-demand tools `pnpm page-assets:check` and `node scripts/gates/first-screen.mjs`. Not a CI gate; raising a ceiling or moving an asset off a route is explained in the PR | People, in review |
 | `first-screen.json` | The fixed project and requests the first-screen sampler measures (`scripts/first-screen/manifest.mjs`) | With the change that needs it |
-| `lint/*.grit` | The repository's own Biome rules (`no-empty-catch.grit`, `no-double-cast.grit` remind; `no-window-dialog.grit`, `no-compat-name.grit`, `no-hardcoded-locale-format.grit` also block through `lint/ci/biome.jsonc`), see "Static checks" | People, in review |
+| `lint/*.grit` | The repository's own Biome rules (`no-empty-catch.grit`, `no-double-cast.grit` remind; `no-window-dialog.grit`, `no-compat-name.grit`, `no-hardcoded-locale-format.grit`, `no-handwritten-action-input.grit`, `no-hand-joined-ui-list.grit` also block through `lint/ci/biome.jsonc`), see "Static checks" | People, in review |
 
 ## On-demand tools
 
@@ -87,7 +87,7 @@ None of these block CI. Run them when the change calls for it and say what they 
 | `node scripts/gates/first-screen.mjs` | First-screen bytes sampled over HTTP from an isolated Home (see `docs/cli-and-development.md`, "首屏字节") |
 | `pnpm visual:compare` | Pixel comparison of shared styles and the shell |
 | `node scripts/check-spec-coverage.mjs` | Whether the acceptance criteria of specs in progress have IDs and tests that cite them (`--strict` exits 1 on a problem; `specs/README.md`, "验收编号") |
-| `node scripts/gates/translations.mjs --missing` | Missing words and argument mismatches per declared language, on its own |
+| `node scripts/gates/translations.mjs --missing` | Print every repository failure, including dynamic calls and unreferenced words |
 | `node scripts/test-imports.mjs --check --chains` / `--report` / `--write` | Which test processes load a package twice, and the rewrite plan that fixes them |
 | `node scripts/gates/package-inventory.mjs --table` / `--check` | Prints (`--table`) or verifies (`--check`) the machine columns of the package inventory in `docs/system/PACKAGE-BOUNDARIES.md` §7 |
 | `pnpm typecheck:tests` | TypeScript diagnostics of `tests/` (no baseline; fix what you touch) |
@@ -115,27 +115,48 @@ Tests: `node scripts/run-tests.mjs tests/health-gates-test-imports-tool.test.ts`
 
 ## Interface words (part of guardrail 6)
 
-`scripts/gates/translations.mjs` reads the sources and the declared word packs without a build: the platform packs
-(`apps/workbench/resources/locales/`, the nested `scene/` and `catalog/` packs), the
-built-in plugins, the platform parts and framed pages (`modules/shelf`, `horizontal/plugin-studio`), the official integrations
-catalog (`plugins/official-integrations/catalog`) and the shipped content packs.
+[The shared checker](../translation-check/README.md) reads a snapshot of relative paths and file contents. It follows
+SDK UI imports (`t`, `t.text`, named `tryUiText`), constant aliases and locally forwarded parameters in the syntax tree.
+A fixed property or literal subscript selects that entry. A computed index collects the possible words at that level.
+The SDK compares keys and named arguments across declared languages.
 
-- Every language an owner declares in `ui.locales.available` (or the platform's `languages.json`) has no missing key and the
-  same `{arg}` set as the default language. A package that does not declare `ja` is not asked for it.
-- A statically known key exists in its owner's default language; no key is duplicated between a pack and its nested packs;
-  an undeclared pack file, a wrong owner or language marker, a duplicate key, raw `<>&"'` (content packs excepted), a retired
-  translation entry, two owners for one folder, a declaration without `text_prefix` or a declared file that is missing all
-  fail. Across owners only the platform's public `common.*` may be read.
-- Dynamic keys are reported, not failed: a static scan is not proof of what runs.
+- **Repository.** `scripts/gates/translations.mjs` loads the checker from source before a build. It checks the registered
+  platform packs (including the workbench's nested `catalog/` pack), built-in plugins, framed surfaces, official
+  integrations and shipped content packs. It resolves public words against the platform packs, requires English and
+  checks the declared languages. Undeclared or missing files, incorrect owner or language markers, duplicate keys,
+  HTML-like markup (except in content packs), retired translators, duplicate folder owners and missing prefixes fail the gate.
+  `health:check` and the standalone command both use `repositoryProblems` (decision 97 ⑤). They also fail on
+  dynamic keys and unreferenced words. Use `--calls` for resolved reads, `--dead` for unreferenced keys and `--json` for totals.
+  - In product `.ts` and `.mts` files the checker also recognises `globalThis.t`, the `readText` convention and typed
+    translation ports. It follows forwarded parameters through same-owner relative named imports, including aliases
+    and chains of exported functions. Embedded browser scripts share wrappers by name across linked files.
+  - It checks `text_key` and TextRef-shaped object initialisers (`key`, optionally `owner`, `args`, `fallback`) for
+    dynamic expressions. It skips ambiguous lone keys in partial updates and request data. It checks single-key
+    arguments to direct functions and `.text`, and explicit `key:` fields in the third argument used for error words.
+    It recognises literals, literal alternatives, table lookups, declared skill words and forwarded text references.
+    Reading `.text_key` or a known text reference's `.key` passes the reference on. An arbitrary `.key` has no such meaning.
+  - Any matching stable string literal in scanned source or an inspected script counts as a reference, as do Manifest
+    and content declarations and the display fields of declared skills and roles. This does not prove a word is shown.
+- **Plugin CLI.** `dev` checks before starting the Host and `pack` before writing a code or content package. Only the plugin's
+  `ui.locales.available` languages are required. The plugin need not supply the platform's `common.*` dictionary.
+  A missing translation in a declared language, an argument mismatch or a missing local key written directly in an SDK
+  call stops the command. A possible missing key inferred from a table or forwarded argument goes to `locale_notes`,
+  alongside invalid or foreign source keys, dynamic calls and unreferenced words. The CLI follows SDK bindings in each
+  source file, including CommonJS `require` of the SDK UI module, without applying repository naming conventions.
+- The unreferenced-key check leaves `workbench.native-*` to `apps/desktop/src-tauri/build.rs` and the macOS
+  `cargo clippy -D warnings` run (`node scripts/gates/native-checks.mjs rust`). See the
+  [desktop coverage limits](../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#9-界面文字归属决定-97).
 
-See [Workbench interface words](../../apps/workbench/README.md#界面文字稳定键和翻译检查). Tests:
-`tests/translation-check.test.ts`.
+See [Workbench interface words](../../apps/workbench/README.md#界面文字稳定键和翻译检查).
+Tests cover both policies in `tests/translation-check.test.ts` and `tests/ui-text-locale-files.test.ts`.
 
 The copy audit `node scripts/audit-ui-copy.mjs --strict` is separate and on demand: it checks the Chinese wording rules,
 CJK leaking into `en.json`, Japanese quality rules, and binary `zh`/`en` branches or hard-coded locales in production source.
 It is a reminder, not a gate: no CI step or test runs it over the repository's copy (user decision, batch 113.3). Run it when you
 change interface words, and before review; `--owner plugins/` (or any path prefix) narrows it to one owner, `--category` to one
-rule family, and without `--strict` it only prints. What it reports is judged by the author and the reviewer.
+rule family, and without `--strict` it only prints. What it reports is judged by the author and the reviewer. Its term rules follow
+`docs/system/GLOSSARY.md`; the plugin names a button may capitalize come from each Manifest's `name_text` as the English pack words
+it, so a new or renamed plugin needs no edit to the audit.
 
 ## Static checks (Biome)
 
@@ -153,14 +174,15 @@ text. A Biome version cannot select one plugin with `--only`, which is why the s
 | `no-window-dialog` (`lint/no-window-dialog.grit`) | `window` / `globalThis` / `self` `.confirm` / `.alert` / `.prompt` calls; use `pageConfirm()` in workbench pages, `host.confirm` / `host.prompt` in plugin pages |
 | `no-compat-name` (`lint/no-compat-name.grit`) | A declared name (binding, property, private member) starting `legacy`, `compat` or `backfill` in either case; pre-1.0 changes a contract or store in place and keeps no compatibility path (`AGENTS.md`) |
 | `no-hardcoded-locale-format` (`lint/no-hardcoded-locale-format.grit`) | An `Intl.*Format` / `Intl.Collator` given a hardcoded `zh` / `ja` / `ko` locale literal, or `.toLocale*String()` given a hardcoded BCP-47 literal; format with the active locale or the SDK locale helpers instead |
+| `no-handwritten-action-input` (`lint/no-handwritten-action-input.grit`) | An action handler that asserts its input parameter (`as X` or `<X>`), a `bindActionHandler` callback whose input parameter is annotated with anything but `InferActionInput<…>` or `unknown`, an input type written by hand at `createActionDefinition`, and a definition asserted, annotated or checked (`satisfies`) as `ActionDefinition<X, …>`. `InferActionInput<…>` joined with a hand-written type counts as hand-written. Read the type from the schema with `InferActionInput`. Public contracts (`packages/contracts`) and tests are out of scope. |
+| `no-hand-joined-ui-list` (`lint/no-hand-joined-ui-list.grit`) | A list joined with a word read from the dictionary (`.join(t.text("…"))`, `uiText`, `say`, `readText`, `readLocaleText`, `readWorkbenchText`); a list a person reads goes through `listArg` / `format.list` (decision 97). Joins with a literal (data, model text) are not matched. |
 
-The reminder rule set of the root `biome.jsonc` (it also lists the three blocking rules, so the editor shows them):
+The reminder rule set of the root `biome.jsonc` (it also lists the five blocking rules, so the editor shows them):
 
 | Rule | What it flags |
 | --- | --- |
 | plugin `no-empty-catch` (`lint/no-empty-catch.grit`) | A `catch` clause with neither a statement nor a comment. Write why the error is dropped, or handle it |
 | plugin `no-double-cast` (`lint/no-double-cast.grit`) | `x as unknown as T` and its bracket and angle-bracket variants |
-| plugin `no-handwritten-action-input` (`lint/no-handwritten-action-input.grit`) | An action handler that asserts its input parameter, an input type written by hand at `createActionDefinition`, a definition asserted or annotated as `ActionDefinition<X, …>`; read the type from the schema with `InferActionInput`. Public contracts (`packages/contracts`) and tests are out of scope. Batch 56-3 clears the existing hits, then moves it to the blocking set |
 | `nursery/noFloatingPromises` | A promise neither awaited, returned, handled nor marked `void`. Cross-package calls imported by package name require built `.d.ts` / `node_modules` type resolution (in-place `pnpm lint` after `pnpm build`; closing this cross-package blind spot is tracked in the post-113 backlog) |
 | `suspicious/noExplicitAny` | A written `any`; use `unknown` and narrow |
 | `suspicious/noConsole` | Leftover `console.*`; switched off for `scripts/**`, `apps/cli/**`, `apps/desktop/launchers/**`, `tooling/plugin-cli/**` |
@@ -187,7 +209,8 @@ every warning an error. Locally: `node scripts/gates/native-checks.mjs rust|swif
 
 A missing tool exits 2, not 0. Each rule is broken once in `tests/native-checks.test.mjs`. In CI, Rust and Swift run in the
 macOS `native-checks` job and shell and Python in the `checks` job, both only when a selection that succeeded says such inputs
-changed (`NATIVE_RUN_WHEN` in `scripts/ci-test-selection.mjs`; a failed or unknown selection runs them).
+changed (`NATIVE_RUN_WHEN` in `scripts/ci-test-selection.mjs`; a failed or unknown selection runs them). A Workbench language file
+counts only when its `workbench.native-*` words differ from the base: the desktop build compiles those, not the page's words.
 
 ## Rules that are no longer machine-checked
 

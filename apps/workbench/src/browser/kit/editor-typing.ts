@@ -2,7 +2,8 @@ import { renderBadge } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { countOf } from "./authoring.js";
 import { applyReplacements, placeholdersOf, syncPlaceholderField, triedNow, workshopOf, type Workshop } from "./editor.js";
 import type { FieldName, WritingContext } from "./writing-context.js";
-import { improve, sideMarkup, statusOf } from "./workshop.js";
+import { readText } from "./common.js";
+import { sideMarkup, statusOf } from "./workshop.js";
 
 export type EditorTyping = ReturnType<typeof editorTyping>;
 
@@ -34,12 +35,9 @@ export function editorTyping(c: WritingContext) {
   }
 
   function updateBodyCount(w: Workshop): void {
-    const count = countOf(w.fields.body, c.limits);
+    const count = countOf(w.fields.body);
     const shown = root.querySelector<HTMLElement>("[data-au-count] .mw-text-count__n");
-    if (shown) {
-      shown.textContent = count.text;
-      shown.toggleAttribute("data-over", count.over);
-    }
+    if (shown) shown.textContent = count;
   }
 
   function typedField(w: Workshop, target: HTMLInputElement | HTMLTextAreaElement): void {
@@ -56,7 +54,7 @@ export function editorTyping(c: WritingContext) {
     if (name === "body") updateBodyCount(w);
     if (name === "name" && w.kind === "new") {
       const title = root.querySelector("#sk-title");
-      if (title) title.textContent = w.fields.name.trim() || improve("title-new");
+      if (title) title.textContent = w.fields.name.trim() || readText("workbench.skill-improve.title-new");
     }
     noteTyped(w);
   }
@@ -71,8 +69,8 @@ export function editorTyping(c: WritingContext) {
     const left = placeholdersOf(w).filter(placeholder => !w.replacements[placeholder]).length;
     const title = root.querySelector<HTMLElement>(".mw-placeholders__title");
     const badge = title?.querySelector(".mw-badge");
-    if (left && badge) badge.textContent = improve("placeholders-left", { n: left });
-    else if (left && title) title.insertAdjacentHTML("beforeend", renderBadge({ label: improve("placeholders-left", { n: left }), tone: "neutral" }));
+    if (left && badge) badge.textContent = readText("workbench.skill-improve.placeholders-left", { n: left });
+    else if (left && title) title.insertAdjacentHTML("beforeend", renderBadge({ label: readText("workbench.skill-improve.placeholders-left", { n: left }), tone: "neutral" }));
     else badge?.remove();
     noteTyped(w);
   }

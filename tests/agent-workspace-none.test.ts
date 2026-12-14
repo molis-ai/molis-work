@@ -1,3 +1,4 @@
+import { declaredPrompts, agentPrompt, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
@@ -12,8 +13,7 @@ const directory = { canonical_path: "/authorized", realpath_verified: true };
 const authority: AgentStartAuthority = { authorizedDirectories: [directory.canonical_path], manifest: {
   roles: [{ role_id: "analyst", name: "Analyst", execution: "read-only", workspace: "none", host_tools: [], prompts: ["analyst"] },
     { role_id: "reader", name: "Reader", execution: "read-only", prompts: ["analyst"] }],
-  prompts: [{ prompt_id: "analyst", version: 1 }],
-}, prompts: [{ prompt_id: "analyst", version: 1, body: "Analyze only the supplied text." }] };
+}, prompts: [agentPrompt("analyst", "Analyze only the supplied text.")] };
 
 function fixture(workspaceNone = true, selectModel?: () => Promise<void>) {
   const stored = new Map<string, PrologueRestoredSession>(), starts: PrologueStartInput[] = [];
@@ -28,7 +28,7 @@ function fixture(workspaceNone = true, selectModel?: () => Promise<void>) {
     return { run: { ref: { id: ref.run_id }, subscribe(fn) { fn({ type: "text-delta", text: "A grounded finding" }); fn({ type: "completed" }); return () => {}; }, async cancel() {} },
       control: { state: "completed", stop() {}, pause() {}, resume() {}, async steer() { return { steerId: "s", replayed: false }; }, subscribe() { return () => {}; } } };
   }, async shutdown() {} };
-  const make = () => { const adapter = new PrologueAgentAdapter({ runtime, async modelConfiguration() { await selectModel?.(); return { protocol: "anthropic-compatible", endpoint: "https://model.example/messages", model: "fixture", credential_ref: "fixture" }; } }); const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter); return { host, adapter }; };
+  const make = () => { const adapter = new PrologueAgentAdapter({ runtime, async modelConfiguration() { await selectModel?.(); return { protocol: "anthropic-compatible", endpoint: "https://model.example/messages", model: "fixture", credential_ref: "fixture" }; } }); const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter); return { host, adapter }; };
   return { ...make(), make, starts, stored };
 }
 
@@ -51,17 +51,17 @@ test("an explicitly declared inference role runs and restores its original sessi
 test("A2-ROLE Character instructions use the marked slot when role prompts move; the reply language goes to the round's tail", async () => {
   const f = fixture();
   const session = await f.host.createSession("prologue", { ...owner, workspace: "none", role_id: "analyst", title: "Analysis" }, authority);
-  const prompt = (body: string) => ({ prompt_id: body, version: 1, body });
+  const prompt = (body: string) => resolvedPrompt(body, body);
   const role: NonNullable<AgentStartRequest["role"]> = { role_id: "analyst", workspace: "none", execution: "read-only",
     host_tools: [], reply_locale: "en", prompts: [{ ...prompt("Reply"), position: "round_tail" }, prompt("Base"),
       { ...prompt("Project"), position: "after_character" }, prompt("Role")] };
   const request: AgentStartRequest = { ...owner, workspace: "none", session, role_id: "analyst", task: "Analyze" };
   await f.adapter.start({ ...request, role: { ...role, character_instructions: "Character" } });
   assert.equal(f.starts[0]!.character.instructions.map(part => part.body).join("\n\n"), ["Base", "Role", "Character", "Project"].join("\n\n"));
-  assert.deepEqual(f.starts[0]!.round_tail, ["Reply"]);
+  assert.deepEqual(f.starts[0]!.round_tail, [{ ...prompt("Reply"), position: "round_tail" }]);
   await f.adapter.start({ ...request, role });
   assert.equal(f.starts[1]!.character.instructions.map(part => part.body).join("\n\n"), ["Base", "Project", "Role"].join("\n\n"));
-  assert.deepEqual(f.starts[1]!.round_tail, ["Reply"]);
+  assert.deepEqual(f.starts[1]!.round_tail, [{ ...prompt("Reply"), position: "round_tail" }]);
 });
 
 function deferred() { let resolve = () => {}; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; }

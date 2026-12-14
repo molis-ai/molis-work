@@ -19,6 +19,7 @@ import { hostPluginPermits } from "./fixtures/plugin-permits.js";
 const run = (index: number, task: string, over: Record<string, unknown> = {}) => ({
   ref: { session_id: "sdk", run_id: `r${index}` }, phase: "completed", started_at: "2026-09-26T00:00:00.000Z", ended_at: "2026-09-26T00:01:00.000Z",
   frozen: { role_id: "builder", model_id: "m", text_materials: [], model_context: { window_tokens: 100_000, prompt_includes_cache: false } },
+  original_input: { written_by: "person", text: task },
   turns: [{ turn_id: "u", kind: "user", text: task, at: null }, { turn_id: "a", kind: "assistant", text: `第 ${index} 轮的结论`, at: null }],
   activity: [{ call_id: `edit-${index}`, name: "edit", target: `src/f${index}.ts`, state: "completed", summary: "", at: null, output: "工具原文不带入" }],
   command_outputs: [], usage: { tokens: { input: 1000, output: 100 }, context: { tokens: 70_000, coverage: "reported" } }, awaiting_input: [],
@@ -61,13 +62,16 @@ test("整理前面的对话由模型写摘要：接着上次的摘要写，宿�
   const server = createServer((request, response) => { void handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), withFakeAgentHost(host(), [agent.draftText])).catch(error => { response.writeHead(500); response.end(String(error)); }); });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const send = async (task: string) => {
+  const send = async (task: string, extra: Record<string, unknown> = {}) => {
     const result = await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/long/runs`, { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ task, intent: "execute", workspace_id: "work", provider_id: "p", model_id: "m" }) });
+      body: JSON.stringify({ task, intent: "execute", workspace_id: "work", provider_id: "p", model_id: "m", ...extra }) });
     return { status: result.status, body: await result.json() };
   };
   try {
     // The latest round ended with 70% of its window used: this round carries a digest, written by the round's own model.
+    const refused = await send("plain", { material_notice_offsets: [0] });
+    assert.equal(refused.status, 400);
+    assert.deepEqual([drafts.length, starts.length], [0, 0], "the invalid start must not pay for the pending summary");
     const first = await send("把 unarchiveHabit 也补上");
     assert.equal(first.status, 200, JSON.stringify(first.body));
     assert.equal(first.body.history, "digest");
@@ -103,7 +107,7 @@ test("整理前面的对话由模型写摘要：接着上次的摘要写，宿�
 
     // What the summaries cost is the session's: two calls, counted in its usage beside the rounds.
     const read = await (await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/long?window=20`)).json();
-    // AC-24: both model-written digests contribute to this session, independently of its round count.
+    // ARCV-24: both model-written digests contribute to this session, independently of its round count.
     assert.equal(read.runs.find((item: AgentRunView) => item.ref.run_id === "r3").round.digest.truncated, true);
     assert.deepEqual(read.usage_total.digests, { calls: 2, tokens: { input: 10_000, output: 800 } });
     assert.deepEqual(read.usage_total.tokens, { input: 3 * 1000 + 10_000, output: 3 * 100 + 800 }, "the budget counts the summaries too");
@@ -225,7 +229,11 @@ test("PG035-07 Coding holds model:invoke as installed, so its commit and history
   const sessions = codingSessions(root, DEMO_PROJECT_ID);
   await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "long", title: "长会话", runtime_id: "prologue", at: new Date().toISOString() });
   await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "long", "sdk", new Date().toISOString());
-  const earlier: AgentRunView[] = [run(1, "给习惯加归档"), run(2, "周报跳过已归档的习惯")];
+  const inDirectory = (index: number, task: string, path: string): AgentRunView => {
+    const view = run(index, task);
+    return { ...view, frozen: { ...view.frozen, workspace: "required", directory: { canonical_path: path, realpath_verified: true } } };
+  };
+  const earlier = [inDirectory(1, "给习惯加归档", root), inDirectory(2, "周报跳过已归档的习惯", root)];
   const starts: AgentStartRequest[] = [], drafts: AgentDraftTextRequest[] = [];
   const actions = pluginActions(store, DEMO_PROJECT_ID);
   actions.registry.registerProvider({ provider: { provider_id: "agent-fixture", title: "Agent", kind: "system" }, definitions: [agent.draftText],
@@ -233,7 +241,7 @@ test("PG035-07 Coding holds model:invoke as installed, so its commit and history
       const request = input as AgentDraftTextRequest;
       drafts.push(structuredClone(request));
       // The probe owns its instruction and provider. Coding supplies the output schema to the real Host draft action.
-      hostReply = await draftText({ homeDirectory: runtime.home }, { ...request, prompt: runtime.probe.instruction.prompt_id, model_selection: runtime.selection }, { pluginId: runtime.probe.id });
+      hostReply = await draftText({ homeDirectory: runtime.home }, { ...request, prompt: runtime.probe.instruction.prompt_id, model_selection: runtime.selection }, { plugin: { plugin_id: runtime.probe.id, declaration: runtime.probe.definition } });
       return hostReply;
     } }] });
   // Each round wrote one file and the write was applied: what a commit message is drafted from.
@@ -274,6 +282,9 @@ test("PG035-07 Coding holds model:invoke as installed, so its commit and history
 
     assert.equal(granted.body.message, "补上归档\n\n- 保留原记录\n- 周报跳过归档项");
     assert.ok(typeof drafts[0]?.output === "object" && drafts[0].output.name);
+    assert.deepEqual(granted.body.rounds, [1, 2]);
+    assert.ok(drafts[0].material.includes("f-r1.ts"));
+    earlier[0] = inDirectory(1, "另一个仓库的修改", join(root, "other"));
     modelText = "提交建议：\n" + json + "\n请审阅。";
 
     // Restarted, the Host's build still holds model:invoke: no start leaves it off.
@@ -281,13 +292,29 @@ test("PG035-07 Coding holds model:invoke as installed, so its commit and history
     const again = await commitDraft();
     assert.equal(again.status, 200, JSON.stringify(again.body));
     assert.equal(drafts.length, 2);
+    assert.deepEqual(again.body.rounds, [2]);
+    assert.ok(drafts[1]!.material.includes("f-r2.ts"));
+    assert.ok(!drafts[1]!.material.includes("另一个仓库") && !drafts[1]!.material.includes("f-r1.ts"));
     assert.equal(hostReply?.json_invalid, true);
     assert.equal(again.body.message, modelText);
+    assert.equal(again.body.json_invalid, true);
     assert.equal(again.body.truncated, false);
     modelText = JSON.stringify({ title: "草稿", bullets: "要点" });
-    assert.equal((await commitDraft()).body.message, modelText, "a wrong field type also keeps the paid reply");
+    const sibling = inDirectory(1, "独立工作树的修改", root);
+    earlier[0] = { ...sibling, frozen: { ...sibling.frozen, directories: { directories_revision: "one", default: "work",
+      read_write: ["work"], read: [], execution: { kind: "worktree", worktree_id: "sibling" } } } };
+    const worktree = await commitDraft();
+    assert.equal(worktree.body.message, modelText, "a wrong field type also keeps the paid reply");
+    assert.deepEqual(worktree.body.rounds, [2]);
     modelText = JSON.stringify({ title: "只有标题", bullets: [] });
-    assert.equal((await commitDraft()).body.message, "只有标题");
+    earlier[0] = inDirectory(1, "给习惯加归档", root);
+    const original = earlier[1]!;
+    earlier[1] = inDirectory(2, "详细说明".repeat(14_525), root);
+    const large = await commitDraft();
+    assert.equal(large.body.message, "只有标题");
+    assert.ok(drafts.at(-1)!.material.includes("f-r1.ts"));
+    assert.deepEqual(large.body.rounds, [1, 2], "report only the rounds that reached the model");
+    earlier[1] = original;
     modelText = "接着上次的归档工作。";
     const coding = pluginInstallRecords(store.db).list().find(record => record.plugin_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8" && record.state !== "uninstalled");
     assert.ok(coding?.grants.includes("model:invoke"), "a start of the Host's build holds every permission it declares");

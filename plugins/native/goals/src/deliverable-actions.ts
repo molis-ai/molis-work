@@ -4,7 +4,7 @@ import { goalPage, type GoalPageRequest } from "./action-schema.js";
 import { pageByKey, pageSchema } from "./pagination.js";
 import { ARTIFACT_REFERENCE_SCHEMA as reference, artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { ContextAccess, ContextEdge, ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
-import { ARTIFACTS_READ_PERMISSION, CONTEXT_LEDGER_WRITE_PERMISSION, goalAction, goalActor, usingServices } from "./action-contract.js";
+import { ARTIFACTS_READ_PERMISSION, CONTEXT_LEDGER_WRITE_PERMISSION, goalAction, goalActor, isDirectGoalHuman, usingServices } from "./action-contract.js";
 import { nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
 import { text, identifier, boolean, object } from "./contract/goal-actions.js";
 import { goalRef, isGoalRef } from "./ledger-refs.js";
@@ -54,14 +54,14 @@ const pinInput = object({ goal_id: identifier, subject, reason }, ["goal_id", "s
  * Only the person records deliverables; anyone else's call records a `goal.output.proposal` they confirm or turn down.
  */
 export const goalsDeliverableActions = {
-  add: linking(goalAction<{ deliverable: GoalDeliverable; replayed: boolean }>()("goals.deliverables.add", "记下目标的交付物", "把成果库里的一版记为目标的交付物；不复制、不改动这一版，重复记录返回原记录。由助理、Coding、工作流或 MCP 调用时只记为提议（附理由），等用户在收尾时确认", "local_write",
+  add: linking(goalAction<{ deliverable: GoalDeliverable; replayed: boolean }>()("goals.deliverables.add", "记下目标的交付物", "Link an artifact version as a deliverable without copying or editing it. The person can confirm a proposal or link the version directly. Other callers can propose the link with an optional reason. Repeating a proposal returns the existing record.", "local_write",
     addInput, object({ deliverable, replayed: boolean }))),
-  remove: linking(goalAction<{ removed: boolean }>()("goals.deliverables.remove", "移除目标的交付物", "不再把这一版算作目标的交付物，或撤回、拒绝对它的提议；成果本身不受影响，记录保留为历史。只有用户能移除已确认的交付物", "local_write",
+  remove: linking(goalAction<{ removed: boolean }>()("goals.deliverables.remove", "移除目标的交付物", "Only the person can unlink a confirmed deliverable or decline a proposal. Other callers may only withdraw a pending proposal. The artifact is kept.", "local_write",
     removeInput, object({ removed: boolean }))),
-  list: reading(goalAction<Page<GoalDeliverable>>()("goals.deliverables.list", "目标的交付物", "列出目标交付的成果版本，以及还在等用户确认的提议（proposed）", "query", goalPage, pageSchema(deliverable))),
-  pin: pinning(goalAction<{ deliverable: GoalDeliverable; replayed: boolean }>()("goals.deliverables.pin", "固定并交付", "把一份资料（文档、问卷、演示稿、数据表）的当前内容固定为成果库里的一版，并记为目标的交付物；每次固定都是新的一版，原对象之后仍可修改。由助理等调用时只记为提议", "local_write",
+  list: reading(goalAction<Page<GoalDeliverable>>()("goals.deliverables.list", "目标的交付物", "Lists confirmed artifact deliverables and pending proposals for a goal.", "query", goalPage, pageSchema(deliverable))),
+  pin: pinning(goalAction<{ deliverable: GoalDeliverable; replayed: boolean }>()("goals.deliverables.pin", "固定并交付", "Ask the owner to pin the current material and link the returned version as a goal deliverable. The owner may reuse a matching version. The source stays editable. Other callers propose the link for the person's confirmation.", "local_write",
     pinInput, object({ deliverable, replayed: boolean }))),
-  candidates: goalAction<Page<PinCandidate>>()("goals.deliverables.candidates", "可以当场固定的资料", "列出目标绑定的资料里，能当场固定为成果的那些", "query", goalPage, pageSchema(object({ subject, title: text }))),
+  candidates: goalAction<Page<PinCandidate>>()("goals.deliverables.candidates", "可以当场固定的资料", "Lists bound goal materials that can be pinned directly into the artifact library.", "query", goalPage, pageSchema(object({ subject, title: text }))),
 } as const;
 
 /** The versions the person confirmed as the Goal's deliverables (never proposals). Synchronous: read inside a window. */
@@ -74,13 +74,13 @@ export function confirmedGoalDeliverables(ledger: ContextLedgerApi, projectId: s
 
 /** A version in the 成果库 a Goal takes as an input (A4b, 「作为 Goal 的输入」); same rules as deliverables. */
 export const goalsArtifactInputActions = {
-  add: linking(goalAction<{ input: GoalDeliverable; replayed: boolean }>()("goals.artifact_inputs.add", "把成果作为目标的输入", "把成果库里的一版记为目标的输入；不复制、不改动这一版，重复记录返回原记录。由助理、Coding、工作流或 MCP 调用时只记为提议（附理由），等用户确认", "local_write",
+  add: linking(goalAction<{ input: GoalDeliverable; replayed: boolean }>()("goals.artifact_inputs.add", "把成果作为目标的输入", "Link an artifact version as input without copying or editing it. The person can confirm a proposal or link the version directly. Other callers can propose the link with an optional reason. Repeating a proposal returns the existing record.", "local_write",
     addInput, object({ input: deliverable, replayed: boolean }))),
-  remove: linking(goalAction<{ removed: boolean }>()("goals.artifact_inputs.remove", "移除目标的成果输入", "不再把这一版算作目标的输入，或撤回、拒绝对它的提议；成果本身不受影响。只有用户能移除已确认的输入", "local_write",
+  remove: linking(goalAction<{ removed: boolean }>()("goals.artifact_inputs.remove", "移除目标的成果输入", "Only the person can unlink a confirmed artifact input or decline a proposal. Other callers may only withdraw a pending proposal. The artifact is kept.", "local_write",
     removeInput, object({ removed: boolean }))),
-  list: reading(goalAction<Page<GoalDeliverable>>()("goals.artifact_inputs.list", "目标的成果输入", "列出目标作为输入的成果版本，以及还在等用户确认的提议（proposed）", "query", goalPage, pageSchema(deliverable))),
+  list: reading(goalAction<Page<GoalDeliverable>>()("goals.artifact_inputs.list", "目标的成果输入", "Lists confirmed artifact inputs and pending proposals for a goal.", "query", goalPage, pageSchema(deliverable))),
   /** 「固定这一版」 when a Goal takes an object as input (one entry for both kinds, artifact-positioning 五.1). */
-  pin: pinning(goalAction<{ input: GoalDeliverable; replayed: boolean }>()("goals.artifact_inputs.pin", "固定这一版作为输入", "把一份资料（文档、问卷、演示稿、数据表）的当前内容固定为成果库里的一版，并记为目标的输入；目标认的是这一版，原对象之后仍可修改。由助理等调用时只记为提议", "local_write",
+  pin: pinning(goalAction<{ input: GoalDeliverable; replayed: boolean }>()("goals.artifact_inputs.pin", "固定这一版作为输入", "Ask the owner to pin the current material and link the returned version as a goal input. The owner may reuse a matching version. The source stays editable. Other callers propose the link for the person's confirmation.", "local_write",
     pinInput, object({ input: deliverable, replayed: boolean }))),
 } as const;
 
@@ -136,7 +136,7 @@ export function createGoalsDeliverableActionHandlers(ports: GoalDeliverablePorts
       const at = access(caller), linked = active(at, keyOf(goalId, ref));
       if (linked) return result(view(linked, headers)!, true);
       // The person decides what a Goal used and delivered; everyone else proposes, and confirming retires the proposal.
-      const type = caller.audience === "user" ? role.type : role.proposal, proposal = active(at, keyOf(goalId, ref, role.proposal));
+      const type = isDirectGoalHuman(caller) ? role.type : role.proposal, proposal = active(at, keyOf(goalId, ref, role.proposal));
       if (type === role.proposal && proposal) return result(view(proposal, headers)!, true);
       const edge = ports.ledger.commands.put(at, { key: keyOf(goalId, ref, type), type, cause: type === role.type ? role.code : reason?.trim() || `${role.code}_proposed`,
         source: goalRef(goalId, at.scope),
@@ -147,8 +147,8 @@ export function createGoalsDeliverableActionHandlers(ports: GoalDeliverablePorts
     const remove = (caller: ActionCallContext, goalId: string, ref: ArtifactReference) => {
       const at = access(caller), linked = active(at, keyOf(goalId, ref)), proposal = active(at, keyOf(goalId, ref, role.proposal));
       // Others withdraw their proposals; only the person takes back a confirmed link or turns a proposal down.
-      if (caller.audience !== "user" && linked && !proposal) throw new ActionError(`${role.code}_confirmed`, `已确认的${role.noun}只能由用户移除`);
-      const removed = [caller.audience === "user" ? linked : null, proposal].filter((edge): edge is ContextEdge => edge !== null)
+      if (!isDirectGoalHuman(caller) && linked && !proposal) throw new ActionError(`${role.code}_confirmed`, `已确认的${role.noun}只能由用户移除`);
+      const removed = [isDirectGoalHuman(caller) ? linked : null, proposal].filter((edge): edge is ContextEdge => edge !== null)
         .map(edge => ports.ledger.commands.remove(at, edge.key, edge.type === role.type ? `${role.code}_removed` : `${role.code}_declined`));
       return { removed: removed.some(Boolean) };
     };

@@ -33,8 +33,12 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
     let state=null,busy=false,dirty=false,listSnapshot=null,readGeneration=0,loading=false,retryAction;
     const node=(tag,cls,text)=>{const el=document.createElement(tag);el.className=cls;if(text)el.textContent=text;return el;};
     const namespace=(s)=>JSON.stringify([s.plugin_uuid,s.collection_id]);
+    // A count or a size fills a whole sentence and the language writes its digits; nothing is joined after the words.
+    const countWords=(key,count)=>readText(key,{count:globalThis.numberArg(count,'decimal')});
+    const megabytes=(bytes,places)=>globalThis.numberArg(Number((bytes/1e6).toFixed(places)),'decimal');
     const request=(path,body,method,base='/api/sync')=>molisWorkRequest(base+path,{method:method||'GET',headers:state?.policy?.spaceId?{'x-molis-sync-space':state.policy.spaceId}:{},...(body===undefined?{}:{body}),fallback:readText("workbench.settings-sync.sync-temporarily-unavailable")});
-    const button=(label,run)=>{const el=node('button','mw-btn mw-btn--secondary',readText(label));el.type='button';el.addEventListener('click',()=>{if(!root.isConnected)return;try{Promise.resolve(run()).catch(failure=>{if(root.isConnected){error.hidden=false;error.textContent=failure.message;}});}catch(failure){error.hidden=false;error.textContent=failure.message;}});return el;};
+    const actionButton=(label,run)=>{const el=node('button','mw-btn mw-btn--secondary',label);el.type='button';el.addEventListener('click',()=>{if(!root.isConnected)return;try{Promise.resolve(run()).catch(failure=>{if(root.isConnected){error.hidden=false;error.textContent=failure.message;}});}catch(failure){error.hidden=false;error.textContent=failure.message;}});return el;};
+    const button=(key,run)=>actionButton(readText(key),run);
     const sheet=(title,body,actions,progress)=>{
       const spaceId=state?.policy?.spaceId;
       const dialog=node('dialog','mw-dialog mw-dialog--form'),shell=node('div','mw-form mw-dialog__shell'),header=node('header','mw-form__header');dialog.dataset.syncDialog='';
@@ -46,7 +50,7 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
       }else header.append(heading);
       const main=node('div','mw-form__body');main.append(body);const footer=node('footer','mw-form__footer'),problem=node('p','settings-form-error');problem.setAttribute('role','alert');problem.hidden=true;main.append(problem);
       for(const [label,run] of actions){
-        const action=button(label,async()=>{
+        const action=actionButton(label,async()=>{
           const otherButtons=[...footer.querySelectorAll('button')].filter(el=>el!==action);
           otherButtons.forEach(el=>el.disabled=true);
           problem.hidden=true;
@@ -72,9 +76,18 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
     const confirmPermanent=(run)=>new Promise(resolve=>{
       let confirmed=false;
       const notice=node('p','settings-muted',readText("workbench.settings-sync.confirm-permanent-cleanup"));
-      const dialog=sheet("workbench.settings-sync.permanent-cleanup",notice,[["workbench.settings-sync.confirm-cleanup",async()=>{await run();confirmed=true;}]]);
+      const dialog=sheet("workbench.settings-sync.permanent-cleanup",notice,[[readText("workbench.settings-sync.confirm-cleanup"),async()=>{await run();confirmed=true;}]]);
       dialog.addEventListener('close',()=>resolve(confirmed),{once:true});
     });
+    // Keep the first paint small. Expansion uses the exact version already inspected, without another request.
+    const appendVersion=(body,text,previewLabel)=>{
+      const limit=20000,pre=node('pre','settings-connection-output',text.length>limit?text.slice(0,limit)+'\n… '+readText(previewLabel):text);
+      body.append(pre);
+      if(text.length>limit){
+        const expand=button("workbench.settings-sync-comparison.expand-full-content",()=>{pre.textContent=text;expand.remove();});
+        body.append(expand);
+      }
+    };
     ${SYNC_COMPARISON_SCRIPT}
     const withConflictProgress=async(progress,spaceId,work)=>{
       const control=new AbortController(),dialog=progress.closest('dialog');
@@ -98,7 +111,7 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
           const transfer=value?.transfer;
           if(control.signal.aborted||state?.policy?.spaceId!==spaceId||!value?.running||!(transfer?.total>0))return;
           const fraction=Math.floor(100*transfer.done/transfer.total)/100;
-          const text=syncing+' '+readText("common.generated.formatted",{value:{kind:"number",number:fraction,style:"percent"}});
+          const text=readText("workbench.settings-sync.syncing-percent",{percent:globalThis.numberArg(fraction,'percent')});
           if(progress.textContent!==text)progress.textContent=text;
         }catch{
           // The confirmation request reports its own outcome.
@@ -129,7 +142,7 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
           const work=()=>request(recovery?'/restore-recovery':'/resolve',{namespace:ns,key:item.key,id:item.id,choice,revision:view.revision,state:view.state},'POST');
           return progress&&choice==='remote'?withConflictProgress(progress,spaceId,work):work();
         },false,true);
-        sheet(recovery?"workbench.settings-sync.restore-retained-version":"workbench.settings-sync.compare-conflicting-versions",body,[["workbench.settings-sync.keep-local-version",choose('local')],["workbench.settings-sync.use-cloud-version",choose('remote')]],progress);
+        sheet(recovery?"workbench.settings-sync.restore-retained-version":"workbench.settings-sync.compare-conflicting-versions",body,[[readText("workbench.settings-sync.keep-local-version"),choose('local')],[readText("workbench.settings-sync.use-cloud-version"),choose('remote')]],progress);
       }catch(failure){error.hidden=false;error.textContent=failure.message;}
     };
     ${SYNC_CLOUD_HISTORY_SCRIPT}
@@ -166,7 +179,7 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
           if(collectionInputs[index].checked!==checked)collectionInputs[index].checked=checked;
           const counted=[item,...data.collections.filter(row=>row.follows&&namespace(row.follows)===ns)],total=key=>counted.reduce((sum,row)=>sum+row[key],0);
           const waiting=total('waitingCount');
-          const countText=readText("workbench.settings-sync.pending-upload")+' '+total('pending')+' · '+readText("workbench.settings-sync.conflict")+' '+total('decisionCount')+(waiting?' · '+readText("workbench.settings-sync.waiting-linked-assets")+' '+waiting:'');
+          const countText=countWords("workbench.settings-sync.pending-upload",total('pending'))+' · '+countWords("workbench.settings-sync.conflict",total('decisionCount'))+(waiting?' · '+countWords("workbench.settings-sync.waiting-linked-assets",waiting):'');
           if(collectionCounts[index].textContent!==countText)collectionCounts[index].textContent=countText;
         }
       }
@@ -277,14 +290,20 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
       state=data;form.hidden=!data.available;status.classList.remove('mw-loading');
       root.querySelector('[data-sync-tools]').hidden=!data.available;root.querySelector('[data-sync-projects]').hidden=!data.available;
       if(!data.available){listSnapshot=null;structure=null;conflictGroups.clear();fields.replaceChildren();status.textContent=data.loginRequired?readText("workbench.settings-sync.local-sign-in"):data.reason;root.querySelector('[data-sync-conflicts]').replaceChildren();root.querySelector('[data-sync-history]').replaceChildren();return;}
-      root.querySelector('[data-sync-quota]').textContent=data.quota?readText("workbench.settings-sync.cloud-storage")+' '+(data.quota.usedBytes/1e6).toFixed(2)+' / '+(data.quota.limitBytes/1e6).toFixed(0)+' MB':'';
+      root.querySelector('[data-sync-quota]').textContent=data.quota?readText("workbench.settings-sync.cloud-storage",{used:megabytes(data.quota.usedBytes,2),limit:megabytes(data.quota.limitBytes,0)}):'';
       root.querySelector('[data-sync-automatic]').checked=data.device.automatic===true;
       const progress=data.progress,tx=data.transfer;
       status.dataset.syncComplete=String(progress.complete);
-      status.textContent=data.running?readText("workbench.settings-sync.syncing")+(tx&&tx.total>0?' '+(tx.done/1e6).toFixed(1)+'/'+(tx.total/1e6).toFixed(1)+' MB':''):!progress.selected?readText("workbench.settings-sync.choose-content-sync"):progress.complete?readText("workbench.settings-sync.selected-content-synced-last-check"):data.error||progress.conflicts||progress.waiting||progress.failures||progress.unavailable?readText("workbench.settings-sync.sync-not-complete"):progress.pending?readText("workbench.settings-sync.waiting-sync"):readText("workbench.settings-sync.sync-has-not-started");
-      const counts=[[readText("workbench.settings-sync.pending-upload"),progress.pending],[readText("workbench.settings-sync.conflict"),progress.conflicts],[readText("workbench.settings-sync.waiting-linked-assets"),progress.waiting],[readText("workbench.settings-sync.items-needing-attention"),progress.failures],[readText("workbench.settings-sync.unavailable-collections"),progress.unavailable]].filter(([,count])=>count).map(([label,count])=>label+' '+count);
+      status.textContent=data.running?(tx&&tx.total>0?readText("workbench.settings-sync.syncing-progress",{done:megabytes(tx.done,1),total:megabytes(tx.total,1)}):readText("workbench.settings-sync.syncing")):!progress.selected?readText("workbench.settings-sync.choose-content-sync"):progress.complete?readText("workbench.settings-sync.selected-content-synced-last-check"):data.error||progress.conflicts||progress.waiting||progress.failures||progress.unavailable?readText("workbench.settings-sync.sync-not-complete"):progress.pending?readText("workbench.settings-sync.waiting-sync"):readText("workbench.settings-sync.sync-has-not-started");
+      const counts=[
+        progress.pending&&countWords("workbench.settings-sync.pending-upload",progress.pending),
+        progress.conflicts&&countWords("workbench.settings-sync.conflict",progress.conflicts),
+        progress.waiting&&countWords("workbench.settings-sync.waiting-linked-assets",progress.waiting),
+        progress.failures&&countWords("workbench.settings-sync.items-needing-attention-count",progress.failures),
+        progress.unavailable&&countWords("workbench.settings-sync.unavailable-collections",progress.unavailable),
+      ].filter(Boolean);
       if(counts.length)status.textContent+=' · '+counts.join(' · ');
-      if(data.lastSuccess)status.textContent+=' · '+readText("workbench.settings-sync.last-completed")+' '+readText("common.generated.formatted",{value:{kind:"date",at:data.lastSuccess,style:"datetime-with-seconds"}});
+      if(data.lastSuccess)status.textContent+=' · '+readText("workbench.settings-sync.last-completed",{time:{kind:"date",at:data.lastSuccess,style:"datetime-with-seconds"}});
       const snapshot=JSON.stringify([document.documentElement?.lang,data.policy,data.collections]);
       if(snapshot!==listSnapshot||draft){
         renderLists(data,draft);
@@ -341,11 +360,11 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
         const breakdown=await request('/quota');
         if(generation!==quotaRead||!root.isConnected||!quotaDetails.open||state?.policy?.spaceId!==activeSpace)return;
         const rows=[
-          ["workbench.settings-sync.quota-current",breakdown.currentBytes],["workbench.settings-sync.quota-trash",breakdown.trashBytes],
-          ["workbench.settings-sync.quota-history",breakdown.historyBytes],["workbench.settings-sync.quota-attachments",breakdown.reservedAttachmentBytes],
+          [readText("workbench.settings-sync.quota-current"),breakdown.currentBytes],[readText("workbench.settings-sync.quota-trash"),breakdown.trashBytes],
+          [readText("workbench.settings-sync.quota-history"),breakdown.historyBytes],[readText("workbench.settings-sync.quota-attachments"),breakdown.reservedAttachmentBytes],
         ];
         if(!rows.every(([,bytes])=>Number.isSafeInteger(bytes)&&bytes>=0))throw new Error('INVALID_QUOTA_BREAKDOWN');
-        quotaRows.replaceChildren(...rows.flatMap(([label,bytes])=>[node('dt','',readText(label)),node('dd','settings-muted',(bytes/1000000).toFixed(2)+' MB')]));
+        quotaRows.replaceChildren(...rows.flatMap(([label,bytes])=>[node('dt','',label),node('dd','settings-muted',readText("workbench.settings-sync.megabytes",{size:megabytes(bytes,2)}))]));
       }catch{
         if(generation===quotaRead&&root.isConnected&&quotaDetails.open&&state?.policy?.spaceId===activeSpace)quotaRows.replaceChildren(node('dd','settings-muted',readText("workbench.settings-sync.sync-temporarily-unavailable")));
       }
@@ -355,7 +374,7 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
         const body=node('div',''),dialog=sheet("workbench.settings-sync.trash",body,[]);let before;
         const load=async()=>{const response=await request('/trash'+(before===undefined?'':'?before='+before));if(!dialog.isConnected)return;
           if(!response.items.length&&!body.children.length)body.append(node('p','settings-muted',readText("workbench.settings-sync.trash-empty")));
-          for(const item of response.items){const row=node('section','settings-section');row.append(historyKey(item.key,item.title),node('p','settings-muted',readText("workbench.settings-sync.keep-until")+' '+readText("common.generated.formatted",{value:{kind:"date",at:item.expiresAt,style:"datetime-with-seconds"}})));
+          for(const item of response.items){const row=node('section','settings-section');row.append(historyKey(item.key,item.title),node('p','settings-muted',readText("workbench.settings-sync.keep-until",{time:{kind:"date",at:item.expiresAt,style:"datetime-with-seconds"}})));
             const restore=button("workbench.settings-sync.restore",()=>act(()=>request('/restore-trash',{namespace:item.namespace,key:item.key,revision:item.revision,operationId:crypto.randomUUID()},'POST'),false,true).then(()=>{row.remove();}));
             restore.disabled=item.canRestore===false;
             if(restore.disabled)restore.title=readText("common.error.team-policy-denied");
@@ -382,10 +401,10 @@ export const SYNC_SETTINGS_CLIENT_SCRIPT=String.raw`
         if(!root.isConnected)return;
         if(!projects.length){body.append(node('p','settings-muted',readText("workbench.settings-sync.copy-local-empty")));sheet(title,body,[]);return;}
         for(const p of projects){const l=node('label','mw-check-row'),c=node('input','mw-check');c.type='checkbox';c.value=p.project_id;l.append(c,node('span','',p.display_name));body.append(l);}
-        sheet(title,body,[["workbench.settings-sync.copy-preview",async()=>{
+        sheet(title,body,[[readText("workbench.settings-sync.copy-preview"),async()=>{
           const ids=[...body.querySelectorAll('input:checked')].map(el=>el.value),res=await request('/copy/preview',{projectIds:ids},'POST'),op=crypto.randomUUID();
           const pBody=node('p','settings-muted',readText("workbench.settings-sync.copy-summary",{projects:res.projects.length}));
-          sheet("workbench.settings-sync.copy-local-projects",pBody,[["workbench.settings-sync.copy-confirm",async()=>{await request('/copy/execute',{projectIds:ids,fingerprint:res.preview.fingerprint,operationId:op},'POST');load();}]]);
+          sheet("workbench.settings-sync.copy-local-projects",pBody,[[readText("workbench.settings-sync.copy-confirm"),async()=>{await request('/copy/execute',{projectIds:ids,fingerprint:res.preview.fingerprint,operationId:op},'POST');load();}]]);
         }]]);
       }catch(failure){error.hidden=false;error.textContent=failure.message;}
     });

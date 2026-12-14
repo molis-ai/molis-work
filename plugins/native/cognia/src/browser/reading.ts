@@ -1,4 +1,5 @@
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { canEditMaterial } from "../types.js";
 import { button } from "./dom.js";
 import { ROLE_KEY } from "./labels.js";
 import { renderMarkdown, renderReferences } from "./markdown.js";
@@ -48,6 +49,7 @@ function readingHtml(page: CogniaPage, data: Detail): string {
   const none = `<p>${tx(page, "cognia.reading.no-links")}</p>`;
   const incoming = data.incoming.map((m) => button(m.title, "link", `data-id="${esc(m.id)}"`)).join("");
   return `<div class="cognia-provenance"><p>${esc(source)} / ${esc(material.path)}</p><p>${tx(page, ROLE_KEY[material.role])} · v${material.revision}${material.edited ? ` · ${tx(page, "cognia.reading.edited")}` : ""} · ${esc(material.tags.map((tag) => "#" + tag).join(" "))}</p></div>`
+    + (material.source_id === "knowledge" && !data.references.length ? `<p class="cognia-hint">${tx(page, "cognia.draft.uncited")}</p>` : "")
     + `<article class="cognia-body">${body}</article><details><summary>${tx(page, "cognia.reading.view-raw")}</summary><pre class="cognia-raw">${esc(material.body)}</pre></details>`
     + renderReferences(data.references, uiText.text)
     + `<section class="cognia-relations"><h3>${tx(page, "cognia.reading.outgoing")}</h3>${outgoingLinks(page, data.outgoing) || none}<h3>${tx(page, "cognia.reading.backlinks")}</h3>${incoming || none}</section>`;
@@ -61,7 +63,6 @@ export async function openMaterial(page: CogniaPage, id: string, revision?: stri
   page.fixedRevision = revision;
   const material = data.material;
   page.cur = material;
-  page.etag = data.etag;
   publishContext(page);
   const directory = q(page, "[data-cognia=directory]");
   if (page.root.dataset.expanded !== "true") {
@@ -73,7 +74,7 @@ export async function openMaterial(page: CogniaPage, id: string, revision?: stri
   const heading = q(page, "[data-cognia-heading]");
   heading.textContent = material.title;
   q<HTMLAnchorElement>(page, "[data-cognia-download]").href = libraryUrl(page.host, `/materials/${encodeURIComponent(id)}/download?revision=${material.revision}`);
-  q(page, '[data-cognia-action="edit-material"]').hidden = !!revision || material.role === "attachment";
+  q(page, '[data-cognia-action="edit-material"]').hidden = !!revision || !canEditMaterial(material);
   q(page, '[data-cognia-action="delete-material"]').hidden = !!revision;
   const reading = q(page, "[data-cognia-reading]");
   reading.innerHTML = readingHtml(page, data);

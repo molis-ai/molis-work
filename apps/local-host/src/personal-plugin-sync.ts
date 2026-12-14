@@ -1,6 +1,6 @@
+import { charactersStore } from "./characters-store.js";
 import { syncOwnerConnection } from './sync-owner-connections.js';
 import { databaseStamp, versionedSyncRegistration } from './sync-status-revision.js';
-import { createCharactersReplicationBinding } from '@molis-ai/molis-work-module-characters';
 import { PLATFORM_SYNC_COLLECTIONS } from "./platform-sync-catalog.js";
 import { createSyncConflictState, createSyncJsonContent } from '@molis-ai/molis-work-plugin-sdk';
 import { ensureStorageSpace, homeSqlitePath } from '@molis-ai/molis-work-storage';
@@ -45,10 +45,10 @@ export function createPersonalCharacterRegistration(home:string,spaceId:string,u
   const space=ensureStorageSpace(home);
   if(space.kind!=='personal'||space.spaceId!==spaceId||space.ownerUserId!==userId)throw new Error('SYNC_PERSONAL_SPACE_REQUIRED');
   const declaration=PLATFORM_SYNC_COLLECTIONS.find(row=>row.owner==='characters')!;
-  const borrow = syncOwnerConnection<ReturnType<typeof createCharactersReplicationBinding>>();
+  const borrow = syncOwnerConnection<ReturnType<typeof charactersStore.replication>>();
   return versionedSyncRegistration({selection:declaration.selection,dependencies:[],title:declaration.title,
     content:createSyncJsonContent({spaceId,authorize:check}),locate:()=>'/settings/characters/',
     async refresh(){check();},async prepare(){check();},
-    withReplica(run){check();const {db:opened,release}=borrow(home,()=>createCharactersReplicationBinding(home,userId));try{return run(opened.replica({spaceId,authorize:check,conflictState:createSyncConflictState,canUploadProject:()=>false,project(){throw new Error('角色草稿不属于项目');},hasArtifact:()=>false}));}finally{release();}}
+    withReplica(run){check();const {db:opened,release}=borrow(home,()=>charactersStore.replication(home,userId));try{return run(opened.replica({spaceId,authorize:check,conflictState:createSyncConflictState,canUploadProject:()=>false,project(){throw new Error('角色草稿不属于项目');},hasArtifact:()=>false}));}finally{release();}}
   }, () => { check(); return JSON.stringify(databaseStamp(homeSqlitePath(home, 'home'))); }, check);
 }

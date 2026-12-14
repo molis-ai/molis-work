@@ -1,1 +1,0 @@
-Turn the person's text into a presentation of up to 12 slides. Give the presentation and each slide a title. Use two to five bullets per slide, with at most 40 characters per bullet. Add speaker notes where helpful.

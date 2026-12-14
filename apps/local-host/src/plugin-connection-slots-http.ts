@@ -15,7 +15,7 @@ import { installedPluginEntries } from "./plugin-installation-directory.js";
 import { installedManifestMatches } from "./installed-stage-identity.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { localizeActionErrorResponse, readErrorWord, readWorkbenchText } from "./ui-error-words.js";
-import { readLocalWebBody, sendLocalWebJson as sendJson } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebJson as sendJson, writeLocalJson } from "./web-http.js";
 
 // 服务连接 › 插件用的账号 (BL-350, S0b-2b): the installation slots that the Home's plugins and the chosen project's declare, each with
 // the account the person bound to it. Choosing goes through `connectors.plugin_slot.bind@1` as the person, which checks the
@@ -138,12 +138,16 @@ export async function handlePluginSlotsHttp(request: IncomingMessage, response: 
       return true;
     }
     // The action's schema checks every field; the page names nothing else.
-    const body = await readLocalWebBody(request) as { install_id: string; plugin_id: string; slot_id: string; service_id: string; connection_id?: string | null };
+    const body = await readLocalWebBody(request) as { install_id: string; plugin_id: string; slot_id: string; service_id: string; connection_id: string | null };
+    if (!body || !Object.hasOwn(body, "connection_id")) {
+      sendJson(response, 400, { error: readWorkbenchText("workbench.plugin-slots.error.invalid-request-body") });
+      return true;
+    }
     sendJson(response, 200, await bindLocalWebActions(host, reference, LOCAL_OWNER_PERMISSIONS).invoke(connectorPluginSlotActions.bind, {
-      install_id: body.install_id, plugin_id: body.plugin_id, slot_id: body.slot_id, service_id: body.service_id, connection_id: body.connection_id ?? null }));
+      install_id: body.install_id, plugin_id: body.plugin_id, slot_id: body.slot_id, service_id: body.service_id, connection_id: body.connection_id }));
   } catch (error) {
     const failure = localizeActionErrorResponse(error);
-    sendJson(response, failure.status, failure.body);
+    writeLocalJson(response, failure.status, failure.body);
   }
   return true;
 }
@@ -159,7 +163,7 @@ type Refusal = { status: number; error: string };
  */
 async function recordSlotInstallation(host: MolisWorkLocalHost, reference: LocalHostProjectReference, plugin_id: string): Promise<string | Refusal> {
   const live = (record: PluginInstanceRecord) => record.plugin_id === plugin_id && record.state !== "uninstalled";
-  const found = await host.withProject(reference, runtime => pluginInstallRecords(runtime.store.db).list().filter(live));
+  const found = await host.withProject(reference, runtime => pluginInstallRecords(runtime.store.db).list(plugin_id).filter(live));
   if (found.length > 1) return { status: 409, error: readWorkbenchText("workbench.plugin-slots.error.duplicate-installation") };
   return found[0]?.install_id ?? { status: 404, error: readWorkbenchText("workbench.plugin-slots.error.plugin-not-installed") };
 }
@@ -200,7 +204,7 @@ async function handleRecordSlotHttp(request: IncomingMessage, response: ServerRe
     sendJson(response, 200, await actions.invoke(connectorPluginSlotActions.bindRecord, { ...record, service_id: input.service_id, connection_id: input.connection_id }));
   } catch (error) {
     const failure = localizeActionErrorResponse(error);
-    sendJson(response, failure.status, failure.body);
+    writeLocalJson(response, failure.status, failure.body);
   }
   return true;
 }

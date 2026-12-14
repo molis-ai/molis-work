@@ -1,7 +1,8 @@
+import { promptCall } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+
 import type { HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
 import { LocalMcpServer, MolisWorkLocalHost, molisWorkHostProjectReference, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
@@ -132,7 +133,7 @@ test("S-18 RAC-53 background model work retains its caller and ends progress/con
     seenActor = currentPluginAction()!.caller.actor_id;
     backgroundOriginal = currentPluginAction()!.caller.original_input;
     try { await context.services!.background!.start(async () => "nested"); } catch (error) { nested = error; }
-    return (await context.services!.model!.complete(instructed(probe.instruction, "body"), { onText: () => {} })).text;
+    return (await context.services!.model!.complete(promptCall(probe.instruction, "body"), { onText: () => {} })).text;
   };
   const project = await f.project("Background model"), { install } = await grantPartitionFixture(f.host, project, probe.id, probe.permissions);
   const original: HostOfferedOriginalInput = { input_id: "one-operation", text: "Only this operation's words", written_by: "person",

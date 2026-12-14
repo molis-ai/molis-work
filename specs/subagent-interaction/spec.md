@@ -308,7 +308,7 @@ Prologue 提供无 UI 的公共合同，不包含 Molis Work 文案、组件、W
 
 ## 12. 第 59 批真实接线开工（2026-11-16）
 
-负责人：Codex（本机）59 主会话 `01a1e773-702e-73c3-81a4-64c95613c46d`。基点为 `635998710323d54983d91fc7336b90b1073a50f9`，原工作树 `/Users/yijunwang/code/goalboard-b59`，集成分支 `batch/59`、交付子分支 `batch/59-dual-entry`。本节保留开工核查和各轮验证。最终合入、评审和安装包入口见[第 59 批交付记录](../post-anticorruption-roadmap/reference/batches/59.md#交付记录)，合后修复与复验见 §13。
+负责人：Codex（本机）59 主会话 `01a1e773-702e-73c3-81a4-64c95613c46d`。基点为 `635998710323d54983d91fc7336b90b1073a50f9`，原工作树 `<molis-work-repo>-b59`，集成分支 `batch/59`、交付子分支 `batch/59-dual-entry`。本节保留开工核查和各轮验证。最终合入、评审和安装包入口见[第 59 批交付记录](../post-anticorruption-roadmap/reference/batches/59.md#交付记录)，合后修复与复验见 §13。
 
 ### 12.1 前置与真实缺口
 
@@ -362,7 +362,7 @@ Prologue 提供无 UI 的公共合同，不包含 Molis Work 文案、组件、W
 - 原属 43-1 的业务 SDK 子代理最小 Host 派发接线移入 59，包含既有助理角色准入、权限、无目录运行时和子任务投影。不包含完整助理团产品；已有 Work 委派继续复用。新交互仍按 58 定样边界处理。
 - 独立合同评审确认：原 continue 即使用相同 agent key 也会新起；续跑只更新 registry，原回报去重仅按 child id。必须复用原输入/幂等/投递主人，把回报身份绑定具体 Run，覆盖父运行、等待、终态，不能用 findAgentStart 或 registry.reportOf 单独证明完成。
 
-上游实施中的具体合同：可信 `subagents.send` 带精确父子与预期 Run；`continue.expected` 在准备及模型最终派出时核 SDK 签发的任务代次，原步骤保持历史，不重开已结束步骤或新建 Work。授权快照只由派发及自然交回的实际提交签发，人工收回/换手不刷新，并核祖先归属。`inspectIdempotent` 只读原命令账，消费方用原 `idempotent` 包住接续并保存稳定 Run 引用。每次结果和用户补充通知由原 Delivery 原子接收后立即交原 Session 注入区，当前父 Run 在模型边界将消费与进度同批提交；父终态只保留，原始父 Run 只作归属，不限制后续同 Session 的合法读取。恢复沿原输入、Run 与信封，不用会截断的提醒器或 registry 最新结果代替消息主人。上游工作树 `/Users/yijunwang/code/molis-prologue-b59`、分支 `feature/b59-subagent-user-input`；当前实现已通过定向及干净包验证，待评审合入与正式换包，尚未完成 Molis 产品验收。
+上游实施中的具体合同：可信 `subagents.send` 带精确父子与预期 Run；`continue.expected` 在准备及模型最终派出时核 SDK 签发的任务代次，原步骤保持历史，不重开已结束步骤或新建 Work。授权快照只由派发及自然交回的实际提交签发，人工收回/换手不刷新，并核祖先归属。`inspectIdempotent` 只读原命令账，消费方用原 `idempotent` 包住接续并保存稳定 Run 引用。每次结果和用户补充通知由原 Delivery 原子接收后立即交原 Session 注入区，当前父 Run 在模型边界将消费与进度同批提交；父终态只保留，原始父 Run 只作归属，不限制后续同 Session 的合法读取。恢复沿原输入、Run 与信封，不用会截断的提醒器或 registry 最新结果代替消息主人。上游工作树 `~/code/molis-prologue-b59`、分支 `feature/b59-subagent-user-input`；当前实现已通过定向及干净包验证，待评审合入与正式换包，尚未完成 Molis 产品验收。
 
 | 验收 | 本批必须补的证据 |
 | --- | --- |

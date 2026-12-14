@@ -9,12 +9,23 @@
 - **体量参考线（评审视角，无 CI 行数锁）**：生产文件 `>800` 行、类 `>300` 行或 `>25` 方法、函数 `>150` 行时审视是否职责混杂；天然内聚的词表/样式/静态声明不必硬拆。
 - **并发去重（in-flight dedupe）安全铁律**：多调用方复用同一在途 Promise 前须先同步核验各自权限、范围、撤权与 `AbortSignal`；底层取消采用引用计数，严禁单方取消连坐或泄漏有权限者结果（`C-09`/`C-11`）。
 
+### 什么时候需要兜底
+
+**先把主路径做好，尽量少加兜底。** 设计或评审任何产品功能时，先问「去掉这层兜底，用户具体会损失什么？」能修主路径就直接修。说清实际结果、保留已有工作、让用户能继续，往往就够了。
+
+- **筛选无匹配**时，保留条件，让人自己调整。自动放宽条件会混入不相关的结果。查询失败要说明失败，不能报成零条。
+- **预览不可用**时，如果还能打开原文件，保留这个入口就能继续工作，通常无需再做一套预览。
+- **创意、探索和建议**通常没有唯一答案。点子好不好由人判断，可选建议没有合适的就留空。不要为凑出答案叠加模板、规则、自动重试或备用模型。效果持续不好，先查模型实际拿到的目标、材料和工具回执，按 [AI 手册 §16.3](../platform/PROLOGUE-AI.md#163-before-and-after-comparisons-how-to-run-and-record-them) 区分设计问题与模型能力边界。
+- **发送后没收到回执**时，结果仍未知。先核对是否已发送，避免重复发送。权限校验、取消止写、保护草稿和已付费产出等必要保障始终保留。
+
+确有具体损失或明确的产品承诺需要保护时，比较能挽回的损失和新增的等待、费用、误导风险与维护成本，选最简单的有效方案。自动处理要有明确的触发和停止条件，复用已有恢复机制，避免各层分别重试。仍然失败时，让用户知道哪些已完成、哪些还可以继续。
+
 ## 2. 五大高频架构抉择正面模式（Good vs Bad）
 
 - **(a) 大载荷与长列表**：用游标分页（`pageCursor` / `next_cursor`）与流式/`BlobHandle` 旁路，展示裁剪归 CSS；绝不一次性全表扫出静默截断或塞 base64 进 JSON。
 - **(b) 跨模块/跨时间授权**：统一走 `UnifiedPermissionService`（`check` / `recordGrant` / `onRevoked`），绝不在业务包私建平行权限快照表、人工 TTL 或二次白名单；插件启动阶段不急切循环 `requireGrant` 全部权限（按动作调用按需校验）。
-- **(c) 并发编辑与取消止写**：写前先 `await caller.beforeEffect()` 守 `C-09` 取消/撤权零写；本机并发编辑走后写胜出（D6 LWW）或三方合并/并排保留（结构化三语标「另一处的修改」），绝不用单人 409 CAS 阻断本机保存或丢弃付费 AI 成果。
-- **(d) 多插件协作场景**：平台只定义可序列化 Opt-In Manifest 块与中性容器，按 `local_access` 分档隔离 `ExtensionHost`（至多 4 进程，A9）与按需懒加载 `srcdoc` iframe；绝不在平台硬编码具体插件名或 1-of-20 私有钩子。
+- **(c) 并发编辑与取消止写**：写前先 `await caller.beforeEffect()` 守 `C-09` 取消/撤权零写；受外部撤权或成员资格影响的写入，须在提交事务内核权。本机并发编辑走后写胜出（D6 LWW）或三方合并/并排保留（结构化三语标「另一处的修改」），绝不用单人 409 CAS 阻断本机保存或丢弃付费 AI 成果；异步提交不串写旧目标、不把已确认提交当失败重发，也不吞掉提交后继续输入的内容。
+- **(d) 多插件协作、统一分区与跨空间边界（决定 72 / 94 / 95；第 110 / 111 批）**：只有一种插件——删 Manifest `kind`，声明即开口子；平台只定义可序列化 Opt-In Manifest 块与中性容器，按 `local_access` 分档隔离 `ExtensionHost`（至多 4 进程，A9；获授 `local:network` 的插件走宿主转发口守 `C-04`）与按需懒加载 `srcdoc` iframe；无启动期声明的插件用到才启动（加载后按调用方重核权限）；服务归平台、账号归用户、插件只声明（卸载不删账号、有账号在用保留服务，随 `129-1` 阶段二落完）。个人空间即普通分区（`PERSONAL_SPACE_PROJECT_ID`，无 `home` 别名）。跨空间固定版本引用只传 `ArtifactReference = { version_uuid }`，读取权以源空间发布记录为准（同步引用不自生读取权）。绝不在平台硬编码具体插件名或 1-of-20 私有钩子。
 - **(e) 模型能力短板（Context Over Control）**：靠清晰目标、结构化工具回执与显式工具（如 `memory.erase`）解决问题，绝不用脆正则拒存或往系统提示词叠加「绝对禁止」。
 
 ## 3. 用户逐条裁决的长期口径与明确例外
@@ -55,7 +66,7 @@
 | **`L5-12`** | `packages/contracts/src/platform/timer.ts`（清单校验、调度 due-registry 与运行时 prologue-model-idle 共用） | `MAX_TIMER_MS = 2 ** 31 - 1` | JS `setTimeout` 32 位有符号整数防溢出 |
 | **`L5-13`** | `packages/storage/src/sqlite-defaults.ts` | `PRAGMA busy_timeout = 5000` | sqlite.ts 等共用的 SQLite 并发锁等待窗口 |
 | **`L5-14`** | `apps/local-host/src/web-http.ts`、`plugin-owner-files-paths.ts` | 幂等键超过 4,096 项时淘汰已完成项，保留执行中的键；主人文件用 `O_NOFOLLOW` 打开；令牌长度和 DNS 64 KiB 护栏 | 宿主有界环表与安全解析护栏 |
-| **`L5-15`** | `packages/contracts/src/services/observation-types.ts`、`horizontal/observation/src/report.ts`、`writer.ts`、`cleanup.ts` | 全库 64 MiB，每个上报方每 UTC 日 64 MiB（按字节）；默认保留 90 天，本人可更改。每日仅计字节，无条数上限。留存、手动与容量清理共用 `CLEANUP_BATCH_ROWS = 500`，分批处理完整范围 | 共享观测库磁盘防爆 |
+| **`L5-15`** | `packages/contracts/src/services/observation-types.ts`、`horizontal/observation/src/report.ts`、`writer.ts`、`cleanup.ts` | 全库 64 MiB，默认保留 90 天，本人可更改。不按上报方限制每日累计字节或条数。留存、手动与容量清理共用 `CLEANUP_BATCH_ROWS = 500`，分批处理完整范围 | 共享观测库磁盘防爆 |
 | **`L5-16`** | `apps/local-host/src/web-http.ts`、`native-plugin-http.ts`、`plugin-route-operations.ts`、`packages/plugin-sdk/src/chunked-json.ts`（`CHUNKED_JSON_POST_BYTES`） | Web JSON 默认 256,000 字节，原生 JSON 默认 1,000,000 字节，未声明容量的插件路由默认 12 MiB，分段协议的单次 POST 256 KiB | 宿主派发前整包缓冲。插件路由可声明其解析所需的容量，Web 派发超过时返回 413 并告知字节上限。 |
 | **`L5-16`（同类：本地控制请求缓冲）** | `apps/local-host/src/native-plugin-http.ts`（`LOCAL_JSON_CONTROL_BYTES`）及采用此上限的本地 JSON 控制路由 | 本地同步处理的控制请求 JSON 缓冲 256 KiB | 宿主派发前整包缓冲内存护栏 |
 | **`L5-16`（同类：分段 JSON 重组缓冲）** | `packages/plugin-sdk/src/chunked-json-route.ts`、`packages/plugin-runtime/src/routes.ts` | 宿主内每位操作者的分段路由共用 32 MiB UTF-8 JSON 缓冲，同时重组一份，空闲 60 秒回收未完成的缓冲 | 派发给插件前须在内存中解析整份 JSON。超出缓冲容量时返回 `actions.input_too_large` 和字节上限。并发传输明确返回冲突，原传输可继续。 |
@@ -63,7 +74,7 @@
 | **`L5-16`（同类：本地协作 JSON 缓冲）** | `modules/local-collab/src/im/http.ts`（`MAX_BODY_BYTES`） | 本地协作 IM 单次 JSON 请求体 64,000 字节 | 本地协作服务在派发前解析整份请求。超出以 `im.body_too_large` 告知请求缓冲容量。 |
 | **`L5-16`（同类：模型材料缓冲）** | `packages/contracts/src/services/agent-host-start.ts`（`RUN_MATERIAL_BYTES`）、`horizontal/agent-host/src/adapters/prologue-frozen.ts`、`apps/local-host/src/automation-recommender/scan.ts` | 单份 32 MiB，整批 128 MiB，每份按至少 4 KiB 计 | 模型材料由运行时整份保留，按需分页读取。自动化扫描按同一缓冲容量收集说明文件和数据围栏，超出的文件在报告中注明可用容量。 |
 | **`L5-16`（同类：Pages 单篇文档缓冲）** | `plugins/native/pages/src/document.ts`（`MAX_BODY_CHARS`）、`actions.ts`（`MAX_MARKDOWN_CHARS`） | 单篇正文 JSON 1,500,000 个 UTF-16 单位（不含顶层块标识）；Markdown 转换输入 1,000,000 个 Unicode 字符 | 编辑器把单篇正文作为完整文档保存和解析。Markdown 转换时同时保留原文和解析结果。超过对应容量时返回 `pages.body_too_large` 并说明所达上限。 |
-| **`L5-16`（同类：助理请求缓冲）** | `apps/local-host/src/assistant/assistant-http.ts` | 助理发送与附件上传的 JSON 请求体 11,500,000 字节，其余助理 JSON 路由 400,000 字节 | 宿主一次解析完整请求。发送可携带带有 UTF-8 与 JSON 转义的完整 Pages 草稿，超出缓冲容量时整次返回 413。 |
+| **`L5-16`（同类：助理请求缓冲）** | `apps/local-host/src/assistant/assistant-http.ts` | 助理发送与附件上传的 JSON 请求体 11,500,000 字节，其余普通助理 JSON 路由 400,000 字节。文档原件按 `CONVERSATION_ATTACHMENT_LIMITS.document_bytes` 收取 | 工作台直传文档字节，避免 base64 膨胀占用 JSON 预算。发送可携带完整 Pages 草稿，超出缓冲容量时整次返回 413。 |
 | **`L5-16`（同类：本机 WebSocket 整包缓冲）** | `apps/local-host/src/pty-socket.ts`、`packages/contracts/src/platform/ui.ts`（`PTY_MESSAGE_MAX_BYTES`）、`apps/workbench/src/terminal/message.ts` | 终端 WebSocket 单条 JSON 消息 1,048,576 字节（含消息封装） | 宿主在解析前整包缓冲内存有界。工作台按顺序分发长粘贴，粘贴总长无此限制。超过单条缓冲容量时拒绝该消息，以关闭码 1009 告知工作台并显示字节上限。 |
 | **[`S-prompt-commands`](security-invariants/S-prompt-commands.md)** | `packages/contracts/src/services/prompt-commands.ts`（`PROMPT_COMMAND_LIMITS.bytes`）、`packages/plugin-sdk/src/prompt-commands.ts` | 单个命令文件正文 65,536 字节（64 KiB） | 命令文件整份读取为提示数据，保护读取和缓冲边界。超出的文件列为 `unreadable: "too-large"`，不读正文。 |
 | **`L5-16`（同类：外部会话文件缓冲）** | `packages/contracts/src/services/sessions.ts`（`EXTERNAL_SESSION_FILE_MAX_BYTES`）、`horizontal/sessions/src/adapters/shared.ts`、`gemini-cli.ts` | 外部会话单个文件 64 MiB | 外部会话历史按文件缓冲后解析，限制单次读取的内存占用。超出以 `sessions.file_too_large` 说明原因；JSONL 只返回上限内读到的完整条目，整文件 JSON 无法部分解析。 |
@@ -72,7 +83,11 @@
 | **`L5-16`（同类：宿主整块缓冲）** | `apps/local-host/src/public-https.ts`（`sendPublicHttps`） | 公网 HTTPS 回答的传输正文与解压后正文各 1 MiB | 连接槽与 OAuth 的文本接口在宿主内存整块缓冲；超出拒绝，防止内存耗尽和解压炸弹。随调用取消 |
 | **`L5-16`（同类：宿主整块缓冲）+ `C-04`** | `apps/local-host/src/material-web.ts`（`MATERIAL_PAGE_LIMITS`） | 读一页网页：正文（传输与解压后）4 MiB、重定向 5 跳 | 正文整块缓冲在宿主内存里再交给提取，传输与解压字节都有界（同防压缩炸弹）；超出抛 `material.too_large`，从不截断。跳数挡重定向环，每一跳仍按 `C-04`/`S-44` 重查地址。无墙钟，只随调用方取消停止 |
 | **`L5-16`（宿主整块缓冲）** | `apps/local-host/src/connectors/mcp-transport.ts`、`connectors/cli.ts` | MCP 单消息 16 MiB；CLI 版本探测 64,000 字节、账号读取 512,000 字节、API 响应 3 MiB | 第三方消息或子进程输出须整块缓冲；超限拒绝本次读取，不按总时长截断。 |
+| **`L5-16`（宿主整块缓冲）** | `apps/local-host/src/sessions-ports.ts`（`COMMAND_MAX_BUFFER_BYTES`、`VERSION_MAX_BUFFER_BYTES`） | 外部工具只读会话命令输出 8 MiB；可执行文件版本探测输出 256 KiB | 宿主整块缓冲外部 CLI 子进程输出后再解析；超出明确拒绝本次读取，无固定墙钟，仅随调用方 `AbortSignal` 取消。 |
+| **`L5-16`（宿主材料提取缓冲）** | `apps/local-host/src/material-extraction.ts`、`material-pdf-worker.ts` | 常规提取输入默认 25 MiB，最高 32 MiB。单次正文 2,000,000 个 UTF-16 单位、8,000,000 字节。PDF 文本层每段默认且最多 200 页 | 工作线程一次返回正文、逐页结果与问题列表。即使是空白页，逐页对象也占内存。调用方用 `startPage` 续读，按原页码和覆盖信息判断后续范围。引导读取全文另走整份读取入口。 |
+| **`L5-16`（活动诊断缓冲）** | `horizontal/agent-host/src/adapters/prologue-stream.ts`、`prologue-run-store.ts` | 每条工具活动输出或审批镜像故障诊断最多 16,384 个 UTF-16 单位 | 每次运行在内存中保留逐条活动并向界面发布。超出标明 `output_truncated`。只限活动记录中的副本，不改原始输入和动作结果。 |
 | **`L5-16`（宿主整块缓冲）** | `horizontal/agent-host/src/model-list.ts` | 模型列表响应每页 4 MiB | 宿主整页缓冲第三方 JSON 再解析。超过时明确拒绝该页，可手填模型名。分页数不限，调用方可取消。 |
+| **`L5-16`（同类：证据正文封装缓冲）** | `packages/storage/src/adapters/evidence-content.ts`（`MAX_CONTENT_BYTES`） | 单条证据正文 1 MiB（1,048,576 字节） | 证据正文在内存整块做 AES-256-GCM 加密封装并写为单份 JSON 信封文件（`A7` / `R8`）。超出明确拒绝，不静默截断。 |
 
 下列常量不属于 `C-*` / `L5-*`，依据是外部预算或主人自有的有界缓冲，照实登记；它们都以结构化错误明确拒绝，从不静默截断：
 
@@ -81,7 +96,8 @@
 | **主人自有的有界缓冲（110-3）** | `apps/local-host/src/personal-access-requests.ts` | `MAX_WAITING = 20` 个客户端，`REQUEST_TTL_MS = 15 * 60_000` 毫秒 | Host 为每个客户端保留一张待答卡。超过容量淘汰最早的请求，超时撤下并通知页面；客户端再请求时重新排队，访问仍须本人决定。 |
 | **外部预算：SDK 的开场召回查询** | `horizontal/agent-host/src/adapters/prologue-run.ts` | Prologue 的 `MEMORY_TASK_TEXT_MAX_CHARS` | 只限制交给 SDK 的检索提示，保留完整字符。本人请求继续整段交付或按需读取，当前轮的记忆选择器使用完整任务。 |
 | **本人设置：模型流空闲保护（A2#35）** | `packages/contracts/src/modules/model-providers.ts`、`horizontal/agent-host/src/adapters/prologue-run.ts`、`prologue-model-idle.ts` | 个人助理设置 `assistant.model_idle_minutes`，默认 10 分钟 | 无时长预算时，每次模型请求从派出起等待，每个原始流事件（含心跳）重新计时。连续静默到期关闭该请求，结束原因类别为 `model-idle`。显式轮次时限仍由调用方决定。 |
-| **外部预算：模型上下文（平台选定）** | `packages/contracts/src/platform/plugin-agent.ts`（`SKILL_LIMITS.bodyChars` = `MAX_SKILL_BODY_CHARS`）、`horizontal/agent-host/src/adapters/prologue-node-port.ts` | Skill 正文 20,000 字（UTF-16 单位） | Agent Host 交给 Prologue `config.skill.maxBodyChars` 的单轮整段注入预算；数值由平台选定（Prologue 自身默认 100,000，App 可设），不是 `L5`。保存、导入超出时按字段拒绝 |
+| **外部预算：模型上下文（平台选定）** | `horizontal/agent-host/src/adapters/prologue-role-materials.ts` | 角色、项目指导和所选方法共用本轮 `instructionChars` 与模型可用窗口 | 超出后按需读取本轮冻结的原文，保存、导入和登记不受本轮预算限制。内容包仍受 `L5-02` 约束 |
+| **外部预算：项目资料每轮读取与目录预算（A7 / R8）** | `packages/contracts/src/services/knowledge.ts`（`KNOWLEDGE_READ_DEFAULT_CHARS`、`KNOWLEDGE_ROUND_READ_CHARS`、`KNOWLEDGE_CATALOG_WHOLE_PIECES`、`KNOWLEDGE_CATALOG_WHOLE_CHARS`、`KNOWLEDGE_CATALOG_RELATED`） | 单次默认读取 6,000 字、单轮累计读取 60,000 字；整目录直出阈值 40 份 / 8,000 字，超出时给 20 份相关目录 | 保护 Agent 单轮模型上下文窗口不被整份项目资料撑爆；目录仅决定是否改按相关性与搜索按需读取，不限项目资料总量，本人与插件自选阅读不计入轮次预算 |
 | **外部预算：模型上下文（外部会话归属建议自有）** | `horizontal/sessions/src/suggest.ts`（`OPENING_MAX_MESSAGES`）、`horizontal/sessions/src/suggest-input.ts`（`SUGGEST_INPUT_BUDGET_CHARS`） | 每个目录组代表会话的前 3 条本人消息；单次内联分组和项目资料 160,000 个 UTF-16 单位 | 分组保持完整，超预算的原文作为按需材料。超过运行时单份或整批材料内存上限时，该组返回 `reason_code: material_too_large` |
 | **外部预算：模型上下文（置物架自有）** | `modules/shelf/src/surface/ai.ts` | 组装后的单次输入 180,000 字；材料正文累计 175,000 字 | 单次模型调用的输入容量；超出抛 `shelf.too_large`，请人减少选择或先提取 |
 | **外部预算：模型多模态（置物架自有）** | `modules/shelf/src/surface/ai.ts`（`MAX_IMAGES`） | 单次 50 张图片 | 单次模型请求可附图片数的预算，按主流多模态接口的单请求图片上限选定（平台选值）；超出抛 `shelf.too_large` |
@@ -95,7 +111,7 @@
 - **宿主不替插件写成果**：插件的成果与过程项一律经它自己的 `services.artifacts` 写入，由平台按其 Manifest 声明核对；宿主代码只为宿主自有的产出调用 `registerVersion`（如工作资产包恢复、`system.materials` 自己的快照），不替任何插件登记版本，也不写 Pages 等插件的成果类型。
 - **平台不持有插件的内部对象**：平台代码（`apps`、`packages`、`horizontal`、`modules`、`server`）读插件的事实只走该插件的公开动作；不持有、不经注册返回值转手拿到插件自己组装的对象（协调器、查询服务、表读取器等，例如 Goals 的 `coordinator`、`goalsQuery`），import 方向另由包边界守住。
 - **工作台是唯一外壳**：新增产出整页 HTML（`<!doctype html>` 文档、工作台文档渲染入口）的源文件，必须是宿主工作台入口，或先在 [`specs/shell-page-exceptions/spec.md`](../../specs/shell-page-exceptions/spec.md) 登记例外并写明理由；插件只提供内容，不出整页、不开新标签页。
-- **界面文字不拼中文标点**：不把中文标点（`：，、（）「」；！？`）拼到译文或其参数上（`t.text(k) + "："`、`` `${t.text(k)}：${v}` ``、`"（" + word + "）"`），不用 `.replace("{x}", …)` 手填译文参数，不用 `.join("、")`/`.join("；")` 拼界面列表；整句写成一个带命名参数的键，分隔用 `common.punctuation.*` 与 `common.list.separator`（见 [`skills/molis-plugin-dev/text-and-appearance.md`](../../skills/molis-plugin-dev/text-and-appearance.md)）。给模型读的提示词与材料、导出文档正文不是界面文字，不受此条约束。
+- **界面文字不拼中文标点**：不把中文标点（`：，、（）「」；！？`）拼到译文或其参数上（`t.text(k) + "："`、`` `${t.text(k)}：${v}` ``、`"（" + word + "）"`），不用 `.replace("{x}", …)` 手填译文参数，不用 `.join("、")`/`.join("；")` 拼界面列表；整句写成一个带命名参数的键，标点用 `common.punctuation.*`，列表交给开发包（[第 9 节](#9-界面文字归属决定-97)）。给模型读的提示词与材料、导出文档正文不是界面文字，不受此条约束。
 - <a id="test-three-donts"></a>**测试三不写**：① 不写锁死任意数值、字面文案或私有 DOM 的脆测；② 不写只为非安全的机械限流或伪拦截服务的测试；③ 不写拿源码 / 文档正则或机械计数自证的测试与门禁。合理改动碰红了这类脆测，当场删改并在 PR 里逐条列理由；`C-01..C-12` 的拒绝断言与公开合同断言一律不得削弱。逐条核对口径见[批次执行手册第六节](../../specs/post-anticorruption-roadmap/reference/batch-runbook.md)第 ⑦ 类。
 
 ## 6. 词表类逻辑：只守安全底线与必要兜底（决定 90）
@@ -104,7 +120,7 @@
 
 **只许三种用途，每处在代码旁用一行注释写明属于哪种**：
 
-1. **守 `C-01..C-12`**：命中只能让系统更严（多问一次、拒绝、不看），不能据此放行；注释写明守的是哪条（如 `C-07`、`C-08`）。能补结构化信号（系统控件类型、应用 ID、动作声明的 `effect`）就一起用，词表只作为补充。
+1. **守 `C-01..C-12`**：命中只能让系统更严（多问一次、拒绝、不看），不能据此放行；注释写明守的是哪条（如 `C-07`、`C-08`）。能补结构化信号（系统控件类型、应用 ID、动作声明的 `effect`）就一起用，词表只作为补充；保留的安全词表覆盖产品支持语种（含繁简中文、英文、日文）。
 2. **必要兜底**：第三方服务或运行时只给文字、不给结构化码时做归类。先读状态码、错误码、类别，文字最后读；兜底结果只能落到更保守或更通用的提示，不能驱动业务决定；注释写明兜的是哪个来源。宿主或插件自己写出的文字不属于兜底。
 3. **单向否决**：只会让系统少做、绝不会让它多做的判断（如本人说「别记」时这一轮不学记忆）。同时要把同一意思告诉模型，词表只是最后一道保险。
 
@@ -156,13 +172,26 @@ const FORBIDDEN_NAME = /password|密码|keychain|钥匙串|\bbank\b|银行|walle
 
 | 规则 | 不要 | 改成 |
 | --- | --- | --- |
-| **R1 平台不分插件出身** | 平台按 `shippedParts()` / `BUILTIN_PLUGIN_*` 或 `kind === "native"` 决定行为；在提示词、预设、正则、合同枚举里写插件名或 UUID | 经统一插件目录读分区内全部生效 Manifest（自带、外装、创作台同一条路），只认 `plugin_uuid` |
-| **R2 量由调用方定，截断要说出来** | 平台写死业务条数、字数、轮次、并发、保留期；`slice` / `LIMIT` 后不留痕迹 | 请求字段或 Manifest 声明预算，不声明就不计时；列表用游标分页；给模型的长文本带截断标记和可读回的引用 |
+| **R1 平台不分插件出身与种类** | 平台按 `shippedParts()` / `BUILTIN_PLUGIN_*`、Manifest `kind` 或来源决定行为；在提示词、预设、正则、合同枚举里写插件名或 UUID | 只有一种插件（决定 95），经统一插件目录读分区内全部生效 Manifest（自带、外装、创作台同一条路，按声明开口子），目录、路由和资源只认 `manifest.plugin_uuid`，界面取视图标题或插件名；服务归平台、账号归用户、插件只声明 |
+| **R2 量由调用方定，截断要说出来** | 平台写死业务条数、字数、轮次、并发、保留期；`slice` / `LIMIT` 后不留痕迹；中间适配层静默吞掉截断或无效标记 | 请求字段或 Manifest 声明预算，不声明就不计时；列表用游标分页；给模型的长文本带截断标记和可读回引用；底层 `truncated` / `json_invalid` 状态标记透传给调用方与界面，按窗口派生上限时兼顾外部协议硬顶 |
 | **R2′ 本人输入一字不改** | 见第 7 节（决定 91） | 见第 7 节 |
 | **R3 模型交结果走工具，判断交给模型** | 让模型按某种格式写文字（JSON、标题、首行、标记词、标签）再由代码解析；剥代码块、扫大括号、按措辞认状态；手调权重阈值做业务判断 | 单次调用：插件传 `output: { schema }`（平台模块用 `structured`），宿主走原生结构化输出或唯一必调的「提交答案」工具；Agent 运行：主人注册真工具（提交计划、标记完成等），状态与决定只从工具调用里取；检索走存储层全文索引，相关性交给模型 |
 | **R4 自己写的事存字段** | 用显示文案、`label`、`error.message` 当身份或状态；把「未命名…」存进数据 | 存 `key` / `kind` / `code` 等字段，显示时 `t(key)` |
 | **R5 一个事实一个主人** | 在第二处复制文件类型、跳过目录、站点、浏览器列表、回环判断、端口号 | 查主人的口：`platform/loopback`、材料提取登记、集成目录、外部工具登记 |
-| **R6 语言与地区由运行时决定** | `lang === "zh"` 二元分支；`toISOString().slice(0, 10)` 当「今天」；写死时区、周一开头 | `t()` 与语言包；SDK `localDate` / `firstDayOfWeek`；模型可见文字英文单份 + `reply_language` |
+| **R6 语言与地区由运行时决定** | `lang === "zh"` 二元分支；`toISOString().slice(0, 10)` 当「今天」；写死时区、周一开头 | `t()` 与语言包；SDK `localDate` / `firstDayOfWeek`、`listArg` / `format.list`；模型可见文字英文单份 + `reply_language`（界面文字见第 9 节） |
 | **R7 环境变量只给开发和测试** | 环境变量悄悄覆盖本人在界面上的选择；部署配置缺失时回落到 `dev` | 只在开发与测试档位生效；部署档位缺失时报错（`C-02` / `C-06` 的环境净化清单保留） |
 
 **R8 保留的写死逐处注明**：守 `C-xx`、`L5-xx`（平台常量须在[第 4 节登记表](#4-平台常量--cl5-依据登记表a7)有依据）、第三方固定格式兜底、单向否决、目录数据、有决定出处的产品预设，可以保留；每处旁边一行注释写明属于哪种。PR「开工前检查」逐处列出新增或保留的写死值，没有写「无」。测试测行为并加「换场景」用例（外装插件、`ja` + `TZ=America/Los_Angeles`、超过一页、模型回复多带说明文字），不写锁数值的脆测，不加扫描源码的正则门禁。
+
+## 9. 界面文字归属（决定 97）
+
+**谁的话谁说。** 界面上给人看的每句话都在它主人的词典里：平台的在工作台词典，插件的在插件自己的 `locales/<语言>.json`。代码只写编号，不写给人看的字符串，业务代码里不翻译。内置插件、创作台插件和第三方插件同一套写法。
+
+- **平台写整句，插件名由插件提供。** 平台句子需要插件名时留 `{plugin}` 空位：宿主用 `pluginNameWords` 按当前语言读插件清单的 `name_text`，跨进程传 `plugin_text`，插件没给译名就用原名。插件没装或已停用时，句子说当前没有能接手的插件，不写一个找不到的名字。说明与空状态不点具体插件名。名字只用来显示，选目标、判权限只看 `plugin_uuid`。「交给别处继续」类按钮由 `117-2` 改成插件声明、一家一个按钮。
+- **报错给人看的话只来自词典。** 用 `defineErrorCodes` 定义错误码，抛错时传英文说明与词条（`{ key, args }`；没有专门的话就用 `common.error.<kind>`；参数只收文字和数字，列表先用 `format.list.text` 连好再传）。说明只供开发者排错，人和 MCP 客户端看到的都是词条；排查靠错误码与诊断编号，宿主日志不记原文。出口按「词条编号（插件的编号只认被调用的那个插件）→ 按错误码找公共句 → 通用句」给出人看的话。过渡：`104-2` 给存量报错补完编号之前，出口对没有编号的旧报错仍会判断语言、可能原样显示；`104-2` 最后删掉这一步，并把词条参数改为必填。在那之前，新写的报错也必须带编号。
+- **取词写完整编号。** 调用取词函数、创建 `TextRef` 或填写 `text_key` 时写全名。按状态选句子时用完整编号表，用 `as const satisfies Record<状态类型, string>` 让编译器检查漏项。不写自动补前缀的取词函数。
+- **句子不拼接，列表、日期、数字交给开发包。** 一句话写成一个带命名参数的词条；列表作参数用 `listArg(items)`，直接显示用 `format.list` / `format.list.text`，不用 `.join("、")` 或分隔词条；日期、数字用 `dateArg` / `numberArg` / `format`。用户原文只作参数，不改不截（第 7 节）。
+- **删引用就删词条。** 同一个 PR 里中英日一起删。
+- **桌面壳的话也在工作台词典。** 构建检查默认语言的 `workbench.native-*` 编号是否属于托盘（含启动）、滚轮、选目录的固定字段或已登记的常量族。macOS 的 `clippy -D warnings` 能拦下参与编译却没被引用的常量。托盘的 `valid()` 已读遍所有字段，编译通过不能证明界面用到了它们。`workbench.native-other-platform.*` 只在其他平台编译，那里允许未使用的常量。系统菜单的命令同样从词典取标题，不留框架自带的英文。
+
+评审归入单轮聚焦评审第 ④ 类（平台零特例：平台词典句子写死插件名、拿显示名做判断）与第 ⑥ 类（删了引用不删词条）；新增「原句直接给人看」或判断语言的分支按决定 90 处理。`health:check` 拦截缺译、参数名不一致、能识别的动态编号和没有静态引用的词条。[翻译检查范围](../../tooling/gates/README.md#interface-words-part-of-guardrail-6)列出能追踪的取词调用、引用和声明。`lint:ci` 的 `no-hand-joined-ui-list` 检查 `.join()` 直接使用取词调用或同一作用域内用它初始化的 `const` 分隔符。

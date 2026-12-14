@@ -1,3 +1,4 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createHash, randomBytes } from "node:crypto";
 import { assertSecretStoreWritable, createLazyFileSecretStore, personalStorageSpace, type SecretStore } from "@molis-ai/molis-work-storage";
 import { resolveConfiguredHome } from "./product-home.js";
@@ -140,7 +141,7 @@ export class PersonalAuth {
   accountLease():PersonalAccountLease {
     const identity=this.user;if(!identity)throw new Error('LOGIN_REQUIRED');
     const epoch=this.epoch,signal=this.controller.signal;
-    const assertCurrent=()=>{if(signal.aborted||epoch!==this.epoch)throw new Error('REPLICA_ACCOUNT_MISMATCH');};
+    const assertCurrent=()=>{if(signal.aborted||epoch!==this.epoch)throw new ActionError('space.changed','REPLICA_ACCOUNT_MISMATCH',{kind:'conflict',text_key:'common.error.account-changed'});};
     return {...identity,authOrigin:this.config.authOrigin,signal,assertCurrent,accessToken:async rejectedToken=>{
       assertCurrent();
       const token=await this.sessions.accessToken({signal,assertCurrent},rejectedToken);
@@ -150,7 +151,7 @@ export class PersonalAuth {
   }
   async currentIdentity():Promise<PersonalIdentity|null>{
     const owner=this.active,view=await owner.manager.readSession(this.control());
-    if(owner!==this.active)throw new Error('REPLICA_ACCOUNT_MISMATCH');
+    if(owner!==this.active)throw new ActionError('space.changed','REPLICA_ACCOUNT_MISMATCH',{kind:'conflict',text_key:'common.error.account-changed'});
     this.offline=view.state==='OFFLINE_CACHED';
     this.accept(view.state==='EXPIRED'?{state:'EXPIRED',user:owner.manager.localOwner()}:view.state==='AUTHENTICATED'||view.state==='OFFLINE_CACHED'?{user:view.user}:null);
     return this.user;

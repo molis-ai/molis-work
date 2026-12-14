@@ -1,6 +1,8 @@
+import { startService } from './fixtures/integration-plugins.js';
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import { copyFile, mkdir, mkdtemp, readFile, readdir, writeFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -13,7 +15,7 @@ import { ActionService } from '@molis-ai/molis-work-kernel';
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition } from '@molis-ai/molis-work-contracts/platform/actions';
 import { PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL, pluginManifestDigest, pluginPackageDigest, PluginRuntime, PluginSupervisor, readInstalledManifest, SqlitePluginRuntimeRepository, type PluginOwners } from '@molis-ai/molis-work-plugin-runtime';
 import { OVERVIEW_PROVIDER_ID, OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, PLUGIN_PACKAGE_FILES, overviewReadAction, type OverviewReadResult, type PluginDefinition, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
-import { LocalProjectDatabase } from '@molis-ai/molis-work-app-local-host';
+import { LocalProjectDatabase, type PluginPlatform } from '@molis-ai/molis-work-app-local-host';
 import { seedDemoBoard, DEMO_PROJECT_ID, runningPluginDirectory } from '@molis-ai/molis-work-app-local-host';
 import { closeHomeExtensionHost, HomeConsentLedger, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginPackageStore, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions, readKeptPackage, readPartitionPrivateValues, releaseProjectPlugins } from '@molis-ai/molis-work-app-local-host';
 import type { InstalledRelease } from '../apps/local-host/dist/installed-release.js';
@@ -21,15 +23,17 @@ import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import type { ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { projectInstallation } from './fixtures/installed-package-host.js';
 import { ensureInstalledPlugins, releaseInstalledPlugins } from '../apps/local-host/dist/installed-plugin-host.js';
-import { existingPartitionPluginHost, partitionPluginScope, projectActionAvailability, runningPartitionPlatformServices, withConnectorConnections } from '@molis-ai/molis-work-app-local-host';
-import { openTestHome } from './fixtures/test-home.js';
+import { installedPluginManifest } from '../apps/local-host/dist/plugin-installation-directory.js';
+import { existingPartitionPluginHost, PARTITION_PLUGIN_IDLE_MS, partitionPluginScope, projectActionAvailability, runningPartitionPlatformServices, withConnectorConnections } from '@molis-ai/molis-work-app-local-host';
+import { createPackageProject, openTestHome } from './fixtures/test-home.js';
 import { ref as actionRef } from './fixtures/home-sandbox.js';
 import { FEED_PLUGIN_ID } from '@molis-ai/molis-work-plugin-feed';
 import { createOwnScheduleJobs, SCHEDULE_OPERATION_WAKEUP } from '@molis-ai/molis-work-plugin-schedule';
 import { fireScheduleDue, openScheduleDatabase } from './fixtures/schedule-runtime.js';
 import { pluginBindingScope } from '@molis-ai/molis-work-app-local-host';
 import { callAs, callerPlugin, issuedCaller, registerProbe, startProjectPlugins } from './fixtures/plugin-callers.js';
-import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, packageAuthor, codeBundle } from './fixtures/code-package.js';
+import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, withStage } from './fixtures/code-package.js';
+import { CONTENT_PLUGIN_ID, contentBundle } from './fixtures/content-package.js';
 import { servicesCode } from './fixtures/code-package-services.js';
 import { refreshedOverview } from './fixtures/overview-read.js';
 import { DatabaseSync } from 'node:sqlite';
@@ -94,6 +98,8 @@ function keptFixture(home: string, publisher: ReturnType<typeof packageAuthor>, 
   const actions = { ...fixtureActions(options.lookup === true, options.prefix), ...overview?.action };
   const bundle = codeBundle(publisher, (files, manifest) => {
     files[PLUGIN_PACKAGE_FILES.entry] = options.code ?? servicesCode(Object.fromEntries(Object.entries(actions).map(([id, action]) => [id, action.body])));
+    // These startup failure probes need a page so the entrypoint runs when the project opens.
+    if (options.code !== undefined) withStage(files, manifest);
     // A plugin is its UUID and its content: revision N is the same plugin with other content.
     return { ...manifest, summary: 'Revision ' + version,
       permissions: [{ permission: 'storage:private', reason: 'Keep the value' }, { permission: 'capabilities:call', reason: 'Schedule its own save' },
@@ -349,6 +355,156 @@ async function hostWithProject(home: string, fixture: Awaited<ReturnType<typeof 
     expected_revision: opened.projectPluginMembershipWithRevision(projectId).revision }));
   return { control, generated, switchOff, switchOn, switchedOff, member, caller: here, get host() { return host; }, reopen() { host = open(); return host; } };
 }
+
+test('a failed initial membership read withdraws the installation directory reader', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'installed-read-failure-'));
+  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+  const { databasePath, projectId, install } = await publishedFixture(home, 'project');
+  const store = new LocalProjectDatabase(databasePath);
+  try {
+    const failure = new Error('catalog unavailable');
+    const options = { store, projectId, homeDirectory: home };
+    await assert.rejects(ensureInstalledPlugins({ ...options, membership: async () => { throw failure; } }), error => error === failure);
+    const manifest = t.mock.method(PluginSupervisor.prototype, 'manifest');
+    const lookup = () => installedPluginManifest(store.db, install.install_id)?.manifest.plugin_uuid;
+    assert.equal(lookup(), install.plugin_id, 'the stored manifest remains readable');
+    assert.equal(manifest.mock.callCount(), 0, 'the failed platform no longer participates in lookups');
+    const reopened = await ensureInstalledPlugins({ ...options, membership: async () => ({ state: 'known', value: { plugins: [], disabled: [] } }) });
+    manifest.mock.resetCalls();
+    assert.equal(lookup(), install.plugin_id);
+    assert.equal(manifest.mock.callCount(), 1);
+    assert.equal(manifest.mock.calls[0]?.this, reopened.platform.supervisor);
+  } finally { await releaseBoard(store, projectId); store.close(); await rm(home, { recursive: true, force: true }); }
+});
+
+test('concurrent package restore and partition refresh leave only one open lease', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'installed-refresh-lease-'));
+  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+  const fixture = await cataloguedFixture(home, 'project'), { projectId, release: { pluginId } } = fixture;
+  await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => {
+    const { revision, plugins } = catalog.projectPluginMembershipWithRevision(projectId);
+    catalog.setPartitionPlugins(projectId, 'test-user', { expected_revision: revision, changes: plugins.map(plugin_id => ({ plugin_id, enabled: false })) });
+  });
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const rig = await hostWithProject(home, fixture);
+  const attached = Promise.withResolvers<void>(), acquiring = Promise.withResolvers<boolean>();
+  let concurrent = false;
+  try {
+    const host = existingPartitionPluginHost(home)!;
+    const assembly = host.assembly, attach = assembly.attach.bind(assembly), acquire = assembly.acquire.bind(assembly);
+    // Let the refresh ask for the same instance before the restore stores its open lease.
+    t.mock.method(assembly, 'attach', async (...args: Parameters<typeof attach>) => {
+      const result = await attach(...args);
+      if (args[0] === pluginId) { attached.resolve(); concurrent = await acquiring.promise; }
+      return result;
+    });
+    t.mock.method(assembly, 'acquire', (...args: Parameters<typeof acquire>) => {
+      if (args[0] === pluginId) acquiring.resolve(true);
+      return acquire(...args);
+    });
+    // The package joins between opening the partition and reading its installed packages.
+    const restoring = rig.host.withProject(fixture.ref, runtime => ensureInstalledPlugins({
+      store: runtime.store, projectId, homeDirectory: home, actorId: LOCAL_PERSON_ACTOR_ID,
+      membership: async () => ({ state: 'known', value: { plugins: (await rig.member(true)).plugins, disabled: [] } }),
+    }));
+    await Promise.race([attached.promise, restoring]);
+    const refreshing = host.refresh(projectId).finally(() => acquiring.resolve(false));
+    await restoring;
+    assert.deepEqual(await refreshing, []);
+    assert.ok(concurrent, 'the refresh requested the package while its restore was pending');
+    const instance = assembly.started(pluginId, projectId);
+    assert.ok(instance);
+    assert.equal(instance.platform.supervisor.state(pluginId)?.status, 'running');
+    // A failed disable keeps the instance for a later stop, but releases the partition's lease.
+    const failure = new Error('disable failed');
+    t.mock.method(instance, 'stop', async () => { throw failure; }, { times: 1 });
+    await assert.rejects(host.stopPlugin(pluginId, projectId), error => error === failure);
+    assert.equal(assembly.started(pluginId, projectId), instance);
+    t.mock.timers.tick(PARTITION_PLUGIN_IDLE_MS);
+    await assembly.sweep();
+    assert.equal(assembly.hasActiveOrStarting(pluginId, projectId), false, 'the idle instance can be collected');
+  } finally { acquiring.resolve(false); await rig.host.close(); await rm(home, { recursive: true, force: true }); }
+});
+
+async function sharedInstallation(t: TestContext) {
+  const home = await openTestHome(t);
+  const a = await createPackageProject(home, 'First'), b = await createPackageProject(home, 'Second');
+  const publisher = packageAuthor(), first = contentBundle(publisher);
+  await a.install(first);
+  await b.install(first);
+  const partitions = existingPartitionPluginHost(home.home)!;
+  const other = home.host.projects().find(row => row.project_id === b.project_id)!;
+  const row = () => withInstalls(home.home, rows => rows.get(CONTENT_PLUGIN_ID)!);
+  assert.equal(partitions.platform(CONTENT_PLUGIN_ID, b.project_id)?.supervisor.state(CONTENT_PLUGIN_ID)?.status, 'running');
+  return { a, b, partitions, closeB: () => home.host.closeProject(other), row, next: contentBundle(publisher, { version: '2' }) };
+}
+
+for (const change of ['uninstall', 'upgrade'] as const) {
+  test(`a shared ${change} waits for the other partition's stop before changing the installation`, async t => {
+    const { a, b, partitions, closeB, row, next } = await sharedInstallation(t);
+    const original = row();
+    const stopping = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    const instance = partitions.assembly.started(CONTENT_PLUGIN_ID, b.project_id)!;
+    const stop = instance.stop.bind(instance);
+    t.mock.method(instance, 'stop', async () => {
+      stopping.resolve();
+      await release.promise;
+      await stop();
+    });
+    const closing = closeB();
+    await Promise.race([stopping.promise, closing]);
+    const reached = Promise.withResolvers<void>(), stopPlugin = partitions.stopPlugin.bind(partitions);
+    t.mock.method(partitions, 'stopPlugin', (...args: Parameters<typeof stopPlugin>) => {
+      if (args[0] === CONTENT_PLUGIN_ID && args[2] === a.project_id) reached.resolve();
+      return stopPlugin(...args);
+    });
+    const changing = change === 'uninstall' ? a.uninstall(CONTENT_PLUGIN_ID) : a.install(next);
+    try {
+      await Promise.race([reached.promise, changing]);
+      await nextTurn();
+      assert.deepEqual(row(), original, 'the old instance is still stopping');
+    } finally {
+      release.resolve();
+      await Promise.all([closing, changing]);
+    }
+    const current = row();
+    assert.equal(current.state, change === 'uninstall' ? 'uninstalled' : 'installed');
+    assert.equal(current.package_digest, change === 'uninstall' ? original.package_digest : pluginPackageDigest(next.payload));
+    assert.equal(current.installation_generation, original.installation_generation);
+    const reopened = (await b.overview()).find(item => item.plugin_id === CONTENT_PLUGIN_ID);
+    assert.equal(reopened?.state, change === 'uninstall' ? undefined : 'running');
+    assert.equal(reopened?.manifest_digest, change === 'uninstall' ? undefined : current.manifest_digest);
+    assert.deepEqual(row(), current);
+  });
+}
+
+test('a version switch cannot enable a restored instance after its partition closes', async t => {
+  const { a, b, partitions, closeB, row, next } = await sharedInstallation(t);
+  const started = Promise.withResolvers<PluginPlatform>(), release = Promise.withResolvers<void>();
+  const start = PluginRuntime.prototype.start;
+  t.mock.method(PluginRuntime.prototype, 'start', function(this: PluginRuntime, ...args: Parameters<typeof start>) {
+    const result = start.apply(this, args);
+    const platform = partitions.platform(CONTENT_PLUGIN_ID, b.project_id);
+    if (this !== platform?.runtime || args[0] !== CONTENT_PLUGIN_ID) return result;
+    // Hold the completed start until the closing partition has revoked it in the supervisor.
+    return result.then(async receipt => { started.resolve(platform); await release.promise; return receipt; });
+  });
+  const changing = a.install(next);
+  const restoring = await Promise.race([started.promise, changing]);
+  assert.ok(restoring);
+  const revoked = Promise.withResolvers<void>(), revoke = restoring.supervisor.revoke.bind(restoring.supervisor);
+  t.mock.method(restoring.supervisor, 'revoke', (...args: Parameters<typeof revoke>) => { revoke(...args); revoked.resolve(); });
+  const closing = closeB();
+  try { await Promise.race([revoked.promise, closing]); }
+  finally { release.resolve(); }
+  await Promise.all([closing, changing]);
+  assert.equal(partitions.platform(CONTENT_PLUGIN_ID, b.project_id), undefined);
+  assert.equal(restoring.supervisor.state(CONTENT_PLUGIN_ID)?.code, 'plugin.revoked');
+  assert.notEqual(restoring.runtime.get(CONTENT_PLUGIN_ID).state, 'running');
+  assert.equal(row().package_digest, pluginPackageDigest(next.payload));
+  assert.equal((await b.overview()).find(item => item.plugin_id === CONTENT_PLUGIN_ID)?.state, 'running');
+  assert.notEqual(partitions.platform(CONTENT_PLUGIN_ID, b.project_id), restoring);
+});
 
 test('a disabled installation switches versions and stays disabled, before and after a restart, and enable starts the version it is on', sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-disabled-upgrade-'));
@@ -945,6 +1101,7 @@ test("S-71 SLIM-03 RAC-865 the creator host's uninstall preserves the plugin's i
   const projects = [DEMO_PROJECT_ID, DEMO_PROJECT_ID + '0'], stores = [fixture.databasePath, copy].map(path => new LocalProjectDatabase(path));
   const install_id = fixture.install.install_id, pluginId = fixture.release.pluginId;
   const bearer = 'fixture-bearer-value-for-s72';
+  await startService(home, 'github');
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: 'github', displayName: 'GitHub', token: bearer }));
   const mine = [pluginBindingScope({ install_id }), ...projects.map(project_id => pluginBindingScope({ install_id, project_id, record_key: 'src-1' }))];
   const neighbour = [pluginBindingScope({ install_id: install_id + '0' }), pluginBindingScope({ install_id: install_id + '0', project_id: projects[0]!, record_key: 'src-1' })];
@@ -988,7 +1145,7 @@ async function packageInstallFixture() {
 
 test('UUID-11 T2-FIX-02 a failed package install retains the confirmed bytes for retry and offers no actions after restart', sandboxTimeout, async () => {
   const h = await packageInstallFixture(), publisher = packageAuthor();
-  const bundle = codeBundle(publisher, files => { files[PLUGIN_PACKAGE_FILES.entry] = "throw new Error('T2 package startup failed');"; });
+  const bundle = codeBundle(publisher, (files, manifest) => { withStage(files, manifest); files[PLUGIN_PACKAGE_FILES.entry] = "throw new Error('T2 package startup failed');"; });
   const confirm = () => h.confirm(bundle);
   try {
     await assert.rejects(confirm(), /安装没有完成/);

@@ -1,22 +1,33 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { LocalHost } from "@molis-ai/molis-work-app-local-host";
+import type { AgentMcpLibrary } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { WORKFLOWS_ACTION_PERMISSIONS, workflowsActions as w } from "@molis-ai/molis-work-plugin-workflows";
 import { workflowChoices } from "./fixtures/workflows-actions.js";
 import { MolisWorkLocalHost, type MolisWorkProjectRuntime } from "../apps/local-host/dist/project-host.js";
-import { createExternalMcpDirectory, EXTERNAL_MCP_PERMISSION, isMcpToolCapability, mcpInputContract } from "../apps/local-host/dist/connectors/outbound-mcp.js";
+import { createExternalMcpDirectory, EXTERNAL_MCP_PERMISSION, isMcpToolCapability, mcpInputContract, mcpToolDescription } from "../apps/local-host/dist/connectors/outbound-mcp.js";
 import { MCP_FIXTURE } from "./fixtures/mcp-notes-server.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+
+test("MCP discovery keeps the server, the locale and the units beyond the old 400-unit cutoff", () => {
+  const description = "x".repeat(399) + "😀 latency in seconds";
+  for (const [locale, source] of [["en", "External tool"], ["zh", "外部工具"], ["ja", "外部ツール"]] as const) {
+    const text = runWithLocale(locale, () => mcpToolDescription("Time & Notes", description));
+    assert.ok(text.includes(source));
+    assert.ok(text.includes("Time & Notes"));
+    assert.ok(text.endsWith(description));
+  }
+});
 
 test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool is one directory action: local user and granted MCP client run it through the runtime's gate, a workflow step stops with the plain reason", { timeout: 120_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "external-mcp-actions-"));
@@ -155,9 +166,112 @@ test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool
   }
 });
 
+async function savedExternalTool(t: TestContext) {
+  const home = await mkdtemp(join(tmpdir(), "external-mcp-lifetime-"));
+  const host = new MolisWorkLocalHost({ completeText: null });
+  const place = { project_id: "notes", storage_key: join(home, "notes.db") };
+  const owner = { project_id: place.project_id, plugin_id: builtinPluginUuid("coding") };
+  const user: ActionCallContext = { actor_id: "web-user", project_id: place.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [EXTERNAL_MCP_PERMISSION] };
+  const library: AgentMcpLibrary = {
+    list: async () => [{ id: "srv", label: "Notes", enabled: true, version: 1, health: "connected", transport: "stdio", timeout_ms: 5000, credential: "none", tools: [], resources: [] }],
+    tools: async () => [{ server: "srv", server_label: "Notes", configuration_version: 1, tool: "read", version: "v1", description: "Read", input_schema: { type: "object" } }],
+    live: () => true, call: async () => ({ text: "done", truncated: false }),
+    save: async () => { throw new Error("Unexpected save"); }, control: async () => { throw new Error("Unexpected control"); },
+    validateSources: async () => [], validate: async () => [],
+  };
+  const directory = createExternalMcpDirectory({ localHost: host, homeDirectory: home });
+  t.after(async () => { directory.close(); await host.close(); await rm(home, { recursive: true, force: true }); });
+  const read = () => host.inspectActionMetadata(user, place).filter(row => isMcpToolCapability(row.capability_id));
+  await host.withProject(place, runtime => directory.sync(runtime, "prologue", library, owner));
+  assert.equal(read().length, 1);
+  return { home, host, place, owner, library, directory, read };
+}
+
+test("external MCP restore cannot replace a newer refresh in the same open project", async t => {
+  const { home, host, place, owner, library, directory, read } = await savedExternalTool(t);
+  directory.close();
+  const restoring = createExternalMcpDirectory({ localHost: host, homeDirectory: home });
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const pending = restoring.restore(place, async () => ({
+    ...library, list: async owner => { entered.resolve(); await release.promise; return library.list(owner); },
+  }));
+  await entered.promise;
+  const titles = () => read().map(row => row.action.title);
+  try {
+    await restoring.refresh(place, "prologue", {
+      ...library, tools: async owner => (await library.tools!(owner)).map(tool => ({ ...tool, tool: "search" })),
+    }, owner);
+    assert.deepEqual(titles(), ["search"]);
+    release.resolve();
+    await pending;
+    const live = titles();
+    restoring.close();
+    const reopened = createExternalMcpDirectory({ localHost: host, homeDirectory: home });
+    try {
+      await reopened.restore(place, async () => ({ ...library, tools: async () => [],
+        list: async owner => (await library.list(owner)).map(server => ({ ...server, health: "disconnected" })) }));
+      assert.deepEqual({ live, restored: titles() }, { live: ["search"], restored: ["search"] });
+    } finally { reopened.close(); }
+  } finally { release.resolve(); restoring.close(); }
+});
+
+test("external MCP restore finishing after close cannot republish tools or overwrite the restart copy", async t => {
+  const { home, host, place, library, directory, read } = await savedExternalTool(t);
+  directory.close();
+  const restoring = createExternalMcpDirectory({ localHost: host, homeDirectory: home });
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const pending = restoring.restore(place, async () => ({
+    ...library, list: async owner => { entered.resolve(); await release.promise; return library.list(owner); },
+    tools: async owner => (await library.tools!(owner)).map(tool => ({ ...tool, tool: "late" })),
+  }));
+  await entered.promise;
+  restoring.close();
+  release.resolve();
+  await pending;
+  assert.equal(read().length, 0);
+  const reopened = createExternalMcpDirectory({ localHost: host, homeDirectory: home });
+  try {
+    await reopened.restore(place, async () => ({ ...library, tools: async () => [],
+      list: async owner => (await library.list(owner)).map(server => ({ ...server, health: "disconnected" })) }));
+    assert.deepEqual(read().map(row => row.action.title), ["read"]);
+  } finally { reopened.close(); }
+});
+
+test("external MCP restores the same tool after closing and reopening its project", async t => {
+  const { host, place, directory, library, read } = await savedExternalTool(t);
+  const before = read()[0]!;
+  await host.closeProject(place);
+  await host.withProject(place, () => undefined);
+  assert.equal(read().length, 0);
+  await directory.restore(place, async () => library);
+  assert.deepEqual(read().map(row => row.capability_id), [before.capability_id]);
+});
+
+test("external MCP restore for a reopened project does not join the old project's pending restore", async t => {
+  const { home, host, place, directory, library, read } = await savedExternalTool(t);
+  directory.close();
+  const restoring = createExternalMcpDirectory({ localHost: host, homeDirectory: home });
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const old = restoring.restore(place, async () => {
+    entered.resolve();
+    await release.promise;
+    return { ...library, tools: async owner => (await library.tools!(owner)).map(tool => ({ ...tool, tool: "old" })) };
+  });
+  await entered.promise;
+  try {
+    await host.closeProject(place);
+    await host.withProject(place, () => undefined);
+    const current = restoring.restore(place, async () => library);
+    release.resolve();
+    await Promise.all([old, current]);
+    assert.deepEqual(read().map(row => row.action.title), ["read"]);
+  } finally { release.resolve(); restoring.close(); }
+});
+
 test("listing the servers again while an external tool is being called replaces only what changed, so the call is not withdrawn", async () => {
-  const host = new LocalHost<object>({ runtimeFactory: { open: () => ({}), close: () => {} } });
-  const place = { project_id: "p1", storage_key: "memory:p1" };
+  const home = await mkdtemp(join(tmpdir(), "external-mcp-resync-"));
+  const host = new MolisWorkLocalHost({ completeText: null });
+  const place = { project_id: "p1", storage_key: join(home, "project.db") };
   const tool = (name: string, description = name) => ({ server: "srv", server_label: "Srv", configuration_version: 1, tool: name, version: `shape-${name}`, description, input_schema: { type: "object", properties: { m: { type: "string" } } } });
   let tools = [tool("echo")], dispatched = 0, resync: (() => Promise<void>) | undefined;
   const library = { list: async () => [{ id: "srv", enabled: true, version: 1, health: "connected" }], tools: async () => tools, live: () => true,
@@ -168,27 +282,26 @@ test("listing the servers again while an external tool is being called replaces 
       dispatched++;
       return { text: "ok", truncated: false };
     } };
-  const home = await mkdtemp(join(tmpdir(), "external-mcp-resync-"));
-  const directory = createExternalMcpDirectory({ localHost: host as never, homeDirectory: home });
-  const runtime = { project_id: "p1", store: { path: "memory:p1" } } as MolisWorkProjectRuntime;
+  const directory = createExternalMcpDirectory({ localHost: host, homeDirectory: home });
+  const runtime = await host.withProject(place, project => project);
   const owner = { project_id: "p1", plugin_id: builtinPluginUuid("coding") };
   const sync = () => directory.sync(runtime, "prologue", library as never, owner);
-  const client = host.actionClient(place);
+  const client = host.actionClient(place, false);
   const user: ActionCallContext = { actor_id: "web-user", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [EXTERNAL_MCP_PERMISSION] };
   const find = async (name: string) => (await client.discover(user)).find(row => row.capability_id.endsWith(`.${name}`));
   try {
-    await sync();
+    await runWithLocale("en", sync);
     const echo = (await find("echo"))!;
     const ref = { capability_id: echo.capability_id, provider_id: echo.provider.provider_id };
-    // The same servers, listed again, and one more tool: the call to the unchanged tool goes through.
-    resync = async () => { tools = [tool("echo"), tool("search")]; await sync(); };
+    // A listing from another language adds a tool without withdrawing the unchanged one.
+    resync = async () => { tools = [tool("echo"), tool("search")]; await runWithLocale("ja", sync); };
     assert.deepEqual(await client.invoke(user, ref, { m: "x" }), { text: "ok", truncated: false });
     assert.equal(dispatched, 1);
     assert.ok(await find("search"), "the new tool joined the directory");
     const same = (await find("echo"))!;
     assert.equal(same.capability_id, echo.capability_id, "the unchanged tool keeps its identity");
     // A tool whose description the server changed is replaced; its in-flight call is withdrawn before dispatch, the other is not.
-    resync = async () => { tools = [tool("echo", "Echo, reworded"), tool("search")]; await sync(); };
+    resync = async () => { tools = [tool("echo", "Echo, reworded"), tool("search")]; await runWithLocale("ja", sync); };
     await assert.rejects(client.invoke(user, ref, { m: "x" }), { code: "actions.provider_changed" });
     assert.equal(dispatched, 1, "the withdrawn call dispatched nothing");
     resync = undefined;

@@ -1,7 +1,7 @@
 import type { BoundedInferenceReceipt } from "../services/agent-host.js";
 import type { AgentOnDemandTextMaterial } from "../services/agent-host-start.js";
 import type { ActionAvailability, ActionError } from "./actions.js";
-import type { InstructedPrompt, InstructionPrompt } from "./model-prompts.js";
+import type { PromptCall } from "./model-prompts.js";
 
 /** A model already configured by the person in this Home; never an endpoint or a credential. */
 export interface PluginModelSelection {
@@ -31,16 +31,20 @@ export interface PluginModelSchemaOutput {
 export interface PluginModelRequest {
   /** Copied before the first wait. How many and how large is the plugin's call; the selected model and its provider answer for what they accept. */
   readonly images?: readonly PluginModelImage[];
+  /** Request a temporary check for retrying the save of this answer in a later invocation of this action.
+   * No call, permission or answer is retained by the check. Release it when the retry is no longer offered. */
+  readonly retain_for_retry?: true;
   /** Full text available to this call through read_text_material; identify the material in the prompt data. */
   readonly text_materials?: readonly AgentOnDemandTextMaterial[];
   /** Exact selection for this call; absent uses the Host default. An unavailable selection is refused, never replaced. */
   readonly selection?: PluginModelSelection;
   /** Joined with the running action's own signal: either one ends the call. */
   readonly signal?: AbortSignal;
-  /** Text as it is generated, in provider order. Refused after cancellation, loss of authority, or completion of this request. */
+  /** Text in provider order. Team delivery waits for the final member check. No delivery after cancellation, loss of authority or completion. */
   readonly onText?: (delta: string) => void;
-  /** One more of the plugin's own registered instructions, sent as the system prompt in the person's version. */
-  readonly system?: InstructionPrompt;
+  /** One ID or an ordered, nonempty list of distinct instruction IDs from this same Manifest.
+   * The Host resolves each in force before the main instruction. Only the main instruction controls reply language. */
+  readonly system?: string | readonly string[];
   /**
    * `{ schema }`: the model is asked for an answer in that structure (a standard JSON Schema object) by the most reliable path its protocol
    * declares: native structured output, else one tool it must call whose arguments are the answer, else its text checked against the schema.
@@ -57,7 +61,18 @@ export interface PluginModelRequest {
   readonly max_output_tokens?: number;
 }
 
+/** Only the activation that produced the answer may hold this in memory. Never persist or return it. */
+export interface PluginModelRetry {
+  /** Recheck the original actor, project and binding under the current model action. No new generation.
+   * A successful check also protects this invocation's following beforeEffect and platform writes. */
+  recheck(): Promise<void>;
+  /** Forget the check after saving, superseding the answer or closing its interaction. */
+  release(): void;
+}
+
 export interface PluginModelResult {
+  /** Present only when explicitly requested by retain_for_retry. Does not extend validateResult. */
+  readonly retry?: PluginModelRetry;
   /** Original inference facts, absent only when the Host injected a text-only implementation. */
   readonly execution?: BoundedInferenceReceipt;
   /**
@@ -111,8 +126,9 @@ export interface PluginModelClient {
   /** Whether this selection (or the Host default) is available now, while the plugin is running with `model:read` or `model:invoke`. */
   availability(selection?: PluginModelSelection): PluginModelAvailability;
   /**
-   * `prompt` is the plugin's own registered instruction and this call's data (`instructed(instruction, data)`); a plain string is
-   * refused. The person's version of the instruction is what is sent.
+   * `prompt` names one of the plugin's own `instruction` prompts (the Manifest's `prompts`) and gives this call's data; an id the plugin
+   * does not declare is refused, and so is a plain string. The person's version is sent as the system prompt.
+   * The user message contains `data` verbatim, followed by `materials` as fenced evidence when supplied.
    */
-  complete(prompt: InstructedPrompt, request?: PluginModelRequest): Promise<PluginModelResult>;
+  complete(prompt: PromptCall, request?: PluginModelRequest): Promise<PluginModelResult>;
 }

@@ -11,7 +11,7 @@ import { isTextTimeZone } from "./message-format.js";
 /** The shape of a placeholder, the same as the locale file parser holds messages to. */
 const ARG_NAME = /^[A-Za-z_]\w*$/u;
 const REF_FIELDS = new Set(["key", "args", "fallback", "literal"]);
-const ARG_VALUE_FIELDS = { text: ["text"], number: ["number", "style"], date: ["at", "style", "time_zone"] } as const;
+const ARG_VALUE_FIELDS = { text: ["text"], number: ["number", "style"], date: ["at", "style", "time_zone"], list: ["items"] } as const;
 
 const isText = (value: unknown): value is string => typeof value === "string" && value !== "";
 
@@ -21,6 +21,8 @@ export const dateArg = (at: string, style: TextDateStyle, options?: TextDateOpti
 });
 /** A number with a style. A plain number needs none of this: `t(key, { count: 3 })`, shown without grouping. */
 export const numberArg = (number: number, style?: TextNumberStyle): TextArgValue => ({ kind: "number", number, ...(style === undefined ? {} : { style }) });
+/** A list of names or phrases, joined in the language it is shown in. The items stay as written. */
+export const listArg = (items: readonly string[]): TextArgValue => ({ kind: "list", items: [...items] });
 
 /** What business code writes, as a reference stores it. */
 export function textArgs(args: TextArgs): TextArg[] {
@@ -32,6 +34,7 @@ export function textArgs(args: TextArgs): TextArg[] {
 
 function argValueProblem(arg: Record<string, unknown>, kind: keyof typeof ARG_VALUE_FIELDS, at: string): string | null {
   if (kind === "text") return typeof arg.text === "string" ? null : `${at} 的 text 必须是字符串`;
+  if (kind === "list") return Array.isArray(arg.items) && arg.items.every((item) => typeof item === "string") ? null : `${at} 的 items 必须是字符串数组`;
   if (kind === "number") {
     if (typeof arg.number !== "number" || !Number.isFinite(arg.number)) return `${at} 的 number 必须是有限的数字`;
     return arg.style === undefined || (TEXT_NUMBER_STYLES as readonly unknown[]).includes(arg.style) ? null : `${at} 是 number，style 必须是 ${TEXT_NUMBER_STYLES.join("、")} 之一`;
@@ -44,7 +47,7 @@ function argValueProblem(arg: Record<string, unknown>, kind: keyof typeof ARG_VA
 function argProblems(arg: unknown, at: string): string[] {
   if (!isRecord(arg)) return [`${at} 必须是对象`];
   const kind = arg.kind;
-  if (kind !== "text" && kind !== "number" && kind !== "date") return [`${at} 的 kind 必须是 text、number、date 之一`];
+  if (kind !== "text" && kind !== "number" && kind !== "date" && kind !== "list") return [`${at} 的 kind 必须是 text、number、date、list 之一`];
   const allowed = new Set<string>(["name", "kind", ...ARG_VALUE_FIELDS[kind]]);
   const problems = Object.keys(arg).filter((field) => !allowed.has(field)).map((field) => `${at} 是 ${kind}，不能写 ${field.slice(0, 40)}`);
   if (typeof arg.name !== "string" || !ARG_NAME.test(arg.name)) problems.push(`${at} 的 name 必须以英文字母或下划线开头`);

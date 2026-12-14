@@ -32,17 +32,8 @@ function classify(error: unknown): Extract<IntegrationProviderSyncResult, { ok: 
   return integrationLiveFailure("network", "连接器网络错误", { action: "网络恢复后重试" });
 }
 
-async function resolveContext(
-  spec: CatalogConnectorSpec,
-  token: string,
-  http: CatalogHttp,
-  authExtras?: Record<string, string>,
-  locale?: string,
-): Promise<CatalogAuthContext> {
-  if (authExtras?.auth_method === "oauth") return { raw: token, accessToken: token, extra: authExtras, ...(locale ? { locale } : {}) };
-  const parsed = spec.parseToken ? spec.parseToken(token) : tokenContext(token);
-  const prepared = spec.prepare ? await spec.prepare(parsed, http) : parsed;
-  return locale ? { ...prepared, locale } : prepared;
+function context(token: string, extra?: Record<string, string>, locale?: string): CatalogAuthContext {
+  return { ...tokenContext(token, extra), ...(locale ? { locale } : {}) };
 }
 
 async function readIdentity(
@@ -65,15 +56,40 @@ async function readIdentity(
   return label;
 }
 
+const MAX_SEEN_IDS = 100;
+
 async function readFeed(
   spec: CatalogConnectorSpec,
   ctx: CatalogAuthContext,
   http: CatalogHttp,
+  stopAtIds?: ReadonlySet<string>,
 ): Promise<IntegrationProviderItem[]> {
   if ("collect" in spec.feed) return spec.feed.collect(ctx, http);
   const request = await spec.feed.request(ctx);
-  const result = await http.json(request);
-  return spec.feed.read(result.json, ctx);
+  const items = new Map<string, IntegrationProviderItem>();
+  const seen = new Set<string>();
+  let url = request.url;
+  while (true) {
+    if (seen.has(url)) throw new CatalogLiveError("provider", undefined, "服务返回了重复的下一页");
+    seen.add(url);
+    const result = await http.json({ ...request, url });
+    const page = spec.feed.read(result.json, ctx);
+    if (!spec.feed.nextPage) return page;
+    let reachedSeen = false;
+    for (const item of page) {
+      if (stopAtIds?.has(item.externalId)) {
+        reachedSeen = true;
+        continue;
+      }
+      if (!items.has(item.externalId)) items.set(item.externalId, item);
+    }
+    if (reachedSeen) return [...items.values()];
+    const more = spec.feed.nextPage(result.json, result.headers);
+    if (!more) return [...items.values()];
+    const next = new URL(request.url);
+    for (const [key, value] of Object.entries(more)) next.searchParams.set(key, value);
+    url = next.href;
+  }
 }
 
 export async function catalogWhoami(input: {
@@ -88,7 +104,7 @@ export async function catalogWhoami(input: {
   const spec = getCatalogSpec(input.connectorId);
   const http = createCatalogHttp(fetchImpl, input.now ?? (() => new Date()));
   try {
-    const ctx = await resolveContext(spec, input.token, http, input.authExtras);
+    const ctx = context(input.token, input.authExtras);
     const login = await readIdentity(spec, ctx, http);
     return { ok: true, login, ...(ctx.extra.account_id ? { account_id: ctx.extra.account_id } : {}) };
   } catch (error) {
@@ -135,7 +151,7 @@ export function createCatalogProvider(opts: {
     const http = createCatalogHttp(controlledConnectorFetch(fetchImpl, control), now);
     const extras = await readExtras(control);
     try {
-      const result = await run(await resolveContext(spec, token, http, extras, opts.locale), http);
+      const result = await run(context(token, extras, opts.locale), http);
       await control.beforeEffect(); control.current();
       return result;
     } catch (error) {
@@ -143,10 +159,17 @@ export function createCatalogProvider(opts: {
       if (opts.fetchForCall || extras?.auth_method !== "oauth" || !opts.resolveToken || !(error instanceof CatalogLiveError) || error.kind !== "needs_auth" || error.status === 403) throw error;
       const renewed = await resolveToken(control, true);
       if (!renewed) throw error;
-      const result = await run(await resolveContext(spec, renewed, http, await readExtras(control), opts.locale), http);
+      const result = await run(context(renewed, await readExtras(control), opts.locale), http);
       await control.beforeEffect(); control.current();
       return result;
     }
+  }
+
+  // Cloudflare verifies pasted tokens and OAuth identities separately at connection time.
+  // A source can check both kinds of account by reading its zones once.
+  async function sourceAccount(control: ConnectorCallControl, ctx: CatalogAuthContext, http: CatalogHttp) {
+    if (spec.id === "cloudflare") return { items: await readFeed(spec, ctx, http), login: (await control.account?.describe())?.display_name };
+    return { login: await readIdentity(spec, ctx, http) };
   }
 
   return {
@@ -154,8 +177,8 @@ export function createCatalogProvider(opts: {
     async health(control) {
       control.current();
       try {
-        const login = await withLiveContext(control, (ctx, http) => readIdentity(spec, ctx, http));
-        return { ok: true, status: "connected", message: `${spec.title} live as ${login}` };
+        const { login } = await withLiveContext(control, (ctx, http) => sourceAccount(control, ctx, http));
+        return { ok: true, status: "connected", message: login ? `${spec.title} live as ${login}` : spec.title };
       } catch (error) {
         await control.beforeEffect(); control.current();
         const failure = classify(error);
@@ -167,19 +190,25 @@ export function createCatalogProvider(opts: {
         };
       }
     },
-    async sync({ cursor }, control) {
+    async sync({ cursor, mode }, control) {
       control.current();
       if (spec.source_available === false) return integrationLiveFailure("configuration", `${spec.title} 当前未提供 REST Feed；请使用连接的身份检查或 MCP 工具`);
-      const previous = catalogCursor(cursor, spec.id);
+      const rebuild = mode === "rebuild_cursor";
+      const previous = rebuild ? null : catalogCursor(cursor, spec.id);
       const syncAt = now();
       if (previous && Date.parse(previous.next_poll_at) > syncAt.getTime()) {
         return { ok: true, mode: "live", items: [], cursor: previous };
       }
+      const isIncrementalFeed = !("collect" in spec.feed) && Boolean(spec.feed.nextPage);
+      const stopAtIds = isIncrementalFeed && previous?.seen_ids?.length ? new Set(previous.seen_ids) : undefined;
       try {
-        const { login, items } = await withLiveContext(control, async (ctx, http) => ({
-          login: await readIdentity(spec, ctx, http),
-          items: await readFeed(spec, ctx, http),
-        }));
+        const { login, items } = await withLiveContext(control, async (ctx, http) => {
+          const account = await sourceAccount(control, ctx, http);
+          return { login: account.login, items: account.items ?? await readFeed(spec, ctx, http, stopAtIds) };
+        });
+        const nextSeenIds = isIncrementalFeed
+          ? [...new Set([...items.map(item => item.externalId), ...(previous?.seen_ids ?? [])])].slice(0, MAX_SEEN_IDS)
+          : undefined;
         return {
           ok: true,
           mode: "live",
@@ -192,6 +221,7 @@ export function createCatalogProvider(opts: {
             poll_interval_seconds: 60,
             next_poll_at: new Date(syncAt.getTime() + 60_000).toISOString(),
             synced_at: syncAt.toISOString(),
+            ...(nextSeenIds?.length ? { seen_ids: nextSeenIds } : {}),
           },
         };
       } catch (error) {
@@ -210,6 +240,8 @@ interface CatalogCursor {
   poll_interval_seconds: number;
   next_poll_at: string;
   synced_at: string;
+  /** High-water mark of recently seen immutable event IDs for paginated event feeds (GitLab, Stripe). */
+  seen_ids?: string[];
 }
 
 function catalogCursor(value: unknown, provider: string): CatalogCursor | null {
@@ -222,6 +254,9 @@ function catalogCursor(value: unknown, provider: string): CatalogCursor | null {
     || typeof cursor.next_poll_at !== "string"
     || !Number.isFinite(Date.parse(cursor.next_poll_at))
   ) return null;
+  const seenIds = Array.isArray(cursor.seen_ids)
+    ? cursor.seen_ids.filter((id): id is string => typeof id === "string" && id.length > 0).slice(0, MAX_SEEN_IDS)
+    : undefined;
   return {
     v: 1,
     provider,
@@ -230,6 +265,7 @@ function catalogCursor(value: unknown, provider: string): CatalogCursor | null {
     poll_interval_seconds: 60,
     next_poll_at: cursor.next_poll_at,
     synced_at: typeof cursor.synced_at === "string" ? cursor.synced_at : cursor.next_poll_at,
+    ...(seenIds?.length ? { seen_ids: seenIds } : {}),
   };
 }
 

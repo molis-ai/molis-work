@@ -1,3 +1,5 @@
+import { systemTextOf } from "./fixtures/prompt-body.js";
+import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-prompts.js";
 import { createPrologueConditionCheckers, createWorkGraphs } from "@molis-ai/molis-work-service-agent-host/testing";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -5,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { reply } from "./fixtures/fixture-replies.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -31,21 +33,25 @@ async function world(t: TestContext, script: (hold: () => PromiseWithResolvers<v
     bodies.push(body);
     return (answers[bodies.length - 1] ?? (() => reply(undefined, "好的。")))(body);
   });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "person" };
+  const home = await mkdtemp(join(tmpdir(), "molis-board-prompts-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const prompts = await registeredCodingPrompts(home, owner.plugin_id);
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "io.molis.work-waits", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   t.after(async () => { for (const go of held) go(); await adapter.close(); await rm(root, { recursive: true, force: true }); });
-  const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "person" };
   const directory = { canonical_path: root, realpath_verified: true };
   const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
   const session = await adapter.createSession({ ...owner, directory, title: "Work" });
-  const part = await adapter.createSession({ ...owner, directory, title: "Part" });
+  const newPart = (title: string) => adapter.createSession({ ...owner, directory, title });
+  const part = await newPart("Part");
   const works = adapter.collaboration!.boards!;
   const { taskboard_id } = await works.open({ session_id: session.session_id, title: "Work" });
   const read = () => works.read(taskboard_id);
   const rootStep = async () => (await read()).find(node => node.node_id === "work")!;
-  const start = (task: string) => host.start("prologue", { ...owner, directory, session, role_id: "builder", task }, authority);
+  const start = (task: string, here = session) => host.start("prologue", { ...owner, directory, session: here, role_id: "builder", task }, authority);
   /** The round ends; a step the round asks the person about is approved. */
   const ended = async (ref: AgentRunRef) => {
     await until("the round ends", async () => {
@@ -55,10 +61,84 @@ async function world(t: TestContext, script: (hold: () => PromiseWithResolvers<v
     return adapter.read(ref);
   };
   const handOut = (node_id: string) => works.add({ taskboard_id, node_id, session_id: part.session_id, title: node_id, wait_reason: "等交出去的子任务都结束" });
-  return { works, taskboard_id, part, bodies, read, rootStep, start, ended, handOut };
+  return { works, taskboard_id, part, newPart, prompts, bodies, read, rootStep, start, ended, handOut };
 }
 
 const boardWait = (graph: string, node: string) => reply({ name: "board-wait", input: { on: [{ kind: "node", board: graph, node }], until: "settled", onFailure: "continue", reason: `等 ${node}` } }, "");
+
+// Script the choices, not the transitions. Real SDK runs own the parent and each part.
+// The scheduler that places a new round on an eligible continuation is tested by its owner.
+for (const purpose of ["compare", "cancelled", "independent", "disproved"] as const) {
+  test(`127-2 batch continuation – ${purpose}`, { timeout: 60_000 }, async t => {
+    const cancelled = purpose === "cancelled", together = purpose === "compare" || cancelled, disproved = purpose === "disproved";
+    const task = together ? "Compare both results." : disproved ? "Stop preparation if the input is missing." : "Use each result as it arrives.";
+    let board = "";
+    const w = await world(t, () => [
+      () => reply({ name: "board-wait", input: {
+        mode: together ? "all" : "any", until: "settled", onFailure: "continue", reason: task,
+        on: ["source", "analysis"].map(node => ({ kind: "node", board, node })),
+      } }, ""),
+      () => reply(undefined, "Waiting for evidence."),
+      () => reply(undefined, disproved ? "Source absent." : "Source ready."),
+      () => reply(undefined, cancelled ? "Analysis cancelled, only the source is available." : together ? "Analysis ready." : "First result handled."),
+      () => reply(undefined, together ? "Reviewed both results." : "Analysis ready."),
+    ]);
+    board = w.taskboard_id;
+    const other = await w.newPart("Analysis");
+    const handbacks: string[] = [];
+    t.after(w.works.onReady(ready => { handbacks.push(ready.request_key); }));
+    await w.works.add({ taskboard_id: board, node_id: "source", session_id: w.part.session_id, title: "Find source" });
+    await w.works.add({ taskboard_id: board, node_id: "analysis", session_id: other.session_id, title: "Analyze" });
+    const state = async (id: string) => (await w.read()).find(cell => cell.node_id === id)?.state;
+    const run = async (request: string, where?: typeof other) => {
+      const outcome = await w.ended((await w.start(request, where)).ref);
+      assert.equal(outcome.phase, "completed", outcome.stop_reason);
+      return outcome;
+    };
+    const first = await run(task);
+    assert.deepEqual(first.activity.map(call => call.name), ["board-wait"]);
+    const wait = (await w.rootStep()).continuation;
+    assert.equal(wait?.state, "armed");
+    const source = await run("Check input availability.", w.part);
+    await until("the source run has settled", async () => await state("source") === "succeeded");
+    assert.equal(await state("analysis"), "ready");
+    const analyze = async () => {
+      await run("Evaluate the sample.", other);
+      await until("the second run has settled", async () => await state("analysis") === "succeeded");
+    };
+    if (together) {
+      assert.deepEqual((await w.rootStep()).continuation, wait, "one success cannot release a comparison");
+      assert.equal(w.bodies.length, 3);
+      if (cancelled) {
+        await w.works.end({ taskboard_id: board, node_id: "analysis", if_ready: true, actor_id: "person", note: "Stop the analysis." });
+        assert.equal(await state("analysis"), "cancelled");
+      } else await analyze();
+    }
+    await until("the parent can resume", async () => (await w.rootStep()).continuation?.state === "eligible");
+    assert.equal((await w.rootStep()).continuation?.request_key, wait!.request_key);
+    if (disproved) {
+      assert.ok(source.turns.some(turn => turn.text === "Source absent."));
+      await w.works.end({ taskboard_id: board, node_id: "analysis", if_ready: true, note: "The required input is missing." });
+      assert.equal(await state("analysis"), "cancelled");
+    }
+    const resumed = await run("Continue the review.");
+    const outcome = cancelled ? "Analysis cancelled, only the source is available." : together ? "Reviewed both results." : "First result handled.";
+    assert.ok(resumed.turns.some(turn => turn.text === outcome));
+    assert.notEqual((await w.rootStep()).continuation?.state, "eligible");
+    if (purpose === "independent") {
+      assert.equal(await state("analysis"), "ready");
+      await analyze();
+    }
+    assert.equal(w.bodies.length, disproved || cancelled ? 4 : 5);
+    assert.deepEqual(handbacks, [], "an Agent wait never starts a second Host hand-back");
+    const guidance = w.prompts.inForce("system:agent-host", "taskboard").body;
+    for (const body of w.bodies) {
+      const system = systemTextOf(JSON.parse(body));
+      assert.equal(system.split(guidance).length, 2, "a single copy of the registered board instructions reaches each run and tool turn");
+    }
+    assert.equal(w.prompts.uses("system:agent-host/taskboard").length, w.bodies.length - 1, "the tool continuation uses the same receipt");
+  });
+}
 
 test("W2-18-HANDBACK-ONE-CONTINUATION-01: while the root waits on a wait its round armed, a hand-out is refused and changes nothing; after that wait, it goes through", { timeout: 60_000 }, async t => {
   let graph = "", said!: PromiseWithResolvers<void>, saying!: PromiseWithResolvers<void>, second!: PromiseWithResolvers<void>, holding!: PromiseWithResolvers<void>;
@@ -250,6 +330,8 @@ test("RT-2 a terminal round keeps checker authority for a waiting call and relea
     wait.state = "satisfied"; prune();
     // Another wait cannot borrow the old run's closed authority.
     wait.state = "waiting"; const denied = await read();
-    assert.equal(authorized, 1); assert.match(denied.note ?? "", /授权已经不在/); checks.close();
+    assert.equal(authorized, 1);
+    assert.deepEqual(denied, { status: "unknown", refused: { code: "agent.collaboration_check_refused" } }, type);
+    checks.close();
   }
 });

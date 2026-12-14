@@ -1,3 +1,4 @@
+import type { PromptPageSelection } from "@molis-ai/molis-work-service-prompts";
 import type { ImageModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { TextRange } from "@molis-ai/molis-work-contracts/text-range";
@@ -23,6 +24,7 @@ export interface PrologueStructuredRequest {
 }
 export type PrologueRunRef = ExactRef<"run">;
 export type PrologueTextProgress = { type: "started"; run_ref: PrologueRunRef }
+  | { type: "material-read" }
   | Extract<ModelEvent, { type: "text-delta" | "model-reported" | "usage-recorded" }>;
 
 /** Host-owned bounded inference. No Runtime, workspace or tool authority crosses this port. */
@@ -37,6 +39,12 @@ export interface PrologueCredentialInput {
 export interface PrologueTextInput extends PrologueCredentialInput {
   protocol: string; endpoint: string; model: string; prompt: string;
   system?: string;
+  /** Frozen registered instructions. Untrusted data uses the separate material reader. */
+  instruction_pages?: ReadonlyMap<string, string>;
+  /** Select only the generated pages for the next send. A reference or a failed read contributes no text. */
+  pageSelection?: PromptPageSelection;
+  /** Selected model window shared by this session's instruction and data readers. */
+  window_tokens?: number;
   structured?: PrologueStructuredRequest;
   text_materials?: readonly AgentOnDemandTextMaterial[];
   /** Original images selected by the trusted Host; never roots supplied by a model or serialized action. */
@@ -47,7 +55,7 @@ export interface PrologueTextInput extends PrologueCredentialInput {
   /** Terminal Run metadata from Prologue, available independently of result delivery. */
   onReceipt?(receipt: PrologueExecutionReceipt): void;
   prompt_cache?: "off" | "best-effort" | "required";
-  signal?: AbortSignal; max_output_tokens: number; timeout_ms?: number;
+  signal?: AbortSignal; max_output_tokens?: number; timeout_ms?: number;
   /** When true, cancelling mid-stream after text has arrived returns the paid partial text with `kept: "cancelled"` (unless authority/credential was revoked). */
   keep_partial_on_cancel?: boolean;
 }
@@ -110,7 +118,7 @@ export interface PrologueInferenceClient {
   probeModel(input: PrologueProbeInput): Promise<void>;
 }
 export class PrologueInferenceError extends Error {
-  constructor(readonly code: string, message: string, readonly status?: number, readonly execution?: PrologueExecutionReceipt) {
+  constructor(readonly code: string, message: string, readonly status?: number, readonly execution?: PrologueExecutionReceipt, readonly stop_category?: "model-idle") {
     super(message); this.name = "PrologueInferenceError";
   }
 }

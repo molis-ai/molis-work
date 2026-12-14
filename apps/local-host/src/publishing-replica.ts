@@ -1,7 +1,7 @@
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { canonicalJsonText, createSyncConflictState, isRecord, splitFields } from "@molis-ai/molis-work-plugin-sdk";
-import { createSqliteReplica, namespacedReplicaDatabase, readReplicaExtras, replicaMarkSql, replicaSchemaSql, writeReplicaExtras, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
+import { createSqliteReplica, namespacedReplicaDatabase, queueReplicaChange, readReplicaExtras, replicaMarkSql, replicaSchemaSql, writeReplicaExtras, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 import { PUBLISHING_SCHEMA_SQL, publishingRows, PUSH_REFERENCE_COLUMNS, PUSH_TARGET_COLUMNS, PUSH_VERSION_COLUMNS, referenceIdOf, type PublishingRow } from "@molis-ai/molis-work-service-placement";
 
 /*
@@ -53,7 +53,8 @@ function rowOf(input: unknown, columns: readonly string[]): { row: PublishingRow
 function validSnapshot(raw: PublishingRow[string]): boolean {
   try {
     const snapshot: unknown = JSON.parse(raw ?? "");
-    return isRecord(snapshot) && typeof snapshot.title === "string" && text(snapshot.type) && time(snapshot.at);
+    return isRecord(snapshot) && typeof snapshot.title === "string" && text(snapshot.type) && time(snapshot.at)
+      && (snapshot.related_lineages === undefined || Array.isArray(snapshot.related_lineages) && snapshot.related_lineages.every(id => id === null || isUuid(id)));
   } catch { return false; }
 }
 
@@ -116,7 +117,19 @@ export function publishingReplica(db: ReplicaDatabase, partitionId: string, spac
   };
   const apply = (key: string, input: unknown) => {
     const id = decode(key), theirs = parse(id, input), mine = local(id);
-    if (role === "target") records.putTarget(merged(mine?.row, theirs.row, ["published_at", "published_by", "withdrawn_at"]));
+    if (role === "target") {
+      const next = merged(mine?.row, theirs.row, ["published_at", "published_by", "withdrawn_at"]);
+      // While `applying = 1`, SQLite triggers suppress replica_changes; explicitly enqueue every target cascaded to withdrawn
+      // (and any incoming unwithdrawn copy whose merged state is withdrawn) so cloud never keeps unwithdrawn sibling targets.
+      const queued = new Set<string>();
+      for (const cascaded of records.putTarget(next)) {
+        const cascadedKey = JSON.stringify([partitionId, PUBLISHING_JOURNAL, "target", `${cascaded.partition_id} ${cascaded.version_uuid}`]);
+        if (!queued.has(cascadedKey)) { queued.add(cascadedKey); queueReplicaChange(replica, cascadedKey); }
+      }
+      if (theirs.row.withdrawn_at === null && next.withdrawn_at !== null && !queued.has(key)) {
+        queueReplicaChange(replica, key);
+      }
+    }
     else {
       if (mine) for (const column of ["lineage_id", "owner", "object_kind"]) if (mine.row[column] !== theirs.row[column]) throw collision();
       const held = new Map(mine?.versions.map(version => [version.version_uuid, version]));

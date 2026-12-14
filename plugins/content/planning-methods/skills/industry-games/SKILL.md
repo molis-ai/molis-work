@@ -1,61 +1,61 @@
 ---
 name: industry-games
-summary: "在核心玩法之外补齐内容生产、经济、社区、平台和持续运营的行业闭环。"
-description: "在核心玩法之外补齐内容生产、经济、社区、平台和持续运营的行业闭环。行业；适用于：商业游戏、在线游戏、持续运营游戏。要拆解这类目标、排出依赖和完成证据时使用。"
-when_to_use: "要把「游戏」这类目标拆成可独立交付、可验收的结果，并理清谁依赖谁、各自拿什么证明完成。"
+summary: "Beyond core play, cover content production, economy, community, platform and live operations."
+description: "Beyond core play, cover content production, economy, community, platform and live operations. Industry; for: Commercial games, Online games, Live service games. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+when_to_use: "You want a goal of the kind “Games” broken into results that can be delivered and accepted on their own, with what depends on what and what proves each is done."
 applies_to: assistant
 ---
 
-# 游戏
+# Games
 
-在核心玩法之外补齐内容生产、经济、社区、平台和持续运营的行业闭环。
+Beyond core play, cover content production, economy, community, platform and live operations.
 
-适用于：商业游戏、在线游戏、持续运营游戏。
+For: Commercial games, Online games, Live service games.
 
-## 规划路径
+## Planning path
 
-1. 从核心循环、目标玩家和情绪体验确认可玩价值
-2. 连接成长、奖励、资源、难度和长期经济
-3. 建立关卡、叙事、美术、音频与配置的内容生产管线
-4. 补齐社交、社区、安全、平台、商业化和客服边界
-5. 用真实游玩、留存、经济健康、内容节奏和社区反馈验证
+1. Prove playable value with the core loop, intended players and emotion
+2. Connect progression, rewards, resources, difficulty and long-term economy
+3. Establish production for levels, narrative, art, sound and configuration
+4. Complete social, safety, platform, monetization and support boundaries
+5. Verify with actual play, retention, economy, content cadence and community feedback
 
-## 必须覆盖
+## Required coverage
 
 | area | label | question |
 | --- | --- | --- |
-| player_experience | 玩家体验 | 哪类玩家在什么循环中获得哪种情绪与能力成长？ |
-| progression_economy | 成长与经济 | 奖励、资源、难度、付费和长期目标如何保持健康？ |
-| content_pipeline | 内容管线 | 玩法、关卡、叙事和资产如何持续生产、验证和发布？ |
-| social_community | 社交与社区 | 合作、竞争、表达、举报和社区治理如何运作？ |
-| platform_commerce | 平台与商业化 | 平台能力、存档、交易、权益和退款如何一致？ |
-| live_operations | 持续运营 | 活动、版本、客服、数据和事件响应如何闭环？ |
+| player_experience | Experience | Which players gain what emotion and capability from which loop? |
+| progression_economy | Progression and economy | How do reward, resource, difficulty, payment and long-term goals stay healthy? |
+| content_pipeline | Content pipeline | How is play, level, narrative and art content produced, checked and released continuously? |
+| social_community | Community | How do cooperation, competition, expression, reports and moderation work? |
+| platform_commerce | Platform and commerce | How do platform features, saves, purchases, rights and refunds agree? |
+| live_operations | Live operations | How do events, updates, support, data and incident response connect? |
 
-## 依赖规则
+## Dependency rules
 
 | rule_id | statement | direction_hint |
 | --- | --- | --- |
-| content-scale-after-loop | 大规模内容和经济生产消费已验证的核心循环、玩家反馈与工具管线。 | content scale depends_on validated core loop and pipeline |
-| live-launch-after-operations | 在线或持续运营发布消费平台、经济、社区安全、客服和恢复准备。 | live launch depends_on operational readiness |
+| content-scale-after-loop | Large content or economy production requires a proven loop, player feedback and tools. | content scale depends_on validated core loop and pipeline |
+| live-launch-after-operations | Online/live release needs platform, economy, community safety, support and recovery readiness. | live launch depends_on operational readiness |
 
-## 完成证据
+## Completion evidence
 
-- 真实玩家对核心循环和成长的行为反馈
-- 内容从制作到验证和发布的完整样例
-- 经济、社区、平台与事件恢复演练
+- Real players' loop and progression behavior
+- Content production-to-release example
+- Economy, community, platform and incident drill
 
-## 收口检查
+## Closeout checks
 
-- 已同时组合游戏设计领域方法，不用行业运营替代玩法验证
-- 商业化没有破坏核心乐趣和公平预期
-- 涉及未成年人或 UGC 时已组合相应叠加层
+- Use the game-design method as well; operations cannot prove play
+- Monetization preserves fun and fairness
+- Add minors or UGC overlays where relevant
 
-## 常见误拆
+## Common mistakes
 
-- 核心循环未验证就批量生产内容
-- 只设计数值不观察真实玩家行为
-- 把上线当终点而没有持续运营和社区治理
+- Scaling content before the loop is proven
+- Designing stats without observing play
+- Treating release as the end without live or community operations
 
-## 怎样用这份方法
+## How to use this method
 
-按「规划路径」把每个可独立交付、有限可验收的结果拆成一项；覆盖「必须覆盖」相关问题（缺事实列待确认）；依赖只按结果消费连边、其余并行；逐项标明「完成证据」并过「收口检查」；先给用户确认，再按要求用对应工具写入。
+Use the path to plan independently verifiable outcomes. Address relevant questions and flag unknowns. Link only work that needs a predecessor’s output. Keep unrelated work independent. Give evidence for each outcome and check completion. A request to discuss a plan authorizes no writes. When asked to act, stay within the scope granted by the person and the host.

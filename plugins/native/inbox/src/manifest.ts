@@ -11,8 +11,6 @@ import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
 import { inboxPresentationActions } from "./presentation.js";
 export { INBOX_PLUGIN_ID } from "./identity.js";
-/** What the project database stores for this Plugin. */
-export const INBOX_PROJECT_PLUGIN_ID = "inbox";
 
 /** What Inbox needs of the platform to run: its entries are Attention's, its scene and its judgments are its own, and Feed and Pages answer for their part. */
 const PLATFORM_PERMISSIONS = [
@@ -37,8 +35,8 @@ const PLATFORM_PERMISSIONS = [
  */
 export const inboxManifest: PluginManifest = {
   plugin_uuid: INBOX_PLUGIN_ID,
-  name: "Inbox",
-  summary: "只看需要你介入的事项。", summary_text: { key: "inbox.directory.summary" },
+  name: "Inbox", name_text: { key: "inbox.directory.name" },
+  summary: "Review items needing attention, update their status, suggest next steps and draft documents from selected items.", summary_text: { key: "inbox.directory.summary" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [...[...new Set([...INBOX_ACTION_PERMISSIONS, ...Object.values(inboxContentActions).flatMap(d => d.action.permissions)])]
@@ -87,7 +85,7 @@ export const inboxManifest: PluginManifest = {
     style_features: ["presentation-form", "detail-reading"],
     record_row: { selector: "[data-inbox-row][data-inbox-entry-key]", id_dataset: "inboxEntryKey" },
     views: [
-      { view_id: "directory", slot: "navigator", title: "Inbox", contribution_id: INBOX_UI_CONTRIBUTION_ID, icon: "inbox", hue: "mint", order: 30, rail: "core", pinned_default: true, accepts_objects: true,
+      { view_id: "directory", slot: "navigator", title: "Inbox", contribution_id: INBOX_UI_CONTRIBUTION_ID, icon: "inbox", hue: "mint", order: 30, group: "advance", rail: "core", pinned_default: true, accepts_objects: true,
         stage_data: { action: inboxActions.stage.capability_id }, refresh: { revalidate_on_visible: true } },
     ],
   },

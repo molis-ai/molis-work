@@ -1,17 +1,14 @@
 import type { ConnectorMethodOption, ConnectorSetupLink } from "@molis-ai/molis-work-contracts/services/connector-host";
-import type { PluginMcpMethodDeclaration, PluginOAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import { declaredMcpMethod, type PluginMcpMethodDeclaration, type PluginOAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { isDeclaredOAuth } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { oauthMethodOption } from "./connectors/oauth.js";
-import { OAUTH_CALLBACK, defaultOAuthCallbackHost, defaultOAuthCallbackPath } from "./connectors/oauth.js";
-import { declaredMcpMethod, mcpServerFor } from "./connectors/oauth.js";
 import type { McpServerConfiguration } from "./connectors/mcp-transport.js";
 import type { McpServiceOwner } from "./integration-registry.js";
 import { PLATFORM_OWNER, type RegisteredConnectionService } from "./integration-declarations.js";
 import { connectorLinks } from "./connectors/store.js";
 import { productMcpClientEligible } from "./connectors/mcp-transport.js";
 import { connectorCli, cliAvailability } from "./connectors/cli.js";
-import { connectorProductAuth, productApiLoginReady, productDeviceLoginReady } from "./connectors/oauth.js";
+import { connectorProductAuth, mcpServerFor, oauthMethodOption, productApiLoginReady, productDeviceLoginReady } from "./connectors/oauth.js";
 
 function link(label: string, url: string): ConnectorSetupLink {
   if (!url.startsWith("https://")) throw new Error(`connector_method_link_must_be_https:${url}`);
@@ -40,21 +37,29 @@ export function connectorMethodsOf(service: RegisteredConnectionService, owner?:
   return projectMethods(service, oauth("authorization_code"), oauth("device"), declaration.auth.methods.find(declaredMcpMethod), owner);
 }
 
-function projectMethods({ declaration, owner: declarer, word }: RegisteredConnectionService,
+function projectMethods(service: RegisteredConnectionService,
   oauth: PluginOAuthMethodDeclaration | undefined, device: PluginOAuthMethodDeclaration | undefined, declaredMcp: PluginMcpMethodDeclaration | undefined,
   owner?: McpServiceOwner): readonly ConnectorMethodOption[] {
+  const { declaration, owner: declarer, word } = service;
   const id = declaration.service_id;
+  const cli = connectorCli(service);
+  const cliOption = (links: readonly ConnectorSetupLink[]): ConnectorMethodOption => ({
+    kind: "cli", support: "in_app", links, note: t.text("workbench.connector-methods.cli-sign-in"), cli: cliAvailability(service),
+  });
   if (declarer === PLATFORM_OWNER) return platformMethods(id);
-  const mcp = mcpServerFor(id, declaredMcp);
+  const mcp = mcpServerFor(declaredMcp);
+  const oauthOption = (method: PluginOAuthMethodDeclaration, links: readonly ConnectorSetupLink[]): ConnectorMethodOption => ({
+    kind: "oauth", support: "in_app", links, login_ready: productApiLoginReady(id, method),
+    note: t.text("workbench.connector-methods.oauth-official"),
+    oauth: { ...oauthMethodOption(method, word), ...(method.callback ? { callback_path: method.callback.path } : {}),
+      ...(method.callback?.host ? { callback_host: method.callback.host } : {}),
+      ...(device ? { device: { login_ready: productDeviceLoginReady(id) } } : {}) },
+  });
   if (declaration.guides?.length) return declaration.guides.map(guide => {
     const { kind, support } = guide;
     const links = connectorLinks(guide.links, word);
-    if (kind === "oauth" && oauth) return { kind, support: "in_app", links, login_ready: productApiLoginReady(id, oauth),
-      note: t.text("workbench.connector-methods.oauth-official"),
-      oauth: { ...oauthMethodOption(oauth, word), ...(defaultOAuthCallbackPath(id) === OAUTH_CALLBACK ? {} : { callback_path: defaultOAuthCallbackPath(id) }),
-        ...(defaultOAuthCallbackHost(id) ? { callback_host: defaultOAuthCallbackHost(id) } : {}),
-        ...(device ? { device: { login_ready: productDeviceLoginReady(id) } } : {}) } };
-    if (kind === "cli" && connectorCli(id)) return { kind, support: "in_app", links, note: t.text("workbench.connector-methods.cli-sign-in"), cli: cliAvailability(id) };
+    if (kind === "oauth" && oauth) return oauthOption(oauth, links);
+    if (kind === "cli" && cli) return cliOption(links);
     if (kind === "mcp" && mcp) return mcpOption(id, links, guide.connected_note !== undefined ? word(guide.connected_note)
       : support === "in_app" ? word(guide.note) : "", mcp, owner);
     // A guide can describe an external method. Only a declared credential path can accept credentials.
@@ -64,7 +69,9 @@ function projectMethods({ declaration, owner: declarer, word }: RegisteredConnec
   const note = declaration.auth_help === undefined ? "" : word(declaration.auth_help);
   const links = connectorLinks(declaration.setup_links ?? [], word);
   const methods: ConnectorMethodOption[] = declaration.auth.methods.some(method => method.kind === "token") ? [{ kind: "token", support: "paste", note, links }] : [];
-  if (mcp && declaredMcp) methods.push(mcpOption(id, links, note, mcp, owner));
+  if (oauth) methods.push(oauthOption(oauth, links));
+  if (cli) methods.push(cliOption(links));
+  if (mcp) methods.push(mcpOption(id, links, note, mcp, owner));
   return methods;
 }
 

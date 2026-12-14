@@ -56,23 +56,28 @@ export const ASSISTANT_PROCESS_FACTORY_SCRIPT = String.raw`(input) => {
     "computer-look": ["workbench.assistant-process.computer-look.bare", "workbench.assistant-process.computer-look.started", "workbench.assistant-process.computer-look.completed"],
     "computer-act": ["workbench.assistant-process.computer-act.bare", "workbench.assistant-process.computer-act.started", "workbench.assistant-process.computer-act.completed"],
     "ended-on-promise": ["workbench.assistant-process.ended-on-promise.bare", "workbench.assistant-process.ended-on-promise.started", "workbench.assistant-process.ended-on-promise.completed"],
+    approval: ["workbench.assistant-process.approval.bare", "workbench.assistant-process.approval.started", "workbench.assistant-process.approval.completed"],
   };
   const REASONS = { "not-authorized": "workbench.assistant-process.not-authorized-nothing-done", declined: "workbench.assistant-process.declined-nothing-done", interrupted: "workbench.assistant-process.turn-stopped-did-not-run", unavailable: "workbench.assistant-process.switched-off-no-longer-available-nothing-done" };
+  const ERROR_REASONS = { "agent.approval_mirror_failed": "workbench.assistant-process.approval-mirror-failed" };
   const VERB_GLYPH = { lookup: "search", "lookup-tools": "search", "file-search": "search", read: "note", "file-read": "file", "file-list": "list", change: "edit",
     "file-change": "code", command: "terminal", "command-output": "terminal", ask: "question", todo: "list", suggest: "zap", delegate: "workflow", "delegate-check": "workflow",
     "delegate-follow-up": "workflow", "delegate-stop": "workflow", deliver: "list", "memory-keep": "sparkles", "memory-list": "sparkles", "memory-forget": "sparkles", "memory-erase": "sparkles", "memory-suggest": "sparkles",
-    "auto-continue": "refresh", compact: "refresh", "browser-list": "globe", "browser-look": "globe", "browser-act": "globe", "computer-list": "system", "computer-look": "system", "computer-act": "system", "ended-on-promise": "alert" };
+    "auto-continue": "refresh", compact: "refresh", "browser-list": "globe", "browser-look": "globe", "browser-act": "globe", "computer-list": "system", "computer-look": "system", "computer-act": "system", "ended-on-promise": "alert", approval: "alert" };
   const verbGlyph = (item) => item.state === "started" ? spinner() : item.state === "failed" || item.state === "unknown" ? spinner(item.state === "failed" ? "failed" : "verify") : glyph(VERB_GLYPH[item.verb] || "circle");
   // form: 0 bare, 1 under way, 2 done. A line starts with its verb, so it starts with a capital where the language has them.
   // A step with no word of its own (a runtime tool, an MCP tool, a step the runtime adds) is said plainly, never by its internal name.
   const OTHER = ["workbench.assistant-process.other.bare", "workbench.assistant-process.other.started", "workbench.assistant-process.other.completed"];
-  const verb = (item, form = 0) => globalThis.t.text((VERBS[item.verb] ?? OTHER)[form]);
+  const bare = key => globalThis.t.text(key);
+  const started = (_, key) => globalThis.t.text(key);
+  const completed = (_, __, key) => globalThis.t.text(key);
+  const verb = (item, read = bare) => read(...(VERBS[item.verb] ?? OTHER));
   const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
   const activityLine = (item) => {
     const what = item.target ? (item.verb === "ask" ? globalThis.t.text("workbench.assistant-process.target-named", { target: item.target }) : " " + item.target) : "";
-    if (item.state === "started") return verb(item, 1) + what;
-    if (item.state === "completed") return verb(item, 2) + what + (item.verb === "ask" && item.answer ? " · " + globalThis.t.text("workbench.assistant-process.answer-named", { answer: item.answer }) : "");
-    return capital(verb(item)) + what + " — " + globalThis.t.text(item.state === "failed" ? REASONS[item.reason] || "workbench.assistant-process.not-finished" : "workbench.assistant-process.result-unconfirmed");
+    if (item.state === "started") return verb(item, started) + what;
+    if (item.state === "completed") return verb(item, completed) + what + (item.verb === "ask" && item.answer ? " · " + globalThis.t.text("workbench.assistant-process.answer-named", { answer: item.answer }) : "");
+    return capital(verb(item)) + what + " — " + globalThis.t.text(item.state === "failed" ? REASONS[item.reason] ? REASONS[item.reason] : ERROR_REASONS[item.error_code] ? ERROR_REASONS[item.error_code] : "workbench.assistant-process.not-finished" : "workbench.assistant-process.result-unconfirmed");
   };
   const BY_PROVIDER = new Set(["read", "change", "suggest"]);
   const phrase = (item) => { const word = verb(item); return word.charAt(0).toLowerCase() + word.slice(1) + (BY_PROVIDER.has(item.verb) && item.target ? " " + item.target.split(" · ")[0] : ""); };
@@ -80,8 +85,9 @@ export const ASSISTANT_PROCESS_FACTORY_SCRIPT = String.raw`(input) => {
     const live = [...run].reverse().find((item) => item.state === "started");
     if (live) return activityLine(live);
     const said = [...new Set(run.map(phrase))], unfinished = run.filter((item) => item.state === "failed" || item.state === "unknown").length;
-    let what = said.slice(0, 2).join(globalThis.t.text("common.list.separator")); if (said.length > 2) what = globalThis.t.text("workbench.assistant-process.what-more", { what });
-    return globalThis.t.text("workbench.assistant-process.what-n-n", { what: capital(what), n: run.length })
+    const parts = globalThis.listArg(said.slice(0, 2).map((part, index) => index ? part : capital(part)));
+    const what = said.length > 2 ? globalThis.t.text("workbench.assistant-process.what-more", { what: parts }) : parts;
+    return globalThis.t.text("workbench.assistant-process.what-n-n", { what, n: run.length })
       + (unfinished ? " · " + globalThis.t.text("workbench.assistant-process.did-not-finish", { n: unfinished }) : "");
   };
   // A refusal the platform classified is said in the person's words (its sort, then each field and the rule it broke); the
@@ -90,9 +96,10 @@ export const ASSISTANT_PROCESS_FACTORY_SCRIPT = String.raw`(input) => {
     rate_limited: "workbench.assistant-process.too-many-requests-rate-limited", cancelled: "workbench.assistant-process.cancelled", timeout: "workbench.assistant-process.timed-out", unavailable: "workbench.assistant-process.capability-not-available-now", upstream: "workbench.assistant-process.service-relies-did-not-answer-completely", internal: "workbench.assistant-process.failed-while-running" };
   const RULES = { required: "workbench.assistant-process.something-required-missing", additionalProperties: "workbench.assistant-process.has-something-contract-does-not-include", type: "workbench.assistant-process.wrong-type", enum: "workbench.assistant-process.not-allowed-value" };
   const where = (path) => path === "/" ? globalThis.t.text("workbench.assistant-process.whole-input") : path.slice(1).split("/").join(" › ");
-  const facts = (item) => [item.capability_id && [globalThis.t.text("workbench.assistant-process.capability-called"), item.capability_id, true], item.failure && [globalThis.t.text("workbench.assistant-process.reason"), globalThis.t.text(FAILURES[item.failure.kind] || "workbench.assistant-process.not-finished")],
-    ...(item.failure?.fields || []).map((field) => [where(field.path), globalThis.t.text(RULES[field.rule] || "workbench.assistant-process.breaks-rule-contract")]), !item.failure && item.detail && [globalThis.t.text("workbench.assistant-process.what-came-back"), item.detail, true]].filter(Boolean);
-  const raw = (item) => item.failure && item.detail ? item.detail : "";
+  const facts = (item) => [item.capability_id && [globalThis.t.text("workbench.assistant-process.capability-called"), item.capability_id, true], item.failure && [globalThis.t.text("workbench.assistant-process.reason"), globalThis.t.text(FAILURES[item.failure.kind] ? FAILURES[item.failure.kind] : "workbench.assistant-process.not-finished")],
+    !item.failure && ERROR_REASONS[item.error_code] && [globalThis.t.text("workbench.assistant-process.reason"), globalThis.t.text(ERROR_REASONS[item.error_code])],
+    ...(item.failure?.fields || []).map((field) => [where(field.path), globalThis.t.text(RULES[field.rule] ? RULES[field.rule] : "workbench.assistant-process.breaks-rule-contract")]), !item.failure && !ERROR_REASONS[item.error_code] && item.detail && [globalThis.t.text("workbench.assistant-process.what-came-back"), item.detail, true]].filter(Boolean);
+  const raw = (item) => (item.failure || ERROR_REASONS[item.error_code]) && item.detail ? item.detail : "";
   const line = (round, item) => {
     const known = (round.stepLines ||= new Map()), shown = facts(item), tag = shown.length || raw(item) ? "DETAILS" : "P";
     let node = known.get(item.call_id);

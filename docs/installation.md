@@ -34,7 +34,7 @@ pnpm desktop:start:macos    # 启动已安装 App
 
 项目使用不可变的 `project_id` 区分，显示名称可以改名或重名；每个项目都有自己的 `molis-work.db` 及按插件隔离的 `libraries/<plugin_uuid>.db` 分区库（个人空间位于 `projects/personal/`）。`projects/catalog.db` 保存项目身份、可选 Session 绑定、workspace 与多个项目的历史关联、可选目录默认（`workspace_default`），以及删除收据；项目库位置从 Home 与 project_id 推导（catalog1），不复制 Goal 事实，也不依赖 Git。MCP 连接支持显式设置 `binding_scope=workspace_default` 以在同目录新 Session 自动衔接，普通选择则记录候选历史。解绑关联不删除项目；删除项目及其 DB 必须单独确认。
 
-2026-10-28 的 [Sessions 需求](../specs/sessions-rebuild/spec.md)另已确定发现会话的归属目标：已明确且唯一的目录／仓库关系自动归入项目，不明确或多候选由 AI 建议、用户确认，不自动新建项目。该能力尚未实现，本页安装及 MCP 接入步骤仍描述当前行为；自动归属不替代实际访问与执行的有效授权。
+旧 Sessions 插件已下线；外部 AI 会话的只读发现与历史由横向服务 `horizontal/sessions` 承担（`home/home.db` 的 `external_sessions` / `session_*`），不替代实际访问与执行的有效授权。本页安装及 MCP 接入步骤描述现行行为。
 
 ### npm 路径上的飞书/Lark 连接器：两件已知并接受的事
 
@@ -144,7 +144,7 @@ Molis Work 不往 Runtime 里装推进 Goal 的 Skill（第 44 批删除了 `goa
 
 安装后的 Runtime 接入由同一领域服务完成。当前 adapter 会只读探测 Codex、Claude Code、OpenCode、Pi Agent 和 Grok Build，并先生成包含配置路径、Molis Work MCP entry、备份位置和重启说明的预览；只有用户对当前 Runtime 和当前 plan 明确确认后才会写入。写入作为一个事务验证，失败会恢复原配置字节。移除时只撤销 Molis Work ownership receipt 记录且仍未被用户改写的内容。未知同名配置会显示冲突，不会被覆盖。
 
-接入确认完成后，**必须新开 Codex / Claude Code Session**才会生效：Runtime 只在 Session 启动时读取 MCP 清单，当前对话不会动态出现刚写入的工具。新 Session 可直接复制「继续用 Molis Work」续接；若该工作目录已通过 `binding_scope=workspace_default` 绑定默认项目，新 Session 会在首次调用时自动衔接，否则 Molis Work 会展示历史候选并请你确认。接入预览界面会逐条展示改动内容和这段续接说明。
+确认接入后，**新开 Codex 或 Claude Code 会话**以读取更新后的 MCP 清单。可在新会话发送「继续用 Molis Work」。首次解析优先使用已有会话绑定或有效的目录默认项目。没有这两项且未主动解绑时，当前目录及其祖先目录只关联一个项目会自动接续，关联多个则请你选择。若没有关联，可能只给历史建议或项目列表。详见 [MCP 工作入口绑定](mcp.md#runtime-工作入口绑定推荐)。
 
 项目创建和当前 Session 关联是独立操作：Runtime 经 MCP 的 `molis_work_v1_context_list_projects`、`molis_work_v1_context_bind` 或 `molis_work_v1_context_create_and_bind` 操作，并且只在用户明确选择后写入 Molis Work 自己的数据目录。Web 可创建、改名和打开项目，也可管理已经确认过的 Session 与 workspace 关联；网页中的项目选择本身不会改变 Runtime 连接，新 Session 仍要先确认项目。
 

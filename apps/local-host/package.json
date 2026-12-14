@@ -17,6 +17,7 @@
   },
   "files": [
     "prompts",
+    "methods",
     "dist",
     "README.md",
     "native/materials/bin",
@@ -30,7 +31,6 @@
     "computer:build": "bash native/computer/build.sh"
   },
   "dependencies": {
-    "@adeptify/intelligence-client": "file:../../vendor/intelligence-client/adeptify-intelligence-client-0.2.2.tgz",
     "@adeptify/search-evidence-layer": "file:../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz",
     "@larksuiteoapi/lark-mcp": "0.5.1",
     "@modelcontextprotocol/sdk": "^1.32.2",
@@ -87,6 +87,7 @@
     "@molis-ai/molis-work-service-observation": "workspace:*",
     "@molis-ai/molis-work-service-permissions": "workspace:*",
     "@molis-ai/molis-work-service-placement": "workspace:*",
+    "@molis-ai/molis-work-service-prompts": "workspace:*",
     "@molis-ai/molis-work-service-runtime-host": "workspace:*",
     "@molis-ai/molis-work-service-scheduler": "workspace:*",
     "@molis-ai/molis-work-service-search": "workspace:*",

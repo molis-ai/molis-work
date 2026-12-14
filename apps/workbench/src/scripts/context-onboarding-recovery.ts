@@ -50,7 +50,7 @@ export const CONTEXT_ONBOARDING_RECOVERY_PART = String.raw`
     const fileName = reference.original?.filename || reference.path || reference.title;
     const versionText = reference.version ? input.text('workbench.context-onboarding.detail-version-n', { version: reference.version }) : '';
     const subtitleParts = [reference.title && reference.title !== fileName ? reference.title : '', versionText].filter(Boolean);
-    const sourceDisplay = input.sourceLabel || (reference.source_kind && names[reference.source_kind] ? input.text(names[reference.source_kind]) : '');
+    const sourceDisplay = input.sourceLabel || (reference.source_kind && names[reference.source_kind] ? sourceName(reference.source_kind) : '');
     if (sourceDisplay) rows.push({ label: input.text('workbench.context-onboarding.detail-source'), value: sourceDisplay });
     rows.push({ label: input.text('workbench.context-onboarding.detail-size'), value: input.size(reference.original?.size_bytes || reference.text?.bytes || 0) });
     if (versionText) rows.push({ label: input.text('workbench.context-onboarding.detail-version'), value: versionText });
@@ -83,7 +83,7 @@ export const CONTEXT_ONBOARDING_RECOVERY_PART = String.raw`
       issuePath: button.dataset.detailIssue,
       referenceLabel: button.dataset.detailRef,
       references: journey.summary?.references,
-      sourceLabel: srcKind && names[srcKind] ? globalThis.t.text(names[srcKind]) : '',
+      sourceLabel: srcKind && names[srcKind] ? sourceName(srcKind) : '',
       size,
       text: (key, values) => globalThis.t.text(key, values),
     });
@@ -111,8 +111,9 @@ export const CONTEXT_ONBOARDING_RECOVERY_PART = String.raw`
     let read;
     try { read = await api(endpoint('text/' + ref.text.sha256)); }
     catch (err) { error = keepFailure(err); render(); return; }
-    const truncNote = read.chars > read.text.length
-      ? globalThis.t.text('workbench.context-onboarding.showing-first-shown-chars-characters-read-all-pages', { shown: read.text.length, chars: read.chars })
+    const shownCount = read.shown ?? read.text.length;
+    const truncNote = read.chars > shownCount
+      ? globalThis.t.text('workbench.context-onboarding.showing-first-shown-of-chars', { shown: shownCount, chars: read.chars })
       : globalThis.t.text('workbench.context-onboarding.detail-note-local-backup');
     dialog.classList.add('is-wide');
     const fileName = ref.original?.filename || ref.title || ref.path;
@@ -309,9 +310,9 @@ export const CONTEXT_ONBOARDING_RECOVERY_PART = String.raw`
   function receipts() {
     return '<ul class="mw-file-list is-receipts">' + picked().map(s => {
       const heldN = s.held_secrets?.length || 0;
-      const state = docState(s), label = s.error ? "workbench.context-onboarding.not-read" : heldN && !s.references?.length ? "workbench.context-onboarding.secret-awaiting-choice" : s.references ? "workbench.context-onboarding.read" : journey.phase === 'reading' ? "workbench.context-onboarding.waiting" : sourceStatus(s);
+      const state = docState(s), label = s.error ? readText("workbench.context-onboarding.not-read") : heldN && !s.references?.length ? readText("workbench.context-onboarding.secret-awaiting-choice") : s.references ? readText("workbench.context-onboarding.read") : journey.phase === 'reading' ? readText("workbench.context-onboarding.waiting") : sourceStatus(s);
       const detail = s.error || (s.references ? readText("workbench.context-onboarding.n-n-saved", {n:s.references.length}) + (s.skipped ? ' · ' + readText("workbench.context-onboarding.n-skipped", {n:s.skipped}) : '') + (heldN ? ' · ' + readText("workbench.context-onboarding.n-held-secret", {n:heldN}) : '') : s.reading ? readText("workbench.context-onboarding.k-n", {k:Math.min(s.reading.done + 1, s.reading.total), n:s.reading.total}) : '');
-      return fileRow({name:readText(names[s.kind]), chip:'<span class="mw-file-kind" data-slot="file-kind">' + glyph(sourceIcons[s.kind]) + '</span>', size:detail, state:status(readText(label), state === 'done' ? 'done' : state === 'failed' ? 'blocked' : heldN ? 'attention' : 'idle', null, state === 'done' || state === 'failed' ? state : journey.phase === 'reading' ? 'waiting' : state === 'ready' ? 'ready' : 'idle')});
+      return fileRow({name:sourceName(s.kind), chip:'<span class="mw-file-kind" data-slot="file-kind">' + glyph(sourceIcons[s.kind]) + '</span>', size:detail, state:status(label, state === 'done' ? 'done' : state === 'failed' ? 'blocked' : heldN ? 'attention' : 'idle', null, state === 'done' || state === 'failed' ? state : journey.phase === 'reading' ? 'waiting' : state === 'ready' ? 'ready' : 'idle')});
     }).join('') + '</ul>' + picked().map(issues).join('');
   }
   function mrTrack(step, stopAt, isErr, label, tone) {
@@ -340,7 +341,7 @@ export const CONTEXT_ONBOARDING_RECOVERY_PART = String.raw`
       }
       for (const h of s.held_secrets || []) heldRows.push({ s, h });
       for (const iss of s.issues || []) issueRows.push({ s, iss });
-      if (s.error && !(s.issues?.length)) issueRows.push({ s, iss: { path: readText(names[s.kind]), reason: s.error, sourceError: true } });
+      if (s.error && !(s.issues?.length)) issueRows.push({ s, iss: { path: sourceName(s.kind), reason: s.error, sourceError: true } });
       for (const r of s.references || []) refRows.push({ s, r });
     }
     const nonDupRefs = refRows.filter(x => !x.r.duplicate_of);
@@ -366,7 +367,7 @@ export const CONTEXT_ONBOARDING_RECOVERY_PART = String.raw`
       for (const { s, h } of heldRows) {
         const namesList = h.preview_names;
         const vars = namesList?.length ? namesList.join(', ') : readText("workbench.context-onboarding.mr-secret-content");
-        items.push(fileRow({ cls: 'is-issue', name: h.path, size: readText(names[s.kind]) + ' · ' + size(h.size_bytes || 0), state: mrTrack(2, 3, false, readText("workbench.context-onboarding.secret-awaiting-choice"), 'attention') })
+        items.push(fileRow({ cls: 'is-issue', name: h.path, size: sourceName(s.kind) + ' · ' + size(h.size_bytes || 0), state: mrTrack(2, 3, false, readText("workbench.context-onboarding.secret-awaiting-choice"), 'attention') })
           + recParts.renderMaterialIssueRow({
             reason: readText("workbench.context-onboarding.mr-secret-why", { vars }),
             actions: [
@@ -381,16 +382,16 @@ export const CONTEXT_ONBOARDING_RECOVERY_PART = String.raw`
         const act = reauth
           ? { variant: 'secondary', size: 'sm', label: readText("workbench.context-onboarding.choose-authorize"), attrs: { 'data-authorize': s.kind } }
           : { variant: 'ghost', size: 'sm', label: readText("workbench.context-onboarding.adjust-sources"), attrs: { 'data-action': 'restart' } };
-        items.push(fileRow({ cls: 'is-issue', name: iss.path, size: readText(names[s.kind]), state: mrTrack(2, 3, true, readText("workbench.context-onboarding.not-read"), 'blocked'), detail: { label: readText("workbench.context-onboarding.details"), attrs: { 'data-detail-kind': 'issue', 'data-detail-source': s.kind, 'data-detail-issue': iss.path } } })
+        items.push(fileRow({ cls: 'is-issue', name: iss.path, size: sourceName(s.kind), state: mrTrack(2, 3, true, readText("workbench.context-onboarding.not-read"), 'blocked'), detail: { label: readText("workbench.context-onboarding.details"), attrs: { 'data-detail-kind': 'issue', 'data-detail-source': s.kind, 'data-detail-issue': iss.path } } })
           + recParts.renderMaterialIssueRow({ reason: iss.reason, error: true, actions: [act] }));
       }
     }
     const shownRefs = mrFilter === 'attention' ? [] : mrFilter === 'unused' ? unusedRows : refRows;
-    for (const { s, r } of shownRefs.slice(0, 200)) {
+    for (const { s, r } of shownRefs) {
       const dup = Boolean(r.duplicate_of);
       const step = dup ? 3 : journey.phase === 'complete' && r.adopted ? 5 : journey.summary && r.used_in_summary ? 4 : 3;
       const stopAt = dup ? 4 : (!dup && journey.summary && !r.used_in_summary ? 4 : 0);
-      const noteParts = [readText(names[s.kind]), size(r.original?.size_bytes || r.text?.bytes || 0)];
+      const noteParts = [sourceName(s.kind), size(r.original?.size_bytes || r.text?.bytes || 0)];
       if (r.recognized_by_content) noteParts.push(readText("workbench.context-onboarding.mr-by-content"));
       if (r.secret_mode === 'strip') noteParts.push(readText("workbench.context-onboarding.mr-secret-stripped"));
       if (dup) noteParts.push(readText("workbench.context-onboarding.mr-duplicate-of", { path: r.duplicate_of }));
@@ -401,7 +402,6 @@ export const CONTEXT_ONBOARDING_RECOVERY_PART = String.raw`
         : readText("workbench.context-onboarding.read");
       items.push(fileRow({ name: r.path || r.title, size: noteParts.join(' · '), state: mrTrack(step, stopAt, false, stLabel, dup ? 'quiet' : 'done'), detail: { label: readText("workbench.context-onboarding.details"), attrs: { 'data-detail-kind': 'ref', 'data-detail-ref': r.label, 'data-detail-source': s.kind } } }));
     }
-    if (shownRefs.length > 200) items.push('<li class="ob-more-row"><small class="ob-quiet">' + esc(readText("workbench.context-onboarding.n-more-files-included", { n: shownRefs.length - 200 })) + '</small></li>');
     const ruleSummary = (skippedIgnored + skippedSecret + skippedUnreadable) > 0
       ? collapsible(
           readText("workbench.context-onboarding.mr-skipped-summary", { n: skippedIgnored + skippedSecret + skippedUnreadable }),

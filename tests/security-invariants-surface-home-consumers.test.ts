@@ -53,7 +53,7 @@ test("SCS-07 SCS-08 SCS-11 WBR-24: real Goals, Inbox, Coding and Feed supply one
   const started = await json<{ kind: string; result: { session: { session_id: string; runtime_session_id: string | null } };
     stage: { shell_key: string; item_id: string } }>(await click("coding", startCoding));
   assert.equal(started.kind, "invoked");
-  assert.equal(started.stage?.shell_key, "coding");
+  assert.equal(started.stage?.shell_key, owner("coding"));
   assert.equal(started.stage?.item_id, started.result.session.session_id);
   assert.equal(started.result.session.runtime_session_id, null);
   assert.equal(count("coding.sessions.create") - codingBefore, 1);
@@ -61,9 +61,9 @@ test("SCS-07 SCS-08 SCS-11 WBR-24: real Goals, Inbox, Coding and Feed supply one
   const newGoal = await json<{ goal: { goal_id: string } }>(await f.request(prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals", {
     method: "POST", body: { title: "Home Goals owner", outcome: "A visible result", idempotency_key: "goals-home-consumer" },
   }), 201);
-  const items = await f.host.withProject(project.reference, runtime => {
+  const items = await f.host.withProject(project.reference, async runtime => {
     const feed = createLocalFeedApplication(runtime.store.db), sources = createLocalFeedSourceService(runtime.store.db, project.project_id);
-    const rss = sources.register({ kind: "custom_rss", feed_url: "https://example.com/home-consumer.xml" }).source;
+    const rss = (await sources.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://example.com/home-consumer.xml" } })).source;
     const gmail = feed.sources.upsert({ ...rss, source_id: "fixture-gmail", name: "Gmail for this project", kind: "gmail", sync_kind: "gmail",
       status: "error", schedule: { mode: "manual" }, config: {}, last_error_code: "account_offline" });
     const removed = feed.sources.upsert({ ...rss, source_id: "fixture-retired", name: "Former RSS" });
@@ -143,9 +143,9 @@ test("WBR-24 SCS-08: Feed reads the personal partition and discards the whole re
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: "personal" });
   await addProjectPlugin(f.web, "personal", owner("feed"));
   await f.request(prefix + "/");
-  const { itemId, records, install } = await f.host.withProject(reference, runtime => {
+  const { itemId, records, install } = await f.host.withProject(reference, async runtime => {
     const feed = createLocalFeedApplication(runtime.store.db);
-    const source = createLocalFeedSourceService(runtime.store.db, "personal").register({ kind: "custom_rss", feed_url: "https://example.com/personal-home.xml" }).source;
+    const source = (await createLocalFeedSourceService(runtime.store.db, "personal").register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://example.com/personal-home.xml" } })).source;
     const itemId = feed.ingestItem({ source, externalId: "personal", title: "Personal material", summary: "", occurredAt: new Date().toISOString(), attention: false }).item.item_id;
     const records = installRecordsOf(runtime.store.db);
     const install = records.list().find(record => record.plugin_id === owner("feed"));

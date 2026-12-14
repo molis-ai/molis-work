@@ -75,8 +75,6 @@ pnpm --filter @molis-ai/molis-work-service-memory typecheck
 pnpm --filter @molis-ai/molis-work-service-memory build
 ```
 
-The installer and the locked initializer share `memoryHomeBusinessEntries`. A verified space marker and the desktop single-instance lock with its optional socket do not count as business data. Links, unknown files and invalid startup entries prevent initialization.
-
 ## 开发要求
 
 - 负责：记忆开关与使用方策略、确定性写入门、召回过滤排序与预算、使用回执、候选生命周期（同文去重、每项工作至多 3 条、14 天过期）、最近变动与撤销、精确抹除（`memory.erase`）、独立遗忘屏障、会话关联清理与项目清理。

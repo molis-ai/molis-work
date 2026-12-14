@@ -2,11 +2,10 @@ import { feedSyncProjection, liveFeedProjections } from "./sync-projection.js";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { overviewRows, resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { createFeedInformationPlanHandler } from "./information-plan.js";
-import { addressedDefinition, isHttpFeedSourceKind } from "./source-request.js";
-import { FEED_INSTRUCTIONS } from "./prompts.js";
+import { promptBodies } from "./native-markdown.js";
 import { createFeedRunsHandlers, feedRunsActions, writeFeedRunRows } from "./missed-pulls.js";
 import { releaseHistoryPages } from "./history-pages.js";
-import { ActionError, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createFeedPresentationHandlers } from "./presentation.js";
 import { feedPresentationRecords } from "./store/presentation.js";
@@ -16,11 +15,13 @@ import { feedItemRecord } from "./application-projection.js";
 import { createFeedContentHandlers } from "./content-actions.js";
 import { actionClientOf, createRuntimeItemStaging, createRuntimeJudgmentTriggers, createRuntimeSceneRuntime } from "./runtime-judgments.js";
 import { createFeedInboxHandlers } from "./inbox-actions.js";
+import type { LinkedContextInput } from "./action-schema.js";
 import type { FeedApplication } from "./application.js";
 import type { FeedHydrate } from "./item-hydration.js";
 import { createFeedItemHandlers, promoteOffered } from "./item-actions.js";
 import { feedGoalsThroughDirectory, promoteFeedItemToGoal } from "./goal-promotion.js";
 import { feedManifest } from "./manifest.js";
+import { feedPublicationHandlers } from "./publication.js";
 import { FeedOutRuleStore } from "./out-rules.js";
 import { createFeedQueryHandlers, FEED_STAGE_INBOX_READ } from "./query-actions.js";
 import { createFeedRuleHandlers } from "./rule-actions.js";
@@ -30,12 +31,10 @@ import { createFeedWriter } from "./runtime-writes.js";
 import { createFeedSourceHandlers, feedSourceActions } from "./source-actions.js";
 import { FeedSourceService } from "./source-service.js";
 import { createFeedSourceSyncLease } from "./source-sync-lease.js";
-import { isFeedBodyRef, type FeedContentRelease } from "./content-ledger.js";
+import { FEED_CONTENT_LEDGER_BATCH, isFeedBodyRef, type FeedContentRelease } from "./content-ledger.js";
 import { FEED_PROJECT_ACTIONS, GOAL_CONTRACT, SELF_COMMITTING, WAKE } from "./runtime-actions.js";
 import { FEED_WAKE_OBJECT, syncFeedDue, wakeTimeForInput } from "./runtime-wake.js";
-import { syncResearchLibrary } from "./research-library-sync.js";
 import { releaseHeldHistory } from "./source-history.js";
-import type { FeedSourceProviders } from "./source-ports.js";
 import { createFeedNotificationHandlers } from "./notification-actions.js";
 import { readLinkedFeedContext } from "./linked-context.js";
 import { feedSourceCatalog } from "./source-catalog.js";
@@ -47,21 +46,9 @@ import { connectorSlotOf } from "./integration-key.js";
 import { SignalsModule } from "./store/index.js";
 import { createConnectionWatch, FEED_RECONCILE_ACTOR, keepFeedReconcile } from "./runtime-reconcile.js";
 
-const GMAIL_DEFAULT_SCOPE = "in:inbox is:unread";
-const GMAIL_SCOPE_PRESETS: ReadonlySet<string> = new Set([
-  "in:inbox is:unread",
-  "in:inbox",
-  "is:starred",
-  "is:important",
-]);
-function parseFeedGmailScope(value: string): string | null {
-  const normalized = value.trim().replace(/\s+/gu, " ").toLowerCase();
-  return GMAIL_SCOPE_PRESETS.has(normalized) ? normalized : null;
-}
-
 const idOf = (value: { capability_id: string }) => `${value.capability_id}`;
 /** The source actions after which an account source holds no account any more. */
-const RELEASES_ACCOUNT = new Set([feedSourceActions.disconnect.capability_id, feedSourceActions.delete.capability_id]);
+const RELEASES_ACCOUNT = [feedSourceActions.disconnect, feedSourceActions.delete];
 /** Commands whose writes can change whether or when a Feed source needs an automatic scheduled wakeup. */
 const WAKE_SENSITIVE = new Set([
   feedSourceActions.register.capability_id,
@@ -82,7 +69,7 @@ const WAKE_SENSITIVE = new Set([
 export function createFeedPlugin(): PluginDefinition {
   return { manifest: feedManifest,
     syncProjection: feedSyncProjection,
-    instructions: FEED_INSTRUCTIONS, async start(context) {
+    prompt_bodies: promptBodies, async start(context) {
     // No start-time check of every declared permission: each platform service asks the permission service when it is used (batch 113 P3),
     // so a pull the person has not allowed (or turned off) is refused on its own and the rest of Feed runs.
     const projectId = context.project_id, services = context.services;
@@ -96,8 +83,6 @@ export function createFeedPlugin(): PluginDefinition {
     const ports = createFeedRuntimePorts({ projectId, database, attention, contextLedger, artifacts });
     const evidenceBodies = services?.sourcePull?.evidence;
     // A body that is gone, or that cannot be read, is unavailable and never makes the item unreadable; a call that is cancelled or no longer allowed fails.
-    // Only the Home's evidence store is asked, and only for its own bodies: a research package's material (`research:<id>`) is its library's,
-    // whose text the sync already gave the item and the material's preview, so it stays as synced (FI-C-04).
     const hydrate: FeedHydrate = async item => {
       if (!item.materials.some(material => material.content_ref && isFeedBodyRef(material.content_ref))) return item;
       return { ...item, materials: await Promise.all(item.materials.map(async material => {
@@ -121,22 +106,8 @@ export function createFeedPlugin(): PluginDefinition {
     const commitSource = <T>(caller: ActionExecutionContext, operation: () => T) => writer.commit(caller, operation, syncDue);
     const sceneRuntime = createRuntimeSceneRuntime({ projectId, services: judgmentServices, feed, hydrate, staging, commit: (caller, body) => writer.commit(caller, body) });
     const later = (what: string) => (): never => { throw new ActionError("actions.dependency_missing", `${what}还没有接到平台服务`); };
-    // The source vocabulary (catalog, normalizers, the HTTP cursor) is the platform's (`services.sourcePull.vocabulary`); without the permission, describing a source fails.
-    const vocabulary = services?.sourcePull?.vocabulary, noVocabulary = later("来源词汇");
-    const gmailProvider = { defaultScope: GMAIL_DEFAULT_SCOPE, parseScope: parseFeedGmailScope };
-    const providers: FeedSourceProviders = vocabulary ? {
-      listCatalog: () => vocabulary.catalog().map(entry => ({ sourceId: entry.source_id, enabled: entry.enabled, feedUrl: entry.feed_url, name: entry.name })),
-      // Feed's custom address and channel kinds are the integration's addressed definitions (M10), asked for when a source is described.
-      customRss: { get definitionId() { return addressedDefinition(vocabulary, "feed_url"); }, normalizeUrl: value => vocabulary.normalizeAddress(addressedDefinition(vocabulary, "feed_url"), value) },
-      youtube: { get definitionId() { return addressedDefinition(vocabulary, "channel_id"); }, normalizeChannel: value => vocabulary.normalizeAddress(addressedDefinition(vocabulary, "channel_id"), value) },
-      gmail: gmailProvider,
-      rss: { isSourceKind: isHttpFeedSourceKind, failureCount: vocabulary.feedFailureCount, withFailure: vocabulary.feedCursorAfterFailure, withSuccess: vocabulary.feedCursorAfterSuccess },
-    } : {
-      listCatalog: noVocabulary, customRss: { definitionId: "", normalizeUrl: noVocabulary },
-      youtube: { definitionId: "", normalizeChannel: noVocabulary }, gmail: gmailProvider,
-      rss: { isSourceKind: isHttpFeedSourceKind, failureCount: noVocabulary, withFailure: noVocabulary, withSuccess: noVocabulary },
-    };
-    const sourcePull = services?.sourcePull, forget = sourcePull?.forget;
+    const sourcePull = services?.sourcePull;
+    const vocabulary = sourcePull?.vocabulary, noVocabulary = later("来源展示");
     // An account source is read with the account the person bound to it: both services come with the two optional permissions (`connections:use`, `sources:pull_connector`).
     const connections = services?.connections, connector = sourcePull?.connector, signals = new SignalsModule(ports.sql);
     const sourceCategories = async () => new Map((await connector?.catalog() ?? []).map(entry => [entry.service_id, entry.category] as const));
@@ -144,7 +115,6 @@ export function createFeedPlugin(): PluginDefinition {
     const evidence = services?.evidence;
     const holdBodies = async (sourceId: string, contentRefs: readonly string[]): Promise<void> => {
       if (!evidence) throw new ActionError("actions.dependency_missing", "Feed 需要 evidence:collect 才能登记正文");
-      // Only the evidence store's own bodies are held: a research package's material (`research:<id>`) is its library's.
       const bodies = contentRefs.filter(isFeedBodyRef);
       if (bodies.length > 0) await evidence.hold(sourceId, bodies);
     };
@@ -158,21 +128,21 @@ export function createFeedPlugin(): PluginDefinition {
       ports.appendEvent(project, "feed_source", sourceId, type, reason, payload, new Date().toISOString());
     // Writes of a sync or a deletion happen after they have waited, so each is a commit of this call's own (`commit`); the plain
     // source actions run inside the action's own transaction and need no transaction of their own.
-    const sourcesFor = (caller: ActionExecutionContext) => new FeedSourceService({ feed, providers, acquireSync: lease, appendEvent, transaction: operation => operation(),
+    const sourcesFor = (caller: ActionExecutionContext) => new FeedSourceService({ feed, acquireSync: lease, appendEvent, transaction: operation => operation(),
       commit: operation => commitSource(caller, operation),
-      syncRepository: (source, input) => {
-        const repository = sourcePull?.repository;
-        if (!repository) throw new ActionError("actions.dependency_missing", "Feed 没有读取研究库的权限");
-        return syncResearchLibrary({ feed, read: (request, options) => repository.read(request, options), commit: operation => commitSource(caller, operation) }, source, input);
-      },
       sourcePull,
+      reclaimContent: async (source, refs) => {
+        const bodies = refs.filter(isFeedBodyRef);
+        for (let i = 0; i < bodies.length; i += FEED_CONTENT_LEDGER_BATCH) {
+          await evidenceOrRefuse().reclaim(source.source_id, bodies.slice(i, i + FEED_CONTENT_LEDGER_BATCH));
+        }
+      },
       holdContent: (source, contentRefs) => holdBodies(source.source_id, contentRefs),
       // Runs after the source deletion commit so a failed or revoked commit never deletes live evidence bodies.
       releaseHistory: input => {
         const releasePorts = {
           reclaim: async (unreferenced: string[]) => giveBack(await evidenceOrRefuse().reclaim(input.source_id, unreferenced)),
           release: async (candidates: string[]) => giveBack(await evidenceOrRefuse().release(input.source_id, candidates)),
-          forget: forget ? (operationIds: string[]) => forget(operationIds) : null,
         };
         return input.holding
           ? releaseHeldHistory(input.holding, releasePorts)
@@ -186,7 +156,7 @@ export function createFeedPlugin(): PluginDefinition {
     const sourceHandlers = createFeedSourceHandlers(projectId, { feed: () => feed, sources: sourcesFor, connectorSync, accountSources: connector, wake: WAKE,
       wakeAt: input => wakeTimeForInput(input), afterWake: async () => { syncDue(); } });
     // The Goal is read as the caller before its linked material is, so the material of a Goal the caller cannot read is not given.
-    const linkedContext = async (input: { goal_id: string; item_id?: string }, caller: ActionExecutionContext) => {
+    const linkedContext = async (input: LinkedContextInput, caller: ActionExecutionContext) => {
       const actions = services?.actions;
       if (!actions) throw new ActionError("actions.connection_required", "尚未接通 Goal 服务");
       await actions.invokeQuery(GOAL_CONTRACT, { goal_id: input.goal_id });
@@ -215,9 +185,9 @@ export function createFeedPlugin(): PluginDefinition {
       ...createFeedPresentationHandlers(projectId, presentationRecords, new SourcesModule(ports.sql).query),
       ...createFeedContentHandlers(feed, projectId, hydrate, subjects ? async (subject, caller) => (await resolveActionSubject(subjects, caller, subject)).context : undefined, sourceCategories),
       ...createFeedRunsHandlers(projectId, { feed: () => feed }), ...createFeedQueryHandlers(feed, projectId, { hydrate, authStatus: connector ? () => runtimeConnectorStatus(connector) : later("连接状态"), linkedContext,
-        stage: { sourceCatalog: vocabulary ? () => feedSourceCatalog(vocabulary) : noVocabulary, recommendations: sceneRuntime.selection.recommendations,
-          sourcePresentations: async sources => Object.fromEntries(await Promise.all(sources.flatMap(source => {
-            const id = feedSourcePresentationId(source);
+        stage: { sourceCatalog: connector ? () => feedSourceCatalog(connector) : noVocabulary, recommendations: sceneRuntime.selection.recommendations,
+          sourcePresentations: async (sources, catalog) => Object.fromEntries(await Promise.all(sources.flatMap(source => {
+            const id = feedSourcePresentationId(source, catalog);
             return id ? [(async () => [source.source_id, await (vocabulary ?? noVocabulary()).presentation(id, { cursor: source.cursor })] as const)()] : [];
           }))),
           sourceMessages: sourceIds => presentationRecords.sourceRecentTitles(sourceIds, 3),
@@ -245,10 +215,14 @@ export function createFeedPlugin(): PluginDefinition {
       }),
       // Disconnecting or deleting an account source also takes the person's binding off it (after the commit, as the platform's own binding
       // is not Feed's): a deleted source keeps no account bound to it.
-      ...sourceHandlers.map(binding => !RELEASES_ACCOUNT.has(binding.capability_id) || !connections ? binding : { ...binding, handle: (caller: ActionExecutionContext, input: unknown) => {
-        const source = feed.sources.get(projectId, (input as { source_id: string }).source_id);
-        return Promise.resolve(binding.handle(caller, input)).then(async result => { if (connectorSlotOf(source) !== null) await releaseRuntimeAccount(connections, source); return result; });
-      } }),
+      ...sourceHandlers.map(binding => {
+        const definition = RELEASES_ACCOUNT.find(action => action.capability_id === binding.capability_id);
+        if (!definition || !connections) return binding;
+        return bindActionHandler(definition, (input, caller) => {
+          const source = feed.sources.get(projectId, input.source_id);
+          return Promise.resolve(binding.handle(caller, input)).then(async result => { if (connectorSlotOf(source) !== null) await releaseRuntimeAccount(connections, source); return result; });
+        }, binding);
+      }),
       ...createFeedItemHandlers(feed, projectId, { inboxActive: itemId => feed.listInboxEntries(projectId)
         .some(entry => entry.subject_type === "feed_item" && entry.subject_id === itemId && (entry.status === "open" || entry.status === "in_progress")),
         // Goals is asked through the caller's directory; without it (`actions:delegate` not given) there is no Goal service to ask, and the promotion stays unavailable.
@@ -297,6 +271,7 @@ export function createFeedPlugin(): PluginDefinition {
         return {};
       },
       onEvent: (_event, delivery) => { delivery.beforeEffect(); watch.changed(); }, actions: [
+      ...feedPublicationHandlers(projectId, feed, writer, services.fixedVersions!),
       ...writer.writing(FEED_PROJECT_ACTIONS.filter(definition => !own.has(idOf(definition))), mine.filter(binding => !own.has(idOf(binding))),
         capabilityId => { if (WAKE_SENSITIVE.has(capabilityId)) syncDue(); }),
       // These handlers use the same writer at each of their own commit points.

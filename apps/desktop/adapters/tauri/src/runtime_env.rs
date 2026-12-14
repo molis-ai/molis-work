@@ -111,19 +111,46 @@ fn allowed(name: &str) -> bool {
         })
 }
 
+/// `PATH` without `.`, empty or relative entries, matching `absoluteSearchPath` in
+/// `packages/contracts/src/platform/local-process.ts` (C-06).
+pub(crate) fn sanitize_search_path(raw: &str) -> String {
+    raw.split(':')
+        .filter(|entry| entry.starts_with('/'))
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
 /// Gives `command` the service's environment and nothing else: the environment is cleared, the
-/// allowed names of the desktop's own environment are set, then `carried` over them.
+/// allowed names of the desktop's own environment are set, then `carried` over them. `PATH` is
+/// scrubbed to absolute directories only (`C-06`).
 pub(crate) fn set_service_environment(
     command: &mut Command,
     carried: BTreeMap<String, String>,
 ) -> &mut Command {
     let own: Vec<(OsString, OsString)> = std::env::vars_os()
-        .filter(|(name, _)| name.to_str().is_some_and(allowed))
+        .filter_map(|(name, value)| {
+            let key = name.to_str()?;
+            if !allowed(key) {
+                return None;
+            }
+            if key == "PATH" {
+                let cleaned = sanitize_search_path(&value.to_string_lossy());
+                return (!cleaned.is_empty()).then(|| (name, OsString::from(cleaned)));
+            }
+            Some((name, value))
+        })
         .collect();
-    command
-        .env_clear()
-        .envs(own)
-        .envs(carried.into_iter().filter(|(name, _)| allowed(name)))
+    let carried = carried.into_iter().filter_map(|(name, value)| {
+        if !allowed(&name) {
+            return None;
+        }
+        if name == "PATH" {
+            let cleaned = sanitize_search_path(&value);
+            return (!cleaned.is_empty()).then_some((name, cleaned));
+        }
+        Some((name, value))
+    });
+    command.env_clear().envs(own).envs(carried)
 }
 
 fn is_executable_shell_file(path: &Path) -> bool {
@@ -467,7 +494,11 @@ mod tests {
         assert_eq!(seen["MOLIS_WORK_DEBUG"], "memory");
         assert_eq!(
             seen.get("PATH").map(String::as_str),
-            std::env::var("PATH").ok().as_deref()
+            std::env::var("PATH")
+                .ok()
+                .map(|value| sanitize_search_path(&value))
+                .filter(|value| !value.is_empty())
+                .as_deref()
         );
     }
 
@@ -540,6 +571,9 @@ mod tests {
             let output = Command::new(shell)
                 .args(["-c", &login_script_for_shell(shell)])
                 .env_clear()
+                // zsh can still find the user's .zshenv through the account
+                // database after env_clear(). Test only the supplied fixture.
+                .env("ZDOTDIR", "/dev/null")
                 .env("PATH", "/custom/molis/bin:/usr/bin")
                 .env("OLLAMA_HOST", "http://127.0.0.1:11434")
                 .env("NODE_OPTIONS", "--require=/evil.js")
@@ -652,5 +686,70 @@ mod tests {
             "<dictionary> {\n  HTTPEnable : 1\n  HTTPPort : 80\n  HTTPProxy : bad host;rm\n}"
         )
         .is_empty());
+    }
+
+    #[test]
+    fn p1_27_c06_sanitize_search_path_and_service_env_strip_relative_path_and_launch_injectors() {
+        assert_eq!(
+            sanitize_search_path(".:./bin:/usr/bin:relative/dir::/bin:/opt/homebrew/bin"),
+            "/usr/bin:/bin:/opt/homebrew/bin"
+        );
+        assert_eq!(sanitize_search_path(".:./local:rel"), "");
+
+        for forbidden in [
+            "LD_PRELOAD",
+            "LD_LIBRARY_PATH",
+            "DYLD_INSERT_LIBRARIES",
+            "DYLD_LIBRARY_PATH",
+            "NODE_OPTIONS",
+            "RUBYOPT",
+            "PERL5OPT",
+            "PYTHONPATH",
+            "BASH_ENV",
+        ] {
+            assert!(!allowed(forbidden), "{forbidden} must never be allowed");
+        }
+
+        let carried = BTreeMap::from([
+            (
+                "PATH".to_string(),
+                ".:./evil:/usr/bin:rel/bin:/bin".to_string(),
+            ),
+            ("LD_PRELOAD".to_string(), "/tmp/evil.so".to_string()),
+            (
+                "DYLD_INSERT_LIBRARIES".to_string(),
+                "/tmp/evil.dylib".to_string(),
+            ),
+            (
+                "NODE_OPTIONS".to_string(),
+                "--require=/tmp/evil.js".to_string(),
+            ),
+            ("RUBYOPT".to_string(), "-r/tmp/evil.rb".to_string()),
+            ("PERL5OPT".to_string(), "-Mevil".to_string()),
+        ]);
+        let mut command = Command::new("/usr/bin/env");
+        let output = set_service_environment(&mut command, carried)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let seen: BTreeMap<String, String> = String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .filter_map(|line| line.split_once('='))
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect();
+        assert_eq!(seen.get("PATH").map(String::as_str), Some("/usr/bin:/bin"));
+        for forbidden in [
+            "LD_PRELOAD",
+            "DYLD_INSERT_LIBRARIES",
+            "NODE_OPTIONS",
+            "RUBYOPT",
+            "PERL5OPT",
+        ] {
+            assert!(
+                !seen.contains_key(forbidden),
+                "{forbidden} leaked into child env"
+            );
+        }
     }
 }

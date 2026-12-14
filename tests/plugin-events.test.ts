@@ -15,10 +15,11 @@ import type {
   PluginEventDeliveryFailure,
   PluginEventRecord,
   PluginManifest,
+  PluginStartContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PluginEventError } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
-import { MemoryPluginEventsRepository, PluginEventBus, PluginRuntime, PluginSupervisor, SqlitePluginEventsRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { buildEventContract, MemoryPluginEventsRepository, PluginEventBus, PluginRuntime, PluginSupervisor, SqlitePluginEventsRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 const BOARD = "board-events";
@@ -149,6 +150,56 @@ const FILES = "4d58cf59-d69d-4fb8-8bfe-246a66520f93";
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const BYSTANDER = "3d7fefc4-e312-411b-8b31-a7cbce2450e4";
 const CHANGED = `${CODING}.file-changed`;
+
+test("a shared plugin definition validates events with the publishing project's current worker", async t => {
+  const { gitManifest, GIT_FILE_CHANGED_EVENT } = await import("@molis-ai/molis-work-plugin-git");
+  const { installHostUiText } = await import("@molis-ai/molis-work-app-local-host");
+  const { builtinCodeDefinition } = await import("../apps/local-host/dist/installed-code-definition.js");
+  const { standaloneExtensionHost, closeStandaloneExtensionHost } = await import("../apps/local-host/dist/extension-host/home-extension-host.js");
+  installHostUiText();
+  const home = mkdtempSync(join(tmpdir(), "event-workers-"));
+  t.after(async () => {
+    await closeStandaloneExtensionHost(home);
+    rmSync(home, { recursive: true, force: true });
+  });
+  const definition = builtinCodeDefinition(gitManifest, { host: () => standaloneExtensionHost(home) });
+  const contract = buildEventContract(definition);
+  const plugin_id = gitManifest.plugin_uuid;
+  const installation = { install_id: crypto.randomUUID(), installation_generation: crypto.randomUUID(), manifest_digest: "test", holds: () => false };
+  const project = (project_id: string) => {
+    const context: PluginStartContext = { ...installation, plugin_id, project_id, provider_id: plugin_id,
+      deployment: "local", grants: [], requireGrant() { assert.fail("no grants expected"); } };
+    const bus = new PluginEventBus({
+      projectId: project_id,
+      repository: new MemoryPluginEventsRepository(),
+      lifecycle: {
+        manifest: () => gitManifest, contract: () => contract, generation: () => 1,
+        installation: () => ({ ...installation, running: true }), enabledPluginIds: () => [], ensureStarted: async () => undefined,
+      },
+    });
+    const publish = (paths: unknown) => bus.publish({ project_id, plugin_id, install_id: context.install_id }, {
+      event_type_id: GIT_FILE_CHANGED_EVENT, type_version: 1, payload: { workspace_id: "one", operation_id: "changed", paths },
+    });
+    return { start: () => definition.start(context), stop: () => definition.stop!(context), publish };
+  };
+  const a = project("a"), b = project("b");
+  await a.start();
+  await b.start();
+  assert.equal(a.publish([]).ref.sequence, 1);
+  assert.equal(b.publish([]).ref.sequence, 1);
+  await b.stop();
+  // Keep the bus identity valid to exercise the adapter itself. It must not borrow A's worker.
+  assert.throws(() => b.publish([]), { code: "plugin.event_payload_invalid" });
+  assert.equal(a.publish([]).ref.sequence, 2);
+  assert.throws(() => a.publish(null), { code: "plugin.event_payload_invalid" });
+  await b.start();
+  await a.stop();
+  assert.equal(b.publish([]).ref.sequence, 2);
+  await a.start();
+  assert.equal(a.publish([]).ref.sequence, 3);
+  await a.stop();
+  await b.stop();
+});
 
 test("an event reaches its declared subscriber and nobody else", async () => {
   const received: unknown[] = [];

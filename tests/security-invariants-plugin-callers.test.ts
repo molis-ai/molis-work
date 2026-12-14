@@ -650,7 +650,7 @@ test("113 P3 C-11 C-09 S-15 a plugin reaches another's action that sends out onl
   const holder = consumer("callerpulls", "required", ["feed:read", "feed:write", ...pulls]);
   const { host, space, client, probe } = await homeSetup(t, [bare, holder], ["feed"]);
   // The person holds what Feed's source and stage actions name (the pulls among them, and what a sync records), so each is in their directory.
-  const asPerson = person([...OWNER, ...pulls, "inbox:read", "evidence:read", "connections:use", "attention:write", "artifact:write"], space.project_id);
+  const asPerson = person([...OWNER, ...pulls, "inbox:read", "evidence:read", "evidence:collect", "connections:use", "attention:write", "artifact:write"], space.project_id);
   const views = await client.discover(asPerson);
   const named = (id: string) => {
     const view = views.find(row => row.capability_id === id);
@@ -658,13 +658,13 @@ test("113 P3 C-11 C-09 S-15 a plugin reaches another's action that sends out onl
     return { capability_id: id, provider_id: view.provider.provider_id };
   };
   // A real source the person set up, offline (an RSS address is kept, not fetched, until a sync).
-  const { source } = await client.invoke(asPerson, named("feed.sources.register"), { kind: "custom_rss", feed_url: "https://feed.example.test/rss" }) as { source: { source_id: string } };
+  const { source } = await client.invoke(asPerson, named("feed.sources.register"), { kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://feed.example.test/rss" } }) as { source: { source_id: string } };
   const stage = async () => (await client.invoke(asPerson, named("feed.stage.read"), {}) as { snapshot: { sources: unknown[] } }).snapshot.sources;
   const before = await stage();
   assert.equal(before.length, 1, "the person's source is there");
   // Setting a source up changes what Feed pulls on the clock, as Feed, with the account the person bound to it; a sync pulls now.
   const changes: readonly [string, Record<string, unknown>][] = [
-    ["feed.sources.register", { kind: "custom_rss", feed_url: "https://feed.example.test/other" }],
+    ["feed.sources.register", { kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://feed.example.test/other" } }],
     ["feed.sources.update", { source_id: source.source_id, scope: "everything" }],
     ["feed.sources.schedule", { source_id: source.source_id, mode: "interval", interval_minutes: 5 }],
     ["feed.sources.enabled", { source_id: source.source_id, enabled: false }],
@@ -732,7 +732,7 @@ test("113 P3 C-09 S-15 a plugin the person turned model use off for reaches no o
   const reference = { capability_id: draft.capability_id, provider_id: draft.provider.provider_id };
   await host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: space.project_id },
     { scope: { kind: "partition", partitionId: space.project_id }, subjectKey: pluginSubjectKey(plugin.id), capability: capability.service("model:invoke"), enabled: false });
-  // Refused at the action layer: the Host's handler, which would answer `agent_definitions.not_found` before any model, never runs.
+  // Refused at the action layer: the Host's handler, which would answer `prompts.not_found` before any model, never runs.
   await assert.rejects(client.invoke(callAs(issued, []), reference, { purpose: "p", prompt: "summary", material: "m" }),
     (error: { code?: string }) => { assert.equal(error.code, "actions.plugin_permission", String(error.code)); return true; });
 });
@@ -1013,5 +1013,5 @@ test("113 P 0a P3 PW-6 a billed action is offered to a same-space plugin at the 
   // The gateway lets it through to the Host's handler, which asks no `model:invoke` of its caller: it runs, and stops at the purpose this test
   // made up (no Agent definition serves it), before any model is called.
   await assert.rejects(client.invoke(callAs(issued, []), named("agent.draft-text"), { purpose: "p", prompt: "summary", material: "m" }),
-    (error: { code?: string }) => { assert.equal(error.code, "agent_definitions.not_found", String(error.code)); return true; });
+    (error: { code?: string }) => { assert.equal(error.code, "prompts.not_found", String(error.code)); return true; });
 });

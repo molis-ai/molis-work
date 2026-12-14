@@ -95,7 +95,7 @@ for (const internal of [false, true]) test(`W3-02-H-01 actual action MCP keeps t
   const result = reply!.result as { isError: boolean; content: Array<{ text: string }> };
   assert.equal(result.isError, true);
   const body = JSON.parse(result.content[0]!.text);
-  assert.deepEqual(body, internal ? { error: "forced failure", code: "actions.execution_failed" }
+  assert.deepEqual(body, internal ? { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" }
     : { error: "future catalog", code: "catalog.reader_too_old", details: { current_version: 9, fields: ["revision"], recovery: "refresh" } });
 });
 
@@ -178,12 +178,49 @@ test("W1-f: two providers' same-named actions list as two tools named with their
   const qualified = (provider: string) => molisWorkActionToolName({ capability_id: `${provider}.${definition.capability_id}` });
   assert.deepEqual(tools.map(tool => tool.name).sort(), [qualified("words-a"), qualified("words-b"), molisWorkActionToolName(other)].sort());
   assert.ok(!tools.some(tool => tool.name === molisWorkActionToolName(definition)), "the shared plain name goes to neither provider");
-  assert.match(tools.find(tool => tool.name === qualified("words-b"))!.description, /Provider: Words B$/);
+  assert.match(tools.find(tool => tool.name === qualified("words-b"))!.description, /Provider: words-b$/);
   assert.equal(tools.find(tool => tool.name === molisWorkActionToolName(other))!.description, other.action!.description, "a name nobody shares is unchanged");
+  for (const locale of ["zh", "ja"]) {
+    const otherLocale = createActionMcpPorts({ service, context: () => ({ ...context, locale }), serverInfo: { name: "actions", version: "1" }, toolName: molisWorkActionToolName });
+    const page = await handleMcpMessage({ id: 2, method: "tools/list", params: {} }, otherLocale);
+    assert.deepEqual((page!.result as { tools: unknown[] }).tools, tools);
+  }
   for (const provider of ["words-a", "words-b"]) {
     const result = await ports.callTool(qualified(provider), { input: "x" }, { runtimeSessionId: null, runtimeSessionIdSource: null });
     assert.ok(typeof result !== "string");
     assert.deepEqual(result.structuredContent, { result: [provider] });
   }
   assert.deepEqual(ran, ["words-a", "words-b"], "each qualified name calls its own provider");
+});
+
+test("MCP strips only display labels, including nested and wrapped schemas, and validates against the original contract", async () => {
+  const service = new ActionService();
+  const input = { type: "object", title: "資料", properties: {
+    title: { type: "string", title: "件名", description: "Enter the document heading.", enum: ["原文"] },
+    fields: { type: "array", items: { oneOf: [{ type: "string", title: "テキスト" }, { type: "boolean", title: "可否" }] } },
+  }, required: ["title"], examples: [{ title: "原文" }] };
+  const output = { type: "array", title: "項目", items: { type: "object", properties: { title: { type: "string", title: "見出し" } } } };
+  const read = { ...definition, action: { ...definition.action!, description: "Read the document by title.",
+    input_schema: input, output_schema: output } };
+  const calls: unknown[] = [];
+  service.registerProvider({ provider: { provider_id: "documents", title: "文書", kind: "system" }, definitions: [read],
+    handlers: [{ ...read, handle: (_caller, value) => { calls.push(value); return [value]; } }] });
+  const ports = createActionMcpPorts({ service, context: () => context, serverInfo: { name: "docs", version: "1" } });
+  const [tool] = await ports.tools;
+  assert.deepEqual(tool!.inputSchema, { type: "object", properties: {
+    title: { type: "string", description: "Enter the document heading.", enum: ["原文"] },
+    fields: { type: "array", items: { oneOf: [{ type: "string" }, { type: "boolean" }] } },
+  }, required: ["title"], examples: [{ title: "原文" }] });
+  const wrapped = (tool!.outputSchema!.properties as Record<string, Omit<typeof output, "title">>).result!;
+  assert.equal(wrapped.type, "array");
+  assert.ok(!("title" in wrapped));
+  assert.deepEqual(wrapped.items, { type: "object", properties: { title: { type: "string" } } });
+  assert.equal(input.properties.title.title, "件名");
+  assert.equal(output.items.properties.title.title, "見出し");
+  const request = (args: Record<string, unknown>) => handleMcpMessage({ id: 1, method: "tools/call", params: { name: tool!.name, arguments: args } }, ports);
+  const invalid = await request({ title: "unexpected" });
+  assert.ok(invalid?.error || (invalid?.result as { isError?: boolean })?.isError);
+  assert.equal(calls.length, 0);
+  await request({ title: "原文" });
+  assert.deepEqual(calls, [{ title: "原文" }]);
 });

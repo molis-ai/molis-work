@@ -20,7 +20,6 @@ export interface GoalsTreeUiPrimitives {
   presentationLocale?: () => string;
   translate(text: string, values?: Record<string, string | number>): string;
   escapeHtml(value: unknown): string;
-  listJoin(values: string[]): string;
   icon(name: "link" | "chevron-down" | "chevron-right" | "target" | "list" | "workflow" | "search" | "filter" | "plus" | "tree" | "archive" | "trash" | "back"): string;
   renderStatus(status: GoalPresentationState): string;
   renderActionStatus(status: GoalDisplayStatus): string;

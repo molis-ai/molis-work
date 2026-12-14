@@ -1,3 +1,4 @@
+import { planningFields, validPlanningInput } from "./plans.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { refreshCodingSavedHistory } from "./saved-history.js";
 import type { PluginSyncProjector } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
@@ -13,7 +14,7 @@ import {validateCodingInputs} from './inputs.js';
 
 export const CODING_CONTENT_REPLICA_ID='coding_content';
 const errors=defineErrorCodes('coding',{sync_invalid:'invalid',sync_active:'unavailable'});
-const sessionColumns=['session_id','title','delegated','state','archived','goal_id','runtime_id','runtime_session_id','created_at','updated_at','steps_json','background_json'];
+const sessionColumns=['session_id','title','untitled','delegated','state','archived','goal_id','runtime_id','runtime_session_id','created_at','updated_at','steps_json','background_json'];
 const privateColumns=['state','runtime_id','runtime_session_id','steps_json','background_json'] as const;
 const invalid=():never=>{throw errors.sync_invalid('编码会话同步内容或归属无效');};
 const nonblank=(value:unknown):value is string=>typeof value==='string'&&!!value.trim();
@@ -23,8 +24,8 @@ function portablePlan(input:string):CodingPlanDraft{
   const value:unknown=JSON.parse(input);if(!value||typeof value!=='object'||Array.isArray(value))invalid();
   const draft=value as CodingPlanDraft;
   if(!Number.isSafeInteger(draft.revision)||draft.revision<0||!draft.source||typeof draft.source!=='object'
-    ||!text(draft.source.session_id)||!text(draft.source.run_id)||typeof draft.source.task!=='string')invalid();
-  return {revision:0,content:parseCodingPlan(draft.content),source:{session_id:draft.source.session_id,run_id:draft.source.run_id,task:draft.source.task,workspace_path:''},confirmed:null};
+    ||!text(draft.source.session_id)||!text(draft.source.run_id)||!validPlanningInput(draft.source))invalid();
+  return {revision:0,content:parseCodingPlan(draft.content),source:{session_id:draft.source.session_id,run_id:draft.source.run_id,...planningFields(draft.source),workspace_path:''},confirmed:null};
 }
 function nextRevision(value:number):number{if(!Number.isSafeInteger(value)||value<0||!Number.isSafeInteger(value+1))invalid();return value+1;}
 
@@ -34,7 +35,7 @@ export function codingContentReplicationDefinition(validateHistory?:(json:string
     tables:[
       {name:'coding_plan_versions',columns:['session_id','revision'],keys:['session_id'],keepRoot:true,journalCondition:'0'},
       {name:'coding_input_versions',columns:['session_id','revision'],keys:['session_id'],keepRoot:true,journalCondition:'0'},
-      {name:'coding_sessions',columns:sessionColumns,keys:['session_id'],journalColumns:['title','archived','goal_id','state'],journalUpdateCondition:"$new.title IS NOT $old.title OR $new.archived IS NOT $old.archived OR $new.goal_id IS NOT $old.goal_id OR ($new.state IS NOT $old.state AND $new.state IN ('done','failed','stopped','cancelled') AND $new.runtime_session_id IS NOT NULL)"},
+      {name:'coding_sessions',columns:sessionColumns,keys:['session_id'],journalColumns:['title','untitled','archived','goal_id','state'],journalUpdateCondition:"$new.title IS NOT $old.title OR $new.untitled IS NOT $old.untitled OR $new.archived IS NOT $old.archived OR $new.goal_id IS NOT $old.goal_id OR ($new.state IS NOT $old.state AND $new.state IN ('done','failed','stopped','cancelled') AND $new.runtime_session_id IS NOT NULL)"},
       {name:'coding_plan_drafts',columns:['session_id','revision','draft_json'],keys:['session_id']},
       {name:'coding_saved_history',columns:['session_id','source_id','archive_json'],keys:['session_id','source_id']},
       {name:'coding_inputs',columns:['session_id','revision','draft','questions_json'],keys:['session_id']},
@@ -45,7 +46,7 @@ export function codingContentReplicationDefinition(validateHistory?:(json:string
       if(rows.coding_plan_versions!.length||rows.coding_input_versions!.length)invalid();const ids=new Set<string>();
       for(const row of rows.coding_sessions!){
         if(!text(row.session_id)||!nonblank(row.title)||row.state!=='idle'||!text(row.runtime_id)
-          ||row.runtime_session_id!==null||row.steps_json!==null||row.background_json!==null||row.archived!==0&&row.archived!==1||row.delegated!==0&&row.delegated!==1
+          ||row.runtime_session_id!==null||row.steps_json!==null||row.background_json!==null||row.archived!==0&&row.archived!==1||row.untitled!==0&&row.untitled!==1||row.delegated!==0&&row.delegated!==1
           ||row.goal_id!==null&&!text(row.goal_id)||!stamp(row.created_at)||!stamp(row.updated_at))invalid();ids.add(String(row.session_id));
       }
       for(const row of rows.coding_saved_history!){if(!ids.has(String(row.session_id))||typeof row.archive_json!=='string'||!text(row.source_id,500)||!validateHistory)invalid();if(validateHistory!(String(row.archive_json)).sessionId!==row.source_id)invalid();}
@@ -88,7 +89,7 @@ export function codingSections(validateHistory?:(json:string)=>{sessionId:string
 }
 export const codingTracking:readonly SyncTrackedTable[] = ['coding_sessions','coding_plan_drafts','coding_saved_history','coding_inputs'].map(table=>({
  table,key:[{scope:'projectId'},{literal:CODING_CONTENT_REPLICA_ID},{scope:'projectId'}],
- ...(table==='coding_sessions'?{updateAny:[{changed:['title','archived','goal_id']},{changed:['state'],where:[{column:'state',op:'in' as const,values:['done','failed','stopped','cancelled']},{column:'runtime_session_id',op:'not-null' as const}]}]}:{}),
+ ...(table==='coding_sessions'?{updateAny:[{changed:['title','untitled','archived','goal_id']},{changed:['state'],where:[{column:'state',op:'in' as const,values:['done','failed','stopped','cancelled']},{column:'runtime_session_id',op:'not-null' as const}]}]}:{}),
 }));
 export const codingSync: PluginSyncDeclaration = {
   protocol_version: 1,

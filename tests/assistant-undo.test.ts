@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -16,7 +17,7 @@ import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-hos
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { actionKey, assistantRoundActions } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
-import { roundParts } from "./fixtures/round-parts.js";
+import { roundMaterial, roundParts } from "./fixtures/round-parts.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -42,6 +43,7 @@ function reply(tool?: { name: string; input: unknown }, text = "Done."): Respons
 
 const noteSchema = { type: "object", properties: { text: { type: "string", title: "内容" } }, required: ["text"] };
 // Saving a note says how it is taken back: remove the note its output names.
+const noteAction = { capability_id: "fixture.notes.add", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" };
 const add: ActionDefinition = { capability_id: "fixture.notes.add", operation: "command", action: {
   title: "Add a note", description: "Store a note", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: ["notes:write"], subject_kinds: [],
   input_schema: noteSchema, output_schema: { type: "object", properties: { note: { type: "object", properties: { id: { type: "string" } } } } },
@@ -86,7 +88,7 @@ test("a change that can be undone runs when asked without a confirmation, and th
     requests.push(body);
     return (script[turn++] ?? (() => reply()))(JSON.parse(body));
   }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-undo-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -101,7 +103,11 @@ test("a change that can be undone runs when asked without a confirmation, and th
   try {
     const sent = await service.send({ text: "记一下：周三前交方案", request_id: "undo-send-1" }, { project_ref: project });
     await until(() => requests[0], "first request");
-    assert.ok(requests[0]!.includes("Add a note（可撤销）"), "the directory marks what may run without asking");
+    const direct = (body: string) => roundMaterial(body, "capabilities").available.find(
+      (row: { provider_id: string; capability_ids: string[] }) =>
+        row.provider_id === "51356ef3-5972-4da7-acd6-9636384c01ff" && row.capability_ids.includes("fixture.notes.add"),
+    )?.direct_with_undo;
+    assert.equal(direct(requests[0]!), true, "the directory marks what may run without asking");
     assert.ok(JSON.parse(requests[0]!).tools.some((tool: { name: string }) => tool.name === "change-reversible"), JSON.stringify(JSON.parse(requests[0]!).tools.map((tool: { name: string }) => tool.name)));
     const done = await until(async () => { const v = await service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, "round");
     assert.equal(done.reviews.length, 0, "nothing waited for a confirmation");
@@ -119,13 +125,14 @@ test("a change that can be undone runs when asked without a confirmation, and th
     // The next round of the work hears it was taken back, once.
     await service.send({ text: "好", request_id: "undo-send-1b", work_id: sent.work.work_id }, {});
     await until(async () => { const v = await service.read(sent.work.work_id); return v.rounds.length === 2 && v.work.state === "completed"; }, "second round");
-    assert.ok(requests.at(-1)!.includes("用户撤销的修改") && requests.at(-1)!.includes("Notes · Add a note"), "the round is told what the person took back");
+    assert.deepEqual(roundMaterial(requests.at(-1)!, "undone"), [{ action: noteAction, undone_at: undone.undoable![0]!.undone_at }],
+      "the next round sees the actual reversal and its time");
 
     // Set to confirm each time: the same change is no longer marked, the direct route is refused and the ordinary one asks.
     store.setConfirmAlways("web-user", actionKey({ capability_id: "fixture.notes.add", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" }), true);
     const again = await service.send({ text: "记一下：周五复盘", request_id: "undo-send-2" }, { project_ref: project });
     const waiting = await until(async () => { const v = await service.read(again.work.work_id); return v.reviews.length ? v : undefined; }, "review");
-    assert.ok(requests.at(-1)!.includes("Add a note（修改）"));
+    assert.equal(direct(requests.at(-1)!), false, "the same capability now requires review");
     assert.equal(waiting.rounds[0]!.activity[0]!.state, "failed", "the direct route is refused for it");
     assert.equal(notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0, "nothing ran before the person confirms");
   } finally { unregister(); service.continuations.close(); await adapter.close(); await local.close(); notes.close(); await rm(home, { recursive: true, force: true }); }
@@ -171,7 +178,7 @@ async function undoFixture(t: import("node:test").TestContext, script: Array<(bo
     return (script[turn++] ?? (() => reply()))(JSON.parse(body));
   }));
   const flags = { model: true };
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-undo-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => flags.model ? { protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" } : null, resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -199,7 +206,7 @@ test("W2-18-JOB-03: a round that could not start has told the next one nothing: 
     const { node_id } = await works.follow({ taskboard_id, key: `${workId}.research`, job_id: "job-1", title: "Research · Start research", deadline_ms: 3_600_000, every: { first_ms: 60_000, max_ms: 60_000 },
       query: { action: { capability_id: "fixture.jobs.status", provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278" }, input: { id: "job-1" }, path: ["status"], done: ["completed"], failed: ["failed"] } });
     await works.end({ taskboard_id, node_id, note: "不再跟进" });
-    f.store.saveUnsettled("web-user", { change_id: "chg-1", work_id: workId, title: "Notes · Add a note", started_at: at, state: "completed", settled_at: at });
+    f.store.saveUnsettled("web-user", { change_id: "chg-1", work_id: workId, action: noteAction, title: "メモを追加", started_at: at, state: "completed", settled_at: at });
     const untold = () => ({ undos: f.store.undos("web-user", workId).filter(undo => undo.state === "undone" && !undo.told).length, unsettled: f.store.unsettled("web-user", workId, true).length });
     assert.deepEqual(untold(), { undos: 1, unsettled: 1 });
 
@@ -213,18 +220,21 @@ test("W2-18-JOB-03: a round that could not start has told the next one nothing: 
     f.flags.model = true;
     await f.service.send({ text: "继续", request_id: "undo-told-3", work_id: workId }, {});
     await until(async () => { const v = await f.service.read(workId); return v.rounds.length === 2 && v.work.state === "completed"; }, "second round");
-    // The role's own text names these sections, so what counts is the data line each puts in the round.
-    const told = (body: string) => { const { data } = roundParts(body);
-      return { undo: data.includes("下面这些你做过的修改，用户已经撤销："), job: data.includes("（任务 job-1）"), unsettled: data.includes("「Notes · Add a note」：停止后已完成") }; };
-    assert.deepEqual(told(f.requests.at(-1)!), { undo: true, job: true, unsettled: true }, "the round that started was told all three");
+    const beforeRetry = f.requests.at(-1)!;
+    const reversal = f.store.undos("web-user", workId)[0]!;
+    assert.deepEqual(roundMaterial(beforeRetry, "undone"), [{ action: noteAction, undone_at: reversal.undone_at }]);
+    assert.deepEqual(roundMaterial(beforeRetry, "jobs"), [
+      { action: { capability_id: "fixture.jobs.status", provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278" }, job_id: "job-1", state: "unchecked" },
+    ]);
+    assert.deepEqual(roundMaterial(beforeRetry, "unsettled"), [{ action: noteAction, state: "completed" }]);
     // ADH-12: the data says what happened; what follows from it (not redoing, not re-sending) is the role's, said once.
     const round = roundParts(f.requests.at(-1)!);
-    assert.doesNotMatch(round.data, /除非用户再次要求|不要重新做|不要再次提交/);
-    assert.ok(round.role.includes("用户撤销过的修改，除非用户再次要求，不再做") && round.role.includes("不要再次提交同一修改"), "the role says it");
+    assert.doesNotMatch(round.data, /除非用户再次要求|不要重新做|不要再次提交|Do not redo a change|never resubmit it/);
+    assert.ok(round.role.includes("Do not redo a change the person undid unless requested again") && round.role.includes("never resubmit it"), "the role says it");
     assert.deepEqual(untold(), { undos: 0, unsettled: 0 }, "told once the round has started");
     await f.service.send({ text: "再继续", request_id: "undo-told-4", work_id: workId }, {});
     await until(async () => { const v = await f.service.read(workId); return v.rounds.length === 3 && v.work.state === "completed"; }, "third round");
-    assert.ok(!told(f.requests.at(-1)!).undo && !told(f.requests.at(-1)!).job && !told(f.requests.at(-1)!).unsettled, "and not told again");
+    for (const id of ["undone", "jobs", "unsettled"]) assert.equal(roundMaterial(f.requests.at(-1)!, id), undefined, id + " is not repeated");
   } finally { await f.close(); }
 });
 

@@ -18,7 +18,7 @@ export function attachWebAssistant(server: Server, home: string, assistant: () =
     if (!assistant().notices.hasTimedWork()) await agents.started;
     let warned = false;
     while (!stopped.signal.aborted) {
-      try { await agents.ready; if (!stopped.signal.aborted && await assistant().notices.attachSchedule()) return; }
+      try { await agents.ready; if (!stopped.signal.aborted && await assistant().notices.attachSchedule(stopped.signal)) return; }
       catch (error) { if (!warned) hostLog.warn("assistant", "reminders_not_attached", error); warned = true; }
       // R8, inventory #34: keep the existing retry spacing; the Host closing is the only deadline.
       await timers.setTimeout(15_000, undefined, { signal: stopped.signal, ref: false });

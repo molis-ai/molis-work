@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -116,7 +117,7 @@ test("time reads as people say it: just now, minutes, hours, yesterday, days, th
 
 test("the brief reads title, description, the goal in play and what is next, and escapes what a person typed", () => inChinese(() => {
   const progress = [goal("g1", "completed", 50), goal("g2", "open", 2, { title: "整理 <b>发布</b> 清单", next_hint: "先核对版本号" }), goal("g3", "open", 20)];
-  const events = [event("e1", "today", 1, { title: "周五前回复邮件", needs_attention: true, open: { surface: "inbox", id: "m 1", title: "邮件" } })];
+  const events = [event("e1", "today", 1, { title: "周五前回复邮件", needs_attention: true, open: { surface: builtinPluginUuid("inbox"), id: "m 1", title: "邮件" } })];
   const html = renderer.renderProjectBrief(composeProjectBrief(input({ name: "A & B <项目>", description: "把发布流程梳理清楚。", progress, events, opened_at: hours(3), workspace_path: "~/code/a" })));
   assert.match(html, /<h1 class="mw-brief__title"[^>]*>A &amp; B &lt;项目&gt;<\/h1>/);
   assert.match(html, /把发布流程梳理清楚。/);
@@ -130,7 +131,7 @@ test("the brief reads title, description, the goal in play and what is next, and
   assert.match(html, /等你确认/);
   // BCC-09: the old brief link carries its plugin and item; opening it after that owner is removed is exercised by
   // tests/progress-absent-project.e2e.test.ts (no dialog, no Goal data, no page error).
-  assert.match(html, /href="\/projects\/p1\/\?openPlugin=inbox&amp;openItem=m\+1&amp;openTitle=%E9%82%AE%E4%BB%B6"/);
+  assert.match(html, new RegExp(String.raw`href="\/projects\/p1\/\?openPlugin=${builtinPluginUuid("inbox")}&amp;openItem=m\+1&amp;openTitle=%E9%82%AE%E4%BB%B6"`));
   assert.match(html, /项目目录 ~\/code\/a/);
   // The recorded progress outranks the hint when the host read one.
   const detailed = renderer.renderProjectBrief(composeProjectBrief(input({ progress, current_detail: "已完成两项，剩发布说明。" })));
@@ -184,3 +185,16 @@ test("the loading and error sheets keep the name and the project they stand for"
   assert.match(failed, /项目简介暂时读不到/);
   assert.match(failed, /项目一/);
 }));
+
+test("The arrival brief keeps the recorded progress with its own open item", () => {
+  const progress = [goal("new", "open", 1), goal("focused", "open", 9), goal("closed", "completed", 6)];
+  const detail = "只有当前目标的说明";
+  const selected = composeProjectBrief(input({ progress, current_id: "focused", current_detail: detail }));
+  assert.equal(selected.progress?.current?.item_id, "focused");
+  assert.equal(selected.current_detail, detail);
+  for (const current_id of ["closed", "missing"]) {
+    const fallback = composeProjectBrief(input({ progress, current_id, current_detail: detail }));
+    assert.equal(fallback.progress?.current?.item_id, "new");
+    assert.equal(fallback.current_detail, null);
+  }
+});

@@ -124,6 +124,15 @@ test("BLIND-20 extracts .xlsx with sharedStrings, inlineStr, numeric/boolean cel
   assert.doesNotMatch(text, /ignored-ruby/);
 });
 
+test("worksheet gaps keep each shift under its own store, including distant columns", () => {
+  const heading = Array.from({ length: 81 }, (_, i) => "<c><v>" + i + "</v></c>").join("");
+  const xml = "<worksheet><sheetData><row>" + heading + '</row><row><c r="C2"><v>morning</v></c></row><row><c r="CC3"><v>night</v></c></row></sheetData></worksheet>';
+  const sheet = extractOoxmlText(buildZip([{ name: "xl/worksheets/sheet1.xml", data: b(xml), method: 8 }]), "xlsx");
+  const [, stores, morning, night] = sheet.split("\n").map(line => line.split("\t"));
+  assert.equal(stores![morning!.indexOf("morning")], "2");
+  assert.equal(stores![night!.indexOf("night")], "80");
+});
+
 test("BLIND-20 extracts .pptx with ordered slides, line breaks, XML entities, and speaker notes", () => {
   const simple = extractOoxmlText(fixturePptx("Quarterly Review Deck"), "pptx");
   assert.match(simple, /## Slide 1\nQuarterly Review Deck/);
@@ -262,6 +271,7 @@ test("BLIND-20 L5 enforces strict ZIP-bomb, spoofed-header, entry-count, size, X
   ]);
   const xfdText = extractOoxmlText(xfdZip, "xlsx");
   assert.ok(xfdText.length < 100_000, `1,000 XFD rows stay bounded (got ${xfdText.length} chars, not 16.4 MiB)`);
+  assert.ok(xfdText.includes("[XFD1000] a"));
   assert.equal(xfdText.split("\n").length, 1_001, "all 1,000 XFD rows plus sheet header are preserved");
   assert.throws(
     () => extractOoxmlText(xfdZip, "xlsx", { limits: { maxExpandedBytes: 60_000 } }),
@@ -311,11 +321,88 @@ test("BLIND-20 L5 enforces strict ZIP-bomb, spoofed-header, entry-count, size, X
       method: 0,
     },
   ]);
+    assert.throws(
+      () => extractOoxmlText(pptxFanOutZip, "pptx", { limits: { maxExpandedBytes: 15_000 } }),
+      (err: unknown) => err instanceof OoxmlExtractionError && err.reason === "expanded_too_large",
+      "duplicate slide fan-out exceeding maxExpandedBytes is rejected",
+    );
+  });
+
+test("P1-27 L5 rejects ZIP parser differentials (duplicate CD names, LFH/CD mismatches, encrypted LFH, overlapping spans) while allowing streaming data-descriptor entries", () => {
+  const validSheet = b('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Safe</t></is></c></row></sheetData></worksheet>');
+
+  // 1. Duplicate normalized Central Directory entry name
+  const duplicateZip = buildZip([
+    { name: "xl/worksheets/sheet1.xml", data: validSheet, method: 0 },
+    { name: "xl/worksheets/sheet1.xml", data: validSheet, method: 0 },
+  ]);
   assert.throws(
-    () => extractOoxmlText(pptxFanOutZip, "pptx", { limits: { maxExpandedBytes: 15_000 } }),
-    (err: unknown) => err instanceof OoxmlExtractionError && err.reason === "expanded_too_large",
-    "duplicate slide fan-out exceeding maxExpandedBytes is rejected",
+    () => extractOoxmlText(duplicateZip, "xlsx"),
+    (err: unknown) => err instanceof OoxmlExtractionError && err.reason === "invalid_zip",
+    "duplicate Central Directory entry names are rejected",
   );
+
+  // 2. LFH vs CD filename mismatch
+  const nameMismatch = Buffer.from(buildZip([{ name: "xl/worksheets/sheet1.xml", data: validSheet, method: 8 }]));
+  nameMismatch.write("xl/worksheets/sheet2.xml", 30, "utf8");
+  assert.throws(
+    () => extractOoxmlText(nameMismatch, "xlsx"),
+    (err: unknown) => err instanceof OoxmlExtractionError && err.reason === "invalid_zip",
+    "LFH/CD filename mismatch is rejected",
+  );
+
+  // 3. LFH encrypted bit set while CD flag claims unencrypted
+  const lfhEncrypted = Buffer.from(buildZip([{ name: "xl/worksheets/sheet1.xml", data: validSheet, method: 8 }]));
+  lfhEncrypted.writeUInt16LE(0x0001, 6);
+  assert.throws(
+    () => extractOoxmlText(lfhEncrypted, "xlsx"),
+    (err: unknown) => err instanceof OoxmlExtractionError && err.reason === "encrypted",
+    "LFH encryption flag mismatch is rejected as encrypted",
+  );
+
+  // 4. LFH vs CD uncompressedSize mismatch (without data descriptor bit 3)
+  const sizeMismatch = Buffer.from(buildZip([{ name: "xl/worksheets/sheet1.xml", data: validSheet, method: 8 }]));
+  sizeMismatch.writeUInt32LE(validSheet.length + 1, 22);
+  assert.throws(
+    () => extractOoxmlText(sizeMismatch, "xlsx"),
+    (err: unknown) => err instanceof OoxmlExtractionError && err.reason === "invalid_zip",
+    "LFH/CD uncompressed size mismatch is rejected",
+  );
+
+  // 5. Overlapping local data ranges (two distinct CD entries pointing to the same LFH offset)
+  const baseTwo = Buffer.from(buildZip([
+    { name: "xl/worksheets/sheet1.xml", data: validSheet, method: 8 },
+    { name: "xl/worksheets/sheet2.xml", data: validSheet, method: 8 },
+  ]));
+  const eocdOffset = baseTwo.length - 22;
+  const cdOffset = baseTwo.readUInt32LE(eocdOffset + 16);
+  const firstCdNameLen = baseTwo.readUInt16LE(cdOffset + 28);
+  const secondCdOffset = cdOffset + 46 + firstCdNameLen;
+  baseTwo.writeUInt32LE(0, secondCdOffset + 42);
+  // Also make second CD name match first LFH name? No — even before overlap check or with same payload range, overlap/name mismatch rejects.
+  assert.throws(
+    () => extractOoxmlText(baseTwo, "xlsx"),
+    (err: unknown) => err instanceof OoxmlExtractionError && err.reason === "invalid_zip",
+    "overlapping entry ranges are rejected",
+  );
+
+  // 6. Stored entry where compressedSize !== uncompressedSize
+  const badStored = Buffer.from(buildZip([{ name: "xl/worksheets/sheet1.xml", data: validSheet, method: 0 }]));
+  badStored.writeUInt32LE(validSheet.length - 1, 22);
+  const badStoredCd = badStored.readUInt32LE(badStored.length - 22 + 16);
+  badStored.writeUInt32LE(validSheet.length - 1, badStoredCd + 24);
+  assert.throws(
+    () => extractOoxmlText(badStored, "xlsx"),
+    (err: unknown) => err instanceof OoxmlExtractionError && err.reason === "invalid_zip",
+    "stored entry with mismatched compressed/uncompressed size is rejected",
+  );
+
+  // 7. Positive control: valid streaming ZIP using data descriptor bit (flags 0x0008, LFH crc/sizes = 0, CD has true values)
+  const streaming = Buffer.from(buildZip([{ name: "xl/worksheets/sheet1.xml", data: validSheet, method: 8, flags: 0x0008 }]));
+  streaming.writeUInt32LE(0, 14);
+  streaming.writeUInt32LE(0, 18);
+  streaming.writeUInt32LE(0, 22);
+  assert.match(extractOoxmlText(streaming, "xlsx"), /Safe/, "valid streaming data-descriptor entry extracts cleanly");
 });
 
 test("BLIND-20 AssistantMaterialAccess attaches .xlsx/.pptx, refuses ZIP bombs cleanly without orphan blobs, and preserves chunked long text", async () => {

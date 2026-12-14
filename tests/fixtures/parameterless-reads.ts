@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { copyFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { BUILTIN_PLUGIN_REGISTRY, BUILTIN_PLUGIN_IDS, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome, type LocalWebCatalogRunner, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { ProjectsModule } from "@molis-ai/molis-work-module-projects";
 import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
@@ -100,6 +100,13 @@ export async function readEveryParameterlessAction(host: MolisWorkLocalHost, dat
     try {
       if (accountReadsRequiringConfiguration.has(action)) {
         await assert.rejects(client.invoke({ ...caller, project_id: null }, view, {}), { code: "account.invalid_configuration" });
+        continue;
+      }
+      // These Homes have no connected services. A read must ask for its own account before contacting the provider.
+      if (view.action.account) {
+        const { service_id } = view.action.account;
+        await assert.rejects(client.invoke(scope, view, {}), (error: unknown) =>
+          error instanceof ActionError && error.code === "service.account_required" && error.details?.service_id === service_id);
         continue;
       }
       if (Object.hasOwn(protectedReads, action)) {

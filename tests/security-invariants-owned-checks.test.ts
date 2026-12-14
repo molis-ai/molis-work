@@ -1,3 +1,5 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
+import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -8,10 +10,10 @@ import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService, currentCallId, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
-import { assistantConnectionCheckers, AssistantStore, ASSISTANT_STORE_NAME, LocalHost, withConnectorConnections, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { assistantConnectionCheckers, AssistantStore, ASSISTANT_STORE_NAME, LocalHost, homeIntegrationRegistry, withConnectorConnections, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { testProjectReference, openTestHome } from "./fixtures/test-home.js";
-import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { scriptedModelServer, takingUpSteps, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -37,7 +39,8 @@ async function fixture(t: TestContext, read: Checker["read"], allowed: () => boo
     resolveCredential: () => "fixture-model", checks: { owned: [checker] } });
   let adapter = await open();
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
-  const host = new AgentHost({ reviews: queue }); host.register(adapter);
+  const uses: string[] = [];
+  const host = new AgentHost({ prompts: { ...declaredPrompts, recordUse: use => uses.push(use.key) }, reviews: queue }); host.register(adapter);
   const directory = { canonical_path: root, realpath_verified: true };
   const session = await adapter.createSession({ ...owner, directory, title: "Owner checks" }); sessionId = session.session_id;
   const start = async () => {
@@ -45,7 +48,7 @@ async function fixture(t: TestContext, read: Checker["read"], allowed: () => boo
       { manifest: codingAgentManifest, prompts: [...codingPrompts], authorizedDirectories: [root] });
     await untilSetup(async () => (await adapter.read(run.ref)).phase === "completed" ? true : undefined, "waiting round completed");
   };
-  return { model, start, get adapter() { return adapter; },
+  return { model, start, uses, get adapter() { return adapter; },
     view: async () => (await adapter.collaboration!.read("p", sessionId))[0],
     restart: async () => { await adapter.close(); adapter = await open(); } };
 }
@@ -70,8 +73,9 @@ test("S-27 ASC-25: a request the owner cannot authorize is refused before it is 
   await f.start();
   assert.equal((await f.view()).wait, undefined);
   assert.equal(reads, 0);
-  assert.match(JSON.stringify(f.model.requests[2]), /当前读取授权已经失效/);
+  assert.match(JSON.stringify(f.model.requests[2]), /EFFECT_NOT_AUTHORIZED.*current read grant has expired/s);
   assert.doesNotMatch(JSON.stringify(f.model.requests), /fixture-private-authorization-detail/);
+  assert.deepEqual(f.uses.filter(key => key === "system:agent-host/tool.wait.owner"), ["system:agent-host/tool.wait.owner"]);
 });
 
 test("S-27 ASC-25: revocation while an owner read is in flight refuses its late satisfied result", { timeout: 25_000 }, async t => {
@@ -106,6 +110,7 @@ async function connectionFixture(t: TestContext) {
   t.after(() => db.close());
   const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "等待账号修复", scope: PERSONAL_SPACE_PROJECT_ID, project_ref: await testProjectReference(home.host, home.home)(PERSONAL_SPACE_PROJECT_ID), origin: null });
   store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: "connection-wait" });
+  await homeIntegrationRegistry(home.home);
   const row = withConnectorConnections(home.home, connections => connections.createToken({ serviceId: "github", displayName: "Editable label is not identity", token: "fixture-connection-ready-secret" }));
   const scope = { actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: ASSISTANT_PLUGIN_ID, project_id: PERSONAL_SPACE_PROJECT_ID, install_id: "assistant", session_id: "connection-wait" };
   const params = { connection_id: row.connection_id, expected_account: { login: "chosen-account", account_id: "42" },
@@ -134,13 +139,17 @@ test("S-27 RAC-1080 a wait recorded from an older check of an OAuth connection s
   assert.equal((await read(checked.verified_account)).status, "satisfied");
 });
 
-test("S-27 ASC-10 ASC-33: settings repair satisfies only the selected identity and currently granted capabilities without background network calls", async t => {
-  const f = await connectionFixture(t), originalFetch = globalThis.fetch;
-  let account = "chosen-account", accountId = 42, identities = 0;
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
-    if (String(input) !== "https://api.github.com/user") return originalFetch(input, init);
-    identities++; return Response.json({ id: accountId, login: account });
+function githubIdentity(t: TestContext, identity: () => { id: number; login: string }) {
+  oauthNetwork(t, url => {
+    assert.equal(url, "https://api.github.com/user");
+    return Response.json(identity());
   });
+}
+
+test("S-27 ASC-10 ASC-33: settings repair satisfies only the selected identity and currently granted capabilities without background network calls", async t => {
+  const f = await connectionFixture(t);
+  let account = "chosen-account", accountId = 42, identities = 0;
+  githubIdentity(t, () => { identities++; return { id: accountId, login: account }; });
   assert.equal(f.checker.checkParams(f.params), undefined);
   assert.ok(f.checker.checkParams({ ...f.params, session_id: "someone-else" }));
   assert.ok(f.checker.checkParams({ ...f.params, required_actions: [] }));
@@ -196,10 +205,9 @@ test("S-27 ASC-25 ASC-33: connection waits reject foreign/stopped work, project 
 
 
 test("S-27 ASC-25 ASC-34: revoking a business grant or changing work during the final connection read rejects its late result", async t => {
+  githubIdentity(t, () => ({ id: 42, login: "chosen-account" }));
   for (const change of ["grant", "work"] as const) {
-    const f = await connectionFixture(t), originalFetch = globalThis.fetch;
-    const network = t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) =>
-      String(input) === "https://api.github.com/user" ? Response.json({ id: 42, login: "chosen-account" }) : originalFetch(input, init));
+    const f = await connectionFixture(t);
     await f.home.web.post(`/api/settings/connectors/connections/${f.row.connection_id}/verify`, {});
     const original = f.home.host.actionClient.bind(f.home.host), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     const delayed = t.mock.method(f.home.host, "actionClient", (...args: Parameters<typeof original>) => {
@@ -215,14 +223,13 @@ test("S-27 ASC-25 ASC-34: revoking a business grant or changing work during the 
     else f.store.update(LOCAL_PERSON_ACTOR_ID, f.work.work_id, null, { continuation_hold: "paused" });
     release.resolve();
     try { await assert.rejects(reading, { code: "actions.forbidden" }); }
-    finally { release.resolve(); delayed.mock.restore(); network.mock.restore(); }
+    finally { release.resolve(); delayed.mock.restore(); }
   }
 });
 
 test("S-27 assistantConnectionCheckers authorize and read use O(1) discoverOne without full discover or inspectActions", async t => {
-  const f = await connectionFixture(t), originalFetch = globalThis.fetch;
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) =>
-    String(input) === "https://api.github.com/user" ? Response.json({ id: 42, login: "chosen-account" }) : originalFetch(input, init));
+  const f = await connectionFixture(t);
+  githubIdentity(t, () => ({ id: 42, login: "chosen-account" }));
   await f.home.web.post(`/api/settings/connectors/connections/${f.row.connection_id}/verify`, {});
 
   // #3017 puts personal work in a partition whose background material scan has its own call ID.

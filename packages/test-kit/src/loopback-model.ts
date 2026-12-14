@@ -1,3 +1,4 @@
+import { AssertionError } from "node:assert";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
@@ -19,6 +20,7 @@ export type LoopbackModelAnswer = (url: string, init: LoopbackModelRequest) => R
  * closes when the test ends.
  */
 export async function loopbackModel(t: { after(fn: () => unknown): void }, answer: LoopbackModelAnswer, path = "/v1/messages"): Promise<string> {
+  let firstFailure: AssertionError | undefined;
   const server = createServer(async (request, response) => {
     const dropped = new AbortController();
     response.on("close", () => { if (!response.writableFinished) dropped.abort(new DOMException("The runtime dropped the request", "AbortError")); });
@@ -28,18 +30,24 @@ export async function loopbackModel(t: { after(fn: () => unknown): void }, answe
       const headers = Object.fromEntries(Object.entries(request.headers).flatMap(([name, value]) => value === undefined ? [] : [[name, String(value)]]));
       const origin = `http://${request.headers.host ?? "127.0.0.1"}`;
       const reply = await answer(new URL(request.url ?? "/", origin).href, { method: request.method ?? "POST", headers, body: Buffer.concat(chunks).toString("utf8"), signal: dropped.signal });
+      if (reply.type === "error") { response.destroy(); return; }
       response.writeHead(reply.status, Object.fromEntries(reply.headers));
       response.end(Buffer.from(await reply.arrayBuffer()));
     } catch (error) {
-      // A failing answer is the test's own assertion: it reaches the runtime as a server error, and the test reads it from there.
+      // The SDK can retry an HTTP 500. Keep the first test assertion across those retries.
+      // Intentional transport failures still reach the caller as ordinary simulated failures.
+      if (error instanceof AssertionError) firstFailure ??= error;
       if (!response.headersSent) response.writeHead(500, { "content-type": "text/plain" });
       response.end(String(error));
     }
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise<void>(resolve => {
-    server.closeAllConnections();
-    server.close(() => resolve());
-  }));
+  t.after(async () => {
+    await new Promise<void>(resolve => {
+      server.closeAllConnections();
+      server.close(() => resolve());
+    });
+    if (firstFailure) throw firstFailure;
+  });
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`;
 }

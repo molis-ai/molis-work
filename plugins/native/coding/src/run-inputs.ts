@@ -1,22 +1,38 @@
 import { CONVERSATION_ATTACHMENT_IMAGE_TYPES } from "@molis-ai/molis-work-contracts/services/materials";
-import type { ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AGENT_REASONING_EFFORTS, type AgentImageMaterial, type AgentReasoningEffort, type AgentRunControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AGENT_INPUT_KEY_PATTERN, AGENT_INPUT_SOURCES, AGENT_STEER_MODES, type AgentInputSend, type AgentInputSource, type AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { questionAnswer as cardAnswer } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { MATERIAL_NOTICE_OFFSETS_SCHEMA, validMaterialNotices } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { noticeFields } from "./model-data.js";
 import { codingWriterAssignments } from "./writers.js";
 import type { CodingModelChoice } from "./models.js";
-import { codingFailure } from "./words.js";
+import { codingFailure, codingText } from "./words.js";
 import { CODING_MATERIALS_MAX, materialSelection, type CodingMaterial } from "./materials.js";
+
+// A queued start can already create a runtime session. Validate the exact incoming blocks before
+// queuing, opening the session, reading named files or paying for a summary. The Host checks delivery.
+function checkNotices(text: unknown, offsets: unknown): void {
+  if (offsets !== undefined && !validMaterialNotices(text as string, offsets as readonly number[])) {
+    throw new ActionError("agent.capability_unavailable", codingText("coding.server.invalid-material-offsets"), { kind: "invalid" });
+  }
+}
+
+export function checkRoundNotices(body: Record<string, unknown>): void {
+  checkNotices(body.task, body.material_notice_offsets);
+  checkNotices(body.origin_task, body.origin_material_notice_offsets);
+  const material = body.executor_material as { text?: unknown; material_notice_offsets?: unknown } | undefined;
+  if (material) checkNotices(material.text, material.material_notice_offsets);
+}
 
 const identity = {
   session_id: { type: "string", minLength: 1, maxLength: 200 },
   run_id: { type: "string", minLength: 1, maxLength: 200 },
-};
+} as const;
 /** A string the handler's text() accepts: present, within the cap, and not only spaces. */
-const words = (maximum: number) => ({ type: "string", minLength: 1, maxLength: maximum, pattern: "\\S" });
-const REFERENCE_FIELD_CHARS = 200;
+const words = (maximum: number) => ({ type: "string", minLength: 1, maxLength: maximum, pattern: "\\S" } as const);
 const REFERENCE_SELECTION_SIZE = 20;
-const reference = { type: "string", maxLength: REFERENCE_FIELD_CHARS };
+const reference = { type: "string", minLength: 1 } as const;
 /** A choice question's picks, or the value of any other question: words, a date or a moment as text, a number, picked objects, or nothing. */
 const answerItem = { oneOf: [{
   type: "object", required: ["question", "indexes"],
@@ -28,13 +44,13 @@ const answerItem = { oneOf: [{
 }, { type: "object", required: ["question", "value"],
   properties: { question: { type: "integer" }, value: { oneOf: [{ type: "string" }, { type: "number" }, { type: "null" }, { type: "array", maxItems: REFERENCE_SELECTION_SIZE, items: {
     type: "object", required: ["kind", "id", "label"], properties: { kind: reference, id: reference, label: reference } } }] } } }],
-};
-function controlBranch(kind: string, extra: Record<string, unknown>, required: readonly string[]): ActionSchema {
+} as const;
+function controlBranch<const K extends string, const F extends Record<string, unknown>, const R extends readonly (keyof F & string)[]>(kind: K, extra: F, required: R) {
   return {
     type: "object",
     properties: { ...identity, kind: { const: kind }, ...extra },
     required: ["session_id", "run_id", "kind", ...required],
-  };
+  } as const;
 }
 
 /**
@@ -52,14 +68,14 @@ export function controlInput(input: Record<string, unknown>): Record<string, unk
  * The published input of coding.runs.control. Each kind names the fields its handler reads, so a call the schema
  * accepts is not later rejected for a field this schema never asked for.
  */
-export const codingRunControlInput: ActionSchema = {
+export const codingRunControlInput = {
   oneOf: [
     controlBranch("answer", { pending_id: words(200), pending_revision: { type: "integer", minimum: 1 }, text: { type: "string", pattern: "\\S" } }, ["pending_id", "pending_revision", "text"]),
     controlBranch("answer", {
       pending_id: words(200), pending_revision: { type: "integer", minimum: 1 },
       answers: { type: "array", minItems: 1, maxItems: 10, items: answerItem },
     }, ["pending_id", "pending_revision", "answers"]),
-    controlBranch("steer", { text: { type: "string", pattern: "\\S" }, source: { enum: [...AGENT_INPUT_SOURCES] }, key: { type: "string", pattern: AGENT_INPUT_KEY_PATTERN },
+    controlBranch("steer", { material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, text: { type: "string", pattern: "\\S" }, source: { enum: [...AGENT_INPUT_SOURCES] }, key: { type: "string", pattern: AGENT_INPUT_KEY_PATTERN },
       mode: { enum: [...AGENT_STEER_MODES] }, require_running: { const: true }, about: words(200), command_prompt: { const: true },
       materials: { type: "array", maxItems: CODING_MATERIALS_MAX, items: { type: "object" } } }, ["text"]),
     controlBranch("withdraw", { input_id: words(200) }, ["input_id"]),
@@ -71,7 +87,7 @@ export const codingRunControlInput: ActionSchema = {
       model_id: { type: "string", minLength: 1, maxLength: 200 },
     }, ["provider_id", "model_id"]),
   ],
-};
+} as const;
 
 /** What the page sends to start, steer or answer a round, checked before it reaches the Host. */
 
@@ -120,7 +136,7 @@ export function nextConfiguration(value: unknown) {
 export function codingBudgetSelection(value: unknown): {tokens:number}|null {
   const tokens = (value as {tokens?:unknown}|null)?.tokens;
   if(value===null||tokens===null)return null;
-  if(typeof tokens!=="number"||!Number.isSafeInteger(tokens)||tokens<1_000||tokens>10_000_000_000)
+  if(typeof tokens!=="number"||!Number.isSafeInteger(tokens)||tokens<1)
     throw codingFailure("coding.server.budget-range");
   return {tokens};
 }
@@ -130,7 +146,7 @@ function pickedObjects(given: unknown[]): Array<{ kind: string; id: string; labe
   if (given.length > REFERENCE_SELECTION_SIZE) throw codingFailure("coding.server.pick-limit", { count: REFERENCE_SELECTION_SIZE });
   return given.map(item => {
     const { kind, id, label } = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
-    if (![kind, id, label].every(field => typeof field === "string" && field.length <= REFERENCE_FIELD_CHARS)) throw codingFailure("coding.server.pick-shape");
+    if (![kind, id, label].every(field => typeof field === "string" && field.length > 0)) throw codingFailure("coding.server.pick-shape");
     return { kind: kind as string, id: id as string, label: label as string };
   });
 }
@@ -182,11 +198,15 @@ export type CodingRunControl = AgentRunControl | { kind: "steer"; send: AgentInp
  */
 export async function runControl(body: Record<string, unknown>, models: () => Promise<readonly CodingModelChoice[]>): Promise<CodingRunControl> {
   if (body.kind === "answer") return questionAnswer(body);
-  if (body.kind === "steer") return { kind: "steer", materials: materialSelection(body.materials ?? []), send: { text: filled(body.text, "coding.field.supplement", body.command_prompt === true),
+  if (body.kind === "steer") {
+    checkNotices(body.text, body.material_notice_offsets);
+    return { kind: "steer", materials: materialSelection(body.materials ?? []), send: { text: filled(body.text, "coding.field.supplement", body.command_prompt === true || body.material_notice_offsets !== undefined),
+    ...noticeFields(body.material_notice_offsets),
     ...(typeof body.source === "string" ? { source: body.source as AgentInputSource } : {}),
     ...(typeof body.key === "string" ? { key: body.key } : {}), ...(typeof body.mode === "string" ? { mode: body.mode as AgentSteerMode } : {}),
     ...(body.require_running === true ? { require_running: true as const } : {}),
     ...(typeof body.about === "string" ? { about: body.about } : {}) } };
+  }
   if (body.kind === "withdraw") return { kind: "withdraw", input_id: text(body.input_id, "coding.field.supplement-ref") };
   if (body.kind === "stop" || body.kind === "pause" || body.kind === "resume") return { kind: body.kind };
   if (body.kind === "switch-model") {

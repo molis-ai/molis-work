@@ -18,7 +18,7 @@ export {
   createShelfActionHandlers, createShelfProjectActionHandlers, shelfActions, shelfProjectActions,
   type ShelfActionPorts, type ShelfAdmitActionInput, type ShelfMaterialPreview, type ShelfProjectActionPorts, type ShelfTextView,
 } from "./actions.js";
-export { SHELF_PLUGIN_ID, SHELF_PROJECT_PLUGIN_ID, shelfManifest } from "./manifest.js";
+export { SHELF_PLUGIN_ID, shelfManifest } from "./manifest.js";
 export { shelfSyncDocument } from './sync.js';
 
 export { SHELF_RUNTIME_ACTIONS, shelfRuntimeActionHandlers, shelfRuntimeActions } from "./runtime-actions.js";
@@ -27,5 +27,6 @@ export { createShelfPart, shelfStorePorts } from "./part.js";
 export { shelfAiPorts } from "./ai.js";
 export { initializeShelfFiles } from "../index.js";
 
-export { SHELF_INSTRUCTIONS, shelfInstruction } from "./prompts.js";
+export { shelfPrompts } from "./prompts.js";
 export { shelfSurface } from "./surface.js";
+export { shelfMethods } from "./methods.js";

@@ -259,7 +259,12 @@ export interface PluginManifest {
   routes?: PluginRouteDeclaration[];
   /** Capability contracts required before activation. */
   requires?: PluginRequirementDeclaration[];
-  /** roles, prompts, skills and subagents for an Agent-backed Plugin. */
+  /**
+   * Every text this Plugin gives a model: the prompts its Agent's roles are composed from and the instructions of its direct model
+   * calls. One declaration per `prompts/<prompt_id>.md` in the package, the same for every plugin (specs/prompt-governance §3.10).
+   */
+  prompts?: readonly import("./model-prompts.js").PromptDeclaration[];
+  /** roles, skills and subagents for an Agent-backed Plugin; its prompts are in `prompts`. */
   agent?: AgentManifest;
   /**
    * Methods this Plugin offers to other Agents for business work (the Assistant, a Character): how to do something
@@ -317,12 +322,12 @@ export interface PluginManifest {
   /** the kinds of subject its objects are for Attention, with `attention:write` (`services.attention`, PG-087). */
   attention?: import("./plugin-attention.js").PluginAttentionDeclaration;
   /**
-   * places where the plugin may use an account the person binds, with `connections:use` (`services.connections`, S-57). `connections:use`
-   * may stand without them: then it is the person's one agreement that what the plugin sets off (a source pull, a call its own page hands
-   * on) may reach their connected accounts, and the plugin gets no `services.connections` (batch 113 #2627, decision 70).
+   * Each slot asks for an account of a service by id, whoever declared the service. The person chooses the account.
+   * With `connections:use` the plugin can use its slots through `services.connections` (S-57). The permission alone lets it
+   * initiate a source pull or hand off a call from its page without receiving `services.connections` (decision 70).
    */
   connections?: import("./plugin-connections.js").PluginConnectionsDeclaration;
-  /** the services whose accounts this plugin works with and the cards shown for them (PG-046). Declaring one gives no right to any connection. */
+  /** Services this plugin brings to the platform. To use an account through a slot, also declare the slot in `connections.slots`. */
   connection_services?: readonly import("./plugin-integrations.js").PluginConnectionServiceDeclaration[];
   /** what this plugin does with those services: pull a Feed source, import a document or search the web. */
   integrations?: readonly import("./plugin-integrations.js").PluginIntegrationDeclaration[];
@@ -359,8 +364,8 @@ export interface PluginManifest {
 
 /** Default budgets by service, each value a positive integer; `parsePluginManifest` refuses any other key. */
 export interface PluginLimitsDeclaration {
-  /** A public-feed pull (`services.sourcePull.pull`, kind `public_feed`). */
-  readonly public_feed_pull?: import("./plugin-source-pull.js").PublicFeedPullLimits;
+  /** Defaults for one configured source pull. */
+  readonly source_pull?: import("./plugin-source-pull.js").SourcePullLimits;
 }
 
 /** One surface a Manifest opts into, with the policy written there and the Manifest path an author tool points at. */

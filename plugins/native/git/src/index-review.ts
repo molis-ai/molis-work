@@ -3,6 +3,7 @@ import { parseFilePath } from "@molis-ai/molis-work-contracts/modules/workspace-
 import type { PluginVcsClient, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { PluginFileChangesReviewDocument } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { currentBranch, readStatusOrDiff } from "./repository.js";
+import { gitChanged, gitErrors, gitRefusal } from "./errors.js";
 import { gitText } from "./review-text.js";
 import type { GitIndexInput } from "./action-schema.js";
 import type { GitFileMode } from "./types.js";
@@ -36,11 +37,11 @@ async function textEntry(vcs: PluginVcsClient, workspaceId: string, name: string
   } else raw = await runGit(vcs, where, ["ls-files", "--stage", "-z", "--", name]);
   if (!raw) return { text: null, mode: null };
   const match = (fromHead ? /^(100644|100755) blob ([a-f0-9]+)\t/ : /^(100644|100755) ([a-f0-9]+) 0\t/).exec(raw);
-  if (!match || raw.split("\0").filter(Boolean).length !== 1) throw new Error("此项不是可暂存的普通文本文件，或存在未解决冲突");
+  if (!match || raw.split("\0").filter(Boolean).length !== 1) throw gitRefusal("git.error.index.not-text", undefined, gitErrors.invalid, "此项不是可暂存的普通文本文件，或存在未解决冲突");
   const size = Number(await runGit(vcs, where, ["cat-file", "-s", "--end-of-options", match[2]!]));
-  if (size > 256 * 1024) throw new Error("文件超过当前完整审查上限");
+  if (size > 256 * 1024) throw gitRefusal("git.error.index.too-large", undefined, gitErrors.invalid, "文件超过当前完整审查上限");
   const text = await runGit(vcs, where, ["cat-file", "blob", "--end-of-options", match[2]!]);
-  if (text.includes("\0")) throw new Error("二进制文件尚未接通完整暂存审查");
+  if (text.includes("\0")) throw gitRefusal("git.error.index.binary", undefined, gitErrors.invalid, "二进制文件尚未接通完整暂存审查");
   return { text, mode: match[1] as GitFileMode };
 }
 
@@ -55,9 +56,9 @@ export async function rawStagingAllowed(vcs: PluginVcsClient, workspaceId: strin
   // Paths go after `--`, in batches; the platform refuses `--stdin` (S-git-plugin-command-scope).
   for (const source of sources) for (let at = 0; at < names.length; at += 200) {
     const attrs = (await runGit(vcs, where, ["check-attr", ...source, "-z", "filter", "text", "eol", "working-tree-encoding", "--", ...names.slice(at, at + 200)])).split("\0");
-    for (let i = 2; i < attrs.length; i += 3) if (!["unspecified", "unset"].includes(attrs[i]!)) throw new Error("该文件使用 Git 内容转换；当前不能保证预览与暂存字节一致，暂存未执行");
+    for (let i = 2; i < attrs.length; i += 3) if (!["unspecified", "unset"].includes(attrs[i]!)) throw gitRefusal("git.error.index.filtered", undefined, gitErrors.invalid, "该文件使用 Git 内容转换；当前不能保证预览与暂存字节一致，暂存未执行");
     autocrlf ??= (await autocrlfRead)?.trim() ?? "false";
-    if (!["", "false"].includes(autocrlf) && !attrs.some((value, i) => value === "text" && attrs[i + 1] === "unset")) throw new Error("仓库启用了换行转换；当前无法固定转换后的暂存预览，暂存未执行");
+    if (!["", "false"].includes(autocrlf) && !attrs.some((value, i) => value === "text" && attrs[i + 1] === "unset")) throw gitRefusal("git.error.index.eol", undefined, gitErrors.invalid, "仓库启用了换行转换；当前无法固定转换后的暂存预览，暂存未执行");
   }
 }
 
@@ -75,11 +76,11 @@ export function indexDocument(action: "stage" | "unstage", workspaceName: string
 export async function inspectGitIndex(context: GitReadContext, workspaceId: string, document: { files: readonly GitIndexFile[] }) {
   const { vcs } = context;
   const state = await readStatusOrDiff(context, { kind: "status", workspace_id: workspaceId });
-  if (state.outcome !== "status") throw new Error("message" in state ? state.message : "仓库状态不可读");
+  if (state.outcome !== "status") throw "message" in state ? gitErrors.read_failed(state.message, { outcome: state.outcome }) : gitRefusal("git.error.status-unreadable", undefined, gitErrors.read_failed, "仓库状态不可读");
   // An index another Git writer is writing is no evidence of what it holds: the person waits and checks again.
   const index = async () => {
     const live = await vcs.indexState({ directory: folder(workspaceId) });
-    if (live.locked) throw new Error("Git 暂存区正被其他操作使用，请等它结束后重新核对");
+    if (live.locked) throw gitChanged("git.error.index.locked", undefined, "Git 暂存区正被其他操作使用，请等它结束后重新核对");
     return live.checksum;
   };
   const original = await index(), originalBranch = await currentBranch(vcs, workspaceId);
@@ -90,7 +91,7 @@ export async function inspectGitIndex(context: GitReadContext, workspaceId: stri
   }
   const after = await readStatusOrDiff(context, { kind: "status", workspace_id: workspaceId });
   if (after.outcome !== "status" || after.head_commit !== state.head_commit || await currentBranch(vcs, workspaceId) !== originalBranch
-    || await index() !== original) throw new Error("核对期间仓库已改变，请重新读取");
+    || await index() !== original) throw gitChanged("git.error.index.reconcile-changed", undefined, "核对期间仓库已改变，请重新读取");
   const matches = (side: "before" | "after") => files.every((file, i) => file.text === document.files[i]![`${side}_text`] && file.mode === document.files[i]![`${side}_mode`]);
   return { revision: createHash("sha256").update(JSON.stringify([workspaceId, original, originalBranch, state.head_commit, files])).digest("hex"),
     observed_at: new Date().toISOString(), files, matches_before: matches("before"), matches_after: matches("after") };
@@ -100,15 +101,14 @@ export async function inspectGitIndex(context: GitReadContext, workspaceId: stri
 export async function prepareGitIndex(context: GitReadContext, intent: GitIndexIntent): Promise<PreparedGitIndex> {
   intent = structuredClone(intent);
   const { vcs } = context, where = folder(intent.workspace_id);
-  if (!/^[a-f0-9]{64}$/.test(intent.revision)) throw new Error("暂存请求缺少有效的固定差异版本");
   const [{ checksum: original }, originalBranch] = await Promise.all([
     vcs.indexState({ directory: where }),
     currentBranch(vcs, intent.workspace_id),
   ]);
   const side = intent.action === "stage" ? "worktree" : "index";
   const read = await readStatusOrDiff(context, { ...intent, kind: "diff", side });
-  if (read.outcome !== "diff") throw new Error("message" in read ? read.message : "差异不可读");
-  if (read.revision !== intent.revision) throw new Error("预览后文件或暂存区已改变，请重新打开差异");
+  if (read.outcome !== "diff") throw "message" in read ? gitErrors.read_failed(read.message, { outcome: read.outcome }) : gitRefusal("git.error.index.diff-unreadable", undefined, gitErrors.read_failed, "差异不可读");
+  if (read.revision !== intent.revision) throw gitChanged("git.error.index.revision-changed", undefined, "预览后文件或暂存区已改变，请重新打开差异");
   const name = read.path.join("/");
   if (intent.action === "stage") await rawStagingAllowed(vcs, intent.workspace_id, [name]);
   const renameUnstage = intent.action === "unstage" && Boolean(read.previous_path);
@@ -130,16 +130,16 @@ export async function prepareGitIndex(context: GitReadContext, intent: GitIndexI
   }
   const unchanged = async (client: PluginVcsClient = vcs) => {
     const [liveIndex, liveBranch] = await Promise.all([client.indexState({ directory: where }), currentBranch(client, intent.workspace_id)]);
-    if (liveIndex.checksum !== original || liveBranch !== originalBranch) throw new Error("暂存区或分支已改变，请重新预览");
+    if (liveIndex.checksum !== original || liveBranch !== originalBranch) throw gitChanged("git.error.index.index-or-branch-changed", undefined, "暂存区或分支已改变，请重新预览");
     const next = await readStatusOrDiff({ ...context, vcs: client }, { ...intent, kind: "diff", side });
-    if (next.outcome !== "diff" || next.revision !== intent.revision) throw new Error("审查后的文件或仓库已改变，本次没有更新暂存区");
+    if (next.outcome !== "diff" || next.revision !== intent.revision) throw gitChanged("git.error.index.changed-during-review", undefined, "审查后的文件或仓库已改变，本次没有更新暂存区");
     if (intent.action === "stage") await rawStagingAllowed(client, intent.workspace_id, [name]);
   };
   if (renameUnstage) await unchanged();
   else {
     // `readStatusOrDiff` already re-checked head, index entry, worktree bytes and filemode; confirm index checksum and branch held through rawStagingAllowed.
     const [liveIndex, liveBranch] = await Promise.all([vcs.indexState({ directory: where }), currentBranch(vcs, intent.workspace_id)]);
-    if (liveIndex.checksum !== original || liveBranch !== originalBranch) throw new Error("暂存区或分支已改变，请重新预览");
+    if (liveIndex.checksum !== original || liveBranch !== originalBranch) throw gitChanged("git.error.index.index-or-branch-changed", undefined, "暂存区或分支已改变，请重新预览");
   }
   return { files: structuredClone(files), index: original, check: client => unchanged(client), async execute(writer) {
     await unchanged(writer);

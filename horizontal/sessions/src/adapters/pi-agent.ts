@@ -9,7 +9,6 @@ import {
   normalizeIsoTimestamp,
   paginateAndSearchTranscript,
   readJsonlLines,
-  truncateEntryText,
   walkFilesUnderRoot,
   withFileTranscriptCache,
   type JsonlLineRecord,
@@ -45,6 +44,7 @@ function extractPiForkParent(rawParent: unknown): string | null {
 function parsePiJsonlLines(lines: readonly JsonlLineRecord[], initialStopped: JsonlReadStop | null): ParsedTranscriptResult {
   const entries: ExternalSessionEntry[] = [];
   const sourceBytes: number[] = [];
+  const entrySegments: Array<readonly string[] | undefined> = [];
   const toolCallIndex = new Map<string, number>();
   let partialStop: { code: string; at: string | null; retryable: boolean } | null = null;
   let nonEmptyLines = 0;
@@ -75,6 +75,7 @@ function parsePiJsonlLines(lines: readonly JsonlLineRecord[], initialStopped: Js
     const push = (entry: Omit<ExternalSessionEntry, "position" | "truncated">) => {
       entries.push(makeEntry({ ...entry, position: `byte:${record.offset}:${part++}` }));
       sourceBytes.push(record.byteLength);
+      entrySegments.push(undefined);
       return entries.length - 1;
     };
 
@@ -82,24 +83,27 @@ function parsePiJsonlLines(lines: readonly JsonlLineRecord[], initialStopped: Js
       const toolCallId = typeof msg.toolCallId === "string" ? msg.toolCallId : undefined;
       const toolName = typeof msg.toolName === "string" ? msg.toolName : "tool";
       const isError = msg.isError === true;
-      const resultText = typeof msg.content === "string"
-        ? msg.content
+      const resultParts = typeof msg.content === "string"
+        ? (msg.content ? [msg.content] : [])
         : Array.isArray(msg.content)
-          ? msg.content.filter(isRecord).map(c => (typeof c.text === "string" ? c.text : "")).filter(Boolean).join("\n")
-          : "";
+          ? msg.content.filter(isRecord).map(c => (typeof c.text === "string" ? c.text : "")).filter(Boolean)
+          : [];
+      const resultText = resultParts.join("\n");
       if (toolCallId && toolCallIndex.has(toolCallId)) {
         const prevIdx = toolCallIndex.get(toolCallId)!;
         const prev = entries[prevIdx]!;
         const combined = resultText ? `${prev.text}\n${resultText}` : prev.text;
-        const truncated = truncateEntryText(combined);
+        if (resultParts.length > 0) {
+          entrySegments[prevIdx] = [...(entrySegments[prevIdx] ?? [prev.text]), ...resultParts];
+        }
         entries[prevIdx] = {
           ...prev,
-          text: truncated.text,
-          truncated: prev.truncated || truncated.truncated,
+          text: combined,
           step: { name: prev.step?.name ?? toolName, status: isError ? "failed" : "ok" },
         };
       } else {
-        push({ role: "tool_step", at, text: resultText || "(tool result)", step: { name: toolName, status: isError ? "failed" : "ok" } });
+        const idx = push({ role: "tool_step", at, text: resultText || "(tool result)", step: { name: toolName, status: isError ? "failed" : "ok" } });
+        if (resultParts.length > 1) entrySegments[idx] = resultParts;
       }
       continue;
     }
@@ -155,6 +159,7 @@ function parsePiJsonlLines(lines: readonly JsonlLineRecord[], initialStopped: Js
     source_byte_limit_reached: initialStopped?.byte_limit,
     partial_stop: partialStop,
     entry_source_bytes: sourceBytes,
+    entry_segments: entrySegments,
   };
 }
 

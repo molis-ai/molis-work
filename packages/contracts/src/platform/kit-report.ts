@@ -58,7 +58,7 @@ export interface KitVersion {
   /** The one kind of difference this class shows (capability-pack §4.2); absent when there is none. */
   change?:
     /** A prompt the person edited, whose default has moved on. */
-    | { kind: "default_updated"; base_version: number; default_version: number }
+    | { kind: "default_updated" }
     /** An MCP server's last discovery. */
     | { kind: "discovered"; added: number; removed: number; changed: number };
 }
@@ -183,7 +183,7 @@ export const KIT_PACK_ID_SCHEMA: ActionSchema = { type: "string", pattern: "^(?:
 /** A same-origin path: never another origin, never `//` or `/\`, and no control characters or spaces. Whose surface it is the gatherer checks (§4.6). */
 export const KIT_MANAGE_LINK_SCHEMA: ActionSchema = object({ href: { type: "string", pattern: "^/(?![/\\\\])[^\\u0000-\\u0020\\u007f]*$" }, label: text });
 export const KIT_VERSION_SCHEMA: ActionSchema = object({ label: text, change: { oneOf: [
-  object({ kind: { const: "default_updated" }, base_version: count, default_version: count }),
+  object({ kind: { const: "default_updated" } }),
   object({ kind: { const: "discovered" }, added: count, removed: count, changed: count }),
 ] } }, ["label"]);
 const characterRef = { oneOf: [object({ kind: { const: "personal" }, character_id: id }), object({ kind: { const: "project" }, member_id: id })] };
@@ -264,7 +264,7 @@ export function defineKitReportAction(capabilityId: string, title: string, permi
   options: { scope?: "project" | "home"; audiences?: ActionAudience[]; title_text?: TextRef; description_text?: TextRef } = {}): ActionDefinition<KitReportInput, KitReport> {
   return { capability_id: capabilityId, operation: "query", action: { title,
     ...(options.title_text ? { title_text: options.title_text } : {}),
-    description: "列出这个范围里的技能、提示词、角色、工具或 MCP 条目；只读，不会连接外部服务或执行工具。",
+    description: "List Skills, prompts, roles, tools, or MCP items in this scope; read-only, without connecting to external services or running tools.",
     description_text: options.description_text ?? { key: "common.kit-report.description" },
     kind: "query", scope: options.scope ?? "home", effect: "read", scheduling: "concurrent", permissions, audiences: [...new Set<ActionAudience>(["user", ...options.audiences ?? []])], subject_kinds: [],
     input_type: KIT_REPORT_INPUT_TYPE, output_type: KIT_REPORT_OUTPUT_TYPE, input_schema: KIT_REPORT_INPUT_SCHEMA, output_schema: KIT_REPORT_OUTPUT_SCHEMA } };

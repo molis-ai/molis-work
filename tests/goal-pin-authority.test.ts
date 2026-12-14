@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
-import { goalsActions, goalsArtifactInputActions, goalsDeliverableActions, GOALS_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-goals";
+import { publishingProject } from "./fixtures/published-object.js";
+import { publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
+import { acceptanceActions } from "@molis-ai/molis-work-contracts/modules/acceptance";
+import { goalsManifest, goalsActions, goalsArtifactInputActions, goalsDeliverableActions, GOALS_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-goals";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { fixedVersionRows, openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { goalApplicationOf } from "./fixtures/goal-application.js";
@@ -99,3 +102,26 @@ for (const role of [goalsDeliverableActions, goalsArtifactInputActions]) for (co
       } finally { release(); }
     });
   }
+
+test("publishing a goal resolves its parent in the project and saves a draft with its own requirements", async t => {
+  const { personal, project, publish, me } = await publishingProject(t, goalsManifest);
+  const parent = (await personal.invoke(goalsActions.create, { title: "Launch", idempotency_key: "parent" })).goal.goal_id;
+  const { goal } = await personal.invoke(goalsActions.create, { title: "Survey", outcome: "Report", parent_goal_id: parent,
+    requirements: [{ requirement_id: "personal-check", statement: "Two reviewers", human_decision_required: true }], idempotency_key: "child" });
+  const original = await personal.invoke(goalsActions.state, { goal_id: goal.goal_id });
+  await personal.invoke(acceptanceActions.deliver, { subject: original.acceptance_subject, version: "private-review" });
+  const { here, save, file } = await publish("goal", goal.goal_id);
+  assert.ok(file.data.includes("Two reviewers"));
+  const opened = await me.invoke(publishingActions.open, here);
+  assert.deepEqual(opened.related, [null]);
+  assert.ok(!JSON.stringify(opened).includes(parent));
+  const peer = await publish("goal", parent);
+  assert.equal((await me.invoke(publishingActions.open, here)).related?.[0]?.reference_id, peer.here.reference_id);
+  const goal_id = await save();
+  const state = await project.invoke(goalsActions.state, { goal_id });
+  const { views: [view] } = await project.invoke(acceptanceActions.read, { subjects: [state.acceptance_subject] });
+  assert.deepEqual(view!.requirements.map(item => [item.statement, item.requires_person, item.decision]), [["Two reviewers", true, null]]);
+  assert.notEqual(view!.requirements[0]!.id, "personal-check");
+  assert.ok(!JSON.stringify(view).includes("private-review"));
+  assert.ok((await project.invoke(goalsActions.note, { goal_id, body: "Own review", idempotency_key: "note" })).event_id);
+});

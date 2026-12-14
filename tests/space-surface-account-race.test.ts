@@ -36,7 +36,7 @@ test('T6/T7 the team Home enforces live Billing state and retires scoped session
     if (mode==='revoked') return Response.json({error:'TEAM_SEAT_REVOKED'}, {status:403});
     const readOnly = mode==='read-only';
     return Response.json({teamId,role:'MEMBER',active:!readOnly,syncEnabled:!readOnly,readOnly,seatAssigned:true,usedBytes:0,limitBytes:1000,
-      abilities:{deleteProject:false,restoreProject:false,purgeProject:false,manageProjectPlugins:false}});
+      abilities:{createProject:true,deleteProject:false,restoreProject:false,purgeProject:false,manageProjectPlugins:false}});
   }) as typeof fetch);
   try {
     await f.login('alice');
@@ -59,7 +59,7 @@ test('T6/T7 the team Home enforces live Billing state and retires scoped session
     assert.equal((await (await status()).json()).teamSpace,true);
     const definitions = agentDefinitionsFor(directory,builtinRegistrations);
     const declarations = agentDeclarationsFor(directory);
-    assert.ok(definitions.prompts().length);
+    assert.ok(definitions.prompts.views().length);
     assert.deepEqual(declarations.all(),[]);
 
     const created = await f.request('/api/settings/projects','POST',proof(),{display_name:'Writable team project'});
@@ -94,9 +94,9 @@ test('T6/T7 the team Home enforces live Billing state and retires scoped session
     mode='revoked';
     assert.equal((await (await status()).json()).teamSpace,false);
     assert.ok(oldLease.signal.aborted,'the old scoped session is retired even though Auth is still signed in');
-    assert.throws(oldLease.assertCurrent, {name:'AbortError'});
+    assert.throws(oldLease.assertCurrent, {code:'space.changed'});
     assert.equal(openedAgentDefinitions(directory),undefined);
-    assert.throws(()=>definitions.prompts(),/not open/u);
+    assert.throws(()=>definitions.prompts.views(),/not open/u);
     assert.throws(()=>declarations.all(),/not open/u);
     assert.equal(existsSync(directory),false,"revocation removes the retired replica before regrant");
     assert.equal((await f.request('/api/settings/projects','GET',oldProof)).status,409);
@@ -109,7 +109,7 @@ test('T6/T7 the team Home enforces live Billing state and retires scoped session
     assert.equal((await f.request('/api/settings/projects','GET',newProof)).status,200);
     const reopened = agentDefinitionsFor(directory,builtinRegistrations);
     assert.notEqual(reopened,definitions);
-    assert.ok(reopened.prompts().length);
+    assert.ok(reopened.prompts.views().length);
     assert.notEqual(agentDeclarationsFor(directory),declarations);
 
     assert.equal((await status(newProof)).status,200);
@@ -149,7 +149,7 @@ test('T7 a revoked room immediately verifies current authority even during an ol
   });
   const fixtureFetch=fetch;
   const active={teamId,role:'MEMBER',active:true,syncEnabled:true,readOnly:false,seatAssigned:true,usedBytes:0,limitBytes:1000,
-    abilities:{deleteProject:false,restoreProject:false,purgeProject:false,manageProjectPlugins:false}};
+    abilities:{createProject:false,deleteProject:false,restoreProject:false,purgeProject:false,manageProjectPlugins:false}};
   const started=Promise.withResolvers<void>(), stale=Promise.withResolvers<Response>();
   let next:'active'|'previous read'|'revoked'='active', rechecked=0;
   t.mock.method(globalThis,'fetch',(async(input,init)=>{

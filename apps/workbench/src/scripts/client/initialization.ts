@@ -183,7 +183,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
     // The question and action cards' shared client: one copy for the Assistant and every plugin that shows them (A1, A2).
     // A reference field searches this project through search.references (T2); a pick is <kind> <id> for the SDK's questionAnswer.
     // The receipt under a supplement, the same way: one copy for the Assistant and every plugin that takes supplements (receipts 3c).
-    const interaction = (client => (root, host) => client(root, { references: (source, query) => molisWorkRequest(route("/api/search/references"), { body: { kinds: source.split(","), query, limit: 8 }, fallback: globalThis.t.text("workbench.initialization.search-not-available-right-now-try-again-later") }).then(found => ({ items: found.candidates.map(item => ({ value: item.kind + " " + item.id, label: item.label, meta: item.plugin_title })) })), ...host }))((${INTERACTION_CLIENT_SCRIPT_TYPED_DATES})), receipts = (${INPUT_RECEIPTS_CLIENT_SCRIPT})(readText);
+    const interaction = (client => (root, host) => client(root, { references: (source, query) => molisWorkRequest(route("/api/search/references"), { body: { kinds: source.split(","), query }, fallback: globalThis.t.text("workbench.initialization.search-not-available-right-now-try-again-later") }).then(found => ({ items: found.candidates.map(item => ({ value: item.kind + " " + item.id, label: item.label, meta: item.plugin_title })) })), ...host }))((${INTERACTION_CLIENT_SCRIPT_TYPED_DATES})), receipts = (${INPUT_RECEIPTS_CLIENT_SCRIPT})(readText);
     deferredClients = (${DEFERRED_PLUGIN_CLIENT_FACTORY_SCRIPT})({
       paneMessages,
       openView: (root, selection) => tabWorkspace?.openView(root, selection),
@@ -261,7 +261,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
     });
     addEventListener("pagehide", saveUiState);
     addEventListener("keydown", (event) => {
-      if (event.defaultPrevented || event.isComposing) return;
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
       if (globalSearchPalette?.handleKeyboard(event)) return;
     });
     addEventListener("resize", () => {
@@ -421,7 +421,6 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
       event.preventDefault();
       const button = form.querySelector('button[type="submit"]'), note = form.querySelector('[role="status"]');
       if (button.disabled) return;
-      const say = (suffix) => globalThis.t.text("workbench.unavailable-plugin-stage." + suffix);
       button.disabled = true;
       note.hidden = true;
       try {
@@ -438,7 +437,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
         here.searchParams.set("openSurface", stage.dataset.workSurface);
         location.assign(here.href);
       } catch (error) {
-        note.textContent = say(error?.code === "plugin.install_replaced" ? "installation-changed" : "restore-failed");
+        note.textContent = globalThis.t.text(error?.code === "plugin.install_replaced" ? "workbench.unavailable-plugin-stage.installation-changed" : "workbench.unavailable-plugin-stage.restore-failed");
         note.hidden = false;
         button.disabled = false;
       }

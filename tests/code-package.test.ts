@@ -1,19 +1,26 @@
 /**
  * The code package (`PLUGIN_PACKAGE_FILES`), the one install format every plugin is built to, and the definition the Host runs it
- * by: its code runs in the Home's ExtensionHost, one worker per running instance, started again on the next use when it ended.
+ * by: its code runs in the Home's ExtensionHost, a worker per instance when its code is needed.
  */
 import assert from "node:assert/strict";
 import { createHash, createHmac } from "node:crypto";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, before, test } from "node:test";
+import { after, before, test, type TestContext } from "node:test";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginContribution, type PluginManifest, type PluginPackagePayload, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
-  assertCodeRoots, codePackageDefinition, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
-  codeClientKey, codeClientRequest, installedCodeClient, openPartitionPluginDatabase, partitionPluginScope, PLUGIN_STOP_HOOK_MS, readCodePackage,
+  assertCodeRoots, codePackageDefinition, createHostPermissions, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
+  codeClientKey, codeClientRequest, installedCodeClient, openPartitionPluginDatabase, partitionPluginScope, PLUGIN_STOP_HOOK_MS, PARTITION_PLUGIN_IDLE_MS, readCodePackage,
 } from "@molis-ai/molis-work-app-local-host";
+import { installedLocalAccess } from "../apps/local-host/dist/installed-local-access.js";
+import { codeBundle, packageAuthor, PACKAGE_PLUGIN_ID, withStage } from "./fixtures/code-package.js";
+import { connectorControl } from "./fixtures/connector-control.js";
+import { serviceAction } from "./fixtures/code-package-services.js";
+import { integrationCode, integrationPackage } from "./fixtures/home-upgrade-source.js";
+import { caller, installedPackageHost, sandboxTimeout } from "./fixtures/installed-package-host.js";
 import { versionsAction, versionsBundle } from "./fixtures/code-package-fixed-versions.js";
 import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
 import type { PluginFixVersionResult } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
@@ -77,20 +84,23 @@ after(async () => {
 });
 
 /** A code package's code as installed, and the definition the Host runs it by. */
-async function installed(source: string) {
+async function installed(source: string, declared = manifest({ actions: [serviceAction("counter.hang"), serviceAction("counter.count")] }),
+  ports: Parameters<typeof codePackageDefinition>[1] = { host: async () => host }) {
   const directory = join(home, "plugin-packages", `edition-${++entries}`);
   await mkdir(directory, { recursive: true });
   await writeFile(join(directory, PLUGIN_PACKAGE_FILES.entry), source);
-  const release: Release = { pluginId: PLUGIN, directory, digest: createHash("sha256").update(source).digest("hex"), publishedAt: PUBLISHED_AT, packaged: { manifest: manifest(), code: { entrySha256: "test" } } };
-  return codePackageDefinition(release, { host: async () => host });
+  const release: Release = { pluginId: PLUGIN, directory, digest: createHash("sha256").update(source).digest("hex"), publishedAt: PUBLISHED_AT, packaged: { manifest: declared, code: { entrySha256: "test" } } };
+  return codePackageDefinition(release, ports);
 }
+
+const view = manifest({ ui: { contributions: [PLUGIN + ".main"], views: [{ view_id: "main", slot: "stage", title: "Main" }] } });
 
 // Each start of the code counts in its own worker: a count of 1 after a restart is a fresh worker.
 const COUNTER = `let starts = 0, calls = 0;
 export default {
   start(context) {
     starts += 1;
-    return { views: [], actions: [{ capability_id: "counter.count", handle() { calls += 1; return { starts, calls, project: context.project_id }; } },
+    return { views: [], actions: [{ capability_id: "counter.count", availability() { return { available: calls === 0, reason: "already called" }; }, handle() { calls += 1; return { starts, calls, project: context.project_id }; } },
       { capability_id: "counter.hang", handle() { for (;;) {} } }] };
   },
   stop() { starts = -1; },
@@ -105,6 +115,270 @@ const action = (contribution: PluginContribution, id: string): (() => unknown) =
   return () => found.handle(undefined as never, undefined);
 };
 
+test("a project opens with its actions registered and loads once for concurrent first calls, while a page loads at open", sandboxTimeout, async t => {
+  const h = await installedPackageHost({ catalog: true });
+  t.after(() => h.close());
+  const loads = t.mock.method(ExtensionHost.prototype, "load");
+  const count = () => loads.mock.calls.filter(call => call.arguments[2].plugin_uuid === PACKAGE_PLUGIN_ID).length;
+  const author = packageAuthor();
+  await h.install(codeBundle(author));
+  assert.equal(count(), 1);
+  loads.mock.resetCalls();
+  await h.reopen();
+  const list = await h.operation("notes.list");
+  assert.ok(list);
+  assert.equal(count(), 0);
+  assert.deepEqual(await Promise.all([h.client.invoke(caller, list, {}), h.client.invoke(caller, list, {})]), [[], []]);
+  assert.equal(count(), 1);
+
+  await h.install(codeBundle(author, withStage));
+  await h.reopen();
+  const before = count();
+  assert.ok(await h.operation("notes.list"));
+  assert.equal(count(), before + 1);
+});
+
+test("a broken release fails at install and upgrade, and reopening the partition loads no worker for it", sandboxTimeout, async t => {
+  const h = await installedPackageHost({ catalog: true });
+  t.after(() => h.close());
+  const author = packageAuthor();
+  const broken = codeBundle(author, files => { files[PLUGIN_PACKAGE_FILES.entry] = "throw new Error('broken release');"; });
+  await assert.rejects(h.install(broken), { code: "actions.execution_failed" });
+  assert.deepEqual(await h.plugins(), []);
+  await h.install(codeBundle(author));
+  assert.ok(await h.operation("notes.list"));
+  await assert.rejects(h.install(broken), { code: "actions.execution_failed" });
+
+  const loads = t.mock.method(ExtensionHost.prototype, "load");
+  await h.reopen();
+  assert.ok((await h.plugins())[0]);
+  assert.ok(!loads.mock.calls.some(call => call.arguments[2].plugin_uuid === PACKAGE_PLUGIN_ID));
+});
+
+test("discovery checks ownership before loading code and the first call checks its live availability", sandboxTimeout, async t => {
+  const h = await installedPackageHost({ catalog: true });
+  t.after(() => h.close());
+  await h.install(codeBundle(packageAuthor(), (files, declared) => {
+    files[PLUGIN_PACKAGE_FILES.entry] = `let calls = 0;
+      export default { start() { return { actions: [
+        { capability_id: "fixture.notes.add", handle() { calls++; return true; } },
+        { capability_id: "fixture.notes.list", availability() { return { available: false, code: "notes.busy", reason: String(calls) }; }, handle() { calls++; return []; } },
+      ] }; } };`;
+    return { ...declared, actions: declared.actions!.map(d => d.capability_id === "fixture.notes.add" ? { ...d, action: { ...d.action, owner_only: true } } : d) };
+  }));
+  const loads = t.mock.method(ExtensionHost.prototype, "load");
+  await h.reopen();
+  const other = await h.client.discover({ ...caller, actor_id: "other" });
+  const offered = other.find(item => item.capability_id === "fixture.notes.add");
+  assert.equal(offered?.availability.available, false);
+  assert.ok(!loads.mock.calls.some(call => call.arguments[2].plugin_uuid === PACKAGE_PLUGIN_ID));
+  const add = await h.operation("notes.add"), list = await h.operation("notes.list");
+  assert.ok(add && list);
+  await assert.rejects(h.client.invoke({ ...caller, actor_id: "other" }, add, { text: "blocked" }), { code: "actions.owner_mismatch" });
+  await assert.rejects(h.client.invoke(caller, list, {}), { code: "notes.busy", message: "0" });
+  await h.reopen();
+  await assert.rejects(h.client.invoke(caller, list, {}), { code: "notes.busy", message: "0" });
+  assert.equal(await h.client.invoke(caller, add, { text: "mine" }), true);
+  await assert.rejects(h.client.invoke(caller, list, {}), { code: "notes.busy", message: "1" });
+});
+
+test("disabling a plugin during its first load ends the worker and refuses later calls", sandboxTimeout, async t => {
+  const h = await installedPackageHost({ catalog: true });
+  t.after(() => h.close());
+  await h.install(codeBundle(packageAuthor(), (files, declared) => {
+    files[PLUGIN_PACKAGE_FILES.entry] = `export default { start({ services }) {
+      if (services.storage.get("started")) return new Promise(() => {});
+      services.storage.set("started", "yes");
+      return { actions: [
+        { capability_id: "fixture.notes.list", handle: () => [] },
+        { capability_id: "fixture.notes.add", handle: () => true },
+      ] };
+    } };`;
+    return { ...declared, actions: declared.actions!.map(d => ({ ...d, action: { ...d.action, scheduling: "concurrent" } })) };
+  }));
+  await h.reopen();
+  const list = await h.operation("notes.list");
+  assert.ok(list);
+  const started = Promise.withResolvers<() => boolean>();
+  const load = ExtensionHost.prototype.load;
+  t.mock.method(ExtensionHost.prototype, "load", function(this: ExtensionHost, ...args: Parameters<ExtensionHost["load"]>) {
+    const loading = load.apply(this, args);
+    if (args[2].plugin_uuid === PACKAGE_PLUGIN_ID) started.resolve(() => this.running(args[0]));
+    return loading;
+  });
+  const failed = assert.rejects(h.client.invoke(caller, list, {}), { code: "extension_host.plugin_stopped" });
+  const running = await started.promise;
+  assert.ok(running());
+  await h.control("disable", { plugin_id: PACKAGE_PLUGIN_ID });
+  await failed;
+  assert.ok(!running());
+  await assert.rejects(h.client.invoke(caller, list, {}), { code: "actions.plugin_disabled" });
+  assert.ok(!running());
+});
+
+test("withdrawing local access during the first load ends the worker before the grant change returns", async t => {
+  const permissions = createHostPermissions(home, { partition: () => [], home: () => undefined });
+  t.after(() => permissions.close());
+  const person = { principal: { kind: "human", entry: "workbench" }, project_id: null } as const;
+  const grant = await permissions.service.recordGrant(person, {
+    scope: { kind: "home" }, subjectKey: "plugin:" + PLUGIN, capability: capability.localFiles, origin: "explicit_grant",
+  });
+  const loading = Promise.withResolvers<string>();
+  const load = host.load.bind(host);
+  t.mock.method(host, "load", (...args: Parameters<ExtensionHost["load"]>) => {
+    const pending = load(...args);
+    loading.resolve(args[0]);
+    return pending;
+  });
+  const definition = await installed("export default { start() { return new Promise(() => {}); } };",
+    manifest({ actions: [serviceAction("counter.count")], local_access: { files: true, reason_text: { literal: "Read a fixture" } } }), {
+      host: async () => host,
+      localAccess: (value, projectId, revoke) => installedLocalAccess(home, projectId, value, revoke),
+    });
+  const here = context("revoke");
+  t.after(() => definition.stop!(here));
+  const contribution = await definition.startOnFirstUse!(here);
+  const failed = assert.rejects(async () => action(contribution, "counter.count")(), { code: "extension_host.plugin_stopped" });
+  const key = await loading.promise;
+  assert.ok(host.running(key));
+  await permissions.service.revoke(person, grant.grantId);
+  assert.ok(!host.running(key));
+  await failed;
+});
+
+test("availability stays cold, concurrent calls find their action by id and the next call after idle starts fresh", async t => {
+  const loads = t.mock.method(host, "load");
+  const definition = await installed(COUNTER);
+  const here = context("first");
+  t.after(() => definition.stop!(here));
+  const contribution = await definition.startOnFirstUse!(here);
+  const availability = contribution.actions!.find(h => h.capability_id === "counter.count")!.availability!;
+  assert.equal((await availability(caller)).available, true);
+  assert.equal(loads.mock.callCount(), 0);
+  const count = action(contribution, "counter.count");
+  const results = await Promise.all([count(), count()]);
+  assert.deepEqual(results, [{ starts: 1, calls: 1, project: "first" }, { starts: 1, calls: 2, project: "first" }]);
+  assert.equal(loads.mock.callCount(), 1);
+  assert.equal((await availability(caller)).available, false);
+  const key = loads.mock.calls[0]!.arguments[0];
+  await host.sweepIdle(Date.now() - PARTITION_PLUGIN_IDLE_MS);
+  assert.ok(host.running(key));
+  await host.sweepIdle(Date.now());
+  assert.ok(!host.running(key));
+  assert.deepEqual(await count(), { starts: 1, calls: 1, project: "first" });
+  assert.equal(loads.mock.callCount(), 2);
+});
+
+test("a worker loaded for an explicit start also unloads when idle and restarts on the next action", async t => {
+  const loads = t.mock.method(host, "load");
+  const definition = await installed(COUNTER);
+  const here = context("explicit");
+  t.after(() => definition.stop!(here));
+  const contribution = await definition.start(here);
+  assert.equal(loads.mock.callCount(), 1);
+  const count = action(contribution, "counter.count");
+  assert.deepEqual(await count(), { starts: 1, calls: 1, project: "explicit" });
+  await host.sweepIdle(Date.now());
+  assert.ok(!host.running(loads.mock.calls[0]!.arguments[0]));
+  assert.equal((await contribution.actions![0]!.availability!(caller)).available, true);
+  assert.equal(loads.mock.callCount(), 1);
+  assert.deepEqual(await count(), { starts: 1, calls: 1, project: "explicit" });
+  assert.equal(loads.mock.callCount(), 2);
+});
+
+test("an idle worker runs its stop hook before it goes, and a call made meanwhile waits for a fresh worker", async t => {
+  const definition = await installed(`export default {
+    async start(context) { await context.requireGrant("start"); return { actions: [{ capability_id: "counter.count", handle() { return "ok"; } }] }; },
+    async stop(context) { await context.requireGrant("stopping"); await new Promise(resolve => setTimeout(resolve, 100)); await context.requireGrant("stopped"); },
+  };`, manifest({ actions: [serviceAction("counter.count")] }));
+  const seen: string[] = [], stopping = Promise.withResolvers<void>();
+  const here = { ...context("idle-stop"), async requireGrant(step: string) { seen.push(step); if (step === "stopping") stopping.resolve(); } };
+  t.after(() => definition.stop!(here));
+  const count = action(await definition.startOnFirstUse!(here), "counter.count");
+  assert.equal(await count(), "ok");
+  const swept = host.sweepIdle(Date.now());
+  await stopping.promise;
+  assert.equal(await count(), "ok");
+  await swept;
+  assert.deepEqual(seen, ["start", "stopping", "stopped", "start"]);
+});
+
+test("a start that waits for its own action, directly or through another plugin, is refused instead of never finishing", async t => {
+  const source = `export default { async start(context) {
+    const answer = await context.requireGrant("call").then(value => value, error => error.code);
+    return { actions: [{ capability_id: "counter.count", handle() { return answer; } }] };
+  } };`;
+  const declared = manifest({ actions: [serviceAction("counter.count")] });
+  const open = async (project: string, reach: () => unknown) => {
+    const definition = await installed(source, declared), here = { ...context(project), requireGrant: async () => await reach() as void };
+    t.after(() => definition.stop!(here));
+    return action(await definition.startOnFirstUse!(here), "counter.count");
+  };
+  const alone: () => unknown = await open("alone", () => alone());
+  assert.equal(await alone(), "actions.plugin_unavailable");
+  assert.equal(await alone(), "actions.plugin_unavailable", "the plugin itself started and answers");
+  const first: () => unknown = await open("first", () => second()), second: () => unknown = await open("second", () => first());
+  assert.equal(await first(), "actions.plugin_unavailable");
+});
+
+test("binding a source loads its worker and the returned driver remains callable across a sweep", async t => {
+  const loads = t.mock.method(host, "load");
+  const declared = integrationPackage(undefined, { pluginId: PLUGIN }).payload.manifest;
+  const definition = await installed(integrationCode(declared), declared);
+  const here = context("source");
+  t.after(() => definition.stop!(here));
+  const contribution = await definition.startOnFirstUse!(here);
+  assert.equal(loads.mock.callCount(), 0);
+  const bound = await contribution.sources!["example-feed"]!({ source_id: "inbox", connection_id: null, credential_ref: null, has_account: false, config: {} });
+  assert.equal(loads.mock.callCount(), 1);
+  await host.sweepIdle(Date.now());
+  const health = await bound.connector_driver.health(connectorControl());
+  assert.equal(health.ok, true);
+});
+
+test("a route without a page loads on first request and stays alive while streaming", async t => {
+  const loads = t.mock.method(host, "load");
+  const definition = await installed(`export default { start() { return { routes: [{ route_id: "run", async handle(request) {
+    request.emit({ message: "started" });
+    await request.body.finish();
+    return { status: 200, body: "complete" };
+  } }] }; } };`, manifest({ routes: [{ route_id: "run", method: "POST", path: "/run", stream: "ndjson" }] }));
+  const here = context("stream");
+  t.after(() => definition.stop!(here));
+  const contribution = await definition.startOnFirstUse!(here);
+  assert.equal(loads.mock.callCount(), 0);
+  const progress = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+  const result = contribution.routes![0]!.handle({ method: "POST", pathname: "/run", actor_id: "me", params: {}, query: {},
+    emit: () => progress.resolve(), body: { finish: () => finish.promise } });
+  await progress.promise;
+  await host.sweepIdle(Date.now());
+  finish.resolve();
+  assert.deepEqual(await result, { status: 200, body: "complete" });
+  await host.sweepIdle(Date.now());
+  assert.ok(!host.running(loads.mock.calls[0]!.arguments[0]));
+});
+
+test("a handler cannot make an offered action owner-only when its worker loads", async t => {
+  const definition = await installed(`export default { start() { return { actions: [
+    { capability_id: "counter.count", owner_only: true, handle() { return 1; } }
+  ] }; } };`, manifest({ actions: [serviceAction("counter.count")] }));
+  const here = context("owner");
+  t.after(() => definition.stop!(here));
+  const contribution = await definition.startOnFirstUse!(here);
+  await assert.rejects(async () => action(contribution, "counter.count")(), { code: "plugin.contribution_unredeemed" });
+});
+
+test("an undelivered declaration fails the first call by name and leaves no worker", async t => {
+  const loads = t.mock.method(host, "load");
+  const definition = await installed("export default { start() { return {}; } };");
+  const here = context("missing");
+  t.after(() => definition.stop!(here));
+  const contribution = await definition.startOnFirstUse!(here);
+  const count = action(contribution, "counter.count");
+  await assert.rejects(async () => count(), { code: "plugin.contribution_unredeemed", message: /counter.count/ });
+  assert.ok(!host.running(loads.mock.calls[0]!.arguments[0]));
+});
+
 test("each partition's instance of a code package runs its code in a worker of its own", async () => {
   const definition = await installed(COUNTER);
   assert.equal(definition.execution, "sandbox", "the code does not run in the Host process");
@@ -116,24 +390,98 @@ test("each partition's instance of a code package runs its code in a worker of i
   await definition.stop!(context("p2"));
 });
 
-test("an instance stopped while its start was still reaching the ExtensionHost loads no worker", async () => {
-  const directory = join(home, "plugin-packages", `edition-${++entries}`);
-  await mkdir(directory, { recursive: true });
-  await writeFile(join(directory, PLUGIN_PACKAGE_FILES.entry), COUNTER);
-  // The Host is handed over only after the stop: the start was still waiting for it.
-  let reach!: () => void;
-  const reached = new Promise<void>(resolve => { reach = resolve; });
-  const loaded = new Set<string>();
-  // The same ExtensionHost, with its loads counted.
-  const watched: ExtensionHost = Object.create(host);
-  watched.load = (key, entry, about) => { loaded.add(key); return host.load(key, entry, about); };
-  const release: Release = { pluginId: PLUGIN, digest: "test", directory, publishedAt: PUBLISHED_AT, packaged: { manifest: manifest(), code: { entrySha256: "test" } } };
-  const definition = codePackageDefinition(release, { host: async () => { await reached; return watched; } });
+test("an instance stopped while its start was still reaching the ExtensionHost loads no worker", async t => {
+  const reached = Promise.withResolvers<void>();
+  const loads = t.mock.method(host, "load");
+  const definition = await installed(COUNTER, view, { host: async () => { await reached.promise; return host; } });
   const starting = definition.start(context("stopped-early"));
   await definition.stop!(context("stopped-early"));
-  reach();
+  reached.resolve();
   await assert.rejects(starting, { code: "extension_host.plugin_stopped" });
-  assert.deepEqual([...loaded], [], "no worker was loaded for the stopped instance");
+  assert.equal(loads.mock.callCount(), 0, "no worker was loaded for the stopped instance");
+});
+
+function lifecycleHost(t: TestContext) {
+  const workerHost = new ExtensionHost({ launch: {
+    command: process.execPath, args: confinedNodeArgs(extensionHostCodeRoots(home)), cwd: EXTENSION_HOST_DIRECTORY,
+  } });
+  t.after(() => workerHost.stop());
+  return workerHost;
+}
+
+const syncing = manifest({ sync: { protocol_version: 1, collections: [{
+  id: "notes", title: "Notes", schema_version: 1, requires: [],
+  adapter: { projection: "owner", conflict: "keep-both", availability: "passive" },
+}] } });
+const syncCode = 'export default { start() { return {}; }, syncProjection() { return { aggregates: [] }; } };';
+
+test("a cached passive host cannot restart after stop", async t => {
+  const workerHost = lifecycleHost(t);
+  const definition = await installed(syncCode, syncing, { host: async () => workerHost });
+  const here = context("active");
+  await definition.start(here);
+  t.after(() => definition.stop!(here));
+  await definition.preparePartitionSync();
+  await workerHost.stop();
+  await assert.rejects(definition.preparePartitionSync(), { code: "extension_host.plugin_stopped" });
+});
+
+test("the last instance stop cancels passive discovery awaiting its host", async t => {
+  const workerHost = lifecycleHost(t);
+  const reached = Promise.withResolvers<void>(), resume = Promise.withResolvers<ExtensionHost>();
+  let pause = false;
+  const definition = await installed(syncCode, syncing, { host: async () => {
+    if (!pause) return workerHost;
+    reached.resolve();
+    return resume.promise;
+  } });
+  const here = context("active");
+  await definition.start(here);
+  pause = true;
+  const pending = definition.preparePartitionSync();
+  await reached.promise;
+  await definition.stop!(here);
+  pause = false;
+  const loads = t.mock.method(workerHost, "load");
+  resume.resolve(workerHost);
+  await assert.rejects(pending, { code: "extension_host.plugin_stopped" });
+  assert.equal(loads.mock.callCount(), 0);
+  // A fresh discovery can serve a closed partition with no active instance.
+  await definition.preparePartitionSync();
+  const project = () => definition.syncProjection!("notes", { projectId: "closed", spaceId: "personal", authorize() {} });
+  assert.deepEqual(project().aggregates, []);
+  await definition.start(here);
+  await definition.stop!(here);
+  assert.throws(project, { code: "extension_host.plugin_stopped" });
+});
+
+const withSkills = `export default {
+  agent_skills: [{ skill_id: "count", name: "Count", summary: "Count notes", tools: [], body: crypto.randomUUID() }],
+  start({ project_id }) { if (project_id === "failed") throw Object.assign(new Error(), { code: "counter.failed" }); return {}; },
+};`;
+
+test("a non-deferred definition drops stopped workers and keeps the remaining partition's skills", async t => {
+  const workerHost = lifecycleHost(t);
+  const definition = await installed(withSkills, view, { host: async () => workerHost });
+  const first = context("first"), second = context("second");
+  const packaged = definition.agent_skills;
+  await definition.start(first);
+  const firstBody = definition.agent_skills?.[0].body;
+  assert.ok(firstBody);
+  await definition.start(second);
+  assert.notEqual(definition.agent_skills?.[0].body, firstBody);
+  await definition.stop!(second);
+  assert.equal(definition.agent_skills?.[0].body, firstBody);
+  await definition.stop!(first);
+  assert.equal(definition.agent_skills, packaged);
+});
+
+test("a non-deferred definition drops a worker whose start failed after publishing its skills", async t => {
+  const workerHost = lifecycleHost(t);
+  const definition = await installed(withSkills, view, { host: async () => workerHost });
+  const packaged = definition.agent_skills;
+  await assert.rejects(definition.start(context("failed")), { code: "counter.failed" });
+  assert.equal(definition.agent_skills, packaged);
 });
 
 test("a code package's instance that stopped answering is started again on its next use; the hanging call is not repeated", async () => {
@@ -169,8 +517,9 @@ const SLOW = `export default {
 const stoppedError = (error: unknown) => error instanceof ActionError && error.code === "extension_host.plugin_stopped";
 
 test("a code package's stop hook that never ends holds up no stop: the Host stops waiting as it does for any plugin's, and ends the worker", async () => {
-  const definition = await installed(SLOW);
+  const definition = await installed(SLOW, manifest({ actions: [serviceAction("slow.ok"), serviceAction("slow.hang")] }));
   const contribution = await definition.start(context("p1"));
+  assert.equal(await action(contribution, "slow.ok")(), "ok");
   const began = Date.now();
   await definition.stop!(context("p1"));
   assert.ok(Date.now() - began < PLUGIN_STOP_HOOK_MS + 2_000, "the stop returns once the Host stops waiting for the hook");
@@ -182,8 +531,9 @@ test("a code package's stop hook that never ends holds up no stop: the Host stop
 });
 
 test("an instance stopped while its code is being started again stays stopped: the call that started it fails and nothing runs on", async () => {
-  const definition = await installed(SLOW);
+  const definition = await installed(SLOW, manifest({ actions: [serviceAction("slow.ok"), serviceAction("slow.hang")] }));
   const contribution = await definition.start(context("p1"));
+  assert.equal(await action(contribution, "slow.ok")(), "ok");
   assert.throws(() => action(contribution, "slow.hang")(), (error: unknown) => error instanceof ActionError && error.code === "extension_host.not_answering");
   // The next call starts the code again; the instance is stopped before that start is done.
   const restarting = action(contribution, "slow.ok")() as Promise<unknown>;
@@ -196,7 +546,7 @@ test("an instance stopped while its code is being started again stays stopped: t
 });
 
 test("a code package whose start fails leaves no worker running and can be started again", async () => {
-  const definition = await installed(`let tries = 0; export default { start() { tries += 1; throw new Error("not ready"); } };\n`);
+  const definition = await installed(`let tries = 0; export default { start() { tries += 1; throw new Error("not ready"); } };\n`, view);
   await assert.rejects(definition.start(context("p1")), /not ready/);
   await assert.rejects(definition.start(context("p1")), /not ready/, "a failed start leaves nothing behind that refuses the next");
 });
@@ -336,7 +686,7 @@ test("marshalled fixed versions read on demand, stop on cancellation or revocati
     const first = await versions.fix({ ...draft, content: { json } });
     assert.ok(first.version.size > 256 * 1024);
     const { version } = await versions.fix({ ...draft, content: { bytes, media_type: "application/octet-stream" } });
-    assert.deepEqual(await versions.readJson(first.version.version_uuid), json);
+    assert.deepEqual(await versions.readJson(first.version.version_uuid, draft.artifact_type_id), json);
     assert.deepEqual(versions.get(version.version_uuid), version);
     assert.deepEqual(versions.list("note", "one"), [version, first.version]);
     assert.deepEqual(versions.latest("note", ["one"]), new Map([["one", version]]));

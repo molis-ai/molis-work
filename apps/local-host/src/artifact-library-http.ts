@@ -7,7 +7,6 @@ import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { logPreviewFailure } from "./host-log.js";
 import { ActionError, pinProvider, isArtifactReferrersAction, platformErrorKind, objectLinkAt, type ActionReference, type BoundActionClient, type HostOfferedOriginalFile } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import {
   ARTIFACTS_PLUGIN_ID, ARTIFACTS_PROVIDER_ID, artifactsErrors, documentErrors, matchArtifactBrowserRoute, artifactsActions as artifactsContract, artifactVersionPath, importedFileOf, openArtifactOriginal,
   type ArtifactFileImport, type ArtifactImportResult, type SubjectArtifactEmbed,
@@ -20,7 +19,7 @@ import type { ActionProgressEvent, ArtifactCompareResult, ArtifactContinueResult
 import type { LocalWebActionClient } from "./local-web-actions.js";
 import { currentLocale, inLanguagePreview } from "./web-locale.js";
 import { importedDocumentWarnings, type ReadArtifactDisplay } from "./artifact-display-words.js";
-import { LOCAL_PAGE_CSP, requestHeader, sendLocalWebJson } from "./web-http.js";
+import { LOCAL_PAGE_CSP, requestHeader, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
 import { documentImports, readArtifactImportBody } from "./artifact-document-import.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
 import { answerPluginRouteStream } from "./plugin-route-stream.js";
@@ -117,7 +116,7 @@ async function ownerPreview(artifact: ArtifactVersionRecord | null, declaration:
       : compared === "moved" ? uiText.text("workbench.browser-ui.original-moved-notice", version)
         : compared === "missing" ? uiText.text("workbench.browser-ui.original-deleted-notice", version) : undefined;
   // A moved object is not in this project to open; only an object that is here gets the way back.
-  return { body_html: languagePreview ? "" : renderFilePreviewHtml(content, primitives), ...(notice ? { notice } : {}),
+  return { body_html: languagePreview ? "" : renderFilePreviewHtml(content, { escape: escapeHtml, text: uiText.text }), ...(notice ? { notice } : {}),
     source_href: pinned && compared !== "missing" && compared !== "moved" ? objectLinkAt(context.routePrefix, { surface: declaration.surface, id: pinned.id, title: artifact.title }) : "",
     source_label: pinned ? uiText.text("workbench.browser-ui.open-original-in-plugin", { plugin: pluginTitle ?? artifact.producer_plugin_id }) : "",
     plugin_id: declaration.surface, item_id: pinned?.id ?? "" };
@@ -211,7 +210,7 @@ async function importArtifactJson(request: IncomingMessage, response: ServerResp
   // Preserve the established HTTP wire errors; the shared action contract
   // still validates the complete input before any business operation.
   const localFile = input.source === "file" && !Object.hasOwn(input, "url");
-  if (!localFile && (typeof input.source !== "string" || !Object.hasOwn(await documentImports(context.homeDirectory), input.source))) {
+  if (!localFile && (typeof input.source !== "string" || !Object.hasOwn(await documentImports(context.homeDirectory, context.projectId), input.source))) {
     throw documentErrors.source_invalid("请选择支持的文档来源");
   }
   if (localFile && typeof input.content !== "string" && input.original_file === undefined) {
@@ -370,8 +369,7 @@ export function createLocalArtifactHttp() {
         languagePreview, typeTitle: version => words(version)?.title }, compact ? "frame-block" : "detail", currentLocale()));
       return true;
     } catch (error) {
-      const failure = actionErrorResponse(error);
-      if (!response.destroyed) sendLocalWebJson(response, failure.status, failure.body);
+      if (!response.destroyed) sendLocalWebRefusal(response, error);
       return true;
     }
   };

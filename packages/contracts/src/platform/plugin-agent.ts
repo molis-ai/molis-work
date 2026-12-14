@@ -1,5 +1,5 @@
 import type { JsonSchema } from "./json.js";
-import type { LocalizedAgentBody, PromptOverridePolicy } from "./model-prompts.js";
+import type { SkillRef } from "../services/agent-definitions.js";
 
 /**
  * How far a role may act. Omitting it means read-only. A role can never widen
@@ -40,11 +40,16 @@ export interface AgentRoleDeclaration {
   /**
    * Prompt ids this role is composed from, in order.
    *
-   * Omitted means every declared prompt, which is only right when all of them
+   * Each is an `agent` prompt of the Manifest's `prompts`. Omitted means every one of them, which is only right when all of them
    * are shared. Naming them is how a role keeps its own: a read-only role must
    * not be handed the prompt that tells a writer it may edit files.
    */
   prompts?: string[];
+  /**
+   * Skills from the shared catalog this role works with. Every round of the role lists them and reads one when its task needs it, whatever
+   * the Skill's `applies_to` or default state; one the person turned off stays off. The Plugin's own `agent.skills` are chosen per round instead.
+   */
+  skills?: SkillRef[];
   /** Host tool names this role may call. Implementation and effect class stay with the Host. */
   host_tools?: string[];
   /** Object schema for this role's submit-result tool. Its arguments belong to the calling round. */
@@ -52,6 +57,15 @@ export interface AgentRoleDeclaration {
   /** Read-only parent roles that must hand each child its own directory. */
   subagent_workspaces?: "required";
 }
+
+/** Optional display words shared by the Host and the Manifest translation check. */
+export const SKILL_DISPLAY_FIELDS = ["name", "description", "when_to_use", "when_not_to_use", "argument_hint"] as const;
+export const skillDisplayKey = (prefix: string, id: string, field: typeof SKILL_DISPLAY_FIELDS[number]) =>
+  `${prefix}.skill.${id}.${field.replaceAll("_", "-")}`;
+export const roleDisplayKeys = (prefix: string, id: string) => {
+  const role = id.replaceAll(".", "-");
+  return { name: `${prefix}.agent-role.${role}.name`, purpose: `${prefix}.agent-role.${role}.purpose` };
+};
 
 export interface AgentSubagentRoleDeclaration {
   /** Explicit child tools; omission grants none. */
@@ -80,7 +94,7 @@ export interface AgentSubagentsDeclaration {
  *
  * `task` is never a **declared** prompt. The task is what the user typed this
  * time; a package shipping one would be putting words in their mouth, and
- * `inspectAgentManifest` refuses it.
+ * `promptDeclarationProblems` refuses it.
  */
 export type AgentPromptLayer = "base" | "role" | "project" | "task";
 
@@ -88,15 +102,6 @@ export type AgentPromptLayer = "base" | "role" | "project" | "task";
 export const AGENT_PROMPT_LAYERS: readonly AgentPromptLayer[] = [
   "base", "role", "project", "task",
 ];
-
-export interface AgentPromptDeclaration {
-  prompt_id: string;
-  version: number;
-  /** Omitted means `role`, which is what a Plugin's own prompt almost always is. */
-  layer?: AgentPromptLayer;
-  /** Absent means `"editable"`. `"protected"` refuses user edits, resets, imports and sync overrides. */
-  override_policy?: PromptOverridePolicy;
-}
 
 export interface AgentCompactionDeclaration {
   prompt_id: string;
@@ -158,24 +163,10 @@ export interface SkillResourceDeclaration {
   sha256: string;
 }
 
-/**
- * The longest Skill body a round takes whole. The Agent Host hands this same number to Prologue (`config.skill.maxBodyChars`),
- * so a body this accepts is never one the SDK refuses.
- */
-export const MAX_SKILL_BODY_CHARS = 20_000;
-
-/**
- * Physical/DoS guardrails for Skill packages (`L5-02` archive bounds, `L5-09` POSIX segment token) plus the per-round Skill
- * body budget the Agent Host sets in Prologue (`bodyChars`): a platform-chosen model-context budget, not an `L5` bound
- * (Prologue's own default is 100,000 and the App may set it). Arbitrary business text/line/count caps (`descriptionChars`,
- * `whenChars`, `argumentHintChars`, `bodyLines`, `skillsPerPackage`, `resourcesPerSkill`) are removed per Decision 70 /
- * Decision 88 A7.
- */
+/** Archive and path bounds (L5-02, L5-09). The model's inline budget is applied at delivery. */
 export const SKILL_LIMITS = {
   /** [L5-09] POSIX-safe skill folder token length (`skills/<skill_id>/`). */
   skillIdChars: 64,
-  /** Per-round Skill body budget handed to Prologue as `config.skill.maxBodyChars` (`MAX_SKILL_BODY_CHARS`); model-context budget, not `L5`. */
-  bodyChars: MAX_SKILL_BODY_CHARS,
   /** [L5-02] Per-package archive file count DoS guard. */
   filesPerPackage: 4000,
   /** [L5-02] Per-file byte DoS/OOM guard (8 MiB). */
@@ -210,11 +201,6 @@ export interface AgentSkillDeclaration {
   native_only_reason?: string;
   /** The body's path in the package, always `skills/<skill_id>/SKILL.md`; required in a package. */
   body?: string;
-  /**
-   * `methods` only: the languages this Skill's body is also written in, each at `skills/<skill_id>/SKILL.<locale>.md` beside the
-   * default one. Translations only: a subset of `ui.locales.available` without its default.
-   */
-  locales?: string[];
   resources?: SkillResourceDeclaration[];
   /** The connector categories the body writes placeholders for (`~~project tracker`), as lower-case tokens such as `project-tracker`. */
   connector_categories?: string[];
@@ -229,25 +215,27 @@ export interface PluginMethodDeclaration extends AgentSkillDeclaration {
   applies_to: SkillAppliesTo;
 }
 
-export interface AgentSkillDefinition extends Omit<AgentSkillDeclaration, "body">, LocalizedAgentBody {
+export interface AgentSkillDefinition extends Omit<AgentSkillDeclaration, "body"> {
   /** The body's text, not the package path a declaration's `body` names. */
   body: string;
 }
 
 /** A method as a Plugin's code ships it (`PluginDefinition.methods`): its Manifest declaration, with the body's text. */
-export interface PluginMethodDefinition extends Omit<PluginMethodDeclaration, "body">, LocalizedAgentBody {
+export interface PluginMethodDefinition extends Omit<PluginMethodDeclaration, "body"> {
   body: string;
 }
 
-export interface AgentPromptText extends LocalizedAgentBody {
+/** One prompt's text as a round is composed from: the body in force, which the Host's prompt register resolved. */
+export interface AgentPromptText {
+  /** The owner of a shared prompt supplied by the Host. Omitted for the Agent's own declaration. */
+  owner_id?: string;
   prompt_id: string;
-  version: number;
   body: string;
+  /** Hash of the shipped body (`PromptUse.hash`), whichever body runs. */
+  hash: string;
   /** Omitted means `role`. The Host orders a composed role by this. */
   layer?: AgentPromptLayer;
-  /** Absent means `"editable"`. `"protected"` refuses user edits, resets, imports and sync overrides. */
-  override_policy?: PromptOverridePolicy;
-  /** Set by the Host when this text is the person's edit of the default (its revision), not the shipped default. */
+  /** Set by the Host when `body` is the person's version (its revision), not the shipped default. */
   user_revision?: number;
 }
 
@@ -278,6 +266,8 @@ export interface AgentTextSourceDeclaration {
 }
 
 export interface AgentManifest {
+  /** Include the Host's editable work policies once in each role and delegated role. Grants no capability. */
+  work_policies?: true;
   /**
    * Input port carrying the working directory, for a Plugin that really does
    * receive it as an Artifact.
@@ -292,7 +282,6 @@ export interface AgentManifest {
   directory_input_port?: string;
   text_sources?: AgentTextSourceDeclaration[];
   roles: AgentRoleDeclaration[];
-  prompts: AgentPromptDeclaration[];
   compaction?: AgentCompactionDeclaration;
   ending_review?: AgentEndingReviewDeclaration;
   skills?: AgentSkillDeclaration[];

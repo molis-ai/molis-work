@@ -1,3 +1,8 @@
+import { newCallId } from "@molis-ai/molis-work-kernel";
+import { homePrompts } from "@molis-ai/molis-work-app-local-host";
+import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { codingPrompts } from "./fixtures/shipped-prompts.js";
+import { declaredPrompts, agentPrompt, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -5,7 +10,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
-import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentFrozenCharacter, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -33,6 +38,8 @@ test("a long Character delivers its complete frozen instructions, rules, and Ski
   const savedSkill = "Report each  finding.\n".repeat(1_000) + "End of Skill, 📚.";
   const skillName = "Review the evidence in detail · ".repeat(10) + "📚";
   const skillDescription = "Keep the original evidence and its  spacing.\n".repeat(220) + "End of description.";
+  const register = homePrompts(root), plugin_id = "9f8aac01-d4ee-4b60-b8ed-3b996c1dcb98";
+  const requests: string[] = [];
   const profile: AgentFrozenCharacter = { ref: { kind: "personal", character_id: "material-profile" }, character_id: "material-profile",
     title: "Verifier", instructions: ownInstructions, host_tools: null, project_id: null, owner_actor_id: "u", saved_at: "2026-09-22T00:00:00Z",
     import_snapshot: { runtime_id: "codex", config_root: root, captured_at: "2026-09-22T00:00:00Z",
@@ -43,6 +50,7 @@ test("a long Character delivers its complete frozen instructions, rules, and Ski
   let received = "", next: number | null = 0, pages = 0;
   const endpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(String(init.body)) as { system: unknown; tools: Array<{ name: string }>; messages: Array<{ content: string | Block[] }> };
+    requests.push(JSON.stringify({ system: body.system, tools: body.tools }));
     const last = body.messages.flatMap(message => typeof message.content === "string" ? [] : message.content).filter(block => block.type === "tool_result").at(-1);
     if (last) {
       const page = JSON.parse(last.content!) as { text: string; next_offset: number | null };
@@ -59,13 +67,14 @@ test("a long Character delivers its complete frozen instructions, rules, and Ski
     app: { appId: "io.molis.character-material-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   try {
-    const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
-    const owner = { project_id: "p", plugin_id: "caller", install_id: "i", actor_id: "u" }, directory = { canonical_path: root, realpath_verified: true };
+    const host = new AgentHost({ prompts: register, permissions: testPermissionService() }); host.register(adapter);
+    const owner = { project_id: "p", plugin_id, install_id: "i", actor_id: "u" }, directory = { canonical_path: root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Character materials" });
-    const authority: AgentStartAuthority = { manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: ["base"], host_tools: ["read-file"] }],
-      prompts: [{ prompt_id: "base", version: 1 }], characters: { selection: "optional-role", scope: "owner", role_ids: ["reader"] } },
-      prompts: [{ prompt_id: "base", version: 1, body: "Review the evidence." }], authorizedDirectories: [root],
+    const authority: AgentStartAuthority = { call_id: newCallId(), manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: ["base"], host_tools: ["read-file"] }],
+      characters: { selection: "optional-role", scope: "owner", role_ids: ["reader"] } },
+      prompts: [agentPrompt("base", "Review the evidence.")], authorizedDirectories: [root],
       resolveCharacter: () => profile, readCharacter: () => profile };
+    register.register({ owner_id: plugin_id, source: { kind: "plugin", plugin_id, title: "Import", state: "enabled" }, prompts: [...authority.prompts!] });
     const handle = await host.start("prologue", { ...owner, directory, session, role_id: "reader", character: profile.ref, task: "Use the frozen role.", budget: { max_turns: 20 } }, authority);
     const view = await new Promise<AgentRunView>(resolve => {
       const off = adapter.observe(handle.ref, value => {
@@ -73,9 +82,19 @@ test("a long Character delivers its complete frozen instructions, rules, and Ski
       });
     });
     assert.equal(view.phase, "completed", view.stop_reason);
+    assert.equal(handle.frozen.call_id, authority.call_id);
     assert.ok(pages > 1 && next === null);
     for (const original of [savedRule, savedSkill, skillName, skillDescription, ownInstructions]) assert.ok(received.includes(original), "every original is readable verbatim");
     assert.ok(view.frozen.text_materials.some(material => material.delivery === "on-demand"));
+    for (const id of ["character.import", "name.read-only", "duty.read-only", "tool.read-role"]) {
+      const clause = register.inForce("system:agent-host", id);
+      assert.ok(requests.every(request => request.split(clause.body).length === 2), id);
+      const uses = register.uses(clause.use.key);
+      assert.deepEqual(uses.map(item => item.call_id), [handle.frozen.call_id], id);
+      assert.ok(!JSON.stringify(uses).includes("End of Skill"));
+    }
+    assert.ok(received.includes("SKILL.md") && received.includes("AGENTS.md"));
+    assert.ok(received.includes('"scope":"global"'));
   } finally { await adapter.close(); }
 });
 
@@ -89,16 +108,15 @@ test("packed SDK consumes the Host-frozen Character instructions and narrowed to
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture-model", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   let adapter: Awaited<ReturnType<typeof make>> | undefined;
   try {
-    adapter = await make(); const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
+    adapter = await make(); const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
     const owner = { project_id: "b", plugin_id: "caller", install_id: "i", actor_id: "u" }, directory = { canonical_path: root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Character freeze" });
     const original: AgentFrozenCharacter = { ref: { kind: "personal", character_id: "profile" }, character_id: "profile", title: "Verifier",
       instructions: "CHARACTER_FIXED_V2: cite actual evidence.", host_tools: ["read-file"], project_id: null, owner_actor_id: "u", saved_at: "2026-09-22T00:00:00Z" };
     const expected = structuredClone(original), resolved = Promise.withResolvers<void>();
-    const authority: AgentStartAuthority = { manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: ["base", "reader"], host_tools: ["read-file", "search"] }],
-      prompts: [{ prompt_id: "base", version: 1 }, { prompt_id: "reader", version: 1 }], characters: { selection: "optional-role", scope: "owner", role_ids: ["reader"] } },
-      authorizedDirectories: [root], prompts: [{ prompt_id: "base", version: 1, layer: "base", body: "BASE_MARKER" }, { prompt_id: "reader", version: 1, layer: "role", body: "ROLE_MARKER" }],
-      project_prompts: [{ prompt_id: "project", version: 1, body: "PROJECT_MARKER" }], resolveCharacter: () => { resolved.resolve(); return original; }, readCharacter: () => structuredClone(expected) };
+    const authority: AgentStartAuthority = { manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: ["base", "reader"], host_tools: ["read-file", "search"] }], characters: { selection: "optional-role", scope: "owner", role_ids: ["reader"] } },
+      authorizedDirectories: [root], prompts: [agentPrompt("base", "BASE_MARKER", { layer: "base" }), agentPrompt("reader", "ROLE_MARKER", { layer: "role" })],
+      project_prompts: [resolvedPrompt("project", "PROJECT_MARKER")], resolveCharacter: () => { resolved.resolve(); return original; }, readCharacter: () => structuredClone(expected) };
     const task = "Inspect the repository without changing files.";
     const starting = host.start("prologue", { ...owner, session, directory, task, role_id: "reader", character: { kind: "personal", character_id: "profile" } }, authority);
     await resolved.promise;
@@ -110,6 +128,10 @@ test("packed SDK consumes the Host-frozen Character instructions and narrowed to
     });
     assert.equal(view.phase, "completed", view.stop_reason); assert.equal(requests.length, 1);
     const system = JSON.stringify(requests[0].system);
+    const duty = homePrompts(root).inForce("system:agent-host", "duty.read-only").body;
+    assert.equal(system.split(duty).length, 2, "a role's responsibility is spoken once");
+    assert.ok(!system.includes(`You are ${duty}`) && !system.includes(`You are ${original.title}`));
+    assert.ok(!system.includes(homePrompts(root).inForce("system:agent-host", "character.import").body));
     assert.ok(system.includes(expected.instructions), system); assert.ok(!system.includes("LATER_UNPUBLISHED_EDIT"));
     assert.ok(!/\b(list|search)\b/.test(system), "SDK must not prescribe tools outside this frozen read-only scope");
     assert.ok(system.indexOf("BASE_MARKER") < system.indexOf("ROLE_MARKER"));
@@ -128,14 +150,20 @@ test("packed SDK consumes the Host-frozen Character instructions and narrowed to
 // fixtures alone cannot detect truncation or a stale persona on the next run.
 test("packed SDK sends full Coding prompts and the current Character on consecutive runs", { timeout: 30_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-coding-character-wire-"));
+  const start = "文".repeat(68_000), last = "项目说明最后一句📚";
+  let fetchProject = false;
   const requests: any[] = [];
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => completionResponse(text), async (_url: unknown, init: RequestInit) => {
     const request = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     if (JSON.stringify(request.system).includes(codingPrompts.find(prompt => prompt.prompt_id === "coding-compaction")!.body.split("\n")[0]!)) return completionResponse(JSON.stringify({ selections: [] }));
     requests.push(request);
+    if (fetchProject) {
+      fetchProject = false;
+      return cogniaScriptedResponse({ name: "read-role-prompt", input: { prompt: "project-long", offset: start.length, characters: 100 } });
+    }
     return completionResponse();
   }));
-  const host = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
   const instructionChars = 58_000;
   const adapter = await createPrologueNodeAdapter({ budgets: { ...DEFAULT_ASSISTANT_BUDGETS, instructionChars }, permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "36150fc9-5642-4e92-aa07-590cd61cd052", appVersion: "1.0.0" },
     storageRoot: join(root, "runtime"), reviewQueue: host.reviews,
@@ -180,12 +208,19 @@ test("packed SDK sends full Coding prompts and the current Character on consecut
       assert.deepEqual(view.frozen.host_tools, codingAgentManifest.roles.find(role => role.role_id === "builder")!.host_tools);
       assert.ok(["board-read", "board-report"].every(name => requests.at(-1).tools.some((tool: { name: string }) => tool.name === name)), "ordinary Character runs keep the board tools");
     }
-    const beforeRejected = requests.length;
-    const runsBeforeRejected = await adapter.readSession(session);
-    await assert.rejects(host.start("prologue", { ...owner, session, directory, task, role_id: "builder", character: choice(2) },
-      { ...authority, project_prompts: [{ prompt_id: "project-long", version: 1, body: "文".repeat(instructionChars) }] }), { code: "agent.capability_unavailable" });
-    assert.equal(requests.length, beforeRejected, "oversize composition never reaches the model");
-    assert.deepEqual(await adapter.readSession(session), runsBeforeRejected, "rejected instructions do not create an unfinished execution");
+    const beforeLong = requests.length;
+    fetchProject = true;
+    const paged = await host.start("prologue", { ...owner, session, directory, task, role_id: "builder", character: choice(2) },
+      { ...authority, project_prompts: [resolvedPrompt("project-long", start + last)] });
+    const finished = await new Promise<AgentRunView>(resolve => {
+      const off = adapter.observe(paged.ref, view => {
+        if (["completed", "failed", "cancelled"].includes(view.phase)) { queueMicrotask(() => off()); resolve(view); }
+      });
+    });
+    assert.equal(finished.phase, "completed", finished.stop_reason);
+    assert.ok(JSON.stringify(requests[beforeLong].system).includes(instructions[1]!));
+    assert.ok(!JSON.stringify(requests[beforeLong]).includes(last));
+    assert.ok(requests.slice(beforeLong + 1).some(r => JSON.stringify(r.messages).includes(last)), "project guidance is available through its last sentence");
     assert.equal(host.reviews.list("b", "pending").length, 0);
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });

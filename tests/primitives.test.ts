@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { withPageText } from "./fixtures/page-text.js";
 import test from "node:test";
@@ -5,11 +6,13 @@ import test from "node:test";
 import { escapeHtml, installTextForTest, renderAttrs, renderButton, renderDirectoryPanel, renderDirectoryRow, renderField, renderInput, renderSlider } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
 import {
+  CATALOG_PRIMITIVE_STYLES,
   INTERACTION_TEXTURE_STYLES,
   MICRO_INTERACTION_CLIENT_SCRIPT,
   MICRO_INTERACTION_STYLES,
   listedIconNames,
   registeredIconNames,
+  PRIMITIVE_PLUGIN_STYLES,
   PRIMITIVE_STYLES,
   SELECT_MENU_CLIENT_SCRIPT,
   VISUAL_FOUNDATION_STYLES,
@@ -20,7 +23,7 @@ import {
 } from "@molis-ai/molis-work-design-system";
 import { PRIMITIVE_CATALOG_IDS, renderPrimitiveCatalog, resolveCatalogSay } from "@molis-ai/molis-work-design-board";
 // The board's words (`resources/locales/catalog/`) are registered by the board's own entry, as when the Host loads it in developer mode.
-import "@molis-ai/molis-work-app-workbench/board";
+import { renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 
 test("primary button emits mw classes, data-slot, and escaped attributes", () => {
   const html = renderButton({
@@ -160,22 +163,24 @@ test("directory rows show status marks on compact and meta densities", () => {
 
 test("directory add can sit above the list", () => {
   const html = renderDirectoryPanel({
-    pluginId: "feed",
+    pluginId: builtinPluginUuid("feed"),
     listLabel: "拉取任务",
     listRole: "none",
     body: `<button data-feed-task="all">全部</button>`,
     add: { label: "添加任务", attrs: { "data-feed-add-toggle": true } },
     addPlacement: "start",
   });
-  assert.ok(html.indexOf("data-feed-add-toggle") < html.indexOf('data-feed-task="all"'));
+  const add = html.indexOf("data-feed-add-toggle");
+  assert.ok(add >= 0 && add < html.indexOf('data-feed-task="all"'));
   const defaultHtml = renderDirectoryPanel({
-    pluginId: "inbox",
+    pluginId: builtinPluginUuid("inbox"),
     listLabel: "收件",
     listRole: "none",
     body: `<button data-entry>entry</button>`,
     add: { label: "新建条目" },
   });
-  assert.ok(defaultHtml.indexOf("新建条目") > defaultHtml.indexOf("data-entry"));
+  const entry = defaultHtml.indexOf("data-entry");
+  assert.ok(entry >= 0 && defaultHtml.indexOf("新建条目") > entry);
 });
 
 test("hint trigger escapes copy and keeps a popover tooltip", () => {
@@ -191,6 +196,24 @@ test("hint trigger escapes copy and keeps a popover tooltip", () => {
   assert.match(html, /如何生效 &quot;&lt;x&gt;&quot;/);
   assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
   assert.doesNotMatch(html, /<script>alert\(1\)<\/script>/);
+});
+
+test("the two risk specimens describe the lit top-middle cell in the local language and in English", () => {
+  const axes = {
+    zh: ["影响高，可能性中", "影响 高", "可能性 中"],
+    en: ["Impact high, likelihood medium", "Impact high", "Likelihood medium"],
+    ja: ["影響度 高・発生可能性 中", "影響度 高", "発生可能性 中"],
+  };
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const html = withPageText(locale, [], () => renderPrimitiveCatalog({ section: "severity-grid" }));
+    const grids = [...html.matchAll(/data-slot="severity-grid" role="img" aria-label="([^"]+)"><span class="mw-severity-grid__cells"[^>]*>([^<]*(?:<i[^>]*><\/i>)+)<\/span><span class="mw-severity-grid__axes"[^>]*><span class="mw-severity-grid__row-label">([^<]+)<\/span><span class="mw-severity-grid__column-label">([^<]+)<\/span>/g)];
+    assert.equal(grids.length, 2, locale);
+    for (const [index, [, name, cells, row, column]] of grids.entries()) {
+      assert.deepEqual([name, row, column], index ? axes.en : axes[locale], locale);
+      assert.deepEqual([...cells!.matchAll(/<i([^>]*)>/g)].map(match => match[1]!.includes("is-lit")),
+        [false, true, false, false, false, false, false, false, false], locale);
+    }
+  }
 });
 
 test("catalog renders every Coss primitive id", () => {
@@ -243,7 +266,11 @@ test("visual foundation ships primitive classes after the Coss control layer", (
   assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-dir-row__copy strong \{[\s\S]*mask-image:/);
   assert.match(PRIMITIVE_STYLES, /\.mw-dir-row, \.mw-dir-row-wrap, \.mw-dir-row-wrap\.is-yield \.mw-dir-row, \.mw-dir-row-wrap\.is-yield \.mw-dir-row__ops \{ transition: none; \}/);
   assert.match(PRIMITIVE_STYLES, /\.mw-dir-row-wrap\.is-yield:is\(:hover, :focus-within, :has\(\.is-selected\), :has\(\[aria-current="page"\]\)\) \.mw-dir-row \{[\s\S]*padding-right: var\(--dir-yield, 72px\)/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-catalog-dir-stage\.is-yield \{ width: 213px; \}/);
+  assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog-dir-stage\.is-yield \{ width: 213px; \}/);
+  assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-catalog/u, "dev-only .mw-catalog* rules stay out of production PRIMITIVE_STYLES");
+  assert.doesNotMatch(PRIMITIVE_PLUGIN_STYLES, /\.mw-catalog/u, "dev-only .mw-catalog* rules stay out of production PRIMITIVE_PLUGIN_STYLES");
+  assert.match(PRIMITIVE_STYLES, /\.mw-compose__anchor \{ position: relative; \}/, "production anchored menu rules stay in PRIMITIVE_STYLES");
+  assert.match(PRIMITIVE_STYLES, /\.mw-compose__menu \{ position: absolute;/, "production menu positioning stays in PRIMITIVE_STYLES");
   const cossIndex = VISUAL_FOUNDATION_STYLES.indexOf(".mw-btn {");
   const primitiveIndex = VISUAL_FOUNDATION_STYLES.lastIndexOf(".mw-btn");
   assert.ok(cossIndex >= 0);
@@ -288,21 +315,39 @@ test("primitive controls keep authored states instead of a class dump", () => {
   assert.match(html, /mw-catalog-shell/);
   assert.match(html, /还没有拉取任务/);
   assert.doesNotMatch(html, /mw-catalog-sidebar/);
-  assert.match(PRIMITIVE_STYLES, /body\.mw-catalog-page \.mw-catalog \{[\s\S]*overflow: auto/);
+  assert.match(CATALOG_PRIMITIVE_STYLES, /body\.mw-catalog-page \.mw-catalog \{[\s\S]*overflow: auto/);
   // Soft Workbench (DESIGN.md → Colors): directory columns sit on `--surface-soft` inside the surface; `--nav-bg` is the desk.
-  assert.match(PRIMITIVE_STYLES, /\.mw-catalog-dir-stage \{[^}]*background: var\(--surface-soft\)/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-catalog-dir \{[^}]*background: transparent/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-catalog-shell \{[\s\S]*border-radius: var\(--radius-surface/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-catalog-shell \{[\s\S]*grid-template-columns: 48px 240px/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-catalog-shell \{[\s\S]*height: 440px/);
-  assert.match(PRIMITIVE_STYLES, /:is\(\.mw-catalog, \.mw-layout-primitives\) \.mw-sidebar--rail \{[^}]*border-right: 1px solid var\(--line\)/);
-  assert.match(PRIMITIVE_STYLES, /:is\(\.mw-catalog, \.mw-layout-primitives\) \.mw-sidebar--directory \{[^}]*border-right: 1px solid var\(--line\)/);
-  assert.match(PRIMITIVE_STYLES, /:is\(\.mw-catalog, \.mw-layout-primitives\) \.mw-sidebar--rail \.mw-btn \{[^}]*width: 36px/);
+  assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog-dir-stage \{[^}]*background: var\(--surface-soft\)/);
+  assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog-dir \{[^}]*background: transparent/);
+  assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog-shell \{[\s\S]*border-radius: var\(--radius-surface/);
+  assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog-shell \{[\s\S]*grid-template-columns: 48px 240px/);
+  assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog-shell \{[\s\S]*height: 440px/);
+  assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog \.mw-sidebar--rail \{[^}]*border-right: 1px solid var\(--line\)/);
+  assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog \.mw-sidebar--directory \{[^}]*border-right: 1px solid var\(--line\)/);
+  assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog \.mw-sidebar--rail \.mw-btn \{[^}]*width: 36px/);
   // Soft Workbench (DESIGN.md → Typography): headings carry the 600 title role.
-  assert.match(PRIMITIVE_STYLES, /:is\(\.mw-catalog, \.mw-layout-primitives\) \.mw-frame__heading h2 \{[^}]*font-size: 17px; font-weight: var\(--weight-title, 600\)/);
+  assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog \.mw-frame__heading h2 \{[^}]*font-size: 17px; font-weight: var\(--weight-title, 600\)/);
+  assert.match(PRIMITIVE_STYLES, /\.mw-layout-primitives \.mw-sidebar--rail \{[^}]*border-right: 1px solid var\(--line\)/);
+  assert.match(PRIMITIVE_STYLES, /\.mw-layout-primitives \.mw-sidebar--directory \{[^}]*border-right: 1px solid var\(--line\)/);
+  assert.match(PRIMITIVE_STYLES, /\.mw-layout-primitives \.mw-sidebar--rail \.mw-btn \{[^}]*width: 36px/);
+  assert.match(PRIMITIVE_STYLES, /\.mw-layout-primitives \.mw-frame__heading h2 \{[^}]*font-size: 17px; font-weight: var\(--weight-title, 600\)/);
+  assert.ok(html.includes(".mw-catalog-shell {"), "design-board embeds dedicated CATALOG_PRIMITIVE_STYLES");
+  // VUX-30: narrow-viewport `.mw-compose--split` stacking override must follow the base `.mw-compose--split` rule in cascade order.
+  const splitBaseIdx = CATALOG_PRIMITIVE_STYLES.indexOf(".mw-compose--split { display: grid;");
+  const splitNarrowIdx = CATALOG_PRIMITIVE_STYLES.indexOf("@media (max-width: 600px)");
+  const splitNarrowListIdx = CATALOG_PRIMITIVE_STYLES.indexOf(".mw-compose--split .mw-compose__list { max-height: 160px;");
+  assert.ok(splitBaseIdx >= 0 && splitNarrowIdx > splitBaseIdx && splitNarrowListIdx > splitNarrowIdx,
+    "VUX-30 @media (max-width: 600px) .mw-compose--split override follows base rule in CATALOG_PRIMITIVE_STYLES");
+  const fullBoardHtml = withPageText("zh", [], () => renderMolisWorkPrimitiveCatalog(undefined, "zh-CN", "", undefined, undefined, "all"));
+  const headEnd = fullBoardHtml.indexOf("</head>");
+  assert.ok(headEnd > 0);
+  assert.doesNotMatch(fullBoardHtml.slice(0, headEnd), /\.mw-compose--split/,
+    "board <head> does not emit an earlier .mw-compose--split rule that body CATALOG_PRIMITIVE_STYLES would override");
+  assert.ok(fullBoardHtml.indexOf("@media (max-width: 600px)", headEnd) > fullBoardHtml.indexOf(".mw-compose--split { display: grid;", headEnd),
+    "rendered /__ui/catalog?page=all keeps VUX-30 narrow stacking rule after base .mw-compose--split");
   assert.match(html, /添加已有内容/);
   assert.match(html, /mw-btn--link/);
-  assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-catalog \.mw-frame__header \{[^}]*border-bottom/);
+  assert.doesNotMatch(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog \.mw-frame__header \{[^}]*border-bottom/);
   assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-form__header \{[^}]*border-bottom/);
   assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-table th, \.mw-table td \{[^}]*border-bottom: 1px/);
 });
@@ -322,7 +367,7 @@ test("catalog ships the Soft Workbench palette and complete icon library", () =>
   // RAC-704/705 (PG-075): one neutral tint for every plugin surface; no custom property or selector per plugin.
   assert.doesNotMatch(INTERACTION_TEXTURE_STYLES, /--plugin-goals/);
   assert.match(INTERACTION_TEXTURE_STYLES, /\[data-work-surface\], \[data-record-owner\], \.tab-item\[data-plugin\][^{}]*\{ --plugin-tint: var\(--ink-soft\); \}/);
-  assert.doesNotMatch(INTERACTION_TEXTURE_STYLES, /\[data-work-surface="feed"\]|\.tab-item\[data-plugin="feed"\]/);
+  assert.doesNotMatch(INTERACTION_TEXTURE_STYLES, new RegExp(String.raw`\[data-work-surface="${builtinPluginUuid("feed")}"\]|\.tab-item\[data-plugin="${builtinPluginUuid("feed")}"\]`));
   // The empty mark is the shared paper picture drawn by the final layer (spec → 第三轮 · 空状态插图); the texture
   // layer no longer tints it, and the board shows it.
   assert.doesNotMatch(INTERACTION_TEXTURE_STYLES, /\.mw-empty__mark/);
@@ -380,7 +425,7 @@ test("plugin rail reuses the segmented thumb and stages share the one arrival", 
 
 
 test("embedded directory panels keep the component structure without joining host navigation", () => {
-  const html = renderDirectoryPanel({ pluginId: "coding", embedded: true, label: "会话", listLabel: "会话", body: "" });
+  const html = renderDirectoryPanel({ pluginId: builtinPluginUuid("coding"), embedded: true, label: "会话", listLabel: "会话", body: "" });
   assert.match(html, /data-slot="directory"/);
   assert.match(html, /mw-dir__label/);
   assert.doesNotMatch(html, /data-directory-panel=/);

@@ -3,6 +3,12 @@
   "owner": "4714ab28-e190-42f8-ac23-ce576136ddd7",
   "locale": "ja",
   "messages": {
+    "jira.task.search": "Jira · タスクを検索",
+    "jira.task.search.help": "JQL を使って Jira のタスクを検索します。",
+    "jira.task.read": "Jira · タスクを読む",
+    "jira.task.read.help": "キーを指定して Jira タスクとコメントを読みます。",
+    "jira.task.create": "Jira · タスクを作成",
+    "jira.task.create.help": "プロジェクト ID、課題タイプ ID、要約を指定して Jira タスクを作成します。",
     "jira.connection.auth-help": "Atlassian API token を サイト|メールアドレス|token の形式で入力してください。Cloud サイトに https:// は付けないでください。",
     "jira.connection.inbound": "Feed で Issue とプロジェクトを取得",
     "jira.connection.summary": "Issue とプロジェクト。",
@@ -16,7 +22,14 @@
     "jira.oauth.site-url": "Atlassian サイト",
     "jira.setup.create-atlassian-api-token": "Atlassian API Token を作成",
     "jira.setup.view-jira-cloud-authentication-guide": "Jira Cloud 認証ガイドを見る",
-    "jira.permission.network.reason": "Jira のアカウント情報と最新の更新を読み取ります",
-    "jira.permission.secret.reason": "安全に保存された Jira の接続資格情報を使用します"
+    "jira.permission.network.reason": "Jira のアカウントデータを読み、承認された外部操作を実行します",
+    "jira.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
+    "jira.permission.secret.reason": "安全に保存された Jira の接続資格情報を使用します",
+    "jira.task.update": "Jira · タスクを編集",
+    "jira.task.update.help": "Jira 課題の要約、担当者、期限を変更します。",
+    "jira.task.transition": "Jira · タスクの状態を変更",
+    "jira.task.transition.help": "トランジション ID を指定して Jira 課題の状態を変更します。",
+    "jira.task.comment": "Jira · タスクにコメント",
+    "jira.task.comment.help": "キーまたは ID で指定した Jira 課題にコメントを投稿します。"
   }
 }

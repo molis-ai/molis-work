@@ -3,6 +3,11 @@
   "owner": "b3f5cff3-ef23-4360-844c-075668ff9f40",
   "locale": "zh",
   "messages": {
+    "sentry.issue.search": "Sentry · 搜索报错",
+    "sentry.issue.search.help": "在指定的 Sentry 组织中搜索报错。",
+    "sentry.issue.read": "Sentry · 读取报错和堆栈",
+    "sentry.issue.read.help": "读取 Sentry 报错及最近一次事件的堆栈。",
+    "sentry.cli.note": "此入口连接 Sentry 官方云服务 sentry.io。",
     "sentry.connection.auth-help": "Sentry User/Org Auth Token，需要 event:read、org:read。",
     "sentry.connection.inbound": "Feed 读取错误列表",
     "sentry.connection.summary": "错误与性能。",
@@ -11,7 +16,10 @@
     "sentry.guide.mcp-link": "查看 Sentry 官方 MCP",
     "sentry.guide.oauth-link": "查看 Sentry OAuth 应用",
     "sentry.setup.create-sentry-auth-token": "创建 Sentry Auth Token",
-    "sentry.permission.network.reason": "读取 Sentry 账号信息与最新动态",
-    "sentry.permission.secret.reason": "使用已安全保存的 Sentry 连接凭据"
+    "sentry.permission.network.reason": "读取 Sentry 账号数据，并执行你确认的外部操作",
+    "sentry.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
+    "sentry.permission.secret.reason": "使用已安全保存的 Sentry 连接凭据",
+    "sentry.issue.status": "Sentry · 修改报错状态",
+    "sentry.issue.status.help": "将 Sentry 报错标为已解决、忽略或重新打开。"
   }
 }

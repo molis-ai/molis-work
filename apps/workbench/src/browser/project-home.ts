@@ -228,7 +228,7 @@ export function mountHome(host: HomeHost) {
     button.setAttribute("aria-pressed", String(adjusting));
     button.classList.toggle("is-active", adjusting);
     const label = button.querySelector<HTMLElement>("span") ?? button;
-    label.textContent = layoutWord(adjusting ? "adjusting" : "adjust");
+    label.textContent = layoutWord(adjusting ? "workbench.home.layout.adjusting" : "workbench.home.layout.adjust");
   };
   const spotElements = (key: string): HTMLElement[] => {
     if (key === "platform:lede") return [...groups.querySelectorAll<HTMLElement>("[data-home-lede], [data-home-facts]")];
@@ -248,7 +248,7 @@ export function mountHome(host: HomeHost) {
     { source: () => ({}), expanded: () => false, visible, displayed: () => display ?? undefined, lookup: key => controls.get(key),
       navigate: async () => { /* Placement offers have no peek navigation. */ } });
   const caption = (word?: string, button?: string) => {
-    const html = (word ? "<p>" + escapeHtml(homeWord(word)) + "</p>" : "") + (button ? homeButton(button, homeWord(button === "refresh" ? "retry" : "open-result")) : "");
+    const html = (word ? "<p>" + escapeHtml(homeWord(word)) + "</p>" : "") + (button ? homeButton(button, homeWord(button === "refresh" ? "workbench.home.retry" : "workbench.home.open-result")) : "");
     status.innerHTML = html;
   };
   const closePeek = () => {
@@ -447,7 +447,7 @@ export function mountHome(host: HomeHost) {
         if (inspected?.read.state === "ok") offers.refresh();
       }
     } catch (error) {
-      if (!sliceRead?.signal.aborted && visible()) { if (unsafe(error)) drop(); caption("refresh-failed", "refresh"); }
+      if (!sliceRead?.signal.aborted && visible()) { if (unsafe(error)) drop(); caption("workbench.home.refresh-failed", "refresh"); }
     } finally {
       applying = false; sliceRead = undefined; sliceKey = undefined;
       // A newer change to the slice being read stopped that read; read it again now.
@@ -492,7 +492,7 @@ export function mountHome(host: HomeHost) {
     if (invalidate) cancel(true);
     sliceRead?.abort(); reading?.abort();
     const request = reading = new AbortController();
-    if (!display) caption("loading");
+    if (!display) caption("workbench.home.loading");
     try {
       const verify = [...dirtySlices.values()];
       recentReader = crypto.randomUUID();
@@ -524,7 +524,7 @@ export function mountHome(host: HomeHost) {
       primary.apply();
       corrections.afterPaint();
       if (inspected?.read.state === "ok") offers.refresh();
-      caption(receipt ? "open-failed" : undefined, receipt ? "open-result" : undefined);
+      caption(receipt ? "workbench.home.open-failed" : undefined, receipt ? "open-result" : undefined);
     } catch (error) {
       if (request.signal.aborted || reading !== request || !visible()) return;
       if (unsafe(error)) {
@@ -532,7 +532,7 @@ export function mountHome(host: HomeHost) {
         closePeek();
         placement.close(false);
       }
-      caption("refresh-failed", "refresh");
+      caption("workbench.home.refresh-failed", "refresh");
     } finally { if (reading === request) { reading = null; void applySlices(); } }
   }
 
@@ -559,12 +559,12 @@ export function mountHome(host: HomeHost) {
       } else {
         paint(display); primary.apply(); corrections.afterPaint();
       }
-      status.innerHTML = "<p>" + escapeHtml(layoutWord(change.change === "save" ? "saved" : change.change === "reset" ? "reset-done" : "undone")) + "</p>"
-        + (state.can_undo ? homeButton("layout:undo", layoutWord(change.change === "undo" ? "redo" : "undo")) : "");
+      status.innerHTML = "<p>" + escapeHtml(layoutWord(change.change === "save" ? "workbench.home.layout.saved" : change.change === "reset" ? "workbench.home.layout.reset-done" : "workbench.home.layout.undone")) + "</p>"
+        + (state.can_undo ? homeButton("layout:undo", layoutWord(change.change === "undo" ? "workbench.home.layout.redo" : "workbench.home.layout.undo")) : "");
       const target = focus ?? keep;
       if (target) root.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
     } catch (error) {
-      if (!request.signal.aborted) { if (unsafe(error)) drop(); caption("refresh-failed", "refresh"); }
+      if (!request.signal.aborted) { if (unsafe(error)) drop(); caption("workbench.home.refresh-failed", "refresh"); }
     } finally { if (arranging === request) arranging = null; }
   }
   const currentBlocks = () => display ? homeBlocks(display.layout?.layout ?? null,
@@ -597,7 +597,7 @@ export function mountHome(host: HomeHost) {
     const titleVal = item.querySelector<HTMLInputElement>("[data-home-layout-title]")?.value ?? "";
     const bodyVal = item.querySelector<HTMLTextAreaElement>("[data-home-layout-body]")?.value ?? "";
     const cardTitle = item.querySelector<HTMLElement>(".home-pa-name strong");
-    if (cardTitle) cardTitle.textContent = titleVal.trim() || layoutWord("text-untitled");
+    if (cardTitle) cardTitle.textContent = titleVal.trim() || layoutWord("workbench.home.layout.text-untitled");
     const liveSection = groups.querySelector<HTMLElement>(`[data-home-group="${CSS.escape(key)}"]`);
     if (liveSection) {
       const parts = bodyVal.trim() ? bodyVal.trim().split(/\n{2,}/u).map(part => `<p>${escapeHtml(part).replaceAll("\n", "<br>")}</p>`).join("") : "";
@@ -692,7 +692,7 @@ export function mountHome(host: HomeHost) {
       return;
     }
     if (key === "refresh") {
-      if (display) caption("refreshing");
+      if (display) caption("workbench.home.refreshing");
       await syncAll();
       return;
     }
@@ -731,7 +731,7 @@ export function mountHome(host: HomeHost) {
         peek.querySelector<HTMLElement>("[data-home-close]")?.focus();
         if (result.row.read.state === "ok") offers.refresh();
       } else if (result.kind === "stage" || result.kind === "settings" || result.kind === "work_event") {
-        if (!navigate(result)) { caption("navigation-failed", "refresh"); return; }
+        if (!navigate(result)) { caption("workbench.home.navigation-failed", "refresh"); return; }
         if (key === "open-result") receipt = null;
       } else if (result.kind === "enabled") {
         await sync(true);
@@ -739,7 +739,7 @@ export function mountHome(host: HomeHost) {
         receipt = result.retry_open ? { owner_plugin_id: control.owner_plugin_id, target: result.retry_open } : null;
         if (result.stage && navigate(result.stage)) receipt = null;
         else {
-          caption(receipt ? "open-failed" : "created", receipt ? "open-result" : undefined);
+          caption(receipt ? "workbench.home.open-failed" : "workbench.home.created", receipt ? "open-result" : undefined);
           await sync();
         }
       }
@@ -749,7 +749,7 @@ export function mountHome(host: HomeHost) {
           drop();
           closePeek();
         }
-        caption(key === "open-result" ? "open-failed" : "navigation-failed", key === "open-result" ? key : "refresh");
+        caption(key === "open-result" ? "workbench.home.open-failed" : "workbench.home.navigation-failed", key === "open-result" ? key : "refresh");
       }
     } finally {
       focus.removeAttribute("aria-busy");

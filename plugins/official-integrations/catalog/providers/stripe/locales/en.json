@@ -3,7 +3,14 @@
   "owner": "4848c7e1-507f-4622-9885-a525bdb07220",
   "locale": "en",
   "messages": {
-    "stripe.connection.auth-help": "Use a Stripe secret key. The integration only reads account and events. Don’t commit the key to Git.",
+    "stripe.customer.list": "List customers",
+    "stripe.customer.list.description": "Look up Stripe customers, optionally by exact email address.",
+    "stripe.invoice.list": "List invoices",
+    "stripe.invoice.list.description": "Check Stripe invoices and amounts due, optionally by customer ID.",
+    "stripe.payment.list": "List payments",
+    "stripe.payment.list.description": "Check Stripe payment status and amounts received, optionally by customer ID.",
+    "stripe.cli.note": "The CLI uses the default test environment. For a live payments account, use an API key or OAuth.",
+    "stripe.connection.auth-help": "Use a Stripe secret key with read access to the customers, invoices or payments you want to check. Keep it out of Git.",
     "stripe.connection.inbound": "Feed reads payment events",
     "stripe.connection.summary": "Payments and customers.",
     "stripe.connection.token-label": "Stripe Secret Key",
@@ -16,6 +23,7 @@
     "stripe.oauth.stripe-scope": "App authorization scope: read_only for Extension, read_write for standard Connect",
     "stripe.setup.open-stripe-api-keys": "Open Stripe API keys",
     "stripe.permission.network.reason": "Read your Stripe account info and latest updates",
+    "stripe.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "stripe.permission.secret.reason": "Use your securely stored Stripe connection credentials"
   }
 }

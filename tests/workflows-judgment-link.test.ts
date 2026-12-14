@@ -22,20 +22,22 @@ test("a judgment link hands content on only for the ticked results and records w
   seedDemoBoard(dbPath, PROJECT);
   const db = new LocalProjectDatabase(dbPath);
   const feed = createLocalFeedApplication(db.db);
-  const source = createLocalFeedSourceService(db.db, PROJECT).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "twitter-ai-observation" }).source;
+  const source = (await createLocalFeedSourceService(db.db, PROJECT).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "twitter-ai-observation" } })).source;
   feed.ingestItem({ source, externalId: "urgent", title: "客户投诉", summary: "需要处理", body: "需要今天处理的投诉", occurredAt: new Date().toISOString(), attention: false });
   feed.ingestItem({ source, externalId: "noise", title: "例行通知", summary: "无关", body: "例行的系统通知", occurredAt: new Date().toISOString(), attention: false });
   const judged: string[] = [];
+  const handle = "handle." + "x".repeat(57); // The ninth result uses both a dot and the full 64-character choice key.
   // What the rule answers for content it would skip: changed below, as if the content had been fixed, to retry the stopped station.
   let routine = "skip";
   const functions: FunctionsHostOptions = { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: { async evaluate(_key, record, input) {
     judged.push(input);
-    const choice = input.includes("需要") ? "handle" : routine;
+    const choice = input.includes("需要") ? handle : routine;
     return { primitive: "choice", choice, noul: null, score: null, legend: null, probabilities: { [choice]: 0.9 }, confidence: 0.9, model: record.model };
   } } };
+  const extra = Array.from({ length: 7 }, (_, i) => "other" + i);
   const published = await withFunctionsServiceAsync(home, async service => {
     const draft = service.create({ primitive: "choice", name: "要不要处理" });
-    service.update(draft.id, { instructions: "这条内容今天需要人处理吗", criteria: [{ key: "handle", description: "需要处理" }, { key: "skip", description: "不需要" }] });
+    await service.update(draft.id, { instructions: "这条内容今天需要人处理吗", criteria: [...extra.map(key => ({ key, description: key })), { key: handle, description: "需要处理" }, { key: "skip", description: "不需要" }] });
     await service.preview(draft.id, "需要处理的样例");
     return service.get(draft.id);
   }, functions);
@@ -50,7 +52,7 @@ test("a judgment link hands content on only for the ticked results and records w
     const judgments = await workflowChoices(cursor => actions.invoke(w.judgments, { cursor }));
     const rule = judgments.find(row => row.ref.capability_id === `functions.rule.${published.function_key}`)!;
     assert.ok(rule, JSON.stringify(judgments));
-    assert.deepEqual([...rule.choices].sort(), ["handle", "skip"]);
+    assert.deepEqual([...rule.choices].sort(), [handle, ...extra, "skip"]);
     const hidden = await bindActionClient(host.actionClient(reference), () => ({ ...caller, permissions: caller.permissions.filter(p => p !== "functions:invoke") })).invoke(w.judgments, {});
     assert.equal(hidden.items.length, 0, "rules the caller may not run are not offered");
 
@@ -62,12 +64,12 @@ test("a judgment link hands content on only for the ticked results and records w
     const unticked = await start("客户投诉");
     await assert.rejects(actions.invoke(w.continue, { id: unticked.instance_id }), { code: "workflows.not_ready" });
     assert.equal(judged.length, 0, "a link without passing results never asks the rule");
-    await actions.invoke(w.update, { id: workflow.workflow_id, revision: workflow.revision, chain: { stations: workflow.stations, links: [judgmentLink(["handle"])] } });
+    await actions.invoke(w.update, { id: workflow.workflow_id, chain: { stations: workflow.stations, links: [judgmentLink([handle])] } });
 
     const passed = (await actions.invoke(w.continue, { id: unticked.instance_id })).instance;
     assert.equal(passed.status, "done");
     assert.equal(passed.steps[0]!.handoff?.actor, "judgment");
-    assert.equal(passed.steps[0]!.handoff?.verdict?.choice, "handle");
+    assert.equal(passed.steps[0]!.handoff?.verdict?.choice, handle);
     assert.equal(passed.steps[0]!.handoff?.output.body, passed.steps[0]!.handoff?.input.body, "the step's own content goes on");
     assert.ok(pages().some(page => page.id === passed.steps[1]!.item?.item_id));
 
@@ -94,13 +96,13 @@ test("a judgment link hands content on only for the ticked results and records w
     assert.equal(judged.length, 3, "the retried station ran its judgment again");
     assert.deepEqual([again.status, again.stopped?.from, again.stopped?.verdict?.choice], ["stopped", 0, "skip"], "the same answer stops it again, with why");
     assert.equal(pages().length, before);
-    routine = "handle";
+    routine = handle;
     const resumed = (await actions.invoke(w.retry, { id: held.instance_id })).instance;
     assert.equal(judged.length, 4);
     assert.equal(resumed.status, "done", "the retried station handed on");
     assert.equal(resumed.stopped, undefined);
     assert.equal(resumed.steps[0]!.held, undefined, "the hold is gone with the retry");
-    assert.deepEqual([resumed.steps[0]!.handoff?.actor, resumed.steps[0]!.handoff?.verdict?.choice], ["judgment", "handle"]);
+    assert.deepEqual([resumed.steps[0]!.handoff?.actor, resumed.steps[0]!.handoff?.verdict?.choice], ["judgment", handle]);
     assert.ok(pages().some(page => page.id === resumed.steps[1]!.item?.item_id), "the next station received it");
     await assert.rejects(actions.invoke(w.retry, { id: held.instance_id }), { code: "workflows.invalid" }, "a finished run has nothing to retry");
     // A run the person ended themselves is not a judgment's stop: there is nothing to retry.
@@ -109,6 +111,14 @@ test("a judgment link hands content on only for the ticked results and records w
     assert.equal(ended.status, "stopped");
     await assert.rejects(actions.invoke(w.retry, { id: ended.instance_id }), { code: "workflows.invalid" });
     assert.equal(judged.length, 4);
+    const all = [...extra, "skip", handle];
+    await actions.invoke(w.update, { id: workflow.workflow_id, chain: { stations: workflow.stations, links: [judgmentLink(all)] } });
+    assert.deepEqual((await actions.invoke(w.get, { id: workflow.workflow_id })).workflow.links[0]!.pass, all);
+    const ninth = await start("客户投诉");
+    const completed = (await actions.invoke(w.continue, { id: ninth.instance_id })).instance;
+    assert.equal(completed.status, "done");
+    assert.equal(completed.steps[0]!.handoff?.verdict?.choice, handle);
+    assert.ok(pages().some(page => page.id === completed.steps[1]!.item?.item_id));
   } finally {
     await host.close(); db.close();
     rmSync(home, { recursive: true, force: true });

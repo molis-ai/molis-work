@@ -1,5 +1,10 @@
-import { integrationDriverDirectory } from "../apps/local-host/src/builtin-drivers.js";
-import { runWithLocale } from "../apps/local-host/src/web-locale.js";
+import { pageText } from "./fixtures/page-text.js";
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { startFixture, startService } from "./fixtures/integration-plugins.js";
+import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import dnsPromises from "node:dns/promises";
@@ -10,24 +15,36 @@ import { isPersonalNetworkAddress } from "@molis-ai/molis-work-contracts/platfor
 import { syncBuiltinESMExports } from "node:module";
 import { Readable } from "node:stream";
 import { gzipSync, brotliCompressSync, deflateSync } from "node:zlib";
-import { readMaterialSource, type MaterialSourceOptions } from "../apps/local-host/src/material-source-providers.js";
-import { assertMaterialHostAllowed, fetchMaterialPublicBytes, isMaterialPublicAddress, materialRedirectTarget, readMaterialPublicBody, resolveMaterialPublicAddresses, validateMaterialPublicURL, type MaterialPublicResponse } from "../apps/local-host/src/material-source-reader.js";
+import { readMaterialSource as readSource, type MaterialSourceOptions } from "../apps/local-host/dist/material-source-providers.js";
+import { assertMaterialHostAllowed, fetchMaterialPublicBytes, isMaterialPublicAddress, materialRedirectTarget, readMaterialPublicBody, resolveMaterialPublicAddresses, validateMaterialPublicURL, type MaterialPublicResponse } from "../apps/local-host/dist/material-source-reader.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
-import { type UploadedMaterial } from "../apps/local-host/src/material-upload.js";
+import { type UploadedMaterial } from "../apps/local-host/dist/material-upload.js";
 import { ADDRESSES_NEVER_PUBLIC, ADDRESSES_PUBLIC } from "./fixtures/public-address-policy.js";
+const home = mkdtempSync(join(tmpdir(), "material-reader-"));
+test.before(async () => { await startService(home, "rss"); });
+test.after(() => rmSync(home, { recursive: true, force: true }));
+const readMaterialSource = (url: string, options?: MaterialSourceOptions) => readSource(url, { home, ...options });
 const page = (url: string, body: string, type = "text/html"): MaterialPublicResponse => ({ data: Buffer.from(body), type, final_url: url, status: 200 });
 const material = (text: string): UploadedMaterial => ({ text, file_name: "source.png", extractor: "test-extractor", pages: [{ number: 1, text, method: "test", confidence: null }], coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] } });
 const noteHTML = (id: string, note: Record<string, unknown>) => `<script>window.__INITIAL_STATE__=${JSON.stringify({ note: { noteDetailMap: { [id]: { note } } } })};</script>`;
 
 test("a new integration's declared site reader handles its own page through the public material transport", async () => {
   const source = "https://archive.example/story", body = "A new site's material";
-  const directory = integrationDriverDirectory([{ material_sites: { archive: {
-    matches: url => url.origin === new URL(source).origin,
-    read: async (url, page) => ({ source_url: url, provider: "archive", extractor: "story", text: new TextDecoder().decode(page.data),
-      coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] } }),
-  } } }]);
-  const result = await readMaterialSource(source, { siteFor: directory.materialSiteFor, fetch: async target => page(target, body, "application/example") });
+  const registry = await homeIntegrationRegistry(home);
+  await startFixture(registry, {
+    manifest: {
+      plugin_uuid: "1cecb0f9-a415-4279-af08-53354c613512", name: "Archive", publisher: { publisher_id: "io.example" },
+      entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }], permissions: [{ permission: "materials:fetch", reason: "Read a story" }],
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+      integrations: [{ integration_id: "archive", kind: "site_reader", hosts: ["archive.example"] }],
+    },
+    async start() { return { site_readers: { archive: {
+      read: async (url, page) => ({ source_url: url, provider: "archive", extractor: "story", text: new TextDecoder().decode(page.data),
+        coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] } }),
+    } } }; },
+  });
+  const result = await readMaterialSource(source, { fetch: async target => page(target, body, "application/example") });
   assert.equal(result.provider, "archive");
   assert.equal(result.text, body);
   assert.equal(result.source_url, source);
@@ -180,6 +197,15 @@ test("Batch 112: an XHS note with no declared type is a video only when a stream
   const picture = await readMaterialSource(url, { async fetch(target) { return target === url ? page(url, noteHTML("abc", { noteId: "abc", title: "图集", desc: "正文", video: { image: { thumbnailUrl: "https://cdn.example/cover.jpg" } }, imageList: [{ urlDefault: "https://cdn.example/1.png" }] })) : page(target, "image", "image/png"); }, async extractMaterial() { read++; return material("图上的字"); } });
   assert.equal(read, 1, "the picture is read"); assert.doesNotMatch(picture.coverage.issues.join(" "), /视频不转写/); assert.match(picture.text, /图上的字/);
 });
+test("public articles explain coverage in the language of the request", async () => {
+  for (const locale of ["zh", "en", "ja"]) {
+    const result = await runWithLocale(locale, () => readMaterialSource("https://example.com/article", {
+      fetch: async target => page(target, "<article>Public article</article>"),
+    }));
+    assert.deepEqual(result.coverage.issues, [pageText(locale)("workbench.material.article-text")]);
+  }
+});
+
 test("generic public articles retain readable body while omitting executable/page-navigation content", async () => {
   const result = await readMaterialSource("https://example.com/article", { async fetch(target) { return page(target, `<title>示例&amp;文章</title><nav>导航</nav><article><script>secret()</script><p>${"真实公开文章内容。".repeat(8)}</p></article>`); } });
   assert.equal(result.title, "示例&文章"); assert.doesNotMatch(result.text, /secret|导航/); assert.equal(result.coverage.status, "partial");
@@ -627,4 +653,22 @@ test("C-04 D-19 a SOCKS-only material read returns the proxy remedy before sendi
     for (const [key, value] of previous) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
     t.mock.restoreAll(); syncBuiltinESMExports();
   }
+});
+
+test("a private pasted link stays out of the site worker even when it redirects to a public page", async t => {
+  const source = "https://www.xiaohongshu.com/explore/abc", final = "https://public.example/guide";
+  t.mock.method(dnsPromises, "lookup", async (hostname: string) =>
+    [{ address: hostname === new URL(source).hostname ? "10.2.0.7" : "1.1.1.1", family: 4 }]);
+  t.mock.method(https, "request", (target: URL, _options: unknown, receive: (response: unknown) => void) => {
+    const response = target.href === source
+      ? Object.assign(Readable.from([]), { statusCode: 302, headers: { location: final } })
+      : Object.assign(Readable.from([Buffer.from("<article>Guide</article>")]), { statusCode: 200, headers: { "content-type": "text/html" } });
+    return Object.assign(new EventEmitter(), { end() { receive(response); }, destroy() {} });
+  });
+  syncBuiltinESMExports();
+  try {
+    const page = await readMaterialSource(source, { pastedLink: source });
+    assert.equal(page.provider, "article");
+    assert.equal(page.text, "Guide");
+  } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
 });

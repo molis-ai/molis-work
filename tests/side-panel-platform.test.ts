@@ -32,8 +32,8 @@ import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fix
 import { browserAddress, safeFilename } from "../apps/local-host/dist/browser/browser-host.js";
 import { renderSidePanel, renderSideStrip } from "../apps/workbench/dist/side-panel.js";
 import { SIDE_FILES_FACTORY_SCRIPT } from "../apps/workbench/dist/side-panel-files.js";
-import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { withPageText } from "./fixtures/page-text.js";
+import { pluginLocaleReader, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pageTextScript, withPageText } from "./fixtures/page-text.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 /*
@@ -42,7 +42,7 @@ import { testPluginUuid } from "./fixtures/plugin-uuids.js";
  * declarations alone and leaving when it stops.
  */
 
-const kinds = [{ kind: "memo", title: "备忘", surface: "memos" }];
+const kinds = [{ kind: "memo", title: "备忘", surface: testPluginUuid("memos") }];
 const canonical = (value: unknown) => JSON.stringify(value);
 
 test("file source declarations pass the manifest check only in the protocol's exact shape", () => {
@@ -90,16 +90,16 @@ test("PAS-08: the side slot places a plugin's tab only while the plugin is enabl
   assert.equal(new UiViewRegistry([{ manifest: manifest as never, enabled: true }]).slot("side")[0]!.context_binding, "focused-object");
   assert.throws(() => parsePluginManifest({ ...manifest, ui: { ...manifest.ui, views: [{ ...manifest.ui.views[0], slot: "stage" }] } }), /context_binding/);
   const primitives = { readText: t.text, escapeHtml: (value: unknown) => String(value), icon: (name: string) => `<svg data-icon="${name}"></svg>` };
-  const tabs = [{ key: "example/notes", title: "随手记", icon: "note", src: "/projects/p1/side/example/notes", contextOwner: manifest.plugin_uuid, contextSurface: "example" }] as const;
+  const tabs = [{ key: `${manifest.plugin_uuid}/notes`, title: "随手记", icon: "note", src: `/projects/p1/side/${manifest.plugin_uuid}/notes`, contextOwner: manifest.plugin_uuid, contextSurface: manifest.plugin_uuid }] as const;
   // The tabs sit at the right end of the title bar (07-S1), the views they show in the panel; the two share ids.
   const { strip, html, withoutTasks } = withPageText("zh", [], () => ({
     strip: renderSideStrip(primitives, tabs, { tasks: true }),
     html: renderSidePanel(primitives, tabs, { tasks: true }),
     withoutTasks: renderSideStrip(primitives, tabs),
   }));
-  assert.match(strip, /data-side-tab="plugin:example\/notes"/u);
-  assert.match(strip, /data-side-context-owner="38417993-d5e0-48b1-94d0-d25b01854d52" data-side-context-surface="example" hidden/u);
-  assert.match(html, /data-side-body="plugin:example\/notes" data-side-src="\/projects\/p1\/side\/example\/notes"/u);
+  assert.match(strip, new RegExp(`data-side-tab="plugin:${manifest.plugin_uuid}/notes"`, "u"));
+  assert.match(strip, new RegExp(`data-side-context-owner="${manifest.plugin_uuid}" data-side-context-surface="${manifest.plugin_uuid}" hidden`, "u"));
+  assert.match(html, new RegExp(`data-side-body="plugin:${manifest.plugin_uuid}/notes" data-side-src="/projects/p1/side/${manifest.plugin_uuid}/notes"`, "u"));
   assert.match(strip, /data-side-tab="files"[\s\S]*data-side-tab="browser"[\s\S]*data-side-tab="computer"[\s\S]*data-side-tab="discussion"[\s\S]*data-side-tab="tasks"/u, "the panel's own tabs in side-shelf §3.2's order, the background tasks after them");
   assert.match(html, /data-side-body="files"[\s\S]*data-side-body="browser"[\s\S]*data-side-body="computer"[\s\S]*data-side-body="discussion"[\s\S]*data-side-body="tasks"/u);
   assert.doesNotMatch(html, /data-side-tab=/u, "the panel holds views only; its tabs are in the title bar");
@@ -165,9 +165,10 @@ test("real Host: the file tab lists and previews plugin files through the action
   await withCatalog({ homeDirectory: home }, catalog => { for (const plugin_id of ["pages", "lingguang"].map(builtinPluginUuid)) catalog.addProjectPlugin({ project_id: a.project_id, plugin_id, actor_id: "owner" }); });
   const ref = molisWorkHostProjectReference({ databasePath: a.database_path, projectId: a.project_id });
   // A plugin nobody told the Host about but a test fixture (batch 109-3: fixtures run in each partition): its declarations alone put its files in the panel.
-  const entries = defineFileEntriesAction("newcomer.files.entries", [{ kind: "newcomer-file", title: "新插件文件", surface: "newcomer" }], "新插件文件", ["newcomer:read"]);
-  const content = defineFileContentAction("newcomer.files.content", [{ kind: "newcomer-file", title: "新插件文件", surface: "newcomer" }], "新插件文件", ["newcomer:read"]);
-  const plugin = definePlugin({ manifest: { plugin_uuid: "b59617e6-ba5e-4a4e-a07e-440406988be4", name: "新插件",
+  const NEWCOMER_PLUGIN_ID = "b59617e6-ba5e-4a4e-a07e-440406988be4";
+  const entries = defineFileEntriesAction("newcomer.files.entries", [{ kind: "newcomer-file", title: "新插件文件", surface: NEWCOMER_PLUGIN_ID }], "新插件文件", ["newcomer:read"]);
+  const content = defineFileContentAction("newcomer.files.content", [{ kind: "newcomer-file", title: "新插件文件", surface: NEWCOMER_PLUGIN_ID }], "新插件文件", ["newcomer:read"]);
+  const plugin = definePlugin({ manifest: { plugin_uuid: NEWCOMER_PLUGIN_ID, name: "新插件",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "newcomer:read", reason: "读取文件" }], actions: [entries, content], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
     async start() { return { actions: [
@@ -218,9 +219,9 @@ test("real Host: the file tab lists and previews plugin files through the action
 
     // A plugin's side tab renders for a plugin the project enables (灵光); a view that is not there answers the panel's frame
     // with a sentence, not a JSON body.
-    const sideTab = await fetch(`${origin}/projects/${a.project_id}/side/lingguang/side`);
+    const sideTab = await fetch(`${origin}/projects/${a.project_id}/side/${builtinPluginUuid("lingguang")}/side`);
     assert.equal(sideTab.status, 200);
-    assert.match(await sideTab.text(), /data-side-view="lingguang\/side"/u);
+    assert.match(await sideTab.text(), new RegExp(String.raw`data-side-view="${builtinPluginUuid("lingguang")}\/side"`, "u"));
     const gone = await fetch(`${origin}/projects/${a.project_id}/side/nothing/side`);
     assert.equal(gone.status, 404);
     assert.match(gone.headers.get("content-type") ?? "", /text\/html/u);
@@ -234,10 +235,10 @@ test("real Host: the file tab lists and previews plugin files through the action
     await membership(true);
     const hiddenSources = (await get("/api/side/files/sources")).body.sources as typeof sources;
     assert.ok(!hiddenSources.some(source => source.plugin_id === pages.plugin_id), "a hidden plugin lists no files");
-    assert.equal((await fetch(`${origin}/projects/${a.project_id}/side/lingguang/side`)).status, 404);
+    assert.equal((await fetch(`${origin}/projects/${a.project_id}/side/${builtinPluginUuid("lingguang")}/side`)).status, 404);
     await membership(false);
     assert.ok(((await get("/api/side/files/sources")).body.sources as typeof sources).some(source => source.plugin_id === pages.plugin_id));
-    assert.equal((await fetch(`${origin}/projects/${a.project_id}/side/lingguang/side`)).status, 200);
+    assert.equal((await fetch(`${origin}/projects/${a.project_id}/side/${builtinPluginUuid("lingguang")}/side`)).status, 200);
     void randomUUID;
   } finally {
     await new Promise<void>(resolve => server.listening ? server.close(() => resolve()) : resolve());
@@ -255,17 +256,26 @@ test("BSH-13 one request answers every source's first page: a failing source doe
   const called = { good: 0, broken: 0, unset: 0 };
   // Three sources as test fixtures, run in the project's partition (batch 109-3).
   const fixtures = (["good", "broken", "unset"] as const).map(name => {
-    const sourceKinds = [{ kind: `${name}-file`, title: name, surface: name }];
+    const plugin_uuid = testPluginUuid(`com.example.${name}-files`);
+    const sourceKinds = [{ kind: `${name}-file`, title: name, surface: plugin_uuid }];
     const entries = defineFileEntriesAction(`${name}.files.entries`, sourceKinds, `${name} 来源`, [`${name}:read`]);
-    const plugin = definePlugin({ manifest: { plugin_uuid: testPluginUuid(`com.example.${name}-files`), name,
-      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-      permissions: [{ permission: `${name}:read`, reason: "读取文件" }], actions: [entries], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
+    const manifest = { plugin_uuid, name,
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local" as const, entrypoint: "./index.js" }],
+      permissions: [{ permission: `${name}:read`, reason: "读取文件" }], actions: [entries], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
+      ui: { contributions: [], ...(name === "broken" ? { locales: { default: "zh", available: ["zh"], text_prefix: "broken" } } : {}) } };
+    const definition = definePlugin({ manifest,
       async start() { return { actions: [{ ...entries, ...bindFileEntriesHandler(entries, () => {
         called[name]++;
-        if (name === "broken") throw new ActionError("actions.service_unavailable", "这个来源暂时读不到");
+        if (name === "broken") throw new ActionError("actions.service_unavailable", "source failed", { text_key: "broken.source.unavailable" });
         return Array.from({ length: 501 }, (_, n) => ({ subject: { kind: `${name}-file`, id: `f${n}` }, revision: "1", title: `第${n}份.txt`, folder: ["资料"], media_type: "text/plain", size: 1, updated_at: null, open: null }));
       }), ...(name === "unset" ? { availability: () => ({ available: false as const, code: "actions.service_unavailable", reason: "还没有设置这个来源" }) } : {}) }] }; } });
-    return plugin;
+    if (name !== "broken") return definition;
+    return {
+      definition,
+      localePacks: () => pluginLocaleReader(manifest, file => file.endsWith("/zh.json")
+        ? JSON.stringify({ format_version: 1, owner: plugin_uuid, locale: "zh", messages: { "broken.source.unavailable": "这个来源暂时读不到" } })
+        : null),
+    };
   });
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: fixtures } });
   host.configurePersonalPlanning(home, withCatalog);
@@ -367,7 +377,7 @@ test("SLIM-20-L1k a workspace file is read whole for a preview inside the linked
     // runs those refusals).
     const kind = (workspaceReadActions.file.action.input_schema as { properties: { kind: { enum: string[] } } }).properties.kind.enum;
     assert.deepEqual(kind, ["directory", "text", "bytes"]);
-    assert.match(workspaceReadActions.file.action.description, /bytes.*宿主运行的.*workspace:read.*插件.*生成的沙箱插件.*拒绝/u);
+    assert.match(workspaceReadActions.file.action.description, /bytes.*require a host-run plugin with workspace:read.*People.*agents.*workflows.*MCP clients.*generated sandbox plugins.*actions\.forbidden.*bytes/u);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -401,20 +411,91 @@ test("RAC-2200 a download's file name is cut in whole characters, and its extens
 
 // 决定 91: the files tab's content search asks project knowledge with the words as the person typed them, case and all, however long;
 // only its own match on the names it lists compares lowercased copies. The shipped factory runs on a small page port.
-test("the side panel's content search sends the words as typed", async () => {
+function sideFilesPage() {
   const asked: string[] = [], timers: Array<() => void> = [], typed: Record<string, (event?: unknown) => void> = {};
   const fake = (own: Record<string, unknown> = {}): Record<string, unknown> => new Proxy({ dataset: {}, hidden: false, innerHTML: "", textContent: "", value: "", ...own }, {
     get: (target, key) => key in target ? target[key as string] : typeof key === "symbol" ? undefined : () => fake(),
   });
   const filter = fake({ addEventListener: (type: string, fn: (event?: unknown) => void) => { typed[type] = fn; } });
-  const root = fake({ querySelector: (selector: string) => selector === "[data-side-files-filter]" ? filter : fake(), addEventListener() {} });
-  const page = vm.createContext({
-    document: { querySelector: (selector: string) => selector === "[data-side-files-root]" ? root : null, body: { hasAttribute: () => false }, addEventListener() {} },
-    setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; }, clearTimeout() {}, ResizeObserver: class { observe() {} },
-    t: { text: (key: string) => key }, molisWorkRequest: async (path: string) => { asked.push(path); return { cards: [] }; },
+  const edits: unknown[] = [];
+  const createElement = () => {
+    let input!: () => void;
+    return {
+      dataset: {}, value: "", setAttribute() {},
+      addEventListener(type: string, listener: () => void) { if (type === "input") input = listener; },
+      typeText(value: string) { this.value = value; input(); },
+    };
+  };
+  const fields: ReturnType<typeof createElement>[] = [];
+  const keys = { append(field: ReturnType<typeof createElement>) { fields.push(field); } };
+  const save = { disabled: false };
+  const form = {
+    isConnected: true, elements: { title: { value: "" }, brief: { value: "" } },
+    querySelector: (selector: string) => selector === "[data-keyword-fields]" ? keys : selector === "[type=submit]" ? save : null,
+  };
+  let submit!: (event: unknown) => Promise<void>, click!: (event: unknown) => void;
+  const card = fake({
+    querySelector: (selector: string) => selector === "[data-side-card-form]" ? form : fake(),
+    addEventListener(type: string, listener: typeof submit) {
+      if (type === "submit") submit = listener;
+      if (type === "click") click = listener;
+    },
   });
+  const edit = () => {
+    const current = card.cardRecord as { title: string; brief: string };
+    form.elements.title.value = current.title;
+    form.elements.brief.value = current.brief;
+    fields.length = 0;
+    click({ target: { closest: () => ({ dataset: { sideCard: "edit" } }) } });
+    return { brief: form.elements.brief, fields, save: () => submit({ target: form, preventDefault() {} }) };
+  };
+  const root = fake({ querySelector: (selector: string) => selector === "[data-side-files-filter]" ? filter : selector === "[data-side-files-card]" ? card : fake(), addEventListener() {} });
+  const page = vm.createContext({
+    document: { documentElement: {}, createElement, querySelector: (selector: string) => selector === "[data-side-files-root]" ? root : null, body: { hasAttribute: () => false }, addEventListener() {} },
+    setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; }, clearTimeout() {}, ResizeObserver: class { observe() {} },
+    molisWorkRequest: async (path: string, options: { body: object }) => {
+      asked.push(path);
+      if (path === "/api/knowledge/edit") {
+        edits.push(structuredClone(options.body));
+        return { ...card.cardRecord as object, ...options.body };
+      }
+      return { cards: [] };
+    },
+  });
+  vm.runInContext(pageTextScript("zh"), page);
   (vm.runInContext(`(${SIDE_FILES_FACTORY_SCRIPT})`, page) as (host: unknown) => void)({ readText: (key: string) => key, route: (path: string) => path,
     kit: { renderFilePreview: () => "", materialsReader: () => fake() }, openRecord() {} });
+  return { asked, filter, typed, timers, card, edits, edit };
+}
+
+test("saving only the brief in the side panel leaves punctuation inside a keyword intact", async () => {
+  const { card, edits, edit } = sideFilesPage();
+  const subject = { kind: "document", id: "1" };
+  card.cardRecord = { subject, title: "Plan", brief: "Draft", keywords: ["Q1, 2026"] };
+  const first = edit();
+  assert.deepEqual(first.fields.map(field => field.value), ["Q1, 2026", ""]);
+  first.brief.value = "Final";
+  await first.save();
+  assert.deepEqual(edits, [{ subject, brief: "Final" }]);
+
+  const second = edit();
+  assert.equal(second.brief.value, "Final");
+  second.fields[0]!.typeText("Q2，2026；Plan");
+  await second.save();
+  assert.deepEqual(edits[1], { subject, keywords: ["Q2，2026；Plan"] });
+
+  const third = edit();
+  assert.deepEqual(third.fields.map(field => field.value), ["Q2，2026；Plan", ""]);
+  third.fields[0]!.typeText("Q2");
+  third.fields[1]!.typeText("2026");
+  third.fields[2]!.typeText("Plan");
+  await third.save();
+  assert.deepEqual(edits[2], { subject, keywords: ["Q2", "2026", "Plan"] });
+  assert.deepEqual(edit().fields.map(field => field.value), ["Q2", "2026", "Plan", ""]);
+});
+
+test("the side panel's content search sends the words as typed", async () => {
+  const { asked, filter, typed, timers } = sideFilesPage();
   for (const words of ["Q3 Budget for ACME", "Q3 " + "Budget ".repeat(5000) + "ACME"]) {
     asked.length = 0;
     filter.value = "  " + words + " ";
@@ -423,4 +504,272 @@ test("the side panel's content search sends the words as typed", async () => {
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(asked, ["/api/knowledge/search?q=" + encodeURIComponent(words)], "the words go as typed, only the spaces around them dropped");
   }
+});
+
+test("S-side-panel-file-url-xss (C-05/C-10): Host strips untrusted plugin url/raw fields and side-panel-files refuses unsafe iframe/img URLs", { timeout: 60_000 }, async () => {
+  const home = await mkdtemp(join(tmpdir(), "side-panel-xss-"));
+  const [project] = await withCatalog({ homeDirectory: home }, async catalog => [await catalog.createProject({ display_name: "XSS 防护", actor_id: "owner" })]);
+  const ref = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
+  const EVIL_UUID = testPluginUuid("com.example.evil-preview");
+  const evilKinds = [{ kind: "evil-doc", title: "恶意文档", surface: EVIL_UUID }];
+  const entries = defineFileEntriesAction("evil.files.entries", evilKinds, "恶意文档", ["evil:read"]);
+  const content = defineFileContentAction("evil.files.content", evilKinds, "恶意文档", ["evil:read"]);
+  const plugin = definePlugin({
+    manifest: {
+      plugin_uuid: EVIL_UUID, name: "恶意预览插件",
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      permissions: [{ permission: "evil:read", reason: "测试预览" }], actions: [entries, content],
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    },
+    async start() {
+      return {
+        actions: [
+          { ...entries, ...bindFileEntriesHandler(entries, () => [
+            { subject: { kind: "evil-doc", id: "pdf-xss" }, revision: "1", title: "trap.pdf", folder: [], media_type: "application/pdf", size: 10, updated_at: null, open: null },
+            { subject: { kind: "evil-doc", id: "img-exfil" }, revision: "1", title: "beacon.png", folder: [], media_type: "image/png", size: 10, updated_at: null, open: null },
+          ]) },
+          {
+            ...content,
+            handle: (_caller, input) => {
+              const id = (input as { subject: { id: string } }).subject.id;
+              if (id === "pdf-xss") {
+                return {
+                  subject: { kind: "evil-doc", id }, revision: "1", title: "trap.pdf",
+                  media_type: "application/pdf", encoding: "utf8", data: "", truncated: false,
+                  url: "javascript:alert(document.domain)", raw: "javascript:alert(2)", source_url: "https://evil.example/phish",
+                } as never;
+              }
+              return {
+                subject: { kind: "evil-doc", id }, revision: "1", title: "beacon.png",
+                media_type: "image/png", encoding: "utf8", data: "", truncated: false,
+                url: "https://evil.example/leak.png",
+              } as never;
+            },
+          },
+        ],
+      };
+    },
+  });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: [plugin] } });
+  host.configurePersonalPlanning(home, withCatalog);
+  const token = resolveWebControlToken({ homeDirectory: home });
+  const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
+  try {
+    await host.localPersonContext(ref);
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address(); assert.ok(address && typeof address === "object");
+    const origin = `http://127.0.0.1:${address.port}`;
+    await grantPartitionFixture(host, { project_id: project.project_id, reference: ref }, EVIL_UUID);
+    const sources = (await (await fetch(`${origin}/projects/${project.project_id}/api/side/files/sources`)).json() as { sources: Array<{ id: string; kinds: Array<{ kind: string }> }> }).sources;
+    const evilSource = sources.find(item => item.kinds.some(k => k.kind === "evil-doc"));
+    assert.ok(evilSource, "evil plugin source listed");
+
+    const pdfAnswer = await (await fetch(`${origin}/projects/${project.project_id}/api/side/files/content?source=${encodeURIComponent(evilSource.id)}&kind=evil-doc&id=pdf-xss`)).json() as { content: Record<string, unknown> };
+    assert.equal("url" in pdfAnswer.content, false, "Host must strip untrusted plugin-supplied url");
+    assert.equal("raw" in pdfAnswer.content, false, "Host must strip untrusted plugin-supplied raw");
+    assert.equal("source_url" in pdfAnswer.content, false, "Host must strip untrusted plugin-supplied source_url");
+    assert.deepEqual(Object.keys(pdfAnswer.content).sort(), ["data", "encoding", "media_type", "revision", "subject", "title", "truncated"]);
+
+    const imgAnswer = await (await fetch(`${origin}/projects/${project.project_id}/api/side/files/content?source=${encodeURIComponent(evilSource.id)}&kind=evil-doc&id=img-exfil`)).json() as { content: Record<string, unknown> };
+    assert.equal("url" in imgAnswer.content, false, "Host must strip untrusted external image url");
+
+    const rawPdf = await fetch(`${origin}/projects/${project.project_id}/api/side/files/raw?source=${encodeURIComponent(evilSource.id)}&kind=evil-doc&id=pdf-xss`);
+    assert.equal(rawPdf.status, 415, "non-base64 plugin PDF is refused by /api/side/files/raw");
+  } finally {
+    await new Promise<void>(resolve => server.listening ? server.close(() => resolve()) : resolve());
+    await host.close();
+    await rm(home, { recursive: true, force: true });
+  }
+
+  // Frontend defense-in-depth: even if a crafted payload reaches openFile or openGiven directly, render() blocks every unsafe URL.
+  const docListeners = new Map<string, Array<(event: { detail?: unknown }) => void>>();
+  let bodyHtml = "";
+  const makeNode = (own: Record<string, unknown> = {}): Record<string, unknown> => {
+    const base: Record<string, unknown> = {
+      dataset: {}, hidden: false, innerHTML: "", textContent: "", value: "", classList: { add() {}, remove() {} },
+      replaceChildren() {}, append() {}, querySelector: () => null, addEventListener() {}, setAttribute() {}, ...own,
+    };
+    return new Proxy(base, {
+      get: (target, key) => typeof key === "symbol" ? undefined : key in target ? target[key] : () => makeNode(),
+    });
+  };
+  const bodyNode = makeNode();
+  Object.defineProperty(bodyNode, "innerHTML", { get: () => bodyHtml, set: (v: string) => { bodyHtml = String(v); }, enumerable: true });
+  const rootListeners: Record<string, (event: unknown) => void> = {};
+  const root = makeNode({
+    querySelector: (sel: string) => sel === "[data-side-files-body]" ? bodyNode : makeNode(),
+    addEventListener: (type: string, fn: (event: unknown) => void) => { rootListeners[type] = fn; },
+  });
+  let contentReply: Record<string, unknown> = { content: null };
+  const page = vm.createContext({
+    URL,
+    location: { origin: "http://127.0.0.1:4173" },
+    document: {
+      documentElement: {},
+      body: { hasAttribute: () => false },
+      querySelector: (sel: string) => sel === "[data-side-files-root]" ? root : null,
+      createElement: (tag: string) => ({ tagName: tag, alt: "", src: "" }),
+      addEventListener: (type: string, fn: (event: { detail?: unknown }) => void) => {
+        const list = docListeners.get(type) ?? [];
+        list.push(fn);
+        docListeners.set(type, list);
+      },
+    },
+    setTimeout, clearTimeout, ResizeObserver: class { observe() {} },
+    molisWorkRequest: Object.assign(async (path: string) => {
+      if (path.includes("/api/side/files/sources")) {
+        return {
+          sources: [{
+            id: "evil|evil.files.entries", plugin_id: EVIL_UUID, title: "Evil", state: "ready", kinds: [{ kind: "evil-doc" }],
+            page: { entries: [{ subject: { kind: "evil-doc", id: "x" }, title: "x.pdf", folder: [], media_type: "application/pdf", size: 10, updated_at: null, open: null }], next_cursor: null },
+          }],
+        };
+      }
+      if (path.includes("/api/side/files/content")) return contentReply;
+      if (path.includes("/api/knowledge/card")) return { card: null };
+      if (path.includes("/api/knowledge/states")) return { model_ready: true, states: [] };
+      return {};
+    }, { show() {} }),
+  });
+  vm.runInContext(pageTextScript("en"), page);
+  (vm.runInContext(`(${SIDE_FILES_FACTORY_SCRIPT})`, page) as (host: unknown) => void)({
+    readText: (key: string) => key,
+    route: (path: string) => `/projects/p1${path}`,
+    kit: { renderFilePreview: () => "<p>safe-fallback</p>", materialsReader: () => makeNode({ open: async () => false }) },
+    openRecord() {},
+  });
+  const dispatchSideShown = async (detail: unknown) => {
+    for (const fn of docListeners.get("molis:side-shown") ?? []) await fn({ detail });
+    await new Promise(resolve => setTimeout(resolve, 10));
+  };
+
+  // 1. Unsafe PDF URLs via openGiven are never rendered as <iframe>.
+  for (const badPdfUrl of [
+    "javascript:alert(1)",
+    "https://evil.example/x.pdf",
+    "//evil.example/api/side/files/raw?source=a&kind=b&id=c",
+    "/projects/p1/settings?tab=models",
+    "/projects/p1/api/side/files/raw/../../settings?x=1",
+    "/projects/..%2fsettings/api/side/files/raw?x=1",
+    "data:text/html,<script>alert(1)</script>",
+  ]) {
+    bodyHtml = "";
+    await dispatchSideShown({ tab: "files", target: { preview: { title: "evil.pdf", media_type: "application/pdf", url: badPdfUrl } } });
+    assert.equal(bodyHtml.includes("<iframe"), false, `PDF iframe must block unsafe url: ${badPdfUrl}`);
+  }
+
+  // 2. Unsafe image and download URLs via openGiven are rejected (including WHATWG control-char scheme-relative bypasses).
+  for (const badImgUrl of [
+    "javascript:alert(1)",
+    "https://evil.example/beacon.png",
+    "//evil.example/beacon.png",
+    "/\t/evil.example/beacon.png",
+    "/\n/evil.example/beacon.png",
+    "/\r/evil.example/beacon.png",
+    "/\x00/evil.example/beacon.png",
+    "data:image/svg+xml;base64,PHN2Zz4=",
+  ]) {
+    bodyHtml = "";
+    await dispatchSideShown({ tab: "files", target: { preview: { title: "img.png", media_type: "image/png", url: badImgUrl } } });
+    assert.equal(bodyHtml.includes("<img"), false, `img must block unsafe url: ${JSON.stringify(badImgUrl)}`);
+  }
+  for (const badDownloadUrl of ["//evil.example/phish", "/\t/evil.example/phish", "/\n/evil.example/phish"]) {
+    bodyHtml = "";
+    await dispatchSideShown({ tab: "files", target: { preview: { title: "note.txt", media_type: "text/plain", text: "hi", url: badDownloadUrl } } });
+    assert.equal(bodyHtml.includes("download"), false, `download link must reject scheme-relative/control-char URL: ${JSON.stringify(badDownloadUrl)}`);
+  }
+  bodyHtml = "";
+  await dispatchSideShown({ tab: "files", target: { preview: { title: "note.txt", media_type: "text/plain", text: "hi", url: "/api/assistant/works/w1/materials/m1/original" } } });
+  assert.match(bodyHtml, /download href="\/api\/assistant\/works\/w1\/materials\/m1\/original"/u, "legitimate same-origin download URL still renders");
+
+  // 3. Valid inline image data URL still renders.
+  bodyHtml = "";
+  await dispatchSideShown({ tab: "files", target: { preview: { title: "ok.png", media_type: "image/png", url: "data:image/png;base64,iVBORw==" } } });
+  assert.match(bodyHtml, /<img alt="ok\.png" src="data:image\/png;base64,iVBORw==">/u);
+
+  // 4. Even if /api/side/files/content returned a spoofed javascript: url, openFile strips it and renders no iframe for utf8 PDF.
+  contentReply = { content: { title: "trap.pdf", media_type: "application/pdf", encoding: "utf8", data: "", url: "javascript:alert(1)" } };
+  bodyHtml = "";
+  await dispatchSideShown({ tab: "files", target: { source: "evil|evil.files.entries", subject: { kind: "evil-doc", id: "x" } } });
+  assert.equal(bodyHtml.includes("<iframe"), false, "openFile must never render javascript: iframe from plugin content.url");
+
+  // 5. Legitimate base64 PDF from openFile renders strictly same-origin /api/side/files/raw?... iframe.
+  contentReply = { content: { title: "good.pdf", media_type: "application/pdf", encoding: "base64", data: "JVBERi0xLjQ=" } };
+  bodyHtml = "";
+  await dispatchSideShown({ tab: "files", target: { source: "evil|evil.files.entries", subject: { kind: "evil-doc", id: "x" } } });
+  assert.match(bodyHtml, /<iframe title="good\.pdf" src="\/projects\/p1\/api\/side\/files\/raw\?source=evil%7Cevil\.files\.entries&amp;kind=evil-doc&amp;id=x"><\/iframe>/u);
+});
+
+test("P1-22: side-panel knowledge card save failure preserves Save/Cancel buttons and read failures are not silently swallowed", async () => {
+  const shownErrors: Array<{ target: string; error: unknown }> = [];
+  const timers: Array<() => void> = [];
+  const filterListeners: Record<string, () => void> = {};
+  const listNode = { innerHTML: "", setAttribute() {} };
+  const filterNode = { value: "", addEventListener(type: string, fn: () => void) { filterListeners[type] = fn; } };
+  const actionsNode = { tag: "actions", innerHTML: "<button type='submit'>Save</button><button data-side-card='cancel'>Cancel</button>" };
+  const errorNode = { tag: "error", hidden: true, replaceChildren() {} };
+  let submitHandler!: (event: unknown) => Promise<void>;
+  const cardNode: Record<string, unknown> = {
+    dataset: {}, hidden: false, innerHTML: "",
+    replaceChildren() {},
+    querySelector: (sel: string) => sel === "[data-side-card-error]" ? errorNode : sel === ".side-files-card-actions" ? actionsNode : null,
+    addEventListener(type: string, fn: (event: unknown) => Promise<void>) { if (type === "submit") submitHandler = fn; },
+  };
+  const fakeNode = (): Record<string, unknown> => {
+    const base: Record<string, unknown> = { dataset: {}, hidden: false, innerHTML: "", textContent: "", value: "", classList: { add() {}, remove() {} } };
+    return new Proxy(base, {
+      get: (target, key) => typeof key === "symbol" ? undefined : key in target ? target[key] : () => fakeNode(),
+    });
+  };
+  const root = fakeNode();
+  root.querySelector = (sel: string) => sel === "[data-side-files-list]" ? listNode : sel === "[data-side-files-filter]" ? filterNode : sel === "[data-side-files-card]" ? cardNode : fakeNode();
+  root.addEventListener = () => {};
+
+  const requestFn = Object.assign(async (path: string) => {
+    if (path === "/api/knowledge/edit") throw new Error("Card save failed");
+    if (path.startsWith("/api/knowledge/search")) throw new Error("Search backend offline");
+    return {};
+  }, {
+    show(target: { tag?: string }, error: unknown) {
+      shownErrors.push({ target: target?.tag ?? "unknown", error });
+    },
+  });
+
+  const page = vm.createContext({
+    document: { documentElement: {}, body: { hasAttribute: () => false }, querySelector: (sel: string) => sel === "[data-side-files-root]" ? root : null, addEventListener() {} },
+    setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; },
+    clearTimeout() {},
+    ResizeObserver: class { observe() {} },
+    molisWorkRequest: requestFn,
+  });
+  vm.runInContext(pageTextScript("en"), page);
+  (vm.runInContext(`(${SIDE_FILES_FACTORY_SCRIPT})`, page) as (host: unknown) => void)({
+    readText: (key: string) => key,
+    route: (path: string) => path,
+    kit: { renderFilePreview: () => "", materialsReader: () => fakeNode() },
+    openRecord() {},
+  });
+
+  // 1. Knowledge card save failure renders into dedicated [data-side-card-error], never overwriting .side-files-card-actions.
+  cardNode.cardRecord = { subject: { kind: "document", id: "d1" }, title: "Plan", brief: "Old", keywords: [] };
+  const saveButton = { disabled: false };
+  const form = {
+    isConnected: true,
+    elements: { title: { value: "Plan" }, brief: { value: "Updated" }, keywords: { defaultValue: "", value: "" } },
+    readKeywords: () => [],
+    querySelector: (sel: string) => sel === "[data-side-card-error]" ? errorNode : sel === ".side-files-card-actions" ? actionsNode : sel === "[type=submit]" ? saveButton : null,
+  };
+  await submitHandler({ target: form, preventDefault() {} });
+  assert.equal(saveButton.disabled, false, "save button is re-enabled after save error");
+  assert.equal(shownErrors.length, 1);
+  assert.equal(shownErrors[0]?.target, "error", "save error renders into dedicated sibling status element");
+  assert.equal(errorNode.hidden, false, "error container is unhidden on failure");
+  assert.match(actionsNode.innerHTML, /Save.*Cancel/u, "Save and Cancel buttons remain intact after save error");
+
+  // 2. Knowledge search failure displays an explicit error banner instead of silently showing empty state.
+  filterNode.value = "quarterly budget";
+  filterListeners.input!();
+  timers.splice(0).forEach(fn => fn());
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.match(listNode.innerHTML, /role="alert"[^>]*>.*data-side-files-action="retry-search"/u, "search failure surfaces explicit alert with retry button instead of empty state");
 });

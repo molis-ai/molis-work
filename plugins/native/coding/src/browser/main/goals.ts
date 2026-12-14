@@ -1,4 +1,5 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { CODING_PLUGIN_ID } from "../../contract.js";
+import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitle } from "../session-title.js";
 import { codingGoalVersionLabel } from "../../goal-versions.js";
 import { el, errorMessage } from "../dom.js";
@@ -45,9 +46,9 @@ export function renderGoalPreview(page: Page) {
     region.append(el("strong", uiText.text("coding.goal.requirements")), list);
   }
   const missing = sections.filter(item => !item[1]).map(item => item[0]);
-  if (missing.length) region.append(el("p", uiText.text("coding.goal.missing-fields", { fields: missing.join(uiText.text("coding.list.joiner")) })));
+  if (missing.length) region.append(el("p", uiText.text("coding.goal.missing-fields", { fields: listArg(missing) })));
   const details = el("details");
-  details.append(el("summary", uiText.text("coding.goal.fixed-context", { cursor: choice.snapshot.state.goal_event_cursor })), el("pre", choice.material.text));
+  details.append(el("summary", uiText.text("coding.goal.fixed-context", { cursor: choice.snapshot.state.goal_event_cursor })), el("pre", JSON.stringify(choice.snapshot, null, 2)));
   region.append(details);
 }
 
@@ -128,7 +129,7 @@ export function returnFromChange(page: Page) {
   const fromArtifact = s.changeItem;
   s.changeItem = "";
   renderArtifacts(page);
-  if (fromArtifact) host.openItem("coding", s.current, sessionTitle(s.state.sessions.find(item => item.session_id === s.current)));
+  if (fromArtifact) host.openItem(CODING_PLUGIN_ID, s.current, sessionTitle(s.state.sessions.find(item => item.session_id === s.current)));
 }
 
 /** The Goal face: the open session's Goal for the next round, with the way to change it and the way to it. */

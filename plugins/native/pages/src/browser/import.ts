@@ -1,3 +1,4 @@
+import type { PagesImportFile } from "../action-schema.js";
 import { readDocuments } from "./library.js";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { openDocument, save } from "./document.js";
@@ -26,7 +27,7 @@ function appendImportWarnings(container: HTMLElement, warnings: readonly string[
   container.hidden = !container.childElementCount;
 }
 
-const readImportFile = (_page: PagesPage, file: File) => new Promise<{ name: string; data: string }>((resolve, reject) => {
+const readImportFile = (_page: PagesPage, file: File) => new Promise<PagesImportFile>((resolve, reject) => {
   const reader = new FileReader();
   reader.onload = () => resolve({ name: file.name, data: String(reader.result).split(",")[1] || "" });
   reader.onerror = () => reject(new Error(uiText.text("pages.import.read-failed")));
@@ -97,7 +98,7 @@ export function bindImport(page: PagesPage) {
     state.busy = true; state.files = []; documents.replaceChildren(); preview.hidden = true;
     message(uiText.text("pages.import.reading")); sync();
     try {
-      if (files.length > 100 || files.reduce((size, file) => size + file.size, 0) > 10 * 1024 * 1024) {
+      if (files.reduce((size, file) => size + file.size, 0) > 10 * 1024 * 1024) {
         throw new Error(uiText.text("pages.import.too-many"));
       }
       const parsed = [];

@@ -1,4 +1,4 @@
-import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { roundTask } from "../../rounds.js";
 import { errorMessage } from "../dom.js";
 import type { Page } from "./page.js";
@@ -28,8 +28,8 @@ async function modelDraft(page: Page, id: string, run: RunView, fallback: string
   const { lifetime, refs } = page;
   try {
     const [provider_id, model_id] = JSON.parse(refs.composerModels.value() || "[]") as [string?, string?];
-    const result = await api<{ message: string; truncated: boolean; rounds: readonly string[]; usage?: { input: number; output: number } }>(page, sessionPath(id, run.ref.run_id) + "/commit-draft", "POST", { provider_id, model_id });
-    const rounds = result.rounds.join(uiText.text("coding.list.joiner")), tokens = result.usage ? format.number(result.usage.input + result.usage.output) : "";
+    const result = await api<{ message: string; truncated: boolean; rounds: readonly number[]; usage?: { input: number; output: number } }>(page, sessionPath(id, run.ref.run_id) + "/commit-draft", "POST", { provider_id, model_id });
+    const rounds = listArg(result.rounds.map(String)), tokens = result.usage ? format.number(result.usage.input + result.usage.output) : "";
     return { draft: result.message, truncated: result.truncated, note: result.usage ? uiText.text("coding.commit.drafted-usage", { rounds, tokens }) : uiText.text("coding.commit.drafted", { rounds, tokens }), failed: false };
   } catch (error) {
     if (!lifetime.alive) return null;
@@ -37,20 +37,34 @@ async function modelDraft(page: Page, id: string, run: RunView, fallback: string
   }
 }
 
+/** Checks upfront whether this round can actually be handed to Git, before spending paid model tokens on a draft. */
+function commitHandoffTarget(page: Page, run: RunView): { workspace_id: string } | null {
+  if (typeof page.host.offerCommitDraft !== "function") {
+    status(page, uiText.text("coding.commit.git-unavailable"), true);
+    return null;
+  }
+  // A round that ran in one of the Host's worktrees changed files there, and Git shows only the project's folders: its draft is not
+  // handed to another folder, where it does not belong.
+  if (run.frozen.directories?.execution.kind === "worktree") {
+    status(page, uiText.text("coding.commit.git-worktree"), true);
+    return null;
+  }
+  const ownWorkspace = (page.s.state.workspaces || []).find(item => item.canonical_path === run.frozen.directory?.canonical_path);
+  if (!ownWorkspace) {
+    status(page, uiText.text("coding.commit.original-directory-gone"), true);
+    return null;
+  }
+  return ownWorkspace;
+}
+
 /** Hands the drafted message to Git, which works on the project's directory: point it at the round's own directory first. */
 async function handToGit(page: Page, run: RunView, result: CommitDraft) {
   const { draft, note, failed, truncated } = result;
   const notice = (message: string) => truncated ? `${message} ${uiText.text("coding.timeline.truncated")}` : message;
   const { directory, s } = page;
-  // A round that ran in one of the Host's worktrees changed files there, and Git shows only the project's folders: its draft is not
-  // handed to another folder, where it does not belong.
-  if (run.frozen.directories?.execution.kind === "worktree") {
-    status(page, uiText.text("coding.commit.git-worktree"), true);
-    return;
-  }
-  const ownWorkspace = (s.state.workspaces || []).find(item => item.canonical_path === run.frozen.directory?.canonical_path);
+  const ownWorkspace = commitHandoffTarget(page, run);
   const originalSession = s.current;
-  if (!ownWorkspace) { status(page, uiText.text("coding.commit.original-directory-gone"), true); return; }
+  if (!ownWorkspace || typeof page.host.offerCommitDraft !== "function") return;
   try {
     const outcome = await page.host.offerCommitDraft(ownWorkspace.workspace_id, draft);
     if (!page.lifetime.alive || s.current !== originalSession) return;
@@ -76,6 +90,7 @@ async function handToGit(page: Page, run: RunView, result: CommitDraft) {
 export async function commitRound(page: Page, target: HTMLButtonElement) {
   const { s } = page, run = s.allRuns.find(item => item.ref.run_id === target.dataset.codingCommitRound);
   if (!run || run.light || target.disabled) return;
+  if (!commitHandoffTarget(page, run)) return;
   const id = s.current, fallback = ruleDraft(page, run);
   target.disabled = true;
   status(page, uiText.text("coding.commit.drafting"));

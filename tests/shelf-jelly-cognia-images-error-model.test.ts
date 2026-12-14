@@ -262,10 +262,9 @@ test("unknown failures keep each owner contract: Shelf uses the Host generic sen
     try {
       for (const error of [new Error("没有码的失败"), Object.assign(new Error("系统错误"), { code: "ENOENT" })]) {
         const answer = await edge.fail(error);
-        // BL-404: Shelf's Runtime routes pass unknown failures to the Host, which hides the raw exception.
-        const message = owner === "shelf" ? "这次没能完成，请稍后再试。" : error.message;
-        assert.deepEqual([answer.status, answer.body.code, answer.body.error], [500, "actions.execution_failed", message], owner);
-        if (owner === "shelf") assert.ok(!JSON.stringify(answer.body).includes(error.message), "Shelf does not expose the raw exception");
+        // BL-404 + Ruling A6 / C-02: unknown failures hide the raw exception behind the Host's generic sentence.
+        assert.deepEqual([answer.status, answer.body.code, answer.body.error], [500, "actions.execution_failed", "这次没能完成，请稍后再试。"], owner);
+        assert.ok(!JSON.stringify(answer.body).includes(error.message), `${owner} does not expose the raw exception`);
       }
     } finally { await edge.close(); }
   }
@@ -382,11 +381,11 @@ test("an owner's code is raised through its declaration, never as a literal Acti
 });
 
 test("a caller's mistake in the owners' server sources has a code: the bare new Error( that is left are the programming mistakes", () => {
-  // Wiring and lookup mistakes of the code itself (a surface or a recipe that does not exist, a route without its binding, a plugin started without its output service,
+  // Wiring and lookup mistakes of the code itself (a surface that does not exist, a route without its binding, a plugin started without its output service,
   // a runner identity) stay uncoded and are 500.
   const kept = [
     "modules/shelf/src/surface/plugin.ts", "modules/shelf/src/surface/routes.ts", "modules/shelf/src/surface/settings-ui.ts", "modules/shelf/src/surface/ui.ts", "modules/shelf/src/surface/prompts.ts",
-    "modules/shelf/src/recipes.ts", "plugins/native/jelly/src/ui.ts", "plugins/native/images/src/ui.ts", "plugins/native/images/src/store.ts",
+    "plugins/native/jelly/src/ui.ts", "plugins/native/images/src/ui.ts", "plugins/native/images/src/store.ts",
     "apps/local-host/src/material-source-reader.ts",
   ];
   for (const path of ownerSources()) {

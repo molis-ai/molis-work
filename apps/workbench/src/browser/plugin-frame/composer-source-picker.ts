@@ -1,4 +1,4 @@
-import { searchHitCaption } from "@molis-ai/molis-work-design-system/browser";
+import { mentionSearchHits, searchHitCaption } from "@molis-ai/molis-work-design-system/browser";
 import type { ComposerPickItem } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { SearchHit, SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import type { ComposerDown, ComposerSourcePickItem, ComposerSourcePickerUp } from "./composer-bridge.js";
@@ -99,15 +99,18 @@ export function pageComposerSourcePicker(
       return;
     }
 
+    const ui = (key: string): string => globalThis.t.text(key);
     const labels = {
-      searching: text(message.labels?.searching, "Searching…"),
-      nothing: text(message.labels?.nothing, "No results"),
-      unavailable: text(message.labels?.unavailable, "Unavailable"),
-      title: text(message.labels?.title, mode === "mention" ? "@" : "+"),
+      searching: text(message.labels?.searching, ui("workbench.picker.searching")),
+      nothing: text(message.labels?.nothing, ui("workbench.picker.nothing-found")),
+      unavailable: text(message.labels?.unavailable, ui("common.error.unavailable")),
+      title: text(message.labels?.title, mode === "mention" ? "@" : ui("workbench.picker.add")),
+      back: ui("common.control.back"),
     };
     const initialQuery = typeof message.query === "string" ? message.query : "";
     const near = sanitizeNear(message.near, pack.plugin_id);
     const position = clampAnchor(frame, message.anchor);
+    const priorFocus = document.activeElement;
 
     const controller = new AbortController();
     const sessionSignal = AbortSignal.any([scope.signal, controller.signal]);
@@ -115,6 +118,13 @@ export function pageComposerSourcePicker(
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
     let overlay: HTMLDivElement | null = null;
     let closed = false;
+    let imeComposing = false;
+    let dismissedOutside = false;
+
+    const isComposing = (event: Event): boolean => {
+      const ke = event as KeyboardEvent;
+      return Boolean(imeComposing || ke.isComposing || ke.keyCode === 229 || ke.key === "Process");
+    };
 
     const clearQuery = () => {
       if (debounceTimer !== null) { clearTimeout(debounceTimer); debounceTimer = null; }
@@ -123,27 +133,49 @@ export function pageComposerSourcePicker(
     };
 
     const onKeyDown = (event: Event) => {
+      if (isComposing(event)) return;
       const key = (event as KeyboardEvent).key;
       if (key === "Escape") { event.preventDefault?.(); closeActive(null); }
     };
     const onPointerDown = (event: Event) => {
       const target = event.target as Node | null;
-      if (overlay && target && typeof overlay.contains === "function" && !overlay.contains(target)) closeActive(null);
+      if (overlay && target && typeof overlay.contains === "function" && !overlay.contains(target)) {
+        dismissedOutside = true;
+        closeActive(null);
+      }
     };
 
     const cleanupDom = () => {
       clearQuery();
+      imeComposing = false;
       document.removeEventListener("keydown", onKeyDown, true);
       document.removeEventListener("pointerdown", onPointerDown, true);
       overlay?.remove();
       overlay = null;
     };
 
+    const restoreFocus = () => {
+      if (dismissedOutside || !scope.alive || !scope.visible || !visible() || frame.hidden) return;
+      const target = priorFocus && priorFocus !== document.body && (!overlay || (priorFocus !== overlay && !overlay.contains?.(priorFocus)))
+        ? priorFocus
+        : frame;
+      const focusable = target as { focus?: (options?: FocusOptions) => void; isConnected?: boolean } | null;
+      if (focusable && focusable.isConnected !== false && typeof focusable.focus === "function") {
+        focusable.focus({ preventScroll: true });
+        if (target === frame) frame.contentWindow?.focus?.();
+      } else if (typeof frame.focus === "function") {
+        frame.focus({ preventScroll: true });
+        frame.contentWindow?.focus?.();
+      }
+    };
+
     const finish = (picked: ComposerSourcePickItem | null) => {
       if (closed) return;
       closed = true;
+      const hadOverlay = overlay !== null;
       controller.abort();
       cleanupDom();
+      if (hadOverlay) restoreFocus();
       reply(call, picked);
     };
 
@@ -161,9 +193,9 @@ export function pageComposerSourcePicker(
           });
           scope.assertCurrent(sessionSignal);
           if (active === session && !closed && scope.visible && visible() && !frame.hidden) closeActive(picked);
-          else closeActive(null);
+          else if (active === session) closeActive(null);
         } catch {
-          closeActive(null);
+          if (active === session) closeActive(null);
         }
       })();
     };
@@ -249,6 +281,8 @@ export function pageComposerSourcePicker(
         back.type = "button";
         back.className = "mw-btn mw-btn--ghost mw-btn--sm";
         back.setAttribute("data-composer-picker-back", "");
+        back.setAttribute("aria-label", labels.back);
+        back.setAttribute("title", labels.back);
         back.textContent = "←";
         back.addEventListener("click", onBack);
         header.append(back);
@@ -299,8 +333,12 @@ export function pageComposerSourcePicker(
         );
       };
 
+      imeComposing = false;
+      input.addEventListener("compositionstart", () => { imeComposing = true; });
+      input.addEventListener("compositionend", () => { imeComposing = false; });
       input.addEventListener("input", () => trigger(input.value, debounceMs));
       input.addEventListener("keydown", (event: Event) => {
+        if (isComposing(event)) return;
         const key = (event as KeyboardEvent).key;
         if (key === "ArrowDown") { event.preventDefault?.(); highlight(activeIndex + 1); }
         else if (key === "ArrowUp") { event.preventDefault?.(); highlight(activeIndex - 1); }
@@ -376,12 +414,9 @@ export function pageComposerSourcePicker(
         initialQuery,
         null,
         async (query, signal) => {
-          const found = await molisWorkRequest<SearchQueryResponse>(route("/api/search/query"), {
-            body: { query, scope: "all", limit: 8 },
-            scope,
-            signal,
-          });
-          return (Array.isArray(found?.hits) ? found.hits : []).map((hit: SearchHit) => ({
+          const hits = await mentionSearchHits(query, signal, body =>
+            molisWorkRequest<SearchQueryResponse>(route("/api/search/query"), { body, scope, signal }));
+          return hits.map((hit: SearchHit) => ({
             title: hit.title,
             hint: searchHitCaption(hit, globalThis.t.text),
             // Return only the human-selected MaterialRef without private search snippet text (C-11 / S-composer-source-call item 5).
@@ -407,12 +442,13 @@ export function pageComposerSourcePicker(
           body: {}, scope, signal: sessionSignal, headers: { "x-molis-plugin-page": pageId },
         });
         scope.assertCurrent(sessionSignal);
-        if (closed || active !== session || !scope.visible || !visible() || frame.hidden) { closeActive(null); return; }
+        if (closed || active !== session) return;
+        if (!scope.visible || !visible() || frame.hidden) { closeActive(null); return; }
         const root = mountOverlay();
         if (mode === "sources") renderSourcesList(root);
         else renderMention(root);
       } catch {
-        closeActive(null);
+        if (active === session) closeActive(null);
       }
     })();
   };

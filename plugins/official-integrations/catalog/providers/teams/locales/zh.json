@@ -3,6 +3,7 @@
   "owner": "a8bdf260-16a6-4356-abdb-39646f4a5e3a",
   "locale": "zh",
   "messages": {
+    "teams.cli.powershell": "先安装 PowerShell 与 Microsoft.Graph.Authentication；连接复用本机 CLI 当前登录。",
     "teams.connection.auth-help": "使用 Microsoft Graph 令牌，需要 Chat.Read。",
     "teams.connection.inbound": "Feed 读取聊天列表",
     "teams.connection.summary": "消息、频道与聊天。",
@@ -16,7 +17,22 @@
     "teams.oauth.tenant": "租户 ID（个人账号或多租户应用可留空）",
     "teams.setup.get-a-token-in-graph-explorer": "在 Graph Explorer 获取令牌",
     "teams.setup.register-azure-app": "注册 Azure 应用",
-    "teams.permission.network.reason": "读取 Microsoft Teams 账号信息与最新动态",
-    "teams.permission.secret.reason": "使用已安全保存的 Microsoft Teams 连接凭据"
+    "teams.permission.network.reason": "读取 Microsoft Teams 频道和聊天，经你确认后发送消息和回复",
+    "teams.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
+    "teams.permission.secret.reason": "使用已安全保存的 Microsoft Teams 连接凭据",
+    "teams.channel.list": "查看 Teams 频道",
+    "teams.channel.list.description": "列出指定 Teams 团队中可见的频道。",
+    "teams.chat.list": "查看 Teams 聊天",
+    "teams.chat.list.description": "列出所选账号的 Teams 聊天。",
+    "teams.channel.messages": "读取 Teams 频道消息",
+    "teams.channel.messages.description": "读取 Teams 频道里的主帖，不含回复。",
+    "teams.chat.messages": "读取 Teams 聊天消息",
+    "teams.chat.messages.description": "读取指定 Teams 聊天中的消息。",
+    "teams.chat.send": "发送 Teams 聊天消息",
+    "teams.chat.send.help": "在已有的 Teams 聊天中发送文字消息。",
+    "teams.channel.send": "在 Teams 频道发帖",
+    "teams.channel.send.help": "发送文字消息，在指定的 Teams 频道发起对话。",
+    "teams.channel.reply": "回复 Teams 频道帖子",
+    "teams.channel.reply.help": "用文字回复指定的 Teams 频道帖子。"
   }
 }

@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -22,7 +23,7 @@ installHostUiText();
 /** A work whose wait has ended and whose continuation may go on, as the runtime reports it; every start the Host makes is counted. */
 async function rig(t: TestContext, name: string) {
   const directory = await mkdtemp(join(tmpdir(), `assistant-step-gate-${name}-`));
-  const host = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: `io.molis.step-gate-${name}`, appVersion: "1.0.0" }, storageRoot: directory,
     modelConfiguration: async () => null, resolveCredential: () => null });
   host.register(adapter);
@@ -132,4 +133,51 @@ test("PWA-156 每步先问我 is refused where the Assistant does not carry the 
   const gate = store.get("user", work.work_id).step_gate!;
   assert.equal(await service.continuations.stepGate.answer(work.work_id, "next-step-someone-else", gate.request_key, "approve"), false, "another id is not this ask's answer");
   assert.deepEqual(store.get("user", work.work_id).step_gate, gate, "the ask stays as it was");
+});
+
+test("BL-b32 ③ AssistantStepGate.pass with stale StoredWork snapshots checks work.revision and never overwrites approved, rejected, or advanced steps", { timeout: 30_000 }, async t => {
+  const { service, store, work, starts } = await rig(t, "optimistic-concurrency");
+  const stepGate = service.continuations.stepGate;
+  const staleBeforeAsk = await stepGate.set(work.work_id, true);
+  assert.equal(staleBeforeAsk.step_gate, undefined);
+  assert.equal(staleBeforeAsk.step_answer, undefined);
+
+  // First caller writes step_gate for k1; concurrent second caller with stale snapshot must not replace its review_id.
+  assert.equal(stepGate.pass(staleBeforeAsk, "continuation", "k1", "run-1"), false);
+  const firstGate = store.get("user", work.work_id).step_gate!;
+  assert.ok(firstGate);
+  assert.equal(stepGate.pass(staleBeforeAsk, "hand-back", "k1", "run-1"), false);
+  assert.deepEqual(store.get("user", work.work_id).step_gate, firstGate, "stale concurrent pass keeps the original step_gate");
+
+  // Once k1 is approved, a stale snapshot from before k1 was asked returns true without re-writing step_gate or starting an extra round.
+  assert.equal(await stepGate.answer(work.work_id, firstGate.id, "k1", "approve"), true);
+  const startsAfterApprove = starts();
+  assert.equal(store.get("user", work.work_id).step_gate, undefined);
+  assert.deepEqual(store.get("user", work.work_id).step_answer, { request_key: "k1", decision: "approve" });
+  assert.equal(stepGate.pass(staleBeforeAsk, "continuation", "k1", "run-1"), true, "re-reads approved step_answer for k1");
+  assert.equal(store.get("user", work.work_id).step_gate, undefined, "never re-asks an already-approved step");
+  assert.equal(starts(), startsAfterApprove, "pass never starts a round by itself");
+
+  // Once the work has advanced to k2 (held on k2), a stale snapshot for k1 returns false and never overwrites k2's step_gate.
+  const readyForK2 = store.get("user", work.work_id);
+  assert.equal(stepGate.pass(readyForK2, "continuation", "k2", "run-2"), false);
+  const secondGate = store.get("user", work.work_id).step_gate!;
+  assert.equal(secondGate.request_key, "k2");
+  assert.equal(stepGate.pass(staleBeforeAsk, "continuation", "k1", "run-1"), false, "stale snapshot for k1 cannot pass after advancing to k2");
+  assert.deepEqual(store.get("user", work.work_id).step_gate, secondGate, "k2 step_gate stays untouched");
+
+  // Once k2 is rejected, a stale snapshot before k2 was answered returns false and never writes step_gate again.
+  assert.equal(await stepGate.answer(work.work_id, secondGate.id, "k2", "reject"), true);
+  assert.equal(stepGate.pass(readyForK2, "continuation", "k2", "run-2"), false);
+  assert.equal(store.get("user", work.work_id).step_gate, undefined, "rejected step does not ask again under stale concurrency");
+  assert.deepEqual(store.get("user", work.work_id).step_answer, { request_key: "k2", decision: "reject" });
+
+  // Turning ask_each_step off or pausing/archiving is respected on conflict re-read without mutating state.
+  await stepGate.set(work.work_id, false);
+  assert.equal(stepGate.pass(readyForK2, "continuation", "k3", "run-3"), true, "re-reads ask_each_step switched off");
+  await stepGate.set(work.work_id, true);
+  const beforeHold = store.get("user", work.work_id);
+  store.update("user", work.work_id, null, { continuation_hold: "stopped" });
+  assert.equal(stepGate.pass(beforeHold, "continuation", "k3", "run-3"), false, "held/stopped work refuses stale pass without writing step_gate");
+  assert.equal(store.get("user", work.work_id).step_gate, undefined);
 });

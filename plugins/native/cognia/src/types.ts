@@ -1,8 +1,7 @@
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ImportSkipReason } from "./import-reasons.js";
 export const COGNIA_PLUGIN_ID = "1057ecf4-58a6-4c70-9d49-8f55c16483f6";
-export const COGNIA_PROJECT_PLUGIN_ID = "cognia";
-export const COGNIA_LIMITS = { files: 1000, text_bytes: 2_000_000, attachment_bytes: 8_000_000, batch_bytes: 32_000_000 } as const;
+export { COGNIA_LIMITS } from "./import-file-type.js";
 export type SourceKind = "obsidian" | "llm-wiki" | "markdown";
 export interface Domain { id: string; name: string }
 export interface Source { id: string; name: string; kind: SourceKind; locator: string; domain_id: string | null }
@@ -10,6 +9,8 @@ export type { ImportFile } from "./action-schema.js";
 export interface Metadata { title: string; tags: string[]; aliases: string[]; frontmatter: string }
 /** `edited`: an imported material the person changed here; importing its source again keeps their version. */
 export interface Material extends Metadata { id: string; source_id: string; path: string; domain_id: string | null; role: "material" | "wiki" | "index" | "log" | "attachment"; revision: number; hash: string; bytes: number; updated_at: string; mime: string; body: string; edited?: true }
+/** Imported attachments are edited at their source. Copies own their title and domain. */
+export const canEditMaterial = (material: Material) => material.role !== "attachment" || material.source_id === "manual";
 export interface Reference { label: string; material_id: string; revision: number; title: string; path: string; body: string }
 /** `uncited`: the model's answer cites none of its sources; kept for the person to review, and shown as not citing any. */
 export interface Draft { id: string; title: string; body: string; domain_id: string | null; references: Reference[]; mode: "synthesize" | "query"; saved_id: string | null; created_at: string; uncited?: true }

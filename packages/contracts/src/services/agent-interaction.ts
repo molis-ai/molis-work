@@ -1,5 +1,7 @@
 
 /** The kinds of question. A question that names no type is a choice question. */
+/** The identifier syntax accepted by the Agent runtime (QUESTION_ID_PATTERN). */
+export const AGENT_QUESTION_ID_PATTERN = "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$";
 export const AGENT_QUESTION_TYPES = ["choice", "text", "number", "date", "datetime", "reference"] as const;
 export type AgentQuestionType = (typeof AGENT_QUESTION_TYPES)[number];
 
@@ -104,6 +106,12 @@ export interface AgentAnswerControl {
 
 /** R8 protocol catalog: states the runtime can report for an unavailable question. */
 export const AGENT_QUESTION_UNAVAILABLE_CODES = ["loading", "unreadable", "closed", "offline"] as const;
+export const AGENT_QUESTION_UNAVAILABLE_KEYS = {
+  loading: "common.agent.question.loading",
+  unreadable: "common.agent.question.unreadable",
+  closed: "common.agent.question.closed",
+  offline: "common.agent.question.offline",
+} as const satisfies Record<typeof AGENT_QUESTION_UNAVAILABLE_CODES[number], string>;
 
 /**
  * A question the Run stopped on and is waiting for a person to answer.

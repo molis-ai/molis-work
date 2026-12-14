@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
@@ -27,7 +28,7 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   const prefix = "/projects/" + projectId, client = localHost.actionClient(molisWorkHostProjectReference({ projectId, databasePath: b.databasePath }));
   const caller = person(projectId);
   const feed = createLocalFeedApplication(store.db), sources = createLocalFeedSourceService(store.db, projectId);
-  const source = sources.register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "signed-mount" }).source;
+  const source = (await sources.register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "signed-mount" } })).source;
   const request = (path: string, body?: unknown, page?: string, contextual = false) => fetch(b.origin + path, { method: body === undefined ? "GET" : "POST",
     headers: { origin: b.origin, "content-type": "application/json", "x-molis-work-control-token": b.controlToken, "x-molis-work-idempotency-key": randomUUID(),
       ...(page ? { [contextual ? "x-molis-context-page" : "x-molis-plugin-page"]: page } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
@@ -172,8 +173,8 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
     "the switcher reopens the same single original stage");
   assert.deepEqual(ownerRow(), [entry.status, entry.revision], "the owner's row is still as it was");
   assert.deepEqual(handling(), [status, entry.revision], "the person's handling is still the platform's record");
-  const inbox = await pluginFrameBrowser(t, b, "inbox");
-  await b.click('[data-plugin-strip] [data-work-surface-open="inbox"]');
+  const inbox = await pluginFrameBrowser(t, b, builtinPluginUuid("inbox"));
+  await b.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("inbox")}"]`);
   const inboxEntry = '[data-inbox-row][data-inbox-entry-key=\"' + attentionEntryKey(entry) + '\"]';
   await inbox.waitFor(`document.querySelector(${JSON.stringify(inboxEntry)})?.dataset.inboxStatus === ${JSON.stringify(status)}`);
   await inbox.click(inboxEntry);

@@ -81,7 +81,20 @@ function sanitizeFileHandlers(value: unknown): PluginFileHandlerDeclaration[] | 
   return handlers.length ? handlers : undefined;
 }
 
-function sanitizeView(view: DirectoryView, chosen: boolean): DirectoryView | null {
+function sanitizeBrowserSites(value: unknown): string[] | undefined {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  const clean: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string") continue;
+    try {
+      const parsed = new URL(item);
+      if ((parsed.protocol === "http:" || parsed.protocol === "https:") && parsed.origin === item && !clean.includes(item)) clean.push(item);
+    } catch { /* ignore malformed origin */ }
+  }
+  return clean.length ? clean : undefined;
+}
+
+function sanitizeView(view: DirectoryView): DirectoryView | null {
   const viewId = key(view.view_id), title = line(view.title);
   if (!viewId || !title || !(UI_VIEW_SLOTS as readonly string[]).includes(view.slot)) return null;
   const station = key(view.creates?.station), createTitle = line(view.creates?.title), createLabel = line(view.creates?.label);
@@ -103,9 +116,9 @@ function sanitizeView(view: DirectoryView, chosen: boolean): DirectoryView | nul
     ...(typeof view.order === "number" && Number.isFinite(view.order) ? { order: view.order } : {}),
     ...(view.group && (UI_VIEW_GROUPS as readonly string[]).includes(view.group) ? { group: view.group } : {}),
     ...(view.hue && (UI_VIEW_HUES as readonly string[]).includes(view.hue) ? { hue: view.hue } : {}),
-    // The backbone and the extend entries are the Host's to give: a plugin installed at run time is neither. (A view's
-    // `pinned_default` is not carried: the top strip keeps no plugins of its own, specs/screen-polish §3 方案 C.)
-    ...(chosen && view.slot === "navigator" && view.rail && (UI_VIEW_RAILS as readonly string[]).includes(view.rail) ? { rail: view.rail } : {}),
+    // Every plugin's navigator view may declare a rail placement equally (zero built-in runtime privilege).
+    // A view's `pinned_default` is not carried: the top strip keeps no plugins of its own (specs/screen-polish §3 方案 C).
+    ...(view.slot === "navigator" && view.rail && (UI_VIEW_RAILS as readonly string[]).includes(view.rail) ? { rail: view.rail } : {}),
     ...(station && createTitle ? { creates: { station, title: createTitle, ...(createLabel ? { label: createLabel } : {}) } } : {}),
   };
 }
@@ -117,25 +130,25 @@ function sanitizeView(view: DirectoryView, chosen: boolean): DirectoryView | nul
  * is not one the Host defines is dropped. Escaping for HTML is the writer's, at each place the text is written.
  */
 export function sanitizePluginDirectory(directory: PluginDirectory): PluginDirectory {
-  const seen = new Set<string>(), owners = new Set<string>();
+  const seen = new Set<string>();
   const entries: PluginDirectoryEntry[] = [];
   for (const entry of directory) {
-    const id = key(entry.id), pluginId = key(entry.plugin_id), name = line(entry.name), summary = line(entry.summary);
-    if (!id || !pluginId || !name || seen.has(id) || owners.has(pluginId)) continue;
-    seen.add(id);
-    owners.add(pluginId);
-    const chosen = entry.chosen === true;
-    const views = (entry.ui.views ?? []).flatMap(view => { const clean = sanitizeView(view, chosen); return clean ? [clean] : []; });
+    const pluginId = key(entry.plugin_id), name = line(entry.name), summary = line(entry.summary);
+    if (!pluginId || !name || seen.has(pluginId)) continue;
+    seen.add(pluginId);
+    const views = (entry.ui.views ?? []).flatMap(view => { const clean = sanitizeView(view); return clean ? [clean] : []; });
     const search_row = sanitizeUiRecordRow(entry.ui.search_row);
     const record_row = sanitizeUiRecordRow(entry.ui.record_row);
     const style_features = sanitizePluginFrameStyleFeatures(entry.ui.style_features);
     const uiIcon = knownIcon(entry.ui.icon) ? entry.ui.icon : undefined;
     const uiSvgIcon = uiIcon ? null : sanitizeSvgDataUri(entry.ui.icon_svg_data_uri);
     const file_handlers = sanitizeFileHandlers(entry.file_handlers);
+    const browser_sites = sanitizeBrowserSites(entry.browser_sites);
     const uses = [...new Set((Array.isArray(entry.uses) ? entry.uses : []).flatMap(value => { const clean = key(value); return clean ? [clean] : []; }))];
-    entries.push({ id, plugin_id: pluginId, name, ...(summary ? { summary } : {}), ...(uses.length ? { uses } : {}),
-      ...(file_handlers ? { file_handlers } : {}), chosen,
-      ...(chosen ? trustedMarks(entry) : homeMarks(entry)),
+    entries.push({ plugin_id: pluginId, name, ...(summary ? { summary } : {}), ...(uses.length ? { uses } : {}),
+      ...(file_handlers ? { file_handlers } : {}),
+      ...(browser_sites ? { browser_sites } : {}),
+      ...directoryMarks(entry),
       ui: {
         ...(uiIcon ? { icon: uiIcon } : {}),
         ...(uiSvgIcon ? { icon_svg_data_uri: uiSvgIcon } : {}),
@@ -149,16 +162,11 @@ export function sanitizePluginDirectory(directory: PluginDirectory): PluginDirec
   return entries;
 }
 
-/** The mark a plugin the Home runs carries: only when exactly `true`. */
-function homeMarks(entry: PluginDirectoryEntry): Pick<PluginDirectoryEntry, "home"> {
-  return entry.home === true ? { home: true as const } : {};
-}
-
 /**
- * The Host's marks on a chosen entry: a flag only when exactly `true`, companions as distinct keys, of
- * those the ones it requires (absent: all of them), and its one-line reason for each dependency it worded one for.
+ * Host-derived marks sanitized identically for every plugin entry (built-in and external alike): `home` only when `true`,
+ * companions as distinct plain keys, of those the ones it requires (absent: all of them), and one-line dependency reasons.
  */
-function trustedMarks(entry: PluginDirectoryEntry): Pick<PluginDirectoryEntry, "home" | "companions" | "requires" | "dependency_reasons"> {
+function directoryMarks(entry: PluginDirectoryEntry): Pick<PluginDirectoryEntry, "home" | "companions" | "requires" | "dependency_reasons"> {
   const companions = [...new Set((Array.isArray(entry.companions) ? entry.companions : []).flatMap(value => { const clean = key(value); return clean ? [clean] : []; }))];
   const requires = Array.isArray(entry.requires) ? companions.filter(companion => entry.requires!.includes(companion)) : undefined;
   // Why it depends on each plugin, keyed by that plugin's id: what a removal of that plugin says it takes from this one (V10).
@@ -168,7 +176,7 @@ function trustedMarks(entry: PluginDirectoryEntry): Pick<PluginDirectoryEntry, "
     return clean && text ? [[clean, text] as const] : [];
   });
   return {
-    ...homeMarks(entry),
+    ...(entry.home === true ? { home: true as const } : {}),
     ...(companions.length ? { companions, ...requires ? { requires } : {} } : {}),
     ...(reasons.length ? { dependency_reasons: Object.fromEntries(reasons) } : {}),
   };
@@ -190,11 +198,6 @@ export function scriptJson(value: unknown): string {
  */
 export interface ClientDirectoryEntry {
   readonly id: string;
-  /**
-   * The plugin's UUID (`plugin_uuid`), for a plugin's entry; the platform's own places have none. A link made where the key is not known
-   * (a row read across projects) names the plugin by it, and the page opens the entry it belongs to.
-   */
-  readonly uuid?: string;
   /** The icon for a tab opening this surface. */
   readonly icon: PluginIconName;
   /** Sanitized packaged SVG icon URI rendered ONLY via `<img src="data:image/svg+xml;charset=utf-8,...">` (S11, C-05). */
@@ -272,8 +275,7 @@ export function clientPluginDirectory(directory: PluginDirectory, offered: reado
         return { icon: "package" as PluginIconName };
       })();
       return {
-        id: entry.id,
-        uuid: entry.plugin_id,
+        id: entry.plugin_id,
         ...resolvedIcon,
         ...(opening ? { opening_view: opening.view_id } : {}),
         keep_alive_views: views.filter(view => view.keep_alive === true).map(view => view.view_id),
@@ -287,8 +289,8 @@ export function clientPluginDirectory(directory: PluginDirectory, offered: reado
         ...(entry.ui.record_row ? { record_row: entry.ui.record_row } : {}),
         ...(entry.ui.style_features?.length ? { style_features: entry.ui.style_features } : {}),
         hue: views.find(view => view.hue !== undefined)?.hue ?? null,
-        ...place(entry.id),
-        ...side(entry.id),
+        ...place(entry.plugin_id),
+        ...side(entry.plugin_id),
       };
     }),
   ];
@@ -311,7 +313,7 @@ export function pluginFrameDeclarations(ui?: Pick<ClientDirectoryEntry, "page_ro
 
 /** Resolve an offered surface from this page. An exact identity takes precedence over an alias. */
 export function directorySurface(entries: readonly ClientDirectoryEntry[], surface: string): string {
-  const exact = entries.find(entry => entry.id === surface || entry.uuid === surface);
+  const exact = entries.find(entry => entry.id === surface);
   if (exact) return exact.id;
   // R8, directory data: the shell owns its root and settings panels even without a plugin entry.
   if (surface === "root" || surface === "settings" || surface === "project-settings") return surface;

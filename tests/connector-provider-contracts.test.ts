@@ -1,3 +1,5 @@
+import { builtinIntegrationDeclarations } from "../apps/local-host/src/integration-registry.ts";
+import { oauthHost } from "./fixtures/connector-oauth-home.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
@@ -66,8 +68,8 @@ row("linkedin", "https://www.linkedin.com/oauth/v2/authorization", "https://www.
 /** Every OAuth method the built-in plugins declare: the catalog's, GitHub's web flow and Gmail's generic flow. */
 const DECLARED: Readonly<Record<string, PluginOAuthMethodDeclaration>> = {
   ...CATALOG_OAUTH_METHODS,
-  github: githubIntegrationManifest.connection_services[0].auth.methods[0] as PluginOAuthMethodDeclaration,
-  gmail: gmailIntegrationManifest.connection_services[0].auth.methods[0] as PluginOAuthMethodDeclaration,
+  github: githubIntegrationManifest.connection_services[0].auth.methods.find(method => method.kind === "oauth" && method.grant === "authorization_code")!,
+  gmail: gmailIntegrationManifest.connection_services[0].auth.methods.find(method => method.kind === "oauth" && method.grant === "authorization_code")!,
 };
 
 test("contract cases cover each declared OAuth method", () => {
@@ -88,7 +90,7 @@ const SETTINGS: Readonly<Record<string, readonly Record<string, string>[]>> = {
 test("RAC-1080 the Worker's copy of every service expands to what its declaration expands to", () => {
   assert.deepEqual(Object.keys(API_OAUTH_PROVIDERS).filter(id => !Object.hasOwn(DECLARED, id)), [], "a service the Worker has must be declared");
   for (const id of Object.keys(API_OAUTH_PROVIDERS)) for (const settings of SETTINGS[id] ?? [{}]) {
-    const worker = apiOAuthProvider(id, { ...settings }), declaration = DECLARED[id]!, resolved = resolveOAuthSettings(id, declaration, settings);
+    const worker = apiOAuthProvider(id, { ...settings }), declaration = DECLARED[id]!, resolved = resolveOAuthSettings(builtinIntegrationDeclarations().requestService(id), declaration, settings);
     const where = `${id} ${JSON.stringify(settings)}`;
     const authorize = new URL(oauthAuthorizationUrl(declaration, resolved, { clientId: "c", redirectUri: "https://auth.molis.test/callback", state: "s", codeChallenge: "x" }));
     assert.equal(authorize.origin + authorize.pathname, worker.authorize, where);
@@ -104,17 +106,25 @@ test("RAC-1080 the Worker's copy of every service expands to what its declaratio
   }
 });
 
-// RAC-1080: what the settings page shows for each OAuth method is what the Host's table gave it before slice 4.
-test("RAC-1080 the method option of every declared service is the one the platform's table gave", () => {
+test("RAC-1080 OAuth options use the service's words and ask for the fields the Worker needs", () => {
   for (const [id, declaration] of Object.entries(DECLARED)) {
-    const table = API_OAUTH_PROVIDERS[id]!;
-    const before = { client_secret_required: !table.optionalSecret, fields: table.fields ?? [], note: table.note };
-    const definition = connectorDefinition(id);
-    assert.deepEqual(JSON.parse(JSON.stringify(oauthMethodOption(declaration, connectorText(definition)))), JSON.parse(JSON.stringify(before)), id);
+    const word = connectorText(connectorDefinition(id));
+    const option = oauthMethodOption(declaration, word);
+    assert.equal(option.note, declaration.note === undefined ? undefined : word(declaration.note), id);
+    for (const setting of declaration.settings ?? []) {
+      const field = option.fields.find(item => item.key === setting.key);
+      assert.equal(field?.label, word(setting.label), id);
+      assert.equal(field?.placeholder, setting.placeholder === undefined ? undefined : word(setting.placeholder), id);
+    }
+    const worker = API_OAUTH_PROVIDERS[id]!;
+    assert.equal(option.client_secret_required, !worker.optionalSecret, id);
+    assert.deepEqual(option.fields.map(({ key, required }) => ({ key, required })),
+      (worker.fields ?? []).map(({ key, required }) => ({ key, required })), id);
   }
 });
 for (const mode of ["direct", "broker"] as const) for (const c of contracts) test(`${mode}: ${c.id} exchange → stable account → persisted token → refresh`, async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-contract-"));
+  const host = oauthHost(home);
   const origin = "http://127.0.0.1:19478";
   const base = "https://auth.molis.test";
   // A client the person registered keeps the service's registered alias; the generic callback is the platform's own.
@@ -183,12 +193,13 @@ for (const mode of ["direct", "broker"] as const) for (const c of contracts) tes
     } else { assert.equal(secrets.get("oauth"), null); await assert.rejects(resolveApiOAuthToken(home, start.connection_id, connectorControl(), true, transport), /重新授权/); }
   } finally {
     keys.forEach((k, i) => { if (old[i] === undefined) delete process.env[k]; else process.env[k] = old[i]; });
-    rmSync(home, { recursive: true, force: true });
+    await host.close(); rmSync(home, { recursive: true, force: true });
   }
 });
 
 test("Sentry reauthorization rejects a different user in the same organization and preserves the original token", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-sentry-")), origin = "http://127.0.0.1:19478";
+  const host = oauthHost(home);
   let user: string | undefined = "original";
   const transport = (async input => {
     if (String(input) === "https://sentry.io/oauth/token/") return Response.json({ access_token: `access-${user}`, ...(user ? { user: { id: user } } : {}) });
@@ -209,12 +220,13 @@ test("Sentry reauthorization rejects a different user in the same organization a
     const missing = await startApiOAuth(home, args);
     await assert.rejects(complete(missing.authorization_url), /oauth_user_id/);
     assert.equal(connectorProtocolSecrets(home, missing.connection_id).get("access"), null);
-  } finally { rmSync(home, { recursive: true, force: true }); }
+  } finally { await host.close(); rmSync(home, { recursive: true, force: true }); }
 });
 
 for (const serviceId of ["outlook", "dropbox", "gitlab", "airtable", "x", "cloudflare", "huggingface"]) test(`public PKCE client: ${serviceId} never requires or sends a client secret`, async () => {
   const c = contracts.find(row => row.id === serviceId)!;
   const home = mkdtempSync(join(tmpdir(), "molis-public-client-")), origin = "http://127.0.0.1:19478";
+  const host = oauthHost(home);
   try {
     const start = await startApiOAuth(home, { serviceId, displayName: "Public", clientId: "molis-public", origin, settings: serviceId === "cloudflare" ? { api_scopes: "zone.read", client_auth: "none" } : undefined });
     await completeApiOAuth(home, { origin, state: new URL(start.authorization_url).searchParams.get("state")!, code: "code" }, (async (input, init) => {
@@ -227,5 +239,5 @@ for (const serviceId of ["outlook", "dropbox", "gitlab", "airtable", "x", "cloud
       assert.equal(String(input), c.identity); return Response.json(c.profile);
     }) as typeof fetch);
     assert.equal(await resolveApiOAuthToken(home, start.connection_id, connectorControl()), "public-access");
-  } finally { rmSync(home, { recursive: true, force: true }); }
+  } finally { await host.close(); rmSync(home, { recursive: true, force: true }); }
 });

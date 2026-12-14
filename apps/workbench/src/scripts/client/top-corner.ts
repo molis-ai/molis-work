@@ -50,6 +50,7 @@ export const TOP_CORNER_PART = `
   addEventListener('molis:surface-interaction', () => setCorner(false));
   addEventListener('blur', () => setCorner(false));
   document.addEventListener('keydown', (event) => {
+    if (event.isComposing || event.keyCode === 229) return;
     if (!cornerList || cornerList.hidden || event.defaultPrevented) return;
     if (event.key === 'Escape') { event.preventDefault(); setCorner(false); cornerToggle?.focus(); return; }
     if (!cornerList.contains(document.activeElement)) return;

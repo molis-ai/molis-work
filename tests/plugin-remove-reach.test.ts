@@ -6,7 +6,7 @@ import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-
 import assert from "node:assert/strict";
 import test from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { assistantRoundActions, assistantServiceFor, BUILTIN_PLUGIN_IDS, ensureSystemAgentService, LocalMcpServer, PLATFORM_PLUGIN_REGISTRATIONS } from "@molis-ai/molis-work-app-local-host";
+import { assistantRoundActions, assistantServiceFor, BUILTIN_PLUGIN_IDS, ensureSystemAgentService, existingPartitionPluginHost, homeIntegrationRegistry, LocalMcpServer, PLATFORM_PLUGIN_REGISTRATIONS } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
@@ -74,8 +74,8 @@ test("RAC-1116 BL-088 removing Pages from a project takes it out of the project'
   assert.deepEqual(await offered(), before, "the assistant is offered the same Pages actions again");
 });
 
-// PSD-01 (44C-3, specs/plugin-specials-demotion section 8): no built-in plugin is load-bearing. Each of the 20 built-ins is taken out of a
-// project in turn (a personal one is turned off there) and the Home page, the project's page, its settings, the attention read, the
+// PSD-01 (44C-3, specs/plugin-specials-demotion section 8): no built-in plugin is load-bearing. Each plugin with actions is taken out of a
+// project in turn and the Home page, the project's page, its settings, the attention read, the
 // person's and the assistant's action directories and the project's MCP directory all still answer; then it is added back, so each
 // removal is measured against a project that has all the others. Each removal also takes effect: the assistant is offered none of
 // that plugin's actions; added back, it is offered what it was before.
@@ -120,9 +120,10 @@ test("PSD-01 taking out any one built-in plugin leaves the Home page, the projec
     return { failed: result.isError, value: JSON.parse(result.content[0].text) };
   };
   const sourceViews = await home.inspect("runtime:psd-01", project.project_id);
-  const probes = builtins.map(id => {
-    const owner = id;
-    const view = sourceViews.find(row => row.provider.plugin_id === owner && (row.action.search_source
+  const withActions = PLATFORM_PLUGIN_REGISTRATIONS.filter(({ manifest }) => manifest.actions?.length);
+  const probes = withActions.filter(({ manifest }) => manifest.runtime?.scope !== "home").map(({ manifest }) => {
+    const id = manifest.plugin_uuid;
+    const view = sourceViews.find(row => row.provider.plugin_id === id && (row.action.search_source
       || ["issues.list", "git.operations", "diff.compare"].includes(row.capability_id)));
     assert.ok(view, `a callable read for ${id}`);
     const input = view.action.search_source ? { cursor: null, limit: 8 } : view.capability_id === "diff.compare" ? { before: "old value", after: "reviewed value" } : {};
@@ -159,10 +160,9 @@ test("PSD-01 taking out any one built-in plugin leaves the Home page, the projec
     return actions.invoke(ref, args);
   };
   const left: Record<string, string[]> = {}, back: Record<string, string[]> = {};
-  for (const id of builtins) {
+  for (const { id, view, input } of probes) {
     assert.deepEqual([...(await enabled())].sort(), builtins, `complete membership before removing ${id}`);
     const before = await offered(id);
-    const { view, input } = probes.find(probe => probe.id === id)!;
     const ref = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
     const readThroughBoth = async () => {
       const own = await client.invoke(await home.host.localPersonContext(project.reference), ref, input);
@@ -223,6 +223,47 @@ test("PSD-01 taking out any one built-in plugin leaves the Home page, the projec
     const again = await offered(id);
     if (again.join() !== before.join()) back[id] = again;
   }
+  // Home installations stay installed. Switch each one off here, including services with only send actions.
+  const switchHere = async (id: string, disabled: boolean) => {
+    await home.withCatalog({ homeDirectory: home.home }, catalog =>
+      catalog.setPartitionPluginDisabled(project.project_id, id, person.actor_id, disabled));
+    assert.deepEqual(await existingPartitionPluginHost(home.home)!.refresh(project.project_id), []);
+  };
+  for (const { manifest } of withActions.filter(({ manifest }) => manifest.runtime?.scope === "home")) {
+    const id = manifest.plugin_uuid;
+    const directory = async (caller: ActionCallContext) => (await client.discover(caller)).filter(row => row.provider.plugin_id === id);
+    const views = await directory(person);
+    assert.deepEqual(views.map(row => row.capability_id).sort(), manifest.actions!.filter(row => row.action.audiences.includes("user")).map(row => row.capability_id).sort());
+    const before = await offered(id);
+    const reads = sourceViews.filter(row => row.provider.plugin_id === id && row.action.effect === "read");
+    await switchHere(id, true);
+    for (const path of pages) assert.equal(await status(path), 200, `without ${id}: ${path}`);
+    for (const caller of [person, assistant]) {
+      assert.deepEqual(await directory(caller), []);
+      for (const view of views) {
+        const ref = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+        await assert.rejects(client.invoke(caller, ref, {}), { code: "actions.plugin_disabled" });
+      }
+    }
+    assert.ok(!(await home.inspect(runtimeId, project.project_id)).some(row => row.provider.plugin_id === id));
+    assert.equal((await callTool(pagesActions.list, {})).failed, false);
+    await switchHere(id, false);
+    assert.deepEqual(await offered(id), before);
+    assert.deepEqual((await directory(person)).map(row => row.capability_id).sort(), views.map(row => row.capability_id).sort());
+    const restored = await home.inspect(runtimeId, project.project_id);
+    for (const view of reads) assert.ok(restored.some(row => row.provider.plugin_id === id && row.capability_id === view.capability_id));
+  }
+  // A personal plugin with no actions is switched off in this partition. Its source must disappear here.
+  const registry = await homeIntegrationRegistry(home.home);
+  const sources = () => registry.listIntegrations("source", project.project_id);
+  const source = sources().find(entry => !withActions.some(({ manifest }) => manifest.plugin_uuid === entry.plugin_id));
+  assert.ok(source);
+  const bind = () => registry.bind(source.declaration.integration_id, "source",
+    { source_id: "probe", connection_id: null, credential_ref: null, config: {} }, undefined, project.project_id);
+  await bind();
+  await switchHere(source.plugin_id, true);
+  assert.ok(!sources().some(entry => entry.plugin_id === source.plugin_id));
+  await assert.rejects(bind(), { code: "plugin.integration_unavailable" });
   assert.deepEqual(left, {}, "without each plugin, the assistant is offered none of its actions, unless a plugin still shown embeds it");
   assert.deepEqual(back, {}, "added back, each plugin's actions are offered as before");
 });

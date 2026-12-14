@@ -1,3 +1,4 @@
+import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { roundRequest, roundTask } from "../../rounds.js";
 import { sessionTitle } from "../session-title.js";
@@ -31,7 +32,7 @@ async function nudge(page: Page, target: HTMLButtonElement) {
   s.sending = true;
   controls(page);
   try {
-    await startRound(page, id, uiText.text("coding.round.nudge-prompt", { said, task: asked }), intent, modelValue, currentSelection(page, id), { continued_from: run.ref });
+    await startRound(page, id, asked, intent, modelValue, currentSelection(page, id), { continued_from: run.ref, nudge_reply: said, continuation_line: uiText.text("coding.round.nudge") });
     status(page, uiText.text("coding.run.nudged"));
     s.follow.resume();
     await refreshState(page);
@@ -49,14 +50,14 @@ async function rerunChecks(page: Page, target: HTMLButtonElement) {
   if (s.sending) return;
   const run = s.allRuns.find(item => item.ref.run_id === target.dataset.codingRerunChecks);
   if (!run || run.light) return;
-  const lastCmd = [...run.activity].reverse().find(item => (item.name === "run-command" || item.name === "start-command") && item.target);
-  const command = lastCmd?.target || "npm test";
+  const call = target.dataset.codingCheckCall;
+  if (!call) { status(page, uiText.text("coding.turn.redo-unavailable"), true); return; }
   const intent = INTENT_BY_ROLE[run.frozen.role_id] || s.intent;
   const id = s.current, modelValue = page.refs.composerModels.value();
   s.sending = true;
   controls(page);
   try {
-    await startRound(page, id, uiText.text("coding.round.rerun-prompt", { command }), intent === "discuss" ? "execute" : intent, modelValue, currentSelection(page, id), { continued_from: run.ref });
+    await startRound(page, id, undefined, intent === "discuss" ? "execute" : intent, modelValue, currentSelection(page, id), { continued_from: run.ref, rerun_check: call, continuation_line: uiText.text("coding.round.card.rerun-check") });
     s.follow.resume();
     await refreshState(page);
     await readCurrent(page);
@@ -120,7 +121,8 @@ async function archive(page: Page, target: HTMLButtonElement) {
 /** The title becomes a field: Enter saves the name, Escape puts the old one back. */
 function rename(page: Page) {
   const { host, lifetime, q, s } = page, title = q("[data-coding-title]");
-  if (!s.current || title.querySelector("input")) return;
+  const id = s.current;
+  if (!id || title.querySelector("input")) return;
   const field = document.createElement("input");
   field.className = "mw-input";
   field.value = title.textContent || "";
@@ -129,17 +131,20 @@ function rename(page: Page) {
   field.focus();
   field.select();
   const save = async () => {
-    const id = s.current, result = await api<{ session: { title: string } }>(page, sessionPath(id), "PATCH", { title: field.value });
+    const result = await api<{ session: { title: string } }>(page, sessionPath(id), "PATCH", { title: field.value });
+    if (s.current !== id || !title.contains(field)) return;
     title.textContent = sessionTitle(result.session);
     await refreshState(page);
-    host.openItem("coding", id, sessionTitle(result.session));
+    if (s.current !== id) return;
+    host.openItem(CODING_PLUGIN_ID, id, sessionTitle(result.session));
     status(page, uiText.text("coding.session.name-saved"));
   };
   lifetime.listen(field, "keydown", event => {
-    const key = (event as KeyboardEvent).key;
+    const { key, isComposing, keyCode } = event as KeyboardEvent;
+    if (isComposing || keyCode === 229) return;
     if (key === "Enter") {
       event.preventDefault();
-      void save().catch(error => status(page, errorMessage(error), true));
+      void save().catch(error => { if (s.current === id) status(page, errorMessage(error), true); });
     }
     if (key === "Escape") title.textContent = sessionTitle(s.state.sessions.find(item => item.session_id === s.current)) || "";
   });
@@ -164,10 +169,10 @@ export function bindSkillRedo(page: Page) {
     const run = s.allRuns.find(item => "coding:" + item.ref.run_id === detail?.reply);
     if (!run || run.light || s.sending) return;
     const task = roundRequest(run), id = s.current;
-    if (!task) return;
+    if (!task) { status(page, uiText.text("coding.turn.request-unavailable"), true); return; }
     s.sending = true; controls(page);
-    void startRound(page, id, task, INTENT_BY_ROLE[run.frozen.role_id] || s.intent, page.refs.composerModels.value(),
-      { ...currentSelection(page, id), skills: (detail.named ?? []).map(skill => skill.ref) }, { auto_skills: false })
+    void startRound(page, id, undefined, INTENT_BY_ROLE[run.frozen.role_id] || s.intent, page.refs.composerModels.value(),
+      { ...currentSelection(page, id), skills: (detail.named ?? []).map(skill => skill.ref) }, { auto_skills: false, repeat_run_id: run.ref.run_id })
       .then(async () => { s.follow.resume(); await refreshState(page); await readCurrent(page); })
       .catch(error => status(page, errorMessage(error), true))
       .finally(() => { s.sending = false; controls(page); });

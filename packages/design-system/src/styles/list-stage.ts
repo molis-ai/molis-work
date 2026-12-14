@@ -1,7 +1,8 @@
 /**
  * The list–detail stage and what goes with it: the container a plugin's list and its open item share, the bar that appears
- * while several rows are selected, the one-line bar at the head of an open item, rows that are done with but still usable,
- * and how a window that is not in front steps back.
+ * while several rows are selected and the one-line bar at the head of an open item. The detail bar is in every plugin frame's
+ * base sheet; the stage and the selection bar come with the `list-stage` style feature. Rows that are done with but still
+ * usable, and how a window that is not in front steps back, come with the `resting-state` style feature (`RESTING_STATE_STYLES`).
  */
 
 /** The one-line bar at the head of an open item: the way back, the title, at most one primary and one secondary action, and "more". */
@@ -91,7 +92,10 @@ export const LIST_STAGE_STYLES = `
   .mw-selection-bar__clear { flex: none; margin-inline-start: 4px; padding-inline-start: 4px; border-inline-start: 1px solid var(--line); }
   @media (prefers-reduced-motion: reduce) { .mw-selection-bar { animation: none; } }
   [data-craft-still] .mw-selection-bar { animation: none; }
+`;
 
+/** Rows that are done with but still usable, and a window that is not in front. */
+export const RESTING_STATE_STYLES = `
   /* A row that is done with (handled, archived, switched off) reads quieter, and what can still be pressed in it reads as usual. */
   [data-dimmed] { --ink: var(--muted); --ink-soft: var(--faint); color: var(--ink); }
   :where([data-dimmed]) :where(button, a, input, select, [role="button"]) { --ink: var(--text); }

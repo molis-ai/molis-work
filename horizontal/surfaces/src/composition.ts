@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { ActionError, requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { type SurfaceCorrectionInput, type SurfaceDescription, type SurfaceGroup, type SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { assertSurfaceDescription } from "@molis-ai/molis-work-plugin-sdk/presentation";
@@ -27,20 +28,38 @@ export interface ComposeRead {
 
 function homeFor(request: SurfaceRequest, ports: SurfaceComposePorts) {
   if (request.slot.kind !== "home") return undefined;
-  if (ports.caller.audience !== "user") throw new ActionError("actions.forbidden", "首页只向本人开放");
-  if (!ports.caller.project_id) throw new ActionError("actions.scope_mismatch", "首页需要当前项目");
+  const { caller } = ports;
+  if (
+    caller.audience !== "user"
+    || !caller.principal
+    || !isDirectHuman({ ...caller, principal: caller.principal })
+    || caller.host_plugin
+    || caller.calling_plugin_uuid
+    || caller.plugin_install_id
+  ) {
+    throw new ActionError("actions.forbidden", "首页只向本人开放");
+  }
+  if (!caller.project_id) throw new ActionError("actions.scope_mismatch", "首页需要当前项目");
   if (!ports.home) throw surfaceErrors.compose_failed("暂时读不到首页");
   return ports.home;
 }
 
 const revisionFor = (data: unknown) => createHash("sha256").update(canonicalJsonText(data, "null")).digest("hex");
 const CACHE_LIMIT = 64;
-const reasonKeys = { home: "home", attention: "attention", conversation: "conversation", discussion: "discussion", "plugin-slot": "plugin-slot" } as const;
+const reasonKeys = {
+  home: "workbench.surfaces.reason.home",
+  attention: "workbench.surfaces.reason.attention",
+  conversation: "workbench.surfaces.reason.conversation",
+  discussion: "workbench.surfaces.reason.discussion",
+  "plugin-slot": "workbench.surfaces.reason.plugin-slot",
+} as const;
 
 function compositionReason(read: ComposeRead, simpler: boolean, adjusted: boolean): SurfaceDescription["reason"] {
   const position = reasonKeys[read.request.slot.kind as keyof typeof reasonKeys];
   if (!position || !read.position.forms.length) return undefined;
-  return { owner: "workbench", key: "workbench.surfaces.reason." + (simpler ? adjusted ? "adjusted-simpler" : "simpler" : adjusted ? "adjusted" : position) };
+  return { owner: "workbench", key: simpler
+    ? adjusted ? "workbench.surfaces.reason.adjusted-simpler" : "workbench.surfaces.reason.simpler"
+    : adjusted ? "workbench.surfaces.reason.adjusted" : position };
 }
 
 export class SurfaceCompositionService {
@@ -113,6 +132,12 @@ export class SurfaceCompositionService {
     if (!position.forms.length) throw surfaceErrors.mount_not_declared("这个位置没有声明可接受的形态");
     if ((input.form && !position.forms.includes(input.form)) || (input.subject && position.refuse.has(input.subject.kind))) {
       throw new ActionError("actions.input_invalid", "这个位置不接受该形态或对象");
+    }
+    if (input.slot.kind === "home") {
+      if (!ports.homeLayouts) throw new ActionError("actions.forbidden", "首页只向本人开放");
+      const { layout } = await ports.homeLayouts.correct(input, ports, () => ports.now());
+      const items = homeLayoutRowOverridesAsCorrections(layout);
+      return { corrections_revision: items.length ? revisionFor(items) : "0" };
     }
     return ports.corrections.correct(input, ports, () => ports.now());
   }

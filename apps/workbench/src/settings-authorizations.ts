@@ -4,6 +4,16 @@ import { AUTHORIZATION_OWNERS } from "@molis-ai/molis-work-contracts/services/ag
 import type { WebProjectNavigation } from "./settings-navigation.js";
 import { PERSONAL_CROSS_SPACE_STYLES } from "./settings-personal-cross-space.js";
 
+const OWNER_WORD = {
+  "work-delegation": "workbench.authorization.work-delegation",
+  "desktop-app": "workbench.authorization.desktop-app",
+  command: "workbench.authorization.command",
+  browser: "workbench.authorization.browser",
+  "mcp-client": "workbench.authorization.mcp-client",
+  "assistant-policy": "workbench.authorization.assistant-policy",
+  "uninstalled-plugin": "workbench.authorization.uninstalled-plugin",
+} as const;
+
 /**
  * Single "Permissions & Allowances" page (Decision 70 · approved U-design `permPage` + 4 approved drafts A–D):
  * - No top tab bar: 4-way scope segmented control (All / This device / All spaces / current space, collapsing to a compact dropdown <=520px — Draft C).
@@ -18,7 +28,6 @@ export function renderAuthorizationSettings(
   current: string | null,
   rules = false,
 ) {
-  const text = (key: string) => uiText.text("workbench.authorization." + key);
   const activeProject = current || (rules ? projects[0]?.project_id ?? null : null);
   const initialScope = activeProject ? "space" : "all";
   const activeProjectName = projects.find(p => p.project_id === activeProject)?.display_name ?? projects[0]?.display_name ?? "";
@@ -28,55 +37,55 @@ export function renderAuthorizationSettings(
   return `<section class="settings-document up-perm-page" data-authorization-settings data-scope="${initialScope}" data-view="${rules ? "rules" : "grants"}" aria-labelledby="settings-title">
     <header class="settings-heading">
       <h1 id="settings-title">${uiText("workbench.settings-sections.permissions-and-allowances")}</h1>
-      <p>${escapeHtml(text("perm-lead"))}</p>
+      <p>${escapeHtml(uiText.text("workbench.authorization.perm-lead"))}</p>
     </header>
     <div class="up-scope-wrap">
-      <div class="mw-toggle-group settings-segmented up-scope" role="group" aria-label="${escapeHtml(text("scope-label"))}" data-authorization-scope-bar>
-        <button class="mw-toggle" type="button" data-authorization-scope="all" aria-pressed="${String(initialScope === "all")}">${escapeHtml(text("scope-all"))}</button>
-        <button class="mw-toggle" type="button" data-authorization-scope="device" aria-pressed="false">${escapeHtml(text("scope-device"))}</button>
-        <button class="mw-toggle" type="button" data-authorization-scope="home" aria-pressed="false">${escapeHtml(text("scope-home"))}</button>
+      <div class="mw-toggle-group settings-segmented up-scope" role="group" aria-label="${escapeHtml(uiText.text("workbench.authorization.scope-label"))}" data-authorization-scope-bar>
+        <button class="mw-toggle" type="button" data-authorization-scope="all" aria-pressed="${String(initialScope === "all")}">${escapeHtml(uiText.text("workbench.authorization.scope-all"))}</button>
+        <button class="mw-toggle" type="button" data-authorization-scope="device" aria-pressed="false">${escapeHtml(uiText.text("workbench.authorization.scope-device"))}</button>
+        <button class="mw-toggle" type="button" data-authorization-scope="home" aria-pressed="false">${escapeHtml(uiText.text("workbench.authorization.scope-home"))}</button>
         ${projects.length ? `<button class="mw-toggle" type="button" data-authorization-scope="space" aria-pressed="${String(initialScope === "space")}" data-authorization-space-pill>${escapeHtml(activeProjectName)}</button>` : ""}
       </div>
-      <select class="mw-select up-scope-select" data-authorization-project aria-label="${escapeHtml(text("project"))}">
-        ${option("", text("all-projects"), initialScope === "all")}
-        ${option("device", text("scope-device"), false)}
-        ${option("home", text("scope-home"))}
+      <select class="mw-select up-scope-select" data-authorization-project aria-label="${escapeHtml(uiText.text("workbench.authorization.project"))}">
+        ${option("", uiText.text("workbench.authorization.all-projects"), initialScope === "all")}
+        ${option("device", uiText.text("workbench.authorization.scope-device"), false)}
+        ${option("home", uiText.text("workbench.authorization.scope-home"))}
         ${projects.map(project => option(project.project_id, project.display_name, initialScope === "space" && project.project_id === activeProject)).join("")}
       </select>
     </div>
     <div class="up-sum" data-authorization-summary aria-live="polite"></div>
     <div class="authorization-tools up-tools">
-      ${renderInput({ type: "search", placeholder: text("search-perm"), attrs: { "aria-label": text("search-perm"), "data-authorization-search": true } })}
-      <select class="mw-select up-origin-filter" data-authorization-origin aria-label="${escapeHtml(text("filter-origin-label"))}">
-        ${option("", text("filter-origin-all"), true)}
-        ${option("hand", text("origin-hand"))}
-        ${option("install", text("origin-install"))}
-        ${option("approve", text("origin-approve"))}
-        ${option("deny", text("origin-deny"))}
+      ${renderInput({ type: "search", placeholder: uiText.text("workbench.authorization.search-perm"), attrs: { "aria-label": uiText.text("workbench.authorization.search-perm"), "data-authorization-search": true } })}
+      <select class="mw-select up-origin-filter" data-authorization-origin aria-label="${escapeHtml(uiText.text("workbench.authorization.filter-origin-label"))}">
+        ${option("", uiText.text("workbench.authorization.filter-origin-all"), true)}
+        ${option("hand", uiText.text("workbench.authorization.origin-hand"))}
+        ${option("install", uiText.text("workbench.authorization.origin-install"))}
+        ${option("approve", uiText.text("workbench.authorization.origin-approve"))}
+        ${option("deny", uiText.text("workbench.authorization.origin-deny"))}
       </select>
-      <select class="mw-select authorization-owner-select" data-authorization-owner aria-label="${escapeHtml(text("owner"))}">${option("", text("all-owners"))}${AUTHORIZATION_OWNERS.map(owner => option(owner, text(owner))).join("")}</select>
-      <select class="mw-select authorization-client" data-authorization-client aria-label="${escapeHtml(text("client"))}">${option("", text("all-clients"))}</select>
-      ${renderButton({ variant: "ghost", icon: "refresh", iconOnly: true, label: text("refresh"), attrs: { "data-authorization-reload": true } })}
+      <select class="mw-select authorization-owner-select" data-authorization-owner aria-label="${escapeHtml(uiText.text("workbench.authorization.owner"))}">${option("", uiText.text("workbench.authorization.all-owners"))}${AUTHORIZATION_OWNERS.map(owner => option(owner, uiText.text(OWNER_WORD[owner]))).join("")}</select>
+      <select class="mw-select authorization-client" data-authorization-client aria-label="${escapeHtml(uiText.text("workbench.authorization.client"))}">${option("", uiText.text("workbench.authorization.all-clients"))}</select>
+      ${renderButton({ variant: "ghost", icon: "refresh", iconOnly: true, label: uiText.text("workbench.authorization.refresh"), attrs: { "data-authorization-reload": true } })}
     </div>
     <p data-authorization-error class="settings-form-error" role="alert" hidden></p>
     <div class="mw-toast up-toast" data-authorization-toast role="status" aria-live="polite" hidden></div>
     <div class="authorization-settings-body">
       <div class="up-perm-groups" data-authorization-list aria-live="polite">
-        <p class="mw-settings-section__note mw-loading">${escapeHtml(text("loading"))}</p>
+        <p class="mw-settings-section__note mw-loading">${escapeHtml(uiText.text("workbench.authorization.loading"))}</p>
       </div>
       <div class="mw-empty up-empty-dashed" data-authorization-empty hidden>
-        <strong class="mw-empty__title">${escapeHtml(text("empty-title"))}</strong>
-        <p class="mw-empty__body">${escapeHtml(text("empty-body"))}</p>
+        <strong class="mw-empty__title">${escapeHtml(uiText.text("workbench.authorization.empty-title"))}</strong>
+        <p class="mw-empty__body">${escapeHtml(uiText.text("workbench.authorization.empty-body"))}</p>
       </div>
-      <section class="authorization-detail up-detail-panel" data-authorization-detail tabindex="-1" aria-label="${escapeHtml(text("details"))}" hidden></section>
+      <section class="authorization-detail up-detail-panel" data-authorization-detail tabindex="-1" aria-label="${escapeHtml(uiText.text("workbench.authorization.details"))}" hidden></section>
       <div class="up-rules-section" data-authorization-rules-section hidden>
         ${renderSettingsSection({
-          title: text("ask-me-first"),
+          title: uiText.text("workbench.authorization.ask-me-first"),
           id: "authorization-rules-title",
           body: `<form class="up-rule-default-form" data-authorization-rule-form>
             ${renderSettingRow({
-              name: text("ask-before-external-or-delete"),
-              hint: text("ask-before-external-or-delete-hint"),
+              name: uiText.text("workbench.authorization.ask-before-external-or-delete"),
+              hint: uiText.text("workbench.authorization.ask-before-external-or-delete-hint"),
               label: true,
               control: renderSwitch({ name: "requires_person", attrs: { "data-authorization-default-switch": true } }),
             })}
@@ -89,14 +98,14 @@ export function renderAuthorizationSettings(
         })}
       </div>
       <details class="up-reviews-disclosure" data-authorization-reviews-disclosure>
-        <summary class="up-reviews-summary">${icon("chevron-right")}<span>${escapeHtml(text("past-approvals"))}</span></summary>
+        <summary class="up-reviews-summary">${icon("chevron-right")}<span>${escapeHtml(uiText.text("workbench.authorization.past-approvals"))}</span></summary>
         <div class="up-reviews-body" data-authorization-reviews-body>
-          <p class="mw-settings-section__note">${escapeHtml(text("loading"))}</p>
+          <p class="mw-settings-section__note">${escapeHtml(uiText.text("workbench.authorization.loading"))}</p>
         </div>
       </details>
     </div>
     <template data-authorization-group-template>${renderSettingsSection({ title: " ", body: "", className: "up-perm-group" })}</template>
-    <p class="up-foot-note">${icon("lock")}<span>${escapeHtml(text("floor-note"))}</span></p>
+    <p class="up-foot-note">${icon("lock")}<span>${escapeHtml(uiText.text("workbench.authorization.floor-note"))}</span></p>
   </section>`;
 }
 
@@ -114,7 +123,22 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
   const rulesSection = part("rules-section"), ruleForm = part("rule-form"), ruleList = part("rule-list");
   const ruleSwitch = part("default-switch"), ruleError = part("rule-error"), ruleStatus = part("rule-status");
   const reviewsDisclosure = part("reviews-disclosure"), reviewsBody = part("reviews-body");
-  const ui = globalThis.t.text, text = (key, args) => ui("workbench.authorization." + key, args);
+  const OWNER_WORD = {
+    "work-delegation": "workbench.authorization.work-delegation",
+    "desktop-app": "workbench.authorization.desktop-app",
+    command: "workbench.authorization.command",
+    browser: "workbench.authorization.browser",
+    "mcp-client": "workbench.authorization.mcp-client",
+    "assistant-policy": "workbench.authorization.assistant-policy",
+    "uninstalled-plugin": "workbench.authorization.uninstalled-plugin",
+  };
+  const ORIGIN_WORD = {
+    hand: "workbench.authorization.origin-hand",
+    install: "workbench.authorization.origin-install",
+    approve: "workbench.authorization.origin-approve",
+    deny: "workbench.authorization.origin-deny",
+  };
+  const ui = globalThis.t.text;
   const who = value => (value === "local:person" || value === "web-user") ? ui("workbench.common.label") : value;
   const word = value => typeof value === "string" ? value : globalThis.say.text(value);
   const titleOf = item => item.title_text ? word(item.title_text) : item.title;
@@ -138,10 +162,10 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
   };
 
   let grants = [], dirGrants = [], policy = null, selectedNarrow = null, removed = new Set();
+  let authFailed = false, dirFailed = false, ownersFailed = false, allOwnersFailed = false, rulesErrorReason = null;
   let generation = 0, detailGeneration = 0, reviewsGeneration = 0, saving = false, reviewsLoaded = false;
-  const dirText = (key, args) => ui("workbench.settings-local-directories." + key, args);
   const dirWhen = value => value ? ui("common.generated.formatted", { value: { kind: "date", at: value, style: "datetime-with-seconds" } }) : "";
-  const DIR_BY = { person: dirText("page"), agent: "Agent", workflow: dirText("workflow"), mcp: dirText("external-client-mcp"), background: dirText("background-scheduled-task") };
+  const DIR_BY = { person: ui("workbench.settings-local-directories.page"), agent: "Agent", workflow: ui("workbench.settings-local-directories.workflow"), mcp: ui("workbench.settings-local-directories.external-client-mcp"), background: ui("workbench.settings-local-directories.background-scheduled-task") };
 
   const query = () => {
     const params = new URLSearchParams();
@@ -200,7 +224,7 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
       owner: "local-directory",
       id: g.grant_id,
       title: g.root,
-      hint: (g.project_id ? g.project_name : g.every_space ? text("scope-home") : text("scope-device")) + (g.granted_at ? " · " + date(g.granted_at) : ""),
+      hint: (g.project_id ? g.project_name : g.every_space ? ui("workbench.authorization.scope-home") : ui("workbench.authorization.scope-device")) + (g.granted_at ? " · " + date(g.granted_at) : ""),
       status: g.directory_status === "changed" ? "gone" : "active",
       project_id: g.project_id || null,
       every_space: Boolean(g.every_space),
@@ -249,11 +273,11 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
     const active = items.filter(i => originKindOf(i) !== "deny" && i.status !== "revoked");
     const countOrigin = kind => active.filter(i => originKindOf(i) === kind).length;
     summaryEl.replaceChildren();
-    const total = el("span"); total.append(el("b", "", text("sum-total", { count: active.length })));
+    const total = el("span"); total.append(el("b", "", ui("workbench.authorization.sum-total", { count: active.length })));
     summaryEl.append(total);
-    for (const [kind, icName, key] of [["hand", "user", "origin-hand"], ["install", "package", "origin-install"], ["approve", "check", "origin-approve"]]) {
+    for (const [kind, icName] of [["hand", "user"], ["install", "package"], ["approve", "check"]]) {
       const span = el("span");
-      span.append(iconSvg(icName), document.createTextNode(text(key) + " "), el("b", "", String(countOrigin(kind))));
+      span.append(iconSvg(icName), document.createTextNode(ui(ORIGIN_WORD[kind]) + " "), el("b", "", String(countOrigin(kind))));
       summaryEl.append(span);
     }
   };
@@ -264,15 +288,15 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
     paintSummary(shown);
     list.replaceChildren();
     const order = [
-      ["folders", "grp-folders", null],
-      ["ai", "grp-ai", "grp-ai-note"],
-      ["plugins", "grp-plugins", "grp-plugins-note"],
-      ["ext", "grp-ext", null],
-      ["time", "grp-time", null],
-      ["deny", "grp-deny", null],
+      ["folders", ui("workbench.authorization.grp-folders"), null],
+      ["ai", ui("workbench.authorization.grp-ai"), ui("workbench.authorization.grp-ai-note")],
+      ["plugins", ui("workbench.authorization.grp-plugins"), ui("workbench.authorization.grp-plugins-note")],
+      ["ext", ui("workbench.authorization.grp-ext"), null],
+      ["time", ui("workbench.authorization.grp-time"), null],
+      ["deny", ui("workbench.authorization.grp-deny"), null],
     ];
     let renderedGroups = 0;
-    for (const [grp, titleKey, noteKey] of order) {
+    for (const [grp, title, note] of order) {
       const rows = shown.filter(i => groupKindOf(i) === grp);
       if (!rows.length) continue;
       renderedGroups++;
@@ -284,7 +308,7 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
         section.dataset.localDirectorySettings = "";
       }
       const heading = section.querySelector("h2");
-      if (heading) heading.textContent = grp === "folders" ? dirText("local-folders") : text(titleKey);
+      if (heading) heading.textContent = grp === "folders" ? ui("workbench.settings-local-directories.local-folders") : title;
       const card = section.querySelector("div");
       if (card) card.classList.add("up-perm-card");
       for (const item of rows) {
@@ -298,24 +322,24 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
         tile.append(iconSvg(groupIconOf(grp)));
         const copy = el("span", "up-grant-copy");
         const originKind = originKindOf(item);
-        const originLabel = text("origin-" + originKind);
+        const originLabel = ui(ORIGIN_WORD[originKind]);
         if (isDir) {
           const g = item.raw;
           copy.append(el("code", "local-directory-root", g.root));
           const changed = g.directory_status === "changed";
           copy.append(el("p", changed ? "settings-form-error" : "up-grant-hint", changed
-            ? dirText("no-longer-valid-original-folder-could-not-be") : dirText("folder-verified")));
-          const scopeLine = (g.project_id ? dirText("project-named", { name: g.project_name }) : (g.every_space ? dirText("every-space") : dirText("personal-space")))
-            + (g.granted_at ? " · " + dirText("allowed-at", { at: dirWhen(g.granted_at) }) : "");
+            ? ui("workbench.settings-local-directories.no-longer-valid-original-folder-could-not-be") : ui("workbench.settings-local-directories.folder-verified")));
+          const scopeLine = (g.project_id ? ui("workbench.settings-local-directories.project-named", { name: g.project_name }) : (g.every_space ? ui("workbench.settings-local-directories.every-space") : ui("workbench.settings-local-directories.personal-space")))
+            + (g.granted_at ? " · " + ui("workbench.settings-local-directories.allowed-at", { at: dirWhen(g.granted_at) }) : "");
           const hintEl = el("span", "up-grant-hint", scopeLine);
           hintEl.append(el("span", "up-origin-inline", " · " + originLabel));
           copy.append(hintEl);
           copy.append(el("p", "up-grant-hint", g.read_count
-            ? dirText("reads-n", { n: g.read_count }) + (g.last_read_at ? " · " + dirText("last-at", { at: dirWhen(g.last_read_at) }) : "")
-            : dirText("not-read-yet")));
+            ? ui("workbench.settings-local-directories.reads-n", { n: g.read_count }) + (g.last_read_at ? " · " + ui("workbench.settings-local-directories.last-at", { at: dirWhen(g.last_read_at) }) : "")
+            : ui("workbench.settings-local-directories.not-read-yet")));
           if (Array.isArray(g.reads) && g.reads.length) {
             const details = el("details", "local-directory-reads");
-            details.append(el("summary", "", dirText("recent-reads")));
+            details.append(el("summary", "", ui("workbench.settings-local-directories.recent-reads")));
             const reads = el("ul", "settings-list");
             for (const read of g.reads) reads.append(el("li", "", dirWhen(read.at) + " · " + (DIR_BY[read.origin] || read.origin) + " · " + read.outcome));
             details.append(reads);
@@ -323,8 +347,8 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
           }
         } else {
           const strong = el("strong", "", item.title);
-          if (item.uninstalled) strong.append(el("em", "up-away-tag", text("gone-tag")));
-          const hintEl = el("span", "up-grant-hint", item.status === "revoked" ? text("revoked") : item.hint);
+          if (item.uninstalled) strong.append(el("em", "up-away-tag", ui("workbench.authorization.gone-tag")));
+          const hintEl = el("span", "up-grant-hint", item.status === "revoked" ? ui("workbench.authorization.revoked") : item.hint);
           const originInline = el("span", "up-origin-inline", " · " + originLabel);
           hintEl.append(originInline);
           copy.append(strong, hintEl);
@@ -333,26 +357,32 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
         originPill.dataset.origin = originKind;
         const actions = el("div", "up-grant-actions");
         if (item.kind === "grant" && item.changes.includes("narrow")) {
-          const narrowBtn = button(text("adjust-scope"), () => { void openNarrow(item.raw); }, "ghost", "sm");
+          const narrowBtn = button(ui("workbench.authorization.adjust-scope"), () => { void openNarrow(item.raw); }, "ghost", "sm");
           actions.append(narrowBtn);
         }
         if (item.status !== "revoked" && item.changes.includes("revoke")) {
-          const actLabel = grp === "deny" ? text("unblock") : isDir ? dirText("withdraw") : text("revoke");
+          const actLabel = grp === "deny" ? ui("workbench.authorization.unblock") : isDir ? ui("workbench.settings-local-directories.withdraw") : ui("workbench.authorization.revoke");
           const actBtn = button(actLabel, () => { void revokeRow(item, actBtn); }, "secondary", "sm");
-          if (isDir) actBtn.setAttribute("aria-label", dirText("withdraw-named", { path: item.title }));
+          if (isDir) actBtn.setAttribute("aria-label", ui("workbench.settings-local-directories.withdraw-named", { path: item.title }));
           actBtn.dataset.authorizationRevoke = "";
           actions.append(actBtn);
         }
         rowEl.append(tile, copy, originPill, actions);
         card.append(rowEl);
       }
-      if (noteKey) card.append(el("p", "up-grant-note", text(noteKey)));
+      if (note) card.append(el("p", "up-grant-note", note));
       list.append(section);
     }
     const isEmpty = renderedGroups === 0;
+    const loadFailed = authFailed || dirFailed || ownersFailed;
     const hasFilter = Boolean(search.value.trim() || originFilter.value || owner.value);
+    if (isEmpty && loadFailed) {
+      emptyEl.hidden = true;
+      if (authFailed || dirFailed || allOwnersFailed) summaryEl.replaceChildren();
+      return;
+    }
     emptyEl.hidden = !isEmpty || hasFilter;
-    if (isEmpty && hasFilter) list.append(muted(text("empty")));
+    if (isEmpty && hasFilter) list.append(muted(ui("workbench.authorization.empty")));
   };
 
   async function revokeRow(item, trigger) {
@@ -369,7 +399,7 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
         grants = grants.map(g => identity(g) === identity(saved) ? saved : g);
       }
       window.dispatchEvent(new CustomEvent("molis:authorization-changed"));
-      showToast(text("revoked-toast", { title: item.title }));
+      showToast(ui("workbench.authorization.revoked-toast", { title: item.title }));
       paintList();
     } catch (failure) {
       problem(banner, failure);
@@ -400,7 +430,7 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
       const valueKey = (key, target, value) => JSON.stringify([key, target.key, value.id]);
       scope.append(scopeList(current.candidates, item => {
         const group = el("section", "authorization-candidate"); group.append(el("h3", "", item.title));
-        if (item.exact_parameters) group.append(exactView(el, item.exact_parameters, text("exact-parameters")));
+        if (item.exact_parameters) group.append(exactView(el, item.exact_parameters, ui("workbench.authorization.exact-parameters")));
         if (item.operations) group.append(scopeList(item.operations, (operation, index) => {
           const key = operationKey(item, index);
           const field = el("fieldset", "authorization-operation");
@@ -413,7 +443,7 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
               const name = word(value.label);
               if (target.values.length === 1) return value.id ? targetId(value.id, name) : muted(name);
               const id = valueKey(key, target, value), row = el("div");
-              row.append(check(name, allowed(id), on => setAllowed(id, on)), targetId(value.id, text("object-id")));
+              row.append(check(name, allowed(id), on => setAllowed(id, on)), targetId(value.id, ui("workbench.authorization.object-id")));
               return row;
             }));
             return options;
@@ -436,7 +466,7 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
     }
     detail.append(scope);
     if (edits && selection) {
-      narrowBtn = button(text("narrow"), () => void saveNarrow(current, selection()), "secondary", "sm");
+      narrowBtn = button(ui("workbench.authorization.narrow"), () => void saveNarrow(current, selection()), "secondary", "sm");
       narrowBtn.disabled = !removed.size;
       change.append(narrowBtn);
     }
@@ -449,7 +479,7 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
   async function openNarrow(selected) {
     const next = ++detailGeneration, params = query();
     selectedNarrow = selected;
-    detail.hidden = false; detail.replaceChildren(muted(text("loading"))); busy(detail, true);
+    detail.hidden = false; detail.replaceChildren(muted(ui("workbench.authorization.loading"))); busy(detail, true);
     params.set("owner", selected.owner); params.set("id", selected.id);
     try {
       const current = await request(params);
@@ -471,18 +501,27 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
       grants = grants.map(g => identity(g) === identity(saved) ? saved : g);
       removed.clear();
       paintList();
-      paintNarrowDetail(saved, text("updated"));
+      paintNarrowDetail(saved, ui("workbench.authorization.updated"));
     } catch (failure) { detail.report?.(failure); }
     finally { saving = false; }
   }
 
-  const scopeName = kind => text({ project_default: "project-default", ancestor_minimum: "ancestor-minimum", object: "object-rule" }[kind] || "object-rule");
-  const ruleName = r => r.scope.kind === "project_default" ? r.owner_title || text("project-default")
+  const scopeName = kind => ui(kind === "project_default" ? "workbench.authorization.project-default" : kind === "ancestor_minimum" ? "workbench.authorization.ancestor-minimum" : "workbench.authorization.object-rule");
+  const ruleName = r => r.scope.kind === "project_default" ? r.owner_title || ui("workbench.authorization.project-default")
     : [scopeName(r.scope.kind), r.owner_title, r.scope.subject?.id].filter(Boolean).join(" · ");
 
   function paintRules() {
     const pid = activeProjectId();
-    if (!pid || !policy) { rulesSection.hidden = true; return; }
+    if (!pid) { rulesSection.hidden = true; return; }
+    if (rulesErrorReason !== null) {
+      rulesSection.hidden = false;
+      ruleSwitch.disabled = true;
+      ruleList.replaceChildren();
+      problem(ruleError, rulesErrorReason);
+      return;
+    }
+    if (!policy) { rulesSection.hidden = true; return; }
+    ruleError.hidden = true;
     rulesSection.hidden = false;
     ruleSwitch.checked = Boolean(policy.project_default_requires_person);
     ruleSwitch.disabled = saving;
@@ -491,8 +530,8 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
     for (const rule of activeRules) {
       const rowEl = el("div", "up-grant up-rule-row");
       const copy = el("span", "up-grant-copy");
-      copy.append(el("strong", "", ruleName(rule)), el("span", "up-grant-hint", text(rule.requires_person ? "person-required" : "no-extra-rule") + (rule.created_at ? " · " + date(rule.created_at) : "")));
-      const withdrawBtn = button(text("revoke"), () => void submitRule({ kind: "withdraw", id: rule.id }), "ghost", "sm");
+      copy.append(el("strong", "", ruleName(rule)), el("span", "up-grant-hint", ui(rule.requires_person ? "workbench.authorization.person-required" : "workbench.authorization.no-extra-rule") + (rule.created_at ? " · " + date(rule.created_at) : "")));
+      const withdrawBtn = button(ui("workbench.authorization.revoke"), () => void submitRule({ kind: "withdraw", id: rule.id }), "ghost", "sm");
       rowEl.append(copy, withdrawBtn);
       ruleList.append(rowEl);
     }
@@ -509,7 +548,7 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
     try {
       const params = new URLSearchParams({ project: pid });
       policy = await request(params, "/project-rules", { method: "POST", body });
-      ruleStatus.textContent = text("updated");
+      ruleStatus.textContent = ui("workbench.authorization.updated");
       ruleStatus.hidden = false;
       paintRules();
     } catch (failure) {
@@ -531,16 +570,18 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
     void submitRule({ kind: "set", scope: { kind: "project_default" }, requires_person: ruleSwitch.checked });
   });
 
-  async function loadReviews() {
+  async function loadReviews(take) {
     const rgen = ++reviewsGeneration;
     busy(reviewsBody, true);
-    reviewsBody.replaceChildren(muted(text("loading")));
+    reviewsBody.replaceChildren(muted(ui("workbench.authorization.loading")));
     try {
-      const history = await request(query(), "/reviews");
+      const params = query();
+      if (take) params.set("take", String(take));
+      const history = await request(params, "/reviews");
       if (rgen !== reviewsGeneration || !root.isConnected) return;
       reviewsLoaded = true;
       reviewsBody.replaceChildren();
-      if (!history.rows?.length) { reviewsBody.append(muted(text("review-empty"))); return; }
+      if (!history.rows?.length) { reviewsBody.append(muted(ui("workbench.authorization.review-empty"))); return; }
       const ul = el("ul", "up-reviews-list");
       for (const item of history.rows) {
         const li = el("li", "up-review-row");
@@ -550,7 +591,10 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
         ul.append(li);
       }
       reviewsBody.append(ul);
-      if (history.omitted) reviewsBody.append(muted(text("review-omitted", { count: history.omitted })));
+      if (history.omitted) {
+        const more = Math.min(100, history.omitted);
+        reviewsBody.append(button(ui("workbench.authorization.review-omitted", { count: more }), () => void loadReviews(history.rows.length + more)));
+      }
     } catch (failure) {
       if (rgen !== reviewsGeneration || !root.isConnected) return;
       reviewsBody.replaceChildren();
@@ -570,6 +614,7 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
     syncScopeUi();
     const next = ++generation;
     banner.hidden = true;
+    if (ruleError) ruleError.hidden = true;
     busy(list, true);
     reviewsLoaded = false;
     if (reviewsDisclosure?.open) void loadReviews();
@@ -584,21 +629,40 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
         pid ? request(new URLSearchParams({ project: pid }), "/project-rules") : Promise.resolve(null),
       ]);
       if (next !== generation || !root.isConnected) return;
+      authFailed = false;
+      dirFailed = false;
+      ownersFailed = false;
+      allOwnersFailed = false;
+      rulesErrorReason = null;
       if (authRes.status === "fulfilled") {
         const answer = authRes.value;
         const last = client.value;
-        client.replaceChildren(new Option(text("all-clients"), ""));
+        client.replaceChildren(new Option(ui("workbench.authorization.all-clients"), ""));
         for (const item of answer.clients || []) client.add(new Option(item.title, item.id));
         client.value = (answer.clients || []).some(item => item.id === last) ? last : "";
         grants = answer.entries || [];
         const failed = (answer.owners || []).filter(item => item.state === "failed");
-        if (failed.length) { banner.textContent = text(failed.length === answer.owners.length ? "failed" : "partial", { owners: failed.map(item => text(item.owner)).join(text("separator")) }); banner.hidden = false; }
+        ownersFailed = failed.length > 0;
+        allOwnersFailed = failed.length > 0 && failed.length === (answer.owners || []).length;
+        if (failed.length) { banner.textContent = allOwnersFailed ? ui("workbench.authorization.failed") : ui("workbench.authorization.partial", { owners: globalThis.listArg(failed.map(item => ui(OWNER_WORD[item.owner]))) }); banner.hidden = false; }
       } else {
         grants = [];
+        authFailed = true;
         problem(banner, authRes.reason);
       }
-      dirGrants = dirRes.status === "fulfilled" && Array.isArray(dirRes.value?.grants) ? dirRes.value.grants : [];
-      policy = rulesRes.status === "fulfilled" ? rulesRes.value : null;
+      if (dirRes.status === "fulfilled") {
+        dirGrants = Array.isArray(dirRes.value?.grants) ? dirRes.value.grants : [];
+      } else {
+        dirGrants = [];
+        dirFailed = true;
+        if (banner.hidden) problem(banner, dirRes.reason);
+      }
+      if (rulesRes.status === "fulfilled") {
+        policy = rulesRes.value;
+      } else {
+        policy = null;
+        rulesErrorReason = rulesRes.reason;
+      }
       syncScopeUi();
       paintList();
       paintRules();

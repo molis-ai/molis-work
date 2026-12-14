@@ -141,7 +141,7 @@ export interface AcceptanceView {
   review_reference?: ReviewReference<ReviewOwner>;
 }
 
-export interface AcceptanceSetRequest { /** Retry of a producer attaching the initial list. */ initialize_only?: boolean; subject: AcceptanceSubject; requirements: AcceptanceRequirementInput[] }
+export interface AcceptanceSetRequest { /** Retry of a producer attaching the initial list. */ initialize_only?: boolean; /** Update only listed requirement IDs. */ merge?: boolean; subject: AcceptanceSubject; requirements: AcceptanceRequirementInput[] }
 export interface AcceptanceDeliverRequest {
   subject: AcceptanceSubject;
   version: string;
@@ -203,32 +203,32 @@ const VIEW = { type: "object", properties: { subject: SUBJECT, version: { type: 
 const metadata = { scope: "project" as const, scheduling: "concurrent" as const, subject_kinds: [] };
 export const acceptanceActions = {
   set: { capability_id: "acceptance.requirements.set", operation: "command", action: { ...metadata,
-    title: "写下交付要满足的各项要求", description: "把一件工作要满足的要求逐项挂到它的对象上：每项一句话说明、可选的预期与所指的部分、是否要用户本人认可。同一个 id 的说明变了算这条要求的新版本，之前的核验和认可不再算数；没再列出的要求撤下。第一次交付之后只有用户本人能改要求。",
+    title: "Set delivery requirements", description: "Set requirements on a work subject. Give each a sentence, optional expected outcome and target part, and whether personal acceptance is needed. Changing the description for an ID creates a revision and invalidates its checks and acceptance. Omitted requirements are withdrawn unless merge is true. With merge, update only the listed requirements. After first delivery only the person may change requirements.",
     kind: "operation", effect: "local_write", audiences: ["user", "agent", "workflow", "plugin"], permissions: [ACCEPTANCE_REPORT_PERMISSION],
-    input_schema: inputSchemaFor<AcceptanceSetRequest>()({ type: "object", properties: { initialize_only: { type: "boolean" }, subject: SUBJECT, requirements: { type: "array", minItems: 1, items: REQUIREMENT } },
+    input_schema: inputSchemaFor<AcceptanceSetRequest>()({ type: "object", properties: { initialize_only: { type: "boolean" }, merge: { type: "boolean" }, subject: SUBJECT, requirements: { type: "array", minItems: 1, items: REQUIREMENT } },
       required: ["subject", "requirements"] } as const), output_schema: VIEW } } as ActionDefinition<AcceptanceSetRequest, AcceptanceView>,
   deliver: { capability_id: "acceptance.deliveries.record", operation: "command", action: { ...metadata,
-    title: "记下交付了哪个版本", description: "记下这件工作交付的确切版本（不写「最新」）。返工后再交付时写明这一版动了哪几项要求、改了什么：没动到的要求沿用上一版的核验与认可，动到的重新核。交付本身不算任何一项通过。",
+    title: "Record a delivery", description: "Record the exact delivered revision. Never use latest. On redelivery, identify the changed requirements and describe the changes. Carry forward checks and acceptance only for untouched requirements. Delivery alone does not pass any check.",
     kind: "operation", effect: "local_write", audiences: ["user", "agent", "workflow"], permissions: [ACCEPTANCE_REPORT_PERMISSION],
     input_schema: inputSchemaFor<AcceptanceDeliverRequest>()({ type: "object", properties: { subject: SUBJECT, version: id, summary: text, touches: { type: "array", uniqueItems: true, items: id },
       made_in: { type: "object", properties: { run_id: id }, required: ["run_id"] } }, required: ["subject", "version"] } as const), output_schema: VIEW } } as ActionDefinition<AcceptanceDeliverRequest, AcceptanceView>,
   report: { capability_id: "acceptance.reports.submit", operation: "command", action: { ...metadata,
-    title: "逐项报告核对结果", description: "对每项要求报告核对了哪个交付版本、用什么方法、看到了什么，并可附证据引用（成果库里的确切版本、本会话里平台运行过的命令回执）。平台如实记录报告方、核对方法、观察结果与引用的证据，不按档位降级；引用的证据缺失、读不到、来自旧版本、核对的不是这个对象或命令没有正常结束时，照常保存并记下缺口。工程检查和产品实操分开报告。",
+    title: "Report verification results", description: "For each requirement, report revision, method and observation. Optionally cite exact artifact versions or platform command receipts from this session. Keep engineering checks separate from hands-on product use. The platform retains reporter, method, observation and references without downgrading them. Missing, unreadable, stale, unrelated or unsuccessful evidence is saved with gaps flagged.",
     kind: "operation", effect: "local_write", audiences: ["agent", "workflow"], permissions: [ACCEPTANCE_REPORT_PERMISSION],
     input_schema: inputSchemaFor<AcceptanceReportRequest>()({ type: "object", properties: { subject: SUBJECT, reports: { type: "array", minItems: 1, items: REPORT } },
       required: ["subject", "reports"] } as const), output_schema: VIEW } } as ActionDefinition<AcceptanceReportRequest, AcceptanceView>,
   read: { capability_id: "acceptance.read", operation: "query", action: { ...metadata,
-    title: "逐项看要求、证据与认可", description: "读取一件或几件工作（subjects）的各项要求此刻的状态：所核版本、报告方、方法、结果与证据、缺口、用户的认可或退回、各轮的记录，以及执行、核验、认可三个各自的进度。按所问的顺序返回 views；没挂要求的对象返回空的一份。只读。",
+    title: "View delivery progress", description: "Read requirements for subjects in request order. Include checked revisions, reporters, methods, evidence, results, gaps, personal acceptance or rejection, history and separate execution, verification and acceptance progress. A subject without requirements returns an empty view.",
     kind: "query", effect: "read", audiences: ["user", "agent", "workflow", "plugin"], permissions: [ACCEPTANCE_READ_PERMISSION],
     input_schema: inputSchemaFor<AcceptanceReadRequest>()({ type: "object", properties: { subjects: { type: "array", minItems: 1, items: SUBJECT } }, required: ["subjects"] } as const),
     output_schema: { type: "object", properties: { views: { type: "array", items: VIEW } }, required: ["views"] } } } as ActionDefinition<AcceptanceReadRequest, AcceptanceReadResult>,
   review: { capability_id: "acceptance.review", operation: "query", action: { ...metadata, subject_kinds: [...ACCEPTANCE_REVIEW_SUBJECT_KINDS],
-    title: "查看交付要求的待审状态与选项", description: "读取一件已交付对象的各项要求、依据、延续认可和当前可决定的选项，供受保护可信决定入口与双卡引用共用；只读。",
+    title: "Review delivery decisions", description: "Read the requirements, evidence, retained approvals and available decisions for one delivered item. The protected decision UI and both cards use this read-only view.",
     kind: "query", effect: "read", audiences: ["user"], permissions: [ACCEPTANCE_READ_PERMISSION],
     input_schema: inputSchemaFor<AcceptanceReviewRequest>()(TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA), output_schema: { type: "object" } } } as ActionDefinition<AcceptanceReviewRequest, object>,
   decide: { capability_id: "acceptance.decide", operation: "command", action: { ...metadata, subject_kinds: [...ACCEPTANCE_REVIEW_SUBJECT_KINDS],
     requires_trusted_decision: true, trusted_decision_request: { capability_id: "acceptance.review" },
-    title: "认可或退回各项要求", description: "用户本人经受保护可信决定入口对列出的要求逐项认可或退回（退回可附原因），一次可以定多项。每项写明所针对的要求版本和正在看的交付版本；其中任何一项在显示之后变过，整次决定不生效。没列出的要求不受影响。",
+    title: "Accept or return requirements", description: "Only the person may accept or return the listed requirements through the protected decision screen. Returns may include reasons. Check both the requirement and delivery revision for every decision. Apply none if any has changed since display. Leave unlisted requirements unchanged.",
     kind: "operation", effect: "local_write", audiences: ["user"], permissions: [ACCEPTANCE_DECIDE_PERMISSION],
     input_schema: inputSchemaFor<AcceptanceDecideRequest>()({ type: "object", properties: { subject: SUBJECT, version: id, accepts: { type: "array", items: ITEM },
       returns: { type: "array", items: { ...ITEM, properties: { ...ITEM.properties, note: { type: "string" } }, required: ["id", "version"] } } },

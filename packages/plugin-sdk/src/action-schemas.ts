@@ -1,4 +1,4 @@
-// Generic only so an action's input type can be read from its schema (specs/action-input-contracts §4.5): the values are what they always were.
+// Generic only so an action's input type can be read from its schema: the values are what they always were.
 
 /** An action object. Passing an empty required list makes each declared field optional. */
 export function objectSchema<const P extends Readonly<Record<string, unknown>>, const R extends readonly string[] = readonly (keyof P & string)[]>(properties: P, required?: R) {

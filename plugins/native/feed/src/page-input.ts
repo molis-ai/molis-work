@@ -1,14 +1,10 @@
 import { feedErrors } from "./contract/feed.js";
 import type { FeedItemPage } from "./contract/feed-page.js";
-import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { pageFields, pageSize } from "./pagination.js";
+import type { FeedPageRequest, StageRequest } from "./action-schema.js";
+import { pageSize } from "./pagination.js";
 
-export type FeedPageRequest = PageRequest & { filter?: string };
 export const FEED_PAGE_INPUTS = ["cursor", "page_size", "filter", "runs"];
-export const feedPageSchema = { type: "object", properties: { ...pageFields, filter: { type: "string" } } };
-// Stage routes forward URL query parameters as strings. Direct action and HTTP callers use PageRequest.
-export const stagePageFields = { ...pageFields, page_size: { anyOf: [pageFields.page_size, { type: "string", pattern: "^[1-9][0-9]*$" }] } };
-export function routePage(input: { page_size?: number | string; cursor?: string | null; filter?: string }): FeedPageRequest {
+export function routePage(input: StageRequest): FeedPageRequest {
   const size = input.page_size;
   if (typeof size === "string" && !/^[1-9][0-9]*$/.test(size)) throw feedErrors.invalid_transition("分页大小无效");
   return { ...(input.cursor === undefined ? {} : { cursor: input.cursor }), ...(input.filter === undefined ? {} : { filter: input.filter }),

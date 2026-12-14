@@ -1,13 +1,16 @@
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { randomUUID } from "node:crypto";
 import { feedErrors } from "./contract/feed.js";
 import { sourceDeletedAt } from "./contract/sources.js";
 import type { FeedApplication } from "./application.js";
 import type { FeedSourceRecord, FeedSourceSchedule, SourceHistoryDecision } from "./projection.js";
-import type { AddFeedAccountSourceInput, FeedSourcePorts, RegisterFeedSourceInput, UpdateFeedSourceInput, ConfigureFeedSourceScheduleInput, FeedSourceSyncResult, FeedSourceSyncInput } from "./source-ports.js";
+import { MAX_FEED_INTERVAL_MINUTES, type AddFeedAccountSourceInput, type ConfigureFeedSourceScheduleInput, type FeedSourceRegistration, type UpdateFeedSourceInput } from "./action-schema.js";
+import type { FeedSourcePorts, FeedSourceSyncResult, FeedSourceSyncInput } from "./source-ports.js";
+import { accountSyncKind } from "./integration-key.js";
 import { normalizeRegistration } from "./source-request.js";
-import { stableId, sha256, sameHttpsUrl } from "./source-input.js";
+
 import { PublicSourceSync } from "./source-sync.js";
 import { journalReason } from "./journal-reason.js";
+
 export class FeedSourceService {
   readonly feed: FeedApplication;
   private readonly publicSync: PublicSourceSync;
@@ -19,48 +22,25 @@ export class FeedSourceService {
     const release = this.ports.acquireSync?.(this.projectId, sourceId);
     try {
       const source = this.activeSource(sourceId);
-      if (source.kind === "research_library") {
-        if (!this.ports.syncRepository) throw feedErrors.source_invalid_configuration("研究库适配器不可用");
-        return await this.ports.syncRepository(source, input);
-      }
       return await this.publicSync.sync(source, input);
     } finally { release?.(); }
   }
 
-  register(input: RegisterFeedSourceInput): { source: FeedSourceRecord; registered: boolean } {
-    const normalized = normalizeRegistration(input, this.ports.providers);
+  async register(input: FeedSourceRegistration): Promise<{ source: FeedSourceRecord; registered: boolean }> {
+    const normalized = await normalizeRegistration(input, this.ports.sourcePull?.connector);
+    const write = () => this.registerSource(normalized);
+    return this.ports.commit ? this.ports.commit(write) : this.ports.transaction(write);
+  }
+
+  private registerSource(normalized: Awaited<ReturnType<typeof normalizeRegistration>>) {
     const syncKind = "public_source";
-    const identity = [this.projectId, normalized.kind, normalized.configFingerprint].join("\u0000");
-    let sourceId = stableId("feed-source", identity);
-    // Editing the address preserves the subscription's id. A new subscription must never replace that row.
-    for (let suffix = 1; ; suffix++) {
-      const stored = this.storedSource(sourceId);
-      if (!stored) break;
-      if (stored.config.config_fingerprint === normalized.configFingerprint) {
-        if (sourceDeletedAt(stored)) return this.revive(stored);
-        return { source: stored, registered: false };
-      }
-      sourceId = stableId("feed-source", identity + "\u0000" + suffix);
-    }
-    const existing = this.feed.sources.find(
-      this.projectId,
-      syncKind,
-      normalized.definitionId,
-      normalized.configFingerprint,
-    );
-    if (existing) return { source: existing, registered: false };
-    if (normalized.kind === "custom_rss") {
-      const catalogHit = this.ports.providers.listCatalog().some(
-        (source) => sameHttpsUrl(source.feedUrl, String(normalized.config.feed_url)),
-      );
-      if (catalogHit) {
-        throw feedErrors.source_use_catalog("这个地址已在 RSS 目录，请直接添加目录来源");
-      }
-    }
+    const existing = this.feed.sources.registration(this.projectId, source =>
+      source.sync_kind === syncKind && source.kind === normalized.kind && source.definition_id === normalized.definitionId && normalized.matches(source.config));
+    if (existing) return sourceDeletedAt(existing) ? this.revive(existing) : { source: existing, registered: false };
     const now = new Date().toISOString();
     const source = this.feed.sources.upsert({
       project_id: this.projectId,
-      source_id: sourceId,
+      source_id: randomUUID(),
       kind: normalized.kind,
       definition_id: normalized.definitionId,
       sync_kind: syncKind,
@@ -70,7 +50,7 @@ export class FeedSourceService {
       enabled: true,
       item_count: 0,
       origin: "molis_work",
-      config: { ...normalized.config, config_fingerprint: normalized.configFingerprint },
+      config: normalized.config,
       schedule: { mode: "manual" },
       cursor: {},
       credential_ref: null,
@@ -98,15 +78,13 @@ export class FeedSourceService {
   private registerAccount(input: Required<AddFeedAccountSourceInput>): { source: FeedSourceRecord; registered: boolean } {
     const name = input.name.trim();
     if (!name) throw feedErrors.source_invalid_configuration("来源名称不能为空");
-    const sourceId = stableId("feed-source", `${this.projectId}\u0000account\u0000${input.service}\u0000${input.integration_id}\u0000${name}`);
-    const existing = this.storedSource(sourceId);
-    if (existing && sourceDeletedAt(existing)) return this.revive(existing);
-    if (existing) return { source: existing, registered: false };
+    const existing = this.feed.sources.registration(this.projectId, source =>
+      source.kind === input.service && source.definition_id === input.integration_id && source.name === name);
+    if (existing) return sourceDeletedAt(existing) ? this.revive(existing) : { source: existing, registered: false };
     const now = this.now().toISOString();
     const source = this.feed.sources.upsert({
-      // R8 product preset (BL-917): only the dedicated GitHub and Gmail integrations use their own sync kinds.
-      project_id: this.projectId, source_id: sourceId, kind: input.service, definition_id: input.integration_id,
-      sync_kind: input.service === input.integration_id && (input.service === "github" || input.service === "gmail") ? input.service : "connector",
+      project_id: this.projectId, source_id: randomUUID(), kind: input.service, definition_id: input.integration_id,
+      sync_kind: accountSyncKind(input.service, input.integration_id),
       name, description: "", status: "active", enabled: true, item_count: 0, origin: "molis_work", config: {}, schedule: { mode: "manual" },
       cursor: {}, credential_ref: null, account_label: null, last_sync_at: null, last_outcome: null, last_error_code: null, imported_at: now, updated_at: now,
     });
@@ -126,46 +104,50 @@ export class FeedSourceService {
     return source;
   }
 
-  update(sourceId: string, input: UpdateFeedSourceInput): FeedSourceRecord {
-    const source = this.activeSource(sourceId);
+  async update(sourceId: string, input: UpdateFeedSourceInput): Promise<FeedSourceRecord> {
+    const current = this.activeSource(sourceId);
+    let changed: Awaited<ReturnType<typeof normalizeRegistration>> | undefined;
+    let scope = input.scope?.trim();
+    const checkScope = current.sync_kind === "gmail" && scope !== undefined;
+    const connector = this.ports.sourcePull?.connector;
+    const entry = input.values || checkScope ? (await connector?.catalog())?.find(item => item.integration_id === current.definition_id) : undefined;
+    if (input.values) {
+      const original = current.config.input as Record<string, string>;
+      if (!entry?.setup || current.config.preset_id || Object.keys(input.values).some(key => !entry.setup!.fields.some(field => field.key === key && field.editable))) {
+        throw feedErrors.source_invalid_configuration("来源字段不可修改");
+      }
+      changed = await normalizeRegistration({ kind: "configured", integration_id: entry.integration_id, values: { ...original, ...input.values } }, connector);
+    }
+    if (checkScope) {
+      const vocabulary = this.ports.sourcePull?.vocabulary;
+      const options = entry?.presentation ? (await vocabulary?.presentation(entry.presentation, {}))?.scope_options : undefined;
+      if (!options?.length) throw feedErrors.source_definition_unavailable("Source scopes are unavailable", undefined,
+        { key: "feed.stage-ui.source-presentation-unavailable" });
+      scope = scope?.replace(/\s+/gu, " ").toLowerCase() || options[0]!.value;
+      if (!options.some(option => option.value === scope)) throw feedErrors.source_invalid_configuration("Unsupported source scope", undefined,
+        { key: "feed.sources.choose-scope" });
+    }
+    const write = () => this.updateSource(current, { ...input, scope }, changed);
+    return this.ports.commit ? this.ports.commit(write) : this.ports.transaction(write);
+  }
+
+  private updateSource(current: FeedSourceRecord, input: UpdateFeedSourceInput, changed?: Awaited<ReturnType<typeof normalizeRegistration>>) {
+    const sourceId = current.source_id, source = this.activeSource(sourceId);
+    if (source.updated_at !== current.updated_at) throw feedErrors.source_idempotency_conflict("来源已变化");
     const now = this.now().toISOString();
     const name = input.name == null ? source.name : input.name.trim();
     if (!name) throw feedErrors.source_invalid_configuration("来源名称不能为空");
     const description = input.description == null
       ? source.description
       : input.description.trim();
-    let scope = input.scope == null ? source.config.scope : input.scope.trim();
+    const scope = input.scope ?? source.config.scope;
     let config = { ...source.config };
     let cursor = source.cursor;
-    if (source.sync_kind === "gmail" && input.scope != null) {
-      if (!input.scope.trim()) {
-        scope = this.ports.providers.gmail.defaultScope;
-      } else {
-        const supported = this.ports.providers.gmail.parseScope(input.scope);
-        if (!supported) {
-          throw feedErrors.source_invalid_configuration(
-            "Gmail 拉取范围必须选择未读收件箱、全部收件箱、星标邮件或重要邮件",
-          );
-        }
-        scope = supported;
+    if (changed) {
+      if (this.feed.sources.stored(this.projectId).some(row => row.definition_id === source.definition_id && row.source_id !== sourceId && changed.matches(row.config))) {
+        throw feedErrors.source_idempotency_conflict("这个来源已经存在");
       }
-    }
-    if (input.feed_url != null) {
-      if (source.kind !== "custom_rss") {
-        throw feedErrors.source_invalid_configuration(
-          "只有自定义 RSS / Atom 可以修改 Feed 地址",
-        );
-      }
-      const feedUrl = this.ports.providers.customRss.normalizeUrl(input.feed_url);
-      if (this.ports.providers.listCatalog().some((entry) => sameHttpsUrl(entry.feedUrl, feedUrl))) {
-        throw feedErrors.source_use_catalog("这个地址已在 RSS 目录，请直接添加目录来源");
-      }
-      const fingerprint = sha256(feedUrl);
-      const existing = this.feed.sources.find(this.projectId, "public_source", this.ports.providers.customRss.definitionId, fingerprint);
-      if (existing && existing.source_id !== source.source_id) {
-        throw feedErrors.source_idempotency_conflict("这个自定义 RSS / Atom 已经存在");
-      }
-      config = { ...config, feed_url_input: input.feed_url.trim(), feed_url: feedUrl, config_fingerprint: fingerprint };
+      config = changed.config;
       cursor = {};
     }
     // The account an account source reads with is the person's binding on the platform (`connectors.plugin_slot.record.bind@1`, the source
@@ -176,7 +158,7 @@ export class FeedSourceService {
       description,
       config: { ...config, ...(scope == null ? {} : { scope }) },
       cursor,
-      ...(input.feed_url == null ? {} : { status: source.enabled ? "active" : "paused", last_error_code: null }),
+      ...(!changed ? {} : { status: source.enabled ? "active" : "paused", last_error_code: null }),
       updated_at: now,
     });
     this.ports.appendEvent(this.projectId, updated.source_id, "feed_source.configuration_updated", journalReason("feed.journal.configuration-updated"));
@@ -193,15 +175,20 @@ export class FeedSourceService {
     if (input.mode === "manual") {
       schedule = { mode: "manual" };
     } else {
-      if (!Number.isInteger(input.interval_minutes) || input.interval_minutes < 5 || input.interval_minutes > 10_080) {
-        throw feedErrors.source_invalid_schedule("拉取间隔必须在 5 分钟到 7 天之间");
+      if (!Number.isSafeInteger(input.interval_minutes) || input.interval_minutes < 1 || input.interval_minutes > MAX_FEED_INTERVAL_MINUTES) {
+        throw feedErrors.source_invalid_configuration("定时拉取间隔超出允许的合法日期范围");
+      }
+      const nextMs = now.getTime() + input.interval_minutes * 60_000;
+      // JS Date physical range is ±8.64e15 ms (L5/R8).
+      if (!Number.isFinite(nextMs) || Math.abs(nextMs) > 8_640_000_000_000_000) {
+        throw feedErrors.source_invalid_configuration("定时拉取的下一次时间超出有效日期范围");
       }
       schedule = {
         mode: "interval",
         enabled: input.enabled,
         interval_minutes: input.interval_minutes,
         next_pull_at: input.enabled
-          ? new Date(now.getTime() + input.interval_minutes * 60_000).toISOString()
+          ? new Date(nextMs).toISOString()
           : null,
       };
     }
@@ -237,10 +224,14 @@ export class FeedSourceService {
     if (sourceDeletedAt(source) || source.schedule.mode !== "interval") return null;
     if (source.schedule.next_pull_at !== plannedAt) return source;
     const intervalMs = source.schedule.interval_minutes * 60_000;
+    if (!Number.isFinite(intervalMs) || intervalMs <= 0 || source.schedule.interval_minutes > MAX_FEED_INTERVAL_MINUTES) {
+      return null;
+    }
     let next = Date.parse(plannedAt);
     if (!Number.isFinite(next)) next = attemptedAt.getTime();
     do next += intervalMs;
     while (next <= attemptedAt.getTime());
+    if (!Number.isFinite(next) || Math.abs(next) > 8_640_000_000_000_000) return null;
     return this.feed.sources.upsert({
       ...source,
       schedule: { ...source.schedule, next_pull_at: new Date(next).toISOString() },
@@ -283,12 +274,6 @@ export class FeedSourceService {
       ...(fresh ? { cursor: {}, last_sync_at: null, last_outcome: null } : {}) });
     this.ports.appendEvent(this.projectId, source.source_id, "feed_source.registered", journalReason(fresh ? "feed.journal.re-added-fresh" : "feed.journal.re-added-kept"));
     return { source, registered: true };
-  }
-
-  /** The source's row whatever its state, deleted ones included; none when the project never had it. */
-  private storedSource(sourceId: string): FeedSourceRecord | null {
-    try { return this.feed.sources.get(this.projectId, sourceId); }
-    catch (error) { if (error instanceof ActionError && error.code === "feed.source_not_found") return null; throw error; }
   }
 
   private activeSource(sourceId: string): FeedSourceRecord {

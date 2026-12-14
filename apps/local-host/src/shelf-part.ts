@@ -7,7 +7,7 @@ import {
   type PluginActiveInstance, type PluginHostLifecycle, type PluginServicePermits,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost, createPluginUiClient } from "@molis-ai/molis-work-ui-host";
-import { copyOutTypes } from "./artifact-type-registry.js";
+import { artifactProducerSources, copyOutTypes } from "./artifact-type-registry.js";
 import { pluginHomeFor } from "./home-side.js";
 import { SHELF_SURFACE } from "./host-surface-list.js";
 import { commandFromPluginPage, pluginHostActions } from "./plugin-actions-client.js";
@@ -51,8 +51,6 @@ interface ShelfRun {
  */
 export class ShelfPart {
   readonly manifest: PluginManifest = SHELF_SURFACE.manifest;
-  /** The key the workbench and the Host name Shelf's surface by. */
-  readonly key = SHELF_SURFACE.project_plugin_id;
   readonly record: PluginInstanceRecord;
   /** The Home this part runs in, for its page and the routes under a project's path. */
   readonly homeDirectory: string;
@@ -187,7 +185,7 @@ export class ShelfPart {
       const withdrawDefinitions = registerPluginAgentDefinitions(home, definition, record.install_id);
       if (withdrawDefinitions) releases.push(withdrawDefinitions);
       const caller = Object.freeze({ plugin_id: manifest.plugin_uuid, install_id: record.install_id, actor_id: actorId, project_id: null,
-        declaration: structuredClone({ manifest, agent_prompts: definition.agent_prompts, agent_skills: definition.agent_skills }), assertActive });
+        declaration: structuredClone({ manifest, prompt_bodies: definition.prompt_bodies, agent_skills: definition.agent_skills }), assertActive });
       releases.push(issuePluginCaller(caller, heldPermissions(manifest, context.grants), permission => {
         try { outsidePluginAction(() => context.requireGrant(permission)); return true; } catch { return false; }
       }));
@@ -195,7 +193,7 @@ export class ShelfPart {
       const projects = pluginProjectsFor(authorized, homeDirectory, assertActive);
       const materials = pluginMaterialsFor(home, definition, authorized, assertActive, null);
       // Shelf takes text out of projects: it reads what producers mark `copy_out`, never a list of plugin types (44B review P-07).
-      const artifacts = homePluginArtifactsFor(manifest, authorized, this.options.projectArtifacts, assertActive, () => copyOutTypes());
+      const artifacts = homePluginArtifactsFor(manifest, authorized, this.options.projectArtifacts, assertActive, () => copyOutTypes(artifactProducerSources(undefined, homeDirectory)));
       const actions = pluginHostActions(authorized, manifest, { client: this.options.client, actor_id: actorId, assertActive, pluginCaller: caller });
       const hosted: PluginStartContext = Object.freeze({ ...authorized, ...(home.startedAt ? { host_started_at: home.startedAt } : {}), actor_id: actorId,
         sync: syncActivation(homeDirectory, manifest, authorized, assertActive, SHELF_SURFACE.syncDocuments), services: Object.freeze({

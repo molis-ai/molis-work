@@ -12,7 +12,20 @@ import { escapeHtml as e, icon, renderButton, say } from "@molis-ai/molis-work-p
 
 export type { HomeCustomPageBlock, HomeRowOverride };
 
-const word = (key: string, args?: Record<string, number | string>): string => say.text({ owner: "workbench", key: "workbench.home.layout." + key,
+const BLOCK_TITLES = {
+  lede: "workbench.home.layout.block.lede",
+  since: "workbench.home.layout.block.since",
+  outline: "workbench.home.layout.block.outline",
+  next: "workbench.home.layout.block.next",
+} as const;
+
+const STYLE_TITLES = {
+  "": "workbench.home.layout.style.auto",
+  row: "workbench.home.layout.style.row",
+  card: "workbench.home.layout.style.card",
+} as const;
+
+const word = (key: string, args?: Record<string, number | string>): string => say.text({ owner: "workbench", key,
   ...(args ? { args: Object.entries(args).map(([name, value]) => typeof value === "number" ? { name, kind: "number" as const, number: value } : { name, kind: "text" as const, text: value }) } : {}) });
 export const layoutWord = word;
 
@@ -121,10 +134,10 @@ export function editLayout(blocks: readonly HomeBlock[], edit: LayoutEdit, curre
 
 /** A block's name in the adjusting view. */
 export function blockName(block: HomeBlock, owners: Readonly<Record<string, { name?: string } | undefined>>): string {
-  if (block.kind === "platform") return word("block." + block.block);
+  if (block.kind === "platform") return word(BLOCK_TITLES[block.block]);
   if (block.kind === "plugin") return owners[block.plugin_id]?.name ?? block.plugin_id;
-  if (block.kind === "custom_page") return block.title.trim() || word("custom-block-untitled");
-  return block.title.trim() || word("text-untitled");
+  if (block.kind === "custom_page") return block.title.trim() || word("workbench.home.layout.custom-block-untitled");
+  return block.title.trim() || word("workbench.home.layout.text-untitled");
 }
 
 /** The default number of rows a block opens with, when the person has not set one (「自你上次来」 opens with fewer when nothing is new). */
@@ -149,40 +162,40 @@ export interface AdjustPanelOptions {
 }
 
 function blockMetaText(block: HomeBlock, hasContent: boolean): string {
-  if (block.hidden) return word("hidden");
-  if (block.kind === "text") return word("custom-text");
-  if (block.kind === "custom_page") return word("custom-page");
-  if (!hasContent) return word("empty-block");
+  if (block.hidden) return word("workbench.home.layout.hidden");
+  if (block.kind === "text") return word("workbench.home.layout.custom-text");
+  if (block.kind === "custom_page") return word("workbench.home.layout.custom-page");
+  if (!hasContent) return word("workbench.home.layout.empty-block");
   const fallback = defaultRows(block);
   const count = (block.kind === "platform" || block.kind === "plugin" ? block.count : undefined) ?? fallback;
   if (block.kind === "plugin") {
-    const style = word("style." + (block.form || "auto"));
-    return count !== undefined ? word("plugin-meta", { style, count }) : style;
+    const style = word(STYLE_TITLES[block.form ?? ""]);
+    return count !== undefined ? word("workbench.home.layout.plugin-meta", { style, count }) : style;
   }
-  return count !== undefined ? word("rows-meta", { count }) : "";
+  return count !== undefined ? word("workbench.home.layout.rows-meta", { count }) : "";
 }
 
 function gearDrawerHtml(block: HomeBlock, index: number): string {
   if (block.kind === "text") {
     return `<div class="home-pa-cfg">`
-      + `<label class="home-cfg-group"><span class="home-cfg-label">${e(word("text-title"))}</span>`
-      + `<input class="home-cfg-field" type="text" data-home-layout-title="${index}" value="${e(block.title)}" placeholder="${e(word("text-title-placeholder"))}"></label>`
-      + `<label class="home-cfg-group"><span class="home-cfg-label">${e(word("text-body"))}</span>`
-      + `<textarea class="home-cfg-field" rows="3" data-home-layout-body="${index}" placeholder="${e(word("text-body-placeholder"))}">${e(block.body)}</textarea></label>`
-      + `<button type="button" class="home-cfg-danger" data-home-control="layout:remove:${index}">${icon("trash")}<span>${e(word("remove"))}</span></button>`
+      + `<label class="home-cfg-group"><span class="home-cfg-label">${e(word("workbench.home.layout.text-title"))}</span>`
+      + `<input class="home-cfg-field" type="text" data-home-layout-title="${index}" value="${e(block.title)}" placeholder="${e(word("workbench.home.layout.text-title-placeholder"))}"></label>`
+      + `<label class="home-cfg-group"><span class="home-cfg-label">${e(word("workbench.home.layout.text-body"))}</span>`
+      + `<textarea class="home-cfg-field" rows="3" data-home-layout-body="${index}" placeholder="${e(word("workbench.home.layout.text-body-placeholder"))}">${e(block.body)}</textarea></label>`
+      + `<button type="button" class="home-cfg-danger" data-home-control="layout:remove:${index}">${icon("trash")}<span>${e(word("workbench.home.layout.remove"))}</span></button>`
       + `</div>`;
   }
   if (block.kind === "custom_page") {
     return `<div class="home-pa-cfg">`
-      + `<button type="button" class="home-cfg-danger" data-home-control="layout:remove:${index}">${icon("trash")}<span>${e(word("remove"))}</span></button>`
+      + `<button type="button" class="home-cfg-danger" data-home-control="layout:remove:${index}">${icon("trash")}<span>${e(word("workbench.home.layout.remove"))}</span></button>`
       + `</div>`;
   }
   const styleGroup = block.kind === "plugin"
-    ? `<div class="home-cfg-group"><span class="home-cfg-label">${e(word("style"))}</span>`
-      + `<div class="home-style-seg" role="group" aria-label="${e(word("style"))}">`
-      + `<button type="button" class="${!block.form ? "is-on" : ""}" aria-pressed="${!block.form}" data-home-control="layout:style:${index}:"><span>${e(word("style.auto"))}</span></button>`
-      + `<button type="button" class="${block.form === "row" ? "is-on" : ""}" aria-pressed="${block.form === "row"}" data-home-control="layout:style:${index}:row">${icon("list")}<span>${e(word("style.row"))}</span></button>`
-      + `<button type="button" class="${block.form === "card" ? "is-on" : ""}" aria-pressed="${block.form === "card"}" data-home-control="layout:style:${index}:card">${icon("grid")}<span>${e(word("style.card"))}</span></button>`
+    ? `<div class="home-cfg-group"><span class="home-cfg-label">${e(word("workbench.home.layout.style"))}</span>`
+      + `<div class="home-style-seg" role="group" aria-label="${e(word("workbench.home.layout.style"))}">`
+      + `<button type="button" class="${!block.form ? "is-on" : ""}" aria-pressed="${!block.form}" data-home-control="layout:style:${index}:"><span>${e(word("workbench.home.layout.style.auto"))}</span></button>`
+      + `<button type="button" class="${block.form === "row" ? "is-on" : ""}" aria-pressed="${block.form === "row"}" data-home-control="layout:style:${index}:row">${icon("list")}<span>${e(word("workbench.home.layout.style.row"))}</span></button>`
+      + `<button type="button" class="${block.form === "card" ? "is-on" : ""}" aria-pressed="${block.form === "card"}" data-home-control="layout:style:${index}:card">${icon("grid")}<span>${e(word("workbench.home.layout.style.card"))}</span></button>`
       + `</div></div>`
     : "";
   const fallback = defaultRows(block);
@@ -191,17 +204,17 @@ function gearDrawerHtml(block: HomeBlock, index: number): string {
   const isCustomCount = block.count !== undefined && block.count !== fallback;
   const presets = [3, 5, 8] as const;
   const countGroup = `<div class="home-cfg-group">`
-    + `<div class="home-cfg-group__head"><span class="home-cfg-label">${e(word("count"))}</span>`
-    + (isCustomCount ? `<button type="button" class="home-cfg-reset" data-home-control="layout:count:${index}:default">${e(word("count-reset", { count: fallback }))}</button>` : "")
+    + `<div class="home-cfg-group__head"><span class="home-cfg-label">${e(word("workbench.home.layout.count"))}</span>`
+    + (isCustomCount ? `<button type="button" class="home-cfg-reset" data-home-control="layout:count:${index}:default">${e(word("workbench.home.layout.count-reset", { count: fallback }))}</button>` : "")
     + `</div>`
     + `<div class="home-stepper-row">`
     + `<div class="home-stepper">`
-    + `<button type="button" data-home-control="layout:count-step:${index}:-1" aria-label="${e(word("count-dec"))}"${effectiveCount <= 1 ? " disabled" : ""}>${icon("minus")}</button>`
+    + `<button type="button" data-home-control="layout:count-step:${index}:-1" aria-label="${e(word("workbench.home.layout.count-dec"))}"${effectiveCount <= 1 ? " disabled" : ""}>${icon("minus")}</button>`
     + `<span class="home-stepper__val">${effectiveCount}</span>`
-    + `<button type="button" data-home-control="layout:count-step:${index}:1" aria-label="${e(word("count-inc"))}"${effectiveCount >= 20 ? " disabled" : ""}>${icon("plus")}</button>`
+    + `<button type="button" data-home-control="layout:count-step:${index}:1" aria-label="${e(word("workbench.home.layout.count-inc"))}"${effectiveCount >= 20 ? " disabled" : ""}>${icon("plus")}</button>`
     + `</div>`
     + `<div class="home-count-quick">`
-    + presets.map(n => `<button type="button" class="${effectiveCount === n ? "is-on" : ""}" aria-pressed="${effectiveCount === n}" data-home-control="layout:count:${index}:${n}">${e(word("count-preset", { count: n }))}</button>`).join("")
+    + presets.map(n => `<button type="button" class="${effectiveCount === n ? "is-on" : ""}" aria-pressed="${effectiveCount === n}" data-home-control="layout:count:${index}:${n}">${e(word("workbench.home.layout.count-preset", { count: n }))}</button>`).join("")
     + `</div></div></div>`;
   return `<div class="home-pa-cfg">${styleGroup}${countGroup}</div>`;
 }
@@ -217,31 +230,31 @@ export function adjustPanelHtml(options: AdjustPanelOptions): string {
     return `<div class="home-pa-item${block.hidden ? " is-hidden" : ""}${cfgOpen ? " is-editing" : ""}" data-home-block="${e(key)}" data-home-spot="${e(key)}" data-home-adjust="${e(key)}">`
       + `<div class="home-pa-item__row">`
       + `<div class="home-pa-order">`
-      + `<button type="button" data-home-control="layout:move-up:${index}" aria-label="${e(word("up"))}" title="${e(word("up"))}"${index === 0 ? " disabled" : ""}>${icon("chevron-up")}</button>`
-      + `<button type="button" data-home-control="layout:move-down:${index}" aria-label="${e(word("down"))}" title="${e(word("down"))}"${index === blocks.length - 1 ? " disabled" : ""}>${icon("chevron-down")}</button>`
+      + `<button type="button" data-home-control="layout:move-up:${index}" aria-label="${e(word("workbench.home.layout.up"))}" title="${e(word("workbench.home.layout.up"))}"${index === 0 ? " disabled" : ""}>${icon("chevron-up")}</button>`
+      + `<button type="button" data-home-control="layout:move-down:${index}" aria-label="${e(word("workbench.home.layout.down"))}" title="${e(word("workbench.home.layout.down"))}"${index === blocks.length - 1 ? " disabled" : ""}>${icon("chevron-down")}</button>`
       + `</div>`
       + `<div class="home-pa-name"><strong>${e(blockName(block, owners))}</strong>${meta ? `<small>${e(meta)}</small>` : ""}</div>`
-      + (drawer ? `<button type="button" class="home-pa-gear${cfgOpen ? " is-on" : ""}" data-home-control="layout:cfg:${e(key)}" aria-expanded="${cfgOpen}" aria-label="${e(word("settings"))}" title="${e(word("settings"))}">${icon("settings")}</button>` : "")
-      + `<button type="button" class="home-pa-sw" role="switch" aria-checked="${!block.hidden}" data-home-control="layout:toggle:${index}" aria-label="${e(word(block.hidden ? "show" : "hide"))}" title="${e(word(block.hidden ? "show" : "hide"))}"></button>`
+      + (drawer ? `<button type="button" class="home-pa-gear${cfgOpen ? " is-on" : ""}" data-home-control="layout:cfg:${e(key)}" aria-expanded="${cfgOpen}" aria-label="${e(word("workbench.home.layout.settings"))}" title="${e(word("workbench.home.layout.settings"))}">${icon("settings")}</button>` : "")
+      + `<button type="button" class="home-pa-sw" role="switch" aria-checked="${!block.hidden}" data-home-control="layout:toggle:${index}" aria-label="${e(word(block.hidden ? "workbench.home.layout.show" : "workbench.home.layout.hide"))}" title="${e(word(block.hidden ? "workbench.home.layout.show" : "workbench.home.layout.hide"))}"></button>`
       + `</div>`
       + (cfgOpen ? gearDrawerHtml(block, index) : "")
       + `</div>`;
   }).join("");
   const restoreHidden = hiddenRowCount > 0
-    ? `<button type="button" class="home-pa-restore" data-home-control="layout:row-reset-hidden">${e(word("restore-hidden-rows", { count: hiddenRowCount }))}</button>`
+    ? `<button type="button" class="home-pa-restore" data-home-control="layout:row-reset-hidden">${e(word("workbench.home.layout.restore-hidden-rows", { count: hiddenRowCount }))}</button>`
     : "";
-  return `<aside class="mw-first-page__margin home-layout-panel" data-home-adjust-bar role="region" aria-label="${e(word("title"))}">`
+  return `<aside class="mw-first-page__margin home-layout-panel" data-home-adjust-bar role="region" aria-label="${e(word("workbench.home.layout.title"))}">`
     + `<div class="home-pa-card">`
-    + `<div class="home-pa-head"><h3>${e(word("title"))}</h3>${renderButton({ label: word("done"), variant: "primary", size: "sm", attrs: { "data-home-control": "layout:done" } })}</div>`
+    + `<div class="home-pa-head"><h3>${e(word("workbench.home.layout.title"))}</h3>${renderButton({ label: word("workbench.home.layout.done"), variant: "primary", size: "sm", attrs: { "data-home-control": "layout:done" } })}</div>`
     + `<div class="home-pa-list">${items}</div>`
     + `<div class="home-pa-foot">${restoreHidden}`
     + `<div class="home-pa-add-row">`
-    + `<button type="button" class="home-pa-action" data-home-control="layout:add-text">${icon("plus")}<span>${e(word("add-text"))}</span></button>`
-    + `<button type="button" class="home-pa-action" data-home-control="layout:ask-assistant">${icon("sparkles")}<span>${e(word("ask-assistant"))}</span></button>`
+    + `<button type="button" class="home-pa-action" data-home-control="layout:add-text">${icon("plus")}<span>${e(word("workbench.home.layout.add-text"))}</span></button>`
+    + `<button type="button" class="home-pa-action" data-home-control="layout:ask-assistant">${icon("sparkles")}<span>${e(word("workbench.home.layout.ask-assistant"))}</span></button>`
     + `</div>`
     + `<div class="home-pa-meta-row">`
-    + `<button type="button" class="home-pa-link" data-home-control="layout:undo"${canUndo ? "" : " disabled"}>${e(word("undo"))}</button>`
-    + `<button type="button" class="home-pa-link" data-home-control="layout:reset"${custom ? "" : " disabled"}>${e(word("reset"))}</button>`
+    + `<button type="button" class="home-pa-link" data-home-control="layout:undo"${canUndo ? "" : " disabled"}>${e(word("workbench.home.layout.undo"))}</button>`
+    + `<button type="button" class="home-pa-link" data-home-control="layout:reset"${custom ? "" : " disabled"}>${e(word("workbench.home.layout.reset"))}</button>`
     + `</div></div></div></aside>`;
 }
 

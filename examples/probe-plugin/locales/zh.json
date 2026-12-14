@@ -3,6 +3,11 @@
   "owner": "5e20f0a3-18e4-472d-bdea-d804c0e6c437",
   "locale": "zh",
   "messages": {
+    "probe.public": "公开笔记",
+    "probe.read": "读取你选择的公开笔记",
+    "probe.address": "笔记地址",
+    "probe.service": "同步和搜索笔记",
+    "probe.token": "令牌",
     "probe.name": "探针笔记",
     "probe.notebook": "默认笔记本",
     "probe.notes.list": "读笔记",
@@ -13,6 +18,7 @@
     "probe.search.entries": "搜索笔记",
     "probe.files.entries": "列出笔记文件",
     "probe.settings.read": "读取笔记设置",
-    "probe.settings.write": "保存笔记设置"
+    "probe.settings.write": "保存笔记设置",
+    "probe.prompt.read-notes": "读笔记的要求"
   }
 }

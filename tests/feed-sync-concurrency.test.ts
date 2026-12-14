@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createTestSourcePull, completedSourcePull } from "./fixtures/source-pull.js";
+import { withMaterials, createTestSourcePull, completedSourcePull } from "./fixtures/source-pull.js";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { createFeedSourceHandlers, feedSourceActions, feedManifest } from "@molis-ai/molis-work-plugin-feed";
@@ -24,12 +24,12 @@ for (const change of ["paused", "edited", "revoked", "cancelled"] as const) test
     signal: controller.signal, validate_authority: () => { if (!allowed) throw Object.assign(new Error("Revoked"), { code: "fixture.revoked" }); } };
   try {
     const runtime = await host.withRuntime(reference, value => value);
-    const factory = (db: typeof runtime.db) => {
-      const client = createTestSourcePull({ db });
-      return { ...client, async pull(request, options) {
+    const factory = () => {
+      const client = createTestSourcePull();
+      return withMaterials(client, async (request, options) => {
         requests++; if (wait) { entered.resolve(); await release.promise; }
         return completedSourcePull(client, request, options);
-      } } satisfies typeof client;
+      });
     };
     const sources = () => createLocalFeedSourceService(runtime.db, reference.project_id, factory);
     host.actionRegistry(reference).registerProvider({ provider: { provider_id: feedManifest.plugin_uuid, plugin_id: feedManifest.plugin_uuid,
@@ -38,7 +38,7 @@ for (const change of ["paused", "edited", "revoked", "cancelled"] as const) test
     const actions = bindActionClient(host.actionClient(reference), () => caller);
     const source = (await actions.invoke(feedSourceActions.register, { kind: "web_query", query: "fixture" })).source;
     const id = source.source_id;
-    const pending = actions.invoke(feedSourceActions.sync, { source_id: id, idempotency_key: "guard-request-1" });
+    const pending = actions.invoke(feedSourceActions.sync, { source_id: id });
     const expectedError = change === "paused" ? { code: "feed.source_paused" } : change === "edited" ? { code: "feed.source_changed" } : change === "revoked" ? { code: "fixture.revoked" } : undefined;
     const rejected = expectedError ? assert.rejects(pending, expectedError) : assert.rejects(pending, { name: "AbortError" });
     await entered.promise;
@@ -76,7 +76,7 @@ test("concurrent manual Feed evaluations consume only the Inbox events they crea
       captureJudgment: async (_event, caller) => { if (caller?.actor_id === "a") { entered.resolve(); await release.promise; } },
       inboxJudgment: async (entry, caller) => { seen.push({ entry: entry.entry_id, actor: caller?.actor_id }); },
     });
-    const source = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).register({ kind: "web_query", query: "ownership" }).source;
+    const source = (await createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).register({ kind: "web_query", query: "ownership" })).source;
     const items = ["a", "b"].map(id => feed.ingestItem({ source, externalId: id, title: id, summary: id, occurredAt: new Date().toISOString(), attention: false }).item);
     feed.outRules.create(DEMO_PROJECT_ID, { name: "Own events", match: { source_id: source.source_id }, admission: "inbox" });
     const context = (actor_id: string) => ({ actor_id, project_id: DEMO_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] });
@@ -105,7 +105,7 @@ async function cancellableFeed(run: (fixture: {
   };
   try {
     const feed = createLocalFeedApplication(store.db, { captureJudgment: judge("capture"), homeJudgment: judge("home"), inboxJudgment: judge("inbox") });
-    const source = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).register({ kind: "web_query", query: "cancel" }).source;
+    const source = (await createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).register({ kind: "web_query", query: "cancel" })).source;
     feed.outRules.create(DEMO_PROJECT_ID, { name: "Every item", match: { source_id: source.source_id }, admission: "inbox" });
     await run({ feed, calls, context: actor_id => ({ actor_id, project_id: DEMO_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] }),
       ingest: id => feed.ingestItem({ source, externalId: id, title: id, summary: id, occurredAt: new Date().toISOString(), attention: false }).item.item_id });
@@ -185,16 +185,16 @@ async function committedPull(refuse: () => ActionError) {
   let committed: ReturnType<typeof reader.snapshot> | undefined;
   let pulls = 0;
   try {
-    const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, db => {
-      const client = createTestSourcePull({ db });
-      return { ...client, async pull(request, options) {
+    const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, () => {
+      const client = createTestSourcePull();
+      return withMaterials(client, async (request, options) => {
         pulls += 1;
         return completedSourcePull(client, request, options, [COMMITTED_MATERIAL]);
-      } };
+      });
     }, undefined, {
       captureJudgment: async () => { committed = reader.snapshot(DEMO_PROJECT_ID); throw refuse(); },
     });
-    const source = service.register({ kind: "custom_rss", feed_url: "https://example.com/committed-then-failed.xml" }).source;
+    const source = (await service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://example.com/committed-then-failed.xml" } })).source;
     return {
       service, source,
       pulls: () => pulls,

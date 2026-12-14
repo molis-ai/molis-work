@@ -38,7 +38,7 @@ async function sample() {
     querySelector: selector => selector === '[data-sync-settings]' ? root : null,
     createElement() { made++; return new Element(); },
   });
-  const context = { document, URLSearchParams, t: { text: key => key },
+  const context = { document, URLSearchParams, t: { text: key => key }, numberArg: number => number,
     setInterval(fn, ms) { assert.equal(ms, 5000); tick = fn; },
     async molisWorkRequest(path, options) {
       routes.push(options.method + ' ' + path);

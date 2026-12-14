@@ -1,7 +1,7 @@
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { mergeUnseenItems } from "@molis-ai/molis-work-plugin-sdk/merge";
+import { itemsAfterSave, itemsForSave } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
-import type { Draft, Failure, Ppt, PptPage, Slide } from "./types.js";
+import type { Draft, Ppt, PptPage, Slide } from "./types.js";
 
 const uiText = globalThis.t;
 const DECK_FIELDS = ["title", "description", "color_primary", "color_background", "color_text"] as const;
@@ -19,11 +19,10 @@ const editedSlides = (before: readonly Slide[], after: readonly Slide[]) => {
  * the person changed after sending stays theirs; one they removed meanwhile stays removed; the rest is the Host's.
  */
 const afterSave = (read: Ppt, sent: Draft, now: Ppt, saved: Ppt): Ppt => {
-  const sentIds = new Set(sent.slides.map(slide => slide.id)), nowIds = new Set(now.slides.map(slide => slide.id));
-  const slides = mergeUnseenItems({
-    server: saved.slides.filter(slide => !sentIds.has(slide.id) || nowIds.has(slide.id)), body: now.slides, readVersion: read.version,
+  const slides = itemsAfterSave(sent.slides, {
+    server: saved.slides, body: now.slides, readVersion: read.version,
     edited: new Set(editedSlides(sent.slides, now.slides)), same: sameSlide, bothChanged: "mine",
-  }).items.map((slide, index) => ({ ...slide, order: index + 1 }));
+  }).map((slide, index) => ({ ...slide, order: index + 1 }));
   const fields = Object.fromEntries(DECK_FIELDS.map(field => [field, now[field] !== sent[field] ? now[field] : saved[field]]));
   return { ...saved, ...fields, slides };
 };
@@ -46,7 +45,7 @@ export function installEditor(page: PptPage): void {
     el.bench.setAttribute("data-expanded", "true");
     el.workspace.hidden = false;
     if (opening) page.arrive(el.workspace);
-    el.titleEl.textContent = record.title;
+    el.titleEl.textContent = record.title || uiText.text("ppt.deck.untitled");
     page.paintStatus(record);
     el.titleInput.value = record.title;
     el.descriptionInput.value = record.description || "";
@@ -70,6 +69,7 @@ export function installEditor(page: PptPage): void {
     page.showNote("", false);
     s.selected = s.read = null;
     s.slideKey = "";
+    el.workspace.querySelector("[data-ppt-kept]")?.toggleAttribute("data-draft-kept", true);
     el.bench.setAttribute("data-expanded", "false");
     el.workspace.hidden = true;
     page.markSelected("");
@@ -89,8 +89,10 @@ export function installEditor(page: PptPage): void {
         // Sent with the version this page read and the slides changed since: what another writer added or changed meanwhile stays.
         // A deck field goes only when the person changed it, so a page that read earlier does not put back what another writer changed.
         const changed = Object.fromEntries(DECK_FIELDS.filter(field => draft[field] !== read[field]).map(field => [field, draft[field]]));
+        const edited = editedSlides(read.slides, draft.slides);
+        const slides = itemsForSave(read.slides, draft.slides, new Set(edited));
         const payload = await page.request<{ presentation: Ppt }>("POST", `${page.api}/${encodeURIComponent(savingId)}`,
-          { ...changed, slides: draft.slides, read_version: read.version, edited: editedSlides(read.slides, draft.slides) });
+          { ...changed, slides, read_version: read.version, edited });
         if (seq !== s.editorSeq || s.selected?.id !== savingId) return null;
         s.savedRev = revision;
         s.read = payload.presentation;
@@ -135,12 +137,12 @@ export function installEditor(page: PptPage): void {
 
   page.queueSave = () => {
     const seq = s.editorSeq;
-    const code = (s.saveError as Failure | null)?.code;
-    if (code === "ppt.invalid" || code === "actions.input_invalid") s.saveError = null;
+    // Any fresh edit clears a previous save failure (413, transient network error, conflict) so the editor never deadlocks.
+    if (s.saveError) s.saveError = null;
     s.editRev += 1;
     if (s.selected) page.paintStatus(s.selected);
     clearTimeout(s.saveTimer);
-    if (!s.saveError) s.saveTimer = setTimeout(() => {
+    s.saveTimer = setTimeout(() => {
       if (seq !== s.editorSeq) return;
       void page.save().catch((error: unknown) => {
         if (seq === s.editorSeq) page.showNote(messageOf(error) || uiText.text("ppt.save.failed"), true);

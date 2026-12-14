@@ -7,8 +7,10 @@ import {
   defineErrorCodes,
   type BoundActionClient,
 } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
+import { onHeldHomeSqliteReleased } from "@molis-ai/molis-work-storage";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
-import { installedStageSurface } from "./installed-stage-section.js";
+import { homeKey } from "./permission-host.js";
 import { pageOwnerClient, trustedPluginPage } from "./plugin-connection-slots-http.js";
 import { pluginInstallActions } from "./plugin-install-actions.js";
 import type { PluginInstallConfirmResult } from "./plugin-install-service.js";
@@ -30,13 +32,43 @@ export const pageInstallErrors = defineErrorCodes("host.package_install", {
 const MAX_SHEETS = 64;
 const invalid = (message: string) => new ActionError("actions.input_invalid", message);
 
-/** What the route remembers of a preview it made: the page and project whose sheet asked (FIFO-bounded, no wall-clock TTL under Decision 70). */
+/** What the route remembers of a preview it made: the page and project whose sheet asked (per-Home 64-entry FIFO, no wall-clock TTL under Decision 70). */
 interface Sheet {
   page_id: string;
   project_id: string;
   home: boolean;
 }
-const sheets = new Map<string, Sheet>();
+const homeSheets = new Map<string, Map<string, Sheet>>();
+const homelessSheets = new WeakMap<object, Map<string, Sheet>>();
+onHeldHomeSqliteReleased((covers) => {
+  for (const key of homeSheets.keys()) {
+    if (covers(key)) homeSheets.delete(key);
+  }
+});
+
+function sheetsForContext(context: WebRequestContext, create: boolean): { sheets: Map<string, Sheet> | undefined; dropIfEmpty(): void } {
+  const configuredHome = context.serverOptions.homeDirectory;
+  if (configuredHome) {
+    const key = homeKey(configuredHome);
+    let bucket = homeSheets.get(key);
+    if (!bucket && create) {
+      bucket = new Map();
+      homeSheets.set(key, bucket);
+    }
+    return {
+      sheets: bucket,
+      dropIfEmpty: () => {
+        if (bucket && bucket.size === 0 && homeSheets.get(key) === bucket) homeSheets.delete(key);
+      },
+    };
+  }
+  let bucket = homelessSheets.get(context.localHost);
+  if (!bucket && create) {
+    bucket = new Map();
+    homelessSheets.set(context.localHost, bucket);
+  }
+  return { sheets: bucket, dropIfEmpty: () => {} };
+}
 
 /** One permission as the sheet draws it: what the package asks, and whether this version is the first to ask. Confirming grants every one (install means grant). */
 export interface PageInstallPermission {
@@ -67,7 +99,7 @@ export interface PageInstallView {
   /** The package's own code reads and writes this computer's files or goes online by itself, and why (Manifest `local_access`). */
   local_access?: { files: boolean; network: boolean; reason: string };
   /** Present when the Manifest declares `supersedes` pointing at an existing installed predecessor (P1-08). */
-  predecessor?: { plugin_id: string; name: string; has_grants: boolean };
+  predecessor?: { plugin_id: string; name: string | null; can_inherit_grants: boolean };
   /** An integration package's services off the platform's request table, by name, with the exact addresses each reaches with the
    * person's connected account and in an upgrade the ones it adds (C7): the same the settings page's sheet lists. */
   origins?: Array<{ title: string; origins: string[]; added?: string[] }>;
@@ -104,9 +136,7 @@ export async function pagePackageInstall(
   if (
     body?.operation === "preview" &&
     keys.length === 2 &&
-    body.bundle &&
-    typeof body.bundle === "object" &&
-    !Array.isArray(body.bundle)
+    isRecord(body.bundle)
   ) {
     const client = await sheetClient(context, project, page);
     const shown = await client.invoke(pluginInstallActions.preview, { bundle: body.bundle });
@@ -119,8 +149,9 @@ export async function pagePackageInstall(
         row.plugin_id === shown.preview.plugin_id &&
         row.state !== "uninstalled",
     );
-    if (sheets.size >= MAX_SHEETS) sheets.delete(sheets.keys().next().value!);
-    sheets.set(shown.preview_id, {
+    const { sheets } = sheetsForContext(context, true);
+    if (sheets!.size >= MAX_SHEETS) sheets!.delete(sheets!.keys().next().value!);
+    sheets!.set(shown.preview_id, {
       page_id: pageId,
       project_id: project.project_id,
       home,
@@ -159,11 +190,13 @@ export async function pagePackageInstall(
     (body.inherit_predecessor_grants === undefined || typeof body.inherit_predecessor_grants === "boolean") &&
     keys.every((key) => ["operation", "preview_id", "inherit_predecessor_grants"].includes(key))
   ) {
-    const sheet = sheets.get(body.preview_id);
-    // The preview is the one this page's sheet showed the person, in this project; another page's, or one that has lapsed, installs nothing.
+    const { sheets, dropIfEmpty } = sheetsForContext(context, false);
+    const sheet = sheets?.get(body.preview_id);
+    // The preview is the one this page's sheet showed the person, in this project and Home; another Home's, another page's, or one that has lapsed, installs nothing.
     if (!sheet || sheet.page_id !== pageId || sheet.project_id !== project.project_id)
       throw pageInstallErrors.preview_unknown("这次安装的确认已经失效，请重新打开");
-    sheets.delete(body.preview_id);
+    sheets!.delete(body.preview_id);
+    dropIfEmpty();
     const preview_id = body.preview_id;
     const client = await sheetClient(context, project, page);
     await page.beforeEffect();
@@ -182,7 +215,7 @@ export async function pagePackageInstall(
           .catch(() => undefined);
     return {
       ...done,
-      ...(release ? { open_surface: installedStageSurface(release) } : {}),
+      ...(release ? { open_surface: release.pluginId } : {}),
     };
   }
   throw invalid("安装单请求无效");

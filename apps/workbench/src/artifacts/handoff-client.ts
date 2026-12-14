@@ -4,22 +4,54 @@
  * listed under 「被谁引用」, and the text the detail shows. Runs inside the workbench's 成果 client and shares its `readText` and `detail`.
  */
 export const ARTIFACT_HANDOFF_CLIENT_SCRIPT = String.raw`
-  const showHandoff = () => {
-    detail.querySelectorAll("[data-artifact-executor]").forEach((button) => {
-      const id = button.dataset.artifactExecutor || "";
-      const tile = id ? document.querySelector('.plugin-rail-items [data-plugin-tile="' + CSS.escape(id) + '"]') : null;
-      button.hidden = Boolean(tile && tile.classList.contains("is-available"));
-    });
+  let knownExecutors = null;
+  const paintHandoff = () => {
+    const row = detail?.querySelector("[data-artifact-handoff]");
+    if (!row) return;
+    const offers = knownExecutors ?? host.executors?.() ?? null;
+    if (!Array.isArray(offers)) return;
+    row.querySelectorAll("[data-artifact-executor]").forEach((button) => button.remove());
+    for (const item of offers) {
+      if (!item || !item.plugin_id || item.problem) continue;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "mw-btn";
+      button.dataset.artifactHand = item.plugin_id;
+      button.dataset.artifactExecutor = item.plugin_id;
+      button.textContent = globalThis.t.text("workbench.browser-ui.hand-to-plugin", { plugin: item.title || item.plugin_id });
+      row.append(button);
+    }
   };
+  const showHandoff = (offers) => {
+    if (offers !== undefined) knownExecutors = Array.isArray(offers) ? offers : null;
+    paintHandoff();
+  };
+  document.addEventListener("molis-work:plugins-changed", (event) => {
+    const gone = event?.detail?.gone || [], came = event?.detail?.came || [];
+    if (gone.length) {
+      if (Array.isArray(knownExecutors)) knownExecutors = knownExecutors.filter((one) => !gone.includes(one.plugin_id));
+      detail?.querySelectorAll("[data-artifact-executor]").forEach((button) => {
+        if (gone.includes(button.dataset.artifactExecutor)) button.remove();
+      });
+    }
+    if (came.length) knownExecutors = null;
+  });
   document.addEventListener("click", (event) => {
     const button = event.target.closest?.("[data-artifact-hand]");
     const row = button?.closest("[data-artifact-handoff]");
-    if (!row) return;
+    if (!row || button.hidden || button.disabled) return;
     const title = row.dataset.artifactTitle || "", version = Number(row.dataset.artifactVersion);
     const shown = row.closest("[data-artifact-detail]")?.querySelector("[data-artifact-business-preview], .artifact-document-preview");
     // The preview as shown; the Assistant keeps the beginning of a longer one and its title says so (one cut for every page message).
     const text = ((shown && shown.innerText) || title).trim();
     const executor = button.dataset.artifactExecutor || "";
+    if (executor) {
+      const offers = knownExecutors ?? host.executors?.() ?? null;
+      if (Array.isArray(offers) && !offers.some((one) => one && one.plugin_id === executor && !one.problem)) {
+        paintHandoff();
+        return;
+      }
+    }
     window.dispatchEvent(new CustomEvent("molis:assistant-message", { detail: {
       message_id: crypto.randomUUID(), purpose: "delegate", source: { surface: "artifacts", title: globalThis.t.text("workbench.handoff-client.result") },
       object: { kind: "artifact", id: row.dataset.artifactSubject, title, version },

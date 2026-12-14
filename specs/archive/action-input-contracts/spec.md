@@ -1038,7 +1038,7 @@ Issues 的 `issues.update`、`issues.delete` 声明了 `expected_version`，READ
 | #3121 | `fb4d409c35` → `84de494a34` | 1060；含 Local Host 全部模块 1098 | 0 |
 | #3153 | `941200861e` → `f84f07948e` | 1122；含 Local Host 全部模块 1160 | 0 |
 
-**改名试验。** 在 `e949ee3a7d`、`6412d3af22` 上逐包把 schema 里的字段改名，先确认该包类型检查原本 0 错误，改后看处理器和存储层是否报错，改完还原。每一次都在读这个字段的地方报错：
+**改名试验。** 在 `e949ee3a7d`、`6412d3af22`、`469f0043ff` 上逐包把 schema 里的字段改名，先确认该包类型检查原本 0 错误，改后看处理器和存储层是否报错，改完还原。每一次都在读这个字段的地方报错：
 
 | 包 | 必填字段 | 可选字段 | 报错落在 |
 | --- | --- | --- | --- |
@@ -1065,7 +1065,10 @@ Issues 的 `issues.update`、`issues.delete` 声明了 `expected_version`，READ
 | Workflows | `id` | `from` | `actions.ts`、`continuation.ts` |
 | Risk | `risk_id` | `treatment` | `actions.ts`、`store.ts` |
 | Jelly | `start_date` | `notes` | `actions.ts` |
-| Local Host | `decision`、`row_ids` | `note`、`keys` | 助理审阅、验收、提示词覆盖 |
+| Work Brief | `proposal_id` | `discard` | `briefs.ts` |
+| 官方集成目录 | Canva `message_plaintext` | Canva `query` | `canva/actions.ts` 处理器 |
+| Local Host | `decision`、`row_ids`、`to_connection_id`、`preview_id`、`decision`（导入资料）、`query` | `note`、`keys`、`service_id`、`inherit_predecessor_grants`、`reorganize`、`count` | 助理审阅、验收、提示词覆盖、连接器、插件安装、导入资料、网页搜索 |
+| 公开合同 | 角色 `character_id` | 角色 `selection` | `character-role-scope.ts` 的 `inputSchemaFor`：接口和 schema 不再一致就编译失败 |
 | 示例插件 | probe `title`、`expected_updated_at`，personal-sync `value` | 两个示例的输入都是必填 | `plugin.ts` 处理器 |
 
 Coding 的路由桥动作按 W1-b 只声明它作用的身份（`session_id` 等），其余字段整体带给路由、由路由自己检查，schema 里没有它们，也就谈不上第二份；Coding 声明的可选字段 `workspace_id`（消费 Git 的 `git.writers.integration.results`）它自己不读，属于 13.2「处理器没用到的可选字段除外」。两个示例插件按单文件类型检查（它们的配置写给仓库外用）。
@@ -1078,8 +1081,10 @@ Coding 的路由桥动作按 W1-b 只声明它作用的身份（`session_id` 等
 - 收窄强转 5 处（角色模板采用、助理子任务回答与接续）由 #3190 改成条件判断（用户 2026-12-14 定）。
 - 上面 13 处 `never` 与 48 处非动作输入的强转，用户 2026-12-14 确认记为例外、不动。
 
+**公开合同（第 ⑤ 步）。** 按语法树把 `packages/contracts/src` 里每一处 `input_schema` 跟到底（同文件的常量、帮手参数在每个调用处的实参、对象属性、条件两支）：325 处里 317 处由 `inputSchemaFor` 核对（其中 11 处经角色、放置关系、工作流内容的共享表转手，逐个看过）。没有核对的只有：§4.4 名单上的 `artifact-pins` 比较与继续、`file-sources` 预览 3 处；工作执行器的 `run.control`，问卷回答的条目是 Agent Host 的形状、由执行器按它问的问题检查，源码注释写明不按接口核对；另 4 处不是动作定义（`WORK_ITEM_PARTS` 这张协议对照表，它的三个定义本身包了 `inputSchemaFor`；以及一个文字键）。原在 §4.4 名单上的 `memory.prefs.write`、`agent.run.control` 现在都已包上。
+
 **同形手写类型。** 全仓（`apps/local-host`、`horizontal`、`modules`、`plugins/native`、`examples` 的非测试源码，3017 个文件）找字段集合恰好等于某个动作输入的手写对象类型，共 12 个，没有一个是处理器或存储层的第二份：8 个是名字相同的记录或引用（`{ id, title }`、`{ kind, id }`、目标与事件的连接记录、Cognia 的领域记录）；Shelf 的 `ShelfAdmitFolderInput` 是存储自己的记录（文件内容已从 base64 解出成字节，与动作输入不同）；Inbox 的 `ComposeDraft`、Issues 的 `EditorData` 是页面自己的草稿状态，不在本批「处理器和存储层」范围内，发送时由动作服务检查。
 
-**13.5、13.6 逐条。** 13.5 的 8 处都在：手册的规则与作者指南样例、Skill 的写法与存储层、PROLOGUE-AI 样例、示例插件 0 处强转、开发要求改成必须并列明两种例外、合同说明、门禁说明、本稿已归档。13.6：直接写 `handle` 的 0 处、`bindActionHandler` 644 处、`defineAction` 39 处；各包自写的 `bind` 剩 Pages、Schedule、Workflows 三份，都只是多做一步（保留授权、转换报错）且没有强转；`project(caller)` 收成 SDK 的 `callerProject`；`BL-actions-definition-casts` 和测试类型债里输入类型一段已结清；电脑记录页已走动作服务，创作台沙箱交给第 114 批。
+**13.5、13.6 逐条。** 13.5 的 8 处都在：手册的规则与作者指南样例、Skill 的写法与存储层、PROLOGUE-AI 样例、示例插件 0 处强转、开发要求改成必须并列明两种例外、合同说明、门禁说明、本稿已归档。13.6：直接写 `handle` 并读输入的只剩账号的 2 处，它的 schema 来自上游 Auth 的 JSON 文件、读不出类型，输入保持 `unknown` 原样转发（例外 ②），其余直接写 `handle` 的都只是包一层再交给已绑定的处理器；`bindActionHandler` 644 处、`defineAction` 39 处；各包自写的 `bind` 剩 Pages、Schedule、Workflows 三份，都只是多做一步（保留授权、转换报错）且没有强转；`project(caller)` 收成 SDK 的 `callerProject`；`BL-actions-definition-casts` 和测试类型债里输入类型一段已结清；电脑记录页已走动作服务，创作台沙箱交给第 114 批。
 
-**第 57 批**尚未开工；本批的 PR 合并做法见 13.3 的用户改动注记。
+**第 57 批**尚未开工；本批的 PR 合并做法见 13.3 的用户改动注记。用户 2026-12-14 确认：按这个 PR 结构结项；Diff 没有必填字段、两个示例插件没有可选字段，改名试验这两处按不适用结项。

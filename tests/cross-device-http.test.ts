@@ -86,7 +86,7 @@ test("D0017 unknown HTTP failures expose only a correlated code and preserve exp
     assert.doesNotMatch(JSON.stringify(body)+line,/private credential|local\/path|invalid\\ncredential/);
     diagnostic.length=0;failure=Object.assign(new Error("private access diagnostic"),{code:"im.forbidden"});
     const denied=await fetch(server.origin+"/im/api/session");assert.equal(denied.status,403);
-    assert.deepEqual(await denied.json(),{code:"im.forbidden",error:"你没有这个群的访问权限"});
+    assert.deepEqual(await denied.json(),{code:"im.forbidden",error:"No access to this group"});
     assert.equal(diagnostic.some(line=>line.includes("server.request_failed")),false);
     // R-07: structured ActionError instances keep their HTTP status instead of collapsing to 503.
     failure=new ActionError("actions.conflict","state moved",{kind:"conflict"});

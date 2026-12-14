@@ -132,6 +132,30 @@ test("TextRefs are checked where made and only text references pass their keys o
   assert.deepEqual(result.dynamicCalls.map(call => call.line), [3, 4, 6, 7, 8, 10, 11, 12, 13]);
 });
 
+test("a lone key handed to a function names a record unless the function reads words", () => {
+  const result = read({ ...core(), [UI]: [
+    'import { say } from "@molis-ai/molis-work-plugin-sdk/ui";',
+    'export function find(key: string) { return lookup({ key }); }',
+    'export function open(row: { id: string }) {',
+    '  const key = row.id; lookup({ key }); lookup({ key: row.id }); lookup({ key: `row.${row.id}` }); find("session-7");',
+    '  say.text({ key: row.id });',
+    '}',
+  ].join("\n") });
+  assert.deepEqual(result.dynamicCalls.map(call => [call.line, call.callee]), [[5, "key"]]);
+  assert.deepEqual(result.problems, []);
+});
+
+test("a built-in plugin reads under the text_prefix it declares, whatever its folder is called", () => {
+  const dir = "plugins/native/beta-kit", owner = "example.publisher.beta", ui = dir + "/src/ui.ts";
+  const result = read({ ...core(),
+    [dir + "/src/manifest.ts"]: 'export const manifest = { plugin_uuid: "' + owner + '", ui: { contributions: [], locales: { default: "zh", available: ["en", "zh"], text_prefix: "bk" } } };',
+    [dir + "/locales/zh.json"]: messages("zh", { "bk.page.open": "打开" }, owner),
+    [dir + "/locales/en.json"]: messages("en", { "bk.page.open": "Open" }, owner),
+    [ui]: 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; t("bk.page.open"); t("alpha.page.open", { name });',
+  });
+  assert.deepEqual(result.problems, [ui + ":1: alpha.page.open belongs to another producer"]);
+});
+
 test("same-owner named imports carry only exported translation parameters across modules", () => {
   const words = DIR + "/src/words.ts", errors = DIR + "/src/errors.ts";
   const result = read({ ...core(),

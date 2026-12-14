@@ -53,7 +53,7 @@ export function withPagePacks<T>(locale: string, packs: readonly UiProjectedLoca
 let browserText: string | undefined;
 function browserTextScript(): string {
   browserText ??= buildSync({ stdin: { contents: `
-    import { createTextReader, textArgs, installTextForTest, t, say, format, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+    import { createTextReader, textArgs, installTextForTest, t, say, format, listArg, numberArg } from "@molis-ai/molis-work-plugin-sdk/ui";
     globalThis.fixtureTextReader = options => {
       const reader = createTextReader(options);
       return (key, args) => {
@@ -65,7 +65,7 @@ function browserTextScript(): string {
     globalThis.fixturePageText = options => {
       globalThis.restoreFixtureWords?.();
       globalThis.restoreFixtureWords = installTextForTest(options);
-      Object.assign(globalThis, { t, say, format, listArg });
+      Object.assign(globalThis, { t, say, format, listArg, numberArg });
       document.documentElement.lang = options.locale;
     };`, resolveDir: fileURLToPath(ROOT) }, bundle: true, format: "iife", platform: "browser", write: false, logLevel: "silent" }).outputFiles[0]!.text;
   return browserText;

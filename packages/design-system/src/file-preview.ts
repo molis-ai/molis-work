@@ -11,19 +11,21 @@ export interface FilePreviewContent {
   readonly truncated: boolean;
 }
 
-export function renderFilePreviewHtml(file: FilePreviewContent, primitives: { escape(value: string): string; text(value: string): string }): string {
+export function renderFilePreviewHtml(file: FilePreviewContent, primitives: { escape(value: string): string; text(key: string, args?: { type: string }): string }): string {
   const esc = primitives.escape;
+  // `text` returns plain words, which are escaped here with whatever they were filled with.
+  const words = (key: string, args?: { type: string }) => esc(primitives.text(key, args));
   const type = file.media_type.split(";")[0]!.trim().toLowerCase();
-  const truncated = file.truncated ? `<p class="file-preview-truncated">${primitives.text("workbench.file-preview.only-beginning-shown")}</p>` : "";
+  const truncated = file.truncated ? `<p class="file-preview-truncated">${words("workbench.file-preview.only-beginning-shown")}</p>` : "";
   if (file.encoding === "base64") {
     if (/^image\/(?:png|jpeg|gif|webp|avif)$/u.test(type)) return `<img class="file-preview-image" alt="${esc(file.title)}" src="data:${type};base64,${file.data.replace(/[^A-Za-z0-9+/=]/gu, "")}">`;
-    return `<p class="file-preview-note">${primitives.text("workbench.file-preview.kind-file-can-t-be-previewed-here-download")}（${esc(type)}）</p>`;
+    return `<p class="file-preview-note">${words("workbench.file-preview.kind-file-can-t-be-previewed-here-download", { type })}</p>`;
   }
   if (/markdown/u.test(type)) return truncated + markdown(file.data, esc);
   if (type === "text/csv") {
     const rendered = table(file.data, esc);
     const notice = file.truncated || rendered.omitted > 0
-      ? `<p class="file-preview-truncated"${rendered.omitted > 0 ? ` data-omitted-rows="${rendered.omitted}"` : ""}>${primitives.text("workbench.file-preview.only-beginning-shown")}</p>`
+      ? `<p class="file-preview-truncated"${rendered.omitted > 0 ? ` data-omitted-rows="${rendered.omitted}"` : ""}>${words("workbench.file-preview.only-beginning-shown")}</p>`
       : "";
     return notice + rendered.html;
   }

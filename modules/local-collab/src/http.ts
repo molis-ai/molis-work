@@ -158,9 +158,10 @@ export function createServerRequestHandler(options: ServerOptions, getOrigin: ()
       const code = /^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$/.test(candidate) ? candidate : "im.server.unavailable";
       // The injected IM domain owns its error class; translate known access failures without leaking arbitrary messages.
       if (code === "im.forbidden" || code === "im.unauthenticated") {
+        // The standalone server has no text context: its message is for developers, in English, and the page picks its words by `code`.
         const message = code === "im.forbidden"
-          ? (tryUiText("common.error.forbidden") ?? "你没有这个群的访问权限")
-          : (tryUiText("common.error.connection-required") ?? "请重新连接设备");
+          ? (tryUiText("common.error.forbidden") ?? "No access to this group")
+          : (tryUiText("common.error.connection-required") ?? "Reconnect this device");
         json(response, { code, error: message }, code === "im.forbidden" ? 403 : 401);
         return;
       }

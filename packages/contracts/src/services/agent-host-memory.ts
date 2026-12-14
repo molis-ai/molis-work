@@ -78,6 +78,8 @@ export interface AgentRecalledMemory {
   current_scene: string;
   scopes: Array<{ scope: "user" | "project" | "character"; owner: string }>;
   task: boolean;
+  /** The caller's complete opening search query, when supplied. */
+  task_text?: string;
   skip: boolean;
   budget_tokens?: number;
   budget_chars?: number;

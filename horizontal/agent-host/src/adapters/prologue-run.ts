@@ -509,13 +509,10 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
   };
 }
 
-/**
- * What the opening recall searches by: the person's task alone, whole. Left out, the SDK searches by every opening message joined, and
- * the round's own words (reply language, plan progress) would weigh as much as the task.
- */
-function recallText(task: string): { taskText?: string } {
-  const text = task.trim();
-  return text ? { taskText: text } : {};
+/** The SDK rejects blank queries. Test for content but pass the selected string whole, without the opening system messages. */
+function recallText(task: string, query?: string): { taskText?: string } {
+  const taskText = [query, task].find(text => text?.trim());
+  return taskText ? { taskText } : {};
 }
 
 /** What the SDK is asked to start: the session, workspace, history, children, context, compaction, model and agent. */
@@ -615,7 +612,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
         addressable: !!input.action_gateway || !!input.actions?.tools.some(tool => (tool.provider_id ?? tool.provider.provider_id) === MEMORY_PROVIDER_ID),
         ...(input.memory.facts ? { facts: { tags: dimensionTags(input.memory.facts) } } : {}),
         scopes: input.memory.scopes, resident: parts.pinnedMemory, task: input.memory.task, skip: input.memory.skip,
-        ...(input.memory.task && !input.memory.skip ? recallText(input.task) : {}),
+        ...(input.memory.task && !input.memory.skip ? recallText(input.task, input.memory.task_text) : {}),
         ...(input.memory.namespaces ? { filter: { namespace: input.memory.namespaces } } : {}),
         budgetChars: input.memory.budget_chars, budgetTokens: input.memory.budget_tokens } } : {}),
       // This round's project's kinds replace the Runtime's built-in ones; its subagents keep them (BL-152).

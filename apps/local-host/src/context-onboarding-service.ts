@@ -145,8 +145,8 @@ function keepPreviousSummary(journey: ContextJourney): void {
 
 export function selectContextSources(home: string, id: string, input: Record<string, unknown>): ContextJourney {
   const journey = readContextJourney(home, id);
-  if (journey.requires_reselection) throw new Error(journey.error!);
-  if (journey.phase !== "selecting" || journey.adoption) throw new Error("整理已经开始；请返回清单调整范围");
+  if (journey.requires_reselection) throw contextOnboardingErrors.invalid(journey.error!);
+  if (journey.phase !== "selecting" || journey.adoption) throw contextOnboardingErrors.invalid("整理已经开始；请返回清单调整范围");
   journey.sources = contextSources(input.sources).map(next => {
     const previous = journey.sources.find(s => s.kind === next.kind);
     return mergeSourceIncrementally(previous, next);
@@ -182,10 +182,10 @@ export async function decideContextSecret(
 ): Promise<ContextJourney> {
   guard.assertCurrent();
   const { key: sKey, decision } = input;
-  if (!isStagedDigest(sKey)) throw new Error("密钥处理选项无效");
+  if (!isStagedDigest(sKey)) throw contextOnboardingErrors.invalid("密钥处理选项无效");
   const snapshot = readContextJourney(home, id);
-  if (snapshot.requires_reselection) throw new Error(snapshot.error!);
-  if (snapshot.adoption || snapshot.phase === "complete") throw new Error("当前正在保存或已经采用，不能更改来源");
+  if (snapshot.requires_reselection) throw contextOnboardingErrors.invalid(snapshot.error!);
+  if (snapshot.adoption || snapshot.phase === "complete") throw contextOnboardingErrors.invalid("当前正在保存或已经采用，不能更改来源");
   const { prepared } = await prepareHeldSecretDecision(home, snapshot, sKey, decision, guard.signal);
   await guard.beforeEffect();
   const staged = prepared ? await stageHeldSecretDecision(home, id, prepared, guard.assertCurrent) : undefined;
@@ -202,8 +202,8 @@ export async function decideContextSecret(
     journey.requires_reselection = true;
     journey.error = "这轮整理超过 30 天没有继续，暂存的文件已清理以腾出空间。原记录已保留，请重新选择资料开始一轮整理。";
   }
-  if (journey.requires_reselection) throw new Error(journey.error!);
-  if (journey.adoption || journey.phase === "complete") throw new Error("当前正在保存或已经采用，不能更改来源");
+  if (journey.requires_reselection) throw contextOnboardingErrors.invalid(journey.error!);
+  if (journey.adoption || journey.phase === "complete") throw contextOnboardingErrors.invalid("当前正在保存或已经采用，不能更改来源");
   journey.epoch = (journey.epoch ?? 0) + 1;
   commitHeldSecretDecision(journey, sKey, decision, staged);
   const selected = journey.sources.filter(s => s.selected);
@@ -230,11 +230,11 @@ export async function decideContextSecret(
  */
 export async function stageContextFile(home: string, id: string, path: unknown, body: Readable | Buffer, assertCurrent?: () => void): Promise<{ path: string; staged: string; size_bytes: number }> {
   const journey = readContextJourney(home, id);
-  if (journey.requires_reselection) throw new Error(journey.error!);
-  if (journey.phase !== "selecting" || journey.adoption) throw new Error("整理已经开始；请返回清单调整范围");
+  if (journey.requires_reselection) throw contextOnboardingErrors.invalid(journey.error!);
+  if (journey.phase !== "selecting" || journey.adoption) throw contextOnboardingErrors.invalid("整理已经开始；请返回清单调整范围");
   const name = contextFilePath(path);
   const staged = await stageContextUpload(home, id, body, assertCurrent).catch(error => {
-    throw diskFull(error) ? new Error("磁盘空间不足，这份文件没有存下。腾出空间后再上传。") : error;
+    throw diskFull(error) ? contextOnboardingErrors.invalid("磁盘空间不足，这份文件没有存下。腾出空间后再上传。") : error;
   });
   return { path: name, staged: staged.sha256, size_bytes: staged.size_bytes };
 }
@@ -243,7 +243,7 @@ export async function contextReferenceText(home: string, id: string, sha256: str
   const journey = readContextJourney(home, id);
   const refs = [...journey.summary?.references ?? [], ...journey.sources.flatMap(s => [...(s.references ?? []), ...(s.reused_references ?? [])])];
   const ref = isStagedDigest(sha256) ? refs.find(r => r.text?.sha256 === sha256) : undefined;
-  if (!ref) throw new Error("找不到这份材料的正文");
+  if (!ref) throw contextOnboardingErrors.invalid("找不到这份材料的正文");
   return readStagedText(home, id, ref.text);
 }
 
@@ -255,7 +255,7 @@ export async function contextReferenceText(home: string, id: string, sha256: str
  */
 export function reopenContextJourney(home: string, id: string): ContextJourney {
   const existing = withContextJourneys(home, store => store.get(id));
-  if (existing.adoption || existing.phase === "complete") throw new Error("当前正在保存或已经采用，不能更改来源");
+  if (existing.adoption || existing.phase === "complete") throw contextOnboardingErrors.invalid("当前正在保存或已经采用，不能更改来源");
   const k = key(home, id);
   if (running.has(k)) {
     controllers.get(k)?.abort();
@@ -263,7 +263,7 @@ export function reopenContextJourney(home: string, id: string): ContextJourney {
     running.delete(k);
   }
   const journey = readContextJourney(home, id);
-  if (journey.adoption || journey.phase === "complete") throw new Error("当前正在保存或已经采用，不能更改来源");
+  if (journey.adoption || journey.phase === "complete") throw contextOnboardingErrors.invalid("当前正在保存或已经采用，不能更改来源");
   journey.epoch = (journey.epoch ?? 0) + 1;
   journey.phase = "selecting";
   journey.error = null;
@@ -276,10 +276,10 @@ export function startContextJourney(home: string, id: string, ports: ContextOnbo
   const k = key(home, id);
   if (running.has(k)) return readContextJourney(home, id);
   const journey = readContextJourney(home, id);
-  if (journey.requires_reselection) throw new Error(journey.error!);
+  if (journey.requires_reselection) throw contextOnboardingErrors.invalid(journey.error!);
   if (journey.phase === "complete" || (journey.phase === "review" && journey.summary)) return journey;
-  if (journey.adoption) throw new Error("已确认项目内容，请继续保存项目");
-  if (!journey.sources.some(s => s.selected)) throw new Error("请选择至少一个来源，或创建空白项目");
+  if (journey.adoption) throw contextOnboardingErrors.invalid("已确认项目内容，请继续保存项目");
+  if (!journey.sources.some(s => s.selected)) throw contextOnboardingErrors.invalid("请选择至少一个来源，或创建空白项目");
   const runEpoch = (journey.epoch ?? 0) + 1;
   journey.epoch = runEpoch;
   keepPreviousSummary(journey);
@@ -636,15 +636,15 @@ async function draftFromMaterials(
 export async function adoptContextJourney(home: string, id: string, input: Record<string, unknown>, ports: ContextOnboardingPorts): Promise<ContextJourney> {
   if (running.has(key(home, id))) { await running.get(key(home, id)); return readContextJourney(home, id); }
   const journey = readContextJourney(home, id);
-  if (journey.requires_reselection) throw new Error(journey.error!);
+  if (journey.requires_reselection) throw contextOnboardingErrors.invalid(journey.error!);
   if (journey.phase === "complete") return journey;
   if (!journey.adoption && input.blank !== true && !(journey.phase === "review" && journey.summary)
-    && !(input.materials_only === true && journey.phase === "failed" && journey.sources.some(s => s.selected && s.references?.length))) throw new Error("请先完成整理");
+    && !(input.materials_only === true && journey.phase === "failed" && journey.sources.some(s => s.selected && s.references?.length))) throw contextOnboardingErrors.invalid("请先完成整理");
   const title = journey.adoption?.title ?? (typeof input.title === "string" ? input.title.trim() : "");
   const body = journey.adoption?.body ?? (input.blank === true ? "" : typeof input.body === "string" ? input.body.trim() : journey.summary?.body ?? "");
-  if (!title) throw new Error("请输入项目名称");
+  if (!title) throw contextOnboardingErrors.invalid("请输入项目名称");
   // A round for an existing project only adds what it read: no blank start, and no folder handed on as a new project's.
-  if (journey.existing && !journey.adoption && (input.blank === true || typeof input.take === "string")) throw new Error("给已有项目补的材料只能采用整理结果");
+  if (journey.existing && !journey.adoption && (input.blank === true || typeof input.take === "string")) throw contextOnboardingErrors.invalid("给已有项目补的材料只能采用整理结果");
   // The round ends by writing down that onboarding is done. A record this build may not replace refuses here, before the accepted text is
   // kept or anything is made: the person stays where they were, with no project left behind (upgrade-chain-design §2.6).
   assertOnboardingWritable(home);
@@ -654,7 +654,7 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
   // no choice, nothing is made and the person is told before the project exists.
   const chosen = journey.adoption?.documents ? undefined : chosenTaker(ports, "documents", typeof input.documents_taker === "string" ? input.documents_taker : undefined);
   const documents = journey.adoption?.documents ?? (chosen && { plugin_id: chosen.plugin_id });
-  if (!documents) throw new Error((ports.takers?.("documents").length ?? 0) > 1 ? "请先选择用哪个插件保存文档" : "没有能保存文档的插件，项目没有建；装上一个能保存文档的插件后再继续");
+  if (!documents) throw contextOnboardingErrors.invalid((ports.takers?.("documents").length ?? 0) > 1 ? "请先选择用哪个插件保存文档" : "没有能保存文档的插件，项目没有建；装上一个能保存文档的插件后再继续");
   // Only drafts this round made can be kept, however many batches there were.
   const kept = Array.isArray(input.keep) ? input.keep.filter((value): value is string => typeof value === "string") : [];
   const drafted = new Set(journey.drafts?.batches.flatMap(batch => batch.snapshot?.candidates.map(candidate => candidate.candidate_id) ?? []) ?? []);
@@ -663,7 +663,7 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
   // round read it, never a path from the request (ONB-44, batch12-design §7.3).
   const wanted = typeof input.take === "string" && input.blank !== true ? input.take : null;
   const taker = wanted ? ports.takers?.("code_root").find(one => one.plugin_id === wanted) : undefined, root = wanted ? codeRoot(journey) : null;
-  if (wanted && !journey.adoption && !(taker && root)) throw new Error("这个文件夹不能这样交出去：只有你自己选的、顶层有项目文件的文件夹，交给声明了能接手的插件");
+  if (wanted && !journey.adoption && !(taker && root)) throw contextOnboardingErrors.invalid("这个文件夹不能这样交出去：只有你自己选的、顶层有项目文件的文件夹，交给声明了能接手的插件");
   journey.adoption ??= { title, body, blank: input.blank === true, keep, ...(taker && root ? { take: { plugin_id: taker.plugin_id, surface: taker.surface, code_root: root } } : {}) };
   journey.adoption.documents ??= documents;
   journey.phase = "adopting"; journey.error = null;
@@ -729,8 +729,8 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
 
 export function updateContextDraft(home: string, id: string, input: Record<string, unknown>): ContextJourney {
   const journey = readContextJourney(home, id);
-  if (journey.phase !== "review" || !journey.summary || journey.adoption) throw new Error("这份摘要暂时不能修改");
-  if (typeof input.title !== "string" || typeof input.body !== "string") throw new Error("摘要内容无效");
+  if (journey.phase !== "review" || !journey.summary || journey.adoption) throw contextOnboardingErrors.invalid("这份摘要暂时不能修改");
+  if (typeof input.title !== "string" || typeof input.body !== "string") throw contextOnboardingErrors.invalid("摘要内容无效");
   journey.summary.title = input.title; journey.summary.body = input.body;
   return withContextJourneys(home, store => store.save(journey));
 }

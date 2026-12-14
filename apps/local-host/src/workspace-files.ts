@@ -118,7 +118,7 @@ export async function readWorkspaceFile(
   options?: WorkspaceFileReadOptions,
 ): Promise<WorkspaceFileResult> {
   const segments = parseFilePath(query.path, query.kind === "directory");
-  if (query.kind !== "directory" && query.kind !== "text" && query.kind !== "bytes") throw new Error("文件读取方式无效");
+  if (query.kind !== "directory" && query.kind !== "text" && query.kind !== "bytes") throw new ActionError("actions.input_invalid", "文件读取方式无效");
   const workspace = workspaces.find(item => item.workspace_id === query.workspace_id && item.realpath_verified);
   if (!workspace) return { outcome: "denied" };
   const root = workspace.canonical_path;
@@ -191,7 +191,7 @@ export async function readWorkspaceFile(
     if (code === "ENOENT" || code === "ENOTDIR") return { outcome: "missing" };
     if (["EACCES", "EPERM", "ELOOP"].includes(code ?? "")) return { outcome: "denied" };
     if (code === "ENXIO" || code === "EISDIR") return { outcome: "unsupported" };
-    throw new Error("读取失败，请刷新后重试");
+    throw new ActionError("actions.unavailable", "读取失败，请刷新后重试", { cause: error });
   }
 }
 

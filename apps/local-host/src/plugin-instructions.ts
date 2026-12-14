@@ -1,4 +1,4 @@
-import { declaresOnly } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import type { AgentDefinitionRegistration, AgentDefinitionSource } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -120,7 +120,7 @@ export function registerPluginAgentDefinitions(home: PluginPlatformHome | null |
   hostOwners ??= new Set(builtinRegistrations().map(row => row.owner_id));
   if (hostOwners.has(owner)) {
     if (!registration) return undefined;
-    throw new Error(`${owner} 的 Agent 定义由平台自己登记，插件定义不能再登记第二个来源`);
+    throw pluginErrors.declaration_invalid(`${owner} 的 Agent 定义由平台自己登记，插件定义不能再登记第二个来源`);
   }
 
   const key = installationKey(home, installId);
@@ -162,7 +162,7 @@ export const homeAgentDefinitions = (homeDirectory: string) => agentDefinitionsF
 export function pluginPrompts(definition: Pick<PluginDefinition, "manifest" | "prompt_bodies">): PromptDefinition[] {
   return (definition.manifest.prompts ?? []).map(prompt => {
     const body = definition.prompt_bodies?.[prompt.prompt_id];
-    if (body === undefined) throw new Error(`插件 ${definition.manifest.plugin_uuid} 声明了 Prompt ${prompt.prompt_id}，包里没有 prompts/${prompt.prompt_id}.md`);
+    if (body === undefined) throw pluginErrors.declaration_invalid(`插件 ${definition.manifest.plugin_uuid} 声明了 Prompt ${prompt.prompt_id}，包里没有 prompts/${prompt.prompt_id}.md`);
     return { ...prompt, body };
   });
 }

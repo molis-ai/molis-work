@@ -1645,7 +1645,7 @@ async function waitForPendingRefresh(ready: Promise<SharedRefresh<string> | null
   control.signal.throwIfAborted();
   let onAbort!: () => void;
   const aborted = new Promise<never>((_resolve, reject) => {
-    onAbort = () => reject(control.signal.reason ?? new Error("刷新已取消"));
+    onAbort = () => reject(control.signal.reason ?? new ActionError("actions.cancelled", "刷新已取消"));
     control.signal.addEventListener("abort", onAbort, { once: true });
   });
   aborted.catch(() => {});

@@ -94,7 +94,8 @@ test("密钥库里没有对应密钥时，明确说出是哪个引用", async ()
   const bridge = new PrologueCredentialBridge({ host, resolve: () => null });
   await assert.rejects(
     () => bridge.prologueRefFor("model-provider:gone"),
-    (error: unknown) => error instanceof Error && /model-provider:gone/.test(error.message),
+    (error: unknown) => error instanceof Error && /model-provider:gone/.test(error.message)
+      && (error as { code?: unknown }).code === "agent.model_credential_unavailable",
   );
   assert.equal(written.length, 0, "解析不到就不该往 Prologue 写任何东西");
 });

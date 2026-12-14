@@ -17,6 +17,7 @@ import { prologueReviewReference } from "./prologue-review-decisions.js";
 import { inspectReviewEffect } from "./prologue-review-effects.js";
 import { writeCheckKey } from "./prologue-write-checks.js";
 import type { ReviewDecisionStore } from "../review-decisions.js";
+import { agentErrors } from "../errors.js";
 import { matchExactPermission, reusableInput, type ExactPermission } from "./prologue-exact-permission.js";
 
 /**
@@ -355,7 +356,7 @@ export function restoreReviewHistory(deps: ReviewDeps, pendings: ProloguePending
   let closed = false;
   const restore = async (projectId: string) => {
     const report = await deps.runtime.effects.readRecovery();
-    if (report.unavailable.length) throw new Error("部分执行审查历史不可读，请保留当前内容后重试");
+    if (report.unavailable.length) throw agentErrors.review_unreadable("部分执行审查历史不可读，请保留当前内容后重试");
     for (const effect of report.effects) {
       const pending = effect.pending;
       if (!pending?.origin?.session || !pending.origin.run) continue;

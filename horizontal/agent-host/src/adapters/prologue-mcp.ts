@@ -7,8 +7,8 @@ import { tmpdir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import type { AgentMcpSourceRef, AgentMcpLibrary, AgentMcpOperationControl, AgentMcpServerInput, AgentMcpServerView, AgentMcpToolDescriptor, AgentMcpToolRef, AgentSkillOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { canonicalJsonText, isCodedFailure } from "@molis-ai/molis-work-plugin-sdk";
+import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import type { DispatchControl } from "./prologue-node-kit.js";
 import type { HeldMcpTool, McpTransport } from "./prologue-mcp-dispatch.js";
@@ -414,7 +414,7 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
         const safe = redactMcpError(error); errors.set(id, safe);
         // Our own refusal keeps its code; what the server or runtime refused is answered in the redacted words the list shows.
         // Anything else is an internal fault and stays one (C-02).
-        if (error instanceof ActionError) throw error;
+        if (isCodedFailure(error)) throw error;
         throw isPrologueError(error) ? agentErrors.mcp_refused(safe) : new Error(safe);
       }
       finally { busy.delete(id); }

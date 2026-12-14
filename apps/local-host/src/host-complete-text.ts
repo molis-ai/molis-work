@@ -3,6 +3,7 @@ import { platformPrompt, promptRequest } from "./agent-definitions/instructions.
 import { composePrompt, fillPrompt, instructionBudgetText } from "@molis-ai/molis-work-service-prompts";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isCodedFailure } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText } from "./ui-error-words.js";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
@@ -303,7 +304,7 @@ function referencedInput(prompt: string, others: TextInput["text_materials"]) {
 }
 
 function validatePrompt(prompt: string): void {
-  if (!prompt.trim()) throw new Error("写作输入为空");
+  if (!prompt.trim()) throw new ActionError("actions.input_invalid", "写作输入为空");
 }
 
 /** The longest a JavaScript timer waits (signed 32-bit milliseconds). */
@@ -415,7 +416,11 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
     if (dispatched && changed?.()) throw new ActionError("actions.configuration_changed", "生成期间模型或连接已变化，结果未提交，请重试");
     if (error instanceof ActionError) throw error;
     if (authorityFailure && error === authorityFailure.cause) throw error;
-    if (isDispatchRefusal(error)) throw new Error(`${error.message}；没有发给模型，材料已保留`);
+    // The check's own code and kind go on with its words; a raw refusal stays internal (C-02).
+    if (isDispatchRefusal(error)) {
+      const { code, kind } = error as { code?: unknown; kind?: unknown };
+      throw Object.assign(new Error(`${error.message}；没有发给模型，材料已保留`), isCodedFailure(error) ? { code, kind } : {});
+    }
     // The clock ran out before the model answered: said as that, not as a failure of the model.
     if (!answered && deadline?.aborted) throw new ActionError("actions.timeout", "模型在时限内没有答完，材料已保留，可重试");
     const unavailable = inferenceServiceUnavailableReason(error);
@@ -430,7 +435,8 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
     if (error instanceof PrologueInferenceError) {
       throw new PrologueInferenceError(error.code, error.stop_category === "model-idle" ? error.message : message, error.status, error.execution, error.stop_category);
     }
-    throw Object.assign(new Error(message), typeof status === "number" ? { status } : {});
+    // Coded so the person reads which failure it was; not an `ActionError`, so a caller that wraps a failed request still does.
+    throw Object.assign(new Error(message), { code: "model_provider.request_failed", kind: "upstream" }, typeof status === "number" ? { status } : {});
   }
   if (!(request.keepPartialOnCancel && result.kept === "cancelled")) signal?.throwIfAborted();
   if (typeof result.value !== "string" || !result.value.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回正文，材料已保留，可重试", undefined, { run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel, reportedModels: result.reportedModels, usage: result.usage });

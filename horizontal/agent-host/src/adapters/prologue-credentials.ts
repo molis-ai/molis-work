@@ -4,6 +4,14 @@ import type { ExactRef } from "@prologue/sdk";
 import type { AgentMcpOperationControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { CredentialChannel, PrologueNodeAdapterOptions } from "./prologue-node-kit.js";
 
+/**
+ * A refusal the person can act on (no key, or a key that changed under the call). Plain coded errors, not `ActionError`: a model call
+ * still counts as a failed request to the callers that wrap one, while the Host answers with these words (C-02).
+ */
+function credentialRefusal(reason: "changed" | "unavailable", message: string): Error {
+  return Object.assign(new Error(message), { code: `agent.model_credential_${reason}`, kind: reason === "changed" ? "conflict" : "unavailable" });
+}
+
 /** Prologue's own credential store, as much of it as this bridge needs. */
 export interface PrologueCredentialHost {
   writeCredential(input: {
@@ -66,7 +74,7 @@ export class PrologueCredentialBridge {
     if (control) await control.beforeDispatch?.();
     check();
     if (credentialRef === "" || plaintext === null || plaintext.trim() === "") {
-      throw new Error(`密钥库里没有 ${credentialRef} 对应的密钥`);
+      throw credentialRefusal("unavailable", `密钥库里没有 ${credentialRef} 对应的密钥`);
     }
     const digest = createHash("sha256").update(plaintext).digest("hex");
     const label = `${channel}:${credentialRef}`;
@@ -74,7 +82,7 @@ export class PrologueCredentialBridge {
     if (cached?.digest === digest) {
       const ref = await cached.result;
       check();
-      if (await resolve(credentialRef, channel, control) !== plaintext) throw new Error("凭据在交接期间已改变");
+      if (await resolve(credentialRef, channel, control) !== plaintext) throw credentialRefusal("changed", "凭据在交接期间已改变");
       check();
       return ref;
     }
@@ -86,7 +94,7 @@ export class PrologueCredentialBridge {
     try {
       const ref = await result;
       check();
-      if (await resolve(credentialRef, channel, control) !== plaintext) throw new Error("凭据在交接期间已改变");
+      if (await resolve(credentialRef, channel, control) !== plaintext) throw credentialRefusal("changed", "凭据在交接期间已改变");
       check();
       return ref;
     } catch (error) {
@@ -109,10 +117,10 @@ export function prepareInferenceCredential(credentials: PrologueCredentialBridge
     signal.throwIfAborted();
     const assertCurrent = async () => {
       signal.throwIfAborted();
-      if (normalize(await input.resolveCredential(input.credential_ref)) !== snapshot) throw new Error("模型凭据或配置已改变");
+      if (normalize(await input.resolveCredential(input.credential_ref)) !== snapshot) throw credentialRefusal("changed", "模型凭据或配置已改变");
       signal.throwIfAborted();
     };
-    if (snapshot === null) throw new Error("模型凭据不可用");
+    if (snapshot === null) throw credentialRefusal("unavailable", "模型凭据不可用");
     const ref = await credentials.prologueRefFor(input.credential_ref, async () => { await assertCurrent(); return snapshot; }, signal);
     return { ref, assertCurrent };
   };

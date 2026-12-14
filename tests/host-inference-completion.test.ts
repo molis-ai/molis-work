@@ -217,6 +217,12 @@ test("a dispatch the Host's own check refused says it was not sent, in the check
     /^资料来源的授权已收回；没有发给模型，材料已保留$/.test(error.message) && !/超时|模型返回/.test(error.message));
 });
 
+test("a refused dispatch that names its own code keeps it, so the person reads the reason instead of the generic sentence", async () => {
+  const refusal = Object.assign(new Error("模型凭据或配置已改变"), { code: "agent.model_credential_changed", kind: "conflict" });
+  const complete = hostCompleteText({ env: env(), resolveInference: resolver(async () => { throw markDispatchRefusal(refusal); }) })!;
+  await assert.rejects(complete("material"), { message: "模型凭据或配置已改变；没有发给模型，材料已保留", code: "agent.model_credential_changed", kind: "conflict" });
+});
+
 test("a Home execution service held by another process is reported as such, not as a model failure", async () => {
   const complete = hostCompleteText({ env: env(), resolveInference: async () => { throw Object.assign(new Error("busy"), { code: "agent.storage_busy" }); } })!;
   await assert.rejects(complete("material"), (error: { code?: string; message?: string }) =>

@@ -259,7 +259,7 @@ test("sweep-20 回合结束卡的事实行按 HTML 转义：中文原样，标�
 test("M26: untitled sessions render localized titles from Coding's trilingual dictionary across zh, en, and ja", () => {
   const untitled: CodingSessionEntry = {
     session_id: "s-untitled", title: "", untitled: true, state: "idle",
-    archived: false, goal_id: null, runtime_id: "prologue", updated_at: "2026-12-14T10:00:00.000Z",
+    updated_at: "2026-12-14T10:00:00.000Z",
   };
   for (const locale of ["zh", "en", "ja"] as const) {
     const words = pageText(locale, "coding");

@@ -26,7 +26,7 @@ export interface SplitDropPane {
 export interface SplitDropState {
   focusedPaneId?: string;
   panes: SplitDropPane[];
-  layout?: { tree?: SplitNode | null };
+  layout?: { direction?: string; sizes?: number[]; tree?: SplitNode | null };
 }
 
 export interface SplitDropTarget {
@@ -37,7 +37,7 @@ export interface SplitDropTarget {
 
 export interface SplitDropOps {
   normalizeLayout(state: SplitDropState): unknown;
-  splitPane(state: SplitDropState, targetPaneId: string, edge: string, mode: "copy" | "move", sourcePaneId: string, sourceTabId: string): unknown;
+  splitPane(state: SplitDropState, targetPaneId: string, edge: string, mode: "copy" | "move", sourcePaneId: string, sourceTabId: string | null | undefined): unknown;
   moveTab(state: SplitDropState, sourcePaneId: string, sourceTabId: string, targetPaneId: string, beforeId: string | undefined, copy: boolean): unknown;
 }
 

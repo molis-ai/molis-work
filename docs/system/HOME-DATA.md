@@ -137,7 +137,7 @@ Cloud discussion uses the signed-in account's `home/home.db`. The Host registers
 
 ### 4.4 `home/home.db`（原独立 Home 子库收口）与 `server/server.sqlite`
 
-见 3.2、3.4。原 `placement`、`assistant`、`memory`、`connectors`、`agent-definitions`、`functions`、`characters`、`blueprints`、`external-sessions`、`plugin-runtime` 等表均已收口至 `home/home.db`（27 组表），`server/server.sqlite` 含 `modules/local-collab` 包的 `mw_*` 与 `im_*`。`modules/context-ledger` 的 `context_edges` 建在目录库、项目库和 `home/home.db`。
+见 3.2、3.4。原 `placement`、`assistant`、`memory`、`connectors`、`agent-definitions`、`functions`、`characters`、`blueprints`、`external-sessions`、`plugin-runtime` 等表均已收口至 `home/home.db`（表组清单以 `apps/local-host/src/home-stores.ts` `HOME_DATABASE_TABLES` 为准），`server/server.sqlite` 含 `modules/local-collab` 包的 `mw_*` 与 `im_*`。`modules/context-ledger` 的 `context_edges` 建在目录库、项目库和 `home/home.db`。
 
 ### 4.5 共享日志表与跨 owner 直接 SQL 的门禁
 

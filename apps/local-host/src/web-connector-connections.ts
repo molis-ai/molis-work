@@ -9,7 +9,8 @@ import { handleConnectionActionsHttp } from "./web-connection-actions.js";
 import { listConnectorConnectionViews } from "./connectors/access.js";
 import { cancelConnectorAuthorization, connectorAuthorizationStatus } from "./connectors/oauth.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { readLocalWebBody, respondLocalWebRefusal, sendLocalWebJson as sendJson, writeLocalJson } from "./web-http.js";
+import { readLocalWebBody, respondLocalWebRefusal, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
+import { captureWebSessionAuthority } from "./web-sessions.js";
 import { withConnectorConnections } from "./connectors/store.js";
 import { controlConnectorConnection } from "./connectors/actions.js";
 import { connectorMethodsOf } from "./host-connector-methods.js";
@@ -68,11 +69,22 @@ export async function handleConnectorConnectionsHttp(
   request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory?: string,
   remember?: ConnectorMcpDirectory["remember"],
   actions?: BoundActionClient,
+  accountCurrent?: () => void,
 ): Promise<boolean> {
   if (!homeDirectory) return false;
   if (actions && await handleConnectionActionsHttp(request, response, url, actions)) return true;
+  const sessionCurrent = captureWebSessionAuthority();
   const authorization = /^\/api\/settings\/connectors\/authorizations\/([^/]+)$/u.exec(url.pathname);
   if (authorization && isUuid(authorization[1]) && ["GET", "DELETE"].includes(request.method ?? "")) {
+    if (request.method === "DELETE") {
+      try {
+        sessionCurrent();
+        accountCurrent?.();
+      } catch (error) {
+        sendLocalWebRefusal(response, error);
+        return true;
+      }
+    }
     const result = request.method === "DELETE" ? cancelConnectorAuthorization(homeDirectory, authorization[1]!) : connectorAuthorizationStatus(homeDirectory, authorization[1]!);
     sendJson(response, result ? 200 : 404, result ?? { error: "授权记录已失效，请重新登录" });
     return true;
@@ -84,6 +96,11 @@ export async function handleConnectorConnectionsHttp(
   const controller = new AbortController();
   const cancel = () => controller.abort(new ActionError("actions.cancelled", "这次设置操作已经结束"));
   const disconnected = () => { if (!response.writableEnded) cancel(); };
+  const assertCurrent = () => {
+    controller.signal.throwIfAborted();
+    sessionCurrent();
+    accountCurrent?.();
+  };
   request.once("aborted", cancel); response.once("close", disconnected);
   try {
     if (request.method === "GET" && collection) {
@@ -103,8 +120,11 @@ export async function handleConnectorConnectionsHttp(
       return true;
     }
     if (request.method === "POST" && collection) {
+      assertCurrent();
       const body = await readLocalWebBody(request);
+      assertCurrent();
       const registry = await homeIntegrationRegistry(homeDirectory);
+      assertCurrent();
       const currentService = () => {
         const service = typeof body.service_id === "string" ? registry.connectionService(body.service_id) : undefined;
         if (service?.generation !== body.generation) throw connectorErrors["connector.connection.invalid"]("服务地址已变化，请重新核对");
@@ -123,10 +143,11 @@ export async function handleConnectorConnectionsHttp(
         token: body.token as string, accountLabel: typeof body.account_label === "string" ? body.account_label : null,
       }) };
       const checked = await checkCandidateKey(homeDirectory, { serviceId: completion.input.serviceId, token: completion.input.token }, { signal: controller.signal });
-      controller.signal.throwIfAborted();
+      assertCurrent();
       currentService();
       const setup = startConnectorSetupSubmission(homeDirectory, setupId, plan);
       try {
+        assertCurrent();
         setup?.assertCurrent();
         const result = setup ? setup.submit(completion) : { connection: activateConnectorConnection(homeDirectory, completion) };
         const saved = result.connection.connection_id;
@@ -136,7 +157,9 @@ export async function handleConnectorConnectionsHttp(
       return true;
     }
     if (item && request.method === "PATCH") {
+      assertCurrent();
       const body = await readLocalWebBody(request);
+      assertCurrent();
       if (typeof body.confirm_addresses === "string" && typeof body.revision === "string") {
         const connection = confirmAddresses(homeDirectory, item[1]!, body.revision, body.confirm_addresses);
         sendJson(response, 200, { connection });
@@ -155,10 +178,11 @@ export async function handleConnectorConnectionsHttp(
       if (plan) checkConnectorSetupSubmission(homeDirectory, setupId, plan);
       const checked = completion?.target?.expectedRevision ? await checkCandidateKey(homeDirectory, { serviceId: completion.input.serviceId,
         token: completion.input.token, target: { connectionId: completion.target.connectionId, expectedRevision: completion.target.expectedRevision } }, { signal: controller.signal }) : null;
-      controller.signal.throwIfAborted();
+      assertCurrent();
       const setup = plan ? startConnectorSetupSubmission(homeDirectory, setupId, plan) : undefined;
       if (setup && completion) {
         try {
+          assertCurrent();
           const result = setup.submit(completion);
           const verification = passedCheck(homeDirectory, item[1]!, checked);
           sendJson(response, 200, { ...result, ...(verification ? { verification } : {}) }); return true;
@@ -172,8 +196,10 @@ export async function handleConnectorConnectionsHttp(
       // A rename is a new version of the connection (`updated_at`): the notices of the old one are settled, and a run starts again (ASC-58).
       if (!completion && typeof body.display_name === "string") settleConnectionNotices(homeDirectory, item[1]!);
       if (typeof body.enabled === "boolean") {
+        assertCurrent();
         const result = controlConnectorConnection(homeDirectory, item[1]!, body.enabled ? "enable" : "disable");
         const verification = body.enabled && remember ? await verifyEnabledConnection(homeDirectory, item[1]!, remember) : undefined;
+        assertCurrent();
         sendJson(response, 200, { ...result, ...(verification ? { verification } : {}) }); return true;
       }
       // A replaced key was checked before it went in; a rename is not a change to check.
@@ -182,6 +208,7 @@ export async function handleConnectorConnectionsHttp(
       return true;
     }
     if (item && request.method === "DELETE") {
+      assertCurrent();
       sendJson(response, 200, controlConnectorConnection(homeDirectory, item[1]!, "disconnect"));
       return true;
     }

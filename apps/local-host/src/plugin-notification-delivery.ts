@@ -2,10 +2,10 @@ import { ActionError, intakeMaterial, platformErrorKind, type ActionCallContext,
 import { PLUGIN_NOTIFICATION_DELIVERY_ACTOR, type PluginManifest, type PluginNotificationDelivery, type PluginNotificationDeliveryReceipt } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PluginNotificationQueue, type PluginNotificationRow, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
+import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { hostLog } from "./host-log.js";
 import { installedPluginManifest } from "./plugin-installation-directory.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
-import { shippedParts } from "./plugin-registry.js";
 import { bindPluginNotificationDelivery } from "./plugin-notification-service.js";
 
 /** A plugin of the project that declares `notifications.receive`, with the permissions its receiving action asks for. */
@@ -40,17 +40,21 @@ export function declaredNotificationReceivers(manifests: Iterable<PluginManifest
   return receivers;
 }
 
-/** The Manifests a project has now: the shipped plugins' and those installed in its library (a shipped one is not shadowed by an installed copy). */
-export function projectNotificationSources(db: PluginRuntimeDatabase): Pick<NotificationDeliveryPorts, "receivers" | "senderName"> {
+/** The Manifests a project has now: effective declarations for the partition plus active installations in its library. */
+export function projectNotificationSources(db: PluginRuntimeDatabase, projectId?: string, home?: string): Pick<NotificationDeliveryPorts, "receivers" | "senderName"> {
   const manifests = (): Map<string, PluginManifest> => {
-    const byId = new Map<string, PluginManifest>(shippedParts().map(entry => [entry.manifest.plugin_uuid, entry.manifest] as const));
+    const byId = new Map<string, PluginManifest>(effectivePluginManifests(projectId, home).map(manifest => [manifest.plugin_uuid, manifest] as const));
     for (const record of pluginInstallRecords(db).list()) {
-      const installed = byId.has(record.plugin_id) ? null : installedPluginManifest(db, record.install_id);
+      if (record.state === "uninstalled" || record.state === "disabled" || byId.has(record.plugin_id)) continue;
+      const installed = installedPluginManifest(db, record.install_id);
       if (installed) byId.set(record.plugin_id, installed.manifest);
     }
     return byId;
   };
-  return { receivers: () => declaredNotificationReceivers(manifests().values()), senderName: pluginId => manifests().get(pluginId)?.name ?? pluginId };
+  return {
+    receivers: () => declaredNotificationReceivers(manifests().values()),
+    senderName: pluginId => manifests().get(pluginId)?.name ?? installedPluginManifest(db, pluginId)?.manifest.name ?? pluginId,
+  };
 }
 
 /**
@@ -120,8 +124,8 @@ export type NotificationDelivery = ReturnType<typeof createNotificationDelivery>
  * was queued while no receiver could take it (or before this Host stopped) is offered again. The judgments a delivered item starts are
  * the receiver's own (Feed's, in its action); a failed one comes back as the receipt's `judgment_error_code`.
  */
-export function bindProjectNotifications(db: SqliteDatabase, projectId: string, client: ActionClient): void {
-  const delivery = createNotificationDelivery({ project_id: projectId, queue: new PluginNotificationQueue(db), client, ...projectNotificationSources(db) });
+export function bindProjectNotifications(db: SqliteDatabase, projectId: string, client: ActionClient, home?: string): void {
+  const delivery = createNotificationDelivery({ project_id: projectId, queue: new PluginNotificationQueue(db), client, ...projectNotificationSources(db, projectId, home) });
   bindPluginNotificationDelivery(db, delivery);
   void delivery.flush().catch(error => hostLog.warn("plugin_notifications", "flush_failed", error, { project_id: projectId }));
 }

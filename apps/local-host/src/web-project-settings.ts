@@ -14,6 +14,9 @@ import { readCatalogAccess, type CatalogAccess } from "./team-catalog-access.js"
 import type { WebServerOptions } from "./web-types.js";
 import { captureWebSessionAuthority } from "./web-sessions.js";
 import { hostErrors } from "./host-errors.js";
+import { defaultNavigationPinSeed, isValidNavigationPinId, readNavigationPins, writeNavigationPins } from "./navigation-pins-store.js";
+import { effectivePageDirectory } from "./plugin-directory.js";
+import { pluginChanged } from "./effective-plugin-manifests.js";
 
 /** The project settings page each path opens; `/settings` alone opens 常规. */
 export const PROJECT_SETTINGS_SECTIONS = new Map(PLATFORM_PROJECT_SETTINGS_REGISTRY.map(({ id }) => [`/settings/${id}` as string, id] as const)).set("/settings", "general");
@@ -73,8 +76,43 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
   }
 
   async function handle(request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory: string | undefined, projectCount: number, deletionPorts: ProjectDeletionPorts,
-    setProjectPlugin: SetProjectPluginFromWeb): Promise<boolean> {
+    setProjectPlugin: SetProjectPluginFromWeb, assertAccountCurrent?: () => void): Promise<boolean> {
     if (await handlePluginSettings(withMolisWorkProjectCatalog, request, response, url, homeDirectory, setProjectPlugin)) return true;
+    if (url.pathname === "/api/settings/navigation-pins") {
+      if (request.method === "GET") {
+        try {
+          assertAccountCurrent?.();
+          const pinned = readNavigationPins(homeDirectory, () => defaultNavigationPinSeed(effectivePageDirectory(undefined, homeDirectory)));
+          sendJson(response, 200, { pinned });
+        } catch (error) {
+          if (response.destroyed) return true;
+          sendLocalWebRefusal(response, error);
+        }
+        return true;
+      }
+      if (request.method === "PUT") {
+        const sessionCurrent = captureWebSessionAuthority();
+        try {
+          assertAccountCurrent?.();
+          const body = await readBody(request);
+          if (response.destroyed) return true;
+          const rawPinned: unknown = body && typeof body === "object" ? (body as { pinned?: unknown }).pinned : undefined;
+          if (!homeDirectory || !Array.isArray(rawPinned) || !rawPinned.every(isValidNavigationPinId)) {
+            writeLocalJson(response, 400, { code: "actions.input_invalid", error: uiText.text("common.error.invalid") });
+            return true;
+          }
+          sessionCurrent();
+          assertAccountCurrent?.();
+          const pinned = writeNavigationPins(homeDirectory, rawPinned);
+          pluginChanged(homeDirectory);
+          sendJson(response, 200, { pinned });
+        } catch (error) {
+          if (response.destroyed) return true;
+          sendLocalWebRefusal(response, error);
+        }
+        return true;
+      }
+    }
     if (request.method === "GET" && url.pathname === "/api/settings/projects") {
       sendJson(response, 200, { projects: await personProjects(homeDirectory) });
       return true;

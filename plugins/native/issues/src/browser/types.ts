@@ -54,6 +54,7 @@ export interface NamedResult { status: "named"; title: string; type: string | nu
 export interface TitledResult { status: "needs_type"; title: string }
 export interface QuestionResult { status: "needs_input"; question: string }
 export interface SavedResult { status: "saved"; issue: CreatedIssue }
+export interface StructureInvalidResult { kept: "structure_invalid"; raw_text: string }
 
 export interface MediaZoom {
   state(): string;

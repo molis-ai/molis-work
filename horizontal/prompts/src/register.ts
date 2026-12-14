@@ -158,9 +158,13 @@ export class PromptRegister {
     if (!declared.length) { this.owners.delete(ownerId); return; }
     const running = declared.filter(owner => owner.source.kind !== "plugin" || owner.source.state !== "disabled");
     const preferred = running.length ? running : declared, prompts = new Map<string, PromptDefinition>();
-    for (const owner of [...declared, ...preferred]) for (const prompt of owner.prompts) {
-      // A second installation must not expose an internal key in settings or sync.
-      if (prompts.get(prompt.prompt_id)?.class !== "internal" || prompt.class === "internal") prompts.set(prompt.prompt_id, prompt);
+    for (const owner of [...declared, ...preferred]) {
+      for (const prompt of owner.prompts) {
+        const existing = prompts.get(prompt.prompt_id);
+        // Decision 74 ①: an editable scope or second installation may never overwrite an internal prompt across scopes.
+        if (existing?.class === "internal" && prompt.class !== "internal") continue;
+        prompts.set(prompt.prompt_id, prompt);
+      }
     }
     for (const { concurrent } of scopes) for (const prompt of concurrent) {
       if (prompt.class === "internal" && prompts.has(prompt.prompt_id)) prompts.set(prompt.prompt_id, prompt);
@@ -301,8 +305,10 @@ export class PromptRegister {
     // The method a button runs is the Skill an Agent reads (`PromptDeclaration.skills`): its body follows the instructions.
     const followed = own.prompt.skills?.length ? request.methods?.(own.prompt.skills) : [];
     if (!followed) throw promptErrors.invalid("这段指令要照技能正文做，调用方没有提供技能正文", { key: promptKey(request.owner_id, request.prompt_id) });
+    // Always validate `{{placeholder}}` markers on shipped defaults so unfilled placeholders never leak to models,
+    // while leaving user-edited text untouched.
     const instructions = [...parts.map(({ prompt, text }) => ({
-      body: text.body,
+      body: text.use.user_revision === null ? fillPrompt(text.body, {}) : text.body,
       ...(prompt.class !== "internal" ? { on_demand_id: text.use.key } : {}),
     })), ...followed.map(body => ({ body }))];
     const tail: InstructionPart[] = [];

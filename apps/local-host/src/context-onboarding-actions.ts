@@ -1,5 +1,5 @@
 import type { Readable } from "node:stream";
-import { requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { secretDecision } from "./context-onboarding-action-schema.js";
 import { withContextJourneys } from "./context-onboarding-store.js";
 import { adoptContextJourney, decideContextSecret, reopenContextJourney, selectContextSources, stageContextFile, startContextJourney, updateContextDraft,
@@ -23,7 +23,10 @@ const body = { type: "object", additionalProperties: true } as const;
 const scope = "home", door = contextOnboardingDoor;
 
 /** The call a handler runs for is still the one it began with; asked after a wait, right before a write. */
-const assertCurrent = (caller: ActionExecutionContext) => { caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.()); };
+const assertCurrent = (caller: ActionExecutionContext) => {
+  if (caller.signal?.aborted) throw new ActionError("actions.cancelled", "请求已取消", { text_key: "common.error.cancelled" });
+  requireSynchronous(caller.assert_authority_current?.());
+};
 
 export const contextOnboardingActions = {
   create: door.define({ capability_id: "onboarding.context.create", scope, effect: "local_write",
@@ -39,7 +42,7 @@ export const contextOnboardingActions = {
     title: "暂存一份原文件", description: "首次引导：把本人选的一份文件按内容摘要存进这一轮的暂存，供选择引用。",
     input_schema: { type: "object", properties: { journey, path: { type: ["string", "null"], maxLength: 4096 } }, required: ["journey", "path"] } },
   async (entry, input, caller) => {
-    if (!entry.body) throw new Error("请求里没有文件");
+    if (!entry.body) throw new ActionError("actions.input_invalid", "请求里没有文件");
     return stageContextFile(entry.home, input.journey, input.path, entry.body, () => assertCurrent(caller));
   }),
   select: door.define({ capability_id: "onboarding.context.select", scope, effect: "local_write",

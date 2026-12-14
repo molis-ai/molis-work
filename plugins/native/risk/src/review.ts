@@ -73,7 +73,8 @@ interface RiskReviewPorts {
 async function ask<T>(ports: RiskReviewPorts, reference: ActionReference, input: unknown): Promise<T> {
   try { return await ports.schedule<T>(reference, input); }
   catch (error) {
-    if (error instanceof ActionError && (error.code === "actions.missing" || error.code === "actions.dependency_missing" || error.code === "actions.unredeemed"))
+    if (error instanceof ActionError && (error.code === "actions.missing" || error.code === "actions.dependency_missing"
+      || error.code === "actions.unredeemed" || error.code === "actions.plugin_disabled" || error.code === "actions.plugin_unavailable"))
       throw riskErrors.review_unavailable("复查由 Schedule 来排：这个项目没有启用 Schedule，或调用者没有使用它的权限", { cause: error.code });
     throw error;
   }

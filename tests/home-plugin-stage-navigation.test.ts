@@ -101,8 +101,8 @@ test("RAC-2620 B2R-08 the switcher gives each package installed in the project i
     const entry = directoryEntry(project.text, surface);
     assert.ok(entry && !Object.hasOwn(entry, "personal"));
     assert.equal(entry.icon, expectedIcon, "BL-912: the tab directory carries the package's stage icon or the default");
-    // A package installed in the project supplies its own stage: its tile has no membership toggle (the Home's went in batch 109-3).
-    assert.ok(!project.text.includes(`data-plugin-toggle="${surface}"`) && !project.text.includes(`data-plugin-toggle="${id}"`));
+    // Ruling A5: external packages installed into a partition carry the same membership toggle as built-in plugins.
+    assert.ok(project.text.includes(`data-plugin-toggle="${id}"`));
   }
 });
 

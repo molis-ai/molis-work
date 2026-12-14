@@ -1,7 +1,7 @@
 import { homeIntegrationRegistry } from "./integration-registry.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readNativePluginJsonBody } from "./native-plugin-http.js";
-import { sendLocalWebJson as json } from "./web-http.js";
+import { sendLocalWebJson as json, sendLocalWebRefusal } from "./web-http.js";
 import { localizeWebErrorMessage, readErrorWord } from "./ui-error-words.js";
 import { listConnectorConnectionViews } from "./connectors/access.js";
 import { connectorLoginReady } from "./connectors/directory.js";
@@ -21,11 +21,17 @@ import { responseAbortSignal } from "./web-entry-actions.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 
 /** Reads stay HTTP; each write is the person's call of its `onboarding.context.*` action through the page's door (B9). */
-export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host: MolisWorkLocalHost) {
+export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host: MolisWorkLocalHost, accountCurrent?: () => void) {
   return async (req: IncomingMessage, res: ServerResponse, url: URL, home: string): Promise<boolean> => {
     let signal: AbortSignal | undefined;
     // Only a write needs the request's signal; reads and non-onboarding routes do not attach a close listener.
-    const as = (entry: Partial<ContextOnboardingEntry> = {}) => ({ host, request: req, entry: { home, ports, ...entry }, signal: signal ??= responseAbortSignal(res) });
+    const as = (entry: Partial<ContextOnboardingEntry> = {}) => ({
+      host,
+      request: req,
+      entry: { home, ports, ...entry },
+      signal: signal ??= responseAbortSignal(res),
+      ...(accountCurrent ? { assertCurrent: accountCurrent } : {}),
+    });
     const prefix = "/api/onboarding/context";
     if (url.pathname !== prefix && !url.pathname.startsWith(prefix + "/")) return false;
     try {
@@ -79,7 +85,10 @@ export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host:
       else if (req.method === "POST" && match[2] === "adopt") json(res, 200, await door.invoke(as(), actions.adopt.definition, { journey: id, body: await readNativePluginJsonBody(req) }));
       else if (req.method === "POST" && match[2] === "secret") json(res, 200, await door.invoke(as(), actions.secret.definition, { journey: id, body: await readNativePluginJsonBody(req) }));
       else json(res, 405, { error: readErrorWord("common.error.method-not-allowed") });
-    } catch (error) { json(res, 400, { error: localizeWebErrorMessage(error, "common.error.invalid") }); }
+    } catch (error) {
+      if (error instanceof ActionError) sendLocalWebRefusal(res, error);
+      else json(res, 400, { error: localizeWebErrorMessage(error, "common.error.invalid") });
+    }
     return true;
   };
 }

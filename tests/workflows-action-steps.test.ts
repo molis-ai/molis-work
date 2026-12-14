@@ -307,6 +307,26 @@ test("a workflow step runs any registered action — even one the Host never hea
     assert.deepEqual((await actions.invoke(w.instance, { id: guarded.instance_id })).instance.steps[1], allowed.instance.steps[1], "the refused callers wrote nothing");
     assert.equal(discarded.filter(id => id === guardedTicket).length, 1, "the owner's undo is called once, by the caller allowed to");
 
+    // P0-10 (createInFlightCoalescer): when Caller 2 joins an in-flight undo and then aborts while Caller 1 is still blocked in flight,
+    // Caller 2 exits immediately with AbortError BEFORE the owner undo resolves, and Caller 1 still finishes cleanly once.
+    const handoffUndo = (await actions.invoke(w.continue, { id: (await actions.invoke(w.start, { id: workflow.workflow_id, item_id: item.item_id })).instance.instance_id })).instance;
+    const handoffTicket = (handoffUndo.steps[1]!.result as { ticket_id: number }).ticket_id;
+    const handoffEntered = Promise.withResolvers<void>(), handoffRelease = Promise.withResolvers<void>();
+    pauseDiscard = async () => { handoffEntered.resolve(); await handoffRelease.promise; };
+    const leaderCall = actions.invoke(w.undoStep, { id: handoffUndo.instance_id, step: 1 });
+    await handoffEntered.promise;
+    const peerAbort = new AbortController();
+    const peerCall = client.invoke({ ...caller, signal: peerAbort.signal }, w.undoStep, { id: handoffUndo.instance_id, step: 1 });
+    // Wait briefly so peerCall passes mayUndo and parks inside createInFlightCoalescer before aborting.
+    await new Promise(resolve => setTimeout(resolve, 40));
+    peerAbort.abort();
+    await assert.rejects(peerCall, { name: "AbortError" });
+    pauseDiscard = undefined;
+    handoffRelease.resolve();
+    const leaderOutcome = await leaderCall;
+    assert.ok(leaderOutcome.instance.steps[1]!.undone_at, "leader completes undo cleanly after waiting peer aborts mid-flight");
+    assert.equal(discarded.filter(id => id === handoffTicket).length, 1, "owner undo was still called exactly once");
+
     // The owner took the undo back but the call stopped before the run was marked: the run keeps "sent", an ordinary undo sends nothing
     // again, and only the person's explicit "undo again" (`retry`) does.
     const stopped = (await actions.invoke(w.continue, { id: (await actions.invoke(w.start, { id: workflow.workflow_id, item_id: item.item_id })).instance.instance_id })).instance;
@@ -346,7 +366,7 @@ test("a workflow step runs any registered action — even one the Host never hea
     assert.ok(advanced.steps[1]!.undone_at, "and the undo stays");
     assert.ok((advanced.steps[2]!.result as { ticket_id?: number }).ticket_id);
     assert.equal(advanced.steps[2]!.undo?.reference.capability_id, "fixture.tickets.discard");
-    const fromUndoCases = 5;
+    const fromUndoCases = 6;
 
     // The plugin goes away: the step keeps its reference, says why, and does not run.
     const third = (await actions.invoke(w.start, { id: workflow.workflow_id, item_id: item.item_id })).instance;

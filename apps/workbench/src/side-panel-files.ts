@@ -135,6 +135,7 @@ export const SIDE_FILES_STYLES = String.raw`
 .side-files-card p{margin:0;overflow-wrap:anywhere}
 .side-files-card-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .side-files-card-error{color:var(--tone-blocked,var(--red))}
+.side-files-card-error[hidden]{display:none}
 .side-files-card-brief{color:var(--ink);line-height:1.6}
 .side-files-card-words{color:var(--muted)}
 .side-files-card-actions{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
@@ -232,11 +233,16 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
   };
   const more=async(sourceId)=>{
     const held=entries.get(sourceId);if(!held?.next)return;
-    const page=(await get('/api/side/files/entries?source='+encodeURIComponent(sourceId)+'&cursor='+encodeURIComponent(held.next))).page;
-    if(entries.get(sourceId)!==held)return;
-    await loadStates(page.entries,states);
-    if(entries.get(sourceId)!==held)return;
-    entries.set(sourceId,{items:[...held.items,...page.entries],next:page.next_cursor,error:null});paint();
+    try{
+      const page=(await get('/api/side/files/entries?source='+encodeURIComponent(sourceId)+'&cursor='+encodeURIComponent(held.next))).page;
+      if(entries.get(sourceId)!==held)return;
+      await loadStates(page.entries,states);
+      if(entries.get(sourceId)!==held)return;
+      entries.set(sourceId,{items:[...held.items,...page.entries],next:page.next_cursor,error:null});paint();
+    }catch(error){
+      if(entries.get(sourceId)!==held)return;
+      entries.set(sourceId,{...held,error:error?.message||globalThis.t.text("workbench.side-panel-files.file-could-not-be-read")});paint();
+    }
   };
   const paint=()=>{
     // The search is sent as typed; only this local name match compares lowercased copies.
@@ -257,7 +263,7 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
     const hits=query&&found&&found.query===query?found.cards.map(card=>'<button class="side-files-row side-files-hit" type="button" data-knowledge-hit data-kind="'+esc(card.subject.kind)+'" data-id="'+esc(card.subject.id)+'" data-surface="'+esc(card.open?.surface||'')+'" data-open="'+esc(card.open?.id||'')+'">'+icons.file+'<span><strong title="'+esc(card.title)+'">'+esc(card.title)+'</strong><em>'+esc(card.hint||card.brief||'')+'</em></span><small>'+esc(card.plugin_title)+'</small></button>').join(''):'';
     const hitGroup=hits?'<section class="side-files-group"><h3>'+esc(globalThis.t.text("workbench.side-panel-files.found-content"))+'</h3>'+hits+'</section>':'';
     const searching=query&&(!found||found.query!==query);
-    const issue=query&&!searching&&found.error?'<p class="side-files-note">'+esc(globalThis.t.text("workbench.side-panel-files.search-error"))+' <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-side-files-action="retry-search">'+esc(globalThis.t.text("common.control.retry"))+'</button></p>':'';
+    const issue=query&&!searching&&found.error?'<p class="side-files-note" role="alert">'+esc(globalThis.t.text("workbench.side-panel-files.search-error"))+' <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-side-files-action="retry-search">'+esc(globalThis.t.text("common.control.retry"))+'</button></p>':'';
     list.innerHTML=(issue+hitGroup+groups)||'<p class="side-files-note">'+esc(searching?globalThis.t.text("workbench.side-panel-files.searching-contents"):query?globalThis.t.text("workbench.side-panel-files.nothing-found"):sources.length?globalThis.t.text("workbench.side-panel-files.these-plugins-have-no-pieces-yet"):globalThis.t.text("workbench.side-panel-files.no-pieces"))+'</p>';
   };
   const find=(source,kind,id)=>(entries.get(source)?.items||[]).find(item=>item.subject.kind===kind&&item.subject.id===id);
@@ -297,12 +303,41 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
     handlersBox.innerHTML=buttons.join('');
     handlersBox.hidden=!buttons.length;
   };
-  const dispatchPreviewHandler=(target)=>{
-    if(!target)return false;
-    const matched=globalThis.molisFileHandlers?.match?.(target,'preview')||[];
-    if(!matched.length)return false;
-    document.dispatchEvent(new CustomEvent('molis-work:open-file',{detail:{file:target,mode:'preview',surfaceId:matched[0].surface_id}}));
-    return true;
+  // Only same-origin relative paths and raster inline images: a preview never loads another site, a script scheme, control-char scheme-relative bypasses, or a script-bearing data URL (C-05/C-10).
+  const safeUrl=(url)=>{
+    if(typeof url!=='string'||!url)return '';
+    for(let i=0;i<url.length;i++){const c=url.charCodeAt(i);if(c<=0x1f||c===0x7f)return '';}
+    if(/^data:image\/(png|jpeg|gif|webp|avif);base64,[A-Za-z0-9+/= ]+$/.test(url))return url;
+    if(!/^\/(?![\/\\])/.test(url))return '';
+    if(typeof URL==='function'){
+      try{
+        const base=globalThis.location?.origin&&globalThis.location.origin!=='null'?globalThis.location.origin:'http://127.0.0.1';
+        const parsed=new URL(url,base);
+        if(parsed.origin!==base||!parsed.pathname.startsWith('/'))return '';
+        return parsed.pathname+parsed.search+parsed.hash;
+      }catch{return '';}
+    }
+    return url;
+  };
+  // PDF iframe is un-sandboxed so the built-in PDF viewer can render; restrict strictly to same-origin /api/side/files/raw?... (C-05/C-10).
+  const safePdfUrl=(url)=>{
+    const checked=safeUrl(url);
+    if(!checked||checked.startsWith('data:'))return '';
+    const q=checked.indexOf('?');
+    if(q<0||q===checked.length-1)return '';
+    const pathname=checked.slice(0,q);
+    const search=checked.slice(q).split('#')[0];
+    if(/\\|%2f|%5c/i.test(pathname)||pathname.split('/').some(seg=>seg==='.'||seg==='..'))return '';
+    if(!/^(?:\/projects\/[^\/?#]+)?\/api\/side\/files\/raw$/.test(pathname))return '';
+    if(typeof URL==='function'){
+      try{
+        const base=globalThis.location?.origin&&globalThis.location.origin!=='null'?globalThis.location.origin:'http://127.0.0.1';
+        const parsed=new URL(pathname+search,base);
+        if(parsed.origin!==base||!/^(?:\/projects\/[^\/]+)?\/api\/side\/files\/raw$/.test(parsed.pathname)||parsed.search.length<=1)return '';
+        return parsed.pathname+parsed.search;
+      }catch{return '';}
+    }
+    return pathname+search;
   };
   // The shared preview renderer (design system), the same one the 成果库 uses: Markdown, CSV as a table, plain text.
   const {renderFilePreview,materialsReader}=host.kit;
@@ -311,21 +346,42 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
     // Where a handed-over page came from: the page itself opens again in the side panel's browser.
     const source=/^https?:\/\//.test(file.source_url||'')?'<p class="side-files-source">'+esc(globalThis.t.text("workbench.side-panel-files.original-page"))+esc(globalThis.t.text("common.punctuation.label-separator"))+'<button class="side-files-link" type="button" data-side-files-action="source" data-url="'+esc(file.source_url)+'">'+esc(file.source_url)+'</button></p>':'';
     const type=file.media_type||'text/plain';
-    const download=type==='text/plain'&&file.url?.startsWith('/')?'<a class="side-files-link" download href="'+esc(file.url)+'">'+esc(readText("workbench.browser-ui.download-original-file"))+'</a>':'';
+    const safeFileUrl=safeUrl(file.url);
+    const pdfUrl=safePdfUrl(file.url)||(file.encoding==='base64'?safePdfUrl(file.raw):'');
+    const download=type==='text/plain'&&safeFileUrl.startsWith('/')?'<a class="side-files-link" download href="'+esc(safeFileUrl)+'">'+esc(readText("workbench.browser-ui.download-original-file"))+'</a>':'';
     const head=source+download+(note?'<p class="side-files-problem">'+esc(note)+'</p>':'')+(file.truncated?'<p class="side-files-truncated">'+esc(globalThis.t.text("workbench.side-panel-files.only-beginning-shown-open-its-plugin-full-content"))+'</p>':'');
-    if(file.url&&type==='application/pdf'){body.classList.add('is-frame');body.innerHTML=head+'<iframe title="'+esc(file.title)+'" src="'+esc(file.url)+'"></iframe>';return;}
-    if(file.url&&/^image\//.test(type)){body.innerHTML=head+'<img alt="'+esc(file.title)+'" src="'+esc(file.url)+'">';return;}
+    if(type==='application/pdf'&&pdfUrl){body.classList.add('is-frame');body.innerHTML=head+'<iframe title="'+esc(file.title)+'" src="'+esc(pdfUrl)+'"></iframe>';return;}
+    if(safeFileUrl&&/^image\//.test(type)){body.innerHTML=head+'<img alt="'+esc(file.title)+'" src="'+esc(safeFileUrl)+'">';return;}
     if(file.encoding==='base64'&&/^image\/(png|jpeg|gif|webp|avif|svg\+xml)$/.test(type)&&typeof file.data==='string'&&/^[A-Za-z0-9+/=\s]+$/.test(file.data)){body.innerHTML=head;const img=document.createElement('img');img.alt=file.title||'';img.src='data:'+type+';base64,'+file.data.replace(/\s+/g,'');body.append(img);return;}
-    if(file.encoding==='base64'&&type==='application/pdf'&&file.raw){body.classList.add('is-frame');body.innerHTML=head+'<iframe title="'+esc(file.title)+'" src="'+esc(file.raw)+'"></iframe>';return;}
     if(file.encoding==='base64'){body.innerHTML=head+'<p class="side-files-note">'+esc(globalThis.t.text("workbench.side-panel-files.kind-file-type-cannot-be-previewed-here-can",{type}))+'</p>';return;}
     body.innerHTML=head+(note&&!file.data?'':renderFilePreview({...file,truncated:false},{escape:esc,text:readText}));
   };
   // A file of the project's folders opens in the platform's reader: quote, pin, read on, add to the task (materials-ui-contract §4).
   const reader=materialsReader({name:'side-materials',ports:true,esc,body,tools:$('[data-side-materials-tools]'),held:$('[data-side-materials-held]'),problem:$('[data-side-materials-problem]'),post,renderFile:(file)=>render(file)});
+  const showCardError=(container,error)=>{
+    if(!container)return;
+    let status=container.querySelector?.('[data-side-card-error]');
+    if(!status&&typeof document.createElement==='function'){
+      status=document.createElement('p');status.className='side-files-card-error';status.setAttribute('data-side-card-error','');status.setAttribute('role','alert');
+      const actions=container.querySelector?.('.side-files-card-actions');
+      if(actions?.parentNode===container&&typeof container.insertBefore==='function')container.insertBefore(status,actions);
+      else container.append?.(status);
+    }
+    if(status){status.hidden=false;molisWorkRequest.show(status,error);}
+  };
   // The piece's card above its preview: how far it is organized, its brief and keywords, and what the person can do with it.
   const showCard=async(kind,id,request)=>{
     cardBox.hidden=true;cardBox.replaceChildren();
-    let card=null;try{card=(await get('/api/knowledge/card?kind='+encodeURIComponent(kind)+'&id='+encodeURIComponent(id))).card;}catch{return;}
+    let card=null;
+    try{card=(await get('/api/knowledge/card?kind='+encodeURIComponent(kind)+'&id='+encodeURIComponent(id))).card;}
+    catch(error){
+      if(current!==request)return;
+      cardBox.innerHTML='<p class="side-files-card-error" data-side-card-error role="alert"></p>';
+      cardBox.hidden=false;
+      const status=cardBox.querySelector('[data-side-card-error]');
+      if(status)molisWorkRequest.show(status,error);
+      return;
+    }
     if(!card||current!==request)return;
     paintCard(card,false);
   };
@@ -333,8 +389,8 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
     const state=stateText({state:card.state,excluded:card.excluded,changed:!!card.suggestion})||(card.state==='listed'?globalThis.t.text("workbench.side-panel-files.title-only"):globalThis.t.text("workbench.side-panel-files.organized"));
     const words=globalThis.format.list.text(card.keywords||[]);
     cardBox.innerHTML=editing
-      ?'<form class="side-files-card-form" data-side-card-form><label>'+esc(globalThis.t.text("workbench.side-panel-files.title"))+'<input class="mw-input" name="title" value="'+esc(card.title)+'" required></label><label>'+esc(globalThis.t.text("workbench.side-panel-files.brief"))+'<textarea class="mw-textarea" name="brief" rows="3">'+esc(card.brief)+'</textarea></label><div>'+esc(globalThis.t.text("workbench.side-panel-files.keyword"))+'<div data-keyword-fields></div></div><div class="side-files-card-actions"><button class="mw-btn mw-btn--primary mw-btn--sm" type="submit">'+esc(globalThis.t.text("workbench.side-panel-files.save-card"))+'</button><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-side-card="cancel">'+esc(globalThis.t.text("common.control.cancel"))+'</button></div></form>'
-      :'<p class="side-files-card-head"><span class="mw-badge mw-badge--neutral">'+esc(state)+'</span>'+(card.state==='failed'&&card.error?'<span class="side-files-card-error">'+esc(card.error)+'</span>':'')+'</p>'+(card.brief?'<p class="side-files-card-brief">'+esc(card.brief)+'</p>':'')+(words?'<p class="side-files-card-words">'+esc(words)+'</p>':'')
+      ?'<form class="side-files-card-form" data-side-card-form><label>'+esc(globalThis.t.text("workbench.side-panel-files.title"))+'<input class="mw-input" name="title" value="'+esc(card.title)+'" required></label><label>'+esc(globalThis.t.text("workbench.side-panel-files.brief"))+'<textarea class="mw-textarea" name="brief" rows="3">'+esc(card.brief)+'</textarea></label><div>'+esc(globalThis.t.text("workbench.side-panel-files.keyword"))+'<div data-keyword-fields></div></div><p class="side-files-card-error" data-side-card-error role="alert" hidden></p><div class="side-files-card-actions"><button class="mw-btn mw-btn--primary mw-btn--sm" type="submit">'+esc(globalThis.t.text("workbench.side-panel-files.save-card"))+'</button><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-side-card="cancel">'+esc(globalThis.t.text("common.control.cancel"))+'</button></div></form>'
+      :'<p class="side-files-card-head"><span class="mw-badge mw-badge--neutral">'+esc(state)+'</span>'+(card.state==='failed'&&card.error?'<span class="side-files-card-error">'+esc(card.error)+'</span>':'')+'</p><p class="side-files-card-error" data-side-card-error role="alert" hidden></p>'+(card.brief?'<p class="side-files-card-brief">'+esc(card.brief)+'</p>':'')+(words?'<p class="side-files-card-words">'+esc(words)+'</p>':'')
         +'<div class="side-files-card-actions"><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-side-card="edit">'+esc(globalThis.t.text("workbench.side-panel-files.edit-card"))+'</button><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-side-card="organize">'+esc(globalThis.t.text("workbench.side-panel-files.organize-again"))+'</button><label class="side-files-card-keep"><input type="checkbox" data-side-card="exclude"'+(card.excluded?' checked':'')+'> '+esc(globalThis.t.text("workbench.side-panel-files.kept-agents"))+'</label></div>';
     if(editing){
       const form=cardBox.querySelector('[data-side-card-form]');
@@ -345,19 +401,23 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
   const cardAction=async(action,control)=>{
     const card=cardBox.cardRecord;if(!card)return;
     let updated=null;
+    const status=cardBox.querySelector?.('[data-side-card-error]');
+    if(status){status.hidden=true;status.replaceChildren?.();}
     try{
       if(action==='edit'){paintCard(card,true);cardBox.querySelector('input')?.focus();return;}
       if(action==='cancel'){paintCard(card,false);return;}
       if(action==='organize'){await post('/api/knowledge/organize',{subjects:[card.subject]});updated={...card,state:'pending',error:null};}
       if(action==='exclude'){updated=await post('/api/knowledge/exclude',{subject:card.subject,excluded:control.checked});}
       if(updated&&cardBox.cardRecord===card)paintCard(updated,false);
-    }catch(error){if(cardBox.cardRecord===card){if(control&&action==='exclude')control.checked=!control.checked;molisWorkRequest.show(cardBox.querySelector('.side-files-card-head')||cardBox,error);}return;}
+    }catch(error){if(cardBox.cardRecord===card){if(control&&action==='exclude')control.checked=!control.checked;showCardError(cardBox,error);}return;}
     const held=stateOf(card.subject.kind,card.subject.id);if(held&&updated){Object.assign(held,{state:updated.state,excluded:updated.excluded,changed:!!updated.suggestion});paint();}
   };
   cardBox.addEventListener('click',event=>{const control=event.target?.closest?.('[data-side-card]');if(control&&control.type!=='checkbox')void cardAction(control.dataset.sideCard,control);});
   cardBox.addEventListener('change',event=>{const control=event.target?.closest?.('[data-side-card="exclude"]');if(control)void cardAction('exclude',control);});
   cardBox.addEventListener('submit',async event=>{
     event.preventDefault();const form=event.target,card=cardBox.cardRecord;if(!card)return;
+    const status=form.querySelector?.('[data-side-card-error]');
+    if(status){status.hidden=true;status.replaceChildren?.();}
     const snapshot=()=>({title:form.elements.title.value.trim(),brief:form.elements.brief.value.trim(),keywords:form.readKeywords()});
     const sent=snapshot(),change={};
     for(const key of Object.keys(sent))if(JSON.stringify(sent[key])!==JSON.stringify(card[key]))change[key]=sent[key];
@@ -371,7 +431,7 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
         if(JSON.stringify(snapshot())===JSON.stringify(sent))paintCard(next,false);
         else cardBox.cardRecord=next;
       }
-    }catch(error){if(cardBox.cardRecord===card&&form.isConnected)molisWorkRequest.show(form.querySelector('.side-files-card-actions'),error);}
+    }catch(error){if(cardBox.cardRecord===card&&form.isConnected)showCardError(form,error);}
     finally{save.disabled=false;}
   });
   const wordsAt=at=>globalThis.t.text("common.generated.formatted", { value: { kind: "date", at, style: "datetime-with-seconds" } });
@@ -388,7 +448,6 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
     setOpen(item?.open||null);body.innerHTML='<p class="side-files-note">'+esc(globalThis.t.text("workbench.side-panel-files.reading"))+'</p>';body.scrollTop=0;
     const initialTarget=fileTargetOf(item,null);
     paintFileHandlers(initialTarget);
-    let handlerDispatched=dispatchPreviewHandler(initialTarget);
     void showCard(kind,id,request);
     try{
       const result=await get('/api/side/files/content?source='+encodeURIComponent(sourceId)+'&kind='+encodeURIComponent(kind)+'&id='+encodeURIComponent(id)+'&media_type='+encodeURIComponent(item?.media_type||''));
@@ -396,16 +455,13 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
       if(!result.content){body.innerHTML='<p class="side-files-note">'+esc(globalThis.t.text("workbench.side-panel-files.plugin-offers-no-preview-can-open-its-plugin"))+'</p>';return;}
       const fullTarget=fileTargetOf(item,result.content);
       paintFileHandlers(fullTarget);
-      if(!handlerDispatched)handlerDispatched=dispatchPreviewHandler(fullTarget);
       if(source?.plugin_id==='system.materials'&&await reader.open({item,file:result.content,isCurrent:()=>current===request}))return;
       if(current!==request)return;
-      const raw=host.route('/api/side/files/raw?source='+encodeURIComponent(sourceId)+'&kind='+encodeURIComponent(kind)+'&id='+encodeURIComponent(id));
-      render({...result.content,raw});
+      const raw=result.content.encoding==='base64'?host.route('/api/side/files/raw?source='+encodeURIComponent(sourceId)+'&kind='+encodeURIComponent(kind)+'&id='+encodeURIComponent(id)):'';
+      render({...result.content,url:'',raw});
     }catch(error){if(current===request){delete body.dataset.assistantContext;body.innerHTML='<p class="side-files-problem">'+esc(error.message)+'</p>';}}
   };
   // A preview another surface hands over (the Assistant's attachment, a result it made): shown as given.
-  // Only same-origin paths and inline images: a preview never loads another site or a script-bearing data URL.
-  const safeUrl=(url)=>typeof url==='string'&&(/^\/(?![\/\\])/.test(url)||/^data:image\/(png|jpeg|gif|webp);base64,/.test(url))?url:'';
   const openGiven=(given)=>{
     current={source:'',kind:'',id:given.id||given.title||''};paint();show(true);reader.close();delete body.dataset.assistantContext;cardBox.hidden=true;
     title.textContent=given.title||globalThis.t.text("workbench.side-panel-files.files");title.title=title.textContent;meta.textContent=given.meta||'';setOpen(given.open||null);body.scrollTop=0;

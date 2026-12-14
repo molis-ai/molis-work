@@ -31,12 +31,12 @@ export function placedDirectoryViews(registry: DirectoryRegistry, slot: "navigat
   return registry.placements(slot).map(({ manifest, view }) => ({ id: manifest.plugin_id, entry: manifest, view }));
 }
 
-/** The plugins the project does not choose that have no navigator or island view: they open at their stage, after the rail's views. */
+/** Enabled plugins that declare a stage view and no navigator or island view: they open at their stage, after the rail's views. */
 export function stageOnlyDirectoryViews(registry: DirectoryRegistry): PlacedDirectoryView[] {
   const placed = new Set([...placedDirectoryViews(registry, "navigator"), ...placedDirectoryViews(registry, "island")].map(item => item.id));
   const seen = new Set<string>();
   return placedDirectoryViews(registry, "stage").filter(item => {
-    if (item.entry.chosen || placed.has(item.id) || seen.has(item.id)) return false;
+    if (placed.has(item.id) || seen.has(item.id)) return false;
     seen.add(item.id);
     return true;
   });

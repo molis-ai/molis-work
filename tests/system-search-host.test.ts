@@ -18,6 +18,7 @@ import { cogniaActions } from "@molis-ai/molis-work-plugin-cognia";
 import { PERSONAL_SPACE_PROJECT_ID, pinProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { shelfActions } from "@molis-ai/molis-work-module-shelf/surface";
 import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
+import { encodeSearchHitId } from "@molis-ai/molis-work-service-search";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindSearchEntriesHandler, defineSearchEntriesAction, definePlugin, defineSubjectContextAction, subjectContext } from "@molis-ai/molis-work-plugin-sdk";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
@@ -111,6 +112,28 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     const shelfClient: ActionCallContext = { actor_id: "mcp:shelf-client", project_id: refA.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp:shelf-client" }, permissions: ["search:read", "shelf:read"],
       allowed_actions: [searchActions.query, shelfActions.searchEntries, shelfActions.clipboardSearchEntries].map(definition => ({ capability_id: definition.capability_id })) };
     assert.deepEqual(ids(await host.actionClient(refA).invoke(shelfClient, searchActions.query, { query: "暗号" }) as SearchQueryResponse), [], "a grant cannot widen a local-only source");
+
+    // Ruling A1 (P1-02): a sensitive Shelf copy stays out of shared search hits for Agents (C-03), while a direct human
+    // opening its hit via `search.open` succeeds (`state: "ok"`), and an Agent calling `search.open` on that hit gets
+    // `unavailable` (never `missing`).
+    const sensitive = (await host.homeActionClient().invoke(personalCaller, shelfActions.admit, {
+      filename: "db-prod-key.env",
+      bytes_base64: Buffer.from("SECRET_TOKEN=top-secret-ruling-a1", "utf8").toString("base64"),
+      sensitive: true,
+    }) as { item: { item_id: string } }).item;
+    assert.deepEqual(ids(await host.actionClient(refA).invoke(agent, searchActions.query, { query: "db-prod-key" }) as SearchQueryResponse), [], "Agent never sees sensitive Shelf filenames in shared search");
+    const sensitiveHitId = encodeSearchHitId({
+      project_id: null,
+      provider_id: SHELF_PLUGIN_ID,
+      capability_id: shelfActions.searchEntries.capability_id,
+      kind: "shelf_item",
+      id: sensitive.item_id,
+    });
+    const openedSensitive = await call(refA, searchActions.open, { hit_id: sensitiveHitId });
+    assert.equal(openedSensitive.state, "ok", "direct human opens sensitive Shelf hit via search.open");
+    if (openedSensitive.state === "ok") assert.deepEqual(openedSensitive.open, { surface: SHELF_PLUGIN_ID, id: sensitive.item_id });
+    const agentSensitiveOpen = await host.actionClient(refA).invoke(agent, searchActions.open, { hit_id: sensitiveHitId }) as { state: string };
+    assert.equal(agentSensitiveOpen.state, "unavailable", "Agent refused on sensitive Shelf hit reports unavailable, never missing");
 
     // A change through the owner's command is visible to the next query; the old words are gone.
     await call(refA, pagesActions.update, { id: page.id, read_version: page.version, body: doc("成本控制在六十万以内。") });

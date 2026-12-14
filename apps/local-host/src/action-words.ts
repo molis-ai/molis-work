@@ -58,6 +58,7 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
   actions: readonly T[],
   options: {
     readonly host?: Pick<MolisWorkLocalHost, "shelf">;
+    readonly homeDirectory?: string;
     readonly projectReaders?: ActionLocaleReaders;
     readonly locale?: string | null;
   } = {},
@@ -77,7 +78,7 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
   const locale = options.locale ?? activeLocale() ?? currentLocale();
   let display: ReturnType<typeof workbenchDisplayReader> | undefined;
   let sceneFor: ReturnType<typeof sceneLabels> | undefined;
-  const readerForOwner = actionProviderReaders(owner => options.projectReaders?.get(owner), options.host?.shelf);
+  const readerForOwner = actionProviderReaders(owner => options.projectReaders?.get(owner), options.host?.shelf, options.homeDirectory);
   for (const view of actions) {
     const { kind, provider_id, plugin_id } = view.provider;
     const identity = JSON.stringify([kind, provider_id, plugin_id]);
@@ -92,7 +93,7 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
           : undefined;
         reader = manifest
           ? registeredBuiltinText(manifest)
-          : options.projectReaders?.get(plugin_id) ?? null;
+          : options.projectReaders?.get(plugin_id) ?? readerForOwner(plugin_id);
       }
       readers.set(identity, reader);
     }

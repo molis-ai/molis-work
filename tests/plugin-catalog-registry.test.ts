@@ -9,27 +9,27 @@ import { UiViewRegistry, type PluginDirectory } from "@molis-ai/molis-work-ui-ho
 
 const sharedId = testPluginUuid("selected");
 const directory: PluginDirectory = [
-  { plugin_id: sharedId, name: "项目插件", chosen: true, ui: { views: [
+  { plugin_id: sharedId, name: "项目插件", ui: { views: [
     { view_id: "open", slot: "navigator", title: "项目入口", order: 20, group: "advance", rail: "core", pinned_default: true,
       creates: { station: "one", title: "新文稿" } },
     { view_id: "side", slot: "side", title: "项目侧栏", order: 20 },
     { view_id: "settings", slot: "settings", title: "项目设置", order: 1 },
   ] } },
-  { plugin_id: testPluginUuid("stalled-package"), name: "旧安装", chosen: false, home: true, ui: { views: [
+  { plugin_id: testPluginUuid("stalled-package"), name: "旧安装", home: true, ui: { views: [
     { view_id: "open", slot: "navigator", title: "旧安装入口", order: 21, group: "advance", rail: "extend" },
     { view_id: "side", slot: "side", title: "旧安装侧栏", order: 21 },
     { view_id: "settings", slot: "settings", title: "旧安装设置", order: 2 },
   ] } },
-  { plugin_id: testPluginUuid("disabled"), name: "停用插件", chosen: true, ui: { views: [
+  { plugin_id: testPluginUuid("disabled"), name: "停用插件", ui: { views: [
     { view_id: "open", slot: "navigator", title: "停用入口", order: 1 },
     { view_id: "side", slot: "side", title: "停用侧栏", order: 1 },
     { view_id: "settings", slot: "settings", title: "停用设置" },
   ] } },
-  { plugin_id: "c2eb2fe7-c119-4366-9243-212e928ac4db", name: "原包名称", chosen: false, ui: { views: [
+  { plugin_id: "c2eb2fe7-c119-4366-9243-212e928ac4db", name: "原包名称", ui: { views: [
     { view_id: "later", slot: "stage", title: "次要舞台", order: 20 },
     { view_id: "first", slot: "stage", title: "首个舞台", icon: "file", order: 10 },
   ] } },
-  { plugin_id: "1104b0ab-5503-4b74-9847-7049cc3bb729", name: "岛屿插件", chosen: true, ui: { views: [
+  { plugin_id: "1104b0ab-5503-4b74-9847-7049cc3bb729", name: "岛屿插件", ui: { views: [
     { view_id: "open", slot: "island", title: "岛屿入口", order: 1, group: "personal",
       creates: { station: "two", title: "新笔记" } },
     { view_id: "stage", slot: "stage", title: "岛屿舞台", order: 1 },
@@ -56,14 +56,16 @@ test("BRC-03 · one registry preserves the source of tied view ids and the old r
 test("BRC-03 · navigation keeps shell owners, titles and enabled views", () => {
   const rail = railEntries(enabled, directory);
   // A view's `pinned_default` is not read: the top strip keeps no plugins of its own (specs/screen-polish §3 方案 C).
-  assert.deepEqual(rail.map(({ surface, label, group, rail, chosen }) =>
-    [surface, label, group, rail, chosen]), [
-    [sharedId, "项目入口", "advance", "core", true],
-    [stalledId, "旧安装入口", "advance", null, false],
-    ["artifacts", "成果", "make", null, false],
-    ["sessions", "外部会话", "make", null, false],
+  // Ruling A5: `chosen` is gone; every plugin's declared `rail` is honored equally, and only platform surfaces set `platform: true`.
+  assert.deepEqual(rail.map(({ surface, label, group, rail, platform }) =>
+    [surface, label, group, rail, platform ?? false]), [
+    [sharedId, "项目入口", "advance", "core", false],
+    [stalledId, "旧安装入口", "advance", "extend", false],
+    ["artifacts", "成果", "make", null, true],
+    ["sessions", "外部会话", "make", null, true],
     [stageId, "原包名称", null, null, false],
   ]);
+  assert.ok(rail.every(entry => !("chosen" in entry)));
   assert.ok(rail.every(entry => !("pinned_default" in entry)));
   assert.equal(rail.at(-1)!.glyph, "file");
   assert.deepEqual(islandEntries(enabled, directory).map(({ surface, label, group }) => [surface, label, group]), [[islandId, "岛屿入口", "personal"]]);

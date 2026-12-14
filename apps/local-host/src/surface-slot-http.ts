@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { ActionError, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PRESENTATION_FORM_KINDS } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { actionErrorResponse, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { projectRoutePrefix, type ProjectRequestContext } from "./web-project-context.js";
-import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
 import type { SurfaceSlotRecord } from "./surface-slot-state.js";
 import { slotOperation, surfaceSlotLabels, type RetainedSlotControls, type SlotPreparation } from "./surface-slot-controls.js";
 import { positionCorrection, positionRecovery } from "./surface-position-correction.js";
@@ -150,7 +150,7 @@ export async function handleSurfaceSlotHttp(context: ProjectRequestContext): Pro
       })) throw expired();
     } finally { render.busy = false; }
   } catch (error) {
-    if (!response.destroyed) { const failure = actionErrorResponse(error); sendLocalWebJson(response, failure.status, failure.body); }
+    if (!response.destroyed) sendLocalWebRefusal(response, error);
   }
   return true;
 }

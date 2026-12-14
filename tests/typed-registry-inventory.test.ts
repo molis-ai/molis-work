@@ -15,7 +15,7 @@ import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/pl
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 
 // The project's Runtime pick (BL-372) is registered for every project, whether or not the Host knows folders.
-const runtimeEntries = [projectSettingsCapabilities.runtime, projectSettingsCapabilities.selectRuntime];
+const runtimeEntries = [projectSettingsCapabilities.runtime];
 // The Host's read of a project folder, registered only when the Host knows the folders. The repository read beside it is the Git plugin's
 // own action since batch 109-2 (`git.inspect`), offered in a project that has Git.
 const workspaceEntries = [workspaceReadActions.file];

@@ -117,4 +117,8 @@ export interface PluginConnectionDescription {
   readonly state?: "connected" | "reauth_required" | "disconnected";
   /** For a service on each tenant's own origin (Salesforce, Jira, Confluence): the origin the account's requests go to, when bound. */
   readonly origin?: string;
+  /** Non-secret auth method when an OAuth account requires method-aware endpoint or header routing (e.g. Cloudflare, HuggingFace, GitLab). */
+  readonly auth_method?: "oauth";
+  /** Non-secret OAuth routing context captured during authorization (e.g. `team_id`, `org`, `cloud_id`, `workspace_id`); never credentials. */
+  readonly auth_context?: Readonly<Record<string, string>>;
 }

@@ -1,7 +1,7 @@
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { entryTable, setBusy, setStep, showDraft } from "./dialog.js";
+import { entryTable, setBusy, setStep, showDraft, showStructureInvalid } from "./dialog.js";
 import { STATUS_KEY } from "./labels.js";
 import { load, reload } from "./list.js";
 import { fail, filterValue, tx, type CogniaPage } from "./page.js";
@@ -67,11 +67,17 @@ async function saveMaterial(page: CogniaPage, data: FormData, path: string): Pro
 }
 
 async function generate(page: CogniaPage, data: FormData): Promise<void> {
-  const result = await page.api<{ draft: Draft }>("/ai", {
+  const result = await page.api<{ draft?: Draft; kept?: "structure_invalid"; raw_text?: string }>("/ai", {
     mode: page.content.dataset.mode, question: text(data, "question"), domain_id: filterValue(page, "domain"), material_refs: JSON.parse(page.content.dataset.refs || "[]"),
   });
-  showDraft(page, result.draft);
-  await reload(page);
+  if (result.draft) {
+    showDraft(page, result.draft);
+    await reload(page);
+    return;
+  }
+  if (result.kept === "structure_invalid") {
+    showStructureInvalid(page, result.raw_text ?? "");
+  }
 }
 
 async function saveDraft(page: CogniaPage): Promise<void> {

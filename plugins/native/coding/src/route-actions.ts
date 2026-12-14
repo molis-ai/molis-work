@@ -250,8 +250,8 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
     toInput: request => fromRequest(request), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: {} }) }),
   "coding.read-plan": entry(define<unknown>()("plans.read", "读取编码计划", "Read the session's current plan or inspect a confirmed fixed revision.",
       "query",
-      closed({ ...session, version_uuid: versionUuid }, ["session_id"]), ["artifact:read"], READS), {
-    toInput: request => fromRequest(request, ["version_uuid"]), toRequest: input => ({ method: "GET", params: params(input), query: query(input, ["version_uuid"]), body: {} }) }),
+      closed({ ...session, version_uuid: versionUuid, revision: { type: "integer", minimum: 1 } }, ["session_id"]), ["artifact:read"], READS), {
+    toInput: request => fromRequest(request, ["version_uuid", "revision"]), toRequest: input => ({ method: "GET", params: params(input), query: query(input, ["version_uuid", "revision"]), body: {} }) }),
   "coding.save-plan": entry(define<unknown>()("plans.save", "保存编码计划", "Build a plan from a planning turn or save an edited plan.",
       "local_write",
       open(session), ["storage:private"], LOCAL), {

@@ -6,11 +6,13 @@ import test from "node:test";
 import { escapeHtml, installTextForTest, renderAttrs, renderButton, renderDirectoryPanel, renderDirectoryRow, renderField, renderInput, renderSlider } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
 import {
+  CATALOG_PRIMITIVE_STYLES,
   INTERACTION_TEXTURE_STYLES,
   MICRO_INTERACTION_CLIENT_SCRIPT,
   MICRO_INTERACTION_STYLES,
   listedIconNames,
   registeredIconNames,
+  PRIMITIVE_PLUGIN_STYLES,
   PRIMITIVE_STYLES,
   SELECT_MENU_CLIENT_SCRIPT,
   VISUAL_FOUNDATION_STYLES,
@@ -21,7 +23,7 @@ import {
 } from "@molis-ai/molis-work-design-system";
 import { PRIMITIVE_CATALOG_IDS, renderPrimitiveCatalog, resolveCatalogSay } from "@molis-ai/molis-work-design-board";
 // The board's words (`resources/locales/catalog/`) are registered by the board's own entry, as when the Host loads it in developer mode.
-import "@molis-ai/molis-work-app-workbench/board";
+import { renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 
 test("primary button emits mw classes, data-slot, and escaped attributes", () => {
   const html = renderButton({
@@ -264,7 +266,11 @@ test("visual foundation ships primitive classes after the Coss control layer", (
   assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-dir-row__copy strong \{[\s\S]*mask-image:/);
   assert.match(PRIMITIVE_STYLES, /\.mw-dir-row, \.mw-dir-row-wrap, \.mw-dir-row-wrap\.is-yield \.mw-dir-row, \.mw-dir-row-wrap\.is-yield \.mw-dir-row__ops \{ transition: none; \}/);
   assert.match(PRIMITIVE_STYLES, /\.mw-dir-row-wrap\.is-yield:is\(:hover, :focus-within, :has\(\.is-selected\), :has\(\[aria-current="page"\]\)\) \.mw-dir-row \{[\s\S]*padding-right: var\(--dir-yield, 72px\)/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-catalog-dir-stage\.is-yield \{ width: 213px; \}/);
+  assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog-dir-stage\.is-yield \{ width: 213px; \}/);
+  assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-catalog/u, "dev-only .mw-catalog* rules stay out of production PRIMITIVE_STYLES");
+  assert.doesNotMatch(PRIMITIVE_PLUGIN_STYLES, /\.mw-catalog/u, "dev-only .mw-catalog* rules stay out of production PRIMITIVE_PLUGIN_STYLES");
+  assert.match(PRIMITIVE_STYLES, /\.mw-compose__anchor \{ position: relative; \}/, "production anchored menu rules stay in PRIMITIVE_STYLES");
+  assert.match(PRIMITIVE_STYLES, /\.mw-compose__menu \{ position: absolute;/, "production menu positioning stays in PRIMITIVE_STYLES");
   const cossIndex = VISUAL_FOUNDATION_STYLES.indexOf(".mw-btn {");
   const primitiveIndex = VISUAL_FOUNDATION_STYLES.lastIndexOf(".mw-btn");
   assert.ok(cossIndex >= 0);
@@ -309,21 +315,39 @@ test("primitive controls keep authored states instead of a class dump", () => {
   assert.match(html, /mw-catalog-shell/);
   assert.match(html, /还没有拉取任务/);
   assert.doesNotMatch(html, /mw-catalog-sidebar/);
-  assert.match(PRIMITIVE_STYLES, /body\.mw-catalog-page \.mw-catalog \{[\s\S]*overflow: auto/);
+  assert.match(CATALOG_PRIMITIVE_STYLES, /body\.mw-catalog-page \.mw-catalog \{[\s\S]*overflow: auto/);
   // Soft Workbench (DESIGN.md → Colors): directory columns sit on `--surface-soft` inside the surface; `--nav-bg` is the desk.
-  assert.match(PRIMITIVE_STYLES, /\.mw-catalog-dir-stage \{[^}]*background: var\(--surface-soft\)/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-catalog-dir \{[^}]*background: transparent/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-catalog-shell \{[\s\S]*border-radius: var\(--radius-surface/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-catalog-shell \{[\s\S]*grid-template-columns: 48px 240px/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-catalog-shell \{[\s\S]*height: 440px/);
-  assert.match(PRIMITIVE_STYLES, /:is\(\.mw-catalog, \.mw-layout-primitives\) \.mw-sidebar--rail \{[^}]*border-right: 1px solid var\(--line\)/);
-  assert.match(PRIMITIVE_STYLES, /:is\(\.mw-catalog, \.mw-layout-primitives\) \.mw-sidebar--directory \{[^}]*border-right: 1px solid var\(--line\)/);
-  assert.match(PRIMITIVE_STYLES, /:is\(\.mw-catalog, \.mw-layout-primitives\) \.mw-sidebar--rail \.mw-btn \{[^}]*width: 36px/);
+  assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog-dir-stage \{[^}]*background: var\(--surface-soft\)/);
+  assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog-dir \{[^}]*background: transparent/);
+  assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog-shell \{[\s\S]*border-radius: var\(--radius-surface/);
+  assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog-shell \{[\s\S]*grid-template-columns: 48px 240px/);
+  assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog-shell \{[\s\S]*height: 440px/);
+  assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog \.mw-sidebar--rail \{[^}]*border-right: 1px solid var\(--line\)/);
+  assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog \.mw-sidebar--directory \{[^}]*border-right: 1px solid var\(--line\)/);
+  assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog \.mw-sidebar--rail \.mw-btn \{[^}]*width: 36px/);
   // Soft Workbench (DESIGN.md → Typography): headings carry the 600 title role.
-  assert.match(PRIMITIVE_STYLES, /:is\(\.mw-catalog, \.mw-layout-primitives\) \.mw-frame__heading h2 \{[^}]*font-size: 17px; font-weight: var\(--weight-title, 600\)/);
+  assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog \.mw-frame__heading h2 \{[^}]*font-size: 17px; font-weight: var\(--weight-title, 600\)/);
+  assert.match(PRIMITIVE_STYLES, /\.mw-layout-primitives \.mw-sidebar--rail \{[^}]*border-right: 1px solid var\(--line\)/);
+  assert.match(PRIMITIVE_STYLES, /\.mw-layout-primitives \.mw-sidebar--directory \{[^}]*border-right: 1px solid var\(--line\)/);
+  assert.match(PRIMITIVE_STYLES, /\.mw-layout-primitives \.mw-sidebar--rail \.mw-btn \{[^}]*width: 36px/);
+  assert.match(PRIMITIVE_STYLES, /\.mw-layout-primitives \.mw-frame__heading h2 \{[^}]*font-size: 17px; font-weight: var\(--weight-title, 600\)/);
+  assert.ok(html.includes(".mw-catalog-shell {"), "design-board embeds dedicated CATALOG_PRIMITIVE_STYLES");
+  // VUX-30: narrow-viewport `.mw-compose--split` stacking override must follow the base `.mw-compose--split` rule in cascade order.
+  const splitBaseIdx = CATALOG_PRIMITIVE_STYLES.indexOf(".mw-compose--split { display: grid;");
+  const splitNarrowIdx = CATALOG_PRIMITIVE_STYLES.indexOf("@media (max-width: 600px)");
+  const splitNarrowListIdx = CATALOG_PRIMITIVE_STYLES.indexOf(".mw-compose--split .mw-compose__list { max-height: 160px;");
+  assert.ok(splitBaseIdx >= 0 && splitNarrowIdx > splitBaseIdx && splitNarrowListIdx > splitNarrowIdx,
+    "VUX-30 @media (max-width: 600px) .mw-compose--split override follows base rule in CATALOG_PRIMITIVE_STYLES");
+  const fullBoardHtml = withPageText("zh", [], () => renderMolisWorkPrimitiveCatalog(undefined, "zh-CN", "", undefined, undefined, "all"));
+  const headEnd = fullBoardHtml.indexOf("</head>");
+  assert.ok(headEnd > 0);
+  assert.doesNotMatch(fullBoardHtml.slice(0, headEnd), /\.mw-compose--split/,
+    "board <head> does not emit an earlier .mw-compose--split rule that body CATALOG_PRIMITIVE_STYLES would override");
+  assert.ok(fullBoardHtml.indexOf("@media (max-width: 600px)", headEnd) > fullBoardHtml.indexOf(".mw-compose--split { display: grid;", headEnd),
+    "rendered /__ui/catalog?page=all keeps VUX-30 narrow stacking rule after base .mw-compose--split");
   assert.match(html, /添加已有内容/);
   assert.match(html, /mw-btn--link/);
-  assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-catalog \.mw-frame__header \{[^}]*border-bottom/);
+  assert.doesNotMatch(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog \.mw-frame__header \{[^}]*border-bottom/);
   assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-form__header \{[^}]*border-bottom/);
   assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-table th, \.mw-table td \{[^}]*border-bottom: 1px/);
 });

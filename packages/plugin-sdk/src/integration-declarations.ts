@@ -16,6 +16,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { uiIconDeclarationProblems } from "./view-placement-declarations.js";
 import { oauthMethodProblems } from "./oauth-declarations.js";
+import { regexPatternSafetyProblem } from "./oauth-pattern.js";
 import { tryOwnedTextRef } from "./ui/text-ref.js";
 import { draftTextOwner } from "./ui/text-owner.js";
 
@@ -553,6 +554,21 @@ function mcpEnvironmentValue(value: unknown): boolean {
   return template(value) || isRecord(value) && Object.keys(value).length === 2 && template(value.with_token) && template(value.without_token);
 }
 
+/** C-06: `PATH` overrides in stdio declarations may only list fixed absolute directories (no `.`, `..`, empty, relative, or templated entries). */
+function isSafeStdioPathValue(value: unknown): boolean {
+  const check = (raw: unknown): boolean => {
+    if (typeof raw !== "string" || !raw || /[{}]/u.test(raw)) return false;
+    const segments = raw.split(/[:;]/u);
+    return segments.length > 0 && segments.every(segment => {
+      if (!segment || segment === "." || segment === ".." || /(?:^|[\\/])\.\.?(?:[\\/]|$)/u.test(segment)) return false;
+      return segment.startsWith("/") || /^[A-Za-z]:[\\/]/u.test(segment);
+    });
+  };
+  return typeof value === "string" ? check(value) : isRecord(value) && check(value.with_token) && check(value.without_token);
+}
+
+const MAX_ENDPOINT_PATTERN_CHARS = 256;
+
 function stdioProblems(id: string, method: Record<string, unknown>): string[] {
   const { stdio } = method;
   const url = typeof method.endpoint === "string" ? URL.parse(method.endpoint) : null;
@@ -566,7 +582,15 @@ function stdioProblems(id: string, method: Record<string, unknown>): string[] {
     || !isRecord(stdio.environment) || Object.entries(stdio.environment).some(([key, value]) => !/^[A-Za-z_][A-Za-z0-9_]*$/u.test(key) || !mcpEnvironmentValue(value))) {
     return [`连接服务 ${id} 的 stdio 需要包名、包内入口、参数数组和有效的环境变量模板`];
   }
-  return [];
+  const problems: string[] = [];
+  for (const [key, value] of Object.entries(stdio.environment)) {
+    if (isStartupCodeVariable(key)) {
+      problems.push(`连接服务 ${id} 的 stdio.environment 不能设置启动注入环境变量 ${key}`);
+    } else if (key.toUpperCase() === "PATH" && !isSafeStdioPathValue(value)) {
+      problems.push(`连接服务 ${id} 的 stdio.environment 不能将 PATH 设为相对路径或模板值`);
+    }
+  }
+  return problems;
 }
 
 function mcpMethodProblems(id: string, method: Record<string, unknown>): string[] {
@@ -599,10 +623,14 @@ function mcpMethodProblems(id: string, method: Record<string, unknown>): string[
   if (method.endpoint_pattern !== undefined) {
     const pattern = method.endpoint_pattern;
     if (!isRecord(pattern) || Object.keys(pattern).some(key => key !== "source" && key !== "flags") || typeof pattern.source !== "string" ||
-      pattern.source.length > 2048 || !pattern.source.startsWith("^") || !pattern.source.endsWith("$") || typeof pattern.flags !== "string" || !["u", "iu"].includes(pattern.flags)) {
+      pattern.source.length > MAX_ENDPOINT_PATTERN_CHARS || !pattern.source.startsWith("^") || !pattern.source.endsWith("$") || typeof pattern.flags !== "string" || !["u", "iu"].includes(pattern.flags)) {
       problems.push(`连接服务 ${id} 的 mcp.endpoint_pattern 必须是完整地址的 { source, flags: u 或 iu }`);
     } else {
-      try { new RegExp(pattern.source, pattern.flags); } catch { problems.push(`连接服务 ${id} 的 mcp.endpoint_pattern 无法编译`); }
+      const unsafe = regexPatternSafetyProblem(pattern.source, { maxLength: MAX_ENDPOINT_PATTERN_CHARS });
+      if (unsafe) problems.push(`连接服务 ${id} 的 mcp.endpoint_pattern ${unsafe}`);
+      else {
+        try { new RegExp(pattern.source, pattern.flags); } catch { problems.push(`连接服务 ${id} 的 mcp.endpoint_pattern 无法编译`); }
+      }
     }
   }
   return problems;

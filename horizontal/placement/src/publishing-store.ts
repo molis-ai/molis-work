@@ -187,16 +187,17 @@ export function publishingRows(db: PublishingDatabase) {
       const row = db.prepare(`SELECT ${PUSH_REFERENCE_COLUMNS.join(", ")} FROM push_references WHERE reference_id = ?`).get(referenceId) as PublishingRow | undefined;
       return row ? { row: { ...row }, versions: (db.prepare(`SELECT ${PUSH_VERSION_COLUMNS.join(", ")} FROM push_reference_versions WHERE reference_id = ? ORDER BY version_uuid`).all(referenceId) as PublishingRow[]).map(version => ({ ...version })) } : null;
     },
-    /** This device has to carry the row out, unless it only repeats what the device already did. */
-    putTarget(row: PublishingRow): void {
+    /** This device has to carry the row out, unless it only repeats what the device already did. Returns any targets cascaded to withdrawn. */
+    putTarget(row: PublishingRow): Array<{ partition_id: string; version_uuid: string }> {
       db.prepare(`INSERT INTO push_targets (${PUSH_TARGET_COLUMNS.join(", ")}, settled) VALUES (${marks(PUSH_TARGET_COLUMNS)}, 0) ON CONFLICT(partition_id, version_uuid) DO UPDATE SET
         published_at = excluded.published_at, published_by = excluded.published_by, withdrawn_at = excluded.withdrawn_at,
         settled = CASE WHEN (push_targets.withdrawn_at IS NULL) = (excluded.withdrawn_at IS NULL) THEN push_targets.settled ELSE 0 END
         WHERE (push_targets.published_at, push_targets.published_by, ifnull(push_targets.withdrawn_at, '')) <> (excluded.published_at, excluded.published_by, ifnull(excluded.withdrawn_at, ''))`)
         .run(...PUSH_TARGET_COLUMNS.map(column => row[column]!));
       // A withdrawal is of the version, not of one project's row: wherever else it went, also by a device that had not heard, it is taken back.
-      db.prepare(`UPDATE push_targets SET withdrawn_at = (SELECT min(withdrawn_at) FROM push_targets WHERE version_uuid = ?1), settled = 0
-        WHERE version_uuid = ?1 AND withdrawn_at IS NULL AND EXISTS (SELECT 1 FROM push_targets WHERE version_uuid = ?1 AND withdrawn_at IS NOT NULL)`).run(row.version_uuid!);
+      return db.prepare(`UPDATE push_targets SET withdrawn_at = (SELECT min(withdrawn_at) FROM push_targets WHERE version_uuid = ?1), settled = 0
+        WHERE version_uuid = ?1 AND withdrawn_at IS NULL AND EXISTS (SELECT 1 FROM push_targets WHERE version_uuid = ?1 AND withdrawn_at IS NOT NULL)
+        RETURNING partition_id, version_uuid`).all(row.version_uuid!) as Array<{ partition_id: string; version_uuid: string }>;
     },
     putReference(row: PublishingRow, versions: readonly PublishingRow[]): void {
       db.prepare(`INSERT INTO push_references (${PUSH_REFERENCE_COLUMNS.join(", ")}) VALUES (${marks(PUSH_REFERENCE_COLUMNS)}) ON CONFLICT(reference_id) DO UPDATE SET version_uuid = excluded.version_uuid, chosen_at = excluded.chosen_at
@@ -207,4 +208,13 @@ export function publishingRows(db: PublishingDatabase) {
       for (const version of versions) put.run(row.reference_id!, ...PUSH_VERSION_COLUMNS.map(column => version[column]!));
     },
   };
+}
+
+/** Which of `versionUuids` have ever been published from this partition's library (staying anchored in personal space when the original moves). */
+export function publishedVersionUuids(db: PublishingDatabase, versionUuids: readonly string[]): Set<string> {
+  if (!versionUuids.length || !db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'push_targets'").get()) return new Set();
+  const exists = db.prepare("SELECT 1 FROM push_targets WHERE version_uuid = ? LIMIT 1");
+  const kept = new Set<string>();
+  for (const versionUuid of versionUuids) if (exists.get(versionUuid) !== undefined) kept.add(versionUuid);
+  return kept;
 }

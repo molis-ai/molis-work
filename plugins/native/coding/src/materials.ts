@@ -4,7 +4,7 @@ import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-
 import { WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { materialsActions, type MaterialRef, type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
-import { defineErrorCodes, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_TEXT_MATERIAL_ID_CHARS, planTextMaterial, type AgentMaterialChecklistItem, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { knowledgeActions, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -36,21 +36,21 @@ const subjectOf = (material: CodingMaterial) => material.ref.subject;
 
 /** Only exact material references (`{ ref, title }`) are accepted. */
 export function materialSelection(value: unknown): CodingMaterial[] {
-  if (!Array.isArray(value) || value.length > CODING_MATERIALS_MAX) throw new Error(`材料选择无效，每轮最多 ${CODING_MATERIALS_MAX} 份`);
+  if (!Array.isArray(value) || value.length > CODING_MATERIALS_MAX) throw new ActionError("actions.input_invalid", `材料选择无效，每轮最多 ${CODING_MATERIALS_MAX} 份`);
   const picks = value.map((item): CodingMaterial => {
-    if (!item || typeof item !== "object" || typeof item.title !== "string") throw new Error("材料无效，请重新选择");
-    try { assertMaterialRef(item.ref); } catch { throw new Error("材料无效，请重新选择"); }
+    if (!item || typeof item !== "object" || typeof item.title !== "string") throw new ActionError("actions.input_invalid", "材料无效，请重新选择");
+    try { assertMaterialRef(item.ref); } catch { throw new ActionError("actions.input_invalid", "材料无效，请重新选择"); }
     const ref: MaterialRef = item.ref;
     return { ref, title: item.title.trim() || (ref.subject.kind === "artifact" ? codingText("coding.turn.material") : ref.subject.id) };
   });
-  if (new Set(picks.map(materialKey)).size !== picks.length) throw new Error("材料选择重复");
+  if (new Set(picks.map(materialKey)).size !== picks.length) throw new ActionError("actions.input_invalid", "材料选择重复");
   return picks;
 }
 
 /** An exact fixed version a request names (a change set's expected version). */
 export function artifactReferenceOf(value: unknown): ArtifactReference {
   const item = value as Partial<ArtifactReference> | null;
-  if (!isUuid(item?.version_uuid)) throw new Error("材料版本无效");
+  if (!isUuid(item?.version_uuid)) throw new ActionError("actions.input_invalid", "材料版本无效");
   return { version_uuid: item.version_uuid };
 }
 
@@ -205,7 +205,7 @@ type DirectoryEntry = AgentMaterialChecklistItem & { pointer: {
 /** A live reference read before the round must still be the revision the person chose; a changed file stops here (`C13`). */
 function assertMaterialUnchanged(read: MaterialsReadResult): void {
   if (read.ref.pin.mode === "current" && read.state === "changed") {
-    throw new Error("这份材料在本轮开始前被修改了；请在新一轮使用新版本，或移除后重新选择");
+    throw new ActionError("actions.conflict", "这份材料在本轮开始前被修改了；请在新一轮使用新版本，或移除后重新选择");
   }
 }
 

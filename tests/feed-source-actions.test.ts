@@ -51,7 +51,11 @@ test("Feed sources are managed through registered actions; the Feed page route f
     const scheduled = (await actions.invoke(s.schedule, { source_id: id, mode: "interval", enabled: true, interval_minutes: 1 })).source as unknown as { schedule: { mode: string; interval_minutes?: number } };
     assert.deepEqual([scheduled.schedule.mode, scheduled.schedule.interval_minutes], ["interval", 1]);
     await assert.rejects(actions.invoke(s.schedule, { source_id: id, mode: "interval" } as never), { code: "actions.input_invalid" });
-    const paused = (await actions.invoke(s.enabled, { source_id: id, enabled: false })).source as unknown as { enabled: boolean };
+    // P1-05 ②: huge interval_minutes (e.g. 1e12) is rejected cleanly by the L5/R8 JS Date upper bound (never uncaught 500 RangeError or poisoned persistence).
+    await assert.rejects(actions.invoke(s.schedule, { source_id: id, mode: "interval", enabled: true, interval_minutes: 1e12 }), { code: "actions.input_invalid" });
+    await assert.rejects(actions.invoke(s.schedule, { source_id: id, mode: "interval", enabled: false, interval_minutes: 52_560_001 }), { code: "actions.input_invalid" });
+    const paused = (await actions.invoke(s.enabled, { source_id: id, enabled: false })).source as unknown as { enabled: boolean; schedule: { mode: string; interval_minutes?: number } };
+    assert.equal(paused.schedule.interval_minutes, 60, "poisoned schedule was never persisted");
     assert.equal(paused.enabled, false);
     await assert.rejects(actions.invoke(s.disconnect, { source_id: id }), { code: "feed.source_invalid_state" });
 

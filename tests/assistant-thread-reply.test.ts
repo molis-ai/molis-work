@@ -309,7 +309,8 @@ test("decision 91 an over-long comment context is kept whole and is offered to t
   const guard = Object.assign(async () => {}, { assertCurrent: () => {} });
   const caller = { actor_id: "web-user", audience: "user", project_id: "project", beforeEffect: async () => {}, retainAuthority: () => guard } as never;
   await assert.rejects(threads.start({ target: { provider_id: provider.provider_id, subject_kind: "pages_document", subject_id: "d1", thread_id: "t1" }, message_id: "m1" }, caller),
-    /no runtime in this test/, "the Send goes on to the round: no length refusal on the way");
+    (error: unknown) => error instanceof ActionError && error.code === "actions.execution_failed" && error.cause instanceof Error && /no runtime in this test/.test(error.cause.message),
+    "the Send goes on to the round: no length refusal on the way");
   const round = store.list("web-user", { archived: "any" }).find(work => work.thread_round)!.thread_round!;
   assert.equal(round.context.text, text, "kept as the owner read it");
   const parts = threadReplyMaterials(round).materials;

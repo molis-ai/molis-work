@@ -4,11 +4,11 @@ import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ROUND_TEXT_READER, TEXT_READ_UNITS, type TextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { createConservativeCounter, createPrologueError, DEFAULT_CONTEXT_WINDOW_TOKENS, type DynamicTool } from "@prologue/sdk";
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { windowOutputCeiling } from "./prologue-frozen.js";
+import { defaultPagingOutputReserve } from "./prologue-run-params.js";
 
 /** Bound the encoded observation, including escapes, UTF-8 bytes and its actual cursor.
  * Re-render at the reduced size so the next read resumes exactly where this one ends. */
-export function textPageForModel(budgets: AssistantBudgets, windowTokens = DEFAULT_CONTEXT_WINDOW_TOKENS, selectPrompt?: SelectPrompt, outputTokens = windowOutputCeiling(windowTokens)) {
+export function textPageForModel(budgets: AssistantBudgets, windowTokens = DEFAULT_CONTEXT_WINDOW_TOKENS, selectPrompt?: SelectPrompt, outputTokens = defaultPagingOutputReserve(windowTokens)) {
   const counter = createConservativeCounter();
   const inputTokens = windowTokens - outputTokens;
   if (inputTokens < 1) throw createPrologueError("CONTEXT_BUDGET_EXCEEDED", TOOL_PROMPTS.pageBudget.body);

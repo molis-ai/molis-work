@@ -7,6 +7,7 @@ import { PRIORITY, hostNote } from "../coordination-prompts.js";
 import { appliedSupplements, stageSupplement, steerNotice } from "./prologue-supplements.js";
 import { CHILD_RETRY, PARKED_ANSWER, ROLE_POINTER } from "../run-prompts.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
+import { DEFAULT_MODEL_IDLE_MINUTES, isModelIdleMinutes, MILLISECONDS_PER_MINUTE } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { matchCommandReceipts, readCommandReceipt } from "./prologue-command-receipts.js";
 import { personalContinuationOpenings } from "./prologue-session-opening.js";
@@ -101,7 +102,9 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: 
     // The SDK requires numeric limits. Leave whole letters and original inputs within the JS string capacity.
     // Background commands belong to the session and keep running after its round (the person's decision).
     // Images from one folder use one intake batch. Prologue also reads this intake limit when mounting a run's text resources.
-    config: { orchestration: { board: { maxNodes: Number.MAX_SAFE_INTEGER } }, ...(options.memory ? { memory: options.memory.policy } : {}), delivery: { defaultTtlMs: UNBOUNDED_WAIT_HORIZON_MS, maxPeopleBodyChars: Number.MAX_SAFE_INTEGER }, session: { maxInputOriginalChars: Number.MAX_SAFE_INTEGER }, background: { outliveRun: true, maxPerSession: budgets.backgroundPerSession }, waits: { maxDeadlineMs: UNBOUNDED_WAIT_HORIZON_MS }, agent: { maxTurns: budgets.childTurns }, skill: { maxBodyChars: Number.MAX_SAFE_INTEGER }, tool: { deferToolSchemasBeyond: budgets.eagerToolSchemas, maxTimeoutMs: Number.MAX_SAFE_INTEGER, observation: { maxLines: budgets.observationLines, maxBytes: budgets.observationBytes }, questionnaire: QUESTIONNAIRE_OVERRIDES, ...(options.questionTypes?.length ? { askUserQuestionTypes: options.questionTypes } : {}),
+    // Decision 88 D8: remove the SDK's default 15-minute wall-clock kill across subagents, memory formation, and on-demand reading;
+    // model streams are instead guarded by the user-configurable `modelIdleMinutes` idle watchdog.
+    config: { orchestration: { board: { maxNodes: Number.MAX_SAFE_INTEGER } }, ...(options.memory ? { memory: { ...options.memory.policy, formation: { timeoutMs: UNBOUNDED_WAIT_HORIZON_MS, ...options.memory.policy.formation } } } : {}), delivery: { defaultTtlMs: UNBOUNDED_WAIT_HORIZON_MS, maxPeopleBodyChars: Number.MAX_SAFE_INTEGER }, session: { maxInputOriginalChars: Number.MAX_SAFE_INTEGER }, background: { outliveRun: true, maxPerSession: budgets.backgroundPerSession }, waits: { maxDeadlineMs: UNBOUNDED_WAIT_HORIZON_MS }, agent: { maxTurns: budgets.childTurns, maxWallClockMs: UNBOUNDED_WAIT_HORIZON_MS }, skill: { maxBodyChars: Number.MAX_SAFE_INTEGER }, tool: { deferToolSchemasBeyond: budgets.eagerToolSchemas, maxTimeoutMs: Number.MAX_SAFE_INTEGER, observation: { maxLines: budgets.observationLines, maxBytes: budgets.observationBytes }, questionnaire: QUESTIONNAIRE_OVERRIDES, ...(options.questionTypes?.length ? { askUserQuestionTypes: options.questionTypes } : {}),
       ...(options.referenceKinds?.length && options.questionTypes?.includes("reference") ? { askUserReferenceKinds: options.referenceKinds } : {}) }, context: { maxInstructionChars: budgets.instructionChars, maxUntrustedChars: budgets.untrustedChars }, resource: { publish: { maxBytes: RUN_MATERIAL_BYTES.item, maxTotalBytes: 512 * 1024 * 1024 }, intake: { maxItemsPerBatch: Number.MAX_SAFE_INTEGER, maxItemBytes: RUN_MATERIAL_BYTES.item, maxBatchBytes: RUN_MATERIAL_BYTES.batch } }, model: { images: { maxResponseBytes: 40 * 1024 * 1024, maxImageBytes: 20 * 1024 * 1024, maxImages: budgets.imagesPerResponse } } },
     network: { model: true, mcp: true, loopback: true },
     posture: { sandbox: options.reviewQueue ? "workspace-write" : "read-only" },
@@ -582,7 +585,11 @@ async function continueSubagentAttempt(
     await runtime.sessions.open(child.session, { tools: [reader] });
   }
   // A new child attempt has its own ongoing authority; the submitting call still controls the SDK acceptance write.
-  const continued = await deps.dispatchGuards.run({ ...control, bindModelDispatch: modelReceipts(state, child.session.id, dispatch?.sent, undefined, labels) }, () => runtime.subagents.continue({
+  const idleMinutes = parentAttempt.frozen.budget?.max_duration_ms === undefined
+    ? deps.options.modelIdleMinutes?.() ?? DEFAULT_MODEL_IDLE_MINUTES : undefined;
+  if (idleMinutes !== undefined && !isModelIdleMinutes(idleMinutes)) throw new RangeError("Invalid modelIdleMinutes");
+  const modelIdleMs = idleMinutes === undefined ? undefined : idleMinutes * MILLISECONDS_PER_MINUTE;
+  const continued = await deps.dispatchGuards.run({ ...control, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), bindModelDispatch: modelReceipts(state, child.session.id, dispatch?.sent, undefined, labels) }, () => runtime.subagents.continue({
     child: child.ref,
     expected: { parent: { session: child.parentSession, run: child.parentRun }, expectedRun: child.run },
     assertBeforeAccept: () => { requireSynchronous(execution?.assertBeforeStart?.()); execution?.assertSubagent?.(role); directoryProof?.assertCurrent(); },
@@ -596,7 +603,7 @@ async function continueSubagentAttempt(
       model: model.model,
       credentialRef,
       ...(Object.keys(params).length ? { params } : {}),
-      timeoutMs: MAX_TIMER_MS,
+      timeoutMs: parentAttempt.frozen.budget?.max_duration_ms ?? MAX_TIMER_MS,
       messages: [
         ...(directive ? [{ role: "system" as const, zone: "dynamic" as const, text: directive }] : []),
         ...childTail(role), ...(opening.text ? [{ role: "user" as const, text: opening.text }] : []),
@@ -607,6 +614,9 @@ async function continueSubagentAttempt(
       idempotencyKey: requestKey,
       mode: child.envelope?.mode ?? "autonomous",
       toolNames: child.tools ? [...child.tools] : [],
+      budget: {
+        maxWallClockMs: parentAttempt.frozen.budget?.max_duration_ms ?? Infinity,
+      },
     },
   })).catch(error => { bound.reject(error); work?.release(); state.childActionControllers.get(child.session.id)?.abort(); state.childActionControllers.delete(child.session.id); throw error; });
   deps.effects.accept();

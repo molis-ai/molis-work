@@ -26,6 +26,7 @@ import {
 import { FEED_CAPTURE_SCENE_ID, INBOX_ADMIT_OPTION_ID } from "@molis-ai/molis-work-plugin-feed";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { FEED_API, feedTestRoutes } from "./fixtures/feed-http.js";
+import { installProducers } from "./fixtures/installed-producers.js";
 
 const TOKEN = "feed-out-rules-test-token-0123456789012345";
 
@@ -34,6 +35,7 @@ async function harness(artifacts?: Parameters<typeof createLocalFeedApplication>
   const path = join(directory, "project.sqlite");
   seedDemoBoard(path);
   const store = new LocalProjectDatabase(path);
+  installProducers(store.db, { plugin_id: builtinPluginUuid("feed"), artifact_types: [FEED_CAPTURE_ARTIFACT_TYPE_ID] });
   const app = openProjectVersionStores(store);
   const feed = createLocalFeedApplication(store.db, artifacts);
   const source = (await createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).register({

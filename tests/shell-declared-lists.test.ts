@@ -89,14 +89,15 @@ test("RAC-698 the Shelf and Coding settings pages come out as before when drawn 
   assert.ok(coding.includes("运行时 r-write") && coding.includes("/projects/p1/"));
 }));
 
-test("RAC-695 the directory the shell takes in drops a backbone place and an extend place from a plugin installed at run time, and a default pin from every plugin", () => {
-  const entry = (id: string, chosen: boolean) => ({ plugin_id: testPluginUuid(`io.molis.work.probe.${id}`), name: id, chosen,
-    ui: { views: [{ view_id: "directory", slot: "navigator" as const, title: id, order: 20, rail: "core" as const, pinned_default: true as const }] } });
-  const cleaned = sanitizePluginDirectory([entry("rogue", false), entry("kept", true)]);
+test("RAC-695 Ruling A5: the directory honors declared rail places equally for every plugin and drops pinned_default from all plugins", () => {
+  const entry = (id: string, rail: "core" | "extend") => ({ plugin_id: testPluginUuid(`io.molis.work.probe.${id}`), name: id,
+    ui: { views: [{ view_id: "directory", slot: "navigator" as const, title: id, order: 20, rail, pinned_default: true as const }] } });
+  const cleaned = sanitizePluginDirectory([entry("ext-core", "core"), entry("ext-extend", "extend")]);
   const view = (id: string) => cleaned.find(item => item.plugin_id === testPluginUuid(`io.molis.work.probe.${id}`))!.ui.views[0]!;
-  assert.equal(view("rogue").rail, undefined);
-  assert.equal(view("rogue").pinned_default, undefined);
-  assert.equal(view("kept").rail, "core", "a chosen entry keeps what its view declares");
+  assert.equal(view("ext-core").rail, "core");
+  assert.equal(view("ext-core").pinned_default, undefined);
+  assert.equal(view("ext-extend").rail, "extend");
   // The top strip keeps no plugins of its own (specs/screen-polish §3 方案 C): the shell does not carry `pinned_default` at all.
-  assert.equal(view("kept").pinned_default, undefined);
+  assert.equal(view("ext-extend").pinned_default, undefined);
+  assert.ok(cleaned.every(item => !("chosen" in item)));
 });

@@ -15,7 +15,8 @@ export const stateKey = (page: WorkflowsPage) => "molis-workflows:" + page.host.
 /** A plugin as the chain editor knows it; `action` is the step that runs one action. */
 export const stnMeta = (page: WorkflowsPage, plugin: string): StationInfo => plugin === "action"
   ? { plugin, label: uiText.text("workflows.station.action"), icon: "zap", supported: true, can_start_blank: false }
-  : page.ui.stations.find((info) => info.plugin === plugin) || { plugin, label: plugin, icon: "grid", supported: false, can_start_blank: false };
+  : page.ui.stations.find((info) => info.plugin === plugin || info.plugin_uuid === plugin || info.provider?.plugin_id === plugin)
+    || { plugin, label: plugin, icon: "grid", supported: false, can_start_blank: false };
 
 export const label = (page: WorkflowsPage, value: Station | string) => typeof value === "string"
   ? stnMeta(page, value).label

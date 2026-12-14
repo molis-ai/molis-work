@@ -100,6 +100,6 @@ Local Host 新增 `createMolisWorkNpmPackageDirectory`，复用安装构建新�
 
 ### GUI 首启与当前服务的实际隔离限制
 
-Tauri web_service.rs / main.rs 固定使用 127.0.0.1:4173；升级路径调用 service install，LaunchAgent label 同样固定。已只读确认当前 `com.molis.work.web` 在 gui/501 运行，配置为 `/Users/yijunwang/.molis-work/bin/molis-work-web --home /Users/yijunwang/.molis-work`，当前 4173 监听者为 node。因此仅改测试 MOLIS_WORK_HOME 不能保证 GUI 首启使用独立服务，也不能把打开现有服务器算作新 App 首启验证。
+Tauri web_service.rs / main.rs 固定使用 127.0.0.1:4173；升级路径调用 service install，LaunchAgent label 同样固定。已只读确认当前 `com.molis.work.web` 在 gui/501 运行，配置为 `~/.molis-work/bin/molis-work-web --home ~/.molis-work`，当前 4173 监听者为 node。因此仅改测试 MOLIS_WORK_HOME 不能保证 GUI 首启使用独立服务，也不能把打开现有服务器算作新 App 首启验证。
 
 下一步需要明确允许短暂暂停当前 4173 服务：保留原 LaunchAgent plist/安装/项目不变，在临时 Home 运行 App 首启与恢复检查，停止并移除本次临时测试服务，然后恢复原服务。未经该操作授权不停止/接管当前服务；不为测试额外引入新产品端口、隐藏模式或跳过安装。当前 DV4 仍未完成，以上只覆盖安装包与分发路径，不覆盖 App GUI 首启、正式宿主更新恢复、整体前后端 E2E或公开发布验收。

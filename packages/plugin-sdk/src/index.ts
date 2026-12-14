@@ -9,11 +9,13 @@ declare global {
 
 import { createHash } from "node:crypto";
 export { createExecutionLifetime, type ExecutionLifetime, type ExecutionLifetimeOptions } from "./execution-lifetime.js";
+export { createInFlightCoalescer, type InFlightCaller, type InFlightCoalescer } from "./in-flight-coalescer.js";
 import { parsePluginManifest } from "./manifest.js";
 
 export { parseConnectionSlots } from "./connection-declarations.js";
 export { assertJson, assertJsonSchema, assertJsonMatches, type JsonSchemaFailure } from "./json-schema.js";
 export { parsePluginManifest } from "./manifest.js";
+export { regexPatternSafetyProblem } from "./oauth-pattern.js";
 export { manifestAdvisories, type ManifestAdvisory } from "./manifest-advisories.js";
 export { bindPresentationOverviewHandler, collectPages, collectPagesSync, encodeTupleCursor, finishCursorPage, pageByKey, pageSize, PAGE_REQUEST_PROPERTIES, parseTupleCursor, readPages, readPresentationOverview, workflowListCursor, workflowStartPage } from "./pagination.js";
 export { PARTITION_SCHEMA_LIMITS, partitionSchemaProblems } from "./database-declarations.js";

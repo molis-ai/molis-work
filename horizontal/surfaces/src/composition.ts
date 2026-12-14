@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { ActionError, requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { type SurfaceCorrectionInput, type SurfaceDescription, type SurfaceGroup, type SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { assertSurfaceDescription } from "@molis-ai/molis-work-plugin-sdk/presentation";
@@ -27,8 +28,18 @@ export interface ComposeRead {
 
 function homeFor(request: SurfaceRequest, ports: SurfaceComposePorts) {
   if (request.slot.kind !== "home") return undefined;
-  if (ports.caller.audience !== "user") throw new ActionError("actions.forbidden", "首页只向本人开放");
-  if (!ports.caller.project_id) throw new ActionError("actions.scope_mismatch", "首页需要当前项目");
+  const { caller } = ports;
+  if (
+    caller.audience !== "user"
+    || !caller.principal
+    || !isDirectHuman({ ...caller, principal: caller.principal })
+    || caller.host_plugin
+    || caller.calling_plugin_uuid
+    || caller.plugin_install_id
+  ) {
+    throw new ActionError("actions.forbidden", "首页只向本人开放");
+  }
+  if (!caller.project_id) throw new ActionError("actions.scope_mismatch", "首页需要当前项目");
   if (!ports.home) throw surfaceErrors.compose_failed("暂时读不到首页");
   return ports.home;
 }

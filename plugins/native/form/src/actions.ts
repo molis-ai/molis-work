@@ -3,6 +3,7 @@ import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/mol
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageFields, pageResult, type ResultAnalysis } from "./pagination.js";
 import { afterWrite, indexedTopics, notify, notifyingWrite, refreshMetadata } from "./refresh.js";
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { callerProject, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { createFormDrafting, formDraftOutputSchema, type FormDraftResult, type FormModelCall } from "./drafting.js";
 import { actionAvailabilityForCaller, actionAvailabilityReason, platformActionUnavailable, bindActionHandler, ActionError, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -160,12 +161,12 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
       const submissions = store.listSubmissions(input.id);
       if (input.dataset) return { filename: "responses.json", mime_type: "application/json" as const,
         content: JSON.stringify(formResultsTable(form, submissions)), count: submissions.length };
-      return { filename: formResultsCsvFilename(form.title), mime_type: "text/csv" as const, content: formResultsCsv(form, submissions), count: submissions.length };
+      return { filename: formResultsCsvFilename(form.title || t.text("form.untitled")), mime_type: "text/csv" as const, content: formResultsCsv(form, submissions), count: submissions.length };
     })),
     bindActionHandler(formActions.fillPage, (input) => read(store => {
       const form = store.get(input.id);
       if (!form.questions.length) throw formErrors.invalid("还没有题目，先加题再导出填写页");
-      return { filename: formFillPageFilename(form.title), mime_type: "text/html" as const, content: formFillPageHtml(form) };
+      return { filename: formFillPageFilename(form.title || t.text("form.untitled")), mime_type: "text/html" as const, content: formFillPageHtml(form) };
     })),
     bindActionHandler(formActions.placementExport, input => read(store => store.exportRecord(input.subject.id))),
     bindActionHandler(formActions.placementPut, (input, caller) => {
@@ -188,7 +189,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
       const content = readFixedForm(value);
       return changedWrite(caller, store => {
         const copy = store.copyDraft(content, requestId, artifact.version_uuid);
-        return { surface: FORM_PLUGIN_ID, id: copy.id, title: copy.title };
+        return { surface: FORM_PLUGIN_ID, id: copy.id, title: copy.title || t.text("form.untitled") };
       });
     }, kept),
     bindArtifactCompare(formActions.artifactCompare, FORM_ARTIFACT_TYPE_ID,

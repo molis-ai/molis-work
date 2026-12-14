@@ -43,6 +43,10 @@ function recordHandlers(drafts: CharactersService) {
       subject: { kind: "character", id: draft.character_id }, revision: draft.updated_at, title: draft.title || "未命名角色", summary: "",
       updated_at: draft.updated_at, content: "context" as const, open: { surface: "characters", id: draft.character_id } })), input, pageCaller(caller)),
     subject: (input: SubjectContextRequest, caller: ActionCallContext) => {
+      // S-15: plugins may list or resolve roles, never read full character instructions via subject context.
+      if (caller.audience === "plugin" || caller.principal?.kind === "plugin") {
+        throw new ActionError("actions.forbidden", "插件不能读取角色正文");
+      }
       const draft = drafts.get(input.subject_id);
       if (!draft || draft.state === "tombstoned") throw new ActionError("characters.not_found", "角色已删除");
       return subjectContextPage({ subject: { kind: "character", id: draft.character_id }, revision: draft.updated_at, title: draft.title || "未命名角色",
@@ -55,7 +59,7 @@ type WriteCharacter = <T>(operation: () => T, ...targets: (string | undefined)[]
 
 function originalHandlers(store: CharactersService, write: WriteCharacter) {
   return {
-    create: (input: CharacterCreateInput) => write(() => ({ character: characterBrowserPreview(store.create(input)) })),
+    create: (input: CharacterCreateInput) => write(() => ({ character: characterBrowserPreview(store.create(input)) }), "create"),
     update: ({ id, ...patch }: CharacterUpdateInput) => write(() => ({ character: characterBrowserPreview(store.update(id, patch)) }), id),
     state: ({ id, state }: CharacterStateInput) => write(() => ({ character: characterBrowserPreview(store.setState(id, state)) }), id),
   };
@@ -86,7 +90,7 @@ function importHandlers(drafts: CharactersService, runtime: CharactersActionRunt
     import: ({ candidate_id, selection, existing }: CharacterImportInput) => write(() => {
       const result = drafts.import(imports().source(candidate_id), selection, existing);
       return { ...result, character: characterBrowserPreview(result.character) };
-    }, existing?.character_id),
+    }, existing?.character_id ?? "create"),
     sourceFile: (input: CharacterSourceFileInput) => characterFilePreview(drafts.get(input.id)?.import_snapshot, input),
     kitReport: async (locale?: ActionLocale): Promise<KitReport> => {
       const catalog = drafts.roles.catalog(projectId, drafts.list()), link = runtime.kitManage?.(locale), manage = link ? { manage: link } : {};
@@ -152,7 +156,10 @@ function roleHandlers(drafts: CharactersService, projectId: string, write: Write
       input.section, input.to) }), input.member_id),
     memberState: (input: CharacterMemberStateInput) => write(() => ({ role: roles.setMemberState(requireProject(projectId), input.member_id,
       input.state, input.restore) }), input.member_id),
-    defaults: (input: CharacterDefaultSelection) => write(() => { roles.setDefault(projectId, input); return roles.defaultsWithEffective(projectId); }),
+    defaults: (input: CharacterDefaultSelection) => write(
+      () => { roles.setDefault(projectId, input); return roles.defaultsWithEffective(projectId); },
+      input.layer === "personal" ? "defaults:personal" : `defaults:${projectId || "personal"}`,
+    ),
     pluginTemplates: () => ({ templates: templates?.list() ?? [] }),
     adoptPluginTemplate: async (input: PluginRoleTemplateRef & { request_id: string }) => {
       if (!templates) throw characterErrors.invalid("当前项目没有可用的随包角色");
@@ -164,12 +171,15 @@ function roleHandlers(drafts: CharactersService, projectId: string, write: Write
       return write(() => {
         selected.assertCurrent();
         return roles.adopt(requireProject(projectId), adopted, content => drafts.insertSaved(content));
-      });
+      }, "create");
     },
     fromTemplate: async (input: CharacterTemplateAdoptionInput) => {
       const problems = inspectCharacterTemplateAdoption(input);
       if (problems.length) throw characterErrors.invalid(problems.map(problem => problem.reason).join("；"));
-      return write(() => roles.adopt(projectId, input, content => drafts.insertSaved(content)));
+      const target = input.selection.kind === "reuse"
+        ? (input.selection.role.kind === "personal" ? input.selection.role.character_id : input.selection.role.member_id)
+        : "create";
+      return write(() => roles.adopt(projectId, input, content => drafts.insertSaved(content)), target);
     },
   };
 }
@@ -187,14 +197,18 @@ function requireProject(projectId: string): string {
  */
 export function createCharactersActionHandlers(ports: CharactersActionPorts, runtime: CharactersActionRuntime, beforeWrite: () => Promise<void> = async () => {}, current: () => void = () => {}) {
   const store = ports.open(), drafts = store.service;
-  const imports = (): CharactersImportPorts => { if (!ports.imports) throw new Error("外部 AI 工具导入服务尚未就绪"); return ports.imports; };
+  const imports = (): CharactersImportPorts => { if (!ports.imports) throw new ActionError("actions.unavailable", "外部 AI 工具导入服务尚未就绪"); return ports.imports; };
   const write: WriteCharacter = async (operation, ...targets) => {
+    const requiredTargets = targets.filter((id): id is string => Boolean(id));
     const check = () => {
       current();
-      for (const id of targets) {
-        if (id && !ports.mayEdit?.(id)) throw new ActionError("actions.forbidden", "当前调用方没有修改这个角色的权限");
+      // Every write must authorize at least one target through UPS (`asset:edit:character:*`); empty targets never bypass auth.
+      if (requiredTargets.length === 0) throw new ActionError("actions.forbidden", "当前调用方没有修改这个角色的权限");
+      for (const id of requiredTargets) {
+        if (!ports.mayEdit?.(id)) throw new ActionError("actions.forbidden", "当前调用方没有修改这个角色的权限");
       }
     };
+    check();
     await beforeWrite();
     return drafts.transaction(() => {
       check();

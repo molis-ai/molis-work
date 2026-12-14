@@ -2,7 +2,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { workBriefActions } from "./actions.js";
 import { WORK_BRIEF_DATABASE } from "./database.js";
 import { briefPublication } from "./fix.js";
-import { WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_VIEW_ID } from "./identity.js";
+import { BRIEF_KIND, WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_VIEW_ID } from "./identity.js";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
 import { workBriefSync } from "./replication.js";
@@ -65,7 +65,7 @@ export const workBriefManifest: PluginManifest = {
     views: [
       // The project's brief: its versions and its editing. The home draws the brief's opening sentences itself (the overview's `lede`).
       { view_id: WORK_BRIEF_VIEW_ID, slot: "navigator", title: "简报", title_text: { key: "work-brief.view.brief" }, contribution_id: WORK_BRIEF_UI_CONTRIBUTION_ID,
-        icon: "activity", hue: "indigo", order: 3, accepts_objects: true, refresh: { revalidate_on_visible: true } },
+        icon: "activity", hue: "indigo", order: 3, accepts_objects: true, record_kinds: [BRIEF_KIND], refresh: { revalidate_on_visible: true } },
     ],
   },
 };

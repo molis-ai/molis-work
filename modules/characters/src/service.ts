@@ -87,6 +87,8 @@ export class CharactersService implements CharactersQuery, CharactersCommand {
   }
 
   private content(patch: CharacterCreateInput, previousActions?: CharacterRecord["action_tools"], previousSkills?: CharacterRecord["skills"]): CharacterRoleContent {
+    const title = patch.title.trim();
+    if (!title) throw characterErrors.invalid("角色名称不能为空");
     let host_tools: string[] | null;
     try { host_tools = parseCharacterTools(patch.host_tools); }
     catch (error) { throw characterErrors.invalid((error as Error).message); }
@@ -96,7 +98,7 @@ export class CharactersService implements CharactersQuery, CharactersCommand {
     let skills = previousSkills;
     try { if (patch.skills !== undefined) skills = parseSkillRefs(patch.skills); }
     catch (error) { throw characterErrors.invalid((error as Error).message); }
-    return { title: patch.title.trim(), instructions: patch.instructions, host_tools, ...(action_tools === undefined ? {} : { action_tools }),
+    return { title, instructions: patch.instructions, host_tools, ...(action_tools === undefined ? {} : { action_tools }),
       ...(skills?.length ? { skills } : {}) };
   }
 

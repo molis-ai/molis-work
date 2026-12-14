@@ -14,9 +14,9 @@ const WORKBENCH_OWNER = "workbench";
 /** A second owner on the same page: its words are its own, looked up by its own name, and a key of one never answers for the other. */
 const SAMPLE_OWNER = "d4dc9afe-20ed-4b70-8e7e-7b779265a119";
 const SAMPLE_PACKS: readonly UiLocalePack[] = [
-  { format_version: UI_FORMAT_VERSIONS.locale, owner: SAMPLE_OWNER, locale: "en", messages: { "board-notes.env.owner": "Words of a sample plugin" } },
-  { format_version: UI_FORMAT_VERSIONS.locale, owner: SAMPLE_OWNER, locale: "zh", messages: { "board-notes.env.owner": "样例插件自己的词" } },
-  { format_version: UI_FORMAT_VERSIONS.locale, owner: SAMPLE_OWNER, locale: "ja", messages: { "board-notes.env.owner": "サンプルプラグイン独自の文言" } },
+  { format_version: UI_FORMAT_VERSIONS.locale, owner: SAMPLE_OWNER, locale: "en", messages: { "workbench.env.owner": "Words of a sample plugin" } },
+  { format_version: UI_FORMAT_VERSIONS.locale, owner: SAMPLE_OWNER, locale: "zh", messages: { "workbench.env.owner": "样例插件自己的词" } },
+  { format_version: UI_FORMAT_VERSIONS.locale, owner: SAMPLE_OWNER, locale: "ja", messages: { "workbench.env.owner": "サンプルプラグイン独自の文言" } },
 ];
 
 /** A name with ' and &: `renderButton` escapes its label, so the label is `t.text`. */
@@ -57,7 +57,7 @@ export function renderEnvironmentSpecimen(locale: WebLocale): string {
     <dl class="mw-board-env__facts">
       <dt>${t("workbench.env.skin")}</dt><dd>${t("workbench.skin.soft-workbench")}</dd>
       <dt>${t("workbench.env.font")}</dt><dd>${t("workbench.font.system-sans")}</dd>
-      <dt>${t("workbench.env.owners")}</dt><dd>${t("workbench.env.owner")} · ${sampleText({ owner: SAMPLE_OWNER, key: "board-notes.env.owner" })}</dd>
+      <dt>${t("workbench.env.owners")}</dt><dd>${t("workbench.env.owner")} · ${sampleText({ owner: SAMPLE_OWNER, key: "workbench.env.owner" })}</dd>
       <dt>${t("workbench.env.when")}</dt><dd><time datetime="${SAMPLE_AT}">${format.date(SAMPLE_AT, "datetime")}</time></dd>
       <dt>${t("workbench.env.count")}</dt><dd>${t("workbench.env.saved", { count: 1 })} · ${t("workbench.env.saved", { count: 3 })} · ${format.number(12345, "compact")}</dd>
     </dl>

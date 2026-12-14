@@ -602,3 +602,29 @@ test("a spark publishes its full text without the other sparks in its conversati
   assert.equal((await project.invoke(actions.get, { id })).spark.body, "Working copy");
   assert.equal((await personal.invoke(actions.get, { id: spark.id })).spark.body, "Changed");
 });
+
+test("P2 Lingguang discard and openConversation accept >100 spark IDs without arbitrary maxItems cap", async () => {
+  await fixture(async ({ bound }) => {
+    const ids: string[] = [];
+    for (let i = 0; i < 105; i += 1) {
+      ids.push((await bound.invoke(actions.create, { title: `Spark ${i}`, body: `Body ${i}` })).spark.id);
+    }
+    const opened = await bound.invoke(actions.openConversation, { spark_ids: ids });
+    assert.equal(opened.sparks.length, 105);
+    await bound.invoke(actions.discard, { ids });
+    assert.deepEqual((await bound.invoke(actions.list, {})).items, []);
+  });
+});
+
+test("untitled spark snapshot keeps empty title so cross-locale compare stays same and continue keeps title empty", async t => {
+  const { personal, project, me, publish } = await publishingProject(t, lingguangManifest);
+  const { spark } = await personal.invoke(actions.create, {});
+  assert.equal(spark.title, "");
+  assert.equal(spark.body, "");
+  const published = await publish("lingguang_spark", spark.id);
+  assert.equal(published.file.data, "");
+  const { object: { id } } = await me.invoke(publishingActions.saveCopy, { ...published.here, request_id: "untitled-copy" });
+  const copied = (await project.invoke(actions.get, { id })).spark;
+  assert.equal(copied.title, "", "continued copy of an untitled spark keeps empty title rather than localized label");
+  assert.equal(copied.body, "");
+});

@@ -359,15 +359,17 @@ export class PluginSupervisor implements PluginHostLifecycle {
   }
 
   /**
-   * Waits until no start, restart, upgrade or stop of the Plugin is under way. A revoke does not wait for one already running: that one
-   * rolls itself back when it sees the revoke, and a close waits here for it to have done so.
+   * Waits until no start, restart, upgrade or stop of the Plugin (and any rollback it triggers) is under way. A revoke does not wait
+   * for one already running: that one rolls itself back when it sees the revoke, and a close waits here for it to have done so.
    */
   async settle(pluginId: string): Promise<void> {
-    for (let gate = this.#gates.get(pluginId); gate; ) {
-      await gate;
-      const next = this.#gates.get(pluginId);
-      if (next === gate) return;
-      gate = next;
+    for (;;) {
+      const gate = this.#gates.get(pluginId);
+      const pending = this.#inFlight.get(pluginId)?.promise;
+      if (!gate && !pending) return;
+      if (gate) await gate;
+      if (pending) await pending.then(() => undefined, () => undefined);
+      if (this.#gates.get(pluginId) === gate && this.#inFlight.get(pluginId)?.promise === pending) return;
     }
   }
 

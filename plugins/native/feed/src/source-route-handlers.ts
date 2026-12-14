@@ -41,6 +41,7 @@ export function createFeedSourceRouteHandlers(options: FeedRouteHandlerPorts): R
       const result = action === "pause" || action === "resume" ? await options.actions.invoke(feedSourceActions.enabled, { source_id: sourceId, enabled: action === "resume" })
         : action === "disconnect" ? await options.actions.invoke(feedSourceActions.disconnect, { source_id: sourceId })
         : await options.actions.invoke(feedSourceActions.sync, { source_id: sourceId,
+          ...(typeof request.body.idempotency_key === "string" ? { idempotency_key: request.body.idempotency_key } : {}),
           ...(request.body.mode === "rebuild_cursor" ? { mode: "rebuild_cursor" as const } : {}) });
       return { status: 200, body: result };
     },

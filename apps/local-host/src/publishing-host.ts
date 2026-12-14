@@ -1,7 +1,7 @@
-import { ActionError, bindActionHandler, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, requireSynchronous, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { partitionPluginActions, PROJECT_WORKSPACE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { isDirectHuman, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
 import type { ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { PLACEMENT_LEDGER_ACCESS, PublishingService, publishingErrors, type PublishingPorts } from "@molis-ai/molis-work-service-placement";
@@ -56,9 +56,21 @@ export function createPublishing(ports: PublishingHostPorts): PublishingService 
       await client.invoke(caller, { ...partitionPluginActions.set, provider_id: PROJECT_WORKSPACE_PROVIDER_ID }, { changes: [{ plugin_id: pluginUuid as PluginUuid, enabled: true }] });
     },
     content: (caller, versionUuid) => openAssetBlob({ homeDirectory: home, permissions: ports.permissions }, caller, versionUuid).bytes(),
-    derived: (object, from) => {
+    derived: (object, from, caller) => {
       const { scope } = PLACEMENT_LEDGER_ACCESS;
-      ports.ledger.commands.put(PLACEMENT_LEDGER_ACCESS, { key: JSON.stringify(["saved_from", object.kind, object.id]), type: "placement.saved_from", cause: "placement.saved_copy",
+      const commands = new Proxy(ports.ledger.commands, {
+        get(target, key) {
+          const value: unknown = Reflect.get(target, key);
+          return typeof value === "function"
+            ? (...args: unknown[]) => {
+                caller?.signal?.throwIfAborted();
+                requireSynchronous(caller?.assert_authority_current?.(), "最终授权检查必须同步完成");
+                return Reflect.apply(value, target, args);
+              }
+            : value;
+        },
+      });
+      commands.put(PLACEMENT_LEDGER_ACCESS, { key: JSON.stringify(["saved_from", object.kind, object.id]), type: "placement.saved_from", cause: "placement.saved_copy",
         source: { module: "plugins", object_type: object.kind, id: object.id, version: null, scope, project_id: null },
         target: { module: "projects", object_type: "push_reference", id: JSON.stringify([from.reference_id, from.version_uuid]), version: null, scope, project_id: object.project_id } });
     },
@@ -70,7 +82,7 @@ export function createPublishing(ports: PublishingHostPorts): PublishingService 
 
 /** Whoever is not the person asks only about the project they work in. */
 function ownProject(caller: ActionExecutionContext, projectId: string): string {
-  if (caller.audience !== "user" && caller.project_id !== projectId) throw publishingErrors.reference_missing("这个项目里没有这条引用");
+  if ((!isDirectHuman(caller) || caller.audience !== "user") && caller.project_id !== projectId) throw publishingErrors.reference_missing("这个项目里没有这条引用");
   return projectId;
 }
 

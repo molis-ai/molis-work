@@ -2158,3 +2158,26 @@ test("SEC: a partition denial replaces inherited OS access before the next worke
   await denyIn("p1");
   await assert.rejects(async () => read(), { code: "ERR_ACCESS_DENIED" });
 });
+
+test("P2 homeExtensionHost recovers automatically after the cached network forwarder crashes or closes", { timeout: 60_000 }, async t => {
+  const crashHome = await realpath(await mkdtemp(join(tmpdir(), "extension-host-forwarder-crash-")));
+  await mkdir(join(crashHome, "plugin-packages"), { recursive: true });
+  t.after(async () => {
+    await closeHomeExtensionHost(crashHome);
+    await rm(crashHome, { recursive: true, force: true });
+  });
+  const first = await homeExtensionHost(crashHome, { network: true });
+  assert.ok(first.forwarder, "network tier starts with a live forwarder");
+  const firstPort = first.forwarder.port;
+  // Simulate forwarder death/exit
+  await (first.forwarder as { close(): Promise<void> }).close();
+  // Next acquisition must evict the dead forwarder AND the stale network-tier host, spawning fresh live instances.
+  const second = await homeExtensionHost(crashHome, { network: true });
+  assert.ok(second.forwarder, "fresh forwarder started after crash");
+  assert.notEqual(second.forwarder, first.forwarder, "dead forwarder reference was invalidated");
+  assert.notEqual(second, first, "network-tier ExtensionHost bound to dead forwarder was evicted");
+  assert.notEqual(second.forwarder.port, firstPort, "recovered forwarder binds a fresh listener");
+  const token = await second.forwarder.issue();
+  assert.ok(typeof token === "string" && token.length > 0, "recovered forwarder issues working credentials");
+  await second.forwarder.revoke(token);
+});

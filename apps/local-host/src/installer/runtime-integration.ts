@@ -244,7 +244,7 @@ export class RuntimeIntegrationService {
       onProtocolError: (step, code) => { problem = step === "initialize" ? `启动连接时收到错误（${code}）` : `读取工具列表时收到错误（${code}），请检查当前安装是否已登录`; },
     });
     assertCurrent();
-    if (!valid && problem) throw new Error(problem);
+    if (!valid && problem) throw installerErrors["installer.installation_invalid"](problem);
     return Boolean(valid);
   }
 

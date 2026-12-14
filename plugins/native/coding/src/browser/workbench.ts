@@ -58,7 +58,6 @@ export function codingWorkbench(host: CodingWorkbenchHost): void {
     showReviews,
     addWorkspace: (workspacePath: string) => host.workspaces.add(workspacePath),
     readInstructions: () => host.workspaces.readInstructions(),
-    offerCommitDraft: () => Promise.reject(new Error(globalThis.t.text("coding.commit.git-unavailable"))),
     selectWorkspace: async () => undefined, invokeAction: host.invokeAction,
     openItem: (plugin: string, id: string, title?: string) => host.openItem?.(plugin, id, title),
     openBeside: (plugin: string, id: string, title?: string) => host.openBeside?.(plugin, id, title),

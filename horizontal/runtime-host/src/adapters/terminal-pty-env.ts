@@ -55,14 +55,26 @@ function parseNulEnv(raw: string): Record<string, string> {
   return env;
 }
 
-function loginProbeEnvironment(): NodeJS.ProcessEnv {
+const FALLBACK_LOGIN_SHELLS = ["/bin/zsh", "/bin/bash", "/bin/sh"] as const;
+
+/** Resolves an absolute, executable login shell (`SHELL` first, then standard Unix shells) so Linux hosts without `/bin/zsh` work cleanly. */
+export function resolveLoginShell(configured: string | undefined = process.env.SHELL, exists: (candidate: string) => boolean = isExecutableFile): string {
+  const trimmed = configured?.trim();
+  const candidates = [trimmed, ...FALLBACK_LOGIN_SHELLS];
+  for (const candidate of candidates) {
+    if (candidate && path.isAbsolute(candidate) && exists(candidate)) return candidate;
+  }
+  return "/bin/sh";
+}
+
+function loginProbeEnvironment(shell: string): NodeJS.ProcessEnv {
   const username = os.userInfo().username;
   const lang = process.env.LANG?.trim();
   return {
     HOME: os.homedir(),
     USER: username,
     LOGNAME: username,
-    SHELL: "/bin/zsh",
+    SHELL: shell,
     TERM: "dumb",
     PATH: UNIX_PATH,
     LANG: lang || "C.UTF-8",
@@ -78,7 +90,8 @@ export function loadLoginShellEnvironment(): Promise<Record<string, string> | nu
   pendingLoginEnv ??= new Promise<Record<string, string> | null>((resolve) => {
     const chunks: Buffer[] = [];
     let size = 0;
-    const child = spawn("/bin/zsh", ["-l", "-c", "env -0"], { env: loginProbeEnvironment(), stdio: ["ignore", "pipe", "ignore"], timeout: 8000 });
+    const shell = resolveLoginShell();
+    const child = spawn(shell, ["-l", "-c", "env -0"], { env: loginProbeEnvironment(shell), stdio: ["ignore", "pipe", "ignore"], timeout: 8000 });
     child.stdout.on("data", (chunk: Buffer) => {
       size += chunk.length;
       if (size > 1024 * 1024) child.kill();
@@ -301,7 +314,7 @@ export function buildPtyEnvironment(overlay: Record<string, string> = {}, login:
   env.HOME ||= os.homedir();
   env.USER ||= os.userInfo().username;
   env.LOGNAME ||= env.USER;
-  env.SHELL ||= "/bin/zsh";
+  env.SHELL ||= resolveLoginShell();
   env.PATH = mergePath(userToolchainPath(), login.PATH, UNIX_PATH);
   env.TERM = "xterm-256color";
   env.COLORTERM = "truecolor";

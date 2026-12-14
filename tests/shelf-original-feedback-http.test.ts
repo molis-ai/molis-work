@@ -207,4 +207,25 @@ test("P1-11 / data-13 Shelf async POST /jobs returns own job_id immediately, can
   const finalSnap = shelf.snapshot();
   assert.equal(finalSnap.results.length, 1, "only sibling J2 filed a result; cancelled J1 wrote nothing");
   assert.equal(finalSnap.results[0]!.source_item_id, itemB.item_id);
+
+  // P1-05 ③: async: true rejects invalid recipe, missing shortcut_id, empty selection, or too few materials synchronously
+  // (never returning 202 Accepted or spawning a background job / retaining background authority).
+  const retainedBefore = retainedDisposes.length;
+  const startsBefore = starts;
+  for (const [label, body, expectedCode] of [
+    ["missing recipe", { item_ids: [itemA.item_id], async: true }, "shelf.recipe_unavailable"],
+    ["unknown recipe", { recipe: "not_a_recipe", item_ids: [itemA.item_id], async: true }, "shelf.recipe_unavailable"],
+    ["shortcut without shortcut_id", { recipe: "shortcut", item_ids: [itemA.item_id], async: true }, "shelf.recipe_unavailable"],
+    ["empty selection", { recipe: "summarize", item_ids: [], async: true }, "shelf.empty_selection"],
+    ["combine with single item", { recipe: "combine", item_ids: [itemA.item_id], async: true }, "shelf.recipe_unavailable"],
+  ] as const) {
+    const response = await handlers["shelf.job"]!({
+      params: {},
+      request: { method: "POST", pathname: "/jobs", query: new URLSearchParams(), body: body as Record<string, unknown> },
+    });
+    assert.notEqual(response.status, 202, `async: true must synchronously reject ${label} instead of returning 202`);
+    assert.equal((response.body as { code?: string }).code, expectedCode, `async: true must return ${expectedCode} for ${label}`);
+  }
+  assert.equal(retainedDisposes.length, retainedBefore, "synchronously rejected async jobs retain zero background authority");
+  assert.equal(starts, startsBefore, "synchronously rejected async jobs start zero background runs");
 });

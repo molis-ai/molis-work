@@ -4,7 +4,7 @@ import { capability, type UnifiedPermissionService } from "@molis-ai/molis-work-
 import { mcpErrors } from "./mcp-errors.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
-import { readLocalWebBody as readBody, sendLocalWebRefusal, sendLocalWebJson as sendJson } from "./web-http.js";
+import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
 import { renderMcpAccessRows } from "@molis-ai/molis-work-app-workbench";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readText } from "./web-locale.js";

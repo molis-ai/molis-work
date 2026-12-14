@@ -3,6 +3,7 @@ import { setHtmlIfChanged } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ico, kindName } from "./dom.js";
 import type { WorkflowsPage } from "./page.js";
+import type { StationInfo } from "./types.js";
 import { label } from "./state.js";
 import { tint } from "./chain.js";
 
@@ -18,14 +19,44 @@ export function chainText(page: WorkflowsPage, chain: WorkflowChain) {
   }).join("");
 }
 
+/** Picks up to three enabled content stations dynamically from the project's live station list (preferring the canonical feed -> inbox -> pages example when all three are enabled). */
+export function exampleStations(stations: readonly StationInfo[]): StationInfo[] {
+  const supported = stations.filter((info) => info.supported);
+  if (!supported.length) return [];
+  const byId = (id: string) => supported.find((info) => info.plugin === id);
+  const classic = [byId("feed"), byId("inbox"), byId("pages")];
+  if (classic.every((info): info is StationInfo => Boolean(info))) return classic;
+  const first = supported.find((info) => info.receives === false) ?? supported[0]!;
+  const receivers = supported.filter((info) => info.plugin !== first.plugin && info.receives !== false);
+  if (receivers.length >= 2) return [first, receivers[0]!, receivers[1]!];
+  if (receivers.length === 1) return [first, receivers[0]!];
+  return [first];
+}
+
+function examplePreviewHtml(picked: readonly StationInfo[]): string {
+  if (picked.length >= 3) {
+    return `<p class="wf-example"><b>${esc(picked[0]!.label)}</b><i>${esc(kindName("function"))}</i><b>${esc(picked[1]!.label)}</b><i>${esc(kindName("ai"))}</i><b>${esc(picked[2]!.label)}</b></p>`;
+  }
+  if (picked.length === 2) {
+    return `<p class="wf-example"><b>${esc(picked[0]!.label)}</b><i>${esc(kindName("ai"))}</i><b>${esc(picked[1]!.label)}</b></p>`;
+  }
+  if (picked.length === 1) {
+    return `<p class="wf-example"><b>${esc(picked[0]!.label)}</b></p>`;
+  }
+  return "";
+}
+
 export function drawList(page: WorkflowsPage) {
   const { ui, listEl } = page;
   if (!ui.loaded) return;
+  const picked = exampleStations(ui.stations);
   const html = !ui.workflows.length
     ? `<div class="mw-empty wf-empty"><span class="mw-empty__mark">${ico("workflow")}</span><strong>${esc(uiText.text("workflows.list.empty-title"))}</strong>`
       + `<p>${esc(uiText.text("workflows.list.empty-hint"))}</p>`
-      + `<p class="wf-example"><b>Feed</b><i>${esc(kindName("function"))}</i><b>Inbox</b><i>${esc(kindName("ai"))}</i><b>Pages</b></p>`
-      + `<button class="mw-btn mw-btn--secondary" type="button" data-wf-action="example">${ico("sparkles")}<span>${esc(uiText.text("workflows.list.example"))}</span></button></div>`
+      + examplePreviewHtml(picked)
+      + (picked.length
+        ? `<button class="mw-btn mw-btn--secondary" type="button" data-wf-action="example">${ico("sparkles")}<span>${esc(uiText.text("workflows.list.example"))}</span></button></div>`
+        : `<button class="mw-btn mw-btn--secondary" type="button" data-wf-action="new">${ico("plus")}<span>${esc(uiText.text("workflows.ui.new-flow"))}</span></button></div>`)
     : `<nav class="mw-dir__list wf-rows" aria-label="${esc(uiText.text("workflows.page.title"))}">` + ui.workflows.map((flow) => {
       const selected = ui.workflow?.workflow_id === flow.workflow_id;
       const runs = flow.instance_count ? uiText.text("workflows.list.run-count", { count: flow.instance_count }) + (flow.active_count ? " · " + uiText.text("workflows.list.active-count", { count: flow.active_count }) : "") : uiText.text("workflows.list.not-run");

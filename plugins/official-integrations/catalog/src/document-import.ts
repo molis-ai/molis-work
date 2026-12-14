@@ -30,7 +30,6 @@ export const externalDocumentErrors = defineErrorCodes("catalog_integration", {
 });
 type ExternalDocumentImportErrorCode = keyof typeof externalDocumentErrors;
 
-const DEADLINE_MS = 30_000;
 const RESOURCE_ID = /^[A-Za-z0-9_-]{10,128}$/u;
 const NOTION_ID = /(?:^|-)([a-f\d]{32}|[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12})$/iu;
 
@@ -218,8 +217,7 @@ async function googleDocument(id: string, reader: Reader) {
 async function readExternalDocument(input: { source: ExternalDocumentSource; url: string }, control: ConnectorCallControl) {
   control.signal.throwIfAborted();
   const reference = documentReference(input);
-  const lifetime = createExecutionLifetime({ signal: control.signal,
-    timeout: { milliseconds: DEADLINE_MS, reason: externalDocumentErrors.timeout("读取文档超时，请稍后重试。") } });
+  const lifetime = createExecutionLifetime({ signal: control.signal });
   try {
     const reader = createReader(control, lifetime);
     const content = input.source === "notion" ? await notionDocument(reference.id, reader)

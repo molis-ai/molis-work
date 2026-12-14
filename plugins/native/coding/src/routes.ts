@@ -1,5 +1,5 @@
 import type { ActionHandlerBinding, ActionLocale } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionHttpStatus, isCodedFailure } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorResponse, isCodedFailure } from "@molis-ai/molis-work-plugin-sdk";
 import type { HostAgentContinuationReadyPayload, PluginRouteBinding, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codingMemoryLearning } from "./memory-learning.js";
 import { codingCharacters, type CodingCharacters } from "./character-source.js";
@@ -20,7 +20,6 @@ import { timelineRoutes } from "./routes-timeline.js";
 import { subtaskConversationRoutes } from "./routes-subtask-conversation.js";
 import { writersRoutes } from "./routes-writers.js";
 import type { CodingSessionStore } from "./store.js";
-import { codingText } from "./words.js";
 import { startCodingObservation } from "./observation-job.js";
 
 export { planContinuesAfterTalk } from "./routes-timeline.js";
@@ -53,12 +52,14 @@ const problemsOf = (error: unknown) => {
   return {};
 };
 
-// Every code Coding names carries its kind, so a coded failure answers by kind (D26) as the SDK's edge does. A plain error
-// (Coding's own checks of what the page sent) stays a caller's mistake.
+// Every coded failure answers through the SDK's `actionErrorResponse` edge: uncoded internal errors stay 500 without leaking raw details.
 const failure = (error: unknown) => {
-  const code = (error as { code?: string }).code;
-  return { status: isCodedFailure(error) ? actionHttpStatus(error) : 400,
-    body: { error: error instanceof Error ? error.message : codingText("coding.server.failed"), ...(code ? { code } : {}), ...problemsOf(error) } };
+  const response = actionErrorResponse(error);
+  if (!isCodedFailure(error)) return response;
+  const extra = problemsOf(error);
+  return extra.details && !response.body.details
+    ? { status: response.status, body: { ...response.body, ...extra } }
+    : response;
 };
 
 /**

@@ -34,10 +34,10 @@ export const ASSISTANT_PAGE_MESSAGES_PART = String.raw`  /* ─── What plugi
     paintMats();
   };
   const showOffer = (message, unconfirmed) => stepRow?.offer(message, unconfirmed); ${ASSISTANT_THREAD_REPLY_SCRIPT}
-  // Assistant requests accept 8–80 ASCII key characters. Use a separate namespace only for long page keys.
+  // Assistant requests accept 8–80 [A-Za-z0-9-] key characters. Hash any key outside that shape into a separate namespace.
   const pageRequestKey = async (id) => {
     const key = "msg-" + id;
-    if (key.length <= 80) return key;
+    if (/^[A-Za-z0-9-]{8,80}$/.test(key)) return key;
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(id)));
     return "msgv1-" + Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
   };

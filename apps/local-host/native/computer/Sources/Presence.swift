@@ -40,7 +40,7 @@ final class Presence {
         for (name, allowed) in permissions() where !allowed { throw HelperError("permission.\(name)", "系统权限已被收回") }
         let state = presence()
         if state["locked"] as? Bool == true || state["screensaver"] as? Bool == true || state["displays_asleep"] as? Bool == true
-            || state["on_console"] as? Bool != true || (state["idle_seconds"] as? Double ?? 0) > 600 {
+            || state["on_console"] as? Bool != true {
             throw HelperError("presence.unavailable", "当前用户不在可操作的电脑前")
         }
         guard watching else {

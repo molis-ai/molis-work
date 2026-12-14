@@ -208,7 +208,9 @@ test("model wait permits real edits; generated draft uses selected fixed snapsho
   await f.bound.invoke(actions.updateMaterial, { id: material.id, title: "Changed title", body: "Latest evidence" });
   assert.equal((await f.read()).drafts.length, 0);
   release.resolve(JSON.stringify({ title: "Finding", body: "Selected evidence [S1]", cited: ["S1"] }));
-  const { draft } = await pending;
+  const synthesized = await pending;
+  assert.ok("draft" in synthesized);
+  const { draft } = synthesized;
   assert.equal(draft.references[0]!.revision, 1); assert.equal(draft.references[0]!.body, "Original evidence");
   assert.equal((await f.bound.invoke(actions.draft, { id: draft.id })).draft.id, draft.id);
   const saved = await f.bound.invoke(actions.saveDraft, { id: draft.id });
@@ -247,9 +249,11 @@ test("query filters evidence by domain; failure and cancellation never persist a
   await f.bound.invoke(actions.createMaterial, { title: "知识导入", body: "保留原文和来源", domain_id: domain.id });
   await f.bound.invoke(actions.createMaterial, { title: "知识导入", body: "OTHER_DOMAIN" });
   const queried = await f.bound.invoke(actions.query, { question: "知识导入有什么原则", domain_id: domain.id });
+  assert.ok("draft" in queried);
   assert.equal(queried.draft.references.length, 1);
   await assert.rejects(f.bound.invoke(actions.query, { question: "火星冰川" }), { code: "cognia.invalid" }); assert.equal(calls, 1);
   output = JSON.stringify({ title: "Wrong", body: "Something [S9]", cited: ["S9"] }); const kept = await f.bound.invoke(actions.query, { question: "知识导入", domain_id: domain.id });
+  assert.ok("draft" in kept);
   assert.equal(kept.draft.body, "Something [S9]"); assert.equal(kept.draft.uncited, true);
   output = ""; await assert.rejects(f.bound.invoke(actions.query, { question: "知识导入", domain_id: domain.id }), { code: "cognia.model_invalid" });
   const controller = new AbortController(); controller.abort();
@@ -270,7 +274,11 @@ test("schema failures keep the complete paid reply in the review draft, includin
   const f = await fixture(t, async () => replies[next++]!);
   const { material } = await f.bound.invoke(actions.createMaterial, { title: "Source", body: "Evidence" });
   for (const raw of replies) {
-    const { draft } = await f.bound.invoke(actions.synthesize, { material_ids: [material.id] });
+    const outcome = await f.bound.invoke(actions.synthesize, { material_ids: [material.id] });
+    assert.ok("draft" in outcome);
+    assert.equal(outcome.kept, "structure_invalid");
+    assert.equal(outcome.raw_text, raw);
+    const { draft } = outcome;
     assert.equal(draft.title, material.title);
     assert.equal(draft.body, raw);
     assert.equal(draft.uncited, true);
@@ -279,7 +287,7 @@ test("schema failures keep the complete paid reply in the review draft, includin
   }
 });
 
-test("prose around a catalog selection surfaces the full reply and stops before answering", async t => {
+test("prose around a catalog selection preserves the full paid reply structurally and stops before answering", async t => {
   const raw = 'Here are the sources:\n{"labels":["M1"]}\nAll done.';
   const query = { question: "What does the source say?" };
   let onReply: (() => void) | undefined, calls = 0;
@@ -322,7 +330,9 @@ test("explicit material versions select what the user saw, including deleted cur
   await f.bound.invoke(actions.updateMaterial, { id: material.id, title: "Source", body: "Latest evidence" });
   const material_refs = [{ id: material.id, revision: 1 }];
   await f.bound.invoke(actions.deleteMaterial, { id: material.id });
-  const { draft } = await f.bound.invoke(actions.synthesize, { material_refs });
+  const historyOutcome = await f.bound.invoke(actions.synthesize, { material_refs });
+  assert.ok("draft" in historyOutcome);
+  const { draft } = historyOutcome;
   assert.equal(draft.references[0]!.revision, 1); assert.equal(draft.references[0]!.body, "Historical evidence");
   for (const input of [{}, { material_refs, material_ids: [material.id] }, { material_refs: [...material_refs, ...material_refs] }, { material_refs: [{ id: material.id, revision: 0 }] }]) {
     await assert.rejects(f.bound.invoke(actions.synthesize, input), { code: "actions.input_invalid" });

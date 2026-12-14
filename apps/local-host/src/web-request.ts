@@ -45,11 +45,12 @@ import { declaredStageRequests } from "./project-stage-data.js";
 import { matchPageRoute, type ProjectPageRoute } from "./page-routes.js";
 import { handleLocalProjectReferenceHttp } from "./web-project-reference.js";
 import { handleAutomationRecommendationsHttp } from "./automation-recommendations-http.js";
-import { isCatalogIndexPath, redirectFunctionsPage, resolveWebRequest } from "./web-routing.js";
+import { isCatalogIndexPath, resolveWebRequest } from "./web-routing.js";
 import { catalogErrors } from "./project-catalog-contract.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { handleShelfHttp } from "./shelf-part-http.js";
 import { effectivePageDirectory } from "./plugin-directory.js";
+import { defaultNavigationPinSeed, readNavigationPins } from "./navigation-pins-store.js";
 import { dispatchWebRoutes, type WebRequestContext, type WebRoute } from "./web-route-table.js";
 import { assistantPortsFor, CATALOG_INDEX_ROUTES } from "./web-catalog-index-routes.js";
 import { homeRouteProjectPlugins, projectPluginServices, projectRequestContext, projectRoutePrefix, readProjectUi, type ProjectRequestContext, type ProjectRuntimeContext } from "./web-project-context.js";
@@ -96,7 +97,7 @@ export async function handleMolisWorkWebRequest(
     }
     if (await homePluginsRoute.handle(context)) return;
     const resolved = await resolveOrChooser(context);
-    if (!resolved || redirectFunctionsPage(request.method, response, url, resolved)) return;
+    if (!resolved) return;
     // Every registered prompt and role, and the person's edits of them: one register per Home, whichever page asks.
     if (serverOptions.homeDirectory && url.pathname.startsWith("/api/agent-definitions/")
       && await handleAgentDefinitionsHttp(request, response, url, agentDefinitionsFor(serverOptions.homeDirectory, builtinRegistrations), localHost.permissions?.service, modelRoundLocale(serverOptions.homeDirectory))) return;
@@ -168,7 +169,7 @@ async function resolveOrChooser(context: WebRequestContext): Promise<ResolvedWeb
     if (owner?.block.kind === "projects") {
       if (url.pathname !== "/" && isCatalogIndexPath(url.pathname)) return { kind: "catalog_index", projects: [], projectCount: 0 };
       if (request.method !== "GET" || url.pathname.includes("/api/")) throw error;
-      sendOwnerUnavailablePage(context, ownerUnavailableCard(owner, null, url.pathname + url.search), null);
+      sendOwnerUnavailablePage(context, ownerUnavailableCard(owner, null, url.pathname + url.search, serverOptions.homeDirectory), null);
       return null;
     }
     if (request.method !== "GET" || url.pathname !== "/" || !serverOptions.homeDirectory) throw error;
@@ -267,7 +268,11 @@ function projectWebView({ options, webViewCache, localHost, hostReference, shown
       (action, owner) => bindLocalWebAction(localHost, hostReference, action, { stage_read: ownerRead(owner) }), stage_request, owner,
       scope === "shell" ? (captured, surfaces, data) => renderPackageDirectoryPanels(captured, surfaces,
         composition.workbenchRenderer.declaredStageModel(captured.entry.manifest.plugin_uuid, view), data) : undefined);
-    view = { ...view, stage_data: prepared.data, plugin_stage_views: prepared.views, plugin_directory: effectivePageDirectory(options.projectId, serverOptions.homeDirectory) };
+    const pinned_plugins = serverOptions.homeDirectory
+      ? readNavigationPins(serverOptions.homeDirectory, () => defaultNavigationPinSeed(effectivePageDirectory(undefined, serverOptions.homeDirectory)))
+      : undefined;
+    view = { ...view, stage_data: prepared.data, plugin_stage_views: prepared.views, plugin_directory: effectivePageDirectory(options.projectId, serverOptions.homeDirectory),
+      ...(pinned_plugins !== undefined ? { pinned_plugins } : {}) };
     // A fragment consumes its matched owner's data, not the other stages or the Home shell.
     if (scope === "page") return setStageErrors(view, prepared.errors);
     const partitionStages = renderPartitionPluginStages(prepared.entries.filter(entry => !entry.workbench), { views: prepared.views, page_owner: view.page_owner,

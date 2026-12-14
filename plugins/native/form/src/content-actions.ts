@@ -1,4 +1,5 @@
 import { createExecutionLifetime, workflowStartPage } from "@molis-ai/molis-work-plugin-sdk";
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { afterWrite, indexedTopics, notifyingWrite, refreshMetadata } from "./refresh.js";
 import { ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionHandlerBinding, type WorkflowContentHandlers } from "@molis-ai/molis-work-contracts/platform/actions";
 import { planPromptMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -18,7 +19,7 @@ export const formContentActions = {
 };
 
 export function formMarkdown(record: FixedForm): string {
-  const lines = [`# ${record.title}`];
+  const lines = [`# ${record.title || t.text("form.untitled")}`];
   if (record.description) lines.push("", record.description);
   lines.push("");
   record.questions.forEach((question, index) => {
@@ -35,7 +36,7 @@ const handoffSchema = { type: "object", additionalProperties: false, required: [
 export function createFormContentHandlers(stores: FormStores, model?: Pick<PluginModelClient, "complete">): ActionHandlerBinding[] {
   const { read, write } = stores;
   const receive = notifyingWrite(stores);
-  const reference = (form: FormRecord) => ({ subject: { kind: "form", id: form.id }, title: form.title });
+  const reference = (form: FormRecord) => ({ subject: { kind: "form", id: form.id }, title: form.title || t.text("form.untitled") });
   const incomplete = (form: FormRecord) => formErrors.invalid("模型回复已保存到问卷草稿的说明中。请在问卷里编辑或生成题目，然后继续交接。", { draft_id: form.id });
   const draft = (async ({ title, body, request_id }, caller) => {
     if (!model) throw new ActionError("actions.connection_required", "请先配置可用的文字模型");
@@ -69,8 +70,8 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
   }) satisfies NonNullable<WorkflowContentHandlers["receive"]>;
   const pending = new Map<string, ReturnType<typeof draft>>();
   return bindWorkflowContentHandlers(formContentActions, {
-    list: (request, caller) => read(store => workflowStartPage(store.list().map(form => ({ item_id: form.id, title: form.title, caption: form.questions.length + " 题", at: form.updated_at })), request, 100, caller)),
-    read: ({ item_id }) => read(store => { const form = store.get(item_id); return { title: form.title, body: formMarkdown(form), source: "问卷" }; }),
+    list: (request, caller) => read(store => workflowStartPage(store.list().map(form => ({ item_id: form.id, title: form.title || t.text("form.untitled"), caption: form.questions.length + " 题", at: form.updated_at })), request, 100, caller)),
+    read: ({ item_id }) => read(store => { const form = store.get(item_id); return { title: form.title || t.text("form.untitled"), body: formMarkdown(form), source: "问卷" }; }),
     receive: async (input, caller) => {
       const id = input.request_id;
       const key = JSON.stringify([caller.actor_id, caller.project_id, id]);

@@ -1,5 +1,6 @@
 import { forgetAutomationOffers, forgetAutomationPreferences } from "./automation-recommender/index.js";
-import { shippedParts } from "./plugin-registry.js";
+import { installedPluginDeclarations } from "./effective-plugin-manifests.js";
+import { PluginPackageStore } from "./plugin-package-store.js";
 import { forgetPartitionPlatformRecords } from "./partition-platform-services.js";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import type { ProjectDataDeclaration } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -101,19 +102,23 @@ async function removeIfEmpty(directory: string): Promise<boolean> {
   }
 }
 
-function declaredProjectOwners(home: string): ProjectDeletedOwner[] {
+export function declaredProjectOwners(home: string): ProjectDeletedOwner[] {
+  const packages = new PluginPackageStore(home);
   const declared: DeclaredOwner[] = [
-    ...shippedParts().flatMap((entry): DeclaredOwner[] => {
-      const partition = entry.manifest.databases?.partition;
-      if (!partition) return [];
+    ...installedPluginDeclarations(home).flatMap((entry): DeclaredOwner[] => {
+      const manifest = entry.manifest;
+      const partition = manifest?.databases?.partition;
+      if (!manifest || !partition) return [];
       // A partition's own library (U2): its file and journals live inside the project directory, so deletion removes them (and lists the
       // plugin in confirmation), while a demo rebuild replaces the project directory atomically from staging (`resetDemoProject`) and must
       // not wipe the newly seeded libraries just promoted into place.
-      const text = registeredBuiltinText(entry.manifest);
-      return [{ id: entry.manifest.plugin_uuid, order: partition.deletion?.order, survivesRebuild: true,
-        ...partition.deletion ? projectDataLabel(partition.deletion.label, entry.manifest, text) : namedProjectDataLabel("workbench.project-deletion.partition", entry.manifest, text),
+      const text = entry.source === "builtin"
+        ? registeredBuiltinText(manifest)
+        : entry.record ? packages.installedDeclaration(entry.record)?.localePacks ?? null : null;
+      return [{ id: manifest.plugin_uuid, order: partition.deletion?.order, survivesRebuild: true,
+        ...partition.deletion ? projectDataLabel(partition.deletion.label, manifest, text) : namedProjectDataLabel("workbench.project-deletion.partition", manifest, text),
         clear: async (projectId: string) => {
-          const root = partitionRoot(home, projectId), file = pluginLibraryFile(root, entry.manifest.plugin_uuid);
+          const root = partitionRoot(home, projectId), file = pluginLibraryFile(root, manifest.plugin_uuid);
           await Promise.all(["", "-journal", "-wal", "-shm"].map(suffix => rm(file + suffix, { force: true })));
           // A partition with no catalog row (a fixed-id demo made again) must not keep the folders the library was in: only empty ones go.
           for (const directory of [dirname(file), root]) if (!await removeIfEmpty(directory)) break;
@@ -150,9 +155,8 @@ function ownerOf(home: string, id: string, data: ProjectDataDeclaration) {
  * package says what it deletes and what the confirmation dialog calls its data; this lists only the owners that are
  * part of the Host itself.
  */
-export function homeProjectOwners(home: string): ProjectDeletedOwner[] {
+export function staticHomeProjectOwners(home: string): ProjectDeletedOwner[] {
   return [
-    ...declaredProjectOwners(home),
     // The running Assistant closes original work permissions; another process leaves that step pending.
     { id: "assistant", label: { key: "workbench.project-deletion.assistant" }, clear: async projectId => { await purgeAssistantProject(home, projectId); } },
     // What the owners of tables in home.db keep of the project (mainline, permissions, onboarding, knowledge, originals, attachments, rules, characters, blueprints, external sessions).
@@ -170,5 +174,12 @@ export function homeProjectOwners(home: string): ProjectDeletedOwner[] {
     // The project's work records and their evaluation (observation.db): last of all (`WORK_RECORDS_PRIORITY`), since any step before may still
     // record work of the project. A running Host's observation layer and evaluation service take these steps over by id, with the same priority.
     ...homeBlockProjectOwners(home, "observation"),
+  ];
+}
+
+export function homeProjectOwners(home: string): ProjectDeletedOwner[] {
+  return [
+    ...declaredProjectOwners(home),
+    ...staticHomeProjectOwners(home),
   ];
 }

@@ -5,7 +5,8 @@ import { ProjectRuntimeSettings } from "./project-runtime-settings.js";
 import { CHARACTER_PLUGIN_ID, characterErrors, type CharacterRoleRef, type PersonalCharacterRef, type ProjectCharacterMemberRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { AgentFrozenCharacter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LOCAL_PERSON_ACTOR_ID, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
-import { capability, permissionSubjectOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { holdAssetEditPermission, type RevocationTrackedPermissionService } from "./board-permission.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { characterPluginTemplates } from "./plugin-role-offers.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
@@ -39,13 +40,27 @@ export type CharactersProject = Pick<MolisWorkProjectRuntime, "project_id">;
  * ports' owner (`bindCharactersActions`) and checks the current caller's edit grant.
  */
 export function charactersProvider(project: CharactersProject, actionPorts: CharactersActionPorts, agent?: CharactersAgentCatalog, permissions?: UnifiedPermissionService): ActionProviderRegistration {
+  const trackedPermissions = permissions as RevocationTrackedPermissionService | undefined;
   return {
     provider: { provider_id: CHARACTER_PLUGIN_ID, title: "Characters", title_text: { owner: "workbench", key: "workbench.provider.characters" }, kind: "system", project_id: project.project_id },
     definitions: CHARACTERS_ACTIONS,
-    handlers: bindCharactersActions(actionPorts.actorId, (caller, guard, effect) => createCharactersActionHandlers({ ...actionPorts,
-      mayEdit: id => permissions?.check({ scope: caller.project_id ? { kind: "partition", partitionId: caller.project_id } : { kind: "home" },
-        subject: permissionSubjectOf(caller.principal), caller, capability: capability.assetEdit("character", id), effect }).verdict === "allow" },
-      { projectId: project.project_id, kitManage: charactersManageLink, ...(agent ? { agent } : {}) }, guard.beforeWrite, guard.current)),
+    handlers: bindCharactersActions(actionPorts.actorId, (caller, guard, effect) => {
+      // Capture revocation epoch at call entry (before any async `beforeWrite` / `beforeEffect`) so a revoke -> immediate re-grant
+      // interleaving still refuses this pre-revocation in-flight write (C-09).
+      const hold = holdAssetEditPermission(trackedPermissions, "character", trackedPermissions?.revocationEpoch?.());
+      const held = new Map<string, () => boolean>();
+      return createCharactersActionHandlers({
+        ...actionPorts,
+        mayEdit: id => {
+          let check = held.get(id);
+          if (!check) {
+            check = hold(id, caller, effect);
+            held.set(id, check);
+          }
+          return check();
+        },
+      }, { projectId: project.project_id, kitManage: charactersManageLink, ...(agent ? { agent } : {}) }, guard.beforeWrite, guard.current);
+    }),
   };
 }
 

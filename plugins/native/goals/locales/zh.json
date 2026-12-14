@@ -213,6 +213,7 @@
     "goals.error.event-decision.stale-commitment": "原约定或受影响的要求已经变化，旧决定不能套用到新约定",
     "goals.error.event-decision.superseded": "已有更新的决定取代了这个授权",
     "goals.error.event-decision.unexpected-proposed-change": "只有约定变化的请求才能附带具体变化",
+    "goals.error.event-list.invalid-cursor": "分页位置无效",
     "goals.error.event-list.invalid-limit": "每页条数超过了上限",
     "goals.error.event-note.body-required": "需要写出原文",
     "goals.error.event-progress.cursor-not-on-goal": "进展摘要必须依据这个目标自己的记录",

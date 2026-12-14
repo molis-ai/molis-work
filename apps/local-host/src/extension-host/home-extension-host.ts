@@ -70,7 +70,7 @@ export function homeExtensionHost(homeDirectory: string, localAccess?: LocalAcce
           if (!pool.closing && pool.forwarder === listener) void retireNetwork(home, pool);
         },
       }).catch(() => {
-        pool.forwarder = undefined;
+        if (pool.forwarder === listener) pool.forwarder = undefined;
         throw new ActionError("extension_host.runtime_unavailable", "The Home's network forwarder could not start", { kind: "unavailable" });
       });
     }

@@ -37,7 +37,7 @@ test("RAC-2620.1 SCS-11 installed stages defer the exact installation, and only 
   assert.ok(!page.includes(content));
   assert.ok(pluginDocuments(page)[0]?.includes('data-installed-plugin="' + pluginId + '">' + content + '</main>'));
   // Two packages installed in the Home and a third supplied by the project.
-  const pkg = (id: string, name: string, marks: Partial<PluginDirectoryEntry>, glyph?: string): PluginDirectoryEntry => ({ plugin_id: id, name, chosen: false, ...marks,
+  const pkg = (id: string, name: string, marks: Partial<PluginDirectoryEntry>, glyph?: string): PluginDirectoryEntry => ({ plugin_id: id, name, ...marks,
     ui: { views: [{ view_id: "app", slot: "stage", title: name, ...glyph ? { icon: glyph } : {} }] } } as PluginDirectoryEntry);
   const notes = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", books = "d3c8bfff-843c-434d-8b8c-41a5526c7346", local = "d91497f8-e430-4ba8-8966-840b283bcb0d";
   const directory = pluginDirectoryFor([pkg(notes, "Notes <1>", { home: true }), pkg(books, "Books", { home: true }, "book"), pkg(local, "Local", {})]);
@@ -57,7 +57,7 @@ test("BL-912 U1 an external package's tab uses its opening Manifest view and car
   const manifest = packageManifest("books-publisher", { name: "Books" });
   const tabFor = (...views: UiViewDeclaration[]) => {
     const words = projectDirectoryWords({ ...manifest, ui: { ...manifest.ui, views } });
-    const directory = pluginDirectoryFor([{ ...words, plugin_id: manifest.plugin_uuid, chosen: false }]);
+    const directory = pluginDirectoryFor([{ ...words, plugin_id: manifest.plugin_uuid }]);
     const tab = clientPluginDirectory(directory).find(entry => entry.id === manifest.plugin_uuid);
     assert.ok(tab);
     return tab;
@@ -94,8 +94,17 @@ test("RAC-2621.4 a page key nothing registers has no page, framed or not, even a
     // route, so this address gives out no installed page and no page token.
     const plugin = builtinPluginUuid("work-brief");
     const project = await served.createProject("Brief", [plugin]);
-    const builtin = await (await fetch(`${served.origin}/projects/${project.project_id}/plugins/${plugin}?frame=workbench`)).text();
-    assert.ok(!builtin.includes('"mode":"code"') && !builtin.includes("page_id") && !builtin.includes("?frame=workbench"), "the answer is not an installed package's page");
+    const framed = await fetch(`${served.origin}/projects/${project.project_id}/plugins/${plugin}?frame=workbench`);
+    const framedText = await framed.text();
+    assert.equal(framed.status, 404, "a built-in plugin's UUID frames no installed package");
+    assert.ok(!framedText.includes('"mode":"code"') && !framedText.includes("page_id") && !framedText.includes("?frame=workbench"), "no installed page or page token is given out for a built-in plugin");
+    const response = await fetch(`${served.origin}/projects/${project.project_id}/?openPlugin=${plugin}`);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-type") || "", /^text\/html/i);
+    const builtin = await response.text();
+    assert.ok(builtin.includes(plugin));
+    assert.ok(builtin.includes("data-work-brief-body"));
+    assert.ok(!builtin.includes('"mode":"code"') && !builtin.includes("?frame=workbench"), "the answer is not an installed package's page");
   } finally { await served.close(); await host.close(); }
 });
 

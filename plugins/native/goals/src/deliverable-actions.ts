@@ -4,7 +4,7 @@ import { goalPage, type GoalPageRequest } from "./action-schema.js";
 import { pageByKey, pageSchema } from "./pagination.js";
 import { ARTIFACT_REFERENCE_SCHEMA as reference, artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { ContextAccess, ContextEdge, ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
-import { ARTIFACTS_READ_PERMISSION, CONTEXT_LEDGER_WRITE_PERMISSION, goalAction, goalActor, usingServices } from "./action-contract.js";
+import { ARTIFACTS_READ_PERMISSION, CONTEXT_LEDGER_WRITE_PERMISSION, goalAction, goalActor, isDirectGoalHuman, usingServices } from "./action-contract.js";
 import { nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
 import { text, identifier, boolean, object } from "./contract/goal-actions.js";
 import { goalRef, isGoalRef } from "./ledger-refs.js";
@@ -136,7 +136,7 @@ export function createGoalsDeliverableActionHandlers(ports: GoalDeliverablePorts
       const at = access(caller), linked = active(at, keyOf(goalId, ref));
       if (linked) return result(view(linked, headers)!, true);
       // The person decides what a Goal used and delivered; everyone else proposes, and confirming retires the proposal.
-      const type = caller.audience === "user" ? role.type : role.proposal, proposal = active(at, keyOf(goalId, ref, role.proposal));
+      const type = isDirectGoalHuman(caller) ? role.type : role.proposal, proposal = active(at, keyOf(goalId, ref, role.proposal));
       if (type === role.proposal && proposal) return result(view(proposal, headers)!, true);
       const edge = ports.ledger.commands.put(at, { key: keyOf(goalId, ref, type), type, cause: type === role.type ? role.code : reason?.trim() || `${role.code}_proposed`,
         source: goalRef(goalId, at.scope),
@@ -147,8 +147,8 @@ export function createGoalsDeliverableActionHandlers(ports: GoalDeliverablePorts
     const remove = (caller: ActionCallContext, goalId: string, ref: ArtifactReference) => {
       const at = access(caller), linked = active(at, keyOf(goalId, ref)), proposal = active(at, keyOf(goalId, ref, role.proposal));
       // Others withdraw their proposals; only the person takes back a confirmed link or turns a proposal down.
-      if (caller.audience !== "user" && linked && !proposal) throw new ActionError(`${role.code}_confirmed`, `已确认的${role.noun}只能由用户移除`);
-      const removed = [caller.audience === "user" ? linked : null, proposal].filter((edge): edge is ContextEdge => edge !== null)
+      if (!isDirectGoalHuman(caller) && linked && !proposal) throw new ActionError(`${role.code}_confirmed`, `已确认的${role.noun}只能由用户移除`);
+      const removed = [isDirectGoalHuman(caller) ? linked : null, proposal].filter((edge): edge is ContextEdge => edge !== null)
         .map(edge => ports.ledger.commands.remove(at, edge.key, edge.type === role.type ? `${role.code}_removed` : `${role.code}_declined`));
       return { removed: removed.some(Boolean) };
     };

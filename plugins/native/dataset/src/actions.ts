@@ -95,13 +95,13 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
     const dataset = read(store => store.get(id));
     const { version, created } = await fixed.fix({ object_kind: "dataset", object_id: id, source_revision: String(dataset.version),
       artifact_type_id: DATASET_ARTIFACT_TYPE_ID, schema_version: DATASET_ARTIFACT_SCHEMA_VERSION,
-      title: datasetDisplayTitle(dataset), content: { json: fixedDatasetContent(dataset) } });
+      title: dataset.title, content: { json: fixedDatasetContent(dataset) } });
     return { dataset, artifact: { version_uuid: version.version_uuid }, ordinal: version.ordinal, recovered: !created };
   };
   const publishable = () => fixed ? { available: true as const } : { available: false as const, code: "dataset.unavailable", kind: "conflict" as const, reason: "当前环境不能发出成果" };
   return [
     bindArtifactPreview(datasetActions.artifactPreview, DATASET_ARTIFACT_TYPE_ID, (artifact, content) => ({
-      title: `${artifact.title}.csv`, media_type: "text/csv", text: fixedDatasetCsv(readFixedDataset(content)),
+      title: `${artifact.title || datasetDisplayTitle({ title: "" })}.csv`, media_type: "text/csv", text: fixedDatasetCsv(readFixedDataset(content)),
     }), kept),
     bindActionHandler(datasetActions.list, (input, caller) => read(store => {
       const ai = ports.modelAvailability();

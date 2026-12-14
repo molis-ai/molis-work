@@ -2,14 +2,23 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createIsolatedPluginHarness, IsolatedHostBoundaryError } from "../dist/index.js";
 
-const makeView = (capability_id, version, provider_id) => ({
+const makeView = (capability_id, _version, provider_id) => ({
   capability_id,
-  ...(provider_id ? { provider_id } : {}),
-  title: capability_id,
-  description: capability_id,
-  effect_class: "read",
-  input_schema: { type: "object", properties: {} },
-  output_schema: { type: "object", properties: {} },
+  operation: "query",
+  ...(provider_id ? { provider: { provider_id, title: provider_id, kind: "plugin" } } : {}),
+  action: {
+    title: capability_id,
+    description: capability_id,
+    kind: "query",
+    effect: "read",
+    scope: "project",
+    audiences: ["user"],
+    permissions: [],
+    subject_kinds: [],
+    input_schema: { type: "object", properties: {} },
+    output_schema: { type: "object", properties: {} },
+  },
+  availability: { available: true },
 });
 
 test("D85 isolated plugin harness boots with zero built-in plugins by default", async () => {
@@ -77,4 +86,37 @@ test("D85 isolated plugin harness allows explicit boundary stubs without loading
   const result = await harness.boundActions.invoke({ capability_id: "alpha.ping" }, {});
   assert.deepEqual(result, { ok: true, clock: "2026-12-06T00:00:00Z" });
   assert.deepEqual(harness.mountedPluginIds, ["plugin-alpha"]);
+});
+
+test("P1-15 isolated plugin harness resolves real ActionView.provider.provider_id for mounted plugins, stubs, and discoverOne", async () => {
+  const harness = createIsolatedPluginHarness({
+    plugins: [
+      {
+        id: "plugin-alpha",
+        actions: [makeView("shared.read", 1, "provider-alpha")],
+        invoke: async () => "from-alpha",
+      },
+    ],
+    stubs: [
+      {
+        view: makeView("shared.read", 1, "system.stub"),
+        invoke: () => "from-stub",
+      },
+    ],
+  });
+
+  assert.equal(
+    await harness.boundActions.invoke({ capability_id: "shared.read", provider_id: "provider-alpha" }, {}),
+    "from-alpha",
+  );
+  assert.equal(
+    await harness.boundActions.invoke({ capability_id: "shared.read", provider_id: "system.stub" }, {}),
+    "from-stub",
+  );
+  const discoveredStub = await harness.boundActions.discoverOne({ capability_id: "shared.read", provider_id: "system.stub" });
+  assert.equal(discoveredStub?.provider.provider_id, "system.stub");
+  await assert.rejects(
+    () => harness.boundActions.invoke({ capability_id: "shared.read", provider_id: "unmounted-provider" }, {}),
+    (error) => error instanceof IsolatedHostBoundaryError && error.code === "ISOLATED_HOST_CROSS_PLUGIN_DENIED",
+  );
 });

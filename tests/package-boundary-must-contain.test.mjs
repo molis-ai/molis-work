@@ -79,7 +79,7 @@ test("44C-2 PSD-08 the Host names no integration package anywhere (including plu
   }
 });
 
-test("AC-07: an action protocol may import types from its public entry, but a static value cycle reports the path", t => {
+test("ARCV-07: an action protocol may import types from its public entry, but a static value cycle reports the path", t => {
   const root = fs.mkdtempSync(path.join(tmpdir(), "action-contract-cycle-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const dir = path.join(root, "packages/contracts");

@@ -38,6 +38,11 @@ export interface SkillAuthoringPorts extends Pick<SkillImportPorts, 'installed' 
    * unwanted changes is the permission service's, not the package's origin). Absent, nobody may.
    */
   mayEdit?(skillId: string, caller: ActionExecutionContext): boolean;
+  /**
+   * Epoch-pinned `asset:edit:skill:<id>` guard (`holdAssetEditPermission`), captured before async awaits so a revoke -> immediate re-grant
+   * still invalidates this pre-revocation save or removal (C-09).
+   */
+  holdEdit?(skillId: string, caller: ActionExecutionContext): () => boolean;
 }
 
 /** Personal-space authoring targets the person's content pack. Its enablement is independently scoped by SkillCatalog. */
@@ -92,14 +97,24 @@ export class SkillAuthoringService {
     return contentPackageDraft({ plugin_uuid: SKILL_AUTHORED_PLUGIN_UUIDS[scope], name: PACKAGE_NAME, scope, skills });
   }
 
-  private assertMayEdit(skillId: string, caller: ActionExecutionContext): void {
-    if (!this.ports.mayEdit?.(skillId, caller)) throw new ActionError('actions.forbidden', '没有修改这个技能的权限');
+  private holdMayEdit(skillId: string, caller: ActionExecutionContext): () => void {
+    const check = this.ports.holdEdit
+      ? this.ports.holdEdit(skillId, caller)
+      : () => Boolean(this.ports.mayEdit?.(skillId, caller));
+    return () => {
+      if (!check()) throw new ActionError('actions.forbidden', '没有修改这个技能的权限');
+    };
   }
 
-  /** Commit the chosen Skills through the ordinary install preview. */
-  private async publish(draft: ReturnType<typeof contentPackageDraft>, who: Who, caller: ActionExecutionContext, complete?: () => void) {
+  /** Commit the chosen Skills through the ordinary install preview, re-checking held edit authority across every async yield (C-09). */
+  private async publish(draft: ReturnType<typeof contentPackageDraft>, who: Who, caller: ActionExecutionContext, assertEdit: () => void, complete?: () => void) {
+    assertEdit();
     const { preview_id } = await this.ports.preview(draft, who, caller);
-    return this.ports.install.confirm({ preview_id, consent: true }, who, caller, complete);
+    assertEdit();
+    return this.ports.install.confirm({ preview_id, consent: true }, who, caller, () => {
+      assertEdit();
+      complete?.();
+    });
   }
 
   /**
@@ -110,6 +125,9 @@ export class SkillAuthoringService {
   async save(input: SkillSave, who: Who, caller: ActionExecutionContext, complete?: (skillId: string) => void): Promise<SkillAuthoredSaveResult> {
     assertScopeInPartition(input.scope, who);
     const fields = checkedFields(input);
+    // Removed Skills can still have drafts and usage records after their package bytes are gone.
+    const targetSkillId = input.skill_id ?? mintAssetUuid();
+    const assertEdit = this.holdMayEdit(targetSkillId, caller);
     const active = this.ports.activeScenes ? await this.ports.activeScenes(input.scope, who.project_id, caller.locale) : builtinActiveSkillScenes();
     if (!skillAudienceActive(fields.applies_to, active)) {
       throw skillErrors.authored_invalid('「给谁用」所选的场景当前不可用，请改选其他对象', { field: 'applies_to' });
@@ -118,11 +136,10 @@ export class SkillAuthoringService {
     const current = held.find(skill => skill.declaration.skill_id === input.skill_id)?.declaration;
     if (input.skill_id !== undefined && !current) throw skillErrors.authored_unknown('这个范围里没有你写的这个技能');
     const others = held.filter(skill => skill.declaration.skill_id !== input.skill_id);
-    // Removed Skills can still have drafts and usage records after their package bytes are gone.
-    const declaration = declarationOf(current?.skill_id ?? mintAssetUuid(), fields);
-    this.assertMayEdit(declaration.skill_id, caller);
+    const declaration = declarationOf(current?.skill_id ?? targetSkillId, fields);
+    assertEdit();
     const draft = this.draftOf([...others, folderSkill(declaration, fields.body)], input.scope);
-    const result = await this.publish(draft, who, caller,
+    const result = await this.publish(draft, who, caller, assertEdit,
       complete && (() => complete(declaration.skill_id)));
     return { ...result, skill_id: declaration.skill_id };
   }
@@ -130,13 +147,17 @@ export class SkillAuthoringService {
   /** Takes one of the person's own Skills away, updating the package in place or uninstalling it when it was the last. */
   async remove(input: SkillAuthoredRemoveRequest, who: Who, caller: ActionExecutionContext): Promise<SkillAuthoredRemoveResult> {
     assertScopeInPartition(input.scope, who);
+    const assertEdit = this.holdMayEdit(input.skill_id, caller);
     const installed = await this.ports.installed(SKILL_AUTHORED_PLUGIN_UUIDS[input.scope], input.scope, who.project_id), held = this.held(installed);
     const current = held.find(skill => skill.declaration.skill_id === input.skill_id)?.declaration;
     if (!current) throw skillErrors.authored_unknown('这个范围里没有你写的这个技能');
-    this.assertMayEdit(current.skill_id, caller);
+    assertEdit();
     const rest = held.filter(skill => skill.declaration.skill_id !== input.skill_id);
-    if (rest.length) await this.publish(this.draftOf(rest, input.scope), who, caller);
-    else await this.ports.uninstall(input.scope, who, caller);
+    if (rest.length) await this.publish(this.draftOf(rest, input.scope), who, caller, assertEdit);
+    else {
+      assertEdit();
+      await this.ports.uninstall(input.scope, who, caller);
+    }
     return { skill_id: input.skill_id, remaining: rest.length };
   }
 }

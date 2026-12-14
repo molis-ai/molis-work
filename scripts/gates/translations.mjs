@@ -18,7 +18,7 @@ const bundle = buildSync({
   },
   external: ["file:*"], bundle: true, format: "esm", platform: "node", write: false, logLevel: "silent",
 });
-export const { scanFile, scanTree, summarise, isProductSource, repositoryProblems } = await import("data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].contents).toString("base64"));
+export const { checkPluginTranslations, scanFile, scanTree, summarise, isProductSource, repositoryProblems } = await import("data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].contents).toString("base64"));
 
 export function workingTreeSnapshot(root) {
   const files = execFileSync("git", ["-c", "core.quotepath=off", "ls-files", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 30 }).split("\0").filter(Boolean);

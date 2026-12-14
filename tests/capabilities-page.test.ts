@@ -60,10 +60,11 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
     const selected = `/settings/library?action=${definition.capability_id}&version=7`;
     const workbench = await read(`/projects/${project.project_id}/`);
     assert.doesNotMatch(workbench, /data-work-surface="functions"|data-directory-panel="functions"/);
+    // Ruling A8 / Pre-1.0 zero-shim: legacy `functions` short-name query params no longer 302-redirect.
     for (const query of ["openPlugin=functions&openItem=stable-rule", "panePlugin=functions&paneItem=stable-rule&workbenchPane=old-pane"]) {
-      const redirected = await fetch(`${base}/projects/${project.project_id}/?${query}`, { redirect: "manual" });
-      assert.equal(redirected.status, 302);
-      assert.equal(redirected.headers.get("location"), `/settings/judgment-rules?project=${project.project_id}&rule=stable-rule`);
+      const legacy = await fetch(`${base}/projects/${project.project_id}/?${query}`, { redirect: "manual" });
+      assert.equal(legacy.status, 200);
+      assert.equal(legacy.headers.get("location"), null);
     }
     assert.match(await read(`/settings/judgment-rules?project=${project.project_id}`), /functions-system-editor/);
     assert.match(workbench, new RegExp(`href="/settings/kit\\?project=${project.project_id}"`));

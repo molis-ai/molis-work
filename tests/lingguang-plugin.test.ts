@@ -2,6 +2,9 @@ import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uu
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
+import { buildSync } from "esbuild";
 
 import {
   islandEntries, pluginMarketCards, railEntries,
@@ -213,4 +216,49 @@ test("RAC-31 改正文会写入原库；头脑风暴使用注入模型并保存�
   assert.deepEqual(replied.messages.map(row => [row.role, row.body]), [["user", "明天试试"], ["assistant", "可以先记录明天窗边光线的变化。"]]);
   const reopened = openLingguangStore(f.home, f.project.project_id);
   try { assert.deepEqual(reopened.openConversation([spark.id]).messages, replied.messages); } finally { reopened.close(); }
+});
+
+test("P1-01 129-5 lingguang panePlugin deep link matches plugin_uuid and rejects deprecated short name", () => {
+  const bundled = buildSync({
+    entryPoints: [fileURLToPath(new URL("../plugins/native/lingguang/src/browser/commands.ts", import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: "LingguangCommands",
+  }).outputFiles[0]!.text;
+  const runSearch = (search: string, hostPluginId?: string) => {
+    const win = new EventTarget();
+    const ctx: Record<string, unknown> = {
+      t: { text: (k: string) => k },
+      window: win,
+      location: { search },
+      URLSearchParams,
+      CustomEvent,
+      AbortController,
+    };
+    ctx.globalThis = ctx;
+    runInNewContext(bundled, ctx);
+    const { installCommands } = ctx.LingguangCommands as { installCommands(page: unknown): void };
+    const state = { wantedId: null as string | null, wantedByLink: false as boolean | "quiet", records: [], fates: new Map(), loadingFor: null, picks: new Set<string>(), selected: null, fresh: new Map() };
+    const target = { addEventListener() {}, dispatchEvent() {}, querySelector: () => null, contains: () => false };
+    installCommands({
+      s: state,
+      el: { workbench: target, workspace: target, list: target, titleInput: { focus() {}, select() {} } },
+      host: { pluginId: hostPluginId ?? "" },
+      request: async () => ({}),
+      api: "/api/lingguang",
+      life: new AbortController(),
+      showNote() {},
+      save: async () => {},
+      copyDispatch: async () => {},
+      syncTodo() {},
+      queueSave() {},
+      renderList() {},
+      leaveOnFold() {},
+      openWanted: async () => {},
+      loadList: async () => {},
+      listFailed() {},
+    });
+    return state.wantedId;
+  };
+  assert.equal(runSearch(`?panePlugin=${LINGGUANG_PLUGIN_ID}&paneItem=spark-42`, LINGGUANG_PLUGIN_ID), "spark-42", "matches host plugin_uuid");
+  assert.equal(runSearch(`?panePlugin=${LINGGUANG_PLUGIN_ID}&paneItem=spark-99`), "spark-99", "falls back to LINGGUANG_PLUGIN_ID");
+  assert.equal(runSearch("?panePlugin=lingguang&paneItem=spark-old", LINGGUANG_PLUGIN_ID), null, "ignores deprecated short name");
 });

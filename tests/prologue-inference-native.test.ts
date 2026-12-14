@@ -643,6 +643,132 @@ test("a first-answer deadline stops a silent call but cannot cancel an active ma
   assert.equal(archived, 2);
 });
 
+test("P1-03: provider max_tokens/length truncation reports kept='truncated' and preserves paid output across Anthropic and OpenAI", { timeout: 30_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "prologue-p103-truncation-"));
+  let partial = "Halfway through the paid answer";
+  const server = createServer(async (request, response) => {
+    request.resume();
+    await new Promise<void>(resolve => request.once("end", resolve));
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    if (request.url?.endsWith("/messages")) {
+      const emit = (type: string, value: object) => response.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
+      emit("message_start", { message: { id: "m-trunc", type: "message", role: "assistant", model: "fixture", content: [], usage: { input_tokens: 10, output_tokens: 0 } } });
+      if (partial) {
+        emit("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
+        emit("content_block_delta", { index: 0, delta: { type: "text_delta", text: partial } });
+        emit("content_block_stop", { index: 0 });
+      }
+      emit("message_delta", { delta: { stop_reason: "max_tokens" }, usage: { output_tokens: 12 } });
+      emit("message_stop", {});
+      response.end();
+      return;
+    }
+    if (partial) {
+      response.write(`data: ${JSON.stringify({ model: "fixture", choices: [{ index: 0, delta: { content: partial }, finish_reason: null }] })}\n\n`);
+    }
+    response.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "length" }], usage: { prompt_tokens: 10, completion_tokens: 12 } })}\n\n`);
+    response.end("data: [DONE]\n\n");
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address(); assert.ok(address && typeof address !== "string");
+  const adapter = await createPrologueNodeAdapter({
+    permissions: testPermissionService(),
+    boardPermission: sameProjectBoards,
+    app: { appId: "io.molis.p103-trunc.test", appVersion: "1.0.0" },
+    storageRoot: join(home, "runtime"),
+    modelConfiguration: async () => { throw new Error("unused"); },
+  });
+  t.after(async () => {
+    await adapter.close();
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    await rm(home, { recursive: true, force: true });
+  });
+
+  for (const format of ["anthropic-messages", "openai-chat-completions"] as const) {
+    const generate: NonNullable<ReturnType<typeof hostTextGeneration>> = hostTextGeneration({
+      homeDirectory: home,
+      resolveInference: async () => adapter.inference,
+      env: {
+        MOLIS_WORK_TEXT_API_KEY: "fixture-key",
+        MOLIS_WORK_TEXT_API_FORMAT: format,
+        MOLIS_WORK_TEXT_BASE_URL: `http://127.0.0.1:${address.port}/v1`,
+        MOLIS_WORK_TEXT_MODEL: "fixture",
+      },
+    })!;
+    partial = `Paid partial (${format})`;
+    const plain = await generate("write a long summary");
+    assert.equal(plain.kept, "truncated", `${format}: max_tokens/length must surface kept='truncated'`);
+    assert.equal(plain.value, partial, `${format}: paid partial output must be preserved`);
+
+    partial = '{"title":"valid-but-cut-short"}';
+    const structuredFull = await generate("return json", {
+      structured: { schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] } },
+    });
+    assert.equal(structuredFull.kept, "truncated", `${format}: max_tokens/length must surface kept='truncated' even if JSON parses`);
+    assert.equal(structuredFull.value, partial);
+    assert.equal("structured" in structuredFull, false);
+
+    partial = '{"title":"cut off';
+    const structuredPartial = await generate("return json", {
+      structured: { schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] } },
+    });
+    // On Anthropic (tool route), SDK emits stopReason="max-tokens" -> kept="truncated".
+    // On OpenAI (native structured route), upstream @prologue/sdk/dist/session/core/run.js:510 overwrites
+    // stopReason="max-tokens" with MODEL_STRUCTURED_INVALID before emitting; paid output is still preserved without `structured`.
+    assert.equal(structuredPartial.kept, format === "anthropic-messages" ? "truncated" : "structure_invalid");
+    assert.equal(structuredPartial.value, partial);
+    assert.equal("structured" in structuredPartial, false);
+
+    partial = "";
+    await assert.rejects(generate("empty truncation"), (error: { code?: string; message?: string }) =>
+      error.code === "MODEL_OUTPUT_TRUNCATED" && /输出达到上限/.test(error.message ?? ""), `${format}: empty truncation surfaces MODEL_OUTPUT_TRUNCATED`);
+  }
+});
+
+test("P1-03: MODEL_OUTPUT_TRUNCATED failure event preserves paid partial text instead of discarding it", async () => {
+  let emitPartial = true;
+  const ref = { kind: "run", id: "trunc-run", revision: 1 };
+  const runtime = {
+    sessions: {
+      create: async () => ({
+        ref: { id: "trunc-session" },
+        startRun: async () => ({
+          ref,
+          cancel: async () => {},
+          subscribe(emit: (event: { type: string; text?: string; error?: { code: string; message: string } }) => void) {
+            if (emitPartial) emit({ type: "text-delta", text: "已经生成的付费正文" });
+            emit({ type: "failed", error: { code: "MODEL_OUTPUT_TRUNCATED", message: "max continuations reached" } });
+            return () => {};
+          },
+        }),
+        archive: async () => {},
+      }),
+    },
+  };
+  const inference = createPrologueInference(runtime as never, async () => ({ ref: "test" as never, assertCurrent: async () => {} }), (_guard, work) => work());
+  try {
+    const generate = hostTextGeneration({
+      resolveInference: async () => inference,
+      env: {
+        MOLIS_WORK_TEXT_API_KEY: "fixture-key",
+        MOLIS_WORK_TEXT_API_FORMAT: "openai-chat-completions",
+        MOLIS_WORK_TEXT_BASE_URL: "https://model.example/v1",
+        MOLIS_WORK_TEXT_MODEL: "fixture",
+      },
+    })!;
+    const preserved = await generate("write long");
+    assert.equal(preserved.kept, "truncated");
+    assert.equal(preserved.value, "已经生成的付费正文");
+
+    emitPartial = false;
+    await assert.rejects(generate("write long"), (error: { code?: string; message?: string }) =>
+      error.code === "MODEL_OUTPUT_TRUNCATED" && /输出达到上限/.test(error.message ?? ""));
+  } finally {
+    await inference.close();
+  }
+});
+
 test("reply language cannot move an identical saved instruction across the inline budget", async t => {
   const home = await mkdtemp(join(tmpdir(), "language-at-budget-"));
   t.after(() => rm(home, { recursive: true, force: true }));

@@ -169,7 +169,7 @@ async function checkGmailHealth(operations: GmailProviderOperations, control: Co
   try {
     const res = await fetchImpl(
       `https://${GMAIL_HOST}${PROFILE_PATH}`,
-      { headers: { Authorization: `Bearer ${token}` } },
+      { headers: { Authorization: `Bearer ${token}` }, redirect: "error" },
     );
     const boundaryFailure = await classifyGmailHttpBoundaryFailure(
       res,

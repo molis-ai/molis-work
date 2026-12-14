@@ -151,12 +151,19 @@ function prepareTodoFragmentOffers(input: FragmentOffersInput): FragmentActionOf
   const title = (text.split("\n")[0] ?? text).trim() || text;
   const { object } = input.fragment;
   // The todo is made where the call is (the partition the fragment's page is in): the library is that partition's.
-  return [{ offer_id: "todo", title: "记成待办", action: { capability_id: "todo.items.create" }, input: {
+  const offerTitle = readText("todo.intake.todo.verb", {}, "记成待办");
+  const selectedContent = readText("todo.offer.selected-content", {}, "选中的内容");
+  const reason = readText("todo.offer.from-selection-reason", {}, "从选中的内容记成待办");
+  const snippet = previewSnippet(title, 80);
+  const summary = object.title
+    ? readText("todo.offer.summary-from-object", { title: snippet, source: object.title }, `记一条待办：「${snippet}」（记下它出自「${object.title}」）`)
+    : readText("todo.offer.summary-from-selection", { title: snippet }, `记一条待办：「${snippet}」（记下它出自选中的内容）`);
+  return [{ offer_id: "todo", title: offerTitle, action: { capability_id: "todo.items.create" }, input: {
     title, ...(text !== title ? { notes: text } : {}), request_id: input.request_id,
-    sources: [{ ...todoSourceRef("todo.source.material"), title: object.title || "选中的内容", excerpt: text, reason: "从选中的内容记成待办",
+    sources: [{ ...todoSourceRef("todo.source.material"), title: object.title || selectedContent, excerpt: text, reason,
       subject: { kind: object.kind, id: object.id }, open: null }] },
     // Only the offer's one-line summary is shortened; the input above carries the whole text, editable before saving.
-    summary: `记一条待办：「${previewSnippet(title, 80)}」（记下它出自${object.title ? `「${object.title}」` : "选中的内容"}）`, editable: ["title", "notes", "due_date"] }];
+    summary, editable: ["title", "notes", "due_date"] }];
 }
 export const TODO_ACTION_PERMISSIONS = [...new Set(TODO_ACTIONS.flatMap(definition => definition.action.permissions))];
 

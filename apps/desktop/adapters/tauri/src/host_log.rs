@@ -69,6 +69,20 @@ pub(crate) fn reveal(home: &Path) {
     let _ = crate::external_links::open_with_system(folder.into_os_string());
 }
 
+/// Appends a desktop cold-start failure line to `logs/desktop-host.log` so fast-fails occurring
+/// before the child service launches still leave a readable diagnostic entry.
+pub(crate) fn record_startup_failure(home: &Path, message: &str) {
+    use std::io::Write;
+    let single_line = message.replace(['\r', '\n'], " ");
+    let trimmed = single_line.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    if let Ok(mut file) = open_for_service(home) {
+        let _ = writeln!(file, "[desktop-startup-error] {trimmed}");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -118,6 +132,21 @@ mod tests {
         assert_eq!(
             std::fs::read(path(&home)).unwrap(),
             b"after\nsecond start\n"
+        );
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn p1_04_record_startup_failure_writes_private_single_line_entry() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = home();
+        record_startup_failure(&home, "local service exited\nbefore ready");
+        let meta = std::fs::metadata(path(&home)).unwrap();
+        assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+        let content = std::fs::read_to_string(path(&home)).unwrap();
+        assert_eq!(
+            content,
+            "[desktop-startup-error] local service exited before ready\n"
         );
         std::fs::remove_dir_all(&home).unwrap();
     }

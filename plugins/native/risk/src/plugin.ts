@@ -34,7 +34,8 @@ export function createRiskPlugin(): PluginDefinition {
       schedule: (reference, input) => directory.invoke(reference, input),
       now: () => new Date().toISOString(),
     };
-    const publication = riskPublication.bind(context.services.fixedVersions!, {
+    const fixedVersions = context.services?.fixedVersions;
+    const publication = fixedVersions ? riskPublication.bind(fixedVersions, {
       snapshot: id => {
         const { title, statement, impact, likelihood, treatment, owner_name, status } = reader.get(id);
         const notes = reader.events(id).reverse().flatMap(event => event.kind === "note" && event.detail.text ? [event.detail.text] : []);
@@ -53,7 +54,7 @@ export function createRiskPlugin(): PluginDefinition {
         }
         return { surface: RISK_PLUGIN_ID, id, title: risk.title };
       }),
-    });
+    }) : [];
     return { views: [riskUiContribution],
       actions: [...createRiskActionHandlers(ports), ...publication, ...createRiskSearchHandlers(read), ...createRiskPresentationHandlers(read)] };
   } };

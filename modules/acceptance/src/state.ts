@@ -72,11 +72,13 @@ export function acceptanceView(subject: AcceptanceSubject, rows: SubjectRows, vo
     const engineering = display("engineering"), handsOn = display("hands_on"), last = live.at(-1) ?? null;
     const made = stands ? decisions.filter(item => item.requirement_id === row.requirement_id && item.requirement_version === row.version && item.stands_round === stands.round).at(-1) ?? null : null;
     const awaiting = made !== null && made.origin === "trusted_decision" && !vouched(made.decision_id);
-    const overturned = made !== null && relevant.some(item => item.verdict === "contradicts" && item.clock > made.clock);
+    // Only a human acceptance can be overturned by a later contradicting check; a human rejection (`returned`) can never be erased by actor checks.
+    const overturned = made !== null && made.decision === "accepted" && relevant.some(item => item.verdict === "contradicts" && item.clock > made.clock);
     const decided = made && !awaiting && !overturned ? made : null;
     const person: AcceptanceRequirementState["person"] = decided ? decided.decision
-      // Without a passing check a delivered requirement is the person's to accept or return, whether or not it was asked of them.
-      : row.requires_person || (stands !== null && !verified) ? "pending" : "not_needed";
+      // Without a passing check, or after a human acceptance on this delivery was overturned by a contradicting check,
+      // the requirement waits for a fresh human decision and cannot be auto-restored by later actor checks.
+      : row.requires_person || overturned || (stands !== null && !verified) ? "pending" : "not_needed";
     const earlier = mine.length > live.length || decisions.some(item => item.requirement_id === row.requirement_id && item !== decided);
     const gap: AcceptanceRequirementState["gap"] = !stands || verified ? null : contradicted ? "contradicted" : last ? last.gap : mine.length ? "evidence_stale" : "evidence_missing";
     const history: AcceptanceHistoryEntry[] = [
@@ -89,7 +91,7 @@ export function acceptanceView(subject: AcceptanceSubject, rows: SubjectRows, vo
       stands_on: stands?.version ?? null, carried: stands !== null && current !== null && stands.round !== current.round,
       recheck: decided?.decision === "returned" ? "returned" : stands && !live.length && !decided && row.version > 1 && earlier ? "requirement_changed" : null,
       check: engineering ? check(engineering) : null, hands_on: handsOn ? check(handsOn) : null, verified, gap, person, decision: decided ? decision(decided) : null,
-      awaiting_voucher: awaiting, satisfied: person === "accepted" || (!row.requires_person && verified && person !== "returned"), history };
+      awaiting_voucher: awaiting, satisfied: person === "accepted" || (!row.requires_person && !overturned && verified && person !== "returned"), history };
   });
   const count = (test: (item: AcceptanceRequirementState) => boolean) => requirements.filter(test).length;
   return { subject, version: current?.version ?? null, round: current?.round ?? 0, requirements,

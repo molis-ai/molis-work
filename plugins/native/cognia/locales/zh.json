@@ -232,6 +232,8 @@
     "cognia.permission.model-invoke.reason": "调用已配置的文字模型，根据选定资料整理知识或回答问题",
     "cognia.permission.storage-private.reason": "在本地保存你的 Cognia 知识库资料、固定版本和审阅草稿",
     "cognia.confirm.delete-domain-action": "删除领域",
-    "cognia.confirm.delete-source-action": "删除来源"
+    "cognia.confirm.delete-source-action": "删除来源",
+    "cognia.ai.structure-invalid": "模型没有按约定格式返回结果，未保存草稿。以下是模型完整原话：",
+    "cognia.error.model-empty-reply": "模型没有返回正文，未保存草稿；请重试。"
   }
 }

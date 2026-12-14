@@ -46,6 +46,9 @@
     "plugin-builder.studio.preview-no-client": "已启动沙箱，这份草稿还没有界面脚本（src/client.ts），共注册 {count} 项动作。",
     "plugin-builder.studio.preview-ready": "沙箱界面已就绪，动作只进隔离沙箱。",
     "plugin-builder.studio.preview-failed": "沙箱预览未能启动：{reason}",
-    "plugin-builder.studio.sandbox-reset-done": "沙箱已清空，下次将从空库启动。"
+    "plugin-builder.studio.sandbox-reset-done": "沙箱已清空，下次将从空库启动。",
+    "plugin-builder.studio.load-failed": "没能读取插件草稿，请重试。",
+    "plugin-builder.studio.retry": "重试",
+    "plugin-builder.studio.action-failed": "这项操作没有完成，请重试。"
   }
 }

@@ -294,7 +294,7 @@ flowchart LR
 
 **首片接入后源码核对（IUI-24）。** 固定 `f7d7ddf96b` 的生成登记检查通过。宿主与组件板仍同序登记 23 个内置插件，插件 id 无重复。Goals 声明 `goal`，Inbox 声明 `inbox_entry`，Coding 声明 `coding_session`，Feed 为基础首页声明 `feed_item` 和 `source`。其余 19 个继续按上表记录缺口与归属。组件板状态仍取实际 `Manifest.presentation.objects`，兜底读口与概况沿各自协议工作。[Goals](../../plugins/native/goals/src/presentation.ts) · [Inbox](../../plugins/native/inbox/src/presentation.ts) · [Coding](../../plugins/native/coding/src/presentation.ts) · [Feed](../../plugins/native/feed/src/presentation.ts)
 
-最终用同一个浏览器用例按切换后的实际登记逐行核对名称、声明状态和可读性。组件板实物及本人验收仍按 §16 结算。[组件板清单用例](../../tests/presentation-inventory.e2e.test.ts)
+最终用同一个浏览器用例按切换后的实际登记逐行核对名称、声明状态和可读性。组件板实物及本人验收仍按 §16 结算。组件板清单用例（已移除路径 `tests/presentation-inventory.e2e.test.ts`）
 
 ## 10. 与现有需求的分工
 
@@ -475,9 +475,9 @@ Inbox 的 `inbox.entry.status@1` 要求目标状态与读取时 revision；当�
 
 定向验收用 SSC-14 核直接与组合的同形态输出，IUI-08／10 核后果、不可用说明和不可读拒绝，IUI-21／26 核组件板真实渲染、深浅色、窄屏、长内容、语言继承和 Tab → Enter → Tab → Esc。定向用例经机器槽串行执行。板样的工程结果与后续真实网关、用户验收分开记录。
 
-组件实现固定头 `e5217ac45fdb614779a64a8150b9c788b2f5446f` 的 SDK、design-system 和组件板 Host 依赖构建通过。公共 renderer 的五个定向用例通过，包括真实组合和直接取值画同一行、不可读字段截断、一次转义、按主人语言格式化、原浮层入口同源。真实组件板的两个浏览器用例通过，覆盖 1440／1024／390 × 中英 × 浅深色的 12 种显示组合，以及 Tab、Enter、Tab、Esc、菜单归焦和窄屏底部单。读屏和产品真实入口留待消费片实操。[SDK 定向用例](../../tests/presentation-forms.test.ts) · [组件板浏览器用例](../../tests/presentation-forms.e2e.test.ts)
+组件实现固定头 `e5217ac45fdb614779a64a8150b9c788b2f5446f` 的 SDK、design-system 和组件板 Host 依赖构建通过。公共 renderer 的五个定向用例通过，包括真实组合和直接取值画同一行、不可读字段截断、一次转义、按主人语言格式化、原浮层入口同源。真实组件板的两个浏览器用例通过，覆盖 1440／1024／390 × 中英 × 浅深色的 12 种显示组合，以及 Tab、Enter、Tab、Esc、菜单归焦和窄屏底部单。读屏和产品真实入口留待消费片实操。[SDK 定向用例](../../tests/presentation-forms.test.ts) · 组件板浏览器用例（已移除路径 `tests/presentation-forms.e2e.test.ts`）
 
-公共 D 在真实组件板上发现三处与 B 定样不符。插件图标改用柔和底色与同色系字形，圆角沿用名字片、控件、卡片和底部单的语义变量，卡片标题与摘要使用和其余字段相同的内容宽度。设计系统定向构建通过，真实组件板用例 2/2 通过。12 种组合实测最低图标对比度为浅色 4.21:1、深色 6.91:1，三个视口内卡片正文分别使用约 777、665、311 px。默认圆角按现有变量取值，皮肤变量优先级在同一页面以祖先变量覆盖验证。[组件板浏览器用例](../../tests/presentation-forms.e2e.test.ts)
+公共 D 在真实组件板上发现三处与 B 定样不符。插件图标改用柔和底色与同色系字形，圆角沿用名字片、控件、卡片和底部单的语义变量，卡片标题与摘要使用和其余字段相同的内容宽度。设计系统定向构建通过，真实组件板用例 2/2 通过。12 种组合实测最低图标对比度为浅色 4.21:1、深色 6.91:1，三个视口内卡片正文分别使用约 777、665、311 px。默认圆角按现有变量取值，皮肤变量优先级在同一页面以祖先变量覆盖验证。组件板浏览器用例（已移除路径 `tests/presentation-forms.e2e.test.ts`）
 
 构建时发现创作台把固定读取协议当作普通操作 schema。修复固定头 `89e6b03ffd`。设计器展开时明确拒绝生成固定协议，已成形设计仍经沙箱校验并保留合法协议。页面绑定只读取普通操作的 schema。定向四项通过，创作台离线回放和隔离 Home 的 smoke 留主批统一核验。创作台定向用例（随旧创作台删除）
 
@@ -489,7 +489,7 @@ Inbox 的 `inbox.entry.status@1` 要求目标状态与读取时 revision；当�
 
 固定候选 `1af6bd8b6136ee5968b94ef4827fb039fb7cfc6c`（产品最后改动 `e6b6feb451`，随后仅许可记录）于 `f2cf9b4d5834` 合回 `batch/15`。首页 B 消费四 owner 的真实 overview／values，行与速览沿唯一 SDK renderer，保留原生与签包原页／原表单。Coding 原创建返回真实 session 引用，创建成功但打开失败只重试打开。Feed 归属取实际来源分区，缺源和退休来源不猜；同次 ActionView 跨 scope 不混批，每个对象只交付自身形态字段。
 
-新增与修改的定向验证中，四 owner／同源显示／分区／撤权与字段边界 18/18 通过；真实浏览器覆盖 Goals 原表单取消零写、提交一次、三宽中英深浅十二组合与键盘，原生 Inbox／Feed／Coding 精确打开、分屏迟到拒绝、未变化行保焦及旧书签保留。签包真实两个记录能打开准确对象；组件内重复和跨组件“二加一”同 ID 明确拒绝，选择、额外读取与写入为零。签包原表单保持打开／取消零写、提交一次。HTTP Coding 创建后失权的反例证明重试仅打开且仍只有一个会话。测试入口：[组合与分批](../../tests/surface-home-composition.test.ts)、[真实 owner 与授权](../../tests/security-invariants-surface-home-consumers.test.ts)、[签包显示边界](../../tests/security-invariants-surface-home-signed.test.ts)、[首页十二组合](../../tests/surface-home-workbench.e2e.test.ts)、[签包真实浏览器](../../tests/surface-home-signed-workbench.e2e.test.ts)、[原生导航与刷新](../../tests/project-home-start.e2e.test.ts)、组件歧义反例（随旧创作台删除）。
+新增与修改的定向验证中，四 owner／同源显示／分区／撤权与字段边界 18/18 通过；真实浏览器覆盖 Goals 原表单取消零写、提交一次、三宽中英深浅十二组合与键盘，原生 Inbox／Feed／Coding 精确打开、分屏迟到拒绝、未变化行保焦及旧书签保留。签包真实两个记录能打开准确对象；组件内重复和跨组件“二加一”同 ID 明确拒绝，选择、额外读取与写入为零。签包原表单保持打开／取消零写、提交一次。HTTP Coding 创建后失权的反例证明重试仅打开且仍只有一个会话。测试入口：[组合与分批](../../tests/surface-home-composition.test.ts)、[真实 owner 与授权](../../tests/security-invariants-surface-home-consumers.test.ts)、[签包显示边界](../../tests/security-invariants-surface-home-signed.test.ts)、首页十二组合（已移除路径 `tests/surface-home-workbench.e2e.test.ts`）、签包真实浏览器（已移除路径 `tests/surface-home-signed-workbench.e2e.test.ts`）、原生导航与刷新（已移除路径 `tests/project-home-start.e2e.test.ts`）、组件歧义反例（随旧创作台删除）。
 
 独立预审发现并关闭签包丢失对象 ID、重复 ID 混合场景漏拒的 P1；复核确认原通用 opaque 包装只保留 Host 已给的 producer，未伪造身份，读取／速览／打开交付前授权尾检保留。最终 `health --base`、diff 检查和实际 Host 资源比较通过。相对 `226ce892a8` 共 51 项资源，无新增：工作台脚本 +27,469 字节（前片 212 + 本片 27,257，在用户批准 28 KiB 内），样式 −14,358，创作台脚本 +1,862（独立评审确认准确选择与歧义拒绝的必要增长）。许可仅覆盖记录的具体增量，后续片继续按整批实际资源核对。
 
@@ -601,9 +601,9 @@ UPG-01 仅允许 `server/server.sqlite`、版本 1、本次准确基点结构与
 
 ### 17.4 跨位置合回与统一集成准备（2026-11-09）
 
-固定子分支 `9472b33f54` 已在 `e0bf5d0769` 无冲突合回 `batch/15`，合回前后生产与测试源码一致。`3fdac225c4` 的独立复核关闭两项 P1：保留默认项目中多个合法交接目标，只拒绝同一 station 的歧义；原动作已写后交付拒绝保留未知结果并阻止重复执行。原来源／精确目录保留及权限两文件 9/9，跨位置浏览器该文件 4/4，包含真实讨论引用纠正及保焦。Attention 的菜单和速览覆盖三宽、双语、深浅 12 种显示组合；旧 owner 的英文取词仍待最终切换验收。证据见[权限与放置](../../tests/security-invariants-position-offers.test.ts)、[首页实际选目标](../../tests/surface-placement-browser.e2e.test.ts)和[跨位置浏览器](../../tests/surface-cross-positions.e2e.test.ts)。
+固定子分支 `9472b33f54` 已在 `e0bf5d0769` 无冲突合回 `batch/15`，合回前后生产与测试源码一致。`3fdac225c4` 的独立复核关闭两项 P1：保留默认项目中多个合法交接目标，只拒绝同一 station 的歧义；原动作已写后交付拒绝保留未知结果并阻止重复执行。原来源／精确目录保留及权限两文件 9/9，跨位置浏览器该文件 4/4，包含真实讨论引用纠正及保焦。Attention 的菜单和速览覆盖三宽、双语、深浅 12 种显示组合；旧 owner 的英文取词仍待最终切换验收。证据见[权限与放置](../../tests/security-invariants-position-offers.test.ts)、首页实际选目标（已移除路径 `tests/surface-placement-browser.e2e.test.ts`）和跨位置浏览器（已移除路径 `tests/surface-cross-positions.e2e.test.ts`）。
 
-最后三文件在 `9472b33f54` 的独立窄复核中无剩余 Blocker/P1/P2。同源 Node 24.15 构建的[签包浏览器](../../tests/security-invariants-signed-surface-slots.e2e.test.ts)定向 1/1 通过，办结或忽略后旧行和确认控件移除，保留无敏“已完成”回执。[原生丢回执用例](../../tests/surface-cross-positions.e2e.test.ts)定向 1/1 通过，真实保存仅提交一次，尾检拒绝后读断线，再由原 owner 归档触发 HTTP 200 空读，同一挂载位继续提示到原处核对且不留旧内容或操作。恢复后换语言、改显示标题并重开也未重发。工作台和插件承载的准确增量已按 §17.1 批准。历史金样证据在 §17.2，真实 MiniMax 创作台设计 smoke 见[公共来源与呈现 §7](../shared-sources-and-surfaces/spec.md#7-sdk-里共用的校验)。
+最后三文件在 `9472b33f54` 的独立窄复核中无剩余 Blocker/P1/P2。同源 Node 24.15 构建的[签包浏览器](../../tests/security-invariants-signed-surface-slots.e2e.test.ts)定向 1/1 通过，办结或忽略后旧行和确认控件移除，保留无敏“已完成”回执。原生丢回执用例（已移除路径 `tests/surface-cross-positions.e2e.test.ts`）定向 1/1 通过，真实保存仅提交一次，尾检拒绝后读断线，再由原 owner 归档触发 HTTP 200 空读，同一挂载位继续提示到原处核对且不留旧内容或操作。恢复后换语言、改显示标题并重开也未重发。工作台和插件承载的准确增量已按 §17.1 批准。历史金样证据在 §17.2，真实 MiniMax 创作台设计 smoke 见[公共来源与呈现 §7](../shared-sources-and-surfaces/spec.md#7-sdk-里共用的校验)。
 
 [第 20 批 #2000](https://github.com/molis-ai/molis-work/pull/2000) 已合入，采用实际项目成员动作的入口见[组合服务 §14.5](../surface-composition/spec.md#s2-membership-adoption)。截至核对，`main` 仍拒绝内置 `ui.locales`，取词及签包语言接线须接实际切换。一次统一同步后，按实际差异用 `node scripts/affected-tests.mjs --readme-extras` 选定向用例并加原验收，覆盖成员启用、签包原页授权、取词去敏和不重读、真实十二组合、历史金样、版本与快照、视觉与 Host 资源。全部测试、公共 C／D 最终合审、唯一 PR、CI Full 和本人验收按各自结果记录。
 
@@ -625,7 +625,7 @@ UPG-01 仅允许 `server/server.sqlite`、版本 1、本次准确基点结构与
 
 **固定实现与定向证据。** 生产头 `25ff499243abbf1a6d144b860c41231e42d60e95` 经独立限定复核，无 Blocker 或 P1。`c5f9f525cf` 只补回 SCS-13 的歧义解除断言，已随 `1ad37d1de1` 合回本批，合回前后的生产与测试树一致。三次组合各只发现一次目录，B 的读取依次为 1、0、1，恢复时重新取原主人的当前标题与版本，A 的 values 始终零次。14 个原生成本声明已按实际动作快照核对。
 
-定向用例 9/9。服务用例验证普通 values 保持合批、无资格或歧义的读取器零调用、同 ref 原登记替换后拒绝、只统计已证可读的折叠项，以及普通 values 提前超时后仍共用四个真实在途和三秒截止。真实 Pages 经讨论搜索选中、发送、引用及点击后打开原文档，重复引用共用一次读取。读取返回后撤销 IM 项目 owner 权限，消息零写。外部签包的真实挂载位验证原绑定重读、错误舞台没有打开控件，opaque 子端只收到固定确认与高度。首轮两个计数断言因夹具覆盖了计数入口而失败，修正后服务用例 4/4，补回恢复轮单项 1/1。证据见[组合服务](../../tests/surface-composition.test.ts)、[截止与登记](../../tests/security-invariants-surface-composition.test.ts)、[讨论权限](../../tests/security-invariants-im-discussion-surfaces.test.ts)、[真实 Pages](../../tests/surface-cross-positions.e2e.test.ts)和[签包挂载位](../../tests/security-invariants-signed-surface-slots.e2e.test.ts)。
+定向用例 9/9。服务用例验证普通 values 保持合批、无资格或歧义的读取器零调用、同 ref 原登记替换后拒绝、只统计已证可读的折叠项，以及普通 values 提前超时后仍共用四个真实在途和三秒截止。真实 Pages 经讨论搜索选中、发送、引用及点击后打开原文档，重复引用共用一次读取。读取返回后撤销 IM 项目 owner 权限，消息零写。外部签包的真实挂载位验证原绑定重读、错误舞台没有打开控件，opaque 子端只收到固定确认与高度。首轮两个计数断言因夹具覆盖了计数入口而失败，修正后服务用例 4/4，补回恢复轮单项 1/1。证据见[组合服务](../../tests/surface-composition.test.ts)、[截止与登记](../../tests/security-invariants-surface-composition.test.ts)、[讨论权限](../../tests/security-invariants-im-discussion-surfaces.test.ts)、真实 Pages（已移除路径 `tests/surface-cross-positions.e2e.test.ts`）和[签包挂载位](../../tests/security-invariants-signed-surface-slots.e2e.test.ts)。
 
 Node 24.15 整体构建、包边界、原动作快照与主线应用导入点门禁均通过。实际 Host 的 51 个资源路径一致，无漏测。相对上次已批准候选，工作台脚本减少 222 字节，gzip 增 107 字节，插件承载及其余原始字节数相同。第 16 批切换已随 `58af6ece64` 合入；最终集成与整批验证已随 `b819373250` 完成（全量证据见 15.md），本人验收仍待完成。
 

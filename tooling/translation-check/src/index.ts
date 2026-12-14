@@ -13,7 +13,9 @@ export type TranslationIssue = LocaleSetProblem & { readonly line?: number; read
 
 const DECLARE_LOCALES = "Declare ui.locales in the Manifest first.";
 const AREAS = /^(apps|horizontal|modules|packages|plugins|server|tooling)\//u;
-export const isProductSource = (file: string) => AREAS.test(file) && /\.(ts|mts)$/u.test(file) && !file.endsWith(".d.ts")
+/** Code-generation template whose emitted `notes.*` locale files belong to scaffolded sample plugins, checked by `checkPluginTranslations`. */
+const SCAFFOLD_TEMPLATE = "tooling/plugin-cli/src/sample-source.ts";
+export const isProductSource = (file: string) => AREAS.test(file) && file !== SCAFFOLD_TEMPLATE && /\.(ts|mts)$/u.test(file) && !file.endsWith(".d.ts")
   && !/(^|\/)(tests?|dist|node_modules|fixtures)\//u.test(file) && !/\.test\.(ts|mts)$/u.test(file);
 
 export const summarise = (scan: TranslationScan): TranslationSummary => ({
@@ -23,7 +25,8 @@ export const summarise = (scan: TranslationScan): TranslationSummary => ({
 
 /** In a repository the registry supplies every owner, including the public words. */
 export function scanTree(snapshot: TranslationSnapshot, isSource = isProductSource): TranslationScan {
-  const { scan, issues, problems } = check(snapshot, isSource);
+  const include = (file: string) => file !== SCAFFOLD_TEMPLATE && isSource(file);
+  const { scan, issues, problems } = check(snapshot, include);
   for (const { file, line, reason } of issues) problems.push(`${file}:${line}: ${reason}`);
   return { ...scan, problems: [...new Set(problems)] };
 }

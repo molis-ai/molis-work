@@ -7,7 +7,7 @@ import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/
 import type { AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { ROLE_POINTER } from "../run-prompts.js";
 import { composePrompt, fillPrompt, instructionBudgetText, type InstructionPart } from "@molis-ai/molis-work-service-prompts";
-import { windowOutputCeiling } from "./prologue-frozen.js";
+import { defaultPagingOutputReserve } from "./prologue-run-params.js";
 
 export const READ_ROLE_PROMPT = "read-role-prompt";
 
@@ -16,7 +16,7 @@ export function promptInstruction(prompt: Pick<AgentPromptText, "body" | "prompt
 }
 
 /** Page the largest documents first, leaving short rules and host constraints in place and in order. */
-export function rolePromptDelivery(parts: readonly InstructionPart[], windowTokens = DEFAULT_CONTEXT_WINDOW_TOKENS, context: readonly string[] = [], defer = false, budgets = DEFAULT_ASSISTANT_BUDGETS, outputTokens = windowOutputCeiling(windowTokens)) {
+export function rolePromptDelivery(parts: readonly InstructionPart[], windowTokens = DEFAULT_CONTEXT_WINDOW_TOKENS, context: readonly string[] = [], defer = false, budgets = DEFAULT_ASSISTANT_BUDGETS, outputTokens = defaultPagingOutputReserve(windowTokens)) {
   const originals = new Map<string, string>();
   const materials: AgentTextMaterial[] = [];
   const bodies = parts.map(part => part.body);
@@ -53,7 +53,7 @@ export function rolePromptDelivery(parts: readonly InstructionPart[], windowToke
 
 /** Only this session's frozen originals are addressable. Offset is the UTF-16 cursor returned by the preceding read. */
 export function rolePromptReader(originals: ReadonlyMap<string, string>, session: string, assertCurrent: () => void | Promise<void>, windowTokens = DEFAULT_CONTEXT_WINDOW_TOKENS, budgets = DEFAULT_ASSISTANT_BUDGETS,
-  select?: (id: string) => void, selectPrompt?: SelectPrompt, outputTokens?: number): DynamicTool {
+  select?: (id: string) => void, selectPrompt?: SelectPrompt, outputTokens = defaultPagingOutputReserve(windowTokens)): DynamicTool {
   const pageForModel = textPageForModel(budgets, windowTokens, selectPrompt, outputTokens);
   return {
     registration: {

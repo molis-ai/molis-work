@@ -511,7 +511,7 @@ test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not
       this.dataset = new Proxy({} as Record<string, string | undefined>, {
         get: (_, prop) => typeof prop === "string" ? this.attrs.get("data-" + toKebab(prop)) : undefined,
         set: (_, prop, val) => { if (typeof prop === "string") { if (val === undefined) this.attrs.delete("data-" + toKebab(prop)); else this.attrs.set("data-" + toKebab(prop), String(val)); } return true; },
-        deleteProperty: (_, prop) => typeof prop === "string" ? this.attrs.delete("data-" + toKebab(prop)) : true,
+        deleteProperty: (_, prop) => { if (typeof prop === "string") this.attrs.delete("data-" + toKebab(prop)); return true; },
         has: (_, prop) => typeof prop === "string" && this.attrs.has("data-" + toKebab(prop)),
       });
       const classes = () => new Set((this.attrs.get("class") ?? "").split(/\s+/u).filter(Boolean));
@@ -782,4 +782,287 @@ test("P1-34 plugins-05: denying only model:invoke on PPT in UPS still lets PPT s
     () => client.invoke(caller, actions.outlineAi, { id: presentation.id, text: "整理成三页" }),
     (error: unknown) => error instanceof ActionError && error.code === "actions.plugin_permission",
   );
+});
+
+test("Wave 2C PPT: outline is concurrent; browser preserves raw_text on structure_invalid, persists empty slide title, and recovers from saveError", async t => {
+  assert.equal(actions.outline.action.scheduling, "concurrent", "P2: ppt.outline declares concurrent scheduling");
+  const deckA: PptRecord = {
+    id: "ppt-w2c", project_id: "p", title: "测试演示", description: "",
+    color_primary: "#4f46e5", color_background: "#ffffff", color_text: "#111827",
+    slides: [{ id: "s1", title: "首页", bullets: ["第一条"], notes: "", order: 1 }],
+    version: 1, created_at: "2026-10-16T00:00:00.000Z", updated_at: "2026-10-16T00:00:00.000Z",
+  };
+  let stored: PptRecord = structuredClone(deckA);
+  let failSave = false;
+  const calls: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
+  const confirmCalls: string[] = [];
+
+  // Reuse a minimal DOM parsed from real PPT workbench HTML so PPT_CLIENT_FACTORY_SCRIPT runs directly.
+  const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
+  const toKebab = (name: string) => name.replace(/[A-Z]/gu, c => "-" + c.toLowerCase());
+  const decode = (raw: string) => raw.replaceAll("&quot;", "\"").replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
+  class FakeEl extends EventTarget {
+    readonly tagName: string;
+    readonly attrs = new Map<string, string>();
+    readonly childNodes: FakeEl[] = [];
+    parentNode: FakeEl | null = null;
+    value = ""; disabled = false; open = false; scrollTop = 0; offsetWidth = 0; type = ""; title = ""; checked = false; required = false;
+    private _text = "";
+    readonly style: Record<string, string> = {};
+    readonly dataset: Record<string, string | undefined>;
+    readonly classList: { add(...c: string[]): void; remove(...c: string[]): void; toggle(c: string, force?: boolean): boolean; contains(c: string): boolean };
+    constructor(tag: string) {
+      super();
+      this.tagName = tag.toUpperCase();
+      this.dataset = new Proxy({} as Record<string, string | undefined>, {
+        get: (_, prop) => typeof prop === "string" ? this.attrs.get("data-" + toKebab(prop)) : undefined,
+        set: (_, prop, val) => { if (typeof prop === "string") { if (val === undefined) this.attrs.delete("data-" + toKebab(prop)); else this.attrs.set("data-" + toKebab(prop), String(val)); } return true; },
+        deleteProperty: (_, prop) => { if (typeof prop === "string") this.attrs.delete("data-" + toKebab(prop)); return true; },
+        has: (_, prop) => typeof prop === "string" && this.attrs.has("data-" + toKebab(prop)),
+      });
+      const classes = () => new Set((this.attrs.get("class") ?? "").split(/\s+/u).filter(Boolean));
+      const writeClasses = (set: Set<string>) => { if (set.size) this.attrs.set("class", [...set].join(" ")); else this.attrs.delete("class"); };
+      this.classList = {
+        add: (...names) => { const s = classes(); for (const n of names) if (n) s.add(n); writeClasses(s); },
+        remove: (...names) => { const s = classes(); for (const n of names) s.delete(n); writeClasses(s); },
+        toggle: (name, force) => { const s = classes(); const next = force ?? !s.has(name); if (next) s.add(name); else s.delete(name); writeClasses(s); return next; },
+        contains: name => classes().has(name),
+      };
+    }
+    get hidden() { return this.attrs.has("hidden"); }
+    set hidden(v: boolean) { if (v) this.attrs.set("hidden", ""); else this.attrs.delete("hidden"); }
+    get children() { return this.childNodes; }
+    get lastElementChild(): FakeEl | null { return this.childNodes.at(-1) ?? null; }
+    get parentElement() { return this.parentNode; }
+    get textContent(): string { return this.childNodes.length ? this.childNodes.map(c => c.textContent).join("") : this._text; }
+    set textContent(v: string) { this.childNodes.length = 0; this._text = String(v ?? ""); }
+    get innerHTML() { return this._text; }
+    set innerHTML(v: string) { this.childNodes.length = 0; this._text = String(v ?? ""); }
+    getAttribute(name: string) { return this.attrs.get(name) ?? null; }
+    setAttribute(name: string, val: string) { this.attrs.set(name, String(val)); }
+    removeAttribute(name: string) { this.attrs.delete(name); }
+    hasAttribute(name: string) { return this.attrs.has(name); }
+    toggleAttribute(name: string, force?: boolean) { const next = force ?? !this.attrs.has(name); if (next) this.attrs.set(name, ""); else this.attrs.delete(name); return next; }
+    append(...nodes: (FakeEl | string)[]) {
+      for (const node of nodes) {
+        if (typeof node === "string") { this._text += node; continue; }
+        if (node.tagName === "#FRAGMENT") { this.append(...node.childNodes); node.childNodes.length = 0; continue; }
+        node.parentNode = this; this.childNodes.push(node);
+      }
+    }
+    replaceChildren(...nodes: (FakeEl | string)[]) { this.childNodes.length = 0; this._text = ""; this.append(...nodes); }
+    focus() {} scrollIntoView() {} showModal() { this.open = true; } close() { this.open = false; }
+    matches(selector: string): boolean {
+      const matchSimple = (el: FakeEl, sel: string): boolean => {
+        let rest = sel;
+        const tagMatch = /^([a-zA-Z0-9-]+)/u.exec(rest);
+        if (tagMatch) { if (el.tagName !== tagMatch[1]!.toUpperCase()) return false; rest = rest.slice(tagMatch[0].length); }
+        while (rest.length) {
+          if (rest.startsWith(".")) {
+            const m = /^\.([a-zA-Z0-9_-]+)/u.exec(rest);
+            if (!m || !el.classList.contains(m[1]!)) return false;
+            rest = rest.slice(m[0].length);
+          } else if (rest.startsWith("[")) {
+            const m = /^\[([a-zA-Z0-9_-]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]/u.exec(rest);
+            if (!m) return false;
+            const val = el.attrs.get(m[1]!);
+            const expected = m[2] ?? m[3] ?? m[4];
+            if (val === undefined) return false;
+            if (expected !== undefined && val !== expected) return false;
+            rest = rest.slice(m[0].length);
+          } else return false;
+        }
+        return true;
+      };
+      return selector.split(",").map(s => s.trim()).filter(Boolean).some(part => {
+        const tokens = part.split(/\s+/u);
+        if (!matchSimple(this, tokens.at(-1)!)) return false;
+        let cur = this.parentNode;
+        for (let i = tokens.length - 2; i >= 0; i--) {
+          while (cur && !matchSimple(cur, tokens[i]!)) cur = cur.parentNode;
+          if (!cur) return false;
+          cur = cur.parentNode;
+        }
+        return true;
+      });
+    }
+    closest(selector: string): FakeEl | null { for (let cur: FakeEl | null = this; cur; cur = cur.parentNode) if (cur.matches(selector)) return cur; return null; }
+    querySelectorAll(selector: string): FakeEl[] {
+      const out: FakeEl[] = [];
+      const walk = (n: FakeEl) => { for (const c of n.childNodes) { if (c.matches(selector)) out.push(c); walk(c); } };
+      walk(this); return out;
+    }
+    querySelector(selector: string): FakeEl | null { return this.querySelectorAll(selector)[0] ?? null; }
+    override dispatchEvent(event: Event): boolean {
+      const chain: FakeEl[] = [];
+      for (let cur: FakeEl | null = this; cur; cur = cur.parentNode) { chain.push(cur); if (!event.bubbles) break; }
+      for (const cur of chain) {
+        Object.defineProperty(event, "target", { value: this, configurable: true });
+        Object.defineProperty(event, "currentTarget", { value: cur, configurable: true });
+        super.dispatchEvent.call(cur, event);
+      }
+      return !event.defaultPrevented;
+    }
+  }
+  const docRoot = new FakeEl("div");
+  const parseInto = (html: string, root: FakeEl) => {
+    const stack: FakeEl[] = [root];
+    const token = /<\/([a-zA-Z0-9-]+)\s*>|<([a-zA-Z0-9-]+)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/)?>|([^<]+)/gu;
+    for (const m of html.matchAll(token)) {
+      if (m[1]) {
+        const closingTag = m[1]!.toUpperCase();
+        while (stack.length > 1 && stack.at(-1)!.tagName !== closingTag) stack.pop();
+        if (stack.length > 1) stack.pop();
+        continue;
+      }
+      if (m[5]) { const text = decode(m[5]); if (text.trim()) stack.at(-1)!.append(text); continue; }
+      const tag = m[2]!.toLowerCase(), rawAttrs = m[3] ?? "", selfClose = Boolean(m[4]) || VOID.has(tag);
+      const el = new FakeEl(tag);
+      for (const a of rawAttrs.matchAll(/([a-zA-Z0-9:-]+)(?:="([^"]*)")?/gu)) {
+        const k = a[1]!, v = a[2] === undefined ? "" : decode(a[2]);
+        el.attrs.set(k, v);
+        if (k === "value") el.value = v;
+        if (k === "type") el.type = v;
+      }
+      stack.at(-1)!.append(el);
+      if (!selfClose) stack.push(el);
+    }
+  };
+  parseInto(pptUiContribution.render({
+    contribution_id: pptUiContribution.descriptor.contribution_id,
+    surface: "workbench",
+    model: { primitives: { escape: escapeHtml, text: pageText("zh", "ppt") } },
+  }), docRoot);
+  const timers = new Map<number, () => void>();
+  let nextTimer = 1;
+  const flushTimers = () => { for (const [id, fn] of [...timers]) { timers.delete(id); fn(); } };
+  const settle = async () => { for (let i = 0; i < 15; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+  const stop = new AbortController();
+  t.after(() => stop.abort());
+  const doc = Object.assign(new EventTarget(), {
+    documentElement: { lang: "zh" },
+    querySelector: (sel: string) => docRoot.querySelector(sel),
+    createElement: (tag: string) => new FakeEl(tag),
+    createDocumentFragment: () => new FakeEl("#fragment"),
+  });
+  const win = new EventTarget();
+  const molisWorkRequest = async (url: string, init?: { method?: string; body?: Record<string, unknown> }) => {
+    const method = init?.method ?? "GET";
+    const pathname = new URL(url, "http://local").pathname;
+    calls.push({ method, url: pathname, body: init?.body });
+    if (pathname.endsWith("/delete")) return { deleted: true };
+    if (pathname.endsWith("/outline-ai")) {
+      return { presentation: stored, slide_count: 0, kept: "structure_invalid", raw_text: "PAID_RAW_OUTLINE_REPLY" };
+    }
+    if (pathname === `/ppt/${deckA.id}`) {
+      if (method === "POST") {
+        if (failSave) throw Object.assign(new Error("Payload too large"), { status: 413, code: "http.too_large" });
+        const body = init?.body ?? {};
+        stored = {
+          ...stored,
+          ...(typeof body.title === "string" ? { title: body.title } : {}),
+          ...(Array.isArray(body.slides) ? {
+            slides: (body.slides as Array<Partial<PptRecord["slides"][number]> & { id: string }>).map((sl, i) => {
+              const prev = stored.slides.find(existing => existing.id === sl.id);
+              return { title: "", bullets: [], notes: "", ...prev, ...sl, order: i + 1 };
+            }),
+          } : {}),
+          version: stored.version + 1,
+        };
+        return { presentation: stored };
+      }
+      return { presentation: stored };
+    }
+    return { items: [stored], next_cursor: null, ai_available: true };
+  };
+  const ctx = vm.createContext({
+    document: doc, window: win, Element: FakeEl, HTMLElement: FakeEl, HTMLButtonElement: FakeEl, HTMLInputElement: FakeEl,
+    HTMLTextAreaElement: FakeEl, HTMLDialogElement: FakeEl, HTMLSelectElement: FakeEl, CustomEvent, Event,
+    AbortController, AbortSignal, URL, crypto,
+    CSS: { escape: (v: string) => v.replace(/["\\]/gu, "\\$&") },
+    setTimeout: (fn: () => void) => { const id = nextTimer++; timers.set(id, fn); return id; },
+    clearTimeout: (id: number) => { timers.delete(id); },
+    molisWorkRequest, console,
+  });
+  vm.runInContext(pageTextScript("zh", "ppt"), ctx);
+  const host = {
+    pluginId: PPT_PLUGIN_ID, projectId: () => "p", pluginRoute: (path: string) => path,
+    scope: { signal: stop.signal, own: (fn: () => void) => stop.signal.addEventListener("abort", fn) },
+    onRefresh: () => () => {},
+    actionAvailability: async () => ({ available: true }),
+    download: async () => {},
+    confirmBox: async (dialog: FakeEl, _ok: FakeEl, run?: () => Promise<unknown>) => {
+      confirmCalls.push(dialog.querySelector("[data-confirm-text]")?.textContent ?? "");
+      if (run) await run();
+      return true;
+    },
+  };
+  (vm.runInContext(`(${PPT_CLIENT_FACTORY_SCRIPT})`, ctx) as (h: typeof host) => void)(host);
+  await settle();
+
+  // Open deckA.
+  docRoot.querySelector(`[data-ppt-id="${deckA.id}"]`)!.dispatchEvent(new Event("click", { bubbles: true }));
+  await settle();
+
+  // 1. P1-23: Adding a slide persists title: "" instead of localized "未命名幻灯片".
+  docRoot.querySelector("[data-ppt-add-slide]")!.dispatchEvent(new Event("click", { bubbles: true }));
+  flushTimers();
+  await settle();
+  assert.equal(stored.slides.length, 2);
+  assert.equal(stored.slides[1]!.title, "", "newly added slide persists empty title rather than localized placeholder");
+
+  // 2. P1-20: outline-ai returning structure_invalid displays raw_text in [data-ppt-outline-error], keeps dialog open, and preserves deck.
+  docRoot.querySelector("[data-ppt-outline-open]")!.dispatchEvent(new Event("click", { bubbles: true }));
+  docRoot.querySelector('[data-ppt-outline-mode="ai"]')!.dispatchEvent(new Event("click", { bubbles: true }));
+  const outlineTextarea = docRoot.querySelector("[data-ppt-outline-text]")!;
+  outlineTextarea.value = "生成一份季度复盘大纲";
+  docRoot.querySelector("[data-ppt-outline-form]")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  await settle();
+  const outlineDialog = docRoot.querySelector("[data-ppt-outline-dialog]")!;
+  const outlineError = docRoot.querySelector("[data-ppt-outline-error]")!;
+  assert.equal(outlineDialog.open, true, "structure_invalid keeps outline dialog open so the person can inspect/copy raw_text");
+  assert.match(outlineError.textContent, /PAID_RAW_OUTLINE_REPLY/);
+  assert.equal(stored.slides.length, 2, "structure_invalid does not overwrite existing slides");
+  docRoot.querySelector("[data-ppt-outline-close]")!.dispatchEvent(new Event("click", { bubbles: true }));
+
+  // 3. P1-21: saveError clears on fresh edit; Back asks confirmation instead of trapping; Delete bypasses failed save.
+  const titleInput = docRoot.querySelector("[data-ppt-title]")!;
+  failSave = true;
+  titleInput.value = "超长标题失败";
+  titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+  flushTimers();
+  await settle();
+  assert.equal(docRoot.querySelector("[data-ppt-kept]")!.hasAttribute("data-draft-kept"), false);
+
+  failSave = false;
+  titleInput.value = "修复后保存";
+  titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+  flushTimers();
+  await settle();
+  assert.equal(stored.title, "修复后保存", "fresh edit clears saveError and saves cleanly");
+  assert.equal(docRoot.querySelector("[data-ppt-kept]")!.hasAttribute("data-draft-kept"), true);
+
+  // Trigger saveError again -> Back confirms discard and closes editor (not trapped!).
+  failSave = true;
+  titleInput.value = "离开前失败";
+  titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+  flushTimers();
+  await settle();
+  docRoot.querySelector("[data-ppt-back]")!.dispatchEvent(new Event("click", { bubbles: true }));
+  await settle();
+  assert.equal(docRoot.querySelector("[data-ppt-stage-workspace]")!.hidden, true, "Back exits editor after confirm despite saveError");
+  assert.ok(confirmCalls.length >= 1, "Back asked leave-confirm");
+
+  // Reopen, trigger saveError -> Delete posts /delete directly without calling save first.
+  docRoot.querySelector(`[data-ppt-id="${deckA.id}"]`)!.dispatchEvent(new Event("click", { bubbles: true }));
+  await settle();
+  titleInput.value = "删除前失败";
+  titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+  flushTimers();
+  await settle();
+  calls.length = 0;
+  docRoot.querySelector("[data-ppt-delete]")!.dispatchEvent(new Event("click", { bubbles: true }));
+  await settle();
+  assert.ok(calls.some(c => c.url.endsWith("/delete")), "Delete succeeds despite saveError");
+  assert.equal(calls.some(c => c.method === "POST" && c.url === `/ppt/${deckA.id}`), false, "Delete does not call save before deleting");
 });

@@ -3,7 +3,7 @@ import { feedErrors } from "./contract/feed.js";
 import { sourceDeletedAt } from "./contract/sources.js";
 import type { FeedApplication } from "./application.js";
 import type { FeedSourceRecord, FeedSourceSchedule, SourceHistoryDecision } from "./projection.js";
-import type { AddFeedAccountSourceInput, ConfigureFeedSourceScheduleInput, FeedSourceRegistration, UpdateFeedSourceInput } from "./action-schema.js";
+import { MAX_FEED_INTERVAL_MINUTES, type AddFeedAccountSourceInput, type ConfigureFeedSourceScheduleInput, type FeedSourceRegistration, type UpdateFeedSourceInput } from "./action-schema.js";
 import type { FeedSourcePorts, FeedSourceSyncResult, FeedSourceSyncInput } from "./source-ports.js";
 import { accountSyncKind } from "./integration-key.js";
 import { normalizeRegistration } from "./source-request.js";
@@ -175,12 +175,20 @@ export class FeedSourceService {
     if (input.mode === "manual") {
       schedule = { mode: "manual" };
     } else {
+      if (!Number.isSafeInteger(input.interval_minutes) || input.interval_minutes < 1 || input.interval_minutes > MAX_FEED_INTERVAL_MINUTES) {
+        throw feedErrors.source_invalid_configuration("定时拉取间隔超出允许的合法日期范围");
+      }
+      const nextMs = now.getTime() + input.interval_minutes * 60_000;
+      // JS Date physical range is ±8.64e15 ms (L5/R8).
+      if (!Number.isFinite(nextMs) || Math.abs(nextMs) > 8_640_000_000_000_000) {
+        throw feedErrors.source_invalid_configuration("定时拉取的下一次时间超出有效日期范围");
+      }
       schedule = {
         mode: "interval",
         enabled: input.enabled,
         interval_minutes: input.interval_minutes,
         next_pull_at: input.enabled
-          ? new Date(now.getTime() + input.interval_minutes * 60_000).toISOString()
+          ? new Date(nextMs).toISOString()
           : null,
       };
     }
@@ -216,10 +224,14 @@ export class FeedSourceService {
     if (sourceDeletedAt(source) || source.schedule.mode !== "interval") return null;
     if (source.schedule.next_pull_at !== plannedAt) return source;
     const intervalMs = source.schedule.interval_minutes * 60_000;
+    if (!Number.isFinite(intervalMs) || intervalMs <= 0 || source.schedule.interval_minutes > MAX_FEED_INTERVAL_MINUTES) {
+      return null;
+    }
     let next = Date.parse(plannedAt);
     if (!Number.isFinite(next)) next = attemptedAt.getTime();
     do next += intervalMs;
     while (next <= attemptedAt.getTime());
+    if (!Number.isFinite(next) || Math.abs(next) > 8_640_000_000_000_000) return null;
     return this.feed.sources.upsert({
       ...source,
       schedule: { ...source.schedule, next_pull_at: new Date(next).toISOString() },

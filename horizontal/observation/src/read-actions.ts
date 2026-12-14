@@ -1,4 +1,4 @@
-import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
 import {
   type ObservationCoverageEntryView,
@@ -28,6 +28,7 @@ import {
   authorizeObservationUse,
   authorizeRecordProject,
   coverageProjectFilter,
+  isPersonCaller,
   recordsProjectFilter,
 } from "./access.js";
 import { classifyCoverageKind, classifyRecordKind, classifyScopeGroup } from "./classification.js";
@@ -326,7 +327,7 @@ async function readEvidence(
   const { effectiveUse, rows } = deps.writer.withDatabaseForAction(db => {
     const stored = readStoredSettings(db);
     const effectiveUse = authorizeObservationUse(caller, use, stored);
-    const isPerson = caller.audience === "user" && caller.actor_id === LOCAL_PERSON_ACTOR_ID && !caller.delegated_by;
+    const isPerson = isPersonCaller(caller);
     if (!isPerson && caller.project_id === null) {
       throw observationErrors.forbidden("非项目上下文的调用不能读取工作记录证据");
     }

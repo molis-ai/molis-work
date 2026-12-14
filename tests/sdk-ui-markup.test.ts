@@ -52,7 +52,7 @@ import { COMPOSER_AI_LABELS, COMPOSER_PLAIN_LABELS } from "./fixtures/composer-l
 const TONES: readonly MwTone[] = ["neutral", "info", "success", "warning", "danger"];
 const VARIANTS: readonly MwButtonVariant[] = ["primary", "secondary", "ghost", "danger", "danger-outline", "link"];
 
-test("AC-17 directory dates use the local year and the active surface language", t => {
+test("ARCV-17 directory dates use the local year and the active surface language", t => {
   const zone = process.env.TZ;
   t.after(() => {
     if (zone === undefined) delete process.env.TZ;

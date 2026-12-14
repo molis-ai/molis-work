@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { renderAuthorizationSettings, AUTHORIZATION_SETTINGS_CLIENT, AUTHORIZATION_SETTINGS_STYLES } from "../apps/workbench/dist/settings-authorizations.js";
 import { renderPersonalCrossSpaceSection, PERSONAL_CROSS_SPACE_CLIENT_SCRIPT } from "../apps/workbench/dist/settings-personal-cross-space.js";
 import { renderAssistantPreferenceForms } from "../apps/workbench/dist/settings-assistant-preference-forms.js";
+import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 installHostUiText();
 
@@ -57,4 +59,137 @@ test("U-LINE Personal Space cross-space UI renders across zh/en/ja and removes l
     assert.ok(!assistantForms.includes("data-assistant-overview"), locale + ": legacy 22-field overview_grants matrix removed from Assistant settings");
   }
   assert.match(PERSONAL_CROSS_SPACE_CLIENT_SCRIPT, /\/api\/settings\/personal\/cross-space/u, "wires to #30 backend API");
+});
+
+test("P1-22 authorization settings client surfaces explicit failure states on Promise.allSettled rejections instead of masking them as empty state", async () => {
+  class StubNode {
+    hidden = false;
+    disabled = false;
+    checked = false;
+    value = "";
+    textContent = "";
+    className = "";
+    dataset: Record<string, string> = {};
+    options: Array<{ value: string; textContent: string }> = [];
+    children: StubNode[] = [];
+    attrs = new Map<string, string>();
+    isConnected = true;
+    listeners = new Map<string, Array<() => void>>();
+    constructor(readonly tag = "div", value = "") { this.value = value; }
+    setAttribute(k: string, v: string) { this.attrs.set(k, v); }
+    removeAttribute(k: string) { this.attrs.delete(k); }
+    replaceChildren(...nodes: StubNode[]) { this.children = [...nodes]; this.options = []; }
+    add(opt: { value: string; textContent: string }) { this.options.push(opt); }
+    append(...nodes: Array<StubNode | { textContent?: string }>) { for (const n of nodes) if (n instanceof StubNode) this.children.push(n); }
+    addEventListener(type: string, fn: () => void) { const l = this.listeners.get(type) ?? []; l.push(fn); this.listeners.set(type, l); }
+    click() { for (const fn of this.listeners.get("click") ?? []) fn(); }
+    querySelectorAll() { return []; }
+  }
+  const runScenario = async (responses: {
+    auth: () => Promise<unknown>;
+    dir: () => Promise<unknown>;
+    rules: () => Promise<unknown>;
+  }) => {
+    const parts: Record<string, StubNode> = {
+      list: new StubNode("div"),
+      detail: new StubNode("section"),
+      error: Object.assign(new StubNode("p"), { hidden: true }),
+      toast: Object.assign(new StubNode("div"), { hidden: true }),
+      summary: new StubNode("div"),
+      empty: Object.assign(new StubNode("div"), { hidden: true }),
+      project: Object.assign(new StubNode("select", "proj-alpha"), { options: [{ value: "proj-alpha", textContent: "Alpha" }] }),
+      owner: new StubNode("select", ""),
+      client: new StubNode("select", ""),
+      search: new StubNode("input", ""),
+      origin: new StubNode("select", ""),
+      "scope-bar": new StubNode("div"),
+      "space-pill": new StubNode("button"),
+      "rules-section": Object.assign(new StubNode("div"), { hidden: true }),
+      "rule-form": new StubNode("form"),
+      "rule-list": new StubNode("div"),
+      "default-switch": new StubNode("input"),
+      "rule-error": Object.assign(new StubNode("p"), { hidden: true }),
+      "rule-status": Object.assign(new StubNode("p"), { hidden: true }),
+      "reviews-disclosure": new StubNode("details"),
+      "reviews-body": new StubNode("div"),
+      reload: new StubNode("button"),
+    };
+    const root = {
+      dataset: {} as Record<string, string>,
+      isConnected: true,
+      matches: (sel: string) => sel === "[data-authorization-settings]",
+      querySelector: (sel: string) => {
+        const match = /^\[data-authorization-([^\]]+)\]$/.exec(sel);
+        return match ? parts[match[1]!] ?? null : null;
+      },
+    };
+    const molisWorkRequest = Object.assign(async (url: string) => {
+      if (url === "/api/host/directory-grants") return responses.dir();
+      if (url.startsWith("/api/settings/authorizations/project-rules")) return responses.rules();
+      return responses.auth();
+    }, {
+      show: (node: StubNode, err: unknown) => { node.textContent = err instanceof Error ? err.message : String(err); },
+    });
+    const ctx: Record<string, unknown> = {
+      document: {
+        querySelector: () => root,
+        createElement: (tag: string) => new StubNode(tag),
+        createTextNode: (text: string) => ({ textContent: text }),
+      },
+      window: { addEventListener() {}, dispatchEvent() {} },
+      Option: class { constructor(readonly textContent: string, readonly value: string) {} },
+      URLSearchParams,
+      CustomEvent: class {},
+      molisWorkRequest,
+      t: { text: pageTextForPacks("en", [shippedPagePack("workbench", "en")]) },
+      say: { text: (v: unknown) => String(v) },
+      format: { date: (v: string) => v },
+      listArg: (items: string[]) => items.join(", "),
+    };
+    ctx.globalThis = ctx;
+    runInNewContext(AUTHORIZATION_SETTINGS_CLIENT, ctx);
+    for (let i = 0; i < 6; i++) await new Promise<void>(resolve => setImmediate(resolve));
+    return parts;
+  };
+
+  // 1. Authorizations failure hides empty box and shows error banner.
+  const authFail = await runScenario({
+    auth: async () => { throw new Error("auth-load-failed"); },
+    dir: async () => ({ grants: [] }),
+    rules: async () => ({ project_default_requires_person: false, rules: [] }),
+  });
+  assert.equal(authFail.error!.hidden, false, "banner visible when authorizations load fails");
+  assert.equal(authFail.error!.textContent, "auth-load-failed");
+  assert.equal(authFail.empty!.hidden, true, "empty box must stay hidden when authorizations load failed");
+
+  // 2. Directory grants failure is NOT silently masked as empty state.
+  const dirFail = await runScenario({
+    auth: async () => ({ entries: [], owners: [], clients: [] }),
+    dir: async () => { throw new Error("dir-grants-failed"); },
+    rules: async () => ({ project_default_requires_person: false, rules: [] }),
+  });
+  assert.equal(dirFail.error!.hidden, false, "banner visible when directory-grants fails");
+  assert.equal(dirFail.error!.textContent, "dir-grants-failed");
+  assert.equal(dirFail.empty!.hidden, true, "empty box must stay hidden when directory-grants failed");
+
+  // 3. Project rules failure shows rules section with explicit error and disables switch instead of hiding section.
+  const rulesFail = await runScenario({
+    auth: async () => ({ entries: [], owners: [], clients: [] }),
+    dir: async () => ({ grants: [] }),
+    rules: async () => { throw new Error("rules-load-failed"); },
+  });
+  assert.equal(rulesFail["rules-section"]!.hidden, false, "rules section remains visible to display load failure");
+  assert.equal(rulesFail["rule-error"]!.hidden, false);
+  assert.equal(rulesFail["rule-error"]!.textContent, "rules-load-failed");
+  assert.equal(rulesFail["default-switch"]!.disabled, true);
+
+  // 4. Genuine empty success still renders empty state with hidden banners.
+  const genuineEmpty = await runScenario({
+    auth: async () => ({ entries: [], owners: [], clients: [] }),
+    dir: async () => ({ grants: [] }),
+    rules: async () => ({ project_default_requires_person: false, rules: [] }),
+  });
+  assert.equal(genuineEmpty.error!.hidden, true);
+  assert.equal(genuineEmpty["rule-error"]!.hidden, true);
+  assert.equal(genuineEmpty.empty!.hidden, false, "genuine empty state renders when all requests succeed");
 });

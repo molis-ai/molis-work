@@ -256,7 +256,7 @@ Coding 跟住已经开始的一轮、接起等待结束的下一轮，原来靠�
 
 ## 7. 下一批：四处缺口与一个已确认的缺陷
 
-**对照的基线在哪。** 不是凭印象说「市面上都有」。`/Users/yijunwang/reference` 下有几家的真源码
+**对照的基线在哪。** 不是凭印象说「市面上都有」。`~/reference` 下有几家的真源码
 （`codex`、`cline`、`opencode`、`claude-code-sourcemap-main`、`claude-code-system-prompts`、
 `grok-build`、`openclaw` 等），Prologue 的 `docs/slices/model-facing-gaps.md` 已经照着
 Codex 的 `codex-rs/core/src/tools/handlers/`、Claude Code、OpenCode 的 `core/src/tool/`、Cline

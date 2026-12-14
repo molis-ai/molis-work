@@ -197,3 +197,74 @@ test("T7 ordinary and form drafts keep only whole edited words on Shelf across t
     close();
   }
 });
+
+test("P0-07 (Decision 91 / D6): Cloud IM revoke(room) running before isolateTenant(tenant) preserves user's own pending drafts", async t => {
+  const installation = realpathSync(mkdtempSync(join(tmpdir(), "team-revocation-im-race-")));
+  const issuer = "https://auth.example.test", userId = "alice", app = "work", teamId = "team-race";
+  const personal = personalStorageSpace(issuer, app, userId), team = teamStorageSpace(issuer, app, teamId);
+  const personalHome = join(installation, "spaces", personal.spaceId);
+  const memberRoot = join(installation, "teams", personal.spaceId), teamHome = join(memberRoot, team.spaceId);
+  const close = () => { releaseHeldHomeSqlite(teamHome); releaseHeldHomeSqlite(personalHome); };
+  t.after(() => { close(); rmSync(installation, { recursive: true, force: true }); });
+  ensureStorageSpace(personalHome, personal);
+  (await openMolisWorkProjectCatalog({ homeDirectory: personalHome })).close();
+  ensureStorageSpace(teamHome, team);
+
+  const projectId = "proj-race-1";
+  const room = { id: "room-race", projectId, tenantId: teamId, title: "Race Room", lastSequence: 0 };
+  const ownMessage = "  本人待发讨论草稿\n第二行🌿  ";
+  const ownThread = "本人新建话题草稿";
+
+  // 1. Direct CloudImCache race: revoke(room) runs BEFORE isolateTenant(tenant).
+  withImCache(personalHome, cache => {
+    cache.bind(projectId, room);
+    cache.enqueue(room.id, "msg-1", "messages", { body: ownMessage, clientId: "msg-1" }, ownMessage);
+    cache.enqueue(room.id, "thr-1", "threads", { body: ownThread, clientId: "thr-1" }, ownThread);
+    // Unverified/mismatched payload must never leak into recovery drafts.
+    cache.enqueue(room.id, "tampered", "messages", { body: "other", clientId: "tampered" }, "forged");
+    cache.revoke(room.id);
+    assert.deepEqual(cache.drafts(room.id), [ownMessage, ownThread, "forged"]);
+    cache.isolateTenant(teamId);
+    assert.deepEqual(cache.drafts(room.id), [], "outbox rows are removed after isolateTenant");
+    assert.deepEqual(
+      cache.recoveryDrafts(teamId).map(draft => ({ client: draft.client, text: draft.text })),
+      [{ client: "msg-1", text: ownMessage }, { client: "thr-1", text: ownThread }],
+      "revoke(room) preserved verified own drafts before wiping payload so isolateTenant never loses them",
+    );
+  });
+
+  // 2. End-to-end 403 race: pull() hits generic 403 -> revoke(room) runs FIRST -> markTeamRevoked + resumeTeamEvictions recovers draft to Shelf.
+  const teamDraft = "  403 竞态草稿保留  ";
+  withImCache(teamHome, cache => { cache.bind(projectId, room); });
+  let offline = true;
+  const lease = { userId, authOrigin: issuer, applicationId: app, signal: new AbortController().signal, assertCurrent() {}, async accessToken() { return "test"; } };
+  const client = new CloudImClient(teamHome, "https://sync.invalid", lease, teamId);
+  const link = client.cache(cache => cache.link(projectId))!;
+  const mockedFetch = t.mock.method(globalThis, "fetch", async () => {
+    if (offline) throw new Error("offline");
+    return Response.json({ error: "FORBIDDEN" }, { status: 403 });
+  });
+  await assert.rejects(client.submit(link, "messages", "race-client", { body: teamDraft }, teamDraft), { message: "offline" });
+  offline = false;
+  await assert.rejects(client.pull(link), { details: { upstreamStatus: 403 } });
+  assert.equal(client.cache(cache => cache.link(projectId))?.revoked, 1, "generic 403 on pull triggered c.revoke(room) first");
+  client.close();
+  mockedFetch.mock.restore();
+
+  const authorize = () => {};
+  const input = { personalHome, teamHome, userId, assertCurrent: authorize };
+  markTeamRevoked(input);
+  await resumeTeamEvictions(input);
+  assert.equal(existsSync(teamHome), false);
+
+  const root = testShelfRoot(personalHome), catalog = join(root, SHELF_DOCUMENT_PATH);
+  const shelf = openShelfStore(root, openTestShelfFiles(personalHome), {}, undefined, {
+    spaceId: personal.spaceId, authorize,
+    storage: { ...createAtomicFileDocument(catalog, authorize), files: syncDocumentFiles(root, SHELF_OWNER_FILES, authorize, authorize) },
+  });
+  const bodies = shelf.snapshot().materials.map(item => {
+    const file = shelf.readFile(item.item_id).bytes.toString("utf8");
+    return file.slice(file.indexOf("\n\n") + 2);
+  });
+  assert.deepEqual(bodies.sort(), [ownMessage, ownThread, teamDraft].sort(), "every pending own draft survived revoke -> isolateTenant into personal Shelf");
+});

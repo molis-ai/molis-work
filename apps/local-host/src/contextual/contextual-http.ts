@@ -19,7 +19,7 @@ import { typeSafeSource } from "../typesafe-connection.js";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { resolveActionLibraryWords } from "../action-words.js";
 import { activeLocale } from "../web-locale.js";
-import { readLocalWebBody as readBody, sendLocalWebJson as sendJson } from "../web-http.js";
+import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "../web-http.js";
 import { prepareAttach, runAttach, type ConfirmReferences } from "./contextual-attach.js";
 import { chosenCandidate, intakeKey } from "./contextual-choice.js";
 import { createChosen, dismissCreatedUndo, undoCreated } from "./contextual-create.js";
@@ -256,7 +256,10 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
   if (url.pathname === "/api/contextual/surfaces") {
     if (request.method !== "GET") { sendJson(response, 405, { error: "请求方法不受支持" }); return true; }
     try { sendJson(response, 200, { surfaces: surfaceKinds(await ports.actions().discover(({ action }) => Boolean(action.search_source?.kinds.some(entry => entry.surface)))) }); }
-    catch (error) { const failure = actionErrorResponse(error); sendJson(response, failure.status, failure.body); }
+    catch (error) {
+      if (error instanceof ActionError) sendLocalWebRefusal(response, error);
+      else { const failure = actionErrorResponse(error); sendJson(response, failure.status, failure.body); }
+    }
     return true;
   }
   const draftReference = /^\/api\/contextual\/draft-reference\/(issue|take)$/.exec(url.pathname);
@@ -265,7 +268,10 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
     try {
       const action = draftReference[1] === "issue" ? draftReferenceActions.issue : draftReferenceActions.take;
       sendJson(response, 200, await ports.actions().invoke(action, await readBody(request)));
-    } catch (error) { const failure = actionErrorResponse(error); sendJson(response, failure.status, failure.body); }
+    } catch (error) {
+      if (error instanceof ActionError) sendLocalWebRefusal(response, error);
+      else { const failure = actionErrorResponse(error); sendJson(response, failure.status, failure.body); }
+    }
     return true;
   }
   const match = /^\/api\/contextual\/(candidates|judge|cancel|prepare|signal|draft|attach|create|undo)$/u.exec(url.pathname);
@@ -335,8 +341,8 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
         : prepare(judgeRequest.focus, judgeRequest.landing, readString(body.key, "key"), readString(body.request_id, "request_id"), { ...caller, actions });
     }));
   } catch (error) {
-    const failure = actionErrorResponse(error);
-    sendJson(response, failure.status, failure.body);
+    if (error instanceof ActionError) sendLocalWebRefusal(response, error);
+    else { const failure = actionErrorResponse(error); sendJson(response, failure.status, failure.body); }
   }
   return true;
 }

@@ -2,7 +2,8 @@ import { existsSync, realpathSync } from "node:fs";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import path from "node:path";
 import type { ProjectDeletionRecord } from "@molis-ai/molis-work-contracts/modules/projects";
-import { homeProjectOwners } from "./project-deleted-owners.js";
+import { onPluginChanged, pluginManifestRevision } from "./plugin-manifest-changes.js";
+import { declaredProjectOwners, staticHomeProjectOwners } from "./project-deleted-owners.js";
 import { ProjectDeletedDeferred } from "./project-deleted-deferred.js";
 
 export { ProjectDeletedDeferred };
@@ -86,6 +87,36 @@ export interface ProjectDeletedPort {
  */
 export class ProjectDeletedHooks implements ProjectDeletedPort {
   private readonly stacks = new Map<string, ProjectDeletedOwner[]>();
+  private readonly dynamicBase = new Map<string, ProjectDeletedOwner>();
+  private dynamicDirty = true;
+  private lastRevision = -1;
+
+  constructor(private readonly readDynamicBase?: () => readonly ProjectDeletedOwner[]) {}
+
+  markDynamicDirty(): void {
+    this.dynamicDirty = true;
+  }
+
+  private syncDynamicBase(): void {
+    if (!this.readDynamicBase) return;
+    if (!this.dynamicDirty && this.lastRevision === pluginManifestRevision) return;
+    this.dynamicDirty = false;
+    this.lastRevision = pluginManifestRevision;
+    for (const [id, previous] of this.dynamicBase) {
+      const stack = this.stacks.get(id);
+      if (!stack) continue;
+      const at = stack.indexOf(previous);
+      if (at >= 0) stack.splice(at, 1);
+      if (!stack.length) this.stacks.delete(id);
+    }
+    this.dynamicBase.clear();
+    for (const owner of this.readDynamicBase()) {
+      const stack = this.stacks.get(owner.id) ?? [];
+      stack.unshift(owner);
+      this.stacks.set(owner.id, stack);
+      this.dynamicBase.set(owner.id, owner);
+    }
+  }
 
   register(owner: ProjectDeletedOwner): () => void {
     const stack = this.stacks.get(owner.id) ?? [];
@@ -106,6 +137,7 @@ export class ProjectDeletedHooks implements ProjectDeletedPort {
   }
 
   owners(): ReadonlyArray<ProjectDeletedOwner> {
+    this.syncDynamicBase();
     for (const [id, stack] of this.stacks) {
       for (let at = stack.length - 1; at >= 0; at -= 1) if (stack[at]!.alive?.() === false) stack.splice(at, 1);
       if (!stack.length) this.stacks.delete(id);
@@ -157,18 +189,27 @@ export class ProjectDeletedHooks implements ProjectDeletedPort {
 
 const registries = new Map<string, ProjectDeletedHooks>();
 
+function canonicalHome(homeDirectory: string): string {
+  const resolved = path.resolve(homeDirectory);
+  return existsSync(resolved) ? (() => { try { return realpathSync(resolved); } catch { return resolved; } })() : resolved;
+}
+
 /**
  * The owners of one Home in this process. It starts with every owner whose data is plain files in the Home, so any
  * catalog opened on the Home (the Web server's, an MCP call's, the CLI's) clears them; a running Host adds the owners
- * that need its live services (runtimes, indexes, queues) for as long as it runs.
+ * that need its live services (runtimes, indexes, queues) for as long as it runs. Declared partition plugin owners
+ * refresh automatically on `plugin.changed` so newly installed or removed external plugins stay accurate.
  */
 export function projectDeletedHooksFor(homeDirectory: string): ProjectDeletedHooks {
-  const resolved = path.resolve(homeDirectory);
-  const home = existsSync(resolved) ? (() => { try { return realpathSync(resolved); } catch { return resolved; } })() : resolved;
+  const home = canonicalHome(homeDirectory);
   let hooks = registries.get(home);
   if (!hooks) {
-    hooks = new ProjectDeletedHooks();
-    for (const owner of homeProjectOwners(home)) hooks.register(owner);
+    hooks = new ProjectDeletedHooks(() => declaredProjectOwners(home));
+    hooks.owners();
+    for (const owner of staticHomeProjectOwners(home)) hooks.register(owner);
+    onPluginChanged(changedHome => {
+      if (!changedHome || canonicalHome(changedHome) === home) hooks!.markDynamicDirty();
+    });
     registries.set(home, hooks);
   }
   return hooks;

@@ -6,7 +6,7 @@ import { tellSessionChanged } from "./session-notice.js";
 import { sessionState } from "./projection.js";
 import { memoryLearningActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { codingMemorySources } from "./memory-learning.js";
-import { parseExactActionReferences, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, parseExactActionReferences, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginJobControl, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { GIT_ACTIONS, gitAnswers } from "./git-actions.js";
 import { projectFolders } from "./project-folders.js";
@@ -49,7 +49,7 @@ import { codingFailure, codingText } from "./words.js";
 const follow = (a: CodingActivation, execution: CodingExecution, sessionId: string, session: { runtime_id: string; session_id: string }, workspaceId: string,
   model: { provider_id: string; model_id: string }) => {
   const { context, projectId, following } = a;
-  if (!context.services?.background) throw new Error("宿主没有提供后台作业（services.background），跟不住这一轮，不开始");
+  if (!context.services?.background) throw new ActionError("actions.unredeemed", "宿主没有提供后台作业（services.background），跟不住这一轮，不开始");
   let begin!: (accepted: { run: { session_id: string; run_id: string }; receipted: boolean } | null) => void;
   const accepted = new Promise<Parameters<typeof begin>[0]>(resolve => { begin = resolve; });
   const job = context.services.background.keep("follow", async control => {
@@ -263,11 +263,11 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   // The one model list the platform keeps (`services.model`, PG-047): the chosen model must be on it and able to run now.
   const model = execution.models.list().find((entry) => entry.provider_id === body.provider_id && entry.model_id === body.model_id);
   const modelRefusal = model ? execution.models.unavailable(model) : modelUnavailableMessage();
-  if (!model || modelRefusal !== undefined) throw new Error(modelRefusal);
+  if (!model || modelRefusal !== undefined) throw new ActionError("actions.input_invalid", modelRefusal ?? modelUnavailableMessage());
   const effort = chosenEffort(body, model);
   const roles = await codingActions(context, beforeWrite).invoke(agent.availableRoles, [record.runtime_id]);
   const availability = roles.find((entry) => entry.role_id === role);
-  if (!availability?.available) throw availability?.reason ? new Error(availability.reason) : codingFailure("coding.server.role-unavailable");
+  if (!availability?.available) throw availability?.reason ? new ActionError("actions.input_invalid", availability.reason) : codingFailure("coding.server.role-unavailable");
   // The session's earlier rounds, listed once: whether it has run decides if it takes a default role, and the rounds are read below.
   let listed: Promise<AgentSessionView | null> | undefined;
   const readSession = (session: { runtime_id: string; session_id: string }) => codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
@@ -294,7 +294,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   if (body.executor_material !== undefined) {
     const material = body.executor_material as { material_id?: unknown; title?: unknown; text?: unknown; material_notice_offsets?: unknown } | null;
     if (!material || typeof material.material_id !== "string" || typeof material.title !== "string" || typeof material.text !== "string")
-      throw new TypeError("Invalid executor material");
+      throw new ActionError("actions.input_invalid", "Invalid executor material");
     text_materials.push({ material_id: material.material_id, title: material.title, text: material.text, ...noticeFields(material.material_notice_offsets),
       delivery: "on-demand", read_by_range: true, total_chars: material.text.length, delivered_chars: 0 });
   }

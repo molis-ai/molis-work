@@ -84,7 +84,7 @@ test("QEA-55 · a server-observed abandoned inspection cannot leave a successful
   assert.ok(reads >= 2, "the later request reads the directory again");
 });
 
-test("QEA-55 · a queued read recovers after an older failed inspection, then reuses only its successful result", { timeout: 60_000 }, async t => {
+test("QEA-55 · a queued read recovers after an older failed inspection, and subsequent reads stay live with no 15s TTL cache", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("Overlapping inspections", [builtinPluginUuid("coding")]);
   const directory = join(home.home, "overlapping-read"); await fs.mkdir(directory);
   await setProjectDefaultFolder(home.web, project.project_id, directory);
@@ -100,7 +100,6 @@ test("QEA-55 · a queued read recovers after an older failed inspection, then re
   });
   const path = pathOf(project.project_id), oldRead = home.web.get<State>(path);
   await entered.promise;
-  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 16_000 });
   // The platform serializes coding.state per project; a later query cannot overtake this one.
   const nextRead = home.web.get<State>(path);
   release.resolve();
@@ -108,5 +107,5 @@ test("QEA-55 · a queued read recovers after an older failed inspection, then re
   assert.equal((await nextRead).environment_readiness.status, "ready");
   assert.equal(reads, 2);
   assert.equal((await home.web.get<State>(path)).environment_readiness.status, "ready");
-  assert.equal(reads, 2, "subsequent reads retain the successful inspection");
+  assert.equal(reads, 3, "no fixed 15s TTL cache: subsequent reads reflect live workspace state");
 });

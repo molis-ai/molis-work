@@ -103,11 +103,11 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
   function protections(scope: PluginActionScope, requestSignal?: AbortSignal) {
     const { caller } = scope;
     const signal = AbortSignal.any([scope.signal ?? caller.signal, requestSignal].filter(item => item !== undefined));
-    const validateAuthority = (activeCaller = caller) => {
-      if (activeCaller === caller) signal.throwIfAborted();
-      else { activeCaller.signal?.throwIfAborted(); requestSignal?.throwIfAborted(); }
+    const validateAuthority = (activeScope: PluginActionScope = scope) => {
+      if (activeScope === scope) signal.throwIfAborted();
+      else { (activeScope.signal ?? activeScope.caller.signal)?.throwIfAborted(); requestSignal?.throwIfAborted(); }
       gate.assertActive(); gate.requireGrant(MODEL_INVOKE);
-      requireSynchronous(activeCaller.assert_authority_current?.(), "最终模型授权检查必须同步完成");
+      requireSynchronous(activeScope.caller.assert_authority_current?.(), "最终模型授权检查必须同步完成");
     };
     const validateCall = () => {
       if (currentPluginAction() !== scope) throw pluginModelErrors.model_action_required("结果只能由原模型调用提交");
@@ -119,7 +119,7 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
     const hold = (validateHost: () => void) => holdPluginResult(scope, () => {
       // A background continuation carries this invocation's checked record and its retained caller, not the finished handler's lifetime.
       const active = currentPluginAction();
-      validateAuthority(scope.checked && active?.checked === scope.checked && inPluginInstance(active, gate) ? active.caller : caller);
+      validateAuthority(scope.checked && active?.checked === scope.checked && inPluginInstance(active, gate) ? active : scope);
       validateHost();
     });
     return { signal, validateCall, guarded, hold };

@@ -49,7 +49,7 @@ test('PCSYNC-11/12/15/19/22 Shelf actual Host actions and catalog transfer compl
   const edit=async(index,text)=>actions[index].invoke(shelfActions.edit,{item_id:item.item_id,text,expected_content_hash:(await read(index,item.item_id)).content_hash});
   await edit(0,'source branch');await edit(1,'target branch');await clients[0].run();await clients[1].run();
   const key=JSON.stringify(['item',item.item_id]),seen=clients[1].inspectConflict(namespace,key);assert.ok(seen);assert.match(JSON.stringify(seen.local),/target branch/);assert.match(JSON.stringify(seen.remote),/source branch/);
-  await edit(1,'later target branch');await assert.rejects(clients[1].resolve(namespace,key,'remote',seen.revision,seen.state));
+  await edit(1,'later target branch');await assert.rejects(clients[1].resolve(namespace,key,'remote',seen.revision,seen.state),error=>(error.details?.reason??error.code)==='sync.comparison_changed');
   const now=clients[1].inspectConflict(namespace,key);await clients[1].resolve(namespace,key,'remote',now.revision,now.state);assert.equal((await read(1,item.item_id)).text,'source branch');assert.equal(clients[1].recoveries(namespace).length,1);
   const count=await cloud.db.prepare('SELECT COUNT(*) AS n FROM sync_events').first();await clients[0].run();await clients[1].run();assert.equal((await cloud.db.prepare('SELECT COUNT(*) AS n FROM sync_events').first()).n,count.n);
   await actions[0].invoke(shelfActions.delete,{item_id:item.item_id});await clients[0].run();await clients[1].run();await assert.rejects(read(1,item.item_id),{code:'shelf.item_not_found'});

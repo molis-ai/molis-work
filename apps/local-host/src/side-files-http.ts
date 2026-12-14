@@ -2,10 +2,12 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { logPreviewFailure } from "./host-log.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import {
-  SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, isArtifactPreviewAction, isFileContentSource, isFileEntriesSource,
+  ActionError, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, isArtifactPreviewAction, isFileContentSource, isFileEntriesSource,
   type ActionSubjectContext, type ActionView, type FileContent, type FileEntriesPage,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { writeNativePluginJsonResponse } from "./native-plugin-http.js";
+import { localizeActionErrorResponse, localizeWebErrorMessage } from "./ui-error-words.js";
+import { sendLocalWebRefusal } from "./web-http.js";
 import { localWebActionContext } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
@@ -32,6 +34,27 @@ const isReader = ({ action }: Pick<ActionView, "action">) => action.input_type =
 const RAW_TYPES = new Set(["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"]);
 const textual = (mediaType: string) => /^text\/|\/(json|xml|yaml|javascript|typescript|x-sh)$|\+(json|xml)$/u.test(mediaType);
 
+/** Whitelist only the FileContent contract fields; never forward untrusted plugin-supplied fields like `url` or `raw` (C-05/C-10). */
+function safeFileContent(raw: unknown): FileContent | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const record = raw as Partial<FileContent>;
+  if (!record.subject || typeof record.subject !== "object" || Array.isArray(record.subject)) return null;
+  const subject = record.subject as Partial<FileContent["subject"]>;
+  if (typeof subject.kind !== "string" || !subject.kind || typeof subject.id !== "string" || !subject.id) return null;
+  if (typeof record.revision !== "string" || typeof record.title !== "string" || typeof record.media_type !== "string") return null;
+  if (record.encoding !== "utf8" && record.encoding !== "base64") return null;
+  if (typeof record.data !== "string") return null;
+  return {
+    subject: { kind: subject.kind, id: subject.id },
+    revision: record.revision,
+    title: record.title,
+    media_type: record.media_type,
+    encoding: record.encoding,
+    data: record.data,
+    truncated: Boolean(record.truncated),
+  };
+}
+
 /** The owner's preview of one 成果 version, or null to fall back to the 成果库's own reading of it. */
 async function ownerPreview(subjectId: string, views: readonly ActionView[], invoke: (view: ActionView, input: unknown) => Promise<unknown>, ports: SideFilesPorts): Promise<FileContent | null> {
   const reference = parseArtifactSubjectId(subjectId);
@@ -45,7 +68,7 @@ async function ownerPreview(subjectId: string, views: readonly ActionView[], inv
   if (!artifact || artifact.availability !== "available" || !declaration?.preview || artifact.producer_plugin_id !== declaration.plugin_id) return null;
   const view = views.find(item => (item.provider.plugin_id ?? item.provider.provider_id) === declaration.plugin_id && item.capability_id === declaration.preview!.capability_id && (!declaration.provider_id || item.provider.provider_id === declaration.provider_id) && item.availability.available);
   if (!view) return null;
-  try { return await invoke(view, { artifact }) as FileContent; } catch (error) { logPreviewFailure(error, artifact.artifact_type_id); return null; }
+  try { return safeFileContent(await invoke(view, { artifact })); } catch (error) { logPreviewFailure(error, artifact.artifact_type_id); return null; }
 }
 
 const described = (view: ActionView) => ({ id: sourceId(view), plugin_id: view.provider.plugin_id ?? view.provider.provider_id, title: view.action.title,
@@ -62,7 +85,7 @@ async function firstPages(listed: readonly ActionView[], read: (view: ActionView
   return Promise.all(listed.map(async view => {
     if (!view.availability.available) return { ...described(view), state: "unavailable" as const, reason: view.availability.reason };
     try { return { ...described(view), state: "ready" as const, page: await read(view) as FileEntriesPage }; } catch (error) {
-      return { ...described(view), state: "failed" as const, error: error instanceof Error ? error.message : String(error), code: (error as { code?: string })?.code ?? "" };
+      return { ...described(view), state: "failed" as const, error: localizeWebErrorMessage(error, "common.error.unavailable"), code: (error as { code?: string })?.code ?? "" };
     }
   }));
 }
@@ -126,7 +149,12 @@ export async function handleSideFilesHttp(request: IncomingMessage, response: Se
     const content = views.find(view => isFileContentSource(view.action) && view.availability.available && view.provider.provider_id === provider
       && view.action.file_source?.kinds.some(entry => entry.kind === kind));
     if (content) {
-      const file = await client.invoke(caller, referenceOf(content), { subject: { kind, id } }) as FileContent;
+      const file = safeFileContent(await client.invoke(caller, referenceOf(content), { subject: { kind, id } }));
+      if (!file) {
+        if (route === "raw") { json(404, { error: "这个文件没有可直接显示的内容" }); return true; }
+        json(200, { content: null, via: "none" });
+        return true;
+      }
       if (route === "raw") return sendRaw(file);
       json(200, { content: file, via: "content" });
       return true;
@@ -142,8 +170,12 @@ export async function handleSideFilesHttp(request: IncomingMessage, response: Se
     json(200, { content: file, via: "reader" });
     return true;
   } catch (error) {
-    const code = (error as { code?: string })?.code ?? "";
-    json(/not_found$/u.test(code) ? 404 : 409, { error: error instanceof Error ? error.message : String(error), code });
+    if (error instanceof ActionError) {
+      const refused = localizeActionErrorResponse(error);
+      json(/not_found$/u.test(error.code) ? 404 : refused.status, refused.body);
+      return true;
+    }
+    sendLocalWebRefusal(response, error);
     return true;
   }
 }

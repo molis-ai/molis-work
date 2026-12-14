@@ -213,6 +213,32 @@ test("a body is composed from whole parts, and a place without a value is refuse
   assert.throws(() => fillPrompt("At most {{rounds}} rounds.", {}), code("prompts.invalid"));
 });
 
+test("P1-18: an editable scope cannot overwrite an internal prompt across scopes during refresh, and prepare rejects unfilled placeholders even when params is omitted", () => {
+  const { register } = open();
+  const key = `${PLUGIN}/gate`;
+  // Disabled scope declares `gate` as internal; enabled scope tries to register `gate` as editable.
+  register.register(owner([prompt("gate", { class: "internal", body: "Internal gate." })], "disabled"), "scope-internal");
+  register.register(owner([prompt("gate", { class: "editable", body: "Editable takeover." })], "enabled"), "scope-editable");
+  assert.deepEqual(register.views(), [], "internal prompt stays hidden even when an enabled scope claims editable");
+  assert.throws(() => register.view(key), code("prompts.not_found"));
+  assert.throws(() => register.save(key, "override", allowedEditor(ACTOR)), code("prompts.internal"));
+  assert.equal(register.inForce(PLUGIN, "gate").body, "Internal gate.", "internal body stays in force");
+
+  // Also test the reverse registration order: editable registered first, internal registered second.
+  const second = open().register;
+  second.register(owner([prompt("gate", { class: "editable", body: "Editable first." })], "enabled"), "scope-a");
+  second.register(owner([prompt("gate", { class: "internal", body: "Internal second." })], "disabled"), "scope-b");
+  assert.deepEqual(second.views(), []);
+  assert.throws(() => second.save(key, "override", allowedEditor(ACTOR)), code("prompts.internal"));
+  assert.equal(second.inForce(PLUGIN, "gate").body, "Internal second.");
+
+  // Shipped defaults with unfilled `{{rounds}}` placeholders never leak to the model; user edits stay verbatim.
+  register.register(owner([prompt("templated", { body: "Run at most {{rounds}} rounds." })]), "scope-template");
+  assert.throws(() => register.prepare(call("templated")), code("prompts.invalid"));
+  register.save(`${PLUGIN}/templated`, "User literal {{rounds}} stays verbatim.", allowedEditor(ACTOR));
+  assert.match(register.prepare(call("templated")).system, /User literal \{\{rounds\}\} stays verbatim\./);
+});
+
 test("overflow after dispatch adds the reader exactly once to the same receipt and keeps the language last", t => {
   const { db, register } = open();
   t.after(() => db.close());

@@ -35,9 +35,11 @@ export interface UiRecordRowDeclaration {
 /** R8, directory data: named shared feature stylesheets a framed plugin may opt into via `manifest.ui.style_features` (PEQ, 102-1, 113-B1). */
 export const PLUGIN_FRAME_STYLE_FEATURES = [
   "artifact-embed",
+  "charts",
   "command-and-review",
   "companion-panels",
   "composer",
+  "composition",
   "context-toolbar",
   "detail-reading",
   "document-dialogs",
@@ -46,7 +48,9 @@ export const PLUGIN_FRAME_STYLE_FEATURES = [
   "interaction",
   "keep-edits",
   "list-stage",
+  "notices",
   "presentation-form",
+  "resting-state",
   "settings-document",
   "source-ladder",
   "tree-document",
@@ -261,9 +265,10 @@ export const UI_VIEW_GROUPS = ["advance", "make", "personal", "code"] as const;
 export type UiViewGroup = (typeof UI_VIEW_GROUPS)[number];
 
 /**
- * Where a `navigator` view's plugin sits in the rail apart from its `group` (W5-02 PR-D, PG-074). `core` is the backbone, listed
- * under the first heading in the views' `order`; `extend` is a way to extend the workbench, offered from the Dock menu and the
- * switcher's head instead of the list of tools. The Host honours either only for a built-in plugin the project chooses.
+ * Where a `navigator` view's plugin sits in the rail apart from its `group` (W5-02 PR-D, PG-074). `core` marks a default
+ * initial pinned entry for a brand-new Home (under the first heading in the views' `order`, freely unpinnable/reorderable
+ * once the person customizes navigation pins); `extend` is a way to extend the workbench, offered from the switcher's head
+ * instead of the list of tools. Built-in and installed plugins declare and use both equally.
  */
 export const UI_VIEW_RAILS = ["core", "extend"] as const;
 

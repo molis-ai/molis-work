@@ -46,15 +46,16 @@ test("W4-1 Q02/Q04/Q08: 记成待办 and 记下灵光 are creation entries, made
     assert.ok(entries.some(item => item.title === "记成待办") && entries.some(item => item.title === "记下灵光"), entries.map(item => item.title).join(" / "));
     const create = (verb: string, at: SurfaceFocus, request: string) => createChosen(OWNER, directory, at, undefined, keyOf(verb, at), request, { actions, ports, signal: live });
 
-    // 记下灵光: made at once from the provider's own prepare, once per request, the source named in its body.
+    // 记下灵光: made at once from the provider's own prepare, once per request, with verbatim body and structured source (Decision 91 / P1-23).
     const spark = await create("记下灵光", focus("c1"), "req-spark");
     assert.deepEqual([spark.created, spark.draft.basis, spark.subject?.kind], [true, "prepared", "lingguang_spark"]);
     const again = await create("记下灵光", focus("c1"), "req-spark");
     assert.equal(again.subject?.id, spark.subject?.id, "the same request makes it once");
     const listed = () => invoke<{ items: { id: string; title: string; updated_at: string }[] }>("lingguang.list", {});
-    // The list carries each spark's first line only; the body is read with lingguang.get.
-    const bodies = async () => Promise.all((await listed()).items.map(item => invoke<{ spark: { body: string } }>("lingguang.get", { id: item.id }).then(out => out.spark.body)));
-    assert.equal((await bodies()).filter(body => body.includes("出自：留存计划")).length, 1);
+    // The list carries each spark's first line only; the body and structured source are read with lingguang.get.
+    const createdSpark = (await invoke<{ spark: { body: string; source?: { kind: string; id: string; title?: string } } }>("lingguang.get", { id: spark.subject!.id })).spark;
+    assert.equal(createdSpark.body, "下周三前完成新手引导改版，周五发给二十个老用户试用并收集反馈。", "selected body is stored verbatim without appended source suffix");
+    assert.deepEqual(createdSpark.source, { kind: "pages_document", id: "doc-1", title: "留存计划" });
 
     // Changed since it was made: 撤销 is refused by the owner and neither discards nor changes it; the token is spent.
     const before = (await listed()).items.find(item => item.id === spark.subject!.id)!;

@@ -1,9 +1,11 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { fixedVersionRows } from "@molis-ai/molis-work-storage";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { IMPORTED_DOCUMENT_TYPE } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pagesActions, pagesManifest, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
@@ -310,4 +312,34 @@ test("where a device stands in a shared room is left out of a fixed version, so 
   assert.deepEqual([again.artifact, again.recovered], [first.artifact, true]);
   const { selected } = await f.bound.invoke(artifactsActions.read, { reference: first.artifact, with_content: true });
   assert.equal(Object.hasOwn((selected!.payload as unknown as { body: object }).body, "room_checkpoint"), false);
+  // P1-09: artifactCompare strips room_checkpoint identically so collab documents do NOT falsely report "source changed".
+  const compared = await f.bound.invoke(pagesActions.artifactCompare, { artifact: selected! });
+  assert.equal(compared.state, "same", "collab document with room_checkpoint matches its pinned version");
+
+  // P1-09: pinning an untitled document stores empty title "" in the fixed content (never a localized placeholder), while preview still renders a display title.
+  const untitledId = (await f.bound.invoke(pagesActions.create, { title: "", body: body("Untitled body") })).document.id;
+  const untitledPin = await f.bound.invoke(pagesActions.promote, { id: untitledId });
+  const untitledRead = await f.bound.invoke(artifactsActions.read, { reference: untitledPin.artifact, with_content: true });
+  assert.equal((untitledRead.selected!.payload as unknown as { title: string }).title, "", "pinned untitled document stores empty title in fixed version payload");
+  assert.match(await previewOf(f, untitledPin.artifact.version_uuid), /^# .+\n\nUntitled body/u, "preview falls back to localized display title");
+
+  // P1-09: artifactContinue on an untitled Pages fixed version stores empty title "" and is idempotent on request_id.
+  const untitledContinued = await f.bound.invoke(pagesActions.artifactContinue, { artifact: untitledRead.selected!, request_id: "req-pages-untitled-1" });
+  assert.equal((await f.bound.invoke(pagesActions.get, { id: untitledContinued.open.id })).document.title, "", "continued untitled Pages version stores empty title");
+
+  // P1-09: artifactContinue on an imported file is idempotent on request_id (case-normalized).
+  const imported = {
+    ...selected!,
+    version_uuid: randomUUID(),
+    artifact_type_id: IMPORTED_DOCUMENT_TYPE,
+    schema_version: 1,
+    availability: "available" as const,
+    content_kind: "inline" as const,
+    content_ref: null,
+    payload: { content: "Imported body", format: "markdown" },
+    title: "notes",
+  };
+  const firstCopy = await f.bound.invoke(pagesActions.artifactContinue, { artifact: imported, request_id: "REQ-IMPORT-IDEM-1" });
+  const secondCopy = await f.bound.invoke(pagesActions.artifactContinue, { artifact: imported, request_id: "req-import-idem-1" });
+  assert.equal(secondCopy.open.id, firstCopy.open.id, "retrying imported-file continue with same request_id returns the same document");
 });

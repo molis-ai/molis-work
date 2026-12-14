@@ -45,9 +45,9 @@ const HOSTILE = "</script><img src=x onerror=alert(1)>&\u2028tail";
 const EVERYTHING = [...BUILTIN_PLUGIN_IDS];
 const PROJECT = "project-plugin-directory";
 
-/** A plugin that runs in the project without the project choosing it, as the Host reports it. */
+/** A plugin that runs in the project, as the Host reports it (built-in and external share one shape). */
 function installed(id: string, over: Partial<PluginDirectoryEntry["ui"]["views"][number]> = {}, name = "Notes"): PluginDirectoryEntry {
-  return { plugin_id: testPluginUuid(`com.example.${id}`), name, chosen: false,
+  return { plugin_id: testPluginUuid(`com.example.${id}`), name,
     ui: { views: [{ view_id: "main", slot: "navigator", title: name, icon: "note", ...over }] } };
 }
 
@@ -210,7 +210,8 @@ test("RAC-605-KEY-01 a Runtime publisher sharing a built-in Manifest id is refus
     assert.deepEqual(running, [], "a rejected publisher cannot supply any view or creation action");
     const directory = pluginDirectoryFor([...running, ...builtinPluginDirectory()]);
     const rail = railEntries([pluginId], directory).filter(entry => entry.id === pluginId);
-    assert.deepEqual(rail.map(entry => [entry.surface, entry.chosen]), [[pluginId, true]]);
+    assert.deepEqual(rail.map(entry => [entry.surface, entry.label]), [[pluginId, "Pages"]]);
+    assert.equal("chosen" in rail[0]!, false);
     assert.equal(creatableKinds([pluginId], directory).some(entry => entry.station === "publisher-notes"), false);
   } finally {
     await platform.closeCoordination();
@@ -230,22 +231,23 @@ test("RAC-605-KEY-03 only a sanitized Runtime entry overrides its matching marke
   assert.equal(railEntries([], directory).some(entry => entry.surface === builtinPluginUuid("pages")), false);
 });
 
-test("RAC-619 the directory keeps declared companions and Home scope, and strips retired personal and always-on marks", () => {
-  const marked = (id: string, chosen: boolean, marks: Record<string, unknown>): PluginDirectoryEntry => ({ ...installed(id), chosen, ...marks } as PluginDirectoryEntry);
+test("RAC-619 the directory keeps declared companions and Home scope equally for every plugin, and strips retired personal and always-on marks", () => {
+  const marked = (id: string, marks: Record<string, unknown>): PluginDirectoryEntry => ({ ...installed(id), ...marks } as PluginDirectoryEntry);
   const companions = Array.from({ length: 50 }, (_, index) => `p${index}`);
   const reasons = Object.fromEntries(companions.map(id => [id, `${id} ${"supports this view ".repeat(16)}fully`]));
-  const [kept, notChosen, loose, many, looseHome] = sanitizePluginDirectory([
-    marked("kept", true, { personal: true, home: true, always_on: true, companions: ["inbox", "feed", "inbox", 'bad"key', 7] }),
-    marked("not-chosen", false, { personal: true, home: true, always_on: true, companions: ["inbox"] }),
-    marked("loose", true, { personal: "yes", home: 1, always_on: 1, companions: "inbox" }),
-    marked("many", true, { companions, requires: companions, dependency_reasons: reasons }),
-    marked("loose-home", false, { personal: "yes", home: 1 }),
+  const [kept, externalMarked, loose, many, looseHome] = sanitizePluginDirectory([
+    marked("kept", { personal: true, home: true, always_on: true, companions: ["inbox", "feed", "inbox", 'bad"key', 7] }),
+    marked("external-marked", { personal: true, home: true, always_on: true, companions: ["inbox"] }),
+    marked("loose", { personal: "yes", home: 1, always_on: 1, companions: "inbox" }),
+    marked("many", { companions, requires: companions, dependency_reasons: reasons }),
+    marked("loose-home", { personal: "yes", home: 1 }),
   ]) as PluginDirectoryEntry[];
   assert.deepEqual(["personal" in kept!, kept!.companions], [false, ["inbox", "feed"]], "a plain key is kept once; a repeated one, a key outside the pattern and a non-string are dropped");
-  // Only the installation scope survives directory sanitization.
-  assert.deepEqual(Object.keys(notChosen!).sort(), ["chosen", "home", "name", "plugin_id", "ui"], "an entry the project does not choose retains its Home runtime scope");
-  assert.deepEqual(Object.keys(looseHome!).sort(), ["chosen", "name", "plugin_id", "ui"], "on it too only true counts as a Home mark");
-  assert.deepEqual(Object.keys(loose!).filter(name => ["personal", "home", "always_on", "companions"].includes(name)), [], "only true counts as a flag, only an array as companions");
+  // Ruling A5: every plugin keeps sanitized Home scope and companions equally, with zero `chosen` flag.
+  assert.deepEqual(Object.keys(externalMarked!).sort(), ["companions", "home", "name", "plugin_id", "ui"]);
+  assert.deepEqual(externalMarked!.companions, ["inbox"]);
+  assert.deepEqual(Object.keys(looseHome!).sort(), ["name", "plugin_id", "ui"], "only true counts as a Home mark");
+  assert.deepEqual(Object.keys(loose!).filter(name => ["personal", "home", "always_on", "companions", "chosen"].includes(name)), [], "only true counts as a flag, only an array as companions");
   assert.deepEqual(many!.companions, companions);
   assert.deepEqual(many!.requires, companions);
   assert.deepEqual(many!.dependency_reasons, reasons);
@@ -253,21 +255,21 @@ test("RAC-619 the directory keeps declared companions and Home scope, and strips
   // RAC-619-CLIENT-03: scripts get routing fields only.
   assert.deepEqual(JSON.parse(directoryData(renderPluginDirectoryData([kept!]))).find((entry: { id: string }) => entry.id === kept!.plugin_id),
     { id: kept!.plugin_id, icon: "note", opening_view: "main", keep_alive_views: [], accepts_objects: false, hue: null });
-  const perProject = sanitizePluginDirectory([marked("per-project", true, { personal: true })]);
+  const perProject = sanitizePluginDirectory([marked("per-project", { personal: true })]);
   assert.deepEqual(JSON.parse(directoryData(renderPluginDirectoryData(perProject))).find((entry: { id: string }) => entry.id === perProject[0]!.plugin_id),
     { id: perProject[0]!.plugin_id, icon: "note", opening_view: "main", keep_alive_views: [], accepts_objects: false, hue: null });
 });
 
-// V10 (batch 109): a chosen entry keeps its one-line reason for each dependency, so removing Git can say what Coding loses; a page's own entry keeps none.
-test("the directory keeps a chosen entry's dependency reasons as one line per plain key, and none on an entry the project does not choose", () => {
+// V10 (batch 109) + Ruling A5: every plugin entry keeps sanitized one-line dependency reasons per plain key equally.
+test("the directory keeps dependency reasons as one line per plain key equally across all plugins", () => {
   const given: Record<string, unknown> = { "920e5488-c8d1-41dc-a336-5bcfd3581a69": "子任务的独立工作树\n由 Git 提供", 'bad"key': "dropped", "9ff33873-1eea-4e42-9690-484c0cbf8291": "   ", "13b20210-6032-4e39-81e1-9a68d633bca1": 7 };
   const reasons = given as Record<string, string>;
-  const [chosen, other] = sanitizePluginDirectory([
-    { ...installed("coding"), chosen: true, companions: ["git"], requires: [], dependency_reasons: reasons },
-    { ...installed("page-own"), chosen: false, dependency_reasons: reasons },
+  const [first, second] = sanitizePluginDirectory([
+    { ...installed("coding"), companions: ["git"], requires: [], dependency_reasons: reasons },
+    { ...installed("page-own"), dependency_reasons: reasons },
   ]);
-  assert.deepEqual(chosen!.dependency_reasons, { "920e5488-c8d1-41dc-a336-5bcfd3581a69": "子任务的独立工作树 由 Git 提供" });
-  assert.equal("dependency_reasons" in other!, false);
+  assert.deepEqual(first!.dependency_reasons, { "920e5488-c8d1-41dc-a336-5bcfd3581a69": "子任务的独立工作树 由 Git 提供" });
+  assert.deepEqual(second!.dependency_reasons, { "920e5488-c8d1-41dc-a336-5bcfd3581a69": "子任务的独立工作树 由 Git 提供" });
 });
 
 test("RAC-605 the Host reads the directory from the Manifests the project's Runtime runs, built-in and installed alike", async () => {
@@ -303,10 +305,10 @@ test("RAC-605 the Host reads the directory from the Manifests the project's Runt
     const directory = () => projectPluginPlatforms(state).flatMap(instance => runningPluginDirectory(instance.supervisor));
     const running = directory();
     const diff = running.find(entry => entry.plugin_id === diffId)!;
-    assert.equal(diff.chosen, true, "a built-in is chosen by the project's plugin list, under the project key the catalog gives it");
+    assert.equal("chosen" in diff, false, "Ruling A5: built-in entries carry no `chosen` runtime privilege flag");
     assert.deepEqual(diff.ui.views, BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("diff"))!.manifest.ui.views, "it declares what its Manifest declares");
     const fixture = running.find(entry => entry.plugin_id === pluginId)!;
-    assert.deepEqual([fixture.plugin_id, fixture.chosen, fixture.name], [pluginId, false, "Directory fixture"], "an installed plugin has the same shape, keyed by its Manifest id");
+    assert.deepEqual([fixture.plugin_id, "chosen" in fixture, fixture.name], [pluginId, false, "Directory fixture"], "an installed plugin has the exact same shape as a built-in, keyed by its Manifest id");
     // The directory the shell is given keeps every built-in's rail declarations whole once taken in.
     const taken = pluginDirectoryFor([...running, ...builtinPluginDirectory()]);
     // The installed fixture's start is its station's blank create, so it is also one of the kinds; every built-in's stays as it was.
@@ -404,7 +406,7 @@ test("RAC-607 the rail lists an installed plugin under the group its view names,
   assert.equal(headingOf(marked, installed("own").plugin_id), "写与做", "a Home installation keeps its declared group");
   assert.equal(headingOf(marked, installed("named").plugin_id), "计划与整理", "the navigator uses its declared planning group within the project");
   assert.match(html, new RegExp(`data-work-surface-open="${installed("makes").plugin_id}"`), "it opens its own surface");
-  assert.doesNotMatch(html, new RegExp(`data-plugin-toggle="${installed("makes").plugin_id}"`), "taking it out is not this list's");
+  assert.match(html, new RegExp(`data-plugin-toggle="${installed("makes").plugin_id}"`), "Ruling A5: installed plugins share the same project membership toggle as built-ins");
   assert.deepEqual(railSections(renderMolisWorkWeb(view([installed("order-a", { order: 5 }), installed("order-b", { order: 1 })]))).find(s => s.heading === "更多")!.tiles.filter(id => [installed("order-a").plugin_id, installed("order-b").plugin_id].includes(id)),
     [installed("order-b").plugin_id, installed("order-a").plugin_id], "order is the declared order");
 });

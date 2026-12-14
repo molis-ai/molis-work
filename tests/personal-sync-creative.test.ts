@@ -149,7 +149,7 @@ async function platformConfigPair(t: TestContext, plugins: readonly string[] = [
   t.after(appearance.close);
   await appearance.client.invoke(appearanceSelectionActions.apply, {
     choice: { kind: 'selection', selection: configAppearance } });
-  const caller: Pick<ActionCallContext, 'actor_id' | 'audience'> = { actor_id: owner, audience: 'user' };
+  const caller: Pick<ActionCallContext, 'actor_id' | 'audience' | 'principal'> = { actor_id: owner, audience: 'user', principal: { kind: 'human', entry: 'workbench' } };
   const pin = async (position: number, expected_revision: string) => {
     const store = new LocalProjectDatabase(source.project().database_path);
     try {

@@ -1,5 +1,6 @@
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import {
   OVERVIEW_KINDS, OVERVIEW_SUMMARY_FIELDS, type OverviewIndexRow, type OverviewKind, type OverviewReadRequest, type OverviewReadResult, type OverviewSummaryField,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -29,16 +30,17 @@ export interface OverviewGrant {
   readonly fields: readonly OverviewSummaryField[];
 }
 
-type OverviewCaller = Pick<ActionCallContext, "actor_id" | "audience" | "principal" | "delegated_by" | "host_plugin" | "calling_plugin_uuid" | "audit_actor_id">;
+type OverviewCaller = Pick<ActionCallContext, "actor_id" | "audience" | "principal" | "delegated_by" | "scene_binding" | "host_plugin" | "calling_plugin_uuid" | "audit_actor_id">
+  & Partial<Pick<ActionCallContext, "project_id">>;
 
 /**
  * The person on this machine, the personal assistant acting for them, or nobody. Both are the local person's own identity from the trusted
  * context: the person's page or command, and the assistant's runtime (`assistantActionContext`, carrying `audit_actor_id: "assistant:<id>"`).
- * A project Agent carries its own `agent:` actor; an MCP client, a workflow, a plugin or a delegated call is nobody here, whatever it was granted.
+ * A project Agent carries its own `agent:` actor; an MCP client, a workflow, a plugin, a scene or a delegated call is nobody here, whatever it was granted.
  */
 export function overviewReaderKind(caller: OverviewCaller): "person" | "assistant" | null {
-  if (caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.delegated_by !== undefined || caller.host_plugin || caller.calling_plugin_uuid) return null;
-  if (caller.audience === "user" && caller.principal.kind === "human") return "person";
+  if (caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.delegated_by !== undefined || caller.scene_binding !== undefined || caller.host_plugin || caller.calling_plugin_uuid) return null;
+  if (caller.audience === "user" && isDirectHuman({ ...caller, project_id: caller.project_id ?? null })) return "person";
   if (caller.audience === "agent" && caller.principal.kind === "assistant"
     && typeof caller.audit_actor_id === "string" && caller.audit_actor_id.startsWith("assistant:") && caller.audit_actor_id.length > "assistant:".length) {
     return "assistant";

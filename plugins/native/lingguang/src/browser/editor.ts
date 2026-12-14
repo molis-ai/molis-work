@@ -53,7 +53,7 @@ export function installEditor(page: LingguangPage): void {
       plugin_id: host.pluginId, surface_title: uiText.text("lingguang.page.title"),
     };
     if (s.selected) {
-      context.object = { kind: "lingguang_spark", id: s.selected.id, version: s.selected.updated_at + ":" + (s.selected.status || "inbox"), title: el.titleInput.value || s.selected.title };
+      context.object = { kind: "lingguang_spark", id: s.selected.id, version: s.selected.updated_at + ":" + (s.selected.status || "inbox"), title: el.titleInput.value || s.selected.title || uiText.text("lingguang.untitled") };
       if (unsaved) context.unsaved = true;
     }
     el.workbench.setAttribute("data-assistant-context", JSON.stringify(context));
@@ -128,7 +128,7 @@ export function installEditor(page: LingguangPage): void {
     s.conversation = null;
     revealEditor(el);
     page.showChat(false);
-    el.titleEl.textContent = record.title;
+    el.titleEl.textContent = record.title || uiText.text("lingguang.untitled");
     page.showSave("saved");
     el.titleInput.value = record.title;
     el.bodyInput.value = record.body || "";

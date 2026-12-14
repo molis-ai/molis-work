@@ -1,4 +1,5 @@
 import { LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionAvailability, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { SettingLayer, SettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/settings";
 import { MEMORY_CONFIGURE_PERMISSION, MEMORY_PROVIDER_ID, memoryPreferenceMarkerPrefix, type MemoryLedgerPort } from "@molis-ai/molis-work-contracts/services/memory";
 import { bindSettingsHandlers, defineSettingsActions, type SettingSnapshot, type SettingsOwner, type SettingsOwnerScope,
@@ -90,7 +91,7 @@ export function memorySettingHandlers(ledger: MemoryLedgerPort, assertActive: ()
   const refusal = memoryErrors.forbidden("只有本人可以管理记忆偏好");
   const denied = { available: false, code: refusal.code, kind: refusal.kind, reason: refusal.message } as const;
   function availability(caller: ActionCallContext): ActionAvailability {
-    return caller.actor_id === LOCAL_PERSON_ACTOR_ID && caller.audience === "user" && caller.principal.kind === "human" && !caller.host_plugin && !caller.delegated_by
+    return caller.actor_id === LOCAL_PERSON_ACTOR_ID && caller.audience === "user" && isDirectHuman(caller) && !caller.host_plugin && !caller.calling_plugin_uuid
       ? { available: true } : denied;
   }
   function forPerson(binding: ActionHandlerBinding): ActionHandlerBinding {

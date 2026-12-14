@@ -10,6 +10,8 @@ import { sendLocalWebJson } from "./web-http.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
+import { pagePluginDirectory } from "./plugin-directory.js";
+import { pluginDisplayName } from "./ui-text-provider.js";
 
 /** GET display projection only. Availability, commands and content routes must use the strict Catalog methods. */
 export function projectPluginMembershipForPage(catalog: MolisWorkProjectCatalog, projectId: string) {
@@ -23,17 +25,25 @@ export function projectPluginMembershipForPage(catalog: MolisWorkProjectCatalog,
 const BLOCK_TEXT = { projects: "workbench.owner-unavailable.block.projects", shelf: "workbench.owner-unavailable.block.shelf", home: "workbench.owner-unavailable.block.home" } as const;
 
 /** The part's name for the card's title, in the person's words. */
-function partTitle(owner: UnavailableOwner, project: { display_name: string } | null): string {
+function partTitle(owner: UnavailableOwner, project: { display_name: string } | null, home?: string): string {
   const { block } = owner;
-  if (block.kind === "plugin") return PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === block.plugin_id)?.manifest.name ?? block.plugin_id;
+  if (block.kind === "plugin") {
+    try {
+      const listed = pagePluginDirectory(home).find(entry => entry.plugin_id === block.plugin_id);
+      if (listed?.name) return listed.name;
+    } catch { /* Home plugin ledger may itself be unreadable; fall back to registered manifest text. */ }
+    const builtin = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === block.plugin_id);
+    if (builtin) return pluginDisplayName(builtin.manifest, null);
+    return block.plugin_id;
+  }
   if (block.kind === "project") return project?.display_name ?? uiText.text("workbench.owner-unavailable.block.project");
   if (block.kind === "setting") return hostRecoveryPages.settingsSectionLabel(block.page) ?? block.page;
   return uiText.text(BLOCK_TEXT[block.kind]);
 }
 
 /** The card for a store an open refused, when it is one of this Home's; otherwise nothing, and the caller lets the error go on as it is. */
-export function ownerUnavailableCard(owner: UnavailableOwner, project: { display_name: string } | null, reloadHref: string): OwnerUnavailableCard {
-  return { title: partTitle(owner, project), reason: owner.reason, diagnostic_id: owner.diagnostic_id, reload_href: reloadHref };
+export function ownerUnavailableCard(owner: UnavailableOwner, project: { display_name: string } | null, reloadHref: string, home?: string): OwnerUnavailableCard {
+  return { title: partTitle(owner, project, home), reason: owner.reason, diagnostic_id: owner.diagnostic_id, reload_href: reloadHref };
 }
 
 /**
@@ -65,7 +75,7 @@ export async function withOwnerUnavailablePage(context: WebRequestContext, proje
     const projection = selectedId && owner?.block.kind !== "projects" ? await composition.withCatalog({ homeDirectory: home }, catalog => ({
       project: catalog.getProject(selectedId), membership: ledger ? catalog.storedProjectPluginMembership(selectedId) : undefined,
     })) : { project: null, membership: ledger ? { plugins: [] } : undefined };
-    const card: OwnerUnavailableCard = owner && !ledger ? ownerUnavailableCard(owner, projection.project, reloadHref)
+    const card: OwnerUnavailableCard = owner && !ledger ? ownerUnavailableCard(owner, projection.project, reloadHref, home)
       : { title: uiText.text("workbench.owner-unavailable.block.home-plugin-ledger"), reason: owner?.reason ?? "unreadable",
         diagnostic_id: owner?.diagnostic_id ?? diagnosticId("home-plugin-runtime"), reload_href: reloadHref };
     sendOwnerUnavailablePage(context, card, projection.project, projection.membership);

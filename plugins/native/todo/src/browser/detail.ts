@@ -226,47 +226,55 @@ export function installDetail(page: TodoPage): void {
     const sent = new Set(state.dirtyKeys);
     state.dirtyKeys = new Set();
     const run = async () => {
+      let payload: ItemPayload;
       try {
         // Carries what the title and notes were typed against: what another writer changed since is merged in by line,
         // not overwritten and not refused (roadmap item 75).
-        const payload = await page.post(target, "", { ...patch, read_revision: read.revision, read_title: read.title, read_notes: read.notes });
-        const detail = await readItem(target.id);
-        if (!state.selected || state.selected.id !== target.id) return;
-        const item = payload.item;
-        state.selected = item;
-        // A merged text is put in place in the field, unless the person typed on while it saved: then what they typed
-        // stays, and the next save merges it against what this one sent.
-        const next = { ...read };
-        for (const name of ["title", "notes"] as const) {
-          if (state.dirtyKeys.has(name)) {
-            if (typeof patch[name] === "string") next[name] = patch[name];
-            continue;
-          }
-          const area = name === "title" ? title : notes;
-          if (area.value !== item[name]) {
-            const start = area.selectionStart ?? 0, end = area.selectionEnd ?? start;
-            area.value = item[name];
-            area.setSelectionRange(Math.min(start, area.value.length), Math.min(end, area.value.length));
-            fitArea(area);
-          }
-          next[name] = item[name];
-        }
-        if (!state.dirtyKeys.has("title") && !state.dirtyKeys.has("notes")) next.revision = item.revision;
-        state.read = next;
-        el.heading.textContent = item.title;
-        paintOtherEdits(page);
-        state.history = detail.history;
-        state.related = detail.related;
-        state.backlinks = detail.backlinks || [];
-        renderHistory(page);
-        page.paintDraft();
-        page.detailHint("");
-        void page.load().catch(() => undefined);
+        payload = await page.post(target, "", { ...patch, read_revision: read.revision, read_title: read.title, read_notes: read.notes });
       } catch (error) {
         for (const name of sent) state.dirtyKeys.add(name);
         const conflict = (error as { code?: string }).code === "todo.conflict";
         page.detailHint(conflict ? uiText.text("todo.error.conflict") : (error as Error).message, true, conflict);
         throw error;
+      }
+      if (!state.selected || state.selected.id !== target.id) return;
+      const item = payload.item;
+      state.selected = item;
+      // A merged text is put in place in the field, unless the person typed on while it saved: then what they typed
+      // stays, and the next save merges it against what this one sent.
+      const next = { ...read };
+      for (const name of ["title", "notes"] as const) {
+        if (state.dirtyKeys.has(name)) {
+          if (typeof patch[name] === "string") next[name] = patch[name];
+          continue;
+        }
+        const area = name === "title" ? title : notes;
+        if (area.value !== item[name]) {
+          const start = area.selectionStart ?? 0, end = area.selectionEnd ?? start;
+          area.value = item[name];
+          area.setSelectionRange(Math.min(start, area.value.length), Math.min(end, area.value.length));
+          fitArea(area);
+        }
+        next[name] = item[name];
+      }
+      if (!state.dirtyKeys.has("title") && !state.dirtyKeys.has("notes")) next.revision = item.revision;
+      state.read = next;
+      el.heading.textContent = item.title;
+      paintOtherEdits(page);
+      page.paintDraft();
+      page.detailHint("");
+      void page.load().catch(() => undefined);
+      // Refresh history and backlinks best-effort after the confirmed write; a read failure here must never
+      // re-mark already-saved fields dirty or re-send the mutation.
+      try {
+        const detail = await readItem(target.id);
+        if (!state.selected || state.selected.id !== target.id) return;
+        state.history = detail.history;
+        state.related = detail.related;
+        state.backlinks = detail.backlinks || [];
+        renderHistory(page);
+      } catch {
+        // Leave the confirmed save state intact; subsequent refreshes will reload history and backlinks.
       }
     };
     state.saving = run().finally(() => { state.saving = null; page.paintSave(); });

@@ -35,6 +35,7 @@ const reportProgress = (a: CodingActivation, write: boolean) => a.route(write ? 
   if (typeof cursor !== "number" || !Number.isSafeInteger(cursor) || cursor < 0) throw codingFailure("coding.server.goal-view-first");
   // The original Goal transaction checks replay first, then versions and write.
   // Nothing is derived from a browser-supplied report, Goal id, or source body.
+  await beforeWrite(); beforeWrite.assert_current();
   return a.context.services!.actions!.invoke(GOALS_ACTIONS.progress, {
     goal_id: goalId, idempotency_key: idempotencyKey,
     based_on_cursor: cursor,
@@ -86,7 +87,10 @@ const ROUTES: RouteMaker[] = [
       // Checked again inside the write: a round started while the write waited on `beforeWrite` is still refused.
       const latest = execution.sessions.get(projectId, record.session_id);
       const session = await execution.sessions.setGoal(beforeWrite, projectId, record.session_id, goalId, nextUpdatedAt(latest.updated_at), notSubmitting);
-      if (!goalId) context.services!.storage!.delete(`goal-context:${record.session_id}`);
+      if (!goalId) {
+        await beforeWrite(); beforeWrite.assert_current();
+        context.services!.storage!.delete(`goal-context:${record.session_id}`);
+      }
       return { session, selected: goalId ? savedGoalContext(context, record.session_id) : null };
     });
   },

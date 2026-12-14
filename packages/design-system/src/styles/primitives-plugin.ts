@@ -374,74 +374,79 @@ export const PRIMITIVE_PLUGIN_PREVIEW = `
   }
 `;
 
+export function layoutShellStyles(scope: string): string {
+  return `
+  ${scope} .mw-sidebar {
+    display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%;
+    overflow: hidden; color: var(--ink);
+  }
+  ${scope} .mw-sidebar--rail {
+    width: 48px; padding: 8px 0 12px;
+    background: var(--nav-bg); border-right: 1px solid var(--line);
+  }
+  ${scope} .mw-sidebar--rail .mw-sidebar__body {
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    padding: 0 8px; overflow: hidden;
+  }
+  ${scope} .mw-sidebar--rail .mw-btn {
+    width: 36px; min-width: 36px; height: 32px; min-height: 32px; padding: 0;
+    border: 0; border-radius: 8px; background: transparent; color: var(--faint);
+    box-shadow: none;
+  }
+  ${scope} .mw-sidebar--rail .mw-btn svg { width: 20px; height: 20px; color: inherit; stroke-width: 1.6; }
+  ${scope} .mw-sidebar--rail .mw-btn:hover:not(:disabled) {
+    background: var(--nav-hover); color: var(--ink-soft);
+  }
+  ${scope} .mw-sidebar--rail .mw-btn[aria-current="page"] {
+    background: var(--nav-active); color: var(--plugin-tint, var(--ink));
+  }
+  ${scope} .mw-sidebar--directory {
+    width: 240px; background: var(--nav-bg, var(--rail));
+    border-right: 1px solid var(--line);
+  }
+  ${scope} .mw-sidebar__header {
+    min-height: 36px; padding: 12px 12px 8px; font-size: 13px; font-weight: var(--weight-title, 600);
+  }
+  ${scope} .mw-sidebar__footer { padding: 8px 8px 12px; }
+  ${scope} .mw-sidebar__body { flex: 1; min-height: 0; }
+  ${scope} .mw-sidebar--directory .mw-sidebar__body {
+    display: flex; flex-direction: column; overflow: hidden; padding: 0;
+  }
+  ${scope} .mw-sidebar--directory .mw-dir {
+    flex: 1; min-height: 0; padding: 8px 8px 12px; overflow: auto;
+  }
+  ${scope} .mw-frame {
+    display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%;
+    background: var(--paper);
+  }
+  ${scope} .mw-frame__header {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 24px;
+    padding: 24px 32px 8px;
+  }
+  ${scope} .mw-frame__heading { min-width: 0; }
+  ${scope} .mw-frame__heading h2 {
+    margin: 0; color: var(--ink); font-size: 17px; font-weight: var(--weight-title, 600); letter-spacing: -.02em; line-height: 24px;
+  }
+  ${scope} .mw-frame__heading p { margin: 8px 0 0; color: var(--muted); font-size: 12px; line-height: 16px; }
+  /* A frame's header action keeps its own kind (primary, secondary, outlined ghost): a button there never thins to a text link. */
+  ${scope} .mw-frame__action { flex: none; }
+  ${scope} .mw-frame__panel {
+    flex: 1; min-height: 0; overflow: auto; padding: 12px 32px 32px;
+    color: var(--ink-soft); font-size: 13px; line-height: 1.65;
+  }
+  ${scope} .mw-frame__panel p { margin: 0 0 12px; max-width: 52ch; }
+  ${scope} .mw-frame__panel p:last-child { margin-bottom: 0; }
+  ${scope} .mw-frame__footer { padding: 8px 32px 24px; }
+`;
+}
+
 export const PRIMITIVE_PLUGIN_LAYOUT_SHELL = `
   .mw-sidebar { min-height: 0; min-width: 0; }
   .mw-sidebar__body { min-height: 0; }
   .mw-frame { min-height: 0; }
   .mw-frame__panel { min-height: 0; }
   .mw-group { display: inline-flex; align-items: center; gap: 4px; padding: 4px; }
-  :is(.mw-catalog, .mw-layout-primitives) .mw-sidebar {
-    display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%;
-    overflow: hidden; color: var(--ink);
-  }
-  :is(.mw-catalog, .mw-layout-primitives) .mw-sidebar--rail {
-    width: 48px; padding: 8px 0 12px;
-    background: var(--nav-bg); border-right: 1px solid var(--line);
-  }
-  :is(.mw-catalog, .mw-layout-primitives) .mw-sidebar--rail .mw-sidebar__body {
-    display: flex; flex-direction: column; align-items: center; gap: 4px;
-    padding: 0 8px; overflow: hidden;
-  }
-  :is(.mw-catalog, .mw-layout-primitives) .mw-sidebar--rail .mw-btn {
-    width: 36px; min-width: 36px; height: 32px; min-height: 32px; padding: 0;
-    border: 0; border-radius: 8px; background: transparent; color: var(--faint);
-    box-shadow: none;
-  }
-  :is(.mw-catalog, .mw-layout-primitives) .mw-sidebar--rail .mw-btn svg { width: 20px; height: 20px; color: inherit; stroke-width: 1.6; }
-  :is(.mw-catalog, .mw-layout-primitives) .mw-sidebar--rail .mw-btn:hover:not(:disabled) {
-    background: var(--nav-hover); color: var(--ink-soft);
-  }
-  :is(.mw-catalog, .mw-layout-primitives) .mw-sidebar--rail .mw-btn[aria-current="page"] {
-    background: var(--nav-active); color: var(--plugin-tint, var(--ink));
-  }
-  :is(.mw-catalog, .mw-layout-primitives) .mw-sidebar--directory {
-    width: 240px; background: var(--nav-bg, var(--rail));
-    border-right: 1px solid var(--line);
-  }
-  :is(.mw-catalog, .mw-layout-primitives) .mw-sidebar__header {
-    min-height: 36px; padding: 12px 12px 8px; font-size: 13px; font-weight: var(--weight-title, 600);
-  }
-  :is(.mw-catalog, .mw-layout-primitives) .mw-sidebar__footer { padding: 8px 8px 12px; }
-  :is(.mw-catalog, .mw-layout-primitives) .mw-sidebar__body { flex: 1; min-height: 0; }
-  :is(.mw-catalog, .mw-layout-primitives) .mw-sidebar--directory .mw-sidebar__body {
-    display: flex; flex-direction: column; overflow: hidden; padding: 0;
-  }
-  :is(.mw-catalog, .mw-layout-primitives) .mw-sidebar--directory .mw-dir {
-    flex: 1; min-height: 0; padding: 8px 8px 12px; overflow: auto;
-  }
-  :is(.mw-catalog, .mw-layout-primitives) .mw-frame {
-    display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%;
-    background: var(--paper);
-  }
-  :is(.mw-catalog, .mw-layout-primitives) .mw-frame__header {
-    display: flex; align-items: flex-start; justify-content: space-between; gap: 24px;
-    padding: 24px 32px 8px;
-  }
-  :is(.mw-catalog, .mw-layout-primitives) .mw-frame__heading { min-width: 0; }
-  :is(.mw-catalog, .mw-layout-primitives) .mw-frame__heading h2 {
-    margin: 0; color: var(--ink); font-size: 17px; font-weight: var(--weight-title, 600); letter-spacing: -.02em; line-height: 24px;
-  }
-  :is(.mw-catalog, .mw-layout-primitives) .mw-frame__heading p { margin: 8px 0 0; color: var(--muted); font-size: 12px; line-height: 16px; }
-  /* A frame's header action keeps its own kind (primary, secondary, outlined ghost): a button there never thins to a text link. */
-  :is(.mw-catalog, .mw-layout-primitives) .mw-frame__action { flex: none; }
-  :is(.mw-catalog, .mw-layout-primitives) .mw-frame__panel {
-    flex: 1; min-height: 0; overflow: auto; padding: 12px 32px 32px;
-    color: var(--ink-soft); font-size: 13px; line-height: 1.65;
-  }
-  :is(.mw-catalog, .mw-layout-primitives) .mw-frame__panel p { margin: 0 0 12px; max-width: 52ch; }
-  :is(.mw-catalog, .mw-layout-primitives) .mw-frame__panel p:last-child { margin-bottom: 0; }
-  :is(.mw-catalog, .mw-layout-primitives) .mw-frame__footer { padding: 8px 32px 24px; }
-`;
+${layoutShellStyles(".mw-layout-primitives")}`;
 
 /** Lower-specificity layout-shell primitives for framed plugins so a plugin's own responsive overrides win cleanly. */
 export const PRIMITIVE_PLUGIN_LAYOUT_SHELL_FRAME = `

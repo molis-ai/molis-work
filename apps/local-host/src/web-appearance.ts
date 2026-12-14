@@ -9,7 +9,7 @@ import { bindLocalWebAction } from "./local-web-actions.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { APPEARANCE_STYLESHEET_HREF } from "./web-assets.js";
-import { readLocalWebBody, refuseLocalWebRequest, requestHost, sendLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
+import { readLocalWebBody, refuseLocalWebRequest, requestHost, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
 import { appearanceLocale, type WebLocale } from "./web-locale.js";
 import { webPageToken, webRequestAuthenticated } from "./web-sessions.js";
 import { platformChanged } from "./platform-changes.js";

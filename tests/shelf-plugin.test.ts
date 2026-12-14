@@ -1060,7 +1060,7 @@ test("Wave 2C Shelf: writeCopy reverts B->A past stale expectedContentHash, enfo
         choices: () => [{ provider_id: "p1", model_id: "m1", label: "Model 1", vision: false, reasoning_effort: false }],
         availability: () => ({ available: true }),
         complete: async (prompt) => {
-          promptSeen = JSON.stringify(prompt.data);
+          promptSeen = JSON.stringify(prompt.materials);
           return { text: "# Summary\n\nOffice content summarized.", validateResult: () => {} };
         },
       },

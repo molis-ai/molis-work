@@ -111,7 +111,8 @@ export interface LingguangActionPorts extends LingguangStores {
 
 export function createLingguangActionHandlers(ports: LingguangActionPorts): ActionHandlerBinding[] {
   // Only the spark is published. A conversation may discuss other, private sparks.
-  const publication = ports.fixedVersions ? sparkPublication.bind(ports.fixedVersions, {
+  // Always bound, as the manifest declares these actions: the port is only reached when one of them runs.
+  const publication = sparkPublication.bind(ports.fixedVersions!, {
     snapshot: id => ports.read(store => {
       const { title, body } = store.get(id);
       return { title, body };
@@ -121,7 +122,7 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
       const spark = store.create({ title, body, request_id: "publish:" + copyId });
       return { surface: LINGGUANG_PLUGIN_ID, id: spark.id, title: spark.title || tryUiText("lingguang.untitled") || "" };
     }),
-  }) : [];
+  });
   return [
     ...publication,
     bindActionHandler(lingguangActions.placementExport, input => ports.read(store => store.exportRecord(input.subject.id))),

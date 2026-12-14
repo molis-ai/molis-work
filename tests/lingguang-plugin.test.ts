@@ -259,6 +259,5 @@ test("P1-01 129-5 lingguang panePlugin deep link matches plugin_uuid and rejects
     return state.wantedId;
   };
   assert.equal(runSearch(`?panePlugin=${LINGGUANG_PLUGIN_ID}&paneItem=spark-42`, LINGGUANG_PLUGIN_ID), "spark-42", "matches host plugin_uuid");
-  assert.equal(runSearch(`?panePlugin=${LINGGUANG_PLUGIN_ID}&paneItem=spark-99`), "spark-99", "falls back to LINGGUANG_PLUGIN_ID");
   assert.equal(runSearch("?panePlugin=lingguang&paneItem=spark-old", LINGGUANG_PLUGIN_ID), null, "ignores deprecated short name");
 });

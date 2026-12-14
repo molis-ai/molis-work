@@ -23,9 +23,13 @@ export const agentErrors = defineErrorCodes("agent", {
   delegation_ended: "forbidden",
   delegation_cancellation_pending: "conflict",
   input_applied: "conflict",
+  /** The page sent a supplement again under a key that already carries another content. */
+  input_key_reused: "invalid",
   input_not_queued: "conflict",
   input_not_origin: "invalid",
   model_not_configured: "invalid",
+  /** An external MCP server the person named cannot be saved, connected or used as asked: the message says why. */
+  mcp_refused: "invalid",
   memory_conflict: "conflict",
   memory_read_changed: "conflict",
   offer_mismatch: "forbidden",

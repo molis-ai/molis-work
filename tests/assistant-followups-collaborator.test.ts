@@ -50,7 +50,7 @@ function harness(start = "2026-10-15T08:00:00.000Z", options: { file?: string; t
     setting: key => settings.get(key) ?? null, setSetting: (key, value) => { settings.set(key, value); },
     rules: () => rules, setRules: next => { rules = [...next]; }, pages: async () => ["home"],
     host: async () => ({}) as never, state: async () => workState, executorGone: async () => false,
-    send: async (_work, request, requestId) => { sent.push({ request, words: scheduledMessage(request), requestId }); if (options.failSend !== undefined) throw new Error(options.failSend); },
+    send: async (_work, request, requestId) => { sent.push({ request, words: scheduledMessage(request), requestId }); if (options.failSend !== undefined) throw new ActionError("actions.unavailable", options.failSend); }, // as AssistantService.send refuses: coded
     schedule: async () => schedule,
   };
   return { followUps: new AssistantFollowUps(ports), schedule, tasks, sent, notices, changed, settings, works, db, store,

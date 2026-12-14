@@ -271,6 +271,11 @@ function outerExpression(node: ts.Expression): ts.Expression {
 }
 
 const textFields = new Set(["owner", "key", "args", "fallback"]);
+// A lone `{ key }` handed to a function as its only argument is as often a record's, a cache entry's or a query's key
+// (`lookup({ key })`) as a word's, and the call does not say which. It is a TextRef there only when the function reads
+// words (`say`, `*.text`); a key written out as a literal counts as mentioned wherever it stands.
+const readsWords = (callee: ts.Expression) => ts.isIdentifier(callee) ? callee.text === "say"
+  : ts.isPropertyAccessExpression(callee) && callee.name.text === "text";
 function isTextKey(node: ts.Node): node is ts.PropertyAssignment | ts.ShorthandPropertyAssignment {
   if (!ts.isPropertyAssignment(node) && !ts.isShorthandPropertyAssignment(node)) return false;
   const name = nameOf(node.name);
@@ -284,7 +289,7 @@ function isTextKey(node: ts.Node): node is ts.PropertyAssignment | ts.ShorthandP
   if (object.properties.length > 1 || ts.isPropertyAssignment(node) && ts.isObjectLiteralExpression(node.initializer)) return false;
   const parent = object.parent;
   if (ts.isCallExpression(parent)) {
-    if (parent.arguments.length === 1) return ts.isIdentifier(parent.expression) || ts.isPropertyAccessExpression(parent.expression) && parent.expression.name.text === "text";
+    if (parent.arguments.length === 1) return readsWords(parent.expression);
     return parent.arguments[2] === object && ts.isPropertyAssignment(node);
   }
   if (ts.isReturnStatement(parent)) {

@@ -505,15 +505,8 @@ export function inlineInstructions(path: string, text: string, manifest?: Plugin
       if (fieldValue(node, "admit")?.kind === ts.SyntaxKind.FalseKeyword) check("admit", fieldValue(node, "note"));
       const parameters = fieldValue(node, "parameters");
       if (parameters && fieldValue(node, "effectKind")) {
-        const parent = node.parent;
-        // SDK-only after-write executors are absent from every model's tool list.
-        const privateCheck = ts.isPropertyAssignment(parent) && ts.isIdentifier(parent.name)
-          && parent.name.text === "registration" && ts.isObjectLiteralExpression(parent.parent)
-          && fieldValue(parent.parent, "afterWriteCheck")?.kind === ts.SyntaxKind.TrueKeyword;
-        if (!privateCheck) {
-          check("tool.description", fieldValue(node, "description"));
-          toolHints(local(), parameters, check);
-        }
+        check("tool.description", fieldValue(node, "description"));
+        toolHints(local(), parameters, check);
       }
     }
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === "childInstructions") check(node.name.text, node.initializer);

@@ -324,9 +324,7 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
     const caller = calls.getStore();
     if (!caller?.active) return work();
     const frame = { control: caller.control, active: true, accepted: false };
-    const receipt = await calls.run(frame, work);
-    frame.active = false;
-    return receipt;
+    try { return await calls.run(frame, work); } finally { frame.active = false; }
   };
   const guardStorage = <T>(control: AgentMemoryExecutionControl, work: () => Promise<T>): Promise<T> => {
     const enclosing = calls.getStore();

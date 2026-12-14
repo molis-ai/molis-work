@@ -217,11 +217,11 @@ export async function readResource(runtime: Runtime, ref: ExactRef<"resource">) 
 
 /** Translate the Host vocabulary at the SDK boundary; unknown tools fail before a Run. */
 /** The SDK's coding tools: a round binds them with Work's own runners, so they are not in the SDK's system closed set. */
-const PACK_TOOL_NAMES: ReadonlySet<string> = new Set(Object.values(CODING_TOOLS).map(tool => tool.name));
+const CODING_TOOL_NAMES: ReadonlySet<string> = new Set(Object.values(CODING_TOOLS).map(tool => tool.name));
 
 export function prologueToolName(name: string): string {
   const translated = agentTool(name)?.runtime_name;
-  const known = translated !== undefined && ((SYSTEM_TOOL_NAMES as readonly string[]).includes(translated) || PACK_TOOL_NAMES.has(translated));
+  const known = translated !== undefined && ((SYSTEM_TOOL_NAMES as readonly string[]).includes(translated) || CODING_TOOL_NAMES.has(translated));
   if (!translated || !known) {
     throw new Error(`agent.capability_unavailable: Prologue 不认识工具 ${name}`);
   }

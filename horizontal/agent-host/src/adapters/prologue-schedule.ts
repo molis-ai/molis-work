@@ -34,7 +34,8 @@ export function createPrologueSchedule() {
     const runner = await runnerFor(task.work.kind, signal);
     try { await runner(view(task)); }
     catch (error) {
-      // Only work explicitly scheduled for another attempt may replay the same key. Unknown effects stay with SDK reconciliation.
+      // A task replays its key only while it has attempts left; a caller that wants retries says how many (none by default).
+      // Unknown effects stay with SDK reconciliation.
       const code = (error as { code?: unknown } | null)?.code;
       if (task.attempts >= task.maxAttempts || signal?.aborted || code === "EFFECT_RECONCILE_REQUIRED" || code === "STORAGE_RECONCILE_REQUIRED") throw error;
       return { outcome: "retry" };

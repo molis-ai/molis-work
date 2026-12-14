@@ -9,17 +9,17 @@
   "source": {
     "repository": "git+https://github.com/molis-ai/molis-prologue.git",
     "path": "packages/sdk",
-    "commit": "f742c6ad02ad55cf6170416c9478e58e6d3edfe4",
+    "commit": "807d2637a6a9fb28a8df752772e7d2d9e3ab6a71",
     "dirty": false,
     "dirtyPaths": [],
     "patches": [],
-    "note": "Official main commit f742c6ad02 (Prologue PR #252 merge, tree 236ce54fee7170b30bb1c36819f8bd1c3dc1e9df). First-parent commits after #248: #243 (docs), #249 (Window B 9a2229db5 and Window C 58f0f9754: model, tool and long-task runtime, OS command isolation, Host protocol 5, narrowed app surface), #250 (development manual, review skill and P0/P1/P2 review fixes), #251 (macOS and Linux command isolation lets declared toolchains run, declared caches write, every command its own temporary directory, and Git and system TLS configuration read) and #252 (a check that fails after the model stopped at its output limit reports MODEL_OUTPUT_TRUNCATED). Upstream Quality run 49307190470 succeeded on f742c6ad02. User confirmed this commit on 2026-12-14."
+    "note": "Official main commit 807d2637a6 (Prologue PR #253 merge, tree 8c42fde39889cd0b769636e358bce2c27108c2a8). First-parent commits after #248: #243 (docs), #249 (Window B 9a2229db5 and Window C 58f0f9754: model, tool and long-task runtime, OS command isolation, Host protocol 5, narrowed app surface), #250 (development manual, review skill and P0/P1/P2 review fixes), #251 (macOS and Linux command isolation lets declared toolchains run, declared caches write, every command its own temporary directory, and Git and system TLS configuration read) and #252 (a check that fails after the model stopped at its output limit reports MODEL_OUTPUT_TRUNCATED) and #253 (the macOS command sandbox lets ordinary commands see whether a .git is there, in the workspace and in each directory above it, as on Linux). Upstream pull request checks passed on #253 (run 49314882063). User confirmed this commit on 2026-12-14."
   },
   "artifact": {
     "file": "prologue-sdk-0.1.0-rc.4.tgz",
-    "bytes": 1986731,
-    "sha256": "81b1de70c9f415ff25159d023272194e9a02f6b0e1868427a0558a458a391ba7",
-    "integrity": "sha512-EGyh7W1ii4l1/Sn947SU5Vh2ExYvnGkBa9flXsNIBepH+AMQJOSX8om/0KfcDoROjza3yoHUK1ZY5/NnBlG+eA=="
+    "bytes": 1986919,
+    "sha256": "c7202b3790bc62384ccb97ea0b702221179ec36e71e0976db218a0ae6b7dd199",
+    "integrity": "sha512-KsJMjLB6TPgSw6yE1lW735wEek+Q6hueKwQkZ6WCBFj9FynCZG85GgzxUAHVX/TiWNFnoCC3sM8wypCkCfmlBg=="
   },
   "build": {
     "node": "24.14.0",
@@ -27,7 +27,7 @@
     "platform": "darwin",
     "architecture": "arm64",
     "steps": [
-      "Extract git archive f742c6ad02ad55cf6170416c9478e58e6d3edfe4 into two clean source directories.",
+      "Extract git archive 807d2637a6a9fb28a8df752772e7d2d9e3ab6a71 into two clean source directories.",
       "With upstream Node 24.14.0 and pnpm 11.9.0, run pnpm install --frozen-lockfile --offline --ignore-scripts, pnpm build, and pnpm -C packages/sdk pack in each directory.",
       "Compare both tarballs byte for byte and compute the size, SHA-256 and SHA-512 integrity of the matching archive."
     ],

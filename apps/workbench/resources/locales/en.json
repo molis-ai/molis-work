@@ -7333,6 +7333,23 @@
     "workbench.settings-skills.find-skills": "Find skills",
     "workbench.settings-skills.for": "For",
     "workbench.settings-skills.import-a-snapshot-later-changes-to-the-source": "Copies the folder as it is now; later edits to the original folder won’t affect the imported Skill. First import trusts “This computer” and can be revoked in plugin settings.",
+    "workbench.settings-skills.import-change-new": "New",
+    "workbench.settings-skills.import-change-upgrade": "Update",
+    "workbench.settings-skills.import-files-size": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} file · {size}",
+        "other": "{count} files · {size}"
+      }
+    },
+    "workbench.settings-skills.import-will-remove-note": "Re-importing replaces this source’s skill package. Unchecked skills and skills no longer in the source folder will be removed.",
+    "workbench.settings-skills.import-will-remove-title": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} installed skill will be removed on confirm",
+        "other": "{count} installed skills will be removed on confirm"
+      }
+    },
     "workbench.settings-skills.included-files": "Included files",
     "workbench.settings-skills.last-used": "Last used",
     "workbench.settings-skills.later": "Later",

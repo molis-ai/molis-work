@@ -181,14 +181,14 @@ async function codingJobs() {
   await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "s", title: "会话", runtime_id: "prologue", at: now() });
   // `reads` counts the wake loop's reads of the project's waits (no session named); `on.read` answers one in place of the table.
   const calls = { createSession: 0, startRun: 0, reads: 0, tasks: [] as string[] };
-  const on: { readMessages?(): void; read?(): Promise<HeldWait[]> } = {};
+  const on: { readMessages?(): void; read?(signal?: AbortSignal): Promise<HeldWait[]> } = {};
   // The first round ends waiting on an answer, as the task graph keeps it; `fire` lets its step go on.
   let held: HeldWait | undefined;
   const fire = () => { held!.wait.state = "satisfied"; held!.wait.conditions[0]!.last = { status: "satisfied", at: now() }; held!.continuation.state = "eligible"; };
   const actions = pluginActions(store, DEMO_PROJECT_ID), events = continuationEvents(store, DEMO_PROJECT_ID);
   actions.registry.registerProvider({ provider: { provider_id: "fe35184e-25e4-431f-b521-881725439ead", title: "fixture", kind: "system" }, definitions: [collaboration.read], handlers: [
-    { ...collaboration.read, handle: async (_caller, input) => {
-      if ((input as { session_id?: string }).session_id === undefined) { calls.reads++; if (on.read) return { sessions: await on.read() }; }
+    { ...collaboration.read, handle: async (caller, input) => {
+      if ((input as { session_id?: string }).session_id === undefined) { calls.reads++; if (on.read) return { sessions: await on.read(caller.signal) }; }
       return { sessions: held ? [structuredClone(held)] : [] };
     } }] });
   const agentHost = { async invoke<Input, Output>(definition: { capability_id: string }, args: Input): Promise<Output> {
@@ -296,25 +296,73 @@ test("revoked as a continuation is handed over: the wake job starts no Run, open
   } finally { await jobs.close(); }
 });
 
+test("P2-04: wake job passes control.signal to readyOf and supervise waits for in-flight loop completion before resolving", { timeout: 30_000 }, async () => {
+  const jobs = await codingJobs();
+  try {
+    let observedSignal: AbortSignal | undefined;
+    const readEntered = Promise.withResolvers<void>();
+    const readRelease = Promise.withResolvers<HeldWait[]>();
+    jobs.on.read = signal => {
+      observedSignal = signal;
+      readEntered.resolve();
+      return readRelease.promise;
+    };
+    assert.equal((await jobs.send(jobs.accepted()))?.status, 200);
+    await readEntered.promise;
+    assert.ok(observedSignal, "readyOf receives an AbortSignal from the wake job control");
+    assert.equal(observedSignal.aborted, false);
+
+    let drained = false;
+    const stopping = jobs.platform.stopProjectJobs(DEMO_PROJECT_ID).then(() => { drained = true; });
+    for (let turn = 0; turn < 6; turn++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(observedSignal.aborted, true, "stopping the wake job aborts the in-flight readyOf signal");
+    assert.equal(drained, false, "supervise does not resolve while an in-flight loop is still unwinding");
+
+    readRelease.resolve([]);
+    await stopping;
+    assert.equal(drained, true, "supervise resolves once all in-flight loops settle");
+    assert.equal(jobs.calls.reads, 1, "no further readyOf reads start after abort");
+    assert.equal(jobs.calls.startRun, 1, "no new round starts after abort");
+  } finally { await jobs.close(); }
+});
+
 /** The subagent followers over a fake Agent Host: each wait stays open until the test answers it with a version and a phase. */
 function subtaskFollowers() {
-  const waits: Array<{ child: string; since: unknown; open: boolean; answer(version: string, phase: string): void }> = [], told: string[] = [];
+  const waits: Array<{ child: string; since: unknown; open: boolean; signal?: AbortSignal; answer(version: string, phase: string): void; reject(error: unknown): void }> = [], told: string[] = [];
+  let kept: { done: Promise<void>; cancel(): void } | undefined;
   const context = { services: {
     ui: { register() {}, unregister() {}, invalidate: (target?: { subjects?: Array<{ id: string }> }) => { told.push(target!.subjects![0]!.id); } },
-    actions: { invoke: (_definition: unknown, args: unknown[]) => new Promise(resolve => {
-      const wait = { child: String(args[2]), since: args[3], open: true, answer: (version: string, phase: string) => { wait.open = false; resolve({ version, view: { phase } }); } };
+    actions: { invoke: (_definition: unknown, args: unknown[], control?: { signal?: AbortSignal }) => new Promise((resolve, reject) => {
+      const wait = {
+        child: String(args[2]),
+        since: args[3],
+        open: true,
+        signal: control?.signal,
+        answer: (version: string, phase: string) => { wait.open = false; resolve({ version, view: { phase } }); },
+        reject: (error: unknown) => { wait.open = false; reject(error); },
+      };
       waits.push(wait);
     }) },
     background: { keep: (_job: string, work: (control: unknown) => Promise<void>) => {
       const stop = new AbortController();
-      return { done: work({ job: "follow", signal: stop.signal, beforeEffect: async () => {}, assert_authority_current() {} }), cancel: () => stop.abort() };
+      kept = { done: work({ job: "follow", signal: stop.signal, beforeEffect: async () => {}, assert_authority_current() {} }), cancel: () => stop.abort() };
+      return kept;
     } },
   } };
   const followers = codingSubtaskFollow(context as never);
   const session = { runtime_id: "prologue", session_id: "sdk" }, run = { session_id: "sdk", run_id: "r1" };
   const settle = async () => { for (let turn = 0; turn < 5; turn++) await new Promise(resolve => setImmediate(resolve)); };
   const open = (child?: string) => waits.filter(wait => wait.open && (child === undefined || wait.child === child));
-  return { follow: (child: string) => followers.follow("s", session, run, child), keep: followers.keep, waits, told, settle, open };
+  return {
+    follow: (child: string) => followers.follow("s", session, run, child),
+    keep: followers.keep,
+    cancel: () => kept?.cancel(),
+    done: () => kept!.done,
+    waits,
+    told,
+    settle,
+    open,
+  };
 }
 
 test("B113-R5 C-12 parked subagents hold none of the installation's Agent Host waits, and at most a few are followed at once", async () => {
@@ -348,4 +396,26 @@ test("B113-R5 a subagent set going again just as its follower ends is followed a
   const again = f.open("c1");
   assert.equal(again.length, 1, "the retried child has a follower");
   assert.equal(again[0]!.since, null, "a new one, from the child as it is now");
+});
+
+test("P2-04: follow job propagates control.signal and supervise waits for in-flight followOne tasks before resolving", async () => {
+  const f = subtaskFollowers();
+  f.keep();
+  f.follow("c1");
+  await f.settle();
+  const pending = f.open("c1")[0]!;
+  assert.ok(pending.signal, "followOne passes control.signal to waitSubagentConversation");
+  assert.equal(pending.signal.aborted, false);
+
+  let finished = false;
+  const done = f.done().then(() => { finished = true; });
+  f.cancel();
+  await f.settle();
+  assert.equal(pending.signal.aborted, true, "cancelling the follow job aborts the in-flight wait signal");
+  assert.equal(finished, false, "supervise does not resolve while followOne is still in flight");
+
+  pending.answer("v1", "completed");
+  await done;
+  assert.equal(finished, true, "supervise resolves once all in-flight followOne promises settle");
+  assert.deepEqual(f.told, [], "aborted followOne emits no late session invalidation");
 });

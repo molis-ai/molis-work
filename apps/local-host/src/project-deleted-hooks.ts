@@ -2,7 +2,7 @@ import { existsSync, realpathSync } from "node:fs";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import path from "node:path";
 import type { ProjectDeletionRecord } from "@molis-ai/molis-work-contracts/modules/projects";
-import { onPluginChanged, pluginManifestRevision } from "./plugin-manifest-changes.js";
+import { pluginManifestRevision } from "./plugin-manifest-changes.js";
 import { declaredProjectOwners, staticHomeProjectOwners } from "./project-deleted-owners.js";
 import { ProjectDeletedDeferred } from "./project-deleted-deferred.js";
 
@@ -88,19 +88,13 @@ export interface ProjectDeletedPort {
 export class ProjectDeletedHooks implements ProjectDeletedPort {
   private readonly stacks = new Map<string, ProjectDeletedOwner[]>();
   private readonly dynamicBase = new Map<string, ProjectDeletedOwner>();
-  private dynamicDirty = true;
   private lastRevision = -1;
 
   constructor(private readonly readDynamicBase?: () => readonly ProjectDeletedOwner[]) {}
 
-  markDynamicDirty(): void {
-    this.dynamicDirty = true;
-  }
-
   private syncDynamicBase(): void {
-    if (!this.readDynamicBase) return;
-    if (!this.dynamicDirty && this.lastRevision === pluginManifestRevision) return;
-    this.dynamicDirty = false;
+    // The revision advances on every change, even before a grouped notification reaches live subscribers.
+    if (!this.readDynamicBase || this.lastRevision === pluginManifestRevision) return;
     this.lastRevision = pluginManifestRevision;
     for (const [id, previous] of this.dynamicBase) {
       const stack = this.stacks.get(id);
@@ -198,7 +192,7 @@ function canonicalHome(homeDirectory: string): string {
  * The owners of one Home in this process. It starts with every owner whose data is plain files in the Home, so any
  * catalog opened on the Home (the Web server's, an MCP call's, the CLI's) clears them; a running Host adds the owners
  * that need its live services (runtimes, indexes, queues) for as long as it runs. Declared partition plugin owners
- * refresh automatically on `plugin.changed` so newly installed or removed external plugins stay accurate.
+ * refresh on the next read after a plugin change. The registry outlives a Host and needs no per-Home listener.
  */
 export function projectDeletedHooksFor(homeDirectory: string): ProjectDeletedHooks {
   const home = canonicalHome(homeDirectory);
@@ -207,9 +201,6 @@ export function projectDeletedHooksFor(homeDirectory: string): ProjectDeletedHoo
     hooks = new ProjectDeletedHooks(() => declaredProjectOwners(home));
     hooks.owners();
     for (const owner of staticHomeProjectOwners(home)) hooks.register(owner);
-    onPluginChanged(changedHome => {
-      if (!changedHome || canonicalHome(changedHome) === home) hooks!.markDynamicDirty();
-    });
     registries.set(home, hooks);
   }
   return hooks;

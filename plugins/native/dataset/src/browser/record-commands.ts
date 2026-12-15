@@ -67,14 +67,10 @@ export async function generateColumn(page: DatasetPage, withModel: boolean): Pro
   await page.save();
   if (!page.scope.alive || seq !== s.editorSeq || !s.selected) return;
   const id = s.selected.id;
-  const payload = await page.request<Reply | { kept: "structure_invalid"; raw_text: string }>("POST", urlOf(page, id, withModel ? "/generate-ai-column" : "/generate-column"), {
+  const payload = await page.request<Reply>("POST", urlOf(page, id, withModel ? "/generate-ai-column" : "/generate-column"), {
     prompt: el.aiPrompt.value,
   });
   if (!page.scope.alive || seq !== s.editorSeq || s.selected?.id !== id) return;
-  if ("kept" in payload) {
-    page.showNote(uiText.text("dataset.ai.structure-invalid", { text: payload.raw_text }), true);
-    return;
-  }
   await page.fillEditor(payload.dataset);
   page.scope.assertCurrent();
   el.aiPrompt.value = "";

@@ -14,12 +14,17 @@ import { ownerLineId } from "@molis-ai/molis-work-module-artifacts";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { datasetContent } from "@molis-ai/molis-work-plugin-dataset/contract";
 import { openDatasetStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
-import { installHostUiText, registeredBuiltinText, runWithLocale, runWithRegisteredText, type HostCompleteText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, registeredBuiltinText, runWithLocale, runWithRegisteredText, withConnectorConnections, type HostCompleteText } from "@molis-ai/molis-work-app-local-host";
+import { currentPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
 import { datasetDisplayTitle } from "../plugins/native/dataset/dist/display-title.js";
 import { organizedCard } from "./fixtures/knowledge-organize.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { recordingTextModel } from "./fixtures/recording-text-model.js";
+import { partitionInstallation } from "./fixtures/home-runtime.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
+import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
 async function fixture(t: test.TestContext, completeText: HostCompleteText | null = null) {
@@ -314,6 +319,90 @@ test("B-D2: an AI column name of any length is the model's answer and is added; 
   reply = JSON.stringify({ name: " " });
   await assert.rejects(f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "状态灯" }), { code: "dataset.invalid", message: /没有返回有效列名/ });
   assert.equal((await f.bound.invoke(actions.get, { id: dataset.id })).dataset.columns.length, 1);
+});
+
+function cut(text: string): Response {
+  const events = [
+    { type: "message_start", message: { id: "cut", type: "message", role: "assistant", model: "fixture-model", content: [], usage: { input_tokens: 20, output_tokens: 0 } } },
+    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+    { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
+    { type: "content_block_stop", index: 0 },
+    { type: "message_delta", delta: { stop_reason: "max_tokens" }, usage: { output_tokens: 10 } },
+    { type: "message_stop" },
+  ];
+  return new Response(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
+    { headers: { "content-type": "text/event-stream" } });
+}
+
+async function modelTable(t: test.TestContext, answer: Parameters<typeof recordingTextModel>[2]) {
+  const env = await openTestHome(t, { host: { completeText: undefined } });
+  const { requests } = await recordingTextModel(t, env.home, answer, env.withCatalog);
+  const { reference, project_id } = await env.createProject("Dataset columns", [DATASET_PLUGIN_ID]);
+  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id, audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: DATASET_ACTION_PERMISSIONS };
+  const client = env.host.actionClient(reference), bound = bindActionClient(client, () => caller);
+  const { dataset } = await bound.invoke(actions.create, { title: "Project" });
+  return { bound, client, caller, requests, dataset, home: env.home, host: env.host, space: { reference, project_id } };
+}
+
+for (const stop of ["max_tokens", "end_turn"] as const) test(`Dataset keeps an invalid column reply on ${stop} without adding a column or retrying`, async t => {
+  const raw = '  {"name":"予定  日\n<未完> 🟢\n';
+  const { bound, requests, dataset } = await modelTable(t, () => stop === "max_tokens" ? cut(raw) : raw);
+  await assert.rejects(bound.invoke(actions.generateAi, { id: dataset.id, prompt: "Project deadline" }), (error: unknown) => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(error.code, "dataset.invalid");
+    assert.deepEqual(error.details, stop === "max_tokens" ? { json_invalid: true, truncated: true, text: raw } : { json_invalid: true, text: raw });
+    return true;
+  });
+  assert.deepEqual((await bound.invoke(actions.get, { id: dataset.id })).dataset, dataset);
+  assert.equal(requests.length, 1);
+});
+
+for (const mode of ["cancel", "revoke", "stop"] as const) test(`Dataset ${mode} during inference prevents a late column write`, { timeout: 30_000 }, async t => {
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const { home, host, space, client, caller, requests, dataset } = await modelTable(t, async () => {
+    entered.resolve();
+    await release.promise;
+    return cogniaScriptedResponse({ name: "submit_answer", input: { name: "Deadline" } });
+  });
+  const controller = new AbortController();
+  const pending = client.invoke({ ...caller, signal: controller.signal }, actions.generateAi, { id: dataset.id, prompt: "Project deadline" });
+  const refused = assert.rejects(pending, mode === "cancel" ? { name: "AbortError" }
+    : { code: mode === "revoke" ? "plugin.grant_denied" : "extension_host.plugin_stopped" });
+  try {
+    await Promise.race([entered.promise, refused.then(() => assert.fail("refused before dispatch"))]);
+    if (mode === "cancel") controller.abort();
+    else if (mode === "revoke") await setServiceSwitch(host.permissions!.service, DATASET_PLUGIN_ID, space.project_id, "model:invoke", false);
+    else {
+      const { platform, install } = await partitionInstallation(host, space, DATASET_PLUGIN_ID);
+      await platform.runtime.stop(install.install_id);
+    }
+  } finally { release.resolve(); }
+  await refused;
+  const reopened = openDatasetStore(home, space.project_id);
+  try { assert.deepEqual(reopened.get(dataset.id), dataset); } finally { reopened.close(); }
+  assert.equal(requests.length, 1);
+});
+
+test("Dataset refuses the column when the model binding changes at commit", async t => {
+  const { home, client, caller, bound, requests, dataset } = await modelTable(t,
+    () => cogniaScriptedResponse({ name: "submit_answer", input: { name: "Deadline" } }));
+  let changed = false;
+  const validate_authority = async () => {
+    // Change the binding after the model has answered, during the transaction's authority check.
+    if (changed || !requests.length || !currentPluginAction()?.checked?.passed) return;
+    changed = true;
+    withConnectorConnections(home, store => {
+      const connection = store.list("model-api")[0]!;
+      store.setEnabled(connection.connection_id, false);
+      store.setEnabled(connection.connection_id, true);
+    });
+  };
+  await assert.rejects(client.invoke({ ...caller, validate_authority }, actions.generateAi, { id: dataset.id, prompt: "Project deadline" }),
+    { code: "actions.configuration_changed" });
+  assert.equal(changed, true);
+  assert.deepEqual((await bound.invoke(actions.get, { id: dataset.id })).dataset, dataset);
+  assert.equal(requests.length, 1);
 });
 
 test("B5 (Q7): the AI column name comes only from the structured answer; prose is shown whole and adds no column", async t => {

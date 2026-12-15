@@ -627,33 +627,29 @@ test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, 
   assert.equal(execView.step_board.progress_summary.total_points, 10);
 
   const badEst = await call(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/plan-amendments`, {
-    expected_version: execView.step_board.version,
     amendment: { kind: "estimate", node: "step-3", story_points: 4, reason: "非法非斐波那契数" },
   });
   assert.equal(badEst.status, 400, "non-Fibonacci story point amendment is rejected");
 
   const reEst = await call<{ board: AgentStepBoard }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/plan-amendments`, {
-    expected_version: execView.step_board.version,
     amendment: { kind: "estimate", node: "step-3", story_points: 8, reason: "需要额外兼容流式编码" },
   });
   assert.equal(reEst.status, 200, JSON.stringify(reEst.body));
   assert.equal(reEst.body.board.progress_summary?.total_points, 13);
   assert.equal(reEst.body.board.nodes.find(n => n.id === "step-3")?.estimate_source, "human");
 
-  // D6 (decision 88): a person's plan change is a local save, so a version older than the board's applies to the live board (last write wins)
-  // and leaves the newer step-3 estimate in place.
+  // D6 (decision 88): a person's plan change is a local save on the graph as it is now (last write wins); it leaves the newer step-3
+  // estimate in place.
   assert.notEqual(execView.step_board.nodes.find(n => n.id === "step-1")?.estimate_source, "human");
-  const stale = await call<{ board: AgentStepBoard }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/plan-amendments`, {
-    expected_version: execView.step_board.version,
+  const later = await call<{ board: AgentStepBoard }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/plan-amendments`, {
     amendment: { kind: "estimate", node: "step-1", story_points: 2, reason: "确认原估算" },
   });
-  assert.equal(stale.status, 200, JSON.stringify(stale.body));
-  assert.equal(stale.body.board.nodes.find(n => n.id === "step-1")?.estimate_source, "human", "the stale-version change is applied");
-  assert.equal(stale.body.board.nodes.find(n => n.id === "step-3")?.story_points, 8, "the newer change it did not see stays");
-  assert.equal(stale.body.board.progress_summary?.total_points, 13);
+  assert.equal(later.status, 200, JSON.stringify(later.body));
+  assert.equal(later.body.board.nodes.find(n => n.id === "step-1")?.estimate_source, "human", "the later change is applied");
+  assert.equal(later.body.board.nodes.find(n => n.id === "step-3")?.story_points, 8, "the newer change it did not see stays");
+  assert.equal(later.body.board.progress_summary?.total_points, 13);
 
   const prog = await call<{ board: AgentStepBoard }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/plan-amendments`, {
-    expected_version: stale.body.board.version,
     amendment: { kind: "progress", node: "step-1", progress: 0.5, basis: "解析器主函数与 6 个单测已绿" },
   });
   assert.equal(prog.status, 200, JSON.stringify(prog.body));
@@ -668,7 +664,6 @@ test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, 
 
   // B3: skip stays in denominator (scope_removed undefined), whereas remove-scope drops points from denominator.
   const skipped = await call<{ board: AgentStepBoard }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/plan-amendments`, {
-    expected_version: persisted!.version,
     amendment: { kind: "skip", node: "step-2", reason: "暂缓流式背压验证" },
   });
   assert.equal(skipped.status, 200, JSON.stringify(skipped.body));
@@ -677,7 +672,6 @@ test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, 
   assert.equal(skipped.body.board.progress_summary?.total_points, 13, "skipped step stays in denominator");
 
   const removedScope = await call<{ board: AgentStepBoard }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/plan-amendments`, {
-    expected_version: skipped.body.board.version,
     amendment: { kind: "remove-scope", node: "step-3", reason: "拆分到下一批独立交付" },
   });
   assert.equal(removedScope.status, 200, JSON.stringify(removedScope.body));

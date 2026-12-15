@@ -83,6 +83,10 @@ Read the current `host.placeKey` even when `host.mount` is null. Treat it as opa
 2. In the bound side view, register `host.scope.own(host.messages.listen(handler))` before sending `host.messages.send({ type: "molis:side-ready" })`. Handle `molis:side-context`. Accept a newer `context_epoch`, clear the previous display and invalidate pending reads. A null context clears the selection. Check `context.plugin_id` against `host.pluginId` and check `context.object_ref.kind` before reading by `context.object_ref.id` through the authorized action.
 3. Capture the object ID, epoch and a fresh request ID for each read. Check all three before applying a result or showing an error. Check the returned object as well. On A → B → A the first A is already stale. For `molis:side-context-command` send the epoch and `command.request_id`. Match `molis:side-context-result` by `request_id` and `object_id`, check the saved epoch against the current one and discard stale replies.
 
+## Conversation task board
+
+To show a conversation's progress, follow its board with `followConversationBoard(host.boards, session, paint)` and draw `foldTaskLines(conversationTaskLines(view, …))` with `renderTaskBoard`, all from the SDK's `/ui`. Keep loading, unreadable and offline apart, and never draw an unreadable board as an empty one. The board is the AI's own Prologue board: do not keep task state in the plugin, and do not add fields the model must fill in. Put stop, reply, retry and approval on the task's record or its original card, never on the board. See `docs/platform/PLUGIN-DEVELOPMENT.md` ("Following a conversation's task board") and `/__ui/catalog?chapter=workspace#task-board`.
+
 ## Exercise the result
 
 Try the primary task with keyboard and pointer. Check a long title, a narrow pane, light and dark appearance and a reachable last action. Distinguish first use, no matches and read failure with a relevant start, clear or retry action. Fail a save and retry. Check the retained input, visible result and absence of duplicate effects. For [copy](text-and-appearance.md), test the active locales. Report any simulated interactions separately.

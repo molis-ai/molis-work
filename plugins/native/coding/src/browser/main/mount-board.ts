@@ -18,10 +18,10 @@ import { openCodingItem } from "./select.js";
 interface AmendResult { readonly board?: { readonly terminal?: boolean }; readonly steered?: boolean; readonly steer_error?: string }
 
 /** Sends the person's change of a plan graph, then reads the session so the board shows what the Host kept. */
-async function amend(page: Page, runId: string, version: number, amendment: Amendment, live: boolean) {
+async function amend(page: Page, runId: string, amendment: Amendment, live: boolean) {
   const { s } = page, id = s.current;
   try {
-    const result = await api<AmendResult>(page, sessionPath(id, runId) + "/plan-amendments", "POST", { amendment, expected_version: version });
+    const result = await api<AmendResult>(page, sessionPath(id, runId) + "/plan-amendments", "POST", { amendment });
     if (!live) status(page, result.board?.terminal ? uiText.text("coding.board.saved-done") : uiText.text("coding.board.saved-continue"));
     else status(page, result.steered ? uiText.text("coding.board.steered") : uiText.text("coding.board.steer-failed", { reason: result.steer_error || uiText.text("coding.common.unknown-reason") }), !result.steered);
   } catch (error) {
@@ -85,7 +85,7 @@ export function mountBoard(page: Page) {
       count.textContent = text ? " " + text : "";
       count.hidden = !text;
     },
-    amend: (runId, version, amendment, live) => amend(page, runId, version, amendment, live),
+    amend: (runId, amendment, live) => amend(page, runId, amendment, live),
     navigate: (id, target) => navigate(page, id, target),
   });
   refs.planProgress = planProgress({ ...s.ports, roleLabel: id => s.ROLE_NAMES[id], openStep: (runId, stepId) => refs.stepReports.open(s.current, runId, stepId), from: node => refs.inputReceipts.from(node), word: state => host.receipts.step(state) });

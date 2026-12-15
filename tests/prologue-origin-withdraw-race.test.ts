@@ -80,7 +80,7 @@ test("RCPT-357 a supplement taken back while the person's step waits for the act
   const invocation = { consumer: "plugin", plugin: { ...owner, assertActive() {}, declaration: { manifest: {} } }, assertAuthorityCurrent() {},
     async beforeEffect() { if (++checks === 3) { await adapter.inputs!.withdraw!(handle.ref, input); withdrew = true; } } };
   const revise = handlers.get(agentCollaborationActions.revise.capability_id)!;
-  await assert.rejects(revise({}, { runtime_id: adapter.descriptor.runtime_id, ...handle.ref, amendment: insert(input), expected_version: before.step_board!.version }, invocation), notOrigin);
+  await assert.rejects(revise({}, { runtime_id: adapter.descriptor.runtime_id, ...handle.ref, amendment: insert(input) }, invocation), notOrigin);
   // The runtime's own write for the withdrawal is checked too, inside the third wait; the handler refuses right after it.
   assert.equal(withdrew, true, "taken back during the handler's own wait");
   unchanged(await adapter.read(handle.ref), before, input);
@@ -90,6 +90,6 @@ test("RCPT-357 the runtime checks the round's own ledger again right before the 
   const { adapter, handle, input, before } = await heldRound(t);
   await adapter.inputs!.withdraw!(handle.ref, input);
   // Straight to the runtime, past the Host's check: the adapter refuses on its own record.
-  await assert.rejects(adapter.collaboration!.revise(handle.ref, insert(input), before.step_board!.version, "user"), notOrigin);
+  await assert.rejects(adapter.collaboration!.revise(handle.ref, insert(input), "user"), notOrigin);
   unchanged(await adapter.read(handle.ref), before, input);
 });

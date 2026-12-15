@@ -2813,6 +2813,7 @@
     "workbench.catalog-board.ws.offline": "Offline. This is how it stood at {time}",
     "workbench.catalog-board.ws.more-running": "and {n} more",
     "workbench.catalog-board.ws.spec-evening": "An ordinary job",
+    "workbench.catalog-board.ws.spec-host": "The same board as the Host gives it: the AI wrote only each task's title",
     "workbench.catalog-board.ws.spec-long": "A long job",
     "workbench.catalog-board.ws.spec-marks": "Eight states",
     "workbench.catalog-board.ws.spec-offline": "Offline",

@@ -23,7 +23,7 @@ export interface CogniaAiPorts {
   signal?: AbortSignal;
   beforeEffect?: () => Promise<void>;
 }
-export type CogniaDraftResult = AnswerFlags & { readonly draft: Draft; readonly kept?: "structure_invalid"; readonly raw_text?: string };
+export type CogniaDraftResult = AnswerFlags & { readonly draft: Draft; readonly raw_text?: string };
 
 export async function generateCogniaDraft(stores: CogniaStores, input: DraftInput, ports: CogniaAiPorts): Promise<CogniaDraftResult> {
   requireCognia(ports.complete, ports.unavailableReason ?? "尚未配置文字模型。请在宿主配置文字模型后重试；导入、搜索和阅读仍可使用。", cogniaErrors.model_unavailable);
@@ -66,7 +66,7 @@ export async function generateCogniaDraft(stores: CogniaStores, input: DraftInpu
     id: randomUUID(), title, body, references, mode, domain_id, saved_id: null, created_at: new Date().toISOString(),
     ...flags, ...(!references.length ? { uncited: true as const } : {}),
   }));
-  return { draft, ...flags, ...(flags.json_invalid && { kept: "structure_invalid" as const, raw_text: reply.text }) };
+  return { draft, ...flags, ...(flags.json_invalid && { raw_text: reply.text }) };
 }
 
 /**

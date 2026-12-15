@@ -2,7 +2,7 @@
 // every request actually sent is its own receipt, and the answer is checked against the model that gave it. Driven through the
 // production entry (`hostTextGeneration` → agent-host → Prologue) against two local model servers.
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -80,7 +80,12 @@ async function twoModels(t: TestContext, primaryReply: () => Reply) {
     try { new AssistantStore(db).preferences.set(LOCAL_PERSON_ACTOR_ID, "model_fallback", JSON.stringify({})); }
     finally { db.close(); }
   };
-  return { home, primary, backup, confirm, generate, moveBackup, clearBackup };
+  const setModel = (id: string, fields: { vision?: boolean; context_tokens?: number; max_output_tokens?: number }) =>
+    withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => {
+      const provider = catalog.models.get(id)!;
+      catalog.models.upsert({ ...provider, models: provider.models.map(model => ({ ...model, ...fields })) });
+    });
+  return { home, primary, backup, confirm, generate, moveBackup, clearBackup, setModel };
 }
 
 test("a call that names no model goes on to the confirmed backup once the default keeps throttling; each request is its own receipt", { timeout: 30_000 }, async t => {
@@ -166,6 +171,35 @@ for (const path of ["plain", "reader tools"] as const) {
   }
   });
 }
+
+test("a backup is sent this same request only when its model settings take it: the pictures it carries, the output asked for, the request inside its window", { timeout: 60_000 }, async t => {
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
+  const long = "Read this through. ".repeat(4_000);
+  type Models = Awaited<ReturnType<typeof twoModels>>;
+  for (const [name, prepare, prompt, switches] of [
+    ["marked as not seeing pictures, for a call that carries one", (models: Models) => models.setModel("b-backup", { vision: false }), "Describe the picture.", false],
+    ["a smaller output limit than the call asks for", async (models: Models) => {
+      await models.setModel("a-primary", { max_output_tokens: 8_000 }); await models.setModel("b-backup", { max_output_tokens: 4_000 });
+    }, "say hello", false],
+    ["the same output limit", async (models: Models) => {
+      await models.setModel("a-primary", { max_output_tokens: 8_000 }); await models.setModel("b-backup", { max_output_tokens: 8_000 });
+    }, "say hello", true],
+    ["a window the request does not fit", (models: Models) => models.setModel("b-backup", { context_tokens: 4_000 }), long, false],
+    ["a small window the request fits", (models: Models) => models.setModel("b-backup", { context_tokens: 4_000 }), "say hello", true],
+  ] as const) {
+    await t.test(name, async t => {
+      const models = await twoModels(t, () => status(429));
+      models.confirm(models.backup.origin);
+      await prepare(models);
+      await writeFile(join(models.home, "picture.png"), png);
+      const images = name.startsWith("marked") ? { images: [{ root_path: models.home, relative_path: "picture.png" }] } : {};
+      const run = models.generate()(prompt, images);
+      if (switches) assert.equal((await run).value, "from backup");
+      else await assert.rejects(run, { code: "model_provider.rate_limited" }, "the default's own refusal stands");
+      assert.deepEqual([models.primary.keys.length, models.backup.keys.length], [3, switches ? 1 : 0]);
+    });
+  }
+});
 
 test("no backup for a call that names its model, for a refused key, or for a backup moved from the address the person confirmed", { timeout: 30_000 }, async t => {
   await t.test("a named model is kept", async t => {

@@ -14,7 +14,7 @@
   - 核查 `F-TEST-03`：拒绝测试严禁写单参 `assert.throws`/`assert.rejects` 或双参裸字符串/`undefined` 匹配器，且**绝不允许削弱、跳过或删除任何 `C-01..C-12` 安全拒绝断言与公开合同断言**。
 - **真交错、零死等待与「换场景」行为覆盖**：
   - 并发、取消、撤权（含撤权后立即重授权）与崩溃恢复用例必须真的产生异步交错并核对最终持久状态和副作用次数，**不得含 `>= 500ms` 墙钟 `sleep`、会过期的写死日历日期或与慢 CI runner 赛跑的时间窗口**；改动静态或打包检查器时，核对它能抓到声称拦住的写法且不误拒第三方合法写法。
-  - 重点核查是否补齐**「换场景」行为测试**：① 外装/创作台插件与自带插件同权生效且免重启；② `ja` 语言 + 负时区（如 `TZ=America/Los_Angeles`）跨午夜本地日期与周首日；③ 超长用户输入一字不丢转 `on-demand` 材料；④ 超过一页且含并列排序值的游标续读与中途撤权；⑤ 模型回复前后夹杂多余说明文字仍经工具/Schema 准确交答案，以及「写得像宿主状态前缀但实为模型自述」的反例（决定 90）。
+  - 重点核查是否补齐**「换场景」行为测试**：① 外装/创作台插件与自带插件同权生效且免重启；② `ja` 语言 + 负时区（如 `TZ=America/Los_Angeles`）跨午夜本地日期与周首日；③ 超长用户输入一字不丢转 `on-demand` 材料；④ 超过一页且含并列排序值的游标续读与中途撤权；⑤ 模型回复夹杂说明文字或伪装状态文本时，仍只按结构化字段/工具参数取值（决定 90 / `R3`）。
 - **CI 集合映射、安全测试零重跑与用例增删改退役准则**：
   - 从运行器与 `.github/workflows/`（`ci.yml`、`full-suite.yml`、`scripts/ci-test-selection.mjs`）核对测试会进入哪个集合（`T0`/`T1`、`test:security`、`test:security:macos`、`test:contracts`、`product-subset`、14 分片 `full-suite`），用 `node scripts/test-inventory.mjs` 列集合、用 `node scripts/check-spec-coverage.mjs` 找验收编号与测试文字的对应。**执行与否、断言强不强，必须分别取证。**
   - 标出漏收、跳过、隔离（`tests/quarantine.json` 须有负责人与未过期到期日）、只在专用环境运行和不稳定的用例；确认 Linux `security-invariants` 已启用 Chrome preflight 与 `--fail-on-all-skipped`（决定 87 `A4-2`），确认**所有被 `S-*.md` 点名或以 `security-invariants-` 开头的安全测试在安全作业、`ci-product-subset` 与 `full-suite` 中均严禁重试（首次失败即计失败，决定 88 `D15`）**，并单独核查 macOS 专用安全与原生测试在日常 PR 跳过时的主干/夜间真实覆盖证据。
@@ -22,17 +22,9 @@
 
 - **模型调用的恢复要数真实请求**：测重试、换模型或取消时，经生产入口对本地可控的模型服务，断言实际请求次数、发往哪个服务、带的密钥和最终写入；只断言回执字段存在、或用不经宿主的假客户端，证明不了行为。
 
-### 多轮迭代下的测试断言侵蚀排查
+### 测试断言侵蚀排查
 
-审 PR、重构瘦身或多轮提交窗时，测试目录的删改与生产代码同等重要——退化往往伴随断言被静默削弱而逃过 CI：
-
-- **差异取证动作**：执行 `git diff --stat <base>..HEAD -- tests/` 与 `git diff <base>..HEAD -- tests/`，专项核查被删测试文件/用例与所有被删或被改写的断言行（`^-.*assert\.` / `^-.*expect`）。
-- **四类高危红旗**：
-  1. 无对应已批准裁定变化却删除测试文件/用例、新增 `.skip`/`todo` 或扩大 `tests/quarantine.json` 范围；
-  2. 将具体结果、结构化错误码、持久状态或界面效应断言放宽为弱检查（如「不抛错 / 字段非空 / 状态 `< 500` / 过宽正则」）；
-  3. 重构打碎既有预期后，不追查产品回归而直接改写测试去迁就坏行为（如删掉错误码断言、接受报错退化成空态或丢字段）；
-  4. 用隔离 mock 或纯静态 Schema 检查替代原本覆盖跨层接缝与运行期校验的行为用例，使接缝破口不再触发失败。
-- **闭环判据**：每一处删减或放宽的断言都必须二选一闭环——要么指向明确的已批准合同/决定变更，要么由更强的真实行为断言替代（且能证明若回归复发该断言必败）；无法闭环的按 P1 检出，涉及 `C-01..C-12` / `S-*` 安全拒绝或丢数据边界的按 P0 检出。
+审 PR、重构瘦身或多提交窗时，须用 `git diff <base>..HEAD -- tests/` 专项排查四类测试侵蚀：无已批准裁定而删测/跳测/扩隔离、将具体结果/错误码/持久状态断言放宽为弱检查、打碎预期后改测试迁就坏行为、用孤立 mock 替代跨层接缝行为用例。每处删减或放宽均须指向明确的已批准变更，或由更强的真实行为断言替代；无法闭环按 P1 检出，涉及 `C-01..C-12` / `S-*` 或丢数据按 P0 检出。
 
 ## 2. 构建发布装配、存量开发要求与仓库卫生核对
 
@@ -65,7 +57,7 @@
 - **冲突定性与唯一权威链**：发现代码与文档、或两份活文档互相打架时，严禁和稀泥或任由两套说法并存。严格按 `AGENTS.md` / `PRODUCT.md`（产品承诺）-> `docs/SSOT-MATRIX.md` §1「文档各管什么」（全仓唯一分工总表）-> `CODE-QUALITY-AND-ANTICORRUPTION.md` & `SECURITY-INVARIANTS.md` -> `specs/post-anticorruption-roadmap/reference/decisions.md`（核对相关决定，区分本人拍板与排期备注）-> 对应 owner 手册 / `docs/design/DESIGN.md` 裁决，明确标出是**代码实现偏离**、**某份文档过期**，还是**合同尚待用户拍板**。**严禁任何子任务 `spec.md` 私自重定义模块所有权（Module/Service Owner）或架空上位安全/防腐铁律。**
 - **六类高频跨文档内容冲突必查项**：
   1. **事实清单、归属与数字分叉**：核查工作区包清单与分层包数（唯一信源 `scripts/workspace-packages.mjs`，文档不手写维护易过期的第二份汇总数）、`packages/contracts` 子路径数、平台产品服务名单、SQLite 表主人与落库路径（`SSOT-MATRIX.md` vs `HOME-DATA.md` vs `ARCHITECTURE.md` vs `docs/modules|horizontal/README.md` vs `table-owners.mjs`）是否完全一致。
-  2. **新旧口径并存与成熟度虚标**：核查已下线/已删机制（如旧 Sessions 插件、Casebook、Claim/Run/Evidence、运行期签名与插件版本号、Manifest `kind`、`home` 分区别名、明文 `mcp-client-credentials`、`refreshShell`、`SKILL_LIMITS`、三档验收证据、单人 409 CAS、旧 `personal-space/` 路径）是否在某处宣布退役，却在 `PRODUCT.md`、`docs/platform/*.md`、`skills/` 或 `specs/README.md` 仍写成现行能力；核查标为 `slice`、`experimental` 或 `absent` 的包是否被文档、CLI、MCP 或 UI 越级宣称为 `production` 已交付功能（`SSOT-MATRIX.md` §9.4）。
+  2. **新旧口径并存与成熟度虚标**：对照 `decisions.md` 与 `docs/backlog-removed.md`，核查已下线/已删机制（如退役 Manifest 字段、历史兼容锁与旧路径）是否在某处宣布退役，却在 `PRODUCT.md`、`docs/platform/*.md`、`skills/` 或 `specs/README.md` 仍写成现行能力；核查标为 `slice`、`experimental` 或 `absent` 的包是否被文档、CLI、MCP 或 UI 越级宣称为 `production` 已交付功能（`SSOT-MATRIX.md` §9.4）。
   3. **路线书、批次页与 Spec 状态漂移**：交叉核对 `delivery-status.json`、`batches/*.md`、`specs/README.md` 摘要与各 `specs/<task>/spec.md` 首段状态句——已合入 `main` 的批次/需求不得仍写「未启动 / 实施中」，部分实现的条目必须写清剩余 `BL-*` 去向且合入 PR/SHA 真实准确。
   4. **概念与术语发散**：对照 `docs/system/GLOSSARY.md`「一个概念一个名字、一个定义」，严查旧称回潮或同一业务概念在界面、合同、手册与包 `README` 里各起一套名字。
   5. **开发指引与实现一致。** 平台合同、Manifest、权限、UI 或 Prologue 用法变更时，检查对应的 `docs/platform/` 手册、`skills/` 入口、受影响的示例和创作台提示词。通用设计约定由 `docs/design/DESIGN.md` 维护，设计、插件开发与审查 Skill 指向同一处。SDK 和安装包内的使用方法要能独立执行。

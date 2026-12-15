@@ -416,7 +416,7 @@ for (const change of ["revoke", "disable"] as const) {
     const pending = client.invoke({ ...caller, validate_authority: () => {
       if (revoked) throw new ActionError("actions.revoked", "Caller revoked");
     } }, actions.message, { id: conversation.id, body: "继续" });
-    const refused = assert.rejects(pending, change === "revoke" ? { code: "actions.revoked" } : Error);
+    const refused = assert.rejects(pending, { code: change === "revoke" ? "actions.revoked" : "extension_host.plugin_stopped" });
     try {
       await Promise.race([entered.promise, pending]);
       if (change === "revoke") revoked = true;

@@ -65,12 +65,12 @@ const hueOf = (text: string) => {
 };
 
 /** Sends one change of the graph, then reads the session again. */
-async function amend(ports: ProgressPorts, card: HTMLElement, runId: string, version: number, amendment: Amendment) {
+async function amend(ports: ProgressPorts, card: HTMLElement, runId: string, amendment: Amendment) {
   const { lifetime, api, current, status, refresh } = ports;
   const id = current();
   card.dataset.busy = "true";
   try {
-    const result = await api<{ board?: { terminal?: boolean }; steered?: boolean; steer_error?: string }>("/sessions/" + encodeURIComponent(id) + "/runs/" + encodeURIComponent(runId) + "/plan-amendments", "POST", { amendment, expected_version: version });
+    const result = await api<{ board?: { terminal?: boolean }; steered?: boolean; steer_error?: string }>("/sessions/" + encodeURIComponent(id) + "/runs/" + encodeURIComponent(runId) + "/plan-amendments", "POST", { amendment });
     // A round that has ended hears of the change when the plan continues; only a live round is told right away.
     if (card.dataset.live !== "true") status(result?.board?.terminal ? uiText.text("coding.board.saved-done") : uiText.text("coding.board.saved-continue"));
     else status(result.steered ? uiText.text("coding.board.steered") : uiText.text("coding.board.steer-failed", { reason: result.steer_error || uiText.text("coding.common.unknown-reason") }), !result.steered);
@@ -293,10 +293,10 @@ function drawCard(ports: ProgressPorts, card: HTMLElement, run: ProgressRun, ent
   const role = run.frozen?.role_id ? ports.roleLabel(run.frozen.role_id) : undefined, who = run.frozen?.character?.title || role || "Agent";
   const d: Drawing = {
     ports, card, run, entry, board, editable, who,
-    change: amendment => amend(ports, card, run.ref.run_id, board.version, amendment),
+    change: amendment => amend(ports, card, run.ref.run_id, amendment),
     // A new step, after a step.
     insert: (row, after, label) => openForm(ports, card, row, [["title", uiText.text("coding.board.insert-title")], ["acceptance", uiText.text("coding.board.insert-acceptance")]],
-      ([title, acceptance]) => amend(ports, card, run.ref.run_id, board.version, { kind: "insert", after, title: title ?? "", acceptance: acceptance ?? "" }), label),
+      ([title, acceptance]) => amend(ports, card, run.ref.run_id, { kind: "insert", after, title: title ?? "", acceptance: acceptance ?? "" }), label),
   };
   board.nodes.forEach((node, index) => list.append(stepRow(d, node, index)));
   card.append(list, el("p", editable ? (live ? uiText.text("coding.plan.foot.live") : uiText.text("coding.plan.foot.ended")) : uiText.text("coding.plan.foot.fixed"), "coding-plan-foot"));

@@ -181,9 +181,8 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
   const material = executing.frozen.text_materials.find(item => item.source_version_uuid === confirmed.plan.confirmed.version_uuid);
   assert.deepEqual(material?.subject, { kind: "coding_plan", id: "A" });
   assert.equal(material?.read_revision, String(confirmed.plan.revision));
-  const initial = executing.step_board!;
   const acceptance = "New evidence: 完成条件：x < 10；由用户处理\n完成条件：x > 10";
-  await fixture.adapter.collaboration!.revise(execution, { kind: "insert", after: "step-1", title: "Inserted test", acceptance }, initial.version, "user");
+  await fixture.adapter.collaboration!.revise(execution, { kind: "insert", after: "step-1", title: "Inserted test", acceptance }, "user");
   release.resolve(); await finished;
   const board = (await fixture.adapter.read(execution)).step_board!;
   assert.deepEqual(board.nodes.map(node => [node.id, node.state]), [["step-1", "succeeded"], ["user-1", "succeeded"]]);

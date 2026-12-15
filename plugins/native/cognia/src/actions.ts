@@ -26,7 +26,7 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
 type Summary = Omit<Material, "body" | "frontmatter"> & { excerpt: string };
 
 type Scan = { locator: string; name: string; files: ImportFile[] };
-const draftOutcome = objectSchema({ draft: s.draft, kept: { const: "structure_invalid" }, raw_text: s.text, ...s.answerFlags }, ["draft"]);
+const draftOutcome = objectSchema({ draft: s.draft, raw_text: s.text, ...s.answerFlags }, ["draft"]);
 type Workspace = Page<Summary> & { context_complete: boolean; domains: readonly Domain[]; sources: readonly Source[]; drafts: readonly Omit<Draft, "body" | "references">[]; ai_available: boolean; ai_runtime: string | null; ai_unavailable_reason: string | null; limits: typeof COGNIA_LIMITS };
 export const cogniaActions = {
   workspace: define<Workspace>()("workspace.get", "读取 Cognia 知识库", "Page through material summaries, domains, sources and review drafts. Keyword, domain and source filters apply to materials.", "query", s.workspaceInput, objectSchema({ items: arraySchema(s.summary), next_cursor: s.pageFields.cursor, context_complete: { type: "boolean" }, domains: arraySchema(s.domain), sources: arraySchema(s.source), drafts: arraySchema(s.draftSummary), ai_available: { type: "boolean" }, ai_runtime: nullableSchema(s.text), ai_unavailable_reason: nullableSchema(s.text), limits: objectSchema(Object.fromEntries(Object.keys(COGNIA_LIMITS).map(key => [key, s.integer]))) })),

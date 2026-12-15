@@ -7,10 +7,10 @@ import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText } from "./ui-error-words.js";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { resolveConfiguredHome } from "./product-home.js";
-import { DEFAULT_PROMPT_CACHE_MODE, TEXT_MODEL_API_FORMATS, modelProviderCheckErrors, modelRequestShape, type ModelApiFormat, type ModelPromptCacheMode, type ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { DEFAULT_PROMPT_CACHE_MODE, MODEL_FAILURE_TEXT_KEYS, TEXT_MODEL_API_FORMATS, modelProviderCheckErrors, modelRequestShape, type ModelApiFormat, type ModelPromptCacheMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
-import { checkPrologueLocalStructure, prologueProtocolFor, promptIncludesCache, fitsModelInput, inferenceServiceUnavailableReason, isDispatchRefusal, PrologueInferenceError, UNMARKED_IMAGES, READ_MATERIALS, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
-import { ActionError, MODEL_REFUSAL_KEYS, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
+import { checkPrologueLocalStructure, prologueProtocolFor, promptIncludesCache, fitsModelInput, inferenceServiceUnavailableReason, isDispatchRefusal, modelFailureReason, PrologueInferenceError, UNMARKED_IMAGES, READ_MATERIALS, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
+import { ActionError, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { allowsEnvironmentModelCredentials } from "./active-release-profile.js";
 import { modelProviderTemplate } from "./model-provider-templates.js";
 import { configuredTextModelSnapshot, openConfiguredModels, selectConfiguredTextModel, validateTextModelUrl, type TextModelSelection } from "./configured-models.js";
@@ -432,9 +432,10 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
     if (error instanceof PrologueInferenceError) {
       if (error.sdk_code.startsWith("agent.inference.image_")) throw error;
       // The provider's reason in its words, so a plugin that shows the message says what the web exit says.
-      throw error.saying(error.reason ? readWorkbenchText(MODEL_REFUSAL_KEYS[error.reason]) : message);
+      throw error.saying(error.reason ? readWorkbenchText(MODEL_FAILURE_TEXT_KEYS[error.reason]) : message);
     }
-    const reason: ModelProviderCheckReason = status === 401 || status === 403 ? "key_rejected" : status === 429 ? "rate_limited" : "provider_failed";
+    // A client outside the runtime's adapter that gives only a status is read as the runtime's own HTTP refusals are.
+    const reason = modelFailureReason("MODEL_HTTP_ERROR", typeof status === "number" ? { status } : {}) ?? "provider_failed";
     throw Object.assign(modelProviderCheckErrors[reason](message), typeof status === "number" ? { status } : {});
   }
   if (!(request.keepPartialOnCancel && result.kept === "cancelled")) signal?.throwIfAborted();

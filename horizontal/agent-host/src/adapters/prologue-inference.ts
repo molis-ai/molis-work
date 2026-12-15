@@ -367,9 +367,8 @@ function safeError(error: unknown): Error {
     return new PrologueInferenceError("MODEL_CONTEXT_OVERFLOW", "模型请求超出可用的上下文，原材料已保留", status);
   }
   const stopCategory = typeof error === "object" && error !== null && "stop_category" in error && error.stop_category === "model-idle" ? "model-idle" as const : undefined;
-  const retryable = typeof error === "object" && error !== null && "retryable" in error && error.retryable === true;
   return new PrologueInferenceError(code, stopCategory === "model-idle" ? modelIdleReason() : "模型请求失败，原材料已保留", status, undefined, stopCategory,
-    modelFailureReason(code, { status, provider_reason: said, retryable, stop_category: stopCategory }));
+    modelFailureReason(code, { status, provider_reason: said, stop_category: stopCategory }));
 }
 
 /** A cancelled caller need not wait for in-flight work to settle. */

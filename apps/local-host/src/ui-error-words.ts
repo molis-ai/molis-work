@@ -3,6 +3,7 @@ import { isSharedRefusalTextKey, platformErrorKind, pluginMayNameTextKey, ACTION
 import { refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
 import type { OwnedTextRef, TextArg } from "@molis-ai/molis-work-contracts/platform/ui";
 import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
+import { MODEL_FAILURE_TEXT_KEYS, type ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { actionErrorResponse, isRecord, syncReasonText, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader, firstLocaleMatch, matchLocale, say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
@@ -82,7 +83,6 @@ const COMMON_ERROR_KEYS = [
   "common.error.model-request-refused",
   "common.error.model-keyless-remote",
   "common.error.model-timed-out",
-  "common.error.model-output-limit",
 ] as const;
 
 export type CommonErrorKey = (typeof COMMON_ERROR_KEYS)[number];
@@ -395,8 +395,27 @@ function isWrongLanguageForLocale(message: string, locale: string, status = 500)
   }
 }
 
+/**
+ * The words key of a model call's failure, chosen by the Host from its code: `model_provider.<reason>`, or that code as `details.reason`
+ * beside `plugin.model_failed`. A plugin names no key for it.
+ */
+function modelFailureKey(code: unknown, details: unknown): CommonErrorKey | undefined {
+  const raised = code === "plugin.model_failed" && isRecord(details) ? details.reason : code;
+  if (typeof raised !== "string" || !raised.startsWith("model_provider.")) return undefined;
+  const reason = raised.slice("model_provider.".length);
+  return Object.hasOwn(MODEL_FAILURE_TEXT_KEYS, reason) ? MODEL_FAILURE_TEXT_KEYS[reason as ModelProviderCheckReason] : undefined;
+}
+
+/** A plugin's model call the provider failed, in the Host's words for its reason; null for any other body. */
+export function pluginModelFailureWords(body: { readonly code?: unknown; readonly details?: unknown }, localeOverride?: string | null): string | null {
+  const key = body.code === "plugin.model_failed" ? modelFailureKey(body.code, body.details) : undefined;
+  return key ? readErrorWord(key, localeOverride) : null;
+}
+
 function keyForError(code: string | undefined, details: unknown, status: number): CommonErrorKey {
   if (code) {
+    const modelKey = modelFailureKey(code, details);
+    if (modelKey) return modelKey;
     const reason = isRecord(details) ? details.reason : undefined;
     if (code === "account.unavailable" && reason === "credential_store") {
       return "common.error.account-credential-store";
@@ -459,6 +478,8 @@ export function localizeWebErrorBody(status: number, value: unknown, localeOverr
   // carries free text; any other key reads as no key. Arguments are plain strings and numbers, set into the words as text.
   const keyed = sharedRefusalWords(record, localeOverride);
   if (keyed !== null) return { ...record, error: keyed };
+  const modelWords = pluginModelFailureWords(record, locale);
+  if (modelWords !== null) return { ...record, error: modelWords };
   if (code?.startsWith("account.")) return { ...record, error: readErrorWord(keyForError(code, record.details, status), locale) };
 
   const technicalKey = classifyTechnicalMessage(raw);
@@ -615,8 +636,11 @@ export function gatewayActionErrorResponse(
   if (activation) {
     const words = resolveActionErrorText(error, locale);
     if (words !== null) return { status: response.status, body: { ...response.body, error: words } };
-    return { status: response.status, body: stripTextKey(response.body) };
+    const body = stripTextKey(response.body), modelKey = modelFailureKey(body.code, body.details);
+    return { status: response.status, body: modelKey ? { ...body, error: readErrorWord(modelKey, locale) } : body };
   }
+  const modelWords = pluginModelFailureWords(response.body, locale);
+  if (modelWords !== null) return { status: response.status, body: { ...stripTextKey(response.body), error: modelWords } };
   const key = response.body.text_key;
   if (typeof key === "string") {
     if (options && "pluginTextPrefix" in options) {
@@ -663,7 +687,7 @@ export function localizeWebErrorMessage(
   const response = actionErrorResponse(error);
   const words = webRefusalWords(error, response, locale);
   if (words !== null) return words;
-  const syncWords = syncRefusalWords(response.body, locale);
+  const syncWords = syncRefusalWords(response.body, locale) ?? pluginModelFailureWords(response.body, locale);
   if (syncWords !== null) return syncWords;
   const raw = response.body.error;
   const code = response.body.code;

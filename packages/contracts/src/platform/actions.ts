@@ -13,7 +13,6 @@ export type { ActionDelegationTarget, ActionDelegationOperation, ActionDelegatio
 import { ACTION_ERROR_KINDS, ACTION_ERROR_KIND_NAMES, ActionError, type ActionErrorKind } from "./action-errors.js";
 export * from "./action-errors.js";
 import type { ActionExecutionPolicy } from "./action-execution.js";
-import type { ModelProviderCheckReason } from "../modules/model-providers.js";
 import type { ActionDelegationDeclaration } from "./action-delegation.js";
 import type { ActionDelegationSource, ActionPersonEntry } from "./action-source.js";
 export { delegationPersonEntry } from "./action-source.js";
@@ -812,23 +811,10 @@ const INPUT_MISMATCH_KEYS = {
 export const inputMismatchTextKey = (rule: ActionInputMismatch): string => INPUT_MISMATCH_KEYS[rule];
 
 /**
- * The words of each reason a model call failed for (`model_provider.<reason>`, `modules/model-providers`). Shared, because the platform's
- * model service raises them inside a plugin's call and the plugin passes them on.
- */
-export const MODEL_REFUSAL_KEYS = {
-  key_rejected: "common.error.model-auth", rate_limited: "common.error.model-rate-limit",
-  request_refused: "common.error.model-request-refused", provider_failed: "common.error.model-unavailable",
-  unreachable: "common.error.model-network", keyless_remote: "common.error.model-keyless-remote",
-  timed_out: "common.error.model-timed-out", response_invalid: "common.error.model-failed",
-  context_overflow: "common.error.model-context-overflow", content_refused: "common.error.model-refused",
-  output_truncated: "common.error.model-output-limit", check_failed: "common.error.model-failed",
-} as const satisfies Record<ModelProviderCheckReason, string>;
-
-/**
  * The shared words any owner, a plugin included, may name for a refusal by `text_key` (batch 113): one sentence per kind of failure
- * (`common.error.<kind>`), the service, model-failure, scene-mismatch and input-mismatch words. Every other key belongs to its owner; the
- * Host reads a plugin's refusal words only from this list or from the plugin's own text prefix, so a plugin cannot make the Host say the
- * Host's or another owner's sentences.
+ * (`common.error.<kind>`), the scene-mismatch words and the input-mismatch words. Every other key belongs to its owner; the Host reads a
+ * plugin's refusal words only from this list or from the plugin's own text prefix, so a plugin cannot make the Host say the Host's or
+ * another owner's sentences.
  */
 export const SERVICE_REFUSAL_KEYS = {
   account_required: "common.service.account-required", account_choice: "common.service.account-choice",
@@ -845,7 +831,6 @@ export function serviceOutcomeUnknown(): ActionError {
 
 const SHARED_REFUSAL_TEXT_KEYS: ReadonlySet<string> = new Set([
   ...Object.values(SERVICE_REFUSAL_KEYS),
-  ...Object.values(MODEL_REFUSAL_KEYS),
   ...ACTION_ERROR_KIND_NAMES.map(kind => `common.error.${kind.replaceAll("_", "-")}`),
   ...ACTION_SCENE_MISMATCHES.map(code => sceneMismatchTextKey({ code })),
   ...ACTION_INPUT_MISMATCHES.map(inputMismatchTextKey),

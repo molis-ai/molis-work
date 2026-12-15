@@ -195,8 +195,8 @@ export interface ModelProviderHealth {
 
 /**
  * Why a model call or a provider check failed for the provider's reason: a closed set, raised as `model_provider.<reason>` with that kind.
- * A model call gets its reason where the runtime's error comes in (agent-host `PrologueInferenceError`); the words for people are
- * `MODEL_REFUSAL_KEYS` (`platform/actions`). `rate_limited` covers an exhausted account as well. `check_failed` is only a check's.
+ * A model call gets its reason where the runtime's error comes in (agent-host `PrologueInferenceError`). `rate_limited` covers an
+ * exhausted account as well. `check_failed` is only a check's.
  */
 export const MODEL_PROVIDER_REASONS = {
   key_rejected: "forbidden", rate_limited: "rate_limited", request_refused: "invalid", provider_failed: "upstream",
@@ -205,6 +205,19 @@ export const MODEL_PROVIDER_REASONS = {
 } as const satisfies Readonly<Record<string, ActionErrorKind>>;
 export const modelProviderCheckErrors = defineErrorCodes("model_provider", MODEL_PROVIDER_REASONS);
 export type ModelProviderCheckReason = keyof typeof MODEL_PROVIDER_REASONS;
+
+/**
+ * The workbench's words for each reason. They are the Host's: it says them by the code (and, on `plugin.model_failed`, `details.reason`),
+ * and they are not among the shared words a plugin may name.
+ */
+export const MODEL_FAILURE_TEXT_KEYS = {
+  key_rejected: "common.error.model-auth", rate_limited: "common.error.model-rate-limit",
+  request_refused: "common.error.model-request-refused", provider_failed: "common.error.model-unavailable",
+  unreachable: "common.error.model-network", keyless_remote: "common.error.model-keyless-remote",
+  timed_out: "common.error.model-timed-out", response_invalid: "common.error.model-failed",
+  context_overflow: "common.error.model-context-overflow", content_refused: "common.error.model-refused",
+  output_truncated: "common.error.model-output-truncated", check_failed: "common.error.model-failed",
+} as const satisfies Record<ModelProviderCheckReason, string>;
 
 export interface ModelProviderCheck {
   at: string;

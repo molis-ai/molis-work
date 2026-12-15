@@ -721,7 +721,7 @@ test("P1-03: provider max_tokens/length truncation reports kept='truncated' and 
     assert.equal("structured" in structuredPartial, false);
 
     partial = "";
-    await assert.rejects(generate("empty truncation"), { code: "model_provider.output_truncated", text_key: "common.error.model-output-limit" },
+    await assert.rejects(generate("empty truncation"), { code: "model_provider.output_truncated", text_key: "common.error.model-output-truncated" },
       `${format}: empty truncation is the output limit`);
   }
 });
@@ -762,7 +762,7 @@ test("P1-03: MODEL_OUTPUT_TRUNCATED failure event preserves paid partial text in
     assert.equal(preserved.value, "已经生成的付费正文");
 
     emitPartial = false;
-    await assert.rejects(generate("write long"), { code: "model_provider.output_truncated", text_key: "common.error.model-output-limit" });
+    await assert.rejects(generate("write long"), { code: "model_provider.output_truncated", text_key: "common.error.model-output-truncated" });
   } finally {
     await inference.close();
   }

@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test, { type TestContext } from "node:test";
 import { sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host";
-import { MODEL_REFUSAL_KEYS } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { MODEL_FAILURE_TEXT_KEYS, type ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { PluginModelFailure } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPrologueInference } from "../horizontal/agent-host/dist/adapters/prologue-inference.js";
+import { receiveError, sendError } from "../apps/local-host/dist/extension-host/marshal.js";
 import { serveNativeHttp } from "./fixtures/native-http.js";
 import { modelRuntimeFixture } from "./fixtures/plugin-model-runtime.js";
 
@@ -13,7 +14,7 @@ import { modelRuntimeFixture } from "./fixtures/plugin-model-runtime.js";
 // boundary (agent-host's Prologue inference) and the web's own unhandled exit.
 
 const words = (JSON.parse(readFileSync(new URL("../apps/workbench/resources/locales/zh.json", import.meta.url), "utf8")) as { messages: Record<string, string> }).messages;
-const wordsOf = (reason: ModelProviderCheckReason) => words[MODEL_REFUSAL_KEYS[reason]]!;
+const wordsOf = (reason: ModelProviderCheckReason) => words[MODEL_FAILURE_TEXT_KEYS[reason]]!;
 const SECRET = "sk-secret-0123456789";
 
 /** The web exit's answer to each failure, as the person's browser gets it. */
@@ -32,9 +33,14 @@ const RAISED: ReadonlyArray<readonly [name: string, raised: Record<string, unkno
   ["key-said", { code: "MODEL_HTTP_ERROR", status: 400, providerReason: "auth-invalid" }, "key_rejected", 403],
   ["busy", { code: "MODEL_HTTP_ERROR", status: 429 }, "rate_limited", 429],
   ["quota", { code: "MODEL_HTTP_ERROR", status: 403, providerReason: "quota-exceeded" }, "rate_limited", 429],
-  ["stream-busy", { code: "MODEL_HTTP_ERROR", retryable: true }, "rate_limited", 429],
+  // The runtime marks any passing trouble retryable, so without a status it is not read as throttling.
+  ["stream-retryable", { code: "MODEL_HTTP_ERROR", retryable: true }, "provider_failed", 502],
   ["no-model", { code: "MODEL_HTTP_ERROR", status: 404, providerReason: "model-not-found" }, "request_refused", 400],
   ["refused-request", { code: "MODEL_HTTP_ERROR", status: 422 }, "request_refused", 400],
+  ["not-registered", { code: "MODEL_NOT_FOUND" }, "request_refused", 400],
+  ["parameter", { code: "MODEL_PARAM_UNSUPPORTED" }, "request_refused", 400],
+  ["protocol", { code: "MODEL_PROTOCOL_UNSUPPORTED" }, "request_refused", 400],
+  ["request", { code: "MODEL_REQUEST_INVALID" }, "request_refused", 400],
   ["server", { code: "MODEL_HTTP_ERROR", status: 500 }, "provider_failed", 502],
   ["stream-failed", { code: "MODEL_HTTP_ERROR" }, "provider_failed", 502],
   ["network", { code: "MODEL_NETWORK_FAILED" }, "unreachable", 503],
@@ -81,7 +87,19 @@ test("a plugin's model call the provider refuses keeps plugin.model_failed, name
       const failure = await f.invoke(async model => (await f.complete(model, {})).text).then(() => assert.fail("the call was to fail"), (error: PluginModelFailure) => error);
       assert.equal(failure.code, "plugin.model_failed", String(status));
       assert.equal(failure.details?.reason, `model_provider.${reason}`, String(status));
-      const answer = await (await atTheWebExit(t, { failure }))("failure");
-      assert.deepEqual([answer.body.code, answer.body.error], ["plugin.model_failed", wordsOf(reason)], String(status));
+      assert.equal(failure.text_key, undefined, "the plugin is given the reason as data, not the Host's words to name");
+      // As the extension process copies it: a new object with the same code and details, which no door attributes.
+      const post = await atTheWebExit(t, { failure, copied: receiveError(sendError(failure)) });
+      for (const exit of ["failure", "copied"]) {
+        const answer = await post(exit);
+        assert.deepEqual([answer.body.code, answer.body.error], ["plugin.model_failed", wordsOf(reason)], `${status} ${exit}`);
+      }
     }
+    // A plugin naming the Host's model words for its own refusal is stripped of them at its door.
+    const forged = await f.invoke(async () => {
+      throw new ActionError("plugin.broken", "forged", { text_key: MODEL_FAILURE_TEXT_KEYS.key_rejected });
+    }).then(() => assert.fail("the call was to fail"), (error: unknown) => error);
+    const answer = await (await atTheWebExit(t, { forged }))("forged");
+    assert.equal(answer.body.text_key, undefined);
+    assert.notEqual(answer.body.error, wordsOf("key_rejected"));
   });

@@ -1,6 +1,6 @@
 import type { PromptPageSelection } from "@molis-ai/molis-work-service-prompts";
-import { MODEL_PROVIDER_REASONS, type ImageModelApiFormat, type ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import { asActionError, MODEL_REFUSAL_KEYS, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { MODEL_FAILURE_TEXT_KEYS, MODEL_PROVIDER_REASONS, type ImageModelApiFormat, type ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { asActionError, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { TextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { checkLocalStructure, listBuiltInProtocols, type ExactRef, type JsonSchema, type ModelEvent, type TerminalRunState, type UsageReceipt } from "@prologue/sdk";
@@ -123,8 +123,6 @@ export interface ModelFailureFacts {
   readonly status?: number;
   /** The runtime's closed label for why a provider refused (`providerReason`). */
   readonly provider_reason?: string;
-  /** The runtime's mark for a provider's passing trouble (busy, throttled). */
-  readonly retryable?: boolean;
   /** The Host stopped a model that went quiet. */
   readonly stop_category?: "model-idle";
 }
@@ -143,10 +141,10 @@ export function modelFailureReason(code: string, facts: ModelFailureFacts = {}):
       if (said === "quota-exceeded") return "rate_limited";
       if (said === "model-not-found" || said === "param-unsupported") return "request_refused";
       if (status === 401 || status === 403) return "key_rejected";
-      // An error frame in a stream has no status; the runtime marks it retryable when the provider said busy or throttled.
-      if (status === 429 || status === 402 || (status === undefined && facts.retryable)) return "rate_limited";
+      if (status === 429 || status === 402) return "rate_limited";
       if (status === 408) return "timed_out";
       if (status === 413) return "context_overflow";
+      // Without a status (an error frame in a stream) only the provider fails: its `retryable` mark does not say it throttled.
       return status !== undefined && status < 500 ? "request_refused" : "provider_failed";
     case "MODEL_NETWORK_FAILED": case "MODEL_CONNECTION_REFUSED": case "MODEL_HOST_NOT_FOUND": return "unreachable";
     case "MODEL_KEYLESS_REMOTE": return "keyless_remote";
@@ -155,6 +153,8 @@ export function modelFailureReason(code: string, facts: ModelFailureFacts = {}):
     case "MODEL_CONTEXT_OVERFLOW": case "CONTEXT_BUDGET_EXCEEDED": return "context_overflow";
     case "MODEL_REFUSED": return "content_refused";
     case "MODEL_OUTPUT_TRUNCATED": return "output_truncated";
+    // The runtime's own refusals before sending: the chosen model, its protocol or a parameter is not accepted.
+    case "MODEL_NOT_FOUND": case "MODEL_PARAM_UNSUPPORTED": case "MODEL_PROTOCOL_UNSUPPORTED": case "MODEL_REQUEST_INVALID": return "request_refused";
     default: return undefined;
   }
 }
@@ -175,7 +175,7 @@ export class PrologueInferenceError extends Error {
     super(message); this.name = "PrologueInferenceError";
     this.sdk_code = sdk_code; this.code = reason ? `model_provider.${reason}` : sdk_code;
     if (!reason) return;
-    this.reason = reason; this.kind = MODEL_PROVIDER_REASONS[reason]; this.text_key = MODEL_REFUSAL_KEYS[reason];
+    this.reason = reason; this.kind = MODEL_PROVIDER_REASONS[reason]; this.text_key = MODEL_FAILURE_TEXT_KEYS[reason];
     asActionError(this);
   }
   /** The same failure, said in other words. */

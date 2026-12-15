@@ -2753,6 +2753,7 @@
     "workbench.catalog-board.ws.offline": "オフラインです。{time} 時点の状態です",
     "workbench.catalog-board.ws.more-running": "ほか {n} 件が進行中",
     "workbench.catalog-board.ws.spec-evening": "ふだんの作業",
+    "workbench.catalog-board.ws.spec-host": "ホストが渡す同じボード：AI が書いたのは各タスクの題名だけ",
     "workbench.catalog-board.ws.spec-long": "長い作業",
     "workbench.catalog-board.ws.spec-marks": "8 つの状態",
     "workbench.catalog-board.ws.spec-offline": "オフライン",

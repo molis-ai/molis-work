@@ -23,7 +23,7 @@ export function frameBoardFollower(path: string, fetchFrame: typeof fetch, lifet
             receive(view);
           },
         });
-      })().catch(() => undefined).finally(() => { if (!controller.signal.aborted) done?.(); });
+      })().catch(() => undefined).finally(() => { if (!signal.aborted) done?.(); });
       return () => controller.abort();
     },
   };

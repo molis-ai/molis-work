@@ -224,9 +224,8 @@ test("PPT returns a cut outline verbatim with the output-limit notice and leaves
     assert.ok(error instanceof ActionError);
     assert.equal(error.code, "ppt.invalid");
     assert.deepEqual(error.details, { text: raw, json_invalid: true, truncated: true });
-    const words = pageText("ja", "ppt");
-    assert.ok(error.text_key);
-    assert.equal(words(error.text_key, error.text_args), words("common.model.answer-truncated"));
+    // A refusal names the shared error words for a cut answer, never PPT's "invalid outline"; the dialog shows the platform's one sentence.
+    assert.equal(error.text_key, "common.error.model-output-truncated");
     return true;
   });
   assert.equal(requests.length, 1);

@@ -9,7 +9,6 @@
     "ppt.action.reload": "Reload",
     "ppt.actions.configure-model-first": "Set up a text model first.",
     "ppt.actions.invalid-outline": "The model returned an invalid slide outline. Its full reply follows.",
-    "ppt.actions.outline-notice": "{reason}",
     "ppt.actions.model-unavailable-permission": "AI outline organization isn’t enabled for this feature yet.",
     "ppt.actions.pages-unavailable": "No document source is available.",
     "ppt.actions.pages-unreadable": "Couldn’t read the documents.",

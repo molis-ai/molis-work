@@ -213,12 +213,10 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       caller.assert_authority_current?.(); caller.signal?.throwIfAborted();
       return ports.write(caller, store => {
         result.validateResult();
-        // A refusal can name only PPT's own words or a shared error key. The reason is the platform's one sentence.
-        if (result.truncated) throw pptErrors.invalid("The slide outline reached the model output limit.",
-          { truncated: true, ...(result.json_invalid ? { json_invalid: true } : {}), text: result.text },
-          { key: "ppt.actions.outline-notice", args: { reason: t.text("common.model.answer-truncated") } });
-        if (result.json_invalid) throw pptErrors.invalid("The model returned an invalid slide outline.",
-          { json_invalid: true, text: result.text }, { key: "ppt.actions.invalid-outline" });
+        // An outline that does not fit is refused with the whole answer kept; one cut short says so (the shared error words), not a bad format.
+        if (result.json_invalid) throw pptErrors.invalid(result.truncated ? "The slide outline reached the model output limit." : "The model returned an invalid slide outline.",
+          { json_invalid: true, text: result.text, ...(result.truncated ? { truncated: true } : {}) },
+          { key: result.truncated ? "common.error.model-output-truncated" : "ppt.actions.invalid-outline" });
         return applyOutline(store, input, asked, result.value as PptOutline);
       });
     }, caller => actionAvailabilityForCaller(caller, modelAvailability())),

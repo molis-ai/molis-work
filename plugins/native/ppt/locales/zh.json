@@ -9,7 +9,6 @@
     "ppt.action.reload": "重新读取",
     "ppt.actions.configure-model-first": "请先配置可用的文字模型",
     "ppt.actions.invalid-outline": "模型回复不符合大纲结构，以下是完整回复。",
-    "ppt.actions.outline-notice": "{reason}",
     "ppt.actions.model-unavailable-permission": "这里还没开启 AI 整理大纲的权限",
     "ppt.actions.pages-unavailable": "目前没有可用的文档来源。",
     "ppt.actions.pages-unreadable": "无法读取这些文档。",

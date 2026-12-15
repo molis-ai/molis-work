@@ -467,7 +467,10 @@
     "deps-2026-12-14-prologue-swap|127,62,65,91": "b0365b89a49d0b6d",
     "deps-2026-12-14-prologue-swap|62,65": "4e86c9927bd52531",
     "deps-2026-12-14-prologue-swap|62,91": "cd10d6d722957faa",
-    "deps-2026-12-14-prologue-swap|91": "4fe65a1a3cff33cc"
+    "deps-2026-12-14-prologue-swap|91": "4fe65a1a3cff33cc",
+    "deps-2026-12-14-conversation-board|115,117,62": "2e1dcd374d28aff0",
+    "deps-2026-12-14-conversation-board|91": "28a518348ae1a676",
+    "deps-2026-12-14-conversation-board|91A": "2ae3c75a50926813"
   },
   "groups": {
     "01": [

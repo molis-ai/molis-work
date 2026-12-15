@@ -16,6 +16,7 @@ import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { gitManifest } from "@molis-ai/molis-work-plugin-git";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { renderAgentReviewSurface } from "@molis-ai/molis-work-app-workbench";
 import { gitHomeHost } from "./fixtures/git-home-host.js";
 import { declaredReviews, reviewPlugins, type ProvidedActions } from "./fixtures/review-plugins.js";
 import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "./fixtures/plugin-callers.js";
@@ -666,6 +667,11 @@ test("S-50 PG-009 services.reviews refuses a kind its own Manifest does not decl
     assert.equal(review.plugin_id, pluginId("asker"));
     assert.equal(review.reference.owner.install_id, holder);
     assert.deepEqual(executed, []);
+    // 105-2 ⑤: the card is drawn by the shape the plugin declared, the same way as any plugin's; the platform knows nothing of this kind.
+    const card = renderAgentReviewSurface({ rows: await host.reviews.readMany([asked.review_id]), primitives: {
+      escape: value => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"), icon: name => `<i data-icon="${name}"></i>`, formatDate: value => value } });
+    assert.match(card, /data-agent-review-kind="operation"/);
+    assert.match(card, new RegExp(`data-agent-review-approve="${asked.review_id}"`), "an unseen plugin's declared kind is a decidable card");
     // Declared, and the grant taken back: refused when asked, and the waiting review can no longer be approved.
     await host.runtime.stop(holder, { preserve_enabled: true });
     await setServiceSwitch(host.permissions, pluginId("asker"), host.projectId, "review:asker-op", false);

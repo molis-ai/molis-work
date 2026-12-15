@@ -71,7 +71,7 @@ export async function handleShelfHttp(request: IncomingMessage, response: Server
     const message = localizeWebErrorMessage(error, "common.error.plugin-unavailable");
     if (page) {
       response.writeHead(503, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": csp });
-      response.end(renderHomePluginPage(entry, null, message, controlToken, pageLocale(), true, Boolean(sideView)));
+      response.end(renderHomePluginPage(entry, null, message, controlToken, pageLocale(), true, sideView?.view_id));
     } else sendLocalWebJson(response, 503, { error: message });
     return true;
   }
@@ -91,7 +91,7 @@ export async function handleShelfHttp(request: IncomingMessage, response: Server
     const surface = view?.descriptor.surfaces?.find(surface => surface.target_slot_id === slot);
     const html = view && surface ? view.render({ contribution_id: view.descriptor.contribution_id, surface: surface.surface_id, model: { ...shelfViewModel(), project_id: project?.project_id ?? null, route_prefix: project ? `/projects/${encodeURIComponent(project.project_id)}` : "", view_id: side } }) : null;
     response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": csp });
-    response.end(renderHomePluginPage(entry, html, null, controlToken, pageLocale(), false, Boolean(sideView), project));
+    response.end(renderHomePluginPage(entry, html, null, controlToken, pageLocale(), false, sideView?.view_id, project));
     return true;
   }
   if (!contribution) {

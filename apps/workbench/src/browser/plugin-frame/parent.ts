@@ -466,6 +466,15 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const mount = trustedMount(root, pack.plugin_id);
   const settingsSlot = mount?.target_slot_id === "workbench.settings";
   const clientMount = root.hasAttribute("data-plugin-integrated") ? null : mount;
+  // A single pane can reuse this frame across tabs. A preview shares the tab of the surface around it.
+  const placeKey = () => {
+    if (task) return `task:${pack.plugin_id}/${root.dataset.pluginContribution}`;
+    if (pack.placeKey) return pack.placeKey;
+    const tab = root.closest<HTMLElement>("[data-pane-tab]")?.dataset.paneTab;
+    if (tab) return tab;
+    if (mount) return `${mount.target_slot_id}:${mount.contribution_id}/${mount.surface}`;
+    return `surface:${pack.id}`;
+  };
   directoryLayout(root);
   const staticFrame = Boolean(pack.static || root.dataset.pluginStatic === "true");
   const effectivePack: FramePack = staticFrame ? { ...pack, static: true } : pack;
@@ -551,7 +560,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const placement = pagePlacement(port, scope, root, frame, pack.plugin_id, grant.page_id, route, interactionGate.consume);
   const presentation = pagePresentation(scope, frame, root, pack, grant.page_id, interactionGate.consume);
   const modal = pageModal(scope, frame);
-  const embed = pageEmbeds(port, scope, root, frame, grant.page_id, route);
+  const embed = pageEmbeds(port, scope, root, frame, grant.page_id, route, placeKey);
   const workspaces = pageWorkspaces(port, scope, grant.page_id, route, uiText.text, frame.title, host.projectTitle?.() ?? "", interactionGate.consume);
   let childExpanded: string | null = null;
   let readyResolve!: () => void, readyReject!: (error: Error) => void;
@@ -943,7 +952,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       frame.focus({ preventScroll: true });
       try { frame.contentWindow?.focus(); } catch { /* Ignore cross-origin focus handoff refusal. */ }
     }
-    port.postMessage({ type: "select", detail, itemTab: ownItemTab(root, pack) });
+    port.postMessage({ type: "select", detail, itemTab: ownItemTab(root, pack), placeKey: placeKey() } satisfies FrameDown);
   });
   scope.observe(new MutationObserver(() => {
     if (root.dataset.expanded === "false" && childExpanded !== "false") port.postMessage({ type: "collapse" });
@@ -954,11 +963,11 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     interactionClaimSecret: interactionGate.claimSecret,
     teamDrafts: grant.team_drafts, realtime: grant.realtime, mount: clientMount, subjectSurfaces: surfaces, pluginTitles: readShellPluginTitles(), search: root.dataset.paneSearch || location.search, origin: location.origin,
     pluginId: pack.plugin_id, bundle: pack.bundle, assets: pack.assets, surface: pack.id, ...(clientModule ? { module: clientModule } : {}),
-    searchRow: pack.searchRow, recordRow: pack.recordRow, itemTab: ownItemTab(root, pack),
+    searchRow: pack.searchRow, recordRow: pack.recordRow,
     nativeFiles: Boolean(nativeFileInvoke()), shortcuts: navigation.shortcuts, bar: task || settingsSlot ? false : barTakes(Boolean(host.side), mount?.target_slot_id), ...(task ? { task: task.input() } : {}), appearance: environment.initial, text: staticFrame
       ? { language: displayedLanguage(), owner: pack.plugin_id, packs: [] }
       : await openingFrameLanguage(route(""), grant, pack.plugin_id, businessScope),
-    stage: frameStageWords(root, pack.id),
+    itemTab: ownItemTab(root, pack), placeKey: placeKey(), stage: frameStageWords(root, pack.id),
     projectId: host.projectId?.() ?? "", projectTitle: host.projectTitle?.() ?? "", routePrefix: route(""), side: Boolean(host.side),
     ownPathname: ownLocalPath(), ownHash: ownLocalPath() ? location.hash : "",
     sideHelp: !host.side && !settingsSlot && (Boolean(document.querySelector('[data-side-tab="help"]')) || document.body.hasAttribute("data-pane-embedded")),

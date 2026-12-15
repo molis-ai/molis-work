@@ -6,19 +6,21 @@ import { renderLanguageHead } from "./language-resource.js";
 import { ACCOUNT_REGISTRATION_BODY } from "./document-shell.js";
 import { appearanceHead, type WorkbenchAppearance } from "./appearance-document.js";
 import { renderPluginFrameSurface } from "./plugin-frame.js";
+import { sideViewPlaceKey } from "./side-view-document.js";
 
 import { pluginFrameDeclarations, type ClientDirectoryEntry } from "./plugin-directory.js";
 
 /** Trusted carrier for a standalone embedded view. Its HTML is inert until the common opaque frame mounts it. */
 export function renderPluginDocumentShell(input: {
-  plugin_id: string; title: string; html: string; lang: string; project_id: string; route_prefix: string;
+  plugin_id: string; side_view_id?: string; title: string; html: string; lang: string; project_id: string; route_prefix: string;
   page: Record<string, unknown>; control_token: string; authorization: { page_id: string; storage_scope: string };
   ui?: Pick<ClientDirectoryEntry, "search_row" | "record_row" | "style_features" | "page_routes">;
   accountRegistration?: boolean;
   appearance?: WorkbenchAppearance;
 }): string {
   const literal = (value: unknown) => JSON.stringify(value).replaceAll("<", "\\u003c");
-  const pack = { ...pluginFrameDeclarations(input.ui), id: input.plugin_id, plugin_id: input.plugin_id, bundle: input.plugin_id, assets: [], authorization: input.authorization };
+  const placeKey = input.side_view_id ? sideViewPlaceKey(input.plugin_id, input.side_view_id) : `document:${input.plugin_id}`;
+  const pack = { ...pluginFrameDeclarations(input.ui), id: input.plugin_id, plugin_id: input.plugin_id, placeKey, bundle: input.plugin_id, assets: [], authorization: input.authorization };
   return '<!doctype html><html lang="' + escapeHtml(input.lang) + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
     + '<meta name="molis-work-page-session" content="' + escapeHtml(input.control_token) + '"><title>' + escapeHtml(input.title) + '</title>' + renderLanguageHead(input.lang)
     + '<script>' + THEME_BOOTSTRAP_SCRIPT + '</script><link rel="stylesheet" href="/assets/molis-work-workbench.css">' + appearanceHead(input.appearance)

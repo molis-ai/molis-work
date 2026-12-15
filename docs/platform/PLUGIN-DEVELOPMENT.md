@@ -147,7 +147,11 @@ host.openItem(host.pluginId, article.id, article.title)
 
 **走一遍。** 关目录，筛选草稿、打开文章再回去，检查筛选词、滚动位置和焦点行。在分屏里再试一次。有目录贡献时，从目录打开同一篇文章，确认定位正确、重复点击不产生重复对象标签。只有主页面的插件跳过目录检查。
 
-[全局目录与发布栏](../../specs/product-experience-polish/spec.md#workbench-directory)由 `91B-1`、`111-3a` 后续交付。插件只提供本组内容，不需要自建全局侧栏或操作父页面。
+### 右栏视图
+
+在 `ui.views` 中声明 `slot: "side"`，把视图对应的表面挂到 `workbench.side`。工作台负责页签、排序和打开位置。普通工具切换正文时保留自己的选择。只有需要跟随本插件主区对象的视图才加 `context_binding: "focused-object"`。字段、贡献与表面的对应关系见[右栏声明](../../skills/molis-plugin-dev/elements.md#side-views)。
+
+用 [`host.scope` 和 `host.onRefresh`](../../skills/molis-plugin-dev/ui.md#side-view-lifecycle) 管理显示期间的读取，按 `host.placeKey` 区分位置上的偏好和草稿。处理过的行直接加 `data-dimmed` 即可。照[便笺样例](../../examples/plugin-sample/README.md#试用两个右栏视图)外装后，检查切换对象、刷新恢复、停用、重新启用和卸载。[宿主生命周期](UI-PLATFORM.md#原生客户端生命周期)说明了隐藏与销毁的区别。
 
 ## 成果类型声明
 
@@ -907,7 +911,7 @@ Builder 的截图评审把 presentation、design、host、unverified 问题分�
 
 ### 跟随主区对象的侧栏与原线程助理回复
 
-侧栏视图在现有 `ui.views` 声明 `slot: "side", context_binding: "focused-object"`。工作台依据当前焦点 pane 的对象上下文显示该入口，通过 `molis:side-context` 投递带递增 `context_epoch` 的对象标识、版本和未保存标记。侧栏启动发 `molis:side-ready`；已隐藏的面板不会因切换文档自动打开，用户选中的普通工具也不会被抢走。上下文只是展示定位，所有对象读写仍由提供方检查项目和权限。消息只接受已挂载的同源 frame；旧 epoch 的编辑请求被拒绝。
+按[右栏视图](#右栏视图)声明跟随关系。工作台依据聚焦窗格的对象决定入口是否可用，切换文档不会自动展开已收起的右栏或抢走普通工具。对象上下文只供定位，读写仍由提供方检查项目和权限。按[跟随对象的步骤](../../skills/molis-plugin-dev/ui.md#following-the-focused-object)发布主区选择、接收上下文并核对回执。需要向主区发命令时，可对照 [Pages 评论](../../plugins/native/pages/src/comment-side-client.ts)。
 
 提供方用两条用户专属、项目范围动作声明 `action.thread_source: { role: "context" | "reply", subject_kind }`。同一提供方和对象种类只能有一个可用的读取入口与回复入口。context 查询接收 `subject_id, thread_id, message_id`，返回 `AssistantThreadContext`（文档与线程快照、截断标记、原用户消息）。其中 `text` 最多 100,000 个 UTF-16 单元（一个 🟢 算两个），超出时宿主拒收整份上下文（`actions.output_invalid`），不替提供方截断；提供方自己挑要带的部分并置 `truncated`（Pages 文档开头与线程最近部分各取至多 30,000 个单元）。宿主再把它按每段至多 18,000 个单元交给模型，只在完整字符之间分段，每段能单独解码，各段按序拼回即原文。reply 命令只接收 `subject_id, thread_id`，内容、作者和运行标识从可信的 `ActionCallContext.assistant_reply` 读取，业务输入不得提供这些身份。
 

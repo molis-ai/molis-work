@@ -1,7 +1,7 @@
 import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { sanitizePluginFrameStyleFeatures, sanitizeUiRecordRow, type TextArgs, type TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pluginSurfaceClients } from "./plugin-workbench.js";
-import { SIDE_PAGE_SCRIPT, sideViewBridgeScript } from "./side-view-document.js";
+import { SIDE_PLACE_SCRIPT, sideViewBridgeScript, sideViewPlaceKey } from "./side-view-document.js";
 import { renderPluginFrameSurface } from "./plugin-frame.js";
 import { t as uiText, escapeHtml, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { COPY_FEEDBACK_CLIENT_SCRIPT, CRAFT_FINISH_CLIENT_SCRIPT, DEVICE_PREFERENCES_CLIENT_SCRIPT, DROP_ZONE_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT, FLOATING_DETAILS_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, MICRO_INTERACTION_CLIENT_SCRIPT, OVERFLOW_FADE_CLIENT_SCRIPT, REFLOW_CLIENT_SCRIPT, renderIconSprite, ROVING_FOCUS_CLIENT_SCRIPT, SCROLL_FOLLOW_CLIENT_SCRIPT, SELECT_MENU_CLIENT_SCRIPT, STATE_RING_CLIENT_SCRIPT, THEME_BOOTSTRAP_SCRIPT, TIP_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
@@ -45,8 +45,9 @@ function resolveToolbarLabel(label: string | TextRef, fallback: string, locale: 
 
 /** A Home plugin can be opened before any project exists. The same contribution and client also mount in Workbench. */
 export function renderHomePluginPage(entry: { readonly manifest: Pick<PluginManifest, "name" | "plugin_uuid"> & { readonly ui?: Pick<PluginManifest["ui"], "search_row" | "record_row" | "style_features" | "page_routes"> & { readonly views?: PluginManifest["ui"]["views"] } } }, html: string | null, message: string | null, controlToken: string,
-  locale: Pick<WorkbenchRendererPorts["locale"], "readText" | "htmlLang"> & Pick<WorkbenchRendererPorts, "accountRegistration"> & { appearance?: WorkbenchAppearance }, retry = false, side = false, project?: { project_id: string; display_name?: string }, frame?: string, lifecycle = true): string {
+  locale: Pick<WorkbenchRendererPorts["locale"], "readText" | "htmlLang"> & Pick<WorkbenchRendererPorts, "accountRegistration"> & { appearance?: WorkbenchAppearance }, retry = false, sideViewId?: string, project?: { project_id: string; display_name?: string }, frame?: string, lifecycle = true): string {
   const { htmlLang, appearance } = locale;
+  const side = Boolean(sideViewId);
   const name = escapeHtml(entry.manifest.name), id = entry.manifest.plugin_uuid;
   // A page drawn by a document of its own (an installed package's) is framed whole; any other is the plugin's HTML in the common opaque frame.
   const live = Boolean(frame || html);
@@ -71,11 +72,12 @@ export function renderHomePluginPage(entry: { readonly manifest: Pick<PluginMani
     : undefined;
   const homeConfig = {
     route,
-    side: Boolean(side),
+    side,
     projectId: project?.project_id ?? "",
     projectTitle: project?.display_name ?? "",
     pack: {
       id,
+      placeKey: sideViewId ? sideViewPlaceKey(id, sideViewId) : `home:${id}`,
       plugin_id: entry.manifest.plugin_uuid,
       bundle: client?.bundle ?? id,
       assets: client?.assets ?? [],
@@ -114,9 +116,10 @@ export function renderHomePluginPage(entry: { readonly manifest: Pick<PluginMani
     const __homeCfg = JSON.parse(document.querySelector('script[data-home-plugin-config]')?.textContent || '{}');
     ${`if(window===top) globalThis.molisPlacement = (${PLACEMENT_FACTORY_SCRIPT})({translate:globalThis.t.text,route:path=>__homeCfg.route+path,headers:()=>molisWorkControlHeaders(),projectTitle:__homeCfg.projectTitle,openItem:(plugin,id)=>location.assign((${objectLinkAt.toString()})(__homeCfg.route,{surface:plugin,id})),openPluginRecord:(plugin,id)=>location.assign((${objectLinkAt.toString()})(__homeCfg.route,{surface:plugin,id}))});`}
     const homeNote=error=>{const note=document.querySelector('[data-home-status]');molisWorkRequest.show(note,error);note.hidden=false;};
-    const homeFrameHost={side:__homeCfg.side,mountPluginClient:(${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})(),route:path=>__homeCfg.route+path,projectId:()=>__homeCfg.projectId,projectTitle:()=>__homeCfg.projectTitle${side ? `,page:(${SIDE_PAGE_SCRIPT}),status:status=>parent.postMessage({type:'molis:side-status',status},location.origin)` : ""}};
+    const homePlace=${side ? SIDE_PLACE_SCRIPT : "null"};
+    const homeFrameHost={side:__homeCfg.side,mountPluginClient:(${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})(),route:path=>__homeCfg.route+path,projectId:()=>__homeCfg.projectId,projectTitle:()=>__homeCfg.projectTitle${side ? `,page:homePlace.current,status:status=>parent.postMessage({type:'molis:side-status',status},location.origin)` : ""}};
     let homeMounted=null;
-    const mountHome=()=>{const root=document.querySelector('[data-deferred-surface]');homeMounted=root?molisPluginFrames.mount(root,homeFrameHost,__homeCfg.pack):null;homeMounted?.catch(homeNote);};
+    const mountHome=()=>{const root=document.querySelector('[data-deferred-surface]');homePlace?.ask();homeMounted=root?molisPluginFrames.mount(root,homeFrameHost,__homeCfg.pack):null;homeMounted?.catch(homeNote);};
     // Turning the plugin on or off (or starting it again) changes what this page shows: its view, or why it is not there. The page the
     // Host draws now is read and its header and main area take their place here; the old view is closed first (no page reload).
     const followHome=async()=>{

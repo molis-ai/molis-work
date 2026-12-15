@@ -20,7 +20,7 @@ import {
 import { parseConditionFrame, renderMolisWorkConditionsSpecimen } from "@molis-ai/molis-work-app-workbench/board";
 import { renderMolisWorkPluginBaseStylesheet, renderMolisWorkSettings, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture.js";
 import { sanitizePluginFrameStyleFeatures } from "@molis-ai/molis-work-contracts/platform/ui";
-import { PRIMITIVE_PLUGIN_STYLES, PRIMITIVE_STYLES } from "@molis-ai/molis-work-design-system";
+import { PRIMITIVE_PLUGIN_STYLES, PRIMITIVE_STYLES, RESTING_STATE_STYLES } from "@molis-ai/molis-work-design-system";
 import {
   renderAgentDot,
   renderColumnChart,
@@ -341,6 +341,27 @@ test("102-1 PEQ plugin-base stylesheet ships all core SDK primitives and plugin-
   assert.match(base, /\.plugin-stage-detail-bar \{[\s\S]*?> span \{ flex: none;/, "102-1: detail-bar > span must stay (0,1,1) so span[data-placement-slot] (0,2,1) can shrink at 390px");
 });
 
+test("91B-0a plugin frames, the workbench and the catalog each get one pair of dimmed row and action rules by default", async () => {
+  const renderer = await import("./workbench-renderer-fixture.js");
+  const assets = createLocalWebAssets({ ptyClientFilePath: () => "", renderer });
+  // The catalog links the settings sheet and adds the inactive-window feature for its separate window specimen.
+  for (const name of ["plugin-base", "workbench", "settings"]) {
+    const { status, body } = await serve(assets, `/assets/molis-work-${name}.css`);
+    assert.equal(status, 200, name);
+    const rules = [...body.matchAll(/(?:^|[{}])([^{}]*\[data-dimmed\][^{}]*)\{([^{}]*)/gu)];
+    assert.equal(rules.length, 2, `${name} needs one row rule and one control rule`);
+    const row = rules.find(([, selector]) => selector.trim() === "[data-dimmed]");
+    const controls = rules.find(([, selector]) => selector.includes(":where([data-dimmed])"));
+    assert.ok(row?.[2].includes("var(--muted)") && row[2].includes("var(--faint)"), name);
+    assert.ok(controls?.[2].includes("var(--text)"), name);
+    const targets = controls[1].split(/[(),\s]+/u);
+    for (const tag of ["button", "a", "input", "select"]) assert.ok(targets.includes(tag), `${name} keeps ${tag} readable`);
+    for (const [, , declarations] of rules) assert.doesNotMatch(declarations, /opacity|pointer-events/u, name);
+    assert.ok(!body.includes("[data-window-active="), name);
+  }
+  assert.ok(!RESTING_STATE_STYLES.includes("[data-dimmed]"));
+});
+
 test("Ruling A4 P1-12 opt-in notices, charts, composition, and resting-state style_features serve identical CSS to external & builtin frames while plugin-base stays <80 KB and free of .mw-catalog*", async () => {
   const optIn = ["notices", "charts", "composition", "resting-state"] as const;
   assert.deepEqual(sanitizePluginFrameStyleFeatures([...optIn, "notices"]), [...optIn]);
@@ -374,7 +395,7 @@ test("Ruling A4 P1-12 opt-in notices, charts, composition, and resting-state sty
     const servedBaseRes = await fetch(`${origin}/assets/molis-work-plugin-base.css`);
     assert.equal(servedBaseRes.status, 200);
     const servedBase = await servedBaseRes.text();
-    assert.ok(Buffer.byteLength(servedBase, "utf8") < 80 * 1024, `served minified plugin-base must stay <80 KB (got ${Buffer.byteLength(servedBase, "utf8")} bytes)`);
+    assert.ok(Buffer.byteLength(servedBase, "utf8") < 80_000, `served minified plugin-base must stay <80 KB (got ${Buffer.byteLength(servedBase, "utf8")} bytes)`);
     assert.doesNotMatch(servedBase, /\.mw-catalog/u, "served plugin-base has zero .mw-catalog* rules");
 
     // 2. Every new opt-in feature sheet is served at /assets/molis-work-plugins/feature-<name>.css with zero undefined CSS custom properties.
@@ -420,8 +441,9 @@ test("Ruling A4 P1-12 opt-in notices, charts, composition, and resting-state sty
     }
 
     const restingCss = servedSheets.get("resting-state")!;
-    assert.ok(restingCss.includes("[data-dimmed]") && restingCss.includes('[data-window-active="false"]') || restingCss.includes("[data-window-active=false]"),
-      "feature-resting-state.css styles dimmed rows and inactive windows");
+    assert.ok(!restingCss.includes("[data-dimmed]"), "the inactive-window feature must not duplicate the base row styles");
+    assert.ok(restingCss.includes('[data-window-active="false"]') || restingCss.includes("[data-window-active=false]"),
+      "feature-resting-state.css styles inactive windows");
 
     // 4. External packaged and builtin settings/stage frames receive identical feature stylesheet links.
     const externalUuid = "7a11b22c-3d4e-4f5a-8b6c-7d8e9f0a1b2c";
@@ -486,6 +508,9 @@ test("Ruling A4 P1-12 opt-in notices, charts, composition, and resting-state sty
       dataset: { pluginSlot: "workbench.main" },
       querySelector: (selector: string) => selector.includes("data-plugin-document") ? { textContent: JSON.stringify(html) } : null,
     });
+    const noticeDoc = frameDocument(stageRoot(noticeMarkup), { id: externalUuid, bundle: externalUuid, assets: [], styleFeatures: ["notices"] }, "notice");
+    assert.ok(noticeDoc.includes(" data-dimmed") && noticeDoc.includes("/assets/molis-work-plugin-base.css"));
+    assert.ok(!noticeDoc.includes("/feature-resting-state.css"));
     const extStageDoc = frameDocument(stageRoot('<div class="mw-chart"></div>'), { id: externalUuid, bundle: externalUuid, assets: [], styleFeatures: optIn }, "c1");
     const builtinStageDoc = frameDocument(stageRoot('<div class="mw-chart"></div>'), { id: builtinPluginUuid("goals"), bundle: builtinPluginUuid("goals"), assets: [], styleFeatures: optIn }, "c2");
     for (const feature of optIn) {

@@ -1,6 +1,6 @@
 import { HOME_OFFERS_FACTORY_SCRIPT } from "./home-offers.js";
 import { DEFERRED_PLUGIN_CLIENT_FACTORY_SCRIPT } from "./deferred-plugin-client.js";
-import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT } from "@molis-ai/molis-work-ui-host";
+import { FRAME_VISIBILITY_RELAY_SCRIPT, UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { PLUGIN_WORKBENCH_FACTORY_SCRIPT } from "./plugin-workbench.js";
 import { PLUGIN_MEMBERSHIP_FACTORY_SCRIPT } from "./plugin-membership.js";
 import { IMMERSIVE_NAVIGATION_FACTORY_SCRIPT } from "./immersive-navigation.js";
@@ -29,6 +29,7 @@ import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-age
  */
 export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", "materials", ...JSON.parse(document.querySelector("script[data-plugin-directory]")?.textContent || "[]").filter(entry => entry.accepts_objects).map(entry => entry.id)];
     const mountPluginClient = (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})();
+    ${FRAME_VISIBILITY_RELAY_SCRIPT}
     pageLifetime = mountPluginClient(document.body);
 
     immersiveNavigation = (${IMMERSIVE_NAVIGATION_FACTORY_SCRIPT})({
@@ -174,6 +175,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
     };
     {
       projectPositions = globalThis.molisWorkHomeView?.createPositionViews({
+        shown: () => pageLifetime.visible,
         navigationFrom: source => tabWorkspace?.positionNavigationFrom(source) ?? (() => false),
         changed: positionChanged, receipt: showToast,
       });

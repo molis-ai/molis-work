@@ -173,6 +173,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   const terminal = globalThis.molisPageTerminal = childTerminal(port, scope, config.origin);
   const select = pageSelection(root, scope, config.searchRow);
   let itemTab = config.itemTab;
+  let placeKey = config.placeKey;
   const intent = (name: Extract<FrameUp, { type: "ui" }>["name"], args: unknown[]) => {
     const credential = name === "openPlugin" ? credentials.take() : undefined;
     send({ type: "ui", name, args, ...(credential !== undefined ? { credential } : {}) });
@@ -224,6 +225,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   const host = { root, scope, onRefresh: refresh.onRefresh, onOpenRecord: records.onOpenRecord, onToolbarAction: toolbarActions.onToolbarAction, invalidate: (target?: InvalidateTarget) => send({ type: "invalidate", target }), mountPluginClient: ui.mountPluginClient, side: config.side,
     ...(config.realtime ? { realtime: frameRealtime(route('/api/host/plugin-realtime'), fetchThroughPort, scope.signal) } : {}),
     runs: frameRunFollower(route('/api/host/plugin-run-stream'), fetchThroughPort, scope.signal),
+    get placeKey() { return placeKey; },
     mount: config.mount, search: config.search, connectionSlot: childConnectionSlot(port, scope), connectionNeed: childConnectionNeed(port, scope), packageInstall: childPackageInstall(port, scope),
     openView: (selection: import("@molis-ai/molis-work-contracts/platform/ui").UiViewSelection) => send({ type: "view-open", selection }),
     ...pageDialogs(scope, uiText.text), pickMaterialText: childMaterialPaste(port, scope), confirmBox: pageConfirmBox(scope, uiText.text), drafts: childDrafts(port, scope, config.teamDrafts, config.realtime),
@@ -298,7 +300,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
       const asked = blurs;
       scope.frame(() => { if (scope.visible && blurs === asked) dispatchEvent(new Event("focus")); });
     }
-    else if (message.type === "select") { itemTab = message.itemTab; void select(message.detail); }
+    else if (message.type === "select") { itemTab = message.itemTab; placeKey = message.placeKey; void select(message.detail); }
     else if (message.type === "open-record") records.receive(message);
     else if (message.type === "open-record-cancel") records.cancel(message);
     else if (message.type === "locate-text") records.locate(message);

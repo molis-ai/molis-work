@@ -63,6 +63,14 @@
 - 不经 `ActionService` 的调用口已经没有了：R8 删掉了 typed 能力（`LocalHost.register` 的非动作分支），宿主项目客户端也走 `ActionService.invoke`，同样校验 schema、结算一次。
 - [系统架构 §4](ARCHITECTURE.md) 写的「owner 提交后经 Durable Outbox 发布事件」是目标，不是现状（[BL-070](../../specs/BACKLOG.md)）：现在各 owner 在自己的事务里写自己的事件日志，没有统一的发布通道，消费方靠读 owner 的动作或轮询。
 
+### 右栏视图
+
+1. **声明与注册**。插件用 [`ui.views`](../../skills/molis-plugin-dev/elements.md#side-views) 声明 `slot: "side"`，在 `start` 返回对应贡献。[`UiViewRegistry`](../../packages/ui-host/src/view-registry.ts) 按可用插件解析视图。工作台的 [`sideEntries`](../../apps/workbench/src/plugin-catalog.ts) 取出右栏项，[页面渲染器](../../apps/workbench/src/shell-page-renderer.ts) 经 `pluginSideTab` 转成与平台页签共用的 `SideTab`。
+2. **打开**。主区发 `molis:side-open`。[`side-panel.ts`](../../apps/workbench/src/side-panel.ts) 解析目标，调用 [`withSidePane`](../../apps/workbench/src/tab-workspace-ops.ts) 的操作更新 `state.side`。跟随对象的入口由 [`side-panel-context.ts`](../../apps/workbench/src/side-panel-context.ts) 按焦点投递上下文。
+3. **挂载**。项目请求进入 [`sideViewRoute`](../../apps/local-host/src/web-project-platform-routes.ts)。[`renderSideViewDocument`](../../apps/workbench/src/side-view-document.ts) 查找有效视图，通过 [`runtimeSideView`](../../apps/local-host/src/project-plugin-stages.ts) 绑定当前安装的贡献和表面。[父端](../../apps/workbench/src/browser/plugin-frame/parent.ts) 建立隔离框与端口，[子端](../../apps/workbench/src/browser/plugin-frame/child.ts) 将 `host` 交给插件客户端。
+4. **显示与隐藏**。同源文档逐层接收 `molis:frame-visible`，隔离框经端口接收状态。两条路径都驱动[视图生命周期](../platform/UI-PLATFORM.md#原生客户端生命周期)。
+5. **定向刷新**。写动作声明的 `invalidates` 或 `services.ui.invalidate` 经[宿主刷新服务](../../apps/local-host/src/plugin-refresh.ts)进入 `/api/events`。工作台 [`pageRefreshTransport`](../../apps/workbench/src/browser/plugin-frame/view.ts) 核对页面授权并转发匹配通知，插件通过 `host.onRefresh` 重读受影响的内容。
+
 ### 项目的第一页与当前事项（第 37 批）
 
 - **项目首页。** 单一声明式块排法首页由 `horizontal/surfaces` 驱动（`surfaces.home-layout.*`），项目库按人一行保存 `home_layouts`，每个已启用插件自动按 Opt-In `overview` 呈现一块（新装插件默认排到末尾并显示），支持在「调整」中改序、隐藏/显示、切换行/卡与即时撤销；数据刷新走 `invalidate(target)` → 单复用 SSE → `host.onRefresh`。 · [呈现组合](../../horizontal/surfaces/src/home.ts)

@@ -133,7 +133,8 @@ test("Workflows keeps the person's AI instruction separate from the page, delive
   }
 });
 
-test("Workflows example uses a registered preset until its instructions are edited, even if the person types the displayed translation", { timeout: 120_000 }, async t => {
+// Five full page loads across three locales: about 40 s on a developer machine and three times that on a loaded CI runner.
+test("Workflows example uses a registered preset until its instructions are edited, even if the person types the displayed translation", { timeout: 240_000 }, async t => {
   const result = { title: "Brief", body: "A decision was made." };
   let model: Awaited<ReturnType<typeof recordingTextModel>>;
   const browser = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, {

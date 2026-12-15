@@ -193,7 +193,7 @@ const subagentBudgetOutput = shape(["attempt", "max_attempts"], {
   })),
 });
 const subagentOutput = { type: "object", required: ["subagent_id", "parent_run", "role_id", "execution", "task", "state", "result", "workspace_path"], properties: {
-  child_run: runRefOutput, activity: list(activityOutput), usage: usageOutput, host_tools: strings, error: { type: "string" }, subagent_id: { type: "string" }, parent_run: runRefOutput,
+  child_run: runRefOutput, activity: list(activityOutput), usage: usageOutput, host_tools: strings, error: { type: "string" }, error_code: string, stop_category: { enum: AGENT_STOP_CATEGORIES }, subagent_id: { type: "string" }, parent_run: runRefOutput,
   role_id: { type: "string" }, execution: { enum: ["read-only", "text-edit", "workspace-write", "operate"] }, role_name: { type: "string" }, task: { type: "string" }, continuation_task: { anyOf: [
     shape(["status", "text"], { status: { const: "available" }, text: string }), shape(["status"], { status: { const: "unavailable" } })] }, state: { type: "string" }, result: { type: ["string", "null"] }, workspace_path: { type: ["string", "null"] },
   node_id: { type: "string" }, budget: subagentBudgetOutput } } as const;

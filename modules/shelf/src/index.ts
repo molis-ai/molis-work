@@ -1,4 +1,4 @@
-export { openShelfReplica } from './store.js';
+export { openShelfReplica } from "./service.js";
 export type { ShelfGarbageCollectionResult } from './file-gc.js';
 export { SHELF_DOCUMENT_PATH, type ShelfSyncOptions } from './sync-catalog.js';
 export { createShelfSyncContent } from './sync-content.js';
@@ -21,12 +21,12 @@ export { SHELF_BUTTONS, type ShelfButton } from "./buttons.js";
 export { SAMPLE_PDF_TEXT, createExtractablePdf } from "./pdf.js";
 export {
   CLIPBOARD_LIMIT,
-  ShelfStore,
+  ShelfService,
   hashBytes,
   isEditableShelfItem,
-  openShelfStore,
+  openShelfService,
   initializeShelfFiles,
-} from "./store.js";
+} from "./service.js";
 export {
   CARBON_CMD_KEY,
   CARBON_CONTROL_KEY,

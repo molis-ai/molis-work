@@ -9,7 +9,7 @@ import { Socket } from "node:net";
 import test, { type TestContext } from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { setTimeout as pause } from "node:timers/promises";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { attentionChanged, captureHostLog, DEMO_PROJECT_ID, handleAttentionHttp, serveShellEvents, pluginPagesFor, onAttentionChange, openPartitionPluginDatabase, partitionPluginScope, type AttentionSources, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
@@ -242,6 +242,7 @@ test("WLN-27 a plugin library transaction says changed only when it changed a ro
   const root = await mkdtemp(join(tmpdir(), "wln27-library-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const scope = partitionPluginScope(root, DEMO_PROJECT_ID, scheduleManifest.plugin_uuid, "wln27");
+  await mkdir(scope.root, { recursive: true });
   const library = openPartitionPluginDatabase(scope, root, scheduleManifest, () => {}, { install_id: "wln27", installation_generation: "1" });
   t.after(() => { library.close(); });
   let heard = 0;

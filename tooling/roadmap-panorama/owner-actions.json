@@ -9,6 +9,11 @@
     "summary": "决定 70 和第 113 批入列已获批准。门禁修改和 SDK 换包另按各自授权核对。",
     "source": "decisions.md#decision-70"
   },
+  "104": {
+    "status": "pending",
+    "summary": "跨服务发送材料的确认方式、授权有效范围和多轮会话是否适用仍待本人确认。如需改 Prologue 或换包，分别另行授权。",
+    "source": "batches/104.md#scope-104-1"
+  },
   "90": {
     "status": "pending",
     "summary": "最终对账总表备齐后，请负责人审阅并签字收口。",

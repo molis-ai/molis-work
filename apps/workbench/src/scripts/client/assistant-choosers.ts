@@ -3,7 +3,7 @@ import { BUSINESS_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plu
 import { CHARACTERS_CLIENT_PATH } from "../../characters/client-path.js";
 
 /** Who carries the work, how the next round goes and which Character answers for it: the rules the side pane and the composer's controls share, and the Character cache. A part of ASSISTANT_ISLAND_FACTORY_SCRIPT, joined in place. */
-export const ASSISTANT_CHOOSERS_PART = String.raw`  let executors = [], executorRequest = 0, executorsFor = null, executorsLoaded = Promise.resolve();
+export const ASSISTANT_CHOOSERS_PART = String.raw`  let executors = [], executorRequest = 0, executorsFor = null, executorsReady = false, executorsLoaded = Promise.resolve();
   const personalSpaceId = ${JSON.stringify(PERSONAL_SPACE_PROJECT_ID)};
   const selectedPartition = () => getWork()?.scope.project_id ?? ((curEvent || nextScope === "project") && project ? project.id : personalSpaceId);
   const partitionApi = (partition, endpoint) => api("", "GET", undefined, "/projects/" + encodeURIComponent(partition) + "/api/assistant/" + endpoint);
@@ -13,17 +13,35 @@ export const ASSISTANT_CHOOSERS_PART = String.raw`  let executors = [], executor
     const targetId = selectedPartition(), request = ++executorRequest;
     executors = [];
     executorsFor = targetId;
+    executorsReady = false;
     const promise = partitionApi(targetId, "executors").catch(() => null).then((result) => {
       if (request !== executorRequest) return;
-      if (!result) { if (executorsFor === targetId) executorsFor = null; return; }
+      if (!result) { if (executorsFor === targetId) executorsFor = null; executorsReady = false; host.onExecutors?.(targetId, null); return; }
       executors = result.executors || [];
-      if (nextExec !== "assistant" && !executorOffer(nextExec)) nextExec = "assistant";
+      executorsReady = true;
+      if (nextExec !== "assistant" && !executorOffer(nextExec)) { nextExec = "assistant"; nextMode = ""; }
       paintAim(); paintSum();
+      host.onExecutors?.(targetId, executors);
     });
     executorsLoaded = promise;
     return promise;
   };
-  const ensureExecutors = () => executorsFor !== selectedPartition() ? loadExecutors() : executorsLoaded;
+  const ensureExecutors = (force = false) => force || executorsFor !== selectedPartition() ? loadExecutors() : executorsLoaded;
+  const onExecutorPluginsChanged = (event) => {
+    const gone = event?.detail?.gone || [];
+    if (gone.length && project && executorsFor === project.id) {
+      executors = executors.filter((one) => !gone.includes(one.plugin_id));
+      if (nextExec !== "assistant" && !executorOffer(nextExec)) { nextExec = "assistant"; nextMode = ""; }
+      paintAim(); paintSum();
+      host.onExecutors?.(project.id, executors);
+    }
+    if (project && selectedPartition() === project.id) {
+      executorsFor = null;
+      executorsReady = false;
+      void loadExecutors();
+    }
+  };
+  document.addEventListener("molis-work:plugins-changed", onExecutorPluginsChanged);
   const executorChoices = () => [{ id: "assistant", label: readText("workbench.assistant-choosers.default-assistant"), hint: readText("workbench.assistant-choosers.assistant-hint") }].concat(executors.filter((one) => !one.problem)
     .map((one) => ({ id: one.plugin_id, label: one.title, hint: readText("workbench.assistant-choosers.plugin-executor-hint") })));
   const modeOffer = () => { const work = getWork(); return executorOffer(work ? work.executor.kind === "plugin" ? work.executor.plugin_id : "" : nextExec); };

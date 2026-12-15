@@ -11,7 +11,6 @@ import { roundReport } from "./routes-changesets.js";
 import type { CodingExecution } from "./routes.js";
 import { filled, text } from "./run-inputs.js";
 import { requireSessionLetters } from "./runtime-choice.js";
-import { DEFAULT_SESSION_TITLE } from "./session-title.js";
 import type { CodingSessionRecord } from "./store.js";
 import { projectFolders } from "./project-folders.js";
 import type { PluginActionClient, PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -85,11 +84,11 @@ const ROUTES: RouteMaker[] = [
       const relatedIds = [...new Set([...outgoing.map(item => item.to_session), incoming?.from_session, ...referenced].filter((id): id is string => Boolean(id)))];
       const say = codingText;
       const related = relatedIds.map(id => {
-        let session: { title: string; state: string; updated_at: string } | null = null;
+        let session: { title: string; untitled: boolean; delegated: boolean; state: string; updated_at: string } | null = null;
         try { session = execution.sessions.get(projectId, id); } catch { session = null; }
         const relation = [outgoing.some(item => item.to_session === id) ? say("coding.server.relation-delegated-to") : "", incoming?.from_session === id ? say("coding.server.relation-delegated-from") : "",
           referenced.includes(id) ? say("coding.server.relation-referenced") : ""].filter(Boolean);
-        return { session_id: id, title: session?.title ?? null, state: session?.state ?? null, updated_at: session?.updated_at ?? null, relation, outputs: outputs.filter(output => output.session_id === id).slice(-3).reverse().map(({ reference, kind }) => ({ reference, kind })) };
+        return { session_id: id, title: session?.title ?? null, untitled: session?.untitled ?? false, delegated: session?.delegated ?? false, state: session?.state ?? null, updated_at: session?.updated_at ?? null, relation, outputs: outputs.filter(output => output.session_id === id).slice(-3).reverse().map(({ reference, kind }) => ({ reference, kind })) };
       });
       return { outgoing, incoming, related };
     });
@@ -104,7 +103,9 @@ const ROUTES: RouteMaker[] = [
       // The task becomes the new session's draft and its first round's request: it takes the room both have (a round's task, the
       // session's draft: 100 000 characters), no less. The title is a session title like any other (created, renamed or delegated),
       // so it meets the one rule they share: present, kept whole with only its ends trimmed, no length of its own (decision 91).
-      const task = text(body.task, "coding.field.delegation-task", 100_000), title = filled(body.title ?? DEFAULT_SESSION_TITLE, "coding.field.delegation-title");
+      const task = text(body.task, "coding.field.delegation-task", 100_000);
+      const untitled = body.title == null;
+      const title = untitled ? "" : filled(body.title, "coding.field.delegation-title");
       const materials = materialSelection(body.materials ?? []);
       await resolveMaterials(context, materials, codingActionControl(beforeWrite));
       await requireSessionLetters(actions, record.runtime_id);
@@ -113,7 +114,7 @@ const ROUTES: RouteMaker[] = [
       const letters = await actions.invoke(agent.readMessages, [record.runtime_id, mine]);
       const hops = letters.filter(letter => isDelegation(letter) && letter.to_session === mine).at(-1)?.hops ?? 0;
       return dispatchCodingDelegation(context, execution, record,
-        { mine, task, title, untitled: body.title == null, materials, hops, ttlMs: DELEGATION_TTL_MS }, beforeWrite,
+        { mine, task, title, untitled, materials, hops, ttlMs: DELEGATION_TTL_MS }, beforeWrite,
         target => runtimeSessionOf(a, target, api, execution, beforeWrite), (letter, observed, side) => delegationView(a, side, letter, observed));
     });
   },

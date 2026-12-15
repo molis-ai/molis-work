@@ -5,11 +5,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
-import { DEFAULT_SESSION_TITLE } from "@molis-ai/molis-work-plugin-coding";
+import { DatabaseSync } from "node:sqlite";
+import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, installHostUiText, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { OVERVIEW_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, AGENT_RUNTIME_CAPABILITIES, type AgentDraftTextRequest, type AgentDraftTextResult, type AgentRunView, type AgentRuntimeCapabilityMatrix, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
-import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
+import { codingManifest, sessionTitleFor } from "@molis-ai/molis-work-plugin-coding";
+import { codingLibrary, codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
@@ -24,7 +26,7 @@ async function harness(title: string | null, reply: AgentDraftTextResult, gate: 
   const root = mkdtempSync(join(tmpdir(), "coding-session-title-")), dbPath = join(root, "board.db");
   await seedConfiguredModels(root); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
   const sessions = codingSessions(root, DEMO_PROJECT_ID);
-  await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: title ?? DEFAULT_SESSION_TITLE, untitled: title === null, runtime_id: "prologue", at: new Date().toISOString() });
+  await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: title ?? "", untitled: title === null, runtime_id: "prologue", at: new Date().toISOString() });
   await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "app", "sdk", new Date().toISOString());
   const runs: AgentRunView[] = [], drafts: AgentDraftTextRequest[] = [], asked = Promise.withResolvers<void>();
   const actions = pluginActions(store, DEMO_PROJECT_ID);
@@ -70,8 +72,20 @@ async function harness(title: string | null, reply: AgentDraftTextResult, gate: 
   return { sessions, call, send, titled, titleAfter, asked: asked.promise, close };
 }
 
-test("a title explicitly matching the factory placeholder remains the person's own", async () => {
-  const h = await harness(DEFAULT_SESSION_TITLE, titleDraft("unwanted"));
+test("M26: untitled sessions store empty title with untitled=true instead of a Chinese placeholder", async () => {
+  const h = await harness(null, titleDraft("unused"));
+  try {
+    const created = await h.call("/sessions", "POST", {});
+    assert.equal(created.status, 200, JSON.stringify(created.body));
+    assert.equal(created.body.session.title, "", "no localized placeholder stored in session data");
+    assert.equal(created.body.session.untitled, true);
+    const saved = h.sessions.get(DEMO_PROJECT_ID, created.body.session.session_id as string);
+    assert.deepEqual([saved.title, saved.untitled], ["", true]);
+  } finally { await h.close(); }
+});
+
+test("a title explicitly matching the Chinese placeholder remains the person's own", async () => {
+  const h = await harness("新编码会话", titleDraft("unwanted"));
   try {
     assert.equal((await h.send(FIRST)).status, 200);
     assert.equal(h.sessions.get(DEMO_PROJECT_ID, "app").untitled, false);
@@ -85,7 +99,8 @@ test("decision 91: once a round starts, Coding itself names an untitled session 
     const started = await h.send(FIRST);
     assert.equal(started.status, 200, JSON.stringify(started.body));
     // Nobody asks the page's way: the round's own follower names it, so a queued round or a delegation's first round is named too.
-    assert.equal(await h.titleAfter(DEFAULT_SESSION_TITLE), "修复登录重试导致的测试失败", "the title field of the model's answer, whole");
+    assert.equal(await h.titleAfter(""), "修复登录重试导致的测试失败", "the title field of the model's answer, whole");
+    assert.equal(h.sessions.get(DEMO_PROJECT_ID, "app").untitled, false);
     assert.equal(h.titled().length, 1);
     const output = h.titled()[0]!.output;
     assert.ok(typeof output === "object" && output.name);
@@ -112,7 +127,8 @@ for (const truncated of [false, true]) test(`an invalid title keeps the reply in
     assert.equal(round?.title_draft_reply, text);
     assert.equal(round.title_draft_truncated, truncated);
     assert.equal(round.request, FIRST);
-    assert.equal(h.sessions.get(DEMO_PROJECT_ID, "app").title, DEFAULT_SESSION_TITLE);
+    assert.equal(h.sessions.get(DEMO_PROJECT_ID, "app").title, "");
+    assert.equal(h.sessions.get(DEMO_PROJECT_ID, "app").untitled, true);
   } finally { await h.close(); }
 });
 
@@ -149,6 +165,44 @@ test("decision 91: a title has no length of its own: one typed at creation or re
     assert.equal(patched.status, 200, JSON.stringify(patched.body));
     assert.equal(h.sessions.get(DEMO_PROJECT_ID, id).title, renamed, "renamed: stored whole");
     assert.equal((await h.send(FIRST)).status, 200);
-    assert.equal(await h.titleAfter(DEFAULT_SESSION_TITLE), drafted, "the model's title is taken whole too");
+    assert.equal(await h.titleAfter(""), drafted, "the model's title is taken whole too");
   } finally { await h.close(); }
+});
+
+test("M26 follow-up: overview rows localize untitled sessions without leaking session_id, and stay safe outside a UI text context", async () => {
+  const root = mkdtempSync(join(tmpdir(), "coding-overview-title-"));
+  const lib = codingLibrary(root, DEMO_PROJECT_ID);
+  const readOverviewTitle = (sessionId: string): string | null => {
+    const db = new DatabaseSync(lib.path, { readOnly: true });
+    try {
+      const row = db.prepare(`SELECT title FROM ${OVERVIEW_TABLE} WHERE kind = 'background_task' AND row_id = ?`).get(sessionId) as { title?: string } | undefined;
+      return row?.title ?? null;
+    } finally { db.close(); }
+  };
+  try {
+    const at = new Date().toISOString();
+    // Outside any UI text context, creating/activating an untitled session must not throw ui.text_no_context.
+    await lib.sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "sess-no-ctx", title: "", untitled: true, runtime_id: "prologue", at });
+    await lib.sessions.setState(noEffect, DEMO_PROJECT_ID, "sess-no-ctx", "running", at);
+    assert.equal(readOverviewTitle("sess-no-ctx"), "sess-no-ctx");
+
+    // Inside a Host UI text locale scope, untitled sessions project their localized label (and delegated mark) instead of raw session_id.
+    installHostUiText();
+    const words = registeredBuiltinText(codingManifest);
+    assert.ok(words);
+    await lib.sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "sess-zh", title: "", untitled: true, delegated: true, runtime_id: "prologue", at });
+    await runWithLocale("zh", () => runWithRegisteredText(words, () => lib.sessions.setState(noEffect, DEMO_PROJECT_ID, "sess-zh", "running", at)));
+    const expectedZh = runWithLocale("zh", () => runWithRegisteredText(words, () => sessionTitleFor({ title: "", untitled: true, delegated: true })));
+    assert.equal(readOverviewTitle("sess-zh"), expectedZh);
+    assert.notEqual(readOverviewTitle("sess-zh"), "sess-zh");
+
+    await lib.sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "sess-en", title: "", untitled: true, runtime_id: "prologue", at });
+    await runWithLocale("en", () => runWithRegisteredText(words, () => lib.sessions.setState(noEffect, DEMO_PROJECT_ID, "sess-en", "running", at)));
+    const expectedEn = runWithLocale("en", () => runWithRegisteredText(words, () => sessionTitleFor({ title: "", untitled: true })));
+    assert.equal(readOverviewTitle("sess-en"), expectedEn);
+    assert.notEqual(expectedEn, expectedZh, "untitled label adapts to active locale");
+  } finally {
+    lib.close();
+    rmSync(root, { recursive: true, force: true });
+  }
 });

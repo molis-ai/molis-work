@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -148,7 +148,9 @@ test("AI actions of Form, Dataset, PPT and 灵光 recheck the grant right before
  */
 test("QA-019 W5-01-PPT-05: a model grant withdrawn after the answer stops ppt.outline_ai at validateResult, before the write's first SQL", async t => {
   for (const withdrawn of [true, false]) await t.test(withdrawn ? "withdrawn" : "control", async st => {
-    const home = await mkdtemp(join(tmpdir(), "ppt-result-guard-")), scope = partitionPluginScope(home, "p", PPT_PLUGIN_ID, "ppt-test"), library = openPartitionPluginDatabase(scope, home, pptManifest, () => {}, { install_id: "ppt-test", installation_generation: "1" });
+    const home = await mkdtemp(join(tmpdir(), "ppt-result-guard-")), scope = partitionPluginScope(home, "p", PPT_PLUGIN_ID, "ppt-test");
+    await mkdir(scope.root, { recursive: true });
+    const library = openPartitionPluginDatabase(scope, home, pptManifest, () => {}, { install_id: "ppt-test", installation_generation: "1" });
     st.after(async () => { library.close(); await rm(home, { recursive: true, force: true }); });
     const events: string[] = [], grants = new Set(["model:invoke"]);
     let dispatched = 0;

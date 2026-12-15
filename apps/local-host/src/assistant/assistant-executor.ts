@@ -1,11 +1,13 @@
 import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { workExecutorRoleOf, WORK_EXECUTOR_ROLES, type ActionExecutionContext, type ActionReference, type ActionUserAction, type ActionView, type BoundActionClient, type ExactActionReference,
   type WorkExecutorCalls, type WorkExecutorRole, type WorkExecutorRunControl, type WorkExecutorSession, type WorkExecutorState } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMcpServerView, AgentMcpToolRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { AssistantExecutorOffer } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
+import { pluginManifestRevision } from "../plugin-manifest-changes.js";
 import { assistantErrors } from "./assistant-errors.js";
 
 /** The person's own action client in a project, as far as the Assistant's reads of other plugins need it. */
@@ -158,16 +160,104 @@ export class WorkExecutor {
 export type ExecutorRunControl = DistributiveOmit<WorkExecutorRunControl, "session_id" | "run_id">;
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
+/** Partition scope for sharing `offerExecutors` availability conclusions without eagerly starting deferred plugins (BL-1034). */
+export interface ExecutorOfferScope {
+  readonly homeDirectory: string;
+  readonly projectId: string;
+}
+
+interface ExecutorObservation {
+  readonly plugin_id: string;
+  readonly install_id: string | null;
+  readonly problem: string | null;
+}
+
+interface PartitionObservation {
+  readonly revision: number;
+  readonly providers: ReadonlyMap<string, ExecutorObservation>;
+}
+
+const MAX_OBSERVED_HOMES = 64;
+const observedOffers = new Map<string, Map<string, PartitionObservation>>();
+
+const homeScopeKey = (homeDirectory: string) => (homeDirectory ? resolveHomeDirectory(homeDirectory) : "");
+const installIdOf = (provider: ExecutorProvider): string | null => provider.roles.state.provider.plugin_install_id ?? null;
+
+function recordExecutorOffers(scope: ExecutorOfferScope, revision: number, entries: ReadonlyArray<ExecutorObservation & { readonly provider_id: string }>): void {
+  const home = homeScopeKey(scope.homeDirectory);
+  let byProject = observedOffers.get(home);
+  if (!byProject) {
+    if (observedOffers.size >= MAX_OBSERVED_HOMES) {
+      const oldest = observedOffers.keys().next().value;
+      if (oldest !== undefined) observedOffers.delete(oldest);
+    }
+    byProject = new Map();
+    observedOffers.set(home, byProject);
+  }
+  const byProvider = new Map<string, ExecutorObservation>();
+  for (const entry of entries) {
+    byProvider.set(entry.provider_id, { plugin_id: entry.plugin_id, install_id: entry.install_id, problem: entry.problem });
+  }
+  byProject.set(scope.projectId, { revision, providers: byProvider });
+}
+
+function observedExecutorOffers(scope: ExecutorOfferScope): ReadonlyMap<string, ExecutorObservation> | undefined {
+  const byProject = observedOffers.get(homeScopeKey(scope.homeDirectory));
+  const entry = byProject?.get(scope.projectId);
+  if (!entry) return undefined;
+  if (entry.revision !== pluginManifestRevision) {
+    byProject?.delete(scope.projectId);
+    return undefined;
+  }
+  return entry.providers;
+}
+
 /** What the person can pick from here: each provider that carries a work, with the ways it offers read from its own `state`, or why it cannot be used now. */
-export async function offerExecutors(actions: BoundActionClient): Promise<AssistantExecutorOffer[]> {
-  return await Promise.all(executorProviders(await actions.discover()).map(async provider => {
+export async function offerExecutors(actions: BoundActionClient, scope?: ExecutorOfferScope): Promise<AssistantExecutorOffer[]> {
+  const revisionBefore = pluginManifestRevision;
+  const providers = executorProviders(await actions.discover());
+  const rows = await Promise.all(providers.map(async (provider): Promise<{ provider: ExecutorProvider; offer: AssistantExecutorOffer; stateChecked: boolean }> => {
     const base = { plugin_id: provider.plugin_id, title: provider.title, session_kind: provider.session_kind,
       capability_ids: { "session.update": provider.roles["session.update"].capability_id, "run.start": provider.roles["run.start"].capability_id } };
     const reason = unavailableReason(provider);
-    if (reason !== null) return { ...base, modes: [], default_mode: "", problem: reason };
+    if (reason !== null) return { provider, offer: { ...base, modes: [], default_mode: "", problem: reason }, stateChecked: false };
     try {
       const state = await new WorkExecutor(actions, provider).state();
-      return { ...base, modes: state.modes.map(mode => ({ id: mode.id, title: mode.title })), default_mode: state.default_mode };
-    } catch (error) { return { ...base, modes: [], default_mode: "", problem: error instanceof Error ? error.message : String(error) }; }
+      return { provider, offer: { ...base, modes: state.modes.map(mode => ({ id: mode.id, title: mode.title })), default_mode: state.default_mode }, stateChecked: true };
+    } catch (error) {
+      return { provider, offer: { ...base, modes: [], default_mode: "", problem: error instanceof Error ? error.message : String(error) }, stateChecked: true };
+    }
   }));
+  if (scope && pluginManifestRevision === revisionBefore) {
+    // Only cache live `state()` outcomes; `unavailableReason` is already evaluated live on every `artifactHandoffExecutors` read.
+    recordExecutorOffers(scope, revisionBefore, rows.filter(row => row.stateChecked).map(({ provider, offer }) => ({
+      provider_id: provider.provider_id,
+      plugin_id: provider.plugin_id,
+      install_id: installIdOf(provider),
+      problem: offer.problem ?? null,
+    })));
+  }
+  return rows.map(row => row.offer);
+}
+
+/**
+ * Project executors the Artifact detail page may offer without eagerly starting deferred plugins (129-1, BL-1034):
+ * discovers protocol providers, drops any unavailable role, and reuses any live `offerExecutors` status-read
+ * conclusion recorded for the same partition and installation.
+ */
+export async function artifactHandoffExecutors(
+  actions: BoundActionClient,
+  scope?: ExecutorOfferScope,
+): Promise<Array<{ plugin_id: string; title: string }>> {
+  const observations = scope ? observedExecutorOffers(scope) : undefined;
+  return executorProviders(await actions.discover().catch(() => []))
+    .filter(provider => {
+      if (unavailableReason(provider) !== null) return false;
+      const observed = observations?.get(provider.provider_id);
+      if (observed && observed.plugin_id === provider.plugin_id && observed.install_id === installIdOf(provider) && observed.problem !== null) {
+        return false;
+      }
+      return true;
+    })
+    .map(provider => ({ plugin_id: provider.plugin_id, title: provider.title }));
 }

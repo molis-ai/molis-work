@@ -35,6 +35,13 @@ export type ExternalToolAccess =
   | { via: "local_record"; root: ExternalToolPath; format: "documented" | "internal"; trust: ExternalToolReachedTrust }
   | { via: "gap"; gap: ExternalToolGap; note: string; fallback: "return_to_tool" | "export" | "none"; trust: ExternalToolTrust };
 
+export interface ExternalToolProjectInstructions {
+  /** Project-relative instruction/rule file paths (e.g. `"AGENTS.md"`, `".github/copilot-instructions.md"`). */
+  readonly files?: readonly string[];
+  /** Project-relative rule directories and the file extensions they hold (e.g. `".cursor/rules"` with `[".mdc", ".md"]`). */
+  readonly rule_directories?: ReadonlyArray<{ readonly path: string; readonly extensions: readonly string[] }>;
+}
+
 export interface ExternalToolEntry {
   id: string;
   display_name: string;
@@ -64,6 +71,8 @@ export interface ExternalToolEntry {
     argv_template: readonly string[];
     plugin_index?: { format: "installed-json" | "enabled-toml"; manifest: string; include_default_skills: boolean };
   };
+  /** Where a project keeps instruction/rule files for this tool, relative to a project root (R8 catalog data). */
+  project_instructions?: ExternalToolProjectInstructions;
   sessions: Readonly<Record<ExternalSessionCapability, ExternalToolAccess>>;
   /** When this row was last checked, and against which version. */
   checked: { on: string; version?: string };
@@ -113,6 +122,7 @@ const REGISTER = [
   { id: "codex", session_adapter: "codexAdapter", display_name: "Codex", vendor: "OpenAI", surface: "cli", region: "global", detect: { commands: ["codex"], ...VERSION_PROBE }, data_root: CODEX_HOME,
     mcp_integration: true, terminal: { command: "codex" }, session_env: ["CODEX_THREAD_ID"], character_import: { config_root: CODEX_HOME, argv_template: ["{prompt}"],
       plugin_index: { format: "enabled-toml", manifest: ".codex-plugin/plugin.json", include_default_skills: false } },
+    project_instructions: { files: ["AGENTS.md", "AGENTS.override.md"] },
     sessions: { ...ALL_PENDING,
       discover: { via: "protocol", protocol: "codex app-server", method: "thread/list", trust: "official" },
       list: { via: "protocol", protocol: "codex app-server", method: "thread/list", trust: "official" },
@@ -125,6 +135,7 @@ const REGISTER = [
     data_root: CLAUDE_PROJECTS, mcp_integration: true, terminal: { command: "claude" },
     session_env: ["CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID"], character_import: { config_root: { base: "home", segments: [".claude"] }, argv_template: ["{prompt}"],
       plugin_index: { format: "installed-json", manifest: ".claude-plugin/plugin.json", include_default_skills: true } },
+    project_instructions: { files: ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"], rule_directories: [{ path: ".claude/rules", extensions: [".md"] }] },
     sessions: { ...ALL_PENDING,
       discover: { via: "local_record", root: CLAUDE_PROJECTS, format: "internal", trust: "official" },
       list: inApp("只在 `/resume` 选择器里有；Agent SDK 需额外安装外部包"),
@@ -138,6 +149,7 @@ const REGISTER = [
   { id: "cursor", display_name: "Cursor", vendor: "Cursor", surface: "cli", region: "global",
     detect: { commands: ["cursor-agent", "agent"], real_path_pattern: "(?:^|[/\\\\])\\.cursor(?:-agent)?[/\\\\]|cursor-agent", ...VERSION_PROBE },
     data_root: null, character_import: { config_root: { base: "home", segments: [".cursor"] }, argv_template: ["{prompt}"] },
+    project_instructions: { files: [".cursorrules", "AGENTS.md", "CLAUDE.md"], rule_directories: [{ path: ".cursor/rules", extensions: [".mdc", ".md"] }] },
     sessions: { ...ALL_PENDING,
       discover: hidden("`~/.cursor/chats` 是私有库（第三方说法）"), list: inApp("`agent ls` 不支持无头，官方人员确认过（2026-01 版）"), read: hidden("`~/.cursor/chats` 是私有库（第三方说法）"),
       // The official form is `--resume [chatId]`, so two elements. Not tried on this machine: `cursor-agent` is not installed here.
@@ -145,10 +157,12 @@ const REGISTER = [
     checked: CHECKED },
   { id: "opencode", display_name: "OpenCode", vendor: "OpenCode", surface: "cli", region: "unspecified", detect: { commands: ["opencode"], ...VERSION_PROBE }, data_root: null,
     mcp_integration: true, terminal: { command: "opencode" }, character_import: { config_root: { base: "xdg_config", segments: ["opencode"] }, argv_template: ["{cwd}", "--prompt", "{prompt}"] },
+    project_instructions: { files: ["AGENTS.md", "CLAUDE.md"] },
     sessions: { ...ALL_PENDING, discover: lead("`opencode session list`"), list: lead("`opencode session list`"), read: lead("`opencode export <id>`"), export: lead("`opencode export <id>`"),
       resume: { via: "command", argv: ["--session", "{session_id}"], output: "interactive", trust: "repository" } },
     checked: CHECKED },
   { id: "pi-agent", session_adapter: "piAgentAdapter", display_name: "Pi Agent", vendor: "Pi", surface: "cli", region: "unspecified", data_root: PI_SESSIONS, mcp_integration: true, terminal: { command: "pi" },
+    project_instructions: { files: ["AGENTS.md", "CLAUDE.md"] },
     sessions: { ...ALL_PENDING,
       discover: { via: "local_record", root: PI_SESSIONS, format: "internal", trust: "help" }, list: inApp("只有 `--resume` 选择器"),
       read: { via: "local_record", root: PI_SESSIONS, format: "internal", trust: "help" },
@@ -159,6 +173,7 @@ const REGISTER = [
   { id: "grok-build", display_name: "Grok Build", vendor: "xAI", surface: "cli", region: "global",
     detect: { commands: ["grok", "agent"], real_path_pattern: "(?:^|[/\\\\])\\.grok[/\\\\]|grok", ...VERSION_PROBE }, data_root: { base: "home", segments: [".grok"] },
     mcp_integration: true, terminal: { command: "grok" }, character_import: { config_root: { base: "home", segments: [".grok"] }, argv_template: ["{prompt}"] },
+    project_instructions: { files: ["GROK.md", "AGENTS.md", "Agents.md", "AGENT.md", "CLAUDE.md", "Claude.md", "CLAUDE.local.md"], rule_directories: [{ path: ".grok/rules", extensions: [".md"] }] },
     sessions: {
       discover: gap("unverified", "`grok sessions list` 无 `--json` 标志，输出格式未核", "help", "export"),
       list: gap("unverified", "`grok sessions list` 无 `--json` 标志，输出格式未核", "help", "export"),
@@ -182,6 +197,7 @@ const REGISTER = [
   { id: "claude-code-ide", display_name: "Claude Code VS Code", vendor: "Anthropic", surface: "ide", region: "global", data_root: null, sessions: APP_ONLY, checked: CHECKED },
   { id: "claude-code-web", display_name: "Claude Code 网页", display_name_en: "Claude Code Web", vendor: "Anthropic", surface: "cloud", region: "global", sessions: ALL_PENDING, checked: CHECKED },
   { id: "gemini-cli", session_adapter: "geminiCliAdapter", display_name: "Gemini CLI", vendor: "Google", surface: "cli", region: "global", detect: { commands: ["gemini"], ...VERSION_PROBE }, data_root: GEMINI_CHATS,
+    project_instructions: { files: ["GEMINI.md", ".gemini/GEMINI.md"] },
     sessions: { ...ALL_PENDING, discover: { via: "local_record", root: GEMINI_CHATS, format: "internal", trust: "official" }, list: pending("`gemini --list-sessions` 存在，输出格式未查到"),
       read: { via: "local_record", root: GEMINI_CHATS, format: "internal", trust: "official" },
       // The UUID only: the list numbers change.
@@ -191,6 +207,7 @@ const REGISTER = [
     sessions: { ...ALL_PENDING, discover: hidden(), list: inApp("`/resume`（第三方说法）", "third_party"), read: hidden(), resume: inApp("`/resume`（第三方说法）", "third_party") }, checked: CHECKED },
   { id: "antigravity-desktop", display_name: "Antigravity 桌面", display_name_en: "Antigravity Desktop", vendor: "Google", surface: "desktop", region: "global", data_root: null, sessions: PRIVATE_APP, checked: CHECKED },
   { id: "copilot-cli", display_name: "Copilot CLI", vendor: "GitHub", surface: "cli", region: "global", detect: { commands: ["copilot"], ...VERSION_PROBE }, data_root: null,
+    project_instructions: { files: [".github/copilot-instructions.md"], rule_directories: [{ path: ".github/instructions", extensions: [".md"] }] },
     sessions: { ...ALL_PENDING, discover: lead("`~/.copilot/session-state/<id>/`"), list: inApp("只有 `--resume` 选择器"), read: lead("`events.jsonl`，格式未公开"),
       resume: { via: "command", argv: ["--resume", "{session_id}"], output: "interactive", trust: "official" } },
     checked: CHECKED },
@@ -206,6 +223,7 @@ const REGISTER = [
   { id: "cursor-cloud", display_name: "Cursor 云端 Agent", display_name_en: "Cursor Cloud Agent", vendor: "Cursor", surface: "cloud", region: "global",
     sessions: { ...ALL_PENDING, discover: lead("`GET /v0/agents`"), list: lead("`GET /v0/agents`"), read: lead("`/conversation`"), send: lead("followup"), stop: lead("stop") }, checked: CHECKED },
   { id: "kiro-cli", display_name: "Kiro CLI", vendor: "AWS", surface: "cli", region: "global", detect: { commands: ["kiro-cli"], ...VERSION_PROBE }, data_root: null,
+    project_instructions: { rule_directories: [{ path: ".kiro/steering", extensions: [".md"] }] },
     sessions: { ...ALL_PENDING, discover: pending("`--list-sessions` 存在，输出格式未核"), list: pending("`--list-sessions` 存在，输出格式未核"), read: lead("`~/.kiro/sessions/`"),
       resume: { via: "command", argv: ["--resume-id", "{session_id}"], output: "interactive", trust: "official" }, send: pending("无头模式拿不到会话 ID（问题单）") },
     checked: CHECKED },
@@ -217,13 +235,16 @@ const REGISTER = [
   { id: "devin-desktop", display_name: "Devin Desktop", vendor: "Cognition", surface: "desktop", region: "global", data_root: null, sessions: ALL_PENDING, checked: CHECKED },
   // Cascade reportedly stopped on 2026-07-01; old records may still be on people's machines, so the row stays.
   { id: "windsurf-cascade", display_name: "Windsurf／Cascade（旧版）", display_name_en: "Windsurf / Cascade", vendor: "Cognition", surface: "ide", region: "global", data_root: null,
+    project_instructions: { files: [".windsurfrules"], rule_directories: [{ path: ".windsurf/rules", extensions: [".md"] }] },
     sessions: { ...PRIVATE_APP, discover: hidden("加密 `.pb`（第三方说法）"), read: hidden("加密 `.pb`（第三方说法）") }, checked: CHECKED },
   { id: "junie-cli", display_name: "Junie CLI", vendor: "JetBrains", surface: "cli", region: "global", data_root: null,
+    project_instructions: { files: [".junie/guidelines.md"] },
     sessions: { ...ALL_PENDING, discover: pending("`transcript.md`、`events.jsonl` 的根目录未写"), list: inApp("`/history`"), read: pending("`transcript.md`、`events.jsonl` 的根目录未写"),
       search: inApp("`/history`"), resume: inApp("`/history`") },
     checked: CHECKED },
   { id: "junie-ide", display_name: "Junie IDE", vendor: "JetBrains", surface: "ide", region: "global", data_root: null, sessions: ALL_PENDING, checked: CHECKED },
   { id: "droid", session_adapter: "droidAdapter", display_name: "Droid", vendor: "Factory", surface: "cli", region: "global", detect: { commands: ["droid"], ...VERSION_PROBE }, data_root: null,
+    project_instructions: { files: ["AGENTS.md"] },
     sessions: { ...ALL_PENDING,
       discover: { via: "command", argv: ["search", "--json"], output: "json", trust: "official" }, list: inApp("`/sessions`"), read: pending("`-o json` 是运行输出"),
       search: { via: "command", argv: ["search", "--json", "{query}"], output: "json", trust: "official" },
@@ -231,6 +252,7 @@ const REGISTER = [
       send: { via: "command", argv: ["exec", "-s", "{session_id}"], output: "text", trust: "official" } },
     checked: CHECKED },
   { id: "amp", display_name: "Amp CLI", vendor: "Amp", surface: "cli", region: "global", detect: { commands: ["amp"], ...VERSION_PROBE }, data_root: null,
+    project_instructions: { files: ["AGENTS.md"] },
     sessions: {
       discover: gap("unverified", "`amp threads list` 存在，输出格式未核", "unverified", "export"), list: gap("unverified", "`amp threads list` 存在，输出格式未核", "unverified", "export"),
       read: { via: "command", argv: ["threads", "markdown", "{session_id}"], output: "text", trust: "official" },
@@ -242,6 +264,7 @@ const REGISTER = [
   { id: "amp-web", display_name: "Amp 网页", display_name_en: "Amp Web", vendor: "Amp", surface: "cloud", region: "global", sessions: { ...ALL_PENDING, export: inApp("网页里的导出") }, checked: CHECKED },
 
   { id: "qwen-code", session_adapter: "qwenCodeAdapter", display_name: "Qwen Code", vendor: "Alibaba", surface: "cli", region: "unspecified", detect: { commands: ["qwen"], ...VERSION_PROBE }, data_root: null,
+    project_instructions: { files: ["QWEN.md"] },
     sessions: { ...ALL_PENDING,
       discover: { via: "command", argv: ["sessions", "list", "--json"], output: "json", trust: "official" },
       list: { via: "command", argv: ["sessions", "list", "--json"], output: "json", trust: "official" },

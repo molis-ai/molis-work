@@ -6,6 +6,8 @@
 
 **从当前已解锁的前置往下做。** 同一批次下，每个独立交付各占一行；点内容看该项产出和前置，点批次号看共同约束、来源、并行和 UI 要求。批次号保持不变；同批无关的子项不互相等待，有先后的写在该项前置里。每批一个文件：开头「给人讲清楚」用大白话说这批做什么、为什么做，末尾「Goal Prompt」可整段交给执行会话。每项开始前按[需求开发流程](reference/development-workflow.md#kickoff-brief)与[决定 86](reference/decisions.md#decision-86) Step 0 先核实实码并拆小，再切工作树写代码。
 
+**12-14 对话任务板。** [91-2T](reference/batches/91.md#batch-91-item-2t) 接在单轮运行流之后，交付个人助理与 Coding 共用的任务板。两端先联合设计，再按[实施顺序](reference/dependencies.md#deps-2026-12-14-conversation-board)并行开发，接入和合入前等共用部分。
+
 **12-12 工作台调整。** [91-0c](reference/batches/91.md#batch-91-item-0c) 保留可选组件和作者指引，强制统一布局不再执行。[91B-1 与 111-3a 共用外壳](reference/dependencies.md#deps-2026-11-22-list-detail-shared-styles)，以[体验规格 §2.3](../product-experience-polish/spec.md#workbench-directory)逐项验收。以下历次排期中依赖旧布局的部分按此替代。
 
 **交付进度只在[交付状态表](reference/delivery-status.json)登记一次。** 每个交付 PR 合入前按[收尾规则](reference/batch-runbook.md#delivery-status)更新本项。全景图依据 GitHub 合入证据和开放 PR 同步展示同一进度。下方目录和各批次文件供查排期、需求及历史证据。
@@ -267,9 +269,10 @@
 |  | [`91-0b` · 4 套皮肤/F1 字体/材质升级 + 原 `91-1` 底座 + 组件板 93 节 + 设置页 30 页](reference/batches/91.md#batch-91-item-0b)（已合入 [#2222](https://github.com/molis-ai/molis-work/pull/2222) + [#2230](https://github.com/molis-ai/molis-work/pull/2230)，[决定 60](reference/decisions.md#decision-60)） |
 |  | [`91-0c` · 可选列表组件与插件指引](reference/batches/91.md#batch-91-item-0c)（#2635 标本保留，目录与发布移交 `91B-1` 和 `111-3a`） |
 |  | [Design System 流式、布局与行为反馈统一底座](reference/batches/91.md#batch-91-item-1)（已随 `91-0b` [#2222](https://github.com/molis-ai/molis-work/pull/2222) 提前交付；[决定 54](reference/decisions.md#decision-54)、[决定 55](reference/decisions.md#decision-55)、[决定 60](reference/decisions.md#decision-60)） |
-|  | [平台运行流合同、60 FPS SSE 与 Agent Host 首轮提示词瘦身（4–8K）及热路径减负（对齐决定 70 `D-62`/`D-63`：Prologue 换包已由 `113-7` 一次完成且已删 `A4` 熔断）](reference/batches/91.md#batch-91-item-2) |
-|  | [个人助理 SSE 增量流与对话流精修](reference/batches/91.md#batch-91-item-3) |
-|  | [Coding SSE 增量流、回滚稳态与过程精修](reference/batches/91.md#batch-91-item-4) |
+|  | [`91-2` · 平台运行流合同、60 FPS SSE 与 Agent Host 首轮提示词瘦身（4–8K）及热路径减负（对齐决定 70 `D-62`/`D-63`：Prologue 换包已由 `113-7` 一次完成且已删 `A4` 熔断）](reference/batches/91.md#batch-91-item-2) |
+|  | [`91-2T` · 个人助理与 Coding 共用对话任务板](reference/batches/91.md#batch-91-item-2t)（按对话持续更新，共用摘要、列表与详情） |
+|  | [`91-3` · 个人助理流式回答、任务板、过程播报与输入交互](reference/batches/91.md#batch-91-item-3) |
+|  | [`91-4` · Coding 流式过程、任务板、长会话回看与输入交互](reference/batches/91.md#batch-91-item-4) |
 |  | [后续开发指引与插件创作台规范同步更新](reference/batches/91.md#batch-91-item-5)（已随 `91-0a` [#2221](https://github.com/molis-ai/molis-work/pull/2221) + `91-0b` [#2222](https://github.com/molis-ai/molis-work/pull/2222) 与补清小修落稳，[决定 60](reference/decisions.md#decision-60)） |
 | [91B](reference/batches/91b.md) | [`91B-0` · 工作台管道与 `C-10` 隔离补口、清退 `?workbenchPane=` 与双 `rAF` 叠层（改宿主弹层）、4→1 非插件表面、唯一统一侧栏槽（`SidePanelContribution` / `ui.views[slot="side"]`）与 `CharacterMembers` 清理（PR 0，[决定 78](reference/decisions.md#decision-78)）](reference/batches/91b.md#batch-91b-item-0) |
 |  | [`91B-1` · 全局目录、入口、账号、市场、侧栏四视图、IM 与 4 个纯平台表面（Artifacts、Characters、Sessions、Shelf）视觉打磨 + 决定 63 令牌与共享 `[data-dimmed]`](reference/batches/91b.md#batch-91b-item-1)（2026-11-18 加，经 2026-11-25 与决定 78 拍板按 `91B-0 → 91B-1 → 91B-2∥91B-3 → 91B-4` 五 PR 推进，排在 111 与 91 之后，不等 38～89，[决定 55](reference/decisions.md#decision-55)、[决定 66](reference/decisions.md#decision-66)、[决定 78](reference/decisions.md#decision-78)）；创作台表面 2026-11-29 并入 [`114-2`](reference/batches/114.md#batch-114-item-2)，5→1 审批与 3→1 恢复卡归 [`121-2`](reference/batches/121.md#batch-121-item-2) 独占 |
@@ -299,9 +302,9 @@
 |  | [沙箱批量 RSS/CPU 监控与 Tauri 桌面壳/端口/CLI 维护硬化](reference/batches/102.md#batch-102-item-2)（#2196、`#2226` 已合入） |
 | [103](reference/batches/103.md) | [休眠项目唤醒索引、热点库长连接复用与 `ProjectLine` 纯读并发](reference/batches/103.md#batch-103-item-1)（2026-11-20 加，前置 101，不等 38～89，[决定 58](reference/decisions.md#decision-58)；#2205 已合入 `1faf24dbf0`） |
 |  | [Host/MCP/Sessions 热路径去全量扫描、异步化与高收益冗余清理](reference/batches/103.md#batch-103-item-2)（#2211 已合入 `7acf6bea7a`） |
-| [104](reference/batches/104.md) | [全量单次 AI 调用（11 内置插件 + 9 平台能力）双通道纳管与本人显式授权备用模型](reference/batches/104.md#batch-104-item-1)（2026-11-20 加，排在 [`111`](reference/batches/111.md) 与 [`91`](reference/batches/91.md) 之后，不等 38～89，[决定 58](reference/decisions.md#decision-58)、[决定 67](reference/decisions.md#decision-67)） |
+| [104](reference/batches/104.md) | [单次 AI 调用、本人授权的备用模型与逐次请求回执](reference/batches/104.md#batch-104-item-1)（`104-1a` 接 [91-2](reference/batches/91.md#batch-91-item-2)，`104-1b` 按实际调用逐插件核验） |
 |  | [面向非技术用户的全站结构化三语（`zh`/`en`/`ja`）大白话报错转译与无损安全重试](reference/batches/104.md#batch-104-item-2) |
-| [105](reference/batches/105.md) | [防链式 RCE 免批护栏、全分区分类跨重启审批续接与审批列表局部刷新／批量原子底座](reference/batches/105.md#batch-105-item-1)（2026-11-20 加，经[决定 66](reference/decisions.md#decision-66)与 2026-11-25 拍板解耦排在 [`111`](reference/batches/111.md) 与 [`91`](reference/batches/91.md) 之后一次结项，底层并行波联动归 [62](reference/batches/62.md)，不等 38～89） |
+| [105](reference/batches/105.md) | [`105-1` · 工作区命令授权与沙箱核验、重启续接和批量审批逐项结算](reference/batches/105.md#batch-105-item-1) |
 |  | [单引擎子代理终态缓存核验（113 PR-4 已合二为一）、Mainline 增量校验、「AI 记下的约定」原地修改与预览写按钮禁用](reference/batches/105.md#batch-105-item-2) （其中 ③ **→ [`116-3`](reference/batches/116.md#batch-116-item-3)**，[决定 73](reference/decisions.md#decision-73)、[决定 78](reference/decisions.md#decision-78)） |
 | [106](reference/batches/106.md) | [分区根 `partitionRoot()`、保留分区守卫与 `listPartitions()` 全量归类](reference/batches/106.md#batch-106-item-1)（2026-11-22 加，UPP 批 A 只加不删，前置 `44B`，已合入 [#2314](https://github.com/molis-ai/molis-work/pull/2314) 及复查修复 `#2316`～`#2323`，[决定 66](reference/decisions.md#decision-66)） |
 |  | [Home 单张安装表、`partition_plugins`、`partitions.plugins.set` 与新每分区装配](reference/batches/106.md#batch-106-item-2)（已合入） |
@@ -340,9 +343,9 @@
 |  | [`114-8` · 整项验收与评测基线](reference/batches/114.md#batch-114-item-8) |
 |  | [`114-9` · 创作台流程精简对照实验（原 `86-B`）](reference/batches/114.md#batch-114-item-9)（2026-11-30 [决定 73](reference/decisions.md#decision-73) ④） |
 | [115](reference/batches/115.md) | [`115-1` · 体检与第一波定样](reference/batches/115.md#batch-115-item-1)（2026-11-30 新增 Coding 专项，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)；含 `115-2A` 共 16 步、两波定样） |
-|  | [`115-2` · 联网开关、沙箱命令规则与依赖下载（不含 AI 低风险代批）](reference/batches/115.md#batch-115-item-2)（原 `65-1/2`） |
+|  | [`115-2` · 联网与下载、工作区外授权和长期命令规则](reference/batches/115.md#batch-115-item-2)（原 `65-1/2`） |
 |  | [`115-2A` · TaskBoard 与长程任务执行](reference/batches/115.md#batch-115-item-2a) |
-|  | [`115-3` · 用户 Hooks 与 AI 禁改保护](reference/batches/115.md#batch-115-item-3)（原 `65-3`） |
+|  | [`115-3` · 用户 Hooks、统一写后校验与 AI 禁改保护](reference/batches/115.md#batch-115-item-3)（原 `65-3`） |
 |  | [`115-4` · 桌面操控与右栏浏览器验证（人永远最高优先＋单 FIFO 队列）](reference/batches/115.md#batch-115-item-4)（原 `67-1B`） |
 |  | [`115-5` · 会话分叉、旁问、脱敏导出、接通记忆与插件命令行](reference/batches/115.md#batch-115-item-5)（原 `84-A`，前移） |
 |  | [`115-6` · 外部 AI 工具会话直接控制与运行中交接（平台统一会话条）](reference/batches/115.md#batch-115-item-6)（原 `60-1`） |

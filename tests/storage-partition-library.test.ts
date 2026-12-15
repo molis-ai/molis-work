@@ -144,6 +144,19 @@ test("SLIM-05 113-4① a failing initialize closes the writer and leaves the lib
   again.close();
 });
 
+test("SLIM-05 113-4① standalone openPartitionLibrary (homeDirectory: null) opens WAL without creating Home space metadata", t => {
+  const { home, partitionRoot } = scratch(t);
+  const library = openPartitionLibrary({ homeDirectory: null, partitionRoot, pluginUuid: UUID, initialize: notes });
+  t.after(() => library.close());
+  assert.equal((library.writer.prepare("PRAGMA journal_mode").get() as { journal_mode: string }).journal_mode, "wal");
+  assert.equal(readDatabaseSpace(library.reader), null);
+  assert.equal(existsSync(join(home, "storage-space.json")), false);
+  for (const suffix of ["", "-wal", "-shm"]) {
+    const file = pluginLibraryFile(partitionRoot, UUID) + suffix;
+    if (existsSync(file)) assert.equal(statSync(file).mode & 0o077, 0, suffix || ".db");
+  }
+});
+
 class Handle {
   closed = false;
   constructor(readonly key: string) {}

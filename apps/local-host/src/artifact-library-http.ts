@@ -23,7 +23,7 @@ import { LOCAL_PAGE_CSP, requestHeader, sendLocalWebJson, sendLocalWebRefusal } 
 import { documentImports, readArtifactImportBody } from "./artifact-document-import.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
 import { answerPluginRouteStream } from "./plugin-route-stream.js";
-import { executorProviders, unavailableReason } from "./assistant/assistant-executor.js";
+import { artifactHandoffExecutors } from "./assistant/assistant-executor.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { PLACEMENT_PROVIDER_ID, placementActions as placementContract } from "@molis-ai/molis-work-contracts/services/placement";
 
@@ -356,9 +356,7 @@ export function createLocalArtifactHttp() {
       const pluginInputs = reference && route.kind === "detail" && selected?.availability === "available" && selected.lifecycle_state !== "archived"
         ? (await context.actions.invoke(artifactsActions.pluginInputs, { reference }).catch(() => ({ inputs: [] }))).inputs : [];
       const handoffExecutors = route.kind === "detail" && selected?.availability === "available" && selected.lifecycle_state !== "archived"
-        ? executorProviders(await context.actions.discover().catch(() => []))
-          .filter(provider => unavailableReason(provider) === null)
-          .map(provider => ({ plugin_id: provider.plugin_id, title: provider.title }))
+        ? await artifactHandoffExecutors(context.actions, { homeDirectory: context.homeDirectory, projectId: context.projectId })
         : [];
       page?.assertCurrent();
       response.writeHead(view.requested && !view.selected ? 404 : 200, {

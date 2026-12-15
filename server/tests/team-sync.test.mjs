@@ -237,7 +237,9 @@ test('tenant catalog and guidance use the personal two-field transport with live
   await deny(call(check, removal), 409, 'TEAM_SYNC_READ_ONLY');
   await deny(call('/v1/trash/purge', purge, {user: 'member'}), 403, 'TEAM_POLICY_DENIED');
   await ok(call('/v1/trash/purge', purge));
-  assert.deepEqual((await ok(call(current('p')))).event, {...removal.mutation, revision: deletion.revision, attachments: []});
+  const purgedCurrent = await ok(call(current('p')));
+  assert.ok(Number.isSafeInteger(purgedCurrent.event.server_purged_at) && purgedCurrent.event.server_purged_at > 0);
+  assert.deepEqual(purgedCurrent.event, {...removal.mutation, revision: deletion.revision, attachments: [], server_purged_at: purgedCurrent.event.server_purged_at});
   mySeatAssigned = undefined;
   await deny(call(read(namespace(catalog))), 503, 'TEAM_SEAT_UNCONFIRMED');
   mySeatAssigned = false;

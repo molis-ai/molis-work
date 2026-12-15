@@ -8,7 +8,7 @@ import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { IMAGES_OWNER_FILES, imagesActions, imagesManifest } from "@molis-ai/molis-work-plugin-images";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginOwnerFilesClient, PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { openShelfStore } from "@molis-ai/molis-work-module-shelf";
+import { openShelfService } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_OWNER_FILES, shelfSurface } from "@molis-ai/molis-work-module-shelf/surface";
 import { openTestShelfFiles } from "./shelf-direct-actions.js";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -94,7 +94,7 @@ test("RAC-322 on a project's platform with no Home, a project plugin that declar
 });
 
 test("RAC-327 there is no host start hook for initial files: Shelf puts its sample on a new shelf in its own start", async () => {
-  // Behavioral proof: `ShelfStore.initialize()` writes the initial sample and catalog strictly through `files.write(...)` and refuses when unauthorized.
+  // Behavioral proof: `ShelfService.initialize()` writes the initial sample and catalog strictly through `files.write(...)` and refuses when unauthorized.
   const directory = mkdtempSync(join(tmpdir(), "shelf-init-owner-files-"));
   try {
     const base = openTestShelfFiles(directory);
@@ -111,7 +111,7 @@ test("RAC-327 there is no host start hook for initial files: Shelf puts its samp
         return base.write(run);
       },
     };
-    const store = openShelfStore(base.rootPath(), tracked);
+    const store = openShelfService(base.rootPath(), tracked);
     await assert.rejects(() => store.initialize(), { code: "actions.forbidden" });
     assert.equal(writeCalls, 1);
     assert.equal(existsSync(join(base.rootPath(), "catalog.json")), false, "unauthorized initialize must not write");

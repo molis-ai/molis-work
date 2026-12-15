@@ -94,7 +94,7 @@ test("W5-01-CODING-24 Coding reads the model list and each model's availability 
 test("W5-01-CODING-25 V-13 one model list only: what Coding lists is the list every other plugin with model:read is given, and a disabled model is in neither", { timeout: 60_000 }, async t => {
   const reader = modelReader();
   const s = await codingSdkRuntime(t, { extraPlugins: [{ definition: reader.definition, grants: ["model:read"] }] });
-  await seedConfiguredModels(s.home, [{ provider_id: "second", model_id: "on" }, { provider_id: "second", model_id: "off", enabled: false }]);
+  await seedConfiguredModels(s.home, [{ provider_id: "second", model_id: "on" }, { provider_id: "second", model_id: "off", enabled: false }], undefined, s.withCatalog);
   const listed = (await callOf(s.call)("/state")).body.models as Array<{ provider_id: string; model_id: string; label: string }>;
   const given = reader.model().choices();
   assert.deepEqual(listed.map(pick), given.map(pick), "the same list, in the same order");

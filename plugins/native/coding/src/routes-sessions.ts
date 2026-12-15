@@ -1,6 +1,7 @@
 import { changeCodingSessionLifecycle } from "./session-lifecycle.js";
 import { codingSessionEntry, codingSessionSubject } from "./session-source.js";
 import { readCodingSessions } from "./session-observation.js";
+import { sessionTitleFor } from "./session-title.js";
 import { characterSelection, characterSkillSelection, saveCharacter } from "./characters.js";
 import { materialSelection, resolveMaterials, resolveSupplementMaterials, savedMaterials } from "./materials.js";
 import { planForExecution } from "./plans.js";
@@ -11,7 +12,6 @@ import { bodyOf, skillSelection, mcpSelection, mcpSources, unlessMissing } from 
 import type { CodingExecution } from "./routes.js";
 import { checkRoundNotices, roundImages, chosenEffort, nextConfiguration, runControl, text, filled, codingBudgetSelection } from "./run-inputs.js";
 import { projectRuntime, requireProjectRuntime, runtimeDirectory, supports } from "./runtime-choice.js";
-import { DEFAULT_SESSION_TITLE } from "./session-title.js";
 import { chosenWorktree, roleForIntent, roundAfterParkedAnswer, startRound } from "./start-round.js";
 import { codingSkillChoices } from "./skill-choices.js";
 import { codingInputPatch } from "./inputs.js";
@@ -144,7 +144,7 @@ const overlapsFor = async (a: CodingActivation, api: Capabilities, execution: Co
   const sessions = execution.sessions.list(projectId);
   return { directory, text, overlaps: found.overlaps.map(overlap => {
     const other = sessions.find(entry => entry.runtime_session_id === overlap.conversation.session_id);
-    return { runtime_session_id: overlap.conversation.session_id, state: overlap.conversation.state, title: other?.title ?? overlap.conversation.title,
+    return { runtime_session_id: overlap.conversation.session_id, state: overlap.conversation.state, title: other ? sessionTitleFor(other) : overlap.conversation.title,
       task: overlap.conversation.doing, paths: overlap.paths, session_id: other?.session_id ?? null };
   }) };
 };
@@ -217,7 +217,7 @@ const ROUTES: RouteMaker[] = [
       const runtime = requireProjectRuntime(await runtimeDirectory(codingActions(a.context, beforeWrite), api!));
       const title = typeof body.title === "string" ? body.title.trim() : "";
       const record = await execution.sessions.create(beforeWrite, { project_id: projectId, session_id: crypto.randomUUID(),
-        untitled: !title, title: title || DEFAULT_SESSION_TITLE, runtime_id: runtime.runtime_id, at: new Date().toISOString() });
+        untitled: !title, title, runtime_id: runtime.runtime_id, at: new Date().toISOString() });
       return { session: record };
     });
   },
@@ -446,7 +446,7 @@ const ROUTES: RouteMaker[] = [
       if (!record.runtime_session_id) return { priority: true, notified: [], paths: [] };
       const told = await codingActions(context, beforeWrite).invoke(agent.prioritizeSession, [record.runtime_id, record.runtime_session_id]);
       const sessions = execution.sessions.list(projectId);
-      return { priority: true, paths: told.paths, notified: told.notified.map(runtime => sessions.find(entry => entry.runtime_session_id === runtime)?.title ?? runtime) };
+      return { priority: true, paths: told.paths, notified: told.notified.map(runtime => { const entry = sessions.find(item => item.runtime_session_id === runtime); return entry ? sessionTitleFor(entry) : runtime; }) };
     });
   },
   (a) => {

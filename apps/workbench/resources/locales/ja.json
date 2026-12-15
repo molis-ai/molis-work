@@ -6694,6 +6694,21 @@
     "workbench.settings-skills.find-skills": "スキルを読み込む",
     "workbench.settings-skills.for": "対象",
     "workbench.settings-skills.import-a-snapshot-later-changes-to-the-source": "取込時点の内容のみコピーし、元フォルダの後の変更は反映されません。初回は「この端末」を信頼登録し、プラグイン設定でいつでも取消できます。",
+    "workbench.settings-skills.import-change-new": "新規",
+    "workbench.settings-skills.import-change-upgrade": "更新",
+    "workbench.settings-skills.import-files-size": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "{count} 件のファイル · {size}"
+      }
+    },
+    "workbench.settings-skills.import-will-remove-note": "再インポートするとこの取り込み元のスキルパッケージが置き換わり、未選択または元のフォルダにないスキルは削除されます。",
+    "workbench.settings-skills.import-will-remove-title": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "確定すると {count} 件のインストール済みスキルが削除されます"
+      }
+    },
     "workbench.settings-skills.included-files": "同梱ファイル",
     "workbench.settings-skills.last-used": "最終使用",
     "workbench.settings-skills.later": "あとで",
@@ -7229,6 +7244,26 @@
     "workbench.side-panel-browser.page-asks-file": "ページがファイル選択を求めています",
     "workbench.side-panel-browser.page-asks-input": "ページが入力を求めています",
     "workbench.side-panel-browser.page-crashed": "ページがクラッシュしました",
+    "workbench.side-panel-browser.problem-not-found": "利用できるブラウザが見つかりませんでした。Google Chrome、Chromium、または Microsoft Edge をインストールしてからやり直してください。",
+    "workbench.side-panel-browser.problem-start-failed": "ブラウザを起動できませんでした。もう一度お試しください。",
+    "workbench.side-panel-browser.problem-start-closed": "ブラウザサービスは終了しています。",
+    "workbench.side-panel-browser.problem-start-timeout": "ブラウザの起動がタイムアウトしました。もう一度お試しください。",
+    "workbench.side-panel-browser.problem-start-engine-failed": "{engine} を起動できませんでした。",
+    "workbench.side-panel-browser.problem-start-engine-exited": "{engine} は起動直後に終了しました。",
+    "workbench.side-panel-browser.problem-profile-in-use": "ブラウザプロファイルが別のプロセスで使用中です。別の Molis Work ウィンドウを閉じてからやり直してください。",
+    "workbench.side-panel-browser.problem-crashed": "ブラウザが予期せず停止しました。再起動すると元のアドレスに戻ります。",
+    "workbench.side-panel-browser.problem-page-crashed": "このページはクラッシュしました。再読み込みすると元のアドレスに戻ります。",
+    "workbench.side-panel-browser.problem-blocked-scheme": "サイドブラウザでは Web アドレスのみ開けます。「{scheme}:」形式のアドレスは開けません。",
+    "workbench.side-panel-browser.problem-load-forbidden-origin": "このアドレスはローカルの Molis Work サービスのため、サイドブラウザでは開けません。",
+    "workbench.side-panel-browser.problem-load-unreachable": "ページを開けませんでした。アドレスやネットワークを確認して再読み込みしてください。",
+    "workbench.side-panel-browser.problem-load-name-not-resolved": "このサイトが見つかりませんでした。アドレスの入力内容を確認してください。",
+    "workbench.side-panel-browser.problem-load-network-disconnected": "ネットワーク接続が切れました。復旧後に再読み込みしてください。",
+    "workbench.side-panel-browser.problem-load-connection-refused": "このサイトへの接続が拒否されました。一時的に利用できない可能性があります。",
+    "workbench.side-panel-browser.problem-load-timed-out": "サイトの応答が遅く、タイムアウトしました。しばらくしてから再読み込みしてください。",
+    "workbench.side-panel-browser.problem-load-cert-error": "このサイトのセキュリティ証明書に問題があるため、読み込みを中止しました。",
+    "workbench.side-panel-browser.problem-load-blocked-by-client": "このアドレスはサイドブラウザでは開けません。",
+    "workbench.side-panel-browser.problem-load-aborted": "読み込みが中断されました。",
+    "workbench.side-panel-browser.problem-load-other": "ページを開けませんでした（{detail}）。再読み込みしてお試しください。",
     "workbench.side-panel-browser.refresh": "更新",
     "workbench.side-panel-browser.reload": "再読み込み",
     "workbench.side-panel-browser.restart-browser": "ブラウザを再起動",

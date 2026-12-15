@@ -655,6 +655,121 @@ test("P2-6 finalizeExpiredPersonalProject replays committed deletion receipts by
   );
 });
 
+test("BL-mr21 finalizeExpiredPersonalProject rejects active/staged/invalid-proof calls, suppresses sync echo, and enforces authorize fence", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "molis-expired-guards-"));
+  const home = join(directory, "personal");
+  scratchDirectories.push(directory);
+  ensureStorageSpace(home, personalStorageSpace("https://auth.example.test", "work", "alice"));
+  const { catalog, withCatalog } = await deletionCatalog(t, home);
+  const active = await catalog.createProject({ display_name: "活动项目", actor_id: "alice" });
+  const recycled = await catalog.createProject({ display_name: "回收待清理项目", actor_id: "alice" });
+  const staged = await catalog.stageHiddenProject({
+    project_id: `project-${randomUUID()}`,
+    display_name: "复制暂存项目",
+    actor_id: "alice",
+    plugins: [],
+  }, () => {});
+  let released = 0;
+  let revokeOnRelease = false;
+  let current = true;
+  const authorize = () => { if (!current) throw new Error("ACCOUNT_REVOKED"); };
+  const service = new ProjectDeletionService(withCatalog, {
+    isPanelAlive: () => false,
+    isProjectBusy: () => false,
+    async releaseProject() {
+      released++;
+      if (revokeOnRelease) current = false;
+    },
+  });
+
+  // Active (non-recycled) and staged-copy projects must be refused before releasing runtime.
+  await assert.rejects(
+    service.finalizeExpiredPersonalProject(home, {
+      project_id: active.project_id,
+      actor_id: "alice",
+      idempotency_key: "fin-active",
+      server_purged_at: Date.now(),
+    }, { authorize, assertChildrenSettled() {} }),
+    { code: "catalog.project_storage_invalid" },
+  );
+  await assert.rejects(
+    service.finalizeExpiredPersonalProject(home, {
+      project_id: staged.project_id,
+      actor_id: "alice",
+      idempotency_key: "fin-staged",
+      server_purged_at: Date.now(),
+    }, { authorize, assertChildrenSettled() {} }),
+    { code: "catalog.project_storage_invalid" },
+  );
+  assert.equal(released, 0);
+
+  await service.changeRecycled(home, {
+    project_id: recycled.project_id,
+    actor_id: "alice",
+    operation_id: "rec-for-finalize",
+    recycled: true,
+  }, authorize);
+
+  // Invalid server_purged_at values must be refused without releasing runtime.
+  for (const badTs of [0, -1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
+    await assert.rejects(
+      service.finalizeExpiredPersonalProject(home, {
+        project_id: recycled.project_id,
+        actor_id: "alice",
+        idempotency_key: `fin-bad-${String(badTs)}`,
+        server_purged_at: badTs,
+      }, { authorize, assertChildrenSettled() {} }),
+      { code: "catalog.project_storage_invalid" },
+    );
+  }
+  assert.equal(released, 1, "only changeRecycled released runtime");
+
+  // Account revocation mid-release must abort before commit and leave project recycled with zero project.restored.
+  revokeOnRelease = true;
+  await assert.rejects(
+    service.finalizeExpiredPersonalProject(home, {
+      project_id: recycled.project_id,
+      actor_id: "alice",
+      idempotency_key: "fin-revoked",
+      server_purged_at: Date.now(),
+    }, { authorize, assertChildrenSettled() {} }),
+    /ACCOUNT_REVOKED/,
+  );
+  revokeOnRelease = false;
+  current = true;
+  assert.equal(catalog.recycle.isRecycled(recycled.project_id), true);
+  assert.equal(existsSync(recycled.database_path), true);
+
+  // Clear pre-existing local catalog change marks so we can verify finalize emits zero sync echo on DELETE FROM projects.
+  const preDb = openTestSqlite(join(home, "projects", "catalog.db"));
+  try {
+    preDb.prepare("DELETE FROM project_catalog_replica_changes WHERE key = ?").run(recycled.project_id);
+  } finally {
+    preDb.close();
+  }
+
+  const finalized = await service.finalizeExpiredPersonalProject(home, {
+    project_id: ` ${recycled.project_id} `,
+    actor_id: "alice",
+    idempotency_key: "fin-valid",
+    server_purged_at: 1_766_000_000_000,
+  }, { authorize, assertChildrenSettled() {} });
+  assert.equal(finalized.replayed, false);
+  assert.equal(finalized.deletion.cleanup_state, "complete");
+  assert.equal(existsSync(recycled.database_path), false);
+  assert.equal(catalog.getProject(active.project_id).display_name, "活动项目");
+
+  const postDb = openTestSqlite(join(home, "projects", "catalog.db"), { readonly: true });
+  try {
+    const echo = postDb.prepare("SELECT COUNT(*) AS n FROM project_catalog_replica_changes WHERE key = ?").get(recycled.project_id) as { n: number };
+    assert.equal(echo.n, 0, "finalizing a server-purged recycled project must not enqueue a catalog delete upload echo");
+    const restored = postDb.prepare("SELECT COUNT(*) AS n FROM project_events WHERE project_id = ? AND type = 'project.restored'").get(recycled.project_id) as { n: number };
+    assert.equal(restored.n, 0, "finalizing must never emit project.restored");
+  } finally {
+    postDb.close();
+  }
+});
+
 test("localhost-10 Decision 88 D2 RuntimeProjectApplicationApi omits deleteProject so MCP deletion goes solely through ProjectDeletionService", async () => {
   type RuntimeCatalogHasDeleteProject = "deleteProject" extends keyof RuntimeProjectApplicationApi ? true : false;
   const hasDeleteProject: RuntimeCatalogHasDeleteProject = false;

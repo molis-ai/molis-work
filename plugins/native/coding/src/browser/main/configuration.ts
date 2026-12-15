@@ -2,6 +2,7 @@ import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingIntentOptions } from "../../composer-labels.js";
 import { el, errorMessage } from "../dom.js";
+import { sessionTitle } from "../session-title.js";
 import { renderDirectory } from "./directory.js";
 import { controls } from "./controls.js";
 import type { Page } from "./page.js";
@@ -140,7 +141,8 @@ export function drawEnvironmentReadiness(page: Page, readiness: StateRead["envir
 
 async function readState(page: Page) {
   const { composerModels } = page.refs, { s } = page;
-  const before = s.current && s.state.sessions.find(item => item.session_id === s.current)?.title;
+  const beforeRecord = s.current ? s.state.sessions.find(item => item.session_id === s.current) : undefined;
+  const before = beforeRecord ? sessionTitle(beforeRecord) : undefined;
   const defaultFolder = s.state.workspaces?.find(item => item.default === true)?.workspace_id;
   const path = s.workspaceId && s.workspaceId !== defaultFolder ? "/state?workspace_id=" + encodeURIComponent(s.workspaceId) : "/state";
   const tracker = stateTracker(page), seq = ++tracker.seq;
@@ -152,7 +154,8 @@ async function readState(page: Page) {
   }
   s.state = missing.length ? { ...result, sessions: [...missing, ...result.sessions] } : result;
   s.stateLoaded = true;
-  retitle(page, s.current, before, s.current && result.sessions.find(item => item.session_id === s.current)?.title);
+  const afterRecord = s.current ? result.sessions.find(item => item.session_id === s.current) : undefined;
+  retitle(page, s.current, before, afterRecord ? sessionTitle(afterRecord) : undefined);
   composerModels.fill(result.models);
   if (s.current && !s.configurations.get(s.current) && !composerModels.value() && result.models[0]) {
     composerModels.choose(JSON.stringify([result.models[0].provider_id, result.models[0].model_id]));

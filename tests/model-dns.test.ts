@@ -26,15 +26,16 @@ test("D-19 the system resolves only the requested name, and mixed private addres
   } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
 });
 
-test("D-19 an empty, synthetic or unavailable answer does not grant a model request", async () => {
+test("D-19 under a fake-IP proxy the placeholder stands for the name; real records replace it; an unavailable DNS is reported", async () => {
   const resolver = (records: () => Promise<string[]>) => resolveModelHostname("example.test", {
     lookup: async () => ["198.18.0.10"], hasProxy: () => true, records });
   for (const answer of [[], ["198.19.0.3"], ["fdfe:dcba:9876::1"]]) {
-    await assert.rejects(resolver(async () => answer), /系统 DNS/u);
+    assert.deepEqual(await resolver(async () => answer), ["198.18.0.10"], "the system DNS is the proxy's: keep its answer, as without a proxy");
   }
+  assert.deepEqual(await resolver(async () => ["198.19.0.3", "1.1.1.1"]), ["1.1.1.1"], "a real record replaces the placeholders");
   const offline = new Error("offline");
   await assert.rejects(resolver(async () => { throw offline; }), error => error === offline);
-  assert.deepEqual(await resolver(async () => ["10.1.2.3"]), ["10.1.2.3"]);
+  assert.deepEqual(await resolver(async () => ["10.1.2.3"]), ["10.1.2.3"], "a private record still reaches the SDK guard");
 });
 
 test("D-19 a missing record family is allowed and a DNS transport failure is reported", async t => {

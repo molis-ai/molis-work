@@ -921,7 +921,7 @@ export class MolisWorkLocalHost {
           await this.host.close();
         }], ["partition-plugins", () => existingPartitionPluginHost(this.options.homeDirectory)?.close()], ["functions", () => this.systemFunctions?.dispose()],
         ["agents", () => this.agents?.service.dispose()], ["shelf", () => this.shelf?.close()], ["studio-sandbox", async () => { if (this.options.homeDirectory) await closePluginStudioSandbox(this.options.homeDirectory); }], ["extension-host", async () => { if (this.options.homeDirectory) await closeHomeExtensionHost(this.options.homeDirectory); }], ["permissions", () => this.permissions?.close()], ["observation", () => this.observation?.close()], ["sessions", () => this.sessions?.close()], ["appearance", () => closeHomeAppearance(this.personalPlanningHome)], ["evaluation", () => closeHomeEvaluation(this.personalPlanningHome)], ["assistant", () => this.assistantStore?.close()],
-    ], async () => { await this.catalogCalls.close(); await this.webCatalog?.access.close(); }, [["connectors", () => closeConnectorResources(this.options.homeDirectory, this.connectorMcp)],
+    ], async () => { await Promise.all([this.catalogCalls.close(), this.webCatalog?.access.close()]); }, [["connectors", () => closeConnectorResources(this.options.homeDirectory, this.connectorMcp)],
       ["home-side", () => releaseHomeSide(this)]]);
   }
 

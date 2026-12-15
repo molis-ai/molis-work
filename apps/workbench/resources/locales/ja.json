@@ -1705,6 +1705,7 @@
     "workbench.agent-review.rewind-boundary": "一覧のファイルのみを巻き戻します。コマンド・ネットワーク・MCP操作は取り消されず、会話履歴は保持されます。",
     "workbench.agent-review.scope-missing": "実行範囲が指定されていません",
     "workbench.agent-review.standing-rule": "長期許可ルールにより承認 · {actor}が{time}に設定",
+    "workbench.agent-review.folder-write": "フォルダーが読み書き可のため、AI が直接書き込みました",
     "workbench.agent-review.workspace-tier": "効率ワークスペースのため、システムサンドボックス内で自動実行 · {actor}が{time}に設定",
     "workbench.agent-review.workspace-tier-off": "慎重に戻す",
     "workbench.agent-review.workspace-tier-off-done": "慎重に戻しました。今後はコマンドごとに確認します。自動実行中のターンは停止しました。",

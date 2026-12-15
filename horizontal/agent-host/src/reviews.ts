@@ -320,12 +320,15 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   }
 
   /**
-   * The one automatic answer a command can have (105-1a): the person's lasting allow of exactly this plan, or the project's efficient
-   * workspace tier while the command stays inside a working system sandbox (`sandboxed`, the Host's own report). Anything else is asked.
+   * The one automatic answer a command or a file write can have (105-1a): for a command, the person's lasting allow of exactly this plan,
+   * or the project's efficient workspace tier while the command stays inside a working system sandbox (`sandboxed`, the Host's own report);
+   * for a write into the round's own read-write folder, that folder while it stays read-write (spec §5.9 item 38). Anything else is asked.
    */
-  async matchCommandRule(permission: ReviewPermission, sandboxed: boolean): Promise<{ source: PolicySource; assertCurrent(): void } | undefined> {
+  async matchRule(permission: ReviewPermission, sandboxed: boolean): Promise<{ source: PolicySource; assertCurrent(): void } | undefined> {
     const { scope, subject } = permission;
-    if (!permission.lasting || scope.kind !== "partition" || subject.kind !== "assistant" && subject.kind !== "plugin") return undefined;
+    if (scope.kind !== "partition" || subject.kind !== "assistant" && subject.kind !== "plugin") return undefined;
+    if (permission.byFolder) return this.#matchFolder(scope.partitionId, permission);
+    if (!permission.lasting) return undefined;
     const projectId = scope.partitionId;
     const caller: PermissionCaller = { principal: subject.kind === "assistant" ? { kind: "assistant" } : { kind: "plugin", plugin_uuid: subject.pluginUuid }, project_id: projectId };
     const check: PermissionCheckRequest = { scope: permission.scope, subject: permission.subject, capability: permission.capability, effect: permission.effect, caller };
@@ -344,6 +347,31 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     const assertCurrent = () => this.#assertRuleCurrent(source, check);
     assertCurrent();
     return { source, assertCurrent };
+  }
+
+  /**
+   * A write into the round's own folder, which was read-write when the round started (`byFolder`, from the folders the Host froze for it).
+   * Whether a folder is read-write is the projects module's (the default working directory always is, a folder the person added is unless
+   * they switched it); the permission service keeps only the switch, so a stored read-only is what takes the answer away, checked again
+   * right before the write. The source is the stored read-write switch when there is one, else the folder itself.
+   */
+  async #matchFolder(projectId: string, permission: ReviewPermission): Promise<{ source: PolicySource; assertCurrent(): void } | undefined> {
+    const check: PermissionCheckRequest = { scope: permission.scope, subject: permission.subject, capability: permission.capability, effect: permission.effect,
+      caller: { principal: permission.subject.kind === "plugin" ? { kind: "plugin", plugin_uuid: permission.subject.pluginUuid } : { kind: "assistant" }, project_id: projectId } };
+    if (!this.#folderWritable(check)) return undefined;
+    const listed = await this.#permissions.listGrants(personListCaller(projectId), { scopeKey: permissionScopeKey(permission.scope), effect: "allow", capabilityPrefix: permission.capability });
+    const grant = listed.items.find(item => item.capability === permission.capability);
+    const source: PolicySource = { kind: "policy", owner: "agent.folder-write", id: grant?.grantId ?? permission.capability, revision: 1,
+      set_by: LOCAL_PERSON_ACTOR_ID, set_at: grant?.createdAt ?? this.#now().toISOString() };
+    const assertCurrent = () => this.#assertRuleCurrent(source, check);
+    assertCurrent();
+    return { source, assertCurrent };
+  }
+
+  /** The folder a write names is not switched to read-only now. */
+  #folderWritable(check: PermissionCheckRequest): boolean {
+    const folder = check.capability.startsWith(capability.dirWrite("")) ? check.capability.slice(capability.dirWrite("").length) : undefined;
+    return folder !== undefined && check.scope.kind === "partition" && this.#permissions.directoryAccess(check.scope.partitionId, folder) !== "read-only";
   }
 
   /** Binds a live run's stop hook to a lasting UPS grant so C-09 revocation stops the run immediately. */
@@ -389,6 +417,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   /** The original permission target a standing rule answers: an ordinary desktop app's allow, or a command inside the Host boundary. */
   #checkRequestForPolicy(source: PolicySource, request: AgentReviewRequest, permission: ReviewPermission | undefined): PermissionCheckRequest | undefined {
     const fits = source.owner === "agent.desktop-app" ? permission?.subject.kind === "desktop_app" && permission.capability === capability.operateSurface
+      : source.owner === "agent.folder-write" ? permission?.byFolder === true
       : (source.owner === "agent.command-rule" || source.owner === "agent.workspace-tier") && permission?.lasting !== undefined;
     return fits && permission ? { scope: permission.scope, subject: permission.subject, capability: permission.capability, effect: permission.effect, caller: subjectCheckCaller(request) } : undefined;
   }
@@ -398,6 +427,10 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
    * lasting allow of the same plan, added meanwhile, keeps a tier's answer good: it is the stronger of the two.
    */
   #assertRuleCurrent(source: PolicySource, check: PermissionCheckRequest): void {
+    if (source.owner === "agent.folder-write") {
+      if (!this.#folderWritable(check)) throw agentErrors.review_not_permitted("文件夹已设为只读，这次写入不再自动进行");
+      return;
+    }
     if (source.owner !== "agent.workspace-tier") return this.#assertGrantCurrent(check, source.id);
     const decision = this.#permissions.check(check);
     if (decision.verdict !== "allow" || !(decision.via === "persistent_grant" || decision.via === "tier_default" && decision.grantId === source.id)) {

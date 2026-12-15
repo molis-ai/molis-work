@@ -269,7 +269,7 @@ export class PrologueApprovalBridge {
     }
     // Whether a lasting allow may be kept was the queue's to refuse, from the same original permission target, before this handler ran.
     const source = commit.source;
-    const standing = source?.kind === "policy" && ["agent.command-rule", "agent.workspace-tier", "agent.desktop-app"].includes(source.owner);
+    const standing = source?.kind === "policy" && ["agent.command-rule", "agent.workspace-tier", "agent.folder-write", "agent.desktop-app"].includes(source.owner);
     const hold = standing ? this.#useRule?.(request, source, approval?.permission) : undefined;
     if (standing && !hold) throw agentErrors.review_not_permitted("原轮次不能继续使用这份许可");
     let receipt: AgentReviewReceipt;

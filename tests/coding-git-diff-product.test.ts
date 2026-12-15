@@ -13,7 +13,7 @@ import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { codingToolResponse } from "./fixtures/coding-sdk-runtime.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 
-// W2-18-ALL-03 / S6: actual SDK edit -> its human approval -> real Git approval/index -> fixed Coding/Git Diff reads.
+// W2-18-ALL-03 / S6: actual SDK edit in the read-write folder (written without a card) -> real Git approval/index -> fixed Coding/Git Diff reads.
 test("S6 Coding writes the actual workspace through the installed SDK, Git stages only its approved revision, and Diff reads the same fixed bytes", { timeout: 60_000 }, async t => {
   const before = "Original tracked line\n", after = "SDK authored line 🌲\nKeep this exact final line\n";
   const f = await codingProductHost(t, (_request, turn) => turn === 1 ? codingToolResponse("read", { path: "note" })
@@ -28,26 +28,13 @@ test("S6 Coding writes the actual workspace through the installed SDK, Git stage
     task: "Change note to the specified text. Do not run commands or stage files.", intent: "edit", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model",
   });
   assert.equal(started.status, 200, JSON.stringify(started.body));
-  const deadline = Date.now() + 15_000;
-  let reviewId = "", reviewVersion = "";
-  while (!reviewId) {
-    const reviews = await f.call<{ reviews: Array<{ request: AgentReviewRequest }> }>(project, "/api/agent/reviews?status=pending");
-    const presented = reviews.body.reviews.find(row => row.request.kind === "text-edit")?.request;
-    reviewId = presented?.review_id ?? ""; reviewVersion = presented?.reference.version ?? "";
-    if (Date.now() > deadline) {
-      const state = await f.call(project, coding + `/sessions/${session.body.session.session_id}`);
-      assert.fail("the actual SDK write did not request its human review: " + JSON.stringify({ state, reviews: reviews.body, providerRequests: f.requests.length }));
-    }
-    if (!reviewId) await new Promise(resolve => setTimeout(resolve, 20));
-  }
-  assert.equal(await readFile(join(f.directory, "note"), "utf8"), before, "SDK preparation cannot write before approval");
-  assert.equal(await git("show", ":note"), before);
-  const approved = await f.call<{ receipt: { status: string } }>(project, "/api/agent/reviews/decide", { review_id: reviewId, version: reviewVersion, decision: "approve" });
-  assert.equal(approved.status, 200, JSON.stringify(approved.body)); assert.equal(approved.body.receipt.status, "approved");
+  // The project's folder is read-write, so the SDK's write goes in without a card (spec §5.9 item 38, user 2026-12-15); its record names the folder.
   const run = await f.ended(started.body.run.ref); assert.equal(run.phase, "completed", run.stop_reason);
-  const settled = await f.call<{ reviews: Array<{ request: { review_id: string }; receipt: { effect_settled: boolean; effect_error: string | null } }> }>(project, "/api/agent/reviews");
-  const receipt = settled.body.reviews.find(row => row.request.review_id === reviewId)?.receipt;
-  assert.deepEqual([receipt?.effect_settled, receipt?.effect_error], [true, null]);
+  const settled = await f.call<{ reviews: Array<{ request: AgentReviewRequest; receipt: { status: string; source?: { kind: string; owner?: string }; effect_settled: boolean; effect_error: string | null } }> }>(project, "/api/agent/reviews");
+  const write = settled.body.reviews.find(row => row.request.kind === "text-edit");
+  assert.ok(write, JSON.stringify(settled.body));
+  assert.deepEqual([write.receipt.status, write.receipt.source?.kind === "policy" ? write.receipt.source.owner : write.receipt.source?.kind, write.receipt.effect_settled, write.receipt.effect_error],
+    ["approved", "agent.folder-write", true, null]);
   assert.equal(f.requests.length, 3); assert.equal(await readFile(join(f.directory, "note"), "utf8"), after);
   assert.equal(await git("show", ":note"), before, "the SDK writer did not stage its file");
   const fixedCoding = await f.call<{ reference: ArtifactReference; change: CodingChangeSet }>(project, coding + `/sessions/${session.body.session.session_id}/runs/${run.ref.run_id}/changeset`, {});

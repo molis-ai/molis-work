@@ -82,7 +82,7 @@ export const PAGE_STATE_OWNERS = {
     state: "Where the objects on the page live (project, personal, Home) and the shared dialogs that use, move, copy or convert them.",
   },
   "tab-workspace": {
-    files: ["apps/workbench/src/scripts/client/tab-workspace.ts", "apps/workbench/src/scripts/client/tab-workspace-panes.ts", "apps/workbench/src/scripts/client/tab-workspace-places.ts", "apps/workbench/src/scripts/client/tab-workspace-plugins.ts", "apps/workbench/src/scripts/client/system-tabs.ts", "apps/workbench/src/side-view-document.ts", "apps/workbench/src/plugin-document-shell.ts", "apps/workbench/src/browser/plugin-frame/view.ts", "apps/workbench/src/browser/plugin-frame/open-record.ts", "apps/workbench/src/browser/plugin-frame/toolbar-actions.ts"],
+    files: ["apps/workbench/src/scripts/client/tab-workspace.ts", "apps/workbench/src/scripts/client/tab-workspace-panes.ts", "apps/workbench/src/scripts/client/pane-clones.ts", "apps/workbench/src/scripts/client/tab-workspace-places.ts", "apps/workbench/src/scripts/client/tab-workspace-plugins.ts", "apps/workbench/src/scripts/client/system-tabs.ts", "apps/workbench/src/side-view-document.ts", "apps/workbench/src/plugin-document-shell.ts", "apps/workbench/src/browser/plugin-frame/view.ts", "apps/workbench/src/browser/plugin-frame/open-record.ts", "apps/workbench/src/browser/plugin-frame/toolbar-actions.ts"],
     state: "The open tabs and panes of the work area and of the right side (whether it is open, its tabs, the current one and its width: `side`, per project), the current place, and which item each plugin surface has been asked to show (a plugin's side tab is its own document, which asks its one surface the same way).",
   },
   "settings-directory": {
@@ -331,6 +331,11 @@ export const DOM_EVENTS = [
     name: "molis-work:record-selected", kind: "request", owner: "tab-workspace", on: "document",
     detail: "{ plugin, itemId, title? }",
     summary: "The selected record inside a shell-rendered plugin surface changed; the active item tab follows the selection.",
+  },
+  {
+    name: "molis-work:refresh-artifact-pane", kind: "request", owner: "tab-workspace", on: "element", bubbles: true,
+    detail: "none",
+    summary: "An artifact write completed inside a cloned workspace pane; dispatched on its [data-artifact-detail] element and bubbling to document so the tab workspace refreshes that clone's artifact fragment at data-artifact-fragment-path.",
   },
   {
     name: "molis-work:return-claim", kind: "request", owner: "settings-return", on: "document",

@@ -9,7 +9,7 @@ import { bundlePluginProject } from "@molis-ai/molis-work-plugin-cli";
 import { buildDraft } from "@molis-ai/molis-work-plugin-studio";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { IMPORTED_DOCUMENT_SCHEMA_VERSION, IMPORTED_DOCUMENT_TYPE } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { DOM_EVENTS } from "@molis-ai/molis-work-contracts/platform/dom-events";
+import { DOM_EVENTS, PAGE_STATE_OWNERS } from "@molis-ai/molis-work-contracts/platform/dom-events";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest, type PluginPackageBundle, type PluginPackagePayload } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { OBSERVATION_PROVIDER_ID, observationActions, type ObservationCoverageGetOutput } from "@molis-ai/molis-work-contracts/services/observation";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
@@ -1369,6 +1369,17 @@ test("S11 home-plugin-page resolves TextRef toolbar_actions via locale.readText 
   const registeredNames = new Set<string>(DOM_EVENTS.map(event => event.name));
   assert.equal(registeredNames.has("molis-work:open-file"), true);
   assert.equal(registeredNames.has("molis:toolbar-action"), true);
+  const refreshArtifactPane = DOM_EVENTS.find(event => event.name === "molis-work:refresh-artifact-pane");
+  assert.ok(refreshArtifactPane, "molis-work:refresh-artifact-pane must be registered in DOM_EVENTS");
+  assert.equal(refreshArtifactPane.kind, "request");
+  assert.equal(refreshArtifactPane.owner, "tab-workspace");
+  assert.equal(refreshArtifactPane.on, "element");
+  assert.equal("bubbles" in refreshArtifactPane && refreshArtifactPane.bubbles, true);
+  assert.equal(refreshArtifactPane.detail, "none");
+  assert.ok(
+    PAGE_STATE_OWNERS["tab-workspace"].files.includes("apps/workbench/src/scripts/client/pane-clones.ts"),
+    "tab-workspace owner must list pane-clones.ts which handles molis-work:refresh-artifact-pane",
+  );
 
   const workbenchPack = parseLocalePack(
     readFileSync(new URL("../apps/workbench/resources/locales/en.json", import.meta.url), "utf8"),

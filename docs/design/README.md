@@ -25,7 +25,7 @@
 
 > 注：不再手写固定份数以免与目录漂移；以下按任务列出参考稿，实施状态以对应规格和代码为准。`plugin-studio-main-path` 与 `studio-package-install` 已被[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70)（无插件版本号、创作台重塑为特化 Coding Agent）取代，移列下方「历史归档与决定 70 已取代原型」。
 
-- [整体设计（可点，大方向 2026-12-14 已认可，各批细化待确认）](whole-product/index.html)：91-0c、111-3a、114-2、115 两波、116-1～126-1、128-1 的定样合成一版。点「按批次看」逐批翻；每批定了什么、对应哪几屏、和路线书不同的地方见[说明](whole-product/README.md)
+- [整体设计（可点，工作台骨架 2026-12-14 已定稿，各批细节待确认）](whole-product/index.html)：91-0c、111-3a、114-2、115 两波、116-1～126-1、128-1 的定样合成一版。点「按批次看」逐批翻；每批定了什么、对应哪几屏、和路线书不同的地方见[说明](whole-product/README.md)
 - [助理三条路径定样](assistant-proactive-paths/README.md)
 - [37-1 · 生成页面运行、采用与恢复定样（原型）](generated-page-adoption/README.md)
 - [第 37 批合并定样与事项工作台](batch-37-workbench/README.md) 已于 2026-11-23 确认设计，工程交付见 [#2288](https://github.com/molis-ai/molis-work/pull/2288)。实机体验另验。

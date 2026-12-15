@@ -128,7 +128,7 @@ test("工作流程是分区插件（第 107 批起），排在左边栏，客户
   assertPageWords("workflows", used);
   // Every station a run can reach opens the item handed to it, not just its list.
   assert.match(LINGGUANG_CLIENT_FACTORY_SCRIPT, /molis-work:select-item/);
-  assert.match(LINGGUANG_CLIENT_FACTORY_SCRIPT, /panePlugin/);
+  assert.match(LINGGUANG_CLIENT_FACTORY_SCRIPT, /onOpenRecord/);
   assert.doesNotThrow(() => new Function("return " + LINGGUANG_CLIENT_FACTORY_SCRIPT));
 });
 

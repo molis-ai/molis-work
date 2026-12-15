@@ -13,7 +13,7 @@ export type Message = LingguangMessage;
 export type Scope = UiClientScope;
 
 /** What the workbench hands 灵光's client: the shared host fields it uses, the mount scope and the closing registration. */
-export interface LingguangHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "onRefresh" | "pickMaterialText" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "surfaceFor"> {
+export interface LingguangHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "onRefresh" | "onOpenRecord" | "placeKey" | "pickMaterialText" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "surfaceFor"> {
   mountPluginClient(root: HTMLElement): Scope | null;
   readonly view: Pick<UiPageView<HTMLElement>, "onClosing">;
 }
@@ -77,7 +77,7 @@ export interface LingguangState {
   /** Where each spark went (a document, a Goal, a todo), filled after paint from the placement ledger. */
   fates: Map<string, string>;
   shownMessages: Message[];
-  loadingFor: string | null;
+  loadingFor: Promise<void> | null;
   /** A spark asked for by link, a tab or a workflow step, and whether the workbench said so quietly. */
   wantedId: string | null;
   wantedByLink: boolean | "quiet";
@@ -124,7 +124,7 @@ export interface LingguangPage {
   remember(record: Spark, base: { record: Spark } | null): void;
   markSelected(id: string): void;
   syncSelectionBar(): void;
-  openWanted(): Promise<void>;
+  openWanted(signal?: AbortSignal | void): Promise<boolean>;
   listFailed(error: unknown): void;
   selectedRecords(): SparkSummary[];
   // Installed by the material part.

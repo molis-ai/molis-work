@@ -1,6 +1,6 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { LingguangPage, SparkSummary } from "./types.js";
+import type { Failure, LingguangPage, Spark, SparkSummary } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -26,16 +26,61 @@ export function installLoad(page: LingguangPage): void {
     el.rowsEl.replaceChildren(box);
   };
 
-  page.openWanted = async () => {
-    const record = s.wantedId ? s.records.find((item) => item.id === s.wantedId) : undefined;
-    if (!record) return;
-    s.wantedId = null;
-    s.wantedByLink = false;
-    if (s.selected?.id === record.id) { page.resumeEditor(record.id); return; }
-    if (s.selected) await page.save();
-    s.picks = new Set([record.id]);
-    await page.openRecord(record.id);
-    page.renderList();
+  // A selection and a record request for the same spark share the answer, including the editor read.
+  let opening: { id: string; place: string; shown: Promise<boolean> } | undefined;
+  page.openWanted = signal => {
+    const id = s.wantedId, place = page.host.placeKey;
+    if (!id || signal?.aborted) return Promise.resolve(false);
+    if (opening?.id === id && opening.place === place) return opening.shown;
+    const current = (): boolean => page.life.alive && !signal?.aborted && opening?.shown === shown && s.wantedId === id && page.host.placeKey === place;
+    const unreadable = () => el.workbench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
+    const missing = () => {
+      unreadable();
+      if (s.wantedByLink !== "quiet") page.showNote(uiText.text("lingguang.error.gone"), true);
+      return false;
+    };
+    const listed = () => s.records.some(item => item.id === id);
+    const shown = Promise.resolve().then(async () => {
+      if (!current()) return false;
+      if (!listed()) {
+        await (s.loadingFor ?? page.loadList().catch(error => {
+          if (current() && s.wantedByLink !== "quiet") page.listFailed(error);
+          throw error;
+        }));
+        if (!current()) return false;
+        if (!listed()) return missing();
+      }
+      if (s.selected?.id === id) { page.resumeEditor(id); return true; }
+      if (s.selected) {
+        try { await page.save(); }
+        catch (error) {
+          // A failed draft save says nothing about access to the requested spark.
+          if (current()) page.showNote(messageOf(error), true);
+          return false;
+        }
+      }
+      if (!current()) return false;
+      // Check the place and the selection again before filling the editor, even for a late reply.
+      const { spark } = await request<{ spark: Spark }>("GET", api + "/" + encodeURIComponent(id), undefined, signal || undefined);
+      if (!current()) return false;
+      if (spark.id !== id || spark.status !== "inbox") return missing();
+      s.picks = new Set([id]);
+      page.fillEditor(spark);
+      page.renderList();
+      return true;
+    }).catch((error: Failure) => {
+      if (!current() || error.name === "AbortError") return false;
+      if (error.status === 403 || error.status === 404) unreadable();
+      if (s.wantedByLink !== "quiet") page.showNote(messageOf(error), true);
+      return false;
+    }).finally(() => {
+      if (opening?.shown !== shown) return;
+      opening = undefined;
+      s.wantedId = null;
+      s.wantedByLink = false;
+    });
+    opening = { id, place, shown };
+    return shown;
   };
 
   const moreButton = el.list.querySelector<HTMLButtonElement>("[data-lingguang-more]");
@@ -44,28 +89,25 @@ export function installLoad(page: LingguangPage): void {
     void page.loadList(undefined, true).catch(error => page.showNote(messageOf(error), true)).finally(() => { moreButton.disabled = false; });
   }, { signal: page.life.signal });
 
-  page.loadList = async (signal, more = false) => {
+  const readList = async (signal?: AbortSignal, more = false): Promise<void> => {
     const seq = ++s.listSeq;
-    s.loadingFor = s.wantedId;
     const records = more ? [...s.records] : [];
     // Keep existing picks and a requested deep link reachable even if new sparks pushed them onto a later page.
     const held = new Set(s.picks);
-    if (s.wantedId) held.add(s.wantedId);
     if (s.selected) held.add(s.selected.id);
     for (const item of records) held.delete(item.id);
     let cursor = more ? s.nextCursor : null;
-    try {
-      do {
-        const query = new URLSearchParams();
-        if (cursor !== null) query.set("cursor", cursor);
-        else if (s.records.length > 50) query.set("page_size", String(s.records.length));
-        const payload: Page<SparkSummary> = await request("GET", api + (query.size ? "?" + query : ""), undefined, signal);
-        page.life.assertCurrent(signal);
-        if (seq !== s.listSeq) return;
-        for (const item of payload.items) { records.push(item); held.delete(item.id); }
-        cursor = payload.next_cursor;
-      } while (cursor !== null && held.size);
-    } finally { if (seq === s.listSeq) s.loadingFor = null; }
+    do {
+      const query = new URLSearchParams();
+      if (cursor !== null) query.set("cursor", cursor);
+      else if (s.records.length > 50) query.set("page_size", String(s.records.length));
+      const payload: Page<SparkSummary> = await request("GET", api + (query.size ? "?" + query : ""), undefined, signal);
+      page.life.assertCurrent(signal);
+      if (seq !== s.listSeq) return;
+      for (const item of payload.items) { records.push(item); held.delete(item.id); }
+      cursor = payload.next_cursor;
+      // The first selection can arrive while the initial page is in flight.
+    } while (cursor !== null && (held.size || s.wantedId && !records.some(item => item.id === s.wantedId)));
     s.nextCursor = cursor;
     if (moreButton) moreButton.hidden = cursor === null;
     s.records = records;
@@ -76,17 +118,21 @@ export function installLoad(page: LingguangPage): void {
       const open = s.selected, next = s.records.find((item) => item.id === open.id);
       if (next) page.markSelected(next.id);
     }
-    // Whichever load fills the list settles a spark asked for by link (an overtaken load leaves it to the newer one).
-    const wanted = s.wantedId;
-    if (wanted && s.records.some((item) => item.id === wanted)) void page.openWanted().catch((error: unknown) => page.showNote(messageOf(error), true));
-    else if (wanted && s.wantedByLink) {
-      // A link from elsewhere (a todo's source, an old tab) can name one that was discarded: say so instead of opening nothing,
-      // and tell the workbench so it does not carry it as what the person is looking at. A quiet reopen says nothing.
-      const quiet = s.wantedByLink === "quiet";
-      s.wantedId = null;
-      s.wantedByLink = false;
-      el.workbench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: wanted } }));
-      if (!quiet) page.showNote(uiText.text("lingguang.error.gone"), true);
-    }
+  };
+  // A refresh can overtake the startup list. Its result settles the pending link without waiting for the older read.
+  let follow: ((next: Promise<void>) => void) | undefined;
+  page.loadList = (signal, more) => {
+    const previous = follow;
+    const loading = new Promise<void>((resolve, reject) => {
+      follow = resolve;
+      void readList(signal, more).then(resolve, reject);
+    }).finally(() => {
+      if (s.loadingFor !== loading) return;
+      s.loadingFor = null;
+      follow = undefined;
+    });
+    s.loadingFor = loading;
+    previous?.(loading);
+    return loading;
   };
 }

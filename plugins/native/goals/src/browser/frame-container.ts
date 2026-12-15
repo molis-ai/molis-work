@@ -10,7 +10,7 @@ export interface FrameContainerHost {
   readonly showToast: ShowToast;
   readonly frameAssets: () => Promise<FrameAssetService>;
   readonly readBlock?: (target: UiFrameBlockTarget) => Promise<string>;
-  readonly search?: string;
+  readonly placeKey: string;
   readonly visible?: () => boolean;
   readonly visibleGoals: () => readonly (GoalListItem & { readonly display_status?: string; readonly goal: { readonly outcome?: string } })[];
   readonly getSurface: () => string;
@@ -33,7 +33,7 @@ const KANBAN_TAB = "kanban";
 const boardTab = (tab: unknown): tab is string => tab === LIST_TAB || tab === CANVAS_TAB || tab === KANBAN_TAB;
 const clampZoom = (z: number) => Math.min(1.6, Math.max(0.4, z));
 interface Pan { id: number; x: number; y: number; block: HTMLElement | null; goalId: string; origin: { x: number; y: number }; moved: boolean }
-interface Stored { openFrames?: unknown; activeTab?: unknown; lastBoardView?: unknown; frames?: unknown }
+interface Stored { openFrames?: unknown; lastBoardView?: unknown }
 
 interface SurfaceParts {
   readonly host: FrameContainerHost;
@@ -67,10 +67,11 @@ export function frameContainerClient(host: FrameContainerHost) {
   const pickerList = picker?.querySelector<HTMLElement>("[data-frame-picker-list]");
   if (!shell || !surfaceEl || !canvasEl || !worldEl || !picker || !pickQuery || !pickerKind || !pickerList) return noop;
   const storageKey = () => "molis-work-frame-container:" + (getProjectId() || "board");
+  const layoutKey = () => storageKey() + ":place:" + host.placeKey;
   let openIds: string[] = [];
   let curTab = LIST_TAB;
   let lastBoard = LIST_TAB;
-  let frames: Record<string, Frame> = {};
+  const frames: Record<string, Frame> = {};
   let blockSeq = 1;
   let ready = false;
   let assetServiceStarted = false;
@@ -113,8 +114,8 @@ export function frameContainerClient(host: FrameContainerHost) {
   const persist = (goalId: string = curTab) => {
     if (!ready) return;
     persistGoal(goalId);
-    if (new URLSearchParams(host.search ?? "").has("paneClone")) return;
-    try { localStorage.setItem(storageKey(), JSON.stringify({ openFrames: openIds, activeTab: curTab, lastBoardView: lastBoard, frames })); } catch { /* The open frames are kept for this page only. */ }
+    try { localStorage.setItem(layoutKey(), JSON.stringify({ openFrames: openIds, lastBoardView: lastBoard })); }
+    catch { /* The open frames are kept for this page only. */ }
   };
   const prune = () => {
     const known = knownIds();
@@ -450,24 +451,14 @@ export function frameContainerClient(host: FrameContainerHost) {
   });
 
   const restore = () => {
+    let stored: Stored | null = null;
     try {
-      const stored = JSON.parse(localStorage.getItem(storageKey()) || "null") as Stored | null;
-      if (stored && typeof stored === "object") {
-        openIds = Array.isArray(stored.openFrames) ? stored.openFrames.map(String) : [];
-        lastBoard = boardTab(stored.lastBoardView) ? stored.lastBoardView : LIST_TAB;
-        curTab = boardTab(stored.activeTab) || (typeof stored.activeTab === "string" && openIds.includes(stored.activeTab)) ? String(stored.activeTab) : lastBoard;
-        frames = stored.frames && typeof stored.frames === "object" ? stored.frames as Record<string, Frame> : {};
-      }
-    } catch {
-      openIds = [];
-      curTab = LIST_TAB;
-      lastBoard = LIST_TAB;
-      frames = {};
-    }
-    // A split pane's Goals page has no item in its URL. The project-level Frame selection
-    // may be a Goal open in another pane; its saved board view is the page's view.
-    const paneParams = new URLSearchParams(host.search ?? "");
-    if (paneParams.has("paneClone") && paneParams.get("panePlugin") === GOALS_PLUGIN_ID && !paneParams.has("paneItem")) curTab = lastBoard;
+      stored = JSON.parse(localStorage.getItem(layoutKey()) || "null") as Stored | null;
+    } catch { /* An unreadable layout starts on the list. */ }
+    openIds = Array.isArray(stored?.openFrames) ? stored.openFrames.map(String) : [];
+    lastBoard = boardTab(stored?.lastBoardView) ? stored.lastBoardView : LIST_TAB;
+    // The Host selects an item explicitly. An empty place opens its own board.
+    curTab = lastBoard;
     prune();
     ready = true;
     sync();

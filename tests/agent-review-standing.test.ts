@@ -260,6 +260,15 @@ test("105-1a #approval-checks: an efficient-workspace round in a read-write fold
   assert.equal(await readFile(join(f.directory, "starts.log"), "utf8"), "a.test\nb.test\nbuild\nc.test\n", "nothing from before the restart ran again");
 });
 
+// User 2026-12-15: a project instruction file keeps its card even in a read-write folder; later rounds read it as instructions.
+test("105-1: in a read-write folder an instruction file the AI writes is still asked, and nothing is written before the person decides", { skip: process.platform !== "darwin" && "needs the macOS system sandbox", timeout: 60_000 }, async t => {
+  const f = await commandRounds(t);
+  const asked = await f.next(await f.start("Write the project instructions", [{ write: { path: "AGENTS.md", text: "# Instructions\n" } }]));
+  assert.equal(asked.review?.kind, "text-edit", "the instruction file is asked");
+  assert.equal(f.queue.receipt(asked.review!.review_id)?.status, "pending");
+  await assert.rejects(readFile(join(f.directory, "AGENTS.md"), "utf8"), { code: "ENOENT" });
+});
+
 // 105-1a #approval-checks: the platform knows no plugin by name. Two plugin ids it has never seen get the same rule and tier answers.
 test("105-1a: two unseen plugins get the same lasting-rule and workspace-tier answers without the platform naming either", async () => {
   const permissions = testPermissionService();

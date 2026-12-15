@@ -36,7 +36,7 @@ function harness(options: { sandboxed?: boolean } = {}) {
     const rule = permission && await queue.matchCommandRule(permission, options.sandboxed ?? true);
     if (rule) await queue.respondAutomatically(request, rule.source, rule.assertCurrent);
   };
-  const command = (args: string[], escalate: boolean | "absent" = false): AgentReviewDocument =>
+  const command = (args: string[], escalate: boolean | "absent" = false): Extract<AgentReviewDocument, { kind: "command" }> =>
     ({ kind: "command", command: "npm", args, cwd: ".", timeout_ms: 30000, env_allowlist: ["PATH"], ...(escalate === "absent" ? {} : { escalate }) });
   return { queue, permissions, executed, ask, command };
 }

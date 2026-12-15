@@ -8,7 +8,7 @@ import { slowSurface } from "../../scripts/client/slow-surface.js";
 import { accountTransition } from "../account-transition.js";
 import { pagePlacement } from "./placement.js";
 import { pageReviews } from "./reviews.js";
-import { pageEmbeds } from "./embed.js";
+import { embeddedView, pageEmbeds } from "./embed.js";
 import { pageFramedAreas } from "./framed-area.js";
 import { pageSurfaceSlots } from "./surface-slot-parent.js";
 import { pageConnectionNeed } from "./connection-need.js";
@@ -202,6 +202,8 @@ function navigate(root: HTMLElement, message: Extract<FrameUp, { type: "link" }>
     openSettings(url);
     return;
   }
+  const slot = embeddedView(root);
+  if (slot) return slot.open({ surface: url.searchParams.get("openPlugin")!, itemId: url.searchParams.get("openItem") ?? "", title: url.searchParams.get("openTitle") ?? "" });
   const link = document.createElement("a"); link.href = url.pathname + url.search; link.hidden = true; root.append(link); link.click(); link.remove();
 }
 
@@ -281,6 +283,9 @@ export function sanitizeFrameToastOptions(opt: unknown): boolean | { tone?: "def
 export function frameUi(host: FrameHost, pack: FramePack, message: Extract<FrameUp, { type: "ui" }>, prefix: string, tabId: string | undefined, root: HTMLElement, claimReload: () => boolean, port: MessagePort, scope: FrameScope, consumeGesture: FrameGestureCheck): void {
   const args = message.args;
   if (!Array.isArray(args) || args.length > 4) return;
+  const slot = embeddedView(root);
+  // An embedded object has no workspace tab, directory or document title of its own.
+  if (slot && !["openItem", "recordGone", "showToast", "status"].includes(message.name)) return;
   const text = (value: unknown, limit = 1000): value is string => typeof value === "string" && value.length <= limit;
   const paneId = root.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane;
   if (message.name === "showToast") {
@@ -307,8 +312,12 @@ export function frameUi(host: FrameHost, pack: FramePack, message: Extract<Frame
     }
   } else if (message.name === "openItem" || message.name === "openBeside") {
     if (!text(args[0], 101) || !WORK_SURFACE.test(args[0]) || !text(args[1]) || !args[1] || (args[2] !== undefined && !text(args[2])) || (args[3] !== undefined && !text(args[3], 100))) return;
-    if (paneId) host.focusPane?.(paneId);
     const view = typeof args[3] === "string" ? args[3] : undefined;
+    if (slot) {
+      if (message.itemTabId === undefined) slot.open({ surface: args[0], itemId: args[1], title: args[2] }, view);
+      return;
+    }
+    if (paneId) host.focusPane?.(paneId);
     if (message.itemTabId !== undefined) {
       if (message.name !== "openItem" || message.itemTabId !== tabId) return;
       host.openItem?.(pack.id, args[1], args[2], view, { from: pack.id });
@@ -320,6 +329,7 @@ export function frameUi(host: FrameHost, pack: FramePack, message: Extract<Frame
     }
   } else if (message.name === "recordGone") {
     if (args.length === 1 && text(args[0], 1000) && args[0]) {
+      if (slot) { slot.unavailable(args[0]); return; }
       document.dispatchEvent(new CustomEvent("molis-work:record-gone", { detail: { plugin: pack.id, itemId: args[0] } }));
     }
   } else if (message.name === "recordSelected") {
@@ -467,6 +477,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   try {
   scope.assertCurrent();
   const mount = trustedMount(root, pack.plugin_id);
+  const slot = embeddedView(root);
   const settingsSlot = mount?.target_slot_id === "workbench.settings";
   const clientMount = root.hasAttribute("data-plugin-integrated") ? null : mount;
   // A single pane can reuse this frame across tabs. A preview shares the tab of the surface around it.
@@ -538,11 +549,12 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   scope.own(cancelFragments);
   let navigatedOwn = false;
   const ownLocalPath = () => {
+    if (slot) return "";
     const prefix = route("");
     const pathname = prefix && location.pathname.startsWith(prefix) ? (location.pathname.slice(prefix.length) || "/") : location.pathname;
     return pageRoutes?.length && matchesDeclaredRoute(pathname, pageRoutes) ? pathname : "";
   };
-  if (pageRoutes?.length && !host.side && !document.body.hasAttribute("data-pane-embedded")) {
+  if (pageRoutes?.length && !slot && !host.side && !document.body.hasAttribute("data-pane-embedded")) {
     const notifyOwnUrl = () => {
       if (!scope.alive) return;
       const pathname = ownLocalPath();
@@ -563,7 +575,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const placement = pagePlacement(port, scope, root, frame, pack.plugin_id, grant.page_id, route, interactionGate.consume);
   const presentation = pagePresentation(scope, frame, root, pack, grant.page_id, interactionGate.consume);
   const modal = pageModal(scope, frame);
-  const embed = pageEmbeds(port, scope, root, frame, grant.page_id, route, placeKey);
+  const embed = pageEmbeds(port, scope, root, frame, grant.page_id, route, placeKey, host.mountObject);
   const workspaces = pageWorkspaces(port, scope, grant.page_id, route, uiText.text, frame.title, host.projectTitle?.() ?? "", interactionGate.consume);
   let childExpanded: string | null = null;
   let readyResolve!: () => void, readyReject!: (error: Error) => void;
@@ -601,7 +613,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     ? { subscribe: () => {}, setVisible: () => {}, invalidate: () => {} }
     : pageRefreshTransport(root, scope, pack.plugin_id, grant, route, visible,
       event => port.postMessage({ type: "refresh", ...event } satisfies FrameDown),
-      () => port.postMessage({ type: "refresh-revoke" } satisfies FrameDown), error => {
+      () => { port.postMessage({ type: "refresh-revoke" } satisfies FrameDown); embed.revoke(); }, error => {
       if (scope.alive) host.showToast?.(error instanceof Error ? error.message : String(error), true);
     });
   const reviews = pageReviews(port, scope, root, frame, grant.page_id, route, host, visible);
@@ -642,6 +654,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   port.onmessage = (event: MessageEvent<FrameUp>) => {
     const message = event.data;
     if (!scope.alive || !message || typeof message.type !== "string") return;
+    if (slot && ["view-open", "open-behind", "navigate-own", "replace-own-url"].includes(message.type)) return;
     if (message.type === "draft-flushed") {
       const pending = flushes.get(message.id); if (!pending) return;
       flushes.delete(message.id);
@@ -721,7 +734,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     }
     if (message.type === "workspace") { void workspaces(message); return; }
     if (message.type === "open-record-result" || message.type === "locate-text-result") { openRecord(message); return; }
-    if (message.type === "embed-open" || message.type === "embed-layout" || message.type === "embed-close") { void embed(message); return; }
+    if (message.type === "embed-open" || message.type === "embed-layout" || message.type === "embed-close") { embed.receive(message); return; }
     if (message.type === "connection-need-open" || message.type === "connection-need-layout" || message.type === "connection-need-close") { connectionNeed(message); return; }
     if (message.type === "package-install-open" || message.type === "package-install-layout" || message.type === "package-install-close") {
       packageInstall(message);
@@ -964,10 +977,11 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   bindFrameDocument(frame, businessScope, challenge => frameDocument(root, effectivePack, challenge, environment.initial, clientModule), channel.port2, async () => ({
     ...(staticFrame ? { static: true } : {}),
     interactionClaimSecret: interactionGate.claimSecret,
-    teamDrafts: grant.team_drafts, realtime: grant.realtime, mount: clientMount, subjectSurfaces: surfaces, pluginTitles: readShellPluginTitles(), search: root.dataset.paneSearch || location.search, origin: location.origin,
+    teamDrafts: grant.team_drafts, realtime: grant.realtime, mount: clientMount, subjectSurfaces: surfaces, pluginTitles: readShellPluginTitles(),
+    search: slot ? "" : root.dataset.paneSearch || location.search, origin: location.origin,
     pluginId: pack.plugin_id, bundle: pack.bundle, assets: pack.assets, surface: pack.id, ...(clientModule ? { module: clientModule } : {}),
     searchRow: pack.searchRow, recordRow: pack.recordRow,
-    nativeFiles: Boolean(nativeFileInvoke()), shortcuts: navigation.shortcuts, bar: task || settingsSlot ? false : barTakes(Boolean(host.side), mount?.target_slot_id), ...(task ? { task: task.input() } : {}), appearance: environment.initial, text: staticFrame
+    nativeFiles: Boolean(nativeFileInvoke()), shortcuts: navigation.shortcuts, bar: task || settingsSlot || slot ? false : barTakes(Boolean(host.side), mount?.target_slot_id), ...(task ? { task: task.input() } : {}), appearance: environment.initial, text: staticFrame
       ? { language: displayedLanguage(), owner: pack.plugin_id, packs: [] }
       : await openingFrameLanguage(route(""), grant, pack.plugin_id, businessScope),
     itemTab: ownItemTab(root, pack), placeKey: placeKey(), stage: frameStageWords(root, pack.id),

@@ -232,7 +232,8 @@ test("SYS-15-F1 SYS-15-F2 BLIND-07 desktop search releases only the file selecte
 test("SYS-15-U7 S-47 embedded content is host owned, confined to the page and cannot be selected by an arbitrary URL", {timeout:60_000}, async t => {
   const browser = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!browser) return;
   const child = await pluginFrameBrowser(t,browser,builtinPluginUuid("cognia"));
-  const embedded = await pluginFrameBrowser(t,browser,builtinPluginUuid("pages"),`iframe[data-plugin-embedded="${builtinPluginUuid("pages")}"]`);
+  const target = `[data-plugin-embedded="${builtinPluginUuid("pages")}"] > [data-surface-host] > iframe[data-plugin-frame="${builtinPluginUuid("pages")}"]`;
+  const embedded = await pluginFrameBrowser(t,browser,builtinPluginUuid("pages"),undefined,target);
   const store = openPagesStore(browser.homeDirectory, browser.projectId!);
   const page = (()=>{try{return store.create({title:"Embedded witness",body:{type:"doc",content:[{type:"paragraph",content:[{type:"text",text:"PRIVATE_EMBEDDED_WITNESS"}]}]}})}finally{store.close()}})();
   // Observe only the public host ports that the production plugin factory already receives.
@@ -248,18 +249,19 @@ test("SYS-15-U7 S-47 embedded content is host owned, confined to the page and ca
   for(const surface of ["https://example.invalid/", "../settings", builtinPluginUuid("cognia"), "unavailable-surface"]){
     const rejected = await child.evaluate(`publicViewForTest.embed(slot,{surface:${JSON.stringify(surface)},itemId:'x'}).ready.then(()=>false,()=>true)`);
     assert.equal(rejected,true,surface);
-    assert.equal(await browser.evaluate("document.querySelectorAll('iframe[data-plugin-embedded]').length"),0);
+    assert.equal(await browser.evaluate("document.querySelectorAll('[data-plugin-embedded]').length"),0);
   }
   await child.evaluate(`window.openEmbed=publicViewForTest.embed(slot,{surface:'${builtinPluginUuid("pages")}',itemId:${JSON.stringify(page.id)},title:'Embedded witness'});openEmbed.ready`);
   await embedded.waitFor("document.querySelector('.ProseMirror')?.textContent.includes('PRIVATE_EMBEDDED_WITNESS')");
-  await browser.waitFor("document.querySelector('iframe[data-plugin-embedded]')?.parentElement.getBoundingClientRect().width>100");
+  await browser.waitFor("document.querySelector('[data-plugin-embedded]')?.getBoundingClientRect().width>100");
+  assert.equal(await browser.evaluate(`document.querySelector('${target}').getAttribute("sandbox")`), "allow-scripts allow-forms");
   assert.equal(await child.evaluate("document.body.textContent.includes('PRIVATE_EMBEDDED_WITNESS')"),false);
-  assert.equal(await child.evaluate("(()=>{try{return Boolean(parent.document.querySelector('[data-plugin-embedded]').contentDocument)}catch(error){return error.name}})()"),"SecurityError");
-  const clipped=await browser.evaluate<boolean>(`(()=>{const box=document.querySelector('iframe[data-plugin-embedded]').parentElement.getBoundingClientRect(),root=document.querySelector('[data-work-surface="${builtinPluginUuid("cognia")}"]').getBoundingClientRect();
-    return box.left>=root.left && box.top>=root.top && box.right<=root.right && box.bottom<=root.bottom;})()`);
+  assert.equal(await child.evaluate(`(()=>{try{return Boolean(parent.document.querySelector('${target}').contentDocument)}catch(error){return error.name}})()`),"SecurityError");
+  const clipped=await browser.evaluate<boolean>(`(()=>{const box=document.querySelector('[data-plugin-embedded]'),clip=box.getBoundingClientRect(),root=document.querySelector('[data-work-surface="${builtinPluginUuid("cognia")}"]').getBoundingClientRect();
+    return getComputedStyle(box).overflow === "hidden" && clip.left>=root.left && clip.top>=root.top && clip.right<=root.right && clip.bottom<=root.bottom;})()`);
   assert.equal(clipped,true,"a page cannot place its embedded region over owner controls");
   await child.evaluate("slot.remove()");
-  await browser.waitFor("!document.querySelector('iframe[data-plugin-embedded]')");
+  await browser.waitFor("!document.querySelector('[data-plugin-embedded]')");
 });
 
 test("D0033-02 S-47 plugin printing reaches the trusted print document without executing supplied HTML", { timeout: 60_000 }, async t => {

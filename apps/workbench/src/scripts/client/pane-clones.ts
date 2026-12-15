@@ -54,6 +54,10 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
     copy.hidden = true;
     return copy;
   };
+  const stopArtifactClone = node => {
+    artifactCloneRequests.get(node)?.abort();
+    artifactCloneRequests.delete(node);
+  };
   const disposeClone = (node) => {
     if (!node) return;
     const object = mountedObjects.get(node);
@@ -62,8 +66,7 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
     mountedHomeClones.delete(node);
     mountedMaterialsClones.get(node)?.dispose?.();
     mountedMaterialsClones.delete(node);
-    artifactCloneRequests.get(node)?.abort();
-    artifactCloneRequests.delete(node);
+    stopArtifactClone(node);
     node.remove();
   };
   const syncHomeClones = () => {
@@ -91,7 +94,9 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
   const ownerOf = node => node.dataset.installedPlugin || node.dataset.pluginOwner || node.dataset.pluginClient;
   const mountObject = (container, { plugin, surface, itemId, view, placeKey, reason, record }, selected, select = selectItem) => {
     const node = selected || surfaceTemplates.get(surface)?.cloneNode(true);
-    if (!node || !container.isConnected || !plugin || !placeKey || node.dataset.workSurface !== surface || ownerOf(node) !== plugin) {
+    const artifact = !selected && surface === "artifacts" && container.dataset.pluginEmbedded === surface && node?.hasAttribute("data-artifact-stage-shell");
+    if (!node || !container.isConnected || !plugin || !placeKey || node.dataset.workSurface !== surface
+      || (artifact ? "system.artifacts" : ownerOf(node)) !== plugin) {
       throw new Error("Object view unavailable");
     }
     if (!selected) {
@@ -112,11 +117,17 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
         if (!current()) return;
         mountedObjects.delete(node);
         finish(false); // A closed view does not wait for a shared script still in flight.
+        if (artifact) stopArtifactClone(node);
         client?.dispose();
         node.remove();
       },
     };
     mountedObjects.set(node, handle);
+    if (artifact) {
+      // A version embedded in a page uses the same project fragment and cancellation as a split pane.
+      loadArtifactClone(node, "/artifacts/versions/" + encodeURIComponent(itemId)).then(shown => finish(Boolean(shown)));
+      return handle;
+    }
     host.prepareSurface(node, { intent, mountObject }).then(mounted => {
       if (mounted?.alive && current()) client = mounted;
       finish(Boolean(client));
@@ -243,13 +254,17 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
       tpl.innerHTML = html;
       const nextDir = tpl.content.querySelector("[data-artifact-directory]");
       const nextDetail = tpl.content.querySelector("[data-artifact-detail]");
-      if (nextDir) { directory.replaceChildren(...nextDir.childNodes); stripDuplicateIds(directory); }
+      if (surface.parentElement?.hasAttribute("data-plugin-embedded")) {
+        directory.hidden = true;
+        nextDetail?.querySelector("[data-artifact-collapse]")?.remove();
+      } else if (nextDir) { directory.replaceChildren(...nextDir.childNodes); stripDuplicateIds(directory); }
       if (nextDetail) { detail.replaceChildren(...nextDetail.childNodes); stripDuplicateIds(detail); }
       detail.dataset.artifactFragmentPath = path;
       const selected = Boolean(detail.querySelector("[data-artifact-id]"));
       const shellNode = surface.querySelector("[data-artifact-stage-shell]") || surface;
       shellNode.setAttribute("data-expanded", String(selected));
       if (detail.parentElement) detail.parentElement.hidden = !selected;
+      return selected;
     } catch { /* Ignore aborted or unreachable artifact fragment load in secondary pane. */ }
   };
   const resolvePaneNode = (pane, body, tab, viewPlugin, frameKey, paneKey, claimed) => {

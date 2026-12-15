@@ -7,6 +7,10 @@ import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-fra
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { until } from "./fixtures/workbench-audit-browser.js";
 
+const observePageHost = `window.molisWorkbenchPluginFactories = new Proxy({}, {
+  set(target, key, factory) { target[key] = host => { window.pageHost = host; return factory(host); }; return true; }
+});`;
+
 test("91B-0b a delayed record stays with the chosen copy, even if focus changes before ready", async t => {
   const plugin = builtinPluginUuid("goals");
   const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["goals", "pages"] });
@@ -171,9 +175,7 @@ test("91B-0a a plugin sees its own tab through reuse, split, reload and a move t
   await enablePersonalPlugin(browser.web, issues);
   await browser.setViewport(1680, 960);
   // Read the public host each real factory receives, including factories whose mount is null.
-  await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories = new Proxy({}, {
-    set(target, key, factory) { target[key] = host => { window.pageHost = host; return factory(host); }; return true; }
-  });`);
+  await pluginFrameInitScript(t, browser, observePageHost);
   const pane = (index: number) => pluginFrameBrowser(t, browser, plugin, undefined,
     `[data-tab-pane]:nth-of-type(${index}) [data-work-surface]:not([hidden]) > iframe[data-plugin-frame="${plugin}"]`);
   const left = await pane(1), right = await pane(2);
@@ -205,27 +207,47 @@ test("91B-0a a plugin sees its own tab through reuse, split, reload and a move t
   // Two slots on the same page can display the same document. Reopening one must not borrow its sibling's place.
   const pages = builtinPluginUuid("pages");
   const store = openPagesStore(browser.homeDirectory, browser.projectId!);
-  let itemId: string;
-  try { itemId = store.create({ title: "Shared page", body: { type: "doc", content: [{ type: "paragraph" }] } }).id; }
+  const page = (title: string) => store.create({ title, body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: title }] }] } }).id;
+  let itemId: string, otherId: string;
+  try { itemId = page("Shared page"); otherId = page("Opened in place"); }
   finally { store.close(); }
-  const embed = async (title: string) => {
+  const embedded = (title: string) => pluginFrameBrowser(t, browser, pages, undefined,
+    `[data-plugin-embedded="${pages}"] > [data-surface-host] > iframe[data-plugin-frame="${pages}"][title="${title}"]`);
+  const embed = async (title: string, x = 10) => {
     await left.evaluate(`(() => {
       const slot = document.body.appendChild(document.createElement("div"));
-      slot.style.cssText = "width:200px;height:150px;display:inline-block";
+      slot.style.cssText = "position:fixed;top:60px;left:${x}px;width:200px;height:150px";
       const view = pageHost.view.embed(slot, ${JSON.stringify({ surface: pages, itemId, title })});
       window[${JSON.stringify(title)}] = () => { view.dispose(); slot.remove(); };
       return view.ready;
     })()`);
-    return place(await pluginFrameBrowser(t, browser, pages, `iframe[data-plugin-embedded][title="${title}"]`));
+    const frame = await embedded(title);
+    await frame.waitFor("document.querySelector('.ProseMirror')?.textContent === 'Shared page'");
+    return frame;
   };
-  const first = await embed("firstSlot");
-  assert.notEqual(await embed("secondSlot"), first);
+  const one = await embed("firstSlot"), two = await embed("secondSlot", 240);
+  const first = await place(one), second = await place(two);
+  assert.deepEqual([first, second], [`embed:${original}/0`, `embed:${original}/1`]);
+  await one.evaluate("localStorage.setItem('filter:' + pageHost.placeKey, 'first')");
+  await two.evaluate("localStorage.setItem('filter:' + pageHost.placeKey, 'second')");
+  const filter = "localStorage.getItem('filter:' + pageHost.placeKey)";
+  await two.evaluate(`pageHost.openItem(pageHost.pluginId, "${otherId}", "nextSlot")`);
+  const next = await embedded("nextSlot");
+  await next.waitFor("document.querySelector('.ProseMirror')?.textContent === 'Opened in place'");
+  assert.equal(await place(next), second);
+  assert.equal(await next.evaluate(filter), "second");
+  assert.equal(await one.evaluate("document.querySelector('.ProseMirror').textContent"), "Shared page");
+  assert.equal(await place(left), original);
   await left.evaluate("firstSlot()");
-  assert.equal(await embed("reopenedSlot"), first);
+  assert.equal(await place(await embed("reopenedSlot")), first);
 
   await browser.reloadPage();
   assert.equal(await place(left), original);
   assert.equal(await place(right), copy);
+  assert.equal(await (await embed("firstSlot")).evaluate(filter), "first");
+  assert.equal(await (await embed("secondSlot", 240)).evaluate(filter), "second");
+  await left.evaluate("firstSlot();secondSlot()");
+  await browser.waitFor("!document.querySelector('[data-plugin-embedded]')");
 
   await layout("[data-layout-action=to-side]");
   const holder = '#side-panel iframe[data-pane-owner="side"]';
@@ -244,4 +266,132 @@ test("91B-0a a plugin sees its own tab through reuse, split, reload and a move t
     assert.equal(await place(side), `side:${owner}/${view}`);
     assert.equal(await side.evaluate("pageHost.mount"), null);
   }
+});
+
+test("91B-0b an embed waits for the target and drops a revoked, failed or closed opening", async t => {
+  const goals = builtinPluginUuid("goals"), pages = builtinPluginUuid("pages");
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["goals", "pages"] });
+  if (!browser) return;
+  const { projectId, web, goals: owner } = browser;
+  const store = openPagesStore(browser.homeDirectory, projectId!);
+  let itemId: string;
+  try { itemId = store.create({ title: "Embedded page", body: { type: "doc", content: [{ type: "paragraph" }] } }).id; }
+  finally { store.close(); }
+  await pluginFrameInitScript(t, browser, observePageHost);
+  await browser.navigate(() => browser.command("Page.navigate", {
+    url: `${browser.origin}/projects/${projectId}/?openPlugin=${goals}`,
+  }, browser.sessionId));
+  await owner.waitFor("window.pageHost");
+  await owner.evaluate(`(() => {
+    const slot = window.slot = document.body.appendChild(document.createElement("div"));
+    slot.style.cssText = "position:fixed;left:20px;top:40px;width:400px;height:260px";
+    window.begin = (itemId = "${itemId}", title = "Page", surface = "${pages}") => {
+      window.outcome = "waiting";
+      window.opened = pageHost.view.embed(slot, { surface, itemId, title });
+      opened.ready.then(() => window.outcome = "ready", error => window.outcome = error.message ? "failed" : "empty error");
+    };
+  })()`);
+  const empty = () => browser.waitFor("!document.querySelector('[data-plugin-embedded], [data-surface-host]')");
+  const grant = (surface: string) => browser.evaluate<string>(`document.querySelector('[data-work-surface="${surface}"][data-plugin-page]').dataset.pluginPage`);
+  const access = (page: string) => browser.evaluate<number>(`molisWorkRequest("/projects/${projectId}/api/ui/locales?locale=zh&page=${page}", { control: true }).then(() => 200, error => error.status)`);
+  const source = await grant(goals);
+  assert.equal(await access(source), 200);
+  for (const args of ["''", "'x'.repeat(1001)", "undefined, 'x'.repeat(1001)", "'/artifacts', '', 'artifacts'"]) {
+    await owner.evaluate(`begin(${args})`);
+    await owner.waitFor("outcome === 'failed'");
+    await empty();
+  }
+  // Pages reports a missing document through its normal item-unreadable event.
+  await owner.evaluate("begin('00000000-0000-4000-8000-000000000000')");
+  await owner.waitFor("outcome !== 'waiting'");
+  await empty();
+  await browser.evaluate(`(() => {
+    const mount = molisPluginFrames.mount;
+    molisPluginFrames.mount = async (...args) => {
+      if (!args[0].hasAttribute("data-surface-host")) return mount(...args);
+      molisPluginFrames.mount = mount;
+      throw new Error("Target failed to start");
+    };
+  })()`);
+  await owner.evaluate("begin()");
+  await owner.waitFor("outcome === 'failed'");
+  await empty();
+
+  // Hold the real target after its independent page and port exist, before mountObject settles.
+  const hold = async () => {
+    await browser.evaluate(`(() => {
+      const mount = molisPluginFrames.mount;
+      window.releaseTarget = null;
+      molisPluginFrames.mount = async (...args) => {
+        if (!args[0].hasAttribute("data-surface-host")) return mount(...args);
+        molisPluginFrames.mount = mount;
+        const result = await mount(...args);
+        await new Promise(resolve => window.releaseTarget = resolve);
+        return result;
+      };
+    })()`);
+    await owner.evaluate("begin()");
+    await browser.waitFor("window.releaseTarget");
+    assert.equal(await owner.evaluate("outcome"), "waiting");
+    const target = await grant(pages);
+    assert.notEqual(target, source);
+    assert.equal(await access(target), 200);
+    return target;
+  };
+  const revoked = await hold();
+  await browser.evaluate(`molisWorkRequest("/projects/${projectId}/api/host/plugin-pages/${revoked}", { method: "DELETE", body: {} })`);
+  assert.equal(await access(revoked), 403);
+  await browser.evaluate("releaseTarget()");
+  await owner.waitFor("outcome === 'failed'");
+  await empty();
+  assert.equal(await access(source), 200, "the owner's check cannot grant the target access");
+
+  const closed = await hold();
+  await owner.evaluate("opened.dispose()");
+  await empty();
+  await until(() => access(closed), status => status === 403, "closing during load releases the target page");
+  await owner.evaluate("begin()");
+  await owner.waitFor("outcome === 'ready'");
+  const replacement = await grant(pages);
+  await browser.evaluate("releaseTarget()");
+  const target = await pluginFrameBrowser(t, browser, pages, undefined, `[data-plugin-embedded] iframe[data-plugin-frame="${pages}"]`);
+  await target.waitFor("window.pageHost && pageHost.scope.visible");
+  assert.equal(await target.evaluate("pageHost.search"), "", "the target does not inherit the containing page's query");
+  await browser.waitFor(`(() => {
+    const frame = document.querySelector('[data-plugin-embedded] iframe[data-plugin-frame="${pages}"]');
+    const box = frame.getBoundingClientRect();
+    return document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) === frame;
+  })()`);
+  const left = "document.querySelector('[data-plugin-embedded]').getBoundingClientRect().left";
+  const before = await browser.evaluate<number>(left);
+  await owner.evaluate("slot.style.left = '100px'");
+  await browser.waitFor(`Math.abs(${left} - ${before} - 80) < 1`);
+  await owner.evaluate("slot.hidden = true");
+  await browser.waitFor("document.querySelector('[data-plugin-embedded]')?.hidden");
+  await target.waitFor("!pageHost.scope.visible");
+  await owner.evaluate("slot.hidden = false");
+  await browser.waitFor("document.querySelector('[data-plugin-embedded]')?.checkVisibility()");
+  await target.waitFor("pageHost.scope.visible");
+  assert.equal(await grant(pages), replacement, "a late completion cannot replace or close the next opening");
+  await web.delete(`/api/settings/projects/${projectId}/plugins`, {
+    plugin_id: pages, expected_revision: await projectPluginRevision(web, projectId!),
+  });
+  await browser.waitFor(`!document.querySelector('[data-work-surface="${pages}"]')`);
+  await empty();
+  assert.equal(await access(replacement), 403);
+  assert.equal(await access(source), 200);
+  await owner.evaluate("begin()");
+  await owner.waitFor("outcome === 'failed'");
+  await empty();
+
+  await addProjectPlugin(web, projectId!, pages);
+  await browser.waitFor(`document.querySelector('[data-work-surface="${pages}"]')`);
+  const leaving = await hold();
+  await web.delete(`/api/settings/projects/${projectId}/plugins`, {
+    plugin_id: goals, expected_revision: await projectPluginRevision(web, projectId!),
+  });
+  await browser.waitFor(`!document.querySelector('iframe[data-plugin-frame="${goals}"]')`);
+  await until(() => access(leaving), status => status === 403, "exiting the owner releases a target still opening");
+  await browser.evaluate("releaseTarget()");
+  await empty();
 });

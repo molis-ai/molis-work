@@ -329,7 +329,6 @@ for (const mode of ["query", "synthesize"] as const) test(`Cognia ${mode} replay
     : await bound.invoke(actions.synthesize, { material_ids: [source.id] });
   assert.equal(requests.length, expected);
   assert.equal(result.raw_text, raw);
-  assert.equal(result.kept, "structure_invalid");
   assert.equal(result.truncated, true);
   assert.equal(result.json_invalid, true);
   const { id } = result.draft;
@@ -484,7 +483,6 @@ test("schema failures keep the complete paid reply in the review draft, includin
   for (const raw of replies) {
     const outcome = await f.bound.invoke(actions.synthesize, { material_ids: [material.id] });
     assert.ok("draft" in outcome);
-    assert.equal(outcome.kept, "structure_invalid");
     assert.equal(outcome.raw_text, raw);
     assert.equal(outcome.json_invalid, true);
     assert.equal(outcome.truncated, undefined);

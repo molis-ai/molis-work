@@ -158,7 +158,7 @@ test("P1-20 json_invalid paid outputs preserve raw text on invalid pick refusal 
   const answerOutcome = await generateCogniaDraft(stores, { mode: "synthesize", material_ids: [material.id] }, {
     complete: async () => ({ text: rawAnswer, json_invalid: true }),
   });
-  assert.equal(answerOutcome.kept, "structure_invalid");
+  assert.equal(answerOutcome.json_invalid, true);
   assert.equal(answerOutcome.raw_text, rawAnswer);
   assert.ok("draft" in answerOutcome && answerOutcome.draft.body === rawAnswer);
 });

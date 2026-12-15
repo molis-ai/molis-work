@@ -14,7 +14,7 @@ runPluginCli 分发命令；pack 边查边打包：用公开 SDK 的 `parsePlugi
 
 `dev` 允许清单和语言文件的符号链接指向项目内的文件。取词调用从 SDK `/ui` 导入的 `t` 开始追踪。只有声明的插件和内容包不扫描源码。
 
-Author tools can pass a callback to `validatePluginManifestFile(file, report)` and `packPluginProject(directory, output, report)` to receive the SDK’s refresh advisories. The callback receives the list separately from the validated manifest or the written bundle. [Author checks](../../skills/molis-plugin-dev/authoring.md#check-refresh-declarations-during-development)
+Author tools can pass a callback to `validatePluginManifestFile(file, report)` and `packPluginProject(directory, output, report)` to receive the SDK’s refresh advisories. The callback receives the list separately from the validated manifest or the written bundle. [Author checks](../../skills/molis-plugin-dev/elements.md#core-design-rules)
 
 ## 从哪里读代码
 

@@ -11,12 +11,35 @@ export const sourceIdentityToSdk = (source: AgentMemorySourceIdentity): MemorySo
   speaker: { ...source.speaker }, derivation: source.derivation, occurredAtMs: source.occurred_at_ms,
   ...(source.about ? { about: { eventId: source.about.event_id, version: source.about.version } } : {}) });
 
+/**
+ * Work's three applicability dimensions as the SDK's generic tags: one fixed key each. The SDK intersects across keys and
+ * unions within one, as the dimensions always did. An object is its exact (plugin, kind, id) triple, kept as JSON text.
+ */
+const TAG_PLUGIN = "plugin", TAG_KIND = "object-kind", TAG_OBJECT = "object";
+interface Dimensions { plugins?: string[]; object_kinds?: string[]; objects?: { plugin_id: string; kind: string; id: string }[] }
+export const dimensionTags = (dimensions: { readonly plugins?: readonly string[]; readonly object_kinds?: readonly string[];
+  readonly objects?: readonly { plugin_id: string; kind: string; id: string }[] }): Record<string, string[]> => ({
+  ...(dimensions.plugins ? { [TAG_PLUGIN]: [...dimensions.plugins] } : {}),
+  ...(dimensions.object_kinds ? { [TAG_KIND]: [...dimensions.object_kinds] } : {}),
+  ...(dimensions.objects ? { [TAG_OBJECT]: dimensions.objects.map(obj => JSON.stringify([obj.plugin_id, obj.kind, obj.id])) } : {}),
+});
+const objectOf = (text: string) => {
+  const triple: unknown = JSON.parse(text);
+  if (!Array.isArray(triple) || triple.length !== 3 || !triple.every(part => typeof part === "string")) throw new Error("记忆的适用对象不是现行形状");
+  return { plugin_id: triple[0] as string, kind: triple[1] as string, id: triple[2] as string };
+};
+export const tagDimensions = (tags: Readonly<Record<string, readonly string[]>> | undefined): Dimensions => ({
+  ...(tags?.[TAG_PLUGIN] ? { plugins: [...tags[TAG_PLUGIN]] } : {}),
+  ...(tags?.[TAG_KIND] ? { object_kinds: [...tags[TAG_KIND]] } : {}),
+  ...(tags?.[TAG_OBJECT] ? { objects: tags[TAG_OBJECT].map(objectOf) } : {}),
+});
+
 export const toSdkMemoryMeta = (meta: Meta): SdkMeta => ({
   ...(meta.classification ? { classification: structuredClone(meta.classification) } : {}),
   ...(meta.session_ref ? { sessionRef: { ...meta.session_ref } } : {}),
   ...(meta.kind !== undefined ? { kind: meta.kind } : {}), ...(meta.source !== undefined ? { source: meta.source } : {}), ...(meta.basis !== undefined ? { basis: meta.basis } : {}),
-  ...(meta.applies_when ? { appliesWhen: { ...(meta.applies_when.plugins ? { plugins: meta.applies_when.plugins } : {}), ...(meta.applies_when.object_kinds ? { objectKinds: meta.applies_when.object_kinds } : {}),
-    ...(meta.applies_when.objects ? { objects: meta.applies_when.objects.map(obj => ({ plugin: obj.plugin_id, kind: obj.kind, id: obj.id })) } : {}), ...(meta.applies_when.task !== undefined ? { task: meta.applies_when.task } : {}),
+  ...(meta.applies_when ? { appliesWhen: { ...(meta.applies_when.plugins || meta.applies_when.object_kinds || meta.applies_when.objects ? { tags: dimensionTags(meta.applies_when) } : {}),
+    ...(meta.applies_when.task !== undefined ? { task: meta.applies_when.task } : {}),
     ...(meta.applies_when.from_ms !== undefined ? { fromMs: meta.applies_when.from_ms } : {}), ...(meta.applies_when.until_ms !== undefined ? { untilMs: meta.applies_when.until_ms } : {}) } } : {}),
   ...(meta.evidence ? { evidence: meta.evidence.map(one => ({ kind: one.kind, ...(one.text !== undefined ? { text: one.text } : {}), ...(one.ref !== undefined ? { ref: one.ref } : {}), ...(one.at_ms !== undefined ? { atMs: one.at_ms } : {}) })) } : {}),
   ...(meta.expires_at_ms !== undefined ? { expiresAtMs: meta.expires_at_ms } : {}), ...(meta.approved_by ? { approvedBy: meta.approved_by } : {}),
@@ -27,8 +50,7 @@ export const fromSdkMemoryMeta = (meta: SdkMeta): Meta => ({
     ...(meta.classification.extra ? { extra: Object.fromEntries(Object.entries(meta.classification.extra).map(([key, values]) => [key, [...values]])) } : {}) } } : {}),
   ...(meta.sessionRef ? { session_ref: { ...meta.sessionRef } } : {}),
   ...(meta.kind !== undefined ? { kind: meta.kind } : {}), ...(meta.source !== undefined ? { source: meta.source } : {}), ...(meta.basis !== undefined ? { basis: meta.basis } : {}),
-  ...(meta.appliesWhen ? { applies_when: { ...(meta.appliesWhen.plugins ? { plugins: [...meta.appliesWhen.plugins] } : {}), ...(meta.appliesWhen.objectKinds ? { object_kinds: [...meta.appliesWhen.objectKinds] } : {}),
-    ...(meta.appliesWhen.objects ? { objects: meta.appliesWhen.objects.map(obj => ({ plugin_id: obj.plugin, kind: obj.kind, id: obj.id })) } : {}), ...(meta.appliesWhen.task !== undefined ? { task: meta.appliesWhen.task } : {}),
+  ...(meta.appliesWhen ? { applies_when: { ...tagDimensions(meta.appliesWhen.tags), ...(meta.appliesWhen.task !== undefined ? { task: meta.appliesWhen.task } : {}),
     ...(meta.appliesWhen.fromMs !== undefined ? { from_ms: meta.appliesWhen.fromMs } : {}), ...(meta.appliesWhen.untilMs !== undefined ? { until_ms: meta.appliesWhen.untilMs } : {}) } } : {}),
   ...(meta.evidence ? { evidence: meta.evidence.map(one => ({ kind: one.kind, ...(one.text !== undefined ? { text: one.text } : {}), ...(one.ref !== undefined ? { ref: one.ref } : {}), ...(one.atMs !== undefined ? { at_ms: one.atMs } : {}) })) } : {}),
   ...(meta.expiresAtMs !== undefined ? { expires_at_ms: meta.expiresAtMs } : {}), ...(meta.approvedBy ? { approved_by: { ...meta.approvedBy } } : {}),

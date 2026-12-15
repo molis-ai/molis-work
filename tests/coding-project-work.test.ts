@@ -142,11 +142,11 @@ test("case A and case B: a round queued behind another conversation sees how tha
     assert.deepEqual([behindA.state, behindC.state], ["waiting-conversation", "waiting-conversation"]);
     const viewOf = async (session: string) => (await collaboration.read("b", session))[0]!;
 
-    // C is deleted while D waits on it: its round stops, its cell is cancelled, and D's wait ends as failed at once,
-    // holding D for the person instead of waiting out its week.
+    // The wait settles before the board advances the armed continuation. Observe both transitions.
+    // Deleting C cancels its cell and holds D for the person instead of waiting out its week.
     await adapter.sessionLifecycle!.remove({ runtime_id: "prologue", session_id: sessionC.session_id });
     let held = await viewOf(sessionD.session_id);
-    for (const deadline = Date.now() + 10_000; held.wait?.state === "waiting"; held = await viewOf(sessionD.session_id)) {
+    for (const deadline = Date.now() + 10_000; held.wait?.state === "waiting" || held.continuation?.state === "armed"; held = await viewOf(sessionD.session_id)) {
       if (Date.now() > deadline) throw new Error("D still waits on the deleted conversation " + JSON.stringify(held)); await new Promise(resolve => setTimeout(resolve, 20));
     }
     assert.deepEqual([held.wait?.wait_id, held.wait?.state, held.wait?.conditions.map(one => [one.last.status, one.last.note])],
@@ -156,7 +156,7 @@ test("case A and case B: a round queued behind another conversation sees how tha
     // A finishes while B waits on it: the project board keeps the cell B watches until B has seen it succeed.
     releaseA();
     let ready = await viewOf(sessionB.session_id);
-    for (const deadline = Date.now() + 10_000; ready.wait?.state === "waiting"; ready = await viewOf(sessionB.session_id)) {
+    for (const deadline = Date.now() + 10_000; ready.wait?.state === "waiting" || ready.continuation?.state === "armed"; ready = await viewOf(sessionB.session_id)) {
       if (Date.now() > deadline) throw new Error("B never saw A finish " + JSON.stringify(ready)); await new Promise(resolve => setTimeout(resolve, 20));
     }
     assert.deepEqual([ready.wait?.wait_id, ready.wait?.state, ready.wait?.conditions.map(one => one.last.status)], [behindA.wait_id, "satisfied", ["satisfied"]], JSON.stringify(ready));
@@ -181,7 +181,7 @@ test(`C-09: a queued round whose start is revoked ${when} leaves its queue as it
     if (first.startsWith("A_TASK")) { await holdA; return response("A 做完了。"); }
     return response("其他。");
   });
-  let armed = false, revoked = false, handed = false, settling = 0;
+  let armed = false, revoked = false, handed = false, settling = false;
   // The Host's records, read beside the runtime: what the start has staged, and the conversation's scope.
   let records: ReturnType<typeof createNodeHost> | undefined;
   const storage = () => (records ??= createNodeHost({ storageRoot: join(root, "runtime") })).storage;
@@ -196,8 +196,12 @@ test(`C-09: a queued round whose start is revoked ${when} leaves its queue as it
       async beforeStart() {
         if (handed && !revoked && revokeAt !== "handing") {
           const labels = await stagedLabels();
-          // The first check that finds both texts stored is the runtime's own record of the last one; the next is the settling's.
-          if (STAGED.every(label => labels.includes(label)) && ++settling === (revokeAt === "scope-write" ? 3 : 2)) revoked = true;
+          // Host 5 commits the resource and its record together. The first check after staging is the
+          // settlement check. For an ended cell the next one guards the scope write itself.
+          if (STAGED.every(label => labels.includes(label))) {
+            revoked = revokeAt !== "scope-write" || settling;
+            settling = true;
+          }
         }
         if (revoked) throw Object.assign(new Error("授权已撤回"), { code: "actions.revoked" });
       },

@@ -3,8 +3,9 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import type { AgentQuestion, AgentQuestionProblem } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 
-// Prologue's questionnaire policy caps both overrides at 1,000,000. Without maxReferenceChars
-// the SDK cuts object fields to its default of 200. The person's text answers have no model-set cap.
+// The SDK's questionnaire limits are unbounded by default; its policy accepts at most 1,000,000 for these two overrides,
+// which Work sets so an answer's other text and reference fields keep that one physical bound. The person's text answers have
+// no model-set cap.
 export const QUESTIONNAIRE_OVERRIDES = { maxOtherChars: 1_000_000, maxReferenceChars: 1_000_000 };
 const answerLimits = { ...QUESTIONNAIRE_LIMITS, ...QUESTIONNAIRE_OVERRIDES };
 

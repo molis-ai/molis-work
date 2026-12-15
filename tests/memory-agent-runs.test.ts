@@ -195,14 +195,13 @@ test("SystemAgentService drains late SDK memory usage on its original ledger aft
 });
 
 
-test("a real pending read failure during SDK shutdown keeps late memory receipts subscribed until close retry", { timeout: 60_000 }, async t => {
+test("a damaged pending record does not stop closing, and a memory request cut off by the close is recorded as sent, not answered", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "memory-shutdown-pending-"));
   const previousBackend = process.env.MOLIS_WORK_SECRET_BACKEND;
   process.env.MOLIS_WORK_SECRET_BACKEND = "file";
-  let release!: () => void, entered!: () => void, finished!: () => void;
+  let release!: () => void, entered!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   const waiting = new Promise<void>(resolve => { entered = resolve; });
-  const sent = new Promise<void>(resolve => { finished = resolve; });
   let requests = 0, memoryRequest = "", pendingId: string | undefined, pendingBytes: Buffer | undefined;
   // The runtime keeps each record as one row of its own SQLite library (`agent-runtime/records.sqlite`): (kind, id, envelope).
   const records = () => join(home, "agent-runtime", "records.sqlite");
@@ -226,7 +225,7 @@ test("a real pending read failure during SDK shutdown keeps late memory receipts
       response.writeHead(200, { "content-type": "text/event-stream" }); response.end(await reply.text()); return;
     }
     const question = ++requests === 1;
-    if (!question) { memoryRequest = Buffer.concat(chunks).toString(); entered(); await gate; response.once("finish", finished); }
+    if (!question) { memoryRequest = Buffer.concat(chunks).toString(); entered(); await gate; }
     const reply = question ? cogniaScriptedResponse({ name: "ask-user", input: { why: "确认安排", questions: [
       { id: "when", prompt: "什么时候发布", options: [{ label: "今天" }, { label: "明天" }] }] } }) : cogniaModelResponse("Ready.");
     response.writeHead(200, { "content-type": "text/event-stream" }); response.end(await reply.text());
@@ -282,34 +281,23 @@ test("a real pending read failure during SDK shutdown keeps late memory receipts
   const envelope = JSON.parse(pendingBytes.toString()), tag = Buffer.from(envelope.secure.tag, "base64");
   tag[0] = tag[0]! ^ 1; envelope.secure.tag = tag.toString("base64");
   putEnvelope("io.molis.work~pendings", pendingId, Buffer.from(JSON.stringify(envelope)));
-  // A pending record whose sealed body no longer authenticates: the SDK refuses that one read (S-12) and the close fails on it.
-  await assert.rejects(local.close(), { code: "STORAGE_ENCRYPTION_UNAVAILABLE" });
-  assert.equal(memoryHostFor(local), memory); assert.equal(memory.policy.alive(), false);
-  assert.throws(() => new MolisWorkLocalHost({ homeDirectory: home, completeText: null }), { code: "storage.owner.busy" });
-  await assert.rejects(adapter.recovery!.inspect(session), { code: "RUNTIME_NOT_READY" });
-  putEnvelope("io.molis.work~pendings", pendingId, pendingBytes); pendingBytes = undefined;
-  // Observe the actual response without adapter.read(), which could repair a missed receipt.
-  let responseObserved = false;
-  const stopObserving = adapter.observe(handle.ref, view => {
-    responseObserved ||= view.memory_recalled?.contexts?.some(call => call.status === "response-observed") ?? false;
-  });
-  try {
-    assert.equal(responseObserved, false, "the model has not replied yet");
-    release(); await sent;
-    await until(async () => responseObserved ? true : undefined, "B did not emit a late response receipt");
-  } finally { stopObserving(); }
-  const closing = local.close(); assert.equal(local.close(), closing); await closing;
-  const run = JSON.parse(envelopeOf("io.molis.work~runs", `${session.session_id}.${handle.ref.run_id}`).toString());
-  assert.equal(run.metadata.state, "failed", "the shutdown guard prevents the interrupted run from completing");
+  // A pending record whose sealed body no longer authenticates is refused only where it is read (S-12): the SDK's shutdown records what
+  // it cannot settle instead of failing, so the close completes. It ends the run still waiting on the model before it reports.
+  await local.close();
   assert.equal(memoryHostFor(local), undefined);
+  release();
+  const run = JSON.parse(envelopeOf("io.molis.work~runs", `${session.session_id}.${handle.ref.run_id}`).toString());
+  assert.equal(run.metadata.state, "cancelled", "the close ends the run in flight; it never completes");
   const reopened = openMemoryLedger({ homeDirectory: home });
   try {
-    const use = reopened.lastUse(saved.memory.memory_id);
-    assert.equal(use?.state, "response-observed"); assert.equal(use?.run?.run_id, handle.ref.run_id);
-    assert.equal(reopened.uses({ work_id: "pending-close-work" }).filter(use => use.memory_id === saved.memory!.memory_id).length, 1);
+    const uses = reopened.uses({ work_id: "pending-close-work" }).filter(use => use.memory_id === saved.memory!.memory_id);
+    assert.deepEqual(uses.map(use => [use.state, use.run?.run_id]), [["dispatched-or-unknown", handle.ref.run_id]],
+      "the memory reached the model, so the use is kept: sent, with no answer seen");
+    assert.equal(reopened.lastUse(saved.memory.memory_id), null, "only an answered request counts as the memory's last use");
   } finally { reopened.close(); }
+  // The Home opens again with the damaged record still there.
   const next = new MolisWorkLocalHost({ homeDirectory: home, completeText: null }); await next.close();
-  assert.equal(requests, 2, "one real question and one memory request; close and retry dispatch nothing");
+  assert.equal(requests, 2, "one real question and one memory request; closing and reopening dispatch nothing");
 });
 
 test("the original Host usage sink rejects foreign actors, skips a deleted project and rechecks its identity after Catalog awaits", { timeout: 60_000 }, async t => {

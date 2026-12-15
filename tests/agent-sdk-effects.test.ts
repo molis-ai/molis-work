@@ -24,6 +24,7 @@ import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { hostPluginPermits } from "./fixtures/plugin-permits.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
+import { appStore } from "./fixtures/sdk-app-store.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 /** A call made for the plugin the Host issued `caller` to, with the original call's own fence: what the plugin's SDK presents. */
@@ -109,10 +110,16 @@ test("I6-02: a real Node questionnaire refusal preserves each problem and the pe
   assert.equal(requests, 2);
   // Read the original settlement after restart, independent of the model's inline tool-result budget.
   await adapter.close();
-  const reopened = await createRuntime({ app, host: createNodeHost({ storageRoot }) });
+  const host = createNodeHost({ storageRoot });
+  const reopened = await createRuntime({ app, host });
   try {
-    const settled = await reopened.effects.pendings.readSettlement({ kind: "pending", id: question.pending_id, revision: question.pending_revision! });
-    assert.ok(settled?.picked?.[2]?.value === notes, "the entire long text answer survives restart");
+    const pending = await reopened.effects.pendings.read({ kind: "pending", id: question.pending_id, revision: question.pending_revision! });
+    assert.equal(pending?.state, "settled");
+    const bytes = await appStore(host, app.appId).readSecure({ kind: "pendings", id: question.pending_id });
+    try {
+      const settled = JSON.parse(new TextDecoder().decode(bytes));
+      assert.equal(settled.picked[2].value, notes, "the entire long text answer survives restart");
+    } finally { bytes.fill(0); }
   } finally { await reopened.shutdown(); }
 });
 

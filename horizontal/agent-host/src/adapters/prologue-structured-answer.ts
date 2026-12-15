@@ -3,14 +3,16 @@ import { listBuiltInProtocols, type JsonSchema, type ModelParams, type ToolCall,
 import { checkPrologueLocalStructure, type PrologueStructuredRequest } from "../inference.js";
 
 /**
- * How a schema-shaped answer is asked for (decision Q7, hardcoding remediation W0-1b): the most reliable path the protocol declares.
- * `native`: the protocol carries the schema itself (OpenAI-compatible `json_schema`). `tool`: the model is given exactly one tool whose
- * input schema is the requested one, and must call it (`toolChoice: "required"`); its arguments are the answer, checked by Prologue against
- * the schema. `local`: neither is declared, so the text is checked against the schema after the fact. The answer is never dug out of
- * free text.
+ * How a schema-shaped answer is asked for (decision Q7, hardcoding remediation W0-1b; user 2026-12-14, decision 99). `tool`: the model is
+ * given exactly one tool whose input schema is the requested one, and must call it (`toolChoice: "required"`); its arguments are the
+ * answer, checked by Prologue against the schema. `local`: the call cannot carry that tool, so the schema goes in the instructions and the
+ * text is checked against it after the fact. The answer is never dug out of free text.
+ * A protocol's own structured-output field is never asked for: a protocol declares only what its wire can carry, and Anthropic- and
+ * OpenAI-compatible services accept the field and answer in prose anyway (MiniMax, 2026-12-14). Asking for it per model, where a model
+ * is known to honour it, belongs to the project model settings (62-2/3).
  */
 export type StructuredRoute =
-  | { readonly kind: "native" | "local"; readonly params: ModelParams; readonly schema: JsonSchema }
+  | { readonly kind: "local"; readonly params: ModelParams; readonly schema: JsonSchema }
   | { readonly kind: "tool"; readonly params: ModelParams; readonly tools: readonly ToolSpec[]; readonly schema: JsonSchema;
     /** The answer inside the tool's arguments: tool arguments are always an object, so another shape travels under `answer`. */
     readonly answerOf: (call: ToolCall) => unknown };
@@ -23,7 +25,6 @@ const SUBMIT_ANSWER = { name: "submit_answer", description: TOOL_PROMPTS.submitA
 export function structuredRoute(protocol: string, request: PrologueStructuredRequest, options: { readonly tool?: boolean } = {}): StructuredRoute {
   const knobs = PROTOCOL_KNOBS.get(protocol) ?? [];
   const { schema } = request, name = request.name ?? "answer";
-  if (knobs.includes("structuredOutput")) return { kind: "native", schema, params: { structured: { mode: "native", schema, name } } };
   if (options.tool !== false && knobs.includes("toolChoice")) {
     const isObject = schema.type === "object";
     const parameters: JsonSchema = isObject ? schema : { type: "object", properties: { answer: schema }, required: ["answer"] };

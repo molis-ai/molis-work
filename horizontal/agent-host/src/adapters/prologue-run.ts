@@ -20,8 +20,7 @@ import { sessionOpeningReader, canonicalCallerOpening } from "./prologue-session
 import { originalRunEvents, recordOriginalInput } from "./prologue-original-inputs.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { isTerminalEventType, MEMORY_TASK_TEXT_MAX_CHARS, projectInputReceipts, type DynamicTool, type TerminalRunState, type ExactRef, type PackTool, type Runtime } from "@prologue/sdk";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { isTerminalEventType, projectInputReceipts, type DynamicTool, type TerminalRunState, type ExactRef, type ResolveCheck, type Runtime } from "@prologue/sdk";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS, SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -33,8 +32,8 @@ import { STEP_PROGRESS_TOOL } from "../execution-plan.js";
 import { projectPeerNotice } from "./prologue-peer-notices.js";
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
 import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
-import { packToDynamicTools, SUGGEST_HOST_TOOL } from "./prologue-action-tools.js";
-import { AFTER_WRITE_EXECUTOR, afterWriteExecutor } from "./prologue-after-write.js";
+import { bindRoundTools, SUGGEST_HOST_TOOL } from "./prologue-action-tools.js";
+import { afterWriteResolver } from "./prologue-write-checks.js";
 import type { PrologueApprovalBridge } from "./prologue-approvals.js";
 import type { createPrologueCheckpoints } from "./prologue-checkpoints.js";
 import { createPrologueCompactor } from "./prologue-compaction.js";
@@ -72,6 +71,7 @@ import type { RoundResourceExpiry } from "./prologue-round-resources.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { TASKBOARD_PROMPT } from "../taskboard-prompt.js";
 import { worksOnBoard } from "../tool-catalog.js";
+import { dimensionTags } from "./prologue-memory-values.js";
 
 /**
  * Starting one round on the Prologue runtime (W4-06 moved `startAgentRun` here from the Node composition, in stages):
@@ -146,21 +146,20 @@ const systemTools = (input: PrologueStartInput, overrides?: ReadonlyMap<string, 
     .map(tool => overrides?.get(tool) ?? prologueToolName(tool));
 
 /**
- * A Coding round's after-write check (specs/prologue-adoption §6.0p.3): given when the round's pack declares the check and
- * the round works in a directory whose workspace has the person's checkers now. Without it the pack may still declare the
- * check, and nothing is asked.
+ * A round's after-write check (specs/prologue-adoption §6.0p.3): given to the SDK as `resolveCheck` when the round works in a
+ * directory whose workspace has the person's checkers now. The checkers belong to the workspace, so every round writing there
+ * is checked; without checkers nothing is asked.
  */
-async function roundChecks(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, mode: Mode, tools: readonly PackTool[] | undefined) {
+async function roundChecks(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, mode: Mode): Promise<ResolveCheck | undefined> {
   const workspaceAt = deps.options.checks?.workspaceAt, projectId = index.owner.project_id, store = createPrologueWriteCheckers(deps.runtime);
-  const declared = tools?.some(tool => tool.afterWriteCheck === true) === true;
-  const workspace = !declared || mode.none || mode.business || !input.root_path || !workspaceAt ? undefined : await workspaceAt(projectId, input.root_path);
+  const workspace = mode.none || mode.business || !input.root_path || !workspaceAt ? undefined : await workspaceAt(projectId, input.root_path);
   if (!workspace || !(await store.read(projectId, workspace)).checkers.length) return undefined;
-  return afterWriteExecutor({ projectId, rootPath: input.root_path!, workspaceAt: workspaceAt!, store, ...(input.beforeDispatch ? { beforeDispatch: async () => { const fence = await input.beforeDispatch!(); requireSynchronous(fence?.(), "最终派发检查必须同步完成"); } } : {}),
+  return afterWriteResolver({ projectId, rootPath: input.root_path!, workspaceAt: workspaceAt!, store, ...(input.beforeDispatch ? { beforeDispatch: async () => { const fence = await input.beforeDispatch!(); requireSynchronous(fence?.(), "最终派发检查必须同步完成"); } } : {}),
     selectPrompt: runId => runId ? deps.state.activeRuns.get(runId)?.selectPrompt : input.selectPrompt,
     // A round stopped while the index was being read keeps nothing either: the check is in the change itself, just before the write.
     note: (about, note, signal) => deps.index.update(about.session?.id ?? input.session_id, saved => {
       signal?.throwIfAborted();
-      // A dispatched child inherits the parent's pack, so its check runs on the same executor: record it against the
+      // A dispatched child inherits the parent's resolver, so its check is answered here too: record it against the
       // child's own attempt (named by the Run the SDK sends), never the parent's. A run without an id falls back to the
       // latest attempt of its session.
       const held = about.run === undefined ? saved.attempts.at(-1) : saved.attempts.find(item => item.run_id === about.run!.id) ?? saved.attempts.at(-1);
@@ -511,11 +510,11 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
 }
 
 /**
- * What the opening recall searches by: the person's task alone. Left out, the SDK searches by every opening message joined, and the
- * round's own words (reply language, plan progress) fill its keyword limit first. Only the search is bounded, never what the model is given.
+ * What the opening recall searches by: the person's task alone, whole. Left out, the SDK searches by every opening message joined, and
+ * the round's own words (reply language, plan progress) would weigh as much as the task.
  */
 function recallText(task: string): { taskText?: string } {
-  const text = cutHead(task.trim(), MEMORY_TASK_TEXT_MAX_CHARS);
+  const text = task.trim();
   return text ? { taskText: text } : {};
 }
 
@@ -535,13 +534,16 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
   readonly tail: readonly string[];
   readonly binding: { board: string; node?: string; requestKey?: string } | undefined;
   readonly referenceKinds?: Array<{ kind: string; title: string }>;
+  readonly resolveCheck?: ResolveCheck;
 }): Parameters<Runtime["startAgentRun"]>[0] {
   const { session, root, business, credentialRef, childRoles, childRoots } = parts;
   const params = runModelParams(input.model, input.provenance.frozen.budget, input.provenance.frozen.reasoning_effort);
   const cache = input.model.prompt_cache === undefined || input.model.prompt_cache === "off" ? {} : { promptCache: input.model.prompt_cache };
   const tools = [parts.reader, parts.submitResult, ...parts.tools].filter(tool => tool !== undefined);
   return {
-    session: deps.effects.session(session),
+    session,
+    onAccepted: deps.effects.acceptance(),
+    ...(parts.resolveCheck ? { resolveCheck: parts.resolveCheck } : {}),
     ...(tools.length ? { tools } : {}),
     ...(parts.binding ? { collaboration: { board: parts.binding.board, ...(parts.binding.node ? { node: parts.binding.node } : {}) } } : {}),
     // A root-free role with a long task can read its own frozen inputs. Its tool names still come solely from this round.
@@ -611,9 +613,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
       // could use (BL-1073).
       ...(input.memory ? { memory: { consumer: input.memory.consumer, currentScene: input.memory.current_scene,
         addressable: !!input.action_gateway || !!input.actions?.tools.some(tool => (tool.provider_id ?? tool.provider.provider_id) === MEMORY_PROVIDER_ID),
-        ...(input.memory.facts ? { facts: { ...(input.memory.facts.plugins ? { plugins: input.memory.facts.plugins } : {}),
-          ...(input.memory.facts.object_kinds ? { objectKinds: input.memory.facts.object_kinds } : {}),
-          ...(input.memory.facts.objects ? { objects: input.memory.facts.objects.map(obj => ({ plugin: obj.plugin_id, kind: obj.kind, id: obj.id })) } : {}) } } : {}),
+        ...(input.memory.facts ? { facts: { tags: dimensionTags(input.memory.facts) } } : {}),
         scopes: input.memory.scopes, resident: parts.pinnedMemory, task: input.memory.task, skip: input.memory.skip,
         ...(input.memory.task && !input.memory.skip ? recallText(input.task) : {}),
         ...(input.memory.namespaces ? { filter: { namespace: input.memory.namespaces } } : {}),
@@ -671,7 +671,6 @@ export async function attachStartedRound(deps: RunDeps, input: PrologueStartInpu
 function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): void {
   const { started, session, stepBoard, actionController, surface, onAborted } = at;
   const { state } = deps;
-  const surfaceHost = deps.surfaces();
   const end = type === "completed" || type === "failed" ? type : "stopped";
   // Asked before the round's controls go, and before an abort marks it stopping (which every later ask would refuse): a
   // round whose caller is no longer current writes no more (C-09); one no longer registered has no caller to ask, and
@@ -698,9 +697,10 @@ function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): 
     // stopped or withdrawn leaves that cell as it was: what it had in hand waits for the person's next step (S-18, C-09).
     if (at.projectDirectory && current) void deps.conversationBoards.project.ended(session.ref.id).catch(() => undefined);
   }
-  // The side panel stops saying the Assistant is using the page the moment its round is over, and this run's app approvals are dropped.
+  // The side panel stops saying the Assistant is using the page the moment its round is over. The SDK drops this run's
+  // run-bound approvals itself when the run ends.
   void surface.release(end).catch(() => undefined);
-  surfaceHost?.releaseRun(started.run.ref); state.runRefs.delete(started.run.ref.id); state.runRoots.delete(started.run.ref.id);
+  state.runRefs.delete(started.run.ref.id); state.runRoots.delete(started.run.ref.id);
   // A round that finished normally saw every message given to it; unanswered requests are settled.
   if (at.projectDirectory && type === "completed" && current) void deps.messages.settle(session.ref.id).catch(() => undefined);
   // A failure or a guardrail stop will not answer the requests someone waits on; they are ended so the waiting session wakes.
@@ -802,6 +802,7 @@ function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
   readonly started: Started; readonly session: Session; readonly attemptIndex: number; readonly actionController: AbortController; readonly surface: SurfaceAttachment;
   readonly stopping: { current: Promise<void> | undefined }; readonly onAborted: () => void;
   readonly actionReviews: ReturnType<typeof roundGateway>["reviews"];
+  readonly idleRun: () => string | undefined;
   readonly hostStop: () => string | undefined;
 }): Awaited<ReturnType<PrologueRuntimePort["startAgentRun"]>> {
   const { started, actionController } = at;
@@ -815,6 +816,8 @@ function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
           if (event.type === "usage" || event.type === "usage-recorded") {
             const receipt: PrologueUsageReceipt = event.receipt;
             listener({ ...event, receipt });
+          } else if (event.type === "failed" && event.error.code === "MODEL_NETWORK_FAILED" && at.idleRun() === started.run.ref.id) {
+            listener({ ...event, error: { ...event.error, stop_category: "model-idle" } });
           } else {
             listener(projectPeerNotice(deps.runtime, at.session.ref, event));
           }
@@ -853,7 +856,8 @@ function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
         await deps.effects.beforeEffect();
         return control.switchModel({ protocol: target.protocol, endpoint: target.endpoint, model: target.model, credentialRef }, { beforeAccept: () => { deps.effects.assertCurrent(); beforeAccept(); } });
       },
-      steer: input => control.steer(input), withdrawSteer: steerId => control.withdrawSteer(steerId),
+      steer: input => deps.effects.untilInputReceipt(() => control.steer(input)),
+      withdrawSteer: steerId => deps.effects.untilInputReceipt(() => control.withdrawSteer(steerId)),
       subscribe(listener) {
         const controlSubscription = control.subscribe(listener), receiptSubscription = at.actionReviews.observeReconciliation(listener);
         return () => { controlSubscription(); receiptSubscription(); };
@@ -990,8 +994,9 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const childDispatches: ChildDispatches = { prepared: new Map(), runs: new Map() };
     const labels = new Map<string, ActionLabels>();
     if (actionTools) labels.set(input.session_id, actionTools.effects);
+    let idleRun: string | undefined;
     const dispatchGuard = { assertCurrent: assertDispatchCurrent, mcp: mcp?.dispatch, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), prepareDispatch,
-      bindModelDispatch: modelReceipts(state, input.session_id, input.onModelDispatch, childDispatches.runs, labels),
+      bindModelDispatch: modelReceipts(state, input.session_id, input.onModelDispatch, childDispatches.runs, labels, runId => { idleRun = runId; }),
       beforeEffect: async () => { const fence = await prepareDispatch(); fence(); } };
     const originals = new Map((input.text_materials ?? []).filter(item => item.read_by_range).map(item =>
       [item.material_id, { text: item.title + "\n\n" + item.text, header: item.title.length + 2 }]));
@@ -1002,11 +1007,10 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       beforeEffect: async () => { if (accepted) return dispatchGuard.beforeEffect(); await input.beforeStart?.(); surfaceControl.assertCurrent(); },
     };
     ensureStopGuard(runtime, state, input.session_id);
-    const afterWrite = await roundChecks(deps, input, index, mode, actionTools?.pack.tools);
-    const bindActions = !mode.none && (!!input.actions || !!input.action_gateway || state.actionToolSessions.has(input.session_id) || !!afterWrite || hasExtensionTools);
+    const resolveCheck = await roundChecks(deps, input, index, mode);
+    const bindActions = !mode.none && (!!input.actions || !!input.action_gateway || state.actionToolSessions.has(input.session_id) || hasExtensionTools);
     // The gateway also declares, on its capability tools, the capabilities this round has found (prologue-gateway-declared.ts).
-    const dynamicTools = bindActions ? packToDynamicTools(actionTools!.pack,
-      { ...actionTools!.executors, ...(afterWrite ? { [AFTER_WRITE_EXECUTOR]: afterWrite } : {}) }, parameterBranches) : undefined;
+    const dynamicTools = bindActions ? bindRoundTools(actionTools!.tools, actionTools!.executors, parameterBranches) : undefined;
     const session = ref === undefined ? undefined : await runtime.sessions.open(ref, dynamicTools ? { tools: dynamicTools } : undefined);
     if (bindActions && session) state.actionToolSessions.add(input.session_id);
     if (session === undefined) throw agentErrors.session_unknown("找不到这条会话");
@@ -1094,8 +1098,13 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       }
       // The SDK intersects a named child's tools with the parent ceiling. Each reader holds only its own role's text.
       const tools: DynamicTool[] = [];
-      if (delivery.materials.length || childMaterials.size) tools.push(rolePromptReader(delivery.originals, input.session_id, assertDispatchCurrent,
-        windowTokens, deps.options.budgets, input.materialDispatch?.deferInstructions(delivery.originals.keys()), input.selectPrompt));
+      if (delivery.materials.length || childMaterials.size) {
+        const roleReader = rolePromptReader(delivery.originals, input.session_id, assertDispatchCurrent,
+          windowTokens, deps.options.budgets, input.materialDispatch?.deferInstructions(delivery.originals.keys()), input.selectPrompt);
+        // Run tools are inherited and override a child's own session tools. Bind each role's pages to its session.
+        if (childMaterials.size) await runtime.sessions.open(session.ref, { tools: [...(dynamicTools ?? []), roleReader] });
+        else tools.push(roleReader);
+      }
       if (materials.stepBoard) tools.push(deps.stepBoards.progressTool(materials.stepBoard, input.session_id, assertDispatchCurrent, input.selectPrompt));
       return { character, runTools, pinnedMemory, tail, tools, paged: delivery.materials.length };
     };
@@ -1122,6 +1131,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       const config = sdkStart(deps, input, index, {
         summaryNotices,
         attemptIndex, session, root, business: mode.business, credentialRef, childRoles, childMaterials, childDispatches, childRoots, isRevoked: () => revoked, ...prepared, work, reader, readOpening, submitResult, textResources: materials.textResources, binding, referenceKinds,
+        ...(resolveCheck ? { resolveCheck } : {}),
       });
       const compact = config.compactor;
       return runtime.startAgentRun(compact ? { ...config, compactor: request => dispatchSide("compaction", () => compact(request)) } : config);
@@ -1213,7 +1223,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     work?.assertCurrent();
     const desktopTargets = [...new Set([...index.attempts.flatMap(item => item.desktop_target ? [item.desktop_target] : []),
       ...(surface.desktop_target ? [surface.desktop_target] : [])])];
-    return { ...roundHandle(deps, input, { started, session, attemptIndex, actionController, surface, stopping, onAborted, actionReviews, hostStop: lifecycle.hostStop }),
+    return { ...roundHandle(deps, input, { started, session, attemptIndex, actionController, surface, stopping, onAborted, actionReviews, idleRun: () => idleRun, hostStop: lifecycle.hostStop }),
       ...(surface.desktop_target ? { desktop_target: surface.desktop_target } : {}),
       ...(actionTools?.names.length ? { action_tool_scope: actionTools.scope } : {}),
       skill_read_pages: gateway.results.skill_read_pages,

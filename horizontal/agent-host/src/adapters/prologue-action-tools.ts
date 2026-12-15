@@ -1,6 +1,6 @@
 import { GATEWAY_FEEDBACK, feedbackFor, type GatewayFeedback } from "../gateway-feedback.js";
 import { createHash, randomUUID } from "node:crypto";
-import { type DynamicTool, type EffectOrigin, type PackParameterBranches, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
+import { type DynamicTool, type EffectOrigin, type ToolRegistration, type ToolRunner } from "@prologue/sdk";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { actionSchemaForModel, ActionError, type ActionSubject, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { knowledgeRefFromDigestHex, knowledgeSubjectHashInput } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -10,8 +10,12 @@ import { changeExecutor, changeTool, assertPinnedMaterialResult, capabilityInput
 import { actionClientFailure, currentAction, runActionTool, type RoundReadResults } from "./prologue-action-invocation.js";
 import { actionReads, actionDescription, actionEffect } from "./prologue-gateway-declared.js";
 import { actionDigest } from "../action-digest.js";
-import { afterWriteTool } from "./prologue-after-write.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
+
+/** A round's tool before its runner is bound: the registration the model sees and the executor that answers it. */
+export interface RoundTool { readonly executor: string; readonly registration: ToolRegistration }
+/** The per-turn JSON Schema branches of a round's tools, by tool name (`DynamicTool.parameterBranches`). */
+export type RoundParameterBranches = (name: string) => ReturnType<NonNullable<DynamicTool["parameterBranches"]>>;
 
 /** Every action tool's name starts with this: what tells an action call (recorded at the action exit) from the runtime's own tools. */
 export const MOLIS_ACTION_TOOL_PREFIX = "molis-action-";
@@ -116,13 +120,7 @@ export function prologueActionTools(
   }
   const names = contributions.map(item => item.registration.name);
   const writes = new Set(contributions.filter(item => item.registration.effectKind === "external_send" && item.registration.name.startsWith("molis-action-")).map(item => item.registration.name));
-  // Every round's pack also carries its after-write check, answered only where the round provides the executor; never offered to the model.
-  const check = afterWriteTool(scope);
-  const pack: ScenarioPack = { id: "molis-actions-" + scope,
-    source: { kind: "inline" }, needs: { hostCapabilities: [] },
-    permissions: { tools: [...names, check.registration.name], network: [], paths: [] }, memory: { scope: "session", write: "deny" },
-    roster: [{ role: "action-user", skills: [], writes: contributions.some(row => row.registration.effectKind !== "read") }],
-    planning: { plannedBy: "action-user", planFirst: false }, config: {}, tools: [...contributions, check] };
+  const roundTools: readonly RoundTool[] = contributions;
   const prepareReview = async (origin: EffectOrigin | undefined, name: string, args: unknown) => {
     const view = tools.find(view => agentActionToolName({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, scope) === name);
     if (!view || !reviews || actionReads(view)) return;
@@ -130,35 +128,24 @@ export function prologueActionTools(
     try { await reviews.prepare(origin, name, args, view, input, actions!.client); }
     catch (error) { throw actionClientFailure(view, error); }
   };
-  return { pack, executors, names, scope, prepareReview, writes, effects };
+  return { tools: roundTools, executors, names, scope, prepareReview, writes, effects };
 }
 
 /**
- * Project a round's action/gateway pack and live executors into ephemeral Session-scoped `DynamicTool`
- * entries so per-round tools never register in the process-global `PackRegistry` or `ToolCatalog`.
+ * A round's tools bound to their live runners, as the Session-scoped `DynamicTool` entries the SDK takes: per-round tools
+ * never enter the process-global catalog. Every tool must have its runner.
  */
-export function packToDynamicTools(
-  pack: ScenarioPack,
+export function bindRoundTools(
+  tools: readonly RoundTool[],
   executors: Readonly<Record<string, ToolRunner>>,
-  parameterBranches?: PackParameterBranches,
+  parameterBranches?: RoundParameterBranches,
 ): readonly DynamicTool[] {
-  const result: DynamicTool[] = [];
-  for (const tool of pack.tools ?? []) {
+  return tools.map(tool => {
     const run = executors[tool.executor];
-    if (!run) {
-      // A round without checkers gives no after-write executor; that one tool is then simply absent.
-      if (tool.afterWriteCheck === true) continue;
-      throw new Error(`Missing executor "${tool.executor}" for dynamic tool "${tool.registration.name}"`);
-    }
+    if (!run) throw new Error(`Missing executor "${tool.executor}" for dynamic tool "${tool.registration.name}"`);
     const name = tool.registration.name;
-    result.push({
-      registration: tool.registration,
-      run,
-      ...(parameterBranches ? { parameterBranches: () => parameterBranches(name) } : {}),
-      ...(tool.afterWriteCheck === true ? { afterWriteCheck: true as const } : {}),
-    });
-  }
-  return result;
+    return { registration: tool.registration, run, ...(parameterBranches ? { parameterBranches: () => parameterBranches(name) } : {}) };
+  });
 }
 
 /** The round's suggest tool: names one of its own action tools, records the suggestion in its result, runs nothing. */

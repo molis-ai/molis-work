@@ -7,6 +7,7 @@ import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-
 import { MEMORY_CONSUMERS, type MemoryClassRestriction, type MemoryPrefs, type MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
 import { callerClassAllowed, characterOwner, consumerAccess, formationAllowed } from "@molis-ai/molis-work-service-memory";
 import type { MemoryForgettingPhase } from "@molis-ai/molis-work-service-memory";
+import { onPluginChanged } from "../effective-plugin-manifests.js";
 import { memorySceneTaxonomy, pluginMemoryScene } from "./memory-plugin-scene.js";
 import { isPluginSceneName } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 
@@ -45,25 +46,21 @@ const ACTIONS = ["read", "write", "approve"] as const;
 const KINDS = ["preference", "convention", "fact", "experience", "habit", "project-decision"] as const;
 
 /** The App's declared classification over the Home's scene list (`memorySceneTaxonomy`); the person's live switches narrow it below. */
-function declaredPolicy(readScenes: () => readonly string[], extractor?: AgentMemoryExtractor, selection?: Options["selection"]): Options["policy"] {
+function declaredPolicy(scenes: readonly string[], extractor?: AgentMemoryExtractor, selection?: Options["selection"]): Options["policy"] {
   return {
-    version: 1, preset: "manual",
-    taxonomy: { version: 1,
-      scenes: { get values() { return readScenes().map(id => ({ id, label: id })); } },
+    preset: "manual",
+    taxonomy: {
+      scenes: { values: scenes.map(id => ({ id, label: id })) },
       kinds: { values: KINDS.map(id => ({ id, label: id })) },
       lifecycles: { values: [{ id: "long-term", label: "长期", retention: "persistent" },
         { id: "short-term", label: "短期", retention: "expiry" }, { id: "session", label: "会话", retention: "session" }] },
     },
     matrix: { default: { actions: ["read", "write"], formation: [] },
-      // Prologue snapshots these rows and the taxonomy together when it binds an operation or run.
-      get rows() {
-        const scenes = readScenes();
-        return scenes.map(scene => ({ id: scene, selector: { scenes: [scene], consumers: [...MEMORY_CONSUMERS] },
-          actions: ACTIONS, formation: extractor ? ["run-end" as const] : [],
-          read: { ...(selection ? { algorithm: selection.algorithm } : {}), modes: ["explicit", "task", "resident"] as const, visible: { scenes: scene === "common" ? ["common"] : [scene, "common"] } },
-          write: { approval: "person-or-policy" as const, classes: { scenes } },
-        }));
-      },
+      rows: scenes.map(scene => ({ id: scene, selector: { scenes: [scene], consumers: [...MEMORY_CONSUMERS] },
+        actions: ACTIONS, formation: extractor ? ["run-end" as const] : [],
+        read: { ...(selection ? { algorithm: selection.algorithm } : {}), modes: ["explicit", "task", "resident"] as const, visible: { scenes: scene === "common" ? ["common"] : [scene, "common"] } },
+        write: { approval: "person-or-policy" as const, classes: { scenes } },
+      })),
     },
   };
 }
@@ -271,10 +268,13 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
 
   // Decision 88 D8: disarm SDK formation's 120s wall-clock ceiling; extraction streams are bounded by `modelIdleMinutes` and caller/C-09 signals.
   const UNBOUNDED_FORMATION_TIMEOUT_MS = 100 * 365 * 24 * 60 * 60 * 1000;
+  // R8: specs/prologue-memory-strategy pins these formation limits for replacement metadata and new slots.
+  const policy = (): Options["policy"] => ({ ...declaredPolicy(scenes(), extractor, selection), ...(extractor ? { formation: { maxSlots: 144, timeoutMs: UNBOUNDED_FORMATION_TIMEOUT_MS },
+    limits: { maxContentChars: 655360, maxContentNodes: 16384 } } : {}) });
   return {
-    // R8: specs/prologue-memory-strategy pins these formation limits for replacement metadata and new slots.
-    policy: { ...declaredPolicy(scenes, extractor, selection), ...(extractor ? { formation: { maxSlots: 144, timeoutMs: UNBOUNDED_FORMATION_TIMEOUT_MS },
-      limits: { maxContentChars: 655360, maxContentNodes: 16384 } } : {}) },
+    policy: policy(),
+    // A plugin installed, started or removed while the runtime runs brings or takes its scene: the runtime gets the new policy.
+    watchPolicy: changed => onPluginChanged(() => changed(policy())),
     ...(extractor ? { extractor } : {}),
     ...(selection ? { selection } : {}),
     async authorize(caller, request, session, target) {

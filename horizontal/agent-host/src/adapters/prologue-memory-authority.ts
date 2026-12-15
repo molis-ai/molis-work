@@ -8,7 +8,7 @@ import { isMemoryClassRestrictions } from "@molis-ai/molis-work-contracts/servic
 import type { MemoryAuthority, MemoryAuthorizationRequest, MemoryCallerContext, MemoryExtractor, MemoryPolicyConfig, MemoryReadRestriction, MemorySourcePort, MemoryPromotionPolicy } from "@prologue/sdk";
 import { prologueMemoryPromotion } from "./prologue-memory-promotion.js";
 import { prologueMemoryExtractor } from "./prologue-memory-formation.js";
-import { sourceIdentityToSdk, sourceIdentityView } from "./prologue-memory-values.js";
+import { dimensionTags, sourceIdentityToSdk, sourceIdentityView } from "./prologue-memory-values.js";
 import { agentErrors } from "../errors.js";
 import type { PrologueMemoryBinding, PrologueMemoryCallFrame, PrologueMemoryWriteTarget } from "./prologue-memory.js";
 import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
@@ -17,6 +17,8 @@ import type { PrologueEffects } from "./prologue-effects.js";
 /** App policy and live grants; SDK types occur only at this SDK adapter boundary. */
 export interface PrologueMemoryOptions {
   policy: MemoryPolicyConfig;
+  /** Hands over the App's new policy when it changes while the runtime runs (a plugin's memory scene came or went); returns the unsubscribe. */
+  watchPolicy?(changed: (policy: MemoryPolicyConfig) => void): () => void;
   promotion?: AgentMemoryPromotion;
   extractor?: AgentMemoryExtractor;
   selection?: MemorySelection;
@@ -123,11 +125,7 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
     if (!caller.actor_id || !caller.consumer || !caller.current_scene) throw agentErrors.capability_unavailable("记忆调用缺少可信身份或场景");
     return { consumer: caller.consumer, currentScene: caller.current_scene, purpose: caller.purpose,
       ...(caller.session_id ? { sessionRef: { kind: "session", id: caller.session_id, revision: 1 } } : {}),
-      ...(caller.facts ? { facts: {
-        ...(caller.facts.plugins ? { plugins: caller.facts.plugins } : {}),
-        ...(caller.facts.object_kinds ? { objectKinds: caller.facts.object_kinds } : {}),
-        ...(caller.facts.objects ? { objects: caller.facts.objects.map(obj => ({ plugin: obj.plugin_id, kind: obj.kind, id: obj.id })) } : {}),
-      } } : caller.plugin_id ? { facts: { plugins: [caller.plugin_id] } } : {}) };
+      ...(caller.facts ? { facts: { tags: dimensionTags(caller.facts) } } : caller.plugin_id ? { facts: { tags: dimensionTags({ plugins: [caller.plugin_id] }) } } : {}) };
   };
   const runCaller = (current: AgentMemoryCaller | undefined, frame: RunFrame): AgentMemoryCaller | undefined => {
     const memory = frame.attempt.memory_context, policy = memory?.class_restrictions;

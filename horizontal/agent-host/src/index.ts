@@ -125,7 +125,7 @@ export { createCollaborationHost, createContinuationStarts } from "./adapters/pr
 export { deliverDesktopAct } from "./adapters/desktop-act-delivery.js";
 export { screenModelMaterial } from "./adapters/prologue-screening.js";
 export { projectQuestion, answerProblems } from "./adapters/prologue-questions.js";
-export { boundReferenceKinds, type ReferenceKindCandidate, type ReferenceKindProblem, type ReferenceKindsFor } from "./adapters/prologue-reference-kinds.js";
+export { boundReferenceKinds, REFERENCE_KIND_LIMITS, type ReferenceKindCandidate, type ReferenceKindProblem, type ReferenceKindsFor } from "./adapters/prologue-reference-kinds.js";
 export { resolveModelHostname, resolveSystemAddressRecords } from "./adapters/node-model-dns.js";
 export { PrologueApprovalBridge } from "./adapters/prologue-approvals.js";
 export {

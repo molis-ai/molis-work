@@ -53,13 +53,19 @@ test("MCP real stdio handshake, version selection, revocation and persisted conf
 });
 
 
-test("ASC-08 ASC-18: MCP HTTP credentials survive Host restart outside views; config identity, cancellation and timeout invalidate old selections", async()=>{
+test("ASC-08 ASC-18: MCP HTTP credentials survive Host restart outside views; config identity, cancellation and timeout invalidate old selections", {timeout:30_000}, async t=>{
   const root=await mkdtemp(join(tmpdir(),'molis-mcp-http-'));
   const owner={project_id:'http-project',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8'};
   const secret='mcp-test-only-credential-123456789';
-  const authSeen:boolean[]=[];let initialized=0;
+  const authSeen:boolean[]=[];
+  let initialize=Promise.withResolvers<string>(), dropped=Promise.withResolvers<void>();
   const server=createServer(async(request,response)=>{
-    if(request.url==='/hang'){initialized++;return;}
+    if(request.url==='/hang'){
+      response.once('close',dropped.resolve);
+      const parts:Buffer[]=[];for await(const part of request)parts.push(Buffer.from(part));
+      initialize.resolve(JSON.parse(Buffer.concat(parts).toString()).method);
+      return;
+    }
     authSeen.push(request.headers.authorization==='Bearer '+secret);
     if(request.headers.authorization!=='Bearer '+secret){response.writeHead(401).end();return;}
     if(request.method==='DELETE'){response.writeHead(204).end();return;}
@@ -96,13 +102,22 @@ test("ASC-08 ASC-18: MCP HTTP credentials survive Host restart outside views; co
     assert.ok(durable.auth_connection_id);
     assert.equal(withConnectorConnections(root,store=>store.resolveToken(durable.auth_connection_id!, 'mcp-bearer')),secret);
     const hanging=await library.save(owner,{...input,endpoint:endpoint.replace('/mcp','/hang'),auth:{kind:'none'},timeout_ms:5000});
-    const connecting=library.control(owner,hanging.id,'connect');const failed=assert.rejects(connecting, {message:/"initialize" was cancelled/});
-    while(initialized===0)await new Promise(resolve=>setTimeout(resolve,10));
+    const connecting=library.control(owner,hanging.id,'connect');const failed=assert.rejects(connecting, Error);
+    assert.equal(await initialize.promise,"initialize");
     assert.equal((await library.list(owner)).find(item=>item.id===hanging.id)?.busy,'connect');
-    await library.control(owner,hanging.id,'cancel');await failed;
+    await library.control(owner,hanging.id,'cancel');await failed;await dropped.promise;
     assert.notEqual((await library.list(owner)).find(item=>item.id===hanging.id)?.health,'connected');
-    await library.save(owner,{...input,id:hanging.id,expected_version:1,endpoint:endpoint.replace('/mcp','/hang'),auth:{kind:'none'},timeout_ms:1000});
-    await assert.rejects(library.control(owner,hanging.id,'connect'), {message:/"initialize" was cancelled/});
+    initialize=Promise.withResolvers<string>();dropped=Promise.withResolvers<void>();
+    const timeout=1000;
+    await library.save(owner,{...input,id:hanging.id,expected_version:1,endpoint:endpoint.replace('/mcp','/hang'),auth:{kind:'none'},timeout_ms:timeout});
+    t.mock.timers.enable({apis:["setTimeout"]});
+    const timedOut=assert.rejects(library.control(owner,hanging.id,'connect'), Error);
+    assert.equal(await initialize.promise,"initialize");
+    t.mock.timers.tick(timeout-1);
+    assert.equal((await library.list(owner)).find(item=>item.id===hanging.id)?.busy,'connect');
+    t.mock.timers.tick(1);
+    await timedOut;await dropped.promise;
+    t.mock.timers.reset();
     assert.notEqual((await library.list(owner)).find(item=>item.id===hanging.id)?.health,'connected');
   }finally{await host.close();server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));await rm(root,{recursive:true,force:true});}
 });

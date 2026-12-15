@@ -42,7 +42,7 @@ async function session(f: Host, title: string | null = "核对所选材料") {
     assert.equal(result.status, 200, JSON.stringify(result.body));
     return result.body.run.ref;
   };
-  return { path, start, view: () => f.call<{ session: { queued_inputs: AgentQueuedInput[]; runtime_session_id: string | null; state: string; queued: { note?: string } | null }; runs: AgentRunView[] }>(f.project.project_id, path) };
+  return { path, start, view: () => f.call<{ session: { queued_inputs: AgentQueuedInput[]; runtime_session_id: string | null; state: string; queued: { wait_id: string; note?: string } | null }; runs: AgentRunView[] }>(f.project.project_id, path) };
 }
 
 for (const mode of ["next-boundary", "interrupt"] as const) test(`QEA-43: ${mode} reads the selected material before delivering one supplement to a real active Run`, { timeout: 60_000 }, async t => {
@@ -70,6 +70,10 @@ for (const mode of ["next-boundary", "interrupt"] as const) test(`QEA-43: ${mode
   assert.ok(supplements[0]!.text.includes(JSON.stringify(picked.ref.subject.id)));
   assert.ok(!supplements[0]!.text.includes(body));
   assert.ok(JSON.stringify(f.requests.slice(1)).includes(body), "the material reached an actual subsequent SDK model request through its tool");
+  await f.restart();
+  const saved = (await s.view()).body.runs.find(item => item.ref.run_id === run.run_id);
+  assert.equal(saved?.phase, "completed");
+  assert.deepEqual(saved.turns.filter(turn => turn.steer?.key === `send.${id}`).map(turn => turn.steer!.id), [sent.body.receipt.input_id]);
 });
 
 test("QEA-42 QEA-43: a selected fixed material with a long title reaches a real first Run and an after-run supplement with one personal original", { timeout: 60_000 }, async t => {
@@ -176,6 +180,7 @@ test("QEA-44: a real overlapping round refuses unreadable materials before queue
   const stopped = await untilSetup(async () => { const view = await waiting.view(); return view.body.session.queued?.note ? view.body : undefined; }, "queued round reports its now-unreadable material");
   assert.equal(stopped.runs.length, 0);
   assert.equal(f.requests.length, 1, "revoked queued material starts no model, nor a title for the untitled session it never began");
+  assert.ok(stopped.session.queued?.wait_id);
   assert.equal((await f.call(f.project.project_id, waiting.path + "/queued", { action: "cancel", wait_id: stopped.session.queued.wait_id })).status, 200);
 });
 

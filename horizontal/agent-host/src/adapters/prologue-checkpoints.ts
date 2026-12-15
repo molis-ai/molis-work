@@ -140,8 +140,8 @@ async function answerRewind(ports: Ports, decision: AgentReviewDecisionInput, re
     await commit.effect(() => ports.decision(sessionId, pending.ref.id, receipt), assertCurrent);
     assertCurrent();
     if (decision.decision === "approve") queue.consumeApproval(request.review_id);
-    const answered = await commit.effect(async () => runtime.effects.pendings.answer(pending.ref,
-      { kind: "effect-approval", answer: decision.decision === "approve" ? "allow" : "deny" }, await runtime.readClock(), { assertBeforeAnswer: assertCurrent }));
+    const answered = await commit.effect(async () => runtime.effects.answer(pending.ref,
+      { kind: "effect-approval", answer: decision.decision === "approve" ? "allow" : "deny" }, { assertBeforeAnswer: assertCurrent }));
     if (!answered.authorized && decision.decision === "approve") throw agentErrors.review_not_approved("执行方未接受本次批准，文件没有因此被确认回退");
     return queue.receipt(request.review_id)!;
   } catch (error) {
@@ -272,7 +272,7 @@ export function createPrologueCheckpoints(ports: Ports): AgentCheckpointsCapabil
           const mutator = runtime.createMutator({ rootRef: root.ref, mode: "build", sessionId: session.session_id });
           const receipt = await mutator.rewind(checkpointId, now, undefined, {
             restrict: "ask",
-            awaitApproval: async (effect, at) => {
+            awaitApproval: async (effect) => {
               held.effect = effect;
               if (closed) { await runtime.effects.cancel(effect.ref); throw agentErrors.runtime_closed("应用正在关闭，回退已撤回"); }
               if (!effect.pending || effect.state !== "awaiting-approval") throw new Error("回退没有活动审查等待");
@@ -290,7 +290,7 @@ export function createPrologueCheckpoints(ports: Ports): AgentCheckpointsCapabil
                 deciding.set(request.review_id, answering); return answering.finally(() => deciding.delete(request.review_id));
               }, async () => () => Boolean(currentPending()));
               resolve(request);
-              return runtime.effects.whenSettled(effect.ref, at);
+              return runtime.effects.waitForDecision(effect.ref);
             },
           }, operationId);
           if (reviewId) { await deciding.get(reviewId)?.catch(() => undefined); await settleRewind(runtime, queue, uncertain, receipt.effectRef, reviewId); }

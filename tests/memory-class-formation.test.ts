@@ -9,6 +9,7 @@ import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { MemoryService, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { memoryServiceHome, observeMemoryBackend, originalMemorySources, purgeCandidate } from "./fixtures/memory-service-home.js";
+import { appStore } from "./fixtures/sdk-app-store.js";
 
 const person: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui", person: true };
 const worker = (operation_id: string): MemoryCaller => ({ ...person, person: false, consumer: "assistant", current_scene: "assistant", source_use: "learning", operation_id });
@@ -103,7 +104,7 @@ test("proposal deduplication and the three-candidate limit use only authorized c
   const lookup = { scope: "project" as const, owner: "project-a", candidate_id: hidden[0]!.candidate_id };
   await assert.rejects(env.raw({ ...caller, purpose: "management" }).candidates.get(lookup), { code: "MEMORY_SCOPE_DENIED" });
   assert.equal((await env.raw(person).candidates.get(lookup))?.candidate_id, lookup.candidate_id);
-  await assert.rejects(env.raw(person).candidates.get({ ...lookup, owner: "project-b" }), /候选不属于指定范围/);
+  await assert.rejects(env.raw(person).candidates.get({ ...lookup, owner: "project-b" }), { code: "MEMORY_SCOPE_DENIED" });
   const controller = new AbortController(); controller.abort();
   await assert.rejects(env.raw(person).candidates.get({ ...lookup, signal: controller.signal }), { name: "AbortError" });
 
@@ -187,18 +188,17 @@ for (const damage of ["missing", "corrupt"] as const) test(`a ${damage} canonica
     await env.close();
     // Corrupt the actual persistent candidate through the public SDK store, preserving its metadata and CAS version.
     const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
-    const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
     const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
     // The indexed store opens only under the App's declared format and its exclusive owner, as production does (prologue-node.ts).
     const owner = acquireStorageOwner(join(env.home, "agent-runtime"));
-    const runtime = await createRuntime({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, host: createNodeHost({ storageRoot: join(env.home, "agent-runtime") }) });
+    const host = createNodeHost({ storageRoot: join(env.home, "agent-runtime") }), store = appStore(host, "io.molis.work");
     try {
-      const records = (await runtime.store.list({ kind: "memories" })).records; assert.equal(records.length, 1);
+      const records = (await store.list({ kind: "memories" })).records; assert.equal(records.length, 1);
       const record = records[0]!;
-      const body = JSON.parse(new TextDecoder().decode(await runtime.store.readSecure({ kind: "memories", id: record.id })));
-      await runtime.store.commit({ kind: "memories", id: record.id, expectedVersion: record.version,
+      const body = JSON.parse(new TextDecoder().decode(await store.readSecure({ kind: "memories", id: record.id })));
+      await store.commit({ kind: "memories", id: record.id, expectedVersion: record.version,
         metadata: record.metadata, secureBody: new TextEncoder().encode(JSON.stringify({ ...body, version: -1 })) });
-    } finally { await runtime.shutdown(); owner.release(); }
+    } finally { await host.closeStorage(); owner.release(); }
     memory = await env.open();
   }
   const original = notes.find(note => note.candidate_id === candidate.candidate_id); assert.ok(original);
@@ -210,6 +210,9 @@ for (const damage of ["missing", "corrupt"] as const) test(`a ${damage} canonica
     assert.deepEqual(env.ledger().candidates(person.actor_id).find(note => note.candidate_id === candidate.candidate_id), original);
     assert.deepEqual(await env.raw(person).list("project", "project-a"), []);
     assert.deepEqual((await env.raw(person).candidates.list("project", "project-a")).map(item => item.candidate_id), [next.candidate_id]);
+    const exact = env.raw(person).candidates.get({ scope: "project", owner: "project-a", candidate_id: candidate.candidate_id });
+    if (damage === "corrupt") await assert.rejects(exact, { code: "MEMORY_NOT_ACCEPTED" });
+    else assert.equal(await exact, undefined);
     await env.close(); memory = await env.open();
   }
 });

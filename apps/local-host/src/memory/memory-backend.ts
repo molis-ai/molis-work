@@ -75,7 +75,17 @@ export function prologueMemoryBackend(source: () => Promise<AgentMemoryCapabilit
       }),
       propose: async input => candidateView(await (await store()).candidates.propose({ ...input, scope: prologueScope(input.scope) })),
       list: async (scope, owner) => (await (await store()).candidates.list(prologueScope(scope), owner)).map(candidateView),
-      get: async input => { const found = await (await store()).candidates.get({ ...input, scope: prologueScope(input.scope) }); return found ? candidateView(found) : undefined; },
+      get: async input => {
+        const memory = await store();
+        const found = await memory.candidates.get({ ...input, scope: prologueScope(input.scope) }).catch((error: unknown) => {
+          // Proposal intake checks ledger IDs omitted by the candidate list. Keep that scan's bad-row isolation
+          // for those lookups only. Management and formation receipts still report a corrupt record.
+          if (caller?.candidate_access?.purpose === "proposal-check" && error instanceof Error && "code" in error
+            && (error.code === "MEMORY_NOT_ACCEPTED" || error.code === "MEMORY_META_INVALID" || error.code === "REGISTRY_SHAPE_AHEAD")) return undefined;
+          throw error;
+        });
+        return found ? candidateView(found) : undefined;
+      },
       accept: async input => view(await (await store()).candidates.accept({ ...input, scope: prologueScope(input.scope) })),
       promote: async input => view(await (await store()).candidates.promote({ ...input, scope: prologueScope(input.scope) })),
       settleInto: async input => view(await (await store()).candidates.settleInto({ ...input, scope: prologueScope(input.scope) })),

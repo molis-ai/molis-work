@@ -96,8 +96,6 @@ export interface PrologueSurfaces {
    */
   /** Whether this run still holds its original binding. Review decisions additionally require the exact effect. */
   current(runId: string, sessionRefId: string, kind: "browser" | "desktop"): boolean;
-  /** A run reached a terminal state: its run-bound approvals are dropped. */
-  releaseRun(run: ExactRef<"run">): void;
   close(): Promise<void>;
 }
 
@@ -266,7 +264,6 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
       for (const action of SITE_ALLOWED_ACTIONS) effects.forget({ what: "surface", scope: decision.scope, action });
       if (decision.decision === "allow") for (const rule of siteApprovals(decision.scope)) effects.remember(rule);
     },
-    releaseRun(run) { runtime().effects.releaseRun(run); },
     async close() {
       closed = true;
       const outcomes = await Promise.allSettled([...rounds].map(round => round.release("stopped")));

@@ -8,7 +8,8 @@ import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/acti
 import { isAbsolute } from "node:path";
 import { isSupportedProtocol, listBuiltInProtocols } from "@prologue/sdk";
 import { withModelIdleWatchdog } from "./prologue-model-idle.js";
-import { createNodeHost } from "@prologue/sdk/node";
+import { createNodeHost, DEVELOPMENT_PACKAGE_HOSTS } from "@prologue/sdk/node";
+import { commandDirectories } from "./command-directories.js";
 import type { AgentRuntimeAdapter, AgentRuntimeDiagnostics, AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { endedOnPromise, sanitizeRoundReply } from "./prologue-stop-guard.js";
 import { actionToolRefs } from "./prologue-action-tools.js";
@@ -29,7 +30,7 @@ import type { ConversationBoards } from "./prologue-conversation-board.js";
 import { createWorkGraphs } from "./prologue-work-graphs.js";
 import { createContinuationStarts } from "./prologue-collaboration.js";
 import { createRoundResourceExpiry } from "./prologue-round-resources.js";
-import { createNodePluginOperations, createNodePort, createNodeRuntime, directoriesIdle } from "./prologue-node-port.js";
+import { createNodePluginOperations, createNodePort, createNodeRuntime, directoriesIdle, nodeMemoryConfig } from "./prologue-node-port.js";
 import { createPrologueRecovery } from "./prologue-recovery.js";
 import { actionDispatchReceipts } from "./prologue-review-effects.js";
 import { createApprovals, createPendingPort, createReviewMemory, restoreReviewHistory } from "./prologue-review-documents.js";
@@ -160,7 +161,14 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const node = createNodeHost({
     storageRoot: options.storageRoot,
     resolveHost: resolveModelHostname,
-    network: { env: process.env },
+    // Commands run in the system sandbox without network unless a command asks for it (`grants.network`, reviewed like any
+    // command); one that does reaches only these hosts, through the Host's CONNECT relay and the same address check (fake-IP
+    // proxy addresses resolved as above). The common development package sources, as decided for the swap (decision 98 ④);
+    // the person's switch and rules come with 115-2.
+    network: { env: process.env, commandHosts: DEVELOPMENT_PACKAGE_HOSTS },
+    // Beyond its workspace a command reads and runs the toolchains on the PATH it is given and writes the package managers' caches
+    // (decision 99); everything else outside stays closed, and protected files inside them stay denied.
+    ...commandDirectories({ path: process.env.PATH, storageRoot: options.storageRoot }),
     beforeNetworkDispatch: () => prepareDispatchFence(dispatchGuards.getStore()),
     beforeCommandDispatch: createCommandDispatchGuard(dispatchGuards),
     // A model call that got no response at all (the connection dropped) is sent again under the retry policy, rather
@@ -224,6 +232,9 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       return { kind: "deny" as const, why: toolReply(TOOL_PROMPTS.authorityLost, active.selectPrompt) };
     }
   } });
+  // Unsubscribed before the runtime closes, also when initialization fails, so a plugin change never reaches a closed runtime.
+  const unwatchMemoryPolicy = options.memory?.watchPolicy
+    ? onFailureClose(options.memory.watchPolicy(policy => runtime.replaceMemoryConfig(nodeMemoryConfig(policy)))) : undefined;
   let runtimeClosing: Promise<unknown> | undefined;
   const surfaceFailures = new Set<unknown>();
   const closeRuntime = onFailureClose(() => runtimeClosing ??= runtime.shutdown().catch(error => {
@@ -301,6 +312,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const port = createNodePort({ runtime, starts, effects, memoryAuthority, host, options, state, index, dispatchGuards, surfaces, mcpLibrary, platformMemory, credentials, stepBoards, conversationBoards, workGraphs, delegations,
     messages, waitsPort, checkpoints, approvals, schedule, recovery, readQuestion, roundResources,
     shutdown: async () => {
+      await unwatchMemoryPolicy?.();
       await closeReceipts();
       for (const controller of state.actionControllers.values()) controller.abort();
       for (const controller of state.childActionControllers.values()) controller.abort();

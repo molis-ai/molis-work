@@ -226,16 +226,23 @@ test("with no role chosen, the Assistant hands a part to a professional role by 
   const project = { project_id: "project", storage_key: "memory:project" };
   const parentRequests: any[] = [], childRequests: any[] = [];
   let step = 0;
+  const assertMissingRole = (messages: Array<{ content: string | { type: string }[] }>) => {
+    // A board update can follow the tool result in this turn.
+    const result = messages.flatMap(m => typeof m.content === "string" ? [] : m.content).findLast(part => part.type === "tool_result");
+    assert.ok(result);
+    const reply = JSON.stringify(result);
+    assert.ok(reply.includes("assistant.not_found") && reply.includes("exact ID"));
+  };
   const script: Array<(body: any) => Response> = [
     body => { assert.deepEqual(roundMaterial(JSON.stringify(body.messages), "roles").find((entry: { id: string }) => entry.id === "project:m-editor"),
       { id: "project:m-editor", title: "严格的编辑" }); return toolReply("delegate-work", { title: "润色开头", brief: "把这句周报开头改得更精炼。", acceptance: "给出一版改写", character: "project:m-editor" }); },
     () => toolReply("delegate-work", { title: "法务审阅", brief: "审一下。", acceptance: "有结论", character: "法务专员" }),
     body => {
-      assert.match(JSON.stringify(body.messages.at(-1)), /assistant\.not_found.*exact ID/s);
+      assertMissingRole(body.messages);
       return toolReply("delegate-work", { title: "同名测试", brief: "不应交给译名匹配的角色。", acceptance: "未启动", character: "严格的编辑" });
     },
     body => {
-      assert.match(JSON.stringify(body.messages.at(-1)), /assistant\.not_found.*exact ID/s);
+      assertMissingRole(body.messages);
       return reply("一部分交给了严格的编辑；没有法务角色，法务那部分没有委托。");
     },
   ];
@@ -298,7 +305,7 @@ test("WLN-40 PWA-158: said to a Character, a new conversation is carried by it; 
   try {
     const sent = await service.send({ text: "帮我改改周报开头", character: editor, request_id: "req-character-main-1" }, { project_ref: project });
     assert.deepEqual([sent.work.character?.title, sent.work.title], ["严格的编辑", "帮我改改周报开头"], "named by its first words, like any conversation");
-    const done = await until(async () => { const view = await service.read(sent.work.work_id); return view.work.state === "completed" && view.delegated?.[0]?.state === "completed" ? view : undefined; }, "the Character's conversation and its task");
+    const done = await until(async () => { const view = await service.read(sent.work.work_id); return view.work.state === "completed" && view.delegated?.[0]?.state === "completed" && view.rounds.length === 2 ? view : undefined; }, "the Character's conversation and its task hand-back");
     // The task names no role: it is done by the one the person is talking to, and the board of that conversation has it.
     const child = await service.read(done.delegated![0]!.work_id);
     assert.deepEqual(child.work.character, editorChoice);

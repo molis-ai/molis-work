@@ -147,7 +147,7 @@ test("Assistant and MCP tool definitions and access are language-independent, wi
         const tools = await host.inspectActions({ actor_id: "web-user", project_id: project, locale,
           audience: "agent", principal: { kind: "assistant" }, permissions: [] }, reference);
         // Exercise the SDK encoder for every declaration. Discovery is not permission to invoke one.
-        const { pack } = prologueActionTools({ tools, client: {
+        const { tools: roundTools } = prologueActionTools({ tools, client: {
           discover: async () => tools, invoke: async () => assert.fail("listing actions must not execute them"),
         } });
         const access = new Map(tools.map(({ provider, capability_id, action, availability }) =>
@@ -174,7 +174,7 @@ test("Assistant and MCP tool definitions and access are language-independent, wi
           assert.equal(display.titles.get(personal) ?? personal.action.title, "本人写的名字");
           assert.equal(display.descriptions.get(personal) ?? personal.action.description, "My edited rule");
         }
-        const registrations = new Map(pack.tools!.map(({ registration }) => [registration.name, registration]));
+        const registrations = new Map(roundTools.map(({ registration }) => [registration.name, registration]));
         assert.equal(access.size, tools.length);
         assert.ok(registrations.size >= tools.length);
         for (const [name, entry] of registrations) assert.doesNotMatch(JSON.stringify(entry), displayScripts, name);

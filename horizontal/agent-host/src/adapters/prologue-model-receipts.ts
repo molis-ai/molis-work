@@ -9,15 +9,17 @@ import { toolClauses, type ActionLabels } from "./prologue-tool-clauses.js";
  * When a child shares the parent's authority only the exact run may release its pending pages.
  */
 export function modelReceipts(state: Pick<RoundState, "modelRequests">, session: string, parent?: Sent,
-  children?: ReadonlyMap<string, Sent>, labels?: ReadonlyMap<string, ActionLabels>) {
+  children?: ReadonlyMap<string, Sent>, labels?: ReadonlyMap<string, ActionLabels>, onIdle?: (runId: string) => void) {
   const lastTools = new WeakMap<Sent, string>();
-  return (callId: string) => {
+  return (callId: string, idle: () => boolean) => {
     const branched = Boolean(children?.size);
-    if (!parent && !branched) return;
+    if (!parent && !branched && !onIdle) return;
     let written = false, deliver: (() => void) | undefined;
     const match = (request: ModelRequestObserved) => {
       if (request.callId !== callId) return;
       state.modelRequests.delete(match);
+      // Host 5 serializes only SDK error fields. Attribute a watchdog cancellation by the exact settled call.
+      if (request.sessionId === session && idle()) onIdle?.(request.runId);
       if (request.status === "not-dispatched") return;
       const sent = request.sessionId === session ? parent : children?.get(request.runId);
       if (!sent) return;

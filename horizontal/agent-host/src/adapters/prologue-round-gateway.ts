@@ -149,17 +149,17 @@ export function roundGateway(
     const toolOverrides = new Map<string, string>();
     const excludedHostTools = new Set<string>(preparedExtensions.excludedHostTools ?? []);
     if (augmentedTools && preparedExtensions.tools.length > 0) {
-      let pack = augmentedTools.pack;
+      let tools = augmentedTools.tools;
       let executors = augmentedTools.executors;
       const names = [...augmentedTools.names];
       for (const tool of preparedExtensions.tools) {
-        const applied = tool.apply({ pack, executors });
-        pack = applied.pack;
+        const applied = tool.apply({ tools, executors });
+        tools = applied.tools;
         executors = applied.executors;
         names.push(tool.name);
         if (tool.hostTool !== undefined) toolOverrides.set(tool.hostTool, tool.name);
       }
-      augmentedTools = { ...augmentedTools, pack, executors, names };
+      augmentedTools = { ...augmentedTools, tools, executors, names };
     }
     return {
       actionController, results,

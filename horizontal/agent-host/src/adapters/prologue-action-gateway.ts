@@ -9,7 +9,8 @@ import { cutCharacters, cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/
 import { listArg, textArgs, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageByKey } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
-import { type PackTool, createPrologueError, type EffectOrigin, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
+import { createPrologueError, type EffectOrigin, type ToolRunner } from "@prologue/sdk";
+import type { RoundTool } from "./prologue-action-tools.js";
 import { actionReasonForModel, actionSchemaForModel, isIrreversible, ActionError, type ServiceSelection, type COMMON_ACTION_FIELD_KEYS, actionFieldLabelSource, actionFieldValue, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
@@ -32,7 +33,6 @@ export function businessChildTools(parentNames: readonly string[], execution: st
   return tools;
 }
 const MAX_DELEGATE_WAIT_SECONDS = 50;
-const PACK_ID = "molis-action-gateway";
 /**
  * Tools that record something (a suggestion, a work, a memory) under the Host's own rules and limits, so the person is
  * not asked again for each call. They are not reads: the runtime may start a read before the model has finished
@@ -449,7 +449,7 @@ export function changeTool(timeoutMs: number) {
 function gatewayToolDefinitions(timeoutMs: number) {
   // No tool here is declared idempotent: the runtime replays an idempotent call with the same arguments for the rest of the run,
   // and what a capability, the catalog or the memories answer can change between two calls in one run.
-  const tool = (name: keyof typeof GATEWAY_GUIDES, parameters: Record<string, unknown>, effectKind: "read" | "external_send"): PackTool => ({
+  const tool = (name: keyof typeof GATEWAY_GUIDES, parameters: Record<string, unknown>, effectKind: "read" | "external_send"): RoundTool => ({
     executor: name,
     registration: { name, description: GATEWAY_GUIDES[name].description.body, parameters, effectKind, timeoutMs },
   });
@@ -590,7 +590,7 @@ export function prologueActionGateway(
       return JSON.stringify({ result: JSON.parse(output), note: feedback("undo") });
     }),
   };
-  const tools = gatewayToolDefinitions(timeoutMs);
+  const tools: RoundTool[] = [...gatewayToolDefinitions(timeoutMs)];
   const report = gateway.report;
   if (report) {
     const { input_schema, execution } = report.view.action;
@@ -605,10 +605,8 @@ export function prologueActionGateway(
   // Dynamic tools belong to this session. Its read and change gateway tools still enforce their own role restrictions.
   const all = tools.map(one => one.registration.name);
   const names = all.filter(name => toolOffered(name, gateway));
-  const pack: ScenarioPack = { id: PACK_ID, source: { kind: "inline" }, needs: { hostCapabilities: [] },
-    permissions: { tools: all, network: [], paths: [] }, memory: { scope: "session", write: "deny" },
-    roster: [{ role: "assistant", skills: [], writes: true }], planning: { plannedBy: "assistant", planFirst: false }, config: {}, tools };
-  return { pack, executors, names, known, offered, effects: declared.effects, declare: declared.note, parameterBranches: declared.parameterBranches };
+  const roundTools: readonly RoundTool[] = tools;
+  return { tools: roundTools, executors, names, known, offered, effects: declared.effects, declare: declared.note, parameterBranches: declared.parameterBranches };
 }
 
 /** What a sub-task's result must satisfy, item by item (specs/proactive-assistant §7.3.1): hung on the sub-task's own object where the work has a project. */

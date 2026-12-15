@@ -17,8 +17,8 @@ import { ownedConditionChecks, type OwnedConditionChecker } from "./prologue-own
  * that registered the wait: its own check (its plugin instance, its Character), its actions through the action service,
  * its directory. What the round could not do now is refused, and the SDK stops looking and holds the step for a person.
  */
-export const ACTION_QUERY_CHECKER = { id: "molis.action-query", version: "1" } as const;
-export const FILE_PRESENT_CHECKER = { id: "molis.file-present", version: "1" } as const;
+export const ACTION_QUERY_CHECKER = { id: "molis.action-query" } as const;
+export const FILE_PRESENT_CHECKER = { id: "molis.file-present" } as const;
 
 const REFUSED = agentErrors.collaboration_check_refused("").code;
 const NOT_READ = agentErrors.collaboration_check_not_read("").code;
@@ -99,7 +99,7 @@ const words = (value: unknown, min: number, max: number) => Array.isArray(value)
 
 // The SDK supplies the rejection and schema diagnostics. Extra validation identifies only the rejected fields.
 // Names below are schema paths, never input keys, file contents or instructions from an exception.
-/** `molis.action-query@1`: one of the round's action tools by its name, its input, where its answer says the state, and which states count as what. */
+/** `molis.action-query`: one of the round's action tools by its name, its input, where its answer says the state, and which states count as what. */
 function actionQueryProblem(params: unknown): string | undefined {
   if (!object(params) || !onlyKeys(params, ["tool", "input", "status"])) return "$";
   if (typeof params.tool !== "string" || !params.tool || params.tool.length > 200) return "$.tool";
@@ -111,7 +111,7 @@ function actionQueryProblem(params: unknown): string | undefined {
   return new Set(all).size === all.length ? undefined : "$.status.satisfied, $.status.failed, $.status.pending";
 }
 
-/** `molis.file-present@1`: a file under the round's directory, an optional marker that says it is complete, and one that says it failed. */
+/** `molis.file-present`: a file under the round's directory, an optional marker that says it is complete, and one that says it failed. */
 function filePresentProblem(params: unknown): string | undefined {
   if (!object(params) || !onlyKeys(params, ["path", "marker", "failed_marker", "non_empty"])) return "$";
   for (const key of ["path", "marker", "failed_marker"] as const) {
@@ -243,7 +243,9 @@ function filePresentLook(ports: PrologueCheckPorts, project: (sessionId: string)
   };
 }
 
-const sameScope = (wait: HeldWait, scope: CheckRequest["scope"]) => wait.scope.board === scope.board && wait.scope.node === scope.node && wait.scope.generation === scope.generation;
+// Work arms only step waits; a session-scoped one is never Work's and is refused.
+const sameScope = (wait: HeldWait, scope: CheckRequest["scope"]) => wait.scope.kind === "board-step" && scope.kind === "board-step"
+  && wait.scope.board === scope.board && wait.scope.node === scope.node && wait.scope.generation === scope.generation;
 const REGISTER_HOOK = "molis-external-check-register";
 
 /**
@@ -287,6 +289,7 @@ export function createPrologueConditionCheckers(deps: {
    * read just now is not known yet (the SDK looks again).
    */
   const workRound = async (wait: HeldWait): Promise<Remembered | CheckerResult> => {
+    if (wait.scope.kind !== "board-step") return refused(REFUSED);
     let authority: WorkCheckAuthority | undefined;
     try { authority = await ports.workAuthority?.({ taskboard_id: wait.scope.board, node_id: wait.scope.node }); } catch { return { status: "unknown" }; }
     if (!authority) return refused(REFUSED);
@@ -298,10 +301,9 @@ export function createPrologueConditionCheckers(deps: {
     return { session_id: wait.session.id, ...authority, tools: Promise.resolve(tools), started_at_ms: wait.createdAtMs, anyOtherPending: true };
   };
   const checkers: ConditionCheckers = {
-    list: () => [ACTION_QUERY_CHECKER, FILE_PRESENT_CHECKER, ...[...owned.entries.values()].map(({ id, version }) => ({ id, version }))],
-    describe(id, version) {
-      const expectedVersion = owned.entries.get(id)?.version ?? [ACTION_QUERY_CHECKER, FILE_PRESENT_CHECKER].find(checker => checker.id === id)?.version;
-      const problem = version === expectedVersion ? problems.get(id) : undefined;
+    list: () => [ACTION_QUERY_CHECKER, FILE_PRESENT_CHECKER, ...[...owned.entries.values()].map(({ id }) => ({ id }))],
+    describe(id) {
+      const problem = problems.get(id);
       return problem && { readOnly: true, params: owned.entries.get(id)?.params ?? PARAMS.get(id), checkParams: params => problem(params as unknown) };
     },
     async check(request, signal) {
@@ -333,9 +335,9 @@ export function createPrologueConditionCheckers(deps: {
     const on = object(input) && Array.isArray(input.on) ? input.on : [];
     for (const one of on) {
       if (!object(one) || one.kind !== "external" || typeof one.checker !== "string") continue;
-      const at = one.checker.lastIndexOf("@"), id = one.checker.slice(0, at);
+      const id = one.checker;
       // An unknown checker or parameters it does not take: the SDK refuses those itself, with what is wrong.
-      if (one.checker.slice(at + 1) !== "1" || !problems.has(id) || problems.get(id)!(one.params ?? null) !== undefined) continue;
+      if (!problems.has(id) || problems.get(id)!(one.params ?? null) !== undefined) continue;
       const why = await couldLook(runId ? rounds.get(runId) : undefined, sessionId, id, one.params);
       if (why) return toolReply(why, runId ? deps.selectPrompt?.(runId) : undefined);
     }

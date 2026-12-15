@@ -176,7 +176,7 @@ export function connectorSetupChecker(home: string, authorize: (scope: Connector
   const params = { type: "object", properties: { authorization_id: { type: "string", minLength: 36, maxLength: 36 } }, required: ["authorization_id"] };
   const idOf = (input: unknown) => (input as { authorization_id: string }).authorization_id;
   return {
-    id: CONNECTOR_SETUP_CHECKER, version: "1", params,
+    id: CONNECTOR_SETUP_CHECKER, params,
     checkParams: input => {
       if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length !== 1
         || !isUuid(idOf(input))) return "$.authorization_id";

@@ -18,15 +18,19 @@ function keptChecker(value: unknown): value is SavedAgentWriteChecker {
 }
 
 /**
- * The person's after-write checkers, kept in the SDK's store beside the MCP configuration (specs/prologue-adoption §6.0p.2).
- * The store's own version counts saves from 1; single-user local saves apply directly (LWW) without blocking on a stale
+ * The person's after-write checkers, kept in an App collection beside the MCP configuration (specs/prologue-adoption §6.0p.2).
+ * The collection's version counts saves from 1; single-user local saves apply directly (LWW) without blocking on a stale
  * `expectedVersion` (Decision 88 / P1-06).
  */
-export function createPrologueWriteCheckers(runtime: Pick<Runtime, "store">): AgentWriteCheckerStore {
+export function createPrologueWriteCheckers(runtime: Pick<Runtime, "collections">): AgentWriteCheckerStore {
+  const collection = () => {
+    if (!runtime.collections.list().some(one => one.id === KIND)) runtime.collections.register({ id: KIND, sensitivity: "header-only" });
+    return runtime.collections.open(KIND);
+  };
   const read = async (projectId: string, workspaceId: string): Promise<AgentWriteCheckerList> => {
-    const record = await runtime.store.get({ kind: KIND, id: recordId(projectId, workspaceId) });
-    if (!record || record.tombstoned) return { workspace_id: workspaceId, version: record?.version ?? 0, checkers: [] };
-    const { project_id, workspace_id, checkers } = record.metadata;
+    const record = await collection().get(recordId(projectId, workspaceId));
+    if (!record) return { workspace_id: workspaceId, version: 0, checkers: [] };
+    const { project_id, workspace_id, checkers } = record.header;
     if (project_id !== projectId || workspace_id !== workspaceId || !Array.isArray(checkers) || !checkers.every(keptChecker)) {
       throw agentErrors.write_checker_unreadable("写后检查器的记录不是现行形状，读不了");
     }
@@ -40,15 +44,12 @@ export function createPrologueWriteCheckers(runtime: Pick<Runtime, "store">): Ag
       for (let attempt = 0; attempt < 5; attempt++) {
         const current = await read(projectId, workspaceId);
         try {
-          const committed = await runtime.store.commit({
-            kind: KIND,
-            id,
-            expectedVersion: current.version,
-            metadata: { project_id: projectId, workspace_id: workspaceId, checkers: structuredClone(snapshot) },
-          });
+          const header = { project_id: projectId, workspace_id: workspaceId, checkers: structuredClone(snapshot) };
+          const committed = current.version === 0 ? await collection().create({ id, header })
+            : await collection().update({ id, expectedVersion: current.version, header });
           return { workspace_id: workspaceId, version: committed.version, checkers: structuredClone(snapshot) };
         } catch (error) {
-          if (isPrologueError(error) && error.code === "STORAGE_CONFLICT" && attempt < 4) continue;
+          if (isPrologueError(error) && error.code === "APPDATA_COLLECTION_CONFLICT" && attempt < 4) continue;
           throw error;
         }
       }

@@ -110,10 +110,16 @@ test("sessions of one project write to each other: a request reaches a running r
     // B started knowing where the project's work stands: the project's board, one cell per conversation with work open
     // (PR-2), read-only to it. What A is doing is read there, not copied into B's opening.
     assert.match(seen.B[0]!, /Project board: \S+ \(read only\)/);
-    assert.match(seen.B[2]!, /you asked to wait for the answer/);
+    const waiting = (await adapter.collaboration!.read("b", sessionB.session_id))[0]!.wait!;
+    assert.equal(waiting.state, "waiting");
+    assert.equal(waiting.node_id, "caller");
+    const receipt = JSON.parse(seen.B[2]!).at(-1).content.find((block: { type: string }) => block.type === "tool_result");
+    assert.ok(receipt.content.includes(waiting.wait_id), "the sender receives the registered wait id");
     await until("the request is handed to A's running round", async () => (await adapter.messages!.read("b"))[0]?.state === "delivered", 5_000);
     let mail = await adapter.messages!.read("b");
     assert.deepEqual(mail.map(message => [message.from_title, message.to_title, message.kind, message.state, message.await_reply]), [["调用方", "改接口", "request", "delivered", true]]);
+    assert.deepEqual(waiting.conditions.map(one => [one.kind, one.ref]), [["envelope", mail[0]!.message_id]]);
+    assert.ok(receipt.content.includes(mail[0]!.message_id));
     releaseA();
     await ended(adapter, a.ref);
     // A heard it within its round, as data from another session, and answered it.

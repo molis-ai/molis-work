@@ -5,6 +5,7 @@ import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MemoryService, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { memoryServiceHome, observeMemoryBackend, originalMemorySources } from "./fixtures/memory-service-home.js";
+import { appStore } from "./fixtures/sdk-app-store.js";
 
 const person = (operation_id: string): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui", person: true,
   current_scene: "common", purpose: "management", operation_id });
@@ -189,8 +190,8 @@ test(`accepted fixed Session clear after public SDK purge validates the real ${o
     const original = await runtime.sessions.open({ kind: "session", id: started.body.run.ref.session_id, revision: 1 }); assert.ok(original);
     const receipt = await runtime.sessions.purge(await original.previewPurge()); assert.equal(receipt.state, "purged");
     assert.equal(await runtime.sessions.open(original.ref), undefined);
-    memoryRecord = (await runtime.store.list({ kind: "memories" })).records.find((one: { id: string; version: number; metadata?: { rowId?: string } }) => one.metadata?.rowId === memory.memory_id);
-    assert.ok(memoryRecord); memoryBytes = (await runtime.store.readSecure({ kind: "memories", id: memoryRecord.id })).slice();
+    memoryRecord = (await appStore(inspector, "io.molis.work").list({ kind: "memories" })).records.find((one: { id: string; version: number; metadata?: { rowId?: string } }) => one.metadata?.rowId === memory.memory_id);
+    assert.ok(memoryRecord); memoryBytes = (await appStore(inspector, "io.molis.work").readSecure({ kind: "memories", id: memoryRecord.id })).slice();
     if (ownerFault === "missing") { await inspector.storage.remove({ ...indexTarget, expectedVersion: originalIndex.version }); await inspector.storage.purge(indexTarget); }
     if (ownerFault === "corrupt" || ownerFault === "wrong-owner") {
       const index = JSON.parse(new TextDecoder().decode(originalIndexBytes));
@@ -238,10 +239,10 @@ test(`accepted fixed Session clear after public SDK purge validates the real ${o
   } finally {
     await close();
     if (ownerFault !== "original") {
-      const verifier = await createRuntime({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, host: createNodeHost({ storageRoot: join(f.home, "agent-runtime") }) });
-      try { assert.ok(memoryRecord); const row = await verifier.store.get({ kind: "memories", id: memoryRecord.id }); assert.equal(row.version, memoryRecord.version);
-        assert.deepEqual(await verifier.store.readSecure({ kind: "memories", id: memoryRecord.id }), memoryBytes); }
-      finally { await verifier.shutdown(); }
+      const verifierHost = createNodeHost({ storageRoot: join(f.home, "agent-runtime") }), verifier = appStore(verifierHost, "io.molis.work");
+      try { assert.ok(memoryRecord); const row = await verifier.get({ kind: "memories", id: memoryRecord.id }); assert.equal(row.version, memoryRecord.version);
+        assert.deepEqual(await verifier.readSecure({ kind: "memories", id: memoryRecord.id }), memoryBytes); }
+      finally { await verifierHost.closeStorage(); }
       const restoring = createNodeHost({ storageRoot: join(f.home, "agent-runtime") }), current = await restoring.storage.get(indexTarget);
       await restoring.storage.commit({ ...indexTarget, expectedVersion: current?.version ?? 0, metadata: originalIndex.metadata, secureBody: originalIndexBytes });
       assert.deepEqual(await restoring.storage.readSecure(indexTarget), originalIndexBytes);

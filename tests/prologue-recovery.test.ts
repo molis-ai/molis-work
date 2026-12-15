@@ -85,7 +85,7 @@ test("BL-100: packed SDK crash prefix closes the original pending call, not the 
       .find((item: { kind: string; state: string }) => item.kind === "effect-approval" && item.state === "open");
     assert.ok(pending?.effectRef); assert.equal(pending.origin?.toolCall, "approval-edit");
     assert.notEqual(pending.effectRef.id, "approval-edit", "the effect id is not the tool call id");
-    await sdk.effects.pendings.answer(pending.ref, { kind: "effect-approval", answer: "allow" }, await sdk.readClock());
+    await sdk.effects.answer(pending.ref, { kind: "effect-approval", answer: "allow" });
     assert.equal(sdk.effects.get(pending.effectRef)?.state, "authorized");
   } finally { await sdk.shutdown(); }
   adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app, storageRoot: answeredRoot,

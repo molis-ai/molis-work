@@ -13,17 +13,23 @@ import { createRequire } from "node:module";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { DEFAULT_SESSION_TITLE } from "@molis-ai/molis-work-plugin-coding";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
-// The SDK's own delivery box stands behind the messages capability: its rules, not a copy of them, decide each move.
+// The SDK's own delivery stands behind the messages capability: a real Runtime on the SDK's in-memory test Host, so its rules,
+// not a copy of them, decide each move.
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
-const { createDeliveryBox } = await import(requireSdk.resolve("@prologue/sdk"));
+const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
+const { createMemoryHost } = await import(requireSdk.resolve("@prologue/sdk/testing"));
 
 test("委派与交付走会话间的信：只由对应一方推进，发送即开始，交付可退回再交，收下后成为下一轮材料；结束后的答复只记录；重启后回执不变；旧记录只读", async () => {
   const root = mkdtempSync(join(tmpdir(), "coding-cooperation-http-")), dbPath = join(root, "board.db");
   await seedConfiguredModels(root); seedDemoBoard(dbPath); let store = new LocalProjectDatabase(dbPath);
   await codingSessions(root, DEMO_PROJECT_ID).create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "A", title: "发起的会话", runtime_id: "prologue", at: new Date().toISOString() });
   const at = new Date().toISOString(), runs = new Map<string, { ref: { session_id: string; run_id: string } }>();
-  const box = createDeliveryBox({ newId: () => crypto.randomUUID(), canReceive: () => true });
-  const made: string[] = [], session = (id: string) => ({ kind: "session", id, revision: 1 }), letter = (id: string) => ({ kind: "envelope", id, revision: 1 });
+  const sdk = await createRuntime({ app: { appId: "c0a8d7e2-0f6b-4f2e-9a51-5d3f3c1b7e44", appVersion: "1.0.0" }, host: createMemoryHost(), preset: "local-agent" });
+  const box = sdk.delivery;
+  const sdkSessions: string[] = [], session = (id: string) => ({ kind: "session", id, revision: 1 }), letter = (id: string) => ({ kind: "envelope", id, revision: 1 });
+  // A person's move on a letter, for its own recipient: the SDK reads the time and keeps who and why on the letter's history.
+  const act = (id: string, action: "deliver" | "accept" | "reject" | "complete" | "note", detail: Record<string, unknown>) =>
+    box.acknowledge({ envelope: letter(id), recipient: box.get(letter(id)).to, action, detail });
   // What the Host's messages port shows of an envelope.
   const message = (envelope: any) => ({ message_id: envelope.ref.id, from_session: envelope.from.id, to_session: envelope.to.id, from_title: "", to_title: "", kind: envelope.kind,
     body: envelope.body, state: envelope.state, sent_at_ms: envelope.sentAtMs, ...(envelope.inReplyTo ? { in_reply_to: envelope.inReplyTo.id } : {}),
@@ -40,19 +46,19 @@ test("委派与交付走会话间的信：只由对应一方推进，发送即�
     if (definition.capability_id === agent.listRuntimes.capability_id) return [{ runtime_id: "prologue", capabilities: { "session.message": "supported" } }] as Output;
     if (definition.capability_id === agent.availableRoles.capability_id) return [{ role_id: "builder", available: true }] as Output;
     if (definition.capability_id === agent.listActions.capability_id) return [] as Output;
-    if (definition.capability_id === agent.createSession.capability_id) { made.push(`sdk-${made.length}`); return { runtime_id: "prologue", session_id: made.at(-1) } as Output; }
+    if (definition.capability_id === agent.createSession.capability_id) { sdkSessions.push((await sdk.sessions.create({ title: "sdk" })).ref.id); return { runtime_id: "prologue", session_id: sdkSessions.at(-1) } as Output; }
     if (definition.capability_id === agent.startRun.capability_id) { const ref = { session_id: input[1].session.session_id, run_id: `r${runs.size + 1}` }; runs.set(ref.run_id, { ref }); return { ref, frozen: view(ref).frozen } as Output; }
     if (definition.capability_id === agent.readSession.capability_id) return { runs: [...runs.values()].filter(run => run.ref.session_id === input[0].session_id).map(run => run.ref) } as Output;
     if (definition.capability_id === agent.readMessages.capability_id) return [...box.list({ from: session(input[1]) }), ...box.list({ to: session(input[1]) })].sort((a: any, b: any) => a.sentAtMs - b.sentAtMs).map(message) as Output;
     if (definition.capability_id === agent.sendPeopleMessage.capability_id) {
       const sent = input[1];
-      return message(box.send({ from: session(sent.from_session), to: session(sent.to_session), kind: sent.kind, body: sent.body, audience: "people", by: "web-user", idempotencyKey: crypto.randomUUID(),
-        attachments: sent.attachments ?? [], ...(sent.in_reply_to ? { inReplyTo: letter(sent.in_reply_to) } : {}), ...(sent.ttl_ms ? { ttlMs: sent.ttl_ms } : {}), ...(sent.hops !== undefined ? { hops: sent.hops } : {}) }, Date.now())) as Output;
+      return message(await box.post({ from: session(sent.from_session), to: session(sent.to_session), kind: sent.kind, body: sent.body, audience: "people", by: "web-user", idempotencyKey: crypto.randomUUID(),
+        attachments: sent.attachments ?? [], ...(sent.in_reply_to ? { inReplyTo: letter(sent.in_reply_to) } : {}), ...(sent.ttl_ms ? { ttlMs: sent.ttl_ms } : {}), ...(sent.hops !== undefined ? { hops: sent.hops } : {}) })) as Output;
     }
     if (definition.capability_id === agent.actOnPeopleMessage.capability_id) {
-      const [, id, action, detail = {}] = input, how = { by: "web-user", ...detail }, now = Date.now();
-      return message(action === "deliver" ? box.markDelivered(letter(id), now, how) : action === "accept" ? box.respond(letter(id), true, now, how) : action === "reject" ? box.respond(letter(id), false, now, how)
-        : action === "complete" ? box.complete(letter(id), now, how) : action === "cancel" ? box.cancel(letter(id), how, now) : box.record(letter(id), { ...how, event: detail.event ?? "note" }, now)) as Output;
+      const [, id, action, detail = {}] = input, how = { by: "web-user", ...detail };
+      return message(action === "cancel" ? await box.withdraw(letter(id), how)
+        : action === "record" ? await act(id, "note", { ...how, event: detail.event ?? "note" }) : await act(id, action, how)) as Output;
     }
     if (definition.capability_id === agent.readBackground.capability_id) return [] as Output;
     if (definition.capability_id === agent.readRun.capability_id) return view(input[1]) as Output;
@@ -80,7 +86,7 @@ test("委派与交付走会话间的信：只由对应一方推进，发送即�
     assert.deepEqual([made.body.session.title, made.body.session.delegated], ["补测试", true]);
     // A letter for the people of the two sessions, never shown among the models' letters.
     const sent = box.get(letter(id));
-    assert.deepEqual([sent.audience, sent.kind, sent.from.id, sent.to.id, JSON.parse(sent.body)], ["people", "request", "sdk-0", "sdk-1", { title: "补测试", task: "为 checkInCount 补三个边界测试" }]);
+    assert.deepEqual([sent.audience, sent.kind, sent.from.id, sent.to.id, JSON.parse(sent.body)], ["people", "request", sdkSessions[0], sdkSessions[1], { title: "补测试", task: "为 checkInCount 补三个边界测试" }]);
     assert.deepEqual((await call("/sessions/A/messages")).body.messages, []);
     const target = (await call(`/sessions/${C}`)).body;
     assert.equal(target.draft, "为 checkInCount 补三个边界测试", "the task waits as a draft; nothing runs");
@@ -160,9 +166,9 @@ test("委派与交付走会话间的信：只由对应一方推进，发送即�
     const related = (await call(`/sessions/A/delegations`)).body.related;
     assert.ok(related.some((item: { session_id: string; relation: string[] }) => item.session_id === C && JSON.stringify(item.relation) === JSON.stringify(["你委派给它", "你引用了它的成果"])));
     // What the delivery was is on the reply: the fixed report it carried, and why the first was returned.
-    const replies = box.list({ from: session("sdk-1") });
+    const replies = box.list({ from: session(sdkSessions[1]!) });
     assert.deepEqual(replies.map((reply: any) => [reply.kind, reply.inReplyTo.id, reply.state, reply.attachments[0].id]),
       [["reply", id, "rejected", delivery.artifact.version_uuid], ["reply", id, "rejected", delivery.artifact.version_uuid], ["reply", id, "completed", again.artifact.version_uuid]]);
 
-  } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
+  } finally { await new Promise<void>(resolve => server.close(() => resolve())); await sdk.shutdown(); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
 });

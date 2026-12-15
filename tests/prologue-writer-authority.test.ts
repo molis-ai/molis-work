@@ -15,7 +15,7 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
 import { withObservedSdk } from "./fixtures/observed-prologue-sdk.js";
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
-const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
+const { collectRun, createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
 const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
 
 function toolResponse(name?: string, input?: unknown, suffix = "") {
@@ -71,11 +71,14 @@ test("PG035-WRITER-03 an unindexed SDK run needs proof even in an ephemeral sess
   t.after(() => rm(root, { recursive: true, force: true }));
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
     app: { appId: "molis.writer.unknown", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), modelConfiguration: async () => null });
-  const release = Promise.withResolvers<void>();
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const endpoint = await loopbackModel(t, async () => { entered.resolve(); await release.promise; return toolResponse(); });
   try {
     const unknown = await sdk().sessions.create({ ephemeral: true });
-    const run = await unknown.startRun({ protocol: "anthropic-compatible", endpoint: "http://127.0.0.1/v1/messages", model: "fixture",
-      messages: [{ role: "user", text: "Hold" }] }, async () => { await release.promise; });
+    const run = await unknown.startRun({ protocol: "anthropic-compatible", endpoint, model: "fixture",
+      messages: [{ role: "user", text: "Hold" }] });
+    const finished = collectRun(run, { signal: t.signal, maxTextChars: 1024, maxEvents: 100 });
+    assert.equal(await Promise.race([entered.promise, finished]), undefined, "the unindexed request reached the provider and is still held");
     assert.ok((await sdk().listOpenWork()).items.some(item => item.kind === "run" && item.id === run.ref.id && item.origin.session === unknown.ref.id));
     await assert.rejects(adapter.assertDirectoriesIdle([root]), /未结束执行缺少目录归属/);
   } finally { release.resolve(); await adapter.close(); }

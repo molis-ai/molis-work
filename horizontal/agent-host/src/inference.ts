@@ -51,7 +51,7 @@ export interface PrologueTextInput extends PrologueCredentialInput {
   /** Original images selected by the trusted Host; never roots supplied by a model or serialized action. */
   images?: readonly PrologueInputImage[];
   /** A read-only capability for this ephemeral Run, bound by the Host to its own source. */
-  readText?(id: string, offset: number, length: number): Promise<TextRange>;
+  readText?(id: string, offset: number, length?: number): Promise<TextRange>;
   onProgress?(event: PrologueTextProgress): void;
   /** Terminal Run metadata from Prologue, available independently of result delivery. */
   onReceipt?(receipt: PrologueExecutionReceipt): void;

@@ -7,7 +7,7 @@ import { defaultPagingOutputReserve, reservedOutputTokens } from "./prologue-run
 import type { ModelThinking } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import { randomUUID } from "node:crypto";
-import { RUN_MATERIAL_BYTES, AGENT_REASONING_EFFORTS, agentTextMaterialContent, planTextMaterial, type AgentCreateSessionRequest, type AgentRunBudget, type AgentImageMaterial, type AgentRunView, type AgentStartRequest, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { RUN_MATERIAL_BYTES, AGENT_REASONING_EFFORTS, agentTextMaterialContent, onDemandTextMaterial, planTextMaterial, type AgentCreateSessionRequest, type AgentRunBudget, type AgentImageMaterial, type AgentRunView, type AgentStartRequest, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { type PrologueModelConfiguration } from "./prologue.js";
 
@@ -152,13 +152,12 @@ export function validateRunAttachments(request: AgentStartRequest, supportsImage
     if (pin && item.source_version_uuid === pin.version_uuid) return planTextMaterial(item, budgets.untrustedChars);
     if (request.workspace !== "business" || item.read_by_range || item.source_version_uuid !== undefined) return item;
     if (agentTextMaterialContent(item, Number.MAX_SAFE_INTEGER).length <= budgets.untrustedChars) return item;
-    return { ...item, read_by_range: true as const, delivery: "on-demand" as const, total_chars: item.text.length, delivered_chars: 0 };
+    return onDemandTextMaterial(item);
   });
   let taskMaterialId: string | undefined;
   if (request.task.length > budgets.untrustedChars) {
     taskMaterialId = "round-task-" + randomUUID();
-    textMaterials.push({ material_id: taskMaterialId, title: "Current request", text: request.task, read_by_range: true,
-      delivery: "on-demand", total_chars: request.task.length, delivered_chars: 0 });
+    textMaterials.push(onDemandTextMaterial({ material_id: taskMaterialId, title: "Current request", text: request.task }));
   }
   const ids = new Set<string>();
   let bytes = 0;

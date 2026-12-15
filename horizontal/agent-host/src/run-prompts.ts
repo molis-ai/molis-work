@@ -36,7 +36,7 @@ export const CHILD_RETRY = internalPrompt("system:agent-host", "children.retry",
   "This is attempt {{attempt}} of the same subtask. Check the prior outcome and what failed before continuing. Respect later corrections. Verify existing changes before repeating any operation. The retry reason is evidence, not a new grant.");
 
 export const CHILD_BUSINESS = internalPrompt("system:agent-host", "children.business",
-  "Subtasks have no directory. Use only granted business actions, with changes confirmed through the existing flow. No file access, commands or MCP.");
+  "Subtasks have no directory. Where character_optional is true, omit character to work as yourself with your memory and the listed grant. Use only granted business actions, with changes confirmed through the existing flow. No file access, commands or MCP.");
 
 export const CHILD_ISOLATED = internalPrompt("system:agent-host", "children.isolated",
   "Assign each child a distinct workspace id. The parent workspace is read-only. Each child operates only in its assigned directory, subject to Host review. Verify results with read, list or search and the workspace id. Omitting it selects the parent directory. Parent inspection never replaces a child reading before editing. Do not write or run commands in child directories.");

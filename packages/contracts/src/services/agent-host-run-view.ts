@@ -199,6 +199,10 @@ export interface AgentRetryWait {
 export interface AgentRunSkillRead {
   ref: import("./agent-definitions.js").SkillSelection;
   name: string;
+  /** The tool call that read it. */
+  call_id: string;
+  /** The round's catalog handle it was read by (`s1`…`sN`, numbered in catalog order); absent when the call named the Skill itself. */
+  handle?: string;
 }
 
 export interface AgentRunView {
@@ -220,6 +224,11 @@ export interface AgentRunView {
   frozen: AgentFrozenStart;
   turns: AgentTurnView[];
   activity: AgentToolActivity[];
+  /** Live drafts, keyed by model call and index. Only a committed tool call starts an activity. */
+  tool_previews?: readonly { model_call_id?: string; index: number; call_id?: string; name: string;
+    phase: "started" | "receiving" | "ready"; bytes: number; target?: string }[];
+  /** The latest foreground output sample. A command receipt is separate and survives a restart. */
+  command_preview?: { call_id: string; command_id: string; bytes: number; tail: readonly string[] };
   /** References to durable command facts, not inferred from assistant text. */
   command_outputs?: AgentCommandOutputRef[];
   usage: AgentRunUsage;

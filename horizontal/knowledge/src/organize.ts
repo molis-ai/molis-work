@@ -94,7 +94,7 @@ export interface KnowledgeDraftInput {
   material?: { id: string; delivery: "on-demand"; length: number; owner_truncated?: true };
 }
 interface DraftReader {
-  read(id: string, offset: number, length: number): Promise<{ text: string; next: number | null }>;
+  read(id: string, offset: number, length?: number): Promise<{ text: string; next: number | null }>;
   prepare(): Promise<void>;
   assertCurrent(): void;
 }

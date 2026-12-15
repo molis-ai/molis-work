@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS, type AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { BUSINESS_CHILD_HOST_TOOLS, BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS, type AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { assistantMethod } from "@molis-ai/molis-work-contracts/services/assistant";
 
 const promptBody = (id: string) => readFileSync(new URL(`../../prompts/${id}.md`, import.meta.url), "utf8").trimEnd();
@@ -58,11 +58,11 @@ export const ASSISTANT_AGENT: AgentManifest = {
     // Delegating one level deep, and keeping or forgetting on the person's words, are the Host's checks on the work itself
     // (`assistant-delegation.ts`, `assistant-memory-tools.ts`); this role carries only what being delegated means for the reply.
     role_id: ASSISTANT_DELEGATED_ROLE_ID, name: "委派的子任务", workspace: "business", execution: "operate",
-    prompts: ["assistant-base", "assistant-delegated"], host_tools: [...BUSINESS_HOST_TOOLS],
+    prompts: ["assistant-base", "assistant-delegated"], host_tools: [...BUSINESS_CHILD_HOST_TOOLS],
     skills: [assistantMethod("project-materials"), assistantMethod("connecting-services")],
   }],
   subagents: { parent_role_ids: [ASSISTANT_ROLE_ID], roles: [
-    { role_id: ASSISTANT_DELEGATED_ROLE_ID, name: "委派的子任务", execution: "operate", host_tools: [...BUSINESS_HOST_TOOLS] },
+    { role_id: ASSISTANT_DELEGATED_ROLE_ID, name: "委派的子任务", execution: "operate", host_tools: [...BUSINESS_CHILD_HOST_TOOLS] },
   ] },
   // The Host freezes the chosen Character version in the work's own scope.
   characters: { selection: "optional-role", scope: "owner", role_ids: [ASSISTANT_ROLE_ID, ASSISTANT_DELEGATED_ROLE_ID] },

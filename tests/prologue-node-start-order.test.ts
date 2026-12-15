@@ -14,6 +14,7 @@ import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { childPromptDelivery, childRoleRestorer, childSetup } from "../horizontal/agent-host/dist/adapters/prologue-child-setup.js";
 
 /** How the Host finds a program (`agent-host-composition.ts`): absolute `PATH` entries only. */
 const findProgram = (name: string): string | null => resolveLocalExecutable(name, process.env.PATH ?? "");
@@ -21,6 +22,33 @@ const findProgram = (name: string): string | null => resolveLocalExecutable(name
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
 const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
+
+test("child setup publishes each role once and restores its instructions after the resource is revoked", async t => {
+  const storageRoot = await mkdtemp(join(tmpdir(), "molis-child-publication-"));
+  const runtime = await createRuntime({ app: { appId: "io.molis.child", appVersion: "1.0.0" }, host: createNodeHost({ storageRoot }), preset: "local-agent" });
+  t.after(async () => { await runtime.shutdown(); await rm(storageRoot, { recursive: true, force: true }); });
+  const role = { role_id: "reader", name: "Reader", execution: "read-only" as const, host_tools: ["read-file"], prompts: [] };
+  const resolve = t.mock.fn(runtime.characters.resolve);
+  const deps = { runtime: { characters: { ...runtime.characters, resolve }, resources: runtime.resources }, options: {} };
+  const setup = () => childSetup(deps as never, { character: { tools: ["read-file"] }, provenance: { frozen: {} }, subagents: [role, role] } as never, []);
+  const { childRoles } = await setup();
+  assert.equal(childRoles.size, 1);
+  assert.equal(resolve.mock.callCount(), 1, "duplicates share the same lookup and publication");
+  const original = runtime.characters.list().find((entry: { ref: { id: string } }) => entry.ref.id.startsWith("molis-child-"));
+  assert.ok(runtime.resources.inspect(original.input.instructionsRef));
+  await setup();
+  assert.deepEqual(runtime.characters.resolve(original.ref), original);
+  await runtime.resources.revoke(original.input.instructionsRef);
+  const delivery = childPromptDelivery(role), restore = childRoleRestorer(runtime);
+  await Promise.all([1, 2].map(() => restore(original.ref, role, {} as never, false, delivery)));
+  const restored = runtime.characters.resolve(original.ref);
+  assert.ok(runtime.resources.inspect(restored.input.instructionsRef));
+  assert.deepEqual(restored.input.tools, ["read"]);
+  assert.deepEqual(restored.input.memoryPolicy, { recall: false, write: false });
+  await runtime.resources.revoke(restored.input.instructionsRef);
+  await setup();
+  assert.ok(runtime.resources.inspect(runtime.characters.resolve(original.ref).input.instructionsRef));
+});
 
 test("W4-06-01: refusing overlapping child directories leaves no durable plan or credential exchange", { timeout: 15_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "molis-child-plan-refusal-")), parent = join(root, "parent"), storageRoot = join(root, "runtime");

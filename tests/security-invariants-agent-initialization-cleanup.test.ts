@@ -97,9 +97,13 @@ test("RAC-105-A-11: failed initialization keeps a retryable handle, returns only
   const f = home(t, async () => { fault.state.cleanupFailures = 0; await initialization?.close(); await normal?.close(); });
   const owner = f.resources.acquire(f.root), peer = await f.peers.start(f.root);
   const inode = statSync(join(f.root, ".molis-runtime-owner.db")).ino;
+  const unwatch = t.mock.fn(() => {}), watchPolicy = t.mock.fn(() => unwatch);
   initialization = createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app, storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel,
+    memory: { ...currentMemoryOptions({ appId: app.appId, scopesFor: () => [] }), watchPolicy },
     subscribeMcpConnections: fault.subscribeMcpConnections, reviewQueue: fault.install(new AgentReviewQueue({ permissions: testPermissionService() })) });
   await assert.rejects(initialization, fault.initialError);
+  assert.equal(watchPolicy.mock.callCount(), 1);
+  assert.equal(unwatch.mock.callCount(), 1, "a failed initialization must detach the live policy before the runtime closes");
   assert.equal(fault.state.subscriptions, 1);
   assert.equal(fault.state.unsubscribes, 1);
   assert.equal(fault.state.detached, 1, "the successfully cleaned review subscription is observable");
@@ -110,6 +114,7 @@ test("RAC-105-A-11: failed initialization keeps a retryable handle, returns only
   await close;
   assert.equal(fault.state.unsubscribes, 2, "the failed real MCP unsubscribe was retried");
   assert.equal(fault.state.detached, 1, "completed cleanup was not repeated");
+  assert.equal(unwatch.mock.callCount(), 1, "retrying cleanup does not detach the same policy twice");
   assert.deepEqual(await peer.request("acquire"), { code: "storage.owner.busy" }, "returning the borrow leaves its parent live");
   normal = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app, storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel });
   await normal.close(); owner.release();

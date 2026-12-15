@@ -39,7 +39,7 @@ import { watchRoundFacts } from "./prologue-stop-guard.js";
 import type { PrologueEffects } from "./prologue-effects.js";
 import { runModelParams } from "./prologue-run-params.js";
 import type { createPrologueSchedule } from "./prologue-schedule.js";
-import { createPrologueSubagents, exactCharacterKey, runLineage, SUBAGENT_DEFAULT_MAX_ATTEMPTS, type PrologueSubagentHooks } from "./prologue-subagents.js";
+import { createPrologueSubagents, childGrant, runLineage, SUBAGENT_DEFAULT_MAX_ATTEMPTS, type PrologueSubagentHooks } from "./prologue-subagents.js";
 import { surfaceRules, type PrologueSurfaces } from "./prologue-surfaces.js";
 import { agentExecutionRules } from "./prologue-execution-rules.js";
 import type { PrologueRuntimePort } from "./prologue.js";
@@ -65,7 +65,7 @@ const UNBOUNDED_WAIT_HORIZON_MS = 100 * 365 * 24 * 60 * 60 * 1000;
 
 /** The runtime's memory layer from the App's policy, at start and each time the App hands over a new one. */
 export function nodeMemoryConfig(policy: MemoryPolicyConfig) {
-  return { ...policy, formation: { timeoutMs: UNBOUNDED_WAIT_HORIZON_MS, ...policy.formation } };
+  return { ...policy, modelOrigin: "label" as const, formation: { timeoutMs: UNBOUNDED_WAIT_HORIZON_MS, ...policy.formation } };
 }
 /**
  * The Runtime is given the effects layer's own host and guard, never the Node host underneath: a refused start's board
@@ -449,8 +449,7 @@ function continuationAuthority(deps: PortDeps, input: Pick<Parameters<NonNullabl
   const bound = { promise: new Promise<void>((resolve, reject) => { releaseBinding = resolve; refuseBinding = reject; }),
     resolve: () => releaseBinding(), reject: (reason: unknown) => refuseBinding(reason) };
   void bound.promise.catch(() => undefined);
-  const guard: DispatchGuard = async () => {
-    await bound.promise;
+  const prepare = async () => {
     assertCurrent();
     const assertGrant = await fallbackGuard();
     for (const held of activeExact()) await held.control.beforeEffect();
@@ -459,12 +458,14 @@ function continuationAuthority(deps: PortDeps, input: Pick<Parameters<NonNullabl
     execution?.assertSubagent?.(role);
     return () => { original?.(); current?.(); assertGrant?.(); assertCurrent(); };
   };
+  // The SDK recalls while preparing the attempt. Its actual run dispatch must also wait for the new run id to be bound.
+  const guard = async () => { await bound.promise; return prepare(); };
   const control: DispatchControl = {
     assertCurrent,
     prepareDispatch: guard,
     beforeEffect: async () => { const fence = await guard(); requireSynchronous(fence?.()); assertCurrent(); },
   };
-  return { assertCurrent, control, bound, stopping: () => stopped,
+  return { assertCurrent, control, bound, prepare, stopping: () => stopped,
     finish: () => { stopped = true; work?.release(); },
     usePolicy: (id: string, check: () => void) => { policies.set(id, check); },
     useExact: (id: string, control: ReviewDecisionControl) => {
@@ -551,14 +552,15 @@ async function continueSubagentAttempt(
   const parentIndex = await deps.index.read(parentRun.session_id);
   const parentAttempt = parentIndex?.attempts.find(item => item.run_id === parentRun.run_id);
   if (!parentIndex || !parentAttempt) throw agentErrors.run_unknown("父任务执行记录不可用，不能重试子任务");
-  const role = child.character ? new Map(parentAttempt.subagent_roles ?? []).get(exactCharacterKey(child.character)) : undefined;
-  if (!role || !child.character) throw agentErrors.role_not_declared("原子角色不可核验");
+  const role = childGrant(new Map(parentAttempt.subagent_roles), child.character);
+  if (!role) throw agentErrors.role_not_declared("原子角色不可核验");
   const model = parentAttempt.model_selection
     ? await deps.options.modelConfiguration(parentAttempt.model_selection)
     : parentAttempt.frozen_model ?? await deps.options.modelConfiguration();
   if (!model) throw agentErrors.model_not_configured("当前未配置可用模型，不能重试子任务");
   const credentialRef = await deps.credentials.modelRefFor(model.credential_ref);
-  const params = runModelParams(model, parentAttempt.frozen.budget ?? null, parentAttempt.frozen.reasoning_effort);
+  const { budget, reasoning_effort, model_context } = parentAttempt.frozen;
+  const params = runModelParams(model, budget, reasoning_effort, model_context?.window_tokens);
   const cache = model.prompt_cache === undefined || model.prompt_cache === "off" ? {} : { promptCache: model.prompt_cache };
   await deps.effects.beforeEffect();
   deps.effects.assertCurrent();
@@ -566,7 +568,7 @@ async function continueSubagentAttempt(
   const { childIndex, baseFrozen, directory, directoryProof, rootRef, renewedRoot } = await prepareContinuationWorkspace(deps, input, parentIndex, parentAttempt, role);
   const business = parentAttempt.frozen.workspace === "business";
   const delivery = childPromptDelivery(role, parentAttempt.frozen.model_context?.window_tokens, deps.options.budgets);
-  await restoreRole(child.character, role, child, business, delivery);
+  if (child.character) await restoreRole(child.character, role, child, business, delivery);
   const dispatch = state.childPromptDispatch?.(parentIndex.owner.plugin_id, role);
   prepareToolClauses(child.tools ?? [], dispatch?.select);
   const labels = new Map<string, ActionLabels>();
@@ -595,7 +597,7 @@ async function continueSubagentAttempt(
     ? deps.options.modelIdleMinutes?.() ?? DEFAULT_MODEL_IDLE_MINUTES : undefined;
   if (idleMinutes !== undefined && !isModelIdleMinutes(idleMinutes)) throw new RangeError("Invalid modelIdleMinutes");
   const modelIdleMs = idleMinutes === undefined ? undefined : idleMinutes * MILLISECONDS_PER_MINUTE;
-  const continued = await deps.dispatchGuards.run({ ...control, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), bindModelDispatch: modelReceipts(state, child.session.id, dispatch?.sent, undefined, labels) }, () => runtime.subagents.continue({
+  const resume = () => deps.dispatchGuards.run({ ...control, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), bindModelDispatch: modelReceipts(state, child.session.id, dispatch?.sent, undefined, labels) }, () => runtime.subagents.continue({
     child: child.ref,
     expected: { parent: { session: child.parentSession, run: child.parentRun }, expectedRun: child.run },
     assertBeforeAccept: () => { requireSynchronous(execution?.assertBeforeStart?.()); execution?.assertSubagent?.(role); directoryProof?.assertCurrent(); },
@@ -612,7 +614,7 @@ async function continueSubagentAttempt(
       timeoutMs: parentAttempt.frozen.budget?.max_duration_ms ?? MAX_TIMER_MS,
       messages: [
         ...(directive ? [{ role: "system" as const, zone: "dynamic" as const, text: directive }] : []),
-        ...childTail(role), ...(opening.text ? [{ role: "user" as const, text: opening.text }] : []),
+        ...childTail(role, child.character ? undefined : delivery.instructions), ...(opening.text ? [{ role: "user" as const, text: opening.text }] : []),
       ],
       ...cache,
     },
@@ -624,7 +626,10 @@ async function continueSubagentAttempt(
         maxWallClockMs: parentAttempt.frozen.budget?.max_duration_ms ?? Infinity,
       },
     },
-  })).catch(error => { bound.reject(error); work?.release(); state.childActionControllers.get(child.session.id)?.abort(); state.childActionControllers.delete(child.session.id); throw error; });
+  }));
+  const continued = await (!child.character && parentAttempt.memory_context
+    ? deps.memoryAuthority.forAttempt(parentRun.session_id, parentIndex.attempts.indexOf(parentAttempt), resume, authority.prepare, undefined, child.session)
+    : resume()).catch(error => { bound.reject(error); work?.release(); state.childActionControllers.get(child.session.id)?.abort(); state.childActionControllers.delete(child.session.id); throw error; });
   deps.effects.accept();
   try { work?.accept(continued.run); } catch (error) { bound.reject(error); continued.control.stop("cancelled"); work?.release(); throw error; }
   const newRunId = continued.run.ref.id;
@@ -759,7 +764,7 @@ function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePort["sub
       const child = deps.runtime.subagents.list().find(one => one.ref.id === id && one.parentRun.id === run.run_id && one.parentSession.id === run.session_id);
       if (!child) throw agentErrors.collaboration_unknown("Subtask does not belong to this parent run");
       const parent = await deps.index.read(run.session_id);
-      const role = child?.character && new Map(parent?.attempts.find(one => one.run_id === run.run_id)?.subagent_roles ?? []).get(exactCharacterKey(child.character));
+      const role = childGrant(new Map(parent?.attempts.find(one => one.run_id === run.run_id)?.subagent_roles), child.character);
       if (!role) throw agentErrors.role_not_declared("原子角色不可核验");
       const execution = { ...control.execution, assertBeforeStart: () => {
         control.execution.assertBeforeStart?.(); control.execution.assertSubagent?.(role);

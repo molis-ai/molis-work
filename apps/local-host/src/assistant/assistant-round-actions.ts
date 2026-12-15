@@ -11,7 +11,7 @@ import { isIrreversible, requireSynchronous, type ActionCallContext, type Action
 import { capability, type PermissionScope, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
 import type { MolisWorkLocalHost } from "../project-host.js";
-import { ASSISTANT_AGENT, ASSISTANT_PROMPTS } from "./assistant-agent.js";
+import { ASSISTANT_AGENT, ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_PROMPTS } from "./assistant-agent.js";
 import type { StoredWork } from "./assistant-store.js";
 import { hostLog } from "../host-log.js";
 import type { WebLocale } from "../web-locale.js";
@@ -238,6 +238,7 @@ export function assistantRoundActions(
   return {
     call_id: callId,
     manifest: ASSISTANT_AGENT,
+    rolelessSubagent: ASSISTANT_DELEGATED_ROLE_ID,
     prompts: ASSISTANT_PROMPTS,
     authorizedDirectories: [],
     // The Skills the round's role works with, listed through the round's own authorized catalog call: none where it is not offered one.

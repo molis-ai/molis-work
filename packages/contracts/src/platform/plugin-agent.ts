@@ -15,6 +15,8 @@ export type AgentRoleExecution = "read-only" | "text-edit" | "workspace-write" |
  * each under the effect policy, while `read-only` limits it to queries.
  */
 export const BUSINESS_HOST_TOOLS = ["ask-user", "update-todo", "find-tools", "context-remaining", "board-open", "board-plan", "board-revise", "board-wait"] as const;
+/** Only a top-level run can park its step. Children may plan and revise below their own step. */
+export const BUSINESS_CHILD_HOST_TOOLS = BUSINESS_HOST_TOOLS.filter(tool => tool !== "board-wait");
 /** Only a business role that explicitly declares children may hold these root-free orchestration tools. */
 export const BUSINESS_SUBAGENT_HOST_TOOLS = ["dispatch-subagent", "await-subagents", "steer-subagent"] as const;
 

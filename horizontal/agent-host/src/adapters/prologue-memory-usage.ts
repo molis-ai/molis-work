@@ -17,9 +17,12 @@ export class PrologueMemoryUsage {
     });
     this.#pending.set(copy.run.run_id, task);
     void task.then(() => { if (this.#pending.get(copy.run.run_id) === task) this.#pending.delete(copy.run.run_id); });
-    if (await task) delete fact.recording_error;
-    else fact.recording_error = "memory.receipt_unrecorded";
-    if (record.state.memory_recalled === fact && record.view.memory_recalled) record.view.memory_recalled = structuredClone(fact);
+    const recorded = await task;
+    // The fact is shared with published views: a change is a new fact, and the view is built again on its next read.
+    if (record.state.memory_recalled !== fact || recorded === (fact.recording_error === undefined)) return;
+    const { recording_error: _error, ...rest } = fact;
+    record.state.memory_recalled = recorded ? rest : { ...rest, recording_error: "memory.receipt_unrecorded" };
+    record.stale = true;
   }
 
   async flush(): Promise<void> { await Promise.all(this.#pending.values()); }

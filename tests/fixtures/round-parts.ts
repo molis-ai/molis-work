@@ -1,3 +1,7 @@
+import assert from "node:assert/strict";
+import type { TestContext } from "node:test";
+import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
+
 /**
  * A model request a round sent, split into the role's own words (the system text) and what the Host handed it as data
  * (the messages, round materials included). ADH-12: a material says what is so; what follows from it is the role's, said once.
@@ -48,14 +52,45 @@ export function roundMaterial(raw: string, id: string) {
 }
 
 /** The SDK exposes a handle instead of a large material. Use only the source envelope, never a quoted handle. */
-export function roundPointers(raw: string) {
-  const pointers = new Map<string, number>();
+function pointerEntries(raw: string) {
+  const pointers = new Map<string, { title?: string; units: number }>();
   for (const data of roundSourceTexts(raw)) {
     if (!data.startsWith("{") || data.includes("\n\n")) continue;
     const entry = JSON.parse(data);
     if (entry.tool === "read-round-text" && typeof entry.material_id === "string" && Number.isSafeInteger(entry.units)) {
-      pointers.set(entry.material_id, entry.units);
+      pointers.set(entry.material_id, entry);
     }
   }
   return pointers;
+}
+
+export function roundPointers(raw: string) {
+  return new Map([...pointerEntries(raw)].map(([id, entry]) => [id, entry.units]));
+}
+
+/** The run view keeps only metadata. Observe the real assembler's input to start, paired with the model's pointer. */
+export function observeRoundCatalog(t: TestContext, host: AgentHost, id: string) {
+  const start = t.mock.method(host, "start");
+  return (raw: string) => {
+    const catalog = start.mock.calls.at(-1)!.arguments[1].text_materials?.find(item => item.material_id === id);
+    const pointer = pointerEntries(raw).get(id);
+    assert.equal(roundMaterialText(raw, id), undefined, `${id} is not inline`);
+    assert.equal(pointer?.title, catalog?.title, id);
+    assert.equal(pointer?.units, catalog && catalog.title.length + 2 + catalog.text.length, id);
+    return catalog?.text;
+  };
+}
+
+/** A scripted read from offset zero returns the title and the complete catalog in the next tool result. */
+export function roundCatalogResult(raw: string, id: string) {
+  const pointer = pointerEntries(raw).get(id);
+  assert.ok(pointer?.title, id);
+  const result = JSON.parse(raw).messages.at(-1).content.find((part: { type: string }) => part.type === "tool_result");
+  assert.ok(result && !result.is_error);
+  const { text, next } = JSON.parse(result.content) as { text: string; next: number | null };
+  assert.equal(next, null);
+  assert.equal(text.length, pointer.units);
+  const prefix = pointer.title + "\n\n";
+  assert.ok(text.startsWith(prefix));
+  return text.slice(prefix.length);
 }

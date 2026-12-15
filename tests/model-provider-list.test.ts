@@ -18,6 +18,15 @@ const listen = async (server: Server) => {
   return `http://127.0.0.1:${address.port}`;
 };
 
+test("Anthropic model listing keeps the gateway prefix and exactly one API version on every page", () => {
+  for (const suffix of ["/v1", "/v1/", "/v1/messages", ""]) {
+    const { url } = modelListRequest(`https://proxy.example/anthropic${suffix}`, "anthropic-messages", "", "next/id");
+    assert.equal(url.pathname, "/anthropic/v1/models");
+    assert.equal(url.searchParams.get("limit"), "1000");
+    assert.equal(url.searchParams.get("after_id"), "next/id");
+  }
+});
+
 test("ASC-56 每种格式按自己的地址和头要列表，读出去重、排序的模型名", async () => {
   const anthropic = modelListRequest("https://api.anthropic.com/", "anthropic-messages", "k-anthropic");
   assert.equal(anthropic.url.href, "https://api.anthropic.com/v1/models?limit=1000");

@@ -15,7 +15,6 @@ export interface MemorySelection {
 
 export interface RecallRound {
   caller: AgentMemoryCaller;
-  task: string;
   model?: AgentStartRequest["model_selection"];
   beforeDispatch(): Promise<void>;
   assertCurrent(): void;
@@ -33,7 +32,7 @@ export function prologueMemoryRecaller(selection: MemorySelection, roundFor: () 
       if (page.done) break;
     }
     if (!records.length) return { hits: [] };
-    const task = round?.task ?? [query.text, ...(query.keywords ?? [])].filter(Boolean).join(" ");
+    const task = [query.text, ...(query.keywords ?? [])].filter(Boolean).join(" ");
     const texts = records.map(entry => [entry.text, entry.meta?.appliesWhen?.task].filter(Boolean).join("\n"));
     const matches = selection.rank(task, texts);
     if (!matches.length) return { hits: [] };

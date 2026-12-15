@@ -11,6 +11,7 @@ import {
   applyRunEvent,
   classifyPrologueStopReason,
   prologuePhaseOf,
+  replaceActivity,
   withRunFacts,
   type PrologueEvent,
   type PrologueStreamState,
@@ -39,6 +40,8 @@ export interface RunRecord {
   observedEndAt?: string;
   /** Streamed text waiting to reach the listeners: deltas are handed on at most once per `STREAM_NOTIFY_MS`. */
   notifyTimer?: ReturnType<typeof setTimeout>;
+  /** Streamed text arrived while nobody listened: the view is built again when it is next read. */
+  stale?: boolean;
   /** Inline internal-ID sanitizer for live person-facing business replies (`D-61` / `D18`). */
   sanitizeReply?: (text: string) => string;
   memory_context?: Pick<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory, "consumer" | "usage"> & Partial<Pick<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory, "class_restrictions" | "current_scene">>;
@@ -50,8 +53,8 @@ export interface RunRecord {
  */
 export const IDLE_SESSION_MS = 5 * 60_000;
 
-/** Streamed text reaches the listeners at most this often; any other change (a phase, a tool, a question) goes at once. */
-export const STREAM_NOTIFY_MS = 50;
+/** Streamed text reaches the listeners at most once a frame (60 FPS); any other change (a phase, a tool, a question) goes at once. */
+export const STREAM_NOTIFY_MS = 16;
 
 /**
  * The adapter's sessions and runs as this process holds them: restored from the runtime, followed while live, published to
@@ -154,6 +157,12 @@ export class PrologueRunStore {
     return record;
   }
 
+  /** The run's published view as of now: one left stale by text streamed while nobody listened is built first. */
+  current(record: RunRecord): AgentRunView {
+    if (record.stale) this.publish(record.view.ref.run_id, false);
+    return record.view;
+  }
+
   requireRun(runId: string): RunRecord {
     const record = this.#runs.get(runId);
     if (!record) throw agentErrors.run_unknown("找不到这次执行");
@@ -245,7 +254,7 @@ export class PrologueRunStore {
       if (sanitize && record.state.turns.length > sanitizedTurns) {
         for (let i = sanitizedTurns; i < record.state.turns.length; i += 1) {
           const turn = record.state.turns[i]!;
-          if (turn.kind === "assistant" && turn.text) turn.text = sanitize(turn.text);
+          if (turn.kind === "assistant" && turn.text) record.state.turns[i] = { ...turn, text: sanitize(turn.text) };
         }
         sanitizedTurns = record.state.turns.length;
       }
@@ -253,7 +262,7 @@ export class PrologueRunStore {
       // A held ending reads as what was wrong with it; one that ended still only announcing says nothing was done.
       if (event.type === "model-response-repair" && event.reason === "stop-held") {
         const label = ports.stopHeld?.(ref.run_id), held = [...record.state.activity].reverse().find(item => item.call_id.startsWith("model-held-"));
-        if (label && held) Object.assign(held, label);
+        if (label && held) replaceActivity(record.state.activity, held, label);
       }
       if (event.type === "completed" && ports.endedOnPromise?.(ref.run_id, ref.session_id)) {
         record.state.ended_without_acting = true;
@@ -298,6 +307,12 @@ export class PrologueRunStore {
   publish(runId: string, stampTerminal = true, streamed = false): void {
     const record = this.#runs.get(runId);
     if (!record) return;
+    // Streamed text changes nothing but the answer being written: with nobody listening, the view waits for its next read.
+    if (streamed && record.listeners.size === 0) {
+      record.stale = true;
+      return;
+    }
+    record.stale = false;
     const controlPhase = prologuePhaseOf(record.control.state);
     const ledgerEnded = isTerminalAgentPhase(record.state.phase);
     if (isTerminalAgentPhase(controlPhase) || ledgerEnded) record.memory_binding?.close();
@@ -337,7 +352,7 @@ export class PrologueRunStore {
       : "stopped";
     // Display timing can finish later; execution facts and work authority follow the SDK ledger.
     const executionEnded = ledgerEnded;
-    record.view = withRunFacts(record.state, Boolean(executionEnded), {
+    record.view = frozenView(withRunFacts(record.state, Boolean(executionEnded), {
       ...record.view,
       phase: phase === "starting" ? "running" : phase,
       turns: [...record.state.turns, ...(record.state.streaming === "" ? [] : [{
@@ -365,8 +380,8 @@ export class PrologueRunStore {
       ...(stampTerminal && executionEnded && record.view.ended_at === null
         ? { ended_at: record.observedEndAt ?? this.now().toISOString() }
         : {}),
-    });
-    // Each listener gets its own copy; streamed text is gathered for `STREAM_NOTIFY_MS` so a long answer is not copied per delta.
+    }));
+    // Every listener gets the same frozen view; streamed text is gathered for `STREAM_NOTIFY_MS` so a long answer is built once a frame.
     if (record.listeners.size === 0) {
       clearNotifyTimer(record);
       return;
@@ -424,11 +439,24 @@ export function clearNotifyTimer(record: RunRecord): void {
   }
 }
 
-/** Every listener reads the same published view, each in a copy of its own. */
+/** Every listener reads the same published view: it is frozen, so none can change what another sees. */
 function notify(record: RunRecord): void {
-  if (record.listeners.size === 0) return;
-  const snapshot = structuredClone(record.view), only = record.listeners.size === 1;
-  for (const listener of [...record.listeners]) listener(only ? snapshot : structuredClone(snapshot));
+  for (const listener of [...record.listeners]) listener(record.view);
+}
+
+/**
+ * A published view and everything in it is read-only. Its entries are shared with the run's state, which replaces an entry rather
+ * than change it (`replaceActivity`), so each entry is frozen once and a frozen part is not walked again.
+ */
+function frozenView(view: AgentRunView): AgentRunView {
+  return deepFreeze(view);
+}
+
+function deepFreeze<T>(value: T): T {
+  if (value === null || typeof value !== "object" || Object.isFrozen(value)) return value;
+  Object.freeze(value);
+  for (const child of Object.values(value)) deepFreeze(child);
+  return value;
 }
 
 /** The open catch-all branch in `PrologueEvent` means narrowing needs a real guard. */

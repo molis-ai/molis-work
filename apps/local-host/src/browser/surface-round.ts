@@ -90,7 +90,7 @@ export class BrowserSurfaceRound {
     };
   }
 
-  readObservationText(id: string, offset: number, length: number): TextRange {
+  readObservationText(id: string, offset: number, length?: number): TextRange {
     this.assertCurrent();
     const observation = this.observation;
     if (observation?.id !== id || observation.text === undefined) throw unavailable();

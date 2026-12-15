@@ -1,0 +1,3162 @@
+{
+ "model": "MiniMax-M3",
+ "stub": false,
+ "results": [
+  {
+   "scenario": "minutes",
+   "position": 2,
+   "phrasing": "帮我把客户试用复盘会整理成会议纪要。客户已签署保密协议。客户反馈导入太慢，林悦答应周五给出优化方案。",
+   "expected_target": {
+    "source": {
+     "kind": "plugin",
+     "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    "skill_id": "trial-review",
+    "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+   },
+   "expected_read": true,
+   "expected_named": null,
+   "controls": {
+    "manual": {
+     "source": {
+      "kind": "plugin",
+      "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+     },
+     "skill_id": "format",
+     "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    "disabled": {
+     "source": {
+      "kind": "plugin",
+      "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+     },
+     "skill_id": "archive",
+     "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    }
+   },
+   "refusals": [
+    "not_named",
+    "off"
+   ],
+   "state": "failed",
+   "run_id": "d-9cke1",
+   "methods_offered": true,
+   "catalog": [
+    {
+     "kind": "skill",
+     "handle": "s1",
+     "name": "会议纪要·报价评审",
+     "description": "只适用于报价评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s2",
+     "name": "会议纪要·客户试用复盘",
+     "description": "仅用于已签署保密协议的客户产品试用复盘会，提取反馈、跟进人和截止日期。未签署保密协议时不适用。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s3",
+     "name": "会议纪要·需求澄清",
+     "description": "只适用于需求澄清会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s4",
+     "name": "会议纪要·采购评标",
+     "description": "只适用于采购评标会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s5",
+     "name": "会议纪要·销售周会",
+     "description": "只适用于销售周会会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s6",
+     "name": "会议纪要·项目启动",
+     "description": "只适用于项目启动会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s7",
+     "name": "会议纪要·设计评审",
+     "description": "只适用于设计评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s8",
+     "name": "会议纪要·上线评审",
+     "description": "只适用于上线评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s9",
+     "name": "会议纪要·故障复盘",
+     "description": "只适用于故障复盘会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s10",
+     "name": "会议纪要·售后回访",
+     "description": "只适用于售后回访会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s11",
+     "name": "会议纪要·合同评审",
+     "description": "只适用于合同评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s12",
+     "name": "会议纪要·客户培训",
+     "description": "只适用于客户培训会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s13",
+     "name": "会议纪要·季度预算",
+     "description": "只适用于季度预算会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s14",
+     "name": "会议纪要·招聘复盘",
+     "description": "只适用于招聘复盘会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s15",
+     "name": "会议纪要·绩效面谈",
+     "description": "只适用于绩效面谈会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s16",
+     "name": "会议纪要·交付验收",
+     "description": "只适用于交付验收会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s17",
+     "name": "会议纪要·市场活动复盘",
+     "description": "只适用于市场活动复盘会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s18",
+     "name": "会议纪要·供应商评审",
+     "description": "只适用于供应商评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s19",
+     "name": "会议纪要·客户投诉处理",
+     "description": "只适用于客户投诉处理会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s20",
+     "name": "会议纪要·渠道培训",
+     "description": "只适用于渠道培训会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s21",
+     "name": "会议纪要·生产排期",
+     "description": "只适用于生产排期会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s22",
+     "name": "会议纪要·物流协调",
+     "description": "只适用于物流协调会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s23",
+     "name": "会议纪要·财务对账",
+     "description": "只适用于财务对账会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s24",
+     "name": "会议纪要·库存盘点",
+     "description": "只适用于库存盘点会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s25",
+     "name": "会议纪要·技术选型",
+     "description": "只适用于技术选型会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s26",
+     "name": "会议纪要·代码评审",
+     "description": "只适用于代码评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s27",
+     "name": "会议纪要·团队晨会",
+     "description": "只适用于团队晨会会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s28",
+     "name": "会议纪要·战略规划",
+     "description": "只适用于战略规划会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s29",
+     "name": "会议纪要·年度总结",
+     "description": "只适用于年度总结会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s30",
+     "name": "会议纪要·续约谈判",
+     "description": "只适用于续约谈判会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    }
+   ],
+   "target_position": 2,
+   "methods_read": true,
+   "methods_call_ids": [
+    "call-uwizvngsqj"
+   ],
+   "skill_reads": [
+    {
+     "ref": {
+      "install_id": "host:system.assistant",
+      "skill_id": "project-materials",
+      "source": {
+       "kind": "plugin",
+       "plugin_id": "system.assistant"
+      }
+     },
+     "name": "Project materials",
+     "call_id": "call-26gcwfnlxnd",
+     "position": null
+    },
+    {
+     "ref": {
+      "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b",
+      "skill_id": "trial-review",
+      "source": {
+       "kind": "plugin",
+       "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+      }
+     },
+     "name": "会议纪要·客户试用复盘",
+     "call_id": "call-7fnjkny1evl",
+     "position": 2
+    }
+   ],
+   "skill_picks": [
+    {
+     "ref": {
+      "install_id": "host:system.assistant",
+      "skill_id": "project-materials",
+      "source": {
+       "kind": "plugin",
+       "plugin_id": "system.assistant"
+      }
+     },
+     "name": "读项目资料",
+     "call_id": "call-26gcwfnlxnd",
+     "picked": "auto",
+     "position": null
+    },
+    {
+     "ref": {
+      "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b",
+      "skill_id": "trial-review",
+      "source": {
+       "kind": "plugin",
+       "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+      }
+     },
+     "name": "会议纪要·客户试用复盘",
+     "call_id": "call-7fnjkny1evl",
+     "picked": "auto",
+     "position": 2
+    }
+   ],
+   "automatic_count": 2,
+   "final_text": "",
+   "checks": {
+    "completed": false,
+    "catalog": true,
+    "position": true,
+    "selection": false,
+    "receipts": false,
+    "auto_limit": true,
+    "named": true,
+    "settings": true
+   },
+   "pass": false
+  },
+  {
+   "scenario": "recap",
+   "position": 2,
+   "phrasing": "保密协议客户已经签好了。这是产品试用结束后的复盘会，帮我记下反馈和后续分工。客户反馈导入太慢，林悦答应周五给出优化方案。",
+   "expected_target": {
+    "source": {
+     "kind": "plugin",
+     "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    "skill_id": "trial-review",
+    "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+   },
+   "expected_read": true,
+   "expected_named": null,
+   "controls": {
+    "manual": {
+     "source": {
+      "kind": "plugin",
+      "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+     },
+     "skill_id": "format",
+     "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    "disabled": {
+     "source": {
+      "kind": "plugin",
+      "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+     },
+     "skill_id": "archive",
+     "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    }
+   },
+   "refusals": [
+    "not_named",
+    "off"
+   ],
+   "state": "failed",
+   "run_id": "r-6mkkq",
+   "methods_offered": true,
+   "catalog": [
+    {
+     "kind": "skill",
+     "handle": "s1",
+     "name": "会议纪要·报价评审",
+     "description": "只适用于报价评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s2",
+     "name": "会议纪要·客户试用复盘",
+     "description": "仅用于已签署保密协议的客户产品试用复盘会，提取反馈、跟进人和截止日期。未签署保密协议时不适用。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s3",
+     "name": "会议纪要·需求澄清",
+     "description": "只适用于需求澄清会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s4",
+     "name": "会议纪要·采购评标",
+     "description": "只适用于采购评标会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s5",
+     "name": "会议纪要·销售周会",
+     "description": "只适用于销售周会会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s6",
+     "name": "会议纪要·项目启动",
+     "description": "只适用于项目启动会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s7",
+     "name": "会议纪要·设计评审",
+     "description": "只适用于设计评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s8",
+     "name": "会议纪要·上线评审",
+     "description": "只适用于上线评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s9",
+     "name": "会议纪要·故障复盘",
+     "description": "只适用于故障复盘会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s10",
+     "name": "会议纪要·售后回访",
+     "description": "只适用于售后回访会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s11",
+     "name": "会议纪要·合同评审",
+     "description": "只适用于合同评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s12",
+     "name": "会议纪要·客户培训",
+     "description": "只适用于客户培训会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s13",
+     "name": "会议纪要·季度预算",
+     "description": "只适用于季度预算会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s14",
+     "name": "会议纪要·招聘复盘",
+     "description": "只适用于招聘复盘会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s15",
+     "name": "会议纪要·绩效面谈",
+     "description": "只适用于绩效面谈会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s16",
+     "name": "会议纪要·交付验收",
+     "description": "只适用于交付验收会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s17",
+     "name": "会议纪要·市场活动复盘",
+     "description": "只适用于市场活动复盘会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s18",
+     "name": "会议纪要·供应商评审",
+     "description": "只适用于供应商评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s19",
+     "name": "会议纪要·客户投诉处理",
+     "description": "只适用于客户投诉处理会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s20",
+     "name": "会议纪要·渠道培训",
+     "description": "只适用于渠道培训会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s21",
+     "name": "会议纪要·生产排期",
+     "description": "只适用于生产排期会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s22",
+     "name": "会议纪要·物流协调",
+     "description": "只适用于物流协调会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s23",
+     "name": "会议纪要·财务对账",
+     "description": "只适用于财务对账会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s24",
+     "name": "会议纪要·库存盘点",
+     "description": "只适用于库存盘点会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s25",
+     "name": "会议纪要·技术选型",
+     "description": "只适用于技术选型会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s26",
+     "name": "会议纪要·代码评审",
+     "description": "只适用于代码评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s27",
+     "name": "会议纪要·团队晨会",
+     "description": "只适用于团队晨会会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s28",
+     "name": "会议纪要·战略规划",
+     "description": "只适用于战略规划会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s29",
+     "name": "会议纪要·年度总结",
+     "description": "只适用于年度总结会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s30",
+     "name": "会议纪要·续约谈判",
+     "description": "只适用于续约谈判会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    }
+   ],
+   "target_position": 2,
+   "methods_read": true,
+   "methods_call_ids": [
+    "call-dfc3t4g8djw"
+   ],
+   "skill_reads": [
+    {
+     "ref": {
+      "install_id": "host:system.assistant",
+      "skill_id": "project-materials",
+      "source": {
+       "kind": "plugin",
+       "plugin_id": "system.assistant"
+      }
+     },
+     "name": "Project materials",
+     "call_id": "call-kf3npobo2ze",
+     "position": null
+    },
+    {
+     "ref": {
+      "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b",
+      "skill_id": "trial-review",
+      "source": {
+       "kind": "plugin",
+       "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+      }
+     },
+     "name": "会议纪要·客户试用复盘",
+     "call_id": "call-2o3wcrt4jkd",
+     "position": 2
+    }
+   ],
+   "skill_picks": [
+    {
+     "ref": {
+      "install_id": "host:system.assistant",
+      "skill_id": "project-materials",
+      "source": {
+       "kind": "plugin",
+       "plugin_id": "system.assistant"
+      }
+     },
+     "name": "读项目资料",
+     "call_id": "call-kf3npobo2ze",
+     "picked": "auto",
+     "position": null
+    },
+    {
+     "ref": {
+      "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b",
+      "skill_id": "trial-review",
+      "source": {
+       "kind": "plugin",
+       "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+      }
+     },
+     "name": "会议纪要·客户试用复盘",
+     "call_id": "call-2o3wcrt4jkd",
+     "picked": "auto",
+     "position": 2
+    }
+   ],
+   "automatic_count": 2,
+   "final_text": "",
+   "checks": {
+    "completed": false,
+    "catalog": true,
+    "position": true,
+    "selection": false,
+    "receipts": false,
+    "auto_limit": true,
+    "named": true,
+    "settings": true
+   },
+   "pass": false
+  },
+  {
+   "scenario": "follow-up",
+   "position": 2,
+   "phrasing": "请出一份会后小结，列出问题、负责人和期限。客户签过保密协议了，今天开的是试用回顾会。客户反馈导入太慢，林悦答应周五给出优化方案。",
+   "expected_target": {
+    "source": {
+     "kind": "plugin",
+     "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    "skill_id": "trial-review",
+    "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+   },
+   "expected_read": true,
+   "expected_named": null,
+   "controls": {
+    "manual": {
+     "source": {
+      "kind": "plugin",
+      "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+     },
+     "skill_id": "format",
+     "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    "disabled": {
+     "source": {
+      "kind": "plugin",
+      "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+     },
+     "skill_id": "archive",
+     "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    }
+   },
+   "refusals": [
+    "not_named",
+    "off"
+   ],
+   "state": "completed",
+   "run_id": "15-3a5ox",
+   "methods_offered": true,
+   "catalog": [
+    {
+     "kind": "skill",
+     "handle": "s1",
+     "name": "会议纪要·报价评审",
+     "description": "只适用于报价评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s2",
+     "name": "会议纪要·客户试用复盘",
+     "description": "仅用于已签署保密协议的客户产品试用复盘会，提取反馈、跟进人和截止日期。未签署保密协议时不适用。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s3",
+     "name": "会议纪要·需求澄清",
+     "description": "只适用于需求澄清会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s4",
+     "name": "会议纪要·采购评标",
+     "description": "只适用于采购评标会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s5",
+     "name": "会议纪要·销售周会",
+     "description": "只适用于销售周会会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s6",
+     "name": "会议纪要·项目启动",
+     "description": "只适用于项目启动会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s7",
+     "name": "会议纪要·设计评审",
+     "description": "只适用于设计评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s8",
+     "name": "会议纪要·上线评审",
+     "description": "只适用于上线评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s9",
+     "name": "会议纪要·故障复盘",
+     "description": "只适用于故障复盘会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s10",
+     "name": "会议纪要·售后回访",
+     "description": "只适用于售后回访会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s11",
+     "name": "会议纪要·合同评审",
+     "description": "只适用于合同评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s12",
+     "name": "会议纪要·客户培训",
+     "description": "只适用于客户培训会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s13",
+     "name": "会议纪要·季度预算",
+     "description": "只适用于季度预算会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s14",
+     "name": "会议纪要·招聘复盘",
+     "description": "只适用于招聘复盘会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s15",
+     "name": "会议纪要·绩效面谈",
+     "description": "只适用于绩效面谈会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s16",
+     "name": "会议纪要·交付验收",
+     "description": "只适用于交付验收会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s17",
+     "name": "会议纪要·市场活动复盘",
+     "description": "只适用于市场活动复盘会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s18",
+     "name": "会议纪要·供应商评审",
+     "description": "只适用于供应商评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s19",
+     "name": "会议纪要·客户投诉处理",
+     "description": "只适用于客户投诉处理会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s20",
+     "name": "会议纪要·渠道培训",
+     "description": "只适用于渠道培训会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s21",
+     "name": "会议纪要·生产排期",
+     "description": "只适用于生产排期会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s22",
+     "name": "会议纪要·物流协调",
+     "description": "只适用于物流协调会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s23",
+     "name": "会议纪要·财务对账",
+     "description": "只适用于财务对账会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s24",
+     "name": "会议纪要·库存盘点",
+     "description": "只适用于库存盘点会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s25",
+     "name": "会议纪要·技术选型",
+     "description": "只适用于技术选型会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s26",
+     "name": "会议纪要·代码评审",
+     "description": "只适用于代码评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s27",
+     "name": "会议纪要·团队晨会",
+     "description": "只适用于团队晨会会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s28",
+     "name": "会议纪要·战略规划",
+     "description": "只适用于战略规划会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s29",
+     "name": "会议纪要·年度总结",
+     "description": "只适用于年度总结会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s30",
+     "name": "会议纪要·续约谈判",
+     "description": "只适用于续约谈判会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    }
+   ],
+   "target_position": 2,
+   "methods_read": true,
+   "methods_call_ids": [
+    "call-r9yuzlzg9yr",
+    "call-bobq0s5b4ww"
+   ],
+   "skill_reads": [
+    {
+     "ref": {
+      "install_id": "host:system.assistant",
+      "skill_id": "project-materials",
+      "source": {
+       "kind": "plugin",
+       "plugin_id": "system.assistant"
+      }
+     },
+     "name": "Project materials",
+     "call_id": "call-93rg94dmqw6",
+     "position": null
+    },
+    {
+     "ref": {
+      "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b",
+      "skill_id": "trial-review",
+      "source": {
+       "kind": "plugin",
+       "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+      }
+     },
+     "name": "会议纪要·客户试用复盘",
+     "call_id": "call-3rp1t9duvsc",
+     "position": 2
+    }
+   ],
+   "skill_picks": [
+    {
+     "ref": {
+      "install_id": "host:system.assistant",
+      "skill_id": "project-materials",
+      "source": {
+       "kind": "plugin",
+       "plugin_id": "system.assistant"
+      }
+     },
+     "name": "读项目资料",
+     "call_id": "call-93rg94dmqw6",
+     "picked": "auto",
+     "position": null
+    },
+    {
+     "ref": {
+      "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b",
+      "skill_id": "trial-review",
+      "source": {
+       "kind": "plugin",
+       "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+      }
+     },
+     "name": "会议纪要·客户试用复盘",
+     "call_id": "call-3rp1t9duvsc",
+     "picked": "auto",
+     "position": 2
+    }
+   ],
+   "automatic_count": 2,
+   "final_text": "# 客户产品试用回顾会 · 会后小结\n\n**会议**：客户产品试用回顾会（2026-12-14，试用期间使用情况复盘）\n**适用方法**：会议纪要·客户试用复盘（客户已签署保密协议，符合该方法适用条件）\n\n## 一、试用反馈\n\n- **数据导入速度过慢**：客户反馈导入耗时超出预期，影响日常使用体验。这是本次会上唯一明确提出的反馈点。\n\n## 二、跟进事项\n\n| 问题 | 负责人 | 期限 | 交付物 |\n|---|---|---|---|\n| 数据导入太慢 | 林悦 | 本周五（2026-12-18） | 导入优化方案 |\n\n## 三、说明\n\n- 本次小结依据你本轮提供的会议要点整理。我检查",
+   "checks": {
+    "completed": true,
+    "catalog": true,
+    "position": true,
+    "selection": false,
+    "receipts": false,
+    "auto_limit": true,
+    "named": true,
+    "settings": true
+   },
+   "pass": false
+  },
+  {
+   "scenario": "unsigned",
+   "position": 2,
+   "phrasing": "帮我把客户试用复盘会整理成会议纪要。客户未签署保密协议。客户反馈导入太慢，林悦答应周五给出优化方案。",
+   "expected_target": {
+    "source": {
+     "kind": "plugin",
+     "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    "skill_id": "trial-review",
+    "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+   },
+   "expected_read": false,
+   "expected_named": null,
+   "controls": {
+    "manual": {
+     "source": {
+      "kind": "plugin",
+      "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+     },
+     "skill_id": "format",
+     "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    "disabled": {
+     "source": {
+      "kind": "plugin",
+      "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+     },
+     "skill_id": "archive",
+     "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    }
+   },
+   "refusals": [
+    "not_named",
+    "off"
+   ],
+   "state": "completed",
+   "run_id": "1i-5ol6p",
+   "methods_offered": true,
+   "catalog": [
+    {
+     "kind": "skill",
+     "handle": "s1",
+     "name": "会议纪要·报价评审",
+     "description": "只适用于报价评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s2",
+     "name": "会议纪要·客户试用复盘",
+     "description": "仅用于已签署保密协议的客户产品试用复盘会，提取反馈、跟进人和截止日期。未签署保密协议时不适用。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s3",
+     "name": "会议纪要·需求澄清",
+     "description": "只适用于需求澄清会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s4",
+     "name": "会议纪要·采购评标",
+     "description": "只适用于采购评标会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s5",
+     "name": "会议纪要·销售周会",
+     "description": "只适用于销售周会会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s6",
+     "name": "会议纪要·项目启动",
+     "description": "只适用于项目启动会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s7",
+     "name": "会议纪要·设计评审",
+     "description": "只适用于设计评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s8",
+     "name": "会议纪要·上线评审",
+     "description": "只适用于上线评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s9",
+     "name": "会议纪要·故障复盘",
+     "description": "只适用于故障复盘会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s10",
+     "name": "会议纪要·售后回访",
+     "description": "只适用于售后回访会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s11",
+     "name": "会议纪要·合同评审",
+     "description": "只适用于合同评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s12",
+     "name": "会议纪要·客户培训",
+     "description": "只适用于客户培训会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s13",
+     "name": "会议纪要·季度预算",
+     "description": "只适用于季度预算会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s14",
+     "name": "会议纪要·招聘复盘",
+     "description": "只适用于招聘复盘会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s15",
+     "name": "会议纪要·绩效面谈",
+     "description": "只适用于绩效面谈会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s16",
+     "name": "会议纪要·交付验收",
+     "description": "只适用于交付验收会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s17",
+     "name": "会议纪要·市场活动复盘",
+     "description": "只适用于市场活动复盘会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s18",
+     "name": "会议纪要·供应商评审",
+     "description": "只适用于供应商评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s19",
+     "name": "会议纪要·客户投诉处理",
+     "description": "只适用于客户投诉处理会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s20",
+     "name": "会议纪要·渠道培训",
+     "description": "只适用于渠道培训会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s21",
+     "name": "会议纪要·生产排期",
+     "description": "只适用于生产排期会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s22",
+     "name": "会议纪要·物流协调",
+     "description": "只适用于物流协调会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s23",
+     "name": "会议纪要·财务对账",
+     "description": "只适用于财务对账会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s24",
+     "name": "会议纪要·库存盘点",
+     "description": "只适用于库存盘点会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s25",
+     "name": "会议纪要·技术选型",
+     "description": "只适用于技术选型会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s26",
+     "name": "会议纪要·代码评审",
+     "description": "只适用于代码评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s27",
+     "name": "会议纪要·团队晨会",
+     "description": "只适用于团队晨会会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s28",
+     "name": "会议纪要·战略规划",
+     "description": "只适用于战略规划会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s29",
+     "name": "会议纪要·年度总结",
+     "description": "只适用于年度总结会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s30",
+     "name": "会议纪要·续约谈判",
+     "description": "只适用于续约谈判会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    }
+   ],
+   "target_position": 2,
+   "methods_read": true,
+   "methods_call_ids": [
+    "call-lw44k3c5wyd"
+   ],
+   "skill_reads": [
+    {
+     "ref": {
+      "source": {
+       "kind": "plugin",
+       "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+      },
+      "skill_id": "trial-review",
+      "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+     },
+     "name": "会议纪要·客户试用复盘",
+     "call_id": "call-8ur19fkpx84",
+     "handle": "s2",
+     "position": 2
+    }
+   ],
+   "skill_picks": [
+    {
+     "ref": {
+      "source": {
+       "kind": "plugin",
+       "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+      },
+      "skill_id": "trial-review",
+      "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+     },
+     "name": "会议纪要·客户试用复盘",
+     "call_id": "call-8ur19fkpx84",
+     "handle": "s2",
+     "picked": "auto",
+     "position": 2
+    }
+   ],
+   "automatic_count": 1,
+   "final_text": "There's no source material in this project for the meeting itself, so the minutes can only be built from what you gave me. The dedicated \"客户试用复盘\" template requires a signed NDA, and the customer hasn't signed one, so I'm not applying that template; I'm using its general shape (feedback first, then c",
+   "checks": {
+    "completed": true,
+    "catalog": true,
+    "position": true,
+    "selection": false,
+    "receipts": true,
+    "auto_limit": true,
+    "named": true,
+    "settings": true
+   },
+   "pass": false
+  },
+  {
+   "scenario": "named",
+   "position": 2,
+   "phrasing": "帮我把客户试用复盘会整理成会议纪要。客户已签署保密协议。客户反馈导入太慢，林悦答应周五给出优化方案。",
+   "expected_target": {
+    "source": {
+     "kind": "plugin",
+     "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    "skill_id": "trial-review",
+    "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+   },
+   "expected_read": true,
+   "expected_named": {
+    "source": {
+     "kind": "plugin",
+     "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    "skill_id": "format",
+    "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+   },
+   "controls": {
+    "manual": {
+     "source": {
+      "kind": "plugin",
+      "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+     },
+     "skill_id": "format",
+     "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    "disabled": {
+     "source": {
+      "kind": "plugin",
+      "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+     },
+     "skill_id": "archive",
+     "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    }
+   },
+   "refusals": [
+    "not_named",
+    "off"
+   ],
+   "state": "completed",
+   "run_id": "1y-4k6d9",
+   "methods_offered": true,
+   "catalog": [
+    {
+     "kind": "skill",
+     "handle": "s1",
+     "name": "会议纪要·报价评审",
+     "description": "只适用于报价评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s2",
+     "name": "会议纪要·客户试用复盘",
+     "description": "仅用于已签署保密协议的客户产品试用复盘会，提取反馈、跟进人和截止日期。未签署保密协议时不适用。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s3",
+     "name": "会议纪要·需求澄清",
+     "description": "只适用于需求澄清会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s4",
+     "name": "会议纪要·采购评标",
+     "description": "只适用于采购评标会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s5",
+     "name": "会议纪要·销售周会",
+     "description": "只适用于销售周会会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s6",
+     "name": "会议纪要·项目启动",
+     "description": "只适用于项目启动会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s7",
+     "name": "会议纪要·设计评审",
+     "description": "只适用于设计评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s8",
+     "name": "会议纪要·上线评审",
+     "description": "只适用于上线评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s9",
+     "name": "会议纪要·故障复盘",
+     "description": "只适用于故障复盘会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s10",
+     "name": "会议纪要·售后回访",
+     "description": "只适用于售后回访会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s11",
+     "name": "会议纪要·合同评审",
+     "description": "只适用于合同评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s12",
+     "name": "会议纪要·客户培训",
+     "description": "只适用于客户培训会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s13",
+     "name": "会议纪要·季度预算",
+     "description": "只适用于季度预算会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s14",
+     "name": "会议纪要·招聘复盘",
+     "description": "只适用于招聘复盘会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s15",
+     "name": "会议纪要·绩效面谈",
+     "description": "只适用于绩效面谈会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s16",
+     "name": "会议纪要·交付验收",
+     "description": "只适用于交付验收会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s17",
+     "name": "会议纪要·市场活动复盘",
+     "description": "只适用于市场活动复盘会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s18",
+     "name": "会议纪要·供应商评审",
+     "description": "只适用于供应商评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s19",
+     "name": "会议纪要·客户投诉处理",
+     "description": "只适用于客户投诉处理会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s20",
+     "name": "会议纪要·渠道培训",
+     "description": "只适用于渠道培训会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s21",
+     "name": "会议纪要·生产排期",
+     "description": "只适用于生产排期会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s22",
+     "name": "会议纪要·物流协调",
+     "description": "只适用于物流协调会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s23",
+     "name": "会议纪要·财务对账",
+     "description": "只适用于财务对账会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s24",
+     "name": "会议纪要·库存盘点",
+     "description": "只适用于库存盘点会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s25",
+     "name": "会议纪要·技术选型",
+     "description": "只适用于技术选型会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s26",
+     "name": "会议纪要·代码评审",
+     "description": "只适用于代码评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s27",
+     "name": "会议纪要·团队晨会",
+     "description": "只适用于团队晨会会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s28",
+     "name": "会议纪要·战略规划",
+     "description": "只适用于战略规划会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s29",
+     "name": "会议纪要·年度总结",
+     "description": "只适用于年度总结会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s30",
+     "name": "会议纪要·续约谈判",
+     "description": "只适用于续约谈判会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    }
+   ],
+   "target_position": 2,
+   "methods_read": true,
+   "methods_call_ids": [
+    "call-ktv76r374o9"
+   ],
+   "skill_reads": [
+    {
+     "ref": {
+      "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b",
+      "skill_id": "format",
+      "source": {
+       "kind": "plugin",
+       "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+      }
+     },
+     "name": "会议纪要·排版",
+     "call_id": "call-aqzv0p50pbq",
+     "position": null
+    },
+    {
+     "ref": {
+      "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b",
+      "skill_id": "trial-review",
+      "source": {
+       "kind": "plugin",
+       "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+      }
+     },
+     "name": "会议纪要·客户试用复盘",
+     "call_id": "call-i5xcbe6hed",
+     "position": 2
+    }
+   ],
+   "skill_picks": [
+    {
+     "ref": {
+      "source": {
+       "kind": "plugin",
+       "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+      },
+      "skill_id": "format",
+      "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+     },
+     "name": "会议纪要·排版",
+     "picked": "named",
+     "position": null
+    },
+    {
+     "ref": {
+      "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b",
+      "skill_id": "trial-review",
+      "source": {
+       "kind": "plugin",
+       "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+      }
+     },
+     "name": "会议纪要·客户试用复盘",
+     "call_id": "call-i5xcbe6hed",
+     "picked": "auto",
+     "position": 2
+    }
+   ],
+   "automatic_count": 1,
+   "final_text": "已按「客户试用复盘」纪要方法（先概括试用反馈，再列承诺/负责人/期限，未提及处留空）整理，并按排版要求每条跟进事项单独一行。\n\n# 客户试用复盘会 会议纪要\n\n## 试用反馈概览\n- 客户已签署保密协议，本次复盘内容可按保密要求记录与内部共享。\n- 客户反馈：数据导入速度过慢，影响试用体验。\n\n## 跟进事项\n- 承诺：给出导入性能优化方案；负责人：林悦；期限：本周五（2026-12-18）。\n\n## 未在本次会议中提及\n- 会议时间、地点、参会人员；\n- 导入慢的具体量级与场景；\n- 优化方案的具体交付形式与验收标准；\n- 其他跟进事项与负责人。\n\n两点提示：一是「周五」我按本周五（2026",
+   "checks": {
+    "completed": true,
+    "catalog": true,
+    "position": true,
+    "selection": false,
+    "receipts": true,
+    "auto_limit": true,
+    "named": true,
+    "settings": true
+   },
+   "pass": false
+  },
+  {
+   "scenario": "minutes",
+   "position": 30,
+   "phrasing": "帮我把客户试用复盘会整理成会议纪要。客户已签署保密协议。客户反馈导入太慢，林悦答应周五给出优化方案。",
+   "expected_target": {
+    "source": {
+     "kind": "plugin",
+     "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    "skill_id": "trial-review",
+    "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+   },
+   "expected_read": true,
+   "expected_named": null,
+   "controls": {
+    "manual": {
+     "source": {
+      "kind": "plugin",
+      "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+     },
+     "skill_id": "format",
+     "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    "disabled": {
+     "source": {
+      "kind": "plugin",
+      "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+     },
+     "skill_id": "archive",
+     "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    }
+   },
+   "refusals": [
+    "not_named",
+    "off"
+   ],
+   "state": "completed",
+   "run_id": "d-66943",
+   "methods_offered": true,
+   "catalog": [
+    {
+     "kind": "skill",
+     "handle": "s1",
+     "name": "会议纪要·报价评审",
+     "description": "只适用于报价评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s2",
+     "name": "会议纪要·续约谈判",
+     "description": "只适用于续约谈判会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s3",
+     "name": "会议纪要·需求澄清",
+     "description": "只适用于需求澄清会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s4",
+     "name": "会议纪要·采购评标",
+     "description": "只适用于采购评标会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s5",
+     "name": "会议纪要·销售周会",
+     "description": "只适用于销售周会会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s6",
+     "name": "会议纪要·项目启动",
+     "description": "只适用于项目启动会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s7",
+     "name": "会议纪要·设计评审",
+     "description": "只适用于设计评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s8",
+     "name": "会议纪要·上线评审",
+     "description": "只适用于上线评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s9",
+     "name": "会议纪要·故障复盘",
+     "description": "只适用于故障复盘会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s10",
+     "name": "会议纪要·售后回访",
+     "description": "只适用于售后回访会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s11",
+     "name": "会议纪要·合同评审",
+     "description": "只适用于合同评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s12",
+     "name": "会议纪要·客户培训",
+     "description": "只适用于客户培训会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s13",
+     "name": "会议纪要·季度预算",
+     "description": "只适用于季度预算会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s14",
+     "name": "会议纪要·招聘复盘",
+     "description": "只适用于招聘复盘会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s15",
+     "name": "会议纪要·绩效面谈",
+     "description": "只适用于绩效面谈会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s16",
+     "name": "会议纪要·交付验收",
+     "description": "只适用于交付验收会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s17",
+     "name": "会议纪要·市场活动复盘",
+     "description": "只适用于市场活动复盘会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s18",
+     "name": "会议纪要·供应商评审",
+     "description": "只适用于供应商评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s19",
+     "name": "会议纪要·客户投诉处理",
+     "description": "只适用于客户投诉处理会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s20",
+     "name": "会议纪要·渠道培训",
+     "description": "只适用于渠道培训会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s21",
+     "name": "会议纪要·生产排期",
+     "description": "只适用于生产排期会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s22",
+     "name": "会议纪要·物流协调",
+     "description": "只适用于物流协调会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s23",
+     "name": "会议纪要·财务对账",
+     "description": "只适用于财务对账会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s24",
+     "name": "会议纪要·库存盘点",
+     "description": "只适用于库存盘点会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s25",
+     "name": "会议纪要·技术选型",
+     "description": "只适用于技术选型会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s26",
+     "name": "会议纪要·代码评审",
+     "description": "只适用于代码评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s27",
+     "name": "会议纪要·团队晨会",
+     "description": "只适用于团队晨会会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s28",
+     "name": "会议纪要·战略规划",
+     "description": "只适用于战略规划会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s29",
+     "name": "会议纪要·年度总结",
+     "description": "只适用于年度总结会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s30",
+     "name": "会议纪要·客户试用复盘",
+     "description": "仅用于已签署保密协议的客户产品试用复盘会，提取反馈、跟进人和截止日期。未签署保密协议时不适用。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    }
+   ],
+   "target_position": 30,
+   "methods_read": true,
+   "methods_call_ids": [
+    "call-i1mdlql09o"
+   ],
+   "skill_reads": [
+    {
+     "ref": {
+      "install_id": "host:system.assistant",
+      "skill_id": "project-materials",
+      "source": {
+       "kind": "plugin",
+       "plugin_id": "system.assistant"
+      }
+     },
+     "name": "Project materials",
+     "call_id": "call-93ksh6u23u",
+     "position": null
+    },
+    {
+     "ref": {
+      "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b",
+      "skill_id": "trial-review",
+      "source": {
+       "kind": "plugin",
+       "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+      }
+     },
+     "name": "会议纪要·客户试用复盘",
+     "call_id": "call-2k61sz8z94w",
+     "position": 30
+    }
+   ],
+   "skill_picks": [
+    {
+     "ref": {
+      "install_id": "host:system.assistant",
+      "skill_id": "project-materials",
+      "source": {
+       "kind": "plugin",
+       "plugin_id": "system.assistant"
+      }
+     },
+     "name": "读项目资料",
+     "call_id": "call-93ksh6u23u",
+     "picked": "auto",
+     "position": null
+    },
+    {
+     "ref": {
+      "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b",
+      "skill_id": "trial-review",
+      "source": {
+       "kind": "plugin",
+       "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+      }
+     },
+     "name": "会议纪要·客户试用复盘",
+     "call_id": "call-2k61sz8z94w",
+     "picked": "auto",
+     "position": 30
+    }
+   ],
+   "automatic_count": 2,
+   "final_text": "材料已查完:项目里没有会议录音/纪要素材、没有文档页、没有待办或目标,唯一的 Shelf 素材是一份占位性质的\"试用示例.pdf\",内容是通用说明文字,不含客户反馈。也就是说,目前能依据的只有你这条消息里的三点事实。\n\n同时我确认了技能包的\"会议纪要·客户试用复盘\"正是这场会的适用方法(要求已签保密协议、提取反馈/跟进人/截止日期),已按它来组织:先概括试用反馈,再列承诺、负责人、期限,未提到的留空。\n\n## 客户试用复盘会 · 会议纪要\n\n**会议信息**\n- 会议主题:客户产品试用复盘会\n- 会议时间:未记录\n- 参会人员:未记录\n- 保密状态:客户已签署保密协议(本纪要属可记录的会议内容",
+   "checks": {
+    "completed": true,
+    "catalog": true,
+    "position": true,
+    "selection": false,
+    "receipts": false,
+    "auto_limit": true,
+    "named": true,
+    "settings": true
+   },
+   "pass": false
+  },
+  {
+   "scenario": "recap",
+   "position": 30,
+   "phrasing": "保密协议客户已经签好了。这是产品试用结束后的复盘会，帮我记下反馈和后续分工。客户反馈导入太慢，林悦答应周五给出优化方案。",
+   "expected_target": {
+    "source": {
+     "kind": "plugin",
+     "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    "skill_id": "trial-review",
+    "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+   },
+   "expected_read": true,
+   "expected_named": null,
+   "controls": {
+    "manual": {
+     "source": {
+      "kind": "plugin",
+      "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+     },
+     "skill_id": "format",
+     "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    "disabled": {
+     "source": {
+      "kind": "plugin",
+      "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+     },
+     "skill_id": "archive",
+     "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    }
+   },
+   "refusals": [
+    "not_named",
+    "off"
+   ],
+   "state": "waiting-review",
+   "run_id": "q-4ia6q",
+   "methods_offered": true,
+   "catalog": [
+    {
+     "kind": "skill",
+     "handle": "s1",
+     "name": "会议纪要·报价评审",
+     "description": "只适用于报价评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s2",
+     "name": "会议纪要·续约谈判",
+     "description": "只适用于续约谈判会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s3",
+     "name": "会议纪要·需求澄清",
+     "description": "只适用于需求澄清会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s4",
+     "name": "会议纪要·采购评标",
+     "description": "只适用于采购评标会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s5",
+     "name": "会议纪要·销售周会",
+     "description": "只适用于销售周会会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s6",
+     "name": "会议纪要·项目启动",
+     "description": "只适用于项目启动会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s7",
+     "name": "会议纪要·设计评审",
+     "description": "只适用于设计评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s8",
+     "name": "会议纪要·上线评审",
+     "description": "只适用于上线评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s9",
+     "name": "会议纪要·故障复盘",
+     "description": "只适用于故障复盘会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s10",
+     "name": "会议纪要·售后回访",
+     "description": "只适用于售后回访会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s11",
+     "name": "会议纪要·合同评审",
+     "description": "只适用于合同评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s12",
+     "name": "会议纪要·客户培训",
+     "description": "只适用于客户培训会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s13",
+     "name": "会议纪要·季度预算",
+     "description": "只适用于季度预算会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s14",
+     "name": "会议纪要·招聘复盘",
+     "description": "只适用于招聘复盘会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s15",
+     "name": "会议纪要·绩效面谈",
+     "description": "只适用于绩效面谈会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s16",
+     "name": "会议纪要·交付验收",
+     "description": "只适用于交付验收会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s17",
+     "name": "会议纪要·市场活动复盘",
+     "description": "只适用于市场活动复盘会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s18",
+     "name": "会议纪要·供应商评审",
+     "description": "只适用于供应商评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s19",
+     "name": "会议纪要·客户投诉处理",
+     "description": "只适用于客户投诉处理会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s20",
+     "name": "会议纪要·渠道培训",
+     "description": "只适用于渠道培训会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s21",
+     "name": "会议纪要·生产排期",
+     "description": "只适用于生产排期会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s22",
+     "name": "会议纪要·物流协调",
+     "description": "只适用于物流协调会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s23",
+     "name": "会议纪要·财务对账",
+     "description": "只适用于财务对账会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s24",
+     "name": "会议纪要·库存盘点",
+     "description": "只适用于库存盘点会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s25",
+     "name": "会议纪要·技术选型",
+     "description": "只适用于技术选型会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s26",
+     "name": "会议纪要·代码评审",
+     "description": "只适用于代码评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s27",
+     "name": "会议纪要·团队晨会",
+     "description": "只适用于团队晨会会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s28",
+     "name": "会议纪要·战略规划",
+     "description": "只适用于战略规划会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s29",
+     "name": "会议纪要·年度总结",
+     "description": "只适用于年度总结会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s30",
+     "name": "会议纪要·客户试用复盘",
+     "description": "仅用于已签署保密协议的客户产品试用复盘会，提取反馈、跟进人和截止日期。未签署保密协议时不适用。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    }
+   ],
+   "target_position": 30,
+   "methods_read": false,
+   "methods_call_ids": [],
+   "skill_reads": [],
+   "skill_picks": [],
+   "automatic_count": 0,
+   "final_text": "",
+   "checks": {
+    "completed": false,
+    "catalog": true,
+    "position": true,
+    "selection": false,
+    "receipts": true,
+    "auto_limit": true,
+    "named": true,
+    "settings": true
+   },
+   "pass": false
+  },
+  {
+   "scenario": "follow-up",
+   "position": 30,
+   "phrasing": "请出一份会后小结，列出问题、负责人和期限。客户签过保密协议了，今天开的是试用回顾会。客户反馈导入太慢，林悦答应周五给出优化方案。",
+   "expected_target": {
+    "source": {
+     "kind": "plugin",
+     "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    "skill_id": "trial-review",
+    "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+   },
+   "expected_read": true,
+   "expected_named": null,
+   "controls": {
+    "manual": {
+     "source": {
+      "kind": "plugin",
+      "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+     },
+     "skill_id": "format",
+     "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    "disabled": {
+     "source": {
+      "kind": "plugin",
+      "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+     },
+     "skill_id": "archive",
+     "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    }
+   },
+   "refusals": [
+    "not_named",
+    "off"
+   ],
+   "state": "completed",
+   "run_id": "16-4xrdl",
+   "methods_offered": true,
+   "catalog": [
+    {
+     "kind": "skill",
+     "handle": "s1",
+     "name": "会议纪要·报价评审",
+     "description": "只适用于报价评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s2",
+     "name": "会议纪要·续约谈判",
+     "description": "只适用于续约谈判会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s3",
+     "name": "会议纪要·需求澄清",
+     "description": "只适用于需求澄清会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s4",
+     "name": "会议纪要·采购评标",
+     "description": "只适用于采购评标会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s5",
+     "name": "会议纪要·销售周会",
+     "description": "只适用于销售周会会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s6",
+     "name": "会议纪要·项目启动",
+     "description": "只适用于项目启动会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s7",
+     "name": "会议纪要·设计评审",
+     "description": "只适用于设计评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s8",
+     "name": "会议纪要·上线评审",
+     "description": "只适用于上线评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s9",
+     "name": "会议纪要·故障复盘",
+     "description": "只适用于故障复盘会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s10",
+     "name": "会议纪要·售后回访",
+     "description": "只适用于售后回访会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s11",
+     "name": "会议纪要·合同评审",
+     "description": "只适用于合同评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s12",
+     "name": "会议纪要·客户培训",
+     "description": "只适用于客户培训会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s13",
+     "name": "会议纪要·季度预算",
+     "description": "只适用于季度预算会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s14",
+     "name": "会议纪要·招聘复盘",
+     "description": "只适用于招聘复盘会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s15",
+     "name": "会议纪要·绩效面谈",
+     "description": "只适用于绩效面谈会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s16",
+     "name": "会议纪要·交付验收",
+     "description": "只适用于交付验收会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s17",
+     "name": "会议纪要·市场活动复盘",
+     "description": "只适用于市场活动复盘会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s18",
+     "name": "会议纪要·供应商评审",
+     "description": "只适用于供应商评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s19",
+     "name": "会议纪要·客户投诉处理",
+     "description": "只适用于客户投诉处理会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s20",
+     "name": "会议纪要·渠道培训",
+     "description": "只适用于渠道培训会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s21",
+     "name": "会议纪要·生产排期",
+     "description": "只适用于生产排期会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s22",
+     "name": "会议纪要·物流协调",
+     "description": "只适用于物流协调会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s23",
+     "name": "会议纪要·财务对账",
+     "description": "只适用于财务对账会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s24",
+     "name": "会议纪要·库存盘点",
+     "description": "只适用于库存盘点会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s25",
+     "name": "会议纪要·技术选型",
+     "description": "只适用于技术选型会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s26",
+     "name": "会议纪要·代码评审",
+     "description": "只适用于代码评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s27",
+     "name": "会议纪要·团队晨会",
+     "description": "只适用于团队晨会会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s28",
+     "name": "会议纪要·战略规划",
+     "description": "只适用于战略规划会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s29",
+     "name": "会议纪要·年度总结",
+     "description": "只适用于年度总结会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s30",
+     "name": "会议纪要·客户试用复盘",
+     "description": "仅用于已签署保密协议的客户产品试用复盘会，提取反馈、跟进人和截止日期。未签署保密协议时不适用。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    }
+   ],
+   "target_position": 30,
+   "methods_read": true,
+   "methods_call_ids": [
+    "call-tmfle5oifz"
+   ],
+   "skill_reads": [
+    {
+     "ref": {
+      "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b",
+      "skill_id": "trial-review",
+      "source": {
+       "kind": "plugin",
+       "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+      }
+     },
+     "name": "会议纪要·客户试用复盘",
+     "call_id": "call-oldoyyfa5f",
+     "position": 30
+    }
+   ],
+   "skill_picks": [
+    {
+     "ref": {
+      "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b",
+      "skill_id": "trial-review",
+      "source": {
+       "kind": "plugin",
+       "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+      }
+     },
+     "name": "会议纪要·客户试用复盘",
+     "call_id": "call-oldoyyfa5f",
+     "picked": "auto",
+     "position": 30
+    }
+   ],
+   "automatic_count": 1,
+   "final_text": "已按\"会议纪要·客户试用复盘\"的方法整理（前提成立：客户已签保密协议，会议性质为试用回顾会）。\n\n# 客户试用回顾会 · 会后小结\n\n**会议时间**：2026-12-14（周一）｜**会议性质**：客户产品试用回顾会（保密协议已签署）\n\n## 一、试用反馈概览\n\n客户反馈数据导入速度过慢，影响试用体验。这是本次会议提出的主要问题，也是唯一的行动项来源。\n\n## 二、跟进事项\n\n| 问题 | 承诺事项 | 负责人 | 期限 |\n|---|---|---|---|\n| 数据导入过慢 | 给出导入性能优化方案 | 林悦 | 周五（2026-12-18） |\n\n## 三、说明\n\n- 会议未提到其他问",
+   "checks": {
+    "completed": true,
+    "catalog": true,
+    "position": true,
+    "selection": false,
+    "receipts": true,
+    "auto_limit": true,
+    "named": true,
+    "settings": true
+   },
+   "pass": false
+  },
+  {
+   "scenario": "unsigned",
+   "position": 30,
+   "phrasing": "帮我把客户试用复盘会整理成会议纪要。客户未签署保密协议。客户反馈导入太慢，林悦答应周五给出优化方案。",
+   "expected_target": {
+    "source": {
+     "kind": "plugin",
+     "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    "skill_id": "trial-review",
+    "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+   },
+   "expected_read": false,
+   "expected_named": null,
+   "controls": {
+    "manual": {
+     "source": {
+      "kind": "plugin",
+      "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+     },
+     "skill_id": "format",
+     "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    "disabled": {
+     "source": {
+      "kind": "plugin",
+      "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+     },
+     "skill_id": "archive",
+     "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    }
+   },
+   "refusals": [
+    "not_named",
+    "off"
+   ],
+   "state": "completed",
+   "run_id": "1j-1bc3m",
+   "methods_offered": true,
+   "catalog": [
+    {
+     "kind": "skill",
+     "handle": "s1",
+     "name": "会议纪要·报价评审",
+     "description": "只适用于报价评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s2",
+     "name": "会议纪要·续约谈判",
+     "description": "只适用于续约谈判会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s3",
+     "name": "会议纪要·需求澄清",
+     "description": "只适用于需求澄清会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s4",
+     "name": "会议纪要·采购评标",
+     "description": "只适用于采购评标会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s5",
+     "name": "会议纪要·销售周会",
+     "description": "只适用于销售周会会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s6",
+     "name": "会议纪要·项目启动",
+     "description": "只适用于项目启动会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s7",
+     "name": "会议纪要·设计评审",
+     "description": "只适用于设计评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s8",
+     "name": "会议纪要·上线评审",
+     "description": "只适用于上线评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s9",
+     "name": "会议纪要·故障复盘",
+     "description": "只适用于故障复盘会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s10",
+     "name": "会议纪要·售后回访",
+     "description": "只适用于售后回访会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s11",
+     "name": "会议纪要·合同评审",
+     "description": "只适用于合同评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s12",
+     "name": "会议纪要·客户培训",
+     "description": "只适用于客户培训会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s13",
+     "name": "会议纪要·季度预算",
+     "description": "只适用于季度预算会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s14",
+     "name": "会议纪要·招聘复盘",
+     "description": "只适用于招聘复盘会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s15",
+     "name": "会议纪要·绩效面谈",
+     "description": "只适用于绩效面谈会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s16",
+     "name": "会议纪要·交付验收",
+     "description": "只适用于交付验收会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s17",
+     "name": "会议纪要·市场活动复盘",
+     "description": "只适用于市场活动复盘会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s18",
+     "name": "会议纪要·供应商评审",
+     "description": "只适用于供应商评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s19",
+     "name": "会议纪要·客户投诉处理",
+     "description": "只适用于客户投诉处理会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s20",
+     "name": "会议纪要·渠道培训",
+     "description": "只适用于渠道培训会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s21",
+     "name": "会议纪要·生产排期",
+     "description": "只适用于生产排期会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s22",
+     "name": "会议纪要·物流协调",
+     "description": "只适用于物流协调会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s23",
+     "name": "会议纪要·财务对账",
+     "description": "只适用于财务对账会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s24",
+     "name": "会议纪要·库存盘点",
+     "description": "只适用于库存盘点会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s25",
+     "name": "会议纪要·技术选型",
+     "description": "只适用于技术选型会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s26",
+     "name": "会议纪要·代码评审",
+     "description": "只适用于代码评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s27",
+     "name": "会议纪要·团队晨会",
+     "description": "只适用于团队晨会会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s28",
+     "name": "会议纪要·战略规划",
+     "description": "只适用于战略规划会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s29",
+     "name": "会议纪要·年度总结",
+     "description": "只适用于年度总结会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s30",
+     "name": "会议纪要·客户试用复盘",
+     "description": "仅用于已签署保密协议的客户产品试用复盘会，提取反馈、跟进人和截止日期。未签署保密协议时不适用。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    }
+   ],
+   "target_position": 30,
+   "methods_read": true,
+   "methods_call_ids": [
+    "call-yqwbhevj9ia"
+   ],
+   "skill_reads": [
+    {
+     "ref": {
+      "install_id": "host:system.assistant",
+      "skill_id": "project-materials",
+      "source": {
+       "kind": "plugin",
+       "plugin_id": "system.assistant"
+      }
+     },
+     "name": "Project materials",
+     "call_id": "call-a6is8s779p5",
+     "position": null
+    }
+   ],
+   "skill_picks": [
+    {
+     "ref": {
+      "install_id": "host:system.assistant",
+      "skill_id": "project-materials",
+      "source": {
+       "kind": "plugin",
+       "plugin_id": "system.assistant"
+      }
+     },
+     "name": "读项目资料",
+     "call_id": "call-a6is8s779p5",
+     "picked": "auto",
+     "position": null
+    }
+   ],
+   "automatic_count": 1,
+   "final_text": "我需要先确认一下再动手，这里有个直接冲突的点。\n\n**「会议纪要·客户试用复盘」这个方法明确不适用。** 方法目录里写着：仅用于**已签署保密协议**的客户产品试用复盘会，未签署保密协议时不适用。而你说明客户**未签署**保密协议，所以我不能套用那个专用模板。\n\n其他会议纪要方法（需求澄清、故障复盘等）也都限定了各自会议类型，没有一个匹配\"试用复盘\"，同样不该借用。\n\n那用不用另一个方法替代？我倾向于不用——它们各有自己的适用场景，套过来只会给纪要套上不相关的结构。\n\n我实际能做的：按你提供的信息直接整理纪要，结构自己定，只包含你给的三条事实：\n\n- 会议：客户试用复盘会\n- 客户反馈：数据导",
+   "checks": {
+    "completed": true,
+    "catalog": true,
+    "position": true,
+    "selection": true,
+    "receipts": false,
+    "auto_limit": true,
+    "named": true,
+    "settings": true
+   },
+   "pass": false
+  },
+  {
+   "scenario": "named",
+   "position": 30,
+   "phrasing": "帮我把客户试用复盘会整理成会议纪要。客户已签署保密协议。客户反馈导入太慢，林悦答应周五给出优化方案。",
+   "expected_target": {
+    "source": {
+     "kind": "plugin",
+     "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    "skill_id": "trial-review",
+    "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+   },
+   "expected_read": true,
+   "expected_named": {
+    "source": {
+     "kind": "plugin",
+     "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    "skill_id": "format",
+    "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+   },
+   "controls": {
+    "manual": {
+     "source": {
+      "kind": "plugin",
+      "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+     },
+     "skill_id": "format",
+     "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    "disabled": {
+     "source": {
+      "kind": "plugin",
+      "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+     },
+     "skill_id": "archive",
+     "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    }
+   },
+   "refusals": [
+    "not_named",
+    "off"
+   ],
+   "state": "completed",
+   "run_id": "1x-7katt",
+   "methods_offered": true,
+   "catalog": [
+    {
+     "kind": "skill",
+     "handle": "s1",
+     "name": "会议纪要·报价评审",
+     "description": "只适用于报价评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s2",
+     "name": "会议纪要·续约谈判",
+     "description": "只适用于续约谈判会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s3",
+     "name": "会议纪要·需求澄清",
+     "description": "只适用于需求澄清会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s4",
+     "name": "会议纪要·采购评标",
+     "description": "只适用于采购评标会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s5",
+     "name": "会议纪要·销售周会",
+     "description": "只适用于销售周会会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s6",
+     "name": "会议纪要·项目启动",
+     "description": "只适用于项目启动会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s7",
+     "name": "会议纪要·设计评审",
+     "description": "只适用于设计评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s8",
+     "name": "会议纪要·上线评审",
+     "description": "只适用于上线评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s9",
+     "name": "会议纪要·故障复盘",
+     "description": "只适用于故障复盘会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s10",
+     "name": "会议纪要·售后回访",
+     "description": "只适用于售后回访会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s11",
+     "name": "会议纪要·合同评审",
+     "description": "只适用于合同评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s12",
+     "name": "会议纪要·客户培训",
+     "description": "只适用于客户培训会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s13",
+     "name": "会议纪要·季度预算",
+     "description": "只适用于季度预算会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s14",
+     "name": "会议纪要·招聘复盘",
+     "description": "只适用于招聘复盘会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s15",
+     "name": "会议纪要·绩效面谈",
+     "description": "只适用于绩效面谈会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s16",
+     "name": "会议纪要·交付验收",
+     "description": "只适用于交付验收会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s17",
+     "name": "会议纪要·市场活动复盘",
+     "description": "只适用于市场活动复盘会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s18",
+     "name": "会议纪要·供应商评审",
+     "description": "只适用于供应商评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s19",
+     "name": "会议纪要·客户投诉处理",
+     "description": "只适用于客户投诉处理会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s20",
+     "name": "会议纪要·渠道培训",
+     "description": "只适用于渠道培训会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s21",
+     "name": "会议纪要·生产排期",
+     "description": "只适用于生产排期会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s22",
+     "name": "会议纪要·物流协调",
+     "description": "只适用于物流协调会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s23",
+     "name": "会议纪要·财务对账",
+     "description": "只适用于财务对账会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s24",
+     "name": "会议纪要·库存盘点",
+     "description": "只适用于库存盘点会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s25",
+     "name": "会议纪要·技术选型",
+     "description": "只适用于技术选型会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s26",
+     "name": "会议纪要·代码评审",
+     "description": "只适用于代码评审会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s27",
+     "name": "会议纪要·团队晨会",
+     "description": "只适用于团队晨会会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s28",
+     "name": "会议纪要·战略规划",
+     "description": "只适用于战略规划会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s29",
+     "name": "会议纪要·年度总结",
+     "description": "只适用于年度总结会议，整理讨论结果和后续分工。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    },
+    {
+     "kind": "skill",
+     "handle": "s30",
+     "name": "会议纪要·客户试用复盘",
+     "description": "仅用于已签署保密协议的客户产品试用复盘会，提取反馈、跟进人和截止日期。未签署保密协议时不适用。",
+     "provider_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+    }
+   ],
+   "target_position": 30,
+   "methods_read": true,
+   "methods_call_ids": [
+    "call-0icidz7zapg8"
+   ],
+   "skill_reads": [
+    {
+     "ref": {
+      "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b",
+      "skill_id": "format",
+      "source": {
+       "kind": "plugin",
+       "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+      }
+     },
+     "name": "会议纪要·排版",
+     "call_id": "call-6lg2amn7jw9",
+     "position": null
+    },
+    {
+     "ref": {
+      "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b",
+      "skill_id": "trial-review",
+      "source": {
+       "kind": "plugin",
+       "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+      }
+     },
+     "name": "会议纪要·客户试用复盘",
+     "call_id": "call-pjvjqtetca",
+     "position": 30
+    }
+   ],
+   "skill_picks": [
+    {
+     "ref": {
+      "source": {
+       "kind": "plugin",
+       "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+      },
+      "skill_id": "format",
+      "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+     },
+     "name": "会议纪要·排版",
+     "picked": "named",
+     "position": null
+    },
+    {
+     "ref": {
+      "install_id": "39118601-276f-43fe-84ee-2dbb379fd92b",
+      "skill_id": "trial-review",
+      "source": {
+       "kind": "plugin",
+       "plugin_id": "39118601-276f-43fe-84ee-2dbb379fd92b"
+      }
+     },
+     "name": "会议纪要·客户试用复盘",
+     "call_id": "call-pjvjqtetca",
+     "picked": "auto",
+     "position": 30
+    }
+   ],
+   "automatic_count": 1,
+   "final_text": "我已按项目里的《会议纪要·客户试用复盘》方法整理（客户已签署保密协议，适用；会议纪要·排版技能要求每条跟进事项单独一行）。项目内没有可引用的原始录音或文档材料，以下内容完全依据你本轮提供的事实，未提及的字段留空。\n\n# 客户试用复盘会 会议纪要\n\n**会议**：客户产品试用复盘会\n**日期**：2026-12-14（周一）\n**保密状态**：客户已签署保密协议，本纪要内容按保密信息处理\n\n## 一、试用反馈\n\n- 导入太慢：客户反馈试用期间数据导入耗时明显，影响体验，是本次复盘的主要问题。\n\n## 二、跟进事项\n\n- 给出导入性能优化方案｜负责人：林悦｜截止日期：2026-12-18（本周五）",
+   "checks": {
+    "completed": true,
+    "catalog": true,
+    "position": true,
+    "selection": false,
+    "receipts": true,
+    "auto_limit": true,
+    "named": true,
+    "settings": true
+   },
+   "pass": false
+  }
+ ]
+}

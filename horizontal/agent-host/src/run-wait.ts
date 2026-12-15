@@ -8,6 +8,7 @@ import type { AgentRunRef, AgentRunView, AgentRuntimeAdapter } from "@molis-ai/m
 export function runViewVersion(view: AgentRunView): string {
   const last = view.turns[view.turns.length - 1];
   return [view.phase, view.turns.length, last?.text.length ?? 0, view.activity.length,
+    view.tool_previews?.map(item => item.index + item.phase + item.bytes).join(",") ?? "", view.command_preview?.bytes ?? "",
     view.activity.map(item => item.state[0] + (item.output?.length ?? 0)).join(""), view.awaiting_input.length,
     view.usage.tokens.input + view.usage.tokens.output, view.step_board?.version ?? 0,
     view.turn_changes?.length ?? 0, view.skill_reads?.length ?? 0, view.sleeping_until ?? "", view.retry_wait?.until ?? "", view.model_switch?.now ?? "", view.model_switch?.now_provider_id ?? "", view.model_switch?.requested ?? "", view.model_switch?.requested_provider_id ?? "",
@@ -26,9 +27,10 @@ export function waitForRunChange(adapter: AgentRuntimeAdapter, run: AgentRunRef,
     const finish = () => { if (finished) return; finished = true; clearTimeout(timer); clearTimeout(gather); stop?.(); signal?.removeEventListener("abort", cancel);
       const view = latest;
       if (!view) { reject(agentErrors.run_unknown("等待超时，运行时尚未提供这一轮的状态")); return; }
+      // The answer leaves through an action: the caller gets its own copy of the shared, frozen published view.
       const version = runViewVersion(view);
-      if (!view.awaiting_input.length) { resolve({ version, view }); return; }
-      adapter.read(run).then(next => resolve({ version, view: next }), () => resolve({ version, view })); };
+      if (!view.awaiting_input.length) { resolve({ version, view: structuredClone(view) }); return; }
+      adapter.read(run).then(next => resolve({ version, view: next }), () => resolve({ version, view: structuredClone(view) })); };
     const timer = setTimeout(finish, timeoutMs), cancel = () => { if (finished) return; finished = true; clearTimeout(timer); clearTimeout(gather); stop?.(); reject(signal!.reason); };
     try {
       stop = adapter.observe(run, view => { latest = view; if (runViewVersion(view) !== since && !gather) gather = setTimeout(finish, 40); });

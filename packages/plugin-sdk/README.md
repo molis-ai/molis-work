@@ -41,7 +41,7 @@
 
 ### 展示动作结果
 
-动作可声明可选 `action.result_view`（`summary`、`title_pointer`、`text_pointer` 与可选站内 `link.href_template`），通过 JSON Pointer 从原输出选取标量摘要，不执行代码、不修改业务返回值。工作台站内地址统一用 `objectLink`、`objectLinkTemplate` 与 `objectLinkAt` 生成，禁止手拼查询串。
+动作可声明可选 `action.result_view`（`summary`、`title_pointer`、`text_pointer`、模型截断标记 `truncated_pointer` 与可选站内 `link.href_template`），通过 JSON Pointer 从原输出选取标量摘要，不执行代码、不修改业务返回值。工作台站内地址统一用 `objectLink`、`objectLinkTemplate` 与 `objectLinkAt` 生成，禁止手拼查询串。
 
 ## 分区同步、并发合并与分页原语
 

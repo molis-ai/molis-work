@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Molis Work 整体设计</title>
-<meta name="claude:search" content="Molis Work 整个产品的可点高保真原型：工作台、今天、事项、文稿、对话、Coding、记忆、约定、数据与演示、创作台、引导。打开的东西都是一张纸，往右边长，放不下的收成书脊。可以走一遍，也可以从全部定样里跳到任一屏，切换深浅、中英和三种宽度。A clickable whole-product UI prototype for an agent workbench.">
+<meta name="claude:search" content="Molis Work 整个产品的可点高保真原型，第二版：工作台、文稿、对话、Coding、记忆、约定、数据与演示、创作台、引导。中间一页固定不动，左边用来找，右边用来看和说；黑白灰，靠容器和光影分层。可以走一遍，也可以从全部定样里跳到任一屏，切换深浅、中英和三种宽度。A clickable whole-product UI prototype for an agent workbench.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -11,16 +11,18 @@
 <div class="proto" id="proto"></div>
 <div class="tour" id="tour" hidden></div>
 <main class="stage">
-  <div class="app" data-h style="--h:250;--c:.35">
-    <div class="back"></div>
-    <div class="rowbox" id="row"></div>
+  <div class="app">
+    <button class="opn" id="opn" data-a="open" data-v="dir"></button>
+    <nav class="pane" id="l" hidden></nav>
+    <section class="pane" id="c"></section>
+    <aside class="pane" id="r" hidden></aside>
     <footer class="ft">
       <div class="fl" id="fl"></div>
-      <div class="cmp" id="cmp" data-k="一句话">
-        <div class="l1"><span class="sc2" id="sc2"></span><textarea id="say" rows="1"></textarea><button class="ib" id="mic" data-a="rec"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a3 3 0 00-3 3v4a3 3 0 006 0V7a3 3 0 00-3-3zM6 11a6 6 0 0012 0M12 17v3"/></svg></button><button class="sd" id="sd" data-a="send" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></div>
+      <div class="cmp" id="cmp">
+        <div class="l1"><textarea id="say" rows="1"></textarea><button class="ib" id="mic" data-a="rec"></button><button class="sd" id="sd" data-a="send" disabled></button></div>
         <div class="l2" id="l2"></div>
       </div>
-      <div id="yu" style="display:flex;justify-content:flex-end"></div>
+      <div class="yu" id="yu"></div>
       <div class="drop" id="drop"></div>
     </footer>
   </div>

@@ -251,7 +251,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | 外部 MCP 服务器的配置（地址或命令、超时、启用；凭据只给引用） | `horizontal/agent-host` | Prologue Runtime 的存储，kind `molis-mcp`；宿主能力 `agent.mcp.*` |
 | 写后检查器：每个项目、每个已授权工作区一份，带版本 | `horizontal/agent-host` | Prologue Runtime 的存储，kind `molis-write-checkers`；动作 `agent.write_checkers.list`、`agent.write_checkers.save`，受众只有人（`specs/prologue-adoption/spec.md` §6.0p.2） |
 | 本次工作和持续授权（工作委托）的范围与语义 | `horizontal/agent-host`（`delegation-*.ts` 解释） | 统一权限服务的 `permission_grants`（`delegation:` 能力）；运行时仍逐次核对原授权、安装和操作版本 |
-| 长期命令规则与项目信任档位 | `horizontal/permissions` | `permission_grants`（`exec:cmd:<摘要>`、`trust:workspace-auto`）；权限目标由执行方从原命令计划得出，审批卡不参与（105-1a） |
+| 长期命令规则与项目信任档位 | `horizontal/permissions` | `permission_grants`（`exec:cmd:<摘要>`、`trust:workspace-auto`）；权限目标由执行方从原命令计划得出，审批卡不参与（105-1a）；档位只由本人在「空间配置 › 权限与放行」经 `settings.command_tier.set` 改 |
 | 原审查决定及来源 | `horizontal/agent-host` | 决定库（Prologue 加密记录，`ReviewDecisionStore`），唯一来源；重启只读它和原执行记录，不读其他副本 |
 | 一次操作实际执行没有、结果如何 | 原执行方（Prologue Effect 与业务方回执） | 原执行记录与派发回执；审批决定不能证明已执行 |
 

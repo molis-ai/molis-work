@@ -2,6 +2,12 @@
   "owner": "workbench",
   "locale": "en",
   "messages": {
+    "workbench.catalog-review-deck.title": "A round's approvals (one card at a time)",
+    "workbench.catalog-review-deck.note": "105-1b scheme D, drawn by the product's approval renderer; the paths and commands are sample data. The page script handles choosing, paging and submitting; its states are laid out here one by one.",
+    "workbench.catalog-review-deck.first": "Three items in a round: the first card",
+    "workbench.catalog-review-deck.summary": "Summary: one submission",
+    "workbench.catalog-review-deck.returned": "Handed back after submitting: the content changed",
+    "workbench.catalog-review-deck.single": "A single item: choosing submits it",
     "workbench.catalog.assistant.project": "Sample project",
     "workbench.catalog.assistant.home": "Project home",
     "workbench.catalog.assistant.coding": "Sign-in keeps the old session cookie",

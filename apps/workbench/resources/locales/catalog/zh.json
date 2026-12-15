@@ -2,6 +2,12 @@
   "owner": "workbench",
   "locale": "zh",
   "messages": {
+    "workbench.catalog-review-deck.title": "一轮待批（逐项卡）",
+    "workbench.catalog-review-deck.note": "105-1b 方案 D，用产品的审批渲染画出；路径和命令是样例数据。选择、翻页和提交由页面脚本接管，这里把它画出的状态逐个摆出来。",
+    "workbench.catalog-review-deck.first": "一轮三项：第一张",
+    "workbench.catalog-review-deck.summary": "汇总：一次提交",
+    "workbench.catalog-review-deck.returned": "提交后退回：内容变了",
+    "workbench.catalog-review-deck.single": "只有一项：选了就提交",
     "workbench.catalog.assistant.project": "示例项目",
     "workbench.catalog.assistant.home": "项目主页",
     "workbench.catalog.assistant.coding": "登录兼容旧的 session cookie",

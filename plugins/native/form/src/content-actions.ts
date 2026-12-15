@@ -1,10 +1,11 @@
+import { isDeepStrictEqual } from "node:util";
 import { createExecutionLifetime, workflowStartPage } from "@molis-ai/molis-work-plugin-sdk";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { afterWrite, indexedTopics, notifyingWrite, refreshMetadata } from "./refresh.js";
-import { ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionHandlerBinding, type WorkflowContentHandlers } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionExecutionContext, type ActionHandlerBinding, type WorkflowItemRef, type WorkflowReceiveInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { planPromptMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginModelClient, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { FixedForm, FormQuestionInput, FormRecord } from "./contract.js";
 import { formErrors } from "./error.js";
 import { type FormStores } from "./store.js";
@@ -33,42 +34,60 @@ const handoffSchema = { type: "object", additionalProperties: false, required: [
   description: { type: "string" }, questions: { type: "array", items: { type: "string", pattern: "\\S" } },
 } };
 
+interface Handoff {
+  input: WorkflowReceiveInput;
+  attempt?: Promise<WorkflowItemRef>;
+  answer?: Pick<PluginModelResult, "text" | "value" | "json_invalid" | "truncated" | "retry">;
+}
+
 export function createFormContentHandlers(stores: FormStores, model?: Pick<PluginModelClient, "complete">): ActionHandlerBinding[] {
   const { read, write } = stores;
   const receive = notifyingWrite(stores);
+  const pending = new Map<string, Handoff>();
   const reference = (form: FormRecord) => ({ subject: { kind: "form", id: form.id }, title: form.title || t.text("form.untitled") });
-  const incomplete = (form: FormRecord) => formErrors.invalid("模型回复已保存到问卷草稿的说明中。请在问卷里编辑或生成题目，然后继续交接。", { draft_id: form.id });
-  const draft = (async ({ title, body, request_id }, caller) => {
-    if (!model) throw new ActionError("actions.connection_required", "请先配置可用的文字模型");
+  const incomplete = (form: FormRecord & { truncated?: true }) => formErrors.invalid("Saved an incomplete handoff as an editable form draft",
+    { draft_id: form.id, json_invalid: true, ...(form.truncated ? { truncated: true } : {}) },
+    { key: "form.error.handoff-incomplete" });
+  const draft = async (handoff: Handoff, caller: ActionExecutionContext) => {
+    const { title, body, request_id } = handoff.input;
     const original = body.trim();
-    if (!original) throw formErrors.invalid("收到的内容没有正文");
-    const { materials, text_materials } = planPromptMaterials({ source: "form-handoff", title, body: original },
-      "Form handoff", AGENT_TEXT_MATERIAL_CHARS);
-    const answer = await model.complete({ prompt_id: "form.receive-questions", data: "", materials }, {
-      output: { schema: handoffSchema, name: "form_handoff" }, signal: caller.signal, text_materials,
-    });
-    const result = answer.value as { description: string; questions: string[] } | undefined;
-    if (!result) {
-      const reply = answer.text;
-      if (!reply?.trim()) throw formErrors.invalid("模型没有提交结构化的问卷，交接尚未保存");
-      caller.signal?.throwIfAborted();
-      const kept = await receive(caller, store => {
-        caller.signal?.throwIfAborted();
-        answer.validateResult();
-        return store.keepHandoffDraft(request_id, title, original, reply);
+    let validateResult: (() => void) | undefined;
+    if (handoff.answer) {
+      // The retry binds this caller's writes to the original model. The first call's validator cannot be reused.
+      if (!handoff.answer.retry) throw new ActionError("actions.unavailable", "Cannot recheck the handoff answer", { text_key: "common.error.unavailable" });
+      await handoff.answer.retry.recheck();
+    } else {
+      if (!model) throw new ActionError("actions.connection_required", "请先配置可用的文字模型");
+      if (!original) throw formErrors.invalid("收到的内容没有正文");
+      const { materials, text_materials } = planPromptMaterials({ source: "form-handoff", title, body: original },
+        "Form handoff", AGENT_TEXT_MATERIAL_CHARS);
+      const answer = await model.complete({ prompt_id: "form.receive-questions", data: "", materials }, {
+        output: { schema: handoffSchema, name: "form_handoff" }, signal: caller.signal, text_materials, retain_for_retry: true,
       });
-      // Report incomplete only after the draft transaction has committed.
-      throw incomplete(kept);
+      const { text, value, json_invalid, truncated, retry } = answer;
+      if (!value && !text.trim()) {
+        retry?.release();
+        throw formErrors.invalid("模型没有提交结构化的问卷，交接尚未保存");
+      }
+      handoff.answer = { text, value, json_invalid, truncated, retry };
+      validateResult = answer.validateResult;
     }
-    const questions = result.questions.map((title): FormQuestionInput => ({ type: "text", title: title.trim(), required: false }));
+    const answer = handoff.answer;
     caller.signal?.throwIfAborted();
-    return receive(caller, store => {
+    const saved = await receive(caller, store => {
       caller.signal?.throwIfAborted();
-      answer.validateResult();
-      return reference(store.receive(request_id, title, questions, result.description.trim(), original));
+      validateResult?.();
+      if (answer.json_invalid) return store.keepHandoffDraft(request_id, title, original, answer.text, answer.truncated);
+      const result = answer.value as { description: string; questions: string[] };
+      const questions = result.questions.map((title): FormQuestionInput => ({ type: "text", title: title.trim(), required: false }));
+      return store.receive(request_id, title, questions, result.description.trim(), original);
     });
-  }) satisfies NonNullable<WorkflowContentHandlers["receive"]>;
-  const pending = new Map<string, ReturnType<typeof draft>>();
+    // An incomplete draft is also a committed save. Never retry it just because the workflow must pause.
+    delete handoff.answer;
+    answer.retry?.release();
+    if (answer.json_invalid) throw incomplete(saved);
+    return reference(saved);
+  };
   return bindWorkflowContentHandlers(formContentActions, {
     list: (request, caller) => read(store => workflowStartPage(store.list().map(form => ({ item_id: form.id, title: form.title || t.text("form.untitled"), caption: t.text("form.list.question-count", { count: form.questions.length }), at: form.updated_at })), request, 100, caller)),
     read: ({ item_id }) => read(store => { const form = store.get(item_id); return { title: form.title || t.text("form.untitled"), body: formMarkdown(form), source: t.text("form.create.kind-title") }; }),
@@ -88,16 +107,20 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
             if (!kept.questions.length) throw incomplete(kept);
             return write(caller, store => reference(store.confirmHandoff(id)));
           }
-          const inProgress = pending.get(key);
-          if (!inProgress) {
-            // The model call uses its initiating caller's authority. Each live waiter can take over after it ends.
-            const attempt = lifetime.wait(draft(input, caller)).finally(() => pending.delete(key));
-            pending.set(key, attempt);
-            return await attempt;
+          const handoff = pending.get(key) ?? { input };
+          if (handoff.attempt) {
+            try { await lifetime.wait(handoff.attempt); }
+            catch { lifetime.assertActive(); }
+            continue;
           }
-          try { await lifetime.wait(inProgress); }
-          catch { lifetime.assertActive(); }
-          // Recheck this caller and the saved handoff after completion or failure before returning or starting a retry.
+          if (!isDeepStrictEqual(input, handoff.input)) throw formErrors.request_conflict("Handoff input changed before saving", undefined, { key: "common.error.conflict" });
+          // Serialize both generation and save retries. A failed write leaves the paid answer here for the next live caller.
+          handoff.attempt = lifetime.wait(draft(handoff, caller)).finally(() => {
+            delete handoff.attempt;
+            if (!handoff.answer) pending.delete(key);
+          });
+          pending.set(key, handoff);
+          return await handoff.attempt;
         }
       } finally { lifetime.dispose(); }
     },

@@ -10,6 +10,8 @@ import { questionAnswer, questionProblems, questionSetFlaw } from "@molis-ai/mol
 import type { PluginModelRequest, PluginModelResult, PluginModelRetry, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { formErrors } from "./error.js";
 
+interface RawReply { raw_reply: string; json_invalid: true; truncated?: true }
+
 /**
  * 「AI 生成题目」(specs/ai-interaction-experience S1): the model drafts a few questions from the person's request, or first
  * says what it needs to know (who fills it in, how many questions, what it is for) as a short set of choice questions. The
@@ -19,14 +21,14 @@ import { formErrors } from "./error.js";
  * most a day). The drafted questions are paid for: a form edited meanwhile still gets them, added to its latest version. The
  * model only asks choice questions: that is what every question card draws today.
  */
-export type FormDraftResult = { status: "done"; form: FormRecord; raw_reply?: string } | { status: "needs_input"; interaction: InteractionRequest };
+export type FormDraftResult = ({ status: "done"; form: FormRecord } & Partial<RawReply>) | { status: "needs_input"; interaction: InteractionRequest };
 
 const string = { type: "string" }, bool = { type: "boolean" }, index = { type: "integer", minimum: 0 };
 const askedQuestion = { type: "object", properties: { index, id: string, prompt: string, type: { const: "choice" }, required: bool, multiple: bool, allow_other: bool,
   options: { type: "array", items: { type: "object", properties: { index, label: string, description: string, recommended: bool }, required: ["index", "label"] } } },
   required: ["index", "prompt", "type", "required", "multiple", "allow_other", "options"] };
 /** Done with the form as it now is (`form`), or the questions to answer first (`interaction`). One object, so an MCP tool returns it as it is. */
-export const formDraftOutputSchema = (record: Record<string, unknown>) => ({ type: "object", properties: { status: { enum: ["done", "needs_input"] }, form: record, raw_reply: string,
+export const formDraftOutputSchema = (record: Record<string, unknown>) => ({ type: "object", properties: { status: { enum: ["done", "needs_input"] }, form: record, raw_reply: string, json_invalid: bool, truncated: bool,
   interaction: { type: "object", properties: { interaction_id: string, why: string, note: string, questions: { type: "array", items: askedQuestion } },
     required: ["interaction_id", "why", "questions"] } }, required: ["status"] });
 const LIFETIME_MS = 24 * 60 * 60 * 1000;
@@ -47,7 +49,7 @@ export const FORM_DRAFT_REPLY_SCHEMA = { type: "object", anyOf: [
 interface DraftedRow { title?: string; type: FormQuestionType; required?: boolean; options?: string[] }
 interface AskedRow { id?: string; prompt: string; required?: boolean; multiple?: boolean; allow_other?: boolean; options: Array<{ label: string; description?: string; recommended?: boolean }> }
 type FormDraftReply = { status: "done"; questions: DraftedRow[] } | { status: "needs_input"; why?: string; questions: AskedRow[] };
-interface Drafted { status: "drafted"; questions: FormQuestionInput[]; raw_reply?: string }
+interface Drafted { status: "drafted"; questions: FormQuestionInput[]; raw?: RawReply }
 interface Asked {
   form_id: string; project_id: string; prompt: string; questions: AgentQuestion[]; at: number; earlier: Heard[];
   actor: string;
@@ -96,7 +98,7 @@ function heard(questions: readonly AgentQuestion[], answers: ReadonlyArray<{ que
 
 /** One call to the Host's text model for an answer in `output`'s structure: `value` when it fits, the text with `json_invalid` when not. */
 export type FormModelCall = (prompt: PromptCall, request: Pick<PluginModelRequest, "signal" | "text_materials" | "retain_for_retry"> & { output: PluginModelSchemaOutput; beforeDispatch: ActionExecutionContext["beforeEffect"] })
-  => Promise<Pick<PluginModelResult, "text" | "value" | "json_invalid" | "retry">>;
+  => Promise<Pick<PluginModelResult, "text" | "value" | "json_invalid" | "truncated" | "retry">>;
 interface FormDraftPorts {
   complete: FormModelCall;
   now?(): number;
@@ -175,10 +177,10 @@ export function createFormDrafting(ports: FormDraftPorts) {
         const reply = answer.value as FormDraftReply;
         let result: Drafted;
         if (answer.json_invalid) {
-          const preserved = answer.text.trim();
-          if (!preserved) throw formErrors.invalid("模型没有返回有效题目，请调整提示后重试");
+          if (!answer.text.trim()) throw formErrors.invalid("模型没有返回有效题目，请调整提示后重试");
           // P1-07: keep the whole answer as an editable draft even when it missed the requested structure.
-          result = { status: "drafted", questions: [{ type: "text", title: preserved, required: false }], raw_reply: preserved };
+          result = { status: "drafted", questions: [{ type: "text", title: answer.text, required: false }],
+            raw: { raw_reply: answer.text, json_invalid: true, ...(answer.truncated ? { truncated: true } : {}) } };
         } else if (reply.status === "needs_input") {
           const questions = asked(reply.questions), interaction_id = `draft-${crypto.randomUUID()}`;
           // A page can supply a title and footer in the reader's language. A tool receives the model's words.

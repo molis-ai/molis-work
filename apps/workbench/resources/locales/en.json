@@ -6043,7 +6043,7 @@
     "workbench.settings-appearance.runtime-connection-preview": "External AI tool connection preview",
     "workbench.settings-appearance.skin": "Skin",
     "workbench.settings-appearance.specimen": "Specimen",
-    "workbench.settings-appearance.switch-soft-workbench-system-fonts-every-window-home": "Switch to Soft Workbench and the system fonts in every window of this Home.",
+    "workbench.settings-appearance.restore-default-hint": "Switch to {skin} and the system fonts in every window of this Home.",
     "workbench.settings-appearance.restore-default-appearance": "Restore the default appearance",
     "workbench.settings-appearance.restore-default": "Restore default",
     "workbench.settings-appearance.system-mono": "System mono",

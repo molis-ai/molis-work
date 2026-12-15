@@ -197,7 +197,7 @@ fn tray_words() {
     }
     code.push_str("}\n");
     let resources = Path::new(&workspace).join("../../../packages/design-system/resources");
-    let soft = design_resource(&resources, "skins/soft-workbench.json");
+    let skin = design_resource(&resources, "skins/pure-studio.json");
     let font = design_resource(&resources, "fonts/system-sans.json");
     let families = font["roles"]["body"]["families"]
         .as_array()
@@ -220,7 +220,7 @@ fn tray_words() {
             .map(|role| {
                 format!(
                     "--{role}:{};",
-                    soft[mode][role].as_str().expect("native bootstrap role")
+                    skin[mode][role].as_str().expect("native bootstrap role")
                 )
             })
             .collect::<String>()

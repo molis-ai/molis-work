@@ -103,6 +103,28 @@ test("RAC-105-A-08: a Host retains ownership after its SDK fails to close and re
   assert.equal((await peer.request("acquire")).state, "held"); await peer.stop();
 });
 
+test("RAC-105-A-08: closing a Host waits for a catalog read already under way and refuses new ones before giving the Home back", { timeout: 60_000 }, async t => {
+  const entered = deferred(), finish = deferred();
+  let host: MolisWorkLocalHost | undefined;
+  t.after(async () => { finish.resolve(); await host?.close(); });
+  const peers = storageOwnerProcesses(t), home = mkdtempSync(join(tmpdir(), "home-owner-catalog-call-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const catalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
+  // Background work holds a catalog the Host's own lease opened, the way an Agent tool or a plugin read does while the Host is told to close.
+  const reading = catalog({ homeDirectory: home }, async opened => { entered.resolve(); await finish.promise; return opened.listPartitions().length; });
+  await entered.promise;
+  const peer = await peers.start(join(home, "agent-runtime"));
+  let closed = false; const closing = host.close().then(() => { closed = true; });
+  assert.deepEqual(await peer.request("acquire"), { code: "storage.owner.busy" }, "the Home stays owned while the read is under way");
+  assert.equal(closed, false);
+  finish.resolve();
+  assert.ok(await reading >= 1, "the read under way completes on its own catalog");
+  await closing;
+  await assert.rejects(catalog({ homeDirectory: home }, () => undefined), { code: "host.closed" });
+  assert.equal((await peer.request("acquire")).state, "held"); await peer.stop();
+});
+
 test("RAC-105-A-08: closing a borrowed Web Host waits for its actual catalog and retries a failed SQLite close", { timeout: 60_000 }, async t => {
   const peers = storageOwnerProcesses(t), resident = await homeContextHost(t);
   const failure = new Error("injected open SQLite handle close failure");

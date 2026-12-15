@@ -5660,7 +5660,7 @@
     "workbench.settings-appearance.runtime-connection-preview": "外部 AI 工具接入预览",
     "workbench.settings-appearance.skin": "皮肤",
     "workbench.settings-appearance.specimen": "样张",
-    "workbench.settings-appearance.switch-soft-workbench-system-fonts-every-window-home": "换回 Soft Workbench、系统字体和系统等宽。此 Home 的窗口会一起更新。",
+    "workbench.settings-appearance.restore-default-hint": "换回「{skin}」、系统字体和系统等宽。此 Home 的窗口会一起更新。",
     "workbench.settings-appearance.restore-default-appearance": "恢复默认外观",
     "workbench.settings-appearance.restore-default": "恢复默认",
     "workbench.settings-appearance.system-mono": "系统等宽",

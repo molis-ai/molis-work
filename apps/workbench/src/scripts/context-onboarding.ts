@@ -341,7 +341,8 @@ ${CONTEXT_ONBOARDING_TAKE_PART}
     if(d.status==='failed'||!batches.length)return '<p class="mw-brief__quiet">'+(d.error?globalThis.t.text("workbench.context-onboarding.drafts-unavailable-reason",{reason:esc(d.error)}):globalThis.t.text("workbench.context-onboarding.drafts-unavailable"))+'</p>';
     const open=candidates.filter(c=>!c.decision);
     if(!draftPicked)draftPicked=new Set(open.filter(c=>c.selected).map(c=>c.candidate_id));
-    const notes=batches.flatMap(b=>b.notes).map(n=>'<p class="mw-brief__hint">'+say(n)+'</p>').join('');
+    // A model answer behind the drafts stopped at its output limit: the platform's one sentence, before the plugin's own notes (104-1b).
+    const notes=(batches.some(b=>b.truncated)?'<p class="mw-brief__hint" data-cx-truncated>'+readText("common.model.answer-truncated")+'</p>':'')+batches.flatMap(b=>b.notes).map(n=>'<p class="mw-brief__hint">'+say(n)+'</p>').join('');
     if(!open.length)return '<p class="mw-brief__quiet">'+globalThis.t.text("workbench.context-onboarding.nothing-materials-needs-move")+'</p>'+notes;
     return '<p class="mw-brief__hint">'+globalThis.t.text("workbench.context-onboarding.selected-drafts")+' <b>'+globalThis.t.text("workbench.context-onboarding.n-total-selected",{n:draftPicked.size,total:open.length})+'</b></p><ul class="mw-file-list cx-drafts">'+open.map(c=>{
       const k=TONE[c.label.state]||TONE.idle, meta=c.meta.map(say).filter(Boolean).join(' · ');

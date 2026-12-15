@@ -175,6 +175,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
     };
     {
       projectPositions = globalThis.molisWorkHomeView?.createPositionViews({
+        shown: () => pageLifetime.visible,
         navigationFrom: source => tabWorkspace?.positionNavigationFrom(source) ?? (() => false),
         changed: positionChanged, receipt: showToast,
       });

@@ -59,7 +59,7 @@ description: 在明确要求审查 Molis Work 源码、PR 退化回归、设计�
 2. **去特权、尽可能平台化与产品化、不帮用户做决策、减少操作与理解步骤**：必读 [`references/02-deprivilege-platformize-and-ux-sovereignty.md`](references/02-deprivilege-platformize-and-ux-sovereignty.md)。
 3. **五大唯一主链、全量权限 100% 过 UPS 单链（10 域 + 7 破窗点）、数据 `D6`/零迁移与 `C-09`/`C-01..C-12`**：必读 [`references/03-data-concurrency-and-security.md`](references/03-data-concurrency-and-security.md)。
 4. **AI Agent OS 内核（`agent-host` / 提示词与 KV-Cache / 压缩 / 记忆 / 观测）与 Working PA 连续协作**：涉及 AI、助理、任务板、Skill、终端、验收与 MCP 时加载 [`references/04-agent-os-and-working-pa.md`](references/04-agent-os-and-working-pa.md)。
-5. **插件系统大一统、`S01..S22` Opt-In 协议、资产发布引用与创作台**：涉及插件与宿主装配时加载 [`references/05-plugin-platform.md`](references/05-plugin-platform.md)。改动目录、对象导航或发布入口时，区分现行接口和待落地的工作台设计，按触及的路径验证。改动右栏、插件框挂载或嵌套页面（`apps/workbench/src/side-*`、`browser/plugin-frame/`、`packages/ui-host`）时，按该分册「视图在哪、是否可见」与「右栏只有一条路径」两条追调用链。
+5. **插件系统大一统、`S01..S22` Opt-In 协议、资产发布引用与创作台**：涉及插件与宿主装配时加载 [`references/05-plugin-platform.md`](references/05-plugin-platform.md)。改动目录、对象导航或发布入口时，区分现行接口和待落地的工作台设计，按触及的路径验证。改动右栏、插件框挂载或嵌套页面（`apps/workbench/src/side-*`、`browser/plugin-frame/`、`packages/ui-host`）时，按该分册「视图在哪、是否可见」与「右栏只有一条路径」两条追调用链，再按 01（旧路径是否删净）、03（跨框消息的来源与授权）、06（焦点、草稿与窄窗）、07（随包指引与示例是否同步）各看一遍。
 6. **界面与桌面操作专项。** 核查用户可见的交互时，从 `docs/design/DESIGN.md` 的场景与验收章节进入。涉及桌面操控或侧栏浏览器时单独核查安全边界。按需加载 [`references/06-ui-craft-and-gui-operations.md`](references/06-ui-craft-and-gui-operations.md)。
 7. **测试治理与断言侵蚀排查、跨文档内容冲突与各类 Docs 收口防发散、五节中文报告 + 决定 86 小 PR 处置方案**：收尾验证、文档对账与写报告前必读 [`references/07-testing-docs-and-delivery.md`](references/07-testing-docs-and-delivery.md)。
 

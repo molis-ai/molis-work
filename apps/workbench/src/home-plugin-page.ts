@@ -5,7 +5,7 @@ import { SIDE_PLACE_SCRIPT, sideViewBridgeScript, sideViewPlaceKey } from "./sid
 import { renderPluginFrameSurface } from "./plugin-frame.js";
 import { t as uiText, escapeHtml, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { COPY_FEEDBACK_CLIENT_SCRIPT, CRAFT_FINISH_CLIENT_SCRIPT, DEVICE_PREFERENCES_CLIENT_SCRIPT, DROP_ZONE_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT, FLOATING_DETAILS_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, MICRO_INTERACTION_CLIENT_SCRIPT, OVERFLOW_FADE_CLIENT_SCRIPT, REFLOW_CLIENT_SCRIPT, renderIconSprite, ROVING_FOCUS_CLIENT_SCRIPT, SCROLL_FOLLOW_CLIENT_SCRIPT, SELECT_MENU_CLIENT_SCRIPT, STATE_RING_CLIENT_SCRIPT, THEME_BOOTSTRAP_SCRIPT, TIP_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
-import { FRAME_VISIBILITY_RELAY_SCRIPT, UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT, type DirectoryViewToolbarAction } from "@molis-ai/molis-work-ui-host";
+import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT, type DirectoryViewToolbarAction } from "@molis-ai/molis-work-ui-host";
 import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./scripts/control.js";
 import { renderWorkbenchDocument } from "./document-shell.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -114,13 +114,12 @@ export function renderHomePluginPage(entry: { readonly manifest: Pick<PluginMani
     </dialog>${renderAppearanceNotice(appearance)}
     <script type="application/json" data-home-plugin-config>${scriptJson(homeConfig)}</script><script>${UI_REQUEST_CLIENT_SCRIPT}${appearance ? DEVICE_PREFERENCES_CLIENT_SCRIPT : ""}</script>${appearanceClientTag(appearance)}<script src="/assets/molis-work-plugin-frame.js"></script><script>
     const __homeCfg = JSON.parse(document.querySelector('script[data-home-plugin-config]')?.textContent || '{}');
-    ${frame ? FRAME_VISIBILITY_RELAY_SCRIPT : ""}
     ${`if(window===top) globalThis.molisPlacement = (${PLACEMENT_FACTORY_SCRIPT})({translate:globalThis.t.text,route:path=>__homeCfg.route+path,headers:()=>molisWorkControlHeaders(),projectTitle:__homeCfg.projectTitle,openItem:(plugin,id)=>location.assign((${objectLinkAt.toString()})(__homeCfg.route,{surface:plugin,id})),openPluginRecord:(plugin,id)=>location.assign((${objectLinkAt.toString()})(__homeCfg.route,{surface:plugin,id}))});`}
     const homeNote=error=>{const note=document.querySelector('[data-home-status]');molisWorkRequest.show(note,error);note.hidden=false;};
-    let homePlace=null;const homePlaced=${side ? SIDE_PLACE_SCRIPT : "Promise.resolve(null)"}.then(place=>{homePlace=place;});
-    const homeFrameHost={side:__homeCfg.side,mountPluginClient:(${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})(),route:path=>__homeCfg.route+path,projectId:()=>__homeCfg.projectId,projectTitle:()=>__homeCfg.projectTitle${side ? `,page:()=>homePlace,status:status=>parent.postMessage({type:'molis:side-status',status},location.origin)` : ""}};
+    const homePlace=${side ? SIDE_PLACE_SCRIPT : "null"};
+    const homeFrameHost={side:__homeCfg.side,mountPluginClient:(${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})(),route:path=>__homeCfg.route+path,projectId:()=>__homeCfg.projectId,projectTitle:()=>__homeCfg.projectTitle${side ? `,page:homePlace.current,status:status=>parent.postMessage({type:'molis:side-status',status},location.origin)` : ""}};
     let homeMounted=null;
-    const mountHome=()=>{const root=document.querySelector('[data-deferred-surface]');homeMounted=root?homePlaced.then(()=>molisPluginFrames.mount(root,homeFrameHost,__homeCfg.pack)):null;homeMounted?.catch(homeNote);};
+    const mountHome=()=>{const root=document.querySelector('[data-deferred-surface]');homePlace?.ask();homeMounted=root?molisPluginFrames.mount(root,homeFrameHost,__homeCfg.pack):null;homeMounted?.catch(homeNote);};
     // Turning the plugin on or off (or starting it again) changes what this page shows: its view, or why it is not there. The page the
     // Host draws now is read and its header and main area take their place here; the old view is closed first (no page reload).
     const followHome=async()=>{

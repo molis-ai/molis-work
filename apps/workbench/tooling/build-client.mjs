@@ -39,6 +39,8 @@ const BROWSER_BUNDLES = [
     minifySyntax: false,
     legalComments: "none",
   },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/memory/loader.ts"], outfile: "dist/settings-memory-loader.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/memory/entry.ts"], globalName: "molisWorkMemorySettings", outfile: "dist/settings-memory-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/knowledge/entry.ts"], outfile: "dist/knowledge-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/kit/entry.ts"], outfile: "dist/kit-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/kit/loader.ts"], outfile: "dist/kit-loader.js" },
@@ -150,6 +152,8 @@ const workRecords = new URL("../dist/work-records-client.js", import.meta.url);
 writeFileSync(workRecords, compactClientScript(readFileSync(workRecords, "utf8")));
 const sessions = new URL("../dist/sessions-client.js", import.meta.url);
 writeFileSync(sessions, compactClientScript(readFileSync(sessions, "utf8")));
+const memorySettings = new URL("../dist/settings-memory-client.js", import.meta.url);
+writeFileSync(memorySettings, compactClientScript(readFileSync(memorySettings, "utf8")));
 const mainline = new URL("../dist/mainline-client.js", import.meta.url);
 writeFileSync(mainline, compactClientScript(readFileSync(mainline, "utf8")));
 

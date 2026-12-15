@@ -1,19 +1,20 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import type { UiRequestInit } from "@molis-ai/molis-work-contracts/platform/ui";
+import { createMemoryApi } from "../apps/workbench/src/browser/settings/memory/api.js";
 
 // W3-10-1b: the Settings group (and the five programs that moved with it for the page budget) is the first part of the Workbench to send every
 // request through the page's one request helper (`molisWorkRequest`, ui-host). What these programs may no longer carry is a request of their
 // own: a `fetch(` call, the control headers by hand, or `cache: "no-store"` (the helper sends every request that way).
 //
-// Each of these files holds a browser program as a template string, so the file's text is the program's text, and that is what is read: the
+// Each of the remaining files holds a browser program as a template string, so the file's text is the program's text, and that is what is read: the
 // check does not need the package's internals, and a branch that is reached rarely (a failed read, a restart) cannot hide a request.
 
 const SOURCES = "../apps/workbench/src/";
 const PROGRAMS: ReadonlyArray<readonly [string, string]> = [
   ["settings-prompts", "settings-prompts.ts"],
   ["settings-assistant", "settings-assistant.ts"],
-  ["settings-memory", "settings-memory.ts"],
   ["settings-agent-diagnostics", "settings-agent-diagnostics.ts"],
   ["settings-models", "scripts/settings-models.ts"],
   ["settings-web-service", "scripts/settings-web-service.ts"],
@@ -32,6 +33,23 @@ const read = (file: string): string => readFileSync(new URL(SOURCES + file, impo
 const ownRequest = (source: string) => /(?<![.\w])fetch\(/.test(source);
 const ownHeaders = (source: string) => /molisWorkControlHeaders|x-molis-work-control-token|x-molis-work-idempotency-key|molis-work-page-session/.test(source);
 const ownCaching = (source: string) => /cache:\s*["']no-store["']/.test(source);
+
+test("memory settings delegates reads, writes and retries to the page helper without adding headers or caching", async () => {
+  const calls: { url: string; init?: UiRequestInit }[] = [];
+  const failure = new Error("host unavailable");
+  const api = createMemoryApi(async (url, init) => { calls.push({ url, init }); throw failure; }, "a/b");
+  const { signal } = new AbortController();
+  const body = { operation_id: "decision", action: "update", memory_id: "id", expected_version: 4, text: "edited" };
+  const command = { id: body.operation_id, path: "/change", body: JSON.stringify(body), removal: false, title: "" } as const;
+  await assert.rejects(api.overview("project", signal), failure);
+  await assert.rejects(api.send(command), failure);
+  await assert.rejects(api.send(command), failure);
+  assert.deepEqual(calls, [
+    { url: "/projects/a%2Fb/api/memory/overview?scope=project", init: { signal } },
+    { url: "/projects/a%2Fb/api/memory/change", init: { body } },
+    { url: "/projects/a%2Fb/api/memory/change", init: { body } },
+  ]);
+});
 
 for (const [name, file] of PROGRAMS) {
   test(`${name} sends its requests through the page's request helper and carries no request machinery of its own`, () => {

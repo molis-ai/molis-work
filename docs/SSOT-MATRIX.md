@@ -261,7 +261,7 @@ Agent Host 经 Prologue 的存储读写。工作区授权由 Home 的项目目�
 | 责任 | Owner | 唯一事实源 |
 | --- | --- | --- |
 | 这次用哪个模型、能否改用备用模型、材料可以发到哪里 | `apps/local-host`（`host-complete-text.ts`、`configured-models.ts`） | 模型设置里的供应商与模型；本人的备用模型偏好 `model.fallback_selection`（随助理偏好存放，带确认时的接收地址）；调用点名的 `selection` 固定不换；团队请求只用成员自己获准的模型 |
-| 发送、等待、重试与切换 | Prologue（只经 `horizontal/agent-host` 使用） | SDK 唯一的一段尝试逻辑，普通调用与带读取工具的调用共用；每次派发前问宿主核准，宿主不再包重试循环 |
+| 发送、等待、重试与切换 | Prologue（只经 `horizontal/agent-host` 使用） | SDK 唯一的一段尝试逻辑（`model/core/attempts.ts`），普通调用与带读取工具的调用共用；只在请求没发出或服务方说可以重发时重试或换目标；每次派发的授权仍由宿主原有的派发检查核对，宿主不另包重试循环 |
 | 每次实际请求的事实：第几次、首次／重试／切换、发给谁、实际回答的模型、结果与原因、用量 | `horizontal/agent-host` → `apps/local-host` 的执行回执 | Prologue 逐次回报；没回报的用量留未知 |
 | 业务结果写入 | 调用方插件或平台模块 | 写入前 `beforeEffect()` 与 `validateResult()`，只重试保存用 `retain_for_retry` |
 | 用量汇总与业务归属 | `horizontal/observation`（[63-1](../specs/post-anticorruption-roadmap/reference/batches/63.md#observation-attribution)） | 工作记录；同一回执只计一次 |

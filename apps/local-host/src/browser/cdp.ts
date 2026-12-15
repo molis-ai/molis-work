@@ -11,8 +11,11 @@ export type CdpParams = Record<string, unknown>;
 type CdpResult = Record<string, unknown>;
 type CdpEventHandler = (params: CdpParams, sessionId: string | undefined) => void;
 
-class CdpError extends Error {
-  constructor(readonly method: string, message: string) { super(message); this.name = "CdpError"; }
+export class CdpError extends Error {
+  constructor(readonly method: string, message: string, readonly kind: "timeout" | "closed" | "transport" | "protocol" = "protocol") {
+    super(message);
+    this.name = "CdpError";
+  }
 }
 
 export class CdpConnection {
@@ -40,12 +43,12 @@ export class CdpConnection {
   get closed(): boolean { return this.closedReason !== null; }
 
   send(method: string, params: CdpParams = {}, sessionId?: string, timeoutMs = 30_000, beforeSend?: () => void): Promise<CdpResult> {
-    if (this.closedReason !== null) return Promise.reject(new CdpError(method, this.closedReason));
+    if (this.closedReason !== null) return Promise.reject(new CdpError(method, this.closedReason, "closed"));
     const id = ++this.nextId;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         if (!this.waiting.delete(id)) return;
-        reject(new CdpError(method, `浏览器没有在 ${Math.round(timeoutMs / 1000)} 秒内回应`));
+        reject(new CdpError(method, `浏览器没有在 ${Math.round(timeoutMs / 1000)} 秒内回应`, "timeout"));
       }, timeoutMs);
       this.waiting.set(id, {
         method,
@@ -59,7 +62,7 @@ export class CdpConnection {
           if (!error) return;
           const held = this.waiting.get(id);
           this.waiting.delete(id);
-          held?.reject(new CdpError(method, "发不到浏览器"));
+          held?.reject(new CdpError(method, "发不到浏览器", "transport"));
         });
       } catch (error) { this.waiting.delete(id); clearTimeout(timer); reject(error); }
     });

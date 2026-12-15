@@ -4,9 +4,30 @@
 
 export const TAB_REORDER_MS = 190;
 
+export interface TabReorderPane {
+  id: string;
+  tabs: Array<{ id: string }>;
+}
+
+export interface TabReorderState {
+  focusedPaneId?: string;
+  panes: TabReorderPane[];
+}
+
+export interface TabReorderOps {
+  moveTab(
+    state: TabReorderState,
+    fromId: string,
+    tabId: string,
+    toId: string,
+    beforeId: string | undefined,
+    copy: boolean,
+  ): unknown;
+}
+
 /** Clone state, run the same moveTab the drop handler uses, return dest order. */
-export const tabIdsAfterMove = (state: any, ops: any, fromId: string, tabId: string, toId: string, beforeId: string | undefined, copy: boolean) => {
-  const next = JSON.parse(JSON.stringify(state));
+export const tabIdsAfterMove = (state: TabReorderState, ops: TabReorderOps, fromId: string, tabId: string, toId: string, beforeId: string | undefined, copy: boolean) => {
+  const next: TabReorderState = JSON.parse(JSON.stringify(state));
   ops.moveTab(next, fromId, tabId, toId, beforeId, copy);
   const dest = next.panes.find((pane: { id: string }) => pane.id === toId)
     || next.panes.find((pane: { id: string }) => pane.id === next.focusedPaneId);

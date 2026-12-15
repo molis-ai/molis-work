@@ -4,7 +4,7 @@ import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform
 import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 import type { SettingsDeclaration, SettingEntryDeclaration } from "@molis-ai/molis-work-contracts/platform/settings";
 import { bindSettingsHandlers, defineSettingsActions } from "@molis-ai/molis-work-plugin-sdk";
-import { shelfErrors, type ShelfStore } from "../index.js";
+import { shelfErrors, type ShelfService } from "../index.js";
 import type { ShelfPreferenceKey, ShelfDeviceSettings } from "../contract.js";
 
 const rawShelfPreferences = defineSettingsActions({ scope: "home",
@@ -39,7 +39,7 @@ export const shelfSettings: SettingsDeclaration = {
   ],
 };
 
-export function bindShelfPreferences(context: PluginStartContext, store: () => ShelfStore, remember: (settings: ShelfDeviceSettings) => void): ActionHandlerBinding[] {
+export function bindShelfPreferences(context: PluginStartContext, store: () => ShelfService, remember: (settings: ShelfDeviceSettings) => void): ActionHandlerBinding[] {
   const bound = bindSettingsHandlers(shelfPreferences, shelfSettings, {
     owner_id: JSON.stringify([context.install_id, context.installation_generation]),
     errors: { setting_conflict: shelfErrors.conflict, setting_invalid: shelfErrors.invalid },

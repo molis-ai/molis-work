@@ -2,7 +2,7 @@ import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/a
 import type { PagePorts } from "./types.js";
 
 /** The other end of a delegation or message: a session. */
-export interface Side { readonly session_id: string; readonly title?: string; readonly state?: string }
+export interface Side { readonly session_id: string; readonly title?: string | null; readonly untitled?: boolean; readonly delegated?: boolean; readonly state?: string | null }
 
 export interface Delivery {
   readonly delivery_id: string;

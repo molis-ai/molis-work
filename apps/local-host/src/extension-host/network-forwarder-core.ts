@@ -26,6 +26,7 @@ import { isIP, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import { isLocalOnlyHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { isProxyPlaceholderAddress, isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
+import type { SystemProxyChoice } from "../pinned-http.js";
 
 /** One address a name resolved to, as `dns.lookup` gives it. */
 export interface ForwarderAddress { readonly address: string; readonly family: number }
@@ -37,6 +38,10 @@ export interface ForwarderPorts {
   records(hostname: string): Promise<readonly string[]>;
   /** A TCP connection to an address that was checked. */
   dial(target: ForwarderAddress, port: number): Socket;
+  /** Optional system proxy selection for a checked destination (reuses `selectSystemProxy`). Defaults to direct. */
+  proxy?(url: URL, target: ForwarderAddress): SystemProxyChoice;
+  /** Open a TCP (or TLS for `https:`) connection to the chosen upstream system proxy. */
+  dialProxy?(proxy: URL): Socket;
 }
 
 /**
@@ -145,6 +150,35 @@ async function checkedAddresses(host: string, ports: ForwarderPorts): Promise<re
   return records.map(address => ({ address, family: isIP(address) }));
 }
 
+function proxyAuthorization(proxy: URL): string | undefined {
+  if (!proxy.username && !proxy.password) return undefined;
+  try {
+    return `Basic ${Buffer.from(`${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`, "utf8").toString("base64")}`;
+  } catch {
+    throw new Refused("connect");
+  }
+}
+
+function waitForSocket(socket: Socket, secure: boolean): Promise<boolean> {
+  return new Promise<boolean>(done => {
+    const finish = (ok: boolean) => {
+      socket.off("connect", onConnect);
+      socket.off("secureConnect", onSecure);
+      socket.off("error", onFail);
+      socket.off("close", onFail);
+      done(ok);
+    };
+    const onConnect = () => { if (!secure) finish(true); };
+    const onSecure = () => finish((socket as Socket & { authorized?: boolean }).authorized !== false);
+    const onFail = () => finish(false);
+    // `close` too: a socket destroyed by a revocation while it connects says neither `connect` nor `error`.
+    socket.once("connect", onConnect);
+    socket.once("secureConnect", onSecure);
+    socket.once("error", onFail);
+    socket.once("close", onFail);
+  });
+}
+
 function forwardedHeaders(headers: IncomingHttpHeaders): OutgoingHttpHeaders {
   // `Connection` may name more hop-by-hop headers, but never the message's own framing: a body is sent as long as it says it is.
   const named = new Set(String(headers.connection ?? "").toLowerCase().split(",").map(token => token.trim()).filter(token => token && token !== "content-length"));
@@ -184,21 +218,93 @@ export function createNetworkForwarderCore(ports: ForwarderPorts): NetworkForwar
     if (gone()) throw new Refused("request");
   };
 
+  const routeFor = (url: URL, target: ForwarderAddress): URL | undefined => {
+    const choice = ports.proxy ? ports.proxy(url, target) : { kind: "direct" as const };
+    if (choice.kind === "direct") return undefined;
+    if (choice.kind !== "proxy" || !ports.dialProxy) throw new Refused("connect");
+    proxyAuthorization(choice.url);
+    return choice.url;
+  };
+
+  /** Opens a CONNECT tunnel through an upstream HTTP/HTTPS system proxy to the vetted IP (never the unpinned hostname). */
+  const tunnelViaProxy = async (
+    grant: Grant, gone: () => boolean, proxy: URL, target: ForwarderAddress, port: number,
+  ): Promise<{ readonly socket: Socket; readonly head: Buffer } | null> => {
+    const auth = proxyAuthorization(proxy);
+    const proxySocket = ports.dialProxy!(proxy);
+    hold(grant, proxySocket);
+    if (!await waitForSocket(proxySocket, proxy.protocol === "https:")) {
+      proxySocket.destroy();
+      return null;
+    }
+    try { assertWanted(grant, gone); } catch (error) { proxySocket.destroy(); throw error; }
+    const authority = `${target.family === 6 ? `[${target.address}]` : target.address}:${port}`;
+    const established = await new Promise<{ readonly socket: Socket; readonly head: Buffer } | null>(done => {
+      let settled = false;
+      const finish = (value: { readonly socket: Socket; readonly head: Buffer } | null) => {
+        if (settled) return;
+        settled = true;
+        done(value);
+      };
+      const outgoing = httpRequest({
+        method: "CONNECT",
+        path: authority,
+        headers: { host: authority, ...(auth ? { "proxy-authorization": auth } : {}) },
+        createConnection: () => proxySocket,
+      });
+      outgoing.once("connect", (answer, socket, head) => {
+        if (answer.statusCode === 200) finish({ socket, head });
+        else { socket.destroy(); finish(null); }
+      });
+      outgoing.on("error", () => finish(null));
+      proxySocket.once("close", () => finish(null));
+      outgoing.end();
+    });
+    if (!established) {
+      proxySocket.destroy();
+      return null;
+    }
+    try { assertWanted(grant, gone); } catch (error) { established.socket.destroy(); throw error; }
+    return established;
+  };
+
   /** The first checked address that takes the connection, asked one after the other; the request is checked again before each and after. */
-  const connectTo = async (grant: Grant, gone: () => boolean, addresses: readonly ForwarderAddress[], port: number): Promise<Socket> => {
+  const connectTo = async (
+    grant: Grant, gone: () => boolean, host: string, addresses: readonly ForwarderAddress[], port: number,
+  ): Promise<{ readonly socket: Socket; readonly head: Buffer }> => {
+    const url = new URL(`https://${isIP(host) === 6 ? `[${host}]` : host}:${port}/`);
     for (const target of addresses) {
       assertWanted(grant, gone);
+      const proxy = routeFor(url, target);
+      if (proxy) {
+        const tunnel = await tunnelViaProxy(grant, gone, proxy, target, port);
+        if (tunnel) return tunnel;
+        continue;
+      }
       const socket = ports.dial(target, port);
       hold(grant, socket);
-      // `close` too: a socket destroyed by a revocation while it connects says neither `connect` nor `error`.
-      const connected = await new Promise<boolean>(done => {
-        socket.once("connect", () => done(true));
-        socket.once("error", () => done(false));
-        socket.once("close", () => done(false));
-      });
-      if (connected) {
+      if (await waitForSocket(socket, false)) {
         try { assertWanted(grant, gone); } catch (error) { socket.destroy(); throw error; }
-        return socket;
+        return { socket, head: Buffer.alloc(0) };
+      }
+      socket.destroy();
+    }
+    assertWanted(grant, gone);
+    throw new Refused("connect");
+  };
+
+  /** Opens an upstream TCP/TLS connection for a plain HTTP request, either direct to the checked IP or via the selected system proxy. */
+  const connectHttp = async (
+    grant: Grant, gone: () => boolean, url: URL, addresses: readonly ForwarderAddress[], port: number,
+  ): Promise<{ readonly socket: Socket; readonly target: ForwarderAddress; readonly proxy?: URL }> => {
+    for (const target of addresses) {
+      assertWanted(grant, gone);
+      const proxy = routeFor(url, target);
+      const socket = proxy ? ports.dialProxy!(proxy) : ports.dial(target, port);
+      hold(grant, socket);
+      if (await waitForSocket(socket, proxy?.protocol === "https:")) {
+        try { assertWanted(grant, gone); } catch (error) { socket.destroy(); throw error; }
+        return { socket, target, ...(proxy ? { proxy } : {}) };
       }
       socket.destroy();
     }
@@ -252,13 +358,14 @@ export function createNetworkForwarderCore(ports: ForwarderPorts): NetworkForwar
       const grant = grantOf(incoming.headers, client);
       const { host, port } = connectTarget(incoming.url);
       const addresses = await checkedAddresses(host, ports);
-      const upstream = await connectTo(grant, () => left, addresses, port);
+      const { socket: upstream, head: upstreamHead } = await connectTo(grant, () => left, host, addresses, port);
       upstream.on("error", () => { upstream.destroy(); client.destroy(); });
       client.on("close", () => upstream.destroy());
       upstream.on("close", () => client.destroy());
       client.off("data", keep);
       tunnelled = true;
       client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+      if (upstreamHead.length) client.write(upstreamHead);
       for (const chunk of early) upstream.write(chunk);
       client.pipe(upstream);
       upstream.pipe(client);
@@ -272,12 +379,20 @@ export function createNetworkForwarderCore(ports: ForwarderPorts): NetworkForwar
       const grant = grantOf(incoming.headers, incoming.socket);
       const { url, host, port } = absoluteTarget(incoming.url);
       const addresses = await checkedAddresses(host, ports);
-      const upstream = await connectTo(grant, () => left, addresses, port);
+      const { socket: upstream, target, proxy } = await connectHttp(grant, () => left, url, addresses, port);
       response.once("close", () => upstream.destroy());
+      const pinned = proxy ? new URL(url) : null;
+      if (pinned) pinned.hostname = target.family === 6 ? `[${target.address}]` : target.address;
+      const upstreamAuth = proxy ? proxyAuthorization(proxy) : undefined;
       const outgoing = httpRequest({
         method: incoming.method,
-        path: url.pathname + url.search,
-        headers: { ...forwardedHeaders(incoming.headers), host: url.host, connection: "close" },
+        path: pinned ? pinned.origin + pinned.pathname + pinned.search : url.pathname + url.search,
+        headers: {
+          ...forwardedHeaders(incoming.headers),
+          host: url.host,
+          connection: "close",
+          ...(upstreamAuth ? { "proxy-authorization": upstreamAuth } : {}),
+        },
         createConnection: () => upstream,
       }, answer => {
         answer.on("error", () => response.destroy());

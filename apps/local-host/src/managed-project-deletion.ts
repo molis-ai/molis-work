@@ -1,6 +1,8 @@
 import { planProjectStage, stageProjectDirectory } from "./project-deletion-stage.js";
+import { closePartitionLibraries } from "./plugin-home-database-client.js";
 import type { CatalogCommit } from "./catalog-commit.js";
 import { promises as fs } from "node:fs";
+import { dirname, join } from "node:path";
 import {
   projectOutputContents, projectOutputDirectoryPath, recordedStagedProjectDirectoryPath, removeProjectOutputDirectory,
   type ProjectsModule,
@@ -15,6 +17,8 @@ import type { ProjectDeletedPort } from "./project-deleted-hooks.js";
 export interface ProjectDeletionCleanupPorts {
   removeBindings(projectId: string, actorId: string, at: string): number;
   removePanels(projectId: string): void;
+  /** Suppress catalog sync journal echo when finalizing a server-purged recycled project. */
+  suppressSyncEcho?<T>(run: () => T): T;
 }
 
 /**
@@ -82,8 +86,12 @@ export class ManagedProjectDeletion {
       this.cleanup.removePanels(project.project_id);
       if (options?.allowRecycled) {
         this.projects.recycle.clear(project.project_id);
+        const removeFacts = () => this.projects.lifecycle.removeFacts(project.project_id);
+        if (this.cleanup.suppressSyncEcho) this.cleanup.suppressSyncEcho(removeFacts);
+        else removeFacts();
+      } else {
+        this.projects.lifecycle.removeFacts(project.project_id);
       }
-      this.projects.lifecycle.removeFacts(project.project_id);
       const record: StoredProjectDeletion = {
         deletion_id: `project-deletion-${randomUUID()}`,
         actor_id: actorId,
@@ -141,6 +149,7 @@ export class ManagedProjectDeletion {
             const current = this.projects.lifecycle.deletionSteps(record.deletion_id).find(entry => entry.owner_id === STAGE_DIRECTORY);
             if (current?.state === "complete") return;
             if (this.stillRecorded(record.project_id)) throw catalogErrors.project_storage_invalid("这个项目还在目录库里，不能移动它的目录");
+            closePartitionLibraries(dirname(this.projectsDirectory), join(this.projectsDirectory, record.project_id));
             stageProjectDirectory(this.projectsDirectory, record.project_id, stagedDirectory);
             this.projects.lifecycle.updateDeletionStep(record.deletion_id, STAGE_DIRECTORY, { state: "complete", error: null });
           });

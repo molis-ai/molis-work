@@ -3,7 +3,7 @@ import { ARTIFACT_FILE_IMPORT_ACTION, type ArtifactReference } from "@molis-ai/m
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { PLUGIN_PROJECTS_EXIST_LIMITS, type PluginDefinition, type PluginMaterialsClient, type PluginProjectsClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ShelfDeviceSettings, ShelfItemRecord, ShelfMaterialPorts, ShelfModelSelection, ShelfSnapshot } from "../contract.js";
-import { openShelfStore, type ShelfStore } from "../index.js";
+import { openShelfService, type ShelfService } from "../index.js";
 import { createShelfActionHandlers, createShelfProjectActionHandlers, SHELF_PROJECT_ACTIONS, type ShelfActionPorts } from "./actions.js";
 import { bindShelfPreferences } from "./device-preferences.js";
 import { shelfAiPorts } from "./ai.js";
@@ -74,7 +74,7 @@ export async function withOriginState(snapshot: ShelfSnapshot, projects: Pick<Pl
  * read: it answers from the model choice the last action read or saved (only this instance's actions save that choice), and before
  * any has, from whether any model is configured.
  */
-export function shelfStorePorts(store: (localPages?: boolean) => ShelfStore, availability: (selection: ShelfModelSelection | null) => ActionAvailability,
+export function shelfStorePorts(store: (localPages?: boolean) => ShelfService, availability: (selection: ShelfModelSelection | null) => ActionAvailability,
   projects?: Pick<PluginProjectsClient, "exist">, ocrLanguages?: PluginMaterialsClient["ocrLanguages"]) {
   let selection: ShelfModelSelection | null = null;
   const remember = (settings: ShelfDeviceSettings) => { selection = settings.model_selection ?? null; return settings; };
@@ -175,5 +175,5 @@ function shelfServices(context: PluginStartContext) {
   if(scope&&!scope.documents?.copies)throw new ActionError("actions.unredeemed","Shelf 同步文档服务未提供");
   const sync=scope?{spaceId:scope.spaceId,storage:scope.documents!.copies!,authorize:()=>scope.assertActive()}:undefined;
   return { actions, model, projects: services?.projects, extract: readers.extract,
-    store: (localPages = false) => openShelfStore(files.rootPath(), files, localPages ? localPageReaders : readers, ai, sync) };
+    store: (localPages = false) => openShelfService(files.rootPath(), files, localPages ? localPageReaders : readers, ai, sync) };
 }

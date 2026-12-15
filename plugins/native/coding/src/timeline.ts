@@ -11,8 +11,36 @@ import { completedCommand, lastSuccessfulCheck } from "./rounds.js";
 import type { codingTimelineWords } from "./timeline-words.js";
 
 /** Runs in the browser only; the plugin build has no DOM library, so elements are typed structurally. */
-type Element = any;
-declare const document: any;
+export interface TimelineElement {
+  tagName?: string;
+  className?: string;
+  innerHTML: string;
+  textContent: string | null;
+  hidden?: boolean;
+  open?: boolean;
+  readonly isConnected?: boolean;
+  readonly dataset?: Record<string, string | undefined>;
+  readonly firstChild?: unknown;
+  readonly firstElementChild?: TimelineElement | null;
+  readonly lastElementChild?: TimelineElement | null;
+  readonly children?: ArrayLike<TimelineElement>;
+  setAttribute(name: string, value: string): void;
+  toggleAttribute?(name: string, force?: boolean): boolean;
+  remove?(): void;
+  addEventListener?(type: string, listener: () => void): void;
+  append?(...nodes: unknown[]): void;
+  insertBefore?(node: unknown, child: unknown): unknown;
+  replaceWith?(...nodes: unknown[]): void;
+  querySelector(selector: string): TimelineElement | null;
+  querySelectorAll(selector: string): { forEach(callback: (node: TimelineElement) => void): void };
+  closest?(selector: string): TimelineElement | null;
+}
+interface TimelineDocument {
+  createElement(tagName: string): TimelineElement;
+}
+declare const document: TimelineDocument;
+
+const dataOf = (node: TimelineElement): Record<string, string | undefined> => node.dataset ?? {};
 
 export interface TimelineActivity {
   call_id: string;
@@ -235,12 +263,13 @@ function endedRoundParts(run: TimelineRun, edited: ReadonlySet<string>, resume: 
  * Opens or closes an ended round's details under its line. The footer remembers it (`data-more`), so a later draw of the
  * round leaves them as the person left them; a card with no chevron (its details always on show) is left alone.
  */
-export function showRoundDetails(footer: Element, open: boolean): void {
+export function showRoundDetails(footer: TimelineElement, open: boolean): void {
   const toggle = footer.querySelector("[data-coding-run-more]");
   if (!toggle) return;
-  if (open) footer.dataset.more = "open"; else delete footer.dataset.more;
+  const dataset = dataOf(footer);
+  if (open) dataset.more = "open"; else delete dataset.more;
   toggle.setAttribute("aria-expanded", String(open));
-  footer.querySelector(".coding-run-more")?.toggleAttribute("hidden", !open);
+  footer.querySelector(".coding-run-more")?.toggleAttribute?.("hidden", !open);
 }
 
 /** A round's added and removed lines, once the page has read its changes; null until then. */
@@ -257,7 +286,7 @@ export function createCodingTimeline(
   options?: { readonly canCommitDraft?: boolean },
 ) {
   const canCommitDraft = options?.canCommitDraft ?? true;
-  const { KIND, FAILURES, toolHint: hintFor, named, tally } = words;
+  const { KIND, explainFailure: explainStructuredFailure, toolHint: hintFor, named, tally } = words;
   const kindOf = (item: TimelineActivity) => KIND[item.name] ?? named(item.name);
   /**
    * A board-report that fails with TASKBOARD_CONFLICT is a version-conflict retry, not a real failure, when a later
@@ -349,38 +378,42 @@ export function createCodingTimeline(
   };
   // VUX-13: only the person opens or closes a fold, never a round streaming in or ending. Their choice is kept by group key and by
   // step ("tool:" + call id), so a fold drawn again (another session and back) opens as they left it; `put` touches a node only when its words change.
-  const opened = new Map<string, boolean>(), drawn = new WeakMap<Element, string>(), rowsOf = new WeakMap<Element, Map<string, Element>>();
-  const remember = (node: Element, key: string) => { node.open = opened.get(key) ?? false; node.addEventListener("toggle", () => opened.set(key, node.open)); };
-  const put = (node: Element, value: string, write: (node: Element) => void) => { if (drawn.get(node) !== value) { drawn.set(node, value); write(node); } };
+  const opened = new Map<string, boolean>(), drawn = new WeakMap<TimelineElement, string>(), rowsOf = new WeakMap<TimelineElement, Map<string, TimelineElement>>();
+  const remember = (node: TimelineElement, key: string) => { node.open = opened.get(key) ?? false; node.addEventListener?.("toggle", () => opened.set(key, Boolean(node.open))); };
+  const put = (node: TimelineElement | null | undefined, value: string, write: (node: TimelineElement) => void) => { if (node && drawn.get(node) !== value) { drawn.set(node, value); write(node); } };
   /** A step keeps one node by call id and changes in place (line, tone, output in the same <pre>), so what the person opened
    * stays open, focused and scrolled; a step with nothing behind it is a plain line until something comes back. */
-  const placeRow = (known: Map<string, Element>, item: TimelineActivity, ended: boolean, waiting: boolean, items: TimelineActivity[], checks?: TimelineWriteCheck[]) => {
+  const placeRow = (known: Map<string, TimelineElement>, item: TimelineActivity, ended: boolean, waiting: boolean, items: TimelineActivity[], checks?: TimelineWriteCheck[]) => {
     const row = drawRow(item, ended, waiting, items, checks), fold = Boolean(row.text);
     let node = known.get(item.call_id);
     if (!node || (node.tagName === "DETAILS") !== fold) {
-      const fresh = document.createElement(fold ? "details" : "div"); fresh.className = "coding-tool"; fresh.dataset.tool = item.call_id; if (fold) remember(fresh, "tool:" + item.call_id);
+      const fresh = document.createElement(fold ? "details" : "div"); fresh.className = "coding-tool"; dataOf(fresh).tool = item.call_id; if (fold) remember(fresh, "tool:" + item.call_id);
       fresh.innerHTML = fold ? '<summary></summary><div class="coding-tool-body"><p class="coding-tool-hint" hidden></p><pre class="coding-tool-output"></pre></div>' : '<div class="coding-tool-head"></div>';
-      node?.replaceWith(fresh); known.set(item.call_id, node = fresh);
+      node?.replaceWith?.(fresh); known.set(item.call_id, node = fresh);
     }
-    node.dataset.tone = row.tone; node.dataset.kind = item.name; put(node.firstElementChild, row.head, line => { line.innerHTML = row.head; });
+    dataOf(node).tone = row.tone; dataOf(node).kind = item.name; put(node.firstElementChild, row.head, line => { line.innerHTML = row.head; });
     if (fold) { put(node.querySelector(".coding-tool-hint"), row.hint, hint => { hint.textContent = row.hint; hint.hidden = !row.hint; }); put(node.querySelector(".coding-tool-output"), row.text, pre => { pre.textContent = row.text; }); } return node;
   };
   /** Render a run of consecutive calls into `detail`: one summary line, the steps behind it, each node kept across polls. */
-  const renderGroup = (detail: Element, items: TimelineActivity[], run: TimelineRun, latest: boolean) => {
+  const renderGroup = (detail: TimelineElement, items: TimelineActivity[], run: TimelineRun, latest: boolean) => {
     const ended = isTerminalOrReconcilingAgentPhase(run.phase), waiting = latest && run.phase === "awaiting-review";
-    if (!detail.dataset.bound) { detail.dataset.bound = "true"; remember(detail, detail.dataset.codingActivity ?? ""); }
+    const detailData = dataOf(detail);
+    if (!detailData.bound) { detailData.bound = "true"; remember(detail, detailData.codingActivity ?? ""); }
     const signature = JSON.stringify([activeUiLocale(), run.phase, latest, items.map(item => [item.call_id, item.state, item.error_code, item.target, (item.output ?? "").length, item.output_hidden_lines ?? 0, checkOf(item, run.write_checks)])]);
-    if (detail.dataset.signature === signature) return; detail.dataset.signature = signature;
+    if (detailData.signature === signature) return; detailData.signature = signature;
     const summary = sumText(items, ended, waiting);
     const head = `<span class="coding-tools-summary${summary.live ? " is-live" : summary.waiting ? " is-waiting" : ""}">${summary.live ? '<span class="mw-spinner" aria-hidden="true"></span>' : summary.waiting ? '<span data-mw-state="waiting" aria-hidden="true"></span>' : ""}<span>${escapeHtml(summary.text)}</span></span>`;
-    put(detail.querySelector(":scope > summary") ?? detail.insertBefore(document.createElement("summary"), detail.firstChild), head, node => { node.innerHTML = head; });
-    let list = detail.querySelector(":scope > .coding-tool-list"); if (!list) { list = document.createElement("div"); list.className = "coding-tool-list"; detail.append(list); }
-    const known = rowsOf.get(detail) ?? new Map<string, Element>(), rows = items.map(item => placeRow(known, item, ended, waiting, items, run.write_checks)); rowsOf.set(detail, known);
+    let summaryNode = detail.querySelector(":scope > summary");
+    if (!summaryNode) { summaryNode = document.createElement("summary"); detail.insertBefore?.(summaryNode, detail.firstChild ?? null); }
+    put(summaryNode, head, node => { node.innerHTML = head; });
+    let list = detail.querySelector(":scope > .coding-tool-list"); if (!list) { list = document.createElement("div"); list.className = "coding-tool-list"; detail.append?.(list); }
+    const known = rowsOf.get(detail) ?? new Map<string, TimelineElement>(), rows = items.map(item => placeRow(known, item, ended, waiting, items, run.write_checks)); rowsOf.set(detail, known);
     // New steps go after the ones standing; a node already in its place is never moved (moving it would drop its focus).
-    rows.forEach((row, at) => { if (list.children[at] !== row) list.insertBefore(row, list.children[at] ?? null); });
-    while (list.children.length > rows.length) list.lastElementChild.remove(); for (const [id, node] of known) if (!node.isConnected) known.delete(id);
+    const listChildren = list.children;
+    rows.forEach((row, at) => { if (listChildren && listChildren[at] !== row) list.insertBefore?.(row, listChildren[at] ?? null); });
+    while (listChildren && listChildren.length > rows.length) list.lastElementChild?.remove?.(); for (const [id, node] of known) if (!node.isConnected) known.delete(id);
     // The group's words take the colour of a step that did not succeed, as the Assistant's do.
-    const tones = rows.map(row => row.dataset.tone); detail.dataset.state = tones.includes("failed") ? "failed" : tones.includes("unknown") ? "unknown" : "";
+    const tones = rows.map(row => dataOf(row).tone); detailData.state = tones.includes("failed") ? "failed" : tones.includes("unknown") ? "unknown" : "";
   };
   const duration = (from?: string | null, to?: string | null) => {
     if (!from) return "";
@@ -388,13 +421,12 @@ export function createCodingTimeline(
     return seconds < 60 ? uiText.text("coding.timeline.seconds", { seconds }) : seconds < 3600 ? uiText.text("coding.timeline.minutes", { minutes: Math.floor(seconds / 60), seconds: seconds % 60 }) : uiText.text("coding.timeline.hours", { hours: Math.floor(seconds / 3600), minutes: Math.floor(seconds / 60) % 60 });
   };
   /**
-   * A failure explained in the user's words, with what to do next. The original code stays visible so the
-   * explanation never replaces the fact it explains.
+   * A failure explained in the user's words from its structured `error_code` and `stop_category` fields, with what to do next.
+   * The original reason stays visible below so the explanation never replaces the fact it explains.
    */
-  const explainFailure = (reason: string, errorCode?: string) => {
-    if (errorCode === "EFFECT_NOT_AUTHORIZED") return { title: uiText.text("coding.failure.not-authorized"), hint: uiText.text("coding.failure.not-authorized.hint") };
-    const match = FAILURES.find(([pattern]) => pattern.test(reason));
-    return match ? match[3]() : null;
+  const explainFailure = (input: { readonly error_code?: string; readonly stop_category?: string }) => {
+    const matched = explainStructuredFailure(input);
+    return matched ? { title: matched.title, hint: matched.hint } : null;
   };
   const LIVE_TEXT: Record<string, string> = {
     starting: "coding.phase.starting", running: "coding.live.running", compacting: "coding.phase.compacting", pausing: "coding.live.pausing", paused: "coding.live.paused",
@@ -402,24 +434,25 @@ export function createCodingTimeline(
   };
   /** The live line at the bottom of an active round, or the closing card of a finished one. */
   /** `planOpen`: an earlier round whose unfinished graph is still the session's latest plan; only "continue the plan" is offered. */
-  const renderFooter = (block: Element, run: TimelineRun, index: number, latest = false, planOpen = false) => {
-    let footer = block.querySelector(":scope > .coding-run-footer") as Element | null;
+  const renderFooter = (block: TimelineElement, run: TimelineRun, index: number, latest = false, planOpen = false) => {
+    let footer = block.querySelector(":scope > .coding-run-footer");
     if (!footer) { footer = document.createElement("div"); footer.className = "coding-run-footer"; }
     // Re-inserting a node restarts its entrance animation, so it only moves when something follows it.
-    if (block.lastElementChild !== footer) block.append(footer);
+    if (block.lastElementChild !== footer) block.append?.(footer);
+    const footerData = dataOf(footer);
     const ended = isTerminalOrReconcilingAgentPhase(run.phase);
     if (!ended) {
-      footer.dataset.state = ["awaiting-review", "awaiting-input", "paused"].includes(run.phase) ? "waiting" : "live";
-      footer.dataset.started = run.started_at ?? "";
+      footerData.state = ["awaiting-review", "awaiting-input", "paused"].includes(run.phase) ? "waiting" : "live";
+      footerData.started = run.started_at ?? "";
       const text = uiText.text(LIVE_TEXT[run.phase] ? LIVE_TEXT[run.phase]! : LIVE_TEXT.running!);
       // Anything new from the round (a tool, a state change, more text) counts as hearing from it.
       const progress = [run.activity.length, ...run.activity.map(item => `${item.state}:${(item.output ?? "").length}`), ...(run.turns ?? []).map(turn => turn.text.length)].join(",");
-      if (footer.dataset.progress !== progress) { footer.dataset.progress = progress; footer.dataset.heard = String(Date.now()); }
+      if (footerData.progress !== progress) { footerData.progress = progress; footerData.heard = String(Date.now()); }
       // Only a round waiting on the model can go quiet; a running command or test is allowed to take its time.
-      footer.dataset.quietable = String(run.phase === "running" && !run.activity.some(item => item.state === "started" && item.name !== "reasoning"));
+      footerData.quietable = String(run.phase === "running" && !run.activity.some(item => item.state === "started" && item.name !== "reasoning"));
       const html = `<div class="coding-live"><span data-mw-state="${run.phase === "paused" ? "paused" : run.phase === "awaiting-input" ? "answer" : run.phase === "awaiting-review" ? "approval" : "running"}" aria-hidden="true"></span><span class="coding-live-text">${escapeHtml(text)}</span><span class="coding-live-time mw-num" data-num-ghost="${escapeHtml(uiText.text("coding.timeline.hours", { hours: 99, minutes: 59 }))}" data-coding-elapsed>${escapeHtml(duration(run.started_at))}</span></div><p class="coding-live-quiet" data-coding-quiet role="status" hidden></p>`;
-      const liveKey = `${activeUiLocale() ?? ""}:${text}:${footer.dataset.state}`;
-      if (footer.dataset.html !== liveKey) { footer.innerHTML = html; footer.dataset.html = liveKey; }
+      const liveKey = `${activeUiLocale() ?? ""}:${text}:${footerData.state}`;
+      if (footerData.html !== liveKey) { footer.innerHTML = html; footerData.html = liveKey; }
       tick(block);
       return;
     }
@@ -444,9 +477,9 @@ export function createCodingTimeline(
     const facts = [escapeHtml(took), editedFact, ...[dispatched ? tally(KIND["dispatch-subagent"]!, dispatched) : "", commands.length ? tally(KIND["run-command"]!, commands.length) : "", lastCommand ? uiText.text("coding.round.last-command", { command: lastCommand.target || uiText.text("coding.round.command"), end: endLabel(lastEnd ?? "unknown") }) : "", ...extra.extraFacts].map(escapeHtml)].filter(Boolean);
     // A plain stop or cancel only restates the title, whatever words its reason has: the category says which it was.
     const stated = (run.stop_reason ?? "").trim(), restates = run.stop_category === "stopped" || run.stop_category === "cancelled";
-    const explained = run.phase === "failed" && stated ? explainFailure(stated, run.error_code) : null;
-    const reason = tone !== "done" && stated && !restates
-      ? explained ? `<p class="coding-run-reason"><strong>${escapeHtml(explained.title)}</strong>${escapeHtml(uiText.text("coding.timeline.colon"))}${escapeHtml(explained.hint)}<br><small>${escapeHtml(stated)}</small></p>` : `<p class="coding-run-reason">${escapeHtml(stated)}</p>`
+    const explained = run.phase === "failed" && !restates ? explainFailure(run) : null;
+    const reason = tone !== "done" && !restates && (explained || stated)
+      ? explained ? `<p class="coding-run-reason"><strong>${escapeHtml(explained.title)}</strong>${escapeHtml(uiText.text("coding.timeline.colon"))}${escapeHtml(explained.hint)}${stated ? `<br><small>${escapeHtml(stated)}</small>` : ""}</p>` : `<p class="coding-run-reason">${escapeHtml(stated)}</p>`
       : "";
     // Only the newest unfinished round can be picked up again; an interrupted one is checked first.
     const resume = !latest ? (planOpen && left ? `<button class="mw-btn mw-btn--primary" type="button" data-coding-continue="${escapeHtml(run.ref.run_id)}">${svg("play")}${escapeHtml(uiText.text("coding.round.continue-plan"))}</button>` : "") : run.phase === "reconcile-required"
@@ -458,22 +491,25 @@ export function createCodingTimeline(
     const html = `<div class="coding-run-card" data-tone="${tone}">
       <header><span class="coding-run-mark" aria-hidden="true" data-mw-state="${ringState}"${completedFraction === undefined ? "" : ` data-ring-progress="${completedFraction}"`}></span><strong>${escapeHtml(title)}</strong><span class="coding-run-round mw-sr-only">${escapeHtml(uiText.text("coding.turn.number", { number: index + 1 }))} </span><span class="coding-run-facts">${facts.join(" · ")}</span><span class="coding-run-actions">${actions}</span></header>${stalled ? `<p class="coding-run-reason">${escapeHtml(uiText.text("coding.round.stalled-why"))}</p>` : reason}${more}
     </div>`;
-    if (footer.dataset.html !== html) { const again = Boolean(footer.dataset.html); footer.innerHTML = html; if (again) footer.firstElementChild?.setAttribute("data-settled", ""); footer.dataset.html = html; footer.dataset.state = "ended"; showRoundDetails(footer, footer.dataset.more === "open"); }
+    if (footerData.html !== html) { const again = Boolean(footerData.html); footer.innerHTML = html; if (again) footer.firstElementChild?.setAttribute("data-settled", ""); footerData.html = html; footerData.state = "ended"; showRoundDetails(footer, footerData.more === "open"); }
   };
   /** Keep elapsed times honest without re-rendering the transcript. */
   const QUIET_AFTER_SECONDS = 20;
-  function tick(scope: Element) {
-    scope.querySelectorAll(".coding-run-footer[data-state=live] [data-coding-elapsed], .coding-run-footer[data-state=waiting] [data-coding-elapsed]").forEach((node: Element) => {
-      const started = (node.closest(".coding-run-footer") as Element).dataset.started;
-      node.textContent = duration(started);
+  function tick(scope: TimelineElement) {
+    scope.querySelectorAll(".coding-run-footer[data-state=live] [data-coding-elapsed], .coding-run-footer[data-state=waiting] [data-coding-elapsed]").forEach((node: TimelineElement) => {
+      const footer = node.closest?.(".coding-run-footer");
+      if (!footer) return;
+      node.textContent = duration(dataOf(footer).started);
     });
     // Say so when the model has gone quiet, instead of a timer that keeps counting as if all were well.
-    scope.querySelectorAll(".coding-run-footer [data-coding-quiet]").forEach((node: Element) => {
-      const footer = node.closest(".coding-run-footer") as Element;
-      const quiet = Math.floor((Date.now() - Number(footer.dataset.heard ?? Date.now())) / 1000);
-      const show = footer.dataset.state === "live" && footer.dataset.quietable === "true" && quiet >= QUIET_AFTER_SECONDS;
-      if (node.hidden === !show && (!show || node.dataset.seconds === String(quiet))) return;
-      node.hidden = !show; node.dataset.seconds = String(quiet);
+    scope.querySelectorAll(".coding-run-footer [data-coding-quiet]").forEach((node: TimelineElement) => {
+      const footer = node.closest?.(".coding-run-footer");
+      if (!footer) return;
+      const footerData = dataOf(footer), nodeData = dataOf(node);
+      const quiet = Math.floor((Date.now() - Number(footerData.heard ?? Date.now())) / 1000);
+      const show = footerData.state === "live" && footerData.quietable === "true" && quiet >= QUIET_AFTER_SECONDS;
+      if (node.hidden === !show && (!show || nodeData.seconds === String(quiet))) return;
+      node.hidden = !show; nodeData.seconds = String(quiet);
       node.textContent = show ? uiText.text("coding.live.quiet", { seconds: quiet }) : "";
     });
   }

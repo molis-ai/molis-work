@@ -23,7 +23,11 @@ for (const { declaration, manifest, name, table, seed } of cases) {
   const baseline = pluginSyncDatabaseDeclaration(manifest, declaration);
   assert.equal(manifest.databases?.partition, declaration);
   const scope = (home: string) => partitionPluginScope(home, PARTITION, manifest.plugin_uuid, instance.install_id);
-  const open = (home: string, authorize: (permission: string) => void) => openPartitionPluginDatabase(scope(home), home, manifest, authorize, instance);
+  const open = (home: string, authorize: (permission: string) => void) => {
+    const target = scope(home);
+    mkdirSync(target.root, { recursive: true });
+    return openPartitionPluginDatabase(target, home, manifest, authorize, instance);
+  };
   const where = (home: string) => scope(home).libraryPath();
   const sql = baseline.schema;
   test(`RAC-2368 ${name} opens and reopens its current complete declared schema at 1`, () => {

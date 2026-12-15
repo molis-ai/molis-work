@@ -302,7 +302,7 @@
     "workflows.actions.instances-list.title": "一条流程的运行",
     "workflows.actions.instances-list.description": "按开始时间从新到旧分批列出一条工作流程的每次运行进度，并给出总次数。",
     "workflows.actions.create.title": "新建工作流程",
-    "workflows.actions.create.description": "按选好的步骤与交接方式新建流程。记住所选提供方和动作，运行时重新检查能否使用。",
+    "workflows.actions.create.description": "按选好的步骤与交接方式新建流程。记住所选插件和动作，执行时重新检查能否使用。",
     "workflows.actions.update.title": "修改工作流程",
     "workflows.actions.update.description": "保存流程标题或步骤配置，后保存的为准。",
     "workflows.actions.delete.title": "删除工作流程",

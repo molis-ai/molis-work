@@ -41,13 +41,13 @@ function snapshot(sessions: CodingSessionStore, ids: readonly string[]): string 
 test("W5-01-CODING-15 every write of the session store waits for the call and writes nothing when the call is refused, over the Host's real service", async () => {
   const directory = await mkdtemp(join(tmpdir(), "coding-session-effect-")), sessions = codingSessions(directory, P);
   try {
-    for (const id of ["s1", "s2"]) await sessions.create(noEffect, { project_id: P, session_id: id, title: "新会话", untitled: true, runtime_id: "prologue", at: "2026-10-20T00:00:00Z" });
+    for (const id of ["s1", "s2"]) await sessions.create(noEffect, { project_id: P, session_id: id, title: "", untitled: true, runtime_id: "prologue", at: "2026-10-20T00:00:00Z" });
     await sessions.savePlan(noEffect, P, "s1", 0, draft(1));
     const writes: ReadonlyArray<readonly [string, (beforeEffect: CodingBeforeEffect) => Promise<unknown>]> = [
       ["create", be => sessions.create(be, { project_id: P, session_id: "s3", title: "第三条", runtime_id: "prologue", at: AT })],
       ["setState", be => sessions.setState(be, P, "s1", "waiting-approval", AT)],
       ["setObservedState", be => sessions.setObservedState(be, P, "s1", "done")],
-      ["roundStarted", be => sessions.roundStarted(be, P, "s1", AT, { from: "新会话", to: "按首句命名" })],
+      ["roundStarted", be => sessions.roundStarted(be, P, "s1", AT, "按首句命名")],
       ["rename", be => sessions.rename(be, P, "s1", "改名", AT)],
       ["archive", be => sessions.archive(be, P, "s2", AT)],
       ["setGoal", be => sessions.setGoal(be, P, "s1", "g1", AT)],
@@ -71,17 +71,17 @@ test("W5-01-CODING-15 every write of the session store waits for the call and wr
 test("W5-01-CODING-16 a write that touches several rows is one transaction, and a refused or failed one leaves none of it", async () => {
   const database = memoryPluginDatabase(CODING_DATABASE.schema, [P]), sessions = new CodingSessionStore(database);
   try {
-    await sessions.create(noEffect, { project_id: P, session_id: "s1", title: "新会话", untitled: true, runtime_id: "prologue", at: "2026-10-20T00:00:00Z" });
+    await sessions.create(noEffect, { project_id: P, session_id: "s1", title: "", untitled: true, runtime_id: "prologue", at: "2026-10-20T00:00:00Z" });
     const created = database.committed();
     // The round's name and its running state are one write: the directory never shows the new name beside the old state.
-    await sessions.roundStarted(noEffect, P, "s1", AT, { from: "新会话", to: "按首句命名" });
+    await sessions.roundStarted(noEffect, P, "s1", AT, "按首句命名");
     assert.equal(database.committed(), created + 1, "a round's name and state were two transactions");
     assert.deepEqual([sessions.get(P, "s1").title, sessions.get(P, "s1").state], ["按首句命名", "running"]);
     await sessions.savePlan(noEffect, P, "s1", 0, draft(1));
     assert.equal(database.committed(), created + 2, "a plan and its session check were two transactions");
     // Refused before the body: nothing ran, nothing changed.
     const refused = database.committed();
-    await assert.rejects(sessions.roundStarted(revoked, P, "s1", "2026-10-22T00:00:00Z", { from: "按首句命名", to: "不该出现" }), { code: "actions.forbidden" });
+    await assert.rejects(sessions.roundStarted(revoked, P, "s1", "2026-10-22T00:00:00Z", "不该出现"), { code: "actions.forbidden" });
     assert.equal(database.committed(), refused, "the body ran for a refused call");
     // Failed inside the body: rolled back, the earlier plan is untouched.
     await assert.rejects(sessions.savePlan(noEffect, P, "s1", 0, draft(1, "另一页面的修改")), {

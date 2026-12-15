@@ -1,7 +1,7 @@
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -165,11 +165,13 @@ async function platform(t: TestContext) {
   const artifacts = new ArtifactsModule(ports), processItems = new ProcessItemsModule(ports), privateStorage = new SqlitePluginPrivateStorage(store.db);
   const plugin = probe(), subscriber = listener(() => plugin.services());
   const homeInstalls = openHomePluginStore(home);
+  const partitionScope = partitionPluginScope(home, DEMO_PROJECT_ID, ID, installIdentity(plugin.definition.manifest));
+  mkdirSync(partitionScope.root, { recursive: true });
   const running = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: "tester", db: store.db, journal: store, artifacts, processItems,
     ui: new UiHost(), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest),
     home: testPluginPlatformHome(home, () => null),
     installDatabase: homeInstalls.db,
-    partitionScope: partitionPluginScope(home, DEMO_PROJECT_ID, ID, installIdentity(plugin.definition.manifest)) });
+    partitionScope });
   t.after(async () => {
     try {
       await running.closeCoordination();

@@ -120,7 +120,8 @@ export { runControl } from "./run-inputs.js";
 export { reaskMaterial as codingReaskMaterial, codingReaskErrors } from "./reask.js";
 export type { CodingExecution } from "./routes.js";
 export type { CodingModelChoice } from "./models.js";
-export { DEFAULT_SESSION_TITLE, planContinuesAfterTalk } from "./routes.js";
+export { planContinuesAfterTalk } from "./routes.js";
+export { sessionTitleFor, sessionTitleText, type SessionTitleSource } from "./session-title.js";
 export {
   projectCheckpoints,
   projectSubagents,

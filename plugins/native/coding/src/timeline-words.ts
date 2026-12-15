@@ -134,31 +134,102 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
   /** "读取 4 个文件" / "Files read: 4" for a run of one kind; a kind that is not counted is just its verb. */
   const tally = (entry: CallKind, count: number) => entry.tally === "" ? entry.verb
     : readText(COUNT[entry.key]!, { count, name: entry.verb });
-  const failure = (pattern: RegExp, title: string, hint: string) => [pattern, title, hint, () => ({ title: uiText.text(title), hint: uiText.text(hint) })] as const;
-  // 兜底（决定 90）：运行时的失败原因只有文字时，按它自己的错误码归类；结果只决定给哪条说明，不做别的决定。
-  const FAILURES = [
-    // The model went silent or the connection dropped mid-answer: not a settings problem, and what was done is kept.
-    failure(/MODEL_NETWORK_FAILED.*(timeout|went quiet)/i, "coding.failure.quiet", "coding.failure.quiet.hint"),
-    failure(/MODEL_NETWORK_FAILED.*(terminated|reset|hang up)/i, "coding.failure.dropped", "coding.failure.dropped.hint"),
-    failure(/MODEL_NETWORK_FAILED|NETWORK_|ENOTFOUND|ECONN|ETIMEDOUT|DNS/i, "coding.failure.network", "coding.failure.network.hint"),
-    failure(/TIMEOUT|超时/i, "coding.failure.timeout", "coding.failure.timeout.hint"),
-    failure(/CREDENTIAL_/i, "coding.failure.credential", "coding.failure.credential.hint"),
-    failure(/MODEL_HTTP_ERROR.*(429|rate)|rate.?limit/i, "coding.failure.rate-limit", "coding.failure.rate-limit.hint"),
-    failure(/MODEL_HTTP_ERROR.*\(5\d\d\)/i, "coding.failure.server", "coding.failure.server.hint"),
-    failure(/MODEL_HTTP_ERROR.*\((401|403)\)/i, "coding.failure.denied", "coding.failure.denied.hint"),
-    failure(/MODEL_HTTP_ERROR|MODEL_NOT_FOUND|MODEL_PROTOCOL_UNSUPPORTED|MODEL_PARAM_UNSUPPORTED/i, "coding.failure.provider", "coding.failure.provider.hint"),
-    failure(/MODEL_CONTEXT_OVERFLOW|MODEL_REQUEST_TOO_LARGE|CONTEXT_BUDGET_EXCEEDED/i, "coding.failure.context", "coding.failure.context.hint"),
-    failure(/CONTEXT_COMPACTION_INVALID/i, "coding.failure.compaction", "coding.failure.compaction.hint"),
-    // What the Home is handling at once has filled the pool: not this round's own limit. The runtime gives it its own code.
-    failure(/RESOURCE_CAPACITY_FULL/i, "coding.failure.room", "coding.failure.room.hint"),
-    // One piece too large, too many staged at once, one import too big: a new round does not get past it, splitting does.
-    failure(/RESOURCE_LIMIT_EXCEEDED/i, "coding.failure.too-large", "coding.failure.too-large.hint"),
-    failure(/AGENT_BUDGET_EXCEEDED|MODEL_BUDGET_EXCEEDED/i, "coding.failure.budget", "coding.failure.budget.hint"),
-    failure(/too many tool turns/i, "coding.failure.turns", "coding.failure.turns.hint"),
-    failure(/MODEL_RESPONSE_INVALID|MODEL_STRUCTURED_INVALID|MODEL_TOOL_NOT_DECLARED/i, "coding.failure.response", "coding.failure.response.hint"),
-    failure(/MODEL_REFUSED/i, "coding.failure.refused", "coding.failure.refused.hint"),
-    failure(/MODEL_OUTPUT_TRUNCATED/i, "coding.failure.truncated", "coding.failure.truncated.hint"),
-  ];
+  const FAILURE_KEYS = {
+    "not-authorized": ["coding.failure.not-authorized", "coding.failure.not-authorized.hint"],
+    room: ["coding.failure.room", "coding.failure.room.hint"],
+    "too-large": ["coding.failure.too-large", "coding.failure.too-large.hint"],
+    compaction: ["coding.failure.compaction", "coding.failure.compaction.hint"],
+    context: ["coding.failure.context", "coding.failure.context.hint"],
+    credential: ["coding.failure.credential", "coding.failure.credential.hint"],
+    denied: ["coding.failure.denied", "coding.failure.denied.hint"],
+    "rate-limit": ["coding.failure.rate-limit", "coding.failure.rate-limit.hint"],
+    server: ["coding.failure.server", "coding.failure.server.hint"],
+    provider: ["coding.failure.provider", "coding.failure.provider.hint"],
+    quiet: ["coding.failure.quiet", "coding.failure.quiet.hint"],
+    timeout: ["coding.failure.timeout", "coding.failure.timeout.hint"],
+    network: ["coding.failure.network", "coding.failure.network.hint"],
+    budget: ["coding.failure.budget", "coding.failure.budget.hint"],
+    turns: ["coding.failure.turns", "coding.failure.turns.hint"],
+    response: ["coding.failure.response", "coding.failure.response.hint"],
+    refused: ["coding.failure.refused", "coding.failure.refused.hint"],
+    truncated: ["coding.failure.truncated", "coding.failure.truncated.hint"],
+  } as const;
+  type FailureKind = keyof typeof FAILURE_KEYS;
+  // Specific runtime error codes take priority when finer than `stop_category` (e.g. `CREDENTIAL_*` vs `auth`,
+  // `RESOURCE_LIMIT_EXCEEDED` vs `model-error`, `EFFECT_NOT_AUTHORIZED`).
+  const SPECIFIC_ERROR_CODE: Readonly<Record<string, FailureKind>> = {
+    EFFECT_NOT_AUTHORIZED: "not-authorized",
+    RESOURCE_CAPACITY_FULL: "room",
+    RESOURCE_LIMIT_EXCEEDED: "too-large",
+    CONTEXT_COMPACTION_INVALID: "compaction",
+    MODEL_CONTEXT_OVERFLOW: "context",
+    MODEL_REQUEST_TOO_LARGE: "context",
+    CONTEXT_BUDGET_EXCEEDED: "context",
+    MODEL_RESPONSE_INVALID: "response",
+    MODEL_STRUCTURED_INVALID: "response",
+    MODEL_TOOL_NOT_DECLARED: "response",
+    MODEL_NOT_FOUND: "provider",
+    MODEL_PROTOCOL_UNSUPPORTED: "provider",
+    MODEL_PARAM_UNSUPPORTED: "provider",
+    MODEL_REFUSED: "refused",
+    MODEL_OUTPUT_TRUNCATED: "truncated",
+  };
+  const STOP_CATEGORY_FAILURE: Readonly<Record<string, FailureKind>> = {
+    "model-idle": "quiet",
+    network: "network",
+    "time-limit": "timeout",
+    "rate-limit": "rate-limit",
+    "service-unavailable": "server",
+    auth: "denied",
+    "context-overflow": "context",
+    "compaction-failed": "compaction",
+    "room-full": "room",
+    "turn-limit": "turns",
+    budget: "budget",
+    refused: "refused",
+    "output-truncated": "truncated",
+    "model-error": "provider",
+  };
+  const GENERAL_ERROR_CODE: Readonly<Record<string, FailureKind>> = {
+    MODEL_NETWORK_FAILED: "network",
+    MODEL_HOST_NOT_FOUND: "network",
+    MODEL_TIMEOUT: "timeout",
+    MODEL_AUTH: "denied",
+    MODEL_RATE_LIMITED: "rate-limit",
+    MODEL_UNAVAILABLE: "server",
+    MODEL_HTTP_ERROR: "provider",
+    AGENT_BUDGET_EXCEEDED: "budget",
+    MODEL_BUDGET_EXCEEDED: "budget",
+  };
+  /**
+   * Explain a failed run or subagent strictly from its structured `error_code` and `stop_category` fields
+   * (decisions 90 & 97); free-text stop reasons are never parsed with regexes.
+   */
+  const failureKindOf = (input: { readonly error_code?: string; readonly stop_category?: string }): FailureKind | null => {
+    const code = input.error_code;
+    if (code) {
+      if (SPECIFIC_ERROR_CODE[code]) return SPECIFIC_ERROR_CODE[code]!;
+      if (code.startsWith("CREDENTIAL_")) return "credential";
+      if (code.startsWith("CONTEXT_COMPACTION")) return "compaction";
+    }
+    const category = input.stop_category;
+    if (category && STOP_CATEGORY_FAILURE[category]) return STOP_CATEGORY_FAILURE[category]!;
+    if (code) {
+      if (GENERAL_ERROR_CODE[code]) return GENERAL_ERROR_CODE[code]!;
+      if (code.startsWith("NETWORK_")) return "network";
+    }
+    return null;
+  };
+  const explainFailure = (input: { readonly error_code?: string; readonly stop_category?: string }) => {
+    const kind = failureKindOf(input);
+    if (!kind) return null;
+    return {
+      titleKey: FAILURE_KEYS[kind][0],
+      hintKey: FAILURE_KEYS[kind][1],
+      title: readText(FAILURE_KEYS[kind][0]),
+      hint: readText(FAILURE_KEYS[kind][1]),
+    };
+  };
   /**
    * What a runtime refusal on one tool call means, in words, above its raw output. Only codes whose meaning is fixed:
    * the raw `CODE: message` stays below for the exact path, line and kind.
@@ -170,5 +241,5 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
       : code === "RESOURCE_CAPACITY_FULL" ? uiText.text("coding.tool-hint.room")
       : "";
   };
-  return { KIND, FAILURES, toolHint, other, named, tally, t: readText };
+  return { KIND, explainFailure, toolHint, other, named, tally, t: readText };
 }

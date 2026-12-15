@@ -7,7 +7,7 @@ import type { PluginActionClient, PluginArtifactClient, PluginConsumableFilter, 
 import { codingResultDocumentHandler } from "@molis-ai/molis-work-plugin-coding";
 import { codingResultDocument } from "@molis-ai/molis-work-plugin-coding/contract";
 import { shelfRuntimeActionHandlers } from "@molis-ai/molis-work-module-shelf/surface";
-import type { ShelfStore } from "@molis-ai/molis-work-module-shelf";
+import type { ShelfService } from "@molis-ai/molis-work-module-shelf";
 
 import { UNNAMED_TEST_PLUGIN } from "./principals.js";
 /** Fixed Coding results and a fake platform around them, for the tests of Coding's text action and of the copy Shelf makes of it (W5-01-CODING). */
@@ -174,7 +174,7 @@ export async function startShelf(platform: FakePlatform) {
   };
   const written: unknown[] = [];
   const refuse = async (input?: unknown): Promise<never> => { written.push(input); throw new Error("receiving is not under test"); };
-  const store = (): Pick<ShelfStore, "admit" | "snapshot"> => ({ admit: refuse, snapshot: () => { throw new Error("receiving is not under test"); } });
+  const store = (): Pick<ShelfService, "admit" | "snapshot"> => ({ admit: refuse, snapshot: () => { throw new Error("receiving is not under test"); } });
   const context = startContext(SHELF_PLUGIN, { artifacts: platform.artifacts(SHELF_PLUGIN), actions }, { project_id: undefined });
   return { handlers: shelfRuntimeActionHandlers(context, store), asked, written };
 }

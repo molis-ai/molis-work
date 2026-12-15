@@ -136,8 +136,8 @@ async function untouched(page: Page): Promise<SessionRecord | null> {
 /** Starts a session, or reuses an untouched one, and puts the page on it. */
 export async function create(page: Page) {
   const { host, s } = page, reuse = await untouched(page);
-  // No title: the session keeps the server's own untitled marker (`DEFAULT_SESSION_TITLE`, the same original value the first round
-  // replaces), so nothing translated is ever stored and the title can be read in whichever language comes next.
+  // No title: the session stores `untitled: true` with an empty title (the first round replaces it),
+  // so nothing localized is ever stored and the title renders in whichever language is active.
   const session = reuse || (await api<{ session: SessionRecord }>(page, "/sessions", "POST")).session;
   if (!reuse) {
     noteCreatedSession(page, session);

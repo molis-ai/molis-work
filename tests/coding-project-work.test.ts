@@ -52,7 +52,7 @@ test("conversations in one project see each other on the project board: overlaps
     const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
     const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
-    const sessionA = await adapter.createSession({ ...owner, directory, title: "新编码会话" });
+    const sessionA = await adapter.createSession({ ...owner, directory, title: "" });
     const sessionB = await adapter.createSession({ ...owner, directory, title: "标签加前缀" });
     const title = "「格式」改标签结构";
     // A was created under a placeholder name; the person sees it by the name given with its round.

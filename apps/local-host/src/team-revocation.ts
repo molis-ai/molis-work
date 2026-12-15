@@ -1,7 +1,7 @@
 import { lstatSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { acquireStorageOwner, personalStorageSpace, readStorageSpace, retainStorageOwner, type StorageOwner, syncPath } from "@molis-ai/molis-work-storage";
-import { openShelfStore, SHELF_DOCUMENT_PATH } from "@molis-ai/molis-work-module-shelf";
+import { openShelfService, SHELF_DOCUMENT_PATH } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_OWNER_FILES, SHELF_PLUGIN_ID, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 import { createPluginOwnerFilesClient } from "@molis-ai/molis-work-plugin-runtime";
 import { openPluginOwnerFiles } from "./plugin-owner-files.js";
@@ -62,7 +62,7 @@ function personalShelf(home: string, authorize: () => void) {
   if (!options) throw new Error("SPACE_OWNERSHIP_MISMATCH");
   const {client} = createPluginOwnerFilesClient(shelfManifest, declaration, openPluginOwnerFiles(options.root, declaration),
     {install_id: SHELF_PLUGIN_ID, installation_generation: options.spaceId, assertActive: authorize, requireGrant: authorize}, options.root);
-  return openShelfStore(options.root, client, {}, undefined, options);
+  return openShelfService(options.root, client, {}, undefined, options);
 }
 
 /** Called only after the Host fenced requests, stopped sync, disconnected pages and released the team and personal Homes. */

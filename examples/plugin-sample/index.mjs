@@ -54,10 +54,11 @@ export default definePlugin({
       storage.set("saved-count", String(version));
       return resultAt(artifact.version_uuid);
     }
+    // The standalone "plugin dev" preview. The workbench mounts the declared views returned below.
     services.ui.register({
       descriptor: {
         contribution_id: manifest.ui.contributions[0],
-        kind: "primary-page", label: "Local Plugin Sample", slots: [],
+        kind: "primary-page", label: manifest.name, slots: [],
         surfaces: [{ surface_id: "main", target_slot_id: "plugin.main", format: "html" }],
       },
       render() {
@@ -74,6 +75,19 @@ export default definePlugin({
     const notes = sampleNotes(storage, services.database, manifest.plugin_uuid);
     // The machines this code runs; the platform checks them against the Manifest's state_machines before the plugin starts.
     return {
+      views: [{
+        descriptor: {
+          contribution_id: manifest.ui.contributions[1],
+          kind: "primary-page", label: manifest.name, slots: [],
+          surfaces: [
+            { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
+            { surface_id: "checklist", target_slot_id: "workbench.side", format: "declarative-html" },
+            { surface_id: "detail", target_slot_id: "workbench.side", format: "declarative-html" },
+          ],
+        },
+        // An installed code package draws its controls in client.mjs.
+        render: () => "",
+      }],
       sources: {
         "sample-results": pollingSource({ manifest, createProvider: () => ({
           type: "notes", health,
@@ -153,13 +167,15 @@ function sampleNotes(storage, projectDatabase, pluginId) {
     return { values: [{ key: "greeting", revision, state: "ok", value, source, layers: { provider_default: "Hello", ...(project !== null ? { project } : {}), ...(personal !== null ? { personal } : {}) } }] };
   };
   return {
+    "notes.list": (caller, input) => pageByKey(read().notes.map(({ id, title }) => ({ id, title })),
+      input, 50, note => note.id, pageCaller(caller), ["sample-notes"]),
     "notes.read": (caller, input) => {
       const state = read(), note = find(state, input.subject_id);
       return subjectContextPage({ subject: { kind: NOTE, id: note.id }, revision: String(state.revision), title: note.title, content: "", open: { surface: pluginId, id: note.id } }, input, caller);
     },
     "notes.create": async context => {
       const note = await write(context, state => {
-        const created = { id: "note-" + (state.revision + 1), title: "Sample note " + (state.notes.length + 1), bindings: [] };
+        const created = { id: "note-" + (state.revision + 1), title: t.text("notes.note.title", { number: state.notes.length + 1 }), bindings: [] };
         state.notes.push(created);
         return created;
       });

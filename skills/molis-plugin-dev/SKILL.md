@@ -11,6 +11,8 @@ Use one Manifest without a top-level `kind`. A plugin can combine actions, pages
 
 For a view, start with [ui.md](ui.md). Identify what the person is doing before choosing controls. A data schema describes what can be stored. It does not prescribe the screen. For action-only work, go straight to the relevant contract.
 
+For a right panel tool, [declare a side view](elements.md#side-views), [handle visibility, position and focus](ui.md#side-view-lifecycle) and try [both sample views](examples.md).
+
 ## Read by Topic
 
 | Topic | File |

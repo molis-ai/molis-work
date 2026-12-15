@@ -84,7 +84,25 @@
   },
   "ui": {
     "contributions": [
-      "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.main"
+      "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.main",
+      "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.workbench"
+    ],
+    "views": [
+      {
+        "view_id": "workbench", "slot": "navigator", "icon": "note",
+        "title": "Local Plugin Sample", "title_text": { "key": "notes.main.title" }
+      },
+      {
+        "view_id": "checklist", "slot": "side", "icon": "list", "order": 70,
+        "contribution_id": "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.workbench",
+        "title": "Note checklist", "title_text": { "key": "notes.checklist.title" }
+      },
+      {
+        "view_id": "detail", "slot": "side", "icon": "note", "order": 71,
+        "contribution_id": "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.workbench",
+        "title": "Current note", "title_text": { "key": "notes.detail.title" },
+        "context_binding": "focused-object", "objects": ["sample_note"]
+      }
     ],
     "locales": {
       "default": "en",
@@ -379,6 +397,36 @@
       }
     },
     {
+      "capability_id": "com.example.notes.notes.list",
+      "operation": "query",
+      "action": {
+        "title": "List sample notes",
+        "title_text": { "key": "notes.action.list.title" },
+        "description": "Read the IDs and titles of sample notes in this project.",
+        "description_text": { "key": "notes.action.list.description" },
+        "kind": "query", "effect": "read", "scope": "project",
+        "audiences": ["user"], "permissions": ["storage:private"], "subject_kinds": [],
+        "input_schema": {
+          "type": "object", "properties": {
+            "cursor": { "type": ["string", "null"] },
+            "page_size": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "output_schema": {
+          "type": "object", "properties": {
+            "items": {
+              "type": "array", "items": {
+                "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" } },
+                "required": ["id", "title"]
+              }
+            },
+            "next_cursor": { "type": ["string", "null"] }
+          },
+          "required": ["items", "next_cursor"]
+        }
+      }
+    },
+    {
       "capability_id": "com.example.notes.notes.read",
       "operation": "query",
       "action": {
@@ -532,7 +580,10 @@
       "operation": "command",
       "action": {
         "title": "New sample note",
+        "title_text": { "key": "notes.start.title" },
         "description": "Makes a blank sample note.",
+        "description_text": { "key": "notes.start.hint" },
+        "invalidates": ["view:workbench", "view:checklist"],
         "audiences": [
           "user"
         ],

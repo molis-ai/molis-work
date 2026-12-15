@@ -6,6 +6,7 @@
   "type": "module",
   "files": [
     "index.mjs",
+    "client.mjs",
     "manifest.json",
     "locales",
     "README.md"

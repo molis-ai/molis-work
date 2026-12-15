@@ -80,7 +80,7 @@ function affectsPosition(animation: Animation, path: Set<Element>) {
 type Layout = {
   anchors(): Element[];
   measure(moving: boolean, resized: Set<Element>): void;
-  invalidatePage?(): void;
+  invalidatePage?(records?: MutationRecord[]): void;
 };
 const layouts = new WeakMap<FrameScope, ReturnType<typeof pageLayout>>();
 
@@ -108,8 +108,10 @@ function pageLayout(scope: FrameScope) {
   };
   const nearby = (node: Node) => watched.has(node as Element) || node.parentElement && watched.has(node.parentElement);
   const mutations = new MutationObserver(records => {
-    // Page content can push a place down. In the shell only the pane's layout and its neighbours matter.
-    if ([...active].some(layout => layout.invalidatePage) || records.some(({ target }) => nearby(target))) changed();
+    // Even distant content can reflow the page. Sample it once, but only disarm affected places.
+    const page = [...active].some(layout => layout.invalidatePage);
+    if (page) for (const layout of active) layout.invalidatePage?.(records);
+    if (page || records.some(({ target }) => nearby(target))) queue();
   });
   const sample = () => {
     scheduled = 0;
@@ -153,6 +155,15 @@ function pageLayout(scope: FrameScope) {
 /** A pending measurement can only suspend a press. The shell still verifies the rectangle it actually draws. */
 export type PlaceBox = FrameBox & { pending?: "measure" | "motion" };
 
+// A change to the place, its ancestors or the flow before them can invalidate the last box immediately.
+// Text edits and status updates elsewhere go through the next sample's normal box comparison.
+function mayMove(place: Element, { type, target, attributeName, previousSibling }: MutationRecord) {
+  const before = (node: Node) => Boolean(node.compareDocumentPosition(place) & Node.DOCUMENT_POSITION_FOLLOWING);
+  if (type === "childList") return target.contains(place) && (!previousSibling || !previousSibling.contains(place) && before(previousSibling));
+  if (type !== "attributes" || !["class", "style", "hidden", "open", "width", "height"].includes(attributeName!)) return false;
+  return target.contains(place) || target.parentElement?.contains(place) && before(target);
+}
+
 /** The page's half of every sibling. Resend after mounting or becoming visible even if the box did not move. */
 export function childPlaces(scope: FrameScope, report: (id: number, box: PlaceBox | null) => void, gone: (id: number) => void, kind?: "framed") {
   const places = new Map<number, { element: HTMLElement; last?: PlaceBox | null }>();
@@ -188,10 +199,11 @@ export function childPlaces(scope: FrameScope, report: (id: number, box: PlaceBo
         if (JSON.stringify(value) !== JSON.stringify(place.last)) { place.last = value; report(id, value); }
       }
     },
-    invalidatePage() {
+    invalidatePage(records) {
       // Do not leave the previous coordinates armed between a scroll/layout change and the next sample.
       if (intersection) for (const [id, place] of places) {
         if (!place.last || place.last.inView === false || place.last.pending) continue;
+        if (records && place.element.isConnected && !records.some(record => mayMove(place.element, record))) continue;
         place.last = { ...place.last, pending: "measure" };
         report(id, place.last);
       }

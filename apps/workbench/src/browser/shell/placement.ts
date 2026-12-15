@@ -1605,7 +1605,14 @@ export const createPlacement = (host: PlacementHost) => {
       box.append(row);
     }
   };
+  // Moving focus into a plugin frame blurs the window while the document still has focus.
+  let leftWindow = false;
+  window.addEventListener("blur", () => {
+    leftWindow = !document.hasFocus();
+  });
   window.addEventListener("focus", () => {
+    if (!leftWindow) return;
+    leftWindow = false;
     void paintRelated();
   });
 

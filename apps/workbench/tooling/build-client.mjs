@@ -61,7 +61,6 @@ const BROWSER_BUNDLES = [
     ...DEFAULT_BROWSER, entryPoints: ["src/board/browser/" + file + ".ts"], outfile: "dist-board/board-" + file + "-client.js",
   })),
   factory("board/browser/assistant-frame", "startBoard", "dist-board/board-assistant-frame.js"),
-  factory("browser/plugin-frame/entry", "startFrame", "dist/plugin-frame-client.js"),
   ...["browser/entry", "computer/entry", "help"].map((entry) => ({
     ...DEFAULT_BROWSER,
     entryPoints: ["src/browser/side-tools/" + entry + ".ts"],
@@ -166,8 +165,12 @@ const BROWSER_BUNDLES = [
 ];
 
 // Phase 1: build all browser bundles + in-memory composite bundles concurrently in one esbuild service.
-const [, homeResult, subtaskResult] = await Promise.all([
+const [, frameResult, homeResult, subtaskResult] = await Promise.all([
   Promise.all(BROWSER_BUNDLES.map((options) => build(options))),
+  build({
+    ...factory("browser/plugin-frame/entry", "startFrame", "dist/plugin-frame-client.js"),
+    write: false,
+  }),
   build({
     ...DEFAULT_BROWSER,
     entryPoints: [fileURLToPath(new URL("../src/browser/project-home.ts", import.meta.url))],
@@ -183,6 +186,10 @@ const [, homeResult, subtaskResult] = await Promise.all([
     write: false,
   }),
 ]);
+
+// renderPluginFrameClientScript calls this expression with the host's UI factories.
+const [frame] = frameResult.outputFiles;
+writeFileSync(frame.path, compactClientScript(frame.text).replace(/;\s*$/, ""));
 
 // Phase 2: import compiled dist modules AFTER all browser bundles exist on disk (`readFileSync` dependencies).
 const [

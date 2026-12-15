@@ -114,7 +114,11 @@ export function frameContainerClient(host: FrameContainerHost) {
   const persist = (goalId: string = curTab) => {
     if (!ready) return;
     persistGoal(goalId);
-    try { localStorage.setItem(layoutKey(), JSON.stringify({ openFrames: openIds, lastBoardView: lastBoard })); }
+    const layout = JSON.stringify({ openFrames: openIds, lastBoardView: lastBoard });
+    try {
+      sessionStorage.setItem(layoutKey(), layout);
+      localStorage.setItem(storageKey(), layout);
+    }
     catch { /* The open frames are kept for this page only. */ }
   };
   const prune = () => {
@@ -453,7 +457,7 @@ export function frameContainerClient(host: FrameContainerHost) {
   const restore = () => {
     let stored: Stored | null = null;
     try {
-      stored = JSON.parse(localStorage.getItem(layoutKey()) || "null") as Stored | null;
+      stored = JSON.parse(sessionStorage.getItem(layoutKey()) ?? localStorage.getItem(storageKey()) ?? "null") as Stored | null;
     } catch { /* An unreadable layout starts on the list. */ }
     openIds = Array.isArray(stored?.openFrames) ? stored.openFrames.map(String) : [];
     lastBoard = boardTab(stored?.lastBoardView) ? stored.lastBoardView : LIST_TAB;

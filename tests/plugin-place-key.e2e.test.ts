@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { addProjectPlugin, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { codeBundle, NOTES_CLIENT, withStage } from "./fixtures/code-package.js";
 import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { enablePersonalPlugin, openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
@@ -8,7 +10,14 @@ import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { until } from "./fixtures/workbench-audit-browser.js";
 
 const observePageHost = `window.molisWorkbenchPluginFactories = new Proxy({}, {
-  set(target, key, factory) { target[key] = host => { window.pageHost = host; return factory(host); }; return true; }
+  set(target, key, factory) {
+    target[key] = host => {
+      window.pageHost = host;
+      window.openingUrl = [host.ownPathname(), host.ownHash()];
+      return factory(host);
+    };
+    return true;
+  }
 });`;
 
 test("91B-0b a delayed record stays with the chosen copy, even if focus changes before ready", async t => {
@@ -257,9 +266,14 @@ test("91B-0a a plugin sees its own tab through reuse, split, reload and a move t
   const moved = await pluginFrameBrowser(t, browser, plugin, undefined, holder);
   assert.equal(await place(moved), copy);
   assert.equal(await place(left), original);
+  // On reload both copies start from fresh grants. Only the one in the grid owns the window URL.
+  await browser.evaluate('history.replaceState(history.state, "", "#main-goal")');
   await browser.reloadPage();
   await browser.waitFor(`document.querySelector('${holder}')`);
   assert.equal(await place(moved), copy);
+  assert.equal(await place(left), original);
+  assert.deepEqual(await left.evaluate("openingUrl"), ["/", "#main-goal"]);
+  assert.deepEqual(await moved.evaluate("openingUrl"), ["", ""]);
 
   for (const [owner, view] of [[issues, "capture"], [SHELF_PLUGIN_ID, "side"]] as const) {
     const tab = `plugin:${owner}/${view}`;
@@ -396,6 +410,46 @@ test("91B-0b an embed waits for the target and drops a revoked, failed or closed
   await until(() => access(leaving), status => status === 403, "exiting the owner releases a target still opening");
   await browser.evaluate("releaseTarget()");
   await empty();
+});
+
+test("91B-0b moving the last tab reads related items once per visit to project home", async t => {
+  const browser = await openGoalBrowser(t, "seeded", undefined, null);
+  if (!browser) return;
+  const { web, projectId, navigate, command, sessionId, origin, waitFor, evaluate } = browser;
+  await browser.setViewport(1440, 900);
+  const bundle = codeBundle(undefined, (files, manifest) => {
+    withStage(files, manifest);
+    files[PLUGIN_PACKAGE_FILES.client] = NOTES_CLIENT;
+  });
+  const plugin = bundle.payload.manifest.plugin_uuid, prefix = `/projects/${projectId}`;
+  const { preview_id } = await web.post<{ preview_id: string }>(prefix + "/api/plugin-trust/install/preview", { bundle });
+  await web.post(prefix + "/api/plugin-trust/install/confirm", { preview_id, consent: true });
+  await navigate(() => command("Page.navigate", { url: origin + prefix + "/?openPlugin=" + plugin }, sessionId));
+  const notes = `iframe[data-plugin-frame="${plugin}"]`;
+  const main = `[data-tab-pane] [data-work-surface]:not([hidden]) ${notes}`;
+  const side = `#side-panel [data-side-pane-tab] ${notes}`;
+  const frame = await pluginFrameBrowser(t, browser, plugin, undefined, main);
+  await frame.waitFor(`document.querySelector('input[data-field="text"]') && !document.body.hidden`);
+  const layout = async (action: string) => {
+    await evaluate("document.querySelector('[data-layout-open]').click()");
+    await evaluate(`document.querySelector('[data-layout-action=${action}]').click()`);
+  };
+  const rendered = () => evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+  let reads = 0;
+  browser.server.prependListener("request", request => {
+    if (new URL(request.url!, origin).pathname === prefix + "/api/placement/related") ++reads;
+  });
+  for (let i = 1; i <= 10; ++i) {
+    await layout("to-side");
+    await waitFor(`document.querySelector('${side}')?.checkVisibility() && !document.querySelector('[data-work-surface=home]').hidden`);
+    await until(() => reads, count => count >= i, "project home reads its related items");
+    await layout("to-main");
+    await waitFor(`document.querySelector('${main}')?.checkVisibility()`);
+    await browser.click("[data-side-toggle]");
+    await waitFor("document.body.dataset.sideOpen === 'false'");
+    await rendered();
+    assert.equal(reads, i, `one read per home visit after ${i} round trips`);
+  }
 });
 
 test("91B-0b a live item moves both ways, keeps editing and ignores a late startup restore in the side", async t => {

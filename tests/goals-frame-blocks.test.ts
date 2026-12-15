@@ -32,11 +32,15 @@ const route = (path: string) => path;
 
 test("91B-0b board choices stay in their place while the same Goal keeps its camera across places in one project", t => {
   const scope = globalThis as unknown as Record<string, unknown>;
-  const saved = { document: scope.document, window: scope.window, localStorage: scope.localStorage, CSS: scope.CSS, t: scope.t, Element: scope.Element };
+  const saved = { document: scope.document, window: scope.window, localStorage: scope.localStorage, sessionStorage: scope.sessionStorage, CSS: scope.CSS, t: scope.t, Element: scope.Element };
   t.after(() => { Object.assign(scope, saved); });
-  const storage = new Map<string, string>();
+  const local = new Map<string, string>(), session = new Map<string, string>();
+  const storage = (values: Map<string, string>) => ({
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+  });
   Object.assign(scope, {
-    localStorage: { getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value) },
+    localStorage: storage(local), sessionStorage: storage(session),
     CSS: { escape: String }, t: { text: (key: string) => key }, Element: EventTarget,
   });
   const mount = (project: string, place: string) => {
@@ -67,7 +71,9 @@ test("91B-0b board choices stay in their place while the same Goal keeps its cam
       camera() { return nodes.get("[data-frame-world]")!.style.transform; },
     };
   };
-  const first = mount("project", "left");
+  const first = mount("project", "right");
+  first.container.showList();
+  first.move("left");
   first.container.showCanvas();
   first.container.showGoalFrame("A");
   const initial = first.camera();
@@ -86,6 +92,16 @@ test("91B-0b board choices stay in their place while the same Goal keeps its cam
   assert.equal(copy.camera(), moved);
   copy.container.showGoalFrame("B");
   assert.equal(copy.camera(), initial);
+  const persistentKeys = local.size;
+  const fresh = mount("project", "new");
+  assert.equal(fresh.shell.dataset.boardView, "kanban");
+  fresh.container.showCanvas();
+  assert.equal(local.size, persistentKeys, "a new place adds no persistent layout key");
+  session.clear();
+  const restarted = mount("project", "right");
+  assert.equal(restarted.shell.dataset.boardView, "canvas");
+  restarted.container.showGoalFrame("A");
+  assert.equal(restarted.camera(), moved);
   const other = mount("other", "left");
   assert.equal(other.shell.dataset.boardView, "list");
   other.container.showGoalFrame("A");

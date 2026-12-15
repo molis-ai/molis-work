@@ -191,11 +191,40 @@ test("RAC-765 the diff view's classes belong to the host page, so the Diff plugi
   assert.ok(!pluginSurfaceClients(packs).some((client) => client.id === builtinPluginUuid("diff") && client.styles.length), "no frame links a Diff sheet");
 });
 
-test("RAC-768 the workbench's settings panel loads a fetched page's plugin sheets before it shows it", () => {
-  const { settingsSheets } = browserModule("shell/settings-directory");
-  const sheets = (html: string) => Array.from(settingsSheets(html));
-  assert.deepEqual(sheets(`<head><link rel="stylesheet" href="/assets/molis-work-settings.css"><link rel="stylesheet" href="/assets/molis-work-plugins/${SHELF_PLUGIN_ID}.css"></head><p>x</p>`),
-    [`/assets/molis-work-plugins/${SHELF_PLUGIN_ID}.css`], "only a plugin's own sheet is brought");
+test("RAC-768 the workbench's settings panel loads a fetched page's plugin sheets before it shows it", async () => {
+  const href = `/assets/molis-work-plugins/${SHELF_PLUGIN_ID}.css`;
+  const html = `<head><link rel="stylesheet" href="/assets/molis-work-settings.css"><link rel="stylesheet" href="${href}"></head><p>x</p>`;
+  const links: { href: string; onload(): void }[] = [];
+  const content = { dataset: {} };
+  const inserted: unknown[] = [];
+  const panel = {
+    querySelector: () => null, children: [], addEventListener() {},
+    append(node: unknown) { inserted.push(node); },
+  };
+  const document = {
+    documentElement: { dataset: {} }, head: { append(link: typeof links[number]) { links.push(link); } },
+    querySelector: (selector: string) => ["[data-directory-panel=settings]", "[data-work-surface=settings]"].includes(selector) ? panel : null,
+    createElement: () => ({ dataset: {}, setAttribute() {} }), addEventListener() {}, adoptNode() {},
+  };
+  const { settingsSheets, createSettingsDirectory } = browserModule("shell/settings-directory", {
+    document, CSS: { escape: String }, navigator: { platform: "MacIntel" }, location: { search: "" }, URLSearchParams,
+    t: { text: String }, requestAnimationFrame() {}, molisWorkBindSettingsPage() {}, molisWorkRequest: async () => html,
+    DOMParser: class {
+      parseFromString(source: string) {
+        assert.equal(source, html);
+        return { querySelector: () => null, body: { classList: { contains: () => false }, children: [content] } };
+      }
+    },
+  });
+  assert.deepEqual(Array.from(settingsSheets(html)), [href], "only a plugin's own sheet is brought");
+  const directory = createSettingsDirectory({ projectId: "project" });
+  const loading = directory.loadSection(SHELF_PLUGIN_ID);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(links.map(link => link.href), [href]);
+  assert.equal(inserted.includes(content), false, "the fetched page waits while its stylesheet is loading");
+  links[0]!.onload();
+  await loading;
+  assert.equal(inserted.at(-1), content, "the loaded page is now in the settings panel");
 });
 
 const CODING_SETTINGS_CONTRIBUTION = "io.molis.work.native.coding.settings.v1";

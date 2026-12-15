@@ -375,6 +375,59 @@ test("DRT-13 S-plugin-connection-card 还不能一键连接 opens the connection
   assert.equal(await browser.evaluate(`sessionStorage.getItem("molis-work:return-trips")`), null, "the trip is claimed and gone");
 });
 
+test("a connection card keeps a real press across edits, a save notice and a ticking clock, but not a layout shift", async t => {
+  const p = await open(t); if (!p) return;
+  const { browser, child } = p;
+  p.account("Typing");
+  await child.evaluate(`(() => {
+    const form = document.body.appendChild(document.createElement("div"));
+    form.style.cssText = "position:fixed;left:24px;top:24px;width:560px;z-index:2147483647";
+    form.innerHTML = '<div id="row" style="height:44px"><input id="edit"><span id="saved"></span><span id="clock">0</span></div><div id="place"></div>';
+    const edit = form.querySelector("input"), saved = form.querySelector("#saved");
+    edit.oninput = () => { saved.textContent = edit.value; };
+    edit.onblur = () => { saved.textContent = "已保存"; };
+  })()`);
+  await p.ask("place", "position:relative;width:100%");
+  await p.shown("cancel");
+  await p.ready();
+  const use = `${CARD} [data-framed-control^="use:"]`;
+  const mouse = (type: string, point: { x: number; y: number }) =>
+    browser.command("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 }, browser.sessionId);
+  // Growing the preceding row keeps the pointer inside the same button but invalidates the press.
+  const start = await p.centre(use);
+  await mouse("mousePressed", start);
+  await child.evaluate('document.getElementById("row").style.height = "50px"');
+  await browser.waitFor(`(() => {
+    const button = document.querySelector('${use}').getBoundingClientRect();
+    return button.y + button.height / 2 === ${start.y + 6} && document.querySelector('${CARD}').hasAttribute("data-unready");
+  })()`);
+  assert.equal((await p.centre(use)).y, start.y + 6);
+  await mouse("mouseReleased", start);
+  assert.equal(await p.note(), "刚移动过，请再点一次");
+  assert.deepEqual(await p.writes(), []);
+
+  await p.ready();
+  await child.evaluate(`document.getElementById("edit").focus(); window.cnDown = []`);
+  await child.frameCommand("Input.insertText", { text: "草稿" });
+  await child.waitFor('document.getElementById("saved").textContent === "草稿"');
+  await child.evaluate(`window.timer = setInterval(() => {
+    const text = document.getElementById("clock").firstChild;
+    text.data = String(Number(text.data) + 1);
+  }, 100)`);
+  const point = await p.centre(use);
+  await mouse("mousePressed", point);
+  await child.waitFor('document.getElementById("saved").textContent === "已保存"');
+  const ticks = await child.evaluate<number>('Number(document.getElementById("clock").textContent)');
+  await child.waitFor(`Number(document.getElementById("clock").textContent) >= ${ticks + 2}`);
+  const layouts = await child.evaluate('cnDown.filter(message => message.type === "connection-need-layout")');
+  await mouse("mouseReleased", point);
+  await child.evaluate("clearInterval(window.timer)");
+  assert.deepEqual(layouts, []);
+  assert.equal(await p.answer("place"), "connected: Typing");
+  assert.deepEqual((await p.writes()).map(write => write.body?.operation), ["bind"]);
+  assert.ok(await p.bound());
+});
+
 test("framed positioning follows translation, refuses a press during motion and goes idle", { timeout: 120_000 }, async t => {
   const p = await open(t); if (!p) return;
   const { browser, child } = p;

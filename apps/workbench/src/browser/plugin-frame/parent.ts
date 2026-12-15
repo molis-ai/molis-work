@@ -556,14 +556,14 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   scope.own(cancelFragments);
   let navigatedOwn = false;
   const ownLocalPath = () => {
-    if (slot) return "";
+    if (slot || root.closest("[data-surface-host]")) return "";
     const prefix = route("");
     const pathname = prefix && location.pathname.startsWith(prefix) ? (location.pathname.slice(prefix.length) || "/") : location.pathname;
     return pageRoutes?.length && matchesDeclaredRoute(pathname, pageRoutes) ? pathname : "";
   };
   if (pageRoutes?.length && !slot && !host.side) {
     const notifyOwnUrl = () => {
-      if (!scope.alive || root.closest("[data-surface-host]")) return;
+      if (!scope.alive) return;
       const pathname = ownLocalPath();
       if (pathname) port.postMessage({ type: "own-url-changed", pathname, hash: location.hash } satisfies FrameDown);
     };

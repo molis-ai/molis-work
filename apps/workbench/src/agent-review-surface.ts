@@ -123,11 +123,11 @@ export const AGENT_REVIEW_STYLES = `
 .agent-review-error { color:var(--ink); border-left:2px solid var(--muted); padding-left:8px; }
 /* 105-1b scheme D (docs/design/batch-review-105-1b, drawn after #3226): a round's line, then one raised sheet with one card at a time.
    Held apart by space and layered shadow, never by rules or tints; the default answer is filled, a chosen one ringed in ink. */
-.agent-review-deck { container:agent-review-deck / inline-size; display:grid; grid-template-columns:minmax(0,1fr); gap:6px; min-width:0; margin-bottom:16px; font-size:14px; line-height:1.6; }
+.agent-review-deck { container:agent-review-deck / inline-size; display:grid; grid-template-columns:minmax(0,1fr); gap:6px; min-width:0; margin-bottom:16px; font-size:13px; line-height:1.6; }
 .agent-review-deck__head { display:flex; align-items:center; gap:2px 10px; min-width:0; min-height:30px; }
 .agent-review-deck__mark { display:grid; place-items:center; flex:none; width:16px; }
 .agent-review-deck__mark .mw-state-ring { width:14px; height:14px; }
-.agent-review-deck__title { margin:0; min-width:0; font-size:14px; font-weight:var(--weight-title,600); line-height:1.5; }
+.agent-review-deck__title { margin:0; min-width:0; font-size:13px; font-weight:var(--weight-title,600); line-height:1.5; }
 .agent-review-deck__chosen { flex:none; color:var(--muted); font-size:13px; white-space:nowrap; }
 .agent-review-deck__gap { flex:1; }
 .agent-review-deck__head [data-deck-fold] { flex:none; margin:-6px -6px -6px 0; }
@@ -140,7 +140,7 @@ export const AGENT_REVIEW_STYLES = `
 .agent-review-deck__sheet:focus-visible,.agent-review-deck__sheet:has(> .agent-review-card:focus-visible) { box-shadow:0 0 0 2px var(--accent),var(--lift-2); }
 .agent-review-deck__sheet:focus-visible,.agent-review-card:focus-visible { outline:none; }
 .agent-review-deck [hidden] { display:none !important; }
-.agent-review-card { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; min-width:0; margin:0; padding:0; border:0; border-radius:10px; background:none; box-shadow:none; font-size:14px; line-height:1.6; outline:none; }
+.agent-review-card { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; min-width:0; margin:0; padding:0; border:0; border-radius:10px; background:none; box-shadow:none; font-size:13px; line-height:1.6; outline:none; }
 .agent-review-card.is-turning-next,.agent-review-sum.is-turning-next { animation:agent-review-turn-next var(--dur-move) var(--ease-quint) both; }
 .agent-review-card.is-turning-back,.agent-review-sum.is-turning-back { animation:agent-review-turn-back var(--dur-move) var(--ease-quint) both; }
 @keyframes agent-review-turn-next { from { opacity:0; transform:translateX(12px); } }
@@ -149,7 +149,7 @@ export const AGENT_REVIEW_STYLES = `
 .agent-review-card__org svg { flex:none; width:14px; height:14px; }
 .agent-review-card__org[data-tone=danger] { color:var(--red); }
 .agent-review-card__org .agent-review-plugin { margin-left:auto; }
-.agent-review-card__q { margin:-6px 0 0; min-width:0; font-size:16px; font-weight:var(--weight-title,600); line-height:1.5; overflow-wrap:anywhere; }
+.agent-review-card__q { margin:-6px 0 0; min-width:0; font-size:15px; font-weight:var(--weight-title,600); line-height:1.5; overflow-wrap:anywhere; }
 .agent-review-card__code { font:500 14.5px/1.5 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); overflow-wrap:anywhere; }
 .agent-review-card__count { margin-left:10px; color:var(--muted); font:400 13px var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); white-space:nowrap; }
 .agent-review-card > .agent-review-error,.agent-review-card > .agent-review-warning,.agent-review-card > .agent-review-concurrent,.agent-review-card > .mw-checks { margin:0; font-size:13px; }
@@ -166,7 +166,7 @@ export const AGENT_REVIEW_STYLES = `
 .agent-review-card__returned p::before { content:""; display:inline-block; width:6px; height:6px; margin:0 8px 1px 0; border-radius:50%; background:var(--amber); vertical-align:middle; }
 .agent-review-card__returned dl { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:2px 12px; margin:0; }
 .agent-review-card__returned dt { color:var(--muted); }
-.agent-review-card__returned dd { margin:0; font:12.5px/1.7 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); overflow-wrap:anywhere; }
+.agent-review-card__returned dd { margin:0; font:12px/1.7 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); overflow-wrap:anywhere; }
 .agent-review-card__answers { display:grid; gap:8px; margin-top:2px; }
 .agent-review-op { display:flex; align-items:center; gap:12px; width:100%; min-height:48px; padding:10px 14px; border:0; border-radius:11px; background:var(--paper); box-shadow:inset 0 0 0 1px var(--control-border); color:var(--ink); font:inherit; text-align:left; cursor:pointer; transition:background-color var(--dur-hover) var(--ease-quint),box-shadow var(--dur-hover) var(--ease-quint); }
 .agent-review-op:hover:not(:disabled) { background:var(--nav-hover); }
@@ -177,8 +177,8 @@ export const AGENT_REVIEW_STYLES = `
 .agent-review-op[aria-pressed=true] { box-shadow:inset 0 0 0 1.5px var(--ink); }
 .agent-review-op.is-danger .agent-review-op__title { color:var(--red); }
 .agent-review-op__text { display:grid; flex:1; gap:1px; min-width:0; }
-.agent-review-op__title { display:flex; flex-wrap:wrap; align-items:center; gap:2px 8px; font-size:14px; font-weight:var(--weight-control,500); line-height:1.45; }
-.agent-review-op small { font-size:12.5px; line-height:1.5; opacity:.72; }
+.agent-review-op__title { display:flex; flex-wrap:wrap; align-items:center; gap:2px 8px; font-size:13px; font-weight:var(--weight-control,500); line-height:1.45; }
+.agent-review-op small { font-size:12px; line-height:1.5; opacity:.72; }
 .agent-review-op__rec { padding:0 6px; border-radius:var(--r-tag,6px); background:color-mix(in srgb, currentColor 14%, transparent); font-size:11px; font-weight:400; line-height:18px; }
 .agent-review-op__key { display:grid; place-items:center; flex:none; min-width:18px; height:18px; padding:0 4px; border-radius:5px; box-shadow:inset 0 0 0 1px currentColor; font:500 11px/18px inherit; opacity:.42; }
 .agent-review-op__on { display:none; place-items:center; flex:none; width:18px; }
@@ -191,10 +191,10 @@ export const AGENT_REVIEW_STYLES = `
 .agent-review-other__line { display:flex; align-items:flex-start; gap:10px; min-width:0; }
 .agent-review-other__line > svg { flex:none; width:15px; height:15px; margin-top:10px; }
 .agent-review-other__line > .mw-btn { flex:none; }
-.agent-review-other textarea.agent-review-other__input { flex:1; min-width:0; min-height:34px; max-height:160px; padding:7px 0; border:0; border-radius:0; background:none; box-shadow:none; color:var(--ink); font:inherit; font-size:14px; line-height:1.45; resize:none; field-sizing:content; }
+.agent-review-other textarea.agent-review-other__input { flex:1; min-width:0; min-height:34px; --fit-max:160px; padding:7px 0; border:0; border-radius:0; background:none; box-shadow:none; color:var(--ink); font:inherit; font-size:13px; line-height:1.45; }
 .agent-review-other textarea.agent-review-other__input:focus-visible { outline:none; }
 .agent-review-other__input::placeholder { color:var(--muted); }
-.agent-review-other > small { padding-left:25px; font-size:12.5px; line-height:1.5; }
+.agent-review-other > small { padding-left:25px; font-size:12px; line-height:1.5; }
 .agent-review-deck__foot { display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-width:0; margin:2px -8px -6px; }
 .agent-review-deck__foot > .mw-btn--ghost:last-child { flex:none; margin-left:auto; }
 .agent-review-deck__foot .mw-btn[aria-pressed=true] { background:var(--nav-active); color:var(--ink); }
@@ -216,10 +216,10 @@ export const AGENT_REVIEW_STYLES = `
 .agent-review-sum__row:focus-visible { outline:var(--focus-stroke); outline-offset:-2px; }
 .agent-review-sum__row:disabled { cursor:default; }
 .agent-review-sum__lead { display:grid; place-items:center; }
-.agent-review-sum__name { min-width:0; font-size:14px; font-weight:var(--weight-control,500); line-height:1.5; overflow-wrap:anywhere; }
+.agent-review-sum__name { min-width:0; font-size:13px; font-weight:var(--weight-control,500); line-height:1.5; overflow-wrap:anywhere; }
 .agent-review-sum__name .agent-review-card__code { font-size:13px; }
 .agent-review-sum__name .agent-review-card__count { font-size:12px; }
-.agent-review-sum__name small { display:block; color:var(--muted); font-size:12.5px; font-weight:400; }
+.agent-review-sum__name small { display:block; color:var(--muted); font-size:12px; font-weight:400; }
 .agent-review-sum__choice { color:var(--muted); font-size:13px; white-space:nowrap; }
 .agent-review-sum__choice[data-tone=danger],.agent-review-sum__line [data-tone=danger] { color:var(--red); }
 .agent-review-sum__line { margin:0; font-size:13px; font-weight:var(--weight-control,500); font-variant-numeric:tabular-nums; }
@@ -499,7 +499,7 @@ function renderDeckCard(row: AgentReviewRow, question: string, hidden: boolean, 
       <kbd class="agent-review-op__key" aria-hidden="true">${index + 1}</kbd><span class="agent-review-op__on" aria-hidden="true">${p.icon("check")}</span></button>`).join("");
   // 「其他」: words for the round instead of an answer, the same draft the single card kept (decision 91: sent whole, never cut).
   const other = takesNote(row) && row.decisions.reject.available ? `<div class="agent-review-other">
-      <span class="agent-review-other__line">${p.icon("edit")}<textarea class="agent-review-other__input" data-mw-plain-input data-agent-review-feedback data-deck-other data-deck-key="${key("other")}" rows="1" placeholder="${word("workbench.agent-review.deck-other-label")}" aria-label="${word("workbench.agent-review.deck-other-label")}" aria-describedby="agent-review-other-${reviewId}"></textarea>${renderButton({ variant: "ghost", iconOnly: true, icon: "send", label: uiText.text("workbench.agent-review.deck-other-send"), disabled: true, attrs: { "data-deck-choice": "note", "data-deck-key": key("send") } })}</span>
+      <span class="agent-review-other__line">${p.icon("edit")}<textarea class="agent-review-other__input" data-fit data-mw-plain-input data-agent-review-feedback data-deck-other data-deck-key="${key("other")}" rows="1" placeholder="${word("workbench.agent-review.deck-other-label")}" aria-label="${word("workbench.agent-review.deck-other-label")}" aria-describedby="agent-review-other-${reviewId}"></textarea>${renderButton({ variant: "ghost", iconOnly: true, icon: "send", label: uiText.text("workbench.agent-review.deck-other-send"), disabled: true, attrs: { "data-deck-choice": "note", "data-deck-key": key("send") } })}</span>
       <small id="agent-review-other-${reviewId}">${word("workbench.agent-review.deck-other-hint")}</small></div>` : "";
   return `<article class="agent-review-card" data-agent-review-item="${reviewId}" data-agent-review-version="${p.escape(row.request.reference.version)}" data-agent-review-phase="pending" data-deck-card data-deck-key="${key("card")}"${fallback ? ` data-deck-default="${fallback}"` : ""}${deletedFiles(document) ? " data-deck-deletes" : ""} tabindex="-1" aria-labelledby="agent-review-q-${reviewId}"${hidden ? " hidden" : ""}>
     ${deckScope(row, p)}

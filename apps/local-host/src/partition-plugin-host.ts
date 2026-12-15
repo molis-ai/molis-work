@@ -908,7 +908,7 @@ export class PartitionPluginHost {
       for (const key of [...this.failures.keys()]) if ((JSON.parse(key) as string[])[1] === partitionId) this.failures.delete(key);
       for (const key of [...this.incompleteStarts.keys()]) if ((JSON.parse(key) as string[])[1] === partitionId) this.incompleteStarts.delete(key);
       await this.assembly.stopPartition(partitionId);
-      closePartitionLibraries(this.home, partitionRoot(this.home, partitionId));
+      closePartitionLibraries(this.home, partitionRoot(this.home, partitionId), { force: false });
       if (this.peers.get(partitionId)?.empty) this.peers.delete(partitionId);
       // Made by a bare project platform (no Host started the services): nothing keeps it once its last partition closed.
       if (!this.services && this.open.size === 0 && this.assembly.instances().length === 0) await this.close();

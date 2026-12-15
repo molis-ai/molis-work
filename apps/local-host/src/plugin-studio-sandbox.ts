@@ -456,13 +456,15 @@ class StudioSandbox implements StudioSandboxPort {
         releases.push(() => ui.dispose());
       }
       if (manifest.databases?.partition) {
-        const database = openPartitionPluginDatabase(studioSandboxLibraryScope(data, manifest.plugin_uuid, install_id), data, manifest, context.requireGrant,
-          { install_id, installation_generation });
-        services.database = database.client;
+        // Register pool release before opening so a failed schema baseline never leaks the sandbox's Home pool.
+        let database: ReturnType<typeof openPartitionPluginDatabase> | undefined;
         releases.push(() => {
-          database.close();
+          database?.close();
           releaseHeldHomeSqlite(data);
         });
+        database = openPartitionPluginDatabase(studioSandboxLibraryScope(data, manifest.plugin_uuid, install_id), data, manifest, context.requireGrant,
+          { install_id, installation_generation });
+        services.database = database.client;
       }
       Object.assign(context, { services });
       const contribution = await definition.start(context);

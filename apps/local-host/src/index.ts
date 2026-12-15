@@ -32,7 +32,7 @@ export { hostDependencyCheck, type PluginDependencyCheck } from "./plugin-action
 export { ShelfPart, SHELF_INSTALLATION_GENERATION } from "./shelf-part.js";
 export { handleCharactersHttp, type CharactersInvoke } from "./characters-http.js";
 export { charactersProvider, type CharactersProject } from "./characters-host.js";
-export { closePartitionLibraries, openPartitionPluginDatabase } from "./plugin-home-database-client.js";
+export { closePartitionLibraries, closePluginLibraries, openPartitionPluginDatabase } from "./plugin-home-database-client.js";
 export { type ProjectLibrary } from "./plugin-executor.js";
 export { pluginImageGenerationFor } from "./plugin-image-generation-service.js";
 export { pluginModelFor } from "./plugin-model-service.js";

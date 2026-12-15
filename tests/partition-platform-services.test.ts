@@ -12,7 +12,7 @@ import { DatabaseSync } from "node:sqlite";
 import { LOCAL_PERSON_ACTOR_ID, RUN_MISSED_GRACE_MS, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, type PluginDatabaseDeclaration, type PluginDefinition, type PluginHostServices, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
-  closePartitionLibraries, createHostObservation, forgetInstallationPlatformRecords, forgetPartitionPlatformRecords, openPartitionPluginDatabase, overviewWriteJoiner, PartitionPlatformServices, partitionOverviewLibraries,
+  closePartitionLibraries, closePluginLibraries, createHostObservation, forgetInstallationPlatformRecords, forgetPartitionPlatformRecords, openPartitionPluginDatabase, overviewWriteJoiner, PartitionPlatformServices, partitionOverviewLibraries,
   partitionPluginScope, runningPartitionPlatformServices,
 } from "@molis-ai/molis-work-app-local-host";
 import { DueTimer, openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
@@ -1019,5 +1019,35 @@ test("C-09 & seam: openPartitionPluginDatabase refuses missing partition without
   assert.equal(libA.reader.isOpen, false, "target partition pooled reader is closed immediately");
   assert.equal(libB.writer.isOpen, true, "sibling partition pooled writer stays open");
   assert.equal(libB.reader.isOpen, true, "sibling partition pooled reader stays open");
+
+  // Non-forced eviction (`releasePartition`) preserves an active lease (e.g. concurrent passivePartitionSync) and closes on release.
+  let activeBorrowed: PartitionLibrary | undefined;
+  const activeOpened = openPartitionPluginDatabase(scopeA, home, manifest, () => {}, { install_id: A.install_id, installation_generation: "1" }, (_path, open) => {
+    activeBorrowed = open();
+    return { db: activeBorrowed, release: () => activeBorrowed!.close() };
+  });
+  closePartitionLibraries(home, partitionRoot(home, "project-a"), { force: false });
+  assert.equal(activeBorrowed!.writer.isOpen, true, "active lease is not torn down mid-operation on non-forced eviction");
+  assert.deepEqual(activeOpened.client.all("SELECT id FROM todos"), []);
+
+  // C-09 under an active lease: if the partition directory disappears while an active lease exists, a new open still fails closed.
+  rmSync(scopeA.root, { recursive: true, force: true });
+  assert.throws(
+    () => openPartitionPluginDatabase(scopeA, home, manifest, () => {}, { install_id: A.install_id, installation_generation: "1" }),
+    { code: "actions.forbidden" },
+    "active lease must never bypass C-09 missing-partition refusal",
+  );
+  activeOpened.close();
+  assert.equal(activeBorrowed!.writer.isOpen, false, "deferred close-on-zero shuts down the pooled handle immediately on release");
+
+  // closePluginLibraries closes idle pooled handles for one plugin across all partitions of a Home (used by discardPartitionLibraries before unlink).
+  ensurePartition(home, "project-a");
+  const beforeDiscardA = openCapture(scopeA);
+  const beforeDiscardB = openCapture(scopeB);
+  assert.equal(beforeDiscardA.writer.isOpen, true);
+  assert.equal(beforeDiscardB.writer.isOpen, true);
+  closePluginLibraries(home, TODO_PLUGIN);
+  assert.equal(beforeDiscardA.writer.isOpen, false, "closePluginLibraries closes pooled writer in partition A");
+  assert.equal(beforeDiscardB.writer.isOpen, false, "closePluginLibraries closes pooled writer in partition B");
   releaseHeldHomeSqlite(home);
 }));

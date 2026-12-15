@@ -1,6 +1,6 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { lstatSync, realpathSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import {
   applySqliteBaseline, bindDatabaseSpace, createLibraryPool, ensureStorageSpace, isPathInsideRoot,
   LocalSqliteJournal, nativeSqliteOwnerBoundary, onHeldHomeSqliteReleased, openPartitionLibrary,
@@ -39,11 +39,13 @@ interface PoolEntryMeta {
   dataVersion: number;
   schemaVersion: number;
   activeLeases: number;
+  closeOnZero: boolean;
   readonly schemas: Set<string>;
 }
 
 const partitionPools = new Map<string, LibraryPool<string, PartitionLibrary>>();
 const partitionPoolFiles = new Map<string, Set<string>>();
+const partitionPoolMetas = new Map<string, Map<string, PoolEntryMeta>>();
 const poolEntryMeta = new WeakMap<PartitionLibrary, PoolEntryMeta>();
 let pendingPoolOpen: (() => PartitionLibrary) | undefined;
 
@@ -66,6 +68,7 @@ function captureEntryMeta(home: string, file: string, library: PartitionLibrary,
     space: spaceFileStamp(home),
     ...sqliteVersions(library.writer),
     activeLeases: 0,
+    closeOnZero: false,
     schemas: new Set([schema]),
   };
 }
@@ -118,28 +121,60 @@ onHeldHomeSqliteReleased(covers => {
     if (!covers(home)) continue;
     partitionPools.delete(home);
     partitionPoolFiles.delete(home);
+    partitionPoolMetas.delete(home);
     pool.dispose();
   }
 });
 
 function canonicalDirectory(directory: string): string {
-  try { return realpathSync(directory); } catch { return resolve(directory); }
+  const resolved = resolve(directory);
+  try { return realpathSync(resolved); }
+  catch {
+    const parent = dirname(resolved);
+    return parent === resolved ? resolved : join(canonicalDirectory(parent), basename(resolved));
+  }
 }
 
 /**
- * Evict and close every pooled partition plugin library under `partitionDirectory` for `home`,
- * without disturbing other partitions in the same Home (called on partition release and before
- * staging/removing a deleted or finalized project directory).
+ * Evict pooled partition plugin libraries under `partitionDirectory` for `home`, without disturbing
+ * other partitions in the same Home.
+ * - `force: true` (default, used before staging/deleting a project directory): closes immediately.
+ * - `force: false` (used on `releasePartition`): closes idle entries immediately and marks active
+ *   leases (e.g. concurrent `passivePartitionSync`) to close as soon as their lease count hits 0.
  */
-export function closePartitionLibraries(home: string, partitionDirectory: string): void {
+export function closePartitionLibraries(home: string, partitionDirectory: string, options?: { readonly force?: boolean }): void {
   const realHome = canonicalDirectory(home);
   const pool = partitionPools.get(realHome);
   const files = partitionPoolFiles.get(realHome);
   if (!pool || !files || files.size === 0) return;
+  const metas = partitionPoolMetas.get(realHome);
+  const force = options?.force !== false;
   const realTarget = canonicalDirectory(partitionDirectory);
   for (const file of [...files]) {
     if (!isPathInsideRoot(realTarget, file) && !isPathInsideRoot(partitionDirectory, file)) continue;
+    const meta = metas?.get(file);
+    if (!force && meta && meta.activeLeases > 0) {
+      meta.closeOnZero = true;
+      continue;
+    }
     files.delete(file);
+    metas?.delete(file);
+    pool.close(file);
+  }
+}
+
+/** Close every pooled library for `pluginUuid` across all partitions of `home` before unlinking its files. */
+export function closePluginLibraries(home: string, pluginUuid: string): void {
+  const realHome = canonicalDirectory(home);
+  const pool = partitionPools.get(realHome);
+  const files = partitionPoolFiles.get(realHome);
+  if (!pool || !files || files.size === 0) return;
+  const metas = partitionPoolMetas.get(realHome);
+  const targetName = `${pluginUuid}.db`;
+  for (const file of [...files]) {
+    if (basename(file) !== targetName) continue;
+    files.delete(file);
+    metas?.delete(file);
     pool.close(file);
   }
 }
@@ -160,6 +195,10 @@ function assertOwnPartitionTarget(scope: PartitionPluginScope, realHome: string 
 
 function openScopedPartitionLibrary(realHome: string | null, scope: PartitionPluginScope, file: string, declaration: PluginDatabaseDeclaration): PartitionLibrary {
   assertOwnPartitionTarget(scope, realHome, file);
+  // C-09: always verify the partition directory exists on disk even when an active lease is still held in the pool.
+  if (!statSync(scope.root, { throwIfNoEntry: false })?.isDirectory()) {
+    throw new ActionError("actions.forbidden", "分区不存在，不能打开它的库", { kind: "forbidden" });
+  }
   const openDirect = () => openPartitionLibrary({
     homeDirectory: realHome,
     partitionRoot: scope.root,
@@ -173,13 +212,25 @@ function openScopedPartitionLibrary(realHome: string | null, scope: PartitionPlu
     trackedFiles = new Set<string>();
     partitionPoolFiles.set(realHome, trackedFiles);
   }
+  let trackedMetas = partitionPoolMetas.get(realHome);
+  if (trackedMetas === undefined) {
+    trackedMetas = new Map<string, PoolEntryMeta>();
+    partitionPoolMetas.set(realHome, trackedMetas);
+  }
   const acquire = (): { lease: LibraryLease<PartitionLibrary>; fresh: boolean } => {
     let fresh = false;
     pendingPoolOpen = () => {
       fresh = true;
       const library = openDirect();
-      poolEntryMeta.set(library, captureEntryMeta(realHome, file, library, declaration.schema));
-      return library;
+      try {
+        const captured = captureEntryMeta(realHome, file, library, declaration.schema);
+        poolEntryMeta.set(library, captured);
+        trackedMetas!.set(file, captured);
+        return library;
+      } catch (error) {
+        try { library.close(); } catch { /* already closed */ }
+        throw error;
+      }
     };
     try {
       const lease = pool.acquire(file);
@@ -191,12 +242,20 @@ function openScopedPartitionLibrary(realHome: string | null, scope: PartitionPlu
   let meta = poolEntryMeta.get(lease.connection);
   if (!fresh) {
     const dead = !lease.connection.writer.isOpen || !lease.connection.reader.isOpen || meta === undefined;
+    const fileStat = statSync(file, { throwIfNoEntry: false });
+    const replaced = meta !== undefined && (!fileStat || fileStat.dev !== meta.dev || fileStat.ino !== meta.ino);
     const staleWhileIdle = !dead && meta !== undefined && meta.activeLeases === 0 && !isIdleEntryFresh(realHome, file, lease.connection, meta);
     if (dead || staleWhileIdle) {
       lease.release();
+      trackedMetas.delete(file);
       pool.close(file);
       ({ lease } = acquire());
       meta = poolEntryMeta.get(lease.connection)!;
+    } else if (replaced) {
+      // C-09 / C-11: file on disk was unlinked or swapped while an earlier lease was still active;
+      // do not hand out the stale inode and do not kill the earlier active lease—open directly with full verification.
+      lease.release();
+      return openDirect();
     } else if (meta !== undefined) {
       try {
         if (spaceFileStamp(realHome) !== meta.space || sqliteVersions(lease.connection.writer).dataVersion !== meta.dataVersion) {
@@ -215,6 +274,7 @@ function openScopedPartitionLibrary(realHome: string | null, scope: PartitionPlu
   }
   const heldMeta = meta!;
   heldMeta.activeLeases += 1;
+  heldMeta.closeOnZero = false;
   const heldLease = lease;
   let released = false;
   return {
@@ -228,6 +288,14 @@ function openScopedPartitionLibrary(realHome: string | null, scope: PartitionPlu
         try { refreshEntryMeta(realHome, file, heldLease.connection, heldMeta); } catch { /* Closed or unlinked. */ }
       }
       heldLease.release();
+      if (heldMeta.activeLeases === 0 && heldMeta.closeOnZero) {
+        const currentMetas = partitionPoolMetas.get(realHome);
+        if (currentMetas?.get(file) === heldMeta) {
+          currentMetas.delete(file);
+          partitionPoolFiles.get(realHome)?.delete(file);
+          partitionPools.get(realHome)?.close(file);
+        }
+      }
     },
   };
 }

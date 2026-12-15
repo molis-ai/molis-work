@@ -5,6 +5,7 @@ import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-c
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
 import { pluginLibraryFile } from "@molis-ai/molis-work-storage";
+import { closePluginLibraries } from "./plugin-home-database-client.js";
 
 // The one assembly (specs/unified-partition-plugins §4.2 第 2 条, batch 106): an instance per (plugin, partition), started when its partition
 // is opened, a due entry fires, a push or a synchronized write arrives, and stopped again when idle, so the number of running instances follows
@@ -445,8 +446,10 @@ function checkedPartitionLibraryRoots(home: string, pluginUuid: string): string[
  * (`plugin.uninstall_cleanup_pending`) and a retry finishes it.
  */
 export function discardPartitionLibraries(home: string, pluginUuid: string): void {
+  const roots = checkedPartitionLibraryRoots(home, pluginUuid);
+  closePluginLibraries(home, pluginUuid);
   const failures: unknown[] = [];
-  for (const root of checkedPartitionLibraryRoots(home, pluginUuid)) {
+  for (const root of roots) {
     const file = pluginLibraryFile(root, pluginUuid);
     try {
       for (const suffix of LIBRARY_FILES) rmSync(file + suffix, { force: true });

@@ -46,7 +46,7 @@ document.addEventListener("keydown", e => {
   if (k === "arrowdown" || k === "j") { e.preventDefault(); all[Math.min(all.length - 1, i + 1)].focus(); } if (k === "arrowup" || k === "k") { e.preventDefault(); all[Math.max(0, i - 1)].focus(); } if (k === "x" && $(".ck", r)) { const v = r.dataset.v; A.sel(v); $(`.rw[data-v="${v}"]`)?.focus(); }
 });
 
-/* 目录：一个窗口一份。灰字是放着的，深字是有动静的，当前这条前面一个点；每组最多列五条，其余点组名去看 */
+/* 目录：一个窗口一份，默认收起，点左上角打开。灰字是放着的，深字是有动静的，当前这条前面一个点；每组最多列五条，其余点组名去看 */
 LIST.dir = () => ({ t: L("目录", "Directory"), g: [] });
 const TINT = { pages: "#cf5a3c", tables: "#2c8a68", slides: "#5a5fd0", feed: "#ab4c8c", coding: "#3976c8", flows: "#7d55c7" }, HEAD = { sets: "gear", packs: "pack", made: "brush", memc: "note", slides: "slides", files: "branch" };
 const GRP = () => [["pages", "doc"], ["tables", "table"], ["slides", "slides"], ["feed", "mail"], ["coding", "code"], ["flows", "spark"]].slice(0, S.m === "p:me" ? 1 : 6).map(([k, i]) => ({ k, i, l: k === "slides" ? { t: L("演示", "Slides"), g: [["", [{ v: "ppt:intro", n: L("放映介绍", "Screening intro") }]]] } : LIST[k]() }));
@@ -67,13 +67,14 @@ REG.todos = {
     return `<div class="sc"><div class="lh"><h1 class="pg">${L("待办", "To-dos")}<span class="num">6</span></h1><span class="sp"></span>${ib("search", L("筛", "Filter"), "toast", none())}${bt(I("plus") + L("加一条", "Add"), "toast", L("在下面说一句也行", "Or say it below"))}</div><div class="lg">${L("要做的", "To do")}<span class="num">3</span></div><div class="lrs">${T.map(([v, n, r, w], i) => row(v, n, r, w, [L("周五", "Fri"), L("1 月 4 日", "Jan 4"), REPS()[+(F().rp || 0)][1][0].replace(/2027 年 /, "")][i])).join("")}</div>${wait("n1", L("场", "V"), L("场地方", "the venue"), [[L("露台借用时间", "Terrace booking"), 3], [L("电源在哪一侧", "Which side has power"), 2]])}${wait("n2", L("陈", "C"), L("陈默", "Chen Mo"), [[L("片尾名单", "End credits"), 1]])}<button class="lg" data-a="set" data-v="dntodo=!" aria-expanded="${!!F().dntodo}">${I(F().dntodo ? "down" : "chev")}${L("办完", "Done")}<span class="num">2</span></button>${F().dntodo ? `<div class="lrs">${[[L("借到二十把椅子", "Borrowed twenty chairs"), L("周三", "Wed")], [L("订好海报纸", "Ordered poster paper"), L("周一", "Mon")]].map(([n, t]) => `<div class="rw lr"><span class="lead">${st("ok")}</span><span class="nm el low">${n}</span><span class="tm">${t}</span></div>`).join("")}</div>` : ""}</div>`;
   }
 };
-const listAt = (c, o = {}, p = {}) => { Object.assign(F(), { lg: 0, lf: "", ...o }); one(c, p.o); if (p.full) S.p[0].full = true; if (p.fold) S.p[0].nolist = true; draw(); };
+const listAt = (c, o = {}, p = {}) => { Object.assign(F(), { lg: 0, lf: "", ...o }); one(c, p.o); if (p.full) S.p[0].full = true; if (p.dir) S.dirOn = true; draw(); };
 const L0 = BATCHES.find(b => b.b === "91-0c"), f0 = L0.f;
 L0.f = () => { const x = f0(), keep = x.s.filter(s => s[0] !== "pages"); return { ...x, s: [
-  ["dirc", L("目录", "Directory"), L("一列文字：灰的是放着的，深的是有动静的，当前这条前面一个点", "Plain text: grey is resting, dark is active, a dot marks where you are"), () => { listAt("doc:guide"); if (!wide()) { S.p[0].peek = true; draw(); } }],
+  ["dirc-off", L("目录默认收起", "Directory, closed"), L("平时只看正文；点左上角打开，每个空间各记各的", "Just the page. Open it from the top left"), () => listAt("doc:guide")],
+  ["dirc", L("点开以后", "Directory, open"), L("一列文字：灰的是放着的，深的是有动静的，当前这条前面一个点", "Plain text: grey is resting, dark is active, a dot marks where you are"), () => { listAt("doc:guide", {}, { dir: 1 }); if (!wide()) { S.p[0].peek = true; draw(); } }],
   ["dir", L("窄的时候", "When narrow"), L("点左上角，目录浮在正文上，正文虚化；点别处就收起", "Tap the top-left. It floats over the blurred page, tap elsewhere to close"), () => { at([[["home", "doc:guide", "doc:vol"], "doc:guide"], [["data:signup", "art:1"], "data:signup"]]); S.p[S.fp = 0].peek = true; draw(); }],
   ["list-full", L("列表：整页", "List: full page"), L("点组名「文稿」，它的列表铺在正文那张纸上：状态、近况、谁、时间对齐", "Tap “Documents” and its list fills the page, all lined up"), () => listAt("doc:guide", {}, { full: 1 })],
   ["list-status", L("换个分法", "Regroup"), L("按状态、按谁在办；原来的分组不动", "By status or person. Your groups are kept"), () => listAt("code:signup", { lg: 1 }, { full: 1, o: { m: "m:signup" } })],
-  ["list-fold", L("目录收起", "Directory closed"), L("只剩「2 / 7」，左右翻；点数字看这一组", "Just “2 / 7”. Tap the number for the group"), () => { listAt("art:2", {}, { fold: 1 }); A.pager("0"); }],
+  ["list-fold", L("不开目录也能翻", "Paging without it"), L("页头有「2 / 7」，左右翻；点数字看这一组", "“2 / 7” on the page. Tap the number for the group"), () => { listAt("art:2"); A.pager("0"); }],
   ["list-todo", L("同一套：待办", "Same list: to-dos"), L("没有正文的就一直是整页，行的样子一样", "No body to open, so it stays a full page"), () => { F().rp = 0; F().n1 = F().n2 = false; one("todos", { m: "p:me" }); }],
   ...keep] }; };

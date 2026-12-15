@@ -1,5 +1,5 @@
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { TodoBatch, TodoCandidate, TodoMaterialFailure } from "../contract.js";
+import { todoReplyLabel, type TodoBatch, type TodoCandidate, type TodoMaterialFailure } from "../contract.js";
 import { make } from "./dom.js";
 import { actionFor, applyLabel, choiceFor } from "./review-choices.js";
 import type { CandidateChoice, TodoPage } from "./types.js";
@@ -155,9 +155,10 @@ export function renderBatchSection(page: TodoPage, batch: TodoBatch): HTMLElemen
   for (const reply of batch.raw_replies ?? []) {
     const raw = make("details", "todo-batch-raw");
     raw.dataset.todoRawReply = "";
-    const titles = reply.materials.map((index) => batch.materials[index - 1]?.title ?? "").filter(Boolean);
-    raw.append(make("summary", "", uiText.text("todo.review.raw-reply", { materials: listArg(titles) })), make("pre", "", reply.text));
+    const { key, titles } = todoReplyLabel(batch, reply);
+    raw.append(make("summary", "", uiText.text(key, { materials: listArg(titles) })), make("pre", "", reply.text));
     section.append(raw);
+    if (reply.truncated) section.append(make("p", "todo-muted", uiText.text("common.model.answer-truncated")));
   }
   for (const candidate of batch.candidates) section.append(renderCandidate(page, batch, candidate));
   if (batch.reference_only.length) {

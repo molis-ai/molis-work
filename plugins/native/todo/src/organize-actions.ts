@@ -2,15 +2,15 @@ import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { choices, date, decision, id, materialInput, open, subject, text, time } from "./action-schema.js";
 import { pageFields, pageOutput } from "./pagination.js";
 import { subjectContextPage, actionErrorKind, createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema as array, type ActionShape, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { actionAvailabilityForCaller, bindActionHandler, ActionError, defineSubjectContextAction, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
-import { TODO_PLUGIN_ID, type TodoBatch, type TodoMaterialFailure, type TodoRawReply } from "./contract.js";
+import { TODO_PLUGIN_ID, todoReplyLabel, type TodoBatch, type TodoMaterialFailure, type TodoRawReply } from "./contract.js";
 import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
 import { keepDecisions, onboardingDraftBatch, todoOnboardingActions } from "./onboarding-drafts.js";
 import { localDate } from "./dates.js";
 import { todoErrors } from "./error.js";
 import { organizeParts, organizePrompt, organizeCandidates, type TodoCandidateDraft } from "./organize-model.js";
-import { TODO_ORGANIZE_REPLY_SCHEMA, type TodoModelCall, type TodoOrganizeReply } from "./model-replies.js";
+import { replyFlags, TODO_ORGANIZE_REPLY_SCHEMA, type TodoModelCall, type TodoOrganizeReply } from "./model-replies.js";
 import { TodoOrganizer, validEdits, type TodoApplyResult } from "./organize.js";
 import { todoRequestKey } from "./store-types.js";
 import type { TodoAccess, TodoStores } from "./store.js";
@@ -33,7 +33,8 @@ const material = object({ index: { type: "integer", minimum: 1 }, title: text, s
   read: { enum: ["read", "truncated", "failed"] }, note: text, failure: nullable({ enum: ["quota", "permission", "other"] }) });
 const batch = object({ batch_id: id, title: text, origin: { enum: ["assistant", "onboarding", "manual"] }, method: text,
   materials: array(material), candidates: array(candidate), reference_only: array(object({ summary: text, material: { type: "integer", minimum: 1 } })),
-  notes: array(text), raw_replies: array(object({ materials: array({ type: "integer", minimum: 1 }), text })),
+  notes: array(text), truncated: { const: true },
+  raw_replies: array(object({ materials: array({ type: "integer", minimum: 1 }), text, json_invalid: { const: true }, truncated: { const: true } }, ["materials", "text"])),
   status: { enum: ["open", "done"] }, created_at: text, updated_at: text, revision: { type: "integer", minimum: 1 } },
   ["batch_id", "title", "origin", "method", "materials", "candidates", "reference_only", "notes", "status", "created_at", "updated_at", "revision"]);
 
@@ -54,7 +55,8 @@ export const todoOrganizeActions = {
       method: choices([["basic", "基本整理"], ["organizer", "待办整理师的方法"]], "整理方法") }, ["materials"]),
     object({ batch, replayed: { type: "boolean" } }), [...WRITE, "model:invoke"],
     // Organizing only saves a result to confirm; taking it back puts that result away (nothing was added to Todo).
-    { invalidates: [], execution: { cost: "metered" }, scheduling: "concurrent", result_subject: { id: "batch.batch_id", revision: "batch.revision" }, result_view: { summary: "整理结果已保存，等你确认", title_pointer: "/batch/title" },
+    { invalidates: [], execution: { cost: "metered" }, scheduling: "concurrent", result_subject: { id: "batch.batch_id", revision: "batch.revision" },
+      result_view: { summary: "整理结果已保存，等你确认", title_pointer: "/batch/title", truncated_pointer: "/batch/truncated" },
       undo: { capability_id: "todo.organize.close", input: { id: "batch.batch_id" } } }),
   list: define<Page<TodoBatch>>()("organize.list", "列出整理结果", "Page through pending review batches or request all batches, including closed ones.", "query",
     object({ ...pageFields, status: choices([["open", "等你确认的"], ["all", "全部"]], "列哪些") }, []), pageOutput(batch), READ),
@@ -86,7 +88,12 @@ export function batchText(batch: TodoBatch): string {
     lines.push(`- [${KIND[candidate.kind]}] ${candidate.title}${state}${candidate.due_date ? `，截止 ${candidate.due_date}` : ""}${candidate.existing ? `，与已有「${candidate.existing.title}」：${candidate.existing.relation}` : ""}`);
     for (const entry of candidate.evidence) lines.push(`  依据（${batch.materials[entry.material - 1]?.title ?? "材料"}${candidate.unverified ? "，原文里没找到这段，未核实" : ""}）：${entry.excerpt}`);
   }
-  for (const reply of batch.raw_replies ?? []) lines.push(`模型对材料 ${reply.materials.join("、")} 的回答没能读成整理结果，原文如下：`, reply.text);
+  for (const reply of batch.raw_replies ?? []) {
+    const { key, titles } = todoReplyLabel(batch, reply);
+    lines.push(uiText.text(key, { materials: listArg(titles) }));
+    if (reply.truncated) lines.push(uiText.text("common.model.answer-truncated"));
+    lines.push(reply.text);
+  }
   return lines.join("\n");
 }
 
@@ -135,18 +142,18 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
       for (const [part, pieces] of parts.entries()) {
         caller.signal?.throwIfAborted();
         caller.on_progress?.({ stage: "organizing", progress: part / Math.max(parts.length, 1) });
-        let parsed, reason: TodoMaterialFailure = "other", unread: string | undefined;
+        let parsed, reason: TodoMaterialFailure = "other", unread: Omit<TodoRawReply, "materials"> | undefined;
         // One model call per part (113-6 ③ C12): a reply that is not the requested JSON is not paid for twice. It is kept as it came
         // and this part is marked; a model call that fails (not a cancel) marks this part too, so the parts already organized are kept.
         try {
           const { prompt, text_materials } = organizePrompt(method, { materials: input.materials, pieces, existing, today, request: input.request, me: input.me });
           const reply = await ports.complete(prompt, { signal: caller.signal, ...(organizer ? { system: basic } : {}),
             output: { schema: TODO_ORGANIZE_REPLY_SCHEMA, name: "todo_organize" }, ...(text_materials ? { text_materials } : {}) });
-          if (reply.json_invalid) unread = reply.text;
+          if (reply.json_invalid || reply.truncated) unread = { text: reply.text, ...replyFlags(reply) };
           else {
             const value = reply.value as TodoOrganizeReply;
             const ids = value.candidates.map((candidate, i) => candidate.ref?.trim() || `c${i + 1}`);
-            if (new Set(ids).size !== ids.length) unread = reply.text || JSON.stringify(value);
+            if (new Set(ids).size !== ids.length) unread = { text: reply.text || JSON.stringify(value) };
             else parsed = organizeCandidates(value, input.materials, byId, today);
           }
         } catch (error) {
@@ -158,7 +165,7 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
           const indexes = pieces.map(piece => piece.index);
           for (const index of indexes) unorganized.set(index, reason);
           // BP todo raw reply kept: an answer that could not be read is paid for; the person sees it as it came, next to the mark.
-          if (unread !== undefined) rawReplies.push({ materials: indexes.map(index => index + 1), text: unread });
+          if (unread) rawReplies.push({ materials: indexes.map(index => index + 1), ...unread });
           continue;
         }
         for (const piece of pieces) organized.add(piece.index);

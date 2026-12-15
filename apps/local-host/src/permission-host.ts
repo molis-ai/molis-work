@@ -2,7 +2,7 @@ import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { ActionError, isIrreversible, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
-import { capability, isDirectHuman, permissionSubjectOf, type PermissionCaller, type PermissionCheckRequest, type PermissionDenyFloor, type PermissionGrantRecord, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { ASSET_MANAGE_PERMISSIONS, capability, isDirectHuman, permissionSubjectOf, type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionDenyFloor, type PermissionGrantRecord, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginUuid, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { abortPluginActivationCalls, onPluginActivationRevoked, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
@@ -417,7 +417,7 @@ export function servicePermission(service: () => UnifiedPermissionService | unde
     if (effect === undefined) {
       // Non-table permissions (e.g. `actions:delegate`, `network:*`, `secret:*`, plugin-owned permissions): only what the installation was
       // installed with (what its Manifest declares; nothing changes it between installs), and then the permission service, so a
-      // disabled or revoked plugin (`C-09`) and the person's switch (an explicit deny) are never bypassed.
+      // disabled or revoked plugin (`C-09`) and the person's switch (an explicit deny in this space or the Home) are never bypassed.
       if (!record.grants.includes(permission)) return false;
       const principal = { kind: "plugin", plugin_uuid: record.plugin_id } as const;
       const ask = (scope: PermissionScope) => permissions.check({
@@ -428,8 +428,9 @@ export function servicePermission(service: () => UnifiedPermissionService | unde
         effect: "read",
       });
       const decision = ask(space ? { kind: "partition", partitionId: space } : { kind: "home" });
-      if (decision.verdict === "allow" || space === null) return decision.verdict === "allow";
-      return !(decision.verdict === "deny" && decision.reasonKey === "permissions.deny.explicit") && ask({ kind: "home" }).verdict === "allow";
+      if (space === null) return decision.verdict === "allow";
+      if (decision.verdict === "allow") return !isExplicitDeny(ask({ kind: "home" }));
+      return !isExplicitDeny(decision) && ask({ kind: "home" }).verdict === "allow";
     }
     // A pure read of a sending service is asked as a read; the permission service decides that too (`holdsService`'s `use`).
     return holdsService(permissions, record.plugin_id, space, permission, effect, use?.read ? "read" : undefined);
@@ -442,6 +443,9 @@ type ActionPermissionService = Pick<UnifiedPermissionService, "check"> & Partial
 const holdsService = (permissions: ActionPermissionService, pluginUuid: string, space: string | null, permission: string, effect: NonNullable<ReturnType<typeof hostServiceEffect>>, use?: "read") =>
   permissions.holdsService?.({ plugin_uuid: pluginUuid, space, permission, effect: serviceEffectClass(effect), ...(use ? { use } : {}) }) === true;
 
+const isExplicitDeny = (decision: ReturnType<UnifiedPermissionService["check"]>): boolean =>
+  decision.verdict === "deny" && decision.reasonKey === "permissions.deny.explicit";
+
 /**
  * Whether this plugin is refused the platform service outright: the person turned it off for it (an explicit deny in the space, or in the
  * Home), or the plugin is not enabled there any more, stopped or removed (C-09). What a plugin that only hands on the person's own act in the
@@ -451,10 +455,35 @@ function refusedTo(permissions: ActionPermissionService, pluginUuid: string, spa
   const principal = { kind: "plugin", plugin_uuid: pluginUuid } as const;
   const ask = (scope: { kind: "home" } | { kind: "partition"; partitionId: string }) =>
     permissions.check({ scope, subject: permissionSubjectOf(principal), caller: { principal, project_id: space }, capability: capability.service(permission), effect: serviceEffectClass(effect) });
-  const explicit = (decision: ReturnType<UnifiedPermissionService["check"]>) => decision.verdict === "deny" && decision.reasonKey === "permissions.deny.explicit";
   const here = ask(space ? { kind: "partition", partitionId: space } : { kind: "home" });
-  if (explicit(here) || (here.verdict === "deny" && here.floorId === "C-09")) return true;
-  return space !== null && explicit(ask({ kind: "home" }));
+  if (isExplicitDeny(here) || (here.verdict === "deny" && here.floorId === "C-09")) return true;
+  return space !== null && isExplicitDeny(ask({ kind: "home" }));
+}
+
+const ASSET_MANAGE_PERMISSION_SET = new Set<string>(Object.values(ASSET_MANAGE_PERMISSIONS).filter((permission): permission is string => Boolean(permission)));
+
+/**
+ * Whether the person turned `permission` off for this plugin (`service:<permission>` explicit deny in `space` or in the Home).
+ * Checks only explicit denies (never `C-09` enablement or held-service allow rows), so non-table asset-management permissions
+ * such as `functions:manage` are refused when explicitly denied without blocking unrelated plugin-owned permissions.
+ */
+function explicitlyDeniedService(
+  permissions: ActionPermissionService,
+  pluginUuid: string,
+  space: string | null,
+  permission: string,
+  effect: EffectClass = "read",
+): boolean {
+  const principal = { kind: "plugin", plugin_uuid: pluginUuid } as const;
+  const ask = (scope: PermissionScope) => permissions.check({
+    scope,
+    subject: permissionSubjectOf(principal),
+    caller: { principal, project_id: space },
+    capability: capability.service(permission),
+    effect,
+  });
+  return isExplicitDeny(ask(space ? { kind: "partition", partitionId: space } : { kind: "home" }))
+    || (space !== null && isExplicitDeny(ask({ kind: "home" })));
 }
 
 /**
@@ -466,12 +495,8 @@ function refusedTo(permissions: ActionPermissionService, pluginUuid: string, spa
 export function serviceSwitchedOff(service: () => UnifiedPermissionService | undefined, pluginUuid: string, projectId: string | null, permission: string): boolean {
   const permissions = service();
   if (!permissions) return true;
-  const space = projectId || null, principal = { kind: "plugin", plugin_uuid: pluginUuid } as const;
   const effect = hostServiceEffect(permission);
-  const ask = (scope: PermissionScope) => permissions.check({ scope, subject: permissionSubjectOf(principal), caller: { principal, project_id: space },
-    capability: capability.service(permission), effect: effect === undefined ? "read" : serviceEffectClass(effect) });
-  const explicit = (decision: ReturnType<UnifiedPermissionService["check"]>) => decision.verdict === "deny" && decision.reasonKey === "permissions.deny.explicit";
-  return explicit(ask(space ? { kind: "partition", partitionId: space } : { kind: "home" })) || (space !== null && explicit(ask({ kind: "home" })));
+  return explicitlyDeniedService(permissions, pluginUuid, projectId || null, permission, effect === undefined ? "read" : serviceEffectClass(effect));
 }
 
 /** What of an action the question needs: which action, its effect, the space it belongs to, and the permissions it names. */
@@ -530,7 +555,12 @@ export function actionPermission(service: () => ActionPermissionService | undefi
       && caller.delegated_from_person === true;
     for (const permission of definition.action.permissions) {
       const effect = hostServiceEffect(permission);
-      if (effect === undefined) continue;
+      if (effect === undefined) {
+        // Platform asset-management permissions (e.g. `functions:manage`, `ASSET_MANAGE_PERMISSIONS`) still obey explicit `service:<perm>`
+        // denies; plugin-owned permission strings stay governed by `action:<capability_id>` scope default (Batch 113 P 0a / PW-6).
+        if (ASSET_MANAGE_PERMISSION_SET.has(permission) && askedOf.some(pluginUuid => explicitlyDeniedService(permissions, pluginUuid, space, permission))) return false;
+        continue;
+      }
       if (personsOwnAct ? askedOf.some(pluginUuid => refusedTo(permissions, pluginUuid, space, permission, effect))
         : askedOf.some(pluginUuid => !holdsService(permissions, pluginUuid, space, permission, effect))) return false;
     }

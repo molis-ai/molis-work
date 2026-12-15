@@ -31,7 +31,7 @@ import { PrologueMemoryUsage } from "./prologue-memory-usage.js";
 import { restorePrologueRun } from "./prologue-restored-session.js";
 import { readSupplementaryInput } from "./prologue-original-inputs.js";
 import { inputsPort } from "./prologue-inputs.js";
-import { applyToolFailures, settleProloguePending } from "./prologue-stream.js";
+import { applyToolFailures, replaceActivity, settleProloguePending } from "./prologue-stream.js";
 import { guardedCheckpoints, guardedRecovery, guardedSubagents, prologueDescriptor, PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
 import type { PrologueAdapterOptions, PrologueAdapterPorts, PrologueRuntimePort } from "./prologue-ports.js";
 import { applyUnknownCommandOutcomes } from "./prologue-plan-progress.js";
@@ -76,11 +76,11 @@ async function hydrateCommandReceipts(
 ): Promise<void> {
   if (!readCommandOutput || !view.command_outputs?.length) return;
   const knownOutputs = new Set(view.command_outputs.map(ref => ref.call_id));
-  await Promise.all(view.activity.map(async item => {
+  await Promise.all([...view.activity].map(async item => {
     if ((item.name !== "start-command" && item.name !== "run-command") || item.state !== "completed" || !knownOutputs.has(item.call_id) || item.command_end !== undefined) return;
     try {
       const receipt = await readCommandOutput(run.session_id, { run_id: run.run_id, call_id: item.call_id });
-      item.command_end = commandEndOf(receipt);
+      replaceActivity(view.activity, item, { command_end: commandEndOf(receipt) });
     } catch {
       // Receipt unreadable stays unknown; never synthesize success.
     }
@@ -291,7 +291,8 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     if (!session.runs.some(item => item.run_id === run.run_id)) throw agentErrors.run_unknown("这次执行不属于此会话");
     const record = this.#store.requireRun(run.run_id);
     await this.#memoryUsage.record(record, session.owner);
-    const view = structuredClone(record.view);
+    // A read hands its caller a view of its own; listeners share the frozen published one (`observe`).
+    const view = structuredClone(this.#store.current(record));
     await hydrateCommandReceipts(this.#runtime.readCommandOutput, run, view);
     if (this.#runtime.readToolFailures) {
       const records = await this.#runtime.readToolFailures(run).catch(() => undefined);
@@ -321,7 +322,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
   observe(run: AgentRunRef, listener: (view: AgentRunView) => void): () => void {
     const record = this.#store.requireRun(run.run_id);
     record.listeners.add(listener);
-    listener(structuredClone(record.view));
+    listener(this.#store.current(record));
     return () => {
       record.listeners.delete(listener);
       if (record.listeners.size === 0) clearNotifyTimer(record);

@@ -71,6 +71,9 @@ export interface SkillPick {
   ref: SkillSelection;
   name: string;
   picked: "named" | "auto";
+  /** For a Skill the round read itself: the call that read it and the catalog handle it used, if any (SKL-17). */
+  call_id?: string;
+  handle?: string;
 }
 
 /**

@@ -1,7 +1,7 @@
 import type { SelectPrompt } from "../model-dispatch.js";
 import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { ROUND_TEXT_READER, TEXT_READ_UNITS, type TextRange } from "@molis-ai/molis-work-contracts/text-range";
+import { ROUND_TEXT_READER, type TextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { createConservativeCounter, createPrologueError, DEFAULT_CONTEXT_WINDOW_TOKENS, type DynamicTool } from "@prologue/sdk";
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { defaultPagingOutputReserve } from "./prologue-run-params.js";
@@ -30,18 +30,18 @@ export function textPageForModel(budgets: AssistantBudgets, windowTokens = DEFAU
 }
 
 /** The owner supplies only material frozen for this invocation and checks live authority at each read. */
-export function roundTextReader(read: (id: string, offset: number, length: number, runId?: string) => Promise<TextRange | undefined>,
+export function roundTextReader(read: (id: string, offset: number, length: number | undefined, runId?: string) => Promise<TextRange | undefined>,
   sessionId: string, selectPrompt?: SelectPrompt): DynamicTool {
   return {
     registration: { name: ROUND_TEXT_READER, description: TOOL_PROMPTS.readText.body,
       parameters: { type: "object", additionalProperties: false, required: ["id", "offset"], properties: {
-        id: { type: "string" }, offset: { type: "integer", minimum: 0 }, length: { type: "integer", minimum: 1, maximum: TEXT_READ_UNITS },
+        id: { type: "string" }, offset: { type: "integer", minimum: 0 }, length: { type: "integer", minimum: 1 },
       } }, effectKind: "read", timeoutMs: 10_000 },
     run: async ({ args, signal, origin }) => {
       if (origin?.session !== sessionId) throw new Error(toolReply(TOOL_PROMPTS.textSession, selectPrompt));
       signal?.throwIfAborted();
-      const { id, offset, length = TEXT_READ_UNITS } = args;
-      if (typeof id !== "string" || typeof offset !== "number" || typeof length !== "number") throw new Error(toolReply(TOOL_PROMPTS.textRange, selectPrompt));
+      const { id, offset, length } = args;
+      if (typeof id !== "string" || typeof offset !== "number" || length !== undefined && typeof length !== "number") throw new Error(toolReply(TOOL_PROMPTS.textRange, selectPrompt));
       let result: TextRange | undefined;
       try {
         result = await read(id, offset, length, origin?.run);

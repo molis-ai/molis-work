@@ -6,7 +6,7 @@ import { zonedTimestamp } from "@molis-ai/molis-work-plugin-sdk";
 import { contextWords } from "./assistant-context-words.js";
 import { methodKey, roundMaterialId, type MethodHandoff } from "./assistant-method-materials.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { agentTextMaterialContent, planTextMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentTextMaterialContent, onDemandTextMaterial, planTextMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { PERSONAL_SPACE_PROJECT_ID, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import type { AssistantMethod, AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -28,7 +28,7 @@ import { readWorkSubject, whereNow, workPartition, workReference, type Assistant
 import { describeObjects } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
-import { MATERIAL_PART_UNITS, chunked } from "./assistant-material-parts.js";
+import { chunked } from "./assistant-material-parts.js";
 
 
 /** The person's materials in send order. Long text travels by reference, and plugin roles travel separately. */
@@ -227,10 +227,13 @@ export class AssistantRoundMaterials {
     }
     const directory = await knowledgeDirectory(this.ports, workPartition(work), offered, `${work.title}\n${this.starting.get(work.work_id) ?? ""}`);
     try {
-      // Catalogs precede the current situation so their prompt cache prefix stays stable across rounds.
-      for (const [title, id, text] of [["Capability directory", "capabilities", capabilityDirectory(offered, unavailable, this.store.confirmAlways(this.actorId))], ["Knowledge directory", "knowledge", directory.text]] as const) {
-        if (text) semiStatic.push(...chunked({ title }, id, text));
-      }
+      // Catalogs precede the current situation so the prompt cache prefix stays stable across rounds. The capability, method and
+      // delegate catalogs go by pointer and the round reads one when it needs it; whether an entry can still be used is checked
+      // when it is used. The knowledge directory carries the person's material titles and briefs, so it stays a round material:
+      // read through a tool it would live on in the conversation history after its source is archived.
+      const capabilities = capabilityDirectory(offered, unavailable, this.store.confirmAlways(this.actorId));
+      if (capabilities) semiStatic.push(onDemandTextMaterial({ material_id: "capabilities", title: "Capability directory", text: capabilities }));
+      if (directory.text) semiStatic.push(...chunked({ title: "Knowledge directory" }, "knowledge", directory.text));
       // Methods Plugins offer: listed, not loaded. A round that needs one reads it; one the person chose is already here.
       // A manual Skill nobody chose is not listed (the catalog refuses it unnamed); only an auto one is readable by this round.
       // Each catalog row gets a short handle. The Host/Gateway resolves it to the SkillSelection frozen for this round.
@@ -243,15 +246,8 @@ export class AssistantRoundMaterials {
         source: "methods", skill: { provider_id: SKILLS_PROVIDER_ID, read: skillRead.capability_id, resource: resourceRead.capability_id },
         role: { provider_id: ASSISTANT_METHOD_ACTIONS.read.provider_id, read: ASSISTANT_METHOD_ACTIONS.read.capability_id },
       });
-      const maxRowsUnits = Math.max(1000, MATERIAL_PART_UNITS - methodsHeader.length - 1);
-      const methodChunks: object[][] = [];
+      const methodRows: object[] = [];
       const skillHandles = new Map<string, SkillSelection>();
-      let currentRows: object[] = [];
-      const flushMethods = () => {
-        if (!currentRows.length) return;
-        methodChunks.push(currentRows);
-        currentRows = [];
-      };
       let needsBindings = Boolean(bindings);
       for (const method of methods) {
         const named = chosen.get(methodKey(method));
@@ -269,19 +265,13 @@ export class AssistantRoundMaterials {
         } else {
           row = { kind: method.kind, plugin_id: method.plugin_id, role_id: method.role_id, name: method.name, purpose: method.summary };
         }
-        if (currentRows.length && JSON.stringify([...currentRows, row]).length > maxRowsUnits) flushMethods();
-        currentRows.push(row);
+        methodRows.push(row);
         if (entryHandle) skillHandles.set(...entryHandle);
       }
-      flushMethods();
-      for (const [index, rows] of methodChunks.entries()) {
-        const id = methodChunks.length === 1 ? "methods" : `methods.${index + 1}`;
-        const title = methodChunks.length === 1 ? "Methods" : `Methods (${index + 1}/${methodChunks.length})`;
-        semiStatic.push(planTextMaterial({ material_id: id, title, text: `${methodsHeader}\n${JSON.stringify(rows)}` }, budgets.untrustedChars));
-      }
+      if (methodRows.length) semiStatic.push(onDemandTextMaterial({ material_id: "methods", title: "Methods", text: `${methodsHeader}\n${JSON.stringify(methodRows)}` }));
       const rolesCatalog = await rolesText, choosable = rolesCatalog ? choosableRoles(rolesCatalog) : [];
-      if (choosable.length) semiStatic.push(...chunked({ title: "Available delegates" }, "roles",
-        JSON.stringify(choosable.map(item => ({ id: roleKey(item.ref), title: item.title })))));
+      if (choosable.length) semiStatic.push(onDemandTextMaterial({ material_id: "roles", title: "Available delegates",
+        text: JSON.stringify(choosable.map(item => ({ id: roleKey(item.ref), title: item.title }))) }));
       // The object the person is on, as its owner has it: where it stands and what it belongs to. The page's claim is
       // only a pointer; this is read again from the owner, so a work started in the plugin continues with its background.
       if (context?.object) {
@@ -295,7 +285,7 @@ export class AssistantRoundMaterials {
       const roles = materials.filter(material => material.method?.kind === "role").map(item => rolePart(item, budgets.untrustedChars));
       const instructions = [ROUND_CONTEXT];
       if (handed.length) instructions.push(HANDBACK);
-      if (methodChunks.length || chosen.size) instructions.push(ROUND_METHODS);
+      if (methodRows.length || chosen.size) instructions.push(ROUND_METHODS);
       if (needsBindings) instructions.push(SKILL_BINDINGS);
       if (bindings) dynamic.push(planTextMaterial({ material_id: "skill-bindings", title: "Skill connections", text: bindings }, budgets.untrustedChars));
       if (directory.text) instructions.push(ROUND_KNOWLEDGE);

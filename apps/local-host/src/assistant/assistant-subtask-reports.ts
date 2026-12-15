@@ -1,5 +1,4 @@
-import { DELEGATION_TOOLS, truncateForModel } from "@molis-ai/molis-work-service-agent-host";
-import { TEXT_READ_UNITS, readTextRange } from "@molis-ai/molis-work-contracts/text-range";
+import { readTextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { createHash } from "node:crypto";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isTerminalAgentPhase, type AgentReportRange, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -107,8 +106,7 @@ export class AssistantSubtaskReports {
         const view = await adapter.read(start);
         if (isTerminalAgentPhase(view.phase)) {
           this.watching.delete(start.run_id);
-          const read = { report: { work_id: workId, request_id: request, run_id: start.run_id, offset: 0 } };
-          const reply = truncateForModel(lastReport(view), TEXT_READ_UNITS, `${DELEGATION_TOOLS.check} ${JSON.stringify(read)}`);
+          const reply = lastReport(view);
           const key = keyOf(workId, "result", start.session_id, start.run_id, view.phase);
           await publish(key, `用户继续的子任务已结束，状态 ${view.phase}。原工作 ${workId}，执行 ${start.session_id}/${start.run_id}。${reply ? `子任务自述（尚未核验）：\n${reply}` : "请按原记录查看结果。"}`);
           current();

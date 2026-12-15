@@ -103,12 +103,13 @@ async function retainRunSources<T extends { run: Pick<Run, "subscribe"> }>(sourc
 }
 
 export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | undefined, index: SessionIndexStore, effects: Pick<PrologueEffects, "beforeEffect" | "assertCurrent" | "observeMemoryWrites">): {
-  forAttempt<T extends { run: Pick<Run, "subscribe"> }>(sessionId: string, attemptIndex: number, work: () => Promise<T>, prepareDispatch: () => Promise<() => void>, disposeDispatch?: () => void): Promise<T>;
+  admitClone(parent: string, child: string): void;
+  forAttempt<T extends { run: Pick<Run, "subscribe"> }>(sessionId: string, attemptIndex: number, work: () => Promise<T>, prepareDispatch: () => Promise<() => void>, disposeDispatch?: () => void, clone?: SessionIndex["ref"]): Promise<T>;
   close(): void;
   authority: MemoryAuthority; binding: PrologueMemoryBinding; sources?: MemorySourcePort; promotion?: MemoryPromotionPolicy; extractor?: MemoryExtractor; recaller?: ReturnType<typeof prologueMemoryRecaller>;
 } {
   const calls = new AsyncLocalStorage<{ caller: AgentMemoryCaller; sources: SourceObservations; answered?: boolean } & PrologueMemoryCallFrame>();
-  type RunFrame = { ref: SessionIndex["ref"]; owner: SessionIndex["owner"]; attempt: SessionIndex["attempts"][number]; caller?: AgentMemoryCaller; sources: SourceObservations; prepareDispatch: () => Promise<() => void>; taskRead?: AbortSignal };
+  type RunFrame = { ref: SessionIndex["ref"]; owner: SessionIndex["owner"]; attempt: SessionIndex["attempts"][number]; caller?: AgentMemoryCaller; sources: SourceObservations; prepareDispatch: () => Promise<() => void>; taskRead?: AbortSignal; clones?: Map<string, RunFrame> };
   const runs = new AsyncLocalStorage<RunFrame>();
   const activeRuns = new Set<() => void>();
   let closed = false;
@@ -143,8 +144,10 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
     return caller && same(context(caller), requested) ? caller : undefined;
   };
   const runFor = (requested: MemoryCallerContext) => {
-    const frame = runs.getStore();
-    return requested.purpose === "task" && frame && same(frame.ref, requested.sessionRef) ? frame : undefined;
+    if (requested.purpose !== "task" || !requested.sessionRef) return undefined;
+    const parent = runs.getStore();
+    const frame = parent?.ref.id === requested.sessionRef.id ? parent : parent?.clones?.get(requested.sessionRef.id);
+    return frame && same(frame.ref, requested.sessionRef) ? frame : undefined;
   };
   const callerFor = async (requested: MemoryCallerContext): Promise<AgentMemoryCaller | undefined> => {
     assertSources();
@@ -161,15 +164,22 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
   });
   return {
     close() { closed = true; for (const release of activeRuns) release(); },
-    async forAttempt(sessionId, attemptIndex, work, prepareDispatch, disposeDispatch) {
+    admitClone(parent, child) {
+      // The SDK opens the child under this exact parent attempt. Only its session changes, never the scene, facts or restrictions.
+      const frame = runs.getStore();
+      if (!frame?.caller || frame.ref.id !== parent) return;
+      (frame.clones ??= new Map()).set(child, { ...frame, clones: undefined, ref: { ...frame.ref, id: child },
+        caller: { ...frame.caller, session_id: child } });
+    },
+    async forAttempt(sessionId, attemptIndex, work, prepareDispatch, disposeDispatch, clone) {
       assertOpen();
       const sources = new SourceObservations(sourcePort?.capture);
       return retainRunSources(sources, activeRuns, async () => {
         const saved = await index.read(sessionId), attempt = saved?.attempts[attemptIndex];
         assertOpen();
         if (!saved || !attempt) throw agentErrors.capability_unavailable("原执行的记忆配方不可读取");
-        const frame: RunFrame = { ref: saved.ref, owner: saved.owner, attempt, sources, prepareDispatch };
-        const caller = options && runCaller(await options.callerForSession(frame.owner, saved.ref.id), frame);
+        const frame: RunFrame = { ref: clone ?? saved.ref, owner: saved.owner, attempt, sources, prepareDispatch };
+        const caller = options && runCaller(await options.callerForSession(frame.owner, frame.ref.id), frame);
         if (caller) frame.caller = Object.freeze(structuredClone(caller));
         assertOpen();
         return runs.run(frame, work);
@@ -180,7 +190,7 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
       if (!frame?.caller || !grant || calls.getStore()) return undefined;
       const unchanged = effects.observeMemoryWrites();
       let dispatch: (() => void) | undefined;
-      return { caller: frame.caller, task: frame.attempt.task, model: frame.attempt.model_selection,
+      return { caller: frame.caller, model: frame.attempt.model_selection,
         beforeDispatch: async () => { dispatch = await frame.prepareDispatch(); },
         assertCurrent: () => {
           assertOpen(); unchanged(); sourceEffects.assertCurrent(); dispatch?.();

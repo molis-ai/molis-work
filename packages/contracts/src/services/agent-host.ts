@@ -34,7 +34,7 @@ export type {
   AgentSessionWriteObservation,
   AgentSessionLifecycleView,
 } from "./agent-host-runtime.js";
-export { agentTextMaterialContent, planTextMaterial, RUN_MATERIAL_BYTES, AGENT_TEXT_MATERIAL_CHARS, AGENT_INLINE_MATERIAL_TITLE_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, AGENT_REASONING_EFFORTS, isValidStoryPoints, parseAgentRunBudget } from "./agent-host-start.js";
+export { agentTextMaterialContent, onDemandTextMaterial, planTextMaterial, RUN_MATERIAL_BYTES, AGENT_TEXT_MATERIAL_CHARS, AGENT_INLINE_MATERIAL_TITLE_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, AGENT_REASONING_EFFORTS, isValidStoryPoints, parseAgentRunBudget } from "./agent-host-start.js";
 export type {
   AgentActionReviewControl,
   AgentActionReviewAuthority,
@@ -116,6 +116,8 @@ export type {
   AgentSessionView,
   AgentSessionStatus,
 } from "./agent-host-run-view.js";
+export { agentRunPatch, applyAgentRunFrame } from "./agent-host-run-stream.js";
+export type { AgentRunListTail, AgentRunStreamFrame } from "./agent-host-run-stream.js";
 export type {
   AgentReviewKind,
   AgentTextReviewDocument,

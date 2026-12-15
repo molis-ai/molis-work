@@ -151,12 +151,17 @@ const inlineMaterialHeader = (material: AgentTextMaterial) => JSON.stringify(mat
   ? { title: material.title, version_uuid: material.source_version_uuid }
   : { title: material.title, material_id: material.material_id });
 
+/** The material stays whole and run-local; the prompt carries only its pointer and the model reads it with the range reader. */
+export function onDemandTextMaterial(material: AgentTextMaterial): AgentTextMaterial {
+  return { ...material, read_by_range: true, delivery: "on-demand", total_chars: material.text.length, delivered_chars: 0 };
+}
+
 /** Keep a material whole through the range reader when its header and verbatim body exceed the inline budget. */
 export function planTextMaterial(material: AgentTextMaterial, maxChars = AGENT_TEXT_MATERIAL_CHARS): AgentTextMaterial {
   checkTextMaterial(material);
   if (material.read_by_range || (material.title.length <= AGENT_INLINE_MATERIAL_TITLE_CHARS
     && inlineMaterialHeader(material).length + 2 + material.text.length <= maxChars)) return material;
-  return { ...material, read_by_range: true, delivery: "on-demand", total_chars: material.text.length, delivered_chars: 0 };
+  return onDemandTextMaterial(material);
 }
 
 function checkTextMaterial(material: AgentTextMaterial): void {
@@ -177,7 +182,10 @@ function checkTextMaterial(material: AgentTextMaterial): void {
 export function agentTextMaterialContent(material: AgentTextMaterial, maxChars = AGENT_TEXT_MATERIAL_CHARS): string {
   checkTextMaterial(material);
   if (!material.read_by_range && material.title.length > AGENT_INLINE_MATERIAL_TITLE_CHARS) throw new ActionError("actions.input_invalid", "固定材料的标题、来源或版本无效", { kind: "invalid" });
-  if (material.read_by_range === true) return JSON.stringify({ material_id: material.material_id, tool: "read-round-text", units: material.title.length + 2 + material.text.length, layout: ["title", "\n\n", "text"] });
+  if (material.read_by_range === true) return JSON.stringify({ material_id: material.material_id,
+    // The title says what the material is, so the model can choose whether to read it; an over-long one stays in the read.
+    ...(material.title.length <= AGENT_INLINE_MATERIAL_TITLE_CHARS ? { title: material.title } : {}),
+    tool: "read-round-text", units: material.title.length + 2 + material.text.length, layout: ["title", "\n\n", "text"] });
   const header = inlineMaterialHeader(material);
   const content = `${header}\n\n${material.text}`;
   if (content.length > maxChars) throw new ActionError("agent.material_too_large", `材料连同来源超过 ${String(maxChars).replace(/\B(?=(\d{3})+$)/g, ",")} 字符，请在文件中选择较小片段后重新保存`, { kind: "too_large" });
@@ -405,6 +413,8 @@ export type AgentCreateSessionRequest = AgentCreateSessionInput & AgentSessionOw
  */
 export interface AgentFrozenSubagentRole {
   role_id: string; name: string; execution: AgentRoleExecution;
+  /** The Host also uses this grant for a dispatch with no Character. Only that dispatch inherits the parent's memory reads. */
+  allow_roleless?: true;
   prompts: Array<AgentPromptText & { position?: "after_character" | "round_tail" }>; host_tools: string[];
 }
 
@@ -474,7 +484,8 @@ export interface AgentDelegatedWork {
 }
 
 export interface AgentReportRange {
-  work_id: string; request_id: string; run_id: string; offset: number; length: number;
+  /** Omitted: to the end of the report. */
+  work_id: string; request_id: string; run_id: string; offset: number; length?: number;
 }
 
 export interface AgentDelegation {

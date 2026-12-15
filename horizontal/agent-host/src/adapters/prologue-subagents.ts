@@ -112,7 +112,7 @@ async function projectSubagentView(
     });
   }
 
-  const role = child.character ? roles.get(exactCharacterKey(child.character)) : undefined;
+  const role = childGrant(roles, child.character);
   if (!role) throw new Error("原子角色来源不可读取，不能猜测其权限与身份");
   const root = child.workspace && provenance.roots?.find(entry => entry.id === child.workspace!.id && sameRoot(entry.rootRef, child.workspace!.rootRef));
   if (child.workspace && !root || provenance.roots?.length && !root) throw new Error("子任务原目录来源不可读取，不能显示为主工作区");
@@ -227,12 +227,17 @@ export function verifySubagentStart(runtime: Runtime, roles: ReadonlyMap<string,
   return ({ parentSession, parentRun, childSession, run, workspace }) => {
     const child = runtime.subagents.list().find(child => child.parentSession.id === parentSession.id && child.parentRun.id === parentRun.id
       && child.session.id === childSession.ref.id && child.run.id === run.ref.id);
-    const role = child?.character && roles.get(exactCharacterKey(child.character));
+    const role = child && childGrant(roles, child.character);
     if (!role) throw new Error("本轮没有授权这个子角色，未开始子任务模型请求");
     if (roots.length && (!workspace || !roots.some(root => root.id === workspace.id && sameRoot(root.rootRef, workspace.rootRef)))) throw new Error("本轮没有授权这个子目录，未开始子任务模型请求");
   };
 }
 export function exactCharacterKey(ref: ExactRef<"character">): string { return ref.id; }
+
+/** Only omission selects the Host's explicit grant. A named but unknown Character must never select it. */
+export function childGrant(roles: ReadonlyMap<string, AgentFrozenSubagentRole>, ref?: ExactRef<"character">) {
+  return ref ? roles.get(exactCharacterKey(ref)) : [...roles.values()].find(role => role.allow_roleless);
+}
 
 /**
  * The runs above a subagent's run, nearest first, as the runtime's one register of dispatched children has them; empty for a run

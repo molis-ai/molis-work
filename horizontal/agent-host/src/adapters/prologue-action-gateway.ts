@@ -3,7 +3,6 @@ import { GATEWAY_TOOLS, DELEGATION_TOOLS, DELIVERY_TOOLS, MEMORY_TOOLS, GATEWAY_
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { TEXT_READ_UNITS } from "@molis-ai/molis-work-contracts/text-range";
 import { pageSize, PAGE_REQUEST_PROPERTIES, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { cutCharacters, cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { listArg, textArgs, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -11,7 +10,7 @@ import { pageByKey } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { createPrologueError, type EffectOrigin, type ToolRunner } from "@prologue/sdk";
 import type { RoundTool } from "./prologue-action-tools.js";
-import { actionReasonForModel, actionSchemaForModel, isIrreversible, ActionError, type ServiceSelection, type COMMON_ACTION_FIELD_KEYS, actionFieldLabelSource, actionFieldValue, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionReasonForModel, actionSchemaForModel, actionViewFor, isIrreversible, ActionError, type ServiceSelection, type COMMON_ACTION_FIELD_KEYS, actionFieldLabelSource, actionFieldValue, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -212,8 +211,8 @@ function findCapabilityPage(views: readonly ActionView[], args: Record<string, u
       if (!results) throw new Error(feedback("pointerBudget"));
       const original = items[0]!, total = catalog.length;
       return { items, text: results.holdDirectoryEntry(text, async () => {
-        const current = (await gateway.client.discover()).find(view => key(view) === key(original) && view.action.audiences.includes("agent"));
-        if (!current || current.provider.plugin_install_id !== original.provider.plugin_install_id ||
+        const current = await exactBoundActionView(gateway.client, { provider_id: original.provider.provider_id, capability_id: original.capability_id });
+        if (!current || !current.action.audiences.includes("agent") || key(current) !== key(original) || current.provider.plugin_install_id !== original.provider.plugin_install_id ||
           capabilityDirectory([current], total, next_cursor, gateway, feedback) !== text) {
           throw new ActionError("actions.definition_changed", feedback("changed"));
         }
@@ -470,7 +469,7 @@ function gatewayToolDefinitions(timeoutMs: number) {
       } }, "external_send"),
     tool(DELEGATION_TOOLS.check,
       { type: "object", properties: { report: { type: "object", description: GATEWAY_GUIDES[DELEGATION_TOOLS.check].report.body,
-        required: ["work_id", "request_id", "run_id", "offset"], properties: { work_id: { type: "string" }, request_id: { type: "string" }, run_id: { type: "string" }, offset: { type: "integer", minimum: 0 }, length: { type: "integer", minimum: 1, maximum: TEXT_READ_UNITS } } }, work_ids: { type: "array", items: { type: "string" } }, wait_seconds: { type: "integer", minimum: 0, maximum: MAX_DELEGATE_WAIT_SECONDS } } }, "read"),
+        required: ["work_id", "request_id", "run_id", "offset"], properties: { work_id: { type: "string" }, request_id: { type: "string" }, run_id: { type: "string" }, offset: { type: "integer", minimum: 0 }, length: { type: "integer", minimum: 1 } } }, work_ids: { type: "array", items: { type: "string" } }, wait_seconds: { type: "integer", minimum: 0, maximum: MAX_DELEGATE_WAIT_SECONDS } } }, "read"),
     tool(DELEGATION_TOOLS.follow,
       { type: "object", required: ["work_id", "text"], properties: { work_id: { type: "string" }, text: { type: "string" } } }, "external_send"),
     tool(DELEGATION_TOOLS.stop,
@@ -717,7 +716,7 @@ function delegationExecutors(given: Gateway["client"]["delegate"], guarded: (run
         const report = args.report as { work_id?: unknown; request_id?: unknown; run_id?: unknown; offset?: unknown; length?: unknown } | null;
         if (!report || typeof report.work_id !== "string" || typeof report.request_id !== "string" || typeof report.run_id !== "string" || typeof report.offset !== "number" || report.length !== undefined && typeof report.length !== "number") throw new ActionError("actions.input_invalid", feedback("reportRange"));
         if (!delegate.readReport) throw new ActionError("actions.unavailable", feedback("noReport"));
-        return JSON.stringify(await delegate.readReport({ work_id: report.work_id, request_id: report.request_id, run_id: report.run_id, offset: report.offset, length: report.length ?? TEXT_READ_UNITS }, signal));
+        return JSON.stringify(await delegate.readReport({ work_id: report.work_id, request_id: report.request_id, run_id: report.run_id, offset: report.offset, ...(report.length === undefined ? {} : { length: report.length }) }, signal));
       }
       const ids = Array.isArray(args.work_ids) ? args.work_ids.filter((id): id is string => typeof id === "string") : undefined;
       const wait = typeof args.wait_seconds === "number" ? Math.max(0, Math.min(MAX_DELEGATE_WAIT_SECONDS, Math.floor(args.wait_seconds))) * 1000 : 0;
@@ -771,9 +770,14 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
     if (!(error instanceof ActionError) || error.code !== "actions.reference_invalid") throw error;
     return refusal(error.code, `${feedback("invalidInput")} ${error.message}`);
   }
-  const views = await gateway.client.discover();
-  const view = views.find(row => row.capability_id === parsed.capability_id && row.provider.provider_id === parsed.provider_id);
-  if (!view || !view.action.audiences.includes("agent")) { report?.("unavailable"); const gone = notOffered(feedback, views, parsed, offered ?? new Set()); return refusal(gone.code, gone.message); }
+  const listed = gateway.client.discoverOne ? undefined : await gateway.client.discover();
+  const view = listed ? actionViewFor(listed, parsed) : await exactBoundActionView(gateway.client, { capability_id: parsed.capability_id, provider_id: parsed.provider_id });
+  if (!view || !view.action.audiences.includes("agent")) {
+    report?.("unavailable");
+    const views = listed ?? (offered?.has(identityKey(parsed)) ? [] : await gateway.client.discover());
+    const gone = notOffered(feedback, views, parsed, offered ?? new Set());
+    return refusal(gone.code, gone.message);
+  }
   known?.add(view.capability_id); offered?.add(offeredKey(view));
   if (!view.availability.available) { report?.("unavailable"); return refusal(view.availability.code, `${actionReasonForModel(view.provider, view.availability)}. ${feedback("unavailable")}`); }
   gateway.declare?.(view);

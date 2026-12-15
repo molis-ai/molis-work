@@ -162,6 +162,9 @@ const sessionRefOutput = { type: "object", required: ["session_id", "runtime_id"
 const runRefOutput = { type: "object", required: ["run_id", "session_id"], properties: { run_id: { type: "string" }, session_id: { type: "string" } } } as const;
 const runViewOutput = { type: "object", required: ["ref", "phase", "frozen", "turns", "activity", "usage", "awaiting_input", "started_at", "ended_at"], properties: {
   step_board: stepBoardOutput, step_board_error: { type: "string" }, ref: runRefOutput, phase: { enum: RUN_PHASES }, frozen: frozenOutput, turns: list(turnOutput), activity: list(activityOutput),
+  tool_previews: list(shape(["index", "name", "phase", "bytes"], { index: number, model_call_id: string, call_id: string, name: string,
+    phase: { enum: ["started", "receiving", "ready"] }, bytes: number, target: string })),
+  command_preview: shape(["call_id", "command_id", "bytes", "tail"], { call_id: string, command_id: string, bytes: number, tail: strings }),
   command_outputs: { type: "array", items: { type: "object", required: ["call_id", "run_id"], properties: { call_id: { type: "string" }, run_id: { type: "string" } } } },
   class_restrictions: shape(["policy_version", "taxonomy_version", "personal", "project"], { policy_version: { const: CLASS_POLICY_VERSION }, taxonomy_version: { const: CLASS_TAXONOMY_VERSION },
     personal: memoryClassRestrictionsSchema, project: memoryClassRestrictionsSchema }), memory_scene: MEMORY_SCENE_SCHEMA,

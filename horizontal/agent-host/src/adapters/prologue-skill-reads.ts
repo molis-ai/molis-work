@@ -16,16 +16,27 @@ export function skillReadCapability(name: string, input: Record<string, unknown>
   return undefined;
 }
 
-/** Only the result id is exposed to the model. Saved facts count only if the SDK reports success for the matching tool call. */
-export type SkillReadPages = Record<string, { call_id: string; reads: AgentRunSkillRead[] }>;
+/** The catalog handles a read names, in its order (a body read's `refs`, a resource read's `ref`); a full selection has none. */
+export function skillReadHandles(name: string, input: Record<string, unknown> | undefined): readonly (string | undefined)[] {
+  const args = (name === GATEWAY_TOOLS.read ? input?.input : input) as { refs?: unknown; ref?: unknown } | undefined;
+  const asked = Array.isArray(args?.refs) ? args.refs : args?.ref === undefined ? [] : [args.ref];
+  return asked.map(value => typeof value === "string" ? value : undefined);
+}
 
-export function rememberSkillReads(held: AgentRunSkillRead[], capability: string, callId: string, text: string, pages?: SkillReadPages): void {
+/** Only the result id is exposed to the model. Saved facts count only if the SDK reports success for the matching tool call. */
+export type SkillReadPages = Record<string, { call_id: string; reads: Pick<AgentRunSkillRead, "ref" | "name">[] }>;
+
+/** A read's answers follow its request order, so the n-th answer was asked by the n-th handle. */
+export function rememberSkillReads(held: AgentRunSkillRead[], capability: string, callId: string, text: string,
+  handles: readonly (string | undefined)[], pages?: SkillReadPages): void {
   let result: { source?: unknown; id?: unknown } | null;
   try { result = JSON.parse(text); } catch { return; }
   const page = result?.source === "untrusted-action-result" && typeof result.id === "string" ? pages?.[result.id] : undefined;
   const facts = page?.call_id === callId ? page.reads : skillReadFacts(capability, result);
-  for (const fact of facts) {
-    if (!fact?.ref?.source || typeof fact.name !== "string") continue;
-    if (!held.some(entry => skillSelectionKey(entry.ref) === skillSelectionKey(fact.ref))) held.push({ ref: fact.ref, name: fact.name });
-  }
+  facts.forEach((fact, at) => {
+    if (!fact?.ref?.source || typeof fact.name !== "string") return;
+    if (held.some(entry => skillSelectionKey(entry.ref) === skillSelectionKey(fact.ref))) return;
+    const handle = handles[at];
+    held.push({ ref: fact.ref, name: fact.name, call_id: callId, ...(handle ? { handle } : {}) });
+  });
 }

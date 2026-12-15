@@ -133,6 +133,15 @@ export function serveShellEvents(request: IncomingMessage, response: ServerRespo
   const closed = new AbortController();
   const signal = session ? AbortSignal.any([closed.signal, session]) : closed.signal;
   const end = () => { closed.abort(); response.end(); };
+  // A page that does not read is not queued for: hints that come while its buffer is full are dropped, and once it has read it gets
+  // one `reset`, so it reads again what it shows. The last hint dropped gives the reset its place in the stream.
+  let behind: { seq: number; id: string } | undefined;
+  response.on("drain", () => {
+    if (!behind || signal.aborted || response.writableEnded) return;
+    const { seq, id } = behind;
+    behind = undefined;
+    response.write(`id: ${id}\nevent: reset\ndata: ${JSON.stringify({ kind: "reset", seq })}\n\n`);
+  });
   // Live publication and replay both enter the receiving request’s context for this final synchronous check and write.
   const deliver: Parameters<ShellEvents["subscribe"]>[1] = AsyncLocalStorage.bind((frame, sourceCurrent, id) => {
     if (signal.aborted || response.destroyed || response.writableEnded) return;
@@ -140,6 +149,7 @@ export function serveShellEvents(request: IncomingMessage, response: ServerRespo
     if (frame.kind !== "reset" && frame.partition_id !== null && !canReadPartition(frame.partition_id)) return;
     if (frame.kind === "invalidate" && frame.reader_partition_id != null && !canReadPartition(frame.reader_partition_id)) return;
     if (!sourceCurrent() || signal.aborted) return;
+    if (behind || response.writableNeedDrain) { behind = { seq: frame.seq, id }; return; }
     response.write(`id: ${id}\nevent: ${frame.kind}\ndata: ${JSON.stringify(frame)}\n\n`);
   });
   const stop = events.subscribe(Array.isArray(cursor) ? "" : cursor, deliver, session, end);

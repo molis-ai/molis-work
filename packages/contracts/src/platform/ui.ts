@@ -723,9 +723,21 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
   confirmBox(dialog: Dialog, ok: Element, run?: () => Promise<unknown>): Promise<boolean>;
   interaction(card: Element, options: { onSubmit?: () => void }): UiPageInteraction;
   readonly realtime?: import("./realtime.js").RealtimeBridge;
+  /** Follow a round of this plugin's own Agent session as it changes (91-2). */
+  readonly runs: UiRunFollower;
   readonly drafts: UiPageDrafts;
   /** Settings for what a step needs, and the way back to this page with the step named (specs/draft-and-return §2.4). */
   readonly returns: UiPageReturns;
+}
+
+/**
+ * A page follows a round of its own plugin's Agent session: `receive` gets the round's whole view each time it changes, at most as fast
+ * as the page takes it. `done(true)` follows the round's end; `done(false)` a stream that was cut (access withdrawn, account switched,
+ * connection lost) or refused, after which the page reads the round again if it still needs it. The returned function stops following.
+ */
+export interface UiRunFollower {
+  follow(session: { readonly runtime_id: string; readonly session_id: string }, run: { readonly session_id: string; readonly run_id: string },
+    receive: (view: import("../services/agent-host-run-view.js").AgentRunView) => void, done?: (ended: boolean) => void): () => void;
 }
 
 /** A page's HTTP request to the Host (W3-10). The helper uses `cache: "no-store"` and leaves retries to the caller. */

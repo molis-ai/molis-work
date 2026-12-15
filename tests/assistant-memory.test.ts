@@ -765,6 +765,77 @@ test("remember cannot turn a memory the gate kept itself into the person's words
   } finally { service.continuations.close(); await adapter.close(); await rm(home, { recursive: true, force: true }); }
 });
 
+test("91-2: only an Assistant dispatch without a character reads the parent's memories, within its child tool grant", { timeout: 60_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-assistant-clone-"));
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
+  const project = { project_id: "project-a", storage_key: "memory:a" };
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
+  const { storageOwner, memory, memoryPolicy, store, memoryForCall } = platformMemory(host, home, t);
+  type Request = { tools: { name: string }[]; messages: { role: string; content: unknown }[]; system: unknown };
+  const parents: Request[] = [], children: Request[] = [];
+  const endpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
+    const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+    const review = endingReviewAnswer(body, () => []);
+    if (review) return reply(undefined, review);
+    if (!body.tools.some((tool: { name: string }) => tool.name === "dispatch-subagent")) {
+      children.push(body);
+      if (children.length === 1) return reply({ name: "board-wait", input: {} });
+      return reply(undefined, "整理好了。");
+    }
+    parents.push(body);
+    if (parents.length === 1) return reply({ name: "dispatch-subagent", input: { instruction: "整理材料", idempotencyKey: "clone" } });
+    if (parents.length === 2) {
+      const character = JSON.stringify(body.system).match(/molis-child-[a-f0-9-]+/)?.[0];
+      assert.ok(character);
+      return reply({ name: "dispatch-subagent", input: { character, instruction: "检查材料", idempotencyKey: "named" } });
+    }
+    return reply(undefined, "已完成。");
+  });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, memory: memoryPolicy,
+    app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+  host.register(adapter);
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
+    authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
+      memory: (task: string) => service.memory.memoryForRound(work, task) }),
+    projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
+  try {
+    const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, consumer: "ui" as const, person: true };
+    const preference = "周报偏好按风险排序", fact = "周报里的 NSM 指北极星指标";
+    await memory.write(person, { scope: "personal", text: preference });
+    await memory.write(person, { scope: "project", text: fact });
+    const sent = await sendAsPerson(service, { text: "整理周报里的 NSM 和周报偏好", request_id: "clone-parent" }, { project_ref: project });
+    await until(async () => {
+      for (const review of queue.list(project.project_id, "pending")) await queue.respond({ review_id: review.review_id, version: review.reference.version, actor_id: person.actor_id, decision: "approve" });
+      return (await service.read(sent.work.work_id)).work.state === "completed";
+    });
+    const tasks = await service.sdkSubtasks.list(sent.work.work_id);
+    assert.deepEqual(tasks.map(child => child.state), ["completed", "completed"]);
+    assert.equal(children.length, 3);
+    assert.match(JSON.stringify(children[1]!.messages), /AGENT_TOOL_NOT_ALLOWED.*board-wait/u);
+    const clone = tasks.find(child => child.task === "整理材料");
+    assert.ok(clone?.child_run);
+    const text = "再精简些", request_id = "clone-continue";
+    await service.sdkSubtasks.command(sent.work.work_id, clone.parent_run.run_id, clone.subagent_id, { kind: "continue", child_run: clone.child_run, text, request_id },
+      { beforeEffect: async () => {}, assertCurrent() {}, original: { input_id: request_id, text, written_by: "person", occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID } });
+    await until(async () => children.length === 4 && (await service.sdkSubtasks.list(sent.work.work_id)).every(task => task.state === "completed"), "clone continuation");
+    for (const text of [preference, fact]) {
+      assert.ok(JSON.stringify(parents[0]!.messages).includes(text), "the parent recalled " + text);
+      assert.ok(JSON.stringify(children[0]!.messages).includes(text), "the clone recalled " + text);
+      assert.ok(!JSON.stringify(children[2]!.messages).includes(text), "the named role has no automatic recall");
+      assert.ok(JSON.stringify(children[3]!.messages).includes(text), "the continuation recalled " + text);
+    }
+    const names = (request: Request) => request.tools.map(tool => tool.name);
+    const parent = names(parents[0]!);
+    assert.ok(parent.includes("board-wait") && parent.includes("remember"));
+    for (const child of children.map(names)) {
+      for (const tool of ["board-open", "board-plan", "board-revise"]) assert.ok(child.includes(tool), tool);
+      for (const tool of ["board-wait", "remember", "dispatch-subagent", "await-subagents", "steer-subagent"]) assert.ok(!child.includes(tool), tool);
+      assert.deepEqual(child.filter(tool => !parent.includes(tool) && !["board-read", "board-report"].includes(tool)), []);
+    }
+  } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
+});
+
 test("a delegated sub-task is given neither remember, forget nor erase, and a round the Host starts itself has no erase: neither is the person asking", { timeout: 90_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-memory-delegated-"));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));

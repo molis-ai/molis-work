@@ -36,6 +36,42 @@ test("supplements retain user wording and distinguish receipt, context inclusion
   assert.equal(state.unknown_frames, 0);
 });
 
+test("a child Agent is one step from its start to its end, and an earlier view keeps the step as it was", () => {
+  const state = emptyPrologueStreamState();
+  const refs = { session: { kind: "session", id: "child-s", revision: 1 }, run: { kind: "run", id: "child-r", revision: 1 },
+    parentSession: { kind: "session", id: "s", revision: 1 }, parentRun: { kind: "run", id: "r", revision: 1 } };
+  const started = (id: string) => ({ type: "subagent-started", ref: { kind: "subagent", id, revision: 1 }, key: id, character: "reviewer", ...refs }) as PrologueEvent;
+  const ended = (id: string, outcome: string) => ({ type: "subagent-ended", ref: { kind: "subagent", id, revision: 1 }, state: outcome, ...refs }) as PrologueEvent;
+  apply(state, started("a"), started("b"), started("a"));
+  const before = state.activity[0];
+  apply(state, ended("a", "completed"), ended("b", "cancelled"));
+  assert.deepEqual(state.activity.map(step => [step.call_id, step.name, step.target, step.state, step.error_code]),
+    [["subagent-a", "subagent", "reviewer", "completed", undefined], ["subagent-b", "subagent", "reviewer", "failed", "CANCELLED"]]);
+  assert.equal(before?.state, "started", "the step a view already holds is replaced, not changed");
+  assert.equal(state.unknown_frames, 0);
+});
+
+test("CUI-02: parallel drafts can be discarded independently and an output sample cannot open or settle a command", () => {
+  const state = emptyPrologueStreamState();
+  const tool = { type: "tool-generation", modelCallId: "m", name: "read", phase: "started", bytes: 0 };
+  apply(state, { ...tool, index: 0 }, { ...tool, index: 1 });
+  const first = state.tool_previews;
+  apply(state, { ...tool, index: 0, phase: "receiving", bytes: 5 }, { ...tool, index: 1, phase: "discarded" });
+  assert.deepEqual(first?.map(item => item.bytes), [0, 0]);
+  assert.deepEqual(state.tool_previews?.map(item => [item.index, item.bytes]), [[0, 5]]);
+  const sample = { type: "command-progress", callId: "c", commandId: "cmd", phase: "running", bytes: 42, tail: ["line"] };
+  apply(state, sample);
+  assert.ok(!("command_preview" in state));
+  assert.equal(state.activity.length, 0);
+  apply(state, { type: "tool-call", call: { id: "c", name: "run-command" } }, sample);
+  assert.equal(state.command_preview?.bytes, 42);
+  apply(state, { ...sample, phase: "finished" });
+  assert.equal(state.command_preview, undefined);
+  assert.equal(state.activity[0]?.state, "started");
+  assert.deepEqual(state.command_calls, []);
+  assert.equal(state.unknown_frames, 0);
+});
+
 function apply(state: PrologueStreamState, ...events: PrologueEvent[]): void {
   for (const event of events) applyRunEvent(state, event, AT);
 }

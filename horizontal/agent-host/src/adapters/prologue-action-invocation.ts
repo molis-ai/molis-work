@@ -191,7 +191,7 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
       } });
       return pointer;
     },
-    async read(id: string, offset: number, length: number) {
+    async read(id: string, offset: number, length?: number) {
       signal.throwIfAborted();
       const item = entries.get(id);
       if (!item) return;
@@ -199,7 +199,8 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
       signal.throwIfAborted();
       item.assertReadCurrent?.();
       checkPrompt(item.prompt);
-      let size = length;
+      // A page the observation budget cannot carry whole is halved until it fits; the rest stays readable through `next`.
+      let size = length ?? Math.max(1, item.text.length - offset);
       for (;;) {
         const page = { ...readTextRange(item.text, offset, size), source: "untrusted-action-result" };
         if (Buffer.byteLength(JSON.stringify(page)) <= maxBytes) {

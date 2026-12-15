@@ -15,7 +15,7 @@ import { roundTextReader } from "./prologue-text-reader.js";
 import { addMaterialBytes } from "./prologue-frozen.js";
 import { markDispatchRefusal } from "../inference.js";
 import { bindBusinessSubagent } from "./prologue-business-child.js";
-import { attachChildTail, childSetup } from "./prologue-child-setup.js";
+import { attachChildTail, childSetup, limitRolelessTools } from "./prologue-child-setup.js";
 import { sessionOpeningReader, canonicalCallerOpening } from "./prologue-session-opening.js";
 import { originalRunEvents, recordOriginalInput } from "./prologue-original-inputs.js";
 import { randomUUID } from "node:crypto";
@@ -54,7 +54,7 @@ import { roundInstructions } from "./prologue-run-instructions.js";
 import { runModelParams } from "./prologue-run-params.js";
 import { placeOf, type PlanPlace, type createConfirmedPlanBoards } from "./prologue-confirmed-plan.js";
 import { READ_ROLE_PROMPT, rolePromptDelivery, rolePromptReader } from "./prologue-role-materials.js";
-import { exactCharacterKey, verifySubagentStart, type PrologueSubagentRoot } from "./prologue-subagents.js";
+import { childGrant, verifySubagentStart, type PrologueSubagentRoot } from "./prologue-subagents.js";
 import { DESKTOP_GUIDANCE, SURFACE_GUIDANCE, SURFACE_UNAVAILABLE } from "../surface-prompts.js";
 import { emptySurfaceAttachment, type PrologueSurfaces, type SurfaceAttachment } from "./prologue-surfaces.js";
 import type { createPrologueWaits } from "./prologue-waits.js";
@@ -378,7 +378,7 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
   return async (observed: Parameters<NonNullable<NonNullable<Parameters<Runtime["startAgentRun"]>[0]["subagents"]>["onStarted"]>>[0]) => {
     verifySubagentStart(runtime, children.roles, children.roots)(observed);
     const registered = runtime.subagents.list().find(child => child.run.id === observed.run.ref.id && child.session.id === observed.childSession.ref.id)!;
-    const role = children.roles.get(exactCharacterKey(registered.character!))!;
+    const role = childGrant(children.roles, registered.character)!;
     const dispatch = children.dispatches.prepared.get(observed.childSession.ref.id);
     children.dispatches.prepared.delete(observed.childSession.ref.id);
     if (dispatch) children.dispatches.runs.set(observed.run.ref.id, dispatch.sent);
@@ -469,7 +469,7 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
         frozen: { ...input.provenance.frozen, role_id: role.role_id, execution: role.execution,
           subagent_workspaces: undefined, character: undefined, compaction: undefined, execution_plan: undefined,
           ...(granted ? { workspace: "required" as const, directory: { canonical_path: granted.path, realpath_verified: true } } : { workspace: "business" as const, directory: undefined }),
-          host_tools: [...role.host_tools], text_materials: (children.materials.get(registered.character!.id)?.materials ?? []).map(
+          host_tools: [...role.host_tools], text_materials: (children.materials.get(role)?.materials ?? []).map(
             ({ material_id, title, delivery }) => ({ material_id, title, delivery })), skills: [], mcp_tools: [], mcp_sources: [], budget: null,
           prompts: role.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, ...(prompt.owner_id ? { owner_id: prompt.owner_id } : {}), hash: prompt.hash, ...(prompt.user_revision !== undefined ? { user_revision: prompt.user_revision } : {}), layer: prompt.layer ?? "role" })) } }] });
     state.runSessions.set(childRun.run_id, childRun.session_id); state.runRefs.set(childRun.run_id, observed.run.ref);
@@ -509,13 +509,10 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
   };
 }
 
-/**
- * What the opening recall searches by: the person's task alone, whole. Left out, the SDK searches by every opening message joined, and
- * the round's own words (reply language, plan progress) would weigh as much as the task.
- */
-function recallText(task: string): { taskText?: string } {
-  const text = task.trim();
-  return text ? { taskText: text } : {};
+/** The SDK rejects blank queries. Test for content but pass the selected string whole, without the opening system messages. */
+function recallText(task: string, query?: string): { taskText?: string } {
+  const taskText = [query, task].find(text => text?.trim());
+  return taskText ? { taskText } : {};
 }
 
 /** What the SDK is asked to start: the session, workspace, history, children, context, compaction, model and agent. */
@@ -537,7 +534,8 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
   readonly resolveCheck?: ResolveCheck;
 }): Parameters<Runtime["startAgentRun"]>[0] {
   const { session, root, business, credentialRef, childRoles, childRoots } = parts;
-  const params = runModelParams(input.model, input.provenance.frozen.budget, input.provenance.frozen.reasoning_effort);
+  const { budget, reasoning_effort, model_context } = input.provenance.frozen;
+  const params = runModelParams(input.model, budget, reasoning_effort, model_context?.window_tokens);
   const cache = input.model.prompt_cache === undefined || input.model.prompt_cache === "off" ? {} : { promptCache: input.model.prompt_cache };
   const tools = [parts.reader, parts.submitResult, ...parts.tools].filter(tool => tool !== undefined);
   return {
@@ -615,7 +613,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
         addressable: !!input.action_gateway || !!input.actions?.tools.some(tool => (tool.provider_id ?? tool.provider.provider_id) === MEMORY_PROVIDER_ID),
         ...(input.memory.facts ? { facts: { tags: dimensionTags(input.memory.facts) } } : {}),
         scopes: input.memory.scopes, resident: parts.pinnedMemory, task: input.memory.task, skip: input.memory.skip,
-        ...(input.memory.task && !input.memory.skip ? recallText(input.task) : {}),
+        ...(input.memory.task && !input.memory.skip ? recallText(input.task, input.memory.task_text) : {}),
         ...(input.memory.namespaces ? { filter: { namespace: input.memory.namespaces } } : {}),
         budgetChars: input.memory.budget_chars, budgetTokens: input.memory.budget_tokens } } : {}),
       // This round's project's kinds replace the Runtime's built-in ones; its subagents keep them (BL-152).
@@ -798,7 +796,7 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
 }
 
 /** The run and its controls as the adapter sees them; stopping saves the person's intent before the SDK stops the run. */
-function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
+export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
   readonly started: Started; readonly session: Session; readonly attemptIndex: number; readonly actionController: AbortController; readonly surface: SurfaceAttachment;
   readonly stopping: { current: Promise<void> | undefined }; readonly onAborted: () => void;
   readonly actionReviews: ReturnType<typeof roundGateway>["reviews"];
@@ -807,12 +805,15 @@ function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
 }): Awaited<ReturnType<PrologueRuntimePort["startAgentRun"]>> {
   const { started, actionController } = at;
   const control = started.control;
+  // Raw pause/resume notifications can precede the SDK's journal write. Only its published event advances the view.
+  let publishedControl: typeof control.state = "running";
   return {
     memory: started.memory,
     run: {
       ref: { id: started.run.ref.id },
       subscribe: (listener: (event: PrologueEvent) => void) =>
         started.run.subscribe((event) => {
+          if (event.type === "agent-control") publishedControl = event.state;
           if (event.type === "usage" || event.type === "usage-recorded") {
             const receipt: PrologueUsageReceipt = event.receipt;
             listener({ ...event, receipt });
@@ -832,7 +833,7 @@ function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
     control: {
       get state() {
         const state = control.state;
-        if (state === "sleeping") return "paused";
+        if (state === "running" || state === "pausing" || state === "paused" || state === "sleeping") return publishedControl;
         if (state === "reconcile-required" && at.actionReviews.hasReconciledResult
           && !deps.runtime.effects.openEffects().some(effect => effect.proposal.origin?.run === started.run.ref.id)) return "failed";
         return state;
@@ -1023,7 +1024,8 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       hostSystemTools(input).filter(tool => !excludedHostTools.has(tool) || toolOverrides.has(tool)), resolveHostTool);
     // Admission binds the reader before the SDK starts the child. Its observer must use the same
     // selection, even if several children were given the same role and frozen documents.
-    const { childRoots, childRoles, childInstructions, childMaterials } = await childSetup(deps, input, actionTools?.names ?? [], work);
+    const { childRoots, childRoles, childInstructions, childMaterials, roleless } = await childSetup(deps, input, actionTools?.names ?? [], work);
+    if (roleless) limitRolelessTools(runtime, input.session_id, roleless.tools, runDone.signal);
     const plan = input.provenance.frozen.execution_plan;
     // A round works on the board when it carries a plan, may hand out sub-tasks, or holds any tool the catalog marks as
     // working on the board (a delegation tool of the capability gateway included): it stands on its conversation's board,
@@ -1187,10 +1189,10 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     // Every child this round dispatches is let out only after the round's own check passes again (the Runtime asks).
     state.dispatchChecks.set(started.run.ref.id, prepareDispatch);
     if (childRoles.size) state.childAdmissions.set(started.run.ref.id, async request => {
-      const role = request.character && childRoles.get(exactCharacterKey(request.character));
-      if (!role || !request.character) throw agentErrors.role_not_declared("没有可用的子角色授权");
-      attachChildTail(runtime, request.childSessionId, role, runDone.signal, input.selectPrompt);
-      const originals = childMaterials.get(request.character.id)?.originals;
+      const role = childGrant(childRoles, request.character);
+      if (!role) throw agentErrors.role_not_declared("没有可用的子角色授权");
+      attachChildTail(runtime, request.childSessionId, role, runDone.signal, input.selectPrompt, request.character ? undefined : roleless?.instructions);
+      const originals = childMaterials.get(role)?.originals;
       const dispatch = state.childPromptDispatch?.(index.owner.plugin_id, role);
       if (dispatch) {
         prepareToolClauses(request.tools, dispatch.select);
@@ -1209,6 +1211,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       const effects = await bindBusinessSubagent(deps, ref, role, gateway, request.tools, {
         selectPrompt: dispatch?.select, assertCurrent: assertDispatchCurrent, stopping: () => stopping.current !== undefined || aborted, work, ...(windowTokens ? { windowTokens } : {}),
       }, reader);
+      if (!request.character) deps.memoryAuthority.admitClone(request.parentSessionId, ref.id);
       labels.set(ref.id, effects);
     });
 

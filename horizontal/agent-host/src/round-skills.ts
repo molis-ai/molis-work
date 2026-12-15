@@ -122,9 +122,9 @@ async function readCatalog<T>(read: () => Promise<T>): Promise<T> {
 }
 
 /** Keep only identities from a successful catalog result. Never retain content, accounts or private file paths in a receipt. */
-export function skillReadFacts(capability: string, result: unknown): AgentRunSkillRead[] {
-  const rows: AgentRunSkillRead[] = [];
-  const add = (item: AgentRunSkillRead) => {
+export function skillReadFacts(capability: string, result: unknown): Pick<AgentRunSkillRead, "ref" | "name">[] {
+  const rows: Pick<AgentRunSkillRead, "ref" | "name">[] = [];
+  const add = (item: Pick<AgentRunSkillRead, "ref" | "name">) => {
     if (item?.ref?.source && typeof item.name === "string") rows.push({ ref: item.ref, name: item.name });
   };
   if (capability === skillCatalogActions.readResource.capability_id) add(result as SkillResourceContent);

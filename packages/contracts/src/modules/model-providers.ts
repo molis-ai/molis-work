@@ -275,9 +275,9 @@ function hasCompletionEndpoint(base: string): boolean {
   }
 }
 
-function anthropicMessagesUrl(base: string): string {
-  if (/\/messages$/u.test(base)) return base;
-  return /\/v1$/u.test(base) ? `${base}/messages` : `${base}/v1/messages`;
+export function anthropicApiUrl(base: string, resource: "messages" | "models"): string {
+  if (base.endsWith("/messages")) return base.slice(0, -"messages".length) + resource;
+  return base.endsWith("/v1") ? `${base}/${resource}` : `${base}/v1/${resource}`;
 }
 
 // R8: third-party wire format. Both model listing and inference negotiate this Anthropic API revision.
@@ -293,7 +293,7 @@ export function modelRequestShape(
   const base = provider.base_url.trim().replace(TRAILING_SLASHES, "");
   if (provider.api_format === "anthropic-messages") {
     return {
-      url: anthropicMessagesUrl(base),
+      url: anthropicApiUrl(base, "messages"),
       headers: { "content-type": "application/json", ...anthropicHeaders(apiKey) },
       reply_path: "content[].text",
     };

@@ -1,5 +1,5 @@
 import type { AgentRoleExecution } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { BUSINESS_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { BUSINESS_CHILD_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { agentErrors } from "./errors.js";
 
 /**
@@ -20,7 +20,7 @@ export function childRoleTools(execution: AgentRoleExecution, hasOwnWorkspace: b
 
 /** Whether a child role stays within what its own workspace and its parent's tools allow. */
 export function childRoleToolsFit(execution: AgentRoleExecution, tools: readonly string[], hasOwnWorkspace: boolean, parentTools: readonly string[], business = false): boolean {
-  const allowed: readonly string[] = business ? BUSINESS_HOST_TOOLS : childRoleTools(execution, hasOwnWorkspace, parentTools);
+  const allowed: readonly string[] = business ? BUSINESS_CHILD_HOST_TOOLS : childRoleTools(execution, hasOwnWorkspace, parentTools);
   return !(business && (hasOwnWorkspace || !["read-only", "operate"].includes(execution))
     || tools.some(tool => !allowed.includes(tool) || !hasOwnWorkspace && !parentTools.includes(tool)));
 }

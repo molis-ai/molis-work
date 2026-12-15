@@ -102,7 +102,7 @@ batch("111-3a", () => ({ n: L("空间、发布与引用", "Spaces and publishing
   ["plus", L("页签旁的「＋」", "The ＋ by the tabs"), L("这件事里的东西，和同一份插件", "What is in this matter, and the same plugins"), () => one("doc:guide", { pop: "add|0" })],
   ["layout", L("右上角：分屏", "Top right: splits"), L("只管页面怎么摆", "Only how pages are arranged"), () => one("doc:guide", wide() ? { pop: "lay" } : {})],
   ["rail", L("右下角六格", "Bottom-right six"), L("一直在那里，停一下写出名字", "Six views stay bottom right, named on hover"), () => one("doc:guide")],
-  ["floats", L("开几个浮窗", "Several at once"), L("先开的在下，后开的往上叠，已经开着的不动", "Each new one stacks on top, the rest stay put"), () => { F().idx = ""; one("doc:guide", { side: ["things", "idea"] }); }],
+  ["floats", L("右边开几个", "Several at once"), L("各是一块，从上往下排；主屏让开，不遮挡", "Each is its own block, top to bottom. The page makes room"), () => { F().idx = ""; one("doc:guide", { side: ["things", "idea"] }); }],
   ["floats-fold", L("放不下时", "When full"), L("最久没碰的收成一条标题，点标题再展开", "The least used fold to a title. Tap to unfold"), () => one("doc:guide", { side: ["things", "talk", "web", "shelf"] })],
   ["side-files", L("资料", "Materials"), L("这个项目里的，和连着的文件夹", "This project and its linked folder"), () => one("doc:guide", { side: "things" })],
   ["side-idea", L("灵光", "Ideas"), L("先记下，回头再变成文稿或待办", "Catch it now, turn it into something later"), () => { F().idx = "0"; one("doc:guide", { side: "idea" }); }],

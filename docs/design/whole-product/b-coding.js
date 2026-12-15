@@ -79,7 +79,7 @@ batch("115-1", () => ({ n: L("Coding 日常", "Coding, day to day"), s: [
   ["browser", L("浏览器排队", "Sharing the browser"), L("右下角那一格；只有一个，人优先，看得到谁在等", "From the bottom-right icons. One browser, people first"), () => codeAt({}, { side: "web" })],
   ["browser-ai", L("它在用的时候", "While it browses"), L("看得到它点哪里，你一点就归你", "See where it clicks. One click takes over"), () => codeAt({ wb: "ai" }, { side: "web" })],
   ["computer-ask", L("要用电脑", "Using the computer"), L("先说用哪个应用、做什么", "Says which app and what for"), () => { F().pc = "ask"; one("ppt:intro", { side: "pc" }); }],
-  ["computer", L("在电脑上办", "On the computer"), L("画面、每一步、停下和接手都在浮窗里", "Screen, steps, stop and take over"), () => { F().pc = "run"; one("ppt:intro", { side: "pc" }); }],
+  ["computer", L("在电脑上办", "On the computer"), L("画面、每一步、停下和接手都在右边那一块", "Screen, steps, stop and take over"), () => { F().pc = "run"; one("ppt:intro", { side: "pc" }); }],
   ["fork", L("分叉", "Fork"), L("记得前面的话，不动文件，不自己跑", "Remembers, leaves files alone, waits for you"), () => codeAt({ fork: 1 }, { c: "code:fork" })],
   ["btw", L("旁问", "Side question"), L("虚线气泡，不打断；有用再带进去", "Outlined bubble, no interruption"), () => codeAt({ btw: 1 })],
   ["outside", L("外部会话", "Outside sessions"), L("看得到、能接着说、能停", "See it, talk to it, stop it"), () => codeAt({}, { c: "ext:cc" })],

@@ -38,7 +38,7 @@ batch("122-1", () => ({ n: L("主线", "Matters"), s: [
   ["lines-conv", L("轻事项变正式", "Note to object"), L("变成待办、日程、Issue，随时变回来", "To-do, event or issue, and back"), () => { Object.assign(F(), { fi: 3, lv: "", gb: 0, c1: "", ac: "" }); one("lines"); A.conv("c1"); }],
   ["lines-all", L("跨项目", "Across projects"), L("勾了哪些空间才看哪些", "Only the spaces you tick"), () => { Object.assign(F(), { fi: 3, lv: "", gb: 0, ac: "1" }); one("lines"); }],
   ["finds", L("发现的关联", "Links it found"), L("撞车、等待、抢同一样东西；点了才连", "Overlaps, waits and conflicts. Nothing links until you tap"), () => { Object.assign(F(), { fi: 2, lv: "", gb: 0, ac: "1" }); one("lines"); }],
-  ["switch-matter", L("换一件事", "Switch matters"), L("页签、分屏、浮窗一起换，回来照旧", "Tabs, splits and side go with it"), () => { one("doc:guide"); A.pop("proj"); }]
+  ["switch-matter", L("换一件事", "Switch matters"), L("页签、分屏、右边开着的一起换，回来照旧", "Tabs, splits and side go with it"), () => { one("doc:guide"); A.pop("proj"); }]
 ] }));
 batch("125-1", () => ({ n: L("日程、待办与提醒", "Time and reminders"), s: [
   ["repeat", L("重复", "Repeats"), L("说人话，并写出接下来三次是哪天", "Plain words, plus the next three dates"), () => { F().rp = 0; one("todos", { m: "p:me" }); A.pop("at|rep"); }],

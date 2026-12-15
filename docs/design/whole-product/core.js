@@ -1,11 +1,11 @@
-/* 骨架：页签、双栏、分屏、右侧浮窗，和从 Mention 原型来的底栏。内容在 scenes.js。全部是模拟数据。 */
+/* 骨架：页签、双栏、分屏、右边的一列，和从 Mention 原型来的底栏。内容在 scenes.js。全部是模拟数据。 */
 const root = document.documentElement;
 const S = {
   lang: "zh", mode: root.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"), w: "full", skin: "", acc: "",
   m: "p:river", p: [], fp: 0, dir: "h", ratio: .5, side: null, conv: false, max: false, inf: "info", work: {}, last: "doc:guide",
   done: {}, wq: [], wi: 0, f: {}, msgs: {}, shelf: 3, pop: null, topics: false, tour: -1, when: "now", tag: null, att: [], grown: false, rec: false, dsk: false, mn: null, sel: [], bat: null, dlg: null, mo: { dur: 440, arc: .2, size: 32, slow: 1 }
 };
-/* 右侧的浮窗：fl 按打开的先后排，fr 按最近碰过的先后排，fo 是自己收成一条的。
+/* 右边的一块块：fl 按打开的先后排，fr 按最近碰过的先后排，fo 是自己收成一条的。
    S.side 读出来是最近那个；写一个就多开一个，写一组就换成那一组，写空就全收 */
 Object.assign(S, { fl: [], fr: [], fo: {} });
 const isUp = v => S.fl.includes(v), touch = v => { S.fr = S.fr.filter(x => x !== v && isUp(x)).concat(v); };
@@ -54,15 +54,14 @@ const hd = (id, extra = "") => {
 };
 
 /* ---- 画 ---- */
-/* 正文和输入胶囊同一根中轴。列表、目录占左边的空白，浮窗占右边的空白，够宽时开关它们正文不动 */
-const G = 10, fw = () => Math.min(W() - 40, S.sw || 320);
+/* 正文和输入胶囊同一根中轴。列表、目录占左边的空白，右边那一列占右边的空白，够宽时开关它们正文不动 */
+const G = 10, fw = () => Math.min(W() * .45, S.sw || (W() < 1120 ? 288 : 320));
 function fit(x) {
   const w = x.clientWidth, ph = kind() === "phone", two = S.p.length > 1 && !ph, i = +x.dataset.p, id = S.p[i].cur, m = meta(id), full = x.classList.contains("full"), want = full ? 874 : m.wide || 680, ox = x.getBoundingClientRect().left - $(".app").getBoundingClientRect().left; let mw = want; x.classList.toggle("nar", w < 760); x.classList.toggle("tiny", w < 600);
   const LW = x.classList.contains("wlist") ? 280 : 240, li = !full && m.list && !x.classList.contains("nolist") && (w >= 760 ? (w < 900 ? 220 : LW) : x.classList.contains("peek") && w >= 600 ? 220 : 0), gr = ph ? 0 : G, gl = ph || li || (two && S.dir === "h" && i) ? 0 : G, x0 = ox + (li || 0) + gl, cw = w - (li || 0) - gl - gr; x.style.setProperty("--lw", (w < 900 ? 220 : LW) + "px");
-  let pl = two ? (cw - mw) / 2 : (W() - mw) / 2 - x0; if (!two && cw - pl - mw < 32) mw = Math.max(Math.min(680, want), cw - pl - 32); if (cw - pl - mw < 32) pl = cw - mw - 32; const lo = ph ? 20 : cw < 520 ? 26 : 44; pl = Math.max(lo, pl);
-  /* 开着浮窗：左边不动，右边让一点；让不出来就由它盖着 */
-  const edge = W() - G - 8 - fw() - 18 - x0; if (!two && !ph && S.fl.length && pl + mw > edge && edge - pl >= 520) mw = edge - pl;
-  x.style.setProperty("--gl", gl + "px"); x.style.setProperty("--gr", gr + "px"); x.style.setProperty("--pl", Math.round(pl) + "px"); x.style.setProperty("--pr", lo + "px"); x.style.setProperty("--mw", Math.round(mw) + "px");
+  /* 右边让出地方时，正文左边尽量不动，先收窄，再往左让 */
+  const lo = ph ? 20 : cw < 520 ? 26 : 44, lim = cw - (ph ? 20 : 32); let pl = two ? (cw - mw) / 2 : (W() - mw) / 2 - x0; if (!two && pl + mw > lim) { mw = Math.max(Math.min(560, want), lim - pl); pl = Math.min(pl, lim - mw); } pl = Math.max(lo, pl);
+  x.style.setProperty("--gl", gl + "px"); x.style.setProperty("--gr", gr + "px"); x.style.setProperty("--pl", Math.round(pl) + "px"); x.style.setProperty("--pr", Math.max(cw < 520 || ph ? lo : 32, Math.min(lo, Math.round(cw - pl - mw))) + "px"); x.style.setProperty("--mw", Math.round(mw) + "px");
 }
 const tabs = i => S.p[i].tabs.map(id => { let m = meta(id); const l = id === S.p[i].cur && S.p[i].full && m.list && LIST[m.list](id), pin = id === "home"; if (l && l.full) m = { ...m, t: l.t }; return `<div class="tab ${id === S.p[i].cur ? "cur" : ""}" role="tab" tabindex="0" aria-selected="${id === S.p[i].cur}" draggable="${!pin}" data-a="tab" data-v="${i}|${id}" title="${esc(m.t)}">${I(m.i)}<span class="el">${m.t}</span>${pin ? "" : `<button class="tx" data-a="untab" data-v="${i}|${id}" aria-label="${L("关掉", "Close")} ${esc(m.t)}">${I("x")}</button>`}</div>`; }).join("");
 function page(i) {
@@ -72,31 +71,33 @@ function page(i) {
   return `<div class="paper ${S.sel.length ? "many" : ""} ${full ? "full" : ""} ${l?.wide ? "wlist" : ""} ${(p.nolist || S.dirOn) && !full ? "nolist" : ""} ${p.peek ? "peek" : ""}" data-p="${i}">${li}<div class="ct">${ct}</div></div>`;
 }
 function draw() {
-  const app = $(".app"), k = kind(), main = $("#main"), keep = {}; $$(".paper", main).forEach(x => { keep[x.dataset.p + x.dataset.id] = [$(".ct .sc", x)?.scrollTop, $(".li .sc", x)?.scrollTop]; });
+  const app = $(".app"), k = kind(), main = $("#main"), keep = {}; main.getAnimations().forEach(a => a.cancel()); $$(".paper", main).forEach(x => { keep[x.dataset.p + x.dataset.id] = [$(".ct .sc", x)?.scrollTop, $(".li .sc", x)?.scrollTop]; });
   const bare = meta(cur()).bare, two = S.p.length > 1 && k !== "phone", sideOn = S.fl.length && !bare; app.classList.toggle("phone", k === "phone"); app.classList.toggle("mid", k === "mid"); app.classList.toggle("bare", !!bare); main.className = "main " + (two ? S.dir : "");
   const dc = $("#dirc"); dc.hidden = !S.dirOn || bare; dc.style.display = dc.hidden ? "none" : ""; if (!dc.hidden) dc.innerHTML = DIRC(); const ly = $("#lay"); ly.hidden = bare || k === "phone"; ly.innerHTML = ib("split", L("分屏", "Split"), "pop", "lay", "layb", `aria-pressed="${two}"`);
   const rl = $("#rail"), few = k === "phone" && !sideOn; app.classList.toggle("slim", k === "mid" && W() < 900); app.classList.toggle("sd", !!sideOn); rl.innerHTML = few ? `<button class="ring" data-a="sidebar" aria-label="${L("置物架、灵光和别的", "Shelf, ideas and more")}">${I("side")}</button>` : RAILS().map(([v, i, t]) => `<button class="gl ${isUp(v) ? "on" : ""} ${busyRail(v) ? "busy" : ""}" aria-pressed="${isUp(v)}" aria-label="${t}" data-a="rail" data-v="${v}" ${v === "shelf" ? `data-drop="shelf"` : ""}>${I(i)}</button>`).join("");
-  app.style.setProperty("--rw", ly.hidden ? "0px" : "44px"); const show = two ? [0, 1] : [S.fp], P0 = S.p[S.fp];
+  app.style.setProperty("--rw", ly.hidden || sideOn ? "0px" : "44px");
+  const sd = $("#side"), had = sd.hidden ? 0 : sd.offsetWidth; sd.hidden = !sideOn; sd.style.display = sideOn ? "" : "none"; sd.style.width = sideOn && k !== "phone" ? fw() + "px" : ""; const gap = (sideOn ? sd.offsetWidth : 0) - had; const show = two ? [0, 1] : [S.fp], P0 = S.p[S.fp];
   main.innerHTML = show.map((i, n) => { const last = S.dir === "h" || !two ? n === show.length - 1 : !n; return `${n ? '<div class="dv" id="dv"></div>' : ""}<section class="pn ${i === S.fp ? "foc" : ""}" data-p="${i}" style="flex-grow:${two ? (i ? 1 - S.ratio : S.ratio) * 100 : 1}"><div class="strip ${last ? "edge" : ""}">${n ? "" : `<span class="nav">${ib("back", L("后退", "Back"), "back", "", "", P0.h?.length ? "" : "disabled")}${ib("chev", L("前进", "Forward"), "fwd", "", "", P0.fw?.length ? "" : "disabled")}</span>`}<div class="tabs" role="tablist">${tabs(i)}</div>${ib("plus", L("打开", "Open"), "pop", "add|" + i, "addb")}<span class="sp"></span></div>${page(i)}</section>`; }).join("");
   $$(".paper", main).forEach(x => { const id = S.p[+x.dataset.p].cur; x.dataset.id = id; fit(x); const s = keep[x.dataset.p + id]; if (s) { const b = $(".ct .sc", x), l = $(".li .sc", x); if (b) b.scrollTop = s[0] || 0; if (l) l.scrollTop = s[1] || 0; } });
-  floats(sideOn);
+  floats(sideOn); if (Math.abs(gap) > 60 && k !== "phone" && !still() && main.dataset.up) main.animate([{ marginRight: -gap - Math.sign(gap) * G + "px" }, { marginRight: "0px" }], { duration: 240, easing: "cubic-bezier(.2,.8,.2,1)" }); main.dataset.up = 1;
   $$(".tab .el", main).forEach(e => { if (e.clientWidth < 24) e.style.display = "none"; });
   foot(); talk(); pops();
 }
-/* 浮窗从右下角往上叠：先开的在下，后开的在上，已经开着的不挪位。放不下时，最久没碰的先收成一条标题 */
+/* 右边自成一列，主屏让开，谁也不盖谁。按打开的先后从上往下排；放不下时，最久没碰的先收成一条标题 */
 function floats(on) {
   const sd = $("#side"), old = {}, sc = {}, cs = {}; $$(".fc", sd).forEach(x => { old[x.dataset.id] = x.getBoundingClientRect().top; sc[x.dataset.id] = $(".sc", x)?.scrollTop; });
-  sd.hidden = !on; sd.style.display = on ? "" : "none"; if (!on) { sd.innerHTML = ""; return; } sd.style.width = kind() === "phone" ? "" : fw() + "px";
-  sd.innerHTML = S.fl.slice().reverse().map(id => { CX = { place: "side" }; return `<section class="fc ${id === S.side ? "top" : ""}" data-id="${id}" ${id === "shelf" ? `data-drop="shelf"` : ""} aria-label="${esc(meta(id).t)}">${reg(id).render(id)}</section>`; }).join("");
+  if (!on) { sd.innerHTML = ""; return; }
+  sd.innerHTML = S.fl.map(id => { CX = { place: "side" }; return `<section class="fc ${id === S.side ? "top" : ""}" data-id="${id}" ${id === "shelf" ? `data-drop="shelf"` : ""} aria-label="${esc(meta(id).t)}">${reg(id).render(id)}</section>`; }).join("");
   sd.classList.add("ms"); $$(".fc", sd).forEach(x => { cs[x.dataset.id] = { x, h: x.offsetHeight, f: !!S.fo[x.dataset.id] }; }); sd.classList.remove("ms");
-  const room = sd.clientHeight - 10 * (S.fl.length - 1), min = id => (cs[id].f ? 46 : Math.min(cs[id].h, 230, room)), sum = () => S.fl.reduce((n, id) => n + min(id), 0); for (const id of S.fr.slice(0, -1)) { if (sum() <= room) break; cs[id].f = true; }
+  const ph = kind() === "phone", room = ph ? Math.round($(".win").clientHeight * .58) : sd.clientHeight - 52 - G * (S.fl.length - 1), min = id => (cs[id].f ? 46 : Math.min(cs[id].h, 230, room)), sum = () => S.fl.reduce((n, id) => n + min(id), 0); for (const id of S.fr.slice(0, -1)) { if (sum() <= room) break; cs[id].f = true; }
+  sd.style.height = ph ? (cs[S.side].f ? 46 : Math.min(cs[S.side].h, room)) + "px" : "";
   for (const id of S.fl) { const { x, f } = cs[id], b = $(".sc", x); x.classList.toggle("fold", f); $(".tt", x)?.setAttribute("aria-expanded", !f); x.style.minHeight = min(id) + "px"; if (b && sc[id]) b.scrollTop = sc[id]; }
   for (const id of S.fl) { const { x } = cs[id]; if (!(id in old)) x.classList.add("new"); else if (!still()) { const dy = old[id] - x.getBoundingClientRect().top; if (Math.abs(dy) > 1) x.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 240, easing: "cubic-bezier(.2,.8,.2,1)" }); } }
 }
 const box = () => { const a = $(".app").getBoundingClientRect(), c = $("#cap").getBoundingClientRect(); return { l: c.left - a.left, w: c.width, b: a.bottom - c.top, h: a.height }; };
 function talk() {
   const cv = $("#cv"), on = S.conv && !meta(cur()).bare, was = !cv.hidden, b0 = $(".ct .sc", cv), end = !b0 || b0.scrollTop + b0.clientHeight > b0.scrollHeight - 40; cv.hidden = !on; cv.style.display = on ? "" : "none"; if (!on) return;
-  CX = { place: "conv" }; const b = box(), iw = kind() === "full" && !S.fl.length ? Math.min(280, W() - b.l - b.w - 14) : 0; Object.assign(cv.style, { left: b.l + "px", width: b.w + iw + "px", bottom: b.b + 10 + "px" }); cv.className = "cv " + (S.max ? "max " : "") + (was ? "" : "new"); cv.innerHTML = `<div class="ct" style="flex:none;width:${b.w}px">${reg("chat").render("chat")}</div>${iw > 200 ? `<div class="inf" style="width:${iw}px">${INFO()}</div>` : ""}`; const s = $(".ct .sc", cv); if (s && end) s.scrollTop = s.scrollHeight;
+  CX = { place: "conv" }; const b = box(); if (S.fl.length && kind() !== "phone") b.w = Math.min(b.w, W() - fw() - 2 * G - b.l); const iw = kind() === "full" && !S.fl.length ? Math.min(280, W() - b.l - b.w - 14) : 0; Object.assign(cv.style, { left: b.l + "px", width: b.w + iw + "px", bottom: b.b + 10 + "px" }); cv.className = "cv " + (S.max ? "max " : "") + (was ? "" : "new"); cv.innerHTML = `<div class="ct" style="flex:none;width:${b.w}px">${reg("chat").render("chat")}</div>${iw > 200 ? `<div class="inf" style="width:${iw}px">${INFO()}</div>` : ""}`; const s = $(".ct .sc", cv); if (s && end) s.scrollTop = s.scrollHeight;
 }
 
 /* ---- 底栏 ---- */
@@ -234,7 +235,7 @@ document.addEventListener("focusin", e => $(".app").classList.toggle("quiet", !!
 document.addEventListener("focusout", () => $(".app").classList.remove("quiet"));
 document.addEventListener("input", e => { e.target.closest?.(".doc .ai")?.classList.remove("ai"); if (e.target.dataset.acc !== undefined) { S.acc = e.target.value; dress(); } });
 document.addEventListener("pointerdown", e => { const d = e.target.closest("#dv"); if (!d) return; e.preventDefault(); d.setPointerCapture(e.pointerId); d.classList.add("on"); const b = $("#main").getBoundingClientRect(), mv = x => { S.ratio = Math.min(.72, Math.max(.28, S.dir === "h" ? (x.clientX - b.left) / b.width : (x.clientY - b.top) / b.height)); $$("#main .pn").forEach((p, i) => { p.style.flexGrow = (i ? 1 - S.ratio : S.ratio) * 100; }); $$("#main .paper").forEach(fit); }, up = () => { d.classList.remove("on"); d.removeEventListener("pointermove", mv); }; d.addEventListener("pointermove", mv); d.addEventListener("pointerup", up, { once: true }); });
-document.addEventListener("pointerdown", e => { const f = e.target.closest?.(".fc"); if (!f || kind() === "phone" || e.clientX - f.getBoundingClientRect().left > 6) return; e.preventDefault(); const r = $(".app").getBoundingClientRect(), mv = x => { S.sw = Math.max(288, Math.min(560, r.right - 18 - x.clientX)); $("#side").style.width = fw() + "px"; $$("#main .paper").forEach(fit); }, up = () => { document.removeEventListener("pointermove", mv); }; document.addEventListener("pointermove", mv); document.addEventListener("pointerup", up, { once: true }); });
+document.addEventListener("pointerdown", e => { const f = e.target.closest?.(".fc"); if (!f || kind() === "phone" || e.clientX - f.getBoundingClientRect().left > 6) return; e.preventDefault(); const r = $(".app").getBoundingClientRect(), mv = x => { S.sw = Math.max(288, Math.min(W() * .45, r.right - G - x.clientX)); $("#side").style.width = fw() + "px"; $$("#main .paper").forEach(fit); }, up = () => { document.removeEventListener("pointermove", mv); }; document.addEventListener("pointermove", mv); document.addEventListener("pointerup", up, { once: true }); });
 document.addEventListener("dblclick", e => { if (e.target.closest("#dv")) { S.ratio = .5; draw(); } });
 document.addEventListener("mouseup", () => setTimeout(() => { const s = getSelection(); if (!s.rangeCount || s.isCollapsed || !s.toString().trim()) return; if (!s.anchorNode.parentElement?.closest(".doc,.me,.ans")) return; $(".sel")?.remove(); bar(s.getRangeAt(0).getBoundingClientRect()); }, 10));
 let bar = function (r) { const a = $(".app").getBoundingClientRect(), d = document.createElement("div"); d.className = "sel"; d.innerHTML = [["quote", L("引用", "Quote")], ["todo", L("建待办", "To-do")], ["mem", L("让 AI 记住", "Remember")], ["shelf", L("收好", "Shelve")]].slice(0, kind() === "phone" ? 2 : 4).map(([v, t]) => `<button data-a="picked" data-v="${v}">${t}</button>`).join("") + `<button class="sug" data-a="picked" data-v="short"><span class="low">…</span></button>`; $(".app").append(d); d.style.left = Math.max(8, Math.min(r.left - a.left, a.width - d.offsetWidth - 30)) + "px"; d.style.top = Math.max(8, r.top - a.top - 48) + "px"; setTimeout(() => { const x = $(".sug", d); if (x) x.textContent = L("改短一些", "Shorten"); }, 500); };

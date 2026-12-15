@@ -55,7 +55,7 @@
 
 - **外壳的界面阶段**：工作台页面脚本 `apps/workbench/src/scripts/client/work-records.ts` 是唯一的发送处（项目页发到 `/projects/<id>/api/observation/ui`，记在该项目下）；别的界面代码拿到它的 `record`、`subject`、`interaction(list)` 来记，不另开请求。高频的停留与滚动按对象每分钟汇总。
 - **宿主侧的记录器**：服务不在 Host 对象上时，用 `liveObservation(home)` 找到这个 Home 正在运行的采集层；没有运行层（命令行卸载）时，`recordGrantChanges` 直接开这个 Home 的库写同形记录。授权变化写在保存之后、从不抛错。
-- **单次文字模型用量**：`HostCompleteText` 和 `hostTextGeneration` 共用 `onReceipt`。技能起草、修订、回放和插件的 `services.model` 经同一个宿主记录器写 `agent.usage`（`stage: "inference"`）。每份实际用量回执只记一次，正文交付的末次复查仍单独进行。记录用原调用的项目、入口和调用编号，带 Prologue 运行编号、请求模型、供应商报告的模型、用量来源与缓存口径。估算值标明来源，未知数字留空。技能回放与判定标为 `trial`。
+- **单次文字模型用量**：`HostCompleteText` 和 `hostTextGeneration` 共用 `onReceipt`。技能起草、修订、回放和插件的 `services.model` 经同一个宿主记录器写 `agent.usage`（`stage: "inference"`）。一次调用里每个实际派出的请求各记一条（[104-1](../../specs/post-anticorruption-roadmap/reference/batches/104.md#receipts-104-1)）：带 Prologue 运行编号、请求句柄 `call_id`、顺序号 `attempt`、种类 `attempt_kind`（首次、重试或备用）、这次发给的模型、供应商报告的模型、失败码、用量来源与缓存口径；派发前被拒的不记。正文交付的末次复查仍单独进行。记录用原调用的项目、入口和调用编号。估算值标明来源，未知数字留空。技能回放与判定标为 `trial`。
 - **搜索候选。** 当前[工作台](../../apps/workbench/src/scripts/client/work-records.ts)在 `ui.candidates` 中记录列表总数，只保留前 16 个对象。选择后面的对象时，可能只有点选记录，不能据此判断它未列出。完整候选关联由 [91B-1](../../specs/post-anticorruption-roadmap/reference/batches/91b.md#search-observation) 跟进。列入结果、实际进入视口和点选分别判断。
 
 助理卡片的候选进入视口、本人最终确认时，工作台分别记 `ui.candidates` 的 `presented` 和 `chosen`。真正启用或按原回执撤销技能时，主人另记 `automation.adoption`。按同一项目及 `work_ref` 查询即可区分人看到了什么、选了什么、实际改了什么。

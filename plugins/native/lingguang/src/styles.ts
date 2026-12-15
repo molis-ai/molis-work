@@ -60,6 +60,8 @@ export const LINGGUANG_STYLES = `
     display: flex; flex-direction: column; gap: 16px; padding: 4px 0 8px;
   }
   .lingguang-message { display: flex; flex-direction: column; gap: 4px; }
+  .lingguang-message .lingguang-reply-note { display: flex; align-items: baseline; gap: 8px; margin: 0; color: var(--ink-soft); font-size: 12px; }
+  .lingguang-reply-note::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); transform: translateY(-1px); }
   .lingguang-message.is-draft strong { color: var(--muted); }
   .lingguang-message.is-draft p { color: var(--muted); white-space: pre-wrap; }
   .lingguang-chat-form {

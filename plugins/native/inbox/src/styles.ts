@@ -35,6 +35,8 @@ export const INBOX_STYLES = `
   .inbox-compose-dialog :is([role=status], [data-inbox-compose-results]):empty { display: none; }
   .inbox-compose-result { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; overflow-wrap: anywhere; padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px; }
   .inbox-compose-result > span { flex-basis: 100%; }
+  .inbox-compose-note { display: flex; align-items: baseline; gap: 8px; flex-basis: 100%; margin: 0; color: var(--ink-soft); font-size: 12px; }
+  .inbox-compose-note::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); transform: translateY(-1px); }
   .inbox-compose-result button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
   body.immersive-workbench [data-inbox-workbench] .inbox-reference-detail > .mw-detail-header { width: 100%; max-width: none; }
   body.immersive-workbench [data-inbox-workbench] .inbox-reference-detail > .mw-detail-header h1 { width: 100%; max-width: none; }

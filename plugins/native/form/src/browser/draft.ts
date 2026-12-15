@@ -4,7 +4,7 @@ import type { FormClientHost, FormFailure, FormRequest, Translate } from "./type
 const uiText = globalThis.t;
 
 /** What the model answered: either it needs a few things first, or the form with its new questions. */
-type DraftAnswer = { status: "needs_input"; interaction: { interaction_id: string; html?: string } } | { status: "done"; form: FormRecord };
+type DraftAnswer = { status: "needs_input"; interaction: { interaction_id: string; html?: string } } | { status: "done"; form: FormRecord; truncated?: true };
 
 interface DraftPorts {
   readonly host: FormClientHost;
@@ -38,7 +38,11 @@ export function formDraft({ host, request, ask, prompt, button, form, done, note
     try {
       const payload = await sent;
       if (payload.status === "needs_input") show(payload.interaction);
-      else { close(); await done(payload.form); }
+      else {
+        close(); await done(payload.form);
+        // A cut-short answer is kept as drafted; the platform's one sentence says so beside it (104-1b).
+        if (payload.truncated) note(uiText.text("common.model.answer-truncated"), false);
+      }
     } catch (failure) {
       const errors = (failure as { details?: { errors?: Record<string, string> } }).details?.errors;
       if (bound && errors) { bound.showErrors(errors, { focus: true }); note("", false); }

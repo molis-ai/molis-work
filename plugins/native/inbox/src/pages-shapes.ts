@@ -29,6 +29,8 @@ export interface InboxPagesGeneration {
   readonly title: string;
   readonly error: string | null;
   readonly updated_at: string;
+  /** Pages says the model's answer stopped at its output limit. */
+  readonly truncated?: true;
 }
 
 /** A Pages document as `pages.get` returns it; the body is ProseMirror JSON that Inbox passes on without reading into it. */

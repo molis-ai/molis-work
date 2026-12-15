@@ -24,11 +24,17 @@ export interface PagesAiResult {
   readonly style?: string;
   /** A “更短” rewrite that came back no shorter than the original: still offered, marked so the person can see it. */
   readonly not_shorter?: boolean;
+  /** `actions` only: the model's structured list, one action per item, for the person to confirm before tasks are made. */
+  readonly items?: readonly string[];
+  /** `actions` only: the answer did not fit the list; `text` is all of it. */
+  readonly json_invalid?: true;
+  /** The answer stopped at the model's output limit; `text` (and `items`) hold what came back. */
+  readonly truncated?: true;
 }
 
-export function actionItemsFromText(text: string): string[] {
-  return text
-    .split(/\n+/)
-    .map((line) => line.replace(/^\s*(?:[-*]|\d+[.)])\s*/u, "").trim())
-    .filter(Boolean);
-}
+/** The structure `actions` asks the model for (decision 90: the list comes from the model, never split out of its prose). */
+export const PAGES_ACTION_ITEMS_OUTPUT = {
+  name: "pages_action_items",
+  schema: { type: "object", additionalProperties: false, required: ["items"],
+    properties: { items: { type: "array", items: { type: "string", minLength: 1 } } } },
+} as const;

@@ -145,7 +145,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
           return store.update(input.id, { questions: [...latest.questions, ...result.questions] });
         });
         drafting.forget(interactionId);
-        return { status: "done" as const, form, ...(result.raw_reply !== undefined ? { raw_reply: result.raw_reply } : {}) };
+        return { status: "done" as const, form, ...result.raw };
       } catch (error) {
         if (interactionId && error instanceof ActionError && error.code === "actions.configuration_changed") drafting.refuse(interactionId, error);
         throw error;

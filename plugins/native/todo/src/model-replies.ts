@@ -4,7 +4,11 @@ import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-p
 import type { PluginModelRequest, PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 export type TodoModelCall = (prompt: PromptCall, options: Pick<PluginModelRequest, "signal" | "system" | "text_materials"> & { output: PluginModelSchemaOutput }) =>
-  Promise<Pick<PluginModelResult, "value" | "text" | "json_invalid">>;
+  Promise<Pick<PluginModelResult, "value" | "text" | "json_invalid" | "truncated">>;
+
+export function replyFlags({ json_invalid, truncated }: Pick<PluginModelResult, "json_invalid" | "truncated">) {
+  return { ...(json_invalid ? { json_invalid } : {}), ...(truncated ? { truncated } : {}) };
+}
 
 const text = { type: "string" } as const;
 const bool = { type: "boolean" } as const;

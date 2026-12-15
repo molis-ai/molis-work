@@ -16,7 +16,7 @@ function inferenceAt(t: test.TestContext, home: string, reply: string) {
   const seen: Array<{ protocol: string; endpoint: string; model: string; key: unknown }> = [];
   const release = bindPrologueInference(home, { completeTextResult: async (input: InferenceRequest) => {
     seen.push({ protocol: input.protocol, endpoint: input.endpoint, model: input.model, key: await input.resolveCredential(input.credential_ref) });
-    return { value: reply, configuredModel: input.model, reportedModels: [], usage: [], state: "completed", run_ref: { kind: "run", id: "fixture", revision: 1 } };
+    return { value: reply, configuredModel: input.model, reportedModels: [], usage: [], attempts: [], state: "completed", run_ref: { kind: "run", id: "fixture", revision: 1 } };
   } } as never);
   t.after(release);
   return seen;

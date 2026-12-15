@@ -196,6 +196,8 @@ export interface TodoCandidate {
 export interface TodoRawReply {
   readonly materials: readonly number[];
   readonly text: string;
+  readonly json_invalid?: true;
+  readonly truncated?: true;
 }
 
 /** One organizing pass over some materials: its candidates wait here until the person decides. */
@@ -212,6 +214,8 @@ export interface TodoBatch {
   readonly notes: readonly string[];
   /** Model answers that could not be read as an organizing result, kept as they came (paid for) so the person can read them. Absent when none. */
   readonly raw_replies?: readonly TodoRawReply[];
+  /** A model answer reached its output limit, independent of material coverage. */
+  readonly truncated?: true;
   readonly status: "open" | "done";
   readonly created_at: string;
   readonly updated_at: string;

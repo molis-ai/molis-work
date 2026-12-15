@@ -233,7 +233,7 @@
     "cognia.permission.storage-private.reason": "Cognia のナレッジベース、資料の固定バージョン、確認用の下書きをこの端末に保存します。",
     "cognia.confirm.delete-domain-action": "分野を削除",
     "cognia.confirm.delete-source-action": "取り込み元を削除",
-    "cognia.ai.structure-invalid": "モデルが所定の形式で回答しなかったため、下書きは保存されませんでした。モデルの回答全文：",
+    "cognia.ai.structure-invalid": "回答が指定の形式と異なるため、原文をそのまま保存しました。",
     "cognia.error.model-empty-reply": "モデルから本文が返されなかったため、下書きは保存されませんでした。もう一度お試しください。"
   }
 }

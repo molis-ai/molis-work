@@ -15,10 +15,11 @@ export const lingguangAggregates:readonly SyncAggregateDefinition[] = [
     },
   },
   {kind:'conversation',copy:{kind:'1664eed4-14e6-4a1d-816d-0583cff24bab:conversation',references(value,projectId){return sparkIds(value.record).map(id=>({kind:'1664eed4-14e6-4a1d-816d-0583cff24bab:spark',id,projectId}));},rebase(value,identity){const ids=sparkIds(value.record).map(id=>identity.id('1664eed4-14e6-4a1d-816d-0583cff24bab:spark',id)).sort();value.record.spark_key=ids.join(',');value.record.spark_ids_json=JSON.stringify(ids);}},table:'conversations',columns:['id','spark_key','spark_ids_json','created_at','updated_at'],timestampVersionColumn:'updated_at',
-    children:[{table:'messages',parent:'conversation_id',columns:['id','conversation_id','role','body','created_at'],orderBy:'rowid'}],
+    children:[{table:'messages',parent:'conversation_id',columns:['id','conversation_id','role','body','truncated','created_at'],orderBy:'rowid'}],
     validate({record:r,children}){
       base(r);const ids=sparkIds(r);check(ids.join(',')===r.spark_key&&[...ids].sort().join(',')===r.spark_key);
-      for(const m of children.messages!)check(['user','assistant','stub'].includes(String(m.role))&&typeof m.body==='string'&&typeof m.created_at==='string'&&Number.isFinite(Date.parse(m.created_at)));
+      for(const m of children.messages!)check(['user','assistant','stub'].includes(String(m.role))&&typeof m.body==='string'
+        &&(m.truncated===0||m.truncated===1&&m.role==='assistant')&&typeof m.created_at==='string'&&Number.isFinite(Date.parse(m.created_at)));
     },
     // The library is one partition's, so every spark here is that partition's.
     dependencies({record:r},_context,_projectId,db){

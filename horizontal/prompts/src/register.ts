@@ -26,6 +26,12 @@ export interface PromptEditor {
 
 export const promptKey = (ownerId: string, promptId: string): string => `${ownerId}/${promptId}`;
 
+const skillRefKey = (ref: SkillRef): string => JSON.stringify([ref.source.kind, ref.source.plugin_id, ref.skill_id]);
+const sameSkillRefs = (left: readonly SkillRef[] | undefined, right: readonly SkillRef[] | undefined): boolean => {
+  const a = left ?? [], b = right ?? [];
+  return a.length === b.length && a.every((item, index) => skillRefKey(item) === skillRefKey(b[index]!));
+};
+
 function editBody(key: string, body: unknown): string {
   if (!isPromptEditBody(body)) throw promptErrors.invalid("Prompt 不能为空；要回到原来的文字请用“恢复默认”", { key });
   return body;
@@ -65,8 +71,8 @@ export interface PromptRequest extends MaterialNotices {
   /** More of the same owner's instruction prompts, sent first, in order. */
   readonly before?: readonly string[];
   /**
-   * The bodies of the Skills the instruction follows (`PromptDeclaration.skills`), in the order declared, read by the caller: this register
-   * does not know the Skill catalog. Required when the instruction declares any.
+   * The bodies of the Skills the instructions follow (`PromptDeclaration.skills`, across `before` then the main instruction, deduplicated
+   * in order), read by the caller: this register does not know the Skill catalog. Required when any of those instructions declares any.
    */
   readonly methods?: (refs: readonly SkillRef[]) => readonly string[];
   /**
@@ -264,10 +270,12 @@ export class PromptRegister {
       return { prompt, text: this.inForce(request.owner_id, promptId, declared) };
     };
     const own = read(request.prompt_id);
-    const parts = [...(request.internal ?? []).map(prompt => {
+    const internal = (request.internal ?? []).map(prompt => {
       if (prompt.class !== "internal") throw promptErrors.invalid("Only internal clauses may cross owners");
       return { prompt, text: this.inForce(prompt.owner_id, prompt.prompt_id, prompt) };
-    }), ...(request.before ?? []).map(read), own];
+    });
+    const before = (request.before ?? []).map(read);
+    const parts = [...internal, ...before, own];
     const uses = new PromptSelection();
     for (const { text } of parts) {
       if (!uses.add(text.use)) throw promptErrors.invalid("A prompt cannot appear twice in one call");
@@ -302,8 +310,18 @@ export class PromptRegister {
         },
       };
     };
-    // The method a button runs is the Skill an Agent reads (`PromptDeclaration.skills`): its body follows the instructions.
-    const followed = own.prompt.skills?.length ? request.methods?.(own.prompt.skills) : [];
+    // The method a button runs is the Skill an Agent reads (`PromptDeclaration.skills`): collect from `before` then the main instruction, deduplicated in order.
+    const seenSkills = new Set<string>();
+    const followedRefs: SkillRef[] = [];
+    for (const { prompt } of [...before, own]) {
+      for (const ref of prompt.skills ?? []) {
+        const key = skillRefKey(ref);
+        if (seenSkills.has(key)) continue;
+        seenSkills.add(key);
+        followedRefs.push(ref);
+      }
+    }
+    const followed = followedRefs.length ? request.methods?.(followedRefs) : [];
     if (!followed) throw promptErrors.invalid("这段指令要照技能正文做，调用方没有提供技能正文", { key: promptKey(request.owner_id, request.prompt_id) });
     // Always validate `{{placeholder}}` markers on shipped defaults so unfilled placeholders never leak to models,
     // while leaving user-edited text untouched.
@@ -399,7 +417,8 @@ export class PromptRegister {
   private registeredDefault(owner: string, id: string, selected: PromptDefinition): PromptDefinition | undefined {
     if (selected.prompt_id !== id) return undefined;
     const matches = (p: PromptDefinition) => p.prompt_id === id && p.kind === selected.kind && p.body === selected.body
-      && p.layer === selected.layer && p.reply_language === selected.reply_language && p.role_id === selected.role_id && p.class === selected.class;
+      && p.layer === selected.layer && p.reply_language === selected.reply_language && p.role_id === selected.role_id && p.class === selected.class
+      && sameSkillRefs(p.skills, selected.skills);
     for (const { current, concurrent } of this.scopes.get(owner)?.values() ?? []) {
       const held = current?.prompts.find(matches) ?? concurrent.find(matches);
       if (held) return held;

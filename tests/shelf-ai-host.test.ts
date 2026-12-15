@@ -178,10 +178,15 @@ test("each Shelf option sends one preamble, its selected instruction, the Agent'
 
 test("a missing recipe Skill refuses the model call before dispatch", async () => fixture(async f => {
   await f.actions.invoke(a.snapshot, {});
-  const prompts = shippedPrompts(createShelfPart());
   const id = "shelf.summarize";
-  const declared = prompts.map(row => row.prompt_id === id
-    ? { ...row, skills: [{ ...row.skills![0]!, skill_id: "missing-method" }] } : row);
+  // An installation whose registered instruction follows a Skill its pack does not have: what is sent must match what is registered,
+  // Skills included, so the instruction is registered that way here and the call reaches the Skill read.
+  const missing = <T extends { prompt_id: string; skills?: readonly { skill_id: string }[] }>(row: T): T =>
+    row.prompt_id === id ? { ...row, skills: [{ ...row.skills![0]!, skill_id: "missing-method" }] } : row;
+  const definitions = agentDefinitionsFor(f.home, builtinRegistrations);
+  const shelf = definitions.registrations().find(registration => registration.owner_id === SHELF_PLUGIN_ID)!;
+  definitions.register({ ...shelf, prompts: shelf.prompts.map(missing) });
+  const declared = shippedPrompts(createShelfPart()).map(missing);
   const port = createPluginModelPort(pluginHomeFor(f.home), () => declared);
   await assert.rejects(async () => port.complete(SHELF_PLUGIN_ID, { prompt_id: id, data: "Source" }, {
     origin: { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SHELF_ACTION_PERMISSIONS },
@@ -189,7 +194,7 @@ test("a missing recipe Skill refuses the model call before dispatch", async () =
     beforeDispatch: async () => assert.fail("a missing method reached dispatch"),
   }), { code: "skills.read_refused" });
   assert.equal(f.requests.length, 0);
-  assert.equal(agentDefinitionsFor(f.home, builtinRegistrations).prompts.uses(`${SHELF_PLUGIN_ID}/${id}`).length, 0);
+  assert.equal(definitions.prompts.uses(`${SHELF_PLUGIN_ID}/${id}`).length, 0);
 }));
 
 test("Shelf keeps custom shortcuts in user messages and retains brief model replies", async () => fixture(async f => {

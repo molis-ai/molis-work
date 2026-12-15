@@ -824,7 +824,7 @@ test("WLN-10: a waiting task's question heads the event's card with what would c
   await evaluate(`${Q2}.click()`);
   await waitFor("window.__decided.length === 2", 15_000);
   // The answer is accepted; while the next read is held here, the question it answered stays without buttons to press.
-  await assert.rejects(waitFor(`${Q2} && !${Q2}.disabled`, 1_000), "the answered question takes no second answer before the next read");
+  await assert.rejects(waitFor(`${Q2} && !${Q2}.disabled`, 1_000), assert.AssertionError, "the answered question takes no second answer before the next read");
   assert.equal(await evaluate(`${Q2}?.disabled`), true);
   await evaluate("window.__hold = null; window.__release(); true");
   await waitFor(`window.__decided.length === 2 && ${ASKS}.length === 1`, 15_000);

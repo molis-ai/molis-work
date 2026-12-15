@@ -642,9 +642,11 @@ test("reused tool ids settle only the still-open activity of each round", () => 
 });
 
 test("structured provider reasons survive a common HTTP error and do not imply retries", () => {
-  for (const [providerReason, category] of [["auth-invalid", "auth"], ["context-overflow", "context-overflow"], [undefined, "model-error"]] as const) {
+  for (const [providerReason, status, category] of [["auth-invalid", undefined, "auth"], ["context-overflow", 400, "context-overflow"],
+    ["quota-exceeded", 403, "rate-limit"], ["model-not-found", undefined, "request-refused"], ["param-unsupported", undefined, "request-refused"],
+    [undefined, 400, "request-refused"], [undefined, 404, "request-refused"], [undefined, 422, "request-refused"], [undefined, undefined, "model-error"]] as const) {
     const state = emptyPrologueStreamState();
-    apply(state, { type: "failed", error: { code: "MODEL_HTTP_ERROR", safeMessage: "Request rejected", ...(providerReason ? { providerReason } : {}) } });
+    apply(state, { type: "failed", error: { code: "MODEL_HTTP_ERROR", safeMessage: "Request rejected", ...(status ? { status } : {}), ...(providerReason ? { providerReason } : {}) } });
     assert.equal(state.phase, "failed");
     assert.equal(state.stop_category, category);
   }

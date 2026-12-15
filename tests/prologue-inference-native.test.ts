@@ -119,7 +119,7 @@ test("on-demand text inference exposes only the supplied material reader and ret
     pages.length = 0;
 
     const run = () => generate(material.text, { onContextOverflow: () => ({ prompt: material.material_id, text_materials: [material] }), structured });
-    await assert.rejects(run(), { code: "MODEL_HTTP_ERROR", status: 413 });
+    await assert.rejects(run(), { code: "model_provider.context_overflow", sdk_code: "MODEL_HTTP_ERROR", status: 413 });
     assert.equal(requests.length, 1, "a proxy size refusal does not send the material again");
     contextRefusal = true;
     requests.length = 0;
@@ -251,9 +251,9 @@ test("#2693 a model check's temporary key is destroyed after success, a refusal 
   try {
     await probe();
     answer = async () => ({ reachable: false, why: "Provider refused the request (401, auth)." });
-    await assert.rejects(probe(), (error: { code?: string; status?: number }) => error.code === "MODEL_HTTP_ERROR" && error.status === 401);
+    await assert.rejects(probe(), { code: "model_provider.key_rejected", sdk_code: "MODEL_HTTP_ERROR", status: 401 });
     answer = async () => ({ reachable: false, why: 'Egress on the "model" channel needs a credential.' });
-    await assert.rejects(probe(), (error: { code?: string }) => error.code === "MODEL_KEYLESS_REMOTE");
+    await assert.rejects(probe(), { code: "model_provider.keyless_remote", sdk_code: "MODEL_KEYLESS_REMOTE" });
     answer = signal => new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
     await assert.rejects(probe(50), (error: Error) => error.name === "TimeoutError");
   } finally { await inference.close(); }
@@ -281,7 +281,7 @@ test("#2693 a keyless model is refused past this machine with its own reason, an
     await probe(`http://127.0.0.1:${address.port}/v1/chat/completions`);
     assert.equal(requests, 1); assert.equal(authorization, undefined, "a keyless check sends no key");
     const refused = await probe("https://models.example.com/v1/chat/completions").then(() => undefined, (error: { code?: string; message?: string }) => error);
-    assert.equal(refused?.code, "MODEL_KEYLESS_REMOTE");
+    assert.equal(refused?.code, "model_provider.keyless_remote");
     assert.equal(modelCheckReason(refused), "keyless_remote");
     assert.equal(requests, 1, "nothing is sent for a refused keyless check");
   } finally {
@@ -720,8 +720,8 @@ test("P1-03: provider max_tokens/length truncation reports kept='truncated' and 
     assert.equal("structured" in structuredPartial, false);
 
     partial = "";
-    await assert.rejects(generate("empty truncation"), (error: { code?: string; message?: string }) =>
-      error.code === "MODEL_OUTPUT_TRUNCATED" && /输出达到上限/.test(error.message ?? ""), `${format}: empty truncation surfaces MODEL_OUTPUT_TRUNCATED`);
+    await assert.rejects(generate("empty truncation"), { code: "model_provider.output_truncated", text_key: "common.error.model-output-truncated" },
+      `${format}: empty truncation is the output limit`);
   }
 });
 
@@ -761,8 +761,7 @@ test("P1-03: MODEL_OUTPUT_TRUNCATED failure event preserves paid partial text in
     assert.equal(preserved.value, "已经生成的付费正文");
 
     emitPartial = false;
-    await assert.rejects(generate("write long"), (error: { code?: string; message?: string }) =>
-      error.code === "MODEL_OUTPUT_TRUNCATED" && /输出达到上限/.test(error.message ?? ""));
+    await assert.rejects(generate("write long"), { code: "model_provider.output_truncated", text_key: "common.error.model-output-truncated" });
   } finally {
     await inference.close();
   }
@@ -1039,7 +1038,7 @@ test("a smaller provider window gets one retry with separate readers for the lon
     const next = preparePrompt(home, { ...ASSISTANT_WORK_TITLE, data, locale: "en" });
     await assert.rejects(generate(next.user, promptRequest(next, {
       text_materials: [{ material_id: "existing", title: "Earlier attachment", text: "ATTACHMENT_END", delivery: "on-demand" }],
-    })), { code: "MODEL_CONTEXT_OVERFLOW" });
+    })), { code: "model_provider.context_overflow", sdk_code: "MODEL_CONTEXT_OVERFLOW" });
     assert.ok(calls[1]!.includes("ATTACHMENT_END"));
     assert.equal(calls.length, 2);
     assert.equal(register.uses(key).length, 2);

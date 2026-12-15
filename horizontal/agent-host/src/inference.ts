@@ -1,5 +1,6 @@
 import type { PromptPageSelection } from "@molis-ai/molis-work-service-prompts";
-import type { ImageModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { MODEL_FAILURE_TEXT_KEYS, MODEL_PROVIDER_REASONS, type ImageModelApiFormat, type ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { asActionError, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { TextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { checkLocalStructure, listBuiltInProtocols, type ExactRef, type JsonSchema, type ModelEvent, type TerminalRunState, type UsageReceipt } from "@prologue/sdk";
@@ -117,9 +118,69 @@ export interface PrologueInferenceClient {
    */
   probeModel(input: PrologueProbeInput): Promise<void>;
 }
+/** What is known of a failed call besides its code. */
+export interface ModelFailureFacts {
+  readonly status?: number;
+  /** The runtime's closed label for why a provider refused (`providerReason`). */
+  readonly provider_reason?: string;
+  /** The Host stopped a model that went quiet. */
+  readonly stop_category?: "model-idle";
+}
+
+/**
+ * Why the provider is the reason a call failed, from the runtime's code and facts; nothing for the runtime's other codes or this
+ * adapter's (`agent.inference.*`). Never read from a message.
+ */
+export function modelFailureReason(code: string, facts: ModelFailureFacts = {}): ModelProviderCheckReason | undefined {
+  if (facts.stop_category === "model-idle") return "timed_out";
+  const { status, provider_reason: said } = facts;
+  switch (code) {
+    case "MODEL_HTTP_ERROR":
+      // The provider's own label says more than the status does.
+      if (said === "auth-invalid") return "key_rejected";
+      if (said === "quota-exceeded") return "rate_limited";
+      if (said === "model-not-found" || said === "param-unsupported") return "request_refused";
+      if (status === 401 || status === 403) return "key_rejected";
+      if (status === 429 || status === 402) return "rate_limited";
+      if (status === 408) return "timed_out";
+      if (status === 413) return "context_overflow";
+      // Without a status (an error frame in a stream) only the provider fails: its `retryable` mark does not say it throttled.
+      return status !== undefined && status < 500 ? "request_refused" : "provider_failed";
+    case "MODEL_NETWORK_FAILED": case "MODEL_CONNECTION_REFUSED": case "MODEL_HOST_NOT_FOUND": return "unreachable";
+    case "MODEL_KEYLESS_REMOTE": return "keyless_remote";
+    case "MODEL_TIMEOUT": return "timed_out";
+    case "MODEL_RESPONSE_INVALID": return "response_invalid";
+    case "MODEL_CONTEXT_OVERFLOW": case "CONTEXT_BUDGET_EXCEEDED": return "context_overflow";
+    case "MODEL_REFUSED": return "content_refused";
+    case "MODEL_OUTPUT_TRUNCATED": return "output_truncated";
+    // The runtime's own refusals before sending: the chosen model, its protocol or a parameter is not accepted.
+    case "MODEL_NOT_FOUND": case "MODEL_PARAM_UNSUPPORTED": case "MODEL_PROTOCOL_UNSUPPORTED": case "MODEL_REQUEST_INVALID": return "request_refused";
+    default: return undefined;
+  }
+}
+
+/**
+ * A model call's failure. When the provider is why, it is one of ours: `code` is `model_provider.<reason>` with that kind and the
+ * reason's words (`text_key`), so every exit reads it as an `ActionError`. `sdk_code` keeps the code as raised.
+ */
 export class PrologueInferenceError extends Error {
-  constructor(readonly code: string, message: string, readonly status?: number, readonly execution?: PrologueExecutionReceipt, readonly stop_category?: "model-idle") {
+  /** The runtime's or this adapter's code: retries and salvage read it. */
+  readonly sdk_code: string;
+  readonly code: string;
+  declare readonly reason?: ModelProviderCheckReason;
+  declare readonly kind?: ActionErrorKind;
+  declare readonly text_key?: string;
+  constructor(sdk_code: string, message: string, readonly status?: number, readonly execution?: PrologueExecutionReceipt,
+    readonly stop_category?: "model-idle", reason = modelFailureReason(sdk_code, { status, stop_category })) {
     super(message); this.name = "PrologueInferenceError";
+    this.sdk_code = sdk_code; this.code = reason ? `model_provider.${reason}` : sdk_code;
+    if (!reason) return;
+    this.reason = reason; this.kind = MODEL_PROVIDER_REASONS[reason]; this.text_key = MODEL_FAILURE_TEXT_KEYS[reason];
+    asActionError(this);
+  }
+  /** The same failure, said in other words. */
+  saying(message: string): PrologueInferenceError {
+    return new PrologueInferenceError(this.sdk_code, message, this.status, this.execution, this.stop_category, this.reason);
   }
 }
 

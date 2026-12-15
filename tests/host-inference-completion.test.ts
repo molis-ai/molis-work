@@ -225,6 +225,7 @@ test("a refused credential and a failed model call leave the web exit with their
     "/credential": () => markDispatchRefusal(agentErrors.model_credential_changed("模型凭据或配置已改变")),
     "/rejected": () => Object.assign(new Error("raw provider body"), { status: 401 }),
     "/limited": () => Object.assign(new Error("raw provider body"), { status: 429 }),
+    "/missing": () => Object.assign(new Error("raw provider body"), { status: 404 }),
   };
   const server = await serveNativeHttp(async (request, response, url) => {
     const failure = calls[url.pathname];
@@ -237,6 +238,7 @@ test("a refused credential and a failed model call leave the web exit with their
     ["/credential", 409, "agent.model_credential_changed", "模型凭据或配置已改变；没有发给模型，材料已保留"],
     ["/rejected", 403, "model_provider.key_rejected", "模型返回 401，请检查模型配置后重试"],
     ["/limited", 429, "model_provider.rate_limited", "模型返回 429，请检查模型配置后重试"],
+    ["/missing", 400, "model_provider.request_refused", "模型返回 404，请检查模型配置后重试"],
   ] as const) {
     const answer = await server.post(path, "{}");
     assert.deepEqual([answer.status, answer.body.code, answer.body.error], [status, code, words], path);

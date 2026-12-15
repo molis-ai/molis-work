@@ -3,13 +3,13 @@ import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/action
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { randomUUID } from "node:crypto";
 import type { ResolvedModelSelection } from "@molis-ai/molis-work-service-agent-host";
-import { sameThinkingMode, TEXT_MODEL_API_FORMATS, type ModelProviderRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { modelProviderCheckErrors, sameThinkingMode, TEXT_MODEL_API_FORMATS, type ModelProviderRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { withConnectorConnections, type ConnectorConnectionStore } from "./connectors/store.js";
 import type { ModelProviderInput } from "./model-provider-store.js";
 import type { ModelSettingsModel } from "@molis-ai/molis-work-app-workbench";
 import { modelProviderTemplate, modelTemplateChoices, modelTemplateName } from "./model-provider-templates.js";
 import { testConfiguredModel } from "./model-provider-test.js";
-import { modelCheckReason, modelProviderCheckErrors } from "./model-provider-checks.js";
+import { modelCheckReason } from "./model-provider-checks.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 
 /**
@@ -157,8 +157,9 @@ export function planConnectionCheck(catalog: MolisWorkProjectCatalog, home: stri
 
 /** Why a check failed, in words the person can act on: from the error's code only, never its text. Shared by saving and by "test". */
 export function modelCheckProblem(error: unknown): string {
-  const { code, status = 0 } = error instanceof PrologueInferenceError ? error : {};
-  const reason = code === "MODEL_HTTP_ERROR" ? httpReason(status)
+  // The finer words go by the runtime's code, the key and quota words by the reason it was classified as.
+  const { sdk_code: code, status = 0, reason: why } = error instanceof PrologueInferenceError ? error : {};
+  const reason = code === "MODEL_HTTP_ERROR" ? httpReason(status, why)
     : code === "MODEL_CONNECTION_REFUSED" ? uiText.text("workbench.model-provider-setup.could-not-connect-nothing-listening-there-check-base")
     : code === "MODEL_HOST_NOT_FOUND" ? uiText.text("workbench.model-provider-setup.host-address-could-not-be-found-check-base")
     : code === "MODEL_NETWORK_FAILED" ? uiText.text("workbench.model-provider-setup.could-not-connect-address-check-base-url-network")
@@ -174,12 +175,12 @@ function modelCheckFailure(error: unknown): string {
   return uiText.text("workbench.model-provider-setup.connection-check-did-not-pass-so-nothing-was", { reason: modelCheckProblem(error) });
 }
 
-function httpReason(status: number): string {
-  if (status === 401 || status === 403) return uiText.text("workbench.model-provider-setup.service-rejected-api-key-status-check-key-correct", { status });
+function httpReason(status: number, why: string | undefined): string {
+  if (why === "key_rejected") return uiText.text("workbench.model-provider-setup.service-rejected-api-key-status-check-key-correct", { status });
   if (status === 404) return uiText.text("workbench.model-provider-setup.service-could-not-find-address-model-404-check");
   if (status === 400 || status === 422) return uiText.text("workbench.model-provider-setup.service-did-not-accept-request-status-model-id", { status });
-  // The model path hands back the status only, so a throttle and an exhausted account read the same here (`model-provider-checks.ts`).
-  if (status === 429) return uiText.text("workbench.model-provider-setup.service-says-there-too-many-requests-quota-used");
+  // A throttle and an exhausted account read the same here (`MODEL_PROVIDER_REASONS`).
+  if (why === "rate_limited") return uiText.text("workbench.model-provider-setup.service-says-there-too-many-requests-quota-used");
   if (status >= 500) return uiText.text("workbench.model-provider-setup.service-had-error-status-try-again-later", { status });
   return uiText.text("workbench.model-provider-setup.service-refused-request-status", { status });
 }

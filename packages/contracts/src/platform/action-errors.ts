@@ -51,6 +51,11 @@ export class ActionError extends Error {
 
 Object.defineProperty(ActionError.prototype, ACTION_ERROR_BRAND, { value: true });
 
+/** For an Error of another class that carries one of our codes, its kind and its words: every exit then reads it as an `ActionError`. */
+export function asActionError<E extends Error & { readonly code: string }>(error: E): E {
+  return Object.defineProperty(error, ACTION_ERROR_BRAND, { value: true });
+}
+
 const [K_INVALID, K_FORBIDDEN, K_NOT_FOUND, K_CONFLICT, K_TOO_LARGE, K_RATE_LIMITED, K_CANCELLED, K_INTERNAL, K_UPSTREAM, K_UNAVAILABLE, K_TIMEOUT] = ACTION_ERROR_KIND_NAMES;
 
 /**

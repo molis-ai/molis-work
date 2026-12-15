@@ -218,7 +218,7 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
         if (error instanceof ActionError && error.code === "actions.configuration_changed") throw error;
         await authority(caller);
         validateCall();
-        const failure: PluginModelFailure = error instanceof ActionError ? error : pluginModelErrors.model_failed("模型请求失败，请重试");
+        const failure = (error instanceof ActionError ? error : pluginModelErrors.model_failed("模型请求失败，请重试")) as PluginModelFailure;
         const source = error instanceof Error ? error as PluginModelFailure : undefined;
         const validateResult = guarded(source?.validateResult ?? (() => {}));
         validateResult();

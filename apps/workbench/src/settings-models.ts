@@ -108,6 +108,9 @@ const CHECK_FAILURES: Readonly<Record<string, readonly [() => string, StateRingS
   "model_provider.keyless_remote": [() => uiText.text("workbench.settings-models.check-keyless-remote"), "failed", "attention"],
   "model_provider.timed_out": [() => uiText.text("workbench.settings-models.check-timed-out"), "unavailable", "attention"],
   "model_provider.response_invalid": [() => uiText.text("workbench.settings-models.check-response-invalid"), "failed", "attention"],
+  "model_provider.context_overflow": [() => uiText.text("workbench.settings-models.check-context-overflow"), "failed", "attention"],
+  "model_provider.content_refused": [() => uiText.text("workbench.settings-models.check-content-refused"), "failed", "attention"],
+  "model_provider.output_truncated": [() => uiText.text("workbench.settings-models.check-output-truncated"), "failed", "attention"],
 };
 
 export function renderModelSettingsDocument(model: ModelSettingsModel): string {

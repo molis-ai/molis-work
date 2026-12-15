@@ -68,7 +68,7 @@ export type PrologueEvent =
   | { type: "todo-changed"; items?: ReadonlyArray<{ id?: unknown; text?: unknown; state?: unknown }> }
   | { type: "run-recovered"; atMs: number; transcript: "durable-prefix"; questions?: ReadonlyArray<{ ref: { id: string; revision: number }; kind: string; prompt: string }>; operations: Array<{ summary: string; outcome: "completed" | "failed" | "not-dispatched" | "unknown" }> }
   | { type: "completed" }
-  | { type: "failed"; why?: string; error?: { code: string; safeMessage: string; providerReason?: string; stop_category?: "model-idle" } }
+  | { type: "failed"; why?: string; error?: { code: string; safeMessage: string; status?: number; providerReason?: string; stop_category?: "model-idle" } }
   | { type: "cancelled" }
   | { type: string; [key: string]: unknown };
 
@@ -732,8 +732,12 @@ function applyFailed(state: PrologueStreamState, event: PrologueEvent, _at: stri
   if (!failed.error && !failed.why) return endRound(state, "failed", "运行时报告失败", readCall, "model-error");
   // The runtime said why only in its own words: those are read once, here, as the runtime wrote them.
   const reason = failed.error ? `${failed.error.code}: ${failed.error.safeMessage}` : failed.why!;
-  const provider = failed.error?.providerReason;
+  const provider = failed.error?.providerReason, status = failed.error?.status;
+  // A request the provider turns down as it is (wrong model name or address, an unsupported parameter): read from the runtime's fields.
+  const refusedRequest = provider === "model-not-found" || provider === "param-unsupported"
+    || code === "MODEL_HTTP_ERROR" && (status === 400 || status === 404 || status === 422);
   const category = provider === "auth-invalid" ? "auth" : provider === "context-overflow" ? "context-overflow"
+    : provider === "quota-exceeded" ? "rate-limit" : refusedRequest ? "request-refused"
     : classifyPrologueStopReason(reason) ?? undefined;
   return endRound(state, "failed", reason, readCall, category);
 }

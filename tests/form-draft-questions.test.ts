@@ -153,8 +153,8 @@ test("AC-26 BP form drafted questions kept: a reply with nothing Form can hold w
 });
 
 test("P1-07 an answer outside the schema (json_invalid) keeps its raw text as an editable draft instead of discarding paid AI output", async t => {
-  const rawText = "1. 你最常用的功能是什么？\n2. 还有哪些建议？";
-  const f = await fixture(t, ["  " + rawText + "  "]);
+  const rawText = "  1. 你最常用的功能是什么？\n2. 还有哪些建议？  ";
+  const f = await fixture(t, [rawText]);
   const done = await f.call({});
   assert.equal(done.status, "done");
   assert.equal(done.raw_reply, rawText);

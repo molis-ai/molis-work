@@ -183,9 +183,9 @@ export class FormStore {
   }
 
   /** A paid answer still awaiting questions stays editable, separate from completed workflow deliveries. */
-  handoffDraft(requestId: string): FormRecord | null {
-    const row = this.db.get("SELECT target_id FROM form_copies WHERE request_id = ?", ["draft:" + requestId]);
-    return row ? this.get(String(row.target_id)) : null;
+  handoffDraft(requestId: string): (FormRecord & { truncated?: true }) | null {
+    const row = this.db.get("SELECT target_id, truncated FROM form_copies WHERE request_id = ?", ["draft:" + requestId]);
+    return row ? { ...this.get(String(row.target_id)), ...(row.truncated ? { truncated: true as const } : {}) } : null;
   }
 
   /** Once the person supplies questions, later edits must not turn a delivered request back into a failed one. */
@@ -200,14 +200,14 @@ export class FormStore {
     });
   }
 
-  keepHandoffDraft(requestId: string, title: string, sourceText: string, reply: string): FormRecord {
+  keepHandoffDraft(requestId: string, title: string, sourceText: string, reply: string, truncated?: true): FormRecord & { truncated?: true } {
     return this.atomically(() => {
       const prior = this.handoffDraft(requestId);
       if (prior) return prior;
       const created = this.create({ title, source_text: sourceText });
       const draft = this.update(created.id, { description: reply });
-      this.db.run("INSERT INTO form_copies (request_id, target_id, created_at) VALUES (?, ?, ?)", ["draft:" + requestId, draft.id, draft.updated_at]);
-      return draft;
+      this.db.run("INSERT INTO form_copies (request_id, target_id, created_at, truncated) VALUES (?, ?, ?, ?)", ["draft:" + requestId, draft.id, draft.updated_at, truncated ? 1 : 0]);
+      return truncated ? { ...draft, truncated } : draft;
     });
   }
 
@@ -525,7 +525,7 @@ function normalizeQuestions(value: readonly FormQuestionInput[]): FormQuestion[]
   if (!Array.isArray(value)) throw formErrors.invalid("题目须是列表");
   const normalized = value.map((question: FormQuestionInput, index) => {
     const type = question.type && QUESTION_TYPES.includes(question.type) ? question.type : "text";
-    const title = String(question.title ?? "").trim() || `问题 ${index + 1}`;
+    const title = String(question.title ?? "");
     const options = usesOptions(type)
       ? (question.options ?? []).map((option, optionIndex) => ({
         id: option.id || crypto.randomUUID(),
@@ -536,7 +536,7 @@ function normalizeQuestions(value: readonly FormQuestionInput[]): FormQuestion[]
     return {
       id: question.id || crypto.randomUUID(),
       type,
-      title,
+      title: title.trim() ? title : `问题 ${index + 1}`,
       required: Boolean(question.required),
       order: index + 1,
       options,

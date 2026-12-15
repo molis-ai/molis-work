@@ -31,5 +31,5 @@ export const FORM_DATABASE: PartitionPluginDatabaseDeclaration = { deletion: { l
   );
   CREATE INDEX submissions_page ON submissions (form_id, submitted_at DESC, id DESC);
   CREATE UNIQUE INDEX submissions_request ON submissions (form_id, request_id) WHERE request_id IS NOT NULL;
-  CREATE TABLE form_copies (request_id TEXT PRIMARY KEY, version_uuid TEXT, target_id TEXT NOT NULL, created_at TEXT NOT NULL);
+  CREATE TABLE form_copies (request_id TEXT PRIMARY KEY, version_uuid TEXT, target_id TEXT NOT NULL, created_at TEXT NOT NULL, truncated INTEGER NOT NULL DEFAULT 0);
 ` };

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, pinProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createFormActionHandlers, createFormPlugin, formActions, ownFormStores } from "@molis-ai/molis-work-plugin-form";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -9,6 +9,51 @@ import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { openFormStore } from "./fixtures/plugin-home-stores.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { openTestHome } from "./fixtures/test-home.js";
+
+test("Form's first draft cannot commit a stale answer after its last beforeEffect", async t => {
+  const plugin = createFormPlugin();
+  let change: (() => Promise<void>) | undefined;
+  // Keep the Host's real transaction and Form's own handler. Switch connections after Form has finished its write check.
+  const fixture: PluginDefinition = { ...plugin, manifest: { ...plugin.manifest, plugin_uuid: testPluginUuid("form-first-draft") },
+    async start(context) {
+      const services = context.services!, database = services.database!;
+      return plugin.start({ ...context, services: { ...services, database: { ...database,
+        transaction: (beforeEffect, write) => database.transaction(async () => {
+          await beforeEffect();
+          const switchModel = change;
+          change = undefined;
+          await switchModel?.();
+        }, write),
+      } } });
+    },
+  };
+  const f = await openTestHome(t, { host: { completeText: undefined, pluginFixtures: { project: [fixture] } }, catalogPolicy: false });
+  const requests: string[] = [];
+  const configure = async (title: string) => {
+    const endpoint = await loopbackModel(t, () => {
+      requests.push(title);
+      return cogniaScriptedResponse({ name: "submit_answer", input: { status: "done", questions: [{ type: "text", title }] } });
+    });
+    await seedConfiguredModels(f.home, [{ provider_id: "draft-fixture", model_id: "fixture-model" }], new URL(endpoint).origin, f.withCatalog);
+  };
+  await configure("Original");
+  const { reference, project_id } = await f.createProject("Initial draft");
+  const client = bindActionClient(f.host.actionClient(reference), () => ({ actor_id: "web-user", project_id, audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: formActions.draft.action.permissions }));
+  const { provider } = (await client.discover()).find(view => view.provider.plugin_id === fixture.manifest.plugin_uuid)!;
+  const actions = pinProvider(formActions, provider.provider_id);
+  const { form } = await client.invoke(actions.create, { title: "Survey" });
+  const draft = () => client.invoke(actions.draft, { id: form.id, prompt: "Draft a survey." });
+  change = () => configure("New connection");
+  await assert.rejects(draft(), { code: "actions.configuration_changed" });
+  assert.equal(change, undefined);
+  const read = async () => (await client.invoke(actions.get, { id: form.id })).form;
+  assert.deepEqual(await read(), form);
+  assert.deepEqual(requests, ["Original"]);
+  await draft();
+  assert.deepEqual((await read()).questions.map(question => question.title), ["New connection"]);
+  assert.deepEqual(requests, ["Original", "New connection"]);
+});
 
 for (const [scenario, description] of [
   ["before-write", "Form never applies a rejected model answer or pays again on resending its original card"],

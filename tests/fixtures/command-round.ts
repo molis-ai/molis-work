@@ -63,15 +63,18 @@ export async function commandRounds(t: { after(fn: () => unknown): void }, optio
   const close = async () => { if (closed) return; closed = true; await current.adapter.close(); current.queue.close(); };
   t.after(async () => { await close(); await rm(root, { recursive: true, force: true }); });
   const location = { canonical_path: directory, realpath_verified: true };
+  /** The project's one folder, as the Host reads it for a round: `work`, whose 「只读 / 可读写」 switch is the person's in `permissions`. */
+  const folder = { workspace_id: "work", canonical_path: directory };
+  const directories = { revision: "1", default: folder, folders: [{ ...folder, access: "read_write" as const }], instructions_trusted: false };
   return {
-    directory, owner, permissions, script,
+    directory, owner, permissions, script, folder: folder.workspace_id,
     get queue() { return current.queue; }, get adapter() { return current.adapter; },
     /** `beforeDispatch` is the Host's recheck at every real dispatch (a model call or an approved operation). */
     async start(task: string, turnsToRun: ScriptedTurn[], hooks: { beforeDispatch?: () => void | Promise<void> } = {}): Promise<AgentRunRef> {
       script.push(...turnsToRun);
       const session = await current.adapter.createSession({ ...owner, directory: location, title: task });
       const handle = await current.host.start("prologue", { ...owner, session, directory: location, role_id: "runner", task },
-        { ...runner, authorizedDirectories: [directory], ...hooks });
+        { ...runner, authorizedDirectories: [directory], directories, ...hooks });
       return handle.ref;
     },
     /** The next review the round waits on, or the round's end if it never asks. */

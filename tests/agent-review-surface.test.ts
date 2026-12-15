@@ -159,6 +159,15 @@ test("APR-12: approval history shows the recorded automatic source in both langu
   }
 });
 
+// Spec §5.9 item 38: a write the round's read-write folder answered says so on its record, in each language, with no person on it.
+test("105-1: a write answered by its read-write folder names the folder as the reason", () => {
+  const recorded = row({ receipt: receipt({ source: { kind: "policy", owner: "agent.folder-write", id: "dir:write:work", revision: 1, set_by: "local-person", set_at: "2026-12-15T00:00:00Z" }, decided_by: "local-person" }) });
+  for (const [locale, line] of [["zh", "文件夹可读写，AI 直接写入"], ["en", "The folder is read-write, so the AI wrote to it directly"], ["ja", "フォルダーが読み書き可のため、AI が直接書き込みました"]] as const) runWithLocale(locale, () => {
+    assert.equal(reviewSourceSummary(recorded).person, null);
+    assert.ok(renderAgentReviewSurface({ rows: [recorded], primitives: p }).includes(`<p class="agent-review-rule">${line}</p>`), locale);
+  });
+});
+
 test("批准之后、真实回执之前，是「已批准，执行结果待确认」，不是「已完成」", () => {
   const approved = row({ receipt: receipt() });
   assert.equal(reviewPhase(approved), "approved");

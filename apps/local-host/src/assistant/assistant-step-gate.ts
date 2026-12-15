@@ -18,30 +18,47 @@ type Ports = {
  * on its task and in its conversation, as a confirmation the Host keeps (not the runtime's: nothing ran yet). A yes starts that
  * step the way it would have started; a no leaves it for the person's next word. The limit on rounds in a row still applies.
  */
+const MAX_PASS_ATTEMPTS = 4;
+
 export class AssistantStepGate {
   constructor(private readonly ports: Ports) {}
 
   /**
    * Whether the step under `request_key` may start now. With the switch off it always may; with it on, only after a yes for that
-   * step. The first time it is held the ask is written on the work against `work.revision` (once: a concurrent call holding an older
-   * snapshot re-reads the current work and never overwrites an approved, rejected or newer step, nor starts a round itself).
+   * step. The first time it is held the ask is written on the work against its current `revision` (retrying bounded CAS conflicts
+   * from unrelated updates such as auto-titling or draft saves, while never overwriting an existing ask, an approved/rejected step,
+   * or a newer step answer).
    */
   pass(work: StoredWork, path: Gate["path"], request_key: string, run_id: string | null): boolean {
-    if (!work.ask_each_step) return true;
-    if (work.step_gate) return false;
-    if (work.step_answer?.request_key === request_key) return work.step_answer.decision === "approve";
-    try {
-      this.ports.store.update(this.ports.actorId, work.work_id, work.revision, { step_gate: { id: `next-step-${randomUUID()}`, path, request_key, run_id, asked_at: this.ports.now().toISOString() } }, false);
-      return false;
-    } catch (error) {
-      if (!(error instanceof ActionError && error.code === "assistant.conflict")) throw error;
-      const current = whenThere(() => this.ports.store.get(this.ports.actorId, work.work_id));
-      if (!current || current.archived || current.continuation_hold) return false;
-      if (!current.ask_each_step) return true;
-      if (current.step_gate) return false;
-      if (current.step_answer?.request_key === request_key) return current.step_answer.decision === "approve";
-      return false;
+    const initialAnswer = work.step_answer;
+    let candidate = work;
+    if (!candidate.ask_each_step) {
+      const latest = whenThere(() => this.ports.store.get(this.ports.actorId, work.work_id));
+      if (!latest?.ask_each_step) return true;
+      candidate = latest;
     }
+    for (let attempt = 0; attempt < MAX_PASS_ATTEMPTS; attempt++) {
+      if (candidate.archived || candidate.continuation_hold || candidate.executor.kind !== "assistant" || candidate.session_id !== work.session_id) return false;
+      if (!candidate.ask_each_step) return true;
+      if (candidate.step_gate) return false;
+      if (candidate.step_answer?.request_key === request_key) return candidate.step_answer.decision === "approve";
+      if (candidate.step_answer?.request_key !== initialAnswer?.request_key || candidate.step_answer?.decision !== initialAnswer?.decision) return false;
+      try {
+        this.ports.store.update(this.ports.actorId, candidate.work_id, candidate.revision,
+          { step_gate: { id: `next-step-${randomUUID()}`, path, request_key, run_id, asked_at: this.ports.now().toISOString() } }, false);
+        return false;
+      } catch (error) {
+        if (!(error instanceof ActionError && error.code === "assistant.conflict")) throw error;
+        const current = whenThere(() => this.ports.store.get(this.ports.actorId, work.work_id));
+        if (!current) return false;
+        candidate = current;
+      }
+    }
+    if (candidate.archived || candidate.continuation_hold || candidate.executor.kind !== "assistant" || candidate.session_id !== work.session_id) return false;
+    if (!candidate.ask_each_step) return true;
+    if (candidate.step_gate) return false;
+    if (candidate.step_answer?.request_key === request_key) return candidate.step_answer.decision === "approve";
+    return false;
   }
 
   /** The person's answer to the ask (through the conversation's card or the task's row): the same answer either way. */

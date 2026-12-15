@@ -1,4 +1,4 @@
-import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, PLATFORM_TEXT_OWNER, SHARED_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codeRootFile, contextFileSkip, contextSkipRuleName } from "@molis-ai/molis-work-contracts/services/materials"; import { objectLinkAt } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { accountCachePrefix, pageSessionScope } from "../account-cache-key.js";
 import { CONTEXT_ONBOARDING_BLANK_NAME_PART } from "./context-onboarding-blank-name.js"; import { CONTEXT_ONBOARDING_RECOVERY_PART } from "./context-onboarding-recovery.js"; import { CONTEXT_ONBOARDING_TAKE_PART } from "./context-onboarding-take.js"; import { CONTEXT_ONBOARDING_SESSIONS_PART } from "./context-onboarding-sessions.js"; import { CONTEXT_ONBOARDING_WELCOME_PART } from "./context-onboarding-welcome.js";
@@ -336,7 +336,8 @@ ${CONTEXT_ONBOARDING_TAKE_PART}
     if(d.status==='none')return '<p class="mw-brief__quiet">'+globalThis.t.text("workbench.context-onboarding.no-plugin-drafts")+'</p>';
     // One list to confirm, however many batches the drafts were organized in; a batch not read back yet shows nothing of its own.
     const batches=(d.batches||[]).map(b=>b.snapshot).filter(Boolean), candidates=batches.flatMap(b=>b.candidates), referenceOnly=batches.reduce((n,b)=>n+b.reference_only,0);
-    const say=ref=>globalThis.say({owner:d.plugin_id,...ref});
+    // Bound the way the platform binds any action output (ownedTextRef): a literal has no owner and a shared key is the platform's (104-1b).
+    const say=ref=>globalThis.say('literal' in ref?{literal:ref.literal}:{...ref,owner:String(ref.key).startsWith(${JSON.stringify(SHARED_OWNER + ".")})?${JSON.stringify(PLATFORM_TEXT_OWNER)}:d.plugin_id});
     if(d.status==='pending')return '<p class="mw-brief__quiet" role="status">'+(d.total>1?globalThis.t.text("workbench.context-onboarding.drafting-batch",{n:d.total,k:Math.min(d.batches.length+1,d.total)}):globalThis.t.text("workbench.context-onboarding.finding-what-needs-materials"))+'</p>';
     if(d.status==='failed'||!batches.length)return '<p class="mw-brief__quiet">'+(d.error?globalThis.t.text("workbench.context-onboarding.drafts-unavailable-reason",{reason:esc(d.error)}):globalThis.t.text("workbench.context-onboarding.drafts-unavailable"))+'</p>';
     const open=candidates.filter(c=>!c.decision);

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Molis Work 整体设计</title>
-<meta name="claude:search" content="Molis Work 整个产品的可点高保真原型，第四版：项目首页、文稿、对话、Coding、记忆、设置、报名表与演示、创作台、引导。纯白画布，药丸页签，左列表右内容，能分屏，有侧边栏；底部是输入胶囊，输入 @ 选这条消息交给谁、带上什么。可以走一遍，也可以从全部定样里跳到任一屏，切换深浅、中英和三种宽度。A clickable whole-product UI prototype for an agent workbench with tabs, two-column pages, split view and @ mentions.">
+<meta name="claude:search" content="Molis Work 整个产品的可点高保真原型，第四版，各批次已细化。按批次看：91-0c 列表与 @、111-3a 空间发布引用、114-2 创作台、115 Coding 两波、116-1 记忆、117-1 助理、118-1 引导、119-1 情境与置物架、120-1 输入回执、121-1 智能呈现、122-1 主线、123-1 文稿数据、124-1 资料连接、125-1 日程提醒、126-1 外观、128-1 空间传递。页签、双栏、分屏，右上角常驻六格侧边栏，底部输入胶囊。深浅、中英、三种宽度。Clickable whole-product UI prototype organized by delivery batch.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -13,6 +13,7 @@
 <main class="stage">
   <div class="app">
     <div class="win"><div class="main" id="main"></div><aside class="side" id="side" hidden></aside></div>
+    <div class="rail" id="rail" role="tablist"></div>
     <div class="cv" id="cv" hidden></div>
     <footer class="ft" id="ft">
       <div class="hup" id="hup" hidden></div>
@@ -34,6 +35,7 @@
 <script src="cover.js"></script>
 <script src="core.js"></script>
 <script src="scenes.js"></script>
+<script src="b-side.js"></script>
 <script src="b-space.js"></script>
 <script src="b-studio.js"></script>
 <script src="b-coding.js"></script>

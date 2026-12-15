@@ -218,7 +218,7 @@ function projectBoardPort(deps: PortDeps): NonNullable<PrologueRuntimePort["proj
     read: (project, probe) => boards.project.read(project, probe && { ...(probe.session_id ? { session_id: probe.session_id } : {}), directory: probe.directory, paths: workPaths(probe.text) }),
     async queue(project, input, actorId) {
       const index = await deps.index.read(input.session.session_id);
-      if (!index || index.owner.project_id !== project) throw new Error("会话不属于这个项目");
+      if (!index || index.owner.project_id !== project) throw agentErrors.session_unknown("会话不属于这个项目");
       const queued = await boards.project.queueCell(index.ref.id, { after: input.after, task: input.task, directory: input.directory, paths: workPaths(input.task), person: actorId });
       const giveUp = (note: string) => boards.project.release(project, { session: index.ref.id, cell: queued.cell }, actorId, note).catch(() => undefined);
       let armed: { waitId: string; already: boolean };
@@ -228,12 +228,12 @@ function projectBoardPort(deps: PortDeps): NonNullable<PrologueRuntimePort["proj
       } catch (error) {
         // That conversation is already waiting on this one: they would wait on each other for ever.
         await giveUp("没有排上：会互相等待");
-        if ((error as { code?: unknown }).code === "WAIT_CYCLE") throw new Error(`不能这样等：「${queued.target.title}」那边已经在等这段对话，两边会一直互相等。先让其中一边继续，或者不等直接开始。`);
+        if ((error as { code?: unknown }).code === "WAIT_CYCLE") throw agentErrors.collaboration_conflict(`不能这样等：「${queued.target.title}」那边已经在等这段对话，两边会一直互相等。先让其中一边继续，或者不等直接开始。`);
         throw error;
       }
       if (armed.already) {
         await giveUp("要等待的那段对话手上的事已经办完");
-        throw new Error("要等待的那段对话手上的事已经办完，可以直接开始");
+        throw agentErrors.collaboration_conflict("要等待的那段对话手上的事已经办完，可以直接开始");
       }
       const view = await boards.project.armed(index.ref.id, armed.waitId);
       if (!view) throw new Error("排队没有记下");
@@ -248,7 +248,7 @@ export function commandReceipts(deps: Pick<RunDeps, "runtime" | "index" | "state
   return {
     async readCommandOutput(sessionId, ref) {
       const match = (await matchCommandReceipts(deps, sessionId, ref.run_id, new Set([ref.call_id]))).get(ref.call_id);
-      if (!match) throw new Error(match === null ? "命令引用对应多次执行" : "没有这次命令的持久回执；结果未知，不能当作成功或自动重跑");
+      if (!match) throw match === null ? new Error("命令引用对应多次执行") : agentErrors.command_receipt_unknown("没有这次命令的持久回执；结果未知，不能当作成功或自动重跑");
       return readCommandReceipt(deps.runtime, ref.run_id, match);
     },
     async readWriteChecks(sessionId, runId, writeIds) {
@@ -851,7 +851,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
         const from = await deps.index.read(input.from_session).catch(() => undefined);
         const to = await deps.index.read(input.to_session).catch(() => undefined);
         if (!from || !to || from.owner.project_id !== project || from.parent_run || to.parent_run || !sameSessionOwner(from.owner, to.owner)) {
-          throw new Error("只能在这个项目的两个会话之间发信");
+          throw agentErrors.message_refused("只能在这个项目的两个会话之间发信");
         }
         if (input.in_reply_to) {
           const parent = readEnvelope(input.in_reply_to);
@@ -932,16 +932,16 @@ export function directoriesIdle(runtime: Runtime, index: SessionIndexStore) {
     const textRuns = new Map(live);
     tracking.add(textRuns);
     const open = await runtime.listOpenWork().finally(() => tracking.delete(textRuns));
-    if (open.unavailable.length) throw new Error("未能查清未结束执行，暂不能整合工作区");
+    if (open.unavailable.length) throw agentErrors.directory_busy("未能查清未结束执行，暂不能整合工作区");
     for (const item of open.items) {
       const session = item.origin.session;
       if (!session && item.kind !== "run" && !item.origin.run) continue; // Manual Git operations are guarded by the existing review queue.
       if (item.kind === "run" && session && textRuns.has(session) && await textRuns.get(session) === item.id) continue;
       const saved = session && await index.read(session);
-      if (!saved) throw new Error("未结束执行缺少目录归属，暂不能整合");
+      if (!saved) throw agentErrors.directory_busy("未结束执行缺少目录归属，暂不能整合");
       const attempts = saved.attempts.filter(attempt => !item.origin.run || attempt.run_id === item.origin.run);
       if (!attempts.length || attempts.some(attempt => attempt.frozen.execution !== "read-only" && attempt.frozen.directory && paths.includes(attempt.frozen.directory.canonical_path)
-        || attempt.subagent_roots?.some(root => paths.includes(root.path)))) throw new Error(`“${saved.title}”仍有涉及此目录的写入执行、待审或未知结果，请先核对原任务`);
+        || attempt.subagent_roots?.some(root => paths.includes(root.path)))) throw agentErrors.directory_busy(`“${saved.title}”仍有涉及此目录的写入执行、待审或未知结果，请先核对原任务`);
     }
   };
   return { assertDirectoriesIdle, trackTextRun };

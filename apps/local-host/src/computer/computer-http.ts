@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readNativePluginJsonBody, writeNativePluginJsonResponse } from "../native-plugin-http.js";
 import type { ComputerDesk } from "./computer-desk.js";
+import { computerErrors } from "./computer-errors.js";
 import type { ComputerRecords } from "./computer-records.js";
 import type { ComputerSettings } from "./computer-settings.js";
 import { listVerifiableComputerApps, type DiscoveredComputerApp } from "./computer-apps.js";
@@ -128,10 +129,10 @@ export async function handleComputerHttp(request: IncomingMessage, response: Ser
         json(400, { error: "请写好标题与正文" }); return true;
       }
       itemId = (await shelf.admit({ title: body.title, text: body.text })).item?.item_id ?? "";
-      if (!itemId) throw new Error("没能放进 Shelf。");
+      if (!itemId) throw computerErrors.failed("没能放进 Shelf。");
       const shot = [...record.steps].reverse().find(step => step.shot)?.shot;
       const bytes = shot ? ports.records.shot(record.id, shot) : null;
-      if (shot && !bytes) throw new Error("这张截图不在了");
+      if (shot && !bytes) throw computerErrors.not_found("这张截图不在了");
       if (shot && bytes) await shelf.admit({ filename: shot, mime: "image/png", bytes_base64: bytes.toString("base64") });
       json(200, { item_id: itemId, shot: Boolean(shot) });
     } catch (error) {

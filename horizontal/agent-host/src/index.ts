@@ -564,7 +564,7 @@ export class AgentHost implements AgentHostApi {
     const { subagents, childWorkspaces, hostTools } = frozenSubagents(adapter, role, execution, request, promptAuthority, characterTools, worktrees);
     const directories = runDirectoriesOf(authority, place);
     const characterSkillIds = request.character_skill_ids === undefined ? undefined : [...request.character_skill_ids];
-    if (characterSkillIds && !character?.import_snapshot && characterSkillIds.length) throw new Error("请先选择包含导入 Skills 的 Character");
+    if (characterSkillIds && !character?.import_snapshot && characterSkillIds.length) throw agentErrors.capability_unavailable("请先选择包含导入 Skills 的 Character");
     const prompts = composeRolePrompts(role, promptAuthority);
     // Compaction and ending review have their own dispatch. A retry never spends a prompt twice.
     for (const prompt of prompts) {

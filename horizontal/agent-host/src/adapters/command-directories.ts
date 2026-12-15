@@ -22,9 +22,12 @@ export function commandDirectories(input: { readonly path: string | undefined; r
     && !(home !== undefined && within(home, path)) && !system(path) && !within(path, store) && !within(store, path)
     && !hitsHardSensitive(path) && !segments(path).includes(".git") && !(write && segments(path).includes("node_modules"));
   const caches: string[] = [];
+  const onPath = (input.path ?? "").split(":").filter(entry => isAbsolute(entry)).flatMap(entry => real(entry) ?? []);
   if (home) for (const relative of PACKAGE_CACHES[input.platform ?? process.platform] ?? PACKAGE_CACHES.linux!) {
     const cache = real(join(home, relative));
-    if (usable(cache, true) && !caches.includes(cache)) caches.push(cache);
+    // A writable directory that is, holds or sits in a PATH entry would let a command plant a program the person later runs
+    // outside the sandbox (pnpm's global bin lives in its home), so such a cache is not made writable.
+    if (usable(cache, true) && !caches.includes(cache) && !onPath.some(dir => within(dir, cache) || within(cache, dir))) caches.push(cache);
   }
   const overlapsCache = (dir: string) => caches.some(cache => within(cache, dir) || within(dir, cache));
   const toolchains: string[] = [];
@@ -44,8 +47,8 @@ const segments = (path: string) => path.toLowerCase().split("/");
 const SYSTEM_TREES: readonly string[] = ["/usr", "/bin", "/sbin", "/System", "/Library", "/Applications"];
 /** The package managers' caches under the home directory, as each platform keeps them. */
 const PACKAGE_CACHES: Readonly<Partial<Record<NodeJS.Platform, readonly string[]>>> = {
-  darwin: [".npm", "Library/pnpm", "Library/Caches/pnpm", "Library/Caches/pip", "Library/Caches/Yarn", ".cargo/registry", ".cargo/git",
+  darwin: [".npm", "Library/pnpm/store", "Library/Caches/pnpm", "Library/Caches/pip", "Library/Caches/Yarn", ".cargo/registry", ".cargo/git",
     "go/pkg/mod", "Library/Caches/go-build", ".bun/install/cache", ".gradle/caches", ".m2/repository"],
-  linux: [".npm", ".local/share/pnpm", ".cache/pnpm", ".cache/pip", ".cache/yarn", ".cargo/registry", ".cargo/git",
+  linux: [".npm", ".local/share/pnpm/store", ".cache/pnpm", ".cache/pip", ".cache/yarn", ".cargo/registry", ".cargo/git",
     "go/pkg/mod", ".cache/go-build", ".bun/install/cache", ".gradle/caches", ".m2/repository"],
 };

@@ -133,7 +133,7 @@ export async function childSetup(deps: RunDeps, input: PrologueStartInput, actio
     // forbidding a child root that equals or contains the main workspace or overlaps another sibling child root.
     const sameOrContainsMain = grant.directory.canonical_path === input.root_path || overlaps(grant.directory.canonical_path, input.root_path!);
     const overlapsSibling = childRoots.some(other => overlaps(other.path, grant.directory.canonical_path) || overlaps(grant.directory.canonical_path, other.path));
-    if (sameOrContainsMain || overlapsSibling) throw new Error("子任务目录必须与主目录及其他子目录互不包含");
+    if (sameOrContainsMain || overlapsSibling) throw agentErrors.directory_unauthorized("子任务目录必须与主目录及其他子目录互不包含");
     const authorized = await runtime.workspace.authorize({ path: grant.directory.canonical_path });
     childRoots.push({ id: grant.worktree_id, rootRef: authorized.ref, path: grant.directory.canonical_path });
   }

@@ -1,3 +1,4 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { modelDispatch } from "@molis-ai/molis-work-service-agent-host";
 import { createTypeSafeProvider, TYPESAFE_SYSTEMONE_URL } from "@molis-ai/molis-work-module-judgment-rules";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
@@ -19,7 +20,7 @@ export function createPrologueTypeSafeProvider(homeDirectory: string, authority:
     const configuration = JSON.stringify(authority.configuration?.());
     const current = async () => {
       signal?.throwIfAborted();
-      if (JSON.stringify(authority.configuration?.()) !== configuration || await authority.resolveCredential() !== api_key) throw new Error("判断服务连接已变化");
+      if (JSON.stringify(authority.configuration?.()) !== configuration || await authority.resolveCredential() !== api_key) throw new ActionError("actions.configuration_changed", "判断服务连接已变化");
       signal?.throwIfAborted();
       return api_key;
     };

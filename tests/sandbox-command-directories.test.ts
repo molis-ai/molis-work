@@ -26,5 +26,12 @@ test("sandboxed commands get the PATH's toolchain prefixes and the existing pack
     const narrowed = commandDirectories({ path: [cargo, above, nvm].join(":"), storageRoot: store, home, platform: "linux" });
     assert.deepEqual(narrowed.commandToolchains, [cargo, above, join(home, ".nvm", "versions", "node", "v24")]);
     assert.ok(narrowed.commandCaches.includes(join(home, ".cargo", "registry")));
+    // pnpm keeps its global programs in its home and its download store below it: only the store is a cache, and nothing on the
+    // PATH is ever writable — not a cache that is a PATH entry, holds one or sits in one.
+    const pnpmHome = join(home, ".local", "share", "pnpm"), pnpmStore = join(pnpmHome, "store");
+    for (const dir of [pnpmStore, join(home, ".npm", "bin")]) mkdirSync(dir, { recursive: true });
+    assert.ok(commandDirectories({ path: nvm, storageRoot: store, home, platform: "linux" }).commandCaches.includes(pnpmStore));
+    const onPath = commandDirectories({ path: [pnpmHome, pnpmStore, join(home, ".npm", "bin")].join(":"), storageRoot: store, home, platform: "linux" });
+    assert.ok(![pnpmHome, pnpmStore, join(home, ".npm")].some(dir => onPath.commandCaches.includes(dir)));
   } finally { rmSync(scratch, { recursive: true, force: true }); }
 });

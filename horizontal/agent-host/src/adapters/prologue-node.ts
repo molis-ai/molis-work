@@ -232,7 +232,9 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       return { kind: "deny" as const, why: toolReply(TOOL_PROMPTS.authorityLost, active.selectPrompt) };
     }
   } });
-  const unwatchMemoryPolicy = options.memory?.watchPolicy?.(policy => runtime.replaceMemoryConfig(nodeMemoryConfig(policy)));
+  // Unsubscribed before the runtime closes, also when initialization fails, so a plugin change never reaches a closed runtime.
+  const unwatchMemoryPolicy = options.memory?.watchPolicy
+    ? onFailureClose(options.memory.watchPolicy(policy => runtime.replaceMemoryConfig(nodeMemoryConfig(policy)))) : undefined;
   let runtimeClosing: Promise<unknown> | undefined;
   const surfaceFailures = new Set<unknown>();
   const closeRuntime = onFailureClose(() => runtimeClosing ??= runtime.shutdown().catch(error => {
@@ -310,7 +312,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const port = createNodePort({ runtime, starts, effects, memoryAuthority, host, options, state, index, dispatchGuards, surfaces, mcpLibrary, platformMemory, credentials, stepBoards, conversationBoards, workGraphs, delegations,
     messages, waitsPort, checkpoints, approvals, schedule, recovery, readQuestion, roundResources,
     shutdown: async () => {
-      unwatchMemoryPolicy?.();
+      await unwatchMemoryPolicy?.();
       await closeReceipts();
       for (const controller of state.actionControllers.values()) controller.abort();
       for (const controller of state.childActionControllers.values()) controller.abort();

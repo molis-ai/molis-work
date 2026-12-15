@@ -29,7 +29,7 @@ const checks = new Map<string, Guide>([
   [ACTION_QUERY_CHECKER.id, WAIT_QUERY],
   [FILE_PRESENT_CHECKER.id, WAIT_FILE],
 ]);
-// Provider-facing function names cannot contain the pack's dot. The SDK preserves the
+// Provider-facing function names cannot contain the symbol tools' dot. The SDK preserves the
 // scoped suffix and maps it back on invocation. Never count a roster entry without the suffix text.
 const symbolWirePrefix = SYMBOL_TOOL_PREFIX.replaceAll(".", "_");
 const guideFor = (name: string) => name.startsWith(SUGGEST_TOOL_PREFIX) ? FIXED_SUGGEST : guides.get(name);

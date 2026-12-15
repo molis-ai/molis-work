@@ -6,6 +6,7 @@ import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { Transform } from "node:stream";
 import { CONTEXT_ONBOARDING_HOME_STORE, contextJourneyId } from "./context-onboarding-store.js";
+import { contextOnboardingErrors } from "./context-onboarding-errors.js";
 
 /**
  * What one round of onboarding keeps on disk until its project is adopted (no limits, user 2026-10-22): the files the person handed
@@ -62,7 +63,7 @@ export async function stageContextUpload(home: string, id: string, body: Readabl
 /** Where a staged file is, for a reader that offers it on (the 成果库's import); throws when it is not there. */
 export async function stagedFilePath(home: string, id: string, sha256: string): Promise<string> {
   const path = staged(home, id, "files", sha256);
-  if (!(await stat(path).catch(() => null))?.isFile()) throw new Error("暂存的文件不见了，请重新选择这份文件");
+  if (!(await stat(path).catch(() => null))?.isFile()) throw contextOnboardingErrors.invalid("暂存的文件不见了，请重新选择这份文件");
   return path;
 }
 /** A staged file's size; 0 when it is not there (reading it says so). */

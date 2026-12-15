@@ -20,7 +20,9 @@ export const FRAME_VISIBILITY_RELAY_SCRIPT = String.raw`(() => {
     sent.set(frame, visible);
   };
   const sync = () => { for (const frame of document.querySelectorAll('iframe')) send(frame); };
-  new MutationObserver(sync).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  // Only a change around a frame can change what it shows; measuring the others would recompute styles for nothing.
+  new MutationObserver(records => { for (const frame of document.querySelectorAll('iframe')) if (records.some(record => record.target.contains(frame))) send(frame); })
+    .observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
   document.addEventListener('visibilitychange', sync);
   document.addEventListener('load', event => { if (event.target instanceof HTMLIFrameElement) send(event.target, true); }, true);
   enclosing?.changes.addEventListener('change', sync);

@@ -5,7 +5,7 @@ import {
   type OwnedUiContribution,
   type PluginFrameStyleFeature,
 } from "@molis-ai/molis-work-contracts/platform/ui";
-import { PLATFORM_SURFACES, type PlatformSurface } from "@molis-ai/molis-work-ui-host";
+import { PLATFORM_SURFACES } from "@molis-ai/molis-work-ui-host";
 import { WORKBENCH_SURFACE_CATALOG } from "./host-surfaces.js";
 import { drawCatalogText } from "./plugin-text.js";
 import {
@@ -141,9 +141,9 @@ export function pluginSurfaceClients(packs: readonly BuiltinPluginWorkbenchPack[
   });
 }
 
-/** The platform's own pages mounted on first show beside the plugins' (`on_show`; 角色 is a settings page with a loader of its own). */
-const HOST_SURFACE_CLIENTS: readonly Pick<PluginSurfaceClient, "id" | "bundle" | "assets">[] = PLATFORM_SURFACES.flatMap((surface: PlatformSurface) =>
-  surface.client?.on_show ? [{ id: surface.id, bundle: surface.id, assets: [] }] : []);
+/** The shell mounts these trusted factories on first show. Manifest clients enter through their frame packs. */
+const HOST_SURFACE_CLIENTS = PLATFORM_SURFACES.filter(surface => surface.mount === "deferred")
+  .map(({ id }) => ({ id, bundle: id, assets: [] }));
 
 /** Every surface the deferred loader mounts on first show: the plugins' and the Host's own. */
 export function deferredSurfaceClients(): (Pick<PluginSurfaceClient, "id" | "bundle" | "assets"> & Partial<Pick<PluginSurfaceClient, "plugin_id" | "styles">>)[] {

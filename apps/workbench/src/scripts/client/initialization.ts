@@ -23,11 +23,9 @@ import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-age
 /**
  * AP3 Workbench client segment: initialization.
  *
- * `itemTabs` are the surfaces whose tab opens one object by id: the platform's Artifacts, and each plugin the page's directory
- * (`script[data-plugin-directory]`, written by the Host from the Manifests its Runtimes run) says has a view that accepts objects
- * (W5-06 余项 2). The script keeps no list by plugin.
+ * The directory declares which platform and plugin tabs open an object by id. Materials lives outside that directory.
  */
-export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", "materials", ...JSON.parse(document.querySelector("script[data-plugin-directory]")?.textContent || "[]").filter(entry => entry.accepts_objects).map(entry => entry.id)];
+export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["materials", ...JSON.parse(document.querySelector("script[data-plugin-directory]")?.textContent || "[]").filter(entry => entry.accepts_objects).map(entry => entry.id)];
     const mountPluginClient = (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})();
     ${FRAME_VISIBILITY_RELAY_SCRIPT}
     pageLifetime = mountPluginClient(document.body);

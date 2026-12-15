@@ -1,6 +1,6 @@
 import { stageOpeningView, type PluginFileHandlerDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { sanitizePluginFrameStyleFeatures, sanitizeUiRecordRow, UI_VIEW_GROUPS, UI_VIEW_HUES, UI_VIEW_RAILS, UI_VIEW_SLOTS, type PluginFrameStyleFeature, type UiRecordRowDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
-import { platformSurface, type DirectoryView, type DirectoryViewToolbarAction, type PluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
+import type { DirectoryView, DirectoryViewToolbarAction, PluginDirectory, PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 import { registeredIconNames } from "@molis-ai/molis-work-design-system";
 import { isValidFileHandlerExtension, isValidFileHandlerMimeType } from "@molis-ai/molis-work-plugin-sdk";
 import { sanitizeSvgDataUri, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -245,14 +245,11 @@ export function clientPluginDirectory(directory: PluginDirectory, offered: reado
   return [
     { id: "home", icon: "home", keep_alive_views: [], accepts_objects: false, hue: null, ...place("home") },
     { id: "market", icon: "grid", keep_alive_views: [], accepts_objects: false, hue: null, ...place("market") },
-    ...PLATFORM_NAVIGATION.map(({ id, glyph, accepts_objects, hue }): ClientDirectoryEntry => {
-      const row = platformSurface(id)?.search_row;
-      return {
-        id, icon: glyph, keep_alive_views: [], accepts_objects, hue,
-        ...(row ? { search_row: { selector: row.selector, id_dataset: row.attribute } } : {}),
-        ...place(id),
-      };
-    }),
+    ...PLATFORM_NAVIGATION.map(({ id, glyph, accepts_objects, hue, search_row }): ClientDirectoryEntry => ({
+      id, icon: glyph, keep_alive_views: [], accepts_objects, hue,
+      ...(search_row ? { search_row: { selector: search_row.selector, id_dataset: search_row.attribute } } : {}),
+      ...place(id),
+    })),
     ...directory.map((entry): ClientDirectoryEntry => {
       const views = entry.ui.views;
       const openingId = stageOpeningView(entry)?.view_id;

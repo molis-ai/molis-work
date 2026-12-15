@@ -72,7 +72,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | 目标 package | 负责什么 | 当前来源 | 包成熟度 | 迁移 / 实现 Goal | 归属 |
 | --- | --- | --- | --- | --- | --- |
 | `apps/desktop` | macOS 外壳、生命周期、Native Bridge | Native Bridge、Panel、菜单栏与发布工具；Tauri 配置在 apps/desktop/src-tauri | `production` | AP4/DV4/Cutover；实际平台安装证据见验证报告 | 应用：@yijunw0212 |
-| `apps/workbench` | 本地产品 UI 与页面组合 | Shell、导航、页面组合与注册 UI contribution、跟随焦点对象的侧栏及系统工作标签；平台文字主人 `workbench` 的语言目录（`resources/locales/`）与各主人的词表（`src/plugin-text.ts`）；Goals 的页面由 Goals 包绘制，这里只交它外壳端口（T-116）；通用呈现边界，不拥有 Goal 完成算法；无数据库实现 | `production` | AP3/FD4/GW5/EX4/AR3/WK3/Cutover | 共享核心：@yijunw0212 |
+| `apps/workbench` | 本地产品 UI 与页面组合 | Shell、导航、页面组合与注册 UI contribution、[右栏页签与布局、焦点及隔离框挂载](system/CALL-CHAINS.md#右栏视图)和系统工作标签。平台文字主人 `workbench` 的语言目录（`resources/locales/`）与各主人的词表（`src/plugin-text.ts`）。Goals 的页面由 Goals 包绘制，这里只交它外壳端口（T-116）。通用呈现边界，不拥有 Goal 完成算法，无数据库实现 | `production` | AP3/FD4/GW5/EX4/AR3/WK3/Cutover | 共享核心：@yijunw0212 |
 | `apps/local-host` | 本地唯一业务 composition root 和 single writer | 唯一项目数据库和业务装配；统一动作服务的宿主侧（能力目录合成、系统动作、逐客户端 MCP 授权、调用记录、跨进程动作网关）；可信身份与 Web/CLI/MCP 装配；各插件的组合适配（注入存储位置、模型、Artifact 发布等端口）；凭据与本机 IO | `production` | AP2/Cutover；动作服务见 `specs/action-architecture/` | 共享核心：@yijunw0212 |
 | `apps/server` | 无桌面窗口的接续服务命令与生命周期 | 2026-11-09 用户批准改由现有产品 CLI 的 `molis-work server …` 组合公开 `runServer(args, ports)`，替代原独立 Node 路径；授权、动作网关证明与本机资产恢复适配留在 Host owner。移除对 desktop/Host 的反向 import。接续能力仍属实验范围，此次接线不代表完整 Server/Exchange 或 Team 控制面已经交付 | `experimental`（已接入产品 CLI；能力仍实验） | `docs/reviews/daily-quality/2026-11-08-medium-supplement.md`；`specs/archive/daily-quality-medium-20261108/spec.md` | 应用：@yijunw0212 |
 | `apps/cli` | 参数、协议和终端展示适配 | 协议参数、命令分发与公开应用 adapter；root bin 仅注入启动环境 | `production` | DV1/Cutover；CLI 协议和真实进程验证 | 应用：@yijunw0212 |
@@ -89,7 +89,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | `packages/storage` | SQLite、Filesystem、Blob、事务和 migration 技术能力 | 提供 SQLite 连接、事务、原子文件写入、密文和 FTS 工具。跨分区证据持有账本与记录类型由本包维护，固定资产的正文存放处（`blobs/` 与 `asset_blobs`）也由本包维护，谁能读由统一权限服务决定，记忆旁表由 `horizontal/memory` 维护 | `production` | 各事实迁移/Cutover；Web Home 作用域隔离 | 平台包：@yijunw0212 |
 | `packages/exchange` | Envelope、ACK、Cursor、Replay、CAS 与 Blob 交换 | 当前不存在正式 Server/Exchange | `absent` | F2；未来独立功能 Spec | — |
 | `packages/sync-journal` | 同步改动日志与本人配置副本 | 要同步的 SQLite 库的改动日志、确认前缀、冲突页与正文序列化；外观、蓝图、判断规则等本人配置的同步副本；传输与同步引擎归 `modules/sync-replication` | `production` | 110-2 从 `packages/storage` 迁出 | 平台包：@yijunw0212 |
-| `packages/ui-host` | UI Contribution、Slot、嵌入、隔离和桥接 | FD4 registry/render 与 AP3 surface/Slot mount 校验已落地；Installed Plugin 隔离与完整安全 bridge 仍待独立实现；缺片：Installed Plugin 隔离与完整安全 bridge；后续：另立独立安全 spec | `slice` | F2、FD4、AP3 | 平台包：@yijunw0212 |
+| `packages/ui-host` | UI Contribution、Slot、嵌入、隔离和桥接 | FD4 registry/render 与 AP3 surface/Slot 挂载校验、[视图注册表](../packages/ui-host/src/view-registry.ts)、[客户端生命周期与同源可见性通知](platform/UI-PLATFORM.md#原生客户端生命周期)。工作台负责组合页签和隔离框端口 | `slice` | F2、FD4、AP3 | 平台包：@yijunw0212 |
 | `packages/design-system` | Token、基础组件、图标和可访问性基线 | [设计资源](../packages/design-system/resources/)（`ui-spec.json`、`skins/` 与 `fonts/`，基线由 `src/baseline.ts` 与 SDK 解析器读取，`palette.ts` 输出 CSS）、主题、密度、字体、icon、`mw-*` 的样式、图标表（按 SDK 的 `PluginIconName` 逐个画）、AI 交互部件与 Soft Workbench 终层（`craft-finish.ts`）；规范见[设计指南](design/DESIGN.md)。旧 visual-foundation 已删除；组件板 `/__ui/catalog` 已按 `BLIND-27` 迁至开发专用包 `tooling/design-board`；字符串部件的实现在 Plugin SDK 的 `/ui`（PG-055），本包依赖 SDK | `production` | AP3/Cutover；Soft Workbench 迁移（`specs/archive/soft-workbench-rollout`）；Native 包布局待验 | 平台包：@yijunw0212 |
 | `packages/observability` | 结构化日志、trace、diagnostic 与安全脱敏 | 各入口零散日志 | `absent` | F2、F3、保证 Goal | — |
 | `packages/test-kit` | 无业务判断的公共测试工具：包边界规则、无头 Chrome 启动与 DevTools 驱动（`/browser`）、访问本机 Host HTTP 管理接口的客户端（`/local-host-http`） | F3 boundary policy；`/browser`、`/local-host-http`（W2-11）；时钟、fake capability 与其余重复 harness 待迁移；缺片：时钟、fake capability 与其余重复 harness；后续：随 test-kit 收口迁移 | `slice` | F2、F3；后续测试基础设施 Goal | 平台包：@yijunw0212 |
@@ -250,7 +250,10 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | --- | --- | --- |
 | 外部 MCP 服务器的配置（地址或命令、超时、启用；凭据只给引用） | `horizontal/agent-host` | Prologue Runtime 的存储，kind `molis-mcp`；宿主能力 `agent.mcp.*` |
 | 写后检查器：每个项目、每个已授权工作区一份，带版本 | `horizontal/agent-host` | Prologue Runtime 的存储，kind `molis-write-checkers`；动作 `agent.write_checkers.list`、`agent.write_checkers.save`，受众只有人（`specs/prologue-adoption/spec.md` §6.0p.2） |
-| 本次工作和持续授权，原审查决定及来源 | `horizontal/agent-host` | Prologue 的加密记录；统一管理从同一 owner 读取，运行时仍逐次核对原授权、安装和操作版本 |
+| 本次工作和持续授权（工作委托）的范围与语义 | `horizontal/agent-host`（`delegation-*.ts` 解释） | 统一权限服务的 `permission_grants`（`delegation:` 能力）；运行时仍逐次核对原授权、安装和操作版本 |
+| 长期命令规则与项目信任档位 | `horizontal/permissions` | `permission_grants`（`exec:cmd:<摘要>`、`trust:workspace-auto`）；权限目标由执行方从原命令计划得出，审批卡不参与（105-1a）；档位只由本人在「空间配置 › 权限与放行」经 `settings.command_tier.set` 改 |
+| 原审查决定及来源 | `horizontal/agent-host` | 决定库（Prologue 加密记录，`ReviewDecisionStore`），唯一来源；重启只读它和原执行记录，不读其他副本 |
+| 一次操作实际执行没有、结果如何 | 原执行方（Prologue Effect 与业务方回执） | 原执行记录与派发回执；审批决定不能证明已执行 |
 
 Agent Host 经 Prologue 的存储读写。工作区授权由 Home 的项目目录提供（`projects.directories.get`）。外部 MCP 客户端每个空间的开关与单个动作的允许存在统一权限服务（`horizontal/permissions`）；任务授权已在第 113 批 P3a 删去。
 

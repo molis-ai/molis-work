@@ -14,6 +14,8 @@ import { gitAuthority, gitIntent } from "./fixtures/plugin-operation-intents.js"
 import { installGitWordsZh } from "./fixtures/git-words.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { commandRounds } from "./fixtures/command-round.js";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 
 // Git words its refusals and uncertain outcomes by key (batch 109-2); these assertions read them as a Chinese reader does.
 installGitWordsZh();
@@ -175,3 +177,55 @@ test("APR-08/13: Git recovery revocation at the evidence commit leaves the origi
   assert.equal(recovered.receipt.effect_uncertain, undefined);
   assert.equal(executions, 1);
 });
+
+// 105-1a #resume-approvals: a command round's reviews after the Host really stops and opens the same SDK storage again,
+// in the personal space and in a project alike. Only the decision store and the original execution record are read back.
+for (const project_id of [PERSONAL_SPACE_PROJECT_ID, "project-restart"]) {
+  test(`105-1a ${project_id}: an unanswered command is shown as not approved after a restart and never runs`, { timeout: 60_000 }, async t => {
+    const f = await commandRounds(t, { project_id });
+    await writeFile(join(f.directory, "mark.mjs"), "import { writeFileSync } from 'node:fs'; writeFileSync('marked.txt', 'ran');\n");
+    const { review } = await f.next(await f.start("Mark", [{ executable: "node", argv: ["mark.mjs"] }]));
+    assert.ok(review, "the cautious project asks first");
+    await f.restart();
+    const receipt = f.queue.receipt(review.review_id);
+    assert.equal(receipt?.status, "cancelled"); assert.equal(receipt?.source, undefined, "no decision was ever saved, none is invented");
+    assert.equal((await f.queue.decisions(review.review_id)).approve.available, false);
+    await assert.rejects(f.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "person" }), { code: "agent.review_already_decided" });
+    assert.equal(existsSync(join(f.directory, "marked.txt")), false, "the old proposal is kept for review, never executed");
+  });
+
+  test(`105-1a ${project_id}: an approved command that never dispatched is shown as not run after a restart, and its approval is not revived`, { timeout: 60_000 }, async t => {
+    const f = await commandRounds(t, { project_id });
+    await writeFile(join(f.directory, "mark.mjs"), "import { writeFileSync } from 'node:fs'; writeFileSync('marked.txt', 'ran');\n");
+    let approved = false;
+    // The Host's recheck at the real dispatch refuses once the approval is in: the SDK has the answer, the command never leaves.
+    const ref = await f.start("Mark", [{ executable: "node", argv: ["mark.mjs"] }], { beforeDispatch: () => { if (approved) throw new Error("the Host is stopping"); } });
+    const { review } = await f.next(ref);
+    assert.ok(review);
+    approved = true;
+    await f.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "person", lifespan: "once" });
+    await f.next(ref);
+    await f.restart();
+    const receipt = f.queue.receipt(review.review_id)!;
+    assert.equal(receipt.status, "approved"); assert.deepEqual(receipt.source, { kind: "person", actor_id: "person" });
+    assert.equal(receipt.effect_settled, false); assert.ok(receipt.effect_error, "settled as not run, from the original dispatch record");
+    assert.equal(receipt.effect_uncertain, undefined);
+    assert.equal((await f.queue.decisions(review.review_id)).approve.available, false, "the one-time approval does not come back");
+    assert.equal(existsSync(join(f.directory, "marked.txt")), false);
+  });
+
+  test(`105-1a ${project_id}: a command that ran keeps its original receipt after a restart and is never run again`, { timeout: 60_000 }, async t => {
+    const f = await commandRounds(t, { project_id });
+    await writeFile(join(f.directory, "count.mjs"), "import { appendFileSync } from 'node:fs'; appendFileSync('count.txt', 'x');\n");
+    const ref = await f.start("Count", [{ executable: "node", argv: ["count.mjs"] }]);
+    const { review } = await f.next(ref);
+    assert.ok(review);
+    await f.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "person" });
+    assert.equal((await f.next(ref)).view?.phase, "completed");
+    await f.restart();
+    const receipt = f.queue.receipt(review.review_id)!;
+    assert.equal(receipt.status, "approved"); assert.equal(receipt.effect_settled, true); assert.equal(receipt.effect_error, null);
+    await f.queue.refresh(f.owner.project_id);
+    assert.equal(await readFile(join(f.directory, "count.txt"), "utf8"), "x", "run exactly once, before and after the restart");
+  });
+}

@@ -55,7 +55,7 @@ export function renderEnvironmentSpecimen(locale: WebLocale): string {
   return `<h2>${t("workbench.env.title")}</h2>
     <p class="mw-board-env__lead">${t("workbench.env.lead")}</p>
     <dl class="mw-board-env__facts">
-      <dt>${t("workbench.env.skin")}</dt><dd>${t("workbench.skin.soft-workbench")}</dd>
+      <dt>${t("workbench.env.skin")}</dt><dd>${t("workbench.skin.pure-studio")}</dd>
       <dt>${t("workbench.env.font")}</dt><dd>${t("workbench.font.system-sans")}</dd>
       <dt>${t("workbench.env.owners")}</dt><dd>${t("workbench.env.owner")} · ${sampleText({ owner: SAMPLE_OWNER, key: "workbench.env.owner" })}</dd>
       <dt>${t("workbench.env.when")}</dt><dd><time datetime="${SAMPLE_AT}">${format.date(SAMPLE_AT, "datetime")}</time></dd>

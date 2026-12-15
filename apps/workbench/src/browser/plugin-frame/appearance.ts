@@ -10,13 +10,8 @@ function projectedAppearance(): AppearanceProjection | undefined {
 /** The trusted parent supplies the initial and current appearance over the existing port. */
 export function frameEnvironment(port: MessagePort, scope: FrameScope, root: HTMLElement, frame: HTMLIFrameElement) {
   let sentRevision: string | undefined;
-  const visible = () => {
-    if (frame.hidden) return false;
-    for (let node: Element | null = root; node; node = node.ownerDocument.defaultView?.frameElement ?? null) {
-      if (!node.checkVisibility({ visibilityProperty: true })) return false;
-    }
-    return scope.visible;
-  };
+  // The pages around this document report whether it is shown through the scope; only this page's own elements are measured here.
+  const visible = () => !frame.hidden && root.checkVisibility({ visibilityProperty: true }) && scope.visible;
   const publish = (shown: boolean) => {
     if (!shown) { sentRevision = undefined; return; }
     const projected = projectedAppearance();
@@ -42,11 +37,6 @@ export function frameEnvironment(port: MessagePort, scope: FrameScope, root: HTM
       const workspace = document.querySelector("[data-tab-workspace]");
       if (workspace) scope.observe(new MutationObserver(state), workspace, { attributes: true, attributeFilter: ["data-exclusive", "data-solo", "data-split-narrow"] });
       scope.observe(new MutationObserver(state), frame, { attributes: true, attributeFilter: ["hidden"] });
-      try {
-        for (let holder = window.frameElement; holder; holder = holder.ownerDocument.defaultView?.frameElement ?? null) {
-          scope.observe(new MutationObserver(state), holder, { attributes: true, attributeFilter: ["hidden", "style", "class"] });
-        }
-      } catch { /* Cross-origin enclosing frame cannot be observed. */ }
     },
   };
 }

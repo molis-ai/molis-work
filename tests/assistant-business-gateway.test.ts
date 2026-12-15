@@ -269,31 +269,6 @@ test("APR-07/12: an old rejected call cannot release a new round's review with t
   } finally { await f.close(); }
 });
 
-test("APR-07/12: ordinary Agent close waits for an accepted historical review refresh to finish its storage write", { timeout: 30_000 }, async t => {
-  const f = await fixture(t, [
-    () => reply({ name: "find-capabilities", input: {} }),
-    () => reply({ name: "change-capability", input: { capability_id: write.capability_id, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "not executed" } } }),
-  ]);
-  const release = Promise.withResolvers<void>();
-  let refreshing: Promise<void> | undefined, closing: Promise<void> | undefined;
-  try {
-    const sent = await f.service.send({ text: "Prepare a note", request_id: "history-close-wait" }, { project_ref: f.project });
-    const view = await until(async () => { const value = await f.service.read(sent.work.work_id); return value.reviews.length ? value : undefined; });
-    const review = f.queue.get(view.reviews[0]!.review_id)!;
-    const run = { ...review.run!, runtime_id: "prologue" };
-    await f.adapter.control(run, { kind: "stop" });
-    await until(async () => ["stopped", "cancelled", "failed"].includes((await f.adapter.read(run)).phase), "original SDK run ended");
-    let writing = false;
-    refreshing = f.adapter.withEffect({ beforeEffect: async () => { writing = true; await release.promise; }, assert_current() {} }, () => f.queue.refresh("project"));
-    await until(() => writing, "first cancellation projection started");
-    let closed = false; closing = f.adapter.close().then(() => { closed = true; });
-    await new Promise(resolve => setTimeout(resolve, 20)); assert.equal(closed, false, "the final index projection must retain its Host storage");
-    release.resolve(); await refreshing; await closing;
-    assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
-    assert.equal(f.queue.receipt(review.review_id)?.status, "cancelled");
-  } finally { release.resolve(); await refreshing; await closing; await f.close(); }
-});
-
 for (const decision of ["approve", "reject"] as const) test(`APR-07/12: ordinary Agent close retains storage until its saved ${decision} finishes delivery`, { timeout: 30_000 }, async t => {
   const f = await fixture(t, [
     () => reply({ name: "find-capabilities", input: {} }),

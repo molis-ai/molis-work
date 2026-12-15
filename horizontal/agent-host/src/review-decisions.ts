@@ -13,11 +13,14 @@ export interface ReviewDecisionControl {
 export interface ReviewDecisionStorage {
   read(id: string): Promise<unknown | undefined>;
   create(id: string, value: unknown, control: ReviewDecisionControl): Promise<void>;
+  /** Multi-key writes require one guarded transaction. A single-key store cannot emulate it by looping. */
+  createMany?(entries: readonly { id: string; value: unknown }[], control: ReviewDecisionControl): Promise<void>;
   withControl<T>(control: ReviewDecisionControl, work: () => Promise<T>): Promise<T>;
 }
 
 /** Frozen presentation permits history without a live gateway or workspace. It never restores an executor. */
 export interface StoredReviewDecision { readonly record: ReviewDecisionRecord; readonly request: AgentReviewRequest }
+export interface ReviewDecisionEntry extends StoredReviewDecision { readonly control: ReviewDecisionControl }
 
 export type ReviewDecisionSave =
   | ({ readonly state: "committed" } & StoredReviewDecision)
@@ -76,7 +79,7 @@ function presentation(value: unknown, record: ReviewDecisionRecord): value is Ag
 }
 
 export const REVIEW_DECISION_SCHEMA_VERSION = 1;
-interface SavedDecision extends StoredReviewDecision { schema: typeof REVIEW_DECISION_SCHEMA_VERSION; submission_id: string }
+interface SavedDecision extends StoredReviewDecision { schema: typeof REVIEW_DECISION_SCHEMA_VERSION; submission_id: string; write_id: string }
 
 /** One immutable encrypted fact per original operation, including its provenance. Never replays delivery. */
 export class ReviewDecisionStore {
@@ -85,10 +88,10 @@ export class ReviewDecisionStore {
   async #read(key: string, owner: Pick<ReviewReference, "owner" | "id">): Promise<SavedDecision | undefined> {
     const value = await this.storage.read(key);
     if (value === undefined) return undefined;
-    if (!object(value) || value.schema !== REVIEW_DECISION_SCHEMA_VERSION || !text(value.submission_id) || !decision(value.record)
+    if (!object(value) || value.schema !== REVIEW_DECISION_SCHEMA_VERSION || !text(value.submission_id) || !text(value.write_id) || !decision(value.record)
       || reviewDecisionKey(value.record.reference) !== key || !isDeepStrictEqual(value.record.reference.owner, owner.owner)
       || value.record.reference.id !== owner.id || !presentation(value.request, value.record)) throw agentErrors.review_unreadable("批准决定记录不可读，不能当作尚未决定");
-    return { schema: REVIEW_DECISION_SCHEMA_VERSION, submission_id: value.submission_id, record: structuredClone(value.record), request: structuredClone(value.request) };
+    return { schema: REVIEW_DECISION_SCHEMA_VERSION, submission_id: value.submission_id, write_id: value.write_id, record: structuredClone(value.record), request: structuredClone(value.request) };
   }
 
   async read(owner: Pick<ReviewReference, "owner" | "id"> & Partial<Pick<ReviewReference, "version">>): Promise<StoredReviewDecision | undefined> {
@@ -100,20 +103,64 @@ export class ReviewDecisionStore {
   withControl<T>(control: ReviewDecisionControl, work: () => Promise<T>): Promise<T> { return this.storage.withControl(control, work); }
 
   async save(record: ReviewDecisionRecord, request: AgentReviewRequest, control: ReviewDecisionControl): Promise<ReviewDecisionSave> {
-    if (!decision(record) || !presentation(request, record)) throw agentErrors.review_unreadable("批准决定缺少可信归属或来源");
-    const saved: SavedDecision = { schema: REVIEW_DECISION_SCHEMA_VERSION, submission_id: randomUUID(), record: structuredClone(record), request: structuredClone(request) };
-    const key = reviewDecisionKey(saved.record.reference);
-    try {
-      await this.storage.create(key, saved, control);
-      return { state: "committed", record: saved.record, request: saved.request };
-    } catch (error) {
-      // A failed return does not prove the write failed. Read the same stable key;
-      // only this invocation's token can establish that this invocation won.
+    return (await this.saveMany([{ record, request, control }]))[0]!;
+  }
+
+  async saveMany(entries: readonly ReviewDecisionEntry[], submissionId?: string): Promise<ReviewDecisionSave[]> {
+    // A replay carries the same submission id. Only this writer's token can resolve a lost return as its own commit.
+    const writeId = randomUUID(), results: ReviewDecisionSave[] = [];
+    let pending = entries.flatMap(({ record, request, control }, index) => {
+      if (!decision(record) || !presentation(request, record)) {
+        results[index] = { state: "not-saved", error: agentErrors.review_unreadable("批准决定缺少可信归属或来源") };
+        return [];
+      }
+      const value: SavedDecision = { schema: REVIEW_DECISION_SCHEMA_VERSION, submission_id: submissionId ?? writeId, write_id: writeId,
+        record: structuredClone(record), request: structuredClone(request) };
+      return [{ id: reviewDecisionKey(value.record.reference), value, control, index }];
+    });
+    let retriedConflict = false;
+    while (pending.length) {
+      // A guard can fail after another owner's asynchronous preparation. Abort that transaction and remove only its refusals.
+      const refused = new Map<number, unknown>();
+      const assertAccepted = () => { if (refused.size) throw refused.values().next().value; };
+      const control: ReviewDecisionControl = {
+        beforeEffect: async () => {
+          await Promise.all(pending.map(async item => {
+            try { await item.control.beforeEffect(); } catch (error) { refused.set(item.index, error); }
+          }));
+          assertAccepted();
+        },
+        assertCurrent: () => {
+          for (const item of pending) {
+            try { item.control.assertCurrent(); } catch (error) { refused.set(item.index, error); }
+          }
+          assertAccepted();
+        },
+      };
       try {
-        const current = await this.#read(key, saved.record.reference);
-        if (!current) return { state: "not-saved", error };
-        return { state: current.submission_id === saved.submission_id && isDeepStrictEqual(current, saved) ? "committed" : "conflict", record: current.record, request: current.request };
-      } catch (readError) { return { state: "unknown", error: readError }; }
+        if (pending.length === 1) await this.storage.create(pending[0]!.id, pending[0]!.value, control);
+        else if (this.storage.createMany) await this.storage.createMany(pending.map(({ id, value }) => ({ id, value })), control);
+        else throw agentErrors.capability_unavailable("Decision storage cannot commit multiple records atomically");
+        for (const { index, value } of pending) results[index] = { state: "committed", record: value.record, request: value.request };
+        break;
+      } catch (error) {
+        await Promise.all(pending.map(async ({ index, id, value }) => {
+          results[index] = await this.#readBack(id, value, refused.get(index) ?? error);
+        }));
+        const conflict = pending.some(({ index }) => results[index]!.state === "conflict");
+        if (!refused.size && (!conflict || retriedConflict)) break;
+        retriedConflict ||= conflict;
+        pending = pending.filter(({ index }) => !refused.has(index) && results[index]!.state === "not-saved");
+      }
     }
+    return results;
+  }
+
+  async #readBack(key: string, saved: SavedDecision, error: unknown): Promise<ReviewDecisionSave> {
+    try {
+      const current = await this.#read(key, saved.record.reference);
+      if (!current) return { state: "not-saved", error };
+      return { state: isDeepStrictEqual(current, saved) ? "committed" : "conflict", record: current.record, request: current.request };
+    } catch (readError) { return { state: "unknown", error: readError }; }
   }
 }

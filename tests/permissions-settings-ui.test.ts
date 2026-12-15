@@ -89,6 +89,7 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
     auth: () => Promise<unknown>;
     dir: () => Promise<unknown>;
     rules: () => Promise<unknown>;
+    tier?: () => Promise<unknown>;
   }) => {
     const parts: Record<string, StubNode> = {
       list: new StubNode("div"),
@@ -113,6 +114,17 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
       "reviews-disclosure": new StubNode("details"),
       "reviews-body": new StubNode("div"),
       reload: new StubNode("button"),
+      tier: Object.assign(new StubNode("div"), { hidden: true }),
+      "tier-row": new StubNode("div"),
+      "tier-switch": new StubNode("div"),
+      "tier-hint": new StubNode("span"),
+      "tier-status": Object.assign(new StubNode("p"), { hidden: true }),
+      "tier-status-text": new StubNode("span"),
+      "tier-undo": new StubNode("button"),
+      "tier-error": Object.assign(new StubNode("p"), { hidden: true }),
+      "tier-preview": new StubNode("p"),
+      "tier-sandbox-hint": new StubNode("span"),
+      "tier-set": Object.assign(new StubNode("span"), { hidden: true }),
     };
     const root = {
       dataset: {} as Record<string, string>,
@@ -126,6 +138,9 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
     const molisWorkRequest = Object.assign(async (url: string) => {
       if (url === "/api/host/directory-grants") return responses.dir();
       if (url.startsWith("/api/settings/authorizations/project-rules")) return responses.rules();
+      if (url.startsWith("/api/settings/authorizations/command-tier")) {
+        return responses.tier ? responses.tier() : { partition_id: "proj-alpha", exists: true, tier: "cautious", set_at: null, sandbox: true };
+      }
       return responses.auth();
     }, {
       show: (node: StubNode, err: unknown) => { node.textContent = err instanceof Error ? err.message : String(err); },
@@ -192,4 +207,18 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
   assert.equal(genuineEmpty.error!.hidden, true);
   assert.equal(genuineEmpty["rule-error"]!.hidden, true);
   assert.equal(genuineEmpty.empty!.hidden, false, "genuine empty state renders when all requests succeed");
+  assert.equal(genuineEmpty.tier!.hidden, false, "the selected space shows its command tier");
+  assert.equal(genuineEmpty["tier-error"]!.hidden, true);
+
+  // 5. A command tier that cannot be read keeps its section and says so, instead of looking cautious.
+  const tierFail = await runScenario({
+    auth: async () => ({ entries: [], owners: [], clients: [] }),
+    dir: async () => ({ grants: [] }),
+    rules: async () => ({ project_default_requires_person: false, rules: [] }),
+    tier: async () => { throw new Error("tier-load-failed"); },
+  });
+  assert.equal(tierFail.tier!.hidden, false);
+  assert.equal(tierFail["tier-error"]!.hidden, false);
+  assert.equal(tierFail["tier-error"]!.textContent, "tier-load-failed");
+  assert.equal(tierFail["tier-hint"]!.textContent, "", "no tier is claimed while it is unknown");
 });

@@ -1,4 +1,4 @@
-import { listArg, dateArg, say, t as uiText, renderStateRing, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, dateArg, say, t as uiText, renderButton, renderStateRing, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {
   AgentPluginOperation,
   AgentReviewDocument,
@@ -43,6 +43,8 @@ export interface AgentReviewPrimitives {
    * installation's language files. Absent, a plugin's words show as the platform's "cannot be shown".
    */
   rowWords?(row: AgentReviewRow, draw: () => string): string;
+  /** The rows' space still runs commands under the efficient workspace tier: a record the tier answered offers 「改回谨慎」. */
+  commandTierOn?: boolean;
 }
 
 export type { AgentReviewRow } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -110,6 +112,7 @@ export const AGENT_REVIEW_STYLES = `
 .agent-review-remember { display:inline-flex; align-items:center; gap:8px; margin-right:auto; color:var(--muted); font-size:12px; cursor:pointer; }
 .agent-review-remember input { margin:0; }
 .agent-review-rule { color:var(--muted); }
+.agent-review-rule [data-agent-review-tier-off] { margin-inline-start:8px; }
 .agent-review-feedback { margin-block:12px; }
 .agent-review-feedback .mw-field__label { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
 /* Optional feedback stays one line until someone starts writing, so approve stays within reach. */
@@ -118,6 +121,117 @@ export const AGENT_REVIEW_STYLES = `
 .agent-review-feedback .mw-field__hint { display:none; }
 .agent-review-feedback:focus-within .mw-field__hint,.agent-review-feedback:has(textarea:not(:placeholder-shown)) .mw-field__hint { display:block; }
 .agent-review-error { color:var(--ink); border-left:2px solid var(--muted); padding-left:8px; }
+/* 105-1b scheme D (docs/design/batch-review-105-1b, drawn after #3226): a round's line, then one raised sheet with one card at a time.
+   Held apart by space and layered shadow, never by rules or tints; the default answer is filled, a chosen one ringed in ink. */
+.agent-review-deck { container:agent-review-deck / inline-size; display:grid; grid-template-columns:minmax(0,1fr); gap:6px; min-width:0; margin-bottom:16px; font-size:13px; line-height:1.6; }
+.agent-review-deck__head { display:flex; align-items:center; gap:2px 10px; min-width:0; min-height:30px; }
+.agent-review-deck__mark { display:grid; place-items:center; flex:none; width:16px; }
+.agent-review-deck__mark .mw-state-ring { width:14px; height:14px; }
+.agent-review-deck__title { margin:0; min-width:0; font-size:13px; font-weight:var(--weight-title,600); line-height:1.5; }
+.agent-review-deck__chosen { flex:none; color:var(--muted); font-size:13px; white-space:nowrap; }
+.agent-review-deck__gap { flex:1; }
+.agent-review-deck__head [data-deck-fold] { flex:none; margin:-6px -6px -6px 0; }
+.agent-review-deck__head [data-deck-fold] svg { transition:transform var(--dur-move) var(--ease-quint); }
+.agent-review-deck__head [data-deck-fold][aria-expanded=false] svg { transform:rotate(180deg); }
+.agent-review-deck__status { margin:0 0 0 26px; color:var(--muted); font-size:13px; }
+.agent-review-deck__status[role=alert] { color:var(--ink); }
+.agent-review-deck__body { display:grid; grid-template-columns:minmax(0,1fr); min-width:0; }
+.agent-review-deck__sheet { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; min-width:0; margin:4px 0 6px; padding:20px 22px; border-radius:var(--r-dialog,16px); background:var(--paper); box-shadow:var(--lift-2),inset 0 1px 0 var(--edge-highlight,transparent); outline:none; }
+.agent-review-deck__sheet:focus-visible,.agent-review-deck__sheet:has(> .agent-review-card:focus-visible) { box-shadow:0 0 0 2px var(--accent),var(--lift-2); }
+.agent-review-deck__sheet:focus-visible,.agent-review-card:focus-visible { outline:none; }
+.agent-review-deck [hidden] { display:none !important; }
+.agent-review-card { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; min-width:0; margin:0; padding:0; border:0; border-radius:10px; background:none; box-shadow:none; font-size:13px; line-height:1.6; outline:none; }
+.agent-review-card.is-turning-next,.agent-review-sum.is-turning-next { animation:agent-review-turn-next var(--dur-move) var(--ease-quint) both; }
+.agent-review-card.is-turning-back,.agent-review-sum.is-turning-back { animation:agent-review-turn-back var(--dur-move) var(--ease-quint) both; }
+@keyframes agent-review-turn-next { from { opacity:0; transform:translateX(12px); } }
+@keyframes agent-review-turn-back { from { opacity:0; transform:translateX(-12px); } }
+.agent-review-card__org { display:flex; flex-wrap:wrap; align-items:center; gap:2px 6px; margin:0; color:var(--muted); font-size:13px; line-height:1.5; }
+.agent-review-card__org svg { flex:none; width:14px; height:14px; }
+.agent-review-card__org[data-tone=danger] { color:var(--red); }
+.agent-review-card__org .agent-review-plugin { margin-left:auto; }
+.agent-review-card__q { margin:-6px 0 0; min-width:0; font-size:15px; font-weight:var(--weight-title,600); line-height:1.5; overflow-wrap:anywhere; }
+.agent-review-card__code { font:500 14.5px/1.5 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); overflow-wrap:anywhere; }
+.agent-review-card__count { margin-left:10px; color:var(--muted); font:400 13px var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); white-space:nowrap; }
+.agent-review-card > .agent-review-error,.agent-review-card > .agent-review-warning,.agent-review-card > .agent-review-concurrent,.agent-review-card > .mw-checks { margin:0; font-size:13px; }
+.agent-review-card__tools { display:flex; flex-wrap:wrap; gap:6px; margin:-8px 0 0 -8px; }
+.agent-review-card__tools [data-deck-more] svg { transition:transform var(--dur-move) var(--ease-quint); }
+.agent-review-card__tools [data-deck-more][aria-expanded=true] svg { transform:rotate(180deg); }
+.agent-review-card__more { min-width:0; padding:12px 16px; border-radius:13px; background:var(--control-fill); font-size:13px; }
+.agent-review-card__more > .agent-review-doc { margin:0; }
+.agent-review-card__more .agent-review-diff-wrap { border:0; background:var(--paper); }
+.agent-review-card__current { display:flex; align-items:center; gap:6px; margin:-4px 0 0; color:var(--muted); font-size:13px; }
+.agent-review-card__returned { display:grid; gap:4px; padding:12px 16px; border-radius:13px; background:var(--control-fill); font-size:13px; animation:agent-review-rise var(--dur-arrive) var(--ease-quint) both; }
+@keyframes agent-review-rise { from { opacity:0; transform:translateY(6px); } }
+.agent-review-card__returned p { margin:0; }
+.agent-review-card__returned p::before { content:""; display:inline-block; width:6px; height:6px; margin:0 8px 1px 0; border-radius:50%; background:var(--amber); vertical-align:middle; }
+.agent-review-card__returned dl { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:2px 12px; margin:0; }
+.agent-review-card__returned dt { color:var(--muted); }
+.agent-review-card__returned dd { margin:0; font:12px/1.7 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); overflow-wrap:anywhere; }
+.agent-review-card__answers { display:grid; gap:8px; margin-top:2px; }
+.agent-review-op { display:flex; align-items:center; gap:12px; width:100%; min-height:48px; padding:10px 14px; border:0; border-radius:11px; background:var(--paper); box-shadow:inset 0 0 0 1px var(--control-border); color:var(--ink); font:inherit; text-align:left; cursor:pointer; transition:background-color var(--dur-hover) var(--ease-quint),box-shadow var(--dur-hover) var(--ease-quint); }
+.agent-review-op:hover:not(:disabled) { background:var(--nav-hover); }
+.agent-review-op:focus-visible { outline:var(--focus-stroke); outline-offset:2px; }
+.agent-review-op:disabled { cursor:default; opacity:.55; }
+.agent-review-op.is-default { background:var(--action); box-shadow:none; color:var(--action-ink); }
+.agent-review-op.is-default:hover:not(:disabled) { background:var(--action-hover,var(--action)); }
+.agent-review-op[aria-pressed=true] { box-shadow:inset 0 0 0 1.5px var(--ink); }
+.agent-review-op.is-danger .agent-review-op__title { color:var(--red); }
+.agent-review-op__text { display:grid; flex:1; gap:1px; min-width:0; }
+.agent-review-op__title { display:flex; flex-wrap:wrap; align-items:center; gap:2px 8px; font-size:13px; font-weight:var(--weight-control,500); line-height:1.45; }
+.agent-review-op small { font-size:12px; line-height:1.5; opacity:.72; }
+.agent-review-op__rec { padding:0 6px; border-radius:var(--r-tag,6px); background:color-mix(in srgb, currentColor 14%, transparent); font-size:11px; font-weight:400; line-height:18px; }
+.agent-review-op__key { display:grid; place-items:center; flex:none; min-width:18px; height:18px; padding:0 4px; border-radius:5px; box-shadow:inset 0 0 0 1px currentColor; font:500 11px/18px inherit; opacity:.42; }
+.agent-review-op__on { display:none; place-items:center; flex:none; width:18px; }
+.agent-review-op__on svg { width:15px; height:15px; }
+.agent-review-op[aria-pressed=true] .agent-review-op__key { display:none; }
+.agent-review-op[aria-pressed=true] .agent-review-op__on { display:grid; }
+.agent-review-other { display:grid; min-height:46px; padding:4px 4px 8px 14px; border-radius:11px; box-shadow:inset 0 0 0 1px var(--control-border); color:var(--muted); transition:box-shadow var(--dur-hover) var(--ease-quint); }
+.agent-review-other:focus-within { box-shadow:inset 0 0 0 1.5px var(--accent); }
+.agent-review-other.is-on { box-shadow:inset 0 0 0 1.5px var(--ink); }
+.agent-review-other__line { display:flex; align-items:flex-start; gap:10px; min-width:0; }
+.agent-review-other__line > svg { flex:none; width:15px; height:15px; margin-top:10px; }
+.agent-review-other__line > .mw-btn { flex:none; }
+.agent-review-other textarea.agent-review-other__input { flex:1; min-width:0; min-height:34px; --fit-max:160px; padding:7px 0; border:0; border-radius:0; background:none; box-shadow:none; color:var(--ink); font:inherit; font-size:13px; line-height:1.45; }
+.agent-review-other textarea.agent-review-other__input:focus-visible { outline:none; }
+.agent-review-other__input::placeholder { color:var(--muted); }
+.agent-review-other > small { padding-left:25px; font-size:12px; line-height:1.5; }
+.agent-review-deck__foot { display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-width:0; margin:2px -8px -6px; }
+.agent-review-deck__foot > .mw-btn--ghost:last-child { flex:none; margin-left:auto; }
+.agent-review-deck__foot .mw-btn[aria-pressed=true] { background:var(--nav-active); color:var(--ink); }
+.agent-review-pager { display:flex; align-items:center; gap:2px; min-width:0; }
+.agent-review-pager__n { min-width:40px; color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; text-align:center; white-space:nowrap; }
+.agent-review-pager__marks { display:inline-flex; flex-wrap:wrap; gap:2px; margin-left:6px; }
+.agent-review-pager__mark { display:grid; place-items:center; width:24px; height:24px; padding:0; border:0; border-radius:7px; background:none; cursor:pointer; transition:background-color var(--dur-hover) var(--ease-quint); }
+.agent-review-pager__mark:hover { background:var(--nav-hover); }
+.agent-review-pager__mark:focus-visible { outline:var(--focus-stroke); outline-offset:1px; }
+.agent-review-pager__mark[aria-current=step] { background:var(--paper); box-shadow:var(--lift-1); }
+.agent-review-pager__mark .mw-state-ring,.agent-review-sum__lead .mw-state-ring { width:14px; height:14px; }
+@media (pointer: coarse) { .agent-review-pager__mark { width:44px; height:44px; } }
+.agent-review-sum .agent-review-card__q { margin:0; }
+.agent-review-sum__hint { margin:-8px 0 0; color:var(--muted); font-size:13px; }
+.agent-review-sum__list { display:grid; margin:0 -10px; }
+.agent-review-sum__row { position:relative; display:grid; grid-template-columns:24px minmax(0,1fr) auto; align-items:center; gap:0 10px; width:100%; min-height:46px; padding:6px 10px; border:0; border-radius:var(--r-row,10px); background:none; color:var(--ink); font:inherit; text-align:left; cursor:pointer; transition:background-color var(--dur-hover) var(--ease-quint); }
+.agent-review-sum__list > :not(:last-child) > .agent-review-sum__row::after { content:""; position:absolute; left:44px; right:10px; bottom:0; height:1px; background:color-mix(in srgb, var(--ink) 5%, transparent); }
+.agent-review-sum__row:hover:not(:disabled) { background:var(--nav-hover); }
+.agent-review-sum__row:focus-visible { outline:var(--focus-stroke); outline-offset:-2px; }
+.agent-review-sum__row:disabled { cursor:default; }
+.agent-review-sum__lead { display:grid; place-items:center; }
+.agent-review-sum__name { min-width:0; font-size:13px; font-weight:var(--weight-control,500); line-height:1.5; overflow-wrap:anywhere; }
+.agent-review-sum__name .agent-review-card__code { font-size:13px; }
+.agent-review-sum__name .agent-review-card__count { font-size:12px; }
+.agent-review-sum__name small { display:block; color:var(--muted); font-size:12px; font-weight:400; }
+.agent-review-sum__choice { color:var(--muted); font-size:13px; white-space:nowrap; }
+.agent-review-sum__choice[data-tone=danger],.agent-review-sum__line [data-tone=danger] { color:var(--red); }
+.agent-review-sum__line { margin:0; font-size:13px; font-weight:var(--weight-control,500); font-variant-numeric:tabular-nums; }
+@container agent-review-deck (max-width: 520px) {
+  .agent-review-deck__sheet { padding:16px; border-radius:var(--r-sheet,14px); }
+  .agent-review-sum__row { grid-template-columns:24px minmax(0,1fr); }
+  .agent-review-sum__choice { grid-column:2; white-space:normal; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-review-card[class*=is-turning],.agent-review-sum[class*=is-turning],.agent-review-card__returned { animation:none; }
+  .agent-review-op,.agent-review-other,.agent-review-pager__mark,.agent-review-sum__row,.agent-review-deck__head [data-deck-fold] svg,.agent-review-card__tools [data-deck-more] svg { transition:none; }
+}
 `;
 
 /**
@@ -213,9 +327,190 @@ export function renderAgentReviewSurface(model: AgentReviewSurfaceModel): string
       <div class="mw-empty" data-agent-review-empty><span class="mw-empty__mark">${p.icon("check")}</span><p>${p.escape(uiText.text("workbench.agent-review.empty"))}</p></div>
     </section>`;
   }
+  const sorted = [...model.rows].sort((a, b) => reviewPriority(a) - reviewPriority(b) || b.request.requested_at.localeCompare(a.request.requested_at));
+  // 105-1b scheme D: what a round still asks of the person is decided one card at a time, the round's cards kept together.
+  const rounds = new Map<string, AgentReviewRow[]>();
+  for (const row of sorted) if (inDeck(row)) rounds.set(row.request.run!.run_id, [...rounds.get(row.request.run!.run_id) ?? [], row]);
+  const drawn = new Set<string>();
   return `<section class="agent-review" data-agent-review>
-    ${[...model.rows].sort((a, b) => reviewPriority(a) - reviewPriority(b) || b.request.requested_at.localeCompare(a.request.requested_at)).map((row) => p.rowWords ? p.rowWords(row, () => renderRow(row, p)) : renderRow(row, p)).join("")}
+    ${sorted.map((row) => {
+      if (!inDeck(row)) return p.rowWords ? p.rowWords(row, () => renderRow(row, p)) : renderRow(row, p);
+      const run = row.request.run!.run_id;
+      if (drawn.has(run)) return "";
+      drawn.add(run);
+      return renderDeck(run, rounds.get(run)!, p);
+    }).join("")}
   </section>`;
+}
+
+/** A round's own proposal the person can still decide. A Host operation with no round keeps its own card: there is no round to answer. */
+function inDeck(row: AgentReviewRow): boolean {
+  return row.request.run !== null && reviewPhase(row) === "pending" && isDecidable(row);
+}
+
+/** One choice a round's card offers (105-1b scheme D). Nothing is chosen in advance; `later` and the note line are the client's. */
+type DeckChoice = "approve" | "always" | "skip" | "fix";
+interface DeckOption { readonly value: DeckChoice; readonly title: string; readonly description: string; readonly recommended?: boolean; readonly danger?: boolean; readonly attrs: string }
+
+/** A round's comment goes back to the round: the kinds that already took a refusal's reason (W5-01-CODING-48). */
+const takesNote = (row: AgentReviewRow) => Boolean(row.request.run) && ["text-edit", "command", "tool-operation", "mcp"].includes(row.request.document.kind);
+/** The same in-boundary command the single card offered to keep for good (`remember: "permanent"`); the Host decides what it covers. */
+const rememberable = (row: AgentReviewRow) => row.request.document.kind === "command" && row.request.document.escalate === false
+  && row.request.document.grants === undefined && !row.request.document.session_rule_blocked && Boolean(row.request.run);
+/** Files the approved operation removes, from the document's own structure (a deleted file has no text after), never from its words. */
+function deletedFiles(document: AgentReviewDocument): number {
+  return document.kind === "file-changes" && Array.isArray(document.files) ? document.files.filter(file => file.after_text === null).length
+    : document.kind === "rewind" && Array.isArray(document.files) ? document.files.filter(file => file.change === "delete").length : 0;
+}
+const DECK_RINGS: readonly StateRingState[] = ["idle", "done", "cancelled", "paused", "approval", "saving"];
+
+/**
+ * A round's pending proposals as one deck: the round's line (「这一轮等你处理 N 项」, how many are chosen, fold), then one card at a time.
+ * Every card is drawn here and the client shows the one being decided: the person's choices, the page, the fold and the note line live
+ * in the page, so a refresh redraws the same deck and the client lays them back on (scripts/client/agent-review.ts). With more than one
+ * card there is a pager with one mark per card and a summary that submits the chosen cards together; with one, a choice submits it.
+ */
+function renderDeck(run: string, rows: readonly AgentReviewRow[], p: AgentReviewPrimitives): string {
+  const items = [...rows].sort((a, b) => a.request.requested_at.localeCompare(b.request.requested_at) || a.request.review_id.localeCompare(b.request.review_id));
+  const many = items.length > 1, id = (part: string) => p.escape(`agent-review-${part}-${run}`);
+  const word = (key: string, values?: Record<string, string | number>) => p.escape(uiText.text(key, values));
+  const questions = new Map(items.map(row => [row.request.review_id, p.rowWords ? p.rowWords(row, () => deckQuestion(row, p)) : deckQuestion(row, p)]));
+  const cards = items.map((row, index) => p.rowWords ? p.rowWords(row, () => renderDeckCard(row, questions.get(row.request.review_id)!, index > 0, p)) : renderDeckCard(row, questions.get(row.request.review_id)!, index > 0, p)).join("");
+  const later = renderButton({ variant: "ghost", icon: "clock", label: uiText.text("workbench.agent-review.deck-later"),
+    attrs: { "data-deck-choice": "later", "data-deck-key": "later", "aria-pressed": "false", title: uiText.text("workbench.agent-review.deck-later-title") } });
+  const pager = many ? `<nav class="agent-review-pager" aria-label="${word("workbench.agent-review.deck-pager")}">
+      ${renderButton({ variant: "ghost", iconOnly: true, icon: "chevron-left", label: uiText.text("workbench.agent-review.deck-prev"), disabled: true, attrs: { "data-deck-page": "prev", "data-deck-key": "prev", "aria-keyshortcuts": "ArrowLeft" } })}
+      <span class="agent-review-pager__n" data-deck-n>${word("workbench.agent-review.deck-page", { i: 1, n: items.length })}</span>
+      ${renderButton({ variant: "ghost", iconOnly: true, icon: "chevron-right", label: uiText.text("workbench.agent-review.deck-next"), attrs: { "data-deck-page": "next", "data-deck-key": "next", "aria-keyshortcuts": "ArrowRight" } })}
+      <span class="agent-review-pager__marks">${items.map(row => `<button type="button" class="agent-review-pager__mark" data-deck-goto="${p.escape(row.request.review_id)}" data-deck-key="pip:${p.escape(row.request.review_id)}">${renderStateRing({ state: "idle" })}</button>`).join("")}</span>
+    </nav>` : "";
+  const summary = many ? `<section class="agent-review-deck__sheet agent-review-sum" data-deck-summary data-deck-key="summary" tabindex="-1" aria-labelledby="${id("sum")}" hidden>
+      <h4 class="agent-review-card__q" id="${id("sum")}">${word("workbench.agent-review.deck-sum-title")}</h4>
+      <p class="agent-review-sum__hint">${word("workbench.agent-review.deck-sum-hint")}</p>
+      <div class="agent-review-sum__list" role="list">${items.map(row => `<div role="listitem"><button type="button" class="agent-review-sum__row" data-deck-goto="${p.escape(row.request.review_id)}" data-deck-key="sum:${p.escape(row.request.review_id)}"><span class="agent-review-sum__lead" data-deck-sum-ring>${renderStateRing({ state: "idle" })}</span><span class="agent-review-sum__name">${questions.get(row.request.review_id)}<small data-deck-sum-note hidden></small></span><span class="agent-review-sum__choice" data-deck-sum-choice></span></button></div>`).join("")}</div>
+      <p class="agent-review-sum__line" data-deck-line role="status" aria-live="polite"></p>
+      <div class="agent-review-deck__foot">${renderButton({ variant: "ghost", icon: "chevron-left", label: uiText.text("workbench.agent-review.deck-back"), attrs: { "data-deck-page": "back", "data-deck-key": "back" } })}<span class="agent-review-deck__gap"></span>${renderButton({ variant: "primary", label: uiText.text("workbench.agent-review.deck-submit", { n: 0 }), key: "⌘↵", disabled: true, attrs: { "data-deck-submit": "", "data-deck-key": "submit", "aria-keyshortcuts": "Meta+Enter Control+Enter" } })}</div>
+    </section>` : "";
+  return `<section class="agent-review-deck" data-agent-review-deck="${p.escape(run)}" aria-labelledby="${id("deck")}">
+    <header class="agent-review-deck__head">
+      <span class="agent-review-deck__mark">${renderStateRing({ state: "approval" })}</span>
+      <h3 class="agent-review-deck__title" id="${id("deck")}">${word("workbench.agent-review.deck-title", { n: items.length })}</h3>
+      <span class="agent-review-deck__chosen" data-deck-chosen hidden></span>
+      <span class="agent-review-deck__gap"></span>
+      ${renderButton({ variant: "ghost", iconOnly: true, icon: "chevron-up", label: uiText.text("workbench.agent-review.deck-collapse"), attrs: { "data-deck-fold": "", "data-deck-key": "fold", "aria-expanded": "true", "aria-controls": id("body"), "aria-keyshortcuts": "Escape" } })}
+    </header>
+    <p class="agent-review-deck__status" data-deck-status role="status" hidden></p>
+    <div class="agent-review-deck__body" id="${id("body")}" data-deck-body>
+      <div class="agent-review-deck__sheet" data-deck-sheet>${cards}<div class="agent-review-deck__foot">${pager}<span class="agent-review-deck__gap"></span>${later}</div></div>
+      ${summary}
+    </div>
+    <template data-deck-rings>${DECK_RINGS.map(state => renderStateRing({ state })).join("")}</template>
+  </section>`;
+}
+
+/** The card's question: the operation and its target, the target as data (a path, a command line) in its own words. */
+function deckQuestion(row: AgentReviewRow, p: AgentReviewPrimitives): string {
+  const document = row.request.document;
+  const code = (text: string) => `<code class="agent-review-card__code" translate="no">${p.escape(text)}</code>`;
+  const verb = (key: string) => p.escape(uiText.text(key));
+  if (document.kind === "text-edit") {
+    const change = reviewTextChange(document);
+    const counts = change ? `<span class="agent-review-card__count"><span data-added>+${change.proposed.ops.filter(op => op.kind === "insert").length}</span> <span data-removed>−${change.proposed.ops.filter(op => op.kind === "delete").length}</span></span>` : "";
+    return `${verb(document.exists ? "workbench.agent-review.deck-verb-edit" : "workbench.agent-review.deck-verb-create")} ${code(document.target_path)}${counts}`;
+  }
+  if (document.kind === "command" && isReviewDocumentReadable(document)) return `${verb("workbench.agent-review.deck-verb-run")} ${code(reviewLabel(row))}`;
+  if (document.kind === "mcp" && isReviewDocumentReadable(document)) return `${verb("workbench.agent-review.deck-verb-call")} ${code(document.tool)}`;
+  if (document.kind === "tool-operation" && isReviewDocumentReadable(document)) return p.escape(document.plugin_review?.title || document.summary || reviewLabel(row));
+  return p.escape(reviewLabel(row));
+}
+
+/** Where the card acts, in one quiet line above the question; a deletion says so in red, a request beyond the round's scope says it is once. */
+function deckScope(row: AgentReviewRow, p: AgentReviewPrimitives): string {
+  const document = row.request.document, word = (key: string, values?: Record<string, string | number>) => uiText.text(key, values);
+  const line = (icon: string, parts: readonly string[], tone = "") => `<p class="agent-review-card__org"${tone ? ` data-tone="${tone}"` : ""}>${p.icon(icon)}<span>${p.escape(parts.join(" · "))}</span>${renderOrigin(row, p)}</p>`;
+  const deletes = deletedFiles(document);
+  if (deletes) return line("trash", [word("workbench.agent-review.deck-deletes", { n: deletes })], "danger");
+  switch (document.kind) {
+    case "text-edit": return line("folder", [word("workbench.agent-review.deck-in-project")]);
+    case "command": {
+      if (!isReviewDocumentReadable(document)) break;
+      const background = document.background ? [word("workbench.agent-review.deck-background")] : [];
+      if (document.escalate === undefined) return line("risk", [word("workbench.agent-review.scope-missing"), ...background], "attention");
+      if (document.escalate || document.grants) {
+        const asks = [...document.escalate ? [word("workbench.agent-review.deck-outside")] : [],
+          ...document.grants?.network ? [word("workbench.agent-review.deck-network")] : [],
+          ...document.grants?.paths.length ? [word("workbench.agent-review.deck-paths", { n: document.grants.paths.length })] : []];
+        return line(document.grants?.network ? "globe" : "risk", [...asks, word("workbench.agent-review.deck-once"), ...background], "attention");
+      }
+      return line("shield", [word("workbench.agent-review.deck-within"), ...background]);
+    }
+    case "mcp": if (isReviewDocumentReadable(document)) return line("network", [`MCP · ${document.server}`]); break;
+    default: break;
+  }
+  return line(document.kind === "file-changes" || document.kind === "operation" ? "package" : "workflow", [document.kind === "tool-operation" && document.tool !== "dispatch-subagent" && document.tool !== "steer-subagent" ? word("workbench.agent-review.tool") : reviewLabel(row)]);
+}
+
+/** The answers a card offers, in the order the number keys follow. Which one ↵ picks is the default: none for a deletion. */
+function deckOptions(row: AgentReviewRow, readable: boolean, p: AgentReviewPrimitives): { options: DeckOption[]; fallback: DeckChoice | null } {
+  const document = row.request.document, word = (key: string, values?: Record<string, string | number>) => uiText.text(key, values);
+  const id = p.escape(row.request.review_id), deletes = deletedFiles(document);
+  const canApprove = readable && row.decisions.approve.available;
+  const fix = readable && document.kind === "text-edit" && row.request.run ? reviewChecks(document).note : undefined;
+  const change = document.kind === "text-edit" ? reviewTextChange(document) : null;
+  const approved = document.kind === "text-edit" && change
+    ? document.exists ? word("workbench.agent-review.deck-approve-edit", { added: change.proposed.ops.filter(op => op.kind === "insert").length, removed: change.proposed.ops.filter(op => op.kind === "delete").length })
+      : word("workbench.agent-review.deck-approve-create", { added: change.proposed.ops.filter(op => op.kind === "insert").length })
+    : document.kind === "command" && (document.escalate || document.grants) ? word("workbench.agent-review.deck-approve-extra")
+    : document.kind === "command" ? word("workbench.agent-review.deck-approve-command") : word("workbench.agent-review.deck-approve-once");
+  const errors = document.kind === "text-edit" && document.checks?.diagnostics.state === "errors" ? document.checks.diagnostics.errors.length + document.checks.diagnostics.more : 0;
+  const options: DeckOption[] = [
+    ...fix && row.decisions.reject.available ? [{ value: "fix" as const, title: word("workbench.agent-review.checks-fix-first"), description: word("workbench.agent-review.deck-fix-desc", { n: errors }),
+      recommended: true, attrs: `data-agent-review-reject="${id}" data-agent-review-fix data-agent-review-note="${p.escape(fix)}"` }] : [],
+    ...canApprove ? [{ value: "approve" as const, title: word(deletes ? "workbench.agent-review.deck-approve-delete" : "workbench.agent-review.deck-approve"), description: approved,
+      recommended: !fix && !deletes, danger: deletes > 0, attrs: `data-agent-review-approve="${id}"` }] : [],
+    ...canApprove && rememberable(row) ? [{ value: "always" as const, title: word("workbench.agent-review.deck-always"), description: word("workbench.agent-review.deck-always-desc"),
+      attrs: `data-agent-review-approve="${id}" data-agent-review-remember` }] : [],
+    ...row.decisions.reject.available ? [{ value: "skip" as const, title: word("workbench.agent-review.deck-skip"),
+      description: word(takesNote(row) ? "workbench.agent-review.deck-skip-desc" : "workbench.agent-review.deck-skip-plain"), attrs: `data-agent-review-reject="${id}"` }] : [],
+  ];
+  return { options, fallback: options.find(option => option.recommended)?.value ?? null };
+}
+
+function renderDeckCard(row: AgentReviewRow, question: string, hidden: boolean, p: AgentReviewPrimitives): string {
+  const document = row.request.document, reviewId = p.escape(row.request.review_id), key = (part: string) => `${part}:${reviewId}`;
+  const change = document.kind === "text-edit" ? reviewTextChange(document) : undefined;
+  const readable = isReviewDocumentReadable(document, change);
+  const { options, fallback } = deckOptions(row, readable, p);
+  const word = (name: string, values?: Record<string, string | number>) => p.escape(uiText.text(name, values));
+  // A4-2: the check before review stays under the file's name; the full change it was run on folds away with the rest.
+  const checks = document.kind === "text-edit" && readable ? reviewChecks(document).html : "";
+  const blocked = !row.decisions.approve.available && (readable || document.kind !== "text-edit") ? `<p class="agent-review-error">${say(row.decisions.approve.reason)}</p>` : "";
+  const notes = [
+    !readable ? `<p class="agent-review-error" role="alert">${word(document.kind === "text-edit" ? "workbench.agent-review.change-unavailable" : "workbench.agent-review.unreadable")}</p>` : "",
+    document.kind === "text-edit" && document.concurrent?.length ? `<p class="agent-review-concurrent" role="note">${p.escape(uiText.text("workbench.agent-review.concurrent", { sessions: listArg(document.concurrent) }))}</p>` : "",
+    document.kind === "command" && readable && leakedMarkup([document.command, ...document.args].join(" ")) ? `<p class="agent-review-warning" role="note">${word("workbench.agent-review.leaked-markup", { example: "</arg…>, <item>" })}</p>` : "",
+  ].join("");
+  const more = renderButton({ variant: "ghost", icon: "chevron-down", label: uiText.text(document.kind === "text-edit" ? "workbench.agent-review.deck-more-diff" : "workbench.agent-review.deck-more-detail"),
+    attrs: { "data-deck-more": "", "data-deck-key": key("more"), "aria-expanded": "false", "aria-controls": `agent-review-more-${reviewId}` } });
+  const permission = readable && row.decisions.approve.available && row.work_permission_available
+    ? renderButton({ variant: "ghost", label: uiText.text("workbench.authorization.choose"), attrs: { "data-agent-review-permission": "" } }) : "";
+  const answers = options.map((option, index) => `<button type="button" class="agent-review-op${option.danger ? " is-danger" : ""}" data-deck-choice="${option.value}" data-deck-key="${key(`opt-${option.value}`)}" ${option.attrs} aria-pressed="false" aria-keyshortcuts="${index + 1}">
+      <span class="agent-review-op__text"><span class="agent-review-op__title">${p.escape(option.title)}${option.recommended ? `<span class="agent-review-op__rec">${word("workbench.agent-review.deck-recommended")}</span>` : ""}</span><small>${p.escape(option.description)}</small></span>
+      <kbd class="agent-review-op__key" aria-hidden="true">${index + 1}</kbd><span class="agent-review-op__on" aria-hidden="true">${p.icon("check")}</span></button>`).join("");
+  // 「其他」: words for the round instead of an answer, the same draft the single card kept (decision 91: sent whole, never cut).
+  const other = takesNote(row) && row.decisions.reject.available ? `<div class="agent-review-other">
+      <span class="agent-review-other__line">${p.icon("edit")}<textarea class="agent-review-other__input" data-fit data-mw-plain-input data-agent-review-feedback data-deck-other data-deck-key="${key("other")}" rows="1" placeholder="${word("workbench.agent-review.deck-other-label")}" aria-label="${word("workbench.agent-review.deck-other-label")}" aria-describedby="agent-review-other-${reviewId}"></textarea>${renderButton({ variant: "ghost", iconOnly: true, icon: "send", label: uiText.text("workbench.agent-review.deck-other-send"), disabled: true, attrs: { "data-deck-choice": "note", "data-deck-key": key("send") } })}</span>
+      <small id="agent-review-other-${reviewId}">${word("workbench.agent-review.deck-other-hint")}</small></div>` : "";
+  return `<article class="agent-review-card" data-agent-review-item="${reviewId}" data-agent-review-version="${p.escape(row.request.reference.version)}" data-agent-review-phase="pending" data-deck-card data-deck-key="${key("card")}"${fallback ? ` data-deck-default="${fallback}"` : ""}${deletedFiles(document) ? " data-deck-deletes" : ""} tabindex="-1" aria-labelledby="agent-review-q-${reviewId}"${hidden ? " hidden" : ""}>
+    ${deckScope(row, p)}
+    <h4 class="agent-review-card__q" id="agent-review-q-${reviewId}">${question}</h4>
+    ${checks}${blocked}${notes}
+    <div class="agent-review-card__tools">${more}${permission}</div>
+    <div class="agent-review-card__more" id="agent-review-more-${reviewId}" data-deck-more-body hidden>${readable || document.kind === "text-edit" ? renderAgentReviewDocument(document, p, change, { checks: Boolean(checks) }) : ""}</div>
+    <p class="agent-review-card__current" data-deck-current hidden></p>
+    <div class="agent-review-card__returned" data-deck-returned role="note" hidden><p data-deck-returned-text></p><dl data-deck-returned-diff hidden><dt>${word("workbench.agent-review.deck-was")}</dt><dd translate="no" data-deck-was></dd><dt>${word("workbench.agent-review.deck-now")}</dt><dd translate="no" data-deck-now></dd></dl></div>
+    <div class="agent-review-card__answers" role="group" aria-label="${p.escape(uiText.text("workbench.agent-review.deck-group", { target: reviewLabel(row) }))}">${answers}${other}</div>
+  </article>`;
 }
 
 function reviewPriority(row: AgentReviewRow): number {
@@ -332,7 +627,8 @@ function renderFooter(row: AgentReviewRow, decidable: boolean, readable: boolean
     ${row.receipt?.decided_by === null || row.receipt?.decided_by === undefined
       ? ""
       : `<span>${p.escape(row.receipt.decided_by)}</span>`}
-    ${row.receipt?.standing_rule ? `<p class="agent-review-rule">${p.escape(uiText.text("workbench.agent-review.standing-rule", { actor: row.receipt.standing_rule.set_by, time: dateArg(row.receipt.standing_rule.set_at, "datetime") }))}</p>` : note === null || note === undefined ? "" : `<p>${p.escape(note)}</p>`}
+    ${row.receipt?.standing_rule ? `<p class="agent-review-rule">${p.escape(uiText.text("workbench.agent-review.standing-rule", { actor: row.receipt.standing_rule.set_by, time: dateArg(row.receipt.standing_rule.set_at, "datetime") }))}</p>`
+      : source?.kind === "policy" && source.owner === "agent.workspace-tier" ? `<p class="agent-review-rule">${p.escape(uiText.text("workbench.agent-review.workspace-tier", { actor: source.set_by, time: dateArg(source.set_at, "datetime") }))}${p.commandTierOn ? ` ${renderButton({ variant: "ghost", label: uiText.text("workbench.agent-review.workspace-tier-off"), attrs: { "data-agent-review-tier-off": "" } })}` : ""}</p>` : note === null || note === undefined ? "" : `<p>${p.escape(note)}</p>`}
     ${error === null || error === undefined ? "" : `<p class="agent-review-error">${p.escape(error)}</p>`}
     ${row.receipt?.effect_uncertain ? `<p class="agent-review-error">${p.escape(row.receipt.effect_uncertain)}</p>` : ""}
     ${row.receipt?.effect_uncertain && pluginOperation(row)?.reconcile_action ? `<button class="mw-btn" type="button" data-agent-review-inspect="${p.escape(row.request.review_id)}">${uiText("workbench.agent-review.reconcile")}</button><div data-review-recovery></div>` : ""}
@@ -343,7 +639,8 @@ function renderFooter(row: AgentReviewRow, decidable: boolean, readable: boolean
   </footer>`;
 }
 
-export function renderAgentReviewDocument(document: AgentReviewDocument, p: Pick<AgentReviewPrimitives, "escape" | "icon">, prepared?: ReviewTextChange | null): string {
+export function renderAgentReviewDocument(document: AgentReviewDocument, p: Pick<AgentReviewPrimitives, "escape" | "icon">, prepared?: ReviewTextChange | null,
+  shown: { readonly checks?: boolean } = {}): string {
   switch (document.kind) {
     // A plugin's cards (batch 109-2): drawn by shape, every sentence and label in the plugin's own words, file names and contents as data.
     case "file-changes": return `<div class="agent-review-doc" data-agent-review-kind="file-changes">
@@ -362,7 +659,7 @@ export function renderAgentReviewDocument(document: AgentReviewDocument, p: Pick
         <p class="agent-review-file"><span class="agent-review-target">${p.escape(document.target_path)}</span>${document.exists ? "" : `<span class="agent-review-tag">${p.escape(uiText.text("workbench.agent-review.new-file"))}</span>`}<span class="agent-review-count" data-added>+${diff.added}</span><span class="agent-review-count" data-removed>−${diff.removed}</span></p>
         ${document.workspace_path ? `<p class="agent-review-meta">${p.escape(document.workspace_path)}</p>` : ""}
         ${document.concurrent?.length ? `<p class="agent-review-concurrent" role="note">${p.escape(uiText.text("workbench.agent-review.concurrent", { sessions: listArg(document.concurrent) }))}</p>` : ""}
-        ${checks.html}${diff.html}
+        ${shown.checks ? "" : checks.html}${diff.html}
         ${asWritten ? `<details class="mw-disclosure agent-review-as-written" data-review-detail="as-written"><summary>${p.escape(uiText.text("workbench.agent-review.checks-as-written"))}</summary>${asWritten}</details>` : ""}
         <details class="agent-review-before" data-review-detail="before"><summary>${p.escape(uiText.text("workbench.agent-review.before-full"))}</summary><pre>${p.escape(document.before_text ?? uiText.text("workbench.agent-review.before-no-file"))}</pre></details>
         <details class="agent-review-after-full" data-review-detail="after"><summary>${p.escape(uiText.text("workbench.agent-review.after-full"))}</summary><pre class="agent-review-after" translate="no">${p.escape(document.after_text)}</pre></details>

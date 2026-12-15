@@ -20,9 +20,9 @@ export interface PositionHost {
   receipt(message: string): void;
 }
 
-export function createPositionViews(host: PositionHost) {
-  const visible = (root: HTMLElement) => root.isConnected && !root.ownerDocument.hidden && !root.closest("[hidden]")
-    && (!root.ownerDocument.defaultView?.frameElement || !root.ownerDocument.defaultView.frameElement.closest("[hidden]"));
+/** `shown`: whether the page holding the positions is shown, as its own lifetime says, so nothing here reads the page around it. */
+export function createPositionViews(host: PositionHost & { shown(): boolean }) {
+  const visible = (root: HTMLElement) => root.isConnected && !root.closest("[hidden]") && host.shown();
   const mounts = new Set<ReturnType<typeof mount>>();
   const discussionObjects = new Map<HTMLElement, ReturnType<typeof mountDiscussionObjects>>();
   function mount(root: HTMLElement, read: ReadPosition, options: PositionOptions) {

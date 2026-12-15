@@ -1717,6 +1717,127 @@
     "workbench.agent-review.rewind-boundary": "Only the listed files are rewound. Commands, network requests and MCP operations are not undone. Conversation history is kept.",
     "workbench.agent-review.scope-missing": "Execution scope wasn’t provided",
     "workbench.agent-review.standing-rule": "Approved by a lasting rule · Set by {actor} at {time}",
+    "workbench.agent-review.workspace-tier": "Ran automatically in the system sandbox: this project is an efficient workspace · Set by {actor} at {time}",
+    "workbench.agent-review.workspace-tier-off": "Switch back to Cautious",
+    "workbench.agent-review.workspace-tier-off-done": "Switched back to Cautious. Every command asks you first; the turn that was running on its own has stopped.",
+    "workbench.agent-review.deck-title": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} item from this turn needs you",
+        "other": "{n} items from this turn need you"
+      }
+    },
+    "workbench.agent-review.deck-chosen": "{n} chosen",
+    "workbench.agent-review.deck-collapse": "Collapse",
+    "workbench.agent-review.deck-expand": "Expand",
+    "workbench.agent-review.deck-in-project": "In the project folder",
+    "workbench.agent-review.deck-within": "Within this turn's allowed scope",
+    "workbench.agent-review.deck-outside": "Runs outside the system sandbox",
+    "workbench.agent-review.deck-network": "Needs the network",
+    "workbench.agent-review.deck-paths": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "Needs {n} extra path",
+        "other": "Needs {n} extra paths"
+      }
+    },
+    "workbench.agent-review.deck-once": "This time only",
+    "workbench.agent-review.deck-background": "Runs in the background",
+    "workbench.agent-review.deck-deletes": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "Deletes {n} file",
+        "other": "Deletes {n} files"
+      }
+    },
+    "workbench.agent-review.deck-verb-edit": "Edit",
+    "workbench.agent-review.deck-verb-create": "Create",
+    "workbench.agent-review.deck-verb-run": "Run",
+    "workbench.agent-review.deck-verb-call": "Call",
+    "workbench.agent-review.deck-more-diff": "View changes",
+    "workbench.agent-review.deck-more-detail": "View details",
+    "workbench.agent-review.deck-group": "Decision on {target}",
+    "workbench.agent-review.deck-approve": "Approve",
+    "workbench.agent-review.deck-approve-delete": "Approve deletion",
+    "workbench.agent-review.deck-recommended": "Recommended",
+    "workbench.agent-review.deck-approve-edit": "Write this change (+{added} −{removed}) to the file",
+    "workbench.agent-review.deck-approve-create": "Create this file (+{added})",
+    "workbench.agent-review.deck-approve-command": "This time only, within this turn's allowed scope",
+    "workbench.agent-review.deck-approve-extra": "This time only; it won't be remembered",
+    "workbench.agent-review.deck-approve-once": "This time only",
+    "workbench.agent-review.deck-always": "Approve, and don't ask again for this exact command",
+    "workbench.agent-review.deck-always-desc": "This exact command won't ask again; revoke it any time in Permissions",
+    "workbench.agent-review.deck-skip": "Skip this time",
+    "workbench.agent-review.deck-skip-desc": "Not run this time, and AI knows. You'll be asked again if it comes up later",
+    "workbench.agent-review.deck-skip-plain": "Not run this time. You'll be asked again if it comes up later",
+    "workbench.agent-review.deck-fix-desc": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "Don't write it yet; hand the {n} new error back to AI to fix first",
+        "other": "Don't write it yet; hand the {n} new errors back to AI to fix first"
+      }
+    },
+    "workbench.agent-review.deck-other-label": "Other: a note to AI",
+    "workbench.agent-review.deck-other-hint": "This item won't run; the note goes to AI.",
+    "workbench.agent-review.deck-other-send": "Don't run; send this note to AI",
+    "workbench.agent-review.deck-later": "Decide later",
+    "workbench.agent-review.deck-later-title": "Leave this one pending for now",
+    "workbench.agent-review.deck-prev": "Previous item",
+    "workbench.agent-review.deck-next": "Next item",
+    "workbench.agent-review.deck-page": "{i} of {n}",
+    "workbench.agent-review.deck-pager": "Browse the items",
+    "workbench.agent-review.deck-pip": "Item {i}: {state}",
+    "workbench.agent-review.deck-state-none": "Not chosen",
+    "workbench.agent-review.deck-quote": "“{text}”",
+    "workbench.agent-review.deck-state-approve": "Approve",
+    "workbench.agent-review.deck-state-always": "Approve and always allow",
+    "workbench.agent-review.deck-state-skip": "Skip this time",
+    "workbench.agent-review.deck-state-note": "Skip with a note",
+    "workbench.agent-review.deck-state-later": "Later",
+    "workbench.agent-review.deck-state-changed": "Changed; needs another look",
+    "workbench.agent-review.deck-state-saving": "Saving",
+    "workbench.agent-review.deck-current": "Current choice: {choice}. You can change it.",
+    "workbench.agent-review.deck-sum-title": "You've been through every item",
+    "workbench.agent-review.deck-sum-hint": "Select a row to change it. Items set to Later aren't submitted and stay pending.",
+    "workbench.agent-review.deck-sum-approve": "Approve {n}",
+    "workbench.agent-review.deck-sum-skip": "Skip {n}",
+    "workbench.agent-review.deck-sum-later": "Later {n}",
+    "workbench.agent-review.deck-sum-none": "Everything is set to Later; nothing to submit.",
+    "workbench.agent-review.deck-sum-delete": "Includes a deletion",
+    "workbench.agent-review.deck-back": "Back",
+    "workbench.agent-review.deck-submit": "Submit {n}",
+    "workbench.agent-review.deck-confirm": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "Submit {n} decision?",
+        "other": "Submit {n} decisions?"
+      }
+    },
+    "workbench.agent-review.deck-saving": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "Saving {n} decision…",
+        "other": "Saving {n} decisions…"
+      }
+    },
+    "workbench.agent-review.deck-saved": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "Saved {n} decision.",
+        "other": "Saved {n} decisions."
+      }
+    },
+    "workbench.agent-review.deck-returned": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} item wasn't submitted and is back for another look.",
+        "other": "{n} items weren't submitted and are back for another look."
+      }
+    },
+    "workbench.agent-review.deck-returned-changed": "This item changed, and your earlier choice wasn't applied to the new version. Please look again.",
+    "workbench.agent-review.deck-returned-other": "This item wasn't submitted: {reason}",
+    "workbench.agent-review.deck-was": "Before",
+    "workbench.agent-review.deck-now": "Now",
     "workbench.agent-review.steer": "Send instructions to sub-task",
     "workbench.agent-review.timeout": "Timeout",
     "workbench.agent-review.timeout-ms": "{milliseconds} ms",
@@ -2128,6 +2249,34 @@
     "workbench.authorization.ask-before-external-or-delete-hint": "Default requirement for this space; per-item rules are listed below.",
     "workbench.authorization.past-approvals": "Past approvals",
     "workbench.authorization.floor-note": "Passwords, the keychain, and system settings are always protected and can’t be allowed here.",
+    "workbench.authorization.command-tier": "Running commands",
+    "workbench.authorization.command-tier-row": "When AI runs commands in this space",
+    "workbench.authorization.command-tier-cautious": "Cautious",
+    "workbench.authorization.command-tier-workspace": "Efficient workspace",
+    "workbench.authorization.command-tier-hint-cautious": "Asks you before every command, except the ones you always allow.",
+    "workbench.authorization.command-tier-hint-workspace": "Commands run automatically in the system sandbox, without asking each time.",
+    "workbench.authorization.command-tier-hint-paused": "Efficient workspace is chosen, but there is no usable system sandbox on this computer right now, so commands still ask you each time.",
+    "workbench.authorization.command-tier-preview": "With Efficient workspace:",
+    "workbench.authorization.command-tier-can": "Runs by itself, but only",
+    "workbench.authorization.command-tier-can-files": "Changes or deletes files inside this space’s folders",
+    "workbench.authorization.command-tier-can-offline": "No network by default",
+    "workbench.authorization.command-tier-can-no-secrets": "Can’t read keys or files like .env",
+    "workbench.authorization.command-tier-ask": "Still asks you each time",
+    "workbench.authorization.command-tier-ask-network": "Needs the network",
+    "workbench.authorization.command-tier-ask-outside": "Writes outside the space",
+    "workbench.authorization.command-tier-ask-unsandboxed": "Runs outside the sandbox",
+    "workbench.authorization.command-tier-ask-outward": "Pushing, publishing, uploading and other outward actions",
+    "workbench.authorization.command-tier-sandbox": "System sandbox on this computer",
+    "workbench.authorization.command-tier-sandbox-present": "Available",
+    "workbench.authorization.command-tier-sandbox-missing": "Unavailable",
+    "workbench.authorization.command-tier-sandbox-present-hint": "Commands inside it are held to the limits above for writing, network and keys.",
+    "workbench.authorization.command-tier-sandbox-missing-hint": "It may need permission again after a system update. Until it’s back, this setting lets no command run by itself.",
+    "workbench.authorization.command-tier-back": "Switching back to Cautious takes effect at once; a turn running commands under this setting stops.",
+    "workbench.authorization.command-tier-stricter": "If a piece of work is set to Confirm before changes or Read-only help, the stricter choice wins.",
+    "workbench.authorization.command-tier-set": "Set by you on {time}",
+    "workbench.authorization.command-tier-on": "Switched to Efficient workspace. Sandboxed commands proposed from now on run by themselves.",
+    "workbench.authorization.command-tier-off": "Switched back to Cautious. Every command asks you first; the turn that was running on its own has stopped.",
+    "workbench.authorization.command-tier-undo": "Undo",
     "workbench.cross-space.title": "Cross-space use",
     "workbench.cross-space.lead": "Your personal space only sees its own things by default. Turn this on and the spaces you check work together with it. Uncheck one and access ends right away.",
     "workbench.cross-space.switch": "Allow cross-space use",
@@ -6043,7 +6192,7 @@
     "workbench.settings-appearance.runtime-connection-preview": "External AI tool connection preview",
     "workbench.settings-appearance.skin": "Skin",
     "workbench.settings-appearance.specimen": "Specimen",
-    "workbench.settings-appearance.switch-soft-workbench-system-fonts-every-window-home": "Switch to Soft Workbench and the system fonts in every window of this Home.",
+    "workbench.settings-appearance.restore-default-hint": "Switch to {skin} and the system fonts in every window of this Home.",
     "workbench.settings-appearance.restore-default-appearance": "Restore the default appearance",
     "workbench.settings-appearance.restore-default": "Restore default",
     "workbench.settings-appearance.system-mono": "System mono",
@@ -8532,6 +8681,7 @@
     "workbench.native-tray.stopped": "Stopped",
     "workbench.native-tray.stopped-tip": "Molis Work is not running",
     "workbench.agent-review.entry-refused": "Reviews accept only your own actions at the review entry",
+    "workbench.authorization.command-tier-entry-refused": "Only you can read or change the command tier, from Permissions & Allowances or an approval record",
     "workbench.agent-review.checks-label": "Checks before writing",
     "workbench.agent-review.checks-clean": "No new errors",
     "workbench.agent-review.checks-errors": {
@@ -10684,6 +10834,7 @@
     "workbench.provider.onboarding": "Onboarding",
     "workbench.provider.agent-reviews": "Approvals",
     "workbench.provider.project-approvals": "Project approvals",
+    "workbench.provider.command-tier": "Running commands",
     "workbench.provider.blueprints": "Scenario adoption",
     "workbench.provider.plugin-studio": "Plugin Studio",
     "workbench.provider.appearance": "Appearance",

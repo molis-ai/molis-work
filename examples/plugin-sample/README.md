@@ -10,9 +10,20 @@
 
 保存的版本是成果库里的成果，所以 Manifest 的 `artifacts.produces` 给这个类型写了显示名（`title`）和指向 `results.preview` 的 `preview`（[成果类型声明](../../docs/platform/PLUGIN-DEVELOPMENT.md#成果类型声明)）；解析 Manifest 时检查，缺了任何一项，`pack`、安装和本地开发运行都会拒绝。
 
-每次 poll 调用同一个注册的 `results.publish`，按 type/schema 读回具体版本并保存原私人计数。UI 从 Manifest 的 `ui.locales` 读取独立的多语言词包（`locales/{en,zh,ja}.json`），用 `t` 按稳定键显示已保存数量。打包时带上整个 `locales/`，由 `molis-work plugin pack` 检查。崩溃后恢复原计数；卸载撤回动作和 UI，已交换的 Artifact 不删除。
+UI 从 Manifest 的 `ui.locales` 读取独立的多语言词包（`locales/{en,zh,ja}.json`）。`plugin dev` 的独立预览显示已保存数量。外装后的工作台由 [client.mjs](client.mjs) 挂载便笺主区和两个右栏视图。打包时带上整个 `locales/`，由 `molis-work plugin pack` 检查。崩溃后恢复原计数，卸载撤回动作和 UI，已交换的 Artifact 不删除。
 
 健康查询可以单独授权给 MCP/工作流。个人结果的两项动作仅允许本地用户入口，并通过 `bindOwnerPluginAction` 检查真实调用者，不能用外部客户端身份借用启动用户的个人数据。这个样例不宣称已解决跨调用者的个人 Artifact 归属。
+
+## 试用两个右栏视图
+
+在仓库根目录构建后，使用[独立开发 Home](../../docs/cli-and-development.md) 中已有的测试项目。在同一环境运行 `molis-work plugin pack examples/plugin-sample sample.bundle.json`，再用 `molis-work plugin install sample.bundle.json <项目ID>` 安装。打开项目中的「本地插件样例」。
+
+1. 点「便笺清单」，再在主区点「新建示例便笺」。右栏通过 `host.scope.whenVisible` 在显示时读 `notes.list` 并订阅 `host.onRefresh`，隐藏时退订。`notes.create` 只通知主区和清单。
+2. 勾选第一张便笺，行上的 `data-dimmed` 让文字变淡，无需声明样式。勾「只看待处理」，再新建一张。刷新后重新打开清单，仍只显示第二张。筛选偏好按 `host.placeKey` 保存在本地，处理标记按便笺 ID 保存。
+3. 从右栏页签菜单打开「当前便笺」。主区选中哪一张，右栏就读取哪一张的标题和编号。依次选 A、B、A，`mountDetail` 用对象、`context_epoch` 和请求序号丢弃迟到的回执。没有聚焦本插件对象时，工作台隐藏这个入口。
+4. 在项目里停用插件，两个视图随之撤下。工作台可在已打开的位置保留「已移除」占位。重新启用后打开清单，确认便笺还在，再卸载。
+
+对照 [Manifest](manifest.json) 的 `ui.views`、[服务入口](index.mjs) 返回的 `views` 和[右栏接入说明](../../docs/platform/PLUGIN-DEVELOPMENT.md#右栏视图)。自动验证可单独运行 `node --import tsx --test --test-concurrency=1 --test-name-pattern='91B-0a' tests/plugin-sample.e2e.test.ts`。用例会创建独立 Home，打包外装并操作工作台，另用受控回执复现乱序。
 
 ## 已验证的运行方式
 

@@ -1,24 +1,50 @@
+/** The same-origin parent sends molis:frame-visible once per change or load. Mounts and the relay share one receiver. */
+const PARENT_VISIBILITY = String.raw`window.parent === window ? null : (window[Symbol.for('molis:frame-visible')] ??= (() => {
+  const state = { frameShown: true, changes: new EventTarget() };
+  window.addEventListener('message', ({ source, origin, data }) => {
+    if (source !== window.parent || origin !== location.origin || data?.type !== 'molis:frame-visible'
+      || typeof data.visible !== 'boolean' || data.visible === state.frameShown) return;
+    state.frameShown = data.visible;
+    state.changes.dispatchEvent(new Event('change'));
+  });
+  return state;
+})())`;
+
+export const FRAME_VISIBILITY_RELAY_SCRIPT = String.raw`(() => {
+  const enclosing = ${PARENT_VISIBILITY};
+  const sent = new WeakMap();
+  const send = (frame, loaded = false) => {
+    const visible = !document.hidden && (enclosing?.frameShown ?? true) && frame.checkVisibility();
+    if (!loaded && sent.get(frame) === visible) return;
+    frame.contentWindow?.postMessage({ type: 'molis:frame-visible', visible }, location.origin);
+    sent.set(frame, visible);
+  };
+  const sync = () => { for (const frame of document.querySelectorAll('iframe')) send(frame); };
+  // Only a change around a frame can change what it shows; measuring the others would recompute styles for nothing.
+  new MutationObserver(records => { for (const frame of document.querySelectorAll('iframe')) if (records.some(record => record.target.contains(frame))) send(frame); })
+    .observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  document.addEventListener('visibilitychange', sync);
+  document.addEventListener('load', event => { if (event.target instanceof HTMLIFrameElement) send(event.target, true); }, true);
+  enclosing?.changes.addEventListener('change', sync);
+  sync();
+})();`;
+
 /** Instantiated once by each browser Host, then injected into plugin factories. */
 export const UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT = String.raw`() => {
   const mounts = new WeakMap();
+  const enclosing = ${PARENT_VISIBILITY};
   return root => {
     if (!root?.isConnected || mounts.has(root)) return null;
-    // Embedded studio views share their same-origin parent's visibility and lifetime.
-    const roots = [root];
-    for (let view = window; view.parent !== view;) {
-      try { const frame = view.frameElement; if (!frame) break; roots.push(frame); view = view.parent; }
-      catch { break; }
-    }
-    const documents = [...new Set(roots.map(node => node.ownerDocument))];
+    const local = root.ownerDocument;
     const controller = new AbortController(), cleanups = new Set(), visibleEffects = new Set();
     const timers = new Map(), frames = new Map();
     let disposed = false, pageHidden = false;
-    const alive = () => !disposed && roots.every(node => node.isConnected);
-    const visible = () => alive() && !pageHidden && documents.every(doc => !doc.hidden) && roots.every(node => !node.closest('[hidden]'));
+    const alive = () => !disposed && root.isConnected;
+    const visible = () => alive() && !pageHidden && !local.hidden && (enclosing?.frameShown ?? true) && !root.closest('[hidden]');
     const assertCurrent = signal => {
       controller.signal.throwIfAborted();
       signal?.throwIfAborted();
-      if (!roots.every(node => node.isConnected)) throw new DOMException('View unmounted', 'AbortError');
+      if (!root.isConnected) throw new DOMException('View unmounted', 'AbortError');
     };
     const own = cleanup => {
       let pending = true;
@@ -44,7 +70,7 @@ export const UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT = String.raw`() => {
       for (const release of [...cleanups]) { try { release(); } catch (error) { console.error(error); } }
     };
     const sync = () => {
-      if (!roots.every(node => node.isConnected)) { dispose(); return; }
+      if (!root.isConnected) { dispose(); return; }
       for (const effect of visibleEffects) syncEffect(effect);
     };
     const listen = (target, name, callback, options) => {
@@ -113,15 +139,9 @@ export const UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT = String.raw`() => {
       },
     };
     mounts.set(root, scope);
-    // Parent documents belong to another realm: watch them only for 'hidden', never for children or their events.
-    // Chrome gives every observer of a mutation one shared record, wrapped in the realm of the first callback it
-    // reaches, so a parent's later observers would read added nodes built on this frame's prototypes, where
-    // 'instanceof Element' fails and delegated clicks are dropped. Removing the frame unloads this page (pagehide),
-    // and a hidden page is hidden in every frame.
-    const [local, ...parents] = documents, observer = new MutationObserver(sync);
-    observer.observe(local.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
-    for (const doc of parents) observer.observe(doc.documentElement, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
-    own(() => observer.disconnect()); listen(local, 'visibilitychange', sync);
+    scope.observe(new MutationObserver(sync), local.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+    listen(local, 'visibilitychange', sync);
+    listen(enclosing?.changes, 'change', sync);
     listen(window, 'pagehide', event => { if (event.persisted) { pageHidden = true; sync(); } else dispose(); });
     listen(window, 'pageshow', () => { pageHidden = false; sync(); });
     return scope;

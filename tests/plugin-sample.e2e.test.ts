@@ -10,10 +10,15 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { type SqliteDatabase } from "@molis-ai/molis-work-test-kit/sqlite";
-import { runPluginCli } from "@molis-ai/molis-work-plugin-cli";
+import { packPluginProject, runPluginCli } from "@molis-ai/molis-work-plugin-cli";
+import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
+import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
+import { projectInstallation, sandboxTimeout } from "./fixtures/installed-package-host.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
 import { PluginHostExecutor, standalonePartitionPluginScope, installHostUiText, runWithLocale, runWithPluginText } from "@molis-ai/molis-work-app-local-host";
 import { registerPluginText } from "@molis-ai/molis-work-ui-host";
-import { createTextReader, escapeHtml, formatMessage, listArg, t as hostT, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createTextReader, escapeHtml, formatMessage, installTextForTest, listArg, pluginTextOwner, t as hostT, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { build } from "esbuild";
 import { PluginRuntime, SqlitePluginPrivateStorage, loadDevelopmentPlugin, pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -29,6 +34,124 @@ function sampleWords(directory: string, locale: string) {
   const read = createTextReader({ locale, packs: [pack] });
   return (key: string, args: Parameters<typeof textArgs>[0] = {}) => read({ owner: pack.owner, key, args: textArgs(args) });
 }
+
+test("91B-0a the sample ignores late replies after returning to the same note", async t => {
+  const sample = new URL("../examples/plugin-sample/", import.meta.url);
+  const { default: mount } = await import(new URL("client.mjs", sample).href);
+  const pack = JSON.parse(readFileSync(new URL("locales/en.json", sample), "utf8"));
+  const owner = pluginTextOwner(JSON.parse(readFileSync(new URL("manifest.json", sample), "utf8")));
+  t.after(installTextForTest({ locale: "en", packs: [pack], owners: [owner] }));
+  const reads = ["A", "B", "A"].map(() => Promise.withResolvers<unknown>());
+  const signal = new AbortController().signal;
+  const page = {
+    ownerDocument: { createElement: () => ({}) }, textContent: "",
+    replaceChildren(title: { textContent: string }) { this.textContent = title.textContent; },
+  };
+  let context!: (message: unknown) => void;
+  const asked: string[] = [];
+  mount({
+    pluginId: pack.owner, root: { querySelector: () => page }, mount: { surface: "detail" },
+    scope: { alive: true, own() {}, assertCurrent() {}, whenVisible: (start: (signal: AbortSignal) => void) => start(signal) },
+    messages: { listen(listener: typeof context) { context = listener; }, send() {} }, onRefresh() {},
+    invokeAction(_reference: unknown, input: { subject_id: string }) {
+      asked.push(input.subject_id);
+      return reads[asked.length - 1]!.promise;
+    },
+  });
+  const focus = (id: string, context_epoch: number) => context({ type: "molis:side-context", context_epoch,
+    context: { plugin_id: pack.owner, object_ref: { kind: "sample_note", id } } });
+  focus("A", 1);
+  focus("B", 2);
+  focus("A", 3);
+  focus("B", 2);
+  assert.deepEqual(asked, ["A", "B", "A"]);
+  for (const [index, title] of [[2, "Current A"], [1, "Old B"], [0, "Old A"]] as const) {
+    const read = reads[index]!;
+    read.resolve({ subject: { kind: "sample_note", id: asked[index] }, title });
+    await read.promise;
+    assert.equal(page.textContent, "Current A");
+  }
+});
+
+test("91B-0a the packed sample opens both side tabs, follows its own notes and withdraws the tabs when disabled", sandboxTimeout, async t => {
+  const h = await openTestHome(t);
+  const project = await createPackageProject(h, "Side views");
+  const sample = fileURLToPath(new URL("../examples/plugin-sample/", import.meta.url));
+  const bundle = await packPluginProject(sample, join(h.home, "sample.bundle.json"));
+  const plugin_id = bundle.payload.manifest.plugin_uuid;
+  await project.install(bundle);
+  const browser = await ChromeHarness.start(h.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page();
+    await page.viewport(1680, 960);
+    const driver = { sessionId: page.sessionId, command: browser.command.bind(browser),
+      on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
+    const url = h.origin + "/projects/" + project.project_id + "/?openPlugin=" + plugin_id;
+    const tab = (view: string) => `[data-side-tabs] [role=tab][data-side-plugin="${plugin_id}/${view}"]`;
+    const side = (view: string) => pluginFrameBrowser(t, driver, plugin_id, `[data-side-body="plugin:${plugin_id}/${view}"] iframe`);
+    const tabs = `[...document.querySelectorAll('${tab("checklist")},${tab("detail")}')].map(tab => tab.dataset.sidePlugin)`;
+    const gone = `${tabs}.length === 0 && !document.querySelector('[data-side-body^="plugin:${plugin_id}/"] iframe')`;
+    const expected = [plugin_id + "/checklist", plugin_id + "/detail"];
+    await page.command("Page.navigate", { url });
+    const stage = await pluginFrameBrowser(t, driver, plugin_id);
+    await stage.waitFor("document.querySelector('[data-create]')");
+    assert.deepEqual(await page.evaluate(tabs), expected);
+    assert.equal(await page.evaluate(`document.querySelector('${tab("detail")}').hidden`), true);
+    await stage.click("[data-open]");
+    const tool = await side("checklist");
+    await tool.waitFor("document.querySelector('[data-pending]')");
+    await stage.click("[data-create]");
+    await tool.waitFor("document.querySelector('li input')");
+    const normal = await tool.evaluate<string>("getComputedStyle(document.querySelector('li')).color");
+    await tool.click("li input");
+    await tool.waitFor("document.querySelector('li[data-dimmed]')");
+    await tool.waitFor(`getComputedStyle(document.querySelector('li')).color !== ${JSON.stringify(normal)}`);
+    await tool.click("[data-pending]");
+    await tool.waitFor("document.querySelector('li[hidden]')");
+    await stage.click("[data-create]");
+    await tool.waitFor("document.querySelectorAll('li').length === 2 && document.querySelectorAll('li:not([hidden])').length === 1");
+    await stage.waitFor("document.querySelectorAll('li input').length === 2");
+    const ids = await stage.evaluate<string[]>("[...document.querySelectorAll('li input')].map(input => input.value)");
+    assert.notEqual(ids[0], ids[1]);
+    await page.click("[data-side-ear]");
+    await page.click(tab("detail"));
+    const detail = await side("detail");
+    for (const id of [ids[0], ids[1], ids[0]]) {
+      await stage.click(`input[value="${id}"]`);
+      await detail.waitFor(`document.querySelector('p')?.textContent.includes('${id}')`);
+    }
+    await stage.evaluate("window.beforeReload = true");
+    await page.command("Page.reload");
+    await stage.waitFor("!window.beforeReload && document.querySelectorAll('li input').length === 2");
+    await stage.click("[data-open]");
+    await tool.waitFor("document.querySelector('[data-pending]:checked') && document.querySelector('li[hidden][data-dimmed]')");
+    assert.equal(await tool.evaluate(`localStorage.getItem("pending:side:${plugin_id}/checklist")`), "1");
+    await page.click("[data-layout-open]");
+    await page.click("[data-layout-split=right]");
+    const right = await pluginFrameBrowser(t, driver, plugin_id, undefined,
+      `[data-tab-pane]:nth-of-type(2) [data-work-surface]:not([hidden]) > iframe[data-plugin-frame="${plugin_id}"]`);
+    await right.waitFor("document.querySelectorAll('li input').length === 2");
+    await page.click("[data-layout-open]");
+    await page.click("[data-layout-action=to-side]");
+    const moved = await pluginFrameBrowser(t, driver, plugin_id, '#side-panel iframe[data-pane-owner="side"]');
+    await moved.waitFor("document.querySelectorAll('li input').length === 2");
+    await project.disable(plugin_id);
+    // The shell can keep a removed-tab marker. Neither actual view nor its frame may survive.
+    await page.wait(gone, { describe: `JSON.stringify(${tabs})` });
+    const disabled = (await project.overview()).find(item => item.plugin_id === plugin_id);
+    assert.ok(disabled);
+    await h.web.post(`/projects/${project.project_id}/api/plugin-trust/installed/enable`,
+      { plugin_id, expected_installation: projectInstallation(disabled) });
+    await page.wait(tabs + ".length === 2");
+    assert.deepEqual(await page.evaluate(tabs), expected);
+    await page.click("[data-side-ear]");
+    await page.click(tab("checklist"));
+    await tool.waitFor("document.querySelectorAll('li').length === 2");
+    await project.uninstall(plugin_id);
+    await page.wait(gone);
+  } finally { await browser.close(); }
+});
 
 test("clean developer project uses packed public SDK from CLI scaffold through installation and a real private Artifact/UI result", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-plugin-sample-"));
@@ -88,6 +211,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       const packed = JSON.parse(execFileSync("pnpm", ["--dir", authorDirectory, "pack", "--pack-destination", directory, "--json"], { encoding: "utf8" })) as { filename: string };
       const files = execFileSync("tar", ["-tf", resolve(directory, packed.filename)], { encoding: "utf8" }).split("\n");
       for (const lang of ["zh", "en", "ja"]) assert.ok(files.includes("package/locales/" + lang + ".json"), files.join(", "));
+      if (authorDirectory !== project) assert.ok(files.includes("package/client.mjs"));
     }
     execFileSync("npm", ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", join(directory, "npm-cache"),
       join(directory, "molis-ai-molis-work-contracts-0.0.0.tgz"), join(directory, "molis-ai-molis-work-plugin-sdk-0.0.0.tgz")],
@@ -342,7 +466,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
 
     const repositorySample = join(directory, "repository-sample");
     mkdirSync(repositorySample);
-    for (const file of ["index.mjs", "manifest.json", "package.json", "README.md", "locales/en.json", "locales/zh.json", "locales/ja.json"]) {
+    for (const file of ["index.mjs", "client.mjs", "manifest.json", "package.json", "README.md", "locales/en.json", "locales/zh.json", "locales/ja.json"]) {
       mkdirSync(dirname(join(repositorySample, file)), { recursive: true });
       writeFileSync(join(repositorySample, file), readFileSync(join(root, "examples/plugin-sample", file)));
     }

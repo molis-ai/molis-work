@@ -272,7 +272,10 @@ test("APR-11 ASC-51/52: stopping the original work closes its permission across 
   await next.agents.ready;
   await next.agents.agentHost.reviews.refresh(f.projectId);
   const recoveredReceipt = next.agents.agentHost.reviews.receipt(pending.review_id);
-  assert.deepEqual(recoveredReceipt, originalReceipt, "the SDK owner's original closed receipt survives a Home restart");
+  // The decision store is the only record of a decision (105-1a); a cancellation is none, so the restart shows it closed, never approved.
+  assert.equal(recoveredReceipt?.status, "cancelled", "the original closed review stays closed across a Home restart");
+  assert.equal(recoveredReceipt?.source, undefined); assert.equal(recoveredReceipt?.decided_by, null);
+  assert.equal((await next.agents.agentHost.reviews.decisions(pending.review_id)).approve.available, false);
   const where = { work_id: work.work_id, lifetime: "work" as const, choices: [] };
   assert.equal((await next.person.invoke(agentDelegationActions.prepare, where)).lifecycle, "ended");
   await assert.rejects(next.service.send({ work_id: work.work_id, text: "Continue without reopening", request_id: "scope-stop-0002" }, { project_ref: f.reference }),

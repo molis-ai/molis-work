@@ -384,6 +384,7 @@ export function createTabWorkspaceOps(titles, pluginOfSurface = surface => surfa
     pluginOfSurface,
     tabKey,
     create,
+    openInPane,
     openPlugin,
     openItem,
     activate,
@@ -406,6 +407,7 @@ export function createTabWorkspaceOps(titles, pluginOfSurface = surface => surfa
     normalizeLayout,
     focused,
     activeTab,
+    viewTab,
     readView,
     writeView,
     shownPlugin,
@@ -721,8 +723,12 @@ export function withLayout(base) {
     const tab = state.side.tabs.find((candidate) => candidate.id === sideTabId && candidate.kind === "pane");
     if (!tab) return null;
     base.closeSideTab(state, tab.id);
-    const shown = tab.item ? base.openItem(state, tab.plugin, tab.item, tab.title) : base.openPlugin(state, tab.plugin);
-    if (tab.view !== undefined && shown) base.writeView(state, base.focused(state).id, tab.view, shown.id);
+    // Bring back the original tab. If this pane already has a copy, openInPane keeps that copy's identity.
+    const pane = base.focused(state);
+    const shown = base.openInPane(state, pane, { id: tab.id, plugin: tab.plugin, title: tab.title,
+      ...(tab.item ? { kind: "item", itemId: tab.item } : { kind: "plugin" }) });
+    base.normalizeLayout(state);
+    if (tab.view !== undefined) base.writeView(state, pane.id, tab.view, shown.id);
     return shown;
   };
   const soloSide = (state) => state.solo?.paneId === state.side.id;

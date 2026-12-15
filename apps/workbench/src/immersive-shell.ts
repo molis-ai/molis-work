@@ -6,7 +6,7 @@ import { clientPluginDirectory, directorySurface, type PluginDirectory } from ".
 import { renderAssistantDock } from "./assistant-dock.js";
 import { renderWorkLine } from "./work-line-parts.js";
 import { renderAccountBar } from "./account-bar.js";
-import { renderSidePanel, renderSideStrip, type SidePanelPluginTab } from "./side-panel.js";
+import { renderSidePanel, renderSideStrip, type SideTab } from "./side-panel.js";
 import { PLATFORM_NAVIGATION, platformNavigationHint } from "./platform-surfaces.js";
 
 export interface ImmersiveShellPrimitives {
@@ -250,7 +250,7 @@ export function renderPickerExtend(_primitives: ImmersiveShellPrimitives, enable
  * top strip (`renderImmersiveHeader`). The counts, the lists and the cards are drawn by the page (browser/work-bar.ts) from the
  * line read, so the page is served with empty ones. The right side panel is in this element because it stands on the bar.
  */
-export function renderWorkbenchBar(primitives: ImmersiveShellPrimitives, parts: { sideTabs?: readonly SidePanelPluginTab[] } = {}): string {
+export function renderWorkbenchBar(primitives: ImmersiveShellPrimitives, parts: { sideTabs?: readonly SideTab[] } = {}): string {
   const line = renderWorkLine({ account: renderAccountBar(primitives), slot: renderAssistantDock(primitives) });
   return `<div class="workbench-bar" data-work-bar aria-label="${uiText("workbench.immersive-shell.bottom-bar")}">${line}${renderSidePanel(primitives, parts.sideTabs ?? [])}</div>`;
 }
@@ -300,7 +300,7 @@ export function renderDirectoryPluginSections(
  * button whose menu holds the project and the person; the sync mark joins them only while it has something to say.
  * `nav` is given by the workbench page; without it the strip is the title bar alone (a frame that draws no navigation).
  */
-export function renderImmersiveHeader(primitives: ImmersiveShellPrimitives, sideTabs: readonly SidePanelPluginTab[] = [], nav?: TopStripNavigation): string {
+export function renderImmersiveHeader(primitives: ImmersiveShellPrimitives, sideTabs: readonly SideTab[] = [], nav?: TopStripNavigation): string {
   const { icon } = primitives;
   const pins = nav ? `<div class="dock-pins" data-dock-pins>${nav.corner ?? ""}</div>` : "";
   const picker = nav ? `<div class="plugin-picker" data-plugin-picker>

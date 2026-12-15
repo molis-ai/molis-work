@@ -160,7 +160,8 @@ test("PA-30 「本会话不再询问」 lets the same file's check run again una
   await round.until(() => round.result("w2"), "the second write's observation");
   assert.match(round.result("w2") ?? "", /command: node --check src\/a\.js\nexit 0/);
   assert.equal(commands().length, 2);
-  assert.match(round.queue.receipt(commands()[1]!.review_id)?.note ?? "", /按长期允许规则批准/);
+  const ruled = round.queue.receipt(commands()[1]!.review_id);
+  assert.ok(ruled?.standing_rule && ruled.source?.kind === "policy" && ruled.source.owner === "agent.command-rule", "answered by the lasting rule, recorded as such");
   seen.add(commands()[1]!.review_id);
   await edit();
   const other = await next();

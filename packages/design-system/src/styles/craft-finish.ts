@@ -7,15 +7,15 @@ import { composerFoldRules, composerRestRules, composerRestTouch } from "../comp
 
 /** Soft Workbench finish: the last layer of every Molis Work page (module name kept from the craft pass).
  *
- * One spatial idea runs through it. The desk is pearl grey; the work is one continuous white surface
- * lying on it with soft 14px corners and a shadow you feel more than see. Plugin directories are
- * columns inside that surface, not a second chrome. Global navigation and the unified conversation
- * live in the resident bar under the surface; there is no global sidebar.
+ * One spatial idea runs through it (decision 101). In light the whole window is one white ground and
+ * the work is a sheet held up by several faint shadows: areas are told apart by space and light, never
+ * by a line or a grey desk. In dark the ground is darker than the sheet, because a shadow hardly shows
+ * there. Global navigation and the unified conversation live in the resident bar under the sheet.
  *
- * Depth is tonal first. Ordinary content separates by spacing, weight and the occasional hairline;
- * only raised things — the composer, the current Dock item, menus, dialogs, sheets, toasts — cast a
- * diffuse shadow, and a floating layer never also draws a heavy outline. Graphite is the primary
- * action and the selected choice; copper marks focus, links and a selection's small detail.
+ * There are four heights and a skin writes all of them: the sheet (--sheet-shadow), a small piece on it
+ * such as the current tab (--lift-1), what is being written or decided (--lift-2), and what floats
+ * (--lift-3). A raised thing never also draws an outline. Ink is the primary action and the selected
+ * choice; the accent marks focus, links and progress; amber waits for the person.
  *
  * Movement answers the operation: a 130ms press that gives and springs back, 250ms state changes,
  * 420ms arrivals that rise a few pixels, menus that grow from their control, sheets from their edge.
@@ -62,6 +62,11 @@ const CRAFT_BAR_STYLES = `
   @media (min-width: 601px) {
     ${SHELL} .tab-workspace { padding: 0 var(--sheet-inset) 0 0; background: var(--desk); box-sizing: border-box; }
     ${SHELL} .tab-workspace-panes { background: transparent; }
+    /* The window is one white ground and the sheet is told from it by its shadow alone (decision 101), so nothing above the sheet
+       may cut that shadow: the stage gives it room on every side and still holds what overflows the window. */
+    ${SHELL} :is(.immersive-titlebar, .workspace-history, .tree-pane) { background: transparent; }
+    ${SHELL} .immersive-plugin-stage { overflow: visible; clip-path: inset(-24px -14px -44px -14px); }
+    ${SHELL} .immersive-plugin-stage > .tab-workspace { overflow: visible; background: transparent; }
     ${SHELL} .tab-workspace-panes > .tab-pane,
     ${SHELL} .tab-workspace-exclusive {
       border-radius: var(--r-sheet); overflow: clip; background: var(--paper); box-shadow: var(--sheet-shadow);
@@ -261,7 +266,7 @@ const CRAFT_BAR_STYLES = `
     /* The end column is at least as wide as its fixed buttons (Shelf, 灵光, chat, project), so they are never squeezed;
        the Assistant keeps 200px down to the 601px desktop minimum. */
     display: grid; grid-template-columns: minmax(150px, 1fr) minmax(200px, 660px) minmax(max-content, 1fr); align-items: end; gap: 24px;
-    padding: 0 var(--sheet-inset); background: var(--desk);
+    padding: 0 var(--sheet-inset); background: transparent;
   }
   /* Each side stays inside its column: the Dock folds what does not fit instead of running under the Assistant. */
   /* The composer grows upward; the two sides stay in the rest band at the bottom, level with its foot. */
@@ -1361,7 +1366,7 @@ const CRAFT_PAGES_STYLES = `  /* A phone: two rows at the foot, the Assistant li
   ${WORKBENCH} .immersive-home .home-erow__slot[data-just-opened] { animation: craft-rise var(--dur-move) var(--ease-quint) both; }
   @keyframes craft-sheet-in { from { opacity: 0; transform: translateX(48px); } to { opacity: 1; transform: none; } }
   ${renderMenuMotion(PAGES)}
-  ${PAGES} :is(.mw-menu, .navigator-project-menu-popover, .plugin-market-project-popover) { border: 0; border-radius: var(--r-sheet); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 6%, transparent), var(--lift-3); }
+  ${PAGES} :is(.mw-menu, .navigator-project-menu-popover, .plugin-market-project-popover) { border: 0; border-radius: var(--r-card); box-shadow: var(--lift-3); }
   /* Dark reads as three layers: whatever floats (menus, popovers, dialogs, the Assistant panel) sits a step above the
      work surface on --popover, edged by the light ring in its lift rather than by a darker shadow. */
   html[data-resolved-theme="dark"] ${PAGES} :is(.mw-menu, .mw-popover, .navigator-project-menu-popover, .plugin-market-project-popover,

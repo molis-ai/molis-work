@@ -147,7 +147,11 @@ host.openItem(host.pluginId, article.id, article.title)
 
 **走一遍。** 关目录，筛选草稿、打开文章再回去，检查筛选词、滚动位置和焦点行。在分屏里再试一次。有目录贡献时，从目录打开同一篇文章，确认定位正确、重复点击不产生重复对象标签。只有主页面的插件跳过目录检查。
 
-[全局目录与发布栏](../../specs/product-experience-polish/spec.md#workbench-directory)由 `91B-1`、`111-3a` 后续交付。插件只提供本组内容，不需要自建全局侧栏或操作父页面。
+### 右栏视图
+
+在 `ui.views` 中声明 `slot: "side"`，把视图对应的表面挂到 `workbench.side`。工作台负责页签、排序和打开位置。普通工具切换正文时保留自己的选择。只有需要跟随本插件主区对象的视图才加 `context_binding: "focused-object"`。字段、贡献与表面的对应关系见[右栏声明](../../skills/molis-plugin-dev/elements.md#side-views)。
+
+用 [`host.scope` 和 `host.onRefresh`](../../skills/molis-plugin-dev/ui.md#side-view-lifecycle) 管理显示期间的读取，按 `host.placeKey` 区分位置上的偏好和草稿。处理过的行直接加 `data-dimmed` 即可。照[便笺样例](../../examples/plugin-sample/README.md#试用两个右栏视图)外装后，检查切换对象、刷新恢复、停用、重新启用和卸载。[宿主生命周期](UI-PLATFORM.md#原生客户端生命周期)说明了隐藏与销毁的区别。
 
 ## 成果类型声明
 
@@ -908,7 +912,7 @@ Builder 的截图评审把 presentation、design、host、unverified 问题分�
 
 ### 跟随主区对象的侧栏与原线程助理回复
 
-侧栏视图在现有 `ui.views` 声明 `slot: "side", context_binding: "focused-object"`。工作台依据当前焦点 pane 的对象上下文显示该入口，通过 `molis:side-context` 投递带递增 `context_epoch` 的对象标识、版本和未保存标记。侧栏启动发 `molis:side-ready`；已隐藏的面板不会因切换文档自动打开，用户选中的普通工具也不会被抢走。上下文只是展示定位，所有对象读写仍由提供方检查项目和权限。消息只接受已挂载的同源 frame；旧 epoch 的编辑请求被拒绝。
+按[右栏视图](#右栏视图)声明跟随关系。工作台依据聚焦窗格的对象决定入口是否可用，切换文档不会自动展开已收起的右栏或抢走普通工具。对象上下文只供定位，读写仍由提供方检查项目和权限。按[跟随对象的步骤](../../skills/molis-plugin-dev/ui.md#following-the-focused-object)发布主区选择、接收上下文并核对回执。需要向主区发命令时，可对照 [Pages 评论](../../plugins/native/pages/src/comment-side-client.ts)。
 
 提供方用两条用户专属、项目范围动作声明 `action.thread_source: { role: "context" | "reply", subject_kind }`。同一提供方和对象种类只能有一个可用的读取入口与回复入口。context 查询接收 `subject_id, thread_id, message_id`，返回 `AssistantThreadContext`（文档与线程快照、截断标记、原用户消息）。其中 `text` 最多 100,000 个 UTF-16 单元（一个 🟢 算两个），超出时宿主拒收整份上下文（`actions.output_invalid`），不替提供方截断；提供方自己挑要带的部分并置 `truncated`（Pages 文档开头与线程最近部分各取至多 30,000 个单元）。宿主再把它按每段至多 18,000 个单元交给模型，只在完整字符之间分段，每段能单独解码，各段按序拼回即原文。reply 命令只接收 `subject_id, thread_id`，内容、作者和运行标识从可信的 `ActionCallContext.assistant_reply` 读取，业务输入不得提供这些身份。
 
@@ -1047,6 +1051,25 @@ Todo 与 Form 的浏览器工厂使用 `@molis-ai/molis-work-contracts/platform/
 `action.delegation` 有三种情况：未声明只可考虑完整参数精确授权，有限声明对象可提取对象范围，`"confirmation-only"` 明确拒绝可复用自动委托。准备、授予与实际执行都须检查；该标记不禁用人工确认后的原调用及嵌套调用。间接调用无法固定目标的入口时，外层动作也须明确标记，不能借委托改变 audience 绕过。
 
 动作的 `action.delegation` 描述实际输入中的有限目标与全部副作用，不授予权限。封闭顶层字段须完整分类，修改关联／位置也须列为副作用；仅版本和幂等字段属于控制。原输入 schema 校验后使用公共 SDK `extractActionDelegation`，所有激活操作均须在原 owner 授权范围内；不支持的目标不能回退精确参数放行。文字引用与空串目标名称沿可信动作提供方词包，空名称缺失时不能准备或授予对象级候选。目标名复用 `presentation.values` 按 owner 批读，不读正文。写前仍由业务 owner 核对象、项目、版本和当前权限，授予时的标题读取不代替最终检查。写法和 Pages 的首批边界见[有限委托合同](../../specs/agent-approval/delegation-contract-design.md)。
+
+### 例子：一次调用既改内容又移动（105-1）
+
+每个能改变对象、目的地或外部结果的输入字段，都要在动作声明里写明它触发哪一项操作、落在哪些目标上。准备和授予时，用已校验的实际输入提取全部影响，按目标归属逐项核对；没有足够事实时不提供自动委托，需要本人确认的完整提案仍走受保护审查。只有版本、幂等这类不改变目标或后果的字段才能归为控制字段。Pages 的 `update`（`plugins/native/pages/src/delegation.ts`）把一次更新拆成三项：
+
+```ts
+{ key: "edit", fields: ["title", "body", "markdown", "starred"], targets: ["document"], when: content },
+{ key: "move", fields: ["folder_id"], targets: ["document", "folder"], when: ["folder_id"] },
+{ key: "associate", fields: ["goal_id"], targets: ["document", "goal"], when: ["goal_id"] },
+```
+
+| 实际输入 | 提取出的操作 | 只授权了「编辑文档 A」时 |
+| --- | --- | --- |
+| `{ id: "A", body }` | 编辑 A | 覆盖 |
+| `{ id: "A", body, folder_id: "归档" }` | 编辑 A、把 A 移到归档 | 缺移动许可，整次调用不能自动执行，卡上指出多出来的移动 |
+| `{ id: "B", body }`（与 A 同名） | 编辑 B | 不覆盖，标题不参与匹配 |
+| 已有「移 A 到甲」「移 B 到乙」两条 | 移 A 到乙 | 不覆盖，两条不能拆开再拼 |
+
+授权的粒度要和执行检查的粒度一致：Pages 的 `edit` 同时包括标题、正文和星标，界面就不能说「只改正文」；要提供这种选择，先在声明和执行检查里把它拆成单独的操作。不要私删参数后替用户执行。可运行的用例见 `tests/action-delegation.test.ts`，平台怎样把这些操作交给统一权限服务见 [Prologue AI 手册 §6](PROLOGUE-AI.md#6-tools-permissions-review-budgets-usage)。
 
 ## Reading paged plugin results
 

@@ -181,7 +181,9 @@ export const GOAL_CANVAS_STYLES = `
     body.immersive-workbench .goal-stage-list .tree-columns { display: none; }
   }
   /* In its own list a Goal's name is plain words on the row: every row there is a Goal, so the owner's tile says nothing, the status
-     column already carries the state, and a capsule around each name made seventeen boxes of one list. */
+     column already carries the state, and a capsule around each name made seventeen boxes of one list. The button that opens the
+     Goal lies over those words in the same cell, so the row is as tall as one line and the name sits on the state's line. */
+  .tree-presentation-name { display: grid; align-items: center; flex: 1; min-inline-size: 0; > * { grid-area: 1 / 1; min-inline-size: 0; } .mw-presentation { pointer-events: none; } }
   body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-presentation__tag { inline-size: 100%; gap: 8px; padding-inline: 0; background: none; box-shadow: none; font-size: 13px; white-space: nowrap; }
   body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-presentation__owner { display: none; }
   body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-presentation__tag > strong { flex: 0 1 auto; min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

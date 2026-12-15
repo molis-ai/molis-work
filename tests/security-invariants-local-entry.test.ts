@@ -614,11 +614,11 @@ test("P0-04 F-wb-01 inline script JSON in Home plugin pages and side views escap
   const escapedProjectId = "p\\u003c/script\\u003e\\u003cscript\\u003ewindow.__xss=2\\u003c/script\\u003e";
 
   const { homeHtml, homeSideHtml, sideHtml } = runWithLocale("zh", () => ({
-    homeHtml: renderHomePluginPage(entry, "<section data-work-surface></section>", null, TOKEN, { readText, htmlLang }, false, false, {
+    homeHtml: renderHomePluginPage(entry, "<section data-work-surface></section>", null, TOKEN, { readText, htmlLang }, false, undefined, {
       project_id: "proj-xss",
       display_name: xssName,
     }),
-    homeSideHtml: renderHomePluginPage(entry, "<section data-work-surface></section>", null, TOKEN, { readText, htmlLang }, false, true, {
+    homeSideHtml: renderHomePluginPage(entry, "<section data-work-surface></section>", null, TOKEN, { readText, htmlLang }, false, "side", {
       project_id: "proj-xss",
       display_name: xssName,
     }),

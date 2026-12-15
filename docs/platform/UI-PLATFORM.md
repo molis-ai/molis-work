@@ -93,7 +93,8 @@ Goals 的结构提案（新建 Goal 与关系）与最近结果是 Goals 插件�
 
 ### AP3 当前实现
 
-- `apps/workbench` 已拥有稳定 HTML 文档 Shell 和 `workbench.directory`、`workbench.main`、`workbench.overlay`、`workbench.settings`、`workbench.side` 五个命名 Slot；插件视图按 Manifest 的 `navigator`、`stage`、`settings`、`island`、`side` 声明位置。`settings-page` contribution 只能挂到 `workbench.settings`，由全局设置目录列出；插件工作台仍走 directory/main/overlay。
+- `apps/workbench` 提供 HTML 文档 Shell 和 `workbench.directory`、`workbench.main`、`workbench.overlay`、`workbench.settings`、`workbench.side` 五个命名 Slot。插件视图按 Manifest 的 `navigator`、`stage`、`settings`、`island`、`side` 声明位置。`settings-page` contribution 只能挂到 `workbench.settings`，由全局设置目录列出。
+  - 平台页签和[插件右栏视图](PLUGIN-DEVELOPMENT.md#右栏视图)共用宿主内部的 `SideTab`。工作台用 `state.side` 保存右栏布局、选中的页签和开合状态。插件只管理自己的内容。停用或卸载会撤下实际视图，工作台可以保留已打开页签的「已移除」占位。见[右栏视图调用链](../system/CALL-CHAINS.md#右栏视图)。
   - 设置分类只有一张表（`apps/workbench/src/settings-sections.ts`）：宿主分类有固定 order（10–90），插件设置页按 Manifest 里 `settings` view 的 `order` 插入，并跟随它前面那个宿主分类的分组；不写 order（默认 100）的进「插件」组。宿主不按插件名排位置。
   - 一个插件在插件切换列表里归哪一组、在目标材料里能新建什么、在项目首页给什么起点、设置页用什么图标，由它的声明决定（W5-06 第 2b 片，2026-10-23；第 44 批起新建与起点改读动作的创建入口）：`navigator`/`island` 视图的 `group`，`settings` 视图的 `icon`，动作上 `accepts: []` 的内容站空白入口与带 `start` 的创建入口，都可选。宿主只管组名与组的顺序（`immersive-shell.ts` 的 `RAIL_GROUP_LABELS`，顺序是合同的 `UI_VIEW_GROUPS`）；没写分组的在「更多」，没写图标的设置页用 `settings`，没有空白入口或起点的插件不出现在新建和首页起点里。工作台经 `plugin-catalog.ts` 的 `creatableKinds` 读新建入口，项目首页起点由组合服务（`horizontal/surfaces/src/home.ts` 的 `startsFor`）从创建入口的 `start` 拼出，校验与拒绝在插件 SDK（`view-placement-declarations.ts`）。写法见 `skills/molis-plugin-dev/ui.md`。
   - 页面由项目里运行的插件渲染、又要作为设置页出现时，插件把工作台页面声明为 `stage` view（不进导航），在渲染出的根元素上标 `data-settings-page="<设置分类 id>"`，再另外声明一个 `settings` view；工作台的设置覆盖层会直接挂载这块已绑定的页面，独立设置页则由宿主转回带项目的工作台（`/projects/<id>/?settings=<id>`）。目前没有插件这样用：「角色」原来是这个例子，现在是宿主自己的一节设置（`settings-sections.ts` 的 `HOST_SECTIONS`，`order: 35`），页面由 `apps/workbench/src/characters/ui.ts` 渲染，根元素同样标 `data-settings-page="characters"`；Characters 不再是插件（CHR-1，2026-10-22）。
@@ -116,7 +117,9 @@ Planning contribution 通过显式 renderPage 原语使用原设置页外框，�
 
 ### 原生客户端生命周期
 
-UI Host 的 `UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT` 由 Workbench 或独立页面实例化，提供 `mountPluginClient(root)`。它拥有挂载去重、文档/祖先 hidden 变化、卸载取消与资源清理；不拥有插件状态。Images、Coding 及子面板、Git 伴随面板和独立 Diff、Host 审查视图、Builder 两套界面、Shelf 及结果面板已接入，Pages 与灵光在离开时收回空白项这一处也用它（`whenVisible` 与 `own`）。同源 iframe 还观察父页面的隐藏与移除。API、隐藏/卸载差异及异步响应检查见 [UI Host README](../../packages/ui-host/README.md#浏览器生命周期)。浏览器回归覆盖真实请求中止、SSE 断开重连、隐藏轮询停止及同一 DOM 重新挂载。
+Workbench 或独立页面实例化 UI Host 的 `UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT`，用 `mountPluginClient(root)` 管理挂载。同源子页只接收直接父页的 `molis:frame-visible`。父页根据自身可见性和 `iframe.checkVisibility()` 在加载和变化时逐层下发。隔离的 `srcdoc` 插件页沿用 `MessagePort` 的状态消息。隐藏会暂停可见期间的工作，重新显示时可在原挂载上恢复。实际销毁时释放挂载，取消任务并清理监听。见 [UI Host 生命周期](../../packages/ui-host/README.md#浏览器生命周期)和[宿主接线](../../skills/molis-plugin-dev/host.md)。
+
+工作区位置由 [`UiPluginClientHost.placeKey`](../../packages/contracts/src/platform/ui.ts) 表示。同一对象可以在两个标签中有不同的选择和草稿，原位置刷新后仍可恢复。宿主管理每次挂载的端口，重挂不要求更改偏好键。插件端的[位置用法](../../skills/molis-plugin-dev/ui.md#position-and-selection)与[按可见性订阅定向刷新](../../skills/molis-plugin-dev/ui.md#side-view-lifecycle)见开发指引。
 
 Visible tabs of a Home session elect one reader for `GET /api/events`. Each SSE ID contains the Host startup UUID and its sequence. A restarted Host or expired replay window sends `reset`. The project chooser and project pages resume from their rendered cursors. A follower checks its first live frame against the startup UUID in its document. The shell forwards matching notifications to registered `host.onRefresh` handlers and queues a hidden view’s work until it becomes visible. Git and Schedule keep pending changes while an edit or review is active. Fixed artifacts retain their selected version. The same stream carries the shell's own Home-wide state as `platform` frames that name only a topic (`appearance`, `sync`, `connections`); the appearance, the sync indicator and the connection card reread through their own authorized reads on that word, on `reset` and after a reconnect, and none of them polls or opens a stream of its own (B-09, B-12).
 

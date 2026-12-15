@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import test from "node:test";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -297,10 +298,13 @@ for (const decision of ["approve", "reject", "reject-bare", "stop", "bridge-fail
     if (decision === "approve" || decision === "command") assert.equal(queue.receipt(writeReview!)?.effect_settled, true);
     const commandResult = decision === "command" ? await adapter.readCommandOutput({ runtime_id: "prologue", session_id: before[0]!.child_run!.session_id }, { run_id: before[0]!.child_run!.run_id, call_id: "fixture-run-command" }) : undefined;
     if (commandResult) assert.ok(JSON.stringify(commandResult).includes(childPath), "command result identifies the actual child cwd");
-    const originalReviews = queue.list("b").map(request => ({ request, receipt: queue.receipt(request.review_id) }));
+    // A wait the runtime ended itself has no decision behind it: only the decision store and the runtime's own records survive a restart,
+    // so the time the Host noticed the end is not kept (S-review-decision-provenance). Everything a person or a rule decided is.
+    const terminal = (request: AgentReviewRequest) => { const receipt = queue.receipt(request.review_id); return { request, receipt: receipt && !receipt.source ? { ...receipt, decided_at: null } : receipt }; };
+    const originalReviews = queue.list("b").map(terminal);
     const count = calls; await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService() }); adapter = await make();
     assert.deepEqual(await adapter.subagents!.list(handle.ref), before); await queue.refresh("b");
-    const restoredReviews = queue.list("b").map(request => ({ request, receipt: queue.receipt(request.review_id) }));
+    const restoredReviews = queue.list("b").map(terminal);
     assert.deepEqual(restoredReviews.filter(row => originalReviews.some(old => old.request.review_id === row.request.review_id)), originalReviews,
       "parent and child original requests and every terminal review decision survive restart exactly");
     const newlyRecovered = restoredReviews.filter(row => !originalReviews.some(old => old.request.review_id === row.request.review_id));

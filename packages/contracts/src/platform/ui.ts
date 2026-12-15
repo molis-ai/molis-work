@@ -53,6 +53,7 @@ export const PLUGIN_FRAME_STYLE_FEATURES = [
   "resting-state",
   "settings-document",
   "source-ladder",
+  "task-board",
   "tree-document",
 ] as const;
 
@@ -651,6 +652,9 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
   readonly root: Element;
   readonly scope: UiClientScope;
   readonly mount: UiClientMount | null;
+  /** Where this view sits in the workspace, as an opaque key: the same after a reload while the view stays there, different for two
+   *  copies open side by side. Key the view's own preferences, drafts and selection by it. It grants nothing. */
+  readonly placeKey: string;
   /** Public navigation parameters of the enclosing workbench; they grant no action or record access. */
   readonly search?: string;
   readonly view: UiPageView<Element>;

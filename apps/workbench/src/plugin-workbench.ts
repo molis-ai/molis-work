@@ -13,6 +13,7 @@ import {
   CODING_BASICS_STYLES,
   COMPOSER_STYLES,
   COMPOSITION_STYLES,
+  TASK_BOARD_STYLES,
   CONTEXT_TOOLBAR_STYLES,
   FILE_LIST_STYLES,
   INPUT_RECEIPTS_STYLES,
@@ -93,6 +94,7 @@ const FRAME_STYLE_FEATURES: Readonly<Record<PluginFrameStyleFeature, string>> = 
   "resting-state": RESTING_STATE_STYLES,
   "settings-document": SETTINGS_DOCUMENT_STYLES,
   "source-ladder": SOURCE_LADDER_STYLES,
+  "task-board": TASK_BOARD_STYLES,
   "tree-document": TREE_DOCUMENT_STYLES,
 };
 

@@ -4709,6 +4709,7 @@
     "workbench.model-provider-template.qwen-name": "通义千问（阿里云）",
     "workbench.native-tray.boot-failed": "Molis Work 无法启动",
     "workbench.native-tray.boot-loading": "正在连接 Molis Work…",
+    "workbench.native-tray.boot-log-file": "日志文件：{path}",
     "workbench.native-tray.disconnected": "连接中断",
     "workbench.native-tray.disconnected-tip": "暂时无法确认最新工作状态，Molis Work 正在自动重新连接",
     "workbench.native-tray.loading": "读取中",

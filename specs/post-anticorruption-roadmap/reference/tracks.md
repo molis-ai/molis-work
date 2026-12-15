@@ -185,7 +185,7 @@ C1 管合同与公开 API（含三组极薄 Wave-0 解耦 PR：`W0-F`［`W0-A`/`
 | [91-0c](batches/91.md#batch-91-item-0c) | 可选列表组件与接入指引，目录转 91B-1，发布引用转 111-3a | D | 是 | C1、E |
 | [91-1](batches/91.md#batch-91-item-1) | Design System 流式、布局与行为反馈统一底座（随 `91-0b` 提前交付） | D | 是 | C1 |
 | [91-2](batches/91.md#batch-91-item-2) | 平台运行流合同、Prologue 与 Agent Host 热路径减负 | C2 | 是 | C1、D |
-| [91-2T](batches/91.md#batch-91-item-2t) | 共用对话任务板，按对话读取、订阅和更新，共用摘要、列表与详情 | C2 | 是 | C1、D、A、B |
+| [91-2T](batches/91.md#batch-91-item-2t) | 共用对话任务板，按对话读取、订阅和更新，共用任务板与过程页 | C2 | 是 | C1、D、A、B |
 | [91-3](batches/91.md#batch-91-item-3) | 个人助理流式回答、任务板、过程播报与输入交互 | A | 是 | D |
 | [91-4](batches/91.md#batch-91-item-4) | Coding 流式过程、任务板、长会话回看与输入交互 | B | 是 | C1、D |
 | [91-5](batches/91.md#batch-91-item-5) | 后续开发指引与插件创作台规范同步更新（拆入 `91-0a` 先行落地 + `91-0b` 实装校准） | D | 是 | E |

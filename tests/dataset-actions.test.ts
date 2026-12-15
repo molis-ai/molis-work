@@ -14,12 +14,17 @@ import { ownerLineId } from "@molis-ai/molis-work-module-artifacts";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { datasetContent } from "@molis-ai/molis-work-plugin-dataset/contract";
 import { openDatasetStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
-import { installHostUiText, registeredBuiltinText, runWithLocale, runWithRegisteredText, type HostCompleteText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, registeredBuiltinText, runWithLocale, runWithRegisteredText, withConnectorConnections, type HostCompleteText } from "@molis-ai/molis-work-app-local-host";
+import { currentPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
 import { datasetDisplayTitle } from "../plugins/native/dataset/dist/display-title.js";
 import { organizedCard } from "./fixtures/knowledge-organize.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { recordingTextModel } from "./fixtures/recording-text-model.js";
+import { partitionInstallation } from "./fixtures/home-runtime.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
+import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
 async function fixture(t: test.TestContext, completeText: HostCompleteText | null = null) {
@@ -314,6 +319,130 @@ test("B-D2: an AI column name of any length is the model's answer and is added; 
   reply = JSON.stringify({ name: " " });
   await assert.rejects(f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "状态灯" }), { code: "dataset.invalid", message: /没有返回有效列名/ });
   assert.equal((await f.bound.invoke(actions.get, { id: dataset.id })).dataset.columns.length, 1);
+});
+
+function cut(text: string): Response {
+  const events = [
+    { type: "message_start", message: { id: "cut", type: "message", role: "assistant", model: "fixture-model", content: [], usage: { input_tokens: 20, output_tokens: 0 } } },
+    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+    { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
+    { type: "content_block_stop", index: 0 },
+    { type: "message_delta", delta: { stop_reason: "max_tokens" }, usage: { output_tokens: 10 } },
+    { type: "message_stop" },
+  ];
+  return new Response(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
+    { headers: { "content-type": "text/event-stream" } });
+}
+
+async function modelTable(t: test.TestContext, answer: Parameters<typeof recordingTextModel>[2]) {
+  const env = await openTestHome(t, { host: { completeText: undefined } });
+  const { requests } = await recordingTextModel(t, env.home, answer, env.withCatalog);
+  const { reference, project_id } = await env.createProject("Dataset columns", [DATASET_PLUGIN_ID]);
+  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id, audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: DATASET_ACTION_PERMISSIONS };
+  const client = env.host.actionClient(reference), bound = bindActionClient(client, () => caller);
+  const { dataset } = await bound.invoke(actions.create, { title: "Project" });
+  return { bound, client, caller, requests, dataset, home: env.home, host: env.host, space: { reference, project_id } };
+}
+
+for (const stop of ["max_tokens", "end_turn"] as const) test(`Dataset keeps an invalid column reply on ${stop} without adding a column or retrying`, async t => {
+  const raw = '  {"name":"予定  日\n<未完> 🟢\n';
+  const { bound, requests, dataset } = await modelTable(t, () => stop === "max_tokens" ? cut(raw) : raw);
+  await assert.rejects(bound.invoke(actions.generateAi, { id: dataset.id, prompt: "Project deadline" }), (error: unknown) => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(error.code, "dataset.invalid");
+    assert.deepEqual(error.details, stop === "max_tokens" ? { json_invalid: true, truncated: true, text: raw } : { json_invalid: true, text: raw });
+    assert.equal(error.text_key, stop === "max_tokens" ? "common.error.model-output-truncated" : "dataset.ai.invalid-reply");
+    return true;
+  });
+  assert.deepEqual((await bound.invoke(actions.get, { id: dataset.id })).dataset, dataset);
+  assert.equal(requests.length, 1);
+});
+
+for (const mode of ["cancel", "revoke", "stop"] as const) test(`Dataset ${mode} during inference prevents a late column write`, { timeout: 30_000 }, async t => {
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const { home, host, space, client, caller, requests, dataset } = await modelTable(t, async () => {
+    entered.resolve();
+    await release.promise;
+    return cogniaScriptedResponse({ name: "submit_answer", input: { name: "Deadline" } });
+  });
+  const controller = new AbortController();
+  const pending = client.invoke({ ...caller, signal: controller.signal }, actions.generateAi, { id: dataset.id, prompt: "Project deadline" });
+  const refused = assert.rejects(pending, mode === "cancel" ? { name: "AbortError" }
+    : { code: mode === "revoke" ? "plugin.grant_denied" : "extension_host.plugin_stopped" });
+  try {
+    await Promise.race([entered.promise, refused.then(() => assert.fail("refused before dispatch"))]);
+    if (mode === "cancel") controller.abort();
+    else if (mode === "revoke") await setServiceSwitch(host.permissions!.service, DATASET_PLUGIN_ID, space.project_id, "model:invoke", false);
+    else {
+      const { platform, install } = await partitionInstallation(host, space, DATASET_PLUGIN_ID);
+      await platform.runtime.stop(install.install_id);
+    }
+  } finally { release.resolve(); }
+  await refused;
+  const reopened = openDatasetStore(home, space.project_id);
+  try { assert.deepEqual(reopened.get(dataset.id), dataset); } finally { reopened.close(); }
+  assert.equal(requests.length, 1);
+});
+
+async function columnAtCommit(t: test.TestContext) {
+  const { home, bound, requests, dataset } = await modelTable(t,
+    () => cogniaScriptedResponse({ name: "submit_answer", input: { name: "Deadline" } }));
+  const { id } = dataset;
+  const { dataset: original } = await bound.invoke(actions.update, { id,
+    columns: [{ id: "task", name: "Task", type: "text" }], rows: [{ id: "one", cells: { task: "Plan" } }] });
+  const ready = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  // The model's delivery checks leave checked.passed false. The column action passes its own
+  // beforeEffect after decoding the name, then the database asks again before BEGIN.
+  const pending = bound.invoke(actions.generateAi, { id, prompt: "Project deadline" }, {
+    async beforeEffect() {
+      if (!currentPluginAction()?.checked?.passed) return;
+      ready.resolve();
+      await release.promise;
+    },
+  });
+  await Promise.race([ready.promise, pending.then(() => assert.fail("Column committed before the edit window"))]);
+  return { home, bound, requests, original, pending, resume: release.resolve };
+}
+
+test("104-1b T1 Dataset keeps a renamed column and a new row saved after the AI answer", { timeout: 30_000 }, async t => {
+  const { bound, requests, original, pending, resume } = await columnAtCommit(t);
+  const { id } = original;
+  try {
+    assert.equal(requests.length, 1);
+    const { dataset: edited } = await bound.invoke(actions.update, { id, read_version: original.version,
+      columns: [{ id: "task", name: "Milestone", type: "text" }],
+      rows: [...original.rows, { id: "two", cells: { task: "Ship" } }] });
+    assert.equal(edited.version, original.version + 1);
+    assert.deepEqual(edited.columns.map(column => column.name), ["Milestone"]);
+    assert.equal(edited.rows[1]!.cells.task, "Ship");
+  } finally { resume(); }
+  const result = await pending;
+  const { dataset: saved } = await bound.invoke(actions.get, { id });
+  assert.deepEqual(result.dataset, saved);
+  assert.equal(saved.version, original.version + 2);
+  assert.deepEqual(saved.columns.map(column => column.name), ["Milestone", "Deadline"]);
+  const deadline = saved.columns[1]!.id;
+  assert.deepEqual(saved.rows.map(row => [row.id, row.cells]), [
+    ["one", { task: "Plan", [deadline]: "" }], ["two", { task: "Ship", [deadline]: "" }],
+  ]);
+  assert.equal(requests.length, 1);
+});
+
+test("104-1b T3 Dataset refuses the column even when the model connection is restored before commit", { timeout: 30_000 }, async t => {
+  const { home, bound, requests, original, pending, resume } = await columnAtCommit(t);
+  try {
+    assert.equal(requests.length, 1);
+    withConnectorConnections(home, store => {
+      const connection = store.list("model-api")[0]!;
+      store.setEnabled(connection.connection_id, false);
+      store.setEnabled(connection.connection_id, true);
+    });
+  } finally { resume(); }
+  await assert.rejects(pending, { code: "actions.configuration_changed" });
+  assert.equal((await bound.invoke(actions.list, {})).ai_available, true);
+  assert.deepEqual((await bound.invoke(actions.get, { id: original.id })).dataset, original);
+  assert.equal(requests.length, 1);
 });
 
 test("B5 (Q7): the AI column name comes only from the structured answer; prose is shown whole and adds no column", async t => {

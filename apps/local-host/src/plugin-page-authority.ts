@@ -478,7 +478,7 @@ export class PluginPageAuthority {
       && Boolean(page.project_id && page.selection?.surfaceSlotSource) && request.method === "POST" && pathname === "/api/contextual/surface-slot";
     const reviewChoice = contextual !== undefined && request.headers["x-molis-plugin-page"] === undefined && Boolean(page.project_id)
       && (request.method === "GET" && ["/api/agent/reviews", "/api/agent/reviews/recovery", "/api/agent/reviews/permission"].includes(pathname)
-        || request.method === "POST" && ["/api/agent/reviews/decide", "/api/agent/reviews/recovery", "/api/agent/reviews/permission"].includes(pathname));
+        || request.method === "POST" && ["/api/agent/reviews/decide", "/api/agent/reviews/recovery", "/api/agent/reviews/permission", "/api/agent/reviews/workspace-tier"].includes(pathname));
     if (contextual !== undefined ? !contextChoice && !draftChoice && !workspaceChoice && !reviewChoice && !slotChoice && !installChoice && !surfaceSlot : !realtime && !runStream && !route && !invalidate && !directory && !action && !files && !checkOnly && !objectRead && !artifactVersions && !artifactFrameBlock && !stageFrameBlock) throw refused();
     const permission = directory ? "directory:read" : workspaceChoice ? "workspace:read" : (artifactVersions || artifactFrameBlock) ? artifactReadPermission : route?.permission ?? undefined;
     const controller = new AbortController();

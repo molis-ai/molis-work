@@ -170,7 +170,7 @@ async function withProject(t: test.TestContext, run: (ctx: {
 
 test("AI 交接沿用输入标题，结构不合或夹带说明的回答按原文交接", async t => {
   let reply = "";
-  await withProject(t, async ({ call }) => {
+  await withProject(t, async ({ call, prompts }) => {
     const created = await call("POST", "/workflows", { title: "交接", chain: {
       stations: [{ plugin: "feed" }, { plugin: "pages" }], links: [ai("整理材料")],
     } });
@@ -188,13 +188,21 @@ test("AI 交接沿用输入标题，结构不合或夹带说明的回答按原�
     for (const [answer, expectedBody] of [[structured, body], [emptyBody, emptyBody], [wrapped, wrapped]] as const) {
       reply = answer;
       const path = await start();
+      const before = prompts.length;
       const delivered = await call("POST", path + "/continue");
       assert.equal(delivered.status, 200, JSON.stringify(delivered.body));
       const saved = (await call("GET", path)).body.instance as WorkflowInstance;
+      assert.equal(prompts.length, before + 1);
       assert.equal(saved.status, "done");
       const handoff = saved.steps[0]!.handoff!;
       assert.equal(handoff.output.title, handoff.input.title);
       assert.equal(handoff.output.body, expectedBody);
+      const invalid = answer === structured ? undefined : true;
+      assert.equal(handoff.json_invalid, invalid);
+      assert.equal(handoff.truncated, undefined);
+      assert.equal(delivered.body.json_invalid, invalid);
+      assert.equal(delivered.body.truncated, undefined);
+      assert.deepEqual((delivered.body.instance as WorkflowInstance).steps[0]!.handoff, handoff);
     }
     reply = "  \r\n  ";
     const blank = await call("POST", (await start()) + "/continue");

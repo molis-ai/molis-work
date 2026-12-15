@@ -11,6 +11,15 @@ import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { editorRoom } from "./realtime-room.js";
 import { t, actions } from "./editor-view-ui.js";
+import type { PagesAiResult } from "./ai.js";
+
+/** One line under the candidate's lead: a fact about the answer the person sees before applying it. */
+const remark = (marker: string, text: string) => {
+  const line = document.createElement("p");
+  line.dataset[marker] = "";
+  line.textContent = text;
+  return line;
+};
 
 function replaceSelectionText(view: EditorView, text: string): void {
   const { from, to } = view.state.selection;
@@ -36,7 +45,7 @@ export function createEditorAi(popup: EditorPopup, options: PagesEditorMountOpti
 
   // The candidate goes to the range the person asked about, frozen when they asked; if that text changed while the
   // model was working, nothing is written anywhere (specs/archive/contextual-interaction §3.4, AC-C04/C05).
-  const showCandidate = (view: EditorView, command: string, result: { text: string; not_shorter?: boolean }, token: string | null, mode: "replace" | "insert_after", okLabel?: string) => {
+  const showCandidate = (view: EditorView, command: string, result: Pick<PagesAiResult, "text" | "not_shorter" | "items" | "json_invalid" | "truncated">, token: string | null, mode: "replace" | "insert_after", okLabel?: string) => {
     const request = state.request, current = () => state.request === request;
     let saving = false, submission: { input: { title: string; text: string; request_id: string }; uncertain: boolean } | undefined;
     pop.hidden = false;
@@ -49,13 +58,22 @@ export function createEditorAi(popup: EditorPopup, options: PagesEditorMountOpti
     area.value = result.text;
     pop.append(lead);
     // A “更短” rewrite that is not shorter is still offered: the person sees that and decides.
-    if (result.not_shorter) {
-      const marked = document.createElement("p");
-      marked.dataset.pagesNotShorter = "";
-      marked.textContent = t(options.translate, "pages.editor.not-shorter");
-      pop.append(marked);
-    }
-    pop.append(area);
+    if (result.not_shorter) pop.append(remark("pagesNotShorter", t(options.translate, "pages.editor.not-shorter")));
+    // Cut short at the model's output limit: the platform's one sentence, never read as a format error (104-1b).
+    if (result.truncated) pop.append(remark("pagesTruncated", t(options.translate, "common.model.answer-truncated")));
+    else if (command === "actions" && result.json_invalid) pop.append(remark("pagesUnlisted", t(options.translate, "pages.editor.actions-unlisted")));
+    // Action items come back as the model's list; the person edits, clears or keeps each before any task is made.
+    const items = command === "actions" && result.items ? result.items.map(item => {
+      const field = document.createElement("input");
+      field.className = "mw-input"; field.value = item; field.setAttribute("aria-label", t(options.translate, "pages.editor.action-item"));
+      return field;
+    }) : undefined;
+    if (items) {
+      const list = document.createElement("ol");
+      list.className = "pages-ai-items";
+      list.append(...items.map(field => { const row = document.createElement("li"); row.append(field); return row; }));
+      pop.append(list);
+    } else pop.append(area);
     const refuse = () => {
       lead.textContent = t(options.translate, "pages.editor.this-content-changed-while-waiting-so-nothing-was-written");
       lead.className = "pages-pop-error";
@@ -104,8 +122,11 @@ export function createEditorAi(popup: EditorPopup, options: PagesEditorMountOpti
           });
           releasePagesFrozen(view, token);
           view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, next.content));
-        } else if (command === "actions") {
-          if (!applyPagesActions(view, token, area.value, mode)) { refuse(); return; }
+        } else if (items) {
+          // What the person typed is kept as typed; only an item they cleared is left out.
+          const kept = items.map(field => field.value).filter(value => value.trim());
+          if (!kept.length) { hidePop(); return; }
+          if (!applyPagesActions(view, token, kept, mode)) { refuse(); return; }
         } else {
           const applied = applyToPagesFrozen(view, token, area.value, mode);
           if (!applied.ok) { refuse(); return; }

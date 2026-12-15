@@ -23,7 +23,7 @@ async function waitUntil(check: () => boolean) {
 }
 async function fixture(beforeCancel?: () => Promise<void>) {
   const sources = reviewDecisionStorage();
-  const faults: { decision: boolean; review: boolean; dispatchUnknown: boolean; beforeInspect?: () => Promise<void> } = { decision: false, review: false, dispatchUnknown: false };
+  const faults: { answer: boolean; review: boolean; dispatchUnknown: boolean; beforeInspect?: () => Promise<void> } = { answer: false, review: false, dispatchUnknown: false };
   const root = await mkdtemp(join(tmpdir(), 'molis-checkpoints-')), project = join(root, 'project');
   await mkdir(project);await writeFile(join(project, 'a.ts'), 'original\n');
   let runtime: any, queue: AgentReviewQueue, checkpoints: ReturnType<typeof createPrologueCheckpoints>;
@@ -34,13 +34,16 @@ async function fixture(beforeCancel?: () => Promise<void>) {
     queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: sources.store });
     checkpoints = createPrologueCheckpoints({ runtime: { ...runtime, effects: { ...runtime.effects,
       cancel: async (ref: Parameters<Parameters<typeof createPrologueCheckpoints>[0]["runtime"]["effects"]["cancel"]>[0]) => { await beforeCancel?.(); return runtime.effects.cancel(ref); },
+      answer: async (...args: Parameters<Parameters<typeof createPrologueCheckpoints>[0]["runtime"]["effects"]["answer"]>) => {
+        if (faults.answer) throw new Error("decision delivery unavailable");
+        return runtime.effects.answer(...args);
+      },
       inspectDispatch: async (ref: Parameters<Parameters<typeof createPrologueCheckpoints>[0]["runtime"]["effects"]["inspectDispatch"]>[0]) => {
         await faults.beforeInspect?.();
         return faults.dispatchUnknown ? { state:'unknown', fingerprint:'unknown', receiptId:undefined, ok:undefined } : runtime.effects.inspectDispatch(ref);
       },
     } }, queue, decisionStore: sources.store, readIndex: async id => structuredClone(indexes.get(id)),
       remember: async (id, intent) => { (indexes.get(id).rewinds ??= []).push(structuredClone(intent)); },
-      decision: async (id, pending, receipt) => { if(faults.decision) throw new Error("decision storage unavailable"); (indexes.get(id).review_decisions ??= {})[pending] = { status: receipt.status, decided_at: receipt.decided_at, decided_by: receipt.decided_by, note: receipt.note }; },
       readResource: async ref => { if(faults.review) throw new Error("review content unavailable"); const handle = runtime.resources.inspect(ref);const chunk = await runtime.resources.readChunk(ref, 0, handle.byteLength);return JSON.parse(new TextDecoder().decode(chunk.bytes)); },
     });
   };
@@ -80,13 +83,13 @@ test("APR-07/12: an unknown saved rewind decision closes the live SDK wait after
 });
 
 test("APR-07/12: unreadable rewind history stays busy until its original decision and receipt can be read without replay", async () => {
+  // The decision store is the only source (S-review-decision-provenance): an unreadable record blocks until it reads, then projects as saved.
   const f = await fixture();
   try {
     const id = await f.edit("a.ts", "new\n"), review = await f.checkpoints.prepareRewind(f.session, id);
     await f.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "original-person" });
     await waitUntil(() => !f.checkpoints.busy!(f.session));
     await writeFile(join(f.project, "a.ts"), "later edit\n");
-    f.sources.records.clear(); // Original four-field history, written before separate provenance records.
     f.sources.faults.beforeRead = () => { throw new Error("source unavailable"); };
     await f.restart(); await f.checkpoints.restore(f.session.session_id);
     assert.ok(f.queue.receipt(review.review_id)?.decision_save_error);
@@ -95,7 +98,7 @@ test("APR-07/12: unreadable rewind history stays busy until its original decisio
     f.sources.faults.beforeRead = undefined;
     await f.queue.refresh("board");
     const receipt = f.queue.receipt(review.review_id)!;
-    assert.equal(receipt.status, "approved"); assert.equal(receipt.decided_by, "original-person"); assert.equal(receipt.source, undefined);
+    assert.equal(receipt.status, "approved"); assert.equal(receipt.decided_by, "original-person"); assert.deepEqual(receipt.source, { kind: "person", actor_id: "original-person" });
     assert.equal(receipt.effect_settled, true); assert.equal(receipt.decision_save_error, undefined); assert.equal(f.checkpoints.busy!(f.session), false);
     assert.equal(await readFile(join(f.project, "a.ts"), "utf8"), "later edit\n");
   } finally { await f.close(); }
@@ -131,13 +134,13 @@ for (const decision of ["approve", "reject"] as const) test(`APR-07/12: rewind c
     const id = await f.edit("a.ts", "new\n"), review = await f.checkpoints.prepareRewind(f.session, id);
     answering = assert.rejects(f.queue.respond({ review_id: review.review_id, version: review.reference.version, decision, actor_id: "person" }, {
       beforeEffect: async () => { if (f.queue.receipt(review.review_id)?.source) { entered.resolve(); await release.promise; } },
-    }), /原回退等待已结束/);
+    // Either the Host's own check or the SDK refuses: the waiter the decision was for has ended, so it is never delivered.
+    }), /原回退等待已结束|answering it changes nothing/);
     await entered.promise;
     let closed = false; closing = f.checkpoints.close().then(() => { closed = true; });
     await new Promise(resolve => setTimeout(resolve, 20)); assert.equal(closed, false);
     await assert.rejects(f.checkpoints.restore(f.session.session_id), /正在关闭/);
     release.resolve(); await answering; await closing;
-    assert.equal(f.indexes.get(f.session.session_id).review_decisions, undefined);
     assert.equal(await readFile(join(f.project, "a.ts"), "utf8"), "new\n");
     assert.deepEqual(f.queue.receipt(review.review_id)?.source, { kind: "person", actor_id: "person" });
     assert.equal(f.queue.receipt(review.review_id)?.delivery_error, undefined); assert.equal(f.queue.receipt(review.review_id)?.effect_uncertain, undefined);
@@ -197,8 +200,8 @@ test('checkpoint preparation and decision persistence failures leave no writable
     await assert.rejects(f.checkpoints.prepareRewind(f.session,id),/review content unavailable/);
     assert.equal(f.checkpoints.busy!(f.session),false);assert.equal((await f.runtime.listOpenWork()).items.length,0);
     assert.equal(await readFile(join(f.project,'a.ts'),'utf8'),'new\n');f.faults.review=false;
-    const review=await f.checkpoints.prepareRewind(f.session,id);f.faults.decision=true;
-    await assert.rejects(f.queue.respond({review_id:review.review_id, version: review.reference.version,decision:'approve',actor_id:'user'}),/decision storage unavailable/);
+    const review=await f.checkpoints.prepareRewind(f.session,id);f.faults.answer=true;
+    await assert.rejects(f.queue.respond({review_id:review.review_id, version: review.reference.version,decision:'approve',actor_id:'user'}),/decision delivery unavailable/);
     await waitUntil(()=>!f.checkpoints.busy!(f.session));assert.ok(f.queue.receipt(review.review_id)?.effect_error);
     assert.equal((await f.runtime.listOpenWork()).items.length,0);assert.equal(await readFile(join(f.project,'a.ts'),'utf8'),'new\n');
   }finally{await f.close();}
@@ -231,7 +234,7 @@ test("BL-360: closing a real rewind while its entry waits rejects before SDK can
     release.resolve(); await rejected;
     assert.equal(f.queue.receipt(review.review_id)?.status, "pending");
     assert.equal(f.queue.receipt(review.review_id)?.decided_by, null);
-    assert.equal(f.indexes.get(f.session.session_id).review_decisions, undefined, "no late decision is persisted");
+    assert.equal(await f.sources.store.read(review.reference), undefined, "no late decision is persisted");
     assert.equal(await readFile(join(f.project, "a.ts"), "utf8"), "changed\n");
     finishCancel.resolve(); await closing;
     assert.equal(f.queue.receipt(review.review_id)?.status, "cancelled");

@@ -278,6 +278,10 @@ const DESKTOP_VERBS: Record<string, string> = {
   app: "打开或切换应用", upload: "把本机文件交给应用", download: "从应用取出文件到本机",
 };
 
+/** Acting inside an app, not opening one or moving a file across: what a person may allow in that app for good (Decision 70). */
+export const reversibleAppAction = (action: string, proposalKind: EffectKind): boolean =>
+  proposalKind === "external_send" && !["app", "upload", "download"].includes(action);
+
 /** The approval card for one desktop action. Acting inside an app (the SDK's `external_send`) may be allowed for the rest of the round; what the driver calls irreversible (`destructive`) is asked every time. */
 export async function desktopActionCard(
   target: SurfaceReviewTarget | undefined,
@@ -285,8 +289,7 @@ export async function desktopActionCard(
 ) {
   const detail = target ? await target.describe(action, label, typed) : { raw: label, words: [label], reviewable: false };
   const appName = target ? await target.appName(scope) : scope;
-  const reversible = detail.reviewable && proposalKind === "external_send"
-    && !["app", "upload", "download"].includes(action), actionWords = surfaceActionWords(DESKTOP_VERBS, action, "desktop");
+  const reversible = detail.reviewable && reversibleAppAction(action, proposalKind), actionWords = surfaceActionWords(DESKTOP_VERBS, action, "desktop");
   return { reviewable: detail.reviewable, focus: detail.focus, document: presentToolReview({ kind: "tool-operation", tool: "surface-act", summary: `在「${appName}」${DESKTOP_VERBS[action] ?? action}`,
     ...(reversible ? { round_allow: { app: scope, label: appName } } : {}) }, [
     reviewField("应用", appName, "app"), reviewField("动作", DESKTOP_VERBS[action] ?? action, "action", { value: actionWords }),

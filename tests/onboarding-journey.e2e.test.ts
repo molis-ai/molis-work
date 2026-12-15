@@ -704,6 +704,28 @@ test("in English every screen of the journey lays out cleanly too: longer words,
   }
 });
 
+test("104-1b: a cut draft answer keeps the choices and puts one platform notice before literal and shared notes", { timeout: 60_000 }, async t => {
+  const journey = await openJourneyBrowser(t, true);
+  if (!journey) return;
+  const { seed, batch, go, evaluate, waitFor } = journey;
+  const drafts = await batch();
+  const snapshot: OnboardingDraftBatch = {
+    ...drafts.batch, truncated: true, notes: [{ literal: "材料 <A>" }, { key: "common.control.retry" }],
+  };
+  const id = seed(item => {
+    item.sources = [{ kind: "browser", selected: true, references: [reference(1)] }];
+    item.phase = "review";
+    item.summary = { title: "新版方案", body: SUMMARY, truncated: false, references: [reference(1)] };
+    item.drafts = { plugin_id: drafts.plugin_id, surface: drafts.surface, status: "ready", key: "cut", total: 1,
+      batches: [{ batch_id: snapshot.batch_id, snapshot }], error: null, timing: { ms: 0, calls: 0 } };
+  });
+  await go(`/onboarding?mode=new-project&journey=${id}`);
+  await waitFor(`${obView("review")} && document.querySelectorAll('[data-draft]').length === 3`);
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-cx-truncated]')].map(node => [
+    node.textContent, node.nextElementSibling.textContent, node.nextElementSibling.nextElementSibling.textContent
+  ])`), [[await evaluate('globalThis.t.text("common.model.answer-truncated")'), "材料 <A>", await evaluate('globalThis.t.text("common.control.retry")')]]);
+});
+
 test("the new project is previewed in the sentence the chooser will use for it, and a blank start carries one line about the personal space, not a paragraph", { timeout: 60_000 }, async t => {
   const journey = await openJourneyBrowser(t, true);
   if (!journey) return;

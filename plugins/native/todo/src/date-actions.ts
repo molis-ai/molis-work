@@ -1,5 +1,5 @@
 import { date, text, time } from "./action-schema.js";
-import { TODO_DATES_REPLY_SCHEMA, type TodoDatesReply, type TodoModelCall } from "./model-replies.js";
+import { replyFlags, TODO_DATES_REPLY_SCHEMA, type TodoDatesReply, type TodoModelCall } from "./model-replies.js";
 import { createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import { actionAvailabilityForCaller, ActionError, bindActionHandler, type ActionAvailability, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -20,7 +20,7 @@ export const todoDateActions = {
     title: "读出一句待办里的日期", description: "Read planned dates, deadlines and reminders from a one-line to-do and resolve their dates without saving anything.",
     scope: "project", audiences: ["user"], permissions: ["todo:read", "model:invoke"], subject_kinds: [], scheduling: "concurrent", execution: { cost: "metered" },
     input_schema: readInput,
-    output_schema: object({ parts: arraySchema(part), raw_reply: text }, ["parts"]),
+    output_schema: object({ parts: arraySchema(part), raw_reply: text, json_invalid: { const: true }, truncated: { const: true } }, ["parts"]),
   }),
 };
 
@@ -62,7 +62,7 @@ export function createTodoDateHandlers(ports: TodoDatePorts): ActionHandlerBindi
     const reply = await ports.complete(quickDatesPrompt(input.text, now), { signal: caller.signal, output: { schema: TODO_DATES_REPLY_SCHEMA, name: "todo_dates" } });
     // Nothing is written; a read that was cancelled while the model answered still hands nothing back (C-09).
     await caller.beforeEffect();
-    if (reply.json_invalid) return { parts: [], raw_reply: reply.text };
+    if (reply.json_invalid || reply.truncated) return { parts: [], raw_reply: reply.text, ...replyFlags(reply) };
     return readQuickDates(reply.value as TodoDatesReply, input.text, now);
   }, { availability: caller => actionAvailabilityForCaller(caller, ports.modelAvailability()) })];
 }

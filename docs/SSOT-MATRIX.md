@@ -250,9 +250,24 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | --- | --- | --- |
 | 外部 MCP 服务器的配置（地址或命令、超时、启用；凭据只给引用） | `horizontal/agent-host` | Prologue Runtime 的存储，kind `molis-mcp`；宿主能力 `agent.mcp.*` |
 | 写后检查器：每个项目、每个已授权工作区一份，带版本 | `horizontal/agent-host` | Prologue Runtime 的存储，kind `molis-write-checkers`；动作 `agent.write_checkers.list`、`agent.write_checkers.save`，受众只有人（`specs/prologue-adoption/spec.md` §6.0p.2） |
-| 本次工作和持续授权，原审查决定及来源 | `horizontal/agent-host` | Prologue 的加密记录；统一管理从同一 owner 读取，运行时仍逐次核对原授权、安装和操作版本 |
+| 本次工作和持续授权（工作委托）的范围与语义 | `horizontal/agent-host`（`delegation-*.ts` 解释） | 统一权限服务的 `permission_grants`（`delegation:` 能力）；运行时仍逐次核对原授权、安装和操作版本 |
+| 长期命令规则与项目信任档位 | `horizontal/permissions` | `permission_grants`（`exec:cmd:<摘要>`、`trust:workspace-auto`）；权限目标由执行方从原命令计划得出，审批卡不参与（105-1a）；档位只由本人在「空间配置 › 权限与放行」经 `settings.command_tier.set` 改 |
+| 原审查决定及来源 | `horizontal/agent-host` | 决定库（Prologue 加密记录，`ReviewDecisionStore`），唯一来源；重启只读它和原执行记录，不读其他副本 |
+| 一次操作实际执行没有、结果如何 | 原执行方（Prologue Effect 与业务方回执） | 原执行记录与派发回执；审批决定不能证明已执行 |
 
 Agent Host 经 Prologue 的存储读写。工作区授权由 Home 的项目目录提供（`projects.directories.get`）。外部 MCP 客户端每个空间的开关与单个动作的允许存在统一权限服务（`horizontal/permissions`）；任务授权已在第 113 批 P3a 删去。
+
+## 单次 AI 调用
+
+插件的 `services.model`、平台模块与宿主自己的单次文字调用都汇入 `hostTextGeneration`，经 `horizontal/agent-host` 交给 Prologue（[104-1](../specs/post-anticorruption-roadmap/reference/batches/104.md#details-104-1)）。
+
+| 责任 | Owner | 唯一事实源 |
+| --- | --- | --- |
+| 这次用哪个模型、能否改用备用模型、材料可以发到哪里 | `apps/local-host`（`host-complete-text.ts`、`configured-models.ts`） | 模型设置里的供应商与模型；本人的备用模型偏好 `model.fallback_selection`（随助理偏好存放，带确认时的接收地址）；调用点名的 `selection` 固定不换；团队请求只用成员自己获准的模型 |
+| 发送、等待、重试与切换 | Prologue（只经 `horizontal/agent-host` 使用） | SDK 唯一的一段尝试逻辑（`model/core/attempts.ts`），普通调用与带读取工具的调用共用；只在请求没发出或服务方说可以重发时重试或换目标；每次派发的授权仍由宿主原有的派发检查核对，宿主不另包重试循环 |
+| 每次实际请求的事实：第几次、首次／重试／切换、发给谁、实际回答的模型、结果与原因、用量 | `horizontal/agent-host` → `apps/local-host` 的执行回执 | Prologue 逐次回报；没回报的用量留未知 |
+| 业务结果写入 | 调用方插件或平台模块 | 写入前 `beforeEffect()` 与 `validateResult()`，只重试保存用 `retain_for_retry` |
+| 用量汇总与业务归属 | `horizontal/observation`（[63-1](../specs/post-anticorruption-roadmap/reference/batches/63.md#observation-attribution)） | 工作记录；同一回执只计一次 |
 
 ## 图片生成插件
 

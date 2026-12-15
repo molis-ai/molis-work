@@ -153,14 +153,14 @@ test("AC-26 BP form drafted questions kept: a reply with nothing Form can hold w
 });
 
 test("P1-07 an answer outside the schema (json_invalid) keeps its raw text as an editable draft instead of discarding paid AI output", async t => {
-  const rawText = "1. 你最常用的功能是什么？\n2. 还有哪些建议？";
-  const f = await fixture(t, ["  " + rawText + "  "]);
+  const rawText = "  1. 你最常用的功能是什么？\n2. 还有哪些建议？  ";
+  const f = await fixture(t, [rawText]);
   const done = await f.call({});
   assert.equal(done.status, "done");
   assert.equal(done.raw_reply, rawText);
   assert.equal(done.form.questions.length, 1);
-  assert.deepEqual([done.form.questions[0]!.type, done.form.questions[0]!.title, done.form.questions[0]!.required], ["text", rawText, false]);
-  assert.equal(f.forms.get(f.form.id).questions[0]!.title, rawText, "persisted on the form for editing");
+  assert.deepEqual([done.form.questions[0]!.type, done.form.questions[0]!.title, done.form.questions[0]!.required], ["text", rawText.trim(), false]);
+  assert.equal(f.forms.get(f.form.id).questions[0]!.title, rawText.trim(), "persisted on the form for editing");
 });
 
 test("hardcoding-remediation B2 a scene change: the model wraps its answer in prose, the Host hands it back json_invalid, and the whole text is kept", async t => {

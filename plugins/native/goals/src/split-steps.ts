@@ -4,7 +4,7 @@ import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/
 import { arraySchema, createInFlightCoalescer, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { goalActor } from "./action-contract.js";
-import { goalEntryActions, type GoalSplitInput } from "./contract/goal-entry-actions.js";
+import { goalEntryActions, type GoalSplitInput, type GoalSplitInvalidReply } from "./contract/goal-entry-actions.js";
 import type { GoalTreeProposalItemInput } from "./contract/governance-collaboration.js";
 import { owningGoal } from "./fragment-offers.js";
 import type { GoalTreeApplicationApi } from "./goal-tree-contract.js";
@@ -19,7 +19,7 @@ const stepSchema = { ...objectSchema({ title: { type: "string", pattern: "\\S" }
 const output = { name: "goal_steps", schema: { ...objectSchema({ steps: { ...arraySchema(stepSchema), minItems: 1 } }), additionalProperties: false } };
 type Steps = { steps: { title: string }[] };
 type Submitted = ReturnType<GoalTreeApplicationApi["submitGoalTreeProposal"]>;
-type Receipt = { proposal_id: string; observed_event_cursor: number } | { json_invalid: true; text: string };
+type Receipt = { proposal_id: string; observed_event_cursor: number } | GoalSplitInvalidReply;
 
 function stepProposal(input: GoalSplitInput, titles: string[]) {
   const { fragment, summary } = input;
@@ -44,11 +44,22 @@ function stepProposal(input: GoalSplitInput, titles: string[]) {
   return { summary, root_goal_id: root?.id, items, narrative: { why_now: reason, problem, expected_effect, main_path: titles, non_goals } };
 }
 
-type GeneratedSteps = { json_invalid: true; text: string } | { titles: string[] };
+// A live waiter may take over an interrupted model call, never a failed commit of an answer already received.
+function interruptedCall(error: unknown) {
+  if ((error instanceof Error && error.name === "AbortError")
+    || (error instanceof ActionError && (
+      error.code === "actions.cancelled"
+      || error.code === "actions.forbidden"
+      || error.code === "actions.plugin_permission"
+      || error.code === "actions.provider_stopped"
+      || error.code === "plugin.model_action_required"
+    ))) return { interrupted: error };
+  throw error;
+}
 
 export function splitStepsHandler(model: PluginModelClient | undefined, window: GoalsProjectWindow, projectId: string, journal: GoalsJournal,
   submit: GoalTreeApplicationApi["submitGoalTreeProposal"], readProposal: (id: string) => Submitted["proposal"]) {
-  const coalescer = createInFlightCoalescer<GeneratedSteps>();
+  const coalescer = createInFlightCoalescer<Submitted | GoalSplitInvalidReply | { interrupted: Error }>();
   return bindActionHandler(action, async (input, caller) => {
     const actorId = goalActor(caller).actor_id, key = input.idempotency_key, hash = requestHash(input);
     const replay = () => {
@@ -58,66 +69,45 @@ export function splitStepsHandler(model: PluginModelClient | undefined, window: 
       const receipt = record.outcome as Receipt;
       return "json_invalid" in receipt ? receipt : { proposal: readProposal(receipt.proposal_id), observed_event_cursor: receipt.observed_event_cursor, replayed: true };
     };
-    const saved = window.read(replay);
-    if (saved) return saved;
     const request = JSON.stringify([actorId, key, hash]);
-    const runModel = async (signal: AbortSignal): Promise<GeneratedSteps> => {
+    // Only the action that called the model can validate its answer. Share the committed result with waiters.
+    const generateAndSubmit = async (signal: AbortSignal) => {
       if (!model) throw new ActionError("actions.connection_required", t.text("goals.split.model-required"));
       const passages = input.fragment.targets.map(target => target.text);
-      const reply = await model.complete({ prompt_id: "goals.fragment.split", data: "", materials: { source: "selection", passages } }, { output, signal });
-      reply.validateResult();
-      return reply.json_invalid
-        ? { json_invalid: true as const, text: reply.text }
-        : { titles: (reply.value as Steps).steps.map(step => step.title) };
+      const reply = await model.complete({ prompt_id: "goals.fragment.split", data: "", materials: { source: "selection", passages } },
+        { output, signal }).catch(interruptedCall);
+      if ("interrupted" in reply) return reply;
+      return window.write(caller, () => {
+        reply.validateResult();
+        const raced = replay();
+        if (raced) return raced;
+        const result = reply.json_invalid
+          ? { json_invalid: true as const, text: reply.text, ...(reply.truncated ? { truncated: reply.truncated } : {}) }
+          : submit({ ...stepProposal(input, (reply.value as Steps).steps.map(step => step.title)), project_id: projectId, actor_id: actorId,
+            submitted_session_id: caller.runtime_session_id, idempotency_key: randomUUID() });
+        const receipt: Receipt = "proposal" in result ? { proposal_id: result.proposal.proposal_id, observed_event_cursor: result.observed_event_cursor } : result;
+        journal.putIdempotency({ projectId, actorId, operation: action.capability_id, key, requestHash: hash, outcome: receipt, at: new Date().toISOString() });
+        return result;
+      });
     };
-    let generated: GeneratedSteps;
     for (;;) {
+      // Another waiter may have committed while this caller rechecked its authority to take over.
+      const saved = window.read(replay);
+      if (saved) return saved;
       let led = false;
-      try {
-        generated = await coalescer.run(
-          request,
-          signal => {
-            led = true;
-            return runModel(signal);
-          },
-          {
-            signal: caller.signal,
-            assertCurrent: () => {
-              caller.signal?.throwIfAborted();
-              caller.assert_authority_current?.();
-            },
-            beforeReturn: () => caller.beforeEffect(),
-          },
-        );
-        break;
-      } catch (error) {
-        // Plugin model calls are bound to the starting call's action scope (C-09): if a peer leader was aborted or
-        // revoked while this caller is still live and authorized, promote this caller to run under its own authority.
-        if (led || caller.signal?.aborted) throw error;
-        caller.assert_authority_current?.();
-        await caller.beforeEffect();
-        const peerEnded = (error instanceof Error && error.name === "AbortError")
-          || (error instanceof ActionError && (
-            error.code === "actions.cancelled"
-            || error.code === "actions.forbidden"
-            || error.code === "actions.plugin_permission"
-            || error.code === "actions.provider_stopped"
-            || error.code === "plugin.model_action_required"
-          ));
-        if (!peerEnded) throw error;
+      const result = await coalescer.run(request, signal => {
+        led = true;
+        return generateAndSubmit(signal);
+      }, {
+        signal: caller.signal,
+        assertCurrent: () => caller.assert_authority_current?.(),
+        beforeReturn: () => led ? undefined : caller.beforeEffect(),
+      });
+      if ("interrupted" in result) {
+        if (led) throw result.interrupted;
+        continue;
       }
+      return !led && "proposal" in result ? { ...result, replayed: true } : result;
     }
-    const already = window.read(replay);
-    if (already) return already;
-    return window.write(caller, () => {
-      const raced = replay();
-      if (raced) return raced;
-      const result = "json_invalid" in generated ? generated
-        : submit({ ...stepProposal(input, generated.titles), project_id: projectId, actor_id: actorId,
-          submitted_session_id: caller.runtime_session_id, idempotency_key: randomUUID() });
-      const receipt: Receipt = "proposal" in result ? { proposal_id: result.proposal.proposal_id, observed_event_cursor: result.observed_event_cursor } : result;
-      journal.putIdempotency({ projectId, actorId, operation: action.capability_id, key, requestHash: hash, outcome: receipt, at: new Date().toISOString() });
-      return result;
-    });
   });
 }

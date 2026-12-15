@@ -70,6 +70,7 @@
     "workflows.handoff.after-person": "after a person reviews,",
     "workflows.handoff.ai-and-hand": "Let AI organize and hand to {next}",
     "workflows.handoff.ai-done": "AI organized it and handed it to {next}",
+    "workflows.handoff.ai-original": "The AI reply didn’t follow the requested title and body format. The handoff keeps the original title and uses the full reply as the body.",
     "workflows.handoff.ai-output": "What AI produced",
     "workflows.handoff.by-rule": "by rule",
     "workflows.handoff.configure": "Configure",

@@ -1,5 +1,5 @@
 // The looks the board draws its look cards and specimens in (docs/design/appearance-selection/README.md「组件板新增」, FSS-67). None of their
-// colours, corners or type is written here: Soft Workbench is the interface's baseline (`baseline.ts`, the files in `resources/`), and a sample look is a
+// colours, corners or type is written here: Pure Studio is the interface's baseline (`baseline.ts`, the files in `resources/`), and a sample look is a
 // skin file whose every value names another role of that baseline, read by the SDK's parser and resolved over the baseline by `resolveSkin`, as an author's
 // skin is. Folio, the rounded type and every real second look come with batch 16; a look the board is given later is one more `BoardLook` and nothing else.
 import { UI_FORMAT_VERSIONS } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -70,10 +70,10 @@ function sampleSkin({ id, paint, corners }: SampleRecipe): UiResolvedSkin {
 
 const sample = (id: string): UiResolvedSkin => sampleSkin(SAMPLES.find((recipe) => recipe.id === id)!);
 
-export const SOFT_LOOK: BoardLook = { id: "soft", skin: BASELINE_SKIN, font: BASELINE_FONT, name: "Soft Workbench" };
+export const BASE_LOOK: BoardLook = { id: "base", skin: BASELINE_SKIN, font: BASELINE_FONT, name: "Pure Studio" };
 export const TEAL_LOOK: BoardLook = { id: "teal", skin: sample("teal"), font: BASELINE_FONT, name: "Blue-green Workbench", editable: true };
 export const WARM_LOOK: BoardLook = { id: "warm", skin: sample("warm"), font: BASELINE_FONT, name: "Warm draft", editable: true };
-export const BOARD_LOOKS: readonly BoardLook[] = [SOFT_LOOK, TEAL_LOOK, WARM_LOOK];
+export const BOARD_LOOKS: readonly BoardLook[] = [BASE_LOOK, TEAL_LOOK, WARM_LOOK];
 
 /**
  * The selectors that give an element a look's tokens in a theme. An element with no `data-look-theme` wears the page's theme and the page itself may wear

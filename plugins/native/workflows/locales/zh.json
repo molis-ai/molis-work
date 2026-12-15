@@ -70,6 +70,7 @@
     "workflows.handoff.after-person": "人看完后",
     "workflows.handoff.ai-and-hand": "AI 整理后交给 {next}",
     "workflows.handoff.ai-done": "AI 整理后交给了 {next}",
+    "workflows.handoff.ai-original": "AI 的回答没有按要求分成标题和正文。交接时沿用原标题，正文保留了完整回答。",
     "workflows.handoff.ai-output": "AI 整理出的内容",
     "workflows.handoff.by-rule": "按规则",
     "workflows.handoff.configure": "去配置",

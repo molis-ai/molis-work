@@ -173,10 +173,13 @@ test("BL-b47 ④ multi-Home concurrent generation of >64 install preview sheets 
   const firstHomeA = await previewed(await homeA.sheet(pageA, { operation: "preview", bundle: skillPack }));
 
   // Home B concurrently/burst generates 70 (> 64 MAX_SHEETS) preview sheets.
+  // A sheet is registered when its preview settles, so concurrent ones register in completion order. The seven that set the eviction
+  // boundary (0..5 evicted, 6 kept) are registered one after another; the remaining 63 still arrive concurrently in bursts of 10.
   const homeBPreviews: View[] = [];
-  for (let batch = 0; batch < 7; batch++) {
+  for (let i = 0; i < 7; i++) homeBPreviews.push(await previewed(await homeB.sheet(pageB, { operation: "preview", bundle: skillPack })));
+  while (homeBPreviews.length < 70) {
     const chunk = await Promise.all(
-      Array.from({ length: 10 }, () => homeB.sheet(pageB, { operation: "preview", bundle: skillPack }).then(previewed)),
+      Array.from({ length: Math.min(10, 70 - homeBPreviews.length) }, () => homeB.sheet(pageB, { operation: "preview", bundle: skillPack }).then(previewed)),
     );
     homeBPreviews.push(...chunk);
   }

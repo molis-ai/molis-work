@@ -2,7 +2,7 @@ import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { canEditMaterial } from "../types.js";
 import { button } from "./dom.js";
 import { ROLE_KEY } from "./labels.js";
-import { renderMarkdown, renderReferences } from "./markdown.js";
+import { renderBody, renderReferences } from "./markdown.js";
 import { q, tx, type CogniaPage } from "./page.js";
 import { libraryUrl } from "./request.js";
 import type { Detail, Link } from "./types.js";
@@ -45,12 +45,14 @@ function outgoingLinks(page: CogniaPage, outgoing: readonly Link[]): string {
 function readingHtml(page: CogniaPage, data: Detail): string {
   const { material } = data;
   const source = page.state.sources.find((s) => s.id === material.source_id)?.name || "";
-  const body = material.role === "attachment" ? `<p>${tx(page, "cognia.reading.attachment-note")}</p>` : renderMarkdown(material.body.replace(material.frontmatter, ""), uiText.text, data.outgoing, data.references);
+  const text = data.json_invalid ? material.body : material.body.replace(material.frontmatter, "");
+  const body = material.role === "attachment" ? `<p>${tx(page, "cognia.reading.attachment-note")}</p>` : renderBody(text, data, data.references, data.outgoing);
   const none = `<p>${tx(page, "cognia.reading.no-links")}</p>`;
   const incoming = data.incoming.map((m) => button(m.title, "link", `data-id="${esc(m.id)}"`)).join("");
   return `<div class="cognia-provenance"><p>${esc(source)} / ${esc(material.path)}</p><p>${tx(page, ROLE_KEY[material.role])} · v${material.revision}${material.edited ? ` · ${tx(page, "cognia.reading.edited")}` : ""} · ${esc(material.tags.map((tag) => "#" + tag).join(" "))}</p></div>`
     + (material.source_id === "knowledge" && !data.references.length ? `<p class="cognia-hint">${tx(page, "cognia.draft.uncited")}</p>` : "")
-    + `<article class="cognia-body">${body}</article><details><summary>${tx(page, "cognia.reading.view-raw")}</summary><pre class="cognia-raw">${esc(material.body)}</pre></details>`
+    + `<article class="cognia-body">${body}</article>`
+    + (data.json_invalid ? "" : `<details><summary>${tx(page, "cognia.reading.view-raw")}</summary><pre class="cognia-raw">${esc(material.body)}</pre></details>`)
     + renderReferences(data.references, uiText.text)
     + `<section class="cognia-relations"><h3>${tx(page, "cognia.reading.outgoing")}</h3>${outgoingLinks(page, data.outgoing) || none}<h3>${tx(page, "cognia.reading.backlinks")}</h3>${incoming || none}</section>`;
 }

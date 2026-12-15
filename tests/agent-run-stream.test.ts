@@ -4,6 +4,8 @@ import { IncomingMessage, ServerResponse } from "node:http";
 import { Socket } from "node:net";
 import { setImmediate } from "node:timers/promises";
 import test from "node:test";
+import { PrologueAgentAdapter, runViewVersion, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
+import { roundHandle, waitForRunChange } from "@molis-ai/molis-work-service-agent-host/testing";
 import { agentRunPatch, applyAgentRunFrame, type AgentRunStreamFrame, type AgentRunView, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { followPluginRun } from "../apps/local-host/dist/plugin-run-stream.js";
 
@@ -62,6 +64,111 @@ test("a page follows its own round: the whole view, then changes, then end; ever
   assert.deepEqual(rebuilt, view({ turns: [turn(1), turn(2, "partial answer")], phase: "completed", ended_at: "2026-12-14T00:00:01.000Z" }));
   assert.ok(grant.checks() >= 4, "the page's grant is checked before it opens and before each frame");
   assert.equal(runs.listening(), 0, "the round is no longer observed once the stream ends");
+});
+
+test("CUI-02: only SDK publication advances a page past a control or tool boundary", async t => {
+  let emit: (event: PrologueEvent) => void, changed: () => void;
+  const control = { state: "running", subscribe(listener: () => void) { changed = listener; return () => {}; } };
+  const started = { control, run: { ref: { id: run.run_id }, subscribe(listener: typeof emit) { emit = listener; return () => {}; } } };
+  const adapter = new PrologueAgentAdapter({
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://fixture.invalid", model: "offline", credential_ref: "fixture" }),
+    runtime: { sessions: { create: async () => ({ ref: { id: session.session_id } }) }, shutdown: async () => {},
+      startAgentRun: async input => roundHandle({ effects: {} } as never, input, { started, session: { ref: { id: session.session_id } },
+        actionReviews: { observeReconciliation: () => () => {} }, hostStop: () => undefined } as never) },
+  });
+  const grant = page(), { output, frames } = response();
+  t.after(async () => { grant.life.abort(); await adapter.close(); });
+  const directory = { canonical_path: "/tmp/stream-notify", realpath_verified: true };
+  const created = await adapter.createSession({ ...owner, directory, title: "Stream" });
+  await adapter.start({ ...owner, session: created, directory, task: "Check", role_id: "reader",
+    role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] } });
+  const following = followPluginRun(grant.page, adapter, created, run, output);
+  const current = () => frames.reduce<AgentRunView | undefined>(applyAgentRunFrame, undefined)!;
+  await setImmediate();
+  control.state = "paused"; changed!();
+  await setImmediate();
+  assert.equal(current().phase, "running", "raw control arrived before its journal block");
+  emit!({ type: "agent-control", state: "paused" });
+  await setImmediate();
+  assert.equal(current().phase, "paused");
+  control.state = "running"; changed!();
+  await setImmediate();
+  assert.equal(current().phase, "paused");
+  emit!({ type: "agent-control", state: "running" });
+  emit!({ type: "text-delta", text: "正在检查" });
+  emit!({ type: "tool-generation", index: 0, name: "run-command", callId: "c", bytes: 17, phase: "ready", target: "node" });
+  await setImmediate();
+  const draft = current();
+  assert.equal(draft.phase, "running");
+  assert.equal(draft.turns.at(-1)?.text, "正在检查");
+  assert.equal(draft.tool_previews?.[0]?.target, "node");
+  assert.deepEqual(draft.activity, []);
+  emit!({ type: "tool-call", call: { name: "run-command", id: "c" } });
+  await setImmediate();
+  assert.equal(current().tool_previews, undefined);
+  assert.equal(current().activity[0]?.state, "started");
+  const progress = { type: "command-progress", phase: "running", callId: "c", commandId: "cmd" } as const;
+  emit!({ ...progress, bytes: 5, tail: ["first"] });
+  emit!({ ...progress, bytes: 12, tail: ["last"] });
+  await setImmediate();
+  assert.deepEqual(current().command_preview, { call_id: "c", command_id: "cmd", bytes: 12, tail: ["last"] });
+  assert.deepEqual(current().command_outputs, []);
+  emit!({ type: "command-receipt", callId: "c" });
+  emit!({ type: "tool-result", callId: "c", name: "run-command", text: "done", outcome: "returned" });
+  await setImmediate();
+  assert.equal(current().command_preview, undefined);
+  assert.deepEqual(current().command_outputs, [{ call_id: "c", run_id: run.run_id }]);
+  const child = { kind: "subagent", id: "child", revision: 1 };
+  for (const event of [{ type: "subagent-started", ref: child, key: "check" }, { type: "subagent-ended", ref: child, state: "completed" }]) {
+    const waiting = waitForRunChange(adapter, run, runViewVersion(current()), 5000, AbortSignal.timeout(2000));
+    emit!(event);
+    assert.equal((await waiting).view.activity.at(-1)?.state, event.type === "subagent-started" ? "started" : "completed");
+  }
+  control.state = "completed"; changed!();
+  await setImmediate();
+  assert.equal(current().phase, "running");
+  emit!({ type: "completed" });
+  await following;
+  assert.equal(current().phase, "completed");
+  assert.equal(frames.at(-1)?.type, "end");
+});
+
+test("CUI-02: a fresh view replaces the lost suffix and ends only for a sealed round, even without display timing", async () => {
+  for (const terminal of [true, false]) {
+    const frozen: AgentRunView["frozen"] = { workspace: "none", role_id: "reader", execution: "read-only", model_id: "fixture", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null };
+    const saved = { ref: run, frozen, task: "Check", started_at: "2026-12-10T00:00:00Z", terminal, events: [
+      { type: "text-delta", text: "保存的前缀" }, { type: "tool-call", call: { id: "c", name: "read" } },
+      { type: "tool-generation", index: 0, name: "read", bytes: 4, phase: "receiving" },
+    ] };
+    const unused = async (): Promise<never> => { throw new Error("passive restore"); };
+    const adapter = new PrologueAgentAdapter({ modelConfiguration: unused, runtime: { startAgentRun: unused, shutdown: async () => {},
+      sessions: { create: unused, restore: async () => ({ title: "Stream", owner, runs: [saved] }) } } });
+    const grant = page(), { output, frames } = response();
+    try {
+      const following = followPluginRun(grant.page, adapter, session, run, output);
+      await setImmediate();
+      grant.life.abort();
+      await following;
+      assert.deepEqual(frames.map(frame => frame.type), terminal ? ["view", "end"] : ["view"]);
+      const restored = applyAgentRunFrame(view({ turns: [turn(1, "保存的前缀和丢失的后缀")] }), frames[0]!)!;
+      assert.equal(restored.turns.at(-1)?.text, "保存的前缀");
+      assert.equal(restored.activity[0]?.state, "unknown");
+      assert.equal(restored.tool_previews, undefined);
+      assert.equal(restored.ended_at, null);
+      assert.equal(restored.phase, terminal ? "failed" : "reconcile-required");
+    } finally { await adapter.close(); }
+  }
+});
+
+test("a restored ending waits for the page grant again after a blocked write", async () => {
+  const runs = fakeAdapter(view({ phase: "completed" })), grant = page(), { output, frames } = response(() => false);
+  const following = followPluginRun(grant.page, runs.adapter, session, run, output);
+  await setImmediate();
+  grant.page.beforeEffect = async () => { grant.life.abort(); grant.life.signal.throwIfAborted(); };
+  output.emit("drain");
+  await following;
+  assert.deepEqual(frames.map(frame => frame.type), ["view"]);
+  assert.equal(runs.listening(), 0);
 });
 
 test("a round of another plugin, installation, person or project is refused before anything is sent", async () => {

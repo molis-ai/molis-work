@@ -42,7 +42,11 @@ export async function followPluginRun(page: Page, adapter: AgentRuntimeAdapter, 
       const current = latest!, next = sent ? agentRunPatch(sent, current) : { type: "view" as const, view: current };
       sent = current;
       if (next && !response.write(frame(next))) await once(response, "drain", { signal });
-      if (isTerminalAgentPhase(current.phase) && current.ended_at !== null && latest === sent) {
+      // A restored ledger can prove the ending even when its separate display timestamp was lost.
+      if (isTerminalAgentPhase(current.phase)) {
+        await page.beforeEffect();
+        signal.throwIfAborted();
+        if (latest !== sent) continue;
         response.write(frame({ type: "end" }));
         return;
       }

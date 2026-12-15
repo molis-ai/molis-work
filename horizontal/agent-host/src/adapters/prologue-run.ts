@@ -796,7 +796,7 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
 }
 
 /** The run and its controls as the adapter sees them; stopping saves the person's intent before the SDK stops the run. */
-function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
+export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
   readonly started: Started; readonly session: Session; readonly attemptIndex: number; readonly actionController: AbortController; readonly surface: SurfaceAttachment;
   readonly stopping: { current: Promise<void> | undefined }; readonly onAborted: () => void;
   readonly actionReviews: ReturnType<typeof roundGateway>["reviews"];
@@ -805,12 +805,15 @@ function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
 }): Awaited<ReturnType<PrologueRuntimePort["startAgentRun"]>> {
   const { started, actionController } = at;
   const control = started.control;
+  // Raw pause/resume notifications can precede the SDK's journal write. Only its published event advances the view.
+  let publishedControl: typeof control.state = "running";
   return {
     memory: started.memory,
     run: {
       ref: { id: started.run.ref.id },
       subscribe: (listener: (event: PrologueEvent) => void) =>
         started.run.subscribe((event) => {
+          if (event.type === "agent-control") publishedControl = event.state;
           if (event.type === "usage" || event.type === "usage-recorded") {
             const receipt: PrologueUsageReceipt = event.receipt;
             listener({ ...event, receipt });
@@ -830,7 +833,7 @@ function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
     control: {
       get state() {
         const state = control.state;
-        if (state === "sleeping") return "paused";
+        if (state === "running" || state === "pausing" || state === "paused" || state === "sleeping") return publishedControl;
         if (state === "reconcile-required" && at.actionReviews.hasReconciledResult
           && !deps.runtime.effects.openEffects().some(effect => effect.proposal.origin?.run === started.run.ref.id)) return "failed";
         return state;

@@ -123,6 +123,8 @@ export interface PrologueStreamState {
   /** Derived presentation order, not another execution ledger. */
   next_sequence: number;
   command_calls: string[];
+  tool_previews?: AgentRunView["tool_previews"];
+  command_preview?: AgentRunView["command_preview"];
   submission?: { call_id: string; input?: Record<string, unknown>; accepted: boolean };
   turns: AgentTurnView[];
   activity: AgentToolActivity[];
@@ -293,6 +295,8 @@ function closeAwaitingApproval(state: PrologueStreamState, readCall?: ApprovalCa
 
 /** A restored prefix is readable history, not a live stream or a tool receipt. */
 export function closeInterruptedPrologueStream(state: PrologueStreamState, readCall?: ApprovalCallReader): void {
+  delete state.tool_previews;
+  delete state.command_preview;
   closeStreaming(state);
   closeInputs(state);
   closeSleep(state);
@@ -366,8 +370,30 @@ function desktopCall(state: PrologueStreamState, name: string, input: Record<str
   return name === "surface-act" && observationId !== "" && (desktopObservations.get(state)?.has(observationId) ?? false);
 }
 
+/** SDK previews contain a safe target and byte count, never the arguments. Parallel drafts have separate indexes. */
+function applyToolGeneration(state: PrologueStreamState, event: PrologueEvent): boolean {
+  const { modelCallId, index, callId, name, phase, bytes, target } = event as Extract<ModelEvent, { type: "tool-generation" }>;
+  const others = (state.tool_previews ?? []).filter(item => item.model_call_id !== modelCallId || item.index !== index);
+  if (phase !== "discarded") others.push({ index, name, phase, bytes, ...(modelCallId ? { model_call_id: modelCallId } : {}),
+    ...(callId ? { call_id: callId } : {}), ...(target ? { target } : {}) });
+  state.tool_previews = others;
+  return true;
+}
+
+function applyCommandProgress(state: PrologueStreamState, event: PrologueEvent): boolean {
+  const { callId, commandId, phase, bytes, tail } = event as Extract<ModelEvent, { type: "command-progress" }>;
+  if (phase === "finished" && state.command_preview?.command_id === commandId) {
+    delete state.command_preview;
+    return true;
+  }
+  if (phase !== "running" || !bytes || !tail || !state.activity.some(item => item.call_id === callId && item.state === "started")) return false;
+  state.command_preview = { call_id: callId, command_id: commandId, bytes, tail };
+  return true;
+}
+
 function noteToolCall(state: PrologueStreamState, event: Extract<PrologueEvent, { type: "tool-call" }>, at: string | null): boolean {
   const call = event.call;
+  if (state.tool_previews) state.tool_previews = state.tool_previews.filter(item => item.call_id !== call.id);
   closeStreaming(state);
   if (call.name === SUBMIT_RESULT_TOOL) state.submission = { call_id: call.id, input: call.input, accepted: false };
   const named = call.name === "ask-user" ? askedOf(call.input) ?? target(call.input) : target(call.input);
@@ -390,6 +416,7 @@ function noteToolCall(state: PrologueStreamState, event: Extract<PrologueEvent, 
 function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent, { type: "tool-result" }>, at: string | null): boolean {
   const index = state.activity.findIndex(entry => entry.call_id === event.callId && entry.state === "started");
   if (index < 0) return false;
+  if (state.command_preview?.call_id === event.callId) delete state.command_preview;
   const prior = state.activity[index]!;
   if (event.name === SUBMIT_RESULT_TOOL && state.submission?.call_id === event.callId)
     state.submission.accepted = event.outcome === "returned" && !event.errorCode;
@@ -525,7 +552,7 @@ function applyAgentControl(state: PrologueStreamState, event: PrologueEvent, at:
       summary: "按自己的安排等一会儿，到点自动接着做", at, sequence: state.next_sequence++ });
     return true;
   }
-  if (state.sleeping_until === undefined) return false;
+  if (state.sleeping_until === undefined) return true; // Pause and resume also publish a phase without a sleep entry.
   delete state.sleeping_until;
   if (asleep >= 0) replaceActivity(state.activity, state.activity[asleep]!, { state: "completed", summary: "等待结束，接着做", at });
   return true;
@@ -638,6 +665,7 @@ function applyTextDelta(state: PrologueStreamState, event: PrologueEvent, at: st
 function applyCommandReceipt(state: PrologueStreamState, event: PrologueEvent): boolean {
   const callId = (event as { callId?: unknown }).callId;
   if (typeof callId !== "string") return false;
+  if (state.command_preview?.call_id === callId) delete state.command_preview;
   if (!state.command_calls.includes(callId)) state.command_calls.push(callId);
   return true;
 }
@@ -768,6 +796,8 @@ function applySubagent(state: PrologueStreamState, event: PrologueEvent, at: str
 }
 
 const HANDLERS: Readonly<Record<string, Handler>> = {
+  "tool-generation": applyToolGeneration,
+  "command-progress": applyCommandProgress,
   "subagent-started": applySubagent,
   "subagent-ended": applySubagent,
   prompt: applyPrompt,
@@ -826,10 +856,13 @@ export function applyRunEvent(state: PrologueStreamState, event: PrologueEvent, 
  * step list, the files each turn wrote, a wait it sleeps in. A fact that no longer holds is not carried forward.
  */
 export function withRunFacts(state: PrologueStreamState, ended: boolean, view: AgentRunView): AgentRunView {
-  const { submitted_result: _result, memory_recalled: _memory, todo: _todo, turn_changes: _changes, sleeping_until: _asleep, retry_wait: _retry, model_switch: _switch, offers: _offers, skill_reads: _reads, ...rest } = view;
+  const { submitted_result: _result, memory_recalled: _memory, todo: _todo, turn_changes: _changes, sleeping_until: _asleep, retry_wait: _retry,
+    model_switch: _switch, offers: _offers, skill_reads: _reads, tool_previews: _drafts, command_preview: _output, ...rest } = view;
   const requested = ended ? undefined : state.model_requested;
   return {
     ...rest,
+    ...(!ended && state.tool_previews?.length ? { tool_previews: state.tool_previews } : {}),
+    ...(!ended && state.command_preview ? { command_preview: state.command_preview } : {}),
     ...(state.error_code ? { error_code: state.error_code } : {}),
     // Entries are never changed in place (see `replaceActivity`), so a view shares them; only the lists themselves are copied.
     ...(view.frozen.host_tools.includes(SUBMIT_RESULT_TOOL) && state.submission?.accepted && state.submission.input

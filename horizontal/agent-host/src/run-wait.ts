@@ -8,6 +8,7 @@ import type { AgentRunRef, AgentRunView, AgentRuntimeAdapter } from "@molis-ai/m
 export function runViewVersion(view: AgentRunView): string {
   const last = view.turns[view.turns.length - 1];
   return [view.phase, view.turns.length, last?.text.length ?? 0, view.activity.length,
+    view.tool_previews?.map(item => item.index + item.phase + item.bytes).join(",") ?? "", view.command_preview?.bytes ?? "",
     view.activity.map(item => item.state[0] + (item.output?.length ?? 0)).join(""), view.awaiting_input.length,
     view.usage.tokens.input + view.usage.tokens.output, view.step_board?.version ?? 0,
     view.turn_changes?.length ?? 0, view.skill_reads?.length ?? 0, view.sleeping_until ?? "", view.retry_wait?.until ?? "", view.model_switch?.now ?? "", view.model_switch?.now_provider_id ?? "", view.model_switch?.requested ?? "", view.model_switch?.requested_provider_id ?? "",

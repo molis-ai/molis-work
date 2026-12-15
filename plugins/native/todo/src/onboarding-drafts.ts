@@ -6,7 +6,8 @@ import {
   ONBOARDING_DRAFT_KEEP_RESULT_SCHEMA, ONBOARDING_DRAFT_RESULT_SCHEMA, type OnboardingDraftBatch, type OnboardingDraftCandidate,
 } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import type { TextArg, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { todoReplyLabel, type TodoBatch, type TodoCandidate } from "./contract.js";
+import type { TodoBatch, TodoCandidate } from "./contract.js";
+import { todoReplyLabel } from "./reply-label.js";
 import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
 import { actionFor } from "./candidate-action.js";
 import type { TodoCandidateDecision } from "./organize.js";

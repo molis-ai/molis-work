@@ -1,5 +1,6 @@
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { todoReplyLabel, type TodoBatch, type TodoCandidate, type TodoMaterialFailure } from "../contract.js";
+import type { TodoBatch, TodoCandidate, TodoMaterialFailure } from "../contract.js";
+import { todoReplyLabel } from "../reply-label.js";
 import { make } from "./dom.js";
 import { actionFor, applyLabel, choiceFor } from "./review-choices.js";
 import type { CandidateChoice, TodoPage } from "./types.js";

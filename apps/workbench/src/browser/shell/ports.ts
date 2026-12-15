@@ -163,5 +163,4 @@ declare global {
   var __molisSideLinks: boolean | undefined;
   var molisWorkPreferences: { sync(): void } | undefined;
   var molisCraft: { turn(node: HTMLElement, back: boolean): void } | undefined;
-  var molisWorkBindSettingsPage: (root: HTMLElement, options: { page: unknown; saved: unknown }) => void;
 }

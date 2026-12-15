@@ -1,6 +1,8 @@
 import { settingsPath, type SettingsEntry } from "./assets.js";
 
 interface Clients {
+  models: typeof import("./models/entry.js");
+  connectors: typeof import("./connectors/entry.js");
   assistant: typeof import("./assistant/entry.js");
   prompts: typeof import("./prompts.js");
   diagnostics: typeof import("./diagnostics.js");
@@ -18,10 +20,7 @@ interface Clients {
 const loaded: Partial<Clients> = {};
 const loading = new Map<SettingsEntry, Promise<void>>();
 
-export function load<K extends SettingsEntry>(name: K, root: HTMLElement, mount: (client: Clients[K]) => void) {
-  const ready = loaded[name];
-  if (ready) return mount(ready);
-  const connected = root.isConnected;
+export function prepare<K extends SettingsEntry>(name: K): Promise<void> {
   let pending = loading.get(name);
   if (!pending) {
     pending = import(settingsPath(name)).then(
@@ -35,7 +34,14 @@ export function load<K extends SettingsEntry>(name: K, root: HTMLElement, mount:
     );
     loading.set(name, pending);
   }
-  void pending.then(
+  return pending;
+}
+
+export function load<K extends SettingsEntry>(name: K, root: HTMLElement, mount: (client: Clients[K]) => void) {
+  const ready = loaded[name];
+  if (ready) return mount(ready);
+  const connected = root.isConnected;
+  void prepare(name).then(
     () => {
       if (!connected || root.isConnected) mount(loaded[name]!);
     },

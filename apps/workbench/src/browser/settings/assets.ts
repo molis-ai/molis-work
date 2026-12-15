@@ -1,5 +1,7 @@
 // The same allowlist drives the build, the loader and the Host. Only these page programs are served.
 export const settingsEntries = {
+  models: "models/entry",
+  connectors: "connectors/entry",
   assistant: "assistant/entry",
   prompts: "prompts",
   diagnostics: "diagnostics",

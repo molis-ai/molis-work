@@ -1,12 +1,12 @@
 import { CONTEXT_TOOLBAR_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
-import { browserExport } from "./fixtures/workbench-browser-module.js";
+import { browserExport, settingsModule } from "./fixtures/workbench-browser-module.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { PLUGIN_SETTINGS_EDITOR } from "../apps/workbench/dist/scripts/settings.js";
-import { MODEL_SETTINGS_CLIENT_SCRIPT } from "../apps/workbench/dist/scripts/settings-models.js";
+import { settingsClientAsset } from "@molis-ai/molis-work-app-workbench";
 import { CHOOSER_CLIENT_SCRIPT } from "../apps/workbench/dist/arrival/chooser-client.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { pageText } from "./fixtures/page-text.js";
@@ -708,8 +708,9 @@ test("R3-3 tab-group rename commits on Enter and guards IME composition on renam
     addEventListener: () => {},
   };
   modelCtx.globalThis = modelCtx;
-  runInNewContext(MODEL_SETTINGS_CLIENT_SCRIPT, modelCtx);
-  (modelCtx.molisWorkBindModelSettings as (scope: TestElement) => void)(modelRoot);
+  const models = settingsClientAsset("/assets/molis-work-settings-models.js");
+  assert.ok(models);
+  runInNewContext(settingsModule(models), modelCtx).mount(modelRoot, {}, null);
 
   modelRoot.dispatch("keydown", { key: "Enter", target: pickerInput, isComposing: true, keyCode: 13 });
   modelRoot.dispatch("keydown", { key: "Enter", target: pickerInput, isComposing: false, keyCode: 229 });

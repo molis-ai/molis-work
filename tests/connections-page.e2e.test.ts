@@ -3,7 +3,7 @@
 // Real production settings HTML, styles and client scripts in Chrome; only the HTTP answers are the test's, so what is checked is what
 // the page asks for and what it shows, not the Host's own checks.
 import assert from "node:assert/strict";
-import { workbenchLanguageResource } from "@molis-ai/molis-work-app-workbench";
+import { settingsClientAsset, workbenchLanguageResource } from "@molis-ai/molis-work-app-workbench";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { createServer, type ServerResponse } from "node:http";
@@ -70,6 +70,12 @@ async function openPage(t: TestContext) {
   });
   const server = createServer((request, response) => {
     const url = request.url ?? "/";
+    const program = settingsClientAsset(url);
+    if (program) {
+      response.writeHead(200, { "content-type": "text/javascript; charset=utf-8" });
+      response.end(program);
+      return;
+    }
     const language = workbenchLanguageResource(url);
     const read = request.method === "GET" ? /^\/api\/settings\/connectors\/connections\/([a-z0-9-]+)\/usages$/.exec(url) : null;
     if (read) {
@@ -546,4 +552,32 @@ test("ASC-78: the step progress's styles are in each settings sheet once, and th
     assert.equal(count(sheet, ".connection-card__head{"), 0);
     assert.equal(count(sheet, ".connection-need{display:grid"), 0);
   }
+});
+
+test("OAuth 返回后显示新账号，断开它只移除该账号", { timeout: 60_000 }, async t => {
+  const browser = await openPage(t); if (!browser) return;
+  const { page, open, rows, next, answer, origin, exceptions } = browser;
+  await open("gitlab");
+  await page.click("[data-connector-item='gitlab'] [data-connector-add] > summary");
+  await page.click("[data-connector-item='gitlab'] [data-connector-add] [data-protocol-start='oauth']");
+  const start = await next();
+  assert.equal(start.url, "/api/settings/connectors/methods/oauth/start");
+  answer(start, { authorization_url: origin + "/official-login", authorization_id: AUTHORIZATION, connection_id: KEY });
+  const poll = await next();
+  assert.equal(poll.url, "/api/settings/connectors/authorizations/" + AUTHORIZATION);
+  rows.push(account(KEY, "gitlab", "第三个 GitLab", "third-account", "oauth"));
+  answer(poll, { status: "connected" });
+  await page.command("Page.bringToFront");
+  await page.wait(`document.querySelector('${row(KEY)}')?.textContent.includes('third-account')`);
+  assert.equal(await text(page, stateOf("gitlab")), "已连接 3 个账号");
+  await page.click(`[data-connection-disconnect="${KEY}"]`);
+  const remove = await next();
+  assert.equal(remove.method, "DELETE");
+  assert.equal(remove.url, "/api/settings/connectors/connections/" + KEY);
+  rows.pop();
+  answer(remove, {});
+  await page.wait(`!document.querySelector('${row(KEY)}')`);
+  assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-connection-row]')].map(node => node.dataset.connectionRow).sort()"), [WORK, HOME]);
+  assert.equal(await text(page, stateOf("gitlab")), "已连接 2 个账号");
+  assert.deepEqual(exceptions, []);
 });

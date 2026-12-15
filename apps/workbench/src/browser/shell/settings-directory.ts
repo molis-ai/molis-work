@@ -27,14 +27,14 @@ type PanelChange = { history?: string };
  * Global and project settings: directory holds categories; exclusive work surfaces hold the document.
  *
  * - `pageOf`: Where a loaded page was opened from. Pages that keep their state in the address (the open rule, a filter) read and update this; the cover remembers it, so a reload comes back to it.
- * - `ensureCapabilityScripts`: 能力's pages (the rules editor, MCP access, the Functions connection) bring scripts the workbench loads when first needed.
+ * - `ensurePageScripts`: Load the section’s scripts before showing its controls.
  * - `ensureStyleSheets`: A plugin's settings page brings its own sheet (PG-070); the fetched page's head is dropped, so its links are put in this page's head, after the shared sheet, once.
  * - `bindEmbed`: Pages whose script reads where it was opened from (a Character's prompts, the diagnostics anchor) get the address the cover loaded, not the workbench's.
  * - `showNode`: A plugin's own surface shown as a settings page (角色) goes back where it lives, still bound.
  * - `loadSection (local sections)`: A section a plugin already renders in this page (角色) is shown as it is, with its state.
  * - `loadSection (nested pages)`: A page inside the section (one method's detail) is kept only until the section itself is asked for.
  * - `loadSection (failure)`: The reason and a way to try again, where the section would be.
- * - `reread`: A page that changed something asks to be read again (`molisWorkRereadSettings`, scripts/settings-reread.ts): that page is fetched and swapped where it stands, quietly (no turn, the same scroll), keeping the address it had; nothing else on the page moves.
+ * - `reread`: A page that changed something asks to be read again (`molisWorkRereadSettings`, browser/settings/reread.ts): that page is fetched and swapped where it stands, quietly (no turn, the same scroll), keeping the address it had; nothing else on the page moves.
  * - `bindGlobal`: A plugin that renders its settings page into this workbench marks it; that page is shown in place.
  * - `globalSectionFromPath (pages without a row)`: 全部能力, 提示词, 判断规则 and 调用记录 open under the row they sit under.
  * - `globalSectionFromPath (projects)`: Every project on this machine: reached from its links (onboarding, a page with no project), not listed as a category.
@@ -122,10 +122,17 @@ export const createSettingsDirectory = (host: DirectoryHost) => {
       }
     },
   });
-  const ensureCapabilityScripts = (html: string) =>
-    !/data-functions=|data-mcp-access|data-functions-settings|data-authorization-settings/.test(html)
-      ? Promise.resolve()
-      : globalThis.molisWorkLoadCapabilities();
+  // A form can be submitted as soon as it is visible. Load its code before showNode so the
+  // first bind is synchronous. A leading space distinguishes attributes from script selectors.
+  const ensurePageScripts = (html: string) => {
+    const pending = [];
+    if (html.includes(" data-connectors-settings")) pending.push(globalThis.molisWorkBindConnectorsSettings.prepare());
+    if (html.includes(" data-model-settings")) pending.push(globalThis.molisWorkBindModelSettings.prepare());
+    if (/data-functions=|data-mcp-access|data-functions-settings|data-authorization-settings/.test(html)) {
+      pending.push(globalThis.molisWorkLoadCapabilities());
+    }
+    return Promise.all(pending);
+  };
   const stylesheets = new Set<string>();
   const ensureStyleSheets = (html: string) => {
     const sources = settingsSheets(html);
@@ -301,7 +308,7 @@ export const createSettingsDirectory = (host: DirectoryHost) => {
             headers: { Accept: "text/html" },
             fallback: globalThis.t.text("workbench.settings-directory.try-again-moment"),
           });
-          await ensureCapabilityScripts(html);
+          await ensurePageScripts(html);
           if (html.includes("data-kit-settings")) await globalThis.molisWorkLoadKit();
           await ensureStyleSheets(html);
           if (loading !== request) return;
@@ -354,7 +361,7 @@ export const createSettingsDirectory = (host: DirectoryHost) => {
       if (lifetime && !(await lifetime.beforeReplace())) return;
       try {
         const html = await molisWorkRequest<string>(source, { as: "text", headers: { Accept: "text/html" } });
-        await ensureCapabilityScripts(html);
+        await ensurePageScripts(html);
         if (html.includes("data-kit-settings")) await globalThis.molisWorkLoadKit();
         await ensureStyleSheets(html);
         if (caches.get(section!) !== root || !root.isConnected) return;

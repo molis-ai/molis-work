@@ -1,3 +1,4 @@
+import { installBlockBridge } from "./custom-block-bridge.js";
 import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { escapeHtml as escape } from "@molis-ai/molis-work-plugin-sdk/ui";
 
@@ -71,76 +72,7 @@ function sanitizeBodyHtml(html: string): string {
 
 function buildCustomBlockBridge(challenge: string, assetId: string, origin: string): string {
   const cfg = JSON.stringify({ challenge, assetId, origin }).replaceAll("<", "\\u003c");
-  return `void function () {
-  const cfg = ${cfg};
-  let port = null;
-  let seq = 0;
-  const pending = new Map();
-  const readyQueue = [];
-  const refreshListeners = new Set();
-  function rpc(type, payload) {
-    const id = ++seq;
-    const msg = { id, type, ...payload };
-    return new Promise((resolve, reject) => {
-      pending.set(id, { resolve, reject });
-      if (port) port.postMessage(msg);
-      else readyQueue.push(msg);
-    });
-  }
-  const hello = new MessageChannel();
-  hello.port1.onmessage = (event) => {
-    const data = event.data;
-    if (!data || data.type !== "molis-custom-block-connect" || !event.ports || !event.ports[0]) return;
-    hello.port1.onmessage = null;
-    hello.port1.close();
-    port = event.ports[0];
-    port.onmessage = (msgEvent) => {
-      const msg = msgEvent.data;
-      if (!msg || typeof msg !== "object") return;
-      if (msg.type === "reply" && pending.has(msg.id)) {
-        const waiter = pending.get(msg.id);
-        pending.delete(msg.id);
-        if (msg.ok) waiter.resolve(msg.result);
-        else {
-          const err = new Error(msg.message || "Action failed");
-          err.code = msg.code || "actions.execution_failed";
-          waiter.reject(err);
-        }
-      } else if (msg.type === "refresh") {
-        for (const fn of [...refreshListeners]) {
-          try { fn(msg.detail || { trigger: "manual" }); } catch { /* isolate block error */ }
-        }
-      } else if (msg.type === "theme" && msg.dataset) {
-        Object.assign(document.documentElement.dataset, msg.dataset);
-      }
-    };
-    port.start();
-    while (readyQueue.length) port.postMessage(readyQueue.shift());
-    const reportSize = () => {
-      const h = Math.max(120, document.documentElement.scrollHeight || document.body.scrollHeight || 160);
-      port.postMessage({ type: "resize", height: h });
-    };
-    if (typeof ResizeObserver === "function") new ResizeObserver(reportSize).observe(document.documentElement);
-    reportSize();
-    port.postMessage({ type: "ready" });
-  };
-  hello.port1.start();
-  window.parent.postMessage({ type: "molis-custom-block-hello", challenge: cfg.challenge }, cfg.origin, [hello.port2]);
-  Object.defineProperty(window, "molisCustomBlock", {
-    configurable: false,
-    writable: false,
-    value: Object.freeze({
-      assetId: cfg.assetId,
-      readData: (query) => rpc("readData", { query: query ?? {} }),
-      invokeAction: (reference, input) => rpc("invokeAction", { reference, input }),
-      onRefresh: (listener) => {
-        if (typeof listener !== "function") return () => {};
-        refreshListeners.add(listener);
-        return () => { refreshListeners.delete(listener); };
-      },
-    }),
-  });
-}.call(window);`;
+  return `(${installBlockBridge})(${cfg});`;
 }
 
 const BASE_BLOCK_STYLE =

@@ -127,8 +127,28 @@ const BROWSER_BUNDLES = [
   { ...DEFAULT_BROWSER, entryPoints: ["src/board/browser/collab-section.ts"], outfile: "dist-board/board-collab-section.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/board/browser/service-connection-section.ts"], outfile: "dist-board/board-service-connection-section.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/board/browser/environment-section.ts"], outfile: "dist-board/board-environment-section.js" },
-  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/model-settings-progress.ts"], outfile: "dist/model-settings-progress.js" },
-  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/connections-page.ts"], outfile: "dist/connections-page-client.js" },
+  ...[
+    ["settings/models/loader", "settings-models-loader"],
+    ["settings/connectors/loader", "settings-connectors-loader"],
+    ["settings/judgment/connection", "judgment-connection"],
+    ["settings/mcp-access", "settings-mcp-access"],
+    ["settings/reread", "settings-reread"],
+    ["settings/web-service", "settings-web-service"],
+    ["onboarding/dismiss", "onboarding-dismiss"],
+    ["onboarding/scene", "scene-onboarding"],
+    ["arrival/same-origin", "account-same-origin"],
+    ["shell/subscribe", "shell-subscribe"],
+  ].map(([entry, name]) => ({
+    ...DEFAULT_BROWSER, entryPoints: ["src/browser/" + entry + ".ts"], outfile: "dist/" + name + ".js",
+  })),
+  factory("browser/settings/judgment/entry", "mountRules", "dist/judgment-client.js"),
+  factory("browser/settings/judgment/bootstrap", "installRules", "dist/judgment-bootstrap.js"),
+  factory("browser/settings/home-model", "mountHomeSettings", "dist/home-model-settings.js"),
+  factory("browser/arrival/login-mark", "showLoginMark", "dist/login-mark.js"),
+  factory("browser/arrival/login", "bindLogin", "dist/login-entry.js"),
+  factory("browser/language-pack", "installPack", "dist/language-pack-client.js"),
+  factory("browser/appearance-head", "applyScopes", "dist/appearance-head-client.js"),
+  factory("browser/plugin-frame/register", "register", "dist/plugin-register.js"),
   { ...DEFAULT_BROWSER, entryPoints: ["src/board/browser/navigation-frame.ts"], outfile: "dist-board/board-navigation-frame.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/account.ts"], outfile: "dist/account-client.js" },
   {
@@ -219,7 +239,9 @@ writeFileSync(mainline, compactClientScript(readFileSync(mainline, "utf8")));
 
 const source = workbenchClientSource();
 if (!source.startsWith(UI_REQUEST_CLIENT_SCRIPT)) throw new Error("Workbench request bootstrap must be first");
-const home = compactClientScript(homeResult.outputFiles[0].text);
+// Home serializes the typed custom-block function into an opaque iframe. esbuild already
+// minifies it. Pooling literals in the parent would leave the frame with unbound names.
+const home = homeResult.outputFiles[0].text;
 const body = compactClientScript(source.slice(UI_REQUEST_CLIENT_SCRIPT.length));
 writeFileSync(
   new URL("../dist/workbench-client.js", import.meta.url),

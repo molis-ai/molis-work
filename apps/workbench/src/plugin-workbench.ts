@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { HostSurfaceRegistration, PluginWorkbenchRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import {
   declaresOwner,
@@ -152,8 +153,10 @@ export function deferredSurfaceClients(): (Pick<PluginSurfaceClient, "id" | "bun
   return [...pluginSurfaceClients(), ...HOST_SURFACE_CLIENTS];
 }
 
+const register = readFileSync(new URL("../dist/plugin-register.js", import.meta.url), "utf8").trim();
+
 /** Fixed-build client assets derived from the same registration as styles and UI: one per bundle. */
 export function pluginWorkbenchClientAsset(id: string, packs: readonly BuiltinPluginWorkbenchPack[] = BUILTIN_PLUGIN_WORKBENCH): string | null {
   const pack = packs.find(pack => pack.plugin_uuid === id);
-  return pack?.clientFactory ? `globalThis.molisWorkbenchPluginFactories ||= {}; globalThis.molisWorkbenchPluginFactories[${JSON.stringify(id)}] = ${pack.clientFactory};` : null;
+  return pack?.clientFactory ? `;${register}(${JSON.stringify(id)}, ${pack.clientFactory});` : null;
 }

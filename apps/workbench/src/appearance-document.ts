@@ -8,6 +8,8 @@ export type { WorkbenchAppearance, WorkbenchAppearanceChoices, WorkbenchAppearan
 
 export const appearanceJson = (value: unknown): string => JSON.stringify(value).replaceAll("<", "\\u003c");
 
+const applyScopes = readFileSync(new URL("../dist/appearance-head-client.js", import.meta.url), "utf8").trim();
+
 /** The stylesheet follows the base sheet in the head and participates in the first paint. */
 export function appearanceHead(current: WorkbenchAppearance | undefined): string {
   if (!current) return "";
@@ -15,7 +17,7 @@ export function appearanceHead(current: WorkbenchAppearance | undefined): string
   const { skin, font } = current.snapshot;
   const scopes = { uiSkin: ref(skin), uiFont: ref(font.scheme), uiMono: ref(font.mono) };
   return `<script type="application/json" id="ui-environment" data-selection="${escapeHtml(appearanceJson(current.selection))}" data-stylesheet="${escapeHtml(current.stylesheet ?? "")}">${appearanceJson(current.snapshot)}</script>`
-    + `<script>Object.assign(document.documentElement.dataset,${appearanceJson(scopes)})</script>`
+    + `<script>${applyScopes}(${appearanceJson(scopes)})</script>`
     + (current.stylesheet ? `<link rel="stylesheet" data-ui-appearance-sheet href="${escapeHtml(current.stylesheet)}">` : "");
 }
 

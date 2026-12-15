@@ -50,11 +50,6 @@ export async function nameIssue(model: PluginModelClient | undefined, source: "i
     output: { schema: ISSUE_NAMING_REPLY_SCHEMA, name: "issue_naming" }, text_materials,
     ...(images.length ? { images } : {}), ...(signal ? { signal } : {}), timeout_ms: TIMEOUT_MS, max_output_tokens: OUTPUT_TOKENS,
   });
-  if (result.truncated) {
-    // common.model.* is a page key outside the shared refusal keys. Both pages read the flag to show it.
-    throw issueNamingErrors.model_reply_invalid("The issue naming reply reached the output limit.",
-      { truncated: true, text: result.text, ...(result.json_invalid ? { json_invalid: true } : {}) }, { key: "common.error.upstream" });
-  }
   if (!result.json_invalid) {
     const reply = result.value as NamingReply;
     const words = (reply.status === "named" ? reply.title : reply.question).trim();
@@ -64,6 +59,8 @@ export async function nameIssue(model: PluginModelClient | undefined, source: "i
       return { naming, validate: () => result.validateResult() };
     }
   }
-  throw issueNamingErrors.model_reply_invalid("The model returned an invalid issue naming reply.",
-    { json_invalid: true, text: result.text }, { key: "issues.naming.incomplete-answer" });
+  // A reply cut short at the output limit says so in the platform's shared words; both pages read the flag for their note (104-1b).
+  throw issueNamingErrors.model_reply_invalid(result.truncated ? "The issue naming reply reached the output limit." : "The model returned an invalid issue naming reply.",
+    { json_invalid: true, text: result.text, ...(result.truncated ? { truncated: true } : {}) },
+    { key: result.truncated ? "common.error.model-output-truncated" : "issues.naming.incomplete-answer" });
 }

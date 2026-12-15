@@ -35,7 +35,7 @@ REG.ext = {
   }
 };
 REG.handoff = { meta: () => ({ t: L("交接", "Hand over"), place: "side" }), render: id => { const k = ["h0", "h1", "h2", "h3"], off = x => F()[x]; return `${hd(id)}<div class="sc">${gh(L("交给", "To"))}<div class="fx wrap">${[["dev", L("开发者", "Developer")], ["as", L("助理", "Assistant")], ["cx", "Codex"]].map(([v, t]) => bt(t, "set", "hto=" + v, "s", `aria-pressed="${(F().hto || "dev") === v}"`)).join("")}</div>${gh(L("怎么接", "How"))}${seg("hhow=" + (F().hhow || ""), [["hhow=", L("先停它再接", "Stop it first")], ["hhow=2", L("两边一起", "Side by side")]])}${gh(L("带过去", "Carry over"))}${[L("来龙去脉", "The background"), L("已经定下的 2 条", "2 decisions made"), L("改过的 3 个文件", "3 changed files"), L("没做完的 1 件", "1 unfinished item")].map((n, i) => `<button class="rw" data-a="set" data-v="${k[i]}=!" aria-pressed="${!off(k[i])}">${st(off(k[i]) ? "" : "ok")}<span class="nm">${n}</span></button>`).join("")}<div style="margin-top:16px">${bt(L("交接", "Hand over"), "handgo", "", "p")}</div></div>`; } };
-A.handgo = () => { if (!F().hhow) F().exs = "stop"; F().handed = 1; S.side = null; draw(); toast(L("开发者接上了", "The developer has it")); };
+A.handgo = () => { if (!F().hhow) F().exs = "stop"; F().handed = 1; drop("handoff"); draw(); toast(L("开发者接上了", "The developer has it")); };
 
 /* ---- 第二波 ---- */
 const PLAN = () => ({ a: [L("场次写在一处", "Keep sessions in one place"), "screenings.ts", 'sessions: ["14:00", "17:00", "19:00"]'], b: [L("报名页加场次选择", "Add the picker to signup"), "signup.tsx", "<SessionPicker sessions={saturday.sessions} />"], c: [L("删掉旧的单场字段，不留兼容", "Remove the old single-show field, no compatibility layer"), "signup.tsx", "- const show = form.show ?? \"19:00\""], d: [L("补满员时的用例", "Tests for a full session"), "signup.test.ts", 'test("full session takes a waiting list")'] });
@@ -76,10 +76,10 @@ batch("115-1", () => ({ n: L("Coding 日常", "Coding, day to day"), s: [
   ["approve-out", L("写到仓库外", "Writing outside"), L("说清命令和位置", "Shows the command and where it writes"), () => { delete S.done.npm; codeAt({ ap: "out" }); }],
   ["approve-box", L("没有沙箱", "No sandbox"), L("先说会怎样，默认停住", "Says what that means. Stops by default"), () => { delete S.done.npm; codeAt({ ap: "box" }); }],
   ["hooks", L("检查脚本", "Check scripts"), L("第一次打开或改过，先看差异", "See the diff the first time and after changes"), () => codeAt({ hooks: "new" })],
-  ["browser", L("浏览器排队", "Sharing the browser"), L("右侧栏那一格；只有一个，人优先，看得到谁在等", "In the side strip. One browser, people first"), () => codeAt({}, { side: "web" })],
+  ["browser", L("浏览器排队", "Sharing the browser"), L("右下角那一格；只有一个，人优先，看得到谁在等", "From the bottom-right icons. One browser, people first"), () => codeAt({}, { side: "web" })],
   ["browser-ai", L("它在用的时候", "While it browses"), L("看得到它点哪里，你一点就归你", "See where it clicks. One click takes over"), () => codeAt({ wb: "ai" }, { side: "web" })],
   ["computer-ask", L("要用电脑", "Using the computer"), L("先说用哪个应用、做什么", "Says which app and what for"), () => { F().pc = "ask"; one("ppt:intro", { side: "pc" }); }],
-  ["computer", L("在电脑上办", "On the computer"), L("画面、每一步、停下和接手都在右侧栏", "Screen, steps, stop and take over"), () => { F().pc = "run"; one("ppt:intro", { side: "pc" }); }],
+  ["computer", L("在电脑上办", "On the computer"), L("画面、每一步、停下和接手都在浮窗里", "Screen, steps, stop and take over"), () => { F().pc = "run"; one("ppt:intro", { side: "pc" }); }],
   ["fork", L("分叉", "Fork"), L("记得前面的话，不动文件，不自己跑", "Remembers, leaves files alone, waits for you"), () => codeAt({ fork: 1 }, { c: "code:fork" })],
   ["btw", L("旁问", "Side question"), L("虚线气泡，不打断；有用再带进去", "Outlined bubble, no interruption"), () => codeAt({ btw: 1 })],
   ["outside", L("外部会话", "Outside sessions"), L("看得到、能接着说、能停", "See it, talk to it, stop it"), () => codeAt({}, { c: "ext:cc" })],

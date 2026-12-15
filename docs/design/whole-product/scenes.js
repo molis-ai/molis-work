@@ -1,5 +1,5 @@
 /* 每一屏的内容。故事沿用 Mention 原型里的「河岸放映会」。
-   REG[id] = { meta, render }，LIST 是双栏里左边那列。place：c 主区，side 侧边栏。 */
+   REG[id] = { meta, render }，LIST 是双栏里左边那列。place：c 主区，side 右侧浮窗。 */
 const REG = {};
 const SW = (k, t) => sw(F()[k], "set", k + "=!", t), none = () => L("原型里这份没展开", "Not expanded in this prototype");
 
@@ -154,7 +154,7 @@ const TOUR = () => [
   { say: L("框外三个圆是你、项目和插件。换项目或事项，页签和分屏一起换，回来还是原样。", "The three circles outside are you, the project and plugins. Switching takes the tabs and splits along, and they come back as they were."), run: () => { one("doc:guide"); A.pop("proj"); } },
   { say: L("第三个圆选插件：在用的都在这里，点一个就落在它的列表。找不到就打字，没加的也能当场加。", "The third circle is plugins: everything in use, one tap to its list. Type to find others and add them on the spot."), run: () => { F().plq = ""; one("doc:guide", { pop: "plug" }); } },
   { say: L("点列表的名字「文稿」，它就铺成整页：状态、近况、谁在办、时间都对齐。点一行，它缩回一列，正文还在原来的位置。", "Tap the list's name, “Documents”, and it becomes the page, with status, progress, people and time lined up. Tap a row and it narrows again, with the text where it was."), run: () => { one("doc:guide"); S.p[0].full = true; draw(); } },
-  { say: L("右下角六格一直在：置物架、灵光、资料、浏览器、电脑、讨论。点一下，上面那一栏就开；再点一下收，正文不动。右上角只管分屏。", "Six views stay at the bottom right: Shelf, Ideas, Materials, Browser, Computer, Discussion. Tap and the panel above opens, tap again to close. The page holds still. The top right is only for splits."), run: () => one("doc:guide", { side: "shelf" }) },
+  { say: L("右下角六格一直在：置物架、灵光、资料、浏览器、电脑、讨论。点一下，上面浮出一个窗口；能同时开几个，往上叠。放不下时，最久没碰的收成一条标题。再点一下图标就收起。", "Six views stay at the bottom right: Shelf, Ideas, Materials, Browser, Computer, Discussion. Tap and a window floats up. Open several and they stack. When space runs out, the least used fold to a title. Tap the icon again to close."), run: () => one("doc:guide", { side: ["shelf", "idea"] }) },
   { say: L("左右分屏，各有各的页签；列表在分屏里也能打开。页签拖到边上就分。", "Split view, each side with its own tabs, and lists still open. Drag a tab to an edge to split."), run: () => at([[["home", "doc:guide", "doc:vol"], "doc:guide", true], [["data:signup", "art:1"], "data:signup"]]) },
   { say: L("写代码：左边过程，右边改动和评审。", "Coding: the run on the left, changes and review on the right."), run: () => at([[["home", "code:signup", "plan:signup"], "code:signup"], [["diff:signup"], "diff:signup"]], { m: "m:signup", f: 1, ratio: .46 }) },
   { say: L("项目首页：封面、在办的、你自己排了时间的。点「智能整理」才会重排，随时还原。", "Project home: the cover, work under way, and what you scheduled. It only re-sorts when you ask, and you can undo it."), run: () => one("home") }

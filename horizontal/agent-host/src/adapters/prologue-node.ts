@@ -170,6 +170,8 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     // only the package managers' caches (decision 99 ⑧).
     ...commandCaches({ path: process.env.PATH, storageRoot: options.storageRoot }),
     beforeNetworkDispatch: () => prepareDispatchFence(dispatchGuards.getStore()),
+    // Each model send of a single call is approved by that call (104-1); a send outside one (a probe) carries no attempt.
+    beforeModelDispatch: attempt => attempt && dispatchGuards.getStore()?.approveModelAttempt?.(attempt),
     beforeCommandDispatch: createCommandDispatchGuard(dispatchGuards),
     // A model call that got no response at all (the connection dropped) is sent again under the retry policy, rather
     // than ending the round: the person's decision (2026-09-27), knowing a dropped request may be billed twice.

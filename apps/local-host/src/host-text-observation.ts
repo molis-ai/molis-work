@@ -8,17 +8,19 @@ import { liveObservation } from "./observation-live.js";
 export function observeHostTextUsage(home: string, caller: ActionCallContext, promptId: string): HostTextRequestOptions["onReceipt"] {
   const recorder = liveObservation(home)?.sink("agent").bind(caller);
   if (!recorder) return undefined;
-  return ({ run_ref, state, configuredModel, reportedModels, usage, protocol, prompt_includes_cache }: HostTextReceipt) => {
-    for (const receipt of usage) {
+  return ({ run_ref, attempts, prompt_includes_cache }: HostTextReceipt) => {
+    // One record per request actually sent (104-1): the model it went to, whether it was the first, a retry or the backup, the
+    // model that answered and its usage. A send refused before it left has no record.
+    for (const attempt of attempts) {
       recorder.record({
-        fact: "agent.usage", stage: "inference", outcome: state === "completed" ? "succeeded" : state === "cancelled" ? "cancelled" : "failed",
+        fact: "agent.usage", stage: "inference", outcome: attempt.outcome === "completed" ? "succeeded" : attempt.outcome === "cancelled" ? "cancelled" : "failed",
         work: { run_id: run_ref.id },
-        conditions: { model: { provider: protocol, model_id: configuredModel } },
+        conditions: { model: { provider: attempt.protocol, model_id: attempt.model } },
         detail: {
-          prompt_id: promptId, prompt_includes_cache,
-          ...(reportedModels.length === 1 ? { reported_model: reportedModels[0]! }
-            : reportedModels.length > 1 ? { reported_models: JSON.stringify(reportedModels) } : {}),
-          ...usageDetail(receipt),
+          prompt_id: promptId, prompt_includes_cache, call_id: attempt.callId, attempt: attempt.sequence, attempt_kind: attempt.kind,
+          ...(attempt.reportedModel ? { reported_model: attempt.reportedModel } : {}),
+          ...(attempt.outcome === "failed" ? { failure_code: attempt.failure.code } : {}),
+          ...usageDetail(attempt.usage),
         },
       });
     }

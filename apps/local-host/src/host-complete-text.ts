@@ -14,11 +14,14 @@ import { ActionError, type ActionAvailability } from "@molis-ai/molis-work-contr
 import { allowsEnvironmentModelCredentials } from "./active-release-profile.js";
 import { modelProviderTemplate } from "./model-provider-templates.js";
 import { configuredTextModelSnapshot, openConfiguredModels, selectConfiguredTextModel, validateTextModelUrl, type TextModelSelection } from "./configured-models.js";
+import { assistantStoreFor } from "./assistant/assistant-store.js";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ModelFallbackSelection } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { ModelProviderStore } from "./model-provider-store.js";
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { hostLog } from "./host-log.js";
 import { connectorChangeMark } from "./connectors/store.js";
-import { dispatchParts, modelDispatch, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, rolePromptDelivery, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
+import { dispatchParts, modelDispatch, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, rolePromptDelivery, type PrologueModelAttempt, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
 
 type TextInput = { readonly prompt: string; readonly task_material_id?: string; readonly text_materials?: readonly AgentOnDemandTextMaterial[] };
 
@@ -135,6 +138,8 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
     const selected = selectConfiguredTextModel(home, opened.store, options.selection);
     if (selected) {
       const selection = { provider_id: selected.provider.provider_id, model_id: selected.model.model_id };
+      // A call that names its model keeps it; one that does not may go on to the person's confirmed backup (104-1).
+      const backup = options.selection ? undefined : personBackup(home, selection);
       return async (prompt, request) => {
         validatePrompt(prompt); request?.signal?.throwIfAborted();
         const catalog = callCatalog(home);
@@ -144,19 +149,16 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
           if (!before) throw unavailable();
           assertVisionInput(request, before.model.vision);
           const sent = withUnmarkedImagesNote(home, request, before.model.vision);
-          const config = { ...before.provider, model_id: before.model.model_id,
-            ...(before.model.context_tokens === undefined ? {} : { context_tokens: before.model.context_tokens }),
-            ...(before.model.max_output_tokens === undefined ? {} : { max_output_tokens: before.model.max_output_tokens }) };
-          // A model reached without a key (D-30) is sent none: an empty reference names no key to the runtime.
-          const keyless = before.provider.auth_mode === "none";
-          const apiKey = keyless ? "" : runWithMolisWorkHome(home, () => createFileSecretStore().get(before.provider.credential_ref))?.trim() ?? "";
-          if (!keyless && !apiKey) throw unavailable();
-          const bound = textModelBinding(home, before);
-          const changed = () => textModelBinding(home, current()) !== bound;
-          return await guardedGeneration(() => completeTextRequest(config, keyless ? "" : before.provider.credential_ref, () => {
-            if (changed()) throw unavailable();
-            return apiKey;
-          }, prompt, home, sent, options.resolveInference, changed), changed);
+          const primary = boundTarget(home, before, current);
+          if (!primary) throw unavailable();
+          const fallback = backup && backupTarget(home, catalog.read, backup);
+          // Once Prologue moved to the backup it never comes back: a switch means the answer, if any, is the backup's.
+          let switched = false;
+          return await guardedGeneration(async () => {
+            const result = await completeTextRequest(primary.config, primary.credentialRef, primary.credential, prompt, home, sent, options.resolveInference, primary.changed, fallback);
+            switched = result.attempts.some(attempt => attempt.kind === "fallback");
+            return result;
+          }, () => switched ? fallback!.changed() : primary.changed());
         } finally { catalog.close(); }
       };
     }
@@ -223,6 +225,57 @@ function textModelBinding(home: string, snapshot: ReturnType<typeof configuredTe
   const { provider, model, connection_id, credential_snapshot } = snapshot;
   return JSON.stringify([provider.provider_id, provider.base_url, provider.api_format, provider.auth_mode, provider.credential_ref, model.model_id, credential_snapshot,
     connection_id, connection_id === null ? 0 : connectorChangeMark(home, connection_id)]);
+}
+
+type ModelSnapshot = NonNullable<ReturnType<typeof configuredTextModelSnapshot>>;
+type BoundTarget = { config: TextConfiguration; credentialRef: string; credential(): string; changed(): boolean };
+
+/**
+ * One configured model as a call sends to it: its settings, its key read once, and whether it is still the model and connection
+ * the call started with. None when its key is missing. A model reached without a key (D-30) is sent none.
+ */
+function boundTarget(home: string, before: ModelSnapshot, current: () => ReturnType<typeof configuredTextModelSnapshot>): BoundTarget | undefined {
+  const keyless = before.provider.auth_mode === "none";
+  const apiKey = keyless ? "" : runWithMolisWorkHome(home, () => createFileSecretStore().get(before.provider.credential_ref))?.trim() ?? "";
+  if (!keyless && !apiKey) return undefined;
+  const bound = textModelBinding(home, before);
+  const changed = () => textModelBinding(home, current()) !== bound;
+  return {
+    config: { ...before.provider, model_id: before.model.model_id,
+      ...(before.model.context_tokens === undefined ? {} : { context_tokens: before.model.context_tokens }),
+      ...(before.model.max_output_tokens === undefined ? {} : { max_output_tokens: before.model.max_output_tokens }) },
+    credentialRef: keyless ? "" : before.provider.credential_ref,
+    credential: () => { if (changed()) throw unavailable(); return apiKey; },
+    changed,
+  };
+}
+
+/** The person's backup (104-1), unless it is off, is the default itself, or the preference cannot be read (which confirms nothing). */
+function personBackup(home: string, primary: TextModelSelection): ModelFallbackSelection | undefined {
+  let chosen: ModelFallbackSelection | null;
+  try { chosen = assistantStoreFor(home).preferences.modelFallback(LOCAL_PERSON_ACTOR_ID); }
+  catch { return undefined; }
+  return chosen && !(chosen.provider_id === primary.provider_id && chosen.model_id === primary.model_id) ? chosen : undefined;
+}
+
+/** The backup as this call can use it: none when it is gone, switched off, without its key, or moved from the address the person confirmed. */
+function backupTarget(home: string, read: CatalogRead, backup: ModelFallbackSelection): BoundTarget | undefined {
+  const selection = { provider_id: backup.provider_id, model_id: backup.model_id };
+  const current = () => read(store => configuredTextModelSnapshot(home, store, selection));
+  const before = current();
+  if (!before || new URL(before.provider.base_url).origin !== backup.confirmed_origin) return undefined;
+  return boundTarget(home, before, current);
+}
+
+/**
+ * The failures the person's backup takes over (104-1): the service throttled or failed for the moment, or the request did not get
+ * through. A refused key or request and a model that is gone stay with the default model; Prologue itself never switches after answer
+ * bytes arrived or after a send it may not repeat.
+ */
+function backupMayTakeOver(failure: PrologueModelAttempt["previousFailure"]): boolean {
+  if (!failure) return false;
+  if (failure.status !== undefined) return failure.status === 429 || failure.status >= 500;
+  return failure.code === "MODEL_NETWORK_FAILED" || failure.code === "NETWORK_RESOLVE_FAILED";
 }
 
 /** This closure retains the dispatched snapshot, including for failures with execution facts. */
@@ -312,7 +365,7 @@ function validatePrompt(prompt: string): void {
 
 async function completeTextRequest(config: TextConfiguration, credentialRef: string, credential: () => string, prompt: string,
   home: string, request: HostTextRequestOptions = {}, resolveInference: typeof resolvePrologueInference = resolvePrologueInference,
-  changed?: () => boolean): Promise<PrologueTextResult & { prompt_includes_cache: boolean }> {
+  changed?: () => boolean, backup?: BoundTarget): Promise<PrologueTextResult & { prompt_includes_cache: boolean }> {
   const { signal } = request, { check: beforeDispatch, sent, select } = dispatchParts(request.beforeDispatch);
   const protocol = prologueProtocolFor(config.api_format), prompt_includes_cache = promptIncludesCache(protocol);
   // Decision 88 / Ruling 28 D8: default to `"until-cancelled"` (no Host wall-clock timer). Prologue's text inference takes a positive
@@ -332,6 +385,17 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
   const waiting = signal && deadline ? AbortSignal.any([signal, deadline]) : (signal ?? deadline);
   const live = () => answered ? signal : waiting;
   let authorityFailure: { cause: unknown } | undefined;
+  // A switch the backup may not take is declined; the call then ends with the failure that prompted it, not with the refusal.
+  let declined: NonNullable<PrologueModelAttempt["previousFailure"]> | undefined;
+  const recovery = backup ? {
+    fallback: [{ protocol: prologueProtocolFor(backup.config.api_format), endpoint: modelRequestShape(backup.config, "").url,
+      model: backup.config.model_id, credential_ref: backup.credentialRef }],
+    approveAttempt: (attempt: PrologueModelAttempt) => {
+      if (attempt.kind !== "fallback" || backupMayTakeOver(attempt.previousFailure)) return;
+      declined = attempt.previousFailure;
+      throw new Error("The backup does not take this failure");
+    },
+  } : {};
   const checkAuthority = async (ignoreCancel = false) => {
     if (!ignoreCancel) live()?.throwIfAborted();
     try { await beforeDispatch?.(); }
@@ -357,7 +421,8 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
           ...(request.readText ? { readText: request.readText } : {}),
           protocol, endpoint: modelRequestShape(config, "").url,
           model: config.model_id, credential_ref: credentialRef,
-          resolveCredential: (ref: string) => { live()?.throwIfAborted(); return ref === credentialRef ? credential() : null; },
+          resolveCredential: (ref: string) => { live()?.throwIfAborted(); return ref === credentialRef ? credential() : ref === backup?.credentialRef ? backup.credential() : null; },
+          ...recovery,
           prompt: input.prompt, ...(signal ? { signal } : {}), ...(maxOutputTokens !== undefined ? { max_output_tokens: maxOutputTokens } : {}), timeout_ms: timeoutMs,
           ...(request.keepPartialOnCancel ? { keep_partial_on_cancel: true } : {}),
           ...delivery, ...(pageSelection ? { pageSelection } : {}),
@@ -412,8 +477,9 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
       await checkAuthority(keepCancelled);
       return completed;
     })(), signal, deadline, () => answered, request.keepPartialOnCancel === true);
-  } catch (error) {
+  } catch (caught) {
     if (!request.keepPartialOnCancel || !answered) signal?.throwIfAborted();
+    const error = declined ? new PrologueInferenceError(declined.code, "模型请求失败，材料已保留，可重试", declined.status) : caught;
     if (dispatched && changed?.()) throw new ActionError("actions.configuration_changed", "生成期间模型或连接已变化，结果未提交，请重试");
     // A credential refused at the dispatch guard keeps its code and says the material never left.
     if (error instanceof ActionError && isDispatchRefusal(error) && error.code.startsWith("agent.model_credential_")) {
@@ -439,7 +505,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
     throw Object.assign(modelProviderCheckErrors[reason](message), typeof status === "number" ? { status } : {});
   }
   if (!(request.keepPartialOnCancel && result.kept === "cancelled")) signal?.throwIfAborted();
-  if (typeof result.value !== "string" || !result.value.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回正文，材料已保留，可重试", undefined, { run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel, reportedModels: result.reportedModels, usage: result.usage });
+  if (typeof result.value !== "string" || !result.value.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回正文，材料已保留，可重试", undefined, { run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel, reportedModels: result.reportedModels, usage: result.usage, attempts: result.attempts });
   // A structured request that could only keep the model's text returns it verbatim (decision 70).
   const value = request.structured && result.structured === undefined ? result.value : result.value.trim();
   return { ...result, value, prompt_includes_cache };
@@ -452,8 +518,8 @@ function modelContextOverflow(error: unknown): boolean {
 
 function reportTextReceipt(notify: HostTextRequestOptions["onReceipt"], execution: PrologueExecutionReceipt, protocol: string, prompt_includes_cache: boolean): void {
   if (!notify) return;
-  const { run_ref, state, configuredModel, reportedModels, usage } = execution;
-  try { notify({ run_ref, state, configuredModel, reportedModels, usage, protocol, prompt_includes_cache }); }
+  const { run_ref, state, configuredModel, reportedModels, usage, attempts } = execution;
+  try { notify({ run_ref, state, configuredModel, reportedModels, usage, attempts, protocol, prompt_includes_cache }); }
   catch { hostLog.warn("observation", "host_text_receipt_unrecorded"); }
 }
 

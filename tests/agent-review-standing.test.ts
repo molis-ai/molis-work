@@ -3,7 +3,7 @@ import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentReviewDocument, AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { AgentReviewQueue, commandPermission, type ReviewPermission } from "@molis-ai/molis-work-service-agent-host";
+import { AgentReviewQueue, commandPermission, folderWritePermission, type ReviewPermission } from "@molis-ai/molis-work-service-agent-host";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { commandRounds } from "./fixtures/command-round.js";
@@ -33,7 +33,7 @@ function harness(options: { sandboxed?: boolean } = {}) {
       if (input.decision === "approve") { queue.consumeApproval(review_id); executed.push(review_id); }
       return receipt;
     }, permission ? { permission } : {});
-    const rule = permission && await queue.matchCommandRule(permission, options.sandboxed ?? true);
+    const rule = permission && await queue.matchRule(permission, options.sandboxed ?? true);
     if (rule) await queue.respondAutomatically(request, rule.source, rule.assertCurrent);
   };
   const command = (args: string[], escalate: boolean | "absent" = false): Extract<AgentReviewDocument, { kind: "command" }> =>
@@ -127,7 +127,7 @@ test("105-1a: the efficient workspace runs an in-boundary command in a working s
   assert.deepEqual(executed, ["script", "test-file"], "a project script and a changed test file run without asking again");
 
   // Back to cautious: the tier's answer no longer holds, and the next command is asked.
-  const held = await queue.matchCommandRule(permissionOf(command(["test"]))!, true);
+  const held = await queue.matchRule(permissionOf(command(["test"]))!, true);
   await permissions.setProjectTrustTier(PERSON, BOARD, "cautious");
   assert.throws(() => held!.assertCurrent(), /不再按高效工作区自动执行/);
   await ask("after", "s1", command(["test"]));
@@ -141,13 +141,30 @@ test("105-1a: the efficient workspace runs an in-boundary command in a working s
   assert.equal(queue.receipt("after")!.status, "pending", "a request already waiting for the person is not answered by the new grant");
 });
 
+// Spec §5.9 item 38 (user 2026-12-02, and 2026-12-15 for the AI's own edits): a write into the round's folder, read-write when the round
+// started, is answered by that folder while the person has not switched it to read-only; switching it takes the answer away before the write.
+test("105-1a: a write into the round's read-write folder is answered by the folder until it is switched to read-only", async () => {
+  const { queue, permissions } = harness();
+  const owner = { project_id: BOARD, plugin_id: PLUGIN };
+  const byDefault = await queue.matchRule(folderWritePermission(owner, "work", true), false);
+  assert.equal(byDefault?.source.owner, "agent.folder-write", "a folder that is read-write by default answers, sandbox or not");
+  assert.equal(byDefault?.source.id, "dir:write:work", "with no switch stored, the folder itself is the source");
+  assert.equal(await queue.matchRule(folderWritePermission(owner, "work", false), true), undefined, "a round with its own work selection asks");
+  await permissions.setDirectoryAccess(PERSON, BOARD, "work", "read-only");
+  assert.throws(() => byDefault!.assertCurrent(), /只读/, "switched to read-only, the answer no longer holds before the write");
+  assert.equal(await queue.matchRule(folderWritePermission(owner, "work", true), true), undefined, "a read-only folder is asked");
+  await permissions.setDirectoryAccess(PERSON, BOARD, "work", "read-write");
+  const switched = await queue.matchRule(folderWritePermission(owner, "work", true), true);
+  assert.notEqual(switched?.source.id, "dir:write:work", "the person's stored read-write switch is the source");
+});
+
 test("105-1a: a round with an explicit work selection gets no lasting rule and no tier answer", async () => {
   const { queue, permissions } = harness();
   await permissions.setProjectTrustTier(PERSON, BOARD, "workspace-auto");
   const document: AgentReviewDocument = { kind: "command", command: "npm", args: ["test"], cwd: ".", timeout_ms: 30000, env_allowlist: ["PATH"], escalate: false, session_rule_blocked: true };
   const permission = permissionOf(document, false)!;
   assert.equal(permission.lasting, undefined);
-  assert.equal(await queue.matchCommandRule(permission, true), undefined);
+  assert.equal(await queue.matchRule(permission, true), undefined);
 });
 
 test("SAI-06/08: revocation after acceptance retains the decision without establishing lasting approval", async () => {
@@ -161,7 +178,7 @@ test("SAI-06/08: revocation after acceptance retains the decision without establ
   const receipt = await queue.respond({ review_id: "accepted", version: "proposal-1", decision: "approve", actor_id: "alice", remember: "permanent" },
     { async beforeEffect() {}, assertCurrent() { assert.ok(current, "original authority revoked"); } });
   assert.equal(receipt.status, "approved"); assert.ok(!receipt.delivery_error); assert.ok(receipt.remember_error);
-  assert.equal(await queue.matchCommandRule(permissionOf(document)!, true), undefined, "revocation prevents a future grant, not the accepted receipt");
+  assert.equal(await queue.matchRule(permissionOf(document)!, true), undefined, "revocation prevents a future grant, not the accepted receipt");
 });
 
 test("SAI-06/08: a decision with uncertain delivery cannot establish automatic lasting approval", async () => {
@@ -174,7 +191,7 @@ test("SAI-06/08: a decision with uncertain delivery cannot establish automatic l
   }, { permission: permissionOf(document) });
   const result = await queue.respond({ review_id: "uncertain", version: "proposal-1", decision: "approve", actor_id: "alice", remember: "permanent" }, { async beforeEffect() {}, assertCurrent() {} });
   assert.ok(result.delivery_error); assert.equal(result.status, "approved", "the original decision is retained for reconciliation");
-  assert.equal(await queue.matchCommandRule(permissionOf(document)!, true), undefined, "uncertainty grants no standing authority");
+  assert.equal(await queue.matchRule(permissionOf(document)!, true), undefined, "uncertainty grants no standing authority");
 });
 
 // 105-1a on the real path: a Coding round's own commands, the Prologue adapter's one automatic answer, and the macOS system sandbox.
@@ -206,31 +223,22 @@ test("105-1a: in the efficient workspace a real round runs a project script and 
 
 // 105-1a #approval-checks ①: one whole round in the efficient workspace (edit, check, fix, another test file, a project script), then a
 // restart and the next round, counting what the SDK held for approval, what the person was asked, where each permission came from, how
-// many processes started and what was written. Each file change is its own proposal and keeps its own card (the whole development round,
-// edits included, is 115-15's acceptance); a command is never asked again inside the sandbox.
-test("105-1a #approval-checks: an efficient-workspace round asks only for its two file changes, runs its three commands by the tier, and asks nothing again after a restart", { skip: process.platform !== "darwin" && "needs the macOS system sandbox", timeout: 90_000 }, async t => {
+// many processes started and what was written. The round works in the project's default working directory, always read-write, so its
+// file changes are written without asking (spec §5.9 item 38, user 2026-12-15); a command is never asked again inside the sandbox.
+test("105-1a #approval-checks: an efficient-workspace round in a read-write folder edits, checks, fixes, switches test file and runs a project script without one question, and after a restart too", { skip: process.platform !== "darwin" && "needs the macOS system sandbox", timeout: 90_000 }, async t => {
   const f = await commandRounds(t);
   const project = f.owner.project_id;
   // Every process start leaves a line; the check fails while the sum is wrong.
   await writeFile(join(f.directory, "check.mjs"), "import { appendFileSync } from 'node:fs'; appendFileSync('starts.log', process.argv[2] + '\\n'); const { add } = await import('./sum.mjs'); if (add(2, 2) !== 4) process.exit(1);\n");
   await writeFile(join(f.directory, "build.mjs"), "import { appendFileSync } from 'node:fs'; appendFileSync('starts.log', 'build\\n');\n");
   await f.permissions.setProjectTrustTier({ ...PERSON, project_id: project }, project, "workspace-auto");
-  /** Runs the round to its end; the person approves each file change it shows, and any other card fails the test. */
-  const finish = async (ref: Awaited<ReturnType<typeof f.start>>) => {
-    for (;;) {
-      const { review, view } = await f.next(ref);
-      if (!review) return view;
-      assert.equal(review.kind, "text-edit", `only a file change is asked: ${JSON.stringify(review.document)}`);
-      await f.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "person" });
-    }
-  };
   const counted = async () => {
     await f.queue.refresh(project);
     const rows = f.queue.list(project);
     const sources = rows.map(row => { const source = f.queue.receipt(row.review_id)?.source; return `${row.kind}:${source?.kind === "policy" ? source.owner : source?.kind}`; });
     return { held: rows.length, sources: sources.sort() };
   };
-  const first = await finish(await f.start("Fix the sum", [
+  const first = await f.next(await f.start("Fix the sum", [
     { write: { path: "sum.mjs", text: "export const add = (a, b) => a - b;\n" } },
     { executable: "node", argv: ["check.mjs", "a.test"] },
     { read: "sum.mjs" },
@@ -238,9 +246,10 @@ test("105-1a #approval-checks: an efficient-workspace round asks only for its tw
     { executable: "node", argv: ["check.mjs", "b.test"] },
     { executable: "node", argv: ["build.mjs"] },
   ]));
-  assert.equal(first?.phase, "completed", first?.stop_reason);
-  assert.deepEqual(await counted(), { held: 5, sources: ["command:agent.workspace-tier", "command:agent.workspace-tier", "command:agent.workspace-tier", "text-edit:person", "text-edit:person"] },
-    "the SDK held five proposals: the person answered the two file changes, the tier the three commands");
+  assert.equal(first.review, undefined, "nothing in the round is asked");
+  assert.equal(first.view?.phase, "completed", first.view?.stop_reason);
+  assert.deepEqual(await counted(), { held: 5, sources: ["command:agent.workspace-tier", "command:agent.workspace-tier", "command:agent.workspace-tier", "text-edit:agent.folder-write", "text-edit:agent.folder-write"] },
+    "the SDK held five proposals: the read-write folder answered the two file changes, the tier the three commands");
   assert.equal(await readFile(join(f.directory, "sum.mjs"), "utf8"), "export const add = (a, b) => a + b;\n", "the fix is what was written");
   assert.equal(await readFile(join(f.directory, "starts.log"), "utf8"), "a.test\nb.test\nbuild\n", "three processes, each once");
 
@@ -251,6 +260,52 @@ test("105-1a #approval-checks: an efficient-workspace round asks only for its tw
   assert.equal(await readFile(join(f.directory, "starts.log"), "utf8"), "a.test\nb.test\nbuild\nc.test\n", "nothing from before the restart ran again");
 });
 
+// 105-1a #approval-checks contrasts on the real path (macOS system sandbox): another space's tier, a tier turned on while a command
+// waits, and a remembered command with a changed target are each asked, and nothing runs before the person decides.
+test("105-1a #approval-checks: in real rounds another space's tier, a tier turned on while a command waits and a changed target are all asked", { skip: process.platform !== "darwin" && "needs the macOS system sandbox", timeout: 90_000 }, async t => {
+  const f = await commandRounds(t);
+  const project = f.owner.project_id, person = { ...PERSON, project_id: project };
+  await writeFile(join(f.directory, "check.mjs"), "import { appendFileSync } from 'node:fs'; appendFileSync('starts.log', process.argv[2] + '\\n');\n");
+  const starts = () => readFile(join(f.directory, "starts.log"), "utf8").catch(() => "");
+  const sourceOf = (reviewId: string) => { const source = f.queue.receipt(reviewId)?.source; return source?.kind === "policy" ? source.owner : source?.kind; };
+
+  await f.permissions.setProjectTrustTier({ ...PERSON, project_id: "project-elsewhere" }, "project-elsewhere", "workspace-auto");
+  const first = await f.start("Check", [{ executable: "node", argv: ["check.mjs", "a"] }]);
+  const waiting = (await f.next(first)).review;
+  assert.ok(waiting, "another space's efficient tier does not answer this project's command");
+  assert.equal(await starts(), "");
+
+  await f.permissions.setProjectTrustTier(person, project, "workspace-auto");
+  await f.queue.refresh(project);
+  assert.equal(f.queue.receipt(waiting.review_id)?.status, "pending", "a tier turned on later does not answer a command already waiting for the person");
+  assert.equal(await starts(), "");
+  await f.permissions.setProjectTrustTier(person, project, "cautious");
+
+  await f.queue.respond({ review_id: waiting.review_id, version: waiting.reference.version, decision: "approve", actor_id: "person", remember: "permanent" });
+  assert.equal((await f.next(first)).view?.phase, "completed");
+  assert.equal(sourceOf(waiting.review_id), "person");
+  assert.equal(await starts(), "a\n", "approved once, run once");
+
+  const again = await f.next(await f.start("Check again", [{ executable: "node", argv: ["check.mjs", "a"] }]));
+  assert.equal(again.review, undefined, "the person's rule answers the same exact command");
+  assert.equal(await starts(), "a\na\n");
+  await f.queue.refresh(project);
+  assert.deepEqual(f.queue.list(project).map(row => sourceOf(row.review_id)).sort(), ["agent.command-rule", "person"]);
+
+  const changed = (await f.next(await f.start("Check b", [{ executable: "node", argv: ["check.mjs", "b"] }]))).review;
+  assert.ok(changed, "the rule does not cover a changed target");
+  assert.equal(await starts(), "a\na\n", "nothing runs before the person decides");
+});
+
+// User 2026-12-15: a project instruction file keeps its card even in a read-write folder; later rounds read it as instructions.
+test("105-1: in a read-write folder an instruction file the AI writes is still asked, and nothing is written before the person decides", { skip: process.platform !== "darwin" && "needs the macOS system sandbox", timeout: 60_000 }, async t => {
+  const f = await commandRounds(t);
+  const asked = await f.next(await f.start("Write the project instructions", [{ write: { path: "AGENTS.md", text: "# Instructions\n" } }]));
+  assert.equal(asked.review?.kind, "text-edit", "the instruction file is asked");
+  assert.equal(f.queue.receipt(asked.review!.review_id)?.status, "pending");
+  await assert.rejects(readFile(join(f.directory, "AGENTS.md"), "utf8"), { code: "ENOENT" });
+});
+
 // 105-1a #approval-checks: the platform knows no plugin by name. Two plugin ids it has never seen get the same rule and tier answers.
 test("105-1a: two unseen plugins get the same lasting-rule and workspace-tier answers without the platform naming either", async () => {
   const permissions = testPermissionService();
@@ -259,17 +314,17 @@ test("105-1a: two unseen plugins get the same lasting-rule and workspace-tier an
   const facts = { executable: "npm", argv: ["test"], cwd: ".", envAllowlist: ["PATH"], timeoutMs: 30000, escalate: false };
   const plan = (plugin_id: string) => commandPermission({ project_id: BOARD, plugin_id }, facts, true);
   assert.notDeepEqual(plan(plugins[0]!).subject, plan(plugins[1]!).subject, "each plugin is its own subject");
-  for (const plugin of plugins) assert.equal(await queue.matchCommandRule(plan(plugin), true), undefined, "cautious: nothing answers for either");
+  for (const plugin of plugins) assert.equal(await queue.matchRule(plan(plugin), true), undefined, "cautious: nothing answers for either");
   await permissions.setProjectTrustTier(PERSON, BOARD, "workspace-auto");
   for (const plugin of plugins) {
-    const answer = await queue.matchCommandRule(plan(plugin), true);
+    const answer = await queue.matchRule(plan(plugin), true);
     assert.equal(answer?.source.owner, "agent.workspace-tier", `the tier answers ${plugin} like any other plugin`);
   }
-  assert.equal(await queue.matchCommandRule(commandPermission({ project_id: "board-elsewhere", plugin_id: plugins[0]! }, facts, true), true), undefined,
+  assert.equal(await queue.matchRule(commandPermission({ project_id: "board-elsewhere", plugin_id: plugins[0]! }, facts, true), true), undefined,
     "one space's tier does not answer the same command in another space");
   // A lasting rule one plugin's person kept does not cover the other plugin's identical command.
   await permissions.setProjectTrustTier(PERSON, BOARD, "cautious");
   await permissions.recordGrant(PERSON, { scope: plan(plugins[0]!).scope, subjectKey: subjectKeyOf(plan(plugins[0]!).subject), capability: plan(plugins[0]!).capability, origin: "explicit_grant", source: "approval_card" });
-  assert.equal((await queue.matchCommandRule(plan(plugins[0]!), true))?.source.owner, "agent.command-rule");
-  assert.equal(await queue.matchCommandRule(plan(plugins[1]!), true), undefined);
+  assert.equal((await queue.matchRule(plan(plugins[0]!), true))?.source.owner, "agent.command-rule");
+  assert.equal(await queue.matchRule(plan(plugins[1]!), true), undefined);
 });

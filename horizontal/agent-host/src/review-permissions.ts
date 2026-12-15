@@ -17,12 +17,24 @@ export interface ReviewPermission {
    * a command inside the Host boundary that names no extra access (S-22), in a round without an explicit work selection.
    */
   readonly lasting?: { readonly label: string; readonly coverage: Readonly<Record<string, unknown>> };
+  /** A write into the round's own read-write folder, answered by the folder (spec §5.9 item 38); never kept as an allow of its own. */
+  readonly byFolder?: true;
 }
 
 export const projectScope = (projectId: string): PermissionScope => ({ kind: "partition", partitionId: projectId });
 
 export const reviewSubject = (pluginId: string): PermissionSubject =>
   pluginId === ASSISTANT_PLUGIN_ID ? { kind: "assistant" } : { kind: "plugin", pluginUuid: pluginId };
+
+/**
+ * A file the round writes into its own project folder (`dir:write:<folder>`). `byFolder` when the folder was read-write as the Host read it
+ * for the round and the round has no explicit work selection: the folder answers the write, so it is not asked (spec §5.9 item 38, user
+ * 2026-12-02 and 2026-12-15).
+ */
+export function folderWritePermission(owner: { project_id: string; plugin_id: string }, folderId: string, byFolder: boolean): ReviewPermission {
+  return { scope: projectScope(owner.project_id), subject: reviewSubject(owner.plugin_id), capability: capability.dirWrite(folderId), effect: "local_write",
+    ...(byFolder ? { byFolder: true as const } : {}) };
+}
 
 /** A command as the runtime published it for review (the SDK's `CommandReview`), with the subtask directory it runs in, if any. */
 export interface CommandFacts {

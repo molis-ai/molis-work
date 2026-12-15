@@ -1074,3 +1074,27 @@ Only the editor knows which ranges came from a person's input. The third argumen
 ### Following an Agent round
 
 A page shows a round of its own plugin's Agent session live with `host.runs.follow(session, run, receive, done)` (`UiRunFollower`). The Host checks that the session belongs to the page's project, plugin, installation and person, and checks the page's grant again before every frame. It never queues behind a slow page: `receive` gets the round's whole current view each time it changes, at most as fast as the page reads. `done(true)` follows the round's end. `done(false)` means the stream was refused or cut (access withdrawn, account switched, connection lost); read the round again with `agent.run.read` if the page still needs it. Call the returned function to stop following. Use it for live progress instead of polling a wait action.
+
+### Following a conversation's task board
+
+A conversation's task board is the Prologue TaskBoard its AI works on (`molis-conversation:<session>`, one board per conversation). Work keeps no second copy. A page follows its own plugin's conversation with `host.boards.follow(session, receive, unreadable, done)` (`UiBoardFollower`).
+
+- **Ownership:** the Host checks ownership as it does for a round and rechecks the page's grant before every frame.
+- **Frames:** `receive` gets the whole board (`AgentConversationBoardView`) each time it changes, newest version only.
+- **`unreadable()`:** the board could not be read just now and the work goes on. Never show it as an empty board.
+- **`done()`:** the stream was refused or cut.
+
+Draw it with the SDK rather than by hand. Both helpers below come from `@molis-ai/molis-work-plugin-sdk/ui`:
+
+- **`followConversationBoard(host.boards, session, paint)`** separates loading, the board, an unreadable board and a dropped connection. It keeps the last board, marked offline, while it reconnects by itself. Act on nothing while offline.
+- **`conversationTaskLines(view, { words, worker, now, current })`** turns the board into lines for `renderTaskBoard`. Pass them through `foldTaskLines` first.
+  - Only a stage under way says how many of its tasks are done.
+  - A running task says how long it has run.
+  - A task that waits, failed, is held, is being checked or was skipped says so in one word.
+  - The board carries no totals, results or buttons.
+
+Only a task's `title` is the AI's words (`title_from`); everything else is what the Host observed. A field the board lacks is left out, never guessed. Do not ask the model to fill the board in. A running task's `attempt` names the session, the round and the commands it ran, and these identify its record:
+- **A conversation:** open it with `createSubtaskConversation`.
+- **A script:** read its commands through `AgentBackgroundCapability`.
+
+A person's change to a round's plan (`agent.collaboration.revise`) applies to the graph as it is now. It carries no version; the step's own state decides whether the change is allowed (decision 88 D6).

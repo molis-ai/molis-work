@@ -27,6 +27,25 @@ const DEFAULT_BROWSER = {
  * write-checkers banner/footer, and es2022/no-legal-comments targets).
  */
 const BROWSER_BUNDLES = [
+  ...["discussion/entry", "browser/entry", "computer/entry", "help"].map((entry) => ({
+    ...DEFAULT_BROWSER,
+    entryPoints: ["src/browser/side-tools/" + entry + ".ts"],
+    outfile: "dist/side-" + entry.split("/")[0] + "-client.js",
+  })),
+  // Keep the four existing call sites local to their enclosing factory. Nothing is installed on window.
+  ...[
+    ["materials/reader", "materialsReader", "const materialsReader = "],
+    ["materials/stage", "mountMaterialsStage", ""],
+    ["side-tools/files/sources", "readSideFileSources", "const readSideFileSources = "],
+    ["side-tools/files/entry", "mountFiles", ""],
+  ].map(([entry, factory, binding]) => ({
+    ...DEFAULT_BROWSER,
+    entryPoints: ["src/browser/" + entry + ".ts"],
+    globalName: "tools",
+    banner: { js: binding + "(() => {" },
+    footer: { js: "return tools." + factory + "; })()" + (binding ? ";" : "") },
+    outfile: "dist/" + factory + ".js",
+  })),
   ...["runtime", "plugins/frames"].map((entry) => ({
     ...DEFAULT_BROWSER,
     entryPoints: ["src/browser/settings/" + entry + ".ts"],

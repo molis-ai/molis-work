@@ -28,11 +28,15 @@ const PROGRAMS: ReadonlyArray<readonly [string, string]> = [
   ["project-settings entry", "browser/settings/project/entry.ts"],
   ["project-settings identity", "browser/settings/project/identity.ts"],
   ["project-settings delete", "browser/settings/project/delete.ts"],
-  ["discussion-unified", "discussion-unified.ts"],
+  ["discussion-unified", "browser/side-tools/discussion/model.ts"],
+  ["discussion connection", "browser/side-tools/discussion/room.ts"],
   // The programs the budget needed moved too (the helper is bytes in the same file): the panel's browser and files, the settings directory, and
   // the two that poll in the background.
-  ["side-panel-browser", "side-panel-browser.ts"],
-  ["side-panel-files", "side-panel-files.ts"],
+  ["side-panel-browser", "browser/side-tools/browser/entry.ts"],
+  ["browser approvals", "browser/side-tools/browser/reviews.ts"],
+  ["browser sites", "browser/side-tools/browser/sites.ts"],
+  ["side-panel-files", "browser/side-tools/files/entry.ts"],
+  ["knowledge card", "browser/side-tools/files/card.ts"],
   ["settings-directory", "scripts/client/settings-directory.ts"],
   ["attention", "scripts/client/attention.ts"],
 ];
@@ -69,7 +73,7 @@ for (const [name, file] of PROGRAMS) {
   });
 }
 
-// W4-10 / BLIND-25: plugin-notifications only opens the market, and side-panel delegates discussion requests to discussion-unified.ts;
+// W4-10 / BLIND-25: plugin-notifications only opens the market, and side-panel delegates discussion requests to the discussion client;
 // neither sends any HTTP request of its own.
 for (const [name, file] of [
   ["plugin-notifications", "scripts/client/plugin-notifications.ts"],

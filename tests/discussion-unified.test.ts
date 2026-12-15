@@ -39,11 +39,6 @@ test("BLIND-25: unified bottom conversation, info-rail topic switcher, right-rai
   assert.match(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /imObjectSearchError/, "non-abort object search failure renders inline error instead of silent catch");
   assert.match(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /imObjectSearchRetry/, "non-abort object search failure renders inline retry control");
   assert.match(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /molis-work:draft-flush/, "discussion drafts participate in molis-work:draft-flush (#102)");
-  assert.match(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /pagehide[\s\S]*beforeunload/, "discussion closes SSE EventSource on unload");
-  assert.match(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /state\.projectId && state\.projectId !== pid[\s\S]*closeEvents\(\)/, "discussion closes old EventSource on project switch");
-  assert.match(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /data-discussion-dock-status/, "discussion surfaces API errors in dock status");
-  assert.match(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /data-discussion-status/, "discussion surfaces API errors in bottom stream status");
-  assert.match(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /Boolean\(state\.error\)/, "empty state stays hidden while surfacing an API error");
 
   // 3. Topic sorting: unread-first, then most recent updated_at desc.
   const sorted = sortDiscussionTopics([
@@ -59,11 +54,7 @@ test("BLIND-25: unified bottom conversation, info-rail topic switcher, right-rai
   assert.doesNotMatch(DISCUSSION_UNIFIED_STYLES, /var\(--amber\)|var\(--warn\)/, "discussion styles never use amber");
   assert.doesNotMatch(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /\bnew Notification\b/, "zero OS notifications for discussion");
 
-  // 5. Amber pending approval card retains sole mw-btn--primary over discussion Send.
-  assert.match(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /hasAmberPrimary/);
-  assert.match(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /primaryYielded/);
-
-  // 6. Send-to selector integrates Project Discussion group, hides Assistant controls in discussion mode, and keeps per-topic drafts.
+  // 5. Send-to selector integrates Project Discussion group, hides Assistant controls in discussion mode, and keeps per-topic drafts.
   const assistantScript = workbenchClientSource();
   assert.match(assistantScript, /discussionSendToGroup/);
   assert.match(assistantScript, /data-discussion-unread-count|discussionUnreadCount/);
@@ -71,30 +62,7 @@ test("BLIND-25: unified bottom conversation, info-rail topic switcher, right-rai
   assert.match(assistantScript, /molis:discussion-return-bottom/);
 });
 
-// 决定 91: a topic started from a message gets the name the person writes for it; the message is linked by its id, whole, and never cut
-// into the topic's title. The shipped `onTopic` runs on a small port.
-test("a topic started from a message takes the name the person writes and links the message, however long", async () => {
-  installHostUiText();
-  const from = DISCUSSION_UNIFIED_CLIENT_SCRIPT.indexOf("    const onTopic = async (msg) => {"), to = DISCUSSION_UNIFIED_CLIENT_SCRIPT.indexOf("    const onShare = ", from);
-  assert.ok(from > 0 && to > from, "the discussion script still starts topics from a message in onTopic");
-  const start = async (typed: string | null, body: string) => {
-    const asked: Array<{ path: string; body: Record<string, unknown> }> = [];
-    const onTopic = new Function("state", "imApi", "refreshRoom", "selectTarget", "setError", "errorText", "crypto", "globalThis",
-      `${DISCUSSION_UNIFIED_CLIENT_SCRIPT.slice(from, to)}\nreturn onTopic;`)(
-      { room: { id: "room-1" } }, async (path: string, sent: Record<string, unknown>) => { asked.push({ path, body: sent }); return { thread: { id: "t-1" } }; },
-      async () => undefined, async () => undefined, () => undefined, String, { randomUUID: () => "c-1" },
-      { t, molisWorkPagePrompt: async () => typed }) as (msg: unknown) => Promise<void>;
-    await runWithLocale("zh", () => onTopic({ id: "m-1", body }));
-    return asked;
-  };
-  const long = "第一句话。" + "很长的一段原话".repeat(5000);
-  assert.deepEqual(await start("  预算讨论  ", long), [{ path: "/rooms/room-1/threads", body: { client_id: "c-1", title: "预算讨论", source_message_id: "m-1" } }],
-    "the title is what the person wrote; the message goes by its id, so nothing of it is cut");
-  assert.deepEqual(await start(null, long), [], "cancelled: no topic is made");
-  assert.deepEqual(await start("   ", long), [], "an empty name makes no topic");
-});
-
-/** A minimal stand-in for the few DOM members the authorization page's script touches; every part it asks for exists. */
+/** DOM members used by the discussion and authorization pages. */
 class FakeNode {
   hidden = false; disabled = false; checked = false; open = false; isConnected = true;
   value = ""; textContent = ""; innerHTML = ""; className = "";
@@ -112,12 +80,100 @@ class FakeNode {
   querySelectorAll() { return []; }
   addEventListener(type: string, listener: (event: unknown) => void) { this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]); }
   dispatch(type: string) { for (const listener of this.listeners.get(type) ?? []) listener({ type, target: this, preventDefault() {} }); }
+  hasAttribute(name: string) { return this.matches("[" + name + "]"); }
   setAttribute() {} removeAttribute() {} getAttribute() { return null; }
   append() {} prepend() {} replaceChildren() {} remove() {}
   add(option: FakeNode) { this.options.push(option); }
 }
 
 const settle = async () => { for (let i = 0; i < 5; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+
+/** Mount the shipped bundle and exercise its public API and rendered controls, independent of local symbol names. */
+async function openDiscussion(body: string, typed: string | null) {
+  installHostUiText();
+  const asked: Array<{ path: string; body: unknown }> = [];
+  const closed: string[] = [];
+  const created: FakeNode[] = [];
+  const project = { projectId: "one" };
+  const empty = new FakeNode(), send = new FakeNode(), dockStatus = new FakeNode(), status = new FakeNode({}, "[data-discussion-status]");
+  const elements = new Map([
+    ["[data-discussion-messages]", new FakeNode()],
+    ["[data-discussion-empty]", empty],
+    ["[data-discussion-dock-send]", send],
+  ]);
+  const window = new EventTarget();
+  const document = Object.assign(new EventTarget(), {
+    body: { dataset: project },
+    createElement() { const node = new FakeNode(); created.push(node); return node; },
+    querySelector: (selector: string) => elements.get(selector) ?? null,
+    querySelectorAll: (selector: string) => selector === "[data-discussion-dock-status], [data-discussion-status]" ? [dockStatus, status] : [],
+  });
+  const page = {
+    document, window, t, CustomEvent, crypto: { randomUUID: () => "c-1" },
+    molisWorkPagePrompt: async () => typed,
+    molisWorkSubscribeShellEvents() {
+      const id = project.projectId;
+      return { close: () => closed.push(id) };
+    },
+    async molisWorkRequest(path: string, options?: { body?: unknown }) {
+      if (path === "/im/api/session") {
+        if (project.projectId === "offline") throw new Error("connection lost");
+        return { member: { id: "me" } };
+      }
+      if (path.endsWith("/room")) return { room: { id: "room-1" } };
+      if (path.includes("/messages?")) return { messages: [{ id: "m-1", body }] };
+      if (path.endsWith("/threads")) {
+        asked.push({ path, body: structuredClone(options?.body) });
+        return { thread: { id: "t-1" } };
+      }
+      return {};
+    },
+  };
+  runInNewContext(DISCUSSION_UNIFIED_CLIENT_SCRIPT, page);
+  const api = (page as typeof page & { molisWorkDiscussion: { ensureReady(): Promise<boolean>; syncPrimaryYield(): void } }).molisWorkDiscussion;
+  assert.equal(await api.ensureReady(), true);
+  return { window, project, api, created, asked, elements, empty, send, status, dockStatus, closed };
+}
+
+test("BLIND-25: discussion yields the primary action, closes old subscriptions and shows errors in both views instead of an empty state", async () => {
+  const { window, project, api, elements, empty, send, status, dockStatus, closed } = await openDiscussion("hello", null);
+  assert.equal(send.dataset.primaryYielded, "false");
+  elements.set("[data-work-stack] .work-stack-card .mw-btn--primary", new FakeNode());
+  api.syncPrimaryYield();
+  assert.equal(send.dataset.primaryYielded, "true");
+  project.projectId = "offline";
+  assert.equal(await api.ensureReady(), false);
+  assert.deepEqual(closed, ["one"]);
+  assert.equal(status.hidden, false);
+  assert.equal(status.textContent, "connection lost");
+  assert.equal(dockStatus.textContent, status.textContent);
+  assert.equal(empty.hidden, true);
+  for (const event of ["pagehide", "beforeunload"]) {
+    project.projectId = event;
+    assert.equal(await api.ensureReady(), true);
+    assert.equal(status.hidden, true);
+    window.dispatchEvent(new Event(event));
+    assert.equal(closed.at(-1), event);
+  }
+});
+
+// 决定 91: a topic takes the person's title and refers to the whole message by id.
+test("a topic started from a message takes the name the person writes and links the message, however long", async () => {
+  const start = async (typed: string | null, body: string) => {
+    const { created, asked } = await openDiscussion(body, typed);
+    assert.equal(created.find(node => node.className === "mw-disc-msg-body")?.textContent, body);
+    const topic = created.find(node => node.dataset.discussionAct === "topic");
+    assert.ok(topic);
+    topic.dispatch("click");
+    await settle();
+    return asked;
+  };
+  const long = "第一句话。" + "很长的一段原话".repeat(5000);
+  assert.deepEqual(await start("  预算讨论  ", long), [{ path: "/im/api/rooms/room-1/threads", body: { client_id: "c-1", title: "预算讨论", source_message_id: "m-1" } }],
+    "the title is what the person wrote; the message goes by its id, so nothing of it is cut");
+  assert.deepEqual(await start(null, long), [], "cancelled: no topic is made");
+  assert.deepEqual(await start("   ", long), [], "an empty name makes no topic");
+});
 
 /** Runs the shipped authorization page script on a fake page for one project whose rule save answers with `save`. */
 async function openAuthorizationRules(save: (body: { requires_person?: boolean }) => Promise<unknown>) {

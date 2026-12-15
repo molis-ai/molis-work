@@ -155,7 +155,7 @@ export class PersonalSync {
   private scheduler=syncScheduler(()=>void this.run(),()=>!!this.running,()=>this.backoff.delay(),()=>this.options.authority.signal.aborted);
   private writes=0;
   private pendingWrites=0;
-  private settledPurgedCounts=new Map<string,number>();
+  private settledPurged=new Map<string,{readonly count:number;readonly pendingStamp:string}>();
   private deferredPurges=new Map<string,Map<string,{event:SyncEvent;serverPurgedAt:number}>>();
   private device:ReturnType<typeof syncDevicePreference>;
   private registry:ReturnType<typeof syncRegistrations>;
@@ -642,27 +642,31 @@ export class PersonalSync {
             }
           }
           const serverPurgedCount = summary.purgedCounts.get(namespace) ?? 0;
-          const settledCount = this.settledPurgedCounts.get(namespace) ?? 0;
           let lookupFailed = false;
-          if (serverPurgedCount > 0 && serverPurgedCount !== settledCount && registration.pendingPurgeKeys) {
-            const keys = await registration.pendingPurgeKeys();
+          let pendingStamp = '[]';
+          if (serverPurgedCount > 0 && registration.pendingPurgeKeys) {
+            const keys = [...await registration.pendingPurgeKeys()].sort((a, b) => a.localeCompare(b));
             check();
-            for (const key of keys) {
-              if (candidates.has(key)) continue;
-              check();
-              try {
-                const params = new URLSearchParams({ namespace, key });
-                const response = await this.request(`/v1/changes?${params}`, undefined, 'GET', check);
-                const current = parseCurrentChangeWithPurge(response, this.options.spaceId, namespace, key);
+            pendingStamp = JSON.stringify(keys);
+            const settled = this.settledPurged.get(namespace);
+            if (!settled || settled.count !== serverPurgedCount || settled.pendingStamp !== pendingStamp) {
+              for (const key of keys) {
+                if (candidates.has(key)) continue;
                 check();
-                if (current && current.event.value === null && current.serverPurgedAt !== undefined) {
-                  candidates.set(key, { event: current.event, serverPurgedAt: current.serverPurgedAt });
+                try {
+                  const params = new URLSearchParams({ namespace, key });
+                  const response = await this.request(`/v1/changes?${params}`, undefined, 'GET', check);
+                  const current = parseCurrentChangeWithPurge(response, this.options.spaceId, namespace, key);
+                  check();
+                  if (current && current.event.value === null && current.serverPurgedAt !== undefined) {
+                    candidates.set(key, { event: current.event, serverPurgedAt: current.serverPurgedAt });
+                  }
+                } catch (error) {
+                  check();
+                  if (isTransportBackoff(error)) throw error;
+                  lookupFailed = true;
+                  errors.push(syncProblem(error, 'sync.asset_unavailable', registration.title, namespace));
                 }
-              } catch (error) {
-                check();
-                if (isTransportBackoff(error)) throw error;
-                lookupFailed = true;
-                errors.push(syncProblem(error, 'sync.asset_unavailable', registration.title, namespace));
               }
             }
           }
@@ -687,7 +691,7 @@ export class PersonalSync {
           if (nextDeferred.size) this.deferredPurges.set(namespace, nextDeferred);
           else this.deferredPurges.delete(namespace);
           if (!lookupFailed && !finalizedFailed && serverPurgedCount > 0) {
-            this.settledPurgedCounts.set(namespace, serverPurgedCount);
+            this.settledPurged.set(namespace, { count: serverPurgedCount, pendingStamp });
           }
         } catch (error) {
           this.assert();
@@ -771,6 +775,7 @@ export class PersonalSync {
         }finally{finish();}
       }
       failures.clear(namespace,key,direction);
+      this.settledPurged.clear();
     });
     await this.run();
   }
@@ -787,7 +792,7 @@ export class PersonalSync {
         if(choice==='remote')await registration.content?.prepare?.(key,inspection.remote);
         check();
         await withSyncMutation(registration,{kind:'resolve',key,choice,revision:inspection.revision,state:inspection.state},check,r=>r.resolve(key,choice,inspection.revision,inspection.state));
-        this.settledPurgedCounts.delete(namespace);
+        this.settledPurged.clear();
       }finally{
         finish();
       }
@@ -810,7 +815,7 @@ export class PersonalSync {
       if(!inspection||inspection.revision!==revision)throw syncError('conflict','sync.history_changed');
       await registration.content?.prepare?.(inspection.key,choice==='local'?inspection.local:inspection.remote);check();
       await withSyncMutation(registration,{kind:'restore-recovery',id,choice,revision},check,r=>{if(!r.restoreRecovery)throw syncError('unsupported','sync.restore_unsupported');r.restoreRecovery(id,choice,revision);});
-      this.settledPurgedCounts.delete(namespace);
+      this.settledPurged.clear();
     });
     await this.run();
   }
@@ -828,7 +833,7 @@ export class PersonalSync {
     await this.exclusive(async()=>{
       const registration=this.selected(namespace);
       await this.request('/v1/trash/purge',{namespace,key,revision,confirm},'POST',()=>assertSyncRegistration(registration,()=>this.assert()));
-      this.settledPurgedCounts.delete(namespace);
+      this.settledPurged.clear();
     });
     await this.run();
   }

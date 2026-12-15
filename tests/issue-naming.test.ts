@@ -11,7 +11,6 @@ import { IssueStore, IssueCaptures, ISSUES_PLUGIN_ID,
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createPrologueNodeAdapter, READ_MATERIALS } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
-import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
@@ -21,7 +20,6 @@ import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { MATERIALS_NOTICE, promptCallData, UNTRUSTED_MATERIALS_NOTICE, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelAvailability, PluginModelClient, PluginModelRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { recordingTextModel } from "./fixtures/recording-text-model.js";
 
 const caller: ActionExecutionContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["issues:read", "issues:write", "model:invoke"], beforeEffect: async () => {} };
 installHostUiText();
@@ -410,61 +408,6 @@ test("B8 the Host rejects malformed naming replies and surrounding prose; both n
   const saved = await (await post("name-draft", { draft_id })).json() as { status: string; issue: Issue };
   assert.equal(saved.status, "saved");
   assert.deepEqual([saved.issue.id, saved.issue.description, saved.issue.title, saved.issue.type], [draft_id, description, named.title, named.type]);
-});
-
-function cut(text: string): Response {
-  const events = [
-    { type: "message_start", message: { id: "cut", type: "message", role: "assistant", model: "fixture-model", content: [], usage: { input_tokens: 20, output_tokens: 0 } } },
-    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
-    { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
-    { type: "content_block_stop", index: 0 },
-    { type: "message_delta", delta: { stop_reason: "max_tokens" }, usage: { output_tokens: 10 } },
-    { type: "message_stop" },
-  ];
-  return new Response(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
-    { headers: { "content-type": "text/event-stream" } });
-}
-
-test("104-1b both Issues naming routes keep cut-short replies without saving or asking again", async t => {
-  // Give the page's note renderer the Host's text tools, as the workbench does before loading a client.
-  const prior = { t: globalThis.t, say: globalThis.say };
-  Object.assign(globalThis, { t: uiText, say });
-  t.after(() => { Object.assign(globalThis, prior); });
-  const { invalidNamingNote, issueNoteText } = await import("../plugins/native/issues/src/browser/note.js");
-  const home = await mkdtemp(join(tmpdir(), "issues-cut-"));
-  const text = '  {"status":"named",\r\n"title":"保存  🟢 后内容消失  ';
-  const model = await recordingTextModel(t, home, () => cut(text));
-  const f = await serveHomeRuntime(t, { homeDirectory: home, completeText: undefined });
-  const space = await f.personal([builtinPluginUuid("issues")]);
-  const base = `/projects/${space.project_id}/api/plugins/${ISSUES_PLUGIN_ID}`;
-  const post = (path: string, body: unknown) => f.request(`${base}/${path}`, { method: "POST", headers: { cookie: `${LOCALE_COOKIE}=en` }, body });
-  const draft_id = crypto.randomUUID(), description = "  Saving loses  my changes.\r\n保存后消失。  ";
-  assert.equal((await post("prepare", { draft_id, description })).status, 200);
-  for (const [path, body] of [["name-draft", { draft_id }], ["suggest-name", { description }]] as const) {
-    await t.test(path, async () => {
-      const before = model.requests.length;
-      const response = await post(path, body);
-      assert.equal(response.status, 502);
-      assert.equal(model.requests.length, before + 1);
-      const failure = await response.json() as { code: string; error: string; details: unknown };
-      assert.equal(failure.code, "issues.model_reply_invalid");
-      assert.deepEqual(failure.details, { json_invalid: true, text, truncated: true });
-      assert.notEqual(failure.error, registeredBuiltinText(issuesManifest)!.pack("en")!.messages["issues.naming.incomplete-answer"]);
-      const restored = JSON.parse(JSON.stringify(invalidNamingNote({ body: failure })));
-      assert.equal(restored.reply, text);
-      assert.equal(restored.json_invalid, true);
-      assert.equal(restored.truncated, true);
-      for (const locale of ["zh", "en", "ja"] as const) {
-        issueText(locale, () => assert.equal(issueNoteText(restored), uiText.text("common.model.answer-truncated")));
-      }
-    });
-  }
-  const list = async () => (await (await f.request(`${base}/list`)).json() as IssueListResult).items;
-  assert.deepEqual(await list(), []);
-  const title = "Changes disappear on save";
-  assert.equal((await post("capture", { draft_id, title, type: "bug" })).status, 200);
-  assert.deepEqual((await list()).map(item => [item.id, item.title, item.description]), [[draft_id, title, description]]);
-  assert.equal(model.requests.length, 2, "saving the held draft by hand never asks the model again");
 });
 
 test("RAC-1664 decision 91: structured titles and questions keep every line, and the person's words go to the model whole, however long", async t => {

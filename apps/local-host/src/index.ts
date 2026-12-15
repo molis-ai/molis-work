@@ -163,7 +163,7 @@ export { PluginInstallService, type BundledPluginList } from "./plugin-install-s
 export { bundledPackagesDirectory } from "./bundled-packages.js";
 export { installedPluginViews } from "./plugin-installed-view.js";
 export { runLocalPluginInstall, type LocalPluginInstallInput } from "./plugin-install-client.js";
-export { pluginInstallProvider } from "./plugin-trust-actions.js";
+export { pluginInstallProvider } from "./plugin-install-composition.js";
 export { SkillImportDirectories } from "./skill-import-directory.js";
 export { SkillImportService, localSkillScan, suggestedAppliesTo, type SkillImportPorts } from "./skill-import.js";
 export { SkillAuthoringService, type SkillAuthoringPorts } from "./skill-authoring.js";

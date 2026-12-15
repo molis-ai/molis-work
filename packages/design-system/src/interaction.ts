@@ -105,7 +105,8 @@ export interface InteractionOperationView {
   preview?: { title: string; rows: Array<[string, string]>; note?: string; actions?: InteractionAction[] };
   status?: { text: string; tone?: "failed" | "waiting"; busy?: boolean };
   recovery?: InteractionAction[];
-  result?: { title: string; body: string; actions?: InteractionAction[]; details?: { title: string; body: string } };
+  /** `note`: one sentence the platform adds about the result itself, such as an answer cut short at the model's output limit. */
+  result?: { title: string; body: string; note?: string; actions?: InteractionAction[]; details?: { title: string; body: string } };
 }
 /** `max`: draw that many steps in the caller's order and fold the rest into one button whose words `more(n)` gives. */
 export interface InteractionNextStepsOptions { max?: number; more?: (count: number) => string }
@@ -251,7 +252,7 @@ export function renderInteractionOperation(view: InteractionOperationView): stri
   const preview = view.preview ? `<section class="mw-ix-preview" data-ix-preview tabindex="-1" aria-labelledby="${esc(`${scope}-preview`)}"><h4 id="${esc(`${scope}-preview`)}">${esc(view.preview.title)}</h4><dl data-ix-summary>${rows(view.preview.rows)}</dl>${
     view.preview.note ? `<p class="mw-ix-hint" data-ix-preview-note>${esc(view.preview.note)}</p>` : ""}${actionRow(view.preview.actions, "data-ix-preview-actions", true)}</section>` : "";
   const status = view.status ? `<p class="mw-ix-status" data-ix-status role="status"${view.status.tone ? ` data-tone="${view.status.tone}"` : ""}>${view.status.busy ? '<span class="mw-spinner" aria-hidden="true"></span>' : ""}${esc(view.status.text)}</p>` : "";
-  const result = view.result ? `<section class="mw-ix-result" data-ix-result tabindex="-1" aria-labelledby="${esc(`${scope}-result`)}"><span class="mw-ix-result__mark">${renderStateRing({ state: "done" })}</span><div class="mw-ix-result__body"><h4 id="${esc(`${scope}-result`)}">${esc(view.result.title)}</h4><p>${esc(view.result.body)}</p>${
+  const result = view.result ? `<section class="mw-ix-result" data-ix-result tabindex="-1" aria-labelledby="${esc(`${scope}-result`)}"><span class="mw-ix-result__mark">${renderStateRing({ state: "done" })}</span><div class="mw-ix-result__body"><h4 id="${esc(`${scope}-result`)}">${esc(view.result.title)}</h4><p>${esc(view.result.body)}</p>${view.result.note ? `<p class="mw-ix-result__note" data-ix-result-note>${esc(view.result.note)}</p>` : ""}${
     actionRow(view.result.actions, "")}${view.result.details ? `<div class="mw-ix-result__details" data-ix-result-details><h5>${esc(view.result.details.title)}</h5><p data-ix-result-text>${esc(view.result.details.body)}</p></div>` : ""}</div></section>` : "";
   return `<article class="mw-ix-card mw-ix-operation" data-ix-operation="${esc(scope)}" tabindex="-1" aria-labelledby="${esc(`${scope}-title`)}">${heading(scope, view, "zap")}<div class="mw-ix-meta">${target}${
     view.impact ? `<p class="mw-ix-impact">${icon("info")}<span>${esc(view.impact)}</span></p>` : ""}</div>${view.fields?.length ? `<div class="mw-ix-fields" data-ix-fields>${view.fields.map(field => renderInteractionField(scope, field, view.optionalLabel, view.clearLabel)).join("")}</div>` : ""}${actionRow(view.actions, "data-ix-actions")}${preview}${status}${actionRow(view.recovery, "data-ix-recovery")}${result}${evidenceBlock(view.evidence)}</article>`;

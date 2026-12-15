@@ -30,7 +30,7 @@ const entrySchema = { type: "object", properties: { ...entryProperties, object_k
 const generationProperties = { request_id: text, project_id: text, request_hash: text,
   status: { enum: ["running", "failed", "completed"] }, document_id: nullableText,
   instructions: text, title: text, error: nullableText, updated_at: text, entry_keys: strings };
-const generationSchema = { type: "object", properties: { ...generationProperties, mode: DOCUMENT_GENERATION_MODE }, required: Object.keys(generationProperties) };
+const generationSchema = { type: "object", properties: { ...generationProperties, mode: DOCUMENT_GENERATION_MODE, truncated: { const: true } }, required: Object.keys(generationProperties) };
 const documentProperties = { id: text, project_id: text, title: text,
   body: { type: "object", properties: { type: { const: "doc" }, content: { type: "array" } }, required: ["type"] },
   folder_id: text, starred: { type: "boolean" }, goal_id: text,

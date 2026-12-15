@@ -15,7 +15,7 @@ export interface DatasetHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDi
 }
 
 /** The Host keeps a failed request’s structured reply in the response body. */
-export type Failure = Error & { code?: string; body?: { details?: { json_invalid?: unknown; text?: unknown } } };
+export type Failure = Error & { code?: string; body?: { details?: { json_invalid?: unknown; truncated?: unknown; text?: unknown } } };
 
 /** One request to Dataset's routes; `path` is under the plugin (`/datasets`, `/datasets/<id>/versions`). */
 export type DatasetRequest = <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;

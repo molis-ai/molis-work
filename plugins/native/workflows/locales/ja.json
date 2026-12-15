@@ -70,6 +70,7 @@
     "workflows.handoff.after-person": "確認後に ",
     "workflows.handoff.ai-and-hand": "AIで整理して {next} に引き継ぐ",
     "workflows.handoff.ai-done": "AIが整理して {next} に引き継ぎました",
+    "workflows.handoff.ai-original": "AIの回答が指定のタイトルと本文の形式に合いませんでした。引き継ぎには元のタイトルを使い、回答全文を本文に残しています。",
     "workflows.handoff.ai-output": "AIが整理した内容",
     "workflows.handoff.by-rule": "ルールに従って ",
     "workflows.handoff.configure": "設定する",

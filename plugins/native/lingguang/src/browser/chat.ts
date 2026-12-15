@@ -11,7 +11,16 @@ export function installChat(page: LingguangPage): void {
   const roleName = (message: Message) => message.role === "assistant" ? uiText.text("lingguang.page.title") : message.role === "stub" ? uiText.text("lingguang.chat.local-record") : uiText.text("lingguang.action.capture");
   const renderMessages = (messages: readonly Message[] | undefined) => {
     s.shownMessages = [...(messages || [])];
-    el.messagesEl.replaceChildren(...s.shownMessages.map((message) => textCard(roleName(message), message.body, "lingguang-message")));
+    el.messagesEl.replaceChildren(...s.shownMessages.map(message => {
+      const card = textCard(roleName(message), message.body, "lingguang-message");
+      if (message.truncated) {
+        const note = document.createElement("p");
+        note.className = "lingguang-reply-note";
+        note.textContent = uiText.text("common.model.answer-truncated");
+        card.append(note);
+      }
+      return card;
+    }));
   };
   const renderContext = (sparks: readonly Spark[] | undefined) => {
     el.contextEl.replaceChildren(...(sparks || []).map((spark) => textCard(spark.title, spark.body || "")));

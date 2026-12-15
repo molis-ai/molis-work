@@ -1,5 +1,5 @@
 import { REJECTED_EDIT, hostNote } from "../coordination-prompts.js";
-import { WORKSPACE_COMMAND_KIND, isAfterWriteCheckOperationKey, type ExactRef, type Runtime } from "@prologue/sdk";
+import { DEFAULT_MODULE_CONFIG, WORKSPACE_COMMAND_KIND, isAfterWriteCheckOperationKey, type ExactRef, type Runtime } from "@prologue/sdk";
 import { GATEWAY_TOOLS } from "../gateway-prompts.js";
 import { actionToolReview, gatewayReview, isGatewayChange } from "./prologue-action-gateway.js";
 import { agentActionToolName, MOLIS_ACTION_TOOL_PREFIX } from "./prologue-action-tools.js";
@@ -17,7 +17,7 @@ import { writeCheckKey } from "./prologue-write-checks.js";
 import type { ReviewDecisionStore } from "../review-decisions.js";
 import { agentErrors } from "../errors.js";
 import { matchExactPermission, reusableInput, type ExactPermission } from "./prologue-exact-permission.js";
-import { commandPermission, surfacePermission, type ReviewPermission } from "../review-permissions.js";
+import { commandPermission, folderWritePermission, surfacePermission, type ReviewPermission } from "../review-permissions.js";
 import { reversibleAppAction } from "./prologue-surfaces.js";
 
 /**
@@ -94,6 +94,12 @@ async function actionCard(deps: ReviewDeps, pending: Pending, effect: Effect, su
   return undefined;
 }
 
+/**
+ * A project instruction file the runtime reads into later rounds (`AGENTS.md` and the like): the names are the runtime's own
+ * (`config.context.instructionNames`, which Work leaves at their defaults), matched as it matches them, by path suffix on a segment boundary.
+ */
+const instructionFile = (path: string) => DEFAULT_MODULE_CONFIG.context.instructionNames.some(name => path === name || path.endsWith(`/${name}`));
+
 /** A command or a file change in the round's own workspace: read from the exact review resource the runtime published. */
 async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"resource">, hold?: (scope: ExactPermission) => void,
   permit?: (permission: ReviewPermission) => void): Promise<Card> {
@@ -158,6 +164,17 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
       });
     } catch { /* the card still shows the change itself */ }
   }
+  // A write into the round's own folder (a conversation's main round; a subtask writes into its own workspace and is asked) carries that
+  // folder as its permission: a folder that was read-write when the round started answers the write while it stays so (spec §5.9 item 38).
+  const run = pending.origin?.run ? deps.state.activeRuns.get(pending.origin.run) : undefined, directories = attempt?.frozen.directories;
+  if (permit && index && !index.parent_run && directories) {
+    // A worktree is a checkout of the default working directory, which is always read-write. A project instruction file keeps its card
+    // (user 2026-12-15): later rounds read it as instructions, so what goes into it is the person's to see first. One-way tightening on the
+    // runtime's own list of those names (decision 90).
+    const folder = directories.execution.kind === "folder" ? directories.execution.workspace_id : directories.default;
+    permit(folderWritePermission(index.owner, folder, directories.read_write.includes(folder) && !instructionFile(review.path)
+      && Boolean(run?.stop && run.usePolicy && !run.workSelection)));
+  }
   // The check before review of exactly this text, when the round's hook made one (prologue-write-checks.ts).
   const checks = pending.origin?.session ? deps.state.writeChecks.get(writeCheckKey(pending.origin.session, review.path, review.nextText)) : undefined;
   return presentReview({ kind: "text-edit", ...(childDirectory ? { workspace_path: childDirectory } : {}), target_path: review.path, exists: review.baseExists,
@@ -170,7 +187,7 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
   const { runtime, state, options } = deps;
   const surfaceReviews = new WeakMap<Pending, SurfaceReview>();
   const exactPermissions = new WeakMap<Pending, ExactPermission>();
-  const commandPermissions = new WeakMap<Pending, ReviewPermission>();
+  const proposalPermissions = new WeakMap<Pending, ReviewPermission>();
   return {
     async read(ref) {
       return runtime.effects.pendings.read(ref);
@@ -223,11 +240,12 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
           tool: mcp.tool, tool_digest: mcp.digest, input_json: mcpInput }, control: mcp, work: run.work } : undefined;
       const exact = mcpExact ?? exactPermissions.get(pending);
       const rulesAllowed = Boolean(run.stop && run.usePolicy && !run.workSelection);
-      const permission = commandPermissions.get(pending) ?? (subject?.what === "surface" && effect
+      const permission = proposalPermissions.get(pending) ?? (subject?.what === "surface" && effect
         ? surfacePermission(subject, rulesAllowed && surfaceReview!.reviewable() && reversibleAppAction(subject.action, effect.proposal.kind)) : undefined);
       // A command's one automatic answer: the person's lasting allow of this exact plan, or the efficient workspace tier while the
-      // Host reports a working system sandbox (`runtime.capabilities`), which bounds what the command can write and reach.
-      const rule = permission?.lasting ? await options.reviewQueue?.matchCommandRule(permission, runtime.capabilities.sandbox === "present") : undefined;
+      // Host reports a working system sandbox (`runtime.capabilities`), which bounds what the command can write and reach. A write into the
+      // round's own folder is answered by that folder's 「可读写」 switch (spec §5.9 item 38).
+      const rule = permission?.lasting || permission?.byFolder ? await options.reviewQueue?.matchRule(permission, runtime.capabilities.sandbox === "present") : undefined;
       const automatic = action && run.policy && action.automatic(run.policy) || app && { ...app, activate: app.assertCurrent }
         || rule && { ...rule, activate: rule.assertCurrent }
         || mcpExact && mcp && matchExactPermission(mcpExact, mcp.activate)
@@ -277,7 +295,7 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       const action = subject.what === "tool" ? await actionCard(deps, pending, effect, subject) : undefined;
       if (action) return action;
       if (!ref) throw new Error("原始审查资源不可用，不能批准");
-      return workspaceCard(deps, pending, ref, held => exactPermissions.set(pending, held), permission => commandPermissions.set(pending, permission));
+      return workspaceCard(deps, pending, ref, held => exactPermissions.set(pending, held), permission => proposalPermissions.set(pending, permission));
     },
   };
 }

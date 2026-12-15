@@ -219,6 +219,8 @@
     "pages.editor.no-headings-yet": "No headings yet",
     "pages.editor.no-matching-blocks": "No matching blocks",
     "pages.editor.not-shorter": "This rewrite isn’t shorter than the original. You can use it as is, edit it, or try again.",
+    "pages.editor.actions-unlisted": "This answer didn’t come back as a list of action items. All of it is below: edit it and insert it as text, or try again.",
+    "pages.editor.action-item": "Action item",
     "pages.editor.note": "Note",
     "pages.editor.note-2": "Note",
     "pages.editor.numbered-list": "Numbered list",

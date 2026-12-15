@@ -834,6 +834,8 @@ const SHARED_REFUSAL_TEXT_KEYS: ReadonlySet<string> = new Set([
   ...ACTION_ERROR_KIND_NAMES.map(kind => `common.error.${kind.replaceAll("_", "-")}`),
   ...ACTION_SCENE_MISMATCHES.map(code => sceneMismatchTextKey({ code })),
   ...ACTION_INPUT_MISMATCHES.map(inputMismatchTextKey),
+  // A plugin refusing a structured answer cut short at the model's output limit says so in the platform's words, not as a bad format (104-1b).
+  "common.error.model-output-truncated",
 ]);
 export const isSharedRefusalTextKey = (key: string): boolean => SHARED_REFUSAL_TEXT_KEYS.has(key.trim());
 

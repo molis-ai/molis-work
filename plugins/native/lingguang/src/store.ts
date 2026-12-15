@@ -42,8 +42,11 @@ interface MessageRow {
   conversation_id: string;
   role: string;
   body: string;
+  truncated: number;
   created_at: string;
 }
+
+type ConversationMessage = Omit<LingguangMessage, "conversation_id">;
 
 export interface LingguangConversationState {
   readonly conversation: LingguangConversation;
@@ -189,7 +192,7 @@ export class LingguangStore {
       .filter(row => (JSON.parse(row.spark_ids_json) as string[]).includes(id));
     const shared = talks.some(row => (JSON.parse(row.spark_ids_json) as string[]).length > 1);
     const conversations = talks.map(row => JSON.stringify({ id: row.id, created_at: row.created_at, updated_at: row.updated_at,
-      messages: this.listMessages(row.id).map(({ id: message, role, body, created_at }) => ({ id: message, role, body, created_at })) }));
+      messages: this.listMessages(row.id).map(({ conversation_id: _conversation, ...message }) => message) }));
     const { title, body, source, status, created_at, updated_at } = current;
     // A move must include child writes which do not advance the parent's edit version.
     const record = { title, body, ...(source ? { source_json: JSON.stringify(source) } : {}), status, created_at, updated_at, shared, conversations };
@@ -230,8 +233,7 @@ export class LingguangStore {
       for (const talk of carried.conversations) {
         this.db.run("INSERT INTO conversations (id, spark_key, spark_ids_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
           [talk.id, targetId, JSON.stringify([targetId]), talk.created_at, talk.updated_at]);
-        for (const message of talk.messages) this.db.run("INSERT INTO messages (id, conversation_id, role, body, created_at) VALUES (?, ?, ?, ?, ?)",
-          [message.id, talk.id, message.role, message.body, message.created_at]);
+        for (const message of talk.messages) insertMessage(this.db, talk.id, message);
       }
       return this.get(targetId);
     });
@@ -311,15 +313,14 @@ export class LingguangStore {
    * it was written (an edit, a discard, another message): it goes after what is there now (decision 70). Only a conversation
    * that is gone leaves nothing to write to.
    */
-  addReply(conversationId: string, body: string, reply: string): LingguangConversationState {
-    const text = body.trim();
+  addReply(conversationId: string, body: string, reply: string, truncated?: true): LingguangConversationState {
     if (!reply.trim()) throw lingguangErrors.invalid("回复正文不能为空");
     return this.transaction(() => {
       const row = this.db.get("SELECT updated_at FROM conversations WHERE id = ?", [conversationId]);
       if (!row) throw lingguangErrors.not_found("找不到这场对话");
       const now = new Date(Math.max(Date.now(), Date.parse(String(row.updated_at)) + 1)).toISOString();
-      insertMessage(this.db, conversationId, "user", text, now);
-      insertMessage(this.db, conversationId, "assistant", reply.trim(), now);
+      insertMessage(this.db, conversationId, { id: crypto.randomUUID(), role: "user", body: body.trim(), created_at: now });
+      insertMessage(this.db, conversationId, { id: crypto.randomUUID(), role: "assistant", body: reply, truncated, created_at: now });
       this.db.run("UPDATE conversations SET updated_at = ? WHERE id = ?", [now, conversationId]);
       return this.conversation(conversationId);
     });
@@ -332,6 +333,7 @@ export class LingguangStore {
       conversation_id: row.conversation_id,
       role: row.role as LingguangMessageRole,
       body: row.body,
+      ...(row.truncated === 1 ? { truncated: true as const } : {}),
       created_at: row.created_at,
     }));
   }
@@ -356,14 +358,9 @@ function insertConversation(
   return record;
 }
 
-function insertMessage(
-  db: LingguangSql,
-  conversation_id: string,
-  role: LingguangMessageRole,
-  body: string,
-  created_at: string,
-): void {
-  db.run("INSERT INTO messages (id, conversation_id, role, body, created_at) VALUES (?, ?, ?, ?, ?)", [crypto.randomUUID(), conversation_id, role, body, created_at]);
+function insertMessage(db: LingguangSql, conversationId: string, message: ConversationMessage): void {
+  db.run("INSERT INTO messages (id, conversation_id, role, body, truncated, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+    [message.id, conversationId, message.role, message.body, message.truncated ? 1 : 0, message.created_at]);
 }
 
 function normalizeSource(value: LingguangCreate["source"] | undefined): LingguangSource | undefined {
@@ -430,7 +427,7 @@ function normalizeTitle(value: string, body: string): string {
 
 /** A carried spark's record, as `exportRecord` wrote it; anything else is refused before a row is written. */
 function carriedSpark(record: PlacementRecord): { title: string; body: string; source?: LingguangSource; status: LingguangStatus; created_at: string; updated_at: string; shared: boolean;
-  conversations: Array<{ id: string; created_at: string; updated_at: string; messages: Array<{ id: string; role: LingguangMessageRole; body: string; created_at: string }> }> } {
+  conversations: Array<{ id: string; created_at: string; updated_at: string; messages: ConversationMessage[] }> } {
   const { title, body, source_json, status, created_at, updated_at, shared, conversations } = record;
   const invalid = () => lingguangErrors.invalid("带来的灵光内容不完整");
   if (typeof title !== "string" || typeof body !== "string" || (source_json !== undefined && source_json !== null && typeof source_json !== "string")
@@ -444,8 +441,9 @@ function carriedSpark(record: PlacementRecord): { title: string; body: string; s
     if (!talk || typeof talk.id !== "string" || !talk.id || typeof talk.created_at !== "string" || typeof talk.updated_at !== "string" || !Array.isArray(talk.messages)) throw invalid();
     const messages = (talk.messages as Array<Record<string, unknown>>).map(message => {
       if (!message || typeof message.id !== "string" || !["user", "assistant", "stub"].includes(message.role as string) || typeof message.body !== "string"
-        || typeof message.created_at !== "string") throw invalid();
-      return { id: message.id, role: message.role as LingguangMessageRole, body: message.body, created_at: message.created_at };
+        || typeof message.created_at !== "string" || (message.truncated !== undefined && (message.truncated !== true || message.role !== "assistant"))) throw invalid();
+      return { id: message.id, role: message.role as LingguangMessageRole, body: message.body,
+        ...(message.truncated ? { truncated: true as const } : {}), created_at: message.created_at };
     });
     return { id: talk.id, created_at: talk.created_at, updated_at: talk.updated_at, messages };
   });

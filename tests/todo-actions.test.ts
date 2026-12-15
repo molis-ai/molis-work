@@ -514,7 +514,7 @@ test("todo.dates.read asks the registered instruction with the page's wall clock
   assert.deepEqual(JSON.parse(asked[0]!.data.split("\n")[2]!), { source: "todo.quick-entry", now: "2026-12-31 23:10", weekday: "Thursday", text: "tomorrow send the deck" });
   assert.equal(store.list({ actor: "user", actorId: "web-user" }).length, 0);
   const raw = '  Here are the dates.\n{"dates":[]}\nThat is all.  ';
-  assert.deepEqual(await service(true, raw).invoke(todoDateActions.read, { text: "tomorrow send the deck" }), { parts: [], raw_reply: raw });
+  assert.deepEqual(await service(true, raw).invoke(todoDateActions.read, { text: "tomorrow send the deck" }), { parts: [], raw_reply: raw, json_invalid: true });
   await assert.rejects(service(false).invoke(todoDateActions.read, { text: "tomorrow send the deck" }), { code: "actions.connection_required" });
 });
 

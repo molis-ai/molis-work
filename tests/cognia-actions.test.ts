@@ -299,6 +299,7 @@ test("Cognia stops at a truncated selection and returns the entire reply without
     assert.ok(error instanceof ActionError);
     assert.equal(error.code, "cognia.model_invalid");
     assert.deepEqual(error.details, { json_invalid: true, truncated: true, text: raw });
+    assert.equal(error.text_key, "common.error.model-output-truncated", "cut short, not an invalid selection");
     return true;
   });
   assert.deepEqual((await bound.invoke(actions.workspace, {})).drafts, []);

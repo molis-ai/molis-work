@@ -1,8 +1,8 @@
 /**
  * The list–detail stage and what goes with it: the container a plugin's list and its open item share, the bar that appears
  * while several rows are selected and the one-line bar at the head of an open item. The detail bar is in every plugin frame's
- * base sheet; the stage and the selection bar come with the `list-stage` style feature. Rows that are done with but still
- * usable, and how a window that is not in front steps back, come with the `resting-state` style feature (`RESTING_STATE_STYLES`).
+ * base sheet along with dimmed rows. The stage and the selection bar come with the `list-stage` style feature.
+ * The `resting-state` feature only affects inactive windows.
  */
 
 /** The one-line bar at the head of an open item: the way back, the title, at most one primary and one secondary action, and "more". */
@@ -94,12 +94,8 @@ export const LIST_STAGE_STYLES = `
   [data-craft-still] .mw-selection-bar { animation: none; }
 `;
 
-/** Rows that are done with but still usable, and a window that is not in front. */
+/** A window that is not in front. */
 export const RESTING_STATE_STYLES = `
-  /* A row that is done with (handled, archived, switched off) reads quieter, and what can still be pressed in it reads as usual. */
-  [data-dimmed] { --ink: var(--muted); --ink-soft: var(--faint); color: var(--ink); }
-  :where([data-dimmed]) :where(button, a, input, select, [role="button"]) { --ink: var(--text); }
-
   /* A window that is not in front steps back in two degrees: the accent first, then the primary action. Amber keeps its
      strength, so "your turn" is still seen from the corner of the eye. The values at rest are read one level up, since a
      token cannot be rewritten from itself. */

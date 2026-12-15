@@ -190,6 +190,8 @@ export interface PrologueRuntimePort {
   collaboration?: import("./prologue-confirmed-plan.js").PlanCollaborationPort;
   /** The session's queue for the next round; absent where the runtime keeps none. */ queue?: SessionQueue;
   background?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentBackgroundCapability;
+  /** Each conversation's task board as a person reads it (91-2T), by session; the adapter adds what the rounds on it are asking. */
+  conversationBoard?: import("./prologue-board-view.js").ConversationBoardPort;
   recovery?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecoveryCapability;
   /** The runtime's durable local queue for timed work. */
   schedule?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentScheduleCapability;

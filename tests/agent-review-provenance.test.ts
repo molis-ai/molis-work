@@ -112,7 +112,7 @@ function fixture() {
     }, { available, assertApprovalCurrent, permission });
     // The adapter's one automatic answer for a command, through the same decision path as a click.
     void (async () => {
-      const rule = permission && await queue.matchCommandRule(permission, true);
+      const rule = permission && await queue.matchRule(permission, true);
       if (rule) await queue.respondAutomatically(review, rule.source, rule.assertCurrent);
     })().catch(() => { /* a lost race leaves the person's decision */ });
   };

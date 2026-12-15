@@ -447,6 +447,8 @@ export class PluginPageAuthority {
     const checkOnly = request.method === "POST" && pathname === "/api/host/plugin-page-check";
     // The page follows one round of its own plugin's sessions; the stream itself checks project, plugin, install and person (S-plugin-run-stream).
     const runStream = request.method === "GET" && pathname === "/api/host/plugin-run-stream";
+    // The page follows the task board of its own plugin's conversation; the stream checks the same (S-plugin-board-stream).
+    const boardStream = request.method === "GET" && pathname === "/api/host/plugin-board-stream";
     const artifactReadPermission = page.activation.manifest.permissions?.find(
       item => item.permission === "artifacts:read" || item.permission === "artifact:read",
     )?.permission;
@@ -479,7 +481,7 @@ export class PluginPageAuthority {
     const reviewChoice = contextual !== undefined && request.headers["x-molis-plugin-page"] === undefined && Boolean(page.project_id)
       && (request.method === "GET" && ["/api/agent/reviews", "/api/agent/reviews/recovery", "/api/agent/reviews/permission"].includes(pathname)
         || request.method === "POST" && ["/api/agent/reviews/decide", "/api/agent/reviews/recovery", "/api/agent/reviews/permission", "/api/agent/reviews/workspace-tier"].includes(pathname));
-    if (contextual !== undefined ? !contextChoice && !draftChoice && !workspaceChoice && !reviewChoice && !slotChoice && !installChoice && !surfaceSlot : !realtime && !runStream && !route && !invalidate && !directory && !action && !files && !checkOnly && !objectRead && !artifactVersions && !artifactFrameBlock && !stageFrameBlock) throw refused();
+    if (contextual !== undefined ? !contextChoice && !draftChoice && !workspaceChoice && !reviewChoice && !slotChoice && !installChoice && !surfaceSlot : !realtime && !runStream && !boardStream && !route && !invalidate && !directory && !action && !files && !checkOnly && !objectRead && !artifactVersions && !artifactFrameBlock && !stageFrameBlock) throw refused();
     const permission = directory ? "directory:read" : workspaceChoice ? "workspace:read" : (artifactVersions || artifactFrameBlock) ? artifactReadPermission : route?.permission ?? undefined;
     const controller = new AbortController();
     const pageCurrent = () => {

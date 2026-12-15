@@ -144,7 +144,6 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
 
     if (reconcileAction === "rerun") {
       const reconciled = await call<{ board: AgentStepBoard }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/plan-amendments`, {
-        expected_version: initialBoard.version,
         amendment: { kind: "reconcile", node: "step-1", action: "rerun", note: "未拿到退出码，重新执行" },
       });
       assert.equal(reconciled.status, 200, JSON.stringify(reconciled.body));
@@ -175,14 +174,12 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
       assert.match(probeText, /rerun--step-1--1/, "continue_plan_of resumes from the replacement ready node");
     } else {
       const skippedStep2 = await call<{ board: AgentStepBoard }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/plan-amendments`, {
-        expected_version: initialBoard.version,
         amendment: { kind: "skip", node: "step-2", reason: "本轮暂缓下游联调" },
       });
       assert.equal(skippedStep2.status, 200, JSON.stringify(skippedStep2.body));
       assert.equal(skippedStep2.body.board.nodes.find(n => n.id === "step-2")?.skipped, true, "skip persists explicit skipped boolean");
 
       const reconciled = await call<{ board: AgentStepBoard }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/plan-amendments`, {
-        expected_version: skippedStep2.body.board.version,
         amendment: { kind: "reconcile", node: "step-1", action: "confirm-done", note: "已人工确认构建产物完整" },
       });
       assert.equal(reconciled.status, 200, JSON.stringify(reconciled.body));
@@ -416,7 +413,6 @@ test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) 
 
   // Reconcile via `rerun` on a non-succeeded (`running`) step resets `step-1` in place (`chain.length === 1`).
   const reconciled = await call<{ board: AgentStepBoard }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId1}/plan-amendments`, {
-    expected_version: ended1.step_board!.version,
     amendment: { kind: "reconcile", node: "step-1", action: "rerun", note: "后台命令未结束，重新跑一遍" },
   });
   assert.equal(reconciled.status, 200, JSON.stringify(reconciled.body));

@@ -1474,7 +1474,6 @@
     "coding.server.plan-changed-view": "计划已变化，请重新查看当前修订",
     "coding.server.plan-confirm-first": "请查看并确认当前计划版本，再按此计划执行",
     "coding.server.plan-from-turn": "请先从规划轮次形成计划",
-    "coding.server.plan-graph-stale": "计划图版本已失效，请刷新后再调整",
     "coding.server.plan-field-invalid": "请填写有效的{label}",
     "coding.server.plan-mismatch": "固定计划与当前草稿不一致，不能确认",
     "coding.server.plan-revision": "固定计划修订无效",

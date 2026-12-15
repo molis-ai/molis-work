@@ -248,7 +248,7 @@ test("105-1: a tier-answered record offers 「改回谨慎」 while the tier is 
     reference: { owner: { kind: "agent-review", project_id: space, plugin_id: ASSISTANT_PLUGIN_ID, install_id: "install" }, id: "tiered", version: "proposal-1" },
     document: { kind: "command", command: "pnpm", args: ["test"], cwd: ".", timeout_ms: 30000, env_allowlist: ["PATH"], escalate: false } });
   queue.registerDecisionHandler("tiered", async (_input, commit) => { const receipt = await commit(); queue.consumeApproval("tiered"); return receipt; }, { permission });
-  const rule = await queue.matchCommandRule(permission, true);
+  const rule = await queue.matchRule(permission, true);
   assert.equal(rule?.source.owner, "agent.workspace-tier");
   await queue.respondAutomatically(request, rule.source, rule.assertCurrent);
   const offered = async () => (await (await f.request("/api/agent/reviews")).json() as { html: string }).html.includes("data-agent-review-tier-off");

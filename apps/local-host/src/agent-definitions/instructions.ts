@@ -11,7 +11,7 @@ import { homeAgentDefinitions } from "./builtin-registrations.js";
 import { stripSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk";
 import { systemSkillPacks } from "./system-skill-packs.js";
 import { hostMethod } from "./host-methods.js";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { AgentSkillRegistration, SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { skillErrors } from "@molis-ai/molis-work-contracts/services/skills";
 
 /** The Home's prompt register, with what the system and the running plugins ship already in it. */
@@ -44,9 +44,19 @@ export function promptEditor(caller: ActionCallContext, permissions: UnifiedPerm
  * One direct model call, resolved: the prompt as the person left it and the round's reply language as `system`, the call's data as `user`.
  * Reading the text for comparison or a cache lookup never records a use.
  */
-export function preparePrompt(homeDirectory: string, request: Omit<PromptRequest, "language" | "caller" | "methods"> & { caller?: string; locale?: WebLocale }): PreparedPrompt {
-  const { locale = modelRoundLocale(homeDirectory), caller = request.prompt_id, ...call } = request;
-  return homePrompts(homeDirectory).prepare({ ...call, caller, language: replyLanguage(locale).name, methods: refs => followedSkills(homeDirectory, call.owner_id, refs) });
+export function preparePrompt(homeDirectory: string, request: Omit<PromptRequest, "language" | "caller" | "methods"> & {
+  caller?: string;
+  locale?: WebLocale;
+  /** Calling installation's own declared methods; when given, same-plugin Skill references resolve only from this list. */
+  declared_methods?: readonly Pick<AgentSkillRegistration, "skill_id" | "body">[];
+}): PreparedPrompt {
+  const { locale = modelRoundLocale(homeDirectory), caller = request.prompt_id, declared_methods, ...call } = request;
+  return homePrompts(homeDirectory).prepare({
+    ...call,
+    caller,
+    language: replyLanguage(locale).name,
+    methods: refs => followedSkills(homeDirectory, call.owner_id, refs, declared_methods),
+  });
 }
 
 /**
@@ -55,15 +65,24 @@ export function preparePrompt(homeDirectory: string, request: Omit<PromptRequest
  * may name only methods that are its owner's or the platform's; another plugin's Skill is read through the catalog, under `skills:read`.
  * One that is not there, or not the caller's to follow, refuses the call before anything is sent.
  */
-function followedSkills(homeDirectory: string, ownerId: string, refs: readonly SkillRef[]): string[] {
+function followedSkills(
+  homeDirectory: string,
+  ownerId: string,
+  refs: readonly SkillRef[],
+  declaredMethods?: readonly Pick<AgentSkillRegistration, "skill_id" | "body">[],
+): string[] {
   const definitions = homeAgentDefinitions(homeDirectory);
   return refs.map(ref => {
     const pack = systemSkillPacks().find(item => item.manifest.plugin_uuid === ref.source.plugin_id);
     const platform = hostMethod(ref.source.plugin_id, ref.skill_id)?.body ?? pack?.bodies.find(item => item.entry_id === ref.skill_id)?.body;
-    if (platform === undefined && !pack && ref.source.plugin_id !== ownerId) {
+    const samePlugin = ref.source.kind === "plugin" && ref.source.plugin_id === ownerId;
+    if (platform === undefined && !pack && !samePlugin) {
       throw skillErrors.read_refused(`An instruction follows only its own plugin's or the platform's Skills, not ${ref.skill_id}.`, { reason: "not_named" });
     }
-    const body = platform ?? (pack ? undefined : definitions.method(ref.source.plugin_id, ref.skill_id)?.body);
+    const ownMethod = samePlugin && declaredMethods !== undefined
+      ? declaredMethods.find(item => item.skill_id === ref.skill_id)?.body
+      : definitions.method(ref.source.plugin_id, ref.skill_id)?.body;
+    const body = platform ?? (pack ? undefined : ownMethod);
     if (!body?.trim()) throw skillErrors.read_refused(`The Skill ${ref.skill_id} this call follows is not available.`, { reason: "not_current" });
     return stripSkillFrontmatter(body).trim();
   });

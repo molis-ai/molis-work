@@ -8,10 +8,6 @@ export const PROJECT_HOME_STYLES = PRESENTATION_FORM_STYLES + FIRST_PAGE_STYLES 
 .surface-slot-edge:not(:empty){padding-block:4px}
 .assistant-attention-objects,.assistant-conversation-objects{display:grid;gap:6px;min-width:0}
 .assistant-attention-objects:empty,.assistant-conversation-objects:empty{display:none}
-.tree-presentation-name{display:grid;align-items:center;flex:1;min-inline-size:0}
-.tree-presentation-name>*{grid-area:1/1;min-inline-size:0}
-.tree-presentation-name .mw-presentation{pointer-events:none}
-.tree-presentation-name .mw-presentation__tag{background:none;border-color:transparent}
   .immersive-plugin-stage > .immersive-home, .tab-pane-body > .immersive-home { padding: 0; min-block-size: 0; block-size: 100%; overflow: hidden; display: flex; flex-direction: column; position: relative; }
   /* The first page: one column to read and a margin of sources (the parts and their styles are the SDK's, FIRST_PAGE_STYLES). */
   .immersive-home .home-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 34px clamp(16px, 4vw, 40px) 48px; }

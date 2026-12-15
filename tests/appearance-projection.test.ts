@@ -42,7 +42,7 @@ test("FSS-01 FSS-16 FSS-27 candidates are read-only, with the same typography th
   assert.deepEqual(start.snapshot.problems, []);
   const select = { skin: { id: "folio", revision: 1 }, font: { policy: "follow-skin" }, mono: { id: "system-menlo", revision: 1 } } as const;
   const trial = owner.preview(select, locale);
-  assert.equal(trial.skin.light.page, "#f4ede2");
+  assert.equal(trial.skin.light.page, "#fffdf8");
   assert.equal(trial.skin.dark.page, "#171f1b");
   assert.match(trial.font.tokens.font ?? "", /^"Nunito Variable", "Molis Folio Rounded SC"/u);
   assert.equal(trial.font.tokens["type-reading-font"], "var(--font)");

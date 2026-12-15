@@ -82,7 +82,10 @@ export function inboxClient(host: InboxHost): void {
     const state = uiText.text(result.document_id ? "inbox.client.generated" : result.status === "failed" ? "inbox.client.generation-failed-retry-available" : "inbox.client.working");
     text.textContent = [label, state, result.error].filter(Boolean).join(" · ");
     button.type = "button"; button.className = "mw-btn mw-btn--secondary"; button.textContent = uiText.text(result.document_id ? "inbox.client.open-pages" : "inbox.client.resume"); button.disabled = composeBusy;
-    button.onclick = () => { if (result.document_id) openPage(result.document_id, result.title); else if (!composeBusy) { draft = { entry_keys: result.entry_keys.slice().sort(), title: result.title, mode: result.mode, instructions: result.instructions, request_id: result.request_id }; showComposer(); } }; row.append(text, button);
+    button.onclick = () => { if (result.document_id) openPage(result.document_id, result.title); else if (!composeBusy) { draft = { entry_keys: result.entry_keys.slice().sort(), title: result.title, mode: result.mode, instructions: result.instructions, request_id: result.request_id }; showComposer(); } }; row.append(text);
+    // The platform's one sentence for an answer cut short at the model's output limit (104-1b).
+    if (result.truncated) { const note = document.createElement("p"); note.className = "inbox-compose-note"; note.textContent = uiText.text("common.model.answer-truncated"); row.append(note); }
+    row.append(button);
     for (const id of result.entry_keys) {
       const title = titles.get(id); if (title === undefined) continue;
       const back = document.createElement("button"); back.type = "button"; back.className = "mw-btn mw-btn--ghost";

@@ -608,6 +608,11 @@ export const PAGES_STYLES = `
   .pages-pop textarea, .pages-pop input, .pages-pop select { width: 100%; }
   .pages-pop-actions { display: flex; justify-content: flex-end; gap: 8px; }
   .pages-pop .pages-pop-error { color: var(--red); }
+  /* Same waiting dot the platform puts beside a cut-short result: it qualifies the answer, it is not a failure. */
+  .pages-pop > p[data-pages-truncated] { display: flex; align-items: baseline; gap: 8px; color: var(--ink-soft); }
+  .pages-pop > p[data-pages-truncated]::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); transform: translateY(-1px); }
+  .pages-ai-items { display: grid; gap: 6px; margin: 0; padding: 0 0 0 20px; font-size: 12px; color: var(--muted); }
+  .pages-ai-items > li { padding-left: 2px; }
   .pages-landing-preview p { margin: 0 12px; }
   .pages-landing-flash { position: fixed; z-index: 40; width: 2px; border-radius: 1px; background: var(--accent); opacity: 0; pointer-events: none; animation: pages-landing-flash 640ms var(--ease-quint); }
   @keyframes pages-landing-flash { 25%, 60% { opacity: 1; } }

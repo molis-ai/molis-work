@@ -173,8 +173,12 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
   const activeInvokes = new Map<string, Set<ActiveInvocation>>();
   const pendingChecks = new Map<string, Set<PendingCheck>>();
   const pendingByScope = new WeakMap<DelegatingScope, PendingCheck>();
-  /** 1-to-1 conservation: a scope owns or co-sponsors at most one active delegated invocation at a time. */
-  const scopeOwner = new WeakMap<DelegatingScope, { readonly invocation: ActiveInvocation; readonly participant: DelegationParticipant }>();
+  /**
+   * 1-to-1 peer sponsorship conservation: a scope co-sponsors at most one other caller's active shared invocation at a time
+   * (via `check()` / `register()`), while still allowing a single scope to run multiple of its own concurrent `invoke()` calls
+   * (e.g. `Promise.all(entries.map(fetched))` in `inbox.evaluateJudgment`).
+   */
+  const peerSponsored = new WeakMap<DelegatingScope, { readonly invocation: ActiveInvocation; readonly participant: DelegationParticipant }>();
 
   const removeActiveInvoke = (invocation: ActiveInvocation) => {
     if (!invocation.active || !invocation.key) return;
@@ -201,7 +205,7 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
   const prunePendingChecks = () => {
     for (const bucket of [...pendingChecks.values()]) {
       for (const entry of [...bucket]) {
-        if (!pluginInvocationOpen(entry.scope) || entry.scope.signal?.aborted || scopeOwner.has(entry.scope)) {
+        if (!pluginInvocationOpen(entry.scope) || entry.scope.signal?.aborted || peerSponsored.has(entry.scope)) {
           removePendingCheck(entry);
         }
       }
@@ -218,7 +222,7 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
     info.scope.signal?.addEventListener("abort", entry.onAbort, { once: true });
   };
   const detachScopeFromOtherInvocation = (scope: DelegatingScope) => {
-    const owned = scopeOwner.get(scope);
+    const owned = peerSponsored.get(scope);
     if (!owned) return;
     owned.invocation.detach(owned.participant);
     owned.invocation.pruneAndAbortIfEmpty(scope.signal?.reason ?? defaultAbortError());
@@ -266,7 +270,7 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
       detach(participant) {
         if (!participants.delete(participant)) return;
         participant.scope.signal?.removeEventListener("abort", participant.onAbort);
-        if (scopeOwner.get(participant.scope)?.participant === participant) scopeOwner.delete(participant.scope);
+        if (peerSponsored.get(participant.scope)?.participant === participant) peerSponsored.delete(participant.scope);
       },
       pruneAndAbortIfEmpty(reason) {
         for (const participant of [...participants]) {
@@ -297,7 +301,7 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
           },
         };
         participants.add(participant);
-        scopeOwner.set(memberScope, { invocation, participant });
+        if (memberScope !== scope) peerSponsored.set(memberScope, { invocation, participant });
         if (memberScope.signal?.aborted) participant.onAbort();
         else memberScope.signal?.addEventListener("abort", participant.onAbort, { once: true });
         return participant;
@@ -426,7 +430,7 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
         const queued = pendingChecks.get(key);
         if (!queued) return;
         for (const pending of [...queued]) {
-          if (pending.scope === scope || scopeOwner.has(pending.scope) || !pluginInvocationOpen(pending.scope) || pending.scope.signal?.aborted) continue;
+          if (pending.scope === scope || peerSponsored.has(pending.scope) || !pluginInvocationOpen(pending.scope) || pending.scope.signal?.aborted) continue;
           if (!isDeepStrictEqual(pending.request, request) || !sameDelegationPrincipal(scope, pending.scope, manifest.plugin_uuid)) continue;
           removePendingCheck(pending);
           try {
@@ -506,15 +510,15 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
       await original.validate_authority?.(pinned);
       requireSynchronous(caller.assert_authority_current?.(pinned, view.action.permissions));
       assertActionInput(view.action.input_schema, input);
-      if (!canShareScope(scope) || !pluginInvocationOpen(scope) || scope.signal?.aborted || scopeOwner.has(scope)) return;
+      if (!canShareScope(scope) || !pluginInvocationOpen(scope) || scope.signal?.aborted || peerSponsored.has(scope)) return;
       const request = snapshotDraftInput(ref, input), key = delegationKey(scope, pinned), delegating = AsyncLocalStorage.snapshot();
       prunePendingChecks();
       const active = findMatchingActiveInvocation(key, scope, request);
-      if (active) {
+      if (active && active.leaderScope !== scope) {
         const peerRetained = original.retainAuthority!([pinned], retain);
         await peerRetained();
         source();
-        if (!active.settled && !active.sharedController.signal.aborted && pluginInvocationOpen(scope) && !scope.signal?.aborted && !scopeOwner.has(scope)) {
+        if (!active.settled && !active.sharedController.signal.aborted && pluginInvocationOpen(scope) && !scope.signal?.aborted && !peerSponsored.has(scope)) {
           active.join(scope, delegating, peerRetained);
         }
         return;

@@ -63,7 +63,8 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // `agent.instructions`, `agent.skill`, and `agent.materials` cover `AgentTextMaterial.instruction_prompt_id` resolution
   // for registered plugin material instructions and parent-session short-handle (`s1..sN`) skill catalog reads.
   ...AGENT_FACTS.map(name => ({ owner: "service:agent", fact: `agent.${name}`, entries: ["agent"], state: "complete" } as const)),
-  // Round and compaction events plus receipts from skill authoring, trial replay and the shared plugin model action port.
+  // Round and compaction events plus receipts from skill authoring, trial replay and the shared plugin model action port. A single call
+  // records one usage row per request actually sent (104-1a: call_id, attempt, first/retry/fallback, model, outcome), unknown left unknown.
   { owner: "service:agent", fact: "agent.usage", entries: ["agent", "workbench", "cli", "mcp", "workflow", "plugin", "host"], state: "complete" },
   // An action tool's input and result are the action exit's record of that call; the round's record only links it.
   { owner: "service:agent", fact: "agent.tool.action_content", entries: ["agent"], state: "by_rule", reason: "kept_by_action_exit" },

@@ -337,6 +337,9 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort)
   });
 }
 
+/** The runtime ended an unanswered wait itself (a stopped run, an expiry); no person decided. */
+const EXECUTOR_ENDED = "执行方已结束这笔操作";
+
 /**
  * A project's review history read back once after a restart, then kept in step with the runtime's effects on each refresh. The decision
  * store is the only source of a decision (S-review-decision-provenance): an operation with none restored is shown as not approved, never run.
@@ -364,8 +367,9 @@ export function restoreReviewHistory(deps: ReviewDeps, pendings: ProloguePending
         const document = await pendings.document(restored);
         const request = { review_id: reference.id, reference, run: { session_id: pending.origin!.session!, run_id: pending.origin!.run! },
           project_id: projectId, plugin_id: index.owner.plugin_id, kind: document.kind, document, requested_at: new Date(effect.preparedAtMs).toISOString() };
+        // No decision was saved: the runtime either ended the wait itself (as a live refresh reports it) or it was left unanswered.
         return { request, decision: { status: "cancelled" as const, decided_by: null, decided_at: null,
-          note: "历史操作没有可恢复的批准；保留原提案供核对，不会重新执行" } };
+          note: ["cancelled", "denied"].includes(effect.state) ? EXECUTOR_ENDED : "历史操作没有可恢复的批准；保留原提案供核对，不会重新执行" } };
       };
       let recorded;
       try { recorded = await deps.decisions.read(reference); }
@@ -399,7 +403,7 @@ export function restoreReviewHistory(deps: ReviewDeps, pendings: ProloguePending
         if (dispatched.state === "not-dispatched") { await deps.runtime.effects.cancel(ref); effect = deps.runtime.effects.get(ref)!; }
       }
       if (receipt?.status === "pending" && ["cancelled", "denied"].includes(effect.state)) {
-        queue.cancel(request.review_id, "执行方已结束这笔操作");
+        queue.cancel(request.review_id, EXECUTOR_ENDED);
       } else if (receipt?.status === "approved") {
         if (effect.state === "reconcile-required" || dispatched.state === "unknown") {
           if (["reconcile-required", "completed", "failed"].includes(effect.state)) queue.confirmDecisionClosed(request.review_id);

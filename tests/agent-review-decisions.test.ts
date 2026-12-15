@@ -73,7 +73,7 @@ test("BL-360: missing and unreadable owners expose no choice and do not fabricat
 
 test("BL-360: the approval bridge requires the original SDK waiter even for rejection", async () => {
   const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }); let answers = 0, active = true;
-  const pending = { ref: { kind: "pending" as const, id: "pending", revision: 1 }, kind: "effect-approval", state: "open" as const,
+  const pending = { ref: { kind: "pending" as const, id: "pending", revision: 1 }, kind: "effect-approval", state: "open" as const, preparedAtMs: Date.now(),
     origin: { session: "s", run: "r" }, why: "Review" };
   const reference = { owner: { kind: "agent-review" as const, project_id: "p", plugin_id: "plugin", install_id: "original" }, id: "prologue:pending", version: "proposal-1" };
   const approval = { beforeEffect: async () => {}, assertCurrent() {} };
@@ -94,7 +94,7 @@ test("BL-360: the trusted entry fence is checked after the bridge's final owner 
   const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }); let answers = 0, current = true, checks = 0;
   let enter!: () => void, release!: () => void;
   const entered = new Promise<void>(resolve => { enter = resolve; }), waiting = new Promise<void>(resolve => { release = resolve; });
-  const pending = { ref: { kind: "pending" as const, id: "pending", revision: 1 }, kind: "effect-approval", state: "open" as const,
+  const pending = { ref: { kind: "pending" as const, id: "pending", revision: 1 }, kind: "effect-approval", state: "open" as const, preparedAtMs: Date.now(),
     origin: { session: "s", run: "r" }, why: "Review" };
   const reference = { owner: { kind: "agent-review" as const, project_id: "p", plugin_id: "plugin", install_id: "original" }, id: "prologue:pending", version: "proposal-1" };
   const approval = { beforeEffect: async () => {}, assertCurrent() {} };
@@ -148,7 +148,7 @@ test("BL-360: a batch rereads authority after its slowest owner, without rereadi
 test("BL-360: an owner lost while beforeEffect waits is checked before the decision commit", async () => {
   const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }); let active = true, answers = 0, enter!: () => void, release!: () => void;
   const entered = new Promise<void>(resolve => { enter = resolve; }), waiting = new Promise<void>(resolve => { release = resolve; });
-  const pending = { ref: { kind: "pending" as const, id: "pending", revision: 1 }, kind: "effect-approval", state: "open" as const,
+  const pending = { ref: { kind: "pending" as const, id: "pending", revision: 1 }, kind: "effect-approval", state: "open" as const, preparedAtMs: Date.now(),
     origin: { session: "s", run: "r" }, why: "Review" };
   const reference = { owner: { kind: "agent-review" as const, project_id: "p", plugin_id: "plugin", install_id: "original" }, id: "prologue:pending", version: "proposal-1" };
   const approval = { beforeEffect: async () => {}, assertCurrent() {} };
@@ -167,7 +167,7 @@ test("BL-360: an owner lost while beforeEffect waits is checked before the decis
 test("BL-360: a batch checks the live SDK waiter again after another owner finishes reading", async () => {
   const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }); let active = true, reads = 0;
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-  const pending = { ref: { kind: "pending" as const, id: "pending", revision: 1 }, kind: "effect-approval", state: "open" as const,
+  const pending = { ref: { kind: "pending" as const, id: "pending", revision: 1 }, kind: "effect-approval", state: "open" as const, preparedAtMs: Date.now(),
     origin: { session: "s", run: "r" }, why: "Review" };
   const reference = { owner: { kind: "agent-review" as const, project_id: "p", plugin_id: "plugin", install_id: "original" }, id: "prologue:pending", version: "proposal-1" };
   const approval = { beforeEffect: async () => {}, assertCurrent() {} };
@@ -190,7 +190,7 @@ test("BL-360: a batch checks the live SDK waiter again after another owner finis
 for (const ended of ["closed", "no-waiter"] as const) test(`BL-360: a revoked late response with ${ended} never persists a decision`, async () => {
   const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }); let current = true, active = true, reads = 0, answers = 0, records = 0;
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-  const pending = { ref: { kind: "pending" as const, id: "pending", revision: 1 }, kind: "effect-approval", state: "open" as "open" | "cancelled",
+  const pending = { ref: { kind: "pending" as const, id: "pending", revision: 1 }, kind: "effect-approval", state: "open" as "open" | "cancelled", preparedAtMs: Date.now(),
     origin: { session: "s", run: "r" }, why: "Review" };
   const reference = { owner: { kind: "agent-review" as const, project_id: "p", plugin_id: "plugin", install_id: "original" }, id: "prologue:pending", version: "proposal-1" };
   const approval = { beforeEffect: async () => {}, assertCurrent() {} };
@@ -213,7 +213,7 @@ test("APR-13 a pending without a deadline is shown with no expiry, stays open as
   for (const [decision, status] of [["approve", "approved"], ["reject", "rejected"]] as const) {
     let now = new Date("2026-12-02T00:00:00.000Z"), answers = 0;
     const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store, now: () => now });
-    const pending = { ref: { kind: "pending" as const, id: "pending", revision: 1 }, kind: "effect-approval", state: "open" as const,
+    const pending = { ref: { kind: "pending" as const, id: "pending", revision: 1 }, kind: "effect-approval", state: "open" as const, preparedAtMs: Date.now(),
       origin: { session: "s", run: "r" }, why: "Review" };
     const reference = { owner: { kind: "agent-review" as const, project_id: "p", plugin_id: "plugin", install_id: "original" }, id: "prologue:pending", version: "proposal-1" };
     const approval = { beforeEffect: async () => {}, assertCurrent() {} };

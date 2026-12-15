@@ -40,6 +40,8 @@ export interface ProloguePending {
   why: string;
   effectRef?: { kind: "effect"; id: string; revision: number };
   origin?: { session?: string; run?: string; character?: string };
+  /** When the runtime prepared the proposal (wall clock); the review's request time, the same before and after a restart. */
+  preparedAtMs: number;
 }
 
 export interface ProloguePendingPort {
@@ -73,7 +75,6 @@ type PrologueApprovalControl = AgentActionReviewControl & {
 export interface PrologueApprovalBridgeOptions {
   queue: AgentReviewQueue;
   pendings: ProloguePendingPort;
-  now?: () => Date;
   /** Persist the Host's decision before waking SDK execution; not an effect receipt. */
   recordDecision?(pending: ProloguePending, receipt: AgentReviewReceipt): Promise<void>;
   /** The person permanently allowed acting in the approved ordinary desktop app in UPS (Decision 70). */
@@ -94,7 +95,6 @@ export interface MirrorPendingInput {
 export class PrologueApprovalBridge {
   readonly #queue: AgentReviewQueue;
   readonly #pendings: ProloguePendingPort;
-  readonly #now: () => Date;
   readonly #recordDecision: PrologueApprovalBridgeOptions["recordDecision"];
   readonly #rememberDesktopApp: PrologueApprovalBridgeOptions["rememberDesktopApp"];
   readonly #useRule: PrologueApprovalBridgeOptions["useRule"];
@@ -126,7 +126,6 @@ export class PrologueApprovalBridge {
   constructor(options: PrologueApprovalBridgeOptions) {
     this.#queue = options.queue;
     this.#pendings = options.pendings;
-    this.#now = options.now ?? (() => new Date());
     this.#recordDecision = options.recordDecision;
     this.#rememberDesktopApp = options.rememberDesktopApp;
     this.#useRule = options.useRule;
@@ -158,7 +157,7 @@ export class PrologueApprovalBridge {
       plugin_id: input.owner.plugin_id,
       kind: input.kind,
       document: input.document,
-      requested_at: this.#queue.get(reviewId)?.requested_at ?? this.#now().toISOString(),
+      requested_at: new Date(input.pending.preparedAtMs).toISOString(),
     });
     if (!this.#pendingByReview.has(request.review_id)) {
       const pendingRef = { ...input.pending.ref };

@@ -356,7 +356,7 @@ for (const kind of ["browser", "desktop"] as const) for (const failure of ["expi
 for (const ending of ["cancelled", "expired"] as const) for (const stage of ["document", "reference", "authority"] as const) test(`APR-13: ${ending} during approval ${stage} read publishes and saves no new review`, async () => {
   const time = Date.now(), now = () => new Date(time);
   const queue = new AgentReviewQueue({ permissions: testPermissionService(), now }), entered = deferred(), release = deferred(); let active = true;
-  const pending: ProloguePending = { ref: { kind: "pending", id: "original", revision: 1 }, kind: "effect-approval", state: "open", why: "Original request",
+  const pending: ProloguePending = { ref: { kind: "pending", id: "original", revision: 1 }, kind: "effect-approval", state: "open", preparedAtMs: Date.now(), why: "Original request",
     effectRef: { kind: "effect", id: "effect", revision: 1 }, origin: { session: "session", run: "run" } };
   const hold = async (at: typeof stage) => { if (stage === at) { entered.resolve(); await release.promise; } };
   const bridge = new PrologueApprovalBridge({ queue, now, pendings: {
@@ -379,7 +379,7 @@ for (const ending of ["cancelled", "expired"] as const) for (const stage of ["do
 test("Decision 70: an open approval pending waits without wall-clock expiry refusal", async () => {
   let time = Date.now(); const now = () => new Date(time);
   const queue = new AgentReviewQueue({ permissions: testPermissionService(), now });
-  const pending: ProloguePending = { ref: { kind: "pending", id: "open-wait", revision: 1 }, kind: "effect-approval", state: "open", why: "Wait for person",
+  const pending: ProloguePending = { ref: { kind: "pending", id: "open-wait", revision: 1 }, kind: "effect-approval", state: "open", preparedAtMs: Date.now(), why: "Wait for person",
     effectRef: { kind: "effect", id: "effect", revision: 1 }, origin: { session: "session", run: "run" } };
   const bridge = new PrologueApprovalBridge({ queue, now, pendings: {
     read: async () => pending,

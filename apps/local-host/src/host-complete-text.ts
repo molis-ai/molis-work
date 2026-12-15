@@ -138,8 +138,6 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
     const selected = selectConfiguredTextModel(home, opened.store, options.selection);
     if (selected) {
       const selection = { provider_id: selected.provider.provider_id, model_id: selected.model.model_id };
-      // A call that names its model keeps it; one that does not may go on to the person's confirmed backup (104-1).
-      const backup = options.selection ? undefined : personBackup(home, selection);
       return async (prompt, request) => {
         validatePrompt(prompt); request?.signal?.throwIfAborted();
         const catalog = callCatalog(home);
@@ -151,7 +149,9 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
           const sent = withUnmarkedImagesNote(home, request, before.model.vision);
           const primary = boundTarget(home, before, current);
           if (!primary) throw unavailable();
-          const fallback = backup && backupTarget(home, catalog.read, backup);
+          // A call that names its model keeps it; one that does not may go on to the person's confirmed backup (104-1), read as it is now.
+          const backup = options.selection ? undefined : personBackup(home, selection);
+          const fallback = backup && backupTarget(home, catalog.read, backup, request);
           // Once Prologue moved to the backup it never comes back: a switch means the answer, if any, is the backup's.
           let switched = false;
           return await guardedGeneration(async () => {
@@ -261,15 +261,16 @@ function personBackup(home: string, primary: TextModelSelection): ModelFallbackS
 type BackupTarget = BoundTarget & { offered(): boolean };
 
 /**
- * The backup as this call can use it: none when it is gone, switched off, without its key, or moved from the address the person
- * confirmed. `offered` is checked right before each send to it (104-1): the person still has it as their backup, and its connection
- * is as it was when the call began.
+ * The backup as this call can use it: none when it is gone, switched off, without its key, moved from the address the person
+ * confirmed, or marked as not seeing images while the call carries some (the same rule as the default's). `offered` is checked right
+ * before each send to it (104-1): the person still has it as their backup, and its connection is as it was when the call began.
  */
-function backupTarget(home: string, read: CatalogRead, backup: ModelFallbackSelection): BackupTarget | undefined {
+function backupTarget(home: string, read: CatalogRead, backup: ModelFallbackSelection, request: HostTextRequestOptions | undefined): BackupTarget | undefined {
   const selection = { provider_id: backup.provider_id, model_id: backup.model_id };
   const current = () => read(store => configuredTextModelSnapshot(home, store, selection));
   const before = current();
   if (!before || new URL(before.provider.base_url).origin !== backup.confirmed_origin) return undefined;
+  if (request?.images?.length && before.model.vision === false) return undefined;
   const bound = boundTarget(home, before, current);
   if (!bound) return undefined;
   const chosen = () => {
@@ -391,6 +392,11 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
   const recovery = backup ? { fallback: [{ protocol: prologueProtocolFor(backup.config.api_format), endpoint: modelRequestShape(backup.config, "").url,
     model: backup.config.model_id, credential_ref: backup.credentialRef,
     assertCurrent: () => { if (!backup.offered()) throw new ActionError("actions.configuration_changed", "备用模型或它的连接已改变，没有发出"); } }] } : {};
+  // The backup is sent this same request, sized for the default: it is offered only when its model settings take it, the output
+  // asked for and the assembled request inside its window. A limit it does not state is not held against it, as with pictures.
+  const backupTakes = (parts: string[]) => backup !== undefined
+    && (maxOutputTokens === undefined || backup.config.max_output_tokens === undefined || maxOutputTokens <= backup.config.max_output_tokens)
+    && (backup.config.context_tokens === undefined || fitsModelInput(backup.config.context_tokens, maxOutputTokens, parts));
   const checkAuthority = async (ignoreCancel = false) => {
     if (!ignoreCancel) live()?.throwIfAborted();
     try { await beforeDispatch?.(); }
@@ -417,7 +423,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
           protocol, endpoint: modelRequestShape(config, "").url,
           model: config.model_id, credential_ref: credentialRef,
           resolveCredential: (ref: string) => { live()?.throwIfAborted(); return ref === credentialRef ? credential() : ref === backup?.credentialRef ? backup.credential() : null; },
-          ...recovery,
+          ...(backupTakes([delivery.system ?? "", input.prompt]) ? recovery : {}),
           prompt: input.prompt, ...(signal ? { signal } : {}), ...(maxOutputTokens !== undefined ? { max_output_tokens: maxOutputTokens } : {}), timeout_ms: timeoutMs,
           ...(request.keepPartialOnCancel ? { keep_partial_on_cancel: true } : {}),
           ...delivery, ...(pageSelection ? { pageSelection } : {}),

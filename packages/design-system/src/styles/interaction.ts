@@ -193,8 +193,19 @@ export const INTERACTION_OPERATION_STYLES = `
 .mw-ix-status[data-tone="failed"] { color: var(--red); }
 .mw-ix-status[data-tone="waiting"] { color: var(--ink); }
 .mw-ix-status .mw-spinner { width: 20px; height: 20px; color: var(--accent); }
+/* What the operation came to: drawn only by this card, so it travels with it. */
+.mw-ix-result { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; padding: 12px 14px; border-radius: var(--r-row, 10px); background: color-mix(in srgb, var(--green) 7%, var(--paper)); outline: 0; }
+.mw-ix-result:not([hidden]) { animation: craft-rise var(--dur-arrive) var(--ease-quint); }
+.mw-ix-result__mark { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--green-soft); color: var(--green); }
+.mw-ix-result__mark > svg { width: 16px; height: 16px; }
+.mw-ix-result__body { display: grid; gap: 6px; }
+.mw-ix-result__body > p { color: var(--muted); font-size: 12px; }
+/* Same waiting dot as a step that waits: the note qualifies the result, it is not a failure. */
+.mw-ix-result__body > .mw-ix-result__note { display: flex; align-items: baseline; gap: 8px; color: var(--ink-soft); }
+.mw-ix-result__note::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); transform: translateY(-1px); }
+.mw-ix-result__details { padding: 10px 12px; border-radius: var(--r-control, 8px); background: var(--paper); font-size: 12px; }
 @media (prefers-reduced-motion: reduce) {
-  .mw-ix-preview { animation: none; transition: none; }
+  :is(.mw-ix-preview, .mw-ix-result) { animation: none; transition: none; }
 }
 `;
 
@@ -252,20 +263,10 @@ export const INTERACTION_TRACE_STYLES = `
 .mw-ix-version { display: inline-flex; padding: 0 6px; border-radius: var(--r-tag, 6px); background: var(--control-fill); color: var(--ink-soft); font-size: 11px; line-height: 18px; }
 .mw-ix-target .mw-ix-version:not([data-changed]) { background: var(--paper); }
 .mw-ix-version[data-changed] { background: color-mix(in srgb, var(--amber) 16%, transparent); color: var(--ink); }
-.mw-ix-result { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; padding: 12px 14px; border-radius: var(--r-row, 10px); background: color-mix(in srgb, var(--green) 7%, var(--paper)); outline: 0; }
-.mw-ix-result:not([hidden]) { animation: craft-rise var(--dur-arrive) var(--ease-quint); }
-.mw-ix-result__mark { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--green-soft); color: var(--green); }
-.mw-ix-result__mark > svg { width: 16px; height: 16px; }
-.mw-ix-result__body { display: grid; gap: 6px; }
-.mw-ix-result__body > p { color: var(--muted); font-size: 12px; }
-/* Same waiting dot as a step that waits: the note qualifies the result, it is not a failure. */
-.mw-ix-result__body > .mw-ix-result__note { display: flex; align-items: baseline; gap: 8px; color: var(--ink-soft); }
-.mw-ix-result__note::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); transform: translateY(-1px); }
-.mw-ix-result__details { padding: 10px 12px; border-radius: var(--r-control, 8px); background: var(--paper); font-size: 12px; }
 .mw-ix-into { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px; border-radius: var(--r-tag, 6px); background: var(--accent-soft); color: var(--ink); font-size: 12px; white-space: nowrap; }
 .mw-ix-into svg { width: 12px; height: 12px; }
 @media (prefers-reduced-motion: reduce) {
-  :is(.mw-ix-notice, .mw-ix-result) { animation: none; transition: none; }
+  .mw-ix-notice { animation: none; transition: none; }
 }
 `;
 /** Every segment: the component board, and a page that draws all of them. */

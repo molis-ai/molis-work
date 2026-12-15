@@ -3,7 +3,8 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { renderAuthorizationSettings, AUTHORIZATION_SETTINGS_CLIENT, AUTHORIZATION_SETTINGS_STYLES } from "../apps/workbench/dist/settings-authorizations.js";
-import { renderPersonalCrossSpaceSection, PERSONAL_CROSS_SPACE_CLIENT_SCRIPT } from "../apps/workbench/dist/settings-personal-cross-space.js";
+import { settingsClientAsset } from "@molis-ai/molis-work-app-workbench";
+import { renderPersonalCrossSpaceSection } from "../apps/workbench/dist/settings-personal-cross-space.js";
 import { renderAssistantPreferenceForms } from "../apps/workbench/dist/settings-assistant-preference-forms.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
@@ -58,7 +59,9 @@ test("U-LINE Personal Space cross-space UI renders across zh/en/ja and removes l
     const assistantForms = runWithLocale(locale, () => renderAssistantPreferenceForms());
     assert.ok(!assistantForms.includes("data-assistant-overview"), locale + ": legacy 22-field overview_grants matrix removed from Assistant settings");
   }
-  assert.match(PERSONAL_CROSS_SPACE_CLIENT_SCRIPT, /\/api\/settings\/personal\/cross-space/u, "wires to #30 backend API");
+  const crossSpace = settingsClientAsset("/assets/molis-work-settings-crossSpace.js");
+  assert.ok(crossSpace);
+  assert.match(crossSpace, /\/api\/settings\/personal\/cross-space/u, "wires to #30 backend API");
 });
 
 test("P1-22 authorization settings client surfaces explicit failure states on Promise.allSettled rejections instead of masking them as empty state", async () => {

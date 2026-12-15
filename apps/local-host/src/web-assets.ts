@@ -1,5 +1,5 @@
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { renderPluginFrameClientScript, pluginWorkbenchClientAsset, pluginFrameServedStylesheet, renderMolisWorkPluginBaseStylesheet as defaultPluginBaseStylesheet, renderMolisWorkCapabilitiesClientScript, platformSurfaceClientScript, BUILTIN_PLUGIN_WORKBENCH, renderMolisWorkInstalledPluginStylesheet, renderMolisWorkMemorySettingsClientScript, renderMolisWorkKnowledgeClientScript, renderMolisWorkMainlineClientScript, renderMolisWorkKitClientScript, renderMolisWorkWorkRecordsClientScript, renderMolisWorkAssistantSubtasksClientScript, renderMolisWorkChooserSearchClientScript } from "@molis-ai/molis-work-app-workbench";
+import { settingsClientAsset, renderPluginFrameClientScript, pluginWorkbenchClientAsset, pluginFrameServedStylesheet, renderMolisWorkPluginBaseStylesheet as defaultPluginBaseStylesheet, renderMolisWorkCapabilitiesClientScript, platformSurfaceClientScript, BUILTIN_PLUGIN_WORKBENCH, renderMolisWorkInstalledPluginStylesheet, renderMolisWorkMemorySettingsClientScript, renderMolisWorkKnowledgeClientScript, renderMolisWorkMainlineClientScript, renderMolisWorkKitClientScript, renderMolisWorkWorkRecordsClientScript, renderMolisWorkAssistantSubtasksClientScript, renderMolisWorkChooserSearchClientScript } from "@molis-ai/molis-work-app-workbench";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -166,7 +166,8 @@ export function createLocalWebAssets(ports: {
     if (!asset) {
       const client = plugin?.[2] === "js" ? pluginWorkbenchClientAsset(plugin[1]!, packs) : null;
       const styles = plugin?.[2] === "css" ? pluginFrameServedStylesheet(plugin[1]!, packs) : null;
-      const loaded = client ? { body: client, contentType: "text/javascript; charset=utf-8" } : styles ? { body: styles, contentType: "text/css; charset=utf-8" } : pathname === "/assets/molis-work-workbench.css"
+      const settingsClient = settingsClientAsset(pathname);
+      const loaded = settingsClient ? { body: settingsClient, contentType: "text/javascript; charset=utf-8" } : client ? { body: client, contentType: "text/javascript; charset=utf-8" } : styles ? { body: styles, contentType: "text/css; charset=utf-8" } : pathname === "/assets/molis-work-workbench.css"
       ? { body: renderMolisWorkWorkbenchStylesheet(), contentType: "text/css; charset=utf-8" }
       : pathname === "/assets/molis-work-plugin-base.css"
         ? { body: renderMolisWorkPluginBaseStylesheet(), contentType: "text/css; charset=utf-8" }

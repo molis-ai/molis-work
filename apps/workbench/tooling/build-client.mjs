@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { settingsEntries } from "../dist/browser/settings/assets.js";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 
 const compactor = fileURLToPath(new URL("../../../scripts/client-literals.mjs", import.meta.url));
@@ -26,6 +27,31 @@ const DEFAULT_BROWSER = {
  * write-checkers banner/footer, and es2022/no-legal-comments targets).
  */
 const BROWSER_BUNDLES = [
+  ...["runtime", "plugins/frames"].map((entry) => ({
+    ...DEFAULT_BROWSER,
+    entryPoints: ["src/browser/settings/" + entry + ".ts"],
+    globalName: "page",
+    banner: { js: "(() => {" },
+    footer: { js: "return page.install; })()" },
+    outfile: "dist/settings-" + entry.split("/").pop() + ".js",
+  })),
+  ...Object.entries(settingsEntries).map(([name, entry]) => ({
+    ...DEFAULT_BROWSER,
+    entryPoints: ["src/browser/settings/" + entry + ".ts"],
+    globalName: "molisWorkSettings." + name,
+    outfile: "dist/settings-" + name + "-client.js",
+  })),
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/loader.ts"], outfile: "dist/settings-loader.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/sync/loader.ts"], outfile: "dist/settings-sync-loader.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/sync/indicator.ts"], outfile: "dist/sync-indicator-client.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/editor.ts"], outfile: "dist/settings-editor.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/skills.ts"], globalName: "molisSkillUI", outfile: "dist/settings-skills-client.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/authorizations/entry.ts"], outfile: "dist/settings-authorizations-client.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/scope.ts"], globalName: "permissionViews", footer: { js: "const { scopeList, targetId } = permissionViews.scopeViews(el);" }, outfile: "dist/authorization-scope.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/usage.ts"], globalName: "usageFormat", footer: { js: "const { tag, marked, subtotal } = usageFormat;" }, outfile: "dist/assistant-usage-format-client.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/capabilities/entry.ts"], outfile: "dist/capabilities-settings.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/capabilities/open.ts"], outfile: "dist/automation-open.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/capabilities/loader.ts"], outfile: "dist/capabilities-loader.js" },
   {
     entryPoints: ["src/browser/personal-account.ts"],
     outfile: "dist/scripts/personal-account-client.js",

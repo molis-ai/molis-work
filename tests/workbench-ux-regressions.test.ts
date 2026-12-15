@@ -370,6 +370,28 @@ test("R3-1 PLUGIN_SETTINGS_EDITOR syncs defaultValue/defaultChecked/defaultSelec
     return { form, field, output, button };
   };
 
+  // A concurrent write conflicts with the revision this form displayed. Do not advance the
+  // revision, erase an in-flight edit, or dispatch a second request while the first is pending.
+  const draft = new TestElement("textarea");
+  draft.value = "sent";
+  draft.defaultValue = "before";
+  const stale = makeRow(draft);
+  holdSave = Promise.withResolvers<void>();
+  const submitStale = () => submit({ target: stale.form, defaultPrevented: false, preventDefault() {} });
+  const saving = submitStale();
+  draft.value = "still typing";
+  await submitStale();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]!.expected_revision, "rev-1");
+  holdSave.reject(new Error("revision conflict"));
+  await saving;
+  holdSave = null;
+  assert.equal(stale.output.textContent, "revision conflict");
+  assert.equal(stale.form.dataset.pluginSettingRevision, "rev-1");
+  assert.equal(draft.defaultValue, "before");
+  assert.equal(draft.value, "still typing");
+  assert.equal(stale.button.disabled, false);
+
   // Case A: textarea starting with CR/LF preserved in data-original
   const textarea = new TestElement("textarea");
   textarea.name = "value";

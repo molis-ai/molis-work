@@ -6,7 +6,7 @@ import vm from "node:vm";
 import { renderListToolbar, renderObjectRow, renderQuestionList, renderSettingRow, renderSettingsSection } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createLocalHostWorkbenchRenderer, installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
-import { workbenchClientSource, type MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
+import { settingsClientAsset, type MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
 import { chinesePagePacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
 
 // specs/screen-polish/p5-settings.md: a settings page is a document written in three rows. Acceptance numbers are the
@@ -277,11 +277,9 @@ test("网页搜索: broken default keeps its fix link ready for switch-away; cli
     if (failNext) throw new Error("network down");
     return { default_source: init.body.source_id };
   }, { show: (target: Node, failure: unknown) => { target.textContent = String(failure); } });
-  const bundle = workbenchClientSource();
-  const start = bundle.indexOf("globalThis.molisWorkBindWebSearchSettings =");
-  const end = bundle.indexOf("globalThis.molisWorkBindWebSearchSettings?.(document);", start);
-  assert.ok(start >= 0 && end > start, "workbench client bundle ships molisWorkBindWebSearchSettings");
-  const webSearchScript = bundle.slice(start, end + "globalThis.molisWorkBindWebSearchSettings?.(document);".length);
+  const webSearch = settingsClientAsset("/assets/molis-work-settings-webSearch.js");
+  assert.ok(webSearch);
+  const webSearchScript = webSearch + "\nmolisWorkSettings.webSearch.mount(document.querySelector('[data-web-search-settings]'));";
   vm.runInNewContext(pageTextScriptForPacks("zh", chinesePagePacks()) + "\n" + webSearchScript, {
     document: doc, CSS: { escape: (v: string) => v }, matchMedia: () => ({ matches: true }),
     getComputedStyle: (target: Node) => ({ display: target === btnFromBanner ? "none" : "inline-flex", getPropertyValue: () => "" }),
@@ -309,5 +307,7 @@ test("网页搜索: broken default keeps its fix link ready for switch-away; cli
 
 // D-16 (12 assets): a prompt saves directly and offers Undo instead of asking first.
 test("D-16 prompt settings: saving offers undo", () => {
-  assert.match(workbenchClientSource(), /promptUndo/);
+  const prompts = settingsClientAsset("/assets/molis-work-settings-prompts.js");
+  assert.ok(prompts);
+  assert.match(prompts, /promptUndo/);
 });

@@ -8,18 +8,26 @@ import { createMemoryApi } from "../apps/workbench/src/browser/settings/memory/a
 // request through the page's one request helper (`molisWorkRequest`, ui-host). What these programs may no longer carry is a request of their
 // own: a `fetch(` call, the control headers by hand, or `cache: "no-store"` (the helper sends every request that way).
 //
-// Each of the remaining files holds a browser program as a template string, so the file's text is the program's text, and that is what is read: the
-// check does not need the package's internals, and a branch that is reached rarely (a failed read, a restart) cannot hide a request.
+// Check the original TypeScript modules and any remaining template programs so rarely used branches are included.
 
 const SOURCES = "../apps/workbench/src/";
 const PROGRAMS: ReadonlyArray<readonly [string, string]> = [
-  ["settings-prompts", "settings-prompts.ts"],
-  ["settings-assistant", "settings-assistant.ts"],
-  ["settings-agent-diagnostics", "settings-agent-diagnostics.ts"],
+  ["settings-prompts", "browser/settings/prompts.ts"],
+  ["settings-assistant entry", "browser/settings/assistant/entry.ts"],
+  ["settings-assistant preferences", "browser/settings/assistant/preferences.ts"],
+  ["settings-assistant rows", "browser/settings/assistant/rows.ts"],
+  ["settings-assistant computer", "browser/settings/assistant/computer.ts"],
+  ["settings-assistant rules", "browser/settings/assistant/rules.ts"],
+  ["settings-agent-diagnostics", "browser/settings/diagnostics.ts"],
   ["settings-models", "scripts/settings-models.ts"],
   ["settings-web-service", "scripts/settings-web-service.ts"],
-  ["settings (the Runtime plan and the project guidance)", "scripts/settings.ts"],
-  ["project-settings", "scripts/project-settings.ts"],
+  ["settings runtime plan", "browser/settings/runtime.ts"],
+  ["project guidance", "browser/settings/project/guidance.ts"],
+  ["plugin enable", "browser/settings/plugins/enable.ts"],
+  ["plugin settings editor", "browser/settings/editor.ts"],
+  ["project-settings entry", "browser/settings/project/entry.ts"],
+  ["project-settings identity", "browser/settings/project/identity.ts"],
+  ["project-settings delete", "browser/settings/project/delete.ts"],
   ["discussion-unified", "discussion-unified.ts"],
   // The programs the budget needed moved too (the helper is bytes in the same file): the panel's browser and files, the settings directory, and
   // the two that poll in the background.

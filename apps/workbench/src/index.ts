@@ -83,6 +83,7 @@ export { renderMolisWorkCapabilitiesClientScript } from "./scripts/capabilities-
 export { writeCheckerFromFields, writeCheckerFieldsOf, writeCheckersAfter } from "./scripts/write-checkers.js";
 export { PERMISSION_WORDS, permissionTarget, permissionWords } from "./permission-words.js";
 export { connectorSwitchLeft } from "./scripts/connector-replacement.js";
+export { settingsClientAsset } from "./scripts/settings.js";
 export { renderMolisWorkMemorySettingsClientScript } from "./settings-memory.js";
 export { renderMolisWorkKnowledgeClientScript } from "./settings-knowledge.js";
 export { renderMolisWorkMainlineClientScript } from "./page-assets.js";

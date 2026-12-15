@@ -21,7 +21,7 @@ import type { PreparedPagesImport } from "./import-files.js";
 import { fixedPagesContent, type PagesPinResult } from "./promote.js";
 import { pagesContentOf } from "./fixed-content.js";
 import type { PagesStores } from "./store.js";
-import type { PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginModelRequest, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { generatePagesFromMaterials } from "./generate.js";
 import { pagesTemplateSummaries } from "./templates.js";
 import { convertImportContent } from "./import-content.js";
@@ -195,7 +195,7 @@ export const PAGES_ACTIONS: readonly ActionDefinition[] = [...Object.values(page
 export const PAGES_ACTION_PERMISSIONS = [...new Set(PAGES_ACTIONS.flatMap(definition => definition.action.permissions))];
 export interface PagesActionPorts extends PagesStores {
   /** The full result, so the synchronous `validateResult()` can run inside the write transaction. */
-  complete?(prompt: PromptCall, options: { signal?: AbortSignal; beforeDispatch?: () => Promise<void> }): Promise<PluginModelResult>;
+  complete?(prompt: PromptCall, options: Pick<PluginModelRequest, "signal" | "retain_for_retry"> & { beforeDispatch?: () => Promise<void> }): Promise<PluginModelResult>;
   modelAvailability(): ActionAvailability;
   prepareImport(files: readonly PagesImportFile[], caller: ActionExecutionContext): Promise<PreparedPagesImport>;
   /** A fixed version of a document by its UUID, read back from Pages' own record (batch 111); null when there is none readable. */
@@ -380,7 +380,8 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       // A card can carry the original preset while the person supplies their own requirements.
       const { mode, ...draft } = input;
       const record: PagesGenerationRecord = { ...draft, ...(!draft.instructions && mode ? { mode } : {}), project_id: callerProject(caller), status: "running", document_id: null, error: null, updated_at: new Date().toISOString() };
-      return generatePagesFromMaterials(ports, caller, record, ports.complete ? prompt => ports.complete!(prompt, { signal: caller.signal, beforeDispatch: caller.beforeEffect }) : undefined);
+      return generatePagesFromMaterials(ports, caller, record, ports.complete ? prompt => ports.complete!(prompt,
+        { signal: caller.signal, beforeDispatch: caller.beforeEffect, retain_for_retry: true }) : undefined);
     }, caller => actionAvailabilityForCaller(caller, ports.modelAvailability())),
     bind(pagesActions.ai, async (input, caller) => {
       ports.read(store => store.get(input.id));

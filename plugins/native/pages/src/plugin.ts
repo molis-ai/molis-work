@@ -24,6 +24,7 @@ import { PagesChanges } from "./refresh.js";
  * own (`databases.partition`); the 成果 it pins, the model and the uploaded-file reader come from the Runtime's services.
  */
 export function createPagesPlugin(): PluginDefinition {
+  const saves = new WeakMap<PluginStartContext, PagesStores["pendingSaves"]>();
   return { manifest: pagesManifest,
     syncProjection: (_id, scope) => ({ records: pagesCollection(scope.projectId), content: createPagesSyncContent(scope) }),
     prompt_bodies: promptBodies, methods: pagesSkills, async start(context) {
@@ -51,6 +52,7 @@ export function createPagesPlugin(): PluginDefinition {
       run: () => { throw new ActionError("actions.execution_failed", "文档的读取不写入"); } };
     const fixedOrdinals = (ids: readonly string[]) => new Map([...fixed.latest(PAGES_SUBJECT_KIND, ids)].map(([id, version]) => [id, version.ordinal] as const));
     const stores: PagesStores = {
+      pendingSaves: new Map(),
       read: run => run(new PagesStore(readOnly, partition, attempts).withFixedVersions(fixedOrdinals)),
       async write(caller, run) {
         const changes = new PagesChanges();
@@ -74,12 +76,19 @@ export function createPagesPlugin(): PluginDefinition {
         return result;
       },
       modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型，再使用写作助手" },
-      ...(model ? { complete: async (prompt, options) => { await options.beforeDispatch?.(); return model.complete(prompt, { signal: options.signal }); } } : {}),
+      ...(model ? { complete: async (prompt, { beforeDispatch, ...options }) => { await beforeDispatch?.(); return model.complete(prompt, options); } } : {}),
       prepareImport: (files, caller) => prepareImport(context.services?.materials, files, caller),
     };
+    saves.set(context, stores.pendingSaves);
     return { views: [pagesUiContribution],
       actions: [...createPagesActionHandlers(ports), ...createPagesContentHandlers(actions)],
       routes: pagesRoutes(context) };
+  }, async stop(context) {
+    const pending = saves.get(context);
+    if (!pending) return;
+    for (const { retry } of pending.values()) retry.release();
+    pending.clear();
+    saves.delete(context);
   } };
 }
 

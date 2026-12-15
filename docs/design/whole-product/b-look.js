@@ -34,5 +34,5 @@ batch("126-1", () => ({ n: L("外观与语言", "Appearance"), s: [
 ] }));
 batch("128-1", () => ({ n: L("空间传递", "Spatial transfer"), s: [
   ["motion", L("动效标本", "Specimen"), L("六种去处都能点，快慢弧度能调", "Six destinations, adjustable feel"), () => one("motion")],
-  ["motion-shelf", L("真用起来", "In use"), L("勾上三份放上置物架：飞到右上角那一格", "Three items to the Shelf, top right"), () => { one("doc:notes", { m: "p:me" }); S.sel = ["doc:notes", "doc:films", "doc:sound"]; draw(); }]
+  ["motion-shelf", L("真用起来", "In use"), L("勾上三份放上置物架：飞到右下角那一格", "Three items to the Shelf, bottom right"), () => { one("doc:notes", { m: "p:me" }); S.sel = ["doc:notes", "doc:films", "doc:sound"]; draw(); }]
 ] }));

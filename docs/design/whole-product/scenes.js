@@ -61,8 +61,8 @@ const LIST = {
   slides: () => ({ t: L("放映介绍", "Screening intro"), add: L("加一页", "Add a slide"), g: [["", [L("封面", "Cover"), L("这部片子", "The film"), L("怎么来", "Getting here"), L("报名进度", "Signups"), L("谢谢", "Thanks")].map((n, i) => ({ n: `<span class="low num">${i + 1}</span>&ensp;${n}`, cur: i === 3, r: i === 3 && stale() ? L("旧", "old") : "" }))]] }),
   files: () => ({ t: L("改动", "Changes"), g: [["", [{ n: "screenings.ts", r: "+9 −3", cur: true }, { n: "signup.tsx", r: "+26 −4" }, { n: "signup.test.ts", r: "+18" }]], [L("评审", "Reviews"), [{ n: L("找反例的", "Counterexamples"), r: F().fx ? st("ok") : "1" }, { n: L("看整体的", "Structure"), r: st("ok") }]]] }),
   sets: () => ({ t: L("设置", "Settings"), g: [["", SETS().map(([v, i, n, r]) => ({ v, i, n, r: v === "set:links" && r ? `<span style="color:var(--bad)">${r}</span>` : r }))]] }),
-  packs: () => ({ t: L("能力包", "Plugins"), g: [["", [{ n: L("全部", "All"), cur: true }, { n: L("在用的", "In use"), r: "4" }]], [L("你做的", "Made by you"), [{ v: "studio", n: L("夜场提醒", "Night show alert") }]]] }),
-  flows: () => ({ t: L("工作流", "Workflows"), add: L("新建", "New"), g: [["", [{ v: "flow", n: L("快满时写提醒", "Nearly full reminder") }, { n: L("每周收集来信", "Weekly letters") }]]] })
+  packs: () => ({ t: L("插件", "Plugins"), g: [["", [{ n: L("全部", "All"), cur: true }, { n: L("在用的", "In use"), r: USED().length }]], [L("你做的", "Made by you"), [{ v: "studio", n: L("夜场提醒", "Night show alert") }]]] }),
+  flows: () => ({ t: L("工作流", "Workflows"), add: L("新建", "New"), full: 1, g: [["", [{ v: "flow", n: L("快满时写提醒", "Nearly full reminder"), x: F().fon ? L("开着", "on") : L("没开", "off"), w: 1, t: "" }, { n: L("每周收集来信", "Weekly letters"), x: L("周一早上跑", "runs Monday morning"), t: L("周一", "Mon") }]]] })
 };
 
 /* ==== 文稿 ==== */
@@ -130,15 +130,15 @@ const SET = {
 REG.set = { meta: id => { const s = SETS().find(x => x[0] === id); return { t: s[2], i: s[1], plain: 1, list: "sets" }; }, render: id => `${hd(id)}<div class="sc"><h1 class="pg" style="margin-bottom:18px">${meta(id).t}</h1>${SET[id.slice(4)]()}</div>` };
 A.cloud = () => { F().cloud = true; draw(); toast(L("云端资料连上了", "Cloud files are connected")); };
 
-/* ==== 能力包、创作台 ==== */
-REG.plugins = { meta: () => ({ t: L("能力包", "Plugins"), i: "pack", plain: 1, list: "packs" }) };
+/* ==== 插件、创作台 ==== */
+REG.plugins = { meta: () => ({ t: L("插件", "Plugins"), i: "pack", plain: 1, list: "packs" }) };
 /* ==== 第一次打开 ==== */
 function EDGE() {
   const C = [300, 230], R = [92, 206], pt = (r, a) => [C[0] + r * Math.cos(a), C[1] + r * Math.sin(a)].map(x => x.toFixed(1)).join(" ");
   return `<div class="dsk" role="dialog" aria-modal="true"><div style="position:absolute;left:30px;top:24px;max-width:min(400px,60%)"><h1 class="pg" style="font-size:23px">${L("在别的应用里，拖到屏幕右边", "From any app, drag to the right edge")}</h1><p class="low" style="margin-bottom:14px">${L("松手就放进去。", "Let go to drop it in.")}</p>${bt(L("回到工作台", "Back to the workbench"), "x", "")}</div><div class="fi chip" style="height:38px;padding:0 14px;box-shadow:var(--pop)">${I("doc")}${L("场地平面图.png", "site-plan.png")}</div><svg class="wh" viewBox="0 0 300 460" role="group">${[L("置物架", "Shelf"), L("说给助理", "Assistant"), L("建待办", "To-do"), L("河岸放映会", "Riverside")].map((t, i) => { const a = Math.PI * (1.5 - i * .25) - .012, b = Math.PI * (1.25 - i * .25) + .012, m = (a + b) / 2; return `<g class="${i === 1 ? "on" : ""}" data-a="edged" data-v="${t}" style="cursor:pointer"><path d="M${pt(R[0], a)} L${pt(R[1], a)} A${R[1]} ${R[1]} 0 0 0 ${pt(R[1], b)} L${pt(R[0], b)} A${R[0]} ${R[0]} 0 0 1 ${pt(R[0], a)}Z"/><text x="${(C[0] + 150 * Math.cos(m)).toFixed(1)}" y="${(C[1] + 150 * Math.sin(m) + 5).toFixed(1)}">${t}</text></g>`; }).join("")}</svg></div>`;
 }
 A.edged = v => toast(L("放进了「", "Went to ") + v + L("」", ""), () => {});
-const MENU = () => [{ i: "bell", n: L("通知", "Notifications"), a: "pop", v: "at|bell", r: F().seen ? "" : "2" }, { i: "note", n: L("记忆", "Memory"), v: "memory" }, { i: "pack", n: L("能力包", "Plugins"), v: "plugins" }, { i: "brush", n: L("创作台", "Studio"), v: "studio" }, { i: "gear", n: L("设置", "Settings"), v: "set:look" }];
+const MENU = () => [{ i: "bell", n: L("通知", "Notifications"), a: "pop", v: "at|bell", r: F().seen ? "" : "2" }, { i: "note", n: L("记忆", "Memory"), v: "memory" }, { i: "gear", n: L("设置", "Settings"), v: "set:look" }];
 const CMDS = () => [{ n: "/plan", r: L("先列计划再动手", "plan first"), i: "todo", cmd: "plan:signup" }, { n: "/btw", r: L("只问一句，不打断", "ask without interrupting"), i: "chat", cmd: "btw" }, { n: "/goal", r: L("跑到达成为止", "run until it's met"), i: "flag", cmd: "goal" }];
 
 /* ==== 全部定样 ==== */
@@ -151,9 +151,10 @@ const TOUR = () => [
   { say: L("选了编辑，左上角多一个圆，只管这一条。点它能换，空着按退格就取消。", "Choose the editor and a circle appears, for this message only. Click to change it, Backspace on empty clears it."), run: () => { one("doc:guide"); S.tag = 1; S.att = [{ n: L("场地通知.pdf", "venue-notice.pdf"), i: "doc" }]; }, after: () => type(L("照通知把第二段改好。", "Update paragraph two from the notice.")) },
   { say: L("发出去，对话从输入框上面长出来。每一格是谁在办，看圆就知道；下一步的建议收在输入框里。", "Send it and the conversation grows above the input. The circles show who holds each step, and suggested next steps sit inside the input."), run: () => one("doc:guide", { conv: 1 }) },
   { say: L("框里左边那个圆是状态：橙色是有待确认的。点开一次一件，用 1、2 就能答。", "The circle inside is status: orange means something to confirm. Open it, one at a time, answer with 1 or 2."), run: () => { S.done = {}; one("doc:guide", { pop: "card" }); } },
-  { say: L("框外两个圆是你和项目。换项目或事项，页签和分屏一起换，回来还是原样。", "The two circles outside are you and the project. Switching takes the tabs and splits along, and they come back as they were."), run: () => { one("doc:guide"); A.pop("proj"); } },
+  { say: L("框外三个圆是你、项目和插件。换项目或事项，页签和分屏一起换，回来还是原样。", "The three circles outside are you, the project and plugins. Switching takes the tabs and splits along, and they come back as they were."), run: () => { one("doc:guide"); A.pop("proj"); } },
+  { say: L("第三个圆选插件：在用的都在这里，点一个就落在它的列表。找不到就打字，没加的也能当场加。", "The third circle is plugins: everything in use, one tap to its list. Type to find others and add them on the spot."), run: () => { F().plq = ""; one("doc:guide", { pop: "plug" }); } },
   { say: L("点列表的名字「文稿」，它就铺成整页：状态、近况、谁在办、时间都对齐。点一行，它缩回一列，正文还在原来的位置。", "Tap the list's name, “Documents”, and it becomes the page, with status, progress, people and time lined up. Tap a row and it narrows again, with the text where it was."), run: () => { one("doc:guide"); S.p[0].full = true; draw(); } },
-  { say: L("右上角六格一直在：置物架、灵光、资料、浏览器、电脑、讨论。点一下开，再点一下收，正文不动。", "Six views stay at the top right: Shelf, Ideas, Materials, Browser, Computer, Discussion. Tap to open, tap again to close. The page holds still."), run: () => one("doc:guide", { side: "shelf" }) },
+  { say: L("右下角六格一直在：置物架、灵光、资料、浏览器、电脑、讨论。点一下，上面那一栏就开；再点一下收，正文不动。右上角只管分屏。", "Six views stay at the bottom right: Shelf, Ideas, Materials, Browser, Computer, Discussion. Tap and the panel above opens, tap again to close. The page holds still. The top right is only for splits."), run: () => one("doc:guide", { side: "shelf" }) },
   { say: L("左右分屏，各有各的页签；列表在分屏里也能打开。页签拖到边上就分。", "Split view, each side with its own tabs, and lists still open. Drag a tab to an edge to split."), run: () => at([[["home", "doc:guide", "doc:vol"], "doc:guide", true], [["data:signup", "art:1"], "data:signup"]]) },
   { say: L("写代码：左边过程，右边改动和评审。", "Coding: the run on the left, changes and review on the right."), run: () => at([[["home", "code:signup", "plan:signup"], "code:signup"], [["diff:signup"], "diff:signup"]], { m: "m:signup", f: 1, ratio: .46 }) },
   { say: L("项目首页：封面、在办的、你自己排了时间的。点「智能整理」才会重排，随时还原。", "Project home: the cover, work under way, and what you scheduled. It only re-sorts when you ask, and you can undo it."), run: () => one("home") }

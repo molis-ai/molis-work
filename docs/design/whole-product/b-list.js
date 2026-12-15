@@ -46,7 +46,7 @@ document.addEventListener("keydown", e => {
   if (k === "arrowdown" || k === "j") { e.preventDefault(); all[Math.min(all.length - 1, i + 1)].focus(); } if (k === "arrowup" || k === "k") { e.preventDefault(); all[Math.max(0, i - 1)].focus(); } if (k === "x" && $(".ck", r)) { const v = r.dataset.v; A.sel(v); $(`.rw[data-v="${v}"]`)?.focus(); }
 });
 
-/* 全局目录：一个窗口只有一份，按能力包归组，最多展开一组；点组只展开，点行才打开 */
+/* 全局目录：一个窗口只有一份，按插件归组，最多展开一组；点组只展开，点行才打开 */
 const DIRS = () => [["pages", "doc"], ["tables", "table"], ["feed", "mail"], ["coding", "code"]].map(([k, i]) => ({ k, i, l: LIST[k]() })).concat([{ k: "slides", i: "slides", l: { t: L("演示", "Slides"), g: [["", [{ v: "ppt:intro", n: L("放映介绍", "Screening intro") }]]] } }, { k: "todos", i: "todo", l: { t: L("待办", "To-dos"), g: [["", [{ v: "todos", n: L("全部待办", "All to-dos") }]]] } }]);
 const DIRC = () => `<header class="hd"><span class="tt el">${L("目录", "Directory")}</span><span class="sp"></span>${ib("x", L("收起目录", "Close directory"), "dir")}</header><div class="sc">${DIRS().map(d => { const on = (F().dg ?? "pages") === d.k; return `<button class="rw dgp" data-a="set" data-v="dg=${on ? "" : d.k}" aria-expanded="${on}">${I(d.i)}<span class="nm el">${d.l.t}</span><span class="r">${I(on ? "down" : "chev")}</span></button>${on ? `<div class="dgs">${d.l.g.flatMap(g => g[1]).filter(r => r.s !== "ok").map(r => lrow({ ...r, sum: "" }, { cur: r.v === cur() })).join("")}</div>` : ""}`; }).join("")}</div>`;
 A.dir = () => { S.dirOn = !S.dirOn; S.pop = null; if (S.dirOn) S.p.forEach(p => { p.full = false; }); if (S.dirOn && kind() !== "full") S.side = null; draw(); };
@@ -69,5 +69,5 @@ L0.f = () => { const x = f0(), keep = x.s.filter(s => s[0] !== "pages"); return 
   ["pages", L("列表：一列", "List: column"), L("点开一条，列表缩成一列；来信这类带摘要，宽一点", "Open one and the list narrows. Letters carry a summary"), () => listAt("art:2")],
   ["list-fold", L("列表：收起", "List: folded"), L("只剩「2 / 7」，左右翻；点数字叫回列表", "Just “2 / 7”. Tap the number for the list"), () => { listAt("art:2", {}, { fold: 1 }); A.pager("0"); }],
   ["list-todo", L("同一套：待办", "Same list: to-dos"), L("没有正文的就一直是整页，行的样子一样", "No body to open, so it stays a full page"), () => { F().rp = 0; F().n1 = F().n2 = false; one("todos", { m: "p:me" }); }],
-  ["dir", L("全局目录", "Directory"), L("默认关，从右上角布局里开；按能力包归组，一次展开一组（91B-1）", "Off by default, opened from Layout. One group at a time (91B-1)"), () => { listAt("doc:guide"); S.dirOn = true; F().dg = "pages"; draw(); }],
+  ["dir", L("全局目录", "Directory"), L("默认关，从右上角布局里开；按插件归组，一次展开一组（91B-1）", "Off by default, opened from Layout. One group at a time (91B-1)"), () => { listAt("doc:guide"); S.dirOn = true; F().dg = "pages"; draw(); }],
   ...keep] }; };

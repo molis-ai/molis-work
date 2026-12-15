@@ -37,11 +37,11 @@ batch("119-1", () => ({ n: L("情境与置物架", "Context and Shelf"), s: [
   ["pick-date", L("认得出时间", "It spots dates"), L("选中的是时间，推荐就变成放进日历", "Pick a date and it offers the calendar"), () => selAt(L("本周六", "Saturday"))],
   ["pick-more", L("更多动作", "More"), L("「记住」进记忆，「收好」进置物架，写清楚去哪", "“Remember” goes to Memory, “put away” to the Shelf"), () => selAt("", () => { S.pop = "at|verbs"; pops(); })],
   ["make", L("一句话建", "Make from a line"), L("说清会建成什么、动手前缺什么；也能原话直接建", "Says what it becomes and what is missing"), () => selAt("", () => { F().mk = "todo"; S.pop = "at|make"; pops(); })],
-  ["drag-light", L("拖：轻的", "Drag: light"), L("松手就放，能撤销；右上角那一格也能直接放", "Let go and it is done. The top-right icon works too"), () => { one("doc:guide"); setTimeout(() => { $(".app").classList.add("dragging"); $$("[data-drop=shelf]").forEach(x => x.classList.add("hot")); }, 60); }],
+  ["drag-light", L("拖：轻的", "Drag: light"), L("松手就放，能撤销；右下角那一格也能直接放", "Let go and it is done. The bottom-right icon works too"), () => { one("doc:guide"); setTimeout(() => { $(".app").classList.add("dragging"); $$("[data-drop=shelf]").forEach(x => x.classList.add("hot")); }, 60); }],
   ["drag-heavy", L("拖：重的", "Drag: heavy"), L("先看放进去什么样，再定", "See it in place first"), () => { F().dropv = "1"; F().drop = "t"; one("doc:vol"); }],
   ["drag-key", L("用键盘拖", "By keyboard"), L("在一行上按 M，同样的几个去处", "Press M on a row for the same places"), () => { one("doc:guide"); F().mv = "doc:vol"; S.pop = "at|moveto"; pops(); }],
   ["shelf", L("置物架", "Shelf"), L("勾上，挑个做法；哪件没用上写清楚", "Tick, pick a recipe, see what was used"), () => { Object.assign(F(), { sa: true, sc: true, sout: 1 }); one("home", { side: "shelf" }); }],
   ["recipe", L("改做法", "Edit a recipe"), L("一段说明，能试、能加自己的", "Plain instructions. Try it, add your own"), () => { F().rcp = "sum"; F().rct = 1; one("recipe"); }],
-  ["edge", L("屏幕边缘轮盘", "Edge wheel"), L("去处跟着你装的能力包变", "Targets follow the plugins you use"), () => { one("doc:guide"); S.dsk = true; pops(); }],
+  ["edge", L("屏幕边缘轮盘", "Edge wheel"), L("去处跟着你装的插件变", "Targets follow the plugins you use"), () => { one("doc:guide"); S.dsk = true; pops(); }],
   ["service", L("从别的应用", "From other apps"), L("右键服务、快捷指令都进置物架，不动用 AI", "Services and Shortcuts go to the Shelf, no AI"), () => { one("doc:guide"); F().svcd = 1; S.dsk = "svc"; pops(); }]
 ] }));

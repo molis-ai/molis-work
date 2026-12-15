@@ -40,12 +40,49 @@ const capture = () => `<span class="fx">${bt(I("edit") + L("记一句", "Jot it 
 A.jot = () => { F().jot = !F().jot; F().fresh = ""; draw(); $("#jot")?.focus(); }; A.resume = () => { F().ob = F().half ? 2 : 0; open("first"); };
 document.addEventListener("keydown", e => { if (e.target.id === "jot" && e.key === "Enter" && !e.isComposing && e.target.value.trim()) { (S.f.noted ||= []).unshift(e.target.value.trim()); S.f.jot = false; draw(); } });
 
-/* ---- 能力包：八类；要一起打开的写在同一屏 ---- */
-REG.plugins.render = id => `${hd(id, bt(I("brush") + L("自己做一个", "Make one"), "open", "studio", "s q"))}<div class="sc"><h1 class="pg">${L("能力包", "Plugins")}</h1><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:0 44px">${PACKS().map(([g, l]) => `<div>${gh(g)}${l.map(([n, d]) => { const on = /Pages|Dataset|Coding|Feed/.test(n) || F()["pl" + n]; return `<div class="rw" style="min-height:50px"><span class="nm" style="line-height:1.35">${n}<br><span class="low xs">${d}</span></span><span class="r">${on ? L("在用", "In use") : bt(L("添加", "Add"), "packadd", n, "s")}</span></div>`; }).join("")}</div>`).join("")}</div></div>`;
-const PACKS = () => [[L("写和读", "Write and read"), [["Pages", L("文稿", "documents")], ["PPT", L("演示", "slides")], ["Feed", L("订阅资料", "sources")]]], [L("数据", "Data"), [["Dataset", L("表格", "tables")], ["Form", L("问卷", "forms")]]], [L("安排", "Plan"), [["Jelly", L("日历", "calendar")], ["Todo", L("待办", "to-dos")]]], [L("写代码", "Code"), [["Coding", L("开发", "development")], ["Git", L("提交和评审", "commits and reviews")]]], [L("推进", "Move forward"), [["Goals", L("目标", "goals")], ["Risk", L("风险", "risks")]]], [L("收集", "Collect"), [["Cognia", L("结论和出处", "claims and sources")], ["Inbox", L("收件", "inbox")]]], [L("画面", "Images"), [["Images", L("生成和改图", "make and edit images")]]], [L("自动", "Automate"), [["Workflows", L("工作流", "workflows")]]]];
-A.packadd = v => { F().adding = v; A.dlg("pack"); };
-DLG.pack = () => { const n = F().adding || "PPT", need = n === "PPT" ? "Images" : ""; return `<div class="org">${I("pack")}${L("Molis 官方", "By Molis")}</div><h2 style="margin:6px 0 14px">${L(`把 ${n} 加进河岸放映会？`, `Add ${n} to Riverside screening?`)}</h2><div class="set">${line(L("会读写", "Reads and writes"), `<span class="low">${L("它自己的内容", "its own content")}</span>`)}${line(L("联网", "Network"), `<span class="low">${L("不用", "none")}</span>`)}${need ? line(L("要一起打开", "Also turns on"), `<span class="b">${need}</span>`) : ""}${line(L("能接上", "Works with"), `<span class="low">Pages, Dataset</span>`)}</div><div class="fx" style="margin-top:20px">${bt(need ? L("都加上", "Add both") : L("加上", "Add"), "packok", "", "p")}${bt(L("先不加", "Not now"), "dlg", "", "q")}<span class="sp"></span><span class="low sm">${L("随时能去掉", "Remove any time")}</span></div>`; };
-A.packok = () => { const n = F().adding; F()["pl" + n] = true; if (n === "PPT") F().plImages = true; S.dlg = null; all(); toast(L(n + " 能用了，在「＋」里打开", n + " is ready under ＋")); };
+/* ---- 插件：一处名单。左下角的圆、「＋」、插件页都用它；要一起打开的写在同一屏 ---- */
+const PK = () => ({
+  Pages: ["doc", L("文稿", "Documents"), "pages", L("写文章和说明", "write articles and guides")], PPT: ["slides", L("演示", "Slides"), "ppt:intro", L("做幻灯片", "make decks")], Feed: ["mail", L("资料", "Sources"), "feed", L("订阅和来信", "subscriptions and letters")],
+  Dataset: ["table", L("表格", "Tables"), "tables", L("存数据，自动填", "keep and fill data")], Form: ["todo", L("问卷", "Forms"), "", L("收回答，直接进表", "answers go into a table")],
+  Todo: ["check", L("待办", "To-dos"), "todos", L("要做的和等别人的", "yours, and waiting on others")], Jelly: ["cal", L("日历", "Calendar"), "cal", L("排好时间的事", "what has a time")],
+  Coding: ["code", L("开发", "Coding"), "coding", L("写代码、跑测试", "write code, run tests")], Git: ["branch", "Git", "", L("提交和评审", "commits and reviews")],
+  Goals: ["flag", L("目标", "Goals"), "", L("拆开并一路推进", "break down and follow through")], Risk: ["shield", L("风险", "Risks"), "", L("提前列出可能出的事", "list what could go wrong")],
+  Cognia: ["search", L("研究", "Research"), "", L("结论带着出处", "claims with their sources")], Inbox: ["inbox", L("收件", "Inbox"), "", L("先收下，再分拣", "collect now, sort later")],
+  Images: ["img", L("图片", "Images"), "", L("生成和改图", "make and edit images")], Workflows: ["spark", L("工作流", "Workflows"), "flows", L("到点或有变化就跑", "run on time or on change")]
+});
+const PACKS = () => [[L("写和读", "Write and read"), ["Pages", "PPT", "Feed"]], [L("数据", "Data"), ["Dataset", "Form"]], [L("安排", "Plan"), ["Todo", "Jelly"]], [L("写代码", "Code"), ["Coding", "Git"]], [L("推进", "Move forward"), ["Goals", "Risk"]], [L("收集", "Collect"), ["Cognia", "Inbox"]], [L("画面", "Images"), ["Images"]], [L("自动", "Automate"), ["Workflows"]]];
+const USED = () => ["Pages", "Dataset", "PPT", "Feed", "Todo", "Jelly", "Coding", "Workflows", ...Object.keys(PK()).filter(k => F()["pl" + k])];
+const tile = (k, i) => { const [ic, n] = PK()[k]; return `<button class="tile" data-a="plug" data-v="${i}|${k}" title="${n}"><span>${I(ic)}</span><b class="el">${n}</b></button>`; };
+const TILES = (i = S.fp) => `<div class="tiles">${USED().map(k => tile(k, i)).join("")}</div>`;
+/* 没在找东西时只有在用的；一打字，在用的和没加的排在一起，没加的能当场加上 */
+function PLUGRES() {
+  const q = (F().plq || "").trim().toLowerCase(), all = PK(); if (!q) return `<div class="gh fx">${L("在用的", "In use")}<span class="sp"></span><span class="hidn3">${L("按住 ⌥ 点，在旁边打开", "⌥ click opens beside")}</span></div>${TILES()}<hr>${rw({ i: "pack", n: L("全部插件", "All plugins"), v: "plugins", r: L(`还有 ${Object.keys(all).length - USED().length} 个没加`, `${Object.keys(all).length - USED().length} more to add`) })}${rw({ i: "brush", n: L("自己做一个", "Make your own"), v: "studio" })}`;
+  const hit = Object.entries(all).filter(([k, x]) => (k + x[1] + x[3]).toLowerCase().includes(q)).sort(([a], [b]) => USED().includes(b) - USED().includes(a));
+  return `<div style="height:6px"></div>${hit.map(([k, x]) => { const on = USED().includes(k); return `<button class="rw" data-a="${on ? "plug" : "packadd"}" data-v="${on ? S.fp + "|" + k : k}">${I(x[0])}<span class="nm el">${x[1]}<span class="low" style="font-weight:400;margin-left:9px">${x[3]}</span></span><span class="r">${on ? "" : L("添加", "Add")}</span></button>`; }).join("") || `<p class="low" style="padding:10px 12px 4px">${L("没有叫这个的。", "Nothing by that name.")}</p>`}<hr>${rw({ i: "brush", n: L("照这个做一个", "Make one like this"), v: "studio" })}`;
+}
+/* 打开插件：落在它的列表整页；只有一份东西的直接打开那份 */
+A.plug = (v, el, e) => {
+  const [i, k] = spl(v), to = PK()[k][2]; S.pop = null; F().plq = ""; if (!to) { all(); return toast(L("加好了，这里先不画它的页面", "Added. Its page is not drawn here")); }
+  const l = LIST[to], id = l ? l().g.flatMap(g => g[1]).find(r => r.v && reg(r.v)).v : to, was = l && S.p[i]?.tabs.find(x => meta(x).list === to), go1 = was || id; if (e && e.altKey && kind() !== "phone") beside(go1); else open(go1, { pane: i });
+  const p = S.p[S.fp]; p.was = 0; S.dirOn = false; if (l && l().full) { p.full = true; p.nolist = false; } draw();
+};
+document.addEventListener("input", e => { if (e.target.id !== "plq") return; F().plq = e.target.value; $("#plr").innerHTML = PLUGRES(); });
+document.addEventListener("keydown", e => {
+  const pop = e.target.closest?.(".plg"); if (!pop || e.isComposing || e.metaKey || e.ctrlKey) return; const go = [...pop.querySelectorAll(".tile,.rw")], i = go.indexOf(e.target), n = pop.querySelectorAll(".tile").length, k = e.key;
+  if (e.target.id === "plq" && k === "Enter") { e.preventDefault(); return go[0]?.click(); } if (!/^Arrow/.test(k) || (e.target.id === "plq" && k !== "ArrowDown")) return; e.preventDefault(); if (i < 0) return go[0]?.focus();
+  const to = i < n ? { ArrowRight: i + 1, ArrowLeft: i - 1, ArrowDown: i + 4 < n ? i + 4 : n, ArrowUp: i - 4 }[k] : { ArrowDown: i + 1, ArrowUp: i - 1 }[k]; if (to < 0) $("#plq").focus(); else go[to]?.focus();
+});
+REG.plugins.render = id => `${hd(id, bt(I("brush") + L("自己做一个", "Make one"), "open", "studio", "s q"))}<div class="sc"><h1 class="pg">${L("插件", "Plugins")}</h1><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:0 44px">${PACKS().map(([g, l]) => `<div>${gh(g)}${l.map(k => { const [ic, n, , d] = PK()[k], on = USED().includes(k); return `<div class="rw" style="min-height:54px"><span class="pki">${I(ic)}</span><span class="nm" style="line-height:1.35">${n}<br><span class="low xs">${d}</span></span><span class="r">${on ? bt(L("打开", "Open"), "plug", "0|" + k, "s q") : bt(L("添加", "Add"), "packadd", k, "s")}</span></div>`; }).join("")}</div>`).join("")}</div></div>`;
+A.packadd = v => { F().adding = v; F().plq = ""; S.pop = null; A.dlg("pack"); };
+DLG.pack = () => { const k = F().adding || "Risk", n = PK()[k][1], need = k === "Risk" && !USED().includes("Goals") ? PK().Goals[1] : ""; return `<div class="org">${I(PK()[k][0])}${L("Molis 官方", "By Molis")}</div><h2 style="margin:6px 0 14px">${L(`把「${n}」加进河岸放映会？`, `Add ${n} to Riverside screening?`)}</h2><div class="set">${line(L("会读写", "Reads and writes"), `<span class="low">${L("它自己的内容", "its own content")}</span>`)}${line(L("联网", "Network"), `<span class="low">${L("不用", "none")}</span>`)}${need ? line(L("要一起打开", "Also turns on"), `<span class="b">${need}</span>`) : ""}${line(L("能接上", "Works with"), `<span class="low">${L("文稿、待办", "Documents, To-dos")}</span>`)}</div><div class="fx" style="margin-top:20px">${bt(need ? L("都加上", "Add both") : L("加上", "Add"), "packok", "", "p")}${bt(L("先不加", "Not now"), "dlg", "", "q")}<span class="sp"></span><span class="low sm">${L("随时能去掉", "Remove any time")}</span></div>`; };
+A.packok = () => { const k = F().adding; F()["pl" + k] = true; if (k === "Risk") F().plGoals = true; S.dlg = null; S.pop = "plug"; all(); toast(L(`「${PK()[k][1]}」加好了`, `${PK()[k][1]} is ready`)); };
+/* 日历：排好时间的事，同一张列表，按天分组 */
+LIST.cal = () => ({ t: L("日历", "Calendar"), add: L("加一件", "Add"), full: 1, g: [
+  [L("周四 12 月 17 日", "Thursday, December 17"), [{ n: L("和场地方对电源位置", "Check power outlets with the venue"), w: 2, x: L("露台", "Terrace"), t: "15:00" }]],
+  [L("周五 12 月 18 日", "Friday, December 18"), [{ v: "todos", n: L("核对放映设备", "Check the projector"), w: 2, x: L("每场前一天", "the day before each show"), t: "16:00" }, { v: "doc:vol", n: L("给志愿者发提醒", "Send the volunteer reminder"), w: 1, x: L("发之前给你看", "you see it first"), t: "18:00" }]],
+  [L("周六 12 月 19 日", "Saturday, December 19"), [{ n: L("志愿者集合", "Volunteers gather"), w: null, x: L("露台", "Terrace"), t: "17:30" }, { v: "doc:guide", n: L("入场", "Doors open"), w: null, x: L("东门", "East gate"), t: "18:30" }, { v: "ppt:intro", n: L("放映", "The film"), w: null, x: L("先放 5 页介绍", "five slides first"), t: "19:00" }]]
+] });
+REG.cal = { meta: () => ({ t: L("日历", "Calendar"), i: "cal", wide: 874, plain: 1 }), render: id => LISTPAGE(LIST.cal(), id, 0) };
 /* 占用：先看空间，再看是什么占的 */
 SET.disk = () => { const R = [["r", L("河岸放映会", "Riverside screening"), 1.4, [[L("图片", "Images"), "820 MB"], [L("代码和依赖", "Code and packages"), "410 MB"], [L("文稿、表格、演示", "Documents, tables, slides"), "170 MB"]]], ["b", L("纸船工作室", "Paper Boat Studio"), .6, [[L("图片", "Images"), "510 MB"], [L("文稿", "Documents"), "90 MB"]]], ["m", L("个人空间", "Personal"), .4, [[L("录音转文字", "Transcripts"), "260 MB"], [L("文稿", "Documents"), "140 MB"]]]]; return `<div>${R.map(([k, n, g, d]) => { const on = (F().dk ?? "r") === k; return `<button class="nt" style="width:100%" data-a="set" data-v="dk=${on ? "-" : k}" aria-expanded="${on}"><span style="width:150px" class="b">${n}</span><span class="bar" style="flex:1;margin:0"><i style="width:${g / 1.4 * 100}%;background:var(--ink)"></i></span><span class="num" style="width:74px;text-align:right">${g} GB</span></button>${on ? `<div style="padding:0 0 14px 150px">${d.map(([a, b]) => `<div class="kv" style="min-height:32px"><span>${a}</span><span class="num low" style="width:74px;text-align:right">${b}</span></div>`).join("")}</div>` : ""}`; }).join("")}</div><div class="fx" style="margin-top:20px">${bt(L("清掉能重建的缓存 310 MB", "Clear 310 MB of rebuildable cache"), "toast", L("清掉了，内容一样没少", "Cleared. No content was removed"))}</div>`; };
 
@@ -58,8 +95,13 @@ batch("91-0c", () => ({ n: L("列表、多选和 @", "Lists, selection and @"), 
   ["many", L("选几份一起办", "Act on several"), L("勾上的收进输入框，说一句或点一下就一起办", "Ticked items sit in the input. Say it or tap it"), () => { one("doc:notes", { m: "p:me" }); S.sel = ["doc:notes", "doc:films", "doc:sound"]; draw(); }]
 ] }));
 batch("111-3a", () => ({ n: L("空间、发布与引用", "Spaces and publishing"), s: [
-  ["shell", L("工作台", "Workbench"), L("页签、双栏、右侧栏、输入胶囊", "Tabs, two columns, side strip, input"), () => one("doc:guide", { side: "shelf" })],
-  ["rail", L("右侧栏收着", "Side strip"), L("六格常驻右上角，收起也在原位，停一下写出名字", "Six views stay top right, named on hover"), () => one("doc:guide")],
+  ["shell", L("工作台", "Workbench"), L("上面管页面怎么摆，下面放随手要用的", "Pages on top, what you reach for at the bottom"), () => one("doc:guide", { side: "shelf" })],
+  ["plug", L("选插件", "Choose a plugin"), L("左下角第三个圆：在用的一眼看全，点一个就落在它的列表", "The third circle: everything in use, one tap to its list"), () => { F().plq = ""; one("doc:guide", { pop: "plug" }); }],
+  ["plug-open", L("打开以后", "Once open"), L("落在这个插件的列表整页，点一行再进去", "It opens on the plugin's own list"), () => { one("doc:guide"); A.plug("0|Dataset"); }],
+  ["plug-find", L("找一个没加的", "Find one"), L("在用的和没加的一起找，没加的当场加", "Searches both, and adds on the spot"), () => { F().plq = L("风险", "risk"); one("doc:guide", { pop: "plug" }); }],
+  ["plus", L("页签旁的「＋」", "The ＋ by the tabs"), L("这件事里的东西，和同一份插件", "What is in this matter, and the same plugins"), () => one("doc:guide", { pop: "add|0" })],
+  ["layout", L("右上角：分屏", "Top right: splits"), L("只管页面怎么摆", "Only how pages are arranged"), () => one("doc:guide", wide() ? { pop: "lay" } : {})],
+  ["rail", L("右侧栏收着", "Side strip"), L("六格常驻右下角，收起也在原位，停一下写出名字", "Six views stay bottom right, named on hover"), () => one("doc:guide")],
   ["side-files", L("资料", "Materials"), L("这个项目里的，和连着的文件夹", "This project and its linked folder"), () => one("doc:guide", { side: "things" })],
   ["side-idea", L("灵光", "Ideas"), L("先记下，回头再变成文稿或待办", "Catch it now, turn it into something later"), () => { F().idx = "0"; one("doc:guide", { side: "idea" }); }],
   ["side-talk", L("讨论", "Discussion"), L("和人说话在这里，和助理说话在下面", "People here, the assistant below"), () => one("doc:guide", { side: "talk" })],
@@ -74,7 +116,7 @@ batch("111-3a", () => ({ n: L("空间、发布与引用", "Spaces and publishing
   ["ref", L("项目里的引用", "A reference"), L("只读，有新版自己决定换不换", "Read-only. Switching is your call"), () => { F().ref = ""; one("doc:ref"); }],
   ["ref-copy", L("另存来改", "Own copy"), L("变成项目自己的，和原件互不影响", "Becomes the project's own"), () => { F().ref = "copy"; one("doc:ref"); }],
   ["ref-gone", L("被撤回了", "Withdrawn"), L("只剩标题和时间，告诉你哪里用过", "Title and date remain, with where it was used"), () => { F().ref = "gone"; one("doc:ref"); }],
-  ["library", L("能力包", "Plugins"), L("按用途分八类", "Eight groups by purpose"), () => one("plugins")],
-  ["pack-add", L("加一个", "Add one"), L("一屏说清：会碰什么、要一起打开什么", "One screen: what it touches, what comes with it"), () => { F().adding = "PPT"; one("plugins", { dlg: "pack" }); }],
+  ["library", L("全部插件", "All plugins"), L("按用途分八类", "Eight groups by purpose"), () => one("plugins")],
+  ["pack-add", L("加一个", "Add one"), L("一屏说清：会碰什么、要一起打开什么", "One screen: what it touches, what comes with it"), () => { F().adding = "Risk"; one("plugins", { dlg: "pack" }); }],
   ["disk", L("占用", "Storage"), L("先看空间，再看是什么占的", "By space, then by what"), () => { F().dk = "r"; one("set:disk"); }]
 ] }));

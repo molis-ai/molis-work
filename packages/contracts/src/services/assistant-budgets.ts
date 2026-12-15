@@ -15,7 +15,8 @@ export const DEFAULT_ASSISTANT_BUDGETS = {
   eagerToolSchemas: 128,
   // A tool's output shows this much in context; the rest stays whole in a resource the model reads on demand (as Claude Code, OpenCode, Gemini CLI do).
   observationLines: 2000,
-  observationBytes: 128 * 1024,
+  // 50 KiB is the top of the person's "30,000-50,000 characters or 2,000 lines" (2026-12-14) and OpenCode's figure.
+  observationBytes: 50 * 1024,
   imagesPerResponse: 4,
   untrustedChars: 20_000,
   instructionChars: 64_000,

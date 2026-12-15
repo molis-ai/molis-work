@@ -476,7 +476,7 @@ test(`M3: Assistant reads automatic and named Skill resources by compact handle 
   const { service } = assistantServiceFor({ localHost: h.host, homeDirectory: h.home, projectReference: testProjectReference(h.host, h.home), agentHost, agentReady: async () => {}, projectTitle: async () => "句柄实测", pages: async () => [] });
   try {
     await h.install(contentBundle(author, { skills: [{ ...MEETING_NOTES, resources: {
-      "references/template.md": `## 议程\n${paged ? "x".repeat(DEFAULT_ASSISTANT_BUDGETS.observationBytes) : "meeting".repeat(12_000)}${lastLine}`,
+      "references/template.md": `## 议程\n${paged ? "x".repeat(DEFAULT_ASSISTANT_BUDGETS.observationBytes) : "meeting".repeat(6_000)}${lastLine}`,
     } }] }));
     const person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] }, ref = (action: { capability_id: string }) => ({ capability_id: action.capability_id });
     const [off] = ((await h.client.invoke(person, ref(skillCatalogActions.list), {})) as { skills: SkillCatalogEntry[] }).skills.filter(row => row.ref.source.plugin_id === CONTENT_PLUGIN_ID);

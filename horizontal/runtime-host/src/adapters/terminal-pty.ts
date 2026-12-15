@@ -66,7 +66,8 @@ export function loadNodePty(): NodePty {
     cachedNodePty = nodePty;
     return nodePty;
   } catch (cause) {
-    cachedNodePty = new Error(
+    cachedNodePty = new ActionError(
+      "actions.unavailable",
       "当前环境缺少终端原生组件，工作台的其他功能仍可使用。如需打开终端，请安装编译工具后重新构建，或使用预构建安装包。",
       { cause },
     );

@@ -259,22 +259,22 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
   const upgradePackage = async (release: InstalledRelease, record: PluginInstanceRecord, grants: Grants) => {
     const pluginId = release.pluginId;
     if (!hasStoredPackage(record) || !release.packaged) throw pluginErrors.definition_conflict('已装的插件和这个包不是同一种来源，不能互相替换：先卸载，再装');
-    if (record.state === 'quarantined') throw new Error('插件多次启动失败，已被隔离，不能升级：请先卸载并保留数据，再重新安装');
+    if (record.state === 'quarantined') throw pluginErrors.quarantined('插件多次启动失败，已被隔离，不能升级：请先卸载并保留数据，再重新安装');
     if (release.digest === record.package_digest) throw pluginErrors.upgrade_required('这个包的内容与当前安装相同');
     if (grants.consent !== true) throw pluginErrors.upgrade_required('插件包内容已改变，请先确认替换');
     const installed = c.releaseFor(pluginId);
-    if (!installed?.packaged) throw new Error(c.recoveryErrors.get(pluginId) ?? '找不到已安装版本的包，不能升级');
+    if (!installed?.packaged) throw pluginErrors.package_missing('找不到已安装版本的包，不能升级');
     return changeInstalledVersion(c, release, record, grants);
   };
   return async (action, release, input) => {
-    if (c.closed()) throw new Error('安装运行入口已关闭');
+    if (c.closed()) throw new ActionError('actions.host_closed', '安装运行入口已关闭');
     const grants = (input ?? {}) as Grants, pluginId = release.pluginId, consent = grants.consent === true, record = c.recordFor(pluginId, action === 'uninstall');
     if (action === 'install') {
-      if (record) throw new Error('这个插件已经安装，可以直接打开或升级');
-      if (!consent) throw new Error('安装前请确认插件要使用的权限');
+      if (record) throw pluginErrors.state_invalid('这个插件已经安装，可以直接打开或升级');
+      if (!consent) throw pluginErrors.consent_required('安装前请确认插件要使用的权限');
       return install(release, grants);
     }
-    if (!record) throw new Error('这个插件还没有安装');
+    if (!record) throw new ActionError('actions.missing', '这个插件还没有安装');
     if (action === 'upgrade') return upgradePackage(release, record, grants);
     grants.assertCurrent?.();
     if (action === 'disable') {
@@ -336,7 +336,7 @@ async function removeInstallation(c: InstalledLifecycleContext, pluginId: string
  * Answers what its owners kept that they would otherwise have taken off, and why; nothing for a replay.
  */
 export async function uninstallInstalledRecord(given: InstalledLifecycleContext, pluginId: string, input: { keepData?: boolean; target?: PluginUninstallTarget; assertCurrent?: () => void }): Promise<PluginRetainedItem[]> {
-  if (given.closed()) throw new Error('安装运行入口已关闭');
+  if (given.closed()) throw new ActionError('actions.host_closed', '安装运行入口已关闭');
   const found = given.recordFor(pluginId, true);
   // Its own instance is opened for the take-off as for any other action, from the trusted row; a package that cannot be read runs on the partition's platform.
   const c = found ? await onPlatformOf(given, pluginId, found.install_id, given.installedManifest?.(found)) : given;
@@ -385,7 +385,7 @@ async function changeInstalledVersion(c: InstalledLifecycleContext, release: Ins
     const current = c.recordFor(pluginId);
     return ownsScope() && !!current && sameInstalledRelease(expected, current) && (!requireState || current.state === expected.state);
   };
-  if (!same(record)) throw new Error('插件安装已变化，请重新核对当前版本');
+  if (!same(record)) throw pluginErrors.install_replaced('插件安装已变化，请重新核对当前版本');
   await c.beforeInstallationChange?.(pluginId);
   const markInstallation = (mark: (home: string, installId: string) => void) => {
     try { mark(c.home, record.install_id); } catch (failure) { hostLog.warn('overview', 'mark_failed', failure, { install_id: record.install_id }); }
@@ -415,7 +415,7 @@ async function changeInstalledVersion(c: InstalledLifecycleContext, release: Ins
     }
     // Stage 2: transactional commit (C-09 cancel-before-commit & QEA-118/QEA-119 rollback if commit fails after upgrade succeeded).
     try {
-      if (c.closed()) throw new Error('安装运行入口已关闭，不能保存切换结果');
+      if (c.closed()) throw new ActionError('actions.host_closed', '安装运行入口已关闭，不能保存切换结果');
       assertAuthority();
       await finishInstalledPackage(control, () => {
         assertAuthority();

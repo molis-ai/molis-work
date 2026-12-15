@@ -302,7 +302,7 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
     const snapshot = runtime.mcp.snapshotOf(conn.ref);
     const at = snapshot.tools.findIndex(tool => tool.name === selected.tool);
     const adopted = runtime.adoptMcpTools(conn.ref);
-    if (at < 0 || !adopted[at]) throw new Error("MCP 工具不可用，请重新连接");
+    if (at < 0 || !adopted[at]) throw agentErrors.mcp_refused("MCP 工具不可用，请重新连接");
     mcpTools.push(adopted[at]!);
   }
   mcpTools.sort(compareCodeUnits);

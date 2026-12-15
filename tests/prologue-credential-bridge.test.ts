@@ -66,7 +66,7 @@ test("同一连接引用按模型与 MCP 分槽，撤销 MCP 后模型仍可用"
   assert.deepEqual(written.map(entry => entry.label), [`model:${ref}`, `mcp:${ref}`]);
 
   mcpEnabled = false;
-  await assert.rejects(() => bridge.mcpRefFor(ref), /密钥库里没有/);
+  await assert.rejects(() => bridge.mcpRefFor(ref), { code: "agent.model_credential_unavailable" });
   assert.equal(await bridge.modelRefFor(ref), model);
 });
 
@@ -89,20 +89,29 @@ test("没配凭据解析时，报的是「两边密钥库分开」而不是一�
   );
 });
 
-test("密钥库里没有对应密钥时，明确说出是哪个引用", async () => {
+/** The person is told to reconnect; which internal reference it was stays in the cause, out of the words and `details` they receive (C-02). */
+function refusedWithout(reference: string) {
+  return (error: unknown) => {
+    const failure = error as { code?: unknown; message: string; details?: unknown; cause?: { message?: string } };
+    assert.equal(failure.code, "agent.model_credential_unavailable");
+    assert.equal(failure.message, "凭据不可用，请重新连接");
+    assert.equal(failure.details, undefined);
+    assert.ok(failure.cause?.message?.includes(reference), "the local cause still says which reference");
+    return true;
+  };
+}
+
+test("密钥库里没有对应密钥时，给人的话不带内部引用，引用只留在 cause", async () => {
   const { host, written } = hostDouble();
   const bridge = new PrologueCredentialBridge({ host, resolve: () => null });
-  await assert.rejects(
-    () => bridge.prologueRefFor("model-provider:gone"),
-    (error: unknown) => error instanceof Error && /model-provider:gone/.test(error.message),
-  );
+  await assert.rejects(() => bridge.prologueRefFor("model-provider:gone"), refusedWithout("model-provider:gone"));
   assert.equal(written.length, 0, "解析不到就不该往 Prologue 写任何东西");
 });
 
 test("空白密钥和没有密钥一样被拒", async () => {
   const { host, written } = hostDouble();
   const bridge = new PrologueCredentialBridge({ host, resolve: () => "   " });
-  await assert.rejects(() => bridge.prologueRefFor("model-provider:blank"), { message: /没有 model-provider:blank 对应的密钥/ });
+  await assert.rejects(() => bridge.prologueRefFor("model-provider:blank"), refusedWithout("model-provider:blank"));
   assert.equal(written.length, 0);
 });
 
@@ -127,7 +136,7 @@ test("密钥轮换从下一轮生效，撤销不能复用旧引用", async () =>
   const rotated = await bridge.prologueRefFor("provider");
   assert.notEqual(first.id, rotated.id);
   key = null;
-  await assert.rejects(() => bridge.prologueRefFor("provider"), /没有/);
+  await assert.rejects(() => bridge.prologueRefFor("provider"), refusedWithout("provider"));
   assert.equal(written.length, 2);
 });
 

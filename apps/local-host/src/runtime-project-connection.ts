@@ -1,3 +1,4 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MolisWorkRuntimeConnection, RuntimeProjectConnectionState } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { RuntimeWorkContext } from "@molis-ai/molis-work-contracts/modules/private-work-context";
 
@@ -14,7 +15,7 @@ export class RuntimeProjectConnection implements RuntimeProjectConnectionState {
   get connection(): MolisWorkRuntimeConnection | null { return this.currentConnection; }
   set connection(value: MolisWorkRuntimeConnection | null) {
     if (value !== this.currentConnection) {
-      this.lifetime.abort(new Error("MCP 项目连接已变化"));
+      this.lifetime.abort(new ActionError("actions.conflict", "MCP 项目连接已变化"));
       this.lifetime = new AbortController();
       this.currentConnection = value;
     }

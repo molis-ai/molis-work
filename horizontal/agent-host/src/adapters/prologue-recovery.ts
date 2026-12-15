@@ -8,6 +8,7 @@ import type { PrologueRestoredSession, PrologueRuntimePort } from "./prologue.js
 import type { createPrologueCheckpoints } from "./prologue-checkpoints.js";
 import type { RoundState } from "./prologue-node-kit.js";
 import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
+import { agentErrors } from "../errors.js";
 
 /**
  * What a session needs checked after an interruption, and its runs read back for the page (W4-06 split this out of the
@@ -155,9 +156,9 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
       const index = await sessionIndex.read(session.session_id);
       // The session's own round, or the interrupted round of one of its subtasks: that one closes in the child's session.
       const child = childrenToReconcile(session.session_id).find(entry => entry.run.id === runId);
-      if (!index?.attempts.some(attempt => attempt.run_id === runId) && !child) throw new Error("这轮执行不属于当前会话");
+      if (!index?.attempts.some(attempt => attempt.run_id === runId) && !child) throw agentErrors.run_unknown("这轮执行不属于当前会话");
       const before = await inspect(session.session_id);
-      if (before.blockers.length || before.runs.some(run => run.run_id === runId && !run.can_close)) throw new Error("仍有待核实的操作，不能关闭中断轮次");
+      if (before.blockers.length || before.runs.some(run => run.run_id === runId && !run.can_close)) throw agentErrors.session_busy("仍有待核实的操作，不能关闭中断轮次");
       await runtime.sessions.recoverRun(child ? child.session : index!.ref, { kind: "run", id: runId, revision: 1 }, expectedVersion);
       return inspect(session.session_id);
     },

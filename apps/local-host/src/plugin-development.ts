@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import type { PluginDevelopmentInput, PluginDevelopmentResult } from "@molis-ai/molis-work-contracts/platform/tooling";
 import type { PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { inspectLocaleSet } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { definitionOrigin, installIdentity, loadDevelopmentLocalePacks, loadDevelopmentPlugin, PluginRuntime, readDevelopmentManifest, refuseLocaleProblems, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
@@ -88,7 +89,7 @@ async function developPlugin(input: PluginDevelopmentInput, options: Parameters<
   let release: (() => void) | undefined;
   let result: Omit<PluginDevelopmentResult, "installation">;
   const ended = new AbortController();
-  const current = () => { ended.signal.throwIfAborted(); if (runtime.get(id)?.state !== "running") throw new Error("开发插件已停止"); };
+  const current = () => { ended.signal.throwIfAborted(); if (runtime.get(id)?.state !== "running") throw new ActionError("actions.plugin_unavailable", "开发插件已停止"); };
   const control = { signal: ended.signal, current, beforeEffect: async () => current() };
   try {
     release = options.bindInstallation?.({ alive: () => true, effectiveManifests: () => inEffect() ? [definition.manifest] : [], knownPluginIds: () => [definition.manifest.plugin_uuid] },
@@ -96,7 +97,7 @@ async function developPlugin(input: PluginDevelopmentInput, options: Parameters<
       () => { const record = runtime.get(id); return record && ["installed", "starting", "running"].includes(record.state) ? record.grants : undefined; });
     await runtime.start(id);
     const contribution = runtime.contribution(id);
-    if (!contribution) throw new Error("Plugin 启动后没有返回 contribution");
+    if (!contribution) throw pluginErrors.contribution_unredeemed("Plugin 启动后没有返回 contribution");
     let health: PluginDevelopmentResult["health"];
     let poll: PluginDevelopmentResult["poll"];
     const source = definition.manifest.integrations?.find(entry => entry.kind === "source");

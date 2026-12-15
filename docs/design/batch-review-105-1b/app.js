@@ -36,12 +36,10 @@
     "s.B": ["B 勾选后「批准 / 跳过所选」", "B Select, then approve or skip", "B 選んでから承認／スキップ"],
     "s.C": ["C 逐行即时按钮 + 安全项快捷", "C Per-row buttons + safe shortcut", "C 行ごとに即時 + 安全な項目の一括"],
     "s.P1": ["甲 空间配置里的分段开关", "1 A switch in space settings", "1 スペース設定のスイッチ"],
-    "s.P2": ["乙 审批卡上就地开启", "2 Turn on from the approval card", "2 承認カードからその場でオン"],
     "n.A": ["每行在「批准 / 跳过」里选一个，没选的留着；底部汇总，一次提交。示例（批 3、跳 1）：4 次选择 + 1 次提交。", "Pick Approve or Skip on each row; unchosen rows stay pending. One summary bar, one submit. Example (approve 3, skip 1): 4 choices + 1 submit.", "各行で「承認／スキップ」を選び、選ばない行は保留。下部で集計し 1 回で送信。例（承認 3・スキップ 1）：選択 4 回 + 送信 1 回。"],
     "n.B": ["先勾选，再对整组点「批准所选」或「跳过所选」，每点一次就提交一次。示例：勾 4 次 + 提交 2 次。", "Select rows, then press Approve selected or Skip selected; each press submits. Example: 4 checks + 2 submits.", "行を選んでから「選択を承認」か「選択をスキップ」。押すたびに送信。例：選択 4 回 + 送信 2 回。"],
     "n.C": ["保留今天每行的即时按钮；顶部再给一个只批「沙箱内、不联网、不删除」项的快捷。示例：3 次点击，3 次提交。", "Keep today's per-row buttons, plus one shortcut that approves only sandboxed, offline, non-deleting items. Example: 3 clicks, 3 submits.", "今の行ごとの即時ボタンを残し、「サンドボックス内・通信なし・削除なし」だけを承認する一括を追加。例：3 回クリック、3 回送信。"],
     "n.P1": ["在 空间配置 › 权限与放行 顶部放「命令执行」分段开关；开启、改回、看沙箱是否可用都在这一处。", "A “Running commands” switch at the top of Space settings › Permissions: turn on, switch back and see whether the sandbox works, all in one place.", "スペース設定 › 権限と許可 の先頭に「コマンドの実行」スイッチ。オン・戻す・サンドボックスの状態をここで確認。"],
-    "n.P2": ["审批卡上出现一行入口，看过说明后就地开启；改回在自动执行的记录行上，也能在 权限与放行 里撤销。", "A one-line offer on the approval card turns it on in place after an explanation; switch back from the auto-run record or revoke it in Permissions.", "承認カードの 1 行の入口から、説明を読んでその場でオン。戻すのは自動実行の記録行か「権限と許可」から。"],
     // states
     "st.initial": ["初始", "Initial", "初期"],
     "st.first": ["第一张", "First card", "最初のカード"],
@@ -55,10 +53,6 @@
     "st.cautious": ["谨慎（现在的默认）", "Cautious (today's default)", "慎重（現在の既定）"],
     "st.workspace": ["已改为高效工作区", "Efficient workspace on", "効率ワークスペースに変更済み"],
     "st.nosandbox": ["本机没有可用沙箱", "No sandbox on this computer", "この端末にサンドボックスなし"],
-    "st.offer": ["卡上出现入口", "Offer on the card", "カードに入口"],
-    "st.confirm": ["打开说明", "Explanation open", "説明を表示"],
-    "st.enabled": ["开启后", "After turning on", "オンにした後"],
-    "st.next": ["下一轮：自动执行的记录", "Next turn: what ran by itself", "次のターン：自動実行の記録"],
     // frame
     "f.tag": ["原型 · 示例数据，不连任何服务", "Prototype · sample data, nothing is sent", "試作 · サンプルデータ、送信なし"],
     "f.tag.short": ["原型", "Prototype", "試作"],
@@ -66,9 +60,7 @@
     "f.convo": ["修复日期解析", "Fix date parsing", "日付解析の修正"],
     "f.user": ["带时区的日期那几行解析错了，帮我修一下，再跑一下测试。", "Rows with a time zone are parsed wrong. Please fix it and run the tests.", "タイムゾーン付きの日付の行が正しく解析されません。修正してテストも実行してください。"],
     "f.ai": ["改好了 parseDate：带时区的日期先换算成 UTC。接下来要跑解析器的测试；新代码用到 zod，需要装上；旧的缓存目录已经不用了，可以删掉。下面几项等你决定。", "parseDate now converts dates with a time zone to UTC. Next: run the parser tests, install zod (the new code uses it) and delete the old cache folder, which is no longer used. The items below need your decision.", "parseDate を修正し、タイムゾーン付きの日付は UTC に変換するようにしました。続けてパーサーのテストを実行し、新しいコードで使う zod をインストールし、使われなくなった古いキャッシュフォルダーを削除します。以下の項目を判断してください。"],
-    "f.user2": ["把 tokenizer 的测试也跑一下，再看看 lint。", "Run the tokenizer tests too, and check lint.", "tokenizer のテストと lint も確認してください。"],
-    "f.ai2": ["tokenizer 的 9 项测试都通过了，lint 也没有问题。这一轮没有要你决定的事。", "All 9 tokenizer tests pass and lint is clean. Nothing from this turn needs you.", "tokenizer のテスト 9 件はすべて成功し、lint も問題ありません。このターンで判断が必要なものはありません。"],
-    "f.compose": ["继续说点什么…（原型不发送）", "Reply… (prototype, not sent)", "返信…（試作のため送信されません）"],
+    "f.compose": ["说点什么…（原型不发送）", "Reply… (not sent)", "返信…（送信されません）"],
     "f.send": ["发送", "Send", "送信"],
     // batch
     "b.title": ["这一轮等你处理 {n} 项", "{n} items from this turn need you", "このターンで {n} 件の判断が必要です"],
@@ -165,7 +157,8 @@
     "d.desc.delete": ["删除 tmp/old-cache/ 里的 214 个文件（38 MB）。不在 Git 里，删了找不回", "Deletes 214 files (38 MB) in tmp/old-cache/. They aren't in Git and can't be recovered", "tmp/old-cache/ の 214 ファイル（38 MB）を削除します。Git 管理外のため復元できません"],
     "d.desc.skip": ["这次不执行，AI 会知道；以后再提出时仍会问你", "Not run this time, and AI knows. You'll be asked again if it comes up later", "今回は実行しません。AI には伝わり、今後また提案されたときは改めて確認します"],
     "d.other.label": ["其他：写给 AI 的话", "Other: a note to AI", "その他：AI へのメモ"],
-    "d.other.ph": ["其他：写给 AI 的话（写了就不执行这一项）", "Other: a note to AI (this item won't run)", "その他：AI へのメモ（この項目は実行しません）"],
+    "d.other.ph": ["其他：写给 AI 的话", "Other: a note to AI", "その他：AI へのメモ"],
+    "d.other.hint": ["写了就不执行这一项，这句话交给 AI。", "This item won't run; the note goes to AI.", "この項目は実行せず、メモを AI に渡します。"],
     "d.other.send": ["不执行，把这句话交给 AI", "Don't run; send this note to AI", "実行せず、このメモを AI に渡す"],
     "d.later": ["稍后处理", "Decide later", "あとで決める"],
     "d.later.title": ["这一项先不处理，留着待批", "Leave this one pending for now", "この項目は保留のままにします"],
@@ -192,10 +185,28 @@
     "d.back": ["返回", "Back", "戻る"],
     "d.sample.note": ["先别装 zod，用项目里现成的校验写法。", "Don't install zod yet; use the validation code the project already has.", "zod はまだ入れず、プロジェクトにある既存の検証コードを使ってください。"],
     "d.yournote": ["你的话：", "Your note: ", "あなたのメモ："],
-    "k.options": ["选项", "Options", "選択肢"],
-    "k.confirm": ["确定", "Confirm", "決定"],
-    "k.page": ["翻页", "Page", "ページ"],
-    "k.collapse": ["收起", "Collapse", "折りたたむ"],
+    "d.step1": ["找到出错的地方", "Found the problem", "問題の箇所を特定"],
+    "d.step1.low": ["带时区的日期没先换算成 UTC", "dates with a time zone weren't converted to UTC first", "タイムゾーン付きの日付を先に UTC に変換していなかった"],
+    "d.step2": ["写好改法；接着要跑测试、装依赖、清旧缓存", "Wrote the fix; next: run the tests, add a dependency, clear the old cache", "修正を作成。次はテスト実行・依存の追加・古いキャッシュの削除"],
+    "sh.dir": ["目录", "Directory", "目次"],
+    "sh.back": ["后退", "Back", "戻る"],
+    "sh.fwd": ["前进", "Forward", "進む"],
+    "sh.home": ["项目首页", "Project home", "プロジェクトホーム"],
+    "sh.open": ["打开", "Open", "開く"],
+    "sh.split": ["分屏", "Split", "分割"],
+    "sh.me": ["你和设置", "You and settings", "あなたと設定"],
+    "sh.plugins": ["插件", "Plugins", "プラグイン"],
+    "sh.shelf": ["置物架", "Shelf", "シェルフ"],
+    "sh.idea": ["灵光", "Ideas", "ひらめき"],
+    "sh.material": ["资料", "Materials", "資料"],
+    "sh.browser": ["浏览器", "Browser", "ブラウザ"],
+    "sh.computer": ["电脑", "Computer", "コンピュータ"],
+    "sh.talk": ["讨论", "Discussion", "ディスカッション"],
+    "sh.wait": ["{n} 件待确认", "{n} to confirm", "確認待ち {n} 件"],
+    "sh.run": ["没有待确认的", "Nothing to confirm", "確認待ちはありません"],
+    "sh.attach": ["带上材料", "Attach", "資料を添付"],
+    "sh.mic": ["语音输入", "Speak", "音声入力"],
+    "toast.shell": ["原型只画了这张纸里的对话，周围是 #3226 的窗口示意", "Only the thread on this sheet is designed; the window around it sketches #3226", "設計したのはこのシートの会話だけで、周囲は #3226 のウィンドウの略図です"],
     "new.deck": ["组件板新增 · 逐项提问卡（选项行、其他、翻页）", "New · one-at-a-time card (options, Other, pager)", "新規 · 1 件ずつのカード（選択肢・その他・ページ送り）"],
     "new.sum": ["组件板新增 · 汇总卡", "New · summary card", "新規 · 集計カード"],
     "C.quick.one": ["批准 1 项沙箱内的操作", "Approve 1 sandboxed item", "サンドボックス内の 1 件を承認"],
@@ -276,21 +287,6 @@
     "perm.revoke": ["撤销", "Revoke", "取り消す"],
     "perm.revoked": ["已撤销「{title}」，正在进行的也会停下。", "Revoked “{title}”. Anything in progress has stopped.", "「{title}」を取り消しました。進行中の処理も止まりました。"],
     // P2
-    "o.text": ["像 pnpm test 这样只在沙箱里跑的命令，可以让这个空间以后自动执行。", "Commands like pnpm test that stay in the sandbox can run by themselves in this space from now on.", "pnpm test のようにサンドボックス内で完結するコマンドは、このスペースで今後自動実行できます。"],
-    "o.on": ["开启…", "Turn on…", "オンにする…"],
-    "o.no": ["不用了", "Not now", "今はしない"],
-    "o.title": ["让这个空间在沙箱里自动执行命令？", "Run commands by themselves in this space's sandbox?", "このスペースでコマンドをサンドボックス内で自動実行しますか？"],
-    "o.where": ["以后在 空间配置 › 权限与放行 › 命令执行 改回「谨慎」。上面这一轮已经提出的，仍由你决定。", "Switch back to Cautious any time in Space settings › Permissions › Running commands. Items already proposed above still need you.", "あとから スペース設定 › 権限と許可 › コマンドの実行 で「慎重」に戻せます。上で提案済みの項目は引き続きあなたが判断します。"],
-    "o.cancel": ["取消", "Cancel", "キャンセル"],
-    "o.confirm": ["在这个空间开启", "Turn on for this space", "このスペースでオン"],
-    "o.enabled": ["已开启高效工作区：之后提出的沙箱内命令自动执行。上面这一轮的仍由你决定。", "Efficient workspace is on: sandboxed commands proposed from now on run by themselves. The items above still need you.", "効率ワークスペースをオンにしました。今後提案されるサンドボックス内のコマンドは自動実行されます。上の項目は引き続きあなたが判断します。"],
-    "o.back": ["改回谨慎", "Switch back to Cautious", "慎重に戻す"],
-    "o.dismissed": ["这个空间里不再提示。随时可在 权限与放行 里开启。", "Won't suggest this again in this space. You can turn it on in Permissions any time.", "このスペースでは今後表示しません。「権限と許可」でいつでもオンにできます。"],
-    "a.sum": ["在沙箱里自动执行了 {n} 条命令", "{n} commands ran by themselves in the sandbox", "サンドボックス内で {n} 件のコマンドを自動実行しました"],
-    "a.view": ["查看", "View", "表示"],
-    "a.rule": ["项目设为高效工作区，命令在系统沙箱里自动执行 · 你 设定于 12 月 15 日 14:20", "Ran automatically in the system sandbox: this project is an efficient workspace · Set by you on Dec 15 at 14:20", "効率ワークスペースのため、システムサンドボックス内で自動実行 · あなたが 12 月 15 日 14:20 に設定"],
-    "a.test": ["退出码 0 · 9 项通过", "exit 0 · 9 passed", "終了コード 0 · 9 件成功"],
-    "a.lint": ["退出码 0 · 没有问题", "exit 0 · no problems", "終了コード 0 · 問題なし"],
     "toast.workperm": ["工作权限（原型不展开）", "Work permissions (not drawn in the prototype)", "ワーク権限（試作では未描画）"],
     "toast.perm": ["去 空间配置 › 权限与放行（选「② 命令执行档位 › 甲」看这一页）", "Goes to Space settings › Permissions (pick ② Command tier › 1 to see it)", "スペース設定 › 権限と許可 へ（② › 1 で表示）"],
     "toast.nav": ["原型只画了「权限与放行」这一页", "Only the Permissions page is drawn", "試作では「権限と許可」のみ描画しています"],
@@ -300,16 +296,14 @@
     "new.bar": ["组件板新增 · 汇总提交条（按选择栏 mw-selection-bar 画）", "New · summary submit bar (after mw-selection-bar)", "新規 · 集計送信バー（mw-selection-bar 準拠）"],
     "new.changed": ["组件板新增 · 内容变了的对照", "New · changed-content comparison", "新規 · 変更内容の比較"],
     "new.quick": ["组件板新增 · 安全项快捷", "New · safe-items shortcut", "新規 · 安全な項目の一括"],
-    "new.offer": ["组件板新增 · 就地开启入口", "New · in-place turn-on offer", "新規 · その場でオンにする入口"],
-    "new.auto": ["组件板新增 · 自动执行摘要行", "New · auto-run summary line", "新規 · 自動実行の要約行"],
   };
 
   // ---------- State ----------
-  const SCHEMES = { batch: ["D", "A", "B", "C"], tier: ["P1", "P2"] };
+  const SCHEMES = { batch: ["D", "A", "B", "C"], tier: ["P1"] }; // 乙 (on the approval card) was not adopted: the switch lives on the settings page only
   const STATES = {
     D: ["first", "mid", "summary", "submitting", "returned", "after", "single"],
     A: ["initial", "partial", "submitting", "returned", "after"], B: ["initial", "partial", "submitting", "returned", "after"], C: ["initial", "partial", "submitting", "returned", "after"],
-    P1: ["cautious", "workspace", "nosandbox"], P2: ["offer", "confirm", "enabled", "next", "nosandbox"],
+    P1: ["cautious", "workspace", "nosandbox"],
   };
   const ROWS = ["edit", "test", "install", "delete"];
   const fresh = (keep = {}) => ({ topic: "batch", scheme: "D", state: "first", lang: "zh", theme: "light", width: "fit", marks: true, ...keep });
@@ -364,7 +358,7 @@
     clearTimers();
     const rows = {};
     for (const id of ROWS) rows[id] = { choice: null, phase: "pending", changed: false, version: 1, remember: false, note: "", noteKey: null, open: false, checked: false, checking: false, verified: false, flash: false, record: false };
-    R = { rows, present: ROWS, page: 0, collapsed: false, busy: false, msg: null, tier: "cautious", sandbox: true, offer: "shown", pop: false, tierMsg: null, next: false, autoOpen: false, revoked: {}, quickBusy: false };
+    R = { rows, present: ROWS, page: 0, collapsed: false, busy: false, msg: null, tier: "cautious", sandbox: true, tierMsg: null, revoked: {}, quickBusy: false };
     const r = rows, st = S.state;
     const decide = (map) => Object.entries(map).forEach(([id, choice]) => { r[id].choice = choice; });
     const after = () => {
@@ -409,18 +403,9 @@
         if (st === "returned") { Object.assign(r.edit, { choice: "approve", phase: "running" }); Object.assign(r.test, { changed: true, version: 2 }); R.msg = { saved: 1, returned: 1 }; }
         if (st === "after") after();
       }
-    } else if (S.scheme === "P1") {
+    } else {
       R.tier = st === "cautious" ? "cautious" : "workspace";
       R.sandbox = st !== "nosandbox";
-    } else {
-      R.sandbox = st !== "nosandbox";
-      if (st === "confirm") R.pop = true;
-      if (st === "enabled") { R.tier = "workspace"; R.offer = "enabled"; }
-      if (st === "next") {
-        R.tier = "workspace"; R.offer = "enabled"; R.next = true;
-        decide({ edit: "approve", test: "approve", install: "approve", delete: "skip" });
-        Object.assign(r.edit, { phase: "done" }); Object.assign(r.test, { phase: "done", version: 2 }); Object.assign(r.install, { phase: "done", verified: true }); Object.assign(r.delete, { phase: "skipped" });
-      }
     }
   }
 
@@ -582,7 +567,6 @@
 
   function batch() {
     const scheme = S.topic === "tier" ? "A" : S.scheme;
-    if (scheme === "D") return deckBatch();
     const open = pendingIds().length;
     const title = open ? t("b.title", { n: open }) : t("b.title.done", { n: ROWS.length });
     const pendingAll = pendingIds();
@@ -599,20 +583,20 @@
       <header class="rv-batch__head">${selectAll}<h3 id="batch-title">${esc(title)}</h3><span class="rv-batch__tools">${keys}${btn({ variant: "ghost", label: t("b.workperm"), attrs: { "data-act": "toast", "data-arg": "toast.workperm" } })}</span></header>
       ${quick}${hint}${scheme === "A" ? "" : statusLine()}
       <ol class="rv-list" aria-label="${esc(t("b.list"))}">${ROWS.map(rowHtml).join("")}</ol>
-      ${offer()}${bar}
+      ${bar}
     </section>`;
   }
 
   // ---------- D: one card at a time (the recommended option) ----------
-  // A card is one pending item: its action and target as the heading, its scope and one disclosure, then the options as rows (key,
-  // title, what it means, → at the end), an Other line for a note to AI, and the pager with a mark per item. Choosing moves on to the
-  // next item nobody has decided; when none is left a summary card submits everything once. With a single item there is no pager
-  // and no summary: choosing submits it.
+  // Interaction as the person approved it (12-15); the look is the whole-product design of PR #3226 (docs/design/whole-product:
+  // the decision card `.card` and the to-confirm card CARD() in scenes.js, the Coding thread in b-coding.js). The card lives in the
+  // turn's own step of the thread, as one raised sheet: a quiet line saying where it acts, the action and target as the question,
+  // options as rounded rows with the number key at the end and the default filled, an Other line, then the pager and Decide later.
+  // Nothing is divided by lines or tinted panels; what is "held" (a diff, the bounds) sits in a soft well.
   const noteOf = (id) => R.rows[id].note.trim() || (R.rows[id].noteKey ? t(R.rows[id].noteKey) : "");
   const quote = (text) => (S.lang === "en" ? `“${esc(text)}”` : `「${esc(text)}」`);
   // While a submission is being saved its items stay on the summary card, showing 「正在保存」, until each has its own result.
   const deckIds = () => LIST().filter((id) => pending(id) || R.rows[id].phase === "saving");
-  const LETTERS = ["A", "B", "C", "D"];
   const OPTS = (id) => [
     { val: "approve", title: id === "delete" ? "d.opt.approve.del" : "d.opt.approve", desc: `d.desc.${id}`, rec: id !== "delete", danger: id === "delete" },
     ...(ITEM[id].remember ? [{ val: "always", title: "d.opt.always", desc: "d.desc.always" }] : []),
@@ -624,41 +608,57 @@
     : { approve: "done", always: "done", skip: "cancelled", note: "cancelled", later: "paused" }[row.choice] || "idle");
   const wordOf = (row) => t(row.changed && !row.choice ? "d.state.changed" : `d.state.${row.choice || "none"}`);
   const pageOf = () => { const ids = deckIds(); return R.page === "summary" && ids.length > 1 ? "summary" : Math.max(0, Math.min(Number(R.page) || 0, ids.length - 1)); };
-  const verbTarget = (id) => `<span class="rv-row__verb">${esc(t(ITEM[id].verb))}</span> <code class="rv-row__target" translate="no">${esc(TARGET[id]())}</code>`;
+  const code = (id) => `<code class="rvd-code" translate="no">${esc(TARGET[id]())}</code>`;
+  const what = (id) => `${esc(t(ITEM[id].verb))} ${code(id)}`;
+  const SCOPE_ICON = { edit: "folder", test: "shield", install: "globe", delete: "trash" };
+  const step = (state, body, cls = "") => `<div class="rvd-stp${cls ? ` ${cls}` : ""}"><span class="rvd-stp__mark">${ring(state)}</span><div class="rvd-stp__body">${body}</div></div>`;
+
+  /** What is held for a closer look, in a soft well: the diff, the bounds a command runs in, the files a deletion removes. */
+  function wellHtml(id) {
+    if (id === "edit") {
+      const sign = { equal: " ", delete: "−", insert: "+" };
+      const lines = [["equal", "export function parseDate(text: string): Date {"], ["equal", "  const value = text.trim();"], ["delete", "  return new Date(value);"], ["insert", "  const date = new Date(value);"], ["insert", "  return hasZone(value) ? toUtc(date) : date;"], ["equal", "}"], ["gap"], ["equal", "function hasZone(value: string): boolean {"], ["delete", "  return value.endsWith(\"Z\");"], ["insert", "  return /(?:Z|[+-]\\d{2}:?\\d{2})$/.test(value);"], ["equal", "}"]];
+      return `<div class="rvd-df" role="group" aria-label="${esc(t("m.diff"))}" translate="no"><div class="o">src/parser.ts</div>${lines.map(([k, text]) => k === "gap" ? `<div class="o">${esc(t("m.gap", { count: 38 }))}</div>` : `<div class="${k === "insert" ? "a" : k === "delete" ? "d" : ""}">${sign[k]} ${esc(text)}</div>`).join("")}</div>`;
+    }
+    if (id === "delete") return `<div class="rvd-well"><div translate="no" class="rvd-files"><div>tmp/old-cache/dates-2025-11.json</div><div>tmp/old-cache/dates-2025-12.json</div><div>tmp/old-cache/zones.idx</div></div><p class="rvd-low">${esc(t("bd.more"))} · ${esc(t("bd.size"))}</p></div>`;
+    const install = id === "install";
+    const kv = (k, v, raw) => `<div class="rvd-kv"><span>${esc(t(k))}</span><span${raw ? ' translate="no"' : ""}>${v}</span></div>`;
+    return `<div class="rvd-well">${install ? `<p class="rvd-low">${esc(t("bd.asks"))}</p>${kv("bd.network", esc(t("bd.net.text")))}${kv("bd.write", "node_modules/ · package.json · package-lock.json", 1)}` : ""}${kv("bd.dir", esc(t("bd.root")))}${kv("bd.timeout", esc(t("bd.2min")))}${kv("bd.env", "NODE_ENV, CI", 1)}${kv("bd.scope", esc(t(install ? "bd.once" : "bd.within")))}</div>`;
+  }
+
+  function changedHtml(row) {
+    if (!row.changed) return "";
+    return `<div class="rvd-well rvd-changed${row.flash ? " is-arriving" : ""}" role="note"${newPart("new.changed")}><p><b>${esc(t("sx.changed"))}</b>${SP()}${esc(t("r.changed"))} ${protoTag("proto.changed")}</p><div class="rvd-kv"><span>${esc(t("r.was"))}</span><code translate="no">pnpm test -- parser.test.ts</code></div><div class="rvd-kv"><span>${esc(t("r.now"))}</span><code translate="no">pnpm test -- parser.test.ts <ins>tokenizer.test.ts</ins></code></div></div>`;
+  }
 
   function pagerHtml(id) {
     const ids = deckIds(), i = ids.indexOf(id), last = i === ids.length - 1;
     const allHandled = ids.every((other) => R.rows[other].choice);
-    const pips = ids.map((other, k) => `<button type="button" class="rv-pip" data-act="d-page" data-i="${k}" data-fk="pip:${other}"${k === i ? ' aria-current="step"' : ""} aria-label="${esc(t("d.pip", { i: k + 1, state: wordOf(R.rows[other]) }))}" title="${esc(t("d.pip", { i: k + 1, state: wordOf(R.rows[other]) }))}">${ring(ringOf(R.rows[other]))}</button>`).join("");
-    return `<nav class="rv-pager" aria-label="${esc(t("d.pager"))}">${btn({ variant: "ghost", iconOnly: true, icon: "chevron-left", label: t("d.prev"), disabled: i === 0, attrs: { "data-act": "d-page", "data-i": i - 1, "data-fk": "pager:prev", "aria-keyshortcuts": "ArrowLeft" } })}<span class="rv-pager__n">${esc(t("d.page", { i: i + 1, n: ids.length }))}</span>${btn({ variant: "ghost", iconOnly: true, icon: "chevron-right", label: t("d.next"), disabled: last && !allHandled, attrs: { "data-act": "d-page", "data-i": last ? "summary" : i + 1, "data-fk": "pager:next", "aria-keyshortcuts": "ArrowRight" } })}<span class="rv-pips">${pips}</span></nav>`;
+    const marks = ids.map((other, k) => { const label = t("d.pip", { i: k + 1, state: wordOf(R.rows[other]) }); return `<button type="button" class="rvd-mark" data-act="d-page" data-i="${k}" data-fk="pip:${other}"${k === i ? ' aria-current="step"' : ""} aria-label="${esc(label)}" title="${esc(label)}">${ring(ringOf(R.rows[other]))}</button>`; }).join("");
+    return `<nav class="rvd-pager" aria-label="${esc(t("d.pager"))}">${btn({ variant: "ghost", iconOnly: true, icon: "chevron-left", label: t("d.prev"), disabled: i === 0, attrs: { "data-act": "d-page", "data-i": i - 1, "data-fk": "pager:prev", "aria-keyshortcuts": "ArrowLeft" } })}<span class="rvd-n">${esc(t("d.page", { i: i + 1, n: ids.length }))}</span>${btn({ variant: "ghost", iconOnly: true, icon: "chevron-right", label: t("d.next"), disabled: last && !allHandled, attrs: { "data-act": "d-page", "data-i": last ? "summary" : i + 1, "data-fk": "pager:next", "aria-keyshortcuts": "ArrowRight" } })}<span class="rvd-marks">${marks}</span></nav>`;
   }
-
-  /** The keys, said once at the foot of the card (hidden on narrow and touch frames). */
-  const deckKeys = (paging) => `<span class="rv-keys" role="note" aria-label="${esc(t("k.label"))}">${kbd("↑↓")}<span>${esc(t("k.options"))}</span>${kbd("↵")}<span>${esc(t("k.confirm"))}</span>${paging ? `${kbd("←→")}<span>${esc(t("k.page"))}</span>` : ""}${kbd("Esc")}<span>${esc(t("k.collapse"))}</span></span>`;
 
   function cardHtml(id) {
     const row = R.rows[id], item = ITEM[id], single = deckIds().length === 1;
-    const counts = id === "edit" ? `<span class="agent-review-count" data-added>+3</span><span class="agent-review-count" data-removed>−2</span>` : "";
-    const chips = item.chips().map(([tone, label]) => badge(tone, label)).join("");
-    const disclose = `<button type="button" class="rv-disclose" aria-expanded="${row.open}" aria-controls="more-${id}" data-act="disclose" data-row="${id}" data-fk="${id}:disclose">${ic("chevron-right")}<span>${esc(t(item.more))}</span></button>`;
-    const detail = row.open ? `<div class="rv-row__detail" id="more-${id}">${moreBody(id)}</div>` : "";
-    const changed = row.changed ? `<div class="rv-changed${row.flash ? " is-arriving" : ""}" role="note"${newPart("new.changed")}><p>${esc(t("r.changed"))} ${protoTag("proto.changed")}</p><dl class="rv-compare" translate="no"><dt>${esc(t("r.was"))}</dt><dd><code>pnpm test -- parser.test.ts</code></dd><dt>${esc(t("r.now"))}</dt><dd><code>pnpm test -- parser.test.ts <ins>tokenizer.test.ts</ins></code></dd></dl></div>` : "";
-    const current = row.phase === "saving" ? `<p class="rv-deck__current" role="status">${mark("saving", "progress", t("sx.saving"))}</p>`
-      : row.choice ? `<p class="rv-deck__current" role="status">${esc(t("d.current", { choice: wordOf(row) }))}</p>` : "";
+    const scope = item.chips().map(([, label]) => esc(label)).join(" · ");
+    const counts = id === "edit" ? `<span class="rvd-count">+3 −2</span>` : "";
+    const disclose = btn({ variant: "ghost", icon: row.open ? "chevron-up" : "chevron-down", label: t(item.more), attrs: { "data-act": "disclose", "data-row": id, "data-fk": `${id}:disclose`, "aria-expanded": String(row.open), "aria-controls": `more-${id}` } });
+    const current = row.phase === "saving" ? `<p class="rvd-current" role="status">${ring("saving")}<span>${esc(t("sx.saving"))}</span></p>`
+      : row.choice ? `<p class="rvd-current" role="status">${esc(t("d.current", { choice: wordOf(row) }))}</p>` : "";
     const fallback = defaultOpt(id);
-    const opts = OPTS(id).map((o, k) => {
+    const ops = OPTS(id).map((o, k) => {
       const on = row.choice === o.val;
-      const end = on ? ic("check") : fallback === o.val ? kbd("↵") : ic("arrow");
-      return `<button type="button" class="rv-opt${on ? " is-on" : ""}${o.danger ? " is-danger" : ""}" aria-pressed="${on}" data-act="d-opt" data-row="${id}" data-val="${o.val}" data-fk="opt:${id}:${o.val}" aria-keyshortcuts="${LETTERS[k]} ${k + 1}"${R.busy ? " disabled" : ""}><kbd class="rv-opt__key" aria-hidden="true">${LETTERS[k]}</kbd><span class="rv-opt__copy"><span class="rv-opt__title">${esc(t(o.title))}${o.rec ? `<span class="rv-opt__rec">${esc(t("p.rec"))}</span>` : ""}</span><span class="rv-opt__desc">${esc(t(o.desc))}</span></span><span class="rv-opt__end" aria-hidden="true">${end}</span></button>`;
+      return `<button type="button" class="rvd-op${fallback === o.val ? " is-default" : ""}${o.danger ? " is-danger" : ""}" aria-pressed="${on}" data-act="d-opt" data-row="${id}" data-val="${o.val}" data-fk="opt:${id}:${o.val}" aria-keyshortcuts="${k + 1}"${R.busy ? " disabled" : ""}><span class="rvd-op__text"><span class="rvd-op__t">${esc(t(o.title))}${o.rec ? `<span class="rvd-op__rec">${esc(t("p.rec"))}</span>` : ""}</span><small>${esc(t(o.desc))}</small></span>${on ? `<span class="rvd-op__on">${ic("check")}</span>` : `<kbd class="rvd-kbd" aria-hidden="true">${k + 1}</kbd>`}</button>`;
     }).join("");
     const note = row.note || (row.noteKey ? t(row.noteKey) : "");
-    const other = `<div class="rv-other${row.choice === "note" ? " is-on" : ""}">${ic("edit")}<input class="rv-other__input" type="text" data-other="${id}" data-fk="other:${id}" value="${esc(note)}" placeholder="${esc(t("d.other.ph"))}" aria-label="${esc(t("d.other.label"))}" autocomplete="off"${R.busy ? " disabled" : ""}>${btn({ variant: "secondary", iconOnly: true, icon: row.choice === "note" ? "check" : "send", label: t("d.other.send"), disabled: !note.trim() || R.busy, attrs: { "data-act": "d-other", "data-row": id, "data-fk": `othersend:${id}` } })}</div>`;
-    const later = btn({ variant: "ghost", label: t("d.later"), disabled: R.busy, attrs: { "data-act": "d-later", "data-row": id, "data-fk": `later:${id}`, "aria-pressed": String(row.choice === "later"), title: t("d.later.title") } });
-    return `<div class="rv-deck${arrive()}" data-deck="${id}" tabindex="-1" aria-labelledby="q-${id}" data-fk="deck:${id}"${newPart("new.deck")}>
-      <h4 class="rv-q__title" id="q-${id}"><span class="rv-row__icon" aria-hidden="true">${ic(item.icon)}</span><span class="rv-q__text">${verbTarget(id)}${counts}</span></h4>
-      <div class="rv-row__meta">${chips}${disclose}</div>${current}${changed}${detail}
-      <div class="rv-opts" role="group" aria-label="${esc(t("ch.group", { target: TARGET[id]() }))}">${opts}${other}</div>
-      <footer class="rv-deck__foot">${single ? "" : pagerHtml(id)}${deckKeys(!single)}<span class="rv-later">${later}</span></footer>
+    const other = `<div class="rvd-other${row.choice === "note" ? " is-on" : ""}"><span class="rvd-other__line">${ic("edit")}<input class="rvd-other__input" data-mw-plain-input type="text" data-other="${id}" data-fk="other:${id}" value="${esc(note)}" placeholder="${esc(t("d.other.ph"))}" aria-label="${esc(t("d.other.label"))}" aria-describedby="other-hint-${id}" autocomplete="off"${R.busy ? " disabled" : ""}>${btn({ variant: "ghost", iconOnly: true, icon: row.choice === "note" ? "check" : "send", label: t("d.other.send"), disabled: !note.trim() || R.busy, attrs: { "data-act": "d-other", "data-row": id, "data-fk": `othersend:${id}` } })}</span><small id="other-hint-${id}">${esc(t("d.other.hint"))}</small></div>`;
+    const later = btn({ variant: "ghost", icon: "clock", label: t("d.later"), disabled: R.busy, attrs: { "data-act": "d-later", "data-row": id, "data-fk": `later:${id}`, "aria-pressed": String(row.choice === "later"), title: t("d.later.title") } });
+    return `<div class="rvd-card${arrive()}" data-deck="${id}" tabindex="-1" aria-labelledby="q-${id}" data-fk="deck:${id}"${newPart("new.deck")}>
+      <p class="rvd-org${id === "delete" ? " is-danger" : ""}">${ic(SCOPE_ICON[id])}<span>${scope}</span></p>
+      <h4 class="rvd-q" id="q-${id}">${what(id)}${counts}</h4>
+      <div class="rvd-tools">${disclose}</div>${current}${changedHtml(row)}${row.open ? `<div class="rvd-more" id="more-${id}">${wellHtml(id)}</div>` : ""}
+      <div class="rvd-ans" role="group" aria-label="${esc(t("ch.group", { target: TARGET[id]() }))}">${ops}${other}</div>
+      <div class="rvd-foot">${single ? "" : pagerHtml(id)}<span class="rvd-sp"></span>${later}</div>
     </div>`;
   }
 
@@ -666,36 +666,47 @@
     const ids = deckIds();
     const count = (vals) => ids.filter((id) => vals.includes(R.rows[id].choice)).length;
     const a = count(["approve", "always"]), sk = count(["skip", "note"]), l = count(["later"]), n = a + sk;
-    const del = ["approve"].includes(R.rows.delete.choice) && ids.includes("delete") ? ` <span class="rv-bar__danger">${ic("circle-alert")}${esc(t("b.sum.del"))}</span>` : "";
+    const del = R.rows.delete.choice === "approve" && ids.includes("delete") ? ` <span class="rvd-danger">${ic("circle-alert")}${esc(t("b.sum.del"))}</span>` : "";
     const line = R.busy ? esc(t("b.saving", { n: ids.filter((id) => R.rows[id].phase === "saving").length }))
       : n ? [a && t("b.sum.a", { n: a }), sk && t("b.sum.s", { n: sk }), l && t("d.sum.l", { n: l })].filter(Boolean).map(esc).join(" · ") + del : esc(t("d.sum.none"));
     const rows = ids.map((id) => {
       const row = R.rows[id], note = row.choice === "note" ? noteOf(id) : "";
-      return `<li><button type="button" class="rv-sum__row" data-act="d-goto" data-row="${id}" data-fk="sum:${id}"${R.busy ? " disabled" : ""}><span class="rv-sum__ring" aria-hidden="true">${ring(ringOf(row))}</span><span class="rv-sum__what">${verbTarget(id)}${note ? `<span class="rv-sum__note">${quote(note)}</span>` : ""}</span><span class="rv-sum__choice${row.choice === "approve" && id === "delete" ? " is-danger" : ""}">${esc(row.phase === "saving" ? t("sx.saving") : wordOf(row))}</span>${ic("chevron-right")}</button></li>`;
+      return `<button type="button" class="rvd-row" data-act="d-goto" data-row="${id}" data-fk="sum:${id}" role="listitem"${R.busy ? " disabled" : ""}><span class="rvd-row__lead">${ring(ringOf(row))}</span><span class="rvd-row__n">${what(id)}${note ? `<small>${quote(note)}</small>` : ""}</span><span class="rvd-row__r${row.choice === "approve" && id === "delete" ? " is-danger" : ""}">${esc(row.phase === "saving" ? t("sx.saving") : wordOf(row))}</span></button>`;
     }).join("");
-    return `<div class="rv-deck rv-sum${arrive()}" data-deck="summary" tabindex="-1" aria-labelledby="sum-title" data-fk="deck:summary"${newPart("new.sum")}>
-      <h4 class="rv-q__title" id="sum-title"><span class="rv-q__text">${esc(t("d.sum.title"))}</span></h4>
-      <p class="rv-sum__hint">${esc(t("d.sum.hint"))}</p>
-      <ul class="rv-sum__list">${rows}</ul>
-      <p class="rv-sum__line" role="status" aria-live="polite">${line}</p>
-      <footer class="rv-deck__foot">${btn({ variant: "ghost", icon: "chevron-left", label: t("d.back"), disabled: R.busy, attrs: { "data-act": "d-page", "data-i": ids.length - 1, "data-fk": "sum:back" } })}<span class="rv-later">${btn({ variant: "primary", label: R.busy ? t("b.submit0") : n ? t("b.submit", { n }) : t("b.submit0"), loading: R.busy, disabled: !n, key: `${MOD}↵`, attrs: { "data-act": "d-submit", "data-fk": "sum:submit", "aria-keyshortcuts": "Meta+Enter Control+Enter" } })}</span></footer>
+    return `<div class="rvd-card rvd-sum${arrive()}" data-deck="summary" tabindex="-1" aria-labelledby="sum-title" data-fk="deck:summary"${newPart("new.sum")}>
+      <h4 class="rvd-q" id="sum-title">${esc(t("d.sum.title"))}</h4>
+      <p class="rvd-low">${esc(t("d.sum.hint"))}</p>
+      <div class="rvd-list" role="list">${rows}</div>
+      <p class="rvd-line" role="status" aria-live="polite">${line}</p>
+      <div class="rvd-foot">${btn({ variant: "ghost", icon: "chevron-left", label: t("d.back"), disabled: R.busy, attrs: { "data-act": "d-page", "data-i": ids.length - 1, "data-fk": "sum:back" } })}<span class="rvd-sp"></span>${btn({ variant: "primary", label: R.busy ? t("b.submit0") : n ? t("b.submit", { n }) : t("b.submit0"), loading: R.busy, disabled: !n, key: `${MOD}↵`, attrs: { "data-act": "d-submit", "data-fk": "sum:submit", "aria-keyshortcuts": "Meta+Enter Control+Enter" } })}</div>
     </div>`;
   }
 
-  function deckBatch() {
-    const ids = deckIds(), settled = LIST().filter((id) => !ids.includes(id));
-    const open = pendingIds().length;
-    const title = open ? t("b.title", { n: open }) : t("b.title.done", { n: LIST().length });
+  /** A settled item becomes a step of the turn, like every other step: its mark, what it did, what came of it. */
+  function resultStep(id) {
+    const row = R.rows[id];
+    const head = `<div class="rvd-stp__line"><span>${what(id)}</span><span class="rvd-low">${esc(row.phase === "verify" && !row.verified ? t(row.checking ? "sx.checking" : "sx.verify") : row.phase === "done" ? t(DONE_WORD[id]) : row.phase === "running" ? t("sx.running") : t("sx.skipped"))}</span></div>`;
+    let more = "";
+    if (row.phase === "skipped") more = `<p class="rvd-low">${esc(t("r.skipped"))}${noteOf(id) ? `<br>${esc(t("d.yournote"))}${quote(noteOf(id))}` : ""}</p>`;
+    if (row.phase === "verify" && !row.verified) more = `<p class="rvd-low">${esc(t("r.verify"))} ${protoTag("proto.lost")}</p><div class="rvd-tools">${btn({ variant: "secondary", label: t("r.verify.btn"), loading: row.checking, attrs: { "data-act": "verify", "data-row": id, "data-fk": `${id}:verify` } })}</div>`;
+    if (row.phase === "done") more = `<div class="rvd-tools">${btn({ variant: "ghost", icon: row.record ? "chevron-up" : "chevron-down", label: t("m.record"), attrs: { "data-act": "disclose", "data-row": id, "data-fk": `${id}:disclose`, "aria-expanded": String(row.record) } })}</div>${row.record ? `<p class="rvd-low">${id === "install" && row.verified ? `${esc(t("r.verified"))}<br>` : ""}${recordText(id)}</p>` : ""}`;
+    const mark = row.phase === "done" ? "done" : row.phase === "skipped" ? "cancelled" : row.phase === "running" || row.checking ? "running" : row.phase === "verify" ? "verify" : "idle";
+    return step(mark, head + more, "is-result");
+  }
+
+  /** The turn as a list of steps (#3226 Coding thread): what it found, what it wrote, what came of your decisions, what still needs you. */
+  function dSteps() {
+    const ids = deckIds(), open = pendingIds().length, settled = LIST().filter((id) => !ids.includes(id));
     const chosen = ids.filter((id) => R.rows[id].choice).length;
-    const fold = ids.length ? btn({ variant: "ghost", iconOnly: true, icon: R.collapsed ? "chevron-down" : "chevron-up", label: t(R.collapsed ? "d.expand" : "d.collapse"), attrs: { "data-act": "d-fold", "data-fk": "deck:fold", "aria-expanded": String(!R.collapsed) } }) : "";
+    const first = R.present.length > 1 ? step("done", `<div class="rvd-stp__line"><span>${esc(t("d.step1"))}</span><span class="rvd-low">${esc(t("d.step1.low"))}</span></div>`) + step("done", `<div class="rvd-stp__line"><span>${esc(t("d.step2"))}</span></div>`) : step("done", `<div class="rvd-stp__line"><span>${esc(t("d.step2"))}</span></div>`);
+    const fold = ids.length ? btn({ variant: "ghost", iconOnly: true, icon: R.collapsed ? "chevron-down" : "chevron-up", label: t(R.collapsed ? "d.expand" : "d.collapse"), attrs: { "data-act": "d-fold", "data-fk": "deck:fold", "aria-expanded": String(!R.collapsed), "aria-keyshortcuts": "Escape" } }) : "";
     const page = pageOf();
     const body = !ids.length || R.collapsed ? "" : page === "summary" ? summaryHtml() : cardHtml(ids[page]);
-    const folded = ids.length && R.collapsed ? `<p class="rv-batch__status">${esc(chosen ? t("d.chosen", { n: chosen }) : t("b.none"))}</p>` : "";
-    return `<section class="rv-batch" data-scheme="D" aria-labelledby="batch-title">
-      <header class="rv-batch__head"><h3 id="batch-title">${esc(title)}</h3><span class="rv-batch__tools">${btn({ variant: "ghost", label: t("b.workperm"), attrs: { "data-act": "toast", "data-arg": "toast.workperm" } })}${fold}</span></header>
-      ${statusLine()}${folded}${body}
-      ${settled.length ? `<ol class="rv-list rv-results" aria-label="${esc(t("b.list"))}">${settled.map(rowHtml).join("")}</ol>` : ""}
-    </section>`;
+    const status = R.msg ? `<p class="rvd-low" role="status">${esc(t("b.saved", { n: R.msg.saved }))}${R.msg.returned && R.rows.test.changed && pending("test") ? SP() + esc(t("b.returned", { n: R.msg.returned })) : ""}</p>` : "";
+    const waiting = ids.length
+      ? step(open ? "approval" : "saving", `<div class="rvd-stp__line"><span class="rvd-b" id="batch-title">${esc(open ? t("b.title", { n: open }) : t("sx.saving"))}</span>${chosen ? `<span class="rvd-low">${esc(t("d.chosen", { n: chosen }))}</span>` : ""}<span class="rvd-sp"></span>${fold}</div>${status}${body}`, "is-wait")
+      : step("done", `<div class="rvd-stp__line"><span class="rvd-b" id="batch-title">${esc(t("b.alldone"))}</span></div>`);
+    return `<section class="rvd-steps" aria-labelledby="batch-title">${first}${settled.map(resultStep).join("")}${waiting}</section>`;
   }
 
   /** The card slides in from the side it came from, once, when the page turns (never on a repaint). */
@@ -722,43 +733,36 @@
     advance(id);
   }
 
-  // ---------- 乙: the in-place offer ----------
+  /** The two tiers, side by side: what runs by itself and what still asks (甲, the settings page). */
   function factsHtml(lead) {
     const li = (icon, key) => `<li>${ic(icon)}<span>${esc(t(key))}</span></li>`;
     return `${lead ? `<p class="rv-facts__lead">${esc(t(lead))}</p>` : ""}<div class="rv-facts"><div><h4>${esc(t("tier.can"))}</h4><ul>${li("check", "tier.can.1")}${li("check", "tier.can.2")}${li("check", "tier.can.3")}</ul></div><div><h4>${esc(t("tier.ask"))}</h4><ul>${li("question", "tier.ask.1")}${li("question", "tier.ask.2")}${li("question", "tier.ask.3")}${li("question", "tier.ask.4")}</ul></div></div>`;
   }
 
-  function offer() {
-    if (!(S.topic === "tier" && S.scheme === "P2") || !R.sandbox || R.next) return "";
-    if (R.offer === "dismissed") return `<p class="rv-offer rv-offer--quiet" role="status">${ic("info")}<span>${esc(t("o.dismissed"))}</span></p>`;
-    if (R.tierMsg === "off" && R.tier === "cautious") return `<p class="rv-offer rv-offer--quiet" role="status">${ic("check")}<span>${esc(t("tier.off"))}</span>${btn({ variant: "ghost", label: t("tier.undo"), attrs: { "data-act": "tier-undo", "data-fk": "offer:undo" } })}</p>`;
-    if (R.offer === "enabled") return `<div class="rv-offer is-on" role="status"${newPart("new.offer")}>${ic("shield")}<p>${esc(t("o.enabled"))}</p>${btn({ variant: "secondary", label: t("o.back"), attrs: { "data-act": "tier-off", "data-fk": "offer:back" } })}</div>`;
-    if (R.tier !== "cautious") return "";
-    const pop = R.pop ? `<div class="rv-pop${R.popArrive ? " is-arriving" : ""}" role="dialog" aria-modal="false" aria-labelledby="pop-title" data-pop><h4 id="pop-title">${esc(t("o.title"))}</h4>${factsHtml()}<p class="rv-pop__where">${esc(t("o.where"))}</p><div class="rv-pop__actions">${btn({ variant: "secondary", label: t("o.cancel"), attrs: { "data-act": "pop-close", "data-fk": "pop:cancel" } })}${btn({ variant: "primary", label: t("o.confirm"), attrs: { "data-act": "tier-on", "data-fk": "pop:confirm" } })}</div></div>` : "";
-    return `<div class="rv-offer"${newPart("new.offer")}>${ic("shield")}<p>${esc(t("o.text"))}</p><span class="rv-offer__actions">${btn({ variant: "ghost", label: t("o.no"), attrs: { "data-act": "offer-no", "data-fk": "offer:no" } })}${btn({ variant: "secondary", label: t("o.on"), attrs: { "data-act": "pop-open", "data-fk": "offer:on", "aria-expanded": String(R.pop), "aria-haspopup": "dialog" } })}</span>${pop}</div>`;
-  }
-
-  function autoRun() {
-    if (!R.next) return "";
-    const off = R.tier === "cautious";
-    const list = R.autoOpen ? `<div class="rv-auto__detail" id="auto-detail"><ul translate="no"><li><code>pnpm test -- tokenizer.test.ts</code><span>${esc(t("a.test"))}</span></li><li><code>pnpm lint</code><span>${esc(t("a.lint"))}</span></li></ul><p class="agent-review-rule">${esc(t("a.rule"))}</p></div>` : "";
-    return `<div class="rv-auto"${newPart("new.auto")}><div class="rv-auto__line"><span class="rv-auto__sum">${ring("done")}<span>${esc(t("a.sum", { n: 2 }))}</span></span><button type="button" class="rv-disclose" aria-expanded="${R.autoOpen}" aria-controls="auto-detail" data-act="auto-open" data-fk="auto:open">${ic("chevron-right")}<span>${esc(t("a.view"))}</span></button><span class="rv-auto__end">${off ? "" : btn({ variant: "secondary", label: t("o.back"), attrs: { "data-act": "tier-off", "data-fk": "auto:back" } })}</span></div>${list}${off && R.tierMsg === "off" ? `<p class="rv-auto__msg" role="status">${esc(t("tier.off"))} ${btn({ variant: "ghost", label: t("tier.undo"), attrs: { "data-act": "tier-undo", "data-fk": "auto:undo" } })}</p>` : ""}</div>`;
-  }
-
   // ---------- Frames ----------
+  // [示意] The window of PR #3226: tabs on top (the split control at the right end), the page as one sheet held up by soft shadows,
+  // and the bottom bar: three circles, the input capsule with its status circle, the six tools. Only the sheet's thread is designed
+  // here; the rest is drawn so the card can be judged where it lives.
+  function shellTop() {
+    const tab = (icon, label, cur) => `<div class="rv3-tab${cur ? " is-cur" : ""}" role="tab" aria-selected="${cur}">${ic(icon)}<span>${esc(label)}</span></div>`;
+    const ib = (icon, key, disabled) => btn({ variant: "ghost", iconOnly: true, icon, label: t(key), disabled, attrs: { "data-act": "toast", "data-arg": "toast.shell" } });
+    return `<div class="rv3-strip"><span class="rv3-nav">${ib("sidebar", "sh.dir")}${ib("back", "sh.back", true)}${ib("chevron-right", "sh.fwd", true)}</span><div class="rv3-tabs" role="tablist">${tab("home", t("sh.home"), false)}${tab("code", t("f.convo"), true)}${tab("file", "src/parser.ts", false)}</div><span class="rv3-plus">${ib("plus", "sh.open")}</span><span class="rvd-sp"></span><span class="rv-top__tag"><span class="rv-proto-tag is-long">${esc(t("f.tag"))}</span><span class="rv-proto-tag is-short" title="${esc(t("f.tag"))}">${esc(t("f.tag.short"))}</span></span>${ib("columns", "sh.split")}</div>`;
+  }
+  function shellFoot() {
+    const open = pendingIds().length, d = S.topic === "batch" && S.scheme === "D";
+    const ring3 = (icon, key) => `<button type="button" class="rv3-ring" data-act="toast" data-arg="toast.shell" aria-label="${esc(t(key))}" title="${esc(t(key))}">${ic(icon)}</button>`;
+    const rail = [["inbox", "sh.shelf"], ["idea", "sh.idea"], ["library", "sh.material"], ["globe", "sh.browser"], ["system", "sh.computer"], ["message", "sh.talk"]].map(([icon, key]) => `<button type="button" class="rv3-gl" data-act="toast" data-arg="toast.shell" aria-label="${esc(t(key))}" title="${esc(t(key))}">${ic(icon)}</button>`).join("");
+    const stateLabel = open ? t("sh.wait", { n: open }) : t("sh.run");
+    return `<footer class="rv3-ft"><div class="rv3-rings">${ring3("user", "sh.me")}${ring3("folder", "f.project")}${ring3("grid", "sh.plugins")}</div><div class="rv3-cap"><button type="button" class="rv3-state${open ? " is-wait" : ""}" data-act="${d ? "d-show" : "toast"}" data-arg="toast.shell" aria-label="${esc(stateLabel)}" title="${esc(stateLabel)}">${ic(open ? "clipboard" : "clock")}</button><input class="rv3-say" data-mw-plain-input type="text" aria-label="${esc(t("f.compose"))}" placeholder="${esc(t("f.compose"))}" data-fk="composer"><span class="rv3-tools">${btn({ variant: "ghost", iconOnly: true, icon: "plus", label: t("sh.attach"), attrs: { "data-act": "toast", "data-arg": "toast.shell" } })}${btn({ variant: "ghost", iconOnly: true, icon: "mic", label: t("sh.mic"), attrs: { "data-act": "toast", "data-arg": "toast.shell" } })}</span><button type="button" class="rv3-send" disabled aria-label="${esc(t("f.send"))}">${ic("send")}</button></div><div class="rv3-rail">${rail}</div></footer>`;
+  }
   function conversation() {
-    const next = R.next ? `<div class="rv-msg rv-msg--user"><p>${esc(t("f.user2"))}</p></div>${autoRun()}<div class="rv-msg rv-msg--ai"><p>${esc(t("f.ai2"))}</p></div>` : "";
-    return `<div class="rv-frame" data-frame="conversation">
-      <header class="rv-top"><span class="rv-top__app">${ic("code")}<span>Coding</span></span><span class="rv-top__sep" aria-hidden="true">›</span><strong class="rv-top__title">${esc(t("f.convo"))}</strong><span class="rv-top__project">${esc(t("f.project"))}</span><span class="rv-top__tag"><span class="rv-proto-tag is-long">${esc(t("f.tag"))}</span><span class="rv-proto-tag is-short" title="${esc(t("f.tag"))}">${esc(t("f.tag.short"))}</span></span></header>
-      <div class="rv-scroll" data-scroll>
-        <div class="rv-thread">
-          <div class="rv-msg rv-msg--user"><p>${esc(t("f.user"))}</p></div>
-          <div class="rv-msg rv-msg--ai"><p>${esc(t("f.ai"))}</p></div>
-          ${batch()}
-          ${next}
-        </div>
-      </div>
-      <footer class="rv-composer"><div class="rv-composer__box"><input class="rv-composer__input" type="text" aria-label="${esc(t("f.compose"))}" placeholder="${esc(t("f.compose"))}" data-fk="composer">${btn({ variant: "ghost", iconOnly: true, icon: "send", label: t("f.send"), disabled: true })}</div></footer>
+    const d = S.topic === "batch" && S.scheme === "D";
+    const thread = d ? `<div class="rv-msg rv-msg--user"><p>${esc(t("f.user"))}</p></div>${dSteps()}`
+      : `<div class="rv-msg rv-msg--user"><p>${esc(t("f.user"))}</p></div><div class="rv-msg rv-msg--ai"><p>${esc(t("f.ai"))}</p></div>${batch()}`;
+    return `<div class="rv-frame rv3" data-frame="conversation" data-scheme="${S.topic === "batch" ? S.scheme : "A"}">
+      ${shellTop()}
+      <div class="rv3-paper"><div class="rv3-sheet"><div class="rv-scroll" data-scroll><div class="rv-thread">${thread}</div></div></div></div>
+      ${shellFoot()}
     </div>`;
   }
 
@@ -837,7 +841,7 @@
     let el = app.querySelector(`[data-fk="${CSS.escape(f.key)}"]`);
     if (el && el.disabled) el = null;
     if (!el && f.row) el = app.querySelector(`[data-row="${f.row}"] [data-act="choose"]:not([disabled]), [data-row="${f.row}"] [data-act="verify"], [data-fk="row:${f.row}"]`);
-    if (!el) el = app.querySelector('[data-fk="bar:submit"]:not([disabled])') || app.querySelector(".rv-batch h3");
+    if (!el) el = app.querySelector('[data-fk="bar:submit"]:not([disabled])') || app.querySelector(".rv-batch h3, .rvd-steps .rvd-b");
     if (!el) return;
     if (!el.matches("button, a, input, textarea, select, [tabindex]")) el.tabIndex = -1;
     el.focus({ preventScroll: true });
@@ -867,8 +871,8 @@
     for (const id of ROWS) R.rows[id].flash = false;
     R.turn = null;
     // The row that came back takes the keyboard, if the keyboard was in the list: the next thing to do is there.
-    if (R.focusTo) { const el = app.querySelector(`[data-fk="${R.focusTo}"]`); if (el && app.querySelector(".rv-batch")?.contains(document.activeElement)) el.focus({ preventScroll: false }); R.focusTo = null; }
-    if (R.popArrive) { R.popArrive = false; app.querySelector("[data-pop] .mw-btn--primary")?.focus({ preventScroll: true }); }
+    if (R.focusTo) { const el = app.querySelector(`[data-fk="${R.focusTo}"]`); if (el && app.querySelector(".rv-batch, .rvd-steps")?.contains(document.activeElement)) el.focus({ preventScroll: false }); R.focusTo = null; }
+    if (R.reveal) { R.reveal = false; const card = app.querySelector("[data-deck]"); card?.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); card?.focus({ preventScroll: true }); }
     save();
   }
 
@@ -948,7 +952,6 @@
     "c-approve"(b) { R.rows[b.dataset.row].choice = "approve"; submit([b.dataset.row]); return true; },
     "c-skip"(b) { R.rows[b.dataset.row].choice = "skip"; submit([b.dataset.row]); return true; },
     quick() { const ids = safeIds(); ids.forEach((id) => { R.rows[id].choice = "approve"; }); R.quickBusy = true; submit(ids); return true; },
-    "pop-open"() { R.pop = !R.pop; R.popArrive = R.pop; },
     noop() { return true; },
     "d-opt"(b) { chooseCard(b.dataset.row, b.dataset.val); },
     "d-other"(b) { chooseCard(b.dataset.row, "note"); },
@@ -957,13 +960,9 @@
     "d-goto"(b) { const id = b.dataset.row, row = R.rows[id]; turnTo(deckIds().indexOf(id)); R.page = deckIds().indexOf(id); R.focusTo = row.choice && row.choice !== "later" && row.choice !== "note" ? `opt:${id}:${row.choice}` : `deck:${id}`; },
     "d-submit"() { R.page = "summary"; submit(deckIds()); return true; },
     "d-fold"() { R.collapsed = !R.collapsed; R.focusTo = "deck:fold"; },
-    "pop-close"() { R.pop = false; },
-    "offer-no"() { R.offer = "dismissed"; R.pop = false; },
-    "tier-on"() { R.pop = false; R.tier = "workspace"; R.offer = "enabled"; R.tierMsg = "on"; },
-    "tier-off"() { R.tier = "cautious"; R.offer = "shown"; R.tierMsg = "off"; },
-    "tier-undo"() { if (R.tierMsg === "on") { R.tier = "cautious"; R.offer = "shown"; } else { R.tier = "workspace"; R.offer = "enabled"; } R.tierMsg = null; },
+    "d-show"() { R.collapsed = false; const id = deckIds()[pageOf()]; R.focusTo = pageOf() === "summary" ? "deck:summary" : id ? `deck:${id}` : null; R.reveal = true; },
+    "tier-undo"() { R.tier = R.tierMsg === "on" ? "cautious" : "workspace"; R.tierMsg = null; },
     "tier-set"(b) { if (b.dataset.val === R.tier) return; R.tier = b.dataset.val; R.tierMsg = R.tier === "workspace" ? "on" : "off"; },
-    "auto-open"() { R.autoOpen = !R.autoOpen; },
     revoke(b) { R.revoked[b.dataset.arg] = true; },
     toast(b) { toast(t(b.dataset.arg)); return true; },
   };
@@ -991,8 +990,7 @@
   // Escape closes the offer's explanation. Letters never act inside a text field or while an input method is composing.
   document.addEventListener("keydown", (event) => {
     if (event.isComposing || event.keyCode === 229) return;
-    const scheme = S.topic === "tier" ? (S.scheme === "P2" ? "A" : null) : S.scheme;
-    if (event.key === "Escape" && R.pop) { R.pop = false; render(); app.querySelector('[data-fk="offer:on"]')?.focus(); return; }
+    const scheme = S.topic === "tier" ? null : S.scheme;
     if (!scheme || !app.contains(event.target)) return;
     if (scheme === "D") { deckKey(event); return; }
     if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && scheme === "A") { event.preventDefault(); submit(decidedIds()); return; }
@@ -1031,7 +1029,7 @@
     const inOther = event.target.matches("[data-other]");
     if (inOther) {
       if (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey) { event.preventDefault(); chooseCard(event.target.dataset.other, "note"); render(); }
-      else if (event.key === "ArrowUp") { event.preventDefault(); const opts = [...event.target.closest(".rv-opts").querySelectorAll(".rv-opt")]; opts[opts.length - 1]?.focus(); }
+      else if (event.key === "ArrowUp") { event.preventDefault(); const opts = [...event.target.closest(".rvd-ans").querySelectorAll(".rvd-op")]; opts[opts.length - 1]?.focus(); }
       return;
     }
     if (event.target.matches("textarea, input[type=text]")) return;
@@ -1048,14 +1046,14 @@
     }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      const stops = [...deck.querySelectorAll(id === "summary" ? ".rv-sum__row, [data-act=d-submit]:not([disabled])" : ".rv-opt, .rv-other__input")];
+      const stops = [...deck.querySelectorAll(id === "summary" ? ".rvd-row, [data-act=d-submit]:not([disabled])" : ".rvd-op, .rvd-other__input")];
       const at = stops.indexOf(event.target);
       const next = at < 0 ? stops[event.key === "ArrowDown" ? 0 : stops.length - 1] : stops[at + (event.key === "ArrowDown" ? 1 : -1)];
       next?.focus(); return;
     }
     if (id === "summary") return;
-    const opts = OPTS(id), key = event.key.toUpperCase();
-    const k = /^[1-9]$/.test(event.key) ? Number(event.key) - 1 : LETTERS.indexOf(key);
+    const opts = OPTS(id);
+    const k = /^[1-9]$/.test(event.key) ? Number(event.key) - 1 : -1;
     if (k >= 0 && k < opts.length && event.key.length === 1) { event.preventDefault(); chooseCard(id, opts[k].val); render(); return; }
     // ↵ on the card itself: the default when nothing is chosen; on a card already answered, keep that answer and move on.
     if (event.key === "Enter" && event.target === deck) {

@@ -95,7 +95,7 @@ test("no backup for a call that names its model, for a refused key, or for a bac
   await t.test("a named model is kept", async t => {
     const models = await twoModels(t, () => status(429));
     models.confirm(models.backup.origin);
-    await assert.rejects(models.generate({ provider_id: "a-primary", model_id: "m" })("say hello"));
+    await assert.rejects(models.generate({ provider_id: "a-primary", model_id: "m" })("say hello"), { code: "model_provider.rate_limited" });
     assert.equal(models.primary.keys.length, 3);
     assert.equal(models.backup.keys.length, 0);
   });
@@ -109,7 +109,7 @@ test("no backup for a call that names its model, for a refused key, or for a bac
   await t.test("a backup whose address changed since it was confirmed is not used", async t => {
     const models = await twoModels(t, () => status(503));
     models.confirm("http://127.0.0.1:1");
-    await assert.rejects(models.generate()("say hello"));
+    await assert.rejects(models.generate()("say hello"), { code: "model_provider.provider_failed" });
     assert.equal(models.primary.keys.length, 3);
     assert.equal(models.backup.keys.length, 0);
   });

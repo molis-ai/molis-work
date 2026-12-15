@@ -93,6 +93,10 @@ test('packed SDK child dispatch uses Host review, frozen roles, actual reads and
     let again: unknown;
     assert.equal(await sqliteStatements(async () => { again = await adapter.subagents!.list(handle.ref); }), 0);
     assert.deepEqual(again, before);
+    // A caller that changes the list it got does not change the next one.
+    const [changed] = again as typeof before;
+    changed!.activity!.length = 0; changed!.usage!.tokens.input = 0;
+    assert.deepEqual(await adapter.subagents!.list(handle.ref), before);
     const foreign=await adapter.createSession({...owner,directory,title:'Other'});
     await assert.rejects(adapter.subagents!.list({...handle.ref,session_id:foreign.session_id}),/不属于/);
     // MR19-05: empty historical runs require no read, and a different session cannot borrow this parent's children.

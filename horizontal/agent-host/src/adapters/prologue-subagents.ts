@@ -3,7 +3,7 @@ import type { AgentAnswerControl, AgentPendingQuestion } from "@molis-ai/molis-w
 import { agentErrors } from "../errors.js";
 import { canonicalCallerOpening, childGeneration } from "./prologue-session-opening.js";
 import type { ChildAttemptOpening, ChildOpeningFact } from "./prologue-session-index.js";
-import type { Runtime, SubagentHandle, SubagentStartedObserver, ExactRef, ModelEvent, Session } from "@prologue/sdk";
+import { isTerminalEventType, type Runtime, type SubagentHandle, type SubagentStartedObserver, type ExactRef, type ModelEvent, type Session } from "@prologue/sdk";
 import type {
   AgentFrozenSubagentRole,
   AgentRunRef,
@@ -73,7 +73,8 @@ export interface PrologueSubagentProjection {
 
 /** What a child's own ledger says, before the parent's provenance is laid over it. */
 interface ChildLedgerFacts {
-  attempts: { ref: ExactRef<"run">; terminal?: "completed" | "failed" | "cancelled"; usage?: AgentSubagentView["usage"]; stop_reason?: string }[];
+  /** `sealed`: the attempt's ledger has the SDK's terminal event, so it takes no more events. */
+  attempts: { ref: ExactRef<"run">; sealed: boolean; terminal?: "completed" | "failed" | "cancelled"; usage?: AgentSubagentView["usage"]; stop_reason?: string }[];
   latest: Pick<PrologueStreamState, "activity" | "usage" | "stop_reason" | "error_code" | "stop_category"> & { result: string | null };
   /** The first attempt's one caller opening; shown as the task only once the parent's provenance proves that generation. */
   opening: string | undefined;
@@ -94,7 +95,8 @@ function childLedgerFacts(attempts: PrologueSubagentProjection["attempts"]): Chi
     for (const event of events) applyRunEvent(stream, event, null);
     latest = stream;
     const terminal = [...events].reverse().find(event => event.type === "completed" || event.type === "failed" || event.type === "cancelled")?.type as ChildLedgerFacts["attempts"][number]["terminal"];
-    return { ref, ...(terminal ? { terminal } : {}), ...(stream.usage ? { usage: stream.usage } : {}), ...(stream.stop_reason ? { stop_reason: stream.stop_reason } : {}) };
+    return { ref, sealed: events.some(event => isTerminalEventType(event.type)), ...(terminal ? { terminal } : {}),
+      ...(stream.usage ? { usage: stream.usage } : {}), ...(stream.stop_reason ? { stop_reason: stream.stop_reason } : {}) };
   });
   return {
     attempts: summaries,
@@ -118,7 +120,7 @@ function childView(
     const retry = idx === 0 ? undefined : provenance.retry_openings?.[ref.id];
     const error = provenance.errors?.[ref.id] ?? stop_reason;
     return { attempt: idx + 1, run_id: ref.id, state, ...(retry?.source ? { source: retry.source } : {}), ...(retry?.reason ? { reason: retry.reason } : {}),
-      ...(usage ? { usage } : {}), ...(error ? { error } : {}) };
+      ...(usage ? { usage: structuredClone(usage) } : {}), ...(error ? { error } : {}) };
   });
 
   const role = childGrant(roles, child.character);
@@ -155,8 +157,9 @@ function childView(
     state: effectiveState,
     result: latest.result,
     workspace_path: root?.path ?? provenance.path,
-    activity: latest.activity,
-    usage: latest.usage,
+    // Each view gets its own copies: the facts behind it may be shared by every later list.
+    activity: structuredClone(latest.activity),
+    usage: latest.usage && structuredClone(latest.usage),
     host_tools: [...role.host_tools],
     budget: {
       attempt: usedAttempts,
@@ -188,12 +191,12 @@ export function createPrologueSubagents(
     if (!child) throw agentErrors.collaboration_unknown("子任务不属于这一轮执行");
     return child;
   };
-  // A child whose latest attempt has its terminal event has a final ledger. The SDK hands out a new frozen handle whenever a child
+  // A child whose every attempt has its terminal event has a final ledger. The SDK hands out a new frozen handle whenever a child
   // changes (a retry, a continuation, a state), so its facts are read once per handle instead of on every list (105-2 ①). The facts
   // stay the SDK's: they live as long as its register keeps the handle and are read again after a restart.
   const settled = new WeakMap<SubagentHandle, ChildLedgerFacts>();
   const remember = (child: SubagentHandle, facts: ChildLedgerFacts) => {
-    if (facts.attempts.at(-1)?.terminal) settled.set(child, facts);
+    if (facts.attempts.every(attempt => attempt.sealed)) settled.set(child, facts);
     return facts;
   };
   const project = async (run: AgentRunRef, child: SubagentHandle): Promise<PrologueSubagentProjection> => {

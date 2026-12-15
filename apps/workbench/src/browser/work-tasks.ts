@@ -129,9 +129,10 @@ function installDecisionKeys(close: () => boolean): void {
 }
 
 /**
- * An answer the owner accepted keeps its control busy until a read started after it: the task changes on its owner's side, so
- * until then the page still shows the question or command just answered (WLN-34, WLN-10). A read that cannot reach that owner
- * keeps it busy too; the next one that does lets it go, and the control shows whatever the owner offers then.
+ * An answer the owner accepted keeps its control busy until a read started after it asks that owner again: the task changes on
+ * its owner's side, so until then the page still shows the question or command just answered (WLN-34, WLN-10). A read that
+ * cannot reach that owner, or a slice of another one, keeps it busy; the next read that does lets it go, and the control shows
+ * whatever the owner offers then.
  */
 type AcceptedAnswers = ReturnType<typeof acceptedAnswers>;
 function acceptedAnswers() {
@@ -143,12 +144,14 @@ function acceptedAnswers() {
       const current = readSequence();
       accepted.set(key, { afterSequence: typeof current === "number" ? current : null, afterTime: performance.now(), source });
     },
-    observe(issues: BackgroundTasksReadResult["issues"], started: number, sequence?: number): boolean {
+    /** `sources`: the task sources the read asked again; absent, all of them. */
+    observe(issues: BackgroundTasksReadResult["issues"], started: number, sequence?: number, sources?: readonly BackgroundTaskRow["source"][]): boolean {
       let changed = false;
       for (const [key, answer] of accepted) {
         const fresher = answer.afterSequence !== null && typeof sequence === "number" ? sequence > answer.afterSequence : started > answer.afterTime;
         if (!fresher) continue;
         const { provider_id, capability_id } = answer.source;
+        if (sources && !sources.some(source => source.provider_id === provider_id && source.capability_id === capability_id)) continue;
         if (issues.some(({ source }) => source.provider_id === provider_id && source.capability_id === capability_id)) continue;
         accepted.delete(key);
         changed = true;
@@ -193,7 +196,8 @@ function installTaskStops(host: WorkBarHost, { request, again }: Pick<TaskPanelL
 }
 
 export interface WorkTasks {
-  take(result: BackgroundTasksReadResult, started: number, sequence?: number): boolean;
+  /** A read's table; `sources`, when the read asked only some task sources again (a slice of the line). */
+  take(result: BackgroundTasksReadResult, started: number, sequence?: number, sources?: readonly BackgroundTaskRow["source"][]): boolean;
   /** The connection is lost (since when, as the foot says it) or heard again (null): rows say 正在核对 and offer nothing to press. Returns whether offline state changed. */
   offline(since: string | null): boolean;
   /** 「改」 under a reply (WLN-32): that task's card with where it can go, as soon as the table has the task. */
@@ -323,9 +327,9 @@ export function installTasks(host: WorkBarHost, line: TaskPanelLine): WorkTasks 
     shell.root?.querySelector<HTMLElement>(menu ? "[data-place-to]" : "[data-task-panel-close]")?.focus({ preventScroll: true });
   };
   let unread: ReadonlySet<string> = new Set();
-  const takeTasks = (result: BackgroundTasksReadResult, started: number, sequence?: number): boolean => {
+  const takeTasks = (result: BackgroundTasksReadResult, started: number, sequence?: number, sources?: readonly BackgroundTaskRow["source"][]): boolean => {
     unread = new Set(result.issues.map(issue => issue.source.provider_id));
-    const commandChanged = accepted.observe(result.issues, started, sequence);
+    const commandChanged = accepted.observe(result.issues, started, sequence, sources);
     // Same command count need not mean the same command, details or navigation target.
     const next = JSON.stringify(result.tasks);
     if (next === tasksShown && !commandChanged) {

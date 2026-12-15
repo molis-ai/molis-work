@@ -302,7 +302,7 @@
 |  | [沙箱批量 RSS/CPU 监控与 Tauri 桌面壳/端口/CLI 维护硬化](reference/batches/102.md#batch-102-item-2)（#2196、`#2226` 已合入） |
 | [103](reference/batches/103.md) | [休眠项目唤醒索引、热点库长连接复用与 `ProjectLine` 纯读并发](reference/batches/103.md#batch-103-item-1)（2026-11-20 加，前置 101，不等 38～89，[决定 58](reference/decisions.md#decision-58)；#2205 已合入 `1faf24dbf0`） |
 |  | [Host/MCP/Sessions 热路径去全量扫描、异步化与高收益冗余清理](reference/batches/103.md#batch-103-item-2)（#2211 已合入 `7acf6bea7a`） |
-| [104](reference/batches/104.md) | [全量单次 AI 调用（11 内置插件 + 9 平台能力）双通道纳管与本人显式授权备用模型](reference/batches/104.md#batch-104-item-1)（2026-11-20 加，排在 [`111`](reference/batches/111.md) 与 [`91`](reference/batches/91.md) 之后，不等 38～89，[决定 58](reference/decisions.md#decision-58)、[决定 67](reference/decisions.md#decision-67)） |
+| [104](reference/batches/104.md) | [单次 AI 调用、本人授权的备用模型与逐次请求回执](reference/batches/104.md#batch-104-item-1)（`104-1a` 接 [91-2](reference/batches/91.md#batch-91-item-2)，`104-1b` 按实际调用逐插件核验） |
 |  | [面向非技术用户的全站结构化三语（`zh`/`en`/`ja`）大白话报错转译与无损安全重试](reference/batches/104.md#batch-104-item-2) |
 | [105](reference/batches/105.md) | [防链式 RCE 免批护栏、全分区分类跨重启审批续接与审批列表局部刷新／批量原子底座](reference/batches/105.md#batch-105-item-1)（2026-11-20 加，经[决定 66](reference/decisions.md#decision-66)与 2026-11-25 拍板解耦排在 [`111`](reference/batches/111.md) 与 [`91`](reference/batches/91.md) 之后一次结项，底层并行波联动归 [62](reference/batches/62.md)，不等 38～89） |
 |  | [单引擎子代理终态缓存核验（113 PR-4 已合二为一）、Mainline 增量校验、「AI 记下的约定」原地修改与预览写按钮禁用](reference/batches/105.md#batch-105-item-2) （其中 ③ **→ [`116-3`](reference/batches/116.md#batch-116-item-3)**，[决定 73](reference/decisions.md#decision-73)、[决定 78](reference/decisions.md#decision-78)） |

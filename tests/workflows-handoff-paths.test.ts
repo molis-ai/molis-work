@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import test, { type TestContext } from "node:test";
 import { homeExtensionHost } from "@molis-ai/molis-work-app-local-host";
@@ -27,9 +28,11 @@ async function handoff(t: TestContext, home: TestHome, firstAnswer: (request: Lo
     await feed.flushPendingJudgments();
     return item;
   });
+  // Other test processes in a shard may still reach a port this server reuses: count only this workflow's handoff requests.
+  const marker = randomUUID();
   let requests = 0;
-  const endpoint = await loopbackModel(t, (_, request) => ++requests === 1 ? firstAnswer(request)
-    : cogniaScriptedResponse({ name: "submit_answer", input: winner }));
+  const endpoint = await loopbackModel(t, (_, request) => !request.body.includes(marker) ? cogniaModelResponse("not this test")
+    : ++requests === 1 ? firstAnswer(request) : cogniaScriptedResponse({ name: "submit_answer", input: winner }));
   await seedConfiguredModels(home.home, undefined, new URL(endpoint).origin, home.withCatalog);
   const permissions = [...WORKFLOWS_ACTION_PERMISSIONS, ...(await home.host.localPersonContext(reference)).permissions];
   const client = home.host.actionClient(reference);
@@ -38,7 +41,7 @@ async function handoff(t: TestContext, home: TestHome, firstAnswer: (request: Lo
     principal: { kind: "human", entry: "workbench" }, permissions, ...control }));
   const { workflow } = await actions().invoke(w.create, { title: "整理为文稿", chain: {
     stations: [{ plugin: "feed" }, { plugin: "pages" }],
-    links: [{ kind: "ai", instructions: "整理为一篇短文", title_template: "", body_template: "" }],
+    links: [{ kind: "ai", instructions: `整理为一篇短文 ${marker}`, title_template: "", body_template: "" }],
   } });
   const { instance } = await actions().invoke(w.start, { id: workflow.workflow_id, item_id: item.item_id });
   const id = instance.instance_id;

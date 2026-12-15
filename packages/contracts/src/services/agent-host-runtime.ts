@@ -200,6 +200,12 @@ export interface AgentRuntimeAdapter {
   withEffect?<T>(control: AgentMemoryExecutionControl, operation: () => Promise<T>): Promise<T>;
   /** The Runtime's own account of its assembly, for the developer diagnostics page; absent when it keeps none. */
   diagnostics?(): AgentRuntimeDiagnostics;
+  /**
+   * Whether this Runtime's commands run inside a working system sandbox, as its Host reports it: the same fact its command reviews read
+   * before a space's efficient workspace tier may answer one by itself (105-1a). The settings page shows it; nobody probes for it.
+   * Absent, commands have no sandbox to run in.
+   */
+  commandSandbox?(): boolean;
   readonly sessionLifecycle?: AgentSessionLifecycleCapability;
   readonly recovery?: AgentRecoveryCapability;
   readonly schedule?: AgentScheduleCapability;

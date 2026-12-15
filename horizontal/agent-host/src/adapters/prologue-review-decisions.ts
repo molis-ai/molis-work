@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Effect } from "@prologue/sdk";
 import type { ReviewReference } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { REVIEW_DECISION_SCHEMA_VERSION, ReviewDecisionStore, reviewProposalVersion } from "../review-decisions.js";
+import { REVIEW_DECISION_SCHEMA_VERSION, ReviewDecisionStore, reviewProposalVersion, type ReviewDecisionStorage } from "../review-decisions.js";
 import { agentErrors } from "../errors.js";
 import type { PrologueEffects } from "./prologue-effects.js";
 
@@ -25,6 +25,16 @@ export function prologueReviewReference(owner: Omit<ReviewReference["owner"], "k
 export function createPrologueReviewDecisions(effects: PrologueEffects, appId: string): ReviewDecisionStore {
   const kind = `molis-review-decision-${createHash("sha256").update(appId).digest("hex").slice(0, 24)}`;
   const { storage } = effects.host;
+  const createMany: NonNullable<ReviewDecisionStorage["createMany"]> = async (entries, control) => {
+    const inputs = entries.map(({ id, value }) => ({ kind, id, expectedVersion: 0, metadata: { schema: REVIEW_DECISION_SCHEMA_VERSION },
+      secureBody: new TextEncoder().encode(JSON.stringify(value)) }));
+    try {
+      await effects.call({ beforeEffect: control.beforeEffect, assert_current: control.assertCurrent }, async () => {
+        if (!storage.commitGuarded) throw agentErrors.capability_unavailable("Decision storage requires guarded commits");
+        await storage.commitGuarded(inputs, control.assertCurrent);
+      });
+    } finally { for (const input of inputs) input.secureBody.fill(0); }
+  };
   return new ReviewDecisionStore({
     withControl: (control, work) => effects.call({ beforeEffect: control.beforeEffect, assert_current: control.assertCurrent }, work),
     async read(id) {
@@ -35,13 +45,7 @@ export function createPrologueReviewDecisions(effects: PrologueEffects, appId: s
       try { return JSON.parse(new TextDecoder().decode(bytes)); }
       finally { bytes.fill(0); }
     },
-    async create(id, value, control) {
-      const bytes = new TextEncoder().encode(JSON.stringify(value));
-      try {
-        await effects.call({ beforeEffect: control.beforeEffect, assert_current: control.assertCurrent }, async () => {
-          await storage.commit({ kind, id, expectedVersion: 0, metadata: { schema: REVIEW_DECISION_SCHEMA_VERSION }, secureBody: bytes });
-        });
-      } finally { bytes.fill(0); }
-    },
+    create: (id, value, control) => createMany([{ id, value }], control),
+    createMany,
   });
 }

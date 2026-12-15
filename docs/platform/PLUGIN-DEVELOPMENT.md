@@ -1051,6 +1051,25 @@ Todo 与 Form 的浏览器工厂使用 `@molis-ai/molis-work-contracts/platform/
 
 动作的 `action.delegation` 描述实际输入中的有限目标与全部副作用，不授予权限。封闭顶层字段须完整分类，修改关联／位置也须列为副作用；仅版本和幂等字段属于控制。原输入 schema 校验后使用公共 SDK `extractActionDelegation`，所有激活操作均须在原 owner 授权范围内；不支持的目标不能回退精确参数放行。文字引用与空串目标名称沿可信动作提供方词包，空名称缺失时不能准备或授予对象级候选。目标名复用 `presentation.values` 按 owner 批读，不读正文。写前仍由业务 owner 核对象、项目、版本和当前权限，授予时的标题读取不代替最终检查。写法和 Pages 的首批边界见[有限委托合同](../../specs/agent-approval/delegation-contract-design.md)。
 
+### 例子：一次调用既改内容又移动（105-1）
+
+每个能改变对象、目的地或外部结果的输入字段，都要在动作声明里写明它触发哪一项操作、落在哪些目标上。准备和授予时，用已校验的实际输入提取全部影响，按目标归属逐项核对；没有足够事实时不提供自动委托，需要本人确认的完整提案仍走受保护审查。只有版本、幂等这类不改变目标或后果的字段才能归为控制字段。Pages 的 `update`（`plugins/native/pages/src/delegation.ts`）把一次更新拆成三项：
+
+```ts
+{ key: "edit", fields: ["title", "body", "markdown", "starred"], targets: ["document"], when: content },
+{ key: "move", fields: ["folder_id"], targets: ["document", "folder"], when: ["folder_id"] },
+{ key: "associate", fields: ["goal_id"], targets: ["document", "goal"], when: ["goal_id"] },
+```
+
+| 实际输入 | 提取出的操作 | 只授权了「编辑文档 A」时 |
+| --- | --- | --- |
+| `{ id: "A", body }` | 编辑 A | 覆盖 |
+| `{ id: "A", body, folder_id: "归档" }` | 编辑 A、把 A 移到归档 | 缺移动许可，整次调用不能自动执行，卡上指出多出来的移动 |
+| `{ id: "B", body }`（与 A 同名） | 编辑 B | 不覆盖，标题不参与匹配 |
+| 已有「移 A 到甲」「移 B 到乙」两条 | 移 A 到乙 | 不覆盖，两条不能拆开再拼 |
+
+授权的粒度要和执行检查的粒度一致：Pages 的 `edit` 同时包括标题、正文和星标，界面就不能说「只改正文」；要提供这种选择，先在声明和执行检查里把它拆成单独的操作。不要私删参数后替用户执行。可运行的用例见 `tests/action-delegation.test.ts`，平台怎样把这些操作交给统一权限服务见 [Prologue AI 手册 §6](PROLOGUE-AI.md#6-tools-permissions-review-budgets-usage)。
+
 ## Reading paged plugin results
 
 Placement candidates and Home preview subjects use `PageRequest` and return `items` with `next_cursor`. Resume summaries put that page in `progress`, alongside `total` and `done` for the complete collection. An owner chooses its ordering and default page size. A caller may request a different size and must pass the returned cursor unchanged to the same action and provider. Every list page has the shape `Page<T>` (`{ items, next_cursor, omitted? }`, `platform/refresh`). A page that stops short says so: `next_cursor` reaches the rest, and `omitted` counts items the owner left out that no page returns.

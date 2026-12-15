@@ -2,6 +2,12 @@
   "owner": "workbench",
   "locale": "ja",
   "messages": {
+    "workbench.catalog-review-deck.title": "一巡の承認（1件ずつ）",
+    "workbench.catalog-review-deck.note": "105-1b 案 D を製品の承認描画で描いています。パスとコマンドはサンプルです。選択・ページ送り・送信はページのスクリプトが担い、ここではその状態を一つずつ並べています。",
+    "workbench.catalog-review-deck.first": "一巡に3件：最初のカード",
+    "workbench.catalog-review-deck.summary": "まとめ：一度に送信",
+    "workbench.catalog-review-deck.returned": "送信後に差し戻し：内容が変わった",
+    "workbench.catalog-review-deck.single": "1件だけ：選ぶと送信",
     "workbench.catalog.assistant.project": "サンプルプロジェクト",
     "workbench.catalog.assistant.home": "プロジェクトホーム",
     "workbench.catalog.assistant.coding": "ログイン時に旧形式のセッション Cookie を受け付ける",

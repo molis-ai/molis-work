@@ -89,9 +89,8 @@ async function settleReview(ports: Ports, effect: Effect, request: AgentReviewRe
     return;
   }
   if (receipt?.status === "approved") {
-    // Only the original historical records still depend on this old decision read.
-    const projection = readProjection();
-    const saved = await (receipt.source ? projection.catch(() => undefined) : projection);
+    // The outcome projection only adds what was learned afterwards (a failure reason, a reconciliation); an unreadable one adds nothing.
+    const saved = await readProjection().catch(() => undefined);
     if (current.state === "failed" && dispatch.state === "not-dispatched" && saved?.reconciliation_undone && !saved?.reconciliation) {
       queue.uncertain(request.review_id, "已撤销未发生收口，请重新核对原操作；不会自动重复执行", { restored });
       return;
@@ -143,18 +142,17 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
       const saved = await savedOf(ports, effect);
       if (!saved || saved.project_id !== projectId) continue;
       const request = requestOf(effect, saved);
-      let recorded, decision;
-      try {
-        recorded = await ports.decisionStore.read(request.reference);
-        if (!recorded) decision = await ports.readDecision(fingerprint(saved, saved));
-      } catch {
-        queue.restoreUnreadableDecision(request, async () => ({ request, decision: await ports.readDecision(fingerprint(saved, saved)) ?? null }));
+      // The decision store is the only record of a decision (S-review-decision-provenance); the projection keeps outcomes, not votes.
+      let recorded;
+      try { recorded = await ports.decisionStore.read(request.reference); }
+      catch {
+        queue.restoreUnreadableDecision(request, async () => ({ request, decision: null }));
         checking.set(request.review_id, { effect, restored: true });
         bindRecovery(effect, request); restored.add(effect.ref.id); continue;
       }
       if (recorded) queue.restoreRecordedDecision(recorded);
-      else queue.restoreDecision(request, decision ? { status: decision.status, decided_by: decision.decided_by, decided_at: decision.decided_at, note: decision.note } : null);
-      await settle(effect, request, typeof decision?.failure_reason === "string" ? new Error(decision.failure_reason) : undefined, true);
+      else queue.restoreDecision(request, null);
+      await settle(effect, request, undefined, true);
       bindRecovery(effect, request);
       if (queue.receipt(request.review_id)?.effect_uncertain) checking.set(request.review_id, { effect, restored: true });
       restored.add(effect.ref.id);
@@ -290,7 +288,7 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
             if (!receipt?.effect_uncertain && !receipt?.delivery_error && ["completed", "failed", "denied", "cancelled"].includes(runtime.effects.get(effect.ref)?.state ?? "")) checking.delete(request.review_id);
           }
         };
-        queue.registerDecisionHandler(request.review_id, (decision, commit) => track(decide(decision, commit)), async () => answerable);
+        queue.registerDecisionHandler(request.review_id, (decision, commit) => track(decide(decision, commit)), { available: async () => answerable });
         return request;
       } finally { busy.delete(workspaceKey); }
     })();

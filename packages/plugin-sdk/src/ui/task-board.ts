@@ -101,10 +101,13 @@ export function renderRecordTabs(options: { label: string; tabs: readonly Record
     `<span class="mw-record-tab"${tab.current ? " data-current" : ""} role="presentation"><button type="button" role="tab" aria-selected="${tab.current ? "true" : "false"}" data-record-tab="${escapeHtml(tab.id)}" title="${escapeHtml(tab.label)}"${renderAttrs(tab.attrs)}>${escapeHtml(tab.label)}</button>${tab.close ? `<button type="button" class="mw-record-tab__close" aria-label="${escapeHtml(tab.close.label)}"${renderAttrs(tab.close.attrs)}>${icon("x")}</button>` : ""}</span>`).join("")}</div>`;
 }
 
-/** From the conversation down to the record that is open. A step with `attrs` goes back there; a stage has no record of its own, so it is only words. */
+/**
+ * From the conversation down to the record that is open. A step with `attrs` goes back there; a stage has no record of its own, so
+ * it is only words. Words may be cut short, so they still take keyboard focus: the shared tip shows the whole name there.
+ */
 export function renderRecordPath(options: { label: string; steps: ReadonlyArray<{ label: string; attrs?: Record<string, AttrValue> }>; fact?: string; actions?: string; className?: string }): string {
   const last = options.steps.length - 1;
-  const steps = options.steps.map((step, at) => `<li>${at === last ? `<span aria-current="page">${escapeHtml(step.label)}</span>` : step.attrs ? `<button type="button"${renderAttrs(step.attrs)}>${escapeHtml(step.label)}</button>` : `<span>${escapeHtml(step.label)}</span>`}</li>`).join("");
+  const steps = options.steps.map((step, at) => `<li>${at === last ? `<span aria-current="page" tabindex="0">${escapeHtml(step.label)}</span>` : step.attrs ? `<button type="button"${renderAttrs(step.attrs)}>${escapeHtml(step.label)}</button>` : `<span tabindex="0">${escapeHtml(step.label)}</span>`}</li>`).join("");
   return `<div class="${cx("mw-record-path", options.className)}"><nav aria-label="${escapeHtml(options.label)}"><ol>${steps}</ol></nav>${options.fact ? `<span class="mw-record-path__fact mw-num">${escapeHtml(options.fact)}</span>` : ""}${options.actions ?? ""}</div>`;
 }
 

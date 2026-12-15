@@ -375,7 +375,8 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   if (partition !== undefined && touchesFolder && effect === "exec") {
     const tier = grants.find(scopeKey, spaceSubjectKey(partition), capabilities.workspaceAuto);
     // An outside MCP server reads and writes through its own tools, never this machine's project folders by the trust tier.
-    if (tier.allow && !tier.deny && defaults && request.subject.kind !== "mcp") return { verdict: "allow", via: "tier_default" };
+    // The tier's own grant is the answer's source, so an automatic answer records it and stops when the person turns the tier off (105-1a).
+    if (tier.allow && !tier.deny && defaults && request.subject.kind !== "mcp") return { verdict: "allow", grantId: tier.allow.grantId, via: "tier_default" };
   }
   if (effect === "read" && defaults) return { verdict: "allow", via: "scope_default" };
   // 5. External or destructive (C-08), and anything not let through above, asks: "allow, lasting" first.

@@ -1,10 +1,12 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { browserErrors, isBrowserError } from "./errors.js";
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readNativePluginJsonBody, writeNativePluginJsonResponse } from "../native-plugin-http.js";
-import { localizeWebErrorMessage, readErrorWord, readWorkbenchText } from "../ui-error-words.js";
+import { localizeActionErrorResponse, localizeWebErrorMessage, readErrorWord, readWorkbenchText } from "../ui-error-words.js";
+import { sendLocalWebRefusal, writeLocalJson } from "../web-http.js";
 import { type BrowserHost } from "./browser-host.js";
 import type { BrowserSiteDecisions } from "./browser-surfaces.js";
 
@@ -24,16 +26,22 @@ const MAX_UPLOAD_BYTES = 64 * 1024 * 1024;
 /** The longest file name a file system holds (NAME_MAX), in UTF-8 bytes. */
 const MAX_NAME_BYTES = 255;
 const ROUTE = /^\/projects\/([^/]+)\/api\/browser\/(upload|capture|downloads\/([A-Za-z0-9-]{8,80}))$/u;
+const SITE_ORIGIN_PATTERN = /^https?:\/\/[^/?#\s]+$/u;
 
 export async function handleBrowserHttp(request: IncomingMessage, response: ServerResponse, url: URL, ports: BrowserHttpPorts): Promise<boolean> {
+  const fail = (error: unknown) => {
+    const failed = localizeActionErrorResponse(error);
+    writeLocalJson(response, failed.status, failed.body);
+  };
   if (url.pathname === "/api/browser/search-engine") {
     const search = ports.browsers().search;
     if (request.method === "POST") {
-      const body = await readNativePluginJsonBody(request);
-      try { search.select(body.engine); }
-      catch (error) {
-        if (!isBrowserError(error)) throw error;
-        writeNativePluginJsonResponse(response, { status: 400, body: { error: error.message } });
+      try {
+        const body = await readNativePluginJsonBody(request);
+        search.select(body.engine);
+      } catch (error) {
+        if (!isBrowserError(error) && !(error instanceof ActionError)) throw error;
+        fail(error);
         return true;
       }
     } else if (request.method !== "GET") {
@@ -47,10 +55,12 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
     // Whether the Assistant may use the side panel browser at all; its next round reads this when it starts.
     if (request.method === "GET") { writeNativePluginJsonResponse(response, { status: 200, body: { enabled: ports.sites.assistantEnabled } }); return true; }
     if (request.method === "POST") {
-      const body = await readNativePluginJsonBody(request, 1_000).catch(() => ({} as Record<string, unknown>));
-      if (typeof body.enabled !== "boolean") { writeNativePluginJsonResponse(response, { status: 400, body: { error: readErrorWord("common.error.invalid") } }); return true; }
-      ports.sites.setAssistantEnabled(body.enabled);
-      writeNativePluginJsonResponse(response, { status: 200, body: { enabled: ports.sites.assistantEnabled } });
+      try {
+        const body = await readNativePluginJsonBody(request, 1_000);
+        if (typeof body.enabled !== "boolean") throw new ActionError("actions.input_invalid", readErrorWord("common.error.invalid"));
+        ports.sites.setAssistantEnabled(body.enabled);
+        writeNativePluginJsonResponse(response, { status: 200, body: { enabled: ports.sites.assistantEnabled } });
+      } catch (error) { fail(error); }
       return true;
     }
   }
@@ -61,11 +71,12 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
       try {
         const body = await readNativePluginJsonBody(request, 10_000);
         const decision = body.decision === "allow" || body.decision === "block" || body.decision === "forget" ? body.decision : null;
-        if (!decision || typeof body.scope !== "string") throw new Error(readErrorWord("common.error.invalid"));
+        if (!decision || typeof body.scope !== "string") throw new ActionError("actions.input_invalid", readErrorWord("common.error.invalid"));
+        if (!SITE_ORIGIN_PATTERN.test(body.scope)) throw new ActionError("actions.input_invalid", "网站必须写成 https://example.com 这样的来源，不带路径");
         const sites = ports.sites.set(body.scope, decision);
         ports.decideSite?.({ scope: body.scope, decision });
         writeNativePluginJsonResponse(response, { status: 200, body: { sites } });
-      } catch (error) { writeNativePluginJsonResponse(response, { status: 400, body: { error: localizeWebErrorMessage(error, "common.error.invalid") } }); }
+      } catch (error) { fail(error); }
       return true;
     }
   }
@@ -123,7 +134,14 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
     json(405, { error: readErrorWord("common.error.method-not-allowed") });
     return true;
   } catch (error) {
-    json(isBrowserError(error) ? 409 : 500, { error: localizeWebErrorMessage(error, isBrowserError(error) ? "common.error.conflict" : "common.error.internal") });
+    if (isBrowserError(error)) {
+      const failed = localizeActionErrorResponse(error);
+      writeLocalJson(response, 409, failed.body);
+    } else if (error instanceof ActionError) {
+      sendLocalWebRefusal(response, error);
+    } else {
+      json(500, { code: "actions.execution_failed", error: localizeWebErrorMessage(error, "common.error.internal") });
+    }
     return true;
   }
 }

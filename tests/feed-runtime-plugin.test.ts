@@ -898,8 +898,9 @@ test("BL-feed-precise-wakeup reconciles a stale due entry on plugin startup/reco
     const now = new Date().toISOString();
     const due = openDueRegistry(home);
     due.register({ install_id: installId, plugin_id: FEED_PLUGIN_ID, partition_id: DEMO_PROJECT_ID }, { entry_key: FEED_WAKE_OBJECT, due_at: staleDue });
+    // C-09: Feed opens its library only in a partition that exists, with or without a source in it; this bare Home has no catalog to have made it.
+    mkdirSync(scope.root, { recursive: true });
     if (mode === "scheduled-source") {
-      mkdirSync(scope.root, { recursive: true });
       const declaration = pluginSyncDatabaseDeclaration(feedManifest, FEED_DATABASE);
       const lib = openPartitionLibrary({
         homeDirectory: home,

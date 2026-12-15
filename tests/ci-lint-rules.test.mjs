@@ -123,6 +123,15 @@ test("lint:ci catches a handler that asserts its input and a hand-written input 
     "const a = sdk.createActionDefinition<Read, Item>(name, \"query\", metadata);",
     "const a = bindActionHandler(definition, (input: InferActionInput<typeof schema> & { oldKey?: string }) => input.oldKey ?? \"\");",
     "const a = { capability_id: id } as ActionDefinition<InferActionInput<typeof schema> & { oldKey?: string }, Item>;",
+    "const a = bindOwnerPluginAction(context, definition, (input: Read) => run(input), [dependency]);",
+    "const a = sdk.bindOwnerPluginAction(context, definition, function (input: Read, beforeWrite) { return run(input, beforeWrite); });",
+    "const a = defineAction(definition, (context, input: Read) => run(input, context));",
+    "const a = sdk.defineAction(definition, async function (context, input: Read) { return run(input, context); });",
+    "const a = defineAction(definition, (_ctx, input: InferActionInput<typeof schema> & { old?: string }) => input);",
+    "const a = { capability_id: id, handle: (caller, input: Read) => run(input, caller) };",
+    "const a = { capability_id: id, handle: function (caller, input: Read) { return run(input, caller); } };",
+    "const a = { capability_id: id, handle(caller, input: Read) { return run(input, caller); } };",
+    "class Binding { async handle(caller, input: Read) { return run(input, caller); } }",
   ]) {
     const res = runCiLintOn(snippet);
     assert.equal(res.ok, false, snippet);
@@ -140,6 +149,16 @@ test("lint:ci catches a handler that asserts its input and a hand-written input 
     "const invoke = <I, O>(definition: ActionDefinition<I, O>, input: I) => actions.invoke(definition, input);",
     "const a = bindActionHandler(definition, (input: sdk.InferActionInput<typeof schema>) => run(input));",
     "const a = action satisfies sdk.ActionDefinition<sdk.InferActionInput<typeof schema>, string>;",
+    "const a = bindOwnerPluginAction(context, definition, (input: unknown) => run(input));",
+    "const a = bindOwnerPluginAction(context, definition, (input: InferActionInput<typeof schema>) => run(input));",
+    "const a = bindOwnerPluginAction(context, definition, (input, beforeWrite) => run(input, beforeWrite));",
+    "const a = defineAction(definition, (_ctx, input: unknown) => run(input));",
+    "const a = defineAction(definition, (_ctx, input: sdk.InferActionInput<typeof schema>) => run(input));",
+    "const a = defineAction(definition, (ctx: ActionExecutionContext, input) => run(input, ctx));",
+    "const a = { capability_id: id, handle: (_caller: Caller, input: unknown) => run(input) };",
+    "const a = { capability_id: id, handle(_caller: Caller, input: InferActionInput<typeof schema>) { return run(input); } };",
+    "const a = { capability_id: id, handle(caller, input) { return run(input, caller); } };",
+    "const server = { async handle(request: IncomingMessage, response: ServerResponse, url: URL) { return Boolean(request && response && url); } };",
   ]) assert.equal(runCiLintOn(clean).ok, true, clean);
   const contract = "export const a = { capability_id: id } as ActionDefinition<Read, Item>;";
   assert.equal(runCiLintOn(contract, "packages/contracts/src/sample.ts").ok, true, "a public contract keeps its interface by hand");

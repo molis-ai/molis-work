@@ -1,13 +1,14 @@
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
+import { AsyncResource } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
-import { createPrologueError, isPrologueError, redactMcpError, type ExactRef, type McpRequestGuard, type Runtime, type ToolAbort } from "@prologue/sdk";
+import { createPrologueError, isPrologueError, redactMcpError, type ExactRef, type McpRequestGuard, type PrologueError, type Runtime, type ToolAbort } from "@prologue/sdk";
 import { realpath } from "node:fs/promises";
 import { realpathSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import type { AgentMcpSourceRef, AgentMcpLibrary, AgentMcpOperationControl, AgentMcpServerInput, AgentMcpServerView, AgentMcpToolDescriptor, AgentMcpToolRef, AgentSkillOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, createInFlightCoalescer } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import type { DispatchControl } from "./prologue-node-kit.js";
@@ -20,9 +21,85 @@ export type HostMcpConnection = string | { credentialRef?: string; revision: str
 type McpControl = ReviewDecisionControl & { signal?: AbortSignal };
 export type SaveMcpConnection = (input: { label: string; endpoint: string; secret: string }, assertCurrent: () => void) => Promise<{ connection_id: string; discard(): void | Promise<void>; assertCurrent?(): void }>;
 
+function mcpCancelledError(message = "MCP operation cancelled."): ActionError {
+  return new ActionError("actions.cancelled", message, { text_key: "common.error.cancelled" });
+}
+
+function cancelledFromSignal(signal?: AbortSignal, fallbackMessage = "MCP operation cancelled."): ActionError {
+  const reason = signal?.reason;
+  if (reason instanceof ActionError) return reason;
+  return mcpCancelledError(fallbackMessage);
+}
+
+function isMcpCancellationError(error: unknown): boolean {
+  if (isPrologueError(error) && error.code === "CANCELLED") return true;
+  return typeof error === "object" && error !== null && (error as { name?: unknown }).name === "AbortError";
+}
+
+function redactActionError(error: ActionError, safe: string): ActionError {
+  if (safe === error.message) return error;
+  return new ActionError(error.code, safe, {
+    ...(error.kind ? { kind: error.kind } : {}),
+    ...(error.details ? { details: error.details } : {}),
+    ...(error.text_key ? { text_key: error.text_key } : {}),
+    ...(error.text_args ? { text_args: error.text_args } : {}),
+  });
+}
+
+/** Maps non-cancellation Prologue SDK refusals to full shared refusal keys so localized UI never shows raw English 400 prose (Decision 97). */
+const PROLOGUE_MCP_TEXT_KEYS = {
+  EFFECT_NOT_AUTHORIZED: "common.error.forbidden",
+  POLICY_DENIED: "common.error.forbidden",
+  NETWORK_TARGET_DENIED: "common.error.forbidden",
+  NETWORK_CHANNEL_DENIED: "common.error.forbidden",
+  COMMAND_DENIED: "common.error.forbidden",
+  ROOT_PATH_DENIED: "common.error.forbidden",
+  ROOT_PATH_PROTECTED: "common.error.forbidden",
+  MCP_AUTH_REDIRECT_DENIED: "common.error.forbidden",
+  MCP_AUTH_FAILED: "common.service.reauth-required",
+  MCP_AUTH_STATE_MISMATCH: "common.service.reauth-required",
+  NETWORK_CREDENTIAL_ORIGIN_MISMATCH: "common.service.reauth-required",
+  CREDENTIAL_USE_TOKEN_EXPIRED: "common.service.reauth-required",
+  CREDENTIAL_USE_TOKEN_SPENT: "common.service.reauth-required",
+  TOOL_TIMEOUT: "common.error.timeout",
+  LEASE_WAIT_TIMEOUT: "common.error.timeout",
+  MCP_NOT_CONNECTED: "common.error.unavailable",
+  MCP_NOT_REATTACHED: "common.error.unavailable",
+  HOST_TRANSPORT_UNAVAILABLE: "common.error.unavailable",
+  STORAGE_UNAVAILABLE: "common.error.unavailable",
+  NETWORK_RESOLVE_FAILED: "common.error.unavailable",
+  STORAGE_CONFLICT: "common.error.conflict",
+  MCP_RESOURCE_TOO_LARGE: "common.error.too-large",
+  EFFECT_RECONCILE_REQUIRED: "common.service.unknown",
+  STORAGE_RECONCILE_REQUIRED: "common.service.unknown",
+  STORAGE_KEY_INVALID: "common.error.invalid",
+  MCP_PROMPT_ARGUMENTS_INVALID: "common.error.invalid",
+} as const satisfies Partial<Record<PrologueError["code"], string>>;
+
+/** Preserves SDK `CANCELLED` across Prologue dispatch and collection write guards, which only forward Prologue codes. */
+function sdkDispatchControl(control: ReviewDecisionControl): ReviewDecisionControl {
+  const toSdkError = (error: unknown): never => {
+    if (error instanceof ActionError && error.code === "actions.cancelled") {
+      throw createPrologueError("CANCELLED", error.message);
+    }
+    throw error;
+  };
+  return {
+    assertCurrent() {
+      try { control.assertCurrent(); }
+      catch (error) { toSdkError(error); }
+    },
+    async beforeEffect() {
+      try { await control.beforeEffect(); }
+      catch (error) { toSdkError(error); }
+    },
+  };
+}
+
 function operationControl(options?: AgentMcpOperationControl, signal = options?.signal): McpControl {
   const assertCurrent = () => {
-    if (signal?.aborted || options?.signal?.aborted) throw createPrologueError("CANCELLED", "MCP operation cancelled.");
+    if (signal?.aborted) throw cancelledFromSignal(signal);
+    if (options?.signal?.aborted) throw cancelledFromSignal(options.signal);
     requireSynchronous(options?.assertCurrent?.());
   };
   return { signal, assertCurrent, beforeEffect: async () => { assertCurrent(); await options?.beforeDispatch?.(); assertCurrent(); } };
@@ -214,12 +291,12 @@ interface McpState {
   refreshSelected(saved: Saved, options?: AgentMcpOperationControl): Promise<void>;
 }
 
-async function connectTransport(state: McpState, transport: McpTransport, dispatch: ReviewDecisionControl,
+async function connectTransport(state: McpState, transport: McpTransport, dispatch: McpControl,
   connect: () => ReturnType<Runtime["connectMcp"]>) {
   state.transports.set(transport.connection, transport);
   try {
     await dispatch.beforeEffect();
-    await state.withDispatchGuard({ ...dispatch, mcp: { maintenance: transport } }, connect);
+    await state.withDispatchGuard({ ...sdkDispatchControl(dispatch), mcp: { maintenance: transport } }, connect);
     dispatch.assertCurrent();
   } catch (error) {
     await closeConnections(state, transport.connection).catch(() => undefined);
@@ -273,7 +350,7 @@ async function connectConfiguration(state: McpState, { saved }: Held, connection
         guard: state.requestGuard(transport), ...(credentialRef ? { credentialRef } : {}) } }));
   }
   if (invalidated.has(id)) { await closeConnections(state, id).catch(() => undefined); throw agentErrors.mcp_refused("MCP 账号已改变，请重新连接"); }
-  if (abort.signal.aborted) { await closeConnections(state, id).catch(() => undefined); throw agentErrors.mcp_refused("连接已取消"); }
+  if (abort.signal.aborted) { await closeConnections(state, id).catch(() => undefined); throw cancelledFromSignal(abort.signal, "MCP connection cancelled."); }
   dispatch.assertCurrent();
   runtime.adoptMcpTools(conn.ref);
 }
@@ -420,10 +497,18 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
       try { return await work(abort); }
       catch (error) {
         const safe = redactMcpError(error); errors.set(id, safe);
-        // Our own refusal keeps its code; what the server or runtime refused is answered in the redacted words the list shows.
+        // Our own refusal keeps its code with redacted text; cancellations exit as actions.cancelled (499);
+        // other Prologue refusals carry a shared text_key so localized UI never shows raw English 400 prose (Decision 97).
         // Anything else is an internal fault and stays one (C-02).
-        if (error instanceof ActionError) throw error;
-        throw isPrologueError(error) ? agentErrors.mcp_refused(safe) : new Error(safe);
+        if (error instanceof ActionError) throw redactActionError(error, safe);
+        if (isMcpCancellationError(error)) throw mcpCancelledError(safe);
+        if (isPrologueError(error)) {
+          const key = Object.hasOwn(PROLOGUE_MCP_TEXT_KEYS, error.code)
+            ? PROLOGUE_MCP_TEXT_KEYS[error.code as keyof typeof PROLOGUE_MCP_TEXT_KEYS]
+            : "common.error.upstream";
+          throw agentErrors.mcp_refused(safe, undefined, { key });
+        }
+        throw new Error(safe);
       }
       finally { busy.delete(id); }
     });
@@ -452,20 +537,153 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
   };
   const state: McpState = { runtime, transports, linked, invalidated, held, assertDirectory, holdDirectory, resolveHost, withDispatchGuard: options.withDispatchGuard,
     requestGuard: options.requestGuard, refreshSelected };
-  const reconnecting = new Map<string, Promise<void>>();
+  type ReconnectParticipant = {
+    readonly signal?: AbortSignal;
+    readonly assertCurrent?: () => void;
+    readonly beforeDispatch?: () => void | Promise<void>;
+  };
+  const waitForCleanup = (cleanup: Promise<void>, signal: AbortSignal): Promise<void> => {
+    if (signal.aborted) return Promise.reject(cancelledFromSignal(signal));
+    return new Promise<void>((resolve, reject) => {
+      const onAbort = () => reject(cancelledFromSignal(signal));
+      signal.addEventListener("abort", onAbort, { once: true });
+      cleanup.then(
+        () => { signal.removeEventListener("abort", onAbort); resolve(); },
+        () => { signal.removeEventListener("abort", onAbort); resolve(); },
+      );
+    });
+  };
+  // Detached from any caller's AsyncLocalStorage dispatch/effect frame so a cancelled or revoked leader cannot kill a shared reconnect (C-09).
+  const runDetachedReconnect = AsyncResource.bind(<T>(work: () => Promise<T>): Promise<T> => work());
+  const reconnecting = createInFlightCoalescer<void>();
+  const reconnectWaiters = new Map<string, Set<ReconnectParticipant>>();
+  const finishingReconnects = new Map<string, Promise<void>>();
+  const sharedReconnectControl = (group: Set<ReconnectParticipant>, sharedSignal: AbortSignal): Required<AgentMcpOperationControl> => {
+    const checkParticipantSync = (participant: ReconnectParticipant): { ok: true } | { ok: false; error: unknown } => {
+      if (participant.signal?.aborted) {
+        group.delete(participant);
+        return { ok: false, error: cancelledFromSignal(participant.signal) };
+      }
+      try {
+        requireSynchronous(participant.assertCurrent?.());
+        return { ok: true };
+      } catch (error) {
+        group.delete(participant);
+        return { ok: false, error };
+      }
+    };
+    const assertCurrent = () => {
+      if (sharedSignal.aborted) throw cancelledFromSignal(sharedSignal);
+      let lastError: unknown;
+      for (const participant of [...group]) {
+        const check = checkParticipantSync(participant);
+        if (check.ok) return;
+        lastError = check.error;
+      }
+      throw lastError ?? cancelledFromSignal(sharedSignal);
+    };
+    const beforeDispatch = async () => {
+      if (sharedSignal.aborted) throw cancelledFromSignal(sharedSignal);
+      const tried = new Set<ReconnectParticipant>();
+      let lastError: unknown;
+      while (true) {
+        if (sharedSignal.aborted) throw cancelledFromSignal(sharedSignal);
+        let candidate: ReconnectParticipant | undefined;
+        for (const participant of group) {
+          if (!tried.has(participant)) { candidate = participant; break; }
+        }
+        if (!candidate) break;
+        tried.add(candidate);
+        const before = checkParticipantSync(candidate);
+        if (!before.ok) {
+          lastError = before.error;
+          continue;
+        }
+        try {
+          await candidate.beforeDispatch?.();
+        } catch (error) {
+          group.delete(candidate);
+          lastError = error;
+          continue;
+        }
+        const after = checkParticipantSync(candidate);
+        if (after.ok) return;
+        lastError = after.error;
+      }
+      throw lastError ?? cancelledFromSignal(sharedSignal);
+    };
+    return { signal: sharedSignal, assertCurrent, beforeDispatch };
+  };
   const prepare = async (owner: AgentSkillOwner, ref: AgentMcpSourceRef, callOptions: NonNullable<Parameters<NonNullable<AgentMcpLibrary["call"]>>[3]>) => {
+    const assertCaller = () => {
+      if (callOptions.signal?.aborted) throw cancelledFromSignal(callOptions.signal);
+      requireSynchronous(callOptions.assertCurrent?.());
+    };
+    assertCaller();
     const { saved, version } = await held(owner, ref.server);
+    assertCaller();
     if (!saved.enabled) throw agentErrors.mcp_refused("MCP 服务已停用，请先启用");
     await assertDirectory(saved);
-    if (connection(mcpConnectionId({ server: saved.id, configuration_version: version }))?.health !== "connected") {
-      let pending = reconnecting.get(saved.id);
-      if (!pending) {
-        pending = library.control(owner, saved.id, "connect", callOptions).finally(() => reconnecting.delete(saved.id));
-        reconnecting.set(saved.id, pending);
+    assertCaller();
+    const connectionId = mcpConnectionId({ server: saved.id, configuration_version: version });
+    if (connection(connectionId)?.health !== "connected") {
+      // Bind each participant's checks to its own async context so shared reconnect verification stays isolated per waiter.
+      const participant: ReconnectParticipant = {
+        signal: callOptions.signal,
+        ...(callOptions.assertCurrent ? { assertCurrent: AsyncResource.bind(callOptions.assertCurrent) } : {}),
+        ...(callOptions.beforeDispatch ? { beforeDispatch: AsyncResource.bind(callOptions.beforeDispatch) } : {}),
+      };
+      let joinedGroup = reconnecting.has(connectionId) ? reconnectWaiters.get(connectionId) : undefined;
+      const onParticipantAbort = () => { joinedGroup?.delete(participant); };
+      callOptions.signal?.addEventListener("abort", onParticipantAbort, { once: true });
+      if (joinedGroup) joinedGroup.add(participant);
+      try {
+        await reconnecting.run(
+          connectionId,
+          sharedSignal => {
+            const group = new Set<ReconnectParticipant>([participant]);
+            joinedGroup = group;
+            reconnectWaiters.set(connectionId, group);
+            const onSharedAbort = () => {
+              if (reconnectWaiters.get(connectionId) === group) reconnectWaiters.delete(connectionId);
+            };
+            sharedSignal.addEventListener("abort", onSharedAbort, { once: true });
+            const sharedControl = sharedReconnectControl(group, sharedSignal);
+            const prior = finishingReconnects.get(saved.id);
+            const attempt = runDetachedReconnect(async () => {
+              if (prior) {
+                await waitForCleanup(prior, sharedSignal);
+                sharedControl.assertCurrent();
+              }
+              if (connection(connectionId)?.health === "connected") return;
+              await library.control(owner, saved.id, "connect", sharedControl);
+            });
+            const cleanup = Promise.allSettled([prior, attempt]).then(() => undefined);
+            finishingReconnects.set(saved.id, cleanup);
+            void cleanup.then(() => {
+              if (finishingReconnects.get(saved.id) === cleanup) finishingReconnects.delete(saved.id);
+            });
+            return attempt.finally(() => {
+              sharedSignal.removeEventListener("abort", onSharedAbort);
+              if (reconnectWaiters.get(connectionId) === group) reconnectWaiters.delete(connectionId);
+            });
+          },
+          {
+            signal: callOptions.signal,
+            assertCurrent: assertCaller,
+            onAbort: () => cancelledFromSignal(callOptions.signal),
+          },
+        );
+      } finally {
+        callOptions.signal?.removeEventListener("abort", onParticipantAbort);
+        joinedGroup?.delete(participant);
       }
-      await pending;
     }
-    await callOptions.beforeDispatch?.(); await assertDirectory(saved);
+    assertCaller();
+    await callOptions.beforeDispatch?.();
+    assertCaller();
+    await assertDirectory(saved);
+    assertCaller();
   };
   const library: AgentMcpLibrary = {
     catalog: () => listMcpConfigurations(runtime, view),
@@ -486,7 +704,7 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
         // Changing configuration first closes the old transport; a failed save never implies it is still connected.
         try {
           await close(id, commitControl);
-          const committed = await options.withStorageGuard(commitControl, () => saveConfiguration(runtime, id, previous?.version ?? 0, { ...saved }));
+          const committed = await options.withStorageGuard(sdkDispatchControl(commitControl), () => saveConfiguration(runtime, id, previous?.version ?? 0, { ...saved }));
           return view(saved, committed.version);
         } catch (error) { await discard?.(); throw error; }
       });
@@ -503,8 +721,9 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
       }
       await locked(id, action, async abort => {
         let assertCurrent: (() => void) | undefined;
-        const cancelled = () => abort.abort();
-        callOptions?.signal?.addEventListener("abort", cancelled, { once: true });
+        const cancelled = () => abort.abort(callOptions?.signal?.reason);
+        if (callOptions?.signal?.aborted) abort.abort(callOptions.signal.reason);
+        else callOptions?.signal?.addEventListener("abort", cancelled, { once: true });
         const dispatch = operationControl({ ...callOptions, assertCurrent: () => { requireSynchronous(callOptions?.assertCurrent?.()); requireSynchronous(assertCurrent?.()); } }, abort.signal);
         try {
           const record = await held(owner, id);
@@ -519,14 +738,14 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
             const conn = connection(connectionId);
             const transport = transports.get(connectionId);
             if (conn?.health !== "connected" || !transport) throw agentErrors.mcp_refused("这个 MCP 已断开，请重新连接");
-            await options.withDispatchGuard({ ...dispatch, mcp: { maintenance: transport } }, () => runtime.refreshMcp({ ref: conn.ref, signal: abort.signal }));
+            await options.withDispatchGuard({ ...sdkDispatchControl(dispatch), mcp: { maintenance: transport } }, () => runtime.refreshMcp({ ref: conn.ref, signal: abort.signal }));
             await dispatch.beforeEffect(); await assertDirectory(record.saved);
             dispatch.assertCurrent();
             runtime.adoptMcpTools(conn.ref);
           } else if (action === "disconnect") await close(id, dispatch);
           else if (action === "remove") {
             await close(id, dispatch);
-            await options.withStorageGuard(dispatch, () => saveConfiguration(runtime, id, record.version, { ...record.saved, enabled: false, removed: true }));
+            await options.withStorageGuard(sdkDispatchControl(dispatch), () => saveConfiguration(runtime, id, record.version, { ...record.saved, enabled: false, removed: true }));
           } else throw agentErrors.mcp_refused("不支持这个 MCP 操作");
         } finally { callOptions?.signal?.removeEventListener("abort", cancelled); }
       });
@@ -576,7 +795,13 @@ async function callMcpTool(state: McpState, library: AgentMcpLibrary,
     const { saved: initial } = await held(owner, ref.server);
     if (initial.auth_connection_id) assertSourceCurrent = (await resolveHost(initial, { signal: callOptions.signal, beforeEffect: beforeDispatch, assertCurrent })).assertCurrent;
     assertSourceCurrent?.();
-    await prepare(owner, ref, callOptions);
+    await prepare(owner, ref, {
+      ...callOptions,
+      assertCurrent: () => {
+        requireSynchronous(callOptions.assertCurrent?.());
+        requireSynchronous(assertSourceCurrent?.());
+      },
+    });
     assertSourceCurrent?.();
     const [checked] = await library.validate(owner, [ref], { ...callOptions, beforeDispatch, assertCurrent });
     assertSourceCurrent?.();

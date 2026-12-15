@@ -9,7 +9,7 @@
 - **无版本号、唯一 UUID 身份**：每个插件由唯一 `plugin_uuid` 加上安装包内容摘要识别，**没有插件版本号**（不写 `version`、`compatible_from` 或 `upgrade_compatibility`），也没有运行期或安装期签名校验。`publisher.publisher_id` 是普通作者标识（允许不同插件同名，AI 发现遇到同名候选时一并返回全部候选供上下文判断）。升级等价于安装带新 UUID 的新插件，确有数据承接需求时通过可选 `supersedes` 声明前代插件 UUID。
 - **安全块严格拒未知键 vs 演进块宽容解析**：
   - `parsePluginManifest`（[src/manifest.ts](src/manifest.ts)）与 `parsePluginPackageManifest`（[src/package-manifest.ts](src/package-manifest.ts)）对退役字段（`version`、`consumes`、`signature`、`capabilities.consumes`）及安全块（`databases`、`owner_files`、`permissions`、`local_access`）中的未知键 fail-closed 拒绝，防止退役声明误用或拼写错误静默扩权。
-  - 演进块（`agent`、`sync`、`refresh`、动作扩展属性等）运行期宽容忽略未知键；开发与打包阶段由 `manifestAdvisories(authoredManifest, files?)`（[src/manifest-advisories.ts](src/manifest-advisories.ts)）输出非阻断提示（文件位置、字段路径、刷新声明建议与多语言缺失键 `locale_notes`），CLI 打包入口为 `molis-work plugin pack`（见 [Author checks](../../skills/molis-plugin-dev/authoring.md#check-refresh-declarations-during-development)）。
+  - 演进块（`agent`、`sync`、`refresh`、动作扩展属性等）运行期宽容忽略未知键；开发与打包阶段由 `manifestAdvisories(authoredManifest, files?)`（[src/manifest-advisories.ts](src/manifest-advisories.ts)）输出非阻断提示（文件位置、字段路径、刷新声明建议与多语言缺失键 `locale_notes`），CLI 打包入口为 `molis-work plugin pack`（见 [Author checks](../../skills/molis-plugin-dev/elements.md#core-design-rules)）。
 - **核心 Manifest 扩展块（含 A3 标准块）**：
   - `limits.source_pull` 为公开订阅源拉取声明默认预算。可选字段为 `max_items`（最多保存的材料数）、`max_bytes`（最多保存的正文总字节数）和 `deadline_ms`（毫秒），均须为正的安全整数。单次请求可逐项覆盖，双方都省略时沿用服务默认行为。提供方的上限和传输层的读取保护始终生效。
   - `databases.partition`：声明独立 WAL 分区库（落盘 `<partition>/libraries/<plugin_uuid>.db`），业务事务使用 `database.transaction(caller.beforeEffect, tx => ...)`（回调必须同步）。

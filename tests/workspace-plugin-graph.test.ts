@@ -1,6 +1,6 @@
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -59,13 +59,16 @@ async function partition(directory: string, others: readonly PluginDefinition[],
     actions: pluginActions(store, DEMO_PROJECT_ID) };
   const peers = new PartitionPeers();
   const started = new Map<string, Awaited<ReturnType<typeof startPartitionPluginInstance>>>();
+  // C-09: a library opens only in a partition that exists. A Host with a catalog finds the project's directory made; this bare Home has no
+  // catalog, so the test makes it, as the Host's own `openPartition` does for a Host built without one.
+  const codingScope = partitionPluginScope(directory, DEMO_PROJECT_ID, CODING_PLUGIN_ID, installIdentity(codingManifest));
+  mkdirSync(codingScope.root, { recursive: true });
   for (const definition of others) {
     const id = definition.manifest.plugin_uuid;
     started.set(id, await startPartitionPluginInstance(ports, partitionPluginScope(directory, DEMO_PROJECT_ID, id, installIdentity(definition.manifest)),
       [{ definition: registerHostCode(definition) }], installs.db, peers));
   }
-  const codingInstance = await startPartitionPluginInstance(ports, partitionPluginScope(directory, DEMO_PROJECT_ID, CODING_PLUGIN_ID, installIdentity(codingManifest)),
-    [{ definition: registerHostCode(coding) }], installs.db, peers);
+  const codingInstance = await startPartitionPluginInstance(ports, codingScope, [{ definition: registerHostCode(coding) }], installs.db, peers);
   started.set(CODING_PLUGIN_ID, codingInstance);
   // The test's own writer of 成果 versions over the same library, as before the instances split: it seeds the version a person gives an input.
   const artifacts = new ArtifactsModule({ db: store.db, appendEvent: (event) => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });

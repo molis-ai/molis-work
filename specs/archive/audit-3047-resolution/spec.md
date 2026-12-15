@@ -1,3 +1,5 @@
+> 归档（2026-12-14）：判定为**已实现**。#3047 历史审查遗留修复已随 [#3142](https://github.com/molis-ai/molis-work/pull/3142) 合入主干。剩余事项已移到统一待办清单：BL-decision-91-remaining-input-caps、BL-audit3047-live-acceptance、BL-audit3047-prologue-delivery、BL-audit3047-feed-provider、BL-prologue-queue-timer-overflow、BL-audit3047-account-samples。
+
 # 逐项复核 #3047 并修复仍生效的问题
 
 一骏要求按[原问题表](https://github.com/molis-ai/molis-work/blob/55d0879d7f7a4ca034cb87c3dfce4a83f0a41b22/docs/reviews/system-audit-30d83bb6/逐项问题与验证.md)逐条复核后关闭旧草稿。原表基于 `30d83bb6`。从 `1f921f3e69` 核对 #3081、#3124 和其他合入项，按原行和具体后果区分已修、剩余缺陷、历史与反证、外部依赖、需裁定项。复合行分别判断，不拿文件有变更或 CI 通过作结案证据。复核明细留在仓库外，不把审查附件带回主线。

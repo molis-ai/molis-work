@@ -1,5 +1,6 @@
 import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import test from "node:test";
 import { NATIVE_DESKTOP_BOOTSTRAP_SCRIPT } from "@molis-ai/molis-work-app-desktop";
@@ -172,4 +173,183 @@ test("F-host-subsystems-w3-05 desktop shelf bridge relays refresh and notice to 
     { message: { type: "molis:shelf-desktop-event", name: "molis:shelf-refresh", detail: { item_ids: ["item-1"] } }, targetOrigin: "http://127.0.0.1:4173" },
     { message: { type: "molis:shelf-desktop-event", name: "molis:shelf-notice", detail: { message: "saved" } }, targetOrigin: "http://127.0.0.1:4173" },
   ]));
+});
+
+function loadColdStartBootstrapCatalog() {
+  const languagesJson = JSON.parse(
+    readFileSync(new URL("../apps/workbench/resources/languages.json", import.meta.url), "utf8"),
+  ) as {
+    default: string;
+    languages: Array<{ tag: string; html_lang: string; intl: string; direction: string }>;
+  };
+  const locales = languagesJson.languages.map((descriptor) => {
+    const pack = JSON.parse(
+      readFileSync(new URL(`../apps/workbench/resources/locales/${descriptor.tag}.json`, import.meta.url), "utf8"),
+    ) as { messages: Record<string, string> };
+    return {
+      tag: descriptor.tag,
+      html_lang: descriptor.html_lang,
+      direction: descriptor.direction,
+      intl: descriptor.intl,
+      loading: pack.messages["workbench.native-tray.boot-loading"],
+      failed: pack.messages["workbench.native-tray.boot-failed"],
+      log_file: pack.messages["workbench.native-tray.boot-log-file"],
+      open_logs: pack.messages["workbench.native-tray.open-logs"],
+    };
+  });
+  return { default: languagesJson.default, locales };
+}
+
+function runColdStartBootstrapView(options: {
+  failure: string | null;
+  logPath?: string;
+  preferredLocale: string | null;
+  navigatorLanguages: string[];
+}) {
+  const mainRs = readFileSync(new URL("../apps/desktop/adapters/tauri/src/main.rs", import.meta.url), "utf8");
+  const fnStart = mainRs.indexOf("fn bootstrap_view_for_home(");
+  assert.ok(fnStart >= 0, "bootstrap_view_for_home must exist in main.rs");
+  const rawStart = mainRs.indexOf('r#"((data) => {{', fnStart);
+  assert.ok(rawStart >= 0, "bootstrap_view_for_home JS template must exist");
+  const rawEnd = mainRs.indexOf('"#', rawStart + 3);
+  assert.ok(rawEnd > rawStart, "bootstrap_view_for_home JS template terminator must exist");
+  const rustPrelude = mainRs.slice(fnStart, rawStart);
+  assert.equal(rustPrelude.includes("open_logs_label"), false, "bootstrap_view_for_home must not bake tray open_logs_label into cold-start payload");
+  assert.equal(rustPrelude.includes('"log_label"'), false, "bootstrap_view_for_home must not emit pre-baked log_label");
+
+  const rustFormatTemplate = mainRs.slice(rawStart + 3, rawEnd);
+  assert.ok(rustFormatTemplate.includes("{values}"), "bootstrap_view_for_home template must interpolate {values}");
+
+  const catalog = loadColdStartBootstrapCatalog();
+  const values: Record<string, unknown> = {
+    catalog: {
+      default: catalog.default,
+      locales: catalog.locales.map(({ open_logs: _trayVerb, ...row }) => row),
+    },
+    token_rules: [],
+    preferred_locale: options.preferredLocale,
+    failure: options.failure,
+  };
+  if (options.failure !== null && options.logPath !== undefined) {
+    values.log_path = options.logPath;
+  }
+
+  const script = rustFormatTemplate.replace(/\{\{|\}\}|\{values\}|[{}]/g, (token) => {
+    if (token === "{{") return "{";
+    if (token === "}}") return "}";
+    if (token === "{values}") return JSON.stringify(values);
+    throw new Error(`Unescaped brace in Rust format! template: ${token}`);
+  });
+
+  const created = new Map<string, { id: string; textContent: string; innerHTML: string; hidden: boolean }>();
+  const h1 = { textContent: "" };
+  const detail = {
+    textContent: "",
+    hidden: true,
+    parentElement: {
+      appendChild: (node: { id: string; textContent: string; innerHTML: string; hidden: boolean }) => {
+        created.set(node.id, node);
+      },
+    },
+  };
+  const host = {
+    dataset: {} as Record<string, string>,
+    hidden: true,
+    querySelector: (selector: string) => (selector === "h1" ? h1 : selector === "p" ? detail : null),
+    appendChild: (node: { id: string; textContent: string; innerHTML: string; hidden: boolean }) => {
+      created.set(node.id, node);
+    },
+  };
+  const documentElement = { lang: "", dir: "" };
+  const context = {
+    location: { protocol: "tauri:", hostname: "localhost", origin: "tauri://localhost" },
+    navigator: { languages: options.navigatorLanguages },
+    document: {
+      readyState: "complete",
+      documentElement,
+      styleSheets: [],
+      getElementById: (id: string) => (id === "molis-native-bootstrap" ? host : created.get(id) ?? null),
+      createElement: () => ({ id: "", textContent: "", innerHTML: "", hidden: false }),
+      addEventListener: () => {},
+    },
+  };
+
+  runInNewContext(script, context);
+  return {
+    catalog,
+    documentElement,
+    host,
+    h1,
+    detail,
+    logLine: created.get("molis-work-bootstrap-log") ?? null,
+  };
+}
+
+test("P2-12 cold-start failure log line matches selected language without mixing locales or tray action verbs", () => {
+  const en = runColdStartBootstrapView({
+    failure: "spawn failed",
+    logPath: "/Users/alice/.molis-work/logs/desktop-host.log",
+    preferredLocale: null,
+    navigatorLanguages: ["en-US"],
+  });
+  assert.equal(en.documentElement.lang, "en");
+  assert.equal(en.h1.textContent, "Molis Work could not start");
+  assert.equal(en.detail.textContent, "spawn failed");
+  assert.equal(en.detail.hidden, false);
+  assert.equal(en.logLine?.textContent, "Log file: /Users/alice/.molis-work/logs/desktop-host.log");
+  assert.equal(en.logLine?.hidden, false);
+  assert.equal(en.logLine?.innerHTML, "");
+
+  const ja = runColdStartBootstrapView({
+    failure: "spawn failed",
+    logPath: "/Users/alice/.molis-work/logs/desktop-host.log",
+    preferredLocale: null,
+    navigatorLanguages: ["ja-JP"],
+  });
+  assert.equal(ja.documentElement.lang, "ja");
+  assert.equal(ja.h1.textContent, "Molis Workを起動できませんでした");
+  assert.equal(ja.logLine?.textContent, "ログファイル：/Users/alice/.molis-work/logs/desktop-host.log");
+  assert.equal(ja.logLine?.hidden, false);
+
+  const zh = runColdStartBootstrapView({
+    failure: "spawn failed",
+    logPath: "/Users/alice/.molis-work/logs/desktop-host.log",
+    preferredLocale: "zh",
+    navigatorLanguages: ["en-US"],
+  });
+  assert.equal(zh.documentElement.lang, "zh-CN");
+  assert.equal(zh.h1.textContent, "Molis Work 无法启动");
+  assert.equal(zh.logLine?.textContent, "日志文件：/Users/alice/.molis-work/logs/desktop-host.log");
+  assert.equal(zh.logLine?.hidden, false);
+
+  // Path containing JS replacement patterns ($&, $$) and HTML markup stays literal via textContent.
+  const trickyPath = "/Users/a$&$$b/<img src=x onerror=alert(1)>/desktop-host.log";
+  const safe = runColdStartBootstrapView({
+    failure: "spawn failed",
+    logPath: trickyPath,
+    preferredLocale: null,
+    navigatorLanguages: ["en-US"],
+  });
+  assert.equal(safe.logLine?.textContent, `Log file: ${trickyPath}`);
+  assert.equal(safe.logLine?.innerHTML, "");
+
+  // Loading state hides details and does not render a log line.
+  const loading = runColdStartBootstrapView({
+    failure: null,
+    preferredLocale: null,
+    navigatorLanguages: ["en-US"],
+  });
+  assert.equal(loading.h1.textContent, "Connecting to Molis Work…");
+  assert.equal(loading.detail.hidden, true);
+  assert.equal(loading.logLine, null);
+
+  // Tray open-logs verbs remain untouched for the system tray menu in every compiled locale.
+  assert.deepEqual(
+    Object.fromEntries(en.catalog.locales.map((row) => [row.tag, row.open_logs])),
+    {
+      zh: "打开日志文件夹",
+      en: "Open log folder",
+      ja: "ログフォルダーを開く",
+    },
+  );
 });

@@ -120,13 +120,23 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
   /** The Host's word that one of this installation's sessions may go on (`host.agent.continuation.ready@1`), by runtime. */
   const heard = new Map<string, Set<() => void>>();
   const hearNext = (runtimeId: string, signal: AbortSignal) => new Promise<void>(resolve => {
+    if (signal.aborted) { resolve(); return; }
     const listeners = heard.get(runtimeId) ?? new Set(); heard.set(runtimeId, listeners);
-    const done = () => { listeners.delete(done); signal.removeEventListener("abort", done); resolve(); };
+    const done = () => {
+      listeners.delete(done);
+      if (listeners.size === 0 && heard.get(runtimeId) === listeners) heard.delete(runtimeId);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
     listeners.add(done); signal.addEventListener("abort", done, { once: true });
   });
   /** Continuations ready to go on or held for the person, but for `held` (request keys), and the ones the runtime still claims. */
-  const readyOf = async (runtimeId: string, held: ReadonlySet<string>) => {
-    const views = (await hostActions().invoke(collaboration.read, { runtime_id: runtimeId })).sessions;
+  const readyOf = async (runtimeId: string, held: ReadonlySet<string>, control: PluginJobControl) => {
+    const views = (await hostActions().invoke(
+      collaboration.read,
+      { runtime_id: runtimeId },
+      { signal: control.signal, beforeEffect: control.beforeEffect, assert_authority_current: control.assert_authority_current },
+    )).sessions;
     return { claimed: new Set(views.flatMap(view => view.continuation?.state === "claimed" ? [view.continuation.request_key] : [])),
       ready: views.flatMap(view => view.continuation && ["eligible", "blocked", "needs-reconciliation"].includes(view.continuation.state) && !held.has(view.continuation.request_key) ? openWait(view) ?? [] : []) };
   };
@@ -150,8 +160,9 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
       // Armed before the read, so a word that comes during it is not lost; one not heard yet is kept, never armed twice.
       const next = armed ??= hearNext(runtimeId, control.signal).finally(() => { armed = undefined; });
       let ready: CodingWaitView[], claimed: ReadonlySet<string>;
-      try { ({ ready, claimed } = await readyOf(runtimeId, held)); failures = 0; served = true; }
+      try { ({ ready, claimed } = await readyOf(runtimeId, held, control)); failures = 0; served = true; }
       catch (error) {
+        if (control.signal.aborted) return;
         if (error && typeof error === "object" && "code" in error && error.code === "agent.capability_unavailable") return;
         if (recovery && !served) return;
         failures += 1; await pause(Math.min(30_000, failures * 5_000)); continue;
@@ -159,11 +170,13 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
       control.signal.throwIfAborted();
       let later = false;
       for (const view of ready) {
+        if (control.signal.aborted) return;
         const outcome = await takeUp(api, execution, runtimeId, view, control).catch(() => "later" as const);
         // Held, not ours, or refused: this activation does not ask again.
         if ((outcome === "held" || outcome === "not-ours" || outcome === "refused") && view.continuation) held.add(view.continuation.request_key);
         if (outcome === "later") later = true;
       }
+      if (control.signal.aborted) return;
       // A continuation the Host just named that the runtime still claims (it is giving the claim back) is read again shortly.
       const named = expected.get(runtimeId);
       for (const key of [...named ?? []]) if (!claimed.has(key)) named!.delete(key);
@@ -220,19 +233,27 @@ function wakeJob<Execution>(context: PluginStartContext, loop: (control: PluginJ
   const wanted = new Map<string, { execution: Execution; recovery: boolean }>();
   let job: PluginKeptJob | undefined, nudge: (() => void) | undefined;
   const supervise = async (control: PluginJobControl) => {
-    const looping = new Set<string>();
-    while (!control.signal.aborted) {
-      for (const [runtimeId, { execution, recovery }] of wanted) {
-        wanted.delete(runtimeId);
-        if (looping.has(runtimeId)) continue;
-        looping.add(runtimeId);
-        void loop(control, execution, runtimeId, recovery).catch(() => undefined).finally(() => looping.delete(runtimeId));
+    const running = new Map<string, Promise<void>>();
+    try {
+      while (!control.signal.aborted) {
+        for (const [runtimeId, { execution, recovery }] of wanted) {
+          wanted.delete(runtimeId);
+          if (running.has(runtimeId)) continue;
+          const task: Promise<void> = loop(control, execution, runtimeId, recovery)
+            .catch(() => undefined)
+            .finally(() => { if (running.get(runtimeId) === task) running.delete(runtimeId); });
+          running.set(runtimeId, task);
+        }
+        if (control.signal.aborted) break;
+        // Idle until a request names a runtime, or the job stops: the listener goes with the wait it ends.
+        await new Promise<void>(resolve => {
+          if (control.signal.aborted) { resolve(); return; }
+          const done = () => { nudge = undefined; control.signal.removeEventListener("abort", done); resolve(); };
+          nudge = done; control.signal.addEventListener("abort", done, { once: true });
+        });
       }
-      // Idle until a request names a runtime, or the job stops: the listener goes with the wait it ends.
-      await new Promise<void>(resolve => {
-        const done = () => { nudge = undefined; control.signal.removeEventListener("abort", done); resolve(); };
-        nudge = done; control.signal.addEventListener("abort", done, { once: true });
-      });
+    } finally {
+      await Promise.allSettled([...running.values()]);
     }
   };
   /**

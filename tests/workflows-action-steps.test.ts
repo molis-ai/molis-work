@@ -385,3 +385,355 @@ test("a workflow step runs any registered action — even one the Host never hea
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("P1-03 S-inflight-dedupe C-08/C-09: real-host undoStep survives leader abort or non-abort revocation with a surviving same-principal peer, aborts when all waiters end, and blocks cross-principal handoff", { timeout: 120_000 }, async t => {
+  const home = mkdtempSync(join(tmpdir(), "workflows-undo-real-host-"));
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const served = await serveTestHost(t, { home, host });
+  const { project_id: PROJECT, database_path: dbPath, reference } = await served.createProject("工作流撤销并发合并", ["feed", "workflows"].map(builtinPluginUuid));
+  const seed = new LocalProjectDatabase(dbPath);
+  const source = (await createLocalFeedSourceService(seed.db, PROJECT).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "twitter-ai-observation" } })).source;
+  createLocalFeedApplication(seed.db).ingestItem({ source, externalId: "bug-undo", title: "导出失败", summary: "客户反馈", body: "并发撤销真实宿主集成测试。", occurredAt: new Date().toISOString(), attention: false });
+  seed.close();
+
+  const TICKETS_PLUGIN_ID = "8b404b5f-4eb3-43e1-ae9e-2984f12e0d41";
+  const tickets: number[] = [];
+  const discarded: number[] = [];
+  let discardSignal: AbortSignal | undefined;
+  let pauseDiscard: ((signal?: AbortSignal) => Promise<void>) | undefined;
+  const create = defineAction<{ title: string }, { ticket_id: number }>({
+    capability_id: "fixture.tickets.create",
+    operation: "command",
+    action: {
+      title: "新建工单",
+      description: "新建工单",
+      kind: "operation",
+      effect: "local_write",
+      scope: "project",
+      audiences: ["user", "workflow", "mcp"],
+      permissions: ["tickets:write"],
+      subject_kinds: ["ticket"],
+      input_schema: { type: "object", properties: { title: { type: "string", minLength: 1 } }, required: ["title"] },
+      output_schema: { type: "object", properties: { ticket_id: { type: "integer" } }, required: ["ticket_id"] },
+      undo: { capability_id: "fixture.tickets.discard", input: { ticket_id: "ticket_id" } },
+    },
+  }, async () => {
+    const id = tickets.length + 1;
+    tickets.push(id);
+    return { ticket_id: id };
+  });
+  const discard = defineAction<{ ticket_id: number }, { ok: true }>({
+    capability_id: "fixture.tickets.discard",
+    operation: "command",
+    action: {
+      title: "撤回工单",
+      description: "撤回工单",
+      kind: "operation",
+      effect: "local_write",
+      scope: "project",
+      audiences: ["user", "workflow", "mcp"],
+      permissions: ["tickets:write"],
+      subject_kinds: ["ticket"],
+      input_schema: { type: "object", properties: { ticket_id: { type: "integer" } }, required: ["ticket_id"] },
+      output_schema: { type: "object", properties: { ok: { const: true } }, required: ["ok"] },
+    },
+  }, async (context, input) => {
+    discardSignal = context.signal;
+    await pauseDiscard?.(context.signal);
+    await context.beforeEffect();
+    context.signal?.throwIfAborted();
+    discarded.push(input.ticket_id);
+    return { ok: true as const };
+  });
+  const plugin = definePlugin({
+    manifest: {
+      plugin_uuid: TICKETS_PLUGIN_ID,
+      name: "工单",
+      publisher: { publisher_id: "test" },
+      entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      permissions: [{ permission: "tickets:write", reason: "建工单与撤回工单" }],
+      capabilities: { provides: [] },
+      artifacts: { produces: [], consumes: [] },
+      ui: { contributions: [] },
+      actions: [create.definition, discard.definition],
+    },
+    async start() { return { actions: [create.handler, discard.handler] }; },
+  });
+  const runtime = await host.withProject(reference, project =>
+    new PluginRuntime(installRecordsOf(project.store.db), undefined, { owners: ISOLATED_OWNERS, actions: { registry: host.actionRegistry(reference), project_id: PROJECT } }),
+  );
+  const installed = runtime.install({ definition: plugin, deployment: "local", grants: ["tickets:write"] }).install;
+  await runtime.start(installed.install_id);
+
+  const caller = {
+    actor_id: "web-user",
+    project_id: PROJECT,
+    audience: "user" as const,
+    principal: { kind: "human" as const, entry: "workbench" as const },
+    permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...(await host.localPersonContext(reference)).permissions, "tickets:write"],
+  };
+  const client = host.actionClient(reference);
+  const actions = bindActionClient(client, () => caller);
+  // Workflows runs across the ExtensionHost IPC boundary; wait long enough after Host-side `directory.check`
+  // for the worker to receive the reply and park the peer inside `createInFlightCoalescer`.
+  const settle = () => new Promise(resolve => setTimeout(resolve, 100));
+  const waitForPeerAttach = () => {
+    let checks = 0;
+    const ready = Promise.withResolvers<void>();
+    return {
+      ready: ready.promise,
+      onValidate: (ref: { capability_id: string }) => {
+        if (ref.capability_id === "fixture.tickets.discard" && ++checks >= 2) ready.resolve();
+      },
+    };
+  };
+  const readStoredStep = (instanceId: string) => {
+    const store = openWorkflowsStore(home, PROJECT);
+    try { return store.instance(instanceId).steps[1]!; } finally { store.close(); }
+  };
+
+  try {
+    const ticketStep = (await workflowChoices(cursor => actions.invoke(w.actionSteps, { cursor }))).find(row => row.ref.capability_id === "fixture.tickets.create")!;
+    const { workflow } = await actions.invoke(w.create, {
+      title: "并发撤销流程",
+      chain: {
+        stations: [{ plugin: "feed" }, { plugin: "action", action: { ref: ticketStep.ref, title: ticketStep.title, group: ticketStep.group, mapping: { title: { from: "title" } } } }],
+        links: [{ kind: "function", title_template: "{title}", body_template: "{body}", instructions: "" }],
+      },
+    });
+    const item = (await actions.invoke(w.stationItems, { plugin: "feed" })).items[0]!;
+    const makeRun = async () => {
+      const started = (await actions.invoke(w.start, { id: workflow.workflow_id, item_id: item.item_id })).instance;
+      const done = (await actions.invoke(w.continue, { id: started.instance_id })).instance;
+      return { instanceId: done.instance_id, ticketId: (done.steps[1]!.result as { ticket_id: number }).ticket_id };
+    };
+
+    // 1. Leader A aborts mid-flight while surviving authorized peer B (same principal) is joined:
+    //    downstream discard stays alive, commits once, and peer B writes `undone_at` cleanly (not stuck at `undo_sent_at`).
+    {
+      const { instanceId, ticketId } = await makeRun();
+      const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), peer = waitForPeerAttach();
+      pauseDiscard = async () => { entered.resolve(); await release.promise; };
+      const leaderAbort = new AbortController();
+      let leaderCall: Promise<unknown> | undefined, peerCall: Promise<unknown> | undefined;
+      try {
+        leaderCall = client.invoke({ ...caller, signal: leaderAbort.signal }, w.undoStep, { id: instanceId, step: 1 });
+        await entered.promise;
+        peerCall = client.invoke({
+          ...caller,
+          validate_authority: async ref => { peer.onValidate(ref); },
+        }, w.undoStep, { id: instanceId, step: 1 });
+        await peer.ready;
+        await settle();
+        leaderAbort.abort();
+        await assert.rejects(leaderCall, { name: "AbortError" });
+        assert.equal(discardSignal?.aborted, false, `aborting leader A must not abort in-flight delegated discard while peer B survives (reason=${String(discardSignal?.reason)})`);
+        pauseDiscard = undefined;
+        release.resolve();
+        const peerOutcome = await peerCall as { instance: { steps: Array<{ undone_at?: string; undo_sent_at?: string }> } };
+        assert.ok(peerOutcome.instance.steps[1]!.undone_at, "peer B finishes undo and writes undone_at");
+        assert.equal(peerOutcome.instance.steps[1]!.undo_sent_at, undefined, "undo_sent_at is cleared after completion");
+        const stored = readStoredStep(instanceId);
+        assert.ok(stored.undone_at);
+        assert.equal(stored.undo_sent_at, undefined);
+        assert.equal(discarded.filter(id => id === ticketId).length, 1, "owner undo executed exactly once");
+      } finally {
+        pauseDiscard = undefined;
+        release.resolve();
+        await Promise.allSettled([leaderCall, peerCall].filter(Boolean));
+      }
+    }
+
+    // 2. Leader A suffers non-abort revocation mid-flight (signal NOT aborted, authority revoked):
+    //    leader A is rejected with actions.forbidden, while surviving peer B completes and writes `undone_at`.
+    {
+      const { instanceId, ticketId } = await makeRun();
+      const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), peer = waitForPeerAttach();
+      pauseDiscard = async () => { entered.resolve(); await release.promise; };
+      let leaderValid = true;
+      const assertLeader = () => { if (!leaderValid) throw new ActionError("actions.forbidden", "leader authority revoked"); };
+      let leaderCall: Promise<unknown> | undefined, peerCall: Promise<unknown> | undefined;
+      try {
+        leaderCall = client.invoke({
+          ...caller,
+          assert_authority_current: assertLeader,
+          validate_authority: async () => { assertLeader(); },
+        }, w.undoStep, { id: instanceId, step: 1 });
+        await entered.promise;
+        peerCall = client.invoke({
+          ...caller,
+          validate_authority: async ref => { peer.onValidate(ref); },
+        }, w.undoStep, { id: instanceId, step: 1 });
+        await peer.ready;
+        await settle();
+        leaderValid = false;
+        pauseDiscard = undefined;
+        release.resolve();
+        await assert.rejects(leaderCall, { code: "actions.forbidden" });
+        const peerOutcome = await peerCall as { instance: { steps: Array<{ undone_at?: string; undo_sent_at?: string }> } };
+        assert.ok(peerOutcome.instance.steps[1]!.undone_at, "surviving peer B writes undone_at after leader A non-abort revocation");
+        assert.equal(peerOutcome.instance.steps[1]!.undo_sent_at, undefined);
+        const stored = readStoredStep(instanceId);
+        assert.ok(stored.undone_at);
+        assert.equal(stored.undo_sent_at, undefined);
+        assert.equal(discarded.filter(id => id === ticketId).length, 1, "owner undo executed exactly once");
+      } finally {
+        pauseDiscard = undefined;
+        release.resolve();
+        await Promise.allSettled([leaderCall, peerCall].filter(Boolean));
+      }
+    }
+
+    // 3a. When BOTH leader A and peer B abort mid-flight, downstream discard is immediately aborted and zero writes occur (C-09).
+    {
+      const { instanceId, ticketId } = await makeRun();
+      const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), peer = waitForPeerAttach();
+      pauseDiscard = async () => { entered.resolve(); await release.promise; };
+      const leaderAbort = new AbortController(), peerAbort = new AbortController();
+      let leaderCall: Promise<unknown> | undefined, peerCall: Promise<unknown> | undefined;
+      try {
+        leaderCall = client.invoke({ ...caller, signal: leaderAbort.signal }, w.undoStep, { id: instanceId, step: 1 });
+        await entered.promise;
+        peerCall = client.invoke({
+          ...caller,
+          signal: peerAbort.signal,
+          validate_authority: async ref => { peer.onValidate(ref); },
+        }, w.undoStep, { id: instanceId, step: 1 });
+        await peer.ready;
+        await settle();
+        const beforeAbort = readStoredStep(instanceId);
+        assert.ok(beforeAbort.undo_sent_at);
+        leaderAbort.abort();
+        await assert.rejects(leaderCall, { name: "AbortError" });
+        assert.equal(discardSignal?.aborted, false, "still live while peer B waits");
+        peerAbort.abort();
+        await assert.rejects(peerCall, { name: "AbortError" });
+        assert.equal(discardSignal?.aborted, true, "downstream discard signal aborts immediately once all waiters leave (C-09)");
+        pauseDiscard = undefined;
+        release.resolve();
+        await settle();
+        const afterAbort = readStoredStep(instanceId);
+        assert.deepEqual(afterAbort, beforeAbort, "zero subsequent DB writes after all waiters abort");
+        assert.equal(discarded.filter(id => id === ticketId).length, 0, "aborted discard performed no effect after beforeEffect");
+      } finally {
+        pauseDiscard = undefined;
+        release.resolve();
+        await Promise.allSettled([leaderCall, peerCall].filter(Boolean));
+      }
+    }
+
+    // 3b. When BOTH leader A and peer B suffer non-abort revocation mid-flight, both reject and zero writes occur (C-09).
+    {
+      const { instanceId, ticketId } = await makeRun();
+      const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), peer = waitForPeerAttach();
+      pauseDiscard = async () => { entered.resolve(); await release.promise; };
+      let leaderValid = true, peerValid = true;
+      const assertLeader = () => { if (!leaderValid) throw new ActionError("actions.forbidden", "leader revoked"); };
+      const assertPeer = () => { if (!peerValid) throw new ActionError("actions.forbidden", "peer revoked"); };
+      let leaderCall: Promise<unknown> | undefined, peerCall: Promise<unknown> | undefined;
+      try {
+        leaderCall = client.invoke({
+          ...caller,
+          assert_authority_current: assertLeader,
+          validate_authority: async () => { assertLeader(); },
+        }, w.undoStep, { id: instanceId, step: 1 });
+        await entered.promise;
+        peerCall = client.invoke({
+          ...caller,
+          assert_authority_current: assertPeer,
+          validate_authority: async ref => { assertPeer(); peer.onValidate(ref); },
+        }, w.undoStep, { id: instanceId, step: 1 });
+        await peer.ready;
+        await settle();
+        const beforeRevoke = readStoredStep(instanceId);
+        assert.ok(beforeRevoke.undo_sent_at);
+        leaderValid = false;
+        peerValid = false;
+        pauseDiscard = undefined;
+        release.resolve();
+        await assert.rejects(leaderCall, { code: "actions.forbidden" });
+        await assert.rejects(peerCall, { code: "actions.forbidden" });
+        const afterRevoke = readStoredStep(instanceId);
+        assert.deepEqual(afterRevoke, beforeRevoke, "zero subsequent DB writes after all waiters lose authority");
+        assert.equal(discarded.filter(id => id === ticketId).length, 0, "revoked discard performed no effect after beforeEffect");
+      } finally {
+        pauseDiscard = undefined;
+        release.resolve();
+        await Promise.allSettled([leaderCall, peerCall].filter(Boolean));
+      }
+    }
+
+    // 4. Simultaneous arrival (`Promise.all`) where both pass mayUndo before reach.invoke starts:
+    //    leader A aborting mid-flight still lets peer B complete cleanly via pending-check adoption.
+    {
+      const { instanceId, ticketId } = await makeRun();
+      const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), peerChecked = Promise.withResolvers<void>();
+      pauseDiscard = async () => { entered.resolve(); await release.promise; };
+      const leaderAbort = new AbortController();
+      let leaderCall: Promise<unknown> | undefined, peerCall: Promise<unknown> | undefined;
+      try {
+        leaderCall = client.invoke({ ...caller, signal: leaderAbort.signal }, w.undoStep, { id: instanceId, step: 1 });
+        peerCall = client.invoke({
+          ...caller,
+          validate_authority: async ref => { if (ref.capability_id === "fixture.tickets.discard") peerChecked.resolve(); },
+        }, w.undoStep, { id: instanceId, step: 1 });
+        await Promise.all([entered.promise, peerChecked.promise]);
+        await settle();
+        leaderAbort.abort();
+        await assert.rejects(leaderCall, { name: "AbortError" });
+        assert.equal(discardSignal?.aborted, false, "simultaneously arrived peer keeps delegated discard alive");
+        pauseDiscard = undefined;
+        release.resolve();
+        const peerOutcome = await peerCall as { instance: { steps: Array<{ undone_at?: string; undo_sent_at?: string }> } };
+        assert.ok(peerOutcome.instance.steps[1]!.undone_at);
+        assert.equal(peerOutcome.instance.steps[1]!.undo_sent_at, undefined);
+        assert.equal(discarded.filter(id => id === ticketId).length, 1);
+      } finally {
+        pauseDiscard = undefined;
+        release.resolve();
+        await Promise.allSettled([leaderCall, peerCall].filter(Boolean));
+      }
+    }
+
+    // 5. Security boundary (S-15 / S-43): a different principal (MCP client) cannot co-sponsor and keep
+    //    a human caller's aborted delegated invocation alive under the human's actor/direct-person identity.
+    {
+      const { instanceId } = await makeRun();
+      const views = await client.discover(caller);
+      const undoView = views.find(view => view.capability_id === w.undoStep.capability_id)!;
+      const discardView = views.find(view => view.capability_id === "fixture.tickets.discard")!;
+      const mcp = await served.mcp("client-undo-cross", PROJECT);
+      await served.grant("client-undo-cross", PROJECT, [undoView, discardView]);
+      const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+      pauseDiscard = async () => { entered.resolve(); await release.promise; };
+      const humanAbort = new AbortController();
+      let humanCall: Promise<unknown> | undefined, mcpCall: Promise<unknown> | undefined;
+      try {
+        humanCall = client.invoke({ ...caller, signal: humanAbort.signal }, w.undoStep, { id: instanceId, step: 1 });
+        await entered.promise;
+        mcpCall = mcp.client.invoke(mcp.caller, w.undoStep, { id: instanceId, step: 1 });
+        await settle();
+        humanAbort.abort();
+        await assert.rejects(humanCall, { name: "AbortError" });
+        assert.equal(discardSignal?.aborted, true, "MCP peer cannot keep aborted human's delegated scope alive");
+        pauseDiscard = undefined;
+        release.resolve();
+        // Over the action gateway, joining the aborted human's in-flight undo rethrows the uncoded AbortError as
+        // `actions.execution_failed`, while arriving after settlement hits `undo_sent_at`
+        // (`workflows.conflict` / `workflows.error.undo-unconfirmed`); either way MCP cannot complete the human's undo.
+        await assert.rejects(mcpCall, (error: unknown) => error instanceof ActionError
+          && (error.code === "actions.execution_failed"
+            || (error.code === "workflows.conflict" && error.text_key === "workflows.error.undo-unconfirmed")));
+      } finally {
+        pauseDiscard = undefined;
+        release.resolve();
+        await Promise.allSettled([humanCall, mcpCall].filter(Boolean));
+      }
+    }
+  } finally {
+    await runtime.stop(installed.install_id).catch(() => undefined);
+    await served.close();
+    await host.close();
+    rmSync(home, { recursive: true, force: true });
+  }
+});

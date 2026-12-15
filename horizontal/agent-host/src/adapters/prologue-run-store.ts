@@ -352,7 +352,7 @@ export class PrologueRunStore {
       : "stopped";
     // Display timing can finish later; execution facts and work authority follow the SDK ledger.
     const executionEnded = ledgerEnded;
-    record.view = frozenView(withRunFacts(record.state, Boolean(executionEnded), {
+    record.view = deepFreeze(withRunFacts(record.state, Boolean(executionEnded), {
       ...record.view,
       phase: phase === "starting" ? "running" : phase,
       turns: [...record.state.turns, ...(record.state.streaming === "" ? [] : [{
@@ -448,10 +448,6 @@ function notify(record: RunRecord): void {
  * A published view and everything in it is read-only. Its entries are shared with the run's state, which replaces an entry rather
  * than change it (`replaceActivity`), so each entry is frozen once and a frozen part is not walked again.
  */
-function frozenView(view: AgentRunView): AgentRunView {
-  return deepFreeze(view);
-}
-
 function deepFreeze<T>(value: T): T {
   if (value === null || typeof value !== "object" || Object.isFrozen(value)) return value;
   Object.freeze(value);

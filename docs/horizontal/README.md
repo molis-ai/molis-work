@@ -1,6 +1,6 @@
 # Horizontal Services
 
-`horizontal/` 目录包含横向运行服务、平台产品服务与跨分区设施，以及平台自带创作台，共 **18 个包**（定义见[系统架构 §3](../system/ARCHITECTURE.md)，逐包清单与成熟度见 [SSOT-MATRIX §6](../SSOT-MATRIX.md)）：4 个横向运行服务、13 个平台产品服务与跨分区设施，以及 1 个平台创作台（`horizontal/home` 已删除，`horizontal/connector-host` 已并入 `apps/local-host/src/connectors/`，`horizontal/evidence` 已并入 `packages/storage` `home/home.db`，`horizontal/person-settings` 与 `horizontal/automation-recommender` 已并入 `apps/local-host/src/{person-settings,automation-recommender}/`）。
+`horizontal/` 目录包含横向运行服务、平台产品服务与跨分区设施，以及平台自带创作台，共 **19 个包**（定义见[系统架构 §3](../system/ARCHITECTURE.md)，逐包清单与成熟度见 [SSOT-MATRIX §6](../SSOT-MATRIX.md)）：4 个横向运行服务、14 个平台产品服务与跨分区设施，以及 1 个平台创作台（`horizontal/home` 已删除，`horizontal/connector-host` 已并入 `apps/local-host/src/connectors/`，`horizontal/evidence` 已并入 `packages/storage` `home/home.db`，`horizontal/person-settings` 与 `horizontal/automation-recommender` 已并入 `apps/local-host/src/{person-settings,automation-recommender}/`）。
 
 **横向运行服务**是多种业务都会复用的可靠运行能力。它保存 cursor、lease、retry、process handle 等可恢复技术状态，但不拥有正式业务事实，也不替 Module 做业务决定。
 

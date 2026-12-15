@@ -583,8 +583,10 @@ export class AgentHost implements AgentHostApi {
     if (character?.import_snapshot && !instructions.includes(CHARACTER_IMPORT)) instructions.push(CHARACTER_IMPORT);
     if (request.reask) instructions.push(REASK_QUESTION);
     if (request.resume_answer && !instructions.includes(PARKED_ANSWER)) instructions.push(PARKED_ANSWER);
-    if (!instructions.includes(SKILL_BINDINGS) && (bindings.length || actions?.tools.some(view =>
-      view.provider.provider_id === SKILLS_PROVIDER_ID && view.capability_id === skillCatalogActions.readBodies.capability_id))) {
+    if (!instructions.includes(SKILL_BINDINGS) && (bindings.length
+      || roleSkills.some(entry => entry.resources.length > 0 || entry.connector_categories.length > 0)
+      || actions?.tools.some(view =>
+        view.provider.provider_id === SKILLS_PROVIDER_ID && view.capability_id === skillCatalogActions.readBodies.capability_id))) {
       instructions.push(SKILL_BINDINGS);
     }
     const directives = instructions.map(part => {

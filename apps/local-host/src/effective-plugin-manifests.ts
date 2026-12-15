@@ -47,6 +47,7 @@ export interface PluginDeclaration {
 
 // A data or schema change advances the stamp. Package files are checked live even when the rows are unchanged.
 const storedDeclarations = new WeakMap<object, { stamp: string; rows: ReadonlyArray<{ record: PluginInstanceRecord; manifest: PluginManifest | null }> }>();
+const installedManifestSources = new WeakMap<PluginManifest, { readonly home: string; readonly record: PluginInstanceRecord }>();
 
 // Only an immutable declaration keeps its confirmed permissions. Installation state is always applied from the current Home below.
 const declarations = new WeakMap<PluginManifest, PluginDeclaration>();
@@ -102,6 +103,9 @@ function readPluginDeclarations(home: string | undefined, selection: "effective"
         continue;
       }
       const confirmed = storedManifest ?? (packages ??= new PluginPackageStore(home)).installedManifest(record);
+      if (confirmed && hasStoredPackage(record) && isAvailableInstallState(record)) {
+        installedManifestSources.set(confirmed, { home, record });
+      }
       entries.set(record.plugin_id, { plugin_id: record.plugin_id, manifest: confirmed,
         record, source: "installed",
         confirmedGrants: confirmed && heldPermissions(confirmed, record.grants) });
@@ -149,6 +153,9 @@ export function installedPluginDeclaration(home: string | undefined, pluginId: s
       return;
     }
     const confirmed = readInstalledManifest(db, record) ?? new PluginPackageStore(home).installedManifest(record);
+    if (confirmed && hasStoredPackage(record) && isAvailableInstallState(record)) {
+      installedManifestSources.set(confirmed, { home, record });
+    }
     resolved = {
       plugin_id: record.plugin_id,
       manifest: confirmed,
@@ -275,11 +282,31 @@ export function supervisedPluginManifests(supervisor: PluginSupervisor, runtime:
   };
 }
 
-/** An effective Manifest's own language files, from the live release that declared it (`effectivePluginManifests`); null when none runs it. */
-export function effectiveManifestText(manifest: PluginManifest): PluginTextReader | null {
+/** An effective Manifest's own language files, from the live release that declared it (`effectivePluginManifests`) or its verified stored package when cold. */
+export function effectiveManifestText(manifest: PluginManifest, home?: string): PluginTextReader | null {
   for (const view of views.keys()) {
     const reader = view.alive() ? view.text?.(manifest) : null;
     if (reader) return reader;
+  }
+  const source = installedManifestSources.get(manifest);
+  if (source && hasStoredPackage(source.record)) {
+    try {
+      return new PluginPackageStore(source.home).installedDeclaration(source.record)?.localePacks ?? null;
+    } catch {
+      return null;
+    }
+  }
+  const resolvedHome = home ?? scopedMolisWorkHome();
+  if (resolvedHome && !isFrozenRegisteredManifest(manifest)) {
+    const entry = installedPluginDeclaration(resolvedHome, manifest.plugin_uuid);
+    if (entry?.source === "installed" && entry.record && hasStoredPackage(entry.record)
+      && isAvailableInstallState(entry.record) && installedManifestMatches(entry.record, manifest)) {
+      try {
+        return new PluginPackageStore(resolvedHome).installedDeclaration(entry.record)?.localePacks ?? null;
+      } catch {
+        return null;
+      }
+    }
   }
   return null;
 }

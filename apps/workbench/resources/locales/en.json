@@ -5032,6 +5032,7 @@
     "workbench.model-provider-template.qwen-name": "Qwen (Alibaba Cloud)",
     "workbench.native-tray.boot-failed": "Molis Work could not start",
     "workbench.native-tray.boot-loading": "Connecting to Molis Work…",
+    "workbench.native-tray.boot-log-file": "Log file: {path}",
     "workbench.native-tray.disconnected": "Disconnected",
     "workbench.native-tray.disconnected-tip": "Molis Work is reconnecting to confirm the latest work status",
     "workbench.native-tray.loading": "Loading",

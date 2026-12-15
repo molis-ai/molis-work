@@ -24,7 +24,7 @@ export function skillReadHandles(name: string, input: Record<string, unknown> | 
 }
 
 /** Only the result id is exposed to the model. Saved facts count only if the SDK reports success for the matching tool call. */
-export type SkillReadPages = Record<string, { call_id: string; reads: Pick<AgentRunSkillRead, "ref" | "name">[] }>;
+export type SkillReadPages = Record<string, { call_id: string; reads: (Pick<AgentRunSkillRead, "ref" | "name"> | null)[] }>;
 
 /** A read's answers follow its request order, so the n-th answer was asked by the n-th handle. */
 export function rememberSkillReads(held: AgentRunSkillRead[], capability: string, callId: string, text: string,

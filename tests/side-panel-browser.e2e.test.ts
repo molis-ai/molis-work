@@ -750,13 +750,15 @@ test("BL-101: delayed text approval types into the approved field or refuses; it
   assert.deepEqual(none.fields, { q: "", other: "" });
 });
 
-test("BROWERR-01/BROWERR-02: no installed browser refuses with its current code and original message", async () => {
+test("BROWERR-01/BROWERR-02: no installed browser refuses with its current code, an English message for developers, and the dictionary key of the person's sentence", async () => {
   const home = await mkdtemp(join(tmpdir(), "browser-no-engine-"));
   const browsers = new BrowserHost({ homeDirectory: home, locate: () => null });
   try {
+    // Decision 97: the sentence a person reads lives in the dictionary (`text_key`); the error's own message stays English.
     await assert.rejects(browsers.browser(), {
       code: "browser.not_found", kind: "invalid",
-      message: "没有找到可用的浏览器。请安装 Google Chrome（或 Chromium、Microsoft Edge），然后重试。",
+      message: "No supported Chrome-family browser found.",
+      text_key: "workbench.side-panel-browser.problem-not-found",
     });
   } finally {
     await browsers.close();

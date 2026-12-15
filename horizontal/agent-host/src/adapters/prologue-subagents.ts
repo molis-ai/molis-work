@@ -232,11 +232,10 @@ export function verifySubagentStart(runtime: Runtime, roles: ReadonlyMap<string,
     if (roots.length && (!workspace || !roots.some(root => root.id === workspace.id && sameRoot(root.rootRef, workspace.rootRef)))) throw new Error("本轮没有授权这个子目录，未开始子任务模型请求");
   };
 }
-export function exactCharacterKey(ref: ExactRef<"character">): string { return ref.id; }
 
 /** Only omission selects the Host's explicit grant. A named but unknown Character must never select it. */
 export function childGrant(roles: ReadonlyMap<string, AgentFrozenSubagentRole>, ref?: ExactRef<"character">) {
-  return ref ? roles.get(exactCharacterKey(ref)) : [...roles.values()].find(role => role.allow_roleless);
+  return ref ? roles.get(ref.id) : [...roles.values()].find(role => role.allow_roleless);
 }
 
 /**

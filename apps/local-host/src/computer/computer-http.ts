@@ -1,12 +1,15 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isCodedFailure } from "@molis-ai/molis-work-plugin-sdk";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { readNativePluginJsonBody, writeNativePluginJsonResponse } from "../native-plugin-http.js";
+import { readNativePluginJsonBody } from "../native-plugin-http.js";
+import { localizeActionErrorResponse, localizeWebErrorMessage } from "../ui-error-words.js";
+import { writeLocalJson } from "../web-http.js";
 import type { ComputerDesk } from "./computer-desk.js";
 import { computerErrors } from "./computer-errors.js";
 import type { ComputerRecords } from "./computer-records.js";
 import type { ComputerSettings } from "./computer-settings.js";
 import { listVerifiableComputerApps, type DiscoveredComputerApp } from "./computer-apps.js";
 import type { HelperConnection, HelperPermission } from "./helper-connection.js";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 
 /**
  * The computer tab's HTTP side (specs/computer-use): the master switch and forbidden apps, system-permission status and
@@ -32,20 +35,27 @@ export interface ComputerShelf {
 }
 
 const PERMISSIONS: readonly HelperPermission[] = ["accessibility", "screen_recording", "input_monitoring"];
+const BUNDLE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9.-]{0,199}$/u;
 
 export async function handleComputerHttp(request: IncomingMessage, response: ServerResponse, url: URL, ports: ComputerHttpPorts): Promise<boolean> {
-  const json = (status: number, body: unknown) => writeNativePluginJsonResponse(response, { status, body });
+  const json = (status: number, body: unknown) => writeLocalJson(response, status, body);
+  const fail = (error: unknown) => {
+    const failed = localizeActionErrorResponse(error);
+    writeLocalJson(response, failed.status, failed.body);
+  };
 
   if (url.pathname === "/api/computer/settings") {
     // The master switch (off by default) and the apps the person added to the forbidden tier.
     if (request.method === "GET") { json(200, { enabled: ports.settings.enabled, forbidden: ports.settings.forbidden() }); return true; }
     if (request.method === "POST") {
-      const body = await readNativePluginJsonBody(request, 2_000).catch(() => ({} as Record<string, unknown>));
-      if (typeof body.enabled !== "boolean") { json(400, { error: "请说明开还是关" }); return true; }
-      // Turning it off ends any round's hold on the computer at once, even when the setting cannot be saved (it then reads as off).
-      try { ports.settings.setEnabled(body.enabled); }
-      finally { if (!body.enabled) ports.desk.pause(); }
-      json(200, { enabled: ports.settings.enabled });
+      try {
+        const body = await readNativePluginJsonBody(request, 2_000);
+        if (typeof body.enabled !== "boolean") throw new ActionError("actions.input_invalid", "请说明开还是关");
+        // Turning it off ends any round's hold on the computer at once, even when the setting cannot be saved (it then reads as off).
+        try { ports.settings.setEnabled(body.enabled); }
+        finally { if (!body.enabled) ports.desk.pause(); }
+        json(200, { enabled: ports.settings.enabled });
+      } catch (error) { fail(error); }
       return true;
     }
   }
@@ -60,9 +70,10 @@ export async function handleComputerHttp(request: IncomingMessage, response: Ser
     try {
       const body = await readNativePluginJsonBody(request, 4_000);
       if (body.remove && typeof body.remove === "string") { json(200, { forbidden: ports.settings.allow(body.remove) }); return true; }
-      if (typeof body.bundle_id !== "string") throw new Error("请说明应用标识");
+      if (typeof body.bundle_id !== "string") throw new ActionError("actions.input_invalid", "请说明应用标识");
+      if (!BUNDLE_ID_PATTERN.test(body.bundle_id)) throw new ActionError("actions.input_invalid", "应用标识不对");
       json(200, { forbidden: ports.settings.forbid({ bundle_id: body.bundle_id, name: typeof body.name === "string" ? body.name : body.bundle_id }) });
-    } catch (error) { json(400, { error: error instanceof Error ? error.message : String(error) }); }
+    } catch (error) { fail(error); }
     return true;
   }
 
@@ -75,29 +86,44 @@ export async function handleComputerHttp(request: IncomingMessage, response: Ser
     // The person asks the helper to open the system prompt and the matching pane of System Settings; only the person can grant.
     if (request.method === "GET") {
       try { const status = await ports.helper.ensure(); json(200, { permissions: status.permissions }); }
-      catch (error) { json(200, { permissions: null, problem: error instanceof Error ? error.message : String(error) }); }
+      catch (error) {
+        const problem = localizeWebErrorMessage(error, "common.error.unavailable");
+        json(200, {
+          permissions: null,
+          problem,
+          ...(error instanceof ActionError ? { problem_code: error.code } : {}),
+        });
+      }
       return true;
     }
     if (request.method === "POST") {
-      const body = await readNativePluginJsonBody(request, 1_000).catch(() => ({} as Record<string, unknown>));
-      const kind = PERMISSIONS.find(name => name === body.kind);
-      if (!kind) { json(400, { error: "请说明要授权哪一项" }); return true; }
+      let kind: HelperPermission | undefined;
+      try {
+        const body = await readNativePluginJsonBody(request, 1_000);
+        kind = PERMISSIONS.find(name => name === body.kind);
+        if (!kind) throw new ActionError("actions.input_invalid", "请说明要授权哪一项");
+      } catch (error) { fail(error); return true; }
       try { const result = await ports.helper.call("permissions.request", { kind }); json(200, result); }
-      catch (error) { json(409, { error: error instanceof Error ? error.message : String(error) }); }
+      catch (error) {
+        if (isCodedFailure(error)) fail(error);
+        else json(409, { code: "computer.failed", error: localizeWebErrorMessage(error, "common.error.unavailable") });
+      }
       return true;
     }
   }
 
   if (url.pathname === "/api/computer/control" && request.method === "POST") {
-    const body = await readNativePluginJsonBody(request, 1_000).catch(() => ({} as Record<string, unknown>));
-    switch (body.action) {
-      case "pause": ports.desk.pause(); break;
-      case "takeover": ports.desk.takeOver(); break;
-      case "panic": ports.desk.panicStop(); break;
-      case "handback": ports.desk.handBack(); break;
-      default: json(400, { error: "不认识这个操作" }); return true;
-    }
-    json(200, { state: ports.desk.state() });
+    try {
+      const body = await readNativePluginJsonBody(request, 1_000);
+      switch (body.action) {
+        case "pause": ports.desk.pause(); break;
+        case "takeover": ports.desk.takeOver(); break;
+        case "panic": ports.desk.panicStop(); break;
+        case "handback": ports.desk.handBack(); break;
+        default: throw new ActionError("actions.input_invalid", "不认识这个操作");
+      }
+      json(200, { state: ports.desk.state() });
+    } catch (error) { fail(error); }
     return true;
   }
 
@@ -112,7 +138,7 @@ export async function handleComputerHttp(request: IncomingMessage, response: Ser
   const recordMatch = /^\/api\/computer\/records\/([a-z0-9-]{8,80})$/u.exec(url.pathname);
   if (recordMatch) {
     const id = recordMatch[1]!;
-    if (request.method === "GET") { const record = ports.records.get(id); record ? json(200, { record }) : json(404, { error: "找不到这份记录" }); return true; }
+    if (request.method === "GET") { const record = ports.records.get(id); record ? json(200, { record }) : fail(computerErrors.not_found("找不到这份记录")); return true; }
     if (request.method === "DELETE") { json(200, { removed: ports.records.remove(id) }); return true; }
   }
   // 「放到…」 for the round's record (specs/computer-use §5, M4): the words the panel wrote, then the latest screenshot as a png, to the
@@ -120,13 +146,13 @@ export async function handleComputerHttp(request: IncomingMessage, response: Ser
   const shelfMatch = /^\/api\/computer\/records\/([a-z0-9-]{8,80})\/receive$/u.exec(url.pathname);
   if (shelfMatch && request.method === "POST") {
     const record = ports.records.get(shelfMatch[1]!);
-    if (!record) { json(404, { error: "找不到这份记录" }); return true; }
+    if (!record) { fail(computerErrors.not_found("找不到这份记录")); return true; }
     const shelf = ports.shelf();
     let itemId = "";
     try {
       const body = await readNativePluginJsonBody(request, 300_000);
       if (typeof body?.title !== "string" || !body.title || typeof body.text !== "string" || !body.text) {
-        json(400, { error: "请写好标题与正文" }); return true;
+        throw new ActionError("actions.input_invalid", "请写好标题与正文");
       }
       itemId = (await shelf.admit({ title: body.title, text: body.text })).item?.item_id ?? "";
       if (!itemId) throw computerErrors.failed("没能放进 Shelf。");
@@ -137,15 +163,14 @@ export async function handleComputerHttp(request: IncomingMessage, response: Ser
       json(200, { item_id: itemId, shot: Boolean(shot) });
     } catch (error) {
       if (itemId && !await shelf.remove(itemId).then(() => true, () => false)) await shelf.remove(itemId).catch(() => undefined);
-      const failed = actionErrorResponse(error);
-      json(failed.status, failed.body);
+      fail(error);
     }
     return true;
   }
   const shotMatch = /^\/api\/computer\/records\/([a-z0-9-]{8,80})\/(\d+\.png)$/u.exec(url.pathname);
   if (shotMatch && request.method === "GET") {
     const bytes = ports.records.shot(shotMatch[1]!, shotMatch[2]!);
-    if (!bytes) { json(404, { error: "这张截图不在了" }); return true; }
+    if (!bytes) { fail(computerErrors.not_found("这张截图不在了")); return true; }
     response.writeHead(200, { "content-type": "image/png", "cache-control": "no-store", "x-content-type-options": "nosniff" });
     response.end(bytes);
     return true;

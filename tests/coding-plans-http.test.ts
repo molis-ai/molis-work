@@ -2,7 +2,8 @@ import { requestData } from "./coding-request-data.js";
 import { fakeWriterActions, pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ServerResponse } from "node:http";
@@ -242,6 +243,23 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     readRuns.length = 0;
     assert.equal((await start()).body.existing, true);
     assert.deepEqual(readRuns, ["execute-1"], "the same lookup survives reopening the plugin");
+    // Stopped after the run started but before it was recorded (a crash, a withdrawn grant): the session's runs are read, nothing restarts.
+    await server.release(store);store.close();
+    let marked = 0;
+    for (const name of readdirSync(home, { recursive: true }).map(String).filter(name => name.includes("libraries") && name.endsWith(".db"))) {
+      const library = new DatabaseSync(join(home, name));
+      try {
+        if (library.prepare("SELECT 1 FROM sqlite_master WHERE name = 'plugin_private_values'").get())
+          marked += Number(library.prepare("UPDATE plugin_private_values SET item_value = 'starting' WHERE item_key LIKE 'plan-start:%'").run().changes);
+      }
+      finally { library.close(); }
+    }
+    assert.equal(marked, 1, "the plugin's own record of the start is what a stop leaves behind");
+    store = new LocalProjectDatabase(dbPath);
+    const stopped = await start();
+    assert.equal(stopped.body.existing, true, JSON.stringify(stopped.body));
+    assert.equal(starts.length, 1, "a start stopped before its run was recorded is not started again");
+    assert.deepEqual(stopped.body.run.ref, response.body.run.ref);
     const redo = (run: string) => start({ plan_revision: undefined, plan_version_uuid: undefined, repeat_run_id: run, auto_skills: false });
     const blocked = await redo("execute-1");
     assert.equal(blocked.status, 400);

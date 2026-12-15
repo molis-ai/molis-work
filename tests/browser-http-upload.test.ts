@@ -45,3 +45,62 @@ test("C-03/L5: a separator never becomes a path, and a name longer than a file s
   assert.equal(refused.status, 400, "304 bytes is past what a file system names");
   assert.equal(chosen.length, 1, "nothing reaches the page for the refused upload");
 });
+
+test("P2-02: /api/browser/sites and /api/browser/assistant preserve 413/400/500 statuses and structured error codes", async t => {
+  let failSet: Error | null = null;
+  const sites = {
+    assistantEnabled: true,
+    setAssistantEnabled() {},
+    list: () => [],
+    set: () => {
+      if (failSet) throw failSet;
+      return [];
+    },
+  };
+  const server = http.createServer(async (request, response) => {
+    const handled = await handleBrowserHttp(request, response, new URL(request.url ?? "/", "http://localhost"), {
+      browsers: () => { throw new Error("unused"); },
+      projectExists: async () => true,
+      sites: sites as never,
+    });
+    if (!handled) { response.writeHead(404); response.end(); }
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const post = async (route: string, body: unknown) => {
+    const res = await fetch(`${origin}${route}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, body: await res.json() as Record<string, unknown> };
+  };
+
+  // Oversized body (> 10_000 bytes) keeps 413 actions.input_too_large instead of flattening to codeless 400.
+  const oversizedSite = await post("/api/browser/sites", { scope: "https://example.com", decision: "allow", pad: "a".repeat(10_500) });
+  assert.equal(oversizedSite.status, 413);
+  assert.equal(oversizedSite.body.code, "actions.input_too_large");
+
+  // Invalid decision / malformed scope returns structured 400 actions.input_invalid.
+  const badDecision = await post("/api/browser/sites", { scope: "https://example.com", decision: "maybe" });
+  assert.equal(badDecision.status, 400);
+  assert.equal(badDecision.body.code, "actions.input_invalid");
+
+  const badScope = await post("/api/browser/sites", { scope: "https://example.com/with/path", decision: "allow" });
+  assert.equal(badScope.status, 400);
+  assert.equal(badScope.body.code, "actions.input_invalid");
+
+  // Unexpected internal failure stays 500 with actions.execution_failed and never leaks raw paths.
+  failSet = new Error("SQLITE_BUSY: /Users/secret/home.db");
+  const failedSite = await post("/api/browser/sites", { scope: "https://example.com", decision: "allow" });
+  failSet = null;
+  assert.equal(failedSite.status, 500);
+  assert.equal(failedSite.body.code, "actions.execution_failed");
+  assert.ok(!String(failedSite.body.error).includes("/Users/secret"));
+
+  // /api/browser/assistant also preserves 413 actions.input_too_large instead of swallowing body errors into 400.
+  const oversizedAssistant = await post("/api/browser/assistant", { enabled: true, pad: "b".repeat(1_500) });
+  assert.equal(oversizedAssistant.status, 413);
+  assert.equal(oversizedAssistant.body.code, "actions.input_too_large");
+});

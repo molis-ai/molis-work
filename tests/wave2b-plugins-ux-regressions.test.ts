@@ -722,6 +722,112 @@ test("Workflows P0-10: undoStep coalescer survives leader abort when a surviving
   assert.equal(undoInvocations, 1, "owner undo was invoked exactly once");
 });
 
+test("Workflows P1-03: undoStep activeUndoCaller fails over to surviving peer on leader non-abort revocation and blocks writes when all waiters are revoked", async t => {
+  const { db } = openSqlitePort(WORKFLOWS_DATABASE.schema);
+  t.after(() => db.close());
+  const store = new WorkflowsStore({
+    get: (sql, parameters = []) => db.prepare<unknown[], Record<string, unknown>>(sql).get(...parameters) ?? null,
+    all: (sql, parameters = []) => db.prepare<unknown[], Record<string, unknown>>(sql).all(...parameters),
+    run: (sql, parameters = []) => db.prepare(sql).run(...parameters),
+  }, "proj-1");
+  const flow = store.create({
+    title: "Undo Revoke Failover",
+    chain: {
+      stations: [{ station_id: "s1", plugin: "feed" }, { station_id: "s2", plugin: "pages" }],
+      links: [{ kind: "function", title_template: "{{title}}", body_template: "{{body}}", instructions: "" }],
+    },
+  });
+  const undoRef = { provider_id: "tickets", capability_id: "tickets.discard" };
+  const makeInstance = (itemId: string) => {
+    const instance = store.startInstance(flow, { plugin: "feed", item_id: itemId, title: "T" });
+    return store.saveInstance(instance, {
+      ...instance,
+      status: "done",
+      current: 1,
+      steps: [
+        instance.steps[0]!,
+        {
+          station_id: "s2",
+          plugin: "pages",
+          status: "done",
+          item: { plugin: "pages", item_id: `doc-${itemId}`, title: "T" },
+          arrived_at: "2026-12-13T00:00:01.000Z",
+          handoff: null,
+          undo: { reference: undoRef, input: { id: itemId } },
+        },
+      ],
+    });
+  };
+
+  let undoInvocations = 0;
+  let entered = Promise.withResolvers<void>();
+  let release = Promise.withResolvers<void>();
+  const handlers = createWorkflowsActionHandlers("proj-1", {
+    ...ownWorkflowsStores(run => run(store)),
+    fixedVersions: {} as never,
+    content: () => ({} as never),
+    textModel: () => ({ available: false, code: "actions.connection_required", reason: "none" }),
+    actions: () => ({
+      discover: async () => [{
+        capability_id: undoRef.capability_id,
+        provider: { provider_id: undoRef.provider_id, title: "Tickets", kind: "plugin" },
+        action: { title: "Discard", description: "Discard", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" } },
+        availability: { available: true },
+      }] as never,
+      check: async () => {},
+      invoke: async () => {
+        undoInvocations += 1;
+        entered.resolve();
+        await release.promise;
+        return { ok: true };
+      },
+    }),
+  });
+  const undoHandler = handlers.find(h => h.capability_id === workflowsActions.undoStep.capability_id)!;
+  const makeRevocableCaller = (isAllowed: () => boolean) => ({
+    actor_id: "user-1",
+    project_id: "proj-1",
+    audience: "user" as const,
+    principal: { kind: "human" as const, entry: "workbench" as const },
+    permissions: ["workflows:read", "workflows:write"],
+    beforeEffect: async () => { if (!isAllowed()) throw new ActionError("actions.forbidden", "revoked"); },
+    assert_authority_current: () => { if (!isAllowed()) throw new ActionError("actions.forbidden", "revoked"); },
+  });
+
+  // Case 1: leader loses authority (non-abort) while peer remains authorized -> peer completes and writes undone_at.
+  const first = makeInstance("item-1");
+  let leaderAllowed = true;
+  const leaderPromise = Promise.resolve(undoHandler.handle(makeRevocableCaller(() => leaderAllowed) as never, { id: first.instance_id, step: 1 }));
+  await entered.promise;
+  const peerPromise = Promise.resolve(undoHandler.handle(makeRevocableCaller(() => true) as never, { id: first.instance_id, step: 1 }));
+  await new Promise(resolve => setImmediate(resolve));
+  leaderAllowed = false;
+  release.resolve();
+  await assert.rejects(leaderPromise, { code: "actions.forbidden" });
+  const peerResult = await peerPromise as { instance: { steps: Array<{ undone_at?: string; undo_sent_at?: string }> } };
+  assert.ok(peerResult.instance.steps[1]!.undone_at, "surviving peer writes undone_at when leader is revoked without aborting");
+  assert.equal(peerResult.instance.steps[1]!.undo_sent_at, undefined);
+  assert.equal(undoInvocations, 1);
+
+  // Case 2: both leader and peer lose authority (non-abort) -> neither receives result and step stays at undo_sent_at (zero writes).
+  entered = Promise.withResolvers<void>();
+  release = Promise.withResolvers<void>();
+  const second = makeInstance("item-2");
+  let lead2 = true, peer2 = true;
+  const p1 = Promise.resolve(undoHandler.handle(makeRevocableCaller(() => lead2) as never, { id: second.instance_id, step: 1 }));
+  await entered.promise;
+  const p2 = Promise.resolve(undoHandler.handle(makeRevocableCaller(() => peer2) as never, { id: second.instance_id, step: 1 }));
+  await new Promise(resolve => setImmediate(resolve));
+  lead2 = false;
+  peer2 = false;
+  release.resolve();
+  await assert.rejects(p1, { code: "actions.forbidden" });
+  await assert.rejects(p2, { code: "actions.forbidden" });
+  const persisted = store.instance(second.instance_id).steps[1]!;
+  assert.ok(persisted.undo_sent_at, "undo_sent_at kept when all waiters lose authority");
+  assert.equal(persisted.undone_at, undefined, "undone_at is NOT written when all waiters are revoked");
+});
+
 test("Coding P0-10: coding.state keeps single-flight serialization when queued 'next' waiters all abort while 'current' is still running", async t => {
   const dir = mkdtempSync(join(tmpdir(), "coding-state-gate-"));
   const { db, port } = openSqlitePort(CODING_DATABASE.schema);

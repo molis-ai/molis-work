@@ -1331,14 +1331,6 @@ fn bootstrap_view_for_home(failure: Option<&str>, home: &std::path::Path) -> Str
                 "log_path".to_string(),
                 serde_json::Value::String(host_log::path(home).display().to_string()),
             );
-            map.insert(
-                "log_label".to_string(),
-                serde_json::Value::String(
-                    native_language::NativeLanguage::for_home(home)
-                        .open_logs_label()
-                        .to_string(),
-                ),
-            );
         }
     }
     format!(
@@ -1380,8 +1372,8 @@ fn bootstrap_view_for_home(failure: Option<&str>, home: &std::path::Path) -> Str
                     logLine.id = 'molis-work-bootstrap-log';
                     (detail.parentElement || host).appendChild(logLine);
                 }}
-                const prefix = typeof data.log_label === 'string' && data.log_label ? data.log_label + ': ' : '';
-                logLine.textContent = prefix + data.log_path;
+                const template = typeof language.log_file === 'string' ? language.log_file : '';
+                logLine.textContent = template.includes('{{path}}') ? template.replace('{{path}}', () => data.log_path) : data.log_path;
                 logLine.hidden = false;
             }} else if (logLine) {{
                 logLine.hidden = true;
@@ -2261,6 +2253,13 @@ mod tests {
         assert_eq!(state.startup_failure().as_deref(), Some(failure));
         assert!(initial_script.contains(failure));
         assert!(initial_script.contains("molis-work-bootstrap-log"));
+        assert!(!initial_script.contains(r#""log_label""#));
+        assert!(!initial_script.contains("打开日志文件夹"));
+        assert!(initial_script.contains("language.log_file"));
+        assert!(initial_script.contains("'{path}'"));
+        assert!(initial_script.contains("日志文件：{path}"));
+        assert!(initial_script.contains("Log file: {path}"));
+        assert!(initial_script.contains("ログファイル：{path}"));
 
         // Failure was also recorded to `logs/desktop-host.log`.
         let log_path = crate::host_log::path(&home);

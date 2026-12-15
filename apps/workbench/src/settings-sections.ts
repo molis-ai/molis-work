@@ -21,6 +21,8 @@ interface GlobalSettingsSection {
   /** A plugin page's own address parameters (BL-543), space-joined for the row the shell reads; host pages read the shell's table. */
   readonly addressQuery: string;
   readonly addressHash: string;
+  readonly generation?: string;
+  readonly digest?: string;
 }
 
 /** A host settings page's name in the person's language, for text that points at the page; undefined for an id that is no host page. */
@@ -40,9 +42,17 @@ function globalSettingsSections(
   const builtinPluginNav = listPluginSettingsNavItems(shown);
   const coveredPluginIds = new Set(builtinPluginNav.map(item => item.plugin_id));
   const coveredSectionIds = new Set([...hostSections.map(item => item.id), ...builtinPluginNav.map(item => item.section_id)]);
-  const dynamicNav = dynamicPlugins.filter(item => !coveredPluginIds.has(item.plugin_id) && !coveredSectionIds.has(item.section_id));
+  const bySection = new Map<string, DynamicPluginSettingsNavItem>();
+  for (const item of dynamicPlugins) {
+    if (coveredPluginIds.has(item.plugin_id) || coveredSectionIds.has(item.section_id)) continue;
+    const prior = bySection.get(item.section_id);
+    if (!prior || (!prior.installation_generation && item.installation_generation) || (!prior.manifest_digest && item.manifest_digest)) {
+      bySection.set(item.section_id, item);
+    }
+  }
+  const dynamicNav = [...bySection.values()];
   const placed = [
-    ...hostSections.map(({ id, row }) => ({ id, label: settingsRowLabel(id), icon: row.icon, group: settingsGroupLabel(id), order: row.order, kind: "host" as const, addressQuery: "", addressHash: "" })),
+    ...hostSections.map(({ id, row }) => ({ id, label: settingsRowLabel(id), icon: row.icon, group: settingsGroupLabel(id), order: row.order, kind: "host" as const, addressQuery: "", addressHash: "", generation: undefined as string | undefined, digest: undefined as string | undefined })),
     ...builtinPluginNav.map((item) => ({
       id: item.section_id,
       label: item.label,
@@ -52,6 +62,8 @@ function globalSettingsSections(
       kind: "plugin" as const,
       addressQuery: item.address.query,
       addressHash: item.address.hash,
+      generation: undefined as string | undefined,
+      digest: undefined as string | undefined,
     })),
     ...dynamicNav.map((item) => ({
       id: item.section_id,
@@ -62,13 +74,20 @@ function globalSettingsSections(
       kind: "plugin" as const,
       addressQuery: item.address?.query ?? "",
       addressHash: item.address?.hash ?? "",
+      generation: item.installation_generation,
+      digest: item.manifest_digest,
     })),
   ].sort((left, right) => left.order - right.order);
   let group = settingsGroupLabel(hostSections[0]!.id);
   return placed.map((section) => {
     if (section.kind !== "plugin") group = section.group;
     const own = section.kind === "plugin" ? (section.order < HOST_ORDER_END ? group : uiText.text("workbench.settings-sections.plugins")) : section.group;
-    return { id: section.id, label: section.label, icon: section.icon, group: own, kind: section.kind, addressQuery: section.addressQuery, addressHash: section.addressHash };
+    return {
+      id: section.id, label: section.label, icon: section.icon, group: own, kind: section.kind,
+      addressQuery: section.addressQuery, addressHash: section.addressHash,
+      ...(section.generation ? { generation: section.generation } : {}),
+      ...(section.digest ? { digest: section.digest } : {}),
+    };
   });
 }
 

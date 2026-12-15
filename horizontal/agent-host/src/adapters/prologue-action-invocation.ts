@@ -176,7 +176,7 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
       const { id, pointer } = address(text);
       const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
       const reads = reference.provider_id === SKILLS_PROVIDER_ID ? skillReadFacts(reference.capability_id, value) : [];
-      if (reads.length) {
+      if (reads.some(read => read !== null)) {
         if (!tool?.callId || !tool.assertReadCurrent) throw new Error(feedback("catalogAuthority"));
         const page = { call_id: tool.callId, reads };
         await savePage?.(id, page, current);

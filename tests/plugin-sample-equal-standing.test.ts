@@ -1,15 +1,16 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { HOST_PLUGIN_IDS, pluginInstallActions, withFunctionsService, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { HOST_PLUGIN_IDS, artifactProducerSources, onboardingTakers, pluginInstallActions, runWithLocale, withFunctionsService, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { blueprintActions } from "@molis-ai/molis-work-contracts/services/blueprints";
+import { ONBOARDING_DOCUMENTS_INPUT_SCHEMA, ONBOARDING_DOCUMENTS_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { defineSettingsActions, defineSubjectOffersAction, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { HOME_DOCK_SCENE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
@@ -992,4 +993,92 @@ test("a scene opened first after restart shows the installed setting's name and 
     assert.ok(await disabled.evaluate(`document.querySelector('[data-scene-main] summary').textContent
       .includes(globalThis.t.text('workbench.scene.position', { n: 1, total: 1 }))`), "the skipped undo still identifies the original setting");
   } finally { await browser.close(); }
+});
+
+test("P2-09: cold (unstarted) installed external plugin resolves localized name_text in artifactProducerSources and onboardingTakers and survives a damaged package", sandboxTimeout, async t => {
+  const setup = await serveHomeRuntime(t);
+  const project = await setup.project("Cold Localization");
+  const pluginId = "f7868702-9a1e-44d4-9b7a-8db3ef537f60";
+  const rawName = "Raw Cold External Name";
+  const localizedNames = { en: "Cold English Name", zh: "冷态外装中文名", ja: "コールド日本語名" } as const;
+  const previewAction = defineArtifactPreviewAction("coldext.artifact.preview", "Cold Note", ["artifact:read"]);
+  const bundle = codeBundle(packageAuthor("cold-i18n"), (files, manifest) => {
+    for (const [locale, label] of Object.entries(localizedNames)) {
+      files[`locales/${locale}.json`] = JSON.stringify({
+        format_version: 1,
+        owner: pluginId,
+        locale,
+        messages: { "coldext.name": label },
+      });
+    }
+    files[PLUGIN_PACKAGE_FILES.entry] = PACKAGE_CODE.replace(
+      "return { views: [], actions: [",
+      `return { views: [], actions: [
+      { capability_id: "coldext.artifact.preview", version: 1, handle: (_caller, input) => ({
+        subject: { kind: "artifact", id: input.artifact.version_uuid },
+        revision: String(input.artifact.version),
+        title: input.artifact.title,
+        media_type: "text/plain",
+        encoding: "utf8",
+        data: "preview",
+        truncated: false,
+      }) },`,
+    );
+    manifest.name = rawName;
+    manifest.name_text = { key: "coldext.name" };
+    manifest.permissions = [
+      ...manifest.permissions,
+      { permission: "artifact:read", reason: "Preview cold notes" },
+    ];
+    manifest.ui = { contributions: [], locales: { default: "en", available: ["en", "zh", "ja"], text_prefix: "coldext" } };
+    manifest.artifacts = {
+      produces: [{ artifact_type_id: "a690be89-023c-4f2d-9f40-6789abc01234", schema_version: 1, title: "Cold Note", preview: { capability_id: previewAction.capability_id } }],
+      consumes: [],
+    };
+    manifest.actions = [
+      ...(manifest.actions ?? []).map(def => def.capability_id !== PACKAGE_ACTIONS.add ? def : {
+        ...def,
+        action: {
+          ...def.action,
+          audiences: ["user"] as const,
+          subject_kinds: ["note"],
+          input_schema: ONBOARDING_DOCUMENTS_INPUT_SCHEMA,
+          output_schema: ONBOARDING_DOCUMENTS_RESULT_SCHEMA,
+          intake: { intake_id: "coldext.documents", item_kind: "note", accepts: [{ kind: "documents" as const }] },
+        },
+      }),
+      previewAction,
+    ];
+  }, { pluginId, name: rawName });
+
+  const client = setup.host.actionClient(project.reference);
+  const caller = sandboxPerson(project.project_id);
+  const install = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
+  await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: install.preview_id, consent: true });
+
+  // Close the Host so no running PluginManifestView exists and the installed package is completely cold on disk.
+  const homeDir = setup.home;
+  await setup.host.close();
+
+  for (const [locale, expectedName] of Object.entries(localizedNames)) {
+    const producer = runWithLocale(locale, () => artifactProducerSources(project.project_id, homeDir).find(row => row.plugin_id === pluginId));
+    assert.ok(producer, `${locale}: cold external plugin appears in artifactProducerSources`);
+    assert.equal(producer.name, expectedName, `${locale}: artifactProducerSources resolves cold name_text`);
+
+    const taker = runWithLocale(locale, () => onboardingTakers("documents", { id: project.project_id, home: homeDir }).find(row => row.plugin_id === pluginId));
+    assert.ok(taker, `${locale}: cold external plugin appears in onboardingTakers`);
+    assert.equal(taker.name, expectedName, `${locale}: onboardingTakers resolves cold name_text`);
+  }
+
+  // Corrupt the stored bundle file on disk: cold lookup must gracefully fall back to raw manifest.name without throwing.
+  const packageRoot = join(homeDir, "plugin-packages", pluginId);
+  const digests = await readdir(packageRoot);
+  assert.ok(digests.length > 0);
+  const bundleFile = join(packageRoot, digests[0]!, "bundle.json");
+  await rm(bundleFile, { force: true });
+  await writeFile(bundleFile, "{corrupted-json", { mode: 0o600 });
+  const fallbackProducer = runWithLocale("zh", () => artifactProducerSources(project.project_id, homeDir).find(row => row.plugin_id === pluginId));
+  const fallbackTaker = runWithLocale("zh", () => onboardingTakers("documents", { id: project.project_id, home: homeDir }).find(row => row.plugin_id === pluginId));
+  assert.equal(fallbackProducer?.name, rawName, "damaged package falls back to manifest.name in artifactProducerSources");
+  assert.equal(fallbackTaker?.name, rawName, "damaged package falls back to manifest.name in onboardingTakers");
 });

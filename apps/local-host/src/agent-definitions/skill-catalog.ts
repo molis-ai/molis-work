@@ -183,10 +183,10 @@ export class SkillCatalog {
     const scope = scopeOf(caller);
     const latest = this.ports.definitions.skills.latestUses(scope), counted = this.ports.definitions.skills.usesByCaller(scope);
     // A Skill the round's role works with is listed for the round whatever its default state or the states asked for, unless the person
-    // turned it off; the same rule lets the round read it (`refusal`).
+    // turned it off or asked for this round without automatic Skills; the same rule lets the round read it (`refusal`).
     const rows = skills.filter(skill => listable(skill, caller, input.applies_to)).map(skill => {
       const setting = settings.get(skillUseKey(skill.ref)), row = entry(skill, setting, scope, input.view === "model" || caller.audience === "agent");
-      return assembled(skill, caller) && setting?.state !== "off" ? { ...row, assembled: true as const } : row;
+      return assembled(skill, caller) && setting?.state !== "off" && caller.skill_round?.auto !== false ? { ...row, assembled: true as const } : row;
     })
       .map(row => {
         const used = latest.get(settingKey(row.ref.install_id, row.ref.skill_id)), uses = counted.get(skillUseKey(row.ref));

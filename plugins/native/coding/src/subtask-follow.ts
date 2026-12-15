@@ -23,9 +23,9 @@ export function codingSubtaskFollow(context: PluginStartContext) {
   let job: PluginKeptJob | undefined, nudge: (() => void) | undefined;
   const followOne = async (control: PluginJobControl, { sessionId, session, run, childId }: Wanted) => {
     let since: string | null = null, first: string | null = null;
-    for (;;) {
+    while (!control.signal.aborted) {
       const waited: { version: string; view: AgentSubagentConversation } = await context.services!.actions!.invoke(agent.waitSubagentConversation,
-        [session, run, childId, since, 25_000], { signal: control.signal, beforeEffect: control.beforeEffect });
+        [session, run, childId, since, 25_000], { signal: control.signal, beforeEffect: control.beforeEffect, assert_authority_current: control.assert_authority_current });
       control.signal.throwIfAborted();
       const moved = since !== null && waited.version !== since;
       if (moved) tellSessionChanged(context, sessionId);
@@ -37,21 +37,29 @@ export function codingSubtaskFollow(context: PluginStartContext) {
     }
   };
   const supervise = async (control: PluginJobControl) => {
-    const following = new Set<string>();
-    while (!control.signal.aborted) {
-      // A child already followed keeps its request until that follower ends, so one that ends just as the child is set going
-      // again is followed anew; past the limit, requests wait for a follower to end.
-      for (const [key, child] of wanted) {
-        if (following.has(key) || following.size >= SUBTASK_FOLLOWERS) continue;
-        wanted.delete(key);
-        following.add(key);
-        void followOne(control, child).catch(() => undefined).finally(() => { following.delete(key); nudge?.(); });
+    const following = new Map<string, Promise<void>>();
+    try {
+      while (!control.signal.aborted) {
+        // A child already followed keeps its request until that follower ends, so one that ends just as the child is set going
+        // again is followed anew; past the limit, requests wait for a follower to end.
+        for (const [key, child] of wanted) {
+          if (following.has(key) || following.size >= SUBTASK_FOLLOWERS) continue;
+          wanted.delete(key);
+          const task: Promise<void> = followOne(control, child)
+            .catch(() => undefined)
+            .finally(() => { if (following.get(key) === task) following.delete(key); nudge?.(); });
+          following.set(key, task);
+        }
+        if (control.signal.aborted) break;
+        // Idle until a route names a child, or the job stops: the listener goes with the wait it ends.
+        await new Promise<void>(resolve => {
+          if (control.signal.aborted) { resolve(); return; }
+          const done = () => { nudge = undefined; control.signal.removeEventListener("abort", done); resolve(); };
+          nudge = done; control.signal.addEventListener("abort", done, { once: true });
+        });
       }
-      // Idle until a route names a child, or the job stops: the listener goes with the wait it ends.
-      await new Promise<void>(resolve => {
-        const done = () => { nudge = undefined; control.signal.removeEventListener("abort", done); resolve(); };
-        nudge = done; control.signal.addEventListener("abort", done, { once: true });
-      });
+    } finally {
+      await Promise.allSettled([...following.values()]);
     }
   };
   /** Keeps the `follow` job that holds the followers, when none runs; where the platform refuses it, the next activation start keeps it. */

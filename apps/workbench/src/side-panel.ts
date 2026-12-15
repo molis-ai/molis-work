@@ -27,19 +27,28 @@ export interface SidePanelPrimitives {
   icon(name: PluginIconName): string;
 }
 
-/** A tab a plugin declared for the side slot; its document is served by the Host, never positioned by the plugin. */
-export interface SidePanelPluginTab {
-  /** `<plugin_id>/<view_id>`: the tab's identity in `molis:side-open`. */
+/** A page of the platform's own that the Host draws in the side. */
+type SidePage = "item-contents" | "files" | "browser" | "computer" | "discussion" | "conversation" | "help" | "tasks";
+
+/**
+ * One view of the right side, the platform's or a plugin's (91B-0a): its tab, its place among the others and where its document
+ * comes from. A plugin view is a declared `ui.views[slot="side"]` the Host serves in a frame, never positioned by the plugin; a
+ * platform view is a page the Host draws here. Both open, order and close the same way.
+ */
+export interface SideTab {
+  /** Its identity in `molis:side-open` and in the workspace's `state.side`: a platform page's name, or `<plugin_id>/<view_id>`. */
   readonly key: string;
   readonly title: string;
   readonly icon: PluginIconName;
-  readonly src: string;
-  /** A Home tool's summon chord (`Mod+Shift+I`): opens and focuses the tab from anywhere, again closes it. */
+  /** Its place among all the tabs (a plugin's Manifest `order`): no tab is first by being the Host's. */
+  readonly order: number;
+  /** A summon chord (`Mod+Shift+I`): opens and focuses the tab from anywhere; again closes it. */
   readonly keys?: string;
-  readonly contextOwner?: string;
-  readonly contextSurface?: string;
-  /** Its place among the tabs (Manifest `order`); the panel's own tabs have places too, so no tab is first by being the Host's. */
-  readonly order?: number;
+  /** Offered only once something asks for it: a parked card, help, the work item's contents. */
+  readonly onRequest?: true;
+  /** The plugin whose focused object this view follows (`context_binding: "focused-object"`); offered while that plugin is in front. */
+  readonly follows?: string;
+  readonly mount: { readonly page: SidePage } | { readonly src: string };
 }
 
 /** Which of the side's own views a page offers: a project's tools, and the background tasks where the page reads them. */
@@ -48,62 +57,69 @@ export interface SideViews {
   readonly tasks?: boolean;
 }
 
-/** 「这件事的东西」: what belongs to the current work item (specs/work-mainline §4.3, Batch 37-2); right-sidebar IM (`discussion`) stays alongside it (Decision 66 R21). */
-const ITEM_CONTENTS_TAB = ["item-contents", "folder-tree", 52] as const;
-/** The panel's own tabs, in the places they take among the plugins' (side-shelf §3.1: Shelf · 灵光 · 资料 · 浏览器 · 电脑 · 讨论; 资料 was 文件, specs/project-knowledge §8.1). */
-const OWN_TABS = [["files", "file", 20], ["browser", "globe", 30], ["computer", "system", 40], ["discussion", "message", 50]] as const;
-/** 「对话」: the event cards parked beside the work (specs/work-line §4.4, WLN-14). Offered only while one is parked there. */
-const PARKED_TAB = ["conversation", "panel", 55] as const;
-/** 「帮助」: on-demand help moved to the side pane ("在右栏继续看", Batch 03/40 VUX-55). Hidden until requested. */
-const HELP_TAB = ["help", "question", 58] as const;
+interface PlatformPage { readonly page: SidePage; readonly icon: PluginIconName; readonly order: number; readonly label: string; readonly onRequest?: true }
+
+/** The platform's own pages among the plugins' (side-shelf §3.1: Shelf · 灵光 · 资料 · 浏览器 · 电脑 · 讨论; 资料 was 文件, specs/project-knowledge §8.1). */
+const PROJECT_PAGES: readonly PlatformPage[] = [
+  { page: "files", icon: "file", order: 20, label: "workbench.side-panel-tab.materials" },
+  { page: "browser", icon: "globe", order: 30, label: "workbench.side-panel-tab.browser" },
+  { page: "computer", icon: "system", order: 40, label: "workbench.side-panel-tab.computer" },
+  // Right-sidebar IM stays beside the work (Decision 66 R21).
+  { page: "discussion", icon: "message", order: 50, label: "workbench.side-panel-tab.discussion" },
+  // 「这件事的东西」: what belongs to the current work item (specs/work-mainline §4.3, Batch 37-2).
+  { page: "item-contents", icon: "folder-tree", order: 52, label: "workbench.side-panel-tab.item-contents", onRequest: true },
+  // 「对话」: the event cards parked beside the work (specs/work-line §4.4, WLN-14), while one is parked there.
+  { page: "conversation", icon: "panel", order: 55, label: "workbench.side-panel-tab.conversation", onRequest: true },
+  // 「帮助」: on-demand help moved here ("在右栏继续看", Batch 03/40 VUX-55).
+  { page: "help", icon: "question", order: 58, label: "workbench.side-panel-tab.help", onRequest: true },
+];
 /** The background tasks, after them: what was the title bar's button (workbench-navigation「三个方案共用的部分」3). */
-const TASKS_TAB = ["tasks", "activity", 60] as const;
+const TASKS_PAGE: PlatformPage = { page: "tasks", icon: "activity", order: 60, label: "workbench.side-panel-tab.background-tasks" };
 
-const TAB_LABEL = {
-  "item-contents": "workbench.side-panel-tab.item-contents",
-  files: "workbench.side-panel-tab.materials",
-  browser: "workbench.side-panel-tab.browser",
-  computer: "workbench.side-panel-tab.computer",
-  discussion: "workbench.side-panel-tab.discussion",
-  conversation: "workbench.side-panel-tab.conversation",
-  help: "workbench.side-panel-tab.help",
-  tasks: "workbench.side-panel-tab.background-tasks",
-} as const;
-
-interface SideEntry { id: string; order: number; label: string; glyph: PluginIconName; attrs: string; plugin?: SidePanelPluginTab }
-
-function sideEntries(primitives: SidePanelPrimitives, pluginTabs: readonly SidePanelPluginTab[], views: SideViews): SideEntry[] {
-  const { escapeHtml } = primitives;
-  // A plugin's side view names itself in its Manifest; the side shows that name in the interface language.
-  const plugins = pluginTabs.map(entry => ({ id: `plugin:${entry.key}`, order: entry.order ?? 100, label: entry.title, glyph: entry.icon, plugin: entry,
-    attrs: ` data-side-plugin="${escapeHtml(entry.key)}"${entry.contextOwner ? ` data-side-context-owner="${escapeHtml(entry.contextOwner)}" data-side-context-surface="${escapeHtml(entry.contextSurface)}" hidden` : ""}${entry.keys ? ` data-side-keys="${escapeHtml(entry.keys)}"` : ""}` }));
-  const own = [...views.projectTools === false ? [] : [ITEM_CONTENTS_TAB, ...OWN_TABS, PARKED_TAB, HELP_TAB], ...views.tasks ? [TASKS_TAB] : []]
-    .map(([id, glyph, order]) => ({ id, order, label: uiText.text(TAB_LABEL[id]), glyph, attrs: id === "tasks" ? " data-side-tasks" : id === "conversation" || id === "help" || id === "item-contents" ? " hidden" : "" }));
-  return [...own, ...plugins].sort((a, b) => a.order - b.order);
+/** A plugin's declared side view as a tab; `src` is where the Host serves its document. */
+export function pluginSideTab(view: { readonly plugin_id: string; readonly view_id: string; readonly title: string; readonly icon?: string | null;
+  readonly order?: number; readonly keys?: string; readonly context_binding?: "focused-object" }, src: string): SideTab {
+  return { key: `${view.plugin_id}/${view.view_id}`, title: view.title, icon: (view.icon ?? "package") as PluginIconName, order: view.order ?? 100,
+    ...(view.keys ? { keys: view.keys } : {}), ...(view.context_binding ? { follows: view.plugin_id } : {}), mount: { src } };
 }
+
+function sideTabs(pluginTabs: readonly SideTab[], views: SideViews): SideTab[] {
+  const pages = [...views.projectTools === false ? [] : PROJECT_PAGES, ...views.tasks ? [TASKS_PAGE] : []]
+    .map(({ page, icon, order, label, onRequest }): SideTab => ({ key: page, title: uiText.text(label), icon, order, ...(onRequest ? { onRequest } : {}), mount: { page } }));
+  return [...pages, ...pluginTabs].sort((a, b) => a.order - b.order);
+}
+
+/** A tab's id in the page: a platform page by its name, a plugin view under `plugin:`, so neither can take the other's. */
+const domId = (tab: SideTab) => "page" in tab.mount ? tab.key : `plugin:${tab.key}`;
 
 /**
  * The side's tabs, for the right end of the title bar: one glyph each, its name written out beside it while it is rested on or
  * focused. The background tasks' glyph carries how many are not done.
  */
-export function renderSideStrip(primitives: SidePanelPrimitives, pluginTabs: readonly SidePanelPluginTab[] = [], views: SideViews = {}, options: { menu?: boolean } = {}): string {
+export function renderSideStrip(primitives: SidePanelPrimitives, pluginTabs: readonly SideTab[] = [], views: SideViews = {}, options: { menu?: boolean } = {}): string {
   const { icon, escapeHtml } = primitives;
-  // A Home tool with a chord says it where it is named, as its titlebar button did before 07-1 S4b moved it here: ⌘⇧I in the
+  // A tab with a chord says it where it is named, as its titlebar button did before 07-1 S4b moved it here: ⌘⇧I in the
   // name a pointer rests on (rewritten to Ctrl+Shift+I off a Mac in the page), and the chord for a screen reader.
-  const keyed = (entry: SideEntry) => entry.plugin?.keys
-    ? { title: `${entry.label} ${entry.plugin.keys.replace("Mod+", "⌘").replace("Shift+", "⇧").replace("Alt+", "⌥")}`, attrs: ` aria-keyshortcuts="${escapeHtml(entry.plugin.keys.replace("Mod+", "Meta+"))}"` }
-    : { title: entry.label, attrs: "" };
-  const tab = (entry: SideEntry, { title, attrs } = keyed(entry)) => `<div class="tab-item" data-glyph-only title="${escapeHtml(title)}"><button class="tab-item-trigger" type="button" role="tab" id="side-tab-${escapeHtml(entry.id)}" aria-controls="side-body-${escapeHtml(entry.id)}" aria-selected="false" tabindex="-1" data-side-tab="${escapeHtml(entry.id)}" aria-label="${escapeHtml(entry.label)}"${attrs}${entry.attrs}>${icon(entry.glyph).replace("<svg", '<svg class="tab-item-icon"')}<span class="tab-item-name" aria-hidden="true">${escapeHtml(entry.label)}</span></button>${entry.id === "tasks" ? `<span class="tab-count-badge" data-background-tasks-count aria-hidden="true" hidden>0</span>` : ""}</div>`;
+  const tab = (entry: SideTab) => {
+    const id = domId(entry), page = "page" in entry.mount ? entry.mount.page : null;
+    const title = entry.keys ? `${entry.title} ${entry.keys.replace("Mod+", "⌘").replace("Shift+", "⇧").replace("Alt+", "⌥")}` : entry.title;
+    const attrs = (entry.keys ? ` aria-keyshortcuts="${escapeHtml(entry.keys.replace("Mod+", "Meta+"))}" data-side-keys="${escapeHtml(entry.keys)}"` : "")
+      + (page ? "" : ` data-side-plugin="${escapeHtml(entry.key)}"`)
+      + (entry.follows ? ` data-side-context-owner="${escapeHtml(entry.follows)}" data-side-context-surface="${escapeHtml(entry.follows)}"` : "")
+      + (page === "tasks" ? " data-side-tasks" : "") + (entry.onRequest || entry.follows ? " hidden" : "");
+    return `<div class="tab-item" data-glyph-only title="${escapeHtml(title)}"><button class="tab-item-trigger" type="button" role="tab" id="side-tab-${escapeHtml(id)}" aria-controls="side-body-${escapeHtml(id)}" aria-selected="false" tabindex="-1" data-side-tab="${escapeHtml(id)}" aria-label="${escapeHtml(entry.title)}"${attrs}>${icon(entry.icon).replace("<svg", '<svg class="tab-item-icon"')}<span class="tab-item-name" aria-hidden="true">${escapeHtml(entry.title)}</span></button>${page === "tasks" ? `<span class="tab-count-badge" data-background-tasks-count aria-hidden="true" hidden>0</span>` : ""}</div>`;
+  };
+  const tabs = sideTabs(pluginTabs, views).map(tab).join("");
   // The workbench's strip (specs/screen-polish §3 方案 C): the views are a list that opens from the name on the side sheet, every one with its name.
-  if (options.menu) return `<div class="side-strip side-views" id="side-views" role="tablist" aria-orientation="vertical" aria-label="${uiText("workbench.side-panel.right")}" data-side-tabs data-side-menu hidden>${sideEntries(primitives, pluginTabs, views).map(entry => tab(entry)).join("")}</div>`;
-  return `<div class="side-strip tab-glyph-row" role="tablist" aria-label="${uiText("workbench.side-panel.right")}" data-side-tabs data-overflow-fade>${sideEntries(primitives, pluginTabs, views).map(entry => tab(entry)).join("")}</div>`;
+  if (options.menu) return `<div class="side-strip side-views" id="side-views" role="tablist" aria-orientation="vertical" aria-label="${uiText("workbench.side-panel.right")}" data-side-tabs data-side-menu hidden>${tabs}</div>`;
+  return `<div class="side-strip tab-glyph-row" role="tablist" aria-label="${uiText("workbench.side-panel.right")}" data-side-tabs data-overflow-fade>${tabs}</div>`;
 }
 
-export function renderSidePanel(primitives: SidePanelPrimitives, pluginTabs: readonly SidePanelPluginTab[] = [], views: SideViews = {}): string {
+export function renderSidePanel(primitives: SidePanelPrimitives, pluginTabs: readonly SideTab[] = [], views: SideViews = {}): string {
   const { escapeHtml } = primitives;
   const body = (id: string, label: string, inner: string, extra = "") =>
     `<div class="side-panel-body" id="side-body-${escapeHtml(id)}" role="tabpanel" aria-labelledby="side-tab-${escapeHtml(id)}" aria-label="${escapeHtml(label)}" data-side-body="${escapeHtml(id)}"${extra} hidden>${inner}</div>`;
-  const inner: Record<string, () => string> = {
+  const pages: Record<SidePage, () => string> = {
     "item-contents": () => body("item-contents", uiText.text("workbench.side-panel-tab.item-contents"), `<div class="side-item-contents" data-side-item-contents></div>`),
     conversation: () => body("conversation", uiText.text("workbench.side-panel-tab.conversation"), `<div class="side-parked" data-side-parked data-empty="true"><p class="side-parked-empty mw-empty">${uiText("workbench.work-line.nothing-parked")}</p></div>`),
     help: () => body("help", uiText.text("workbench.side-panel-tab.help"), renderSideHelp(primitives)),
@@ -114,9 +130,9 @@ export function renderSidePanel(primitives: SidePanelPrimitives, pluginTabs: rea
     tasks: () => body("tasks", uiText.text("workbench.side-panel.background-job"), `<div class="side-tasks"><strong class="side-tasks-title">${uiText("workbench.side-panel.background-job")}</strong><div class="side-tasks-list" data-background-tasks-list><p class="side-tasks-empty">${uiText("workbench.attention.loading-background-tasks")}</p></div></div>`),
   };
   return `<section class="side-panel" id="side-panel" role="region" aria-label="${uiText("workbench.side-panel.right")}" data-side-panel hidden>
-        ${sideEntries(primitives, pluginTabs, views).map(entry => entry.plugin
-          ? body(entry.id, entry.label, `<iframe title="${escapeHtml(entry.label)}" data-side-frame></iframe>`, ` data-side-src="${escapeHtml(entry.plugin.src)}"`)
-          : inner[entry.id]!()).join("")}
+        ${sideTabs(pluginTabs, views).map(entry => "page" in entry.mount
+          ? pages[entry.mount.page]()
+          : body(domId(entry), entry.title, `<iframe title="${escapeHtml(entry.title)}" data-side-frame></iframe>`, ` data-side-src="${escapeHtml(entry.mount.src)}"`)).join("")}
       </section>`;
 }
 

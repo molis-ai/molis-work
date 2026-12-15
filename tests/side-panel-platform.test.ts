@@ -30,7 +30,7 @@ import {
 } from "@molis-ai/molis-work-plugin-sdk";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { browserAddress, loadFailureProblem, safeFilename } from "../apps/local-host/dist/browser/browser-host.js";
-import { renderSidePanel, renderSideStrip } from "../apps/workbench/dist/side-panel.js";
+import { pluginSideTab, renderSidePanel, renderSideStrip } from "../apps/workbench/dist/side-panel.js";
 import { SIDE_BROWSER_SCRIPT } from "../apps/workbench/dist/side-panel-browser.js";
 import { SIDE_FILES_FACTORY_SCRIPT } from "../apps/workbench/dist/side-panel-files.js";
 import { pluginLocaleReader, t } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -91,7 +91,7 @@ test("PAS-08: the side slot places a plugin's tab only while the plugin is enabl
   assert.equal(new UiViewRegistry([{ manifest: manifest as never, enabled: true }]).slot("side")[0]!.context_binding, "focused-object");
   assert.throws(() => parsePluginManifest({ ...manifest, ui: { ...manifest.ui, views: [{ ...manifest.ui.views[0], slot: "stage" }] } }), /context_binding/);
   const primitives = { readText: t.text, escapeHtml: (value: unknown) => String(value), icon: (name: string) => `<svg data-icon="${name}"></svg>` };
-  const tabs = [{ key: `${manifest.plugin_uuid}/notes`, title: "随手记", icon: "note", src: `/projects/p1/side/${manifest.plugin_uuid}/notes`, contextOwner: manifest.plugin_uuid, contextSurface: manifest.plugin_uuid }] as const;
+  const tabs = [pluginSideTab({ ...manifest.ui.views[0], plugin_id: manifest.plugin_uuid }, `/projects/p1/side/${manifest.plugin_uuid}/notes`)];
   // The tabs sit at the right end of the title bar (07-S1), the views they show in the panel; the two share ids.
   const { strip, html, withoutTasks } = withPageText("zh", [], () => ({
     strip: renderSideStrip(primitives, tabs, { tasks: true }),

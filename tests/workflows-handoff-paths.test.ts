@@ -28,10 +28,16 @@ async function handoff(t: TestContext, home: TestHome, firstAnswer: (request: Lo
     await feed.flushPendingJudgments();
     return item;
   });
-  // Other test processes in a shard may still reach a port this server reuses: count only this workflow's handoff requests.
-  const marker = randomUUID();
+  // Count only this workflow's handoff requests: their first line names the steps and the person's instructions. The project
+  // library also asks the model, in the background, for a card on the document the handoff delivers; that is not a handoff.
+  const instructions = `整理为一篇短文 ${randomUUID()}`;
+  const isHandoff = (body: string) => {
+    const content = (JSON.parse(body) as { messages: { content: string | { text?: string }[] }[] }).messages[0]!.content;
+    const first = (typeof content === "string" ? content : content.map(part => part.text ?? "").join("")).split("\n", 1)[0]!;
+    try { return (JSON.parse(first) as { instructions?: unknown }).instructions === instructions; } catch { return false; }
+  };
   let requests = 0;
-  const endpoint = await loopbackModel(t, (_, request) => !request.body.includes(marker) ? cogniaModelResponse("not this test")
+  const endpoint = await loopbackModel(t, (_, request) => !isHandoff(request.body) ? cogniaModelResponse("not a handoff")
     : ++requests === 1 ? firstAnswer(request) : cogniaScriptedResponse({ name: "submit_answer", input: winner }));
   await seedConfiguredModels(home.home, undefined, new URL(endpoint).origin, home.withCatalog);
   const permissions = [...WORKFLOWS_ACTION_PERMISSIONS, ...(await home.host.localPersonContext(reference)).permissions];
@@ -41,7 +47,7 @@ async function handoff(t: TestContext, home: TestHome, firstAnswer: (request: Lo
     principal: { kind: "human", entry: "workbench" }, permissions, ...control }));
   const { workflow } = await actions().invoke(w.create, { title: "整理为文稿", chain: {
     stations: [{ plugin: "feed" }, { plugin: "pages" }],
-    links: [{ kind: "ai", instructions: `整理为一篇短文 ${marker}`, title_template: "", body_template: "" }],
+    links: [{ kind: "ai", instructions, title_template: "", body_template: "" }],
   } });
   const { instance } = await actions().invoke(w.start, { id: workflow.workflow_id, item_id: item.item_id });
   const id = instance.instance_id;

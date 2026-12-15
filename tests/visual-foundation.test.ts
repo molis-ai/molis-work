@@ -106,14 +106,14 @@ test("primary and danger buttons keep semantic foregrounds across Light and Dark
 
 // Soft Workbench (DESIGN.md → Colors, Shapes): pearl desk, white surface, 14px surface corner.
 test("visual foundation ships one Soft Workbench world across workbench and settings", () => {
-  assert.match(VISUAL_FOUNDATION_STYLES, /--page: #f5f7fa;/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /--shadow-soft: 0 0 0 1px/);
+  assert.match(VISUAL_FOUNDATION_STYLES, /--page: #ffffff;/);
+  assert.match(VISUAL_FOUNDATION_STYLES, /--shadow-soft: 0 0 0 .5px/);
   assert.match(VISUAL_FOUNDATION_STYLES, /--paper: #ffffff;/);
   // spec → 第三轮 · 视觉精修 + 决定 60: muted and faint keep >= 4.5:1 on sunlit paper.
   assert.match(VISUAL_FOUNDATION_STYLES, /--muted: #5a6877;/);
   assert.match(VISUAL_FOUNDATION_STYLES, /--faint: #63707f;/);
   assert.match(VISUAL_FOUNDATION_STYLES, /--action: #1f3c56;/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /--radius-surface: 14px;/);
+  assert.match(VISUAL_FOUNDATION_STYLES, /--radius-surface: 16px;/);
   assert.match(renderMolisWorkWorkbenchStylesheet(), /body\[data-board-view\] \.document-pane,[\s\S]*border-radius: 0;[\s\S]*box-shadow: none;/);
   assert.match(renderMolisWorkWorkbenchStylesheet(), /\.tree-node\.is-selected \{[^}]*background: var\(--nav-active\);[^}]*box-shadow: none;/);
   assert.match(VISUAL_FOUNDATION_STYLES, /\.settings-navigation a\[aria-current="page"\][\s\S]*background: var\(--nav-active\);/);
@@ -396,7 +396,7 @@ test("final interaction texture keeps Light and Dark type readable on distinct s
   const baseline = renderSkinScope(BASELINE_SKIN, true);
   const light = baseline.match(/color-scheme: light;([^}]+)/u)?.[1] ?? "";
   const dark = baseline.match(/color-scheme: dark;([^}]+)/u)?.[1] ?? "";
-  for (const word of ["--page: #f5f7fa;", "--paper: #ffffff;", "--ink: #15202b;", "--muted: #5a6877;", "--faint: #63707f;"]) {
+  for (const word of ["--page: #ffffff;", "--paper: #ffffff;", "--ink: #15202b;", "--muted: #5a6877;", "--faint: #63707f;"]) {
     assert.ok(light.includes(word), word);
   }
   for (const word of ["--page: #0f1318;", "--paper: #192029;", "--ink: #ecf1f6;", "--muted: #95a5b5;", "--faint: #8797a6;"]) {

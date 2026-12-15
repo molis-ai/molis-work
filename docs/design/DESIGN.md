@@ -2,7 +2,7 @@
 
 **Find the work. Read what changed. Take the next step.** Aim for a quiet, modern workspace with the clarity of Coss or Orca. Let content set the pace. A long reading session, a fast decision and a careful edit each deserve a different layout.
 
-[Choose a layout](#composition) · [Choose components](#components) · [Color and depth](#appearance) · [Interaction and recovery](#interaction) · [Workbench and plugin flows](#surfaces) · [Verify a change](#verification)
+[Choose a layout](#composition) · [Workbench frame](#workbench-frame) · [Choose components](#components) · [Color and depth](#appearance) · [Interaction and recovery](#interaction) · [Workbench and plugin flows](#surfaces) · [Verify a change](#verification)
 
 **What to keep.** Preserve agreed behavior, accessible interaction, permissions and the person's data. Confirm them against [product decisions](../../specs/post-anticorruption-roadmap/reference/decisions.md) and the relevant task. The [SDK](../../packages/plugin-sdk/src/ui.ts) defines component behavior and [design resources](../../packages/design-system/resources) supply the active theme and density.
 
@@ -40,6 +40,16 @@ When revisiting an existing page, keep its agreed interactions until the owning 
 
 The [composition examples](../../tooling/design-board/src/catalog-composition.ts) use a reference budget per screen of 4 framed boxes, 10 shadows, 12 buttons, 420 characters, 5 text colors and 4 type sizes. Compare the same content at the same width. A higher count invites a look at repetition. Keep the detail needed for a comparison or an informed decision. Counts alone never block a merge.
 
+### Workbench frame
+
+The frame is settled ([decision 101](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-101)). Try it on the [component board](../../tooling/design-board/README.md) at `?chapter=workspace` and see every batch's screens in the [whole-product prototype](whole-product/README.md). The product moves onto it in [91B-1](../../specs/post-anticorruption-roadmap/reference/batches/91b.md#batch-91b-item-1), and until then the board's `?chapter=shell` shows the current one.
+
+- **Top: how pages are laid out.** Tabs, “＋” and, at the right end, only the split.
+- **Bottom: what is always at hand.** Three circles for you, the project and the plugins. The input, with the state of the conversation in front as its first circle and next steps inside it. Six tools.
+- **Left: one text directory, closed until asked for.** Quiet words in groups. Grey is at rest, darker has news and a dot marks the current one. Where it has no room it lies over the blurred text.
+- **Right: blocks one under another.** The sheet gives way and nothing is covered. The block left longest folds to its name.
+- **Progress is said in one place.** A conversation's [task board](../../specs/conversation-execution-ui/spec.md#conversation-board-placement) has one line for a task and no totals, results or buttons. Pressing a line opens its record in a tab of the same conversation.
+
 ## Components
 
 | Intention | Shared behavior and choice of control |
@@ -72,16 +82,18 @@ Remove a line and look again. If the groups still read clearly and the action is
 
 | Level | What to draw |
 | --- | --- |
-| Paper | Place content on `--paper` above `--page` and `--nav-bg`. Where dense rows need a divider, start a `--line` hairline on the text axis |
+| Sheet | In light the window is one ground: `--page` and `--paper` are the same colour. Hold the text, a split and each block on the right up with `--sheet-shadow`. Never draw a line between areas or set one back on grey. In dark the ground is darker than the sheet. Where dense rows or settings need a divider, start a `--line` hairline on the text axis |
+| Piece | Give a small thing on a sheet `--lift-1`: the current tab, a round key, the chosen segment |
+| In hand | Give what is being written or decided `--lift-2`: the input, a decision with its own actions |
 | Well | Set a related group back with `--surface-soft` or `--rail`. A `.mw-well` needs no inner frame or shadow |
-| Current | Mark selection with `--nav-active`. Reserve `--amber` and `--amber-soft` for a decision, approval, question or urgent attention that needs the person. Keep it legible when the window loses focus |
-| Floating | Use shared elevation for temporary layers. Menus, dialogs and popovers use `--lift-3`. In dark themes `--edge-highlight` helps surfaces separate. Avoid stacked strokes, glow and colored shadows |
+| Current | In a directory or a task board, mark the current row with the small accent dot before it and no ground. In a denser list, use `--nav-active`. Reserve `--amber` and `--amber-soft` for a decision, approval, question or urgent attention that needs the person. Keep it legible when the window loses focus |
+| Floating | Menus, dialogs and popovers use `--lift-3`. A raised thing carries its edge in its shadow, so never add a border to it. Avoid glow and colored shadows |
 
 **Shared control defaults.** `--action` marks the primary action. Shared secondary buttons and standard inputs keep their paper fill, 1px `--control-border` and subtle depth. Icon-only ghost tools can rest bare. A text ghost button retains a fine edge. A writing surface can use a caret and focus line. Hover changes tone without lifting the row.
 
 **Palette.** Use semantic roles across light and dark themes. The workbench defaults to `soft-workbench`. The catalog initially previews `pure-studio` and can follow the current workbench skin. Also check `warm-atelier` and `folio` for shared changes. Inspect values on the palette board, reference variables in CSS. Keep hardcoded colors, custom plugin identity colors and local dark overrides out of page CSS. Let the shared object renderer handle owner tiles and bands. `--accent` carries focus, links and ongoing work. Green signals completion, red an error or destructive action. Always provide another cue. Check normal text at 4.5:1 or better on its actual background, plus focus, selection and disabled legibility.
 
-**Type and shape.** Use the active font scheme and its body, control and title weights. Keep CJK body tracking at zero and `text-autospace: normal`. Use native Japanese stacks for `:lang(ja)` and `.mw-num` for aligned figures. Use shared Lucide action icons in the surrounding ink, with accessible names for icon buttons. Choose `--r-tag`, `--r-control`, `--r-row` and `--r-sheet` by role. Keep status tags compact with small corners. Let the active density size desktop controls. Let rows grow with their content.
+**Type and shape.** Use the active font scheme and its body, control and title weights. Keep CJK body tracking at zero and `text-autospace: normal`. Use native Japanese stacks for `:lang(ja)` and `.mw-num` for aligned figures. Use shared Lucide action icons in the surrounding ink, with accessible names for icon buttons. Choose `--r-tag`, `--r-control`, `--r-row`, `--r-card`, `--r-sheet` and `--r-composer` by role. Keep status tags compact with small corners. Let the active density size desktop controls. Let rows grow with their content.
 
 ## Interaction
 
@@ -127,7 +139,7 @@ Support Chinese, English and Japanese. Use 「」 for Chinese and Japanese quote
 
 | Surface | Product relationship to keep |
 | --- | --- |
-| Home and navigation | Let the person's layout lead back to their work. The top strip holds project and work selection, tabs, new tab, side panel and split controls. Tabs, panes, selected rows and content agree on the current object. Avoid duplicate navigation in split panes. Keep window controls and drag regions separate. See [product flows](../../specs/product-flow-governance/spec.md) |
+| Home and navigation | Let the person's layout lead back to their work. Follow the [workbench frame](#workbench-frame) for new work. Tabs, panes, selected rows and content agree on the current object. Avoid duplicate navigation in split panes. Keep window controls and drag regions separate. See [product flows](../../specs/product-flow-governance/spec.md) |
 | Creation and editing | Respect [product-specific placements](../../PRODUCT.md#brand-commitments). Create a Goal or choose Frame content in a centered dialog. Edit relationships and handoffs against the right edge of settings. Keep spatial nodes as real objects on a canvas. These placements apply to those flows only |
 | Work line · 事项线 | Follow [the work line spec](../../specs/work-line/spec.md), section 16, for the window breakpoints. On wide screens the centered composer grows upward between the account and pending stack. On narrow screens, keep pending work reachable inside the composer. Keep steps, files and receipts attached to their event. Show pending decisions without taking focus. Keep the question, consequences, answer and follow-up together |
 | Settings | Standalone and overlay settings share [the same sections and rows](../../specs/screen-polish/p5-settings.md). Distinguish global and project scope, title each section outside a single shared group and reveal details where needed. Avoid a box for each row. Use `renderSettingsSection`, `renderSettingRow` and `renderObjectRow` for this pattern. Management views that browse objects can keep their list and detail relationship. Check [navigation](../../apps/workbench/src/settings-navigation.ts) for current categories |
@@ -139,6 +151,6 @@ Support Chinese, English and Japanese. Use 「」 for Chinese and Japanese quote
 ## Verification
 
 1. **Match the deliverable.** For a major interaction, try a working high-fidelity slice with realistic content first. For a narrow fix, reproduce the affected state directly. Label simulated actions and fixture data. [Prototype kit](kit/README.md) · [Design explorations](README.md)
-2. **Check the owner.** Before changing a shared part, inspect `/__ui/catalog` in developer mode. Try `?chapter=composition`, `?chapter=language#palette` and `?chapter=shell#work-line`. [Design system](../../packages/design-system/README.md) owns shared styles. [Plugin views](../../skills/molis-plugin-dev/ui.md) use the SDK and host bridge. Production code must remain independent of catalog code. For changes spanning [batch 91](../../specs/post-anticorruption-roadmap/reference/batches/91.md) or [91B](../../specs/post-anticorruption-roadmap/reference/batches/91b.md), check the relevant task and the current implementation separately.
+2. **Check the owner.** Before changing a shared part, inspect `/__ui/catalog` in developer mode. Try `?chapter=workspace`, `?chapter=composition` and `?chapter=language#palette`. [Design system](../../packages/design-system/README.md) owns shared styles. [Plugin views](../../skills/molis-plugin-dev/ui.md) use the SDK and host bridge. Production code must remain independent of catalog code. For changes spanning [batch 91](../../specs/post-anticorruption-roadmap/reference/batches/91.md) or [91B](../../specs/post-anticorruption-roadmap/reference/batches/91b.md), check the relevant task and the current implementation separately.
 3. **Exercise the path.** Find the object, act, cancel or fail, recover, leave and return. Check relevant locales, long text, empty states, light and dark themes, density, keyboard and touch. Test where the layout actually changes, including short windows when scrolling matters. Inspect all four skins for shared materials. Use an isolated test environment. Report engineering results, sample behavior, actual product observations and personal acceptance separately.
 4. **Update once.** Keep common design guidance here, examples on the [catalog](../../tooling/design-board/README.md), exact values in resources and business behavior in its spec. Skills describe how to find, implement and check these choices. For a blocking finding, identify the broken requirement or the step a person cannot complete. Record stylistic preferences as suggestions.

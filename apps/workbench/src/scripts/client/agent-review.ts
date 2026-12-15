@@ -10,9 +10,8 @@ export interface AgentReviewDeckPick {
 /**
  * What one submission of a round's deck sends to `agent.reviews.decide`. Only the cards the person answered: an unchosen card and one
  * set to 「稍后处理」 stay pending and are never sent. `batch`: the deck's answers go together as one `items` submission, which the Host saves
- * in one transaction and delivers one by one. A lasting allow travels alone through the single entry with `remember: "permanent"`, the only
- * shape in which the Host keeps one (a submission's items carry none). Without `batch` (one card, or a Host route with no batch door)
- * every answer is its own decision. Serialized into the page program below, so it may use nothing from this module.
+ * in one transaction and delivers one by one; a lasting allow rides in its item as `remember: "permanent"`. Without `batch` (one card,
+ * or a Host route with no batch door) every answer is its own decision. Serialized into the page program below, so it may use nothing from this module.
  */
 export function agentReviewDeckDecisions(picks: readonly AgentReviewDeckPick[], batch: boolean) {
   const answered = picks.flatMap(pick => {
@@ -46,7 +45,6 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
   const cardChoice=card=>{const saved=readChoice(cardId(card));return saved && saved.version===card.dataset.agentReviewVersion?saved.choice:null;};
   const noteOf=card=>card.querySelector('[data-deck-other]')?.value || '';
   const labelOf=card=>card.querySelector('.agent-review-card__q')?.textContent.replace(/\\s+/g,' ').trim() || '';
-  const quote=text=>(document.documentElement.lang||'').startsWith('en')?'“'+text+'”':'「'+text+'」';
   const STATE_WORD={approve:()=>deckT("workbench.agent-review.deck-state-approve"),always:()=>deckT("workbench.agent-review.deck-state-always"),skip:()=>deckT("workbench.agent-review.deck-state-skip"),
     note:()=>deckT("workbench.agent-review.deck-state-note"),fix:()=>deckT("workbench.agent-review.checks-fix-first"),later:()=>deckT("workbench.agent-review.deck-state-later")};
   const RING={approve:'done',always:'done',skip:'cancelled',note:'cancelled',fix:'cancelled',later:'paused'};
@@ -132,7 +130,7 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
         setRing(deck,row.querySelector('[data-deck-sum-ring]'),card);
         const word=row.querySelector('[data-deck-sum-choice]'),danger=choice==='approve' && card.hasAttribute('data-deck-deletes');
         word.textContent=stateWord(card);if(danger)word.dataset.tone='danger';else delete word.dataset.tone;
-        const note=row.querySelector('[data-deck-sum-note]'),said=choice==='note'?noteOf(card).trim():'';note.hidden=!said;note.textContent=said?quote(said):'';
+        const note=row.querySelector('[data-deck-sum-note]'),said=choice==='note'?noteOf(card).trim():'';note.hidden=!said;note.textContent=said?deckT("workbench.agent-review.deck-quote",{text:said}):'';
         row.disabled=submitting;
         if(choice==='approve' || choice==='always')approve++;else if(choice==='skip' || choice==='note' || choice==='fix')skip++;else if(choice==='later')later++;
         if(danger)deletes=true;

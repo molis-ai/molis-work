@@ -84,7 +84,6 @@ test("a command that names extra paths or the network is approved once, never as
   await assert.rejects(queue.respond({ review_id: "granted", version: "proposal-1", decision: "approve", actor_id: "alice", remember: "permanent" }), /执行边界内的命令/);
   assert.equal(queue.receipt("granted")!.status, "pending");
   assert.equal((await queue.respond({ review_id: "granted", version: "proposal-1", decision: "approve", actor_id: "alice", lifespan: "once" })).status, "approved");
-  // The same command without the extra access, permanently allowed, does not let the widened one through.
   await ask("plain", "s1", command(["install"]));
   assert.equal(queue.receipt("plain")!.source?.kind, "policy", "the plain command runs by the tier");
   await ask("widened-again", "s1", widened);
@@ -92,6 +91,15 @@ test("a command that names extra paths or the network is approved once, never as
   await ask("outside", "s1", command(["publish"], true));
   assert.equal(queue.receipt("outside")!.status, "pending", "running outside the sandbox is asked even in the efficient workspace");
   assert.deepEqual(executed, ["granted", "plain"]);
+
+  // The same command without the extra access, permanently allowed by the person, does not let the widened one through.
+  const ruled = harness();
+  await ruled.ask("plain", "s1", ruled.command(["install"]));
+  await ruled.queue.respond({ review_id: "plain", version: "proposal-1", decision: "approve", actor_id: "alice", remember: "permanent" });
+  assert.notEqual(permissionOf(widened)!.capability, permissionOf(ruled.command(["install"]))!.capability, "the extra access is part of the exact command");
+  await ruled.ask("widened", "s1", widened);
+  assert.equal(ruled.queue.receipt("widened")!.status, "pending", "a rule for the plain command never covers the widened one");
+  assert.deepEqual(ruled.executed, ["plain"]);
 });
 
 // 105-1a: the efficient workspace tier answers a command only while the Host reports a working system sandbox.

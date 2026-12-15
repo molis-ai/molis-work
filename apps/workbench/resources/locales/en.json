@@ -1788,6 +1788,7 @@
     "workbench.agent-review.deck-pager": "Browse the items",
     "workbench.agent-review.deck-pip": "Item {i}: {state}",
     "workbench.agent-review.deck-state-none": "Not chosen",
+    "workbench.agent-review.deck-quote": "“{text}”",
     "workbench.agent-review.deck-state-approve": "Approve",
     "workbench.agent-review.deck-state-always": "Approve and always allow",
     "workbench.agent-review.deck-state-skip": "Skip this time",

@@ -1752,6 +1752,7 @@
     "workbench.agent-review.deck-pager": "項目をめくる",
     "workbench.agent-review.deck-pip": "{i} 件目：{state}",
     "workbench.agent-review.deck-state-none": "未選択",
+    "workbench.agent-review.deck-quote": "「{text}」",
     "workbench.agent-review.deck-state-approve": "承認",
     "workbench.agent-review.deck-state-always": "承認・今後も許可",
     "workbench.agent-review.deck-state-skip": "今回は実行しない",

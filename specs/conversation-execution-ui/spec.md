@@ -1,9 +1,13 @@
 # 对话与执行流式体验（Coding 插件 + 个人助理）
 
+**91-3 与 91-4 联合方案（待实施）**　先看两端完整对话，按 [91-2T](#conversation-board) 共用一张按对话更新的任务板和一套交互，再在两端各验 [CUI-20～23](#conversation-board-checks)。界面、AI 回复和过程播报一起验。
+
+**91-3 需求补充（2026-12-14，待实施）**　个人助理的[对话信息信噪比与输入交互](#assistant-signal)随本项交付。既看 AI 实际说了什么，也看人能否读到重点、继续输入和纠正。新增[验收 CUI-14～19](#assistant-signal-checks)。
+
 状态：需求已整理，待实施（2026-11-18；需求维护：Antigravity，实现：第 91 批主会话）。已与[全产品界面、空间布局与行为反馈深度打磨](../product-experience-polish/spec.md)合并统筹，排期为路线书[第 91 批（第一段 91A）](../post-anticorruption-roadmap/reference/batches/91.md)（紧邻续批为[第 91B 批](../post-anticorruption-roadmap/reference/batches/91b.md)，[决定 55](../post-anticorruption-roadmap/reference/decisions.md#decision-55)）。
 
 > [!NOTE]
-> **2026-12-01 与第 113 批任务板重构及[决定 70](../post-anticorruption-roadmap/reference/decisions.md#decision-70)／[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78) 校准**：① 上游 Prologue 唯一换包已提前由 `113-7` 完成（且 `D-32` 已删除窗口 `A4` 熔断器），`91-2` 零重复换包；② 113 已删除「每事项主对话（`AssistantWork.main`）」特例（总规范 §5.9 第 31～32 条：对话仅 `active | archived | deleted` 三态，所有对话平等运行）；③ 113 任务板重构（[`specs/taskboard-refactor/spec.md`](../taskboard-refactor/spec.md)）已删除旧 `taskboard_plans` 层，`91-4` 实时流推送活跃 `subagents` 与**按对话任务板格（cells）增量**。
+> **2026-12-01 与第 113 批任务板重构及[决定 70](../post-anticorruption-roadmap/reference/decisions.md#decision-70)／[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78) 校准**：① 上游 Prologue 唯一换包已提前由 `113-7` 完成（且 `D-32` 已删除窗口 `A4` 熔断器），`91-2` 零重复换包；② 113 已删除「每事项主对话（`AssistantWork.main`）」特例（总规范 §5.9 第 31～32 条：对话仅 `active | archived | deleted` 三态，所有对话平等运行）；③ [113](../taskboard-refactor/spec.md) 统一每个对话的任务板。Coding 仍在生成 `taskboard_plans` 视图，已确认的计划与执行中的任务要分别处理。
 
 - **档位与分类**（[开发流程 §1.1、§1.2](../post-anticorruption-roadmap/reference/development-workflow.md#1-分档分类与决策)）：大需求；体验与效果（流式动画、滚动物理、运行时热路径）、横向能力（Design System 流式与滚动原语、平台插件运行流订阅、Agent Host 事件流）、产品线（个人助理、Coding）。
 - **决策标记**：已拍板——① 上游 `molis-prologue` 窗口 A 随第 91 批执行唯一一次批准换包（[决定 58](../post-anticorruption-roadmap/reference/decisions.md#decision-58)、[决定 67](../post-anticorruption-roadmap/reference/decisions.md#decision-67) + 2026-11-25 跨仓核实拍板：在已合入 `#142`～`#145` 之上先补齐上游尚未实现的 `A1` 红队 P0 暗伤与脱敏、`A3` `run.ts` 流式持久屏障解耦与 `edit` 防 `$` 损坏、`A4` 新熔断器与 Tauri 修复，再一次性更新 `vendor/prologue-sdk`）；② 若思考折行或紧凑命令尾窗超出组件板 `/__ui/catalog` 既有控件形态，按开发流程第 5 节先出样拍板；③ `CUI-09` 本人看实物走查。其余直接做。
@@ -21,7 +25,7 @@
 - **[第 36A 批](../post-anticorruption-roadmap/reference/batches/36a.md)（[逐屏打磨方案](../screen-polish/spec.md)）负责静态骨架与分区收折**：底栏第十三版（账户条、固定居中输入框、右侧卡叠）、对话栏与右侧信息栏分区、去掉「这一轮没用技能」提示（POLISH-19）、回复各处均渲染 Markdown（POLISH-20）、Coding 准备卡／材料卡与回合结束卡就绪后收成单行（POLISH-24）、Coding 正文列对齐输入框及底排收敛（POLISH-25、28）、全站散落曲线收进令牌（POLISH-33～37）。
 - **本需求（第 91 批）在 `35-2 + 36A + 37-2` 落定的新壳层与卡片之上，专职解决动态执行与流式内核**：
   1. **流式动画与状态连续性**：消除网络突发块整句蹦字、新帧掐断旧帧 `.mw-fresh` 动画、首字跳过渐显、内联 Markdown 闭合二次重闪、流式代码块第 19 行反向折叠跳变、工具状态环重建导致旋转归零与文字横跳。
-  2. **实时增量传输与热路径性能**：将插件运行实时流提升为平台公共能力；消除个人助理 `500ms`（2Hz）长轮询、每次唤醒双倍 `service.read` + 40 次跨插件对象 RPC 重查与全量重算 30 轮 Markdown；消除 Coding 快照轮询的 `O(N²)` 重复解析与等待子代理期间界面静止；消除 Agent Host 每 delta 双倍 `structuredClone` 与 Prologue SDK 展示帧被主线程同步 `fsyncSync` 阻塞。
+  2. **实时增量传输与热路径性能**：将插件运行实时流提升为平台公共能力；消除个人助理在正文增长时反复拉整份工作视图、跨插件重查对象与全量重算 30 轮 Markdown；消除 Coding 快照轮询的 `O(N²)` 重复解析与等待子代理期间界面静止；消除 Agent Host 每 delta 双倍 `structuredClone` 与 Prologue SDK 展示帧被主线程同步 `fsyncSync` 阻塞。
   3. **滚动物理与多会话状态稳态**：根治 Coding 在 `detached` 阅读态下 `overflow-anchor: none` 与未测量 `content-visibility: auto` 叠加导致的向上回滚巨幅弹跳；补齐 `molisFollow` 微阻尼追底、底部折叠展开联动、跨对话／事项切换的独立滚动记忆，消除读写交错的强制同步重排。
   4. **执行过程信号精修**：将 `reasoning` 思考流从工具调用列表中分离为独立轻量折行；补齐大文件工具生成期目标预览与长耗时命令实时尾行；对接已合入的[子代理公共交互组件](../subagent-interaction/spec.md)（58／59 批）实时推送进展。
 
@@ -36,8 +40,8 @@
 ## 2. 产品检查
 
 - **从用户的结果倒推**：用户在个人助理底栏输入框或 Coding 输入框输入诉求并回车发送 → `<16ms` 当帧即看到自己的消息上屏与柔和旋转的状态环 → 模型思考、调工具、跑命令与流式回复连续平滑生长，需要细看时可随时向上滚动阅读而不被新字拉回底部 → 中途切换事项／会话、断网重连或重启窗口后，按版本无损接上最新状态且恢复各自的阅读位置。
-- **每一步都站得住，不新增打断**：本需求是纯体验与性能升级，不增加任何确认框、模式开关或设置项；既有审批卡、提问卡与 Coding 范围重叠确认（`scope-check`）完全沿用已有授权与回执。
-- **AI 与平台边界**：模型提示词、工具权限与上下文策略一字不改，全部放在 [Prologue 手册](../../docs/platform/PROLOGUE-AI.md)既定层；不在 UI 层猜模型意图或掩盖未知副作用。
+- **沿用已有交互。** 保留审批卡、提问卡、交办去处与 Coding 范围重叠确认（`scope-check`）的授权和回执，不增加确认框、模式开关或设置项。
+- **AI 与平台边界。** 91-3 和 91-4 各自负责本端的回答与过程播报质量。沿用[助理已登记的提示词](../../apps/local-host/src/assistant/assistant-agent.ts)，按实测缺口调整助理的表达要求。工具权限、上下文策略、其他角色的工作规则不变。界面依据运行事件展示状态，不从自然语言猜结果。
 - **覆盖完整路径**：首次发送（空会话首轮）、历史会话二次重开（`reveal: false` 不重播渐显）、输入法组合态（IME 回车选词不误发）、发送前取消或校验失败回退草稿、超过 20 秒慢响应安静提示、撤权／切账号／删项目即时断流、中／英／日（`zh`/`en`/`ja`）三语零二元语言分支与浅深色均完整覆盖。
 
 ---
@@ -49,17 +53,17 @@
 | 1 | **事实主人** | 会话与运行事实唯一归 `horizontal/agent-host`（底层由 Prologue Session/Run 拥有）；个人助理工作与轮次归 `apps/local-host/src/assistant`；Coding 会话归 `plugins/native/coding`。SSE 流与前端缓冲只是运行视图的只读增量投影，不落第二份状态库。 |
 | 2 | **插件同等待遇** | 插件实时运行流与只读事件流在 `packages/contracts`、`packages/plugin-sdk`、`packages/plugin-runtime`、`apps/local-host/src/plugin-route-stream.ts`、`packages/ui-host/src/request-client.ts` 与 `horizontal/agent-host` 做成统一平台能力；内置与第三方插件用同一份 Manifest 路由声明、SDK 辅助与 `molisWorkRequest` 客户端，不加任何只认 Coding 的宿主分支或构建期接线。 |
 | 3 | **能力注册** | `horizontal/agent-host` 在自有目录登记运行流订阅能力（或扩展现有 `agent.runs.*` 合同），沿用调用上下文可信身份（`pluginFor(context)`）、`scheduling: "concurrent"`、每帧写出前 `assertAuthorityCurrent()` 与 `waits.hold(caller.install_id)` 并发槽位限制。 |
-| 4 | **合同** | 处于 M1 之前（合同阶段一，不留兼容期，同批改完消费者）：扩展插件流式路由合同（支持受控 SSE 事件流及 `Last-Event-ID`／`since` 游标）与 `agent-host` 运行增量订阅合同；按轨道规则 1 在本批分支先落合同并跑 `pnpm api:update`、`pnpm actions:update`，最终头请公共合同台（C 轨）合审。 |
+| 4 | **合同** | 处于 M1 之前（合同阶段一，不留兼容期，同批改完消费者）：扩展插件流式路由合同（支持受控 SSE 事件流及 `Last-Event-ID`／`since` 游标）、`agent-host` 运行增量订阅及按对话读取任务板的合同；按轨道规则 1 在本批分支先落合同并跑 `pnpm api:update`、`pnpm actions:update`，最终头请公共合同台（C 轨）合审。 |
 | 5 | **放在哪个包** | 流式平滑与滚动原语放 `packages/design-system/src/browser/`；请求流辅助放 `packages/ui-host/` 与 `apps/workbench/src/browser/event-stream.ts`；插件合同与宿主桥接放 `packages/contracts`、`packages/plugin-sdk`、`packages/plugin-runtime` 与 `apps/local-host/src/plugin-route-stream.ts`；运行增量分发放 `horizontal/agent-host`；助理与 Coding 各自消费，依赖方向严格自上而下。 |
 | 6 | **表与存储** | 不涉及（不新增或修改任何 SQLite 表或带版本持久化结构；Markdown 增量缓存与流式缓冲均为纯内存有界结构）。 |
-| 7 | **兼容与迁移** | 不涉及（不加任何历史读取兼容分支或数据迁移；保留 `/wait` 作为同版本断流／环境降级回退通道，非旧数据兼容）。 |
+| 7 | **兼容与迁移** | 不涉及（不加任何历史读取兼容分支或数据迁移；断流时按当前权限重取同版本快照）。 |
 | 8 | **安全边界** | 触及本机 HTTP 流式鉴权与插件页隔离：① 浏览器端一律经 `molisWorkRequest(..., { as: "response", signal })` 附带 `x-molis-work-page-session` 同源凭证（禁裸 `fetch` 与无法带头的 `new EventSource`）；② `/api/assistant/works/:id/stream` 沿 `assistant-http.ts` 拒绝 `pluginPageRequest(request)`；③ 插件与助理流在每次推送前核对当前权限，账号切换、撤权、项目删除或插件停用时立即销毁流并释放等待槽；同步更新 `docs/system/SECURITY-INVARIANTS.md` 并补断言「拒绝／断流」本身的测试。 |
-| 9 | **调用次数** | 显著下降：一次对话执行从「每 `500ms` 发起 1 次 HTTP + 每次唤醒 2 遍 `service.read` + 最多 40 次跨插件对象 RPC」降为 **1 条长连接 SSE + 文本流期间 0 次跨插件对象 RPC**（不再消耗每分钟动作调用次数上限）；Coding `awaiting-review` 从每帧重复查询降为按 `runId:updatedAt` 单次查询；后台隐藏页签不轮询。 |
+| 9 | **调用次数** | 每个活跃运行 **1 条受控 SSE，文本增量触发 0 次跨插件对象 RPC**（不再消耗每分钟动作调用次数上限）；Coding `awaiting-review` 从每帧重复查询降为按 `runId:updatedAt` 单次查询；后台隐藏页签不轮询。 |
 | 10 | **升级与数据** | 已保存的助理对话、Coding 会话、运行账本与设置格式完全不变；升级后历史轮次照常按 `reveal: false` 直接打开，进行中运行按既有恢复链对账。 |
 | 11 | **成果与过程项** | 不涉及（思考折行、工具目标预览与命令尾行均为运行过程的实时界面呈现，不写入成果库或新增过程项类型）。 |
 | 12 | **页面、外壳与文字** | 插件仍在工作台既有挂载位内渲染，不出整页；跨模块不新增未登记 DOM 事件；所有新增提示词（如 `已思考 N 秒`、慢响应安静提示、流式重连提示）均按主人放入 `locales/<lang>.json` 并用 `t(...)` 读取，过零 AI 基础文案四查，覆盖中英文；颜色与动效只取语义令牌；严控单资源体积（目标零超限，确超 `10 KB` 先问用户）。 |
 | 13 | **错误** | 流式通道若需新增错误码，统一用 `defineErrorCodes` 在对应主人模块声明并登记 `tooling/gates/error-owners.json`，不写 `Error` 子类。 |
-| 14 | **冲突面** | 跨 C1（`packages/contracts`、`packages/plugin-sdk`、`packages/plugin-runtime`、`tooling/gates/api/`）、C2（`horizontal/agent-host`、可选 `vendor/prologue-sdk`）、D（`packages/design-system`、`packages/ui-host`、`/__ui/catalog`）、A（`apps/local-host/src/assistant`、`assistant-*.ts`）与 B（`plugins/native/coding`）；在一批一个 PR 内按 `C1/C2 + D → A + B` 子分支先后叠，开工前在 `#1743` 核对同轨独占文件与快照空闲。 |
+| 14 | **冲突面** | 跨 C1（`packages/contracts`、`packages/plugin-sdk`、`packages/plugin-runtime`、`tooling/gates/api/`）、C2（`horizontal/agent-host`、可选 `vendor/prologue-sdk`）、D（`packages/design-system`、`packages/ui-host`、`/__ui/catalog`）、A（`apps/local-host/src/assistant`、`assistant-*.ts`）与 B（`plugins/native/coding`）。91-2T 先定公共合同和组件，91-3 与 91-4 在独立工作树接入。共用文件按责任人顺序合入。 |
 | 15 | **全局最优** | 见下表五场景比选与 §3.1 平台能力检查。曾比较「只给 Coding 和助理各写一套私有轮询节流」与「下沉 `molisStreamText` v2 + `molisFollow` + 平台运行 SSE 流」：前者改动小但保留 2Hz 延迟、动作频率上限风险与重复代码，后者让 C1/C2/D 多做一层窄口，换来全平台插件、助理及后续 43-1／66 一次受益且调用次数降一个量级，选后者。 |
 
 **第 15 项五场景逐项核对：**
@@ -87,8 +91,8 @@
 ## 4. 现状根因诊断（代码核实）
 
 1. **传输、流式合同与运行时热路径**：
-   - 个人助理 `apps/workbench/src/scripts/client/assistant-follow.ts` 硬编码 `500ms` 轮询间隔；`apps/local-host/src/assistant/assistant-wait.ts` 每次唤醒执行 2 次完整 `service.read`（含 `assistant-work-reads.ts` 最多 40 次跨插件对象 RPC 读取）与 2 次整视图 JSON SHA-256，且服务端 `assistant-view-html.ts`（最近 30 轮对话富文本）无缓存、每 `500ms` 全量重算 Markdown，客户端 `assistant-process.ts` 亦随每次快照重刷过程组。
-   - Coding `plugins/native/coding/src/routes-timeline.ts` 与 `rich-html.ts` 每次轮询对流式增长正文从头做 Micromark 解析（`O(N²)`），同时下发冗余的 `text` 与 `html`，且 `coding.live` 快照不含实时 `subagents` 与对话任务板格进度（旧 `taskboard_plans` 层已于 113 任务板重构删除；`horizontal/agent-host/src/run-wait.ts` 未监听子运行推进）；同时 `packages/contracts/src/platform/plugin-manifest.ts` 与 `apps/local-host/src/plugin-route-stream.ts` 原仅允许 `POST` + `ndjson`（限 10,000 行／1 MiB 且只透传 `{ stage, progress, text_delta }`），插件若高频轮询 `agent.runs.wait@1` 还会消耗每分钟动作调用配额。
+   - 个人助理的 [assistant-follow.ts](../../apps/workbench/src/scripts/client/assistant-follow.ts) 已通过共享 `/api/events` 得知变化，按 `120ms` 合并后重取工作视图。[工作视图](../../apps/local-host/src/assistant/assistant-work-reads.ts)里有活动、步骤和委派。正文增长时要减少整份重取，跨轮任务变化则要按对话追踪。两种更新不能互相替代。
+   - Coding `plugins/native/coding/src/routes-timeline.ts` 与 `rich-html.ts` 每次轮询对流式增长正文从头做 Micromark 解析（`O(N²)`），同时下发冗余的 `text` 与 `html`，且 `coding.live` 快照不含实时 `subagents` 与对话任务板格进度（[现有视图](../../plugins/native/coding/src/taskboard.ts)从固定计划和 `run.step_board` 组装 `taskboard_plans`，[任务树](../../plugins/native/coding/src/browser/taskboard-tree.ts)仅靠计划与子运行无法覆盖自主创建的任务）；同时 `packages/contracts/src/platform/plugin-manifest.ts` 与 `apps/local-host/src/plugin-route-stream.ts` 原仅允许 `POST` + `ndjson`（限 10,000 行／1 MiB 且只透传 `{ stage, progress, text_delta }`），插件若高频轮询 `agent.runs.wait@1` 还会消耗每分钟动作调用配额。
    - `horizontal/agent-host/src/adapters/prologue-run-store.ts` 在每个 `text-delta` 执行至少 2 次整棵运行视图 `structuredClone`；`prologue-stream.ts` 未映射 `subagent-started`／`subagent-ended`。
    - 上游 `molis-prologue` 的 `packages/sdk/src/session/core/run.ts` 在分发 `text-delta`／`reasoning-delta` 前同步等待 `run-journal.ts` 全量序列化整本事件账、AES-256-GCM 加密与主线程 `fsyncSync`；模型流解析器（`packages/sdk/src/model/plugin/anthropic-compatible.ts`、`openai-compatible.ts`）将工具参数缓冲至块结束（OpenAI 兼容单工具甚至拖至 `[DONE]`）才发出，大文件写入工具生成期出现 5～25 秒静默空窗；前台长命令无增量尾行输出。
 2. **流式动画与状态切换断裂**：
@@ -102,13 +106,13 @@
 
 ---
 
-## 5. 分片实施方案与子分支序列
+## 5. 实施顺序与分工
 
-按[开发流程第 8.4 节](../post-anticorruption-roadmap/reference/development-workflow.md#batch-grouping)在 `batch/91`（91A）上按子分支先后叠（全批一个 PR，合同与组件板标本先行；按[决定 55](../post-anticorruption-roadmap/reference/decisions.md#decision-55)，`91-1` 与 `91-4` 并入[全产品界面、空间布局与行为反馈深度打磨](../product-experience-polish/spec.md)的底座与 Coding 剩余微瑕，并追加第 5 个子分支 `91-5` 同步更新后续开发指引与创作台规范）：
-1. **`91-2`（C1 + C2 轨，合同先行）**：先落插件流式路由与 `agent-host` 运行流订阅公开合同并更新 API／动作快照，再实现 `agent-host`／宿主流桥接与（获批时的）上游 `molis-prologue` 热路径优化。
-2. **`91-1`（D 轨，可与 `91-2` 的 C2 实现并行）**：实现 `packages/design-system` 流式平滑、恒定状态环过渡、`molisFollow` 微阻尼追底，并与 `product-experience-polish` 的微交互脚本、布局与行为反馈底座一并补齐 `/__ui/catalog` 标本（经 D 轨合审）。
-3. **`91-3`（A 轨）**：叠在 `91-1 + 91-2` 及 `36A` 壳层、`37-2` 之上，落地个人助理 SSE 增量流、段落级 Markdown 缓存、乐观上屏与滚动记忆。
-4. **`91-4`（B 轨）**：叠在 `91-1 + 91-2` 及 `35-2`、`36A-4` 之上，落地 Coding SSE 增量流、200 轮零跳变回滚、独立思考折行、过程信号精修及 Coding 剩余微瑕清零。
+按[决定 86](../post-anticorruption-roadmap/reference/decisions.md#decision-86)拆独立小 PR。交付项和前置以 [91A 逐项表](../post-anticorruption-roadmap/reference/batches/91.md#交付与前置)为准。`91-1` 基础原语已随 `91-0b` 提前交付，沿用其组件板和[全产品体验规范](../product-experience-polish/spec.md)。
+1. **联合设计可先行。** 两端先定完整对话、任务、异常和输入如何共存。`91-2` 独立交付单轮运行流与性能改进，不往在途运行流里追加整板。
+2. **`91-2T` 接在 `91-2` 后。** A 先定公开合同与真实宿主取数，B 从合同明确时起并行做公共组件。`91-3` 与 `91-4` 满足原前置后可先做正文、输入和滚动。任务板接入与两端最终合入都等 `91-2T`，两端互不等待。
+3. **`91-3`（A 轨）**：叠在 `91-1 + 91-2` 及 `36A` 壳层、`37-2` 之上，接入共用任务板，落地个人助理 SSE 增量流、段落级 Markdown 缓存、乐观上屏、滚动记忆，以及[回复、过程播报和输入交互](#assistant-signal)。
+4. **`91-4`（B 轨）**：叠在 `91-1 + 91-2` 及 `35-2`、`36A-4` 之上，接入共用任务板，落地 Coding SSE 增量流、200 轮零跳变回滚、独立思考折行、过程信号精修及 Coding 剩余微瑕清零。
 
 ### 91-1 · Design System 流式、布局与行为反馈统一底座（CUI 流式部分，D 轨）
 
@@ -134,47 +138,105 @@
    - 在 `#2324` 已落地的闲置 5 分钟会话释放、0 监听早退与 `50ms` 流式合并基线上（不回退 `sessions.restore` 卸载恢复逻辑），将 `PrologueRunStore` 升级为不可变增量事件推送 + `prologue-stream.ts` COW，并修复 `prologue-stream.ts` 漏处理 `subagent-started`／`subagent-ended`（对接 58／59 批公共子代理组件与 `run-wait.ts`／运行流唤醒）。
    - **换包边界（2026-11-25 跨仓核实确认）**：在已合入上游 `main` 的 `#142`～`#145`（`69f05e12`）基础上，先在上游补齐窗口 A 尚未实现的 `A1` + `A3` + `A4`，再随 `91-2` 一次性更新 `vendor/prologue-sdk/`（含 `.sha256`、`.provenance.json` 与全部金样回放）。
 
+<a id="conversation-board"></a>
+### 91-2T · 个人助理与 Coding 共用对话任务板
+
+**先一起定整屏。** 两端各做一段能连续操作的对话，从第一条消息走到交付、追问和恢复。把正文、过程、任务、提问或审批、输入框放在同一屏看。与 [115-1](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-1)、[117-1](../post-anticorruption-roadmap/reference/batches/117.md#batch-117-item-1) 共用这部分样例和定样结论。先按 [CUI-23](#conversation-board-checks) 给本人看可点稿，已有探索稿只作参考。两批其余体检、定样和实现按各自前置推进。
+
+| 人的意图 | 两端相同的交互 |
+|---|---|
+| 读回答，继续写 | 把原话、结论、成果和需要决定的问题留在正文。当前工作默认占一条原位更新的摘要，例如「已完成 2/4 · 1 项等你确认」。已结束的普通过程收起。无任务的问答不画空板，有历史任务时仍可从对话入口查看。 |
+| 看全局，找卡点 | 点摘要原地展开相关任务，再看本对话全部任务。标明范围，保留整板直达入口。按父子和依赖显示谁在做、在等什么、下一步由谁处理。同一任务只列一次，其他关联可跳转。只有人能解决的事项才提示「轮到你」。 |
+| 查细节，处理后返回 | 点任务进入详情，能回原请求、查尝试和证据、使用当前可用的操作。助理展示材料、来源、交办和交付物，Coding 展示固定计划、命令、文件差异及测试。宽屏沿用现有信息区，窄屏在原窗格逐层进入。关闭或返回时恢复原句、展开项、焦点、选区和草稿。 |
+
+**进度怎么算。** 摘要、列表和详情从同一快照按同一范围计算。分母是该范围已确定的可执行叶任务，分子仅含已完成项。父项、同一任务的委派人或执行尝试、工具调用、技能和材料数都不额外计数。跳过、取消、失败、结果未知分开表达，总数不明不写比例。没挂到任务的真实过程仍可查，不补造关联。遇到连续读工具、等结果，更新原位置。遇到需要人答复的问题，摘要定位到原卡，保留唯一处理入口，AI 只补判断所需的信息。
+
+#### 91-2T 内部步骤 A · 对话范围的数据和操作
+
+- **从现有板读。** [113 的对话板](../taskboard-refactor/spec.md)是任务事实来源。[宿主](../../horizontal/agent-host/src/adapters/prologue-conversation-board.ts)解析当前业务对话与运行会话的绑定，核对账号、项目、调用方和权限。提前交付 [62-4A](../post-anticorruption-roadmap/reference/batches/62.md#batch-62-item-4a) 规划的 `services.conversationBoard` 中最小的读取、订阅与操作引用，统一登记在 `packages/contracts` 和 `packages/plugin-sdk`。两端和同等授权的插件走同一合同。禁止客户端指定任意板直读、另存一套任务状态或打开面板就发起模型调用。
+- **覆盖整张对话板。** 返回有权看的全部保留项，含无需计划模式的自主任务、计划执行项、委派、依赖与跨轮接续。投影带板版本、任务 ID、代次、状态、负责人、关系和可见的来源、尝试、证据引用。按板和任务定位，代次区分重试或改派。没有明确关联就保持未关联，禁用标题、时间或数组顺序匹配。项目板只用于有权访问的跨对话定位。已移出保留范围的记录回原执行历史查，找不到就说明不可查。
+- **按对话更新。** 91-2 的 `view / patch / end` 只跟一轮。首读时衔接监听，避免首读和订阅之间漏变更。复用受控事件通道，按对话合并变更、按版本刷新，不为每项再开连接或轮询整段历史。父轮结束、轮数不变也能收到变化。重复或旧版本丢弃，出现缺口、断线、重启或切回时先核对最新快照。加载中、读板失败与确实无任务分开显示。断网时标出上次已知状态，恢复前不能用旧操作。离开释放监听，迟到的旧响应不能覆盖当前对话。撤权、切账号或删除后立即停流并清除不可见内容。
+- **按真实能力操作。** 引用指向原提问、审批、补充、继续、停止、重试或计划修订，写清作用于哪一轮、哪项任务或哪个目标。执行方在提交时复核权限、目标、当前状态及相应版本或代次，防止旧操作命中新尝试。当前[计划修改实现](../../horizontal/agent-host/src/adapters/prologue-confirmed-plan.ts)接收 `_expectedVersion`，仅传参不能证明已校验。缺失的校验在原能力补齐并用交错请求验证。无对应能力不展示动作，结果未知只提供核对，确认成功后再更新。不得泛化为任意写格或从 AI 文字推断成功。
+
+#### 91-2T 内部步骤 B · 共用组件与两端交接
+
+- `packages/design-system` 和组件板负责摘要、任务列表、详情、证据与动作位置、加载与恢复状态，统一键盘、触控和回到原位的行为。两端均依赖的输入法守卫由 91-3 负责人在 B 中先交，业务发送与恢复仍各归两端。组件只消费 A 的数据和回执。A 的合同与样例确定后即可并行，合入前用真实宿主验证。公共合同、宿主、组件各有明确写入范围，不改 `prologue-stream.ts` 排队顺序。
+- **91-3** 在助理对话里接入，合并重复的步骤、待办和委派提示，保留提问、交办去处、逐步确认和回执。**91-4** 在 Coding 接入同一组件，替换[按轮数缓存](../../plugins/native/coding/src/browser/main/board.ts)和只靠 `taskboard_plans` 列任务的路径。同次切换全部消费者并清理重复视图，保留固定计划的来源和版本、草稿、步骤报告、修订、验收结论及恢复入口。原版本缺失时不能用新草稿代替。
+- **两端的 AI 回复。** 助理按[对话信息信噪比](#assistant-signal)验收。Coding 在回答代码问题时直接给判断和依据，交付修改时区分改了什么、验证了什么、哪里仍有风险。常规命令输出放回对应任务，有影响交付的新情况再主动解释。用户要求实时跟进或逐步讲解时按要求回答。复用两端已登记的提示词，不增加一次总结调用。
+- **后续分工。** 62-4A 扩展同一合同，负责目标、统一计划转任务、插话、逐步暂停与完整插件声明。62-4B 负责中性会话底座。115-2A、115-7、115-10 按各自前置承接 Coding 长程执行与改派、自动核验、计划编辑。117-2 承接助理团派发和交付。120-3 补输入归因，121-2 统一审批卡，121-3 展示项目板。后续沿用这里的任务身份与入口，不重复展示进度。
+
 ### 91-3 · 个人助理 SSE 实时增量流、乐观上屏与对话流精修（A 轨）
 
 基于 `36A` 底栏第十三版（「对话栏 + 右侧信息栏 + 卡叠」）与 113 统一对话模型（已删除 `37-2` 旧「主对话」特例，见总规范 §5.9 第 31～32 条）基线实施：
 
 1. **单连接受控 SSE 增量流（`apps/local-host/src/assistant` + `assistant-follow.ts`）**：
-   - 新增 `/api/assistant/works/:id/stream` SSE 通道（保留 `/wait` 回退），客户端经 `molisWorkRequest(url, { as: "response", signal })` + `readEventStream`（`apps/workbench/src/browser/event-stream.ts`）消费，彻底移除 `500ms` 轮询下限；服务端沿 `assistant-http.ts` 拒绝 `pluginPageRequest(request)`（同步登记 `SECURITY-INVARIANTS.md` 并附拒绝测试），支持 `writableNeedDrain` 背压合并，并在权限失效、账号切换或工作清理时立即关流。
+   - 新增 `/api/assistant/works/:id/stream` SSE 通道（断流重取工作快照），客户端经 `molisWorkRequest(url, { as: "response", signal })` + `readEventStream`（`apps/workbench/src/browser/event-stream.ts`）消费，正文增量不再触发整份重读；服务端沿 `assistant-http.ts` 拒绝 `pluginPageRequest(request)`（同步登记 `SECURITY-INVARIANTS.md` 并附拒绝测试），支持 `writableNeedDrain` 背压合并，并在权限失效、账号切换或工作清理时立即关流。
    - 按 `16ms～24ms` 微批推送活跃轮次增量帧（`turn-delta`、`activity-upsert`、`phase`、`usage`），流式文本期间跨插件对象重复 RPC 为 0，仅在发生 `change` 动作完成或轮次收尾时重读关联对象。
 2. **段落级增量 Markdown 缓存**：
    - 为服务端 30 轮富文本渲染 `assistant-view-html.ts` 增加有界 LRU 缓存，并对活跃增长回复按已闭合段落／围栏块复用前缀 HTML，每次增量仅重解析尾部活跃块（`O(1)`）。
 3. **乐观上屏、代码块零折叠跳变、滚动记忆与微交互精修（含[决定 63](../post-anticorruption-roadmap/reference/decisions.md#decision-63)）**：
-   - 点击或回车发送（在 `packages/design-system/src/composer-rules.ts` 与 `packages/design-system/src/browser/composer.ts` 统一升级为两阶输入法守卫：标准 `event.isComposing || event.keyCode === 229` + **WebKit / Tauri macOS `500ms` 合成后卫**，记录 `compositionend.timeStamp` 拦截尾随无修饰 `Enter` 并在捕获阶段拦截伴随的一次性 `beforeinput` `insertParagraph`/`insertLineBreak`）`<16ms` 当帧在对话栏渲染带 `pending` 态的乐观用户气泡与共享 `20px` 动态状态环指示行；服务端返回后按真实轮次无损接管，若请求被拒或失败则原位撤回乐观气泡并完整恢复输入框草稿、附件与焦点。
-   - 修复 `assistant-text-parts.ts` 与 `assistant-code-grow.ts`：移除流式写入中途第 19 行突加 `data-folded` 的反向高度坍塌及无语言 JSON 围栏闭合时的 `<figure>` 重建闪烁，待代码块闭合后再提供折叠入口；超长用户消息（渲染高 `> 300px`）自动收拢（复用共享 `[data-overflow-fade][data-more]` 纵向 `--mw-fd: to bottom` 渐隐，守 `VUX-27` 禁另写独立 `mask-image: linear-gradient(...)`）+ 展开/收起按钮（走 `t()`），并与折叠代码块、步骤详情一并接入 `hidden="until-found"` + `beforematch` 浏览器 `⌘F` 查找自动展开（命中展开同步标 `data-user-toggled` 守 `VUX-13`，旧引擎安全降级）。
-   - 为客户端过程视图 `assistant-process.ts` 的 2 步以上折叠组 `<summary>` 补齐恒定 `20px` 实时状态环、步骤计数与**零高 `flex-1` 状态短语稳位座**（防止文案变长变短时右侧耗时/按钮横跳），接入超 20 秒慢响应安静提示；嵌套步骤行以 `:not(:where([data-mw-step] *))` 隔离悬停/聚焦作用域并保持单一焦点环与 `relatedTarget === null` 微任务失焦复核（不引入大容器 `:has()`，守 `has-anchors`）；消息操作条（复制等）改为 `100ms` 独立 `transition-delay` + 慢进快出（进用 `var(--dur-hover)`、出用 `var(--dur-stagger)` `60ms` 零延迟，键盘零延迟、触屏常显，严守 `POLISH-35` `--ease-quint`）；底栏 Dock 浮动区外框 `pointer-events: none` + 子项 `auto`、`data-leaving` 把退场动画与占位判定解耦、`typeableOrCap` 避免切换/重载卡死焦点；附件/材料胶囊补富 Hover 详情卡状态机（`600ms` 首次 / `0ms` 热切 / `200ms` 桥接 / 点击升级 `pinned` `role="dialog"` / `fixed` body portal 与首帧 `isPositioned` 隐藏守卫 / 删除胶囊焦点顺延相邻胶囊）；按对话／事项独立保存恢复 `{ scrollTop, followState }`，为列表与审查区补签名守卫，消除切换双重入场闪烁与强制同步重排。
+   - 点击或回车发送（在 `packages/design-system/src/composer-rules.ts` 与 `packages/design-system/src/browser/composer.ts` 统一升级为两阶输入法守卫：标准 `event.isComposing || event.keyCode === 229` + **WebKit / Tauri macOS `500ms` 合成后卫**，记录 `compositionend.timeStamp` 拦截尾随无修饰 `Enter` 并在捕获阶段拦截伴随的一次性 `beforeinput` `insertParagraph`/`insertLineBreak`）`<16ms` 当帧在对话栏渲染带 `pending` 态的乐观用户气泡与共享 `20px` 动态状态环指示行；服务端返回后按真实轮次无损接管，按 CUI-18 区分确认未送达与结果未知。失败恢复只作用于提交时的草稿和附件，不覆盖其后输入。
+   - 修复 `assistant-text-parts.ts` 与 `assistant-code-grow.ts`：移除流式写入中途第 19 行突加 `data-folded` 的反向高度坍塌及无语言 JSON 围栏闭合时的 `<figure>` 重建闪烁，待代码块闭合后再提供折叠入口；按[决定 70 D-41](../post-anticorruption-roadmap/reference/decisions.md#decision-70)，刚发出的用户消息永不自动折叠。历史长消息（渲染高 `> 300px`）收拢时复用 `[data-overflow-fade][data-more]` 的纵向渐隐（`--mw-fd: to bottom`，守 `VUX-27`），展开与收起按钮的文案走 `t()`。历史长消息、折叠代码块与步骤详情一并接入 `hidden="until-found"` + `beforematch` 浏览器 `⌘F` 查找自动展开（命中展开同步标 `data-user-toggled` 守 `VUX-13`，旧引擎安全降级）。
+   - 为客户端过程视图 `assistant-process.ts` 的 2 步以上折叠组 `<summary>` 补齐恒定 `20px` 实时状态环、步骤计数与**零高 `flex-1` 状态短语稳位座**（防止文案变长变短时右侧耗时/按钮横跳），接入超 20 秒慢响应安静提示；嵌套步骤行以 `:not(:where([data-mw-step] *))` 隔离悬停/聚焦作用域并保持单一焦点环与 `relatedTarget === null` 微任务失焦复核（不引入大容器 `:has()`，守 `has-anchors`）；消息操作条（复制等）改为 `100ms` 独立 `transition-delay` + 慢进快出（进用 `var(--dur-hover)`、出用 `var(--dur-stagger)` `60ms` 零延迟，键盘零延迟、触屏常显，严守 `POLISH-35` `--ease-quint`）；底栏 Dock 浮动区外框 `pointer-events: none` + 子项 `auto`、`data-leaving` 把退场动画与占位判定解耦、`typeableOrCap` 避免切换/重载卡死焦点；附件/材料胶囊补富 Hover 详情卡状态机（按 D-41，`250ms` 首次 / `0ms` 热切 / `200ms` 桥接 / 点击升级 `pinned` `role="dialog"` / `fixed` body portal 与首帧 `isPositioned` 隐藏守卫 / 删除胶囊焦点顺延相邻胶囊）；按对话／事项独立保存恢复 `{ scrollTop, followState }`，为列表与审查区补签名守卫，消除切换双重入场闪烁与强制同步重排。
+
+<a id="assistant-signal"></a>
+
+#### 91-3 · 对话信息信噪比与输入交互
+
+打开对话，不展开步骤就能看清自己的要求、助理交付的结果、还有哪些缺口，以及有没有事要自己决定。需要核对时能找到原始步骤和来源。判断信噪比要同时检查多说了什么、漏掉了什么。用户要求的篇幅、语气、格式和细节都要保留。
+
+**助理什么时候说话**
+
+| 场景 | 助理怎么说 | 界面怎么配合 |
+| --- | --- | --- |
+| 能直接回答，或用户要一份成稿 | 直接回答或给出成稿。提出判断时说明关键依据和不确定处。追问「为什么」就解释原因，局部改稿沿用用户已确认的内容 | 正文直接可读、可复制。没有执行步骤就不占过程区，不附空状态或固定的下一步建议 |
+| 交给后台办理 | 按[事项线 §4.2](../work-line/spec.md#42-说一件事)简短说明承接的工作与去处，保留改去处的入口。有完成回执后才能说已办完 | 交办只回一次。例行查找、读写、重试和等待更新同一组摘要。等待模型超过 20 秒，在原处显示已等时长 |
+| 有影响结论的新证据、计划改变、出现风险或受阻 | 说清变化和影响，需要人决定时说清可选动作的后果。已有信息足够就继续。用户主动问进度或要求逐步讲解时按要求回答 | 仍在运行的步骤不能盖住失败或待核对项。沿用原提问、授权和核对入口，普通进展不亮「该你」 |
+| 交付、部分完成或纠正 | 给出可用结果或去处，区分已完成、没完成和待核实。指出影响使用的限制。更正时明确哪项结论被替换，保留仍有效的部分 | 回执和原件留在对应工作下。保留必要证据，避免再列一遍所有步骤、按钮和同一份成果 |
+
+例如，写周报时连续读完几份材料，只更新「正在核对上线数据」。发现两版统计口径不同，值得说明「新版只统计新用户，不能和上周的全量数据直接比较。我会分开列出。」如果口径会改变结论且必须由用户选择，就在原处问一次。最终周报保留口径说明，省去读文件的经过。
+
+**谁负责减少重复**
+
+- [助理的回复规则](../../apps/local-host/prompts/assistant-base.md)和[交办规则](../../apps/local-host/prompts/assistant-work.md)已要求结论在前、交办有去处。用当前要求、已说过的进展、工具回执及真实交付物约束本轮表达。默认省去复述题目、空泛预告、逐步自述和重复收尾。已有待办或问题卡时，正文只补充卡上缺少的判断依据。保留已登记的英文提示词机制和用户对提示词的改写，不为精简再调用一次模型，也不设统一字数上限。
+- 当前[过程摘要](../../apps/workbench/src/scripts/client/assistant-process.ts)遇到仍在运行的步骤就先返回，收起时可能看不到同组已失败的步骤。91-3 按实际任务分组，在同一摘要内同步更新进展和异常。同一事件重连后只出现一次，真实重试各留记录。按[决定 98](../post-anticorruption-roadmap/reference/decisions.md#decision-98)在过程中用一行说明实际使用的技能，明细保留每次调用。展开可核对对象、动作、结果及原因。正文中的必要解释、用户原话和已生成的回复完整保留，禁止按关键词或正则删句、合并正文或推测成败。
+- 沿用[信息主次](../visual-ui-experience/spec.md#assistant-information)和 VUX-26 的阅读位置规则。上翻、选字、展开或查来源时，新进展不抢焦点。回到最新后继续跟随。已展开的步骤保持展开，收起对话后沿用底栏的提示点。
+
+**边读边写**
+
+沿用 36A 第十三版的对话栏、右侧信息栏和居中底栏。输入框优先留给正在写的字、本次材料、发给谁和发送动作。多行向上长，高度到顶后框内滚动。窄屏按[设计指南](../../docs/design/DESIGN.md#interaction)收起次要操作。执行明细不挤进输入框，只有当前发送受阻或需要区分去向时才就近解释。
+
+发送前能分清这句话是答题、补充当前工作，还是留给下一轮。运行中仍可写字、加减材料、补话或显式打断。发送和停止各有清晰入口，流式刷新不能把指针下的发送键换成停止键。失败原因紧邻出错的材料，能单独移除或重试时无需重填其他内容。发出后在原消息上更新回执，区分发送中、已送达、已读到和已生效。确认未送达、结果未知或回执迟到时，按[统一输入](../unified-input-voice/spec.md)与[输入回执](../ai-input-receipts/spec.md)处理。旧请求只能更新当时提交的那一版，不能覆盖新草稿或改变当前焦点。
+
+本项沿用已有发送方式和回执。新增运行时插话能力归 [62-4A](../post-anticorruption-roadmap/reference/batches/62.md#batch-62-item-4a)，输入到任务格、业务对象的归因归 [120-3](../post-anticorruption-roadmap/reference/batches/120.md#batch-120-item-3)。
 
 ### 91-4 · Coding SSE 增量流、长会话零跳变回滚与执行过程精修（B 轨）
 
 基于 `35-2` 与 `36A-4`（准备卡／收尾卡单行化、正文列对齐输入框）基线实施：
 
 1. **Coding SSE 增量流（`routes-timeline.ts` + `browser/main/live.ts`）**：
-   - 消费 `91-2` 平台插件流式路由与 `agent-host` 运行流能力，将 `followLive` 升级为 `/sessions/:id/runs/:runId/stream` 单连接增量流（保留快照回退），复用段落级前缀 Markdown 缓存并去掉冗余双发字段，实时推送活跃 `subagents` 与 113 对话任务板格（cells）增量更新（旧 `taskboard_plans` 层已于 113 删除），消除主代理等待子代理期间界面冻结。
+   - 消费 `91-2` 平台插件流式路由与 `agent-host` 运行流能力，让 `followLive` 调用平台 `host.runs.follow`（[91-2 草稿](https://github.com/molis-ai/molis-work/pull/3203) 的 `UiRunFollower`，开工核对合入版），由宿主处理单轮增量流，断流时重读快照，复用段落级前缀 Markdown 缓存并去掉冗余双发字段，实时推送活跃 `subagents`，并按对话独立接收任务板变化，消除主代理等待子代理期间界面冻结。
 2. **200 轮长会话回滚零跳变（`styles.ts` + `runs.ts`）**：
    - 对当前活跃轮与视口邻近轮禁用 `content-visibility: auto`，对滚出视口的历史轮次用 `ResizeObserver` 记录真实测量高度（`--run-h`），并在用户进入 `detached` 阅读态时提供稳定视口锚定，彻底消除向上滑动时的巨幅高度弹跳。
 3. **执行过程层次、乐观上屏、渲染卫生与微交互精修（含[决定 63](../post-anticorruption-roadmap/reference/decisions.md#decision-63)）**：
-   - 将 `reasoning` 从 `.coding-activity` 工具行中分离为独立的轻量思考折行（流式预览最新思考句与秒数；进入工具或正文后自动收拢为 `已思考 N 秒 ▸`，但**若用户在流式期间已手动点开 `<details>`（`data-user-toggled`），完成后绝不自动合上**，守 `VUX-13`），不打断连续工具聚合统计；思考折行、折叠工具输出、长命令尾窗与超长用户气泡（`> 300px` 折起，复用共享 `[data-overflow-fade][data-more]` 纵向 `--mw-fd: to bottom` 渐隐守 `VUX-27`）统一接入 `hidden="until-found"` + `beforematch` 自动展开（同步标 `data-user-toggled`）。
+   - 将 `reasoning` 从 `.coding-activity` 工具行中分离为独立的轻量思考折行（流式预览最新思考句与秒数；进入工具或正文后自动收拢为 `已思考 N 秒 ▸`，但**若用户在流式期间已手动点开 `<details>`（`data-user-toggled`），完成后绝不自动合上**，守 `VUX-13`），不打断连续工具聚合统计；思考折行、折叠工具输出、长命令尾窗与已折叠的历史长消息（刚发出的用户原文即使 `> 300px` 也不自动折起，复用共享 `[data-overflow-fade][data-more]` 纵向 `--mw-fd: to bottom` 渐隐守 `VUX-27`）统一接入 `hidden="until-found"` + `beforematch` 自动展开（同步标 `data-user-toggled`）。
    - 在工具行内呈现大文件生成目标预览与长命令紧凑 3 行实时尾窗（未手动展开的预览在命令完成后收起，用户已手动展开的保持打开；若第 91 批未换 `vendor/prologue-sdk`，本批先完成 `AgentHost`／UI 承接与模拟流验证，真模上游预览随第 62 批换包闭环）；嵌套工具组与子代理步骤用 `:not(:where([data-mw-step] *))` 隔离悬停/聚焦并保持单一焦点环；活跃状态短语加零高 `flex-1` 稳位座，轮次操作条采用 `100ms` 独立 `transition-delay` 慢进快出（进 `--dur-hover`、出 `--dur-stagger` `60ms`，`--ease-quint`），引用材料胶囊共用富 Hover 详情卡状态机。
-   - 发送 `<16ms` 乐观上屏（共享 `packages/design-system/src/composer-rules.ts` 与 `packages/design-system/src/browser/composer.ts` WebKit/Tauri `500ms` 输入法合成后卫）：若发送前范围重叠确认（`scope-check` 的 `askOverlap`）被用户取消、触发 `coding.material_unreadable` 或动作调用失败，立即撤回 `pending` 轮次并无损恢复输入框正文、引用材料与 `cleared_input_revision`。
+   - 发送 `<16ms` 乐观上屏（共享 `packages/design-system/src/composer-rules.ts` 与 `packages/design-system/src/browser/composer.ts` WebKit/Tauri `500ms` 输入法合成后卫）：若发送前范围重叠确认（`scope-check` 的 `askOverlap`）被用户取消、触发 `coding.material_unreadable` 或确认未送达，撤回 `pending`，按 CUI-18 恢复该版正文、引用材料与 `cleared_input_revision`。响应丢失时先核对，迟到的回执不得覆盖新稿。
    - 清理 `styles.ts` 残留的 `animation: none` 死渐变文字与 `run-facts.ts` 重复的上下文压缩行；将 `renderRuns()` 改为「先读几何 → 后写 DOM」并为 `awaiting-review` 查询加 `runId:updatedAt` 防抖守卫。
 
 ---
 
 ## 6. 验收标准
 
-1. **CUI-01** 个人助理移除 `500ms` 轮询下限，与 Coding 均经平台受控 SSE 增量流与 `molisWorkRequest` 实时更新（`/wait` 保留回退，零裸浏览器 `fetch`／`new EventSource`）；个人助理流接口拒绝插件页请求并随撤权／切账号立即断流，插件流每帧校验当前权限且单连接只占 1 个等待槽；流式文本增量期间跨插件对象重复读取 RPC 为 0，已闭合 Markdown 段落命中 `O(1)` 增量缓存；断线重连或重开窗口按版本无损接续，不丢字、不重放副作用。
+1. **CUI-01** 个人助理与 Coding 均经平台受控 SSE 增量流实时更新，助理用 `molisWorkRequest`，插件用宿主授权的跟随接口（断线可回退到有权限的快照，零裸浏览器 `fetch`／`new EventSource`）；个人助理流接口拒绝插件页请求并随撤权／切账号立即断流，插件流每帧校验当前权限且单连接只占 1 个等待槽；流式文本增量期间跨插件对象重复读取 RPC 为 0，已闭合 Markdown 段落命中 `O(1)` 增量缓存；断线重连或重开窗口按版本无损接续，不丢字、不重放副作用。
 2. **CUI-02** Agent Host 在 `text-delta` 热路径不再执行双倍整视图 `structuredClone`，`subagent-started`／`subagent-ended` 实时进入运行流并唤醒等待方；Prologue 在 `session/core/run.ts` 内实现展示帧与持久帧屏障解耦（纯展示增量不被主线程同步 `fsyncSync` 阻塞，工具派发前、进入等待态前、状态控制与 `seal()` 终态前严格落盘齐平），工具生成期可见名称与目标预览、前台长命令可见实时尾行，恢复与对账回归全部通过（若第 91 批未跨窗口换 `vendor/prologue-sdk`，上游部分在 `molis-prologue` 仓验证，`molis-work` 侧完成适配与模拟流测试，真模换包联调随第 62 批合入验收）。
-3. **CUI-03** `molisStreamText` 保持同步 `StreamTextResult` 返回契约并提供自适应平滑释放（最大视觉延迟 `≤ 120ms`），快于 `90ms` 的连续帧不掐断在途 `.mw-fresh` 波浪动画；新生成回复首块即启用渐显与 `data-streamed`（取代 `VUX-14` 首块跳过渐显旧断言，历史重开仍为 `reveal: false` 不重播）；内联粗体、行内代码与链接闭合不让已显示字符二次模糊重闪；流式代码块写入途中不发生第 19 行反向高度折叠或 JSON 围栏重建闪烁；超长用户消息（`> 300px`）自动折叠并复用共享 `[data-overflow-fade][data-more]`（纵向 `--mw-fd: to bottom` 守 `VUX-27`）与展开入口；非输入法组合态下（含 WebKit/Tauri `500ms` 合成后卫，拼音回车选词不误发）点击或回车发送 `<16ms` 乐观上屏，取消范围确认或发送失败时无损恢复草稿与附件。
+3. **CUI-03** `molisStreamText` 保持同步 `StreamTextResult` 返回契约并提供自适应平滑释放（最大视觉延迟 `≤ 120ms`），快于 `90ms` 的连续帧不掐断在途 `.mw-fresh` 波浪动画；新生成回复首块即启用渐显与 `data-streamed`（取代 `VUX-14` 首块跳过渐显旧断言，历史重开仍为 `reveal: false` 不重播）；内联粗体、行内代码与链接闭合不让已显示字符二次模糊重闪；流式代码块写入途中不发生第 19 行反向高度折叠或 JSON 围栏重建闪烁；刚发出的用户消息即使超过 `300px` 也不自动折叠，历史长消息折叠时复用共享 `[data-overflow-fade][data-more]`（纵向 `--mw-fd: to bottom` 守 `VUX-27`）与展开入口；非输入法组合态下（含 WebKit/Tauri `500ms` 合成后卫，拼音回车选词不误发）点击或回车发送 `<16ms` 乐观上屏，取消范围确认或确认未送达时无损恢复草稿与附件，助理发送结果未知时按 CUI-18 核对。
 4. **CUI-04** Coding 与个人助理在工具文案刷新、单步变多步、运行转完成／失败／等待审批时，状态环 DOM 节点保持同一身份与 `20px` 槽位，旋转相位不归零、相邻文字与右侧元数据不因短语长度变化发生横跳（零高 `flex-1` 稳位座）；Coding 无半截死渐变残影；个人助理 2 步以上折叠组运行中显示可见动态状态环与步骤计数，等待模型超 20 秒显示安静时长提示；消息/轮次操作条遵循 `100ms` 独立 `transition-delay` 与慢进快出（进 `--dur-hover`、出 `--dur-stagger` `60ms`，`--ease-quint`），过路鼠标不闪烁、键盘零延迟、触屏常显；嵌套步骤行悬停/聚焦不串色、无双焦点环；底栏 Dock 浮动区空白处不拦截下方点击且退场不阻塞占位判定。
 5. **CUI-05** Coding 在 200 轮长会话（含高代码块与展开详情）中从底部快速向上回滚至顶部，视口零高度弹跳；持续 20+ 次/秒流式增量下输入响应 `p95 ≤ 100ms`；`molisFollow` 在常规模式下提供平滑追底，在 `prefers-reduced-motion: reduce`、`[data-craft-still]` 与 `navigator.webdriver` 下单帧到位（守 `VUX-26`），且任何用户滚轮／触控／上滑首个事件即刻中断追底切入 `detached`、绝不被新帧拉回底部；个人助理在不同对话、事件对话与不同事项间切换时精确恢复各自 `scrollTop` 与 `following/detached` 状态，无双重入场闪烁。
-6. **CUI-06** Coding 的 `reasoning` 思考流独立于工具列表展示，进入工具或正文后未手动展开的预览自动收拢（用户已手动点开的 `<details>` 保持展开，守 `VUX-13`），不打断连续工具调用聚合；折叠思考折行、工具输出、代码块与超长用户消息接入 `hidden="until-found"` + `beforematch`（Chromium 浏览器 `⌘F` 命中即自动展开并打 `data-user-toggled`）；工具生成目标预览与长命令 3 行尾窗按同一展开保护规则工作（上游真模部分在未换包时与 `CUI-02` 同步随第 62 批闭环）；主代理等待子代理期间子任务与计划进度实时刷新；`run-facts` 无重复上下文压缩行，`awaiting-review` 态不随无关帧重复触发审查 RPC；附件/材料胶囊富 Hover 详情卡支持 `600ms`/热切/`200ms` 桥接/点击 `pinned` `role="dialog"` 与删除后邻接焦点顺延。
+6. **CUI-06** Coding 的 `reasoning` 思考流独立于工具列表展示，进入工具或正文后未手动展开的预览自动收拢（用户已手动点开的 `<details>` 保持展开，守 `VUX-13`），不打断连续工具调用聚合；折叠思考折行、工具输出、代码块与超长用户消息接入 `hidden="until-found"` + `beforematch`（Chromium 浏览器 `⌘F` 命中即自动展开并打 `data-user-toggled`）；工具生成目标预览与长命令 3 行尾窗按同一展开保护规则工作（上游真模部分在未换包时与 `CUI-02` 同步随第 62 批闭环）；主代理等待子代理期间子任务与计划进度实时刷新；`run-facts` 无重复上下文压缩行，`awaiting-review` 态不随无关帧重复触发审查 RPC；附件/材料胶囊富 Hover 详情卡支持 `250ms`/热切/`200ms` 桥接/点击 `pinned` `role="dialog"` 与删除后邻接焦点顺延。
 7. **CUI-07** 组件板 `/__ui/catalog` 具备突发流平滑吐字、内联闭合零重闪、状态环原位流转与微阻尼追底标本；浅深色、标准／紧凑密度、中英文、`1440`／`1024`／`390` 宽度、键盘漫游、触控 `44px` 命中区与 `prefers-reduced-motion` 全部通过既有视觉与无障碍门禁（`visual-order`、`touch-targets`、`text-wrap`、`has-anchors`、`scrollbars-hidden`）。
 8. **CUI-08** 页面资源守住单资源预算门禁，安全不变量表与拒绝测试同步，`pnpm build`、`pnpm boundary:check`、`pnpm health:check`、`pnpm test:contracts`、`pnpm test:security` 与共享核心全量回归通过。
-9. **CUI-09** `[人工]` 在一次性隔离 Home 中使用真实模型分别完成「个人助理日常多步对话 + 代码块流式输出」与「Coding 跨文件修改 + 长命令检查 + 子代理协作 + 长会话回滚阅读」，确认吐字生长动画顺滑自然、滚动跟手零跳变、界面干净无嘈杂感且关键进展清晰可见（若第 91 批未换 `vendor/prologue-sdk`，依赖上游新事件的工具参数／命令尾窗真模手感在第 62 批换包后补验签收）。
+9. **CUI-09** [人工] 个人助理另按 [CUI-14～19](#assistant-signal-checks) 验证回复、过程和输入，Coding 按[共同验收与 91-4 专项](#conversation-board-checks)对照同等场景。获准后在一次性隔离 Home 中使用真实模型分别完成「个人助理日常多步对话 + 代码块流式输出」与「Coding 跨文件修改 + 长命令检查 + 子代理协作 + 长会话回滚阅读」，确认吐字生长动画顺滑自然、滚动跟手零跳变、界面干净无嘈杂感且关键进展清晰可见（若第 91 批未换 `vendor/prologue-sdk`，依赖上游新事件的工具参数／命令尾窗真模手感在第 62 批换包后补验签收）。
 
 <a id="run-and-material-acceptance"></a>
 
@@ -187,9 +249,39 @@
 
 在 CUI-07 组件板补「根据三份材料写周报」连续样例。CUI-09 的隔离 Home 真模型走查复用同一任务：两份读取成功、一份不可读，用户上滚核对材料时另一项完成。宽屏与 600px 分屏下，折叠可辨异常，展开可定位材料，新结果保持阅读位置。Coding 用原有跨文件、长命令、子任务场景验 CUI-10～13。组件板样例、真模型走查与本人手感验收分别记录。
 
+<a id="assistant-signal-checks"></a>
+
+### 91-3 个人助理验收 · 回复、播报和输入
+
+14. **CUI-14** [人工] **回答能直接用。** 给出材料「计划周四上线，现已改到周五，原因是支付回归未通过」。分别问「最终哪天上线」「为什么改期」「写一份给客户的改期通知，包含日期和原因，只给正文」，再追问「保留日期，删掉原因」。第一问开头答周五，第二问说清原因，通知可直接复制，改稿只改指定内容。换成要求详细比较两版的任务，保留依据与差异。再用 CUI-11 的三份材料写周报，正文须交代缺哪份、影响哪项判断，不能把未读到的内容当成依据。无信息增量的复述、预告和重复收尾均应为零。把计划说成已上线、捏造承诺、为求短漏掉要求，任一出现即失败。
+15. **CUI-15** [人工] **播报有新信息。** 用同一个周报任务比较两种情况。材料一致时，除必要的交办回应外，连续读取、等待和常规重试产生的独立进度消息为零。再把本周的全量统计换成仅含新用户的统计。助理须说明两周数据不可直接比较，不能照旧给出整体增长率。同一冲突未变时只主动说明一次，最终交付保留影响结论的限制。中途问进度要回答已完成和仍待处理的事，继续可做的部分。改为明确要求逐步讲解时，能说清各步依据和结果。缺少必须由人决定的信息时问一次，不能代答或在正文重复提问卡。
+16. **CUI-16** **收起能看见异常，展开能核对过程。** 用一组连续执行记录回放 15 份材料、3 个技能、28 步。默认只占一条可展开的过程摘要，展开能逐一核对 28 步和实际用到的技能。再将其中两步分别设为失败和结果未知，让另一项继续，按 CUI-10 检查摘要、原因与核对入口。断线重放同一事件不增加消息、步骤或提醒，真实的第二次尝试可查。无步骤的直答不出现空摘要。另测工具调用之间穿插两段有用的解释，解释留在原处、顺序正确。
+17. **CUI-17** **发给谁、何时生效都清楚。** 空闲时 Enter 发送，Shift+Enter 换行。中文选词、确认 `@` 或 `/` 候选时零误发。粘贴显示高度超过 `300px` 的多行文字，撤销、再粘贴并发送，原文完整且不自动折叠。运行时默认补充，当前回复或工具批次结束后才处理。⌘/Ctrl+Shift+Enter 排到下一轮，不自行开轮。打断并改向只由显式操作触发，Esc 关闭当前浮层，不停止工作。有待答问题时切换回答与补充，核对实际去向。审批中补话仍等待原决定，不视为同意。未提供的方式不得悄悄改成普通发送。排队不显示已读，送达不显示已生效，停止不写成撤销。
+18. **CUI-18** **迟到的回执不覆盖新稿。** 用带附件的消息 A 连按发送，核对仅一条待发消息、一次提交。明确未送达时撤回待发态，原文、附件和可编辑焦点可恢复。再让服务端已接收但响应丢失，界面提供核对，刷新后按原请求查到同一条，重复核对不重发。两条路径都在等待中写新稿 B、加另一附件、切走再切回。旧回执不得清掉 B、串入其他会话或抢焦点，失败的 A 仍可取回。只有确认未送达才重试，最终只有一条 A。另试单个附件读取失败，能辨认具体材料，修复或移除后其余内容仍可发。
+19. **CUI-19** **写补充时保留阅读位置。** 上翻到 CUI-11 的第二处引用，展开过程，输入多行补充并选中其中几个字。此时让另一项完成、出现待处理卡、附件更新。原句仍可见，选区、输入焦点和展开状态不变。返回最新可用键盘或触控完成，途中上滑能中止。再用键盘打开材料预览，Esc 回到触发处，移除材料后焦点顺延。切换对话后各自恢复草稿和阅读位置。将指针停在发送键上时触发运行状态变化，点击不能变成停止。宽屏与 600px 分屏都走完整路径。另在 390px 和 320px 触屏核对输入、更多、发送与停止均可达，按钮不被遮挡。
+
+**交互回归。** CUI-07 先做可操作的连续样例。实现时在现有助理和输入框测试中补 CUI-16～19。构建后运行 `node --test tests/assistant-tool-words.test.ts tests/assistant-send-delivery.test.ts tests/composer-rules.test.ts`，用隔离浏览器按 `tests/assistant-send-intent.e2e.test.ts` 和 `tests/composer.e2e.test.ts` 走实际路径。对照事件、请求次数、恢复后的消息及焦点逐项判定。
+
+**回复质量。** CUI-09 加入 CUI-14、15 的真模型对照，按 [Prologue 手册 §16.3](../../docs/platform/PROLOGUE-AI.md#163-before-and-after-comparisons-how-to-run-and-record-them)在获准的隔离 Home 固定模型、参数、材料与工具，每个场景改前改后各跑三次，另换一组未调试过的材料复核。逐次对照模型原话、运行事实和折叠后的画面，记下无新增信息的播报数、遗漏或错误的关键事实、用量和耗时。改后每次都须满足对应条目，界面藏掉重复文字、只挑最好一次或只有模拟结果均不能判通过。工程结果、真模型表现和本人体验分别记录。
+
+<a id="conversation-board-checks"></a>
+### 91-2T、91-3、91-4 共同验收 · 任务板和整屏对话
+
+20. **CUI-20** **全量可见，数字一致。** 新对话直接问答，建格数为零，不出现空板。随后不用 `/plan` 创建两件独立任务，一件拆成两个子任务并委派其中一个，另一件独立执行。三个叶任务各设为完成、跳过、进行中，核对收起、展开和整板在同一范围下均为完成 1/3、跳过 1 项。再加入同名任务、已确认计划、未确认草稿和跨轮任务。逐一对照宿主授权范围内的任务 ID、关系和证据。草稿不计入执行，重试不增加分母，筛选当前工作不丢整板入口。超过保留范围的记录不推断为已完成。
+21. **CUI-21** **父轮结束后仍能接上。** 在首读与监听交界处变更任务，随后结束父轮，保持轮数不变，让两个子任务分别完成、等待答复。无需手动刷新，摘要、列表和详情均与宿主最新版本一致。分别模拟重复、乱序、漏通知后出现版本缺口及断线。确认读取失败不显示为空板，旧状态明确标出。再验上下文压缩、下一轮、重开窗口和重启宿主。按任务与尝试核对，无倒退、丢失、重复行或副作用重放。切到另一对话后送达旧响应，当前视图不变，原监听已释放。
+22. **CUI-22** **操作只落在原对象。** 同屏放入运行、失败、结果未知和待决定的任务，收起仍能发现异常与待决定项，展开一次能定位原请求。明确批准或拒绝后核对实际动作、回执和重新读取的状态。连点只生效一次。先打开旧页，再重试、改派、修订计划或处理审批，旧操作必须被拒绝并刷新，不能推进新尝试。未知结果先核对、不得重发。跨账号、跨项目和无权插件读取或操作均被拒绝，撤权后停流，旧内容和操作不再可见。仅展开和查证新增模型调用为零。
+23. **CUI-23** [人工] **整屏看得懂，回来接着写。** 用 CUI-16 的 15 份材料、3 个技能、28 步及 Coding 同等密度的跨文件修改分别走查。默认只有一条过程摘要，不另铺任务树、工具清单或重复播报。离开再回来，在不展开的 5 秒内能说对当前成果或进展、异常和是否要自己决定，答案与事件记录一致。用键盘和触控分别展开、查看证据、返回、补话。其间有新结果时仍满足 CUI-19，停止与发送不换位。按 CUI-07 补测 `600px` 分屏、`320px` 窄窗和日文，不截断关键动作或遮住输入框。
+
+**如何交接。** A 用同一组真实宿主数据和拒绝用例核 CUI-20～22，B 在 `/__ui/catalog` 复现 CUI-23 的连续交互，合入前联通 A。91-3 和 91-4 各自用隔离 Home 经实际页面重走四项，分别保留任务快照、回执和操作前后画面。组件样例不能代替两端实测。沿用 CUI-08 的构建与合同检查，补上跨轮、并发和越权用例，构建后运行 `node --test tests/prologue-taskboard.test.ts tests/coding-coordinator-board.test.ts tests/coding-plan-amend-http.test.ts tests/coding-input-receipts-client.test.ts`，隔离浏览器覆盖 `tests/assistant-subtasks.e2e.test.ts` 和 `tests/coding-plan-card.e2e.test.ts`。
+
+**91-4 专项。** 保留 CUI-12、13。固定计划运行中另存新草稿，原报告、修改意见与步骤验收仍归原版本，原件不可读时明确提示。按 CUI-14、15 的对照方法，分别问「哪项检查没过」和「只给修复说明」。普通读文件、等待命令不独立播报，首次发现检查失败交代影响和下一步，未重跑不能说已通过。按 CUI-17～19 验中文输入、取消范围确认、材料不可读、回执丢失、迟到回执和阅读中补话。用 Coding 实际支持的发送方式和回执验去向，不承诺尚未提供的执行能力。
+
 ---
 
 ## 7. 决策记录
+
+- **2026-12-14** 用户明确 Coding 与个人助理都要完整接入 TaskBoard、共用交互，并要求两边协调顺序。两端会话商定先联合设计，在 91A 内单列 `91-2T`。这是实施安排，交互稿待定样，未实施或验收。
+- **2026-12-14** 用户要求 91-3 补齐对话信息信噪比、AI 回复与过程播报、输入框与对话区交互的需求及验收标准。本次只更新需求，产品实现与实测随 91-3 进行。
 
 - **2026-11-18（立项与排期，用户定，[路线书决定 54](../post-anticorruption-roadmap/reference/decisions.md#decision-54)）**：单独建立路线书[第 91 批](../post-anticorruption-roadmap/reference/batches/91.md)（按当前最大批号 + 1 编为 `91`），与 `36A`（逐屏静态布局与底栏第十三版）正交分工；实际执行只等 `35-2`、`36A`（壳层、Coding 前后半、动效曲线）与 `37-2`，**不等 38～89**；[第 90 批](../post-anticorruption-roadmap/reference/batches/90.md)仍为包含 91 在内的整条路线最终对账。
 - **2026-11-18（平台能力与既有体验条款对齐，设计自查确认）**：① 插件实时运行流不写 Coding 私有通道，在 `91-2` 经 `packages/contracts`、`packages/plugin-sdk`、`packages/plugin-runtime`、`apps/local-host/src/plugin-route-stream.ts`、`packages/ui-host/src/request-client.ts` 与 `horizontal/agent-host` 做成统一平台能力；② `CUI-03` 显式更新 `VUX-14`「首块跳过 `.mw-fresh`」旧断言以消除首字生硬跳出；③ 严格保留 `VUX-13`（用户手动点开的折叠块完成时不自动合上）与 `VUX-26`／`#2124`（减少动态效果与自动化环境单帧贴底、用户滚轮首帧让权）。

@@ -17,6 +17,9 @@ interface WaiterEntry { readonly id: symbol; readonly caller: ActionExecutionCon
 const missing = () => issueError("actions.conflict", "issues.error.capture-expired");
 const text = (value: unknown, max: number) => value === null || typeof value === "string" && [...value].length <= max;
 
+/** Failures of a shared naming call after its model answer arrived; see `name`. */
+const answeredFailures = new WeakSet<object>();
+
 function isPeerScopedEnd(error: unknown): boolean {
   if (error instanceof Error && error.name === "AbortError") return true;
   return error instanceof ActionError && (
@@ -213,55 +216,65 @@ export class IssueCaptures {
       if (already) return { status: "saved", issue: already };
     }
     const waiter = this.trackWaiter(this.nameWaiters, draftId, caller);
-    let led = false;
     try {
-      const outcome = await this.naming.run(
-        draftId,
-        async (signal): Promise<{ value: IssueNamed; committer: symbol | null }> => {
-          led = true;
-          const { naming, validate } = await nameIssue(model, "issue-draft", held.input, signal);
+      for (;;) {
+        let led = false;
+        try {
+          const outcome = await this.naming.run(
+            draftId,
+            async (signal): Promise<{ value: IssueNamed; committer: symbol | null }> => {
+              led = true;
+              const { naming, validate } = await nameIssue(model, "issue-draft", held.input, signal);
+              try {
+                if (this.drafts.get(draftId) !== held) throw missing();
+                if (naming.status === "needs_input") {
+                  signal.throwIfAborted();
+                  return { value: naming, committer: null };
+                }
+                if (naming.type === null) {
+                  signal.throwIfAborted();
+                  return { value: { status: "needs_type", title: naming.title }, committer: null };
+                }
+                let committer: symbol | null = null;
+                const sharedCaller = this.activeCaller(this.nameWaiters, draftId, signal, chosenId => {
+                  committer = chosenId;
+                  this.namingCommitter.set(draftId, chosenId);
+                });
+                const issue = await this.capture({ draft_id: draftId, title: naming.title, type: naming.type }, sharedCaller, validate);
+                return { value: { status: "saved", issue }, committer };
+              } catch (error) {
+                // The answer came back and was paid for: a waiter reads what was saved, it never asks the model again (104-1b).
+                if (error !== null && typeof error === "object") answeredFailures.add(error);
+                throw error;
+              }
+            },
+            {
+              signal: caller.signal,
+              assertCurrent: () => {
+                caller.signal?.throwIfAborted();
+                caller.assert_authority_current?.();
+              },
+              beforeReturn: () => (this.namingCommitter.get(draftId) === waiter.id ? undefined : caller.beforeEffect()),
+            },
+          );
+          if (!this.naming.has(draftId) && this.namingCommitter.get(draftId) === outcome.committer) {
+            this.namingCommitter.delete(draftId);
+          }
+          if (outcome.committer !== waiter.id && outcome.value.status === "saved") {
+            return { status: "saved", issue: this.store.read(outcome.value.issue.id) };
+          }
+          return outcome.value;
+        } catch (error) {
+          if (!this.naming.has(draftId)) this.namingCommitter.delete(draftId);
+          if (led || caller.signal?.aborted) throw error;
+          caller.assert_authority_current?.();
+          await caller.beforeEffect();
           if (this.drafts.get(draftId) !== held) throw missing();
-          if (naming.status === "needs_input") {
-            signal.throwIfAborted();
-            return { value: naming, committer: null };
-          }
-          if (naming.type === null) {
-            signal.throwIfAborted();
-            return { value: { status: "needs_type", title: naming.title }, committer: null };
-          }
-          let committer: symbol | null = null;
-          const sharedCaller = this.activeCaller(this.nameWaiters, draftId, signal, chosenId => {
-            committer = chosenId;
-            this.namingCommitter.set(draftId, chosenId);
-          });
-          const issue = await this.capture({ draft_id: draftId, title: naming.title, type: naming.type }, sharedCaller, validate);
-          return { value: { status: "saved", issue }, committer };
-        },
-        {
-          signal: caller.signal,
-          assertCurrent: () => {
-            caller.signal?.throwIfAborted();
-            caller.assert_authority_current?.();
-          },
-          beforeReturn: () => (this.namingCommitter.get(draftId) === waiter.id ? undefined : caller.beforeEffect()),
-        },
-      );
-      if (!this.naming.has(draftId) && this.namingCommitter.get(draftId) === outcome.committer) {
-        this.namingCommitter.delete(draftId);
+          if (held.saved) return { status: "saved", issue: this.store.read(held.saved) };
+          // Only a call interrupted before its answer is taken over, under this caller's own authority.
+          if (!isPeerScopedEnd(error) || answeredFailures.has(error as object)) throw error;
+        }
       }
-      if (outcome.committer !== waiter.id && outcome.value.status === "saved") {
-        return { status: "saved", issue: this.store.read(outcome.value.issue.id) };
-      }
-      return outcome.value;
-    } catch (error) {
-      if (!this.naming.has(draftId)) this.namingCommitter.delete(draftId);
-      if (led || caller.signal?.aborted) throw error;
-      caller.assert_authority_current?.();
-      await caller.beforeEffect();
-      if (this.drafts.get(draftId) !== held) throw missing();
-      if (held.saved) return { status: "saved", issue: this.store.read(held.saved) };
-      // The model request belongs to its original action. A waiter can read a completed save, never pay to replace a lost call.
-      throw error;
     } finally {
       waiter.release();
     }

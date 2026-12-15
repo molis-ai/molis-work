@@ -190,7 +190,9 @@ async function verifyFreshNaming(f: Awaited<ReturnType<typeof sharedNaming>>) {
 }
 
 for (const stage of ["while waiting", "after the answer"] as const) {
-  test(`104-1b T2 issues.name_draft: cancelling the first caller ${stage} does not repeat the model request`, { timeout: 60_000 }, async t => {
+  // Interrupted before its answer, the shared call is taken over by the live waiter under its own authority (as in Goals and Form);
+  // once the answer has come back, the waiter never asks the model again.
+  test(`104-1b T2 issues.name_draft: cancelling the first caller ${stage} ${stage === "while waiting" ? "lets the waiter take over" : "does not repeat the model request"}`, { timeout: 60_000 }, async t => {
     const f = await sharedNaming(t);
     try {
       if (stage === "after the answer") {
@@ -204,9 +206,11 @@ for (const stage of ["while waiting", "after the answer"] as const) {
       f.writing.release();
     }
     const [, peer] = await f.outcomes;
-    assert.deepEqual({ requests: f.requests.length, rows: f.rows(), waiter: peer.status },
-      { requests: 1, rows: [0, 0], waiter: "rejected" });
-    await verifyFreshNaming(f);
+    if (stage === "while waiting") assert.deepEqual({ requests: f.requests.length, waiter: peer.status }, { requests: 2, waiter: "fulfilled" });
+    else {
+      assert.deepEqual({ requests: f.requests.length, rows: f.rows(), waiter: peer.status }, { requests: 1, rows: [0, 0], waiter: "rejected" });
+      await verifyFreshNaming(f);
+    }
   });
 }
 

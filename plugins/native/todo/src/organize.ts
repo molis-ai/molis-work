@@ -95,13 +95,15 @@ export class TodoOrganizer {
   }
 
   /** An undecided candidate for an existing todo, with what it asks checked against the todo as it is now. */
-  private asOfNow(candidate: TodoCandidate, access: TodoAccess): TodoCandidate {
+  private asOfNow(candidate: TodoCandidate, access: TodoAccess, visibleItems?: ReadonlyMap<string, TodoItem>): TodoCandidate {
     if (candidate.decision || !candidate.existing) return candidate;
-    let item: TodoItem;
-    try { item = this.store.get(candidate.existing.item_id, access); } catch (error) {
+    const id = candidate.existing.item_id;
+    let item: TodoItem | undefined;
+    try { item = visibleItems ? visibleItems.get(id) : this.store.get(id, access); } catch (error) {
       if (error instanceof ActionError && error.code === "todo.not_found") return candidate;
       throw error;
     }
+    if (!item) return candidate;
     const existing = currentExisting(candidate.existing, item);
     return { ...candidate, existing, selected: existing.relation === "conflict" ? false : candidate.selected };
   }
@@ -178,7 +180,9 @@ export class TodoOrganizer {
       ...materials.filter(material => material.read !== "read").map(material => `「${material.title}」${material.read === "failed" ? "没读成" : "没读完"}${material.note ? "：" + material.note : ""}`),
     ];
     const batch: TodoBatch = { batch_id: crypto.randomUUID(), title: input.title.trim() || `整理 ${materials.length} 份材料`, origin: input.origin,
-      method: input.method, materials: materials.map(strip), candidates, reference_only: input.reference_only, notes,
+      method: input.method, materials: materials.map(strip), reference_only: input.reference_only, notes,
+      // Show intervening edits on the first review too. Store the original proposals below, even if a field matches for now.
+      candidates: candidates.map(candidate => this.asOfNow(candidate, access, visibleItems)),
       ...keptReplies(input.raw_replies),
       // An answer that could not be organized is still the person's to read: the batch stays open until they close it.
       status: candidates.length || input.raw_replies?.length ? "open" : "done",

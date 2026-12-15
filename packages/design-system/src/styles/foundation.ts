@@ -21,6 +21,10 @@ const FOUNDATION_BASE_BODY = `
     text-rendering: optimizeLegibility;
   }
 
+  /* Dim handled, archived or disabled rows while keeping their actions readable. */
+  [data-dimmed] { --ink: var(--muted); --ink-soft: var(--faint); color: var(--ink); }
+  :where([data-dimmed]) :where(button, a, input, select, [role="button"]) { --ink: var(--text); }
+
   svg { stroke-width: 2; }
   :is(button, input, textarea, select, a, summary):focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
   input:not([type="checkbox"], [type="radio"], [type="range"], .mw-slider, .mw-input, .mw-textarea, .mw-select, .global-search-query, [data-mw-plain-input]),

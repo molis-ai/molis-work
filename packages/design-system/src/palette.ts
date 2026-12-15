@@ -2,7 +2,7 @@ import { baselineGroups, baselineToken } from "./baseline.js";
 
 /** Hue ramps: text for 13px copy, fill for 6–8px marks, soft for 11% washes. Plugin identity and status only;
  * Content family is the DropAgent reading-surface set: warm paper + five type marks, no green.
- * Their values are in `resources/skins/soft-workbench.json`; these lists name them for the component board. */
+ * Their values are in `resources/skins/pure-studio.json`; these lists name them for the component board. */
 
 export type MwHueId =
   | "gray"
@@ -104,7 +104,7 @@ export const MW_CONTENT_MARKS: readonly MwContentMark[] = [
 ] as const;
 
 /**
- * Hue ramps, status tones and the reading surface. The reading surface is the same Soft Workbench family, not a second skin: Shelf and other reading
+ * Hue ramps, status tones and the reading surface. The reading surface is the same family, not a second skin: Shelf and other reading
  * islands alias the shell tokens through `--content-*` (and Shelf through `--da-*`). Only the terminal canvas keeps values of its own.
  */
 export function renderPaletteTokens(theme: "light" | "dark"): string {
@@ -112,10 +112,10 @@ export function renderPaletteTokens(theme: "light" | "dark"): string {
 }
 
 /**
- * Soft Workbench shell: one source for every layer's base tokens — surfaces, type tones,
+ * The shell: one source for every layer's base tokens — surfaces, type tones,
  * status, the mist-blue accent, depth, corners, motion and focus. Foundation, the Coss
  * overlay, the interaction texture and the workbench base all call this instead of
- * restating values, so no later layer quietly wins with a different number. The values are in `resources/skins/soft-workbench.json`.
+ * restating values, so no later layer quietly wins with a different number. The values are in `resources/skins/pure-studio.json`.
  *
  * Surfaces: a mist desk tinted toward the accent's blue (`--page`/`--desk`), never a large grey, the continuous near-white work
  * surface (`--paper`, and `--canvas`
@@ -149,7 +149,7 @@ export function renderShapeTokens(): string {
 }
 
 /**
- * Plugins carry no identity colour on screen: the Soft Workbench keeps colour for status and selection, and a plugin is recognised by
+ * Plugins carry no identity colour on screen: the workbench keeps colour for status and selection, and a plugin is recognised by
  * its glyph, its name and where it sits. Wherever the shell draws a plugin (its rail and island entry, directory section, market
  * card, work surface, tab) `--plugin-tint` is the neutral secondary ink, the same for every plugin. The rule names no plugin:
  * a plugin built later, by anyone, is drawn the same way (W5-02 PR-D, PG-075). The one exception is the tab strip, where a plugin's

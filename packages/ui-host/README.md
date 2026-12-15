@@ -36,11 +36,11 @@ UI Host 不解释 Goal、Feed 或 Artifact 状态。Plugin 客户端的注册释
 
 浏览器 Host 每页实例化一次 `UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT`，向原生插件 factory 注入 `mountPluginClient(root)`。同一根节点重复挂载返回 null；插件必须停止第二次初始化。scope 在 DOM 移除或页面离开时取消请求并释放资源，BFCache 隐藏时暂停可见性资源，恢复时重新读取。
 
-`listen`、`timeout/clearTimeout`、`frame/cancelFrame/nextFrame`、`observe`、`own` 和可取消的 `delay` 归挂载生命周期；`whenVisible(signal => cleanup)` 和 `poll(read, delay, onError)` 归可见性生命周期。隐藏由文档 visibility 与根节点祖先的 `hidden` 合同确定；Host 不把业务内容是否为空当作可见性。
+`listen`、`timeout/clearTimeout`、`frame/cancelFrame/nextFrame`、`observe`、`own` 和可取消的 `delay` 归挂载生命周期；`whenVisible(signal => cleanup)` 和 `poll(read, delay, onError)` 归可见性生命周期。挂载可见需要本文档可见、根节点及其祖先都没有 `hidden`，且所在框可见。业务内容为空不影响可见性。
 
 请求通过 `scope.fetch` 传递卸载信号；读完 response body 后必须 `scope.assertCurrent(signal)`，再修改状态。可见性查询使用 `whenVisible` 的 signal，写命令保持挂载 signal，离开页面不代表取消服务端任务，更不允许自动重试。SSE 在 `whenVisible` 的 cleanup 里关闭，恢复时先读取服务端状态。一次性键、错误形状和诊断编号归共用请求助手（下一节）；错误文案和放在页面哪里、要不要保留输入仍归各界面。
 
-已接入 Images、Coding 及子面板、Git 伴随面板和独立 Diff、Host 审查视图、Builder 创作台/Studio 及其记录组件、Shelf 及结果面板。Pages 与灵光在页面被藏起来时用 `whenVisible` 收回空白项；文档关闭则在活跃时通过 `host.view.onClosing` 登记自身的条件撤销动作，由可信宿主发送后撤销页面授权。只是标签页或窗口被藏起来（`document.hidden`）不算离开。同源 iframe 同时观察外层页面的隐藏和移除，避免父视图已离开、内部订阅仍保留。
+已接入 Images、Coding 及子面板、Git 伴随面板和独立 Diff、Host 审查视图、Builder 创作台/Studio 及其记录组件、Shelf 及结果面板。Pages 与灵光在页面被藏起来时用 `whenVisible` 收回空白项；文档关闭则在活跃时通过 `host.view.onClosing` 登记自身的条件撤销动作，由可信宿主发送后撤销页面授权。只是标签页或窗口被藏起来（`document.hidden`）不算离开。承载同源子框的页面安装一次 `FRAME_VISIBILITY_RELAY_SCRIPT`，在可见性变化或框加载后向子页发送 `molis:frame-visible`。子页只接受同源直接父页的通知，移除框时通过 `pagehide` 释放挂载。不透明 `srcdoc` 仍通过 `MessagePort` 接收 `state`。
 
 ## 浏览器请求
 

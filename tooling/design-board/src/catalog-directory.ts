@@ -116,6 +116,14 @@ export const CATALOG_DIRECTORY: Readonly<Record<string, Readonly<Record<string, 
     "input-receipts": "workbench.catalog-board.ex.sec-input-receipts",
     "generated-connection": "common.component-connection-need.name",
   },
+  workspace: {
+    "workspace-frame": "workbench.catalog-board.ws.frame-title",
+    "task-board": "workbench.catalog-board.ws.board-title",
+    "record-tabs": "workbench.catalog-board.ws.record-title",
+    "text-directory": "workbench.catalog-board.ws.directory-title",
+    "side-column": "workbench.catalog-board.ws.side-title",
+    "resident-bar": "workbench.catalog-board.ws.bar-title",
+  },
   shell: {
   },
 };

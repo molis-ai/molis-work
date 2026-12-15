@@ -6,7 +6,7 @@ Read exact field types in `packages/contracts/src/platform/plugin-manifest.ts` a
 
 - **Opt-In only**: Omit every block you do not use so an idle plugin causes zero wakeups and zero overhead. The optional blocks are the `?` fields of `PluginManifest` in `plugin-manifest.ts` (for example `sync`, `agent`, `methods`, `file_handlers`, `state_machines`, `read_groups`, `background`, `observation`, `dependencies`, `overview_projection`, `person_settings`, `local_tools`, `image_generation`, `vcs`, `attention`, `presentation`, `memory_scene`, `push`, `market`); read each one's type there.
 - **Security vs. evolution blocks**: Top-level Manifest and security blocks (`databases`, `owner_files`, `permissions`, `local_access`) are fail-closed on unknown keys (retired keys like `version`, `capabilities.consumes`, `signature` are refused, A1; `artifacts.consumes` and `process_items.consumes` remain active for artifact/process-item type consumption and port inputs). Evolution blocks ignore unknown keys at runtime and emit non-blocking `manifestAdvisories` at pack time.
-- **Refresh & targeted invalidation**: Never write fixed `setInterval` polling or `location.reload()`. Declare `invalidates` targets on write actions (e.g., `["view:overview", "view:record", "home", "search"]`), declare `refresh` (`manual` | `event` | `interval` | `push` / `revalidate_on_visible`) on views, and reconcile in place on `host.onRefresh`.
+- **Refresh & targeted invalidation**. Set `actions[].action.invalidates` on writes and reconcile in place on `host.onRefresh`. A listening view receives its invalidations without a `refresh` policy. Optional view `refresh` fields add triggers (`revalidate_on_visible`, `revalidate_on_focus`, `interval_ms`, `triggers`) or name a refresh capability (`action`). Leave scheduling to the host.
 - **Cursor pagination & streaming**: List queries accept `{ page_size, cursor }` and return `Page<T>` — `{ items, next_cursor: string | null, omitted? }` using `pageCursor(...)` bound to caller + filter. Never silently truncate results or enforce arbitrary small ceilings on batch/list inputs. Stream large binaries via `BlobHandle`.
 - **Due reminders (`services.due`, S08 / D14)**: Register wakeups via `services.due.register({ entry_key, due_at })` (paged via `services.due.list`) and handle deliveries in `PluginDefinition.onDue(entries, context)`. Legacy `services.scheduler.join` / `background.wakeups` are retired; missed runs while offline are not backfilled.
 - **UI views, custom icons & toolbars (`S07`/`S11`/`D17`)**:
@@ -16,6 +16,32 @@ Read exact field types in `packages/contracts/src/platform/plugin-manifest.ts` a
   - **Lazy frame mounting (`#127`/`D17`)**: each plugin view renders in its own isolated `srcdoc` frame (`C-10`, no cross-plugin embedding); no per-page pane ceiling — only visible frames mount.
 - **Public web access (`materials:fetch`, `#90`)**: Once the user consents to network reading, plugins may read any public web page without per-site allowlist prompts; `C-04` blocks private/intranet/metadata destinations unconditionally.
 - **Read groups & database (D11)**: Declare `read_groups` with `title_text`/`description_text` to expose safe reads to background tasks. Declare `databases.partition` (`CREATE TABLE IF NOT EXISTS` only, WAL SQLite; same-UUID replacement does not lock schema — add incremental tables/columns on open). Never touch foreign tables or attempt cross-DB transactions.
+
+## Side views
+
+Add entries to `ui.views`. In this example `pageId` is the existing contribution ID listed in `ui.contributions`. Keep each `view_id` nonempty and unique across the plugin. Supply a nonempty `title` and its `title_text` in the plugin's dictionaries. Omitting `contribution_id` selects `<plugin_uuid>.<view_id>`, which must also be declared.
+
+```ts
+const views = [
+  { view_id: "checklist", slot: "side", contribution_id: pageId, order: 70,
+    title: "Note checklist", title_text: { key: "notes.checklist.title" } },
+  { view_id: "detail", slot: "side", contribution_id: pageId, order: 71,
+    title: "Current note", title_text: { key: "notes.detail.title" },
+    context_binding: "focused-object", objects: ["sample_note"] },
+]
+```
+
+Return the contribution once in `start().views`. Add a surface for each view to its descriptor, for example `{ surface_id: "checklist", target_slot_id: "workbench.side", format: "declarative-html" }`. In an installed package, mount the matching controls in `client.mjs` using `host.mount?.surface` and `host.root`. The workbench supplies the tabs.
+
+| Field | Meaning and limits |
+| --- | --- |
+| `context_binding` | Omit it for a tool that keeps its own selection. Only a side view can specify `"focused-object"`, the sole allowed binding. It follows the focused object of this plugin. |
+| `objects` | Optional on side views only. List 1–8 distinct nonblank kinds shown here, up to 80 characters each. Each needs a reader in this Manifest with the kind in `subject_kinds`, `input_type: "molis.subject-reference.v1"` and `output_type: "molis.subject-context.v1"`. This declares what a person can pick up here. It grants no access and does not enable following. |
+| `opens_items` | Boolean. At most one view per plugin may set `true`, and it must be a side view. An item opened from elsewhere lands there first. Opens from the plugin's own frames, opens without an item and `openBeside` keep their usual destination. |
+| `keys` | Optional shortcut such as `Mod+Shift+N`. The workbench keeps side shortcuts starting with `Mod+`, optional `Shift+` or `Alt+` modifiers and an alphanumeric key. It acts only on a unique available match. |
+| `order` | Lower finite numbers come first. The default is 100. The workbench handles ordering and shortcut selection, so a successful Manifest check alone cannot confirm either behavior. |
+
+See [side view lifecycle](ui.md#side-view-lifecycle) for opening the tool and following an object.
 
 ## Work records
 

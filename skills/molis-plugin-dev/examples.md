@@ -4,6 +4,8 @@ Pick the closest existing plugin as a structural template rather than inventing 
 
 | Family | Closest Reference | Pattern |
 | --- | --- | --- |
+| Independent side tool | [`examples/plugin-sample`](../../examples/plugin-sample/README.md) · `client.mjs`, `mountList` | Open `checklist` from the main view. Mark a note handled, filter by `host.placeKey` and add a note to see the visible list refresh. |
+| Side view following an object | [`examples/plugin-sample/client.mjs`](../../examples/plugin-sample/client.mjs) · `mountDetail` | Open `detail` and select A → B → A in the main view. Compare object, `context_epoch` and request before showing a result. |
 | Structured project tracker + Schedule reviews + links | `plugins/native/risk` | Partition SQLite, `InferActionInput` + `bindActionHandler`, `pageCursor`, `actions:delegate`, `srcdoc` overview + full/side record |
 | Lightweight tasks + quick capture + AI organize | `plugins/native/todo` | Rapid inline creation, optional AI organize keeping partial results |
 | Rich documents / tables / forms / slides | `plugins/native/{pages,dataset,form,ppt}` | D6 LWW / 3-way merge / cell merge, `formDraft` flush, artifact export |

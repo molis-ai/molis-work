@@ -5616,7 +5616,7 @@
     "workbench.settings-appearance.runtime-connection-preview": "外部AIツール接続プレビュー",
     "workbench.settings-appearance.skin": "テーマ",
     "workbench.settings-appearance.specimen": "サンプル",
-    "workbench.settings-appearance.switch-soft-workbench-system-fonts-every-window-home": "Soft Workbench、システムフォント、システム等幅へ戻します。このHomeのすべてのウィンドウが同時に更新されます。",
+    "workbench.settings-appearance.restore-default-hint": "{skin}、システムフォント、システム等幅へ戻します。このHomeのすべてのウィンドウが同時に更新されます。",
     "workbench.settings-appearance.restore-default-appearance": "既定の外観に戻す",
     "workbench.settings-appearance.restore-default": "既定に戻す",
     "workbench.settings-appearance.system-mono": "システム等幅",

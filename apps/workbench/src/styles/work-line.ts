@@ -70,10 +70,10 @@ ${REST_COMPOSER}{
 ${SHELL} .work-line-slot .mw-composer__text{padding-inline-end:var(--counts-room,176px)}
 @supports (anchor-name:--x){${SHELL} .work-line-slot .mw-composer__text{anchor-name:--work-text}}
 /* The account bar: who you are (sync is a dot on the avatar), then 通知, 插件 and 设置 as round keys; no ink-blue solid here. */
-.bar-account{grid-column:1;grid-row:1;justify-self:end;display:flex;align-items:center;gap:8px;width:100%;max-width:400px;height:74px;min-width:0;box-sizing:border-box;padding:0 14px 0 10px;border-radius:20px;background:color-mix(in srgb,var(--popover) 62%,var(--desk));box-shadow:0 0 0 1px var(--line)}
+.bar-account{grid-column:1;grid-row:1;justify-self:end;display:flex;align-items:center;gap:8px;width:100%;max-width:400px;height:74px;min-width:0;box-sizing:border-box;padding:0 14px 0 10px;border-radius:var(--r-composer);background:var(--popover);box-shadow:var(--lift-1)}
 .bar-account-me{flex:1 1 auto;display:flex;align-items:center;gap:11px;min-width:0;height:54px;padding:0 12px 0 6px;border:0;border-radius:14px;background:none;color:var(--ink);font:inherit;text-align:start;cursor:pointer;transition:background-color ${HOVER}}
 .bar-account-me:hover,.bar-account-me[aria-expanded="true"]{background:color-mix(in srgb,var(--ink) 6%,transparent)}
-.bar-account-avatar{position:relative;flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--surface-soft);color:var(--ink-soft);box-shadow:inset 0 0 0 1px var(--line)}
+.bar-account-avatar{position:relative;flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--surface-soft);color:var(--ink-soft)}
 .bar-account-avatar>svg{width:18px;height:18px}
 .bar-account-sync{position:absolute;right:0;bottom:0;width:10px;height:10px;border-radius:50%;background:var(--muted);box-shadow:0 0 0 2px var(--popover)}
 .bar-account-sync:is([hidden],[data-sync-phase="idle"]){display:none}
@@ -116,11 +116,11 @@ ${SHELL} .work-line-slot .mw-composer__text{padding-inline-end:var(--counts-room
 /* The right column: the card stack; the information column stands right above it and as wide (§4「底栏第十三版」第 4 条). */
 .work-side{grid-column:3;grid-row:1;justify-self:start;position:relative;width:100%;max-width:400px;min-width:0}
 .work-stack{position:relative;isolation:isolate;height:74px;min-width:0}
-.work-stack-empty{display:flex;align-items:center;gap:8px;height:100%;margin:0;padding:0 16px;box-sizing:border-box;border-radius:20px;box-shadow:inset 0 0 0 1px var(--line);color:var(--muted);font-size:12px}
+.work-stack-empty{display:flex;align-items:center;gap:8px;height:100%;margin:0;padding:0 16px;box-sizing:border-box;color:var(--muted);font-size:12px}
 .work-stack-empty>svg{flex:none;width:14px;height:14px;color:var(--green)}
-.work-stack-card{position:relative;display:flex;flex-direction:column;justify-content:center;gap:5px;height:100%;padding:0 12px 0 14px;box-sizing:border-box;border-radius:20px;background:var(--popover);box-shadow:0 0 0 1px color-mix(in srgb,var(--amber) 52%,var(--line)),var(--lift-2,0 4px 12px rgb(0 0 0/.08));cursor:pointer;transition:box-shadow ${HOVER},background-color ${HOVER}}
-.work-stack-card:hover{box-shadow:0 0 0 1px var(--amber),var(--lift-2,0 4px 12px rgb(0 0 0/.08))}
-.work-stack-card[data-behind]::before,.work-stack-card[data-behind="2"]::after{content:"";position:absolute;z-index:-1;top:-5px;left:14px;right:14px;height:12px;border-radius:12px 12px 0 0;background:color-mix(in srgb,var(--popover) 74%,var(--desk));box-shadow:0 0 0 1px var(--line-strong)}
+.work-stack-card{position:relative;display:flex;flex-direction:column;justify-content:center;gap:5px;height:100%;padding:0 12px 0 14px;box-sizing:border-box;border-radius:var(--r-composer);background:var(--popover);box-shadow:var(--lift-2);cursor:pointer;transition:box-shadow ${HOVER},background-color ${HOVER}}
+.work-stack-card:hover{box-shadow:var(--lift-3)}
+.work-stack-card[data-behind]::before,.work-stack-card[data-behind="2"]::after{content:"";position:absolute;z-index:-1;top:-5px;left:14px;right:14px;height:12px;border-radius:12px 12px 0 0;background:color-mix(in srgb,var(--popover) 74%,var(--desk));box-shadow:var(--lift-1)}
 .work-stack-card[data-behind="2"]::after{top:-9px;left:28px;right:28px;z-index:-2;background:color-mix(in srgb,var(--popover) 46%,var(--desk))}
 .work-stack-head,.work-stack-body{display:flex;align-items:center;gap:6px;min-width:0}
 .work-stack-head>strong{flex:1 1 auto;min-width:0;${ELLIPSIS};color:var(--ink);font-size:13px;font-weight:600}

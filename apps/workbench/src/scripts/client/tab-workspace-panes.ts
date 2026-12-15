@@ -161,8 +161,9 @@ ${TAB_WORKSPACE_CLONES_PART}
     markHiddenPanes();
   };
   const paneFrameKey = (pane) => {
-    const tab = pane.tabs.find((item) => item.id === pane.activeTabId);
-    if (tab) return tab.kind === "system" ? null : tab.id;
+    // A plugin's own page has a saved tab too, even though activeTabId is null.
+    const tab = ops.viewTab(state, pane.id, pane.activeTabId ?? undefined);
+    if (tab) return tab.kind === "system" ? null : embeddedPlace ?? tab.id;
     return pane.id + ":view";
   };
   const apply = () => {
@@ -341,7 +342,7 @@ ${TAB_WORKSPACE_CLONES_PART}
         const prevPaneKey = node.dataset.paneKey || "";
         const prevView = node.dataset.paneView || "";
         const nextView = readView(pane.id, tab?.id) || "";
-        const unchanged = !wasExclusive && wasMountedHere && prevPaneKey === paneKey && prevView === nextView && !(tab?.kind === "item" && node.dataset.expanded === "false");
+        const unchanged = !wasExclusive && wasMountedHere && (!frameKey || node.dataset.paneTab === frameKey) && prevPaneKey === paneKey && prevView === nextView && !(tab?.kind === "item" && node.dataset.expanded === "false");
         mount(pane, node);
         if (frameKey) node.dataset.paneTab = frameKey;
         node.dataset.paneKey = paneKey;

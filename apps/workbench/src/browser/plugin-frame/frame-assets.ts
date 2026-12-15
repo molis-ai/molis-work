@@ -114,12 +114,8 @@ export function pageFrameAssets(port: MessagePort, scope: FrameScope, root: HTML
   let rows = new Map<string, FrameAsset>();
   const controls = new Map<string, HTMLElement>();
   const clear = () => { sources.delete(handle); handle = ""; for (const node of controls.values()) node.remove(); controls.clear(); };
-  const visible = () => {
-    if (!scope.alive || !scope.visible || !root.isConnected || frame.hidden) return false;
-    for (let node: Element | null = frame; node; node = node.ownerDocument.defaultView?.frameElement ?? null)
-      if (!node.checkVisibility({ visibilityProperty: true })) return false;
-    return true;
-  };
+  // Whether the page around this document is shown comes with the scope (its parent says so); only this frame is measured here.
+  const visible = () => scope.alive && scope.visible && root.isConnected && !frame.hidden && frame.checkVisibility({ visibilityProperty: true });
   const documentPayload = () => root.querySelector("script[data-plugin-document]")?.textContent ?? "";
   const current = () => visible() && producer === root.dataset.pluginProducer && payload === documentPayload();
   const publish = () => port.postMessage({ type: "frame-asset-source", handle } satisfies FrameDown);
@@ -137,8 +133,6 @@ export function pageFrameAssets(port: MessagePort, scope: FrameScope, root: HTML
   };
   scope.observe(new MutationObserver(renew), root, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["data-plugin-producer"] });
   scope.observe(new MutationObserver(renew), frame, { attributes: true, attributeFilter: ["hidden"] });
-  for (let owner = window.frameElement; owner; owner = owner.ownerDocument.defaultView?.frameElement ?? null)
-    scope.observe(new MutationObserver(renew), owner, { attributes: true, attributeFilter: ["hidden"] });
   scope.whenVisible(() => { renew(); return () => { clear(); publish(); }; });
   scope.own(clear);
   return (message: Extract<FrameUp, { type: "frame-asset-layout" }>) => {

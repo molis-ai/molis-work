@@ -108,6 +108,8 @@ ${TAB_WORKSPACE_DRAG_PART}
   // A link that asked for a plugin page (onboarding sends the person to Todo) is honored over "entering starts at home".
   let pluginRequestedOnLoad = false;
   const embedded = window.parent !== window && paneParams.has("workbenchPane");
+  // A nested workbench creates temporary tabs. Its owner passes the lasting place in the fragment, outside host.search.
+  const embeddedPlace = embedded ? new URLSearchParams(location.hash.slice(1)).get("place") : null;
   if (embedded) document.body.dataset.paneEmbedded = "true";
   let openingSource = false, sourceReadPending = false;
   /** What this window last showed, read instead of the layout every window shares only after a language switch reloaded it. */
@@ -386,10 +388,10 @@ ${TAB_WORKSPACE_DRAG_PART}
   const pluginGroups = (${PLUGIN_TAB_GROUPS_FACTORY})({ getState: () => state, ops, apply: () => apply(), persist, readText, rows: rowOf, embedded, notify: notifyParent, editable: (node) => editable(node), appendTab, removed: removedPlugin, hues: DIRECTORY_HUES });
   // The right side, drawn from state.side; a tab closed there joins the closed groups, so ⌘⇧T reopens whichever closed last.
   // A main tab moved there shows in the workbench's own pane page, as a split pane does (07-S2).
-  const paneUrl = (paneId, plugin, item, title, view) => {
-    const url = new URL(location.href); url.hash = ""; url.search = "";
+  const paneUrl = ({ id, plugin, item, title, view }) => {
+    const url = new URL(location.href); url.hash = new URLSearchParams({ place: id }).toString(); url.search = "";
     url.pathname = location.pathname.startsWith("/projects/") ? "/projects/" + encodeURIComponent(getProjectId()) + "/" : "/";
-    url.searchParams.set("workbenchPane", paneId); url.searchParams.set("panePlugin", plugin); url.searchParams.set("paneTitle", title || "");
+    url.searchParams.set("workbenchPane", "side"); url.searchParams.set("panePlugin", plugin); url.searchParams.set("paneTitle", title || "");
     if (item) url.searchParams.set("paneItem", item);
     if (view !== undefined) url.searchParams.set("paneView", view);
     return url.href;
@@ -397,7 +399,7 @@ ${TAB_WORKSPACE_DRAG_PART}
   const sidePane = embedded ? null : (${SIDE_PANE_FACTORY})({ ops, getState: () => state, save: persist, remember: pluginGroups.keep, undoChip: pluginGroups.undoChip, menu: (tab, entries) => openSideTabMenu(tab, entries), removed: removedPlugin,
     gone: (tab) => tab?.kind === "pane" && typeof tab.item === "string" && goneRecords.has(goneKey(tab.plugin, tab.item)), readText,
     discussionObjects: host.discussionObjects,
-    paneSrc: (tab) => paneUrl("side", tab.plugin, tab.item, tab.title, tab.view), glyph: iconMarkup, toMain: (id) => moveToMain(id) });
+    paneSrc: paneUrl, glyph: iconMarkup, toMain: (id) => moveToMain(id) });
   // A plugin taken out or added back in place: its tabs are drawn again, marked removed or working (removedPlugin).
   document.addEventListener("molis-work:plugins-changed", (event) => {
     if (event.detail?.next) {

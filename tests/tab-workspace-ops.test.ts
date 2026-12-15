@@ -21,6 +21,7 @@ interface TabWorkspaceOps {
   openPlugin(state: WorkspaceState, plugin: string): WorkspaceTab;
   openItem(state: WorkspaceState, plugin: string, itemId: string, title?: string): WorkspaceTab;
   activeTab(state: WorkspaceState): WorkspaceTab | null;
+  viewTab(state: WorkspaceState, paneId: string): WorkspaceTab | null;
   pluginGroup(pane: WorkspacePane, plugin: string): WorkspaceTab[];
   closePluginGroup(state: WorkspaceState, paneId: string, plugin: string): { tabs: Array<{ tab: WorkspaceTab }>; [key: string]: any };
   sideActive(state: WorkspaceState): WorkspaceTab;
@@ -613,6 +614,7 @@ test("a plugin tab dragged to another pane takes its group, and the pane it left
   const right = state.focusedPaneId;
   const head = state.panes.find((pane) => pane.id === left)!.tabs.find((tab) => tab.kind === "plugin")!;
   ops.moveTab(state, left, head.id, right, null);
+  assert.equal(ops.viewTab(state, right)?.id, head.id);
   assert.deepEqual(strip(state.panes.find((pane) => pane.id === right)!), [GOALS_PLUGIN_ID, FEED_PLUGIN_ID, `${FEED_PLUGIN_ID}:f1`]);
   // With no home tab to hold it (07-S2), the pane it left had nothing else and closed.
   assert.equal(state.panes.some((pane) => pane.id === left), false);
@@ -857,6 +859,27 @@ test("PFG-24 locate finds an open view in the focused pane first, then another p
   assert.deepEqual(ops.locate(state, PAGES_PLUGIN_ID, "DOC"), { side: `pane:${PAGES_PLUGIN_ID}:item:DOC` });
 });
 
+test("91B-0a the same plugin page and the same record have separate places in two panes across reloads", () => {
+  const ops = grouped();
+  for (const item of [false, true]) {
+    const state = ops.create(), left = ops.focused(state);
+    const original = item ? ops.openItem(state, PAGES_PLUGIN_ID, "DOC") : ops.openPlugin(state, PAGES_PLUGIN_ID);
+    ops.splitPane(state, left.id, "right", "copy");
+    const right = ops.focused(state);
+    const copy = right.tabs.find(tab => tab.kind === original.kind && tab.plugin === original.plugin && tab.itemId === original.itemId);
+    assert.ok(copy);
+    assert.notEqual(copy.id, original.id);
+    const saved: WorkspaceState = JSON.parse(JSON.stringify(state));
+    assert.ok(isCurrentTabWorkspace(saved));
+    ops.normalizeLayout(saved);
+    assert.equal(ops.viewTab(saved, left.id)?.id, original.id);
+    assert.equal(ops.viewTab(saved, right.id)?.id, copy.id);
+    const moved = ops.moveToSide(saved, left.id, original.id);
+    assert.equal(moved.id, original.id);
+    assert.equal(ops.moveToMain(saved, moved.id).id, copy.id, "recalling a copy already in the focused pane keeps its place");
+  }
+});
+
 test("PFG-22 a main tab moved to the right keeps its record and view, opens the side on it, and goes back to the focused pane", () => {
   const ops = grouped();
   const state = ops.create();
@@ -875,6 +898,8 @@ test("PFG-22 a main tab moved to the right keeps its record and view, opens the 
   assert.ok(saved.side.tabs.some((tab: WorkspaceTab) => tab.id === doc.id), "a moved tab is not a view the page offers: settling keeps it");
   assert.equal(ops.moveToSide(saved, paneId, doc.id), null, "moving it again from the pane is nothing: it is not there");
   const back = ops.moveToMain(saved, doc.id);
+  assert.equal(back.id, doc.id);
+  assert.equal(ops.viewTab(saved, paneId)?.id, doc.id);
   assert.equal(back.itemId, "DOC");
   assert.equal(ops.activeTab(saved)!.itemId, "DOC");
   assert.equal(ops.readView(saved, paneId), "outline");
@@ -886,8 +911,9 @@ test("PFG-22 a plugin page moves to the right alone; a plugin tab with records b
   const ops = grouped();
   const state = ops.create();
   const paneId = state.focusedPaneId;
-  ops.openPlugin(state, FEED_PLUGIN_ID);
+  const original = ops.openPlugin(state, FEED_PLUGIN_ID);
   const moved = ops.moveToSide(state, paneId);
+  assert.equal(moved.id, original.id);
   assert.equal(moved.itemId, `pane:${FEED_PLUGIN_ID}:plugin`);
   assert.equal(ops.focused(state).tabs.some((tab) => tab.plugin === FEED_PLUGIN_ID), false);
   assert.equal(ops.shownPlugin(ops.focused(state)), "home");
@@ -895,6 +921,7 @@ test("PFG-22 a plugin page moves to the right alone; a plugin tab with records b
   const head = ops.focused(state).tabs.find((tab) => tab.kind === "plugin")!;
   assert.equal(ops.moveToSide(state, paneId, head.id), null);
   ops.moveToMain(state, moved.id);
+  assert.equal(ops.viewTab(state, paneId)?.id, original.id);
   assert.equal(ops.shownPlugin(ops.focused(state)), FEED_PLUGIN_ID);
 });
 

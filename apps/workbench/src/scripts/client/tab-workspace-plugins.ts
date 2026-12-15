@@ -34,8 +34,8 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
   };
   const selectItem = (surface, itemId, view, intent = "restore", panel) => {
     if (!surface) return;
-    const last = lastSelection.get(surface), now = Date.now();
-    if (last && last.itemId === itemId && last.view === view && intent === "restore" && now - last.at < 250 && (itemId || surface.getAttribute("data-expanded") !== "true")) return;
+    const last = lastSelection.get(surface), now = Date.now(), paneTab = surface.dataset.paneTab;
+    if (last && last.paneTab === paneTab && last.itemId === itemId && last.view === view && intent === "restore" && now - last.at < 250 && (itemId || surface.getAttribute("data-expanded") !== "true")) return;
     const preview = surface.querySelector(':scope > [data-own-surface-preview]:not([hidden])');
     if (preview && intent === "restore" && surface.dataset.previewView === (view || "")) {
       const pane = paneById(surface.closest('[data-tab-pane]')?.dataset.tabPane) || (embedded ? state.panes[0] : null);
@@ -43,7 +43,7 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
       if (tab?.id === surface.dataset.previewTab) { preview.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { view, intent } })); return; }
     }
     if (preview) { preview.hidden = true; delete surface.dataset.previewTab; delete surface.dataset.previewView; const frame = surface.querySelector(':scope > iframe[data-plugin-frame]'); if (frame) frame.hidden = false; }
-    lastSelection.set(surface, { itemId, view, at: now });
+    lastSelection.set(surface, { paneTab, itemId, view, at: now });
     surface.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId, view, intent, panel } }));
   };
   let openingPluginIntent = null;

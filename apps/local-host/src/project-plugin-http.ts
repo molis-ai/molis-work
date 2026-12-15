@@ -330,7 +330,7 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
       sendLocalWebJson(response, 200, document);
       return true;
     }
-    return sendHtml(renderPluginDocumentShell({ ui: release.packaged.manifest.ui, plugin_id: pluginId, lang: htmlLang(),
+    return sendHtml(renderPluginDocumentShell({ ui: release.packaged.manifest.ui, plugin_id: pluginId, side_view_id: viewId ?? undefined, lang: htmlLang(),
       title: installedPluginWords(release).name, html: renderInstalledPluginBody(pluginId), project_id: options.projectId, route_prefix: prefix, control_token: controlToken,
       accountRegistration: options.accountRegistration, ...document }));
   } catch (error) {

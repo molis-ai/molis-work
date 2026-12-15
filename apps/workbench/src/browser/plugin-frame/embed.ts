@@ -7,19 +7,20 @@ import type { FrameDown, FrameScope, FrameUp } from "./types.js";
 type EmbedMessage = Extract<FrameUp, { type: "embed-open" | "embed-layout" | "embed-close" }>;
 
 /** Content is composed by the shell as a sibling of the opaque page. No content document or channel enters that page. */
-export function pageEmbeds(port: MessagePort, scope: FrameScope, root: HTMLElement, owner: HTMLIFrameElement, pageId: string, route: (path: string) => string) {
-  const entries = new Map<number, { frame: HTMLIFrameElement; box: HTMLDivElement }>();
+export function pageEmbeds(port: MessagePort, scope: FrameScope, root: HTMLElement, owner: HTMLIFrameElement, pageId: string, route: (path: string) => string, placeKey: () => string) {
+  const entries = new Map<number, { frame: HTMLIFrameElement; box: HTMLDivElement; place: string }>();
   const close = (id: number) => { entries.get(id)?.box.remove(); entries.delete(id); };
   scope.own(() => { for (const id of entries.keys()) close(id); });
   scope.whenVisible(() => {
     for (const entry of entries.values()) entry.box.hidden = false;
     return () => { for (const entry of entries.values()) entry.box.hidden = true; };
   });
-  const embedTarget = (surface: string, id: string, title: string, key: number) => {
+  const embedTarget = (surface: string, id: string, title: string, key: number, place: string) => {
     if (!WORK_SURFACE.test(surface) || surface === root.dataset.workSurface || !id || id.length > 1000 || title.length > 1000) throw new Error("Content view unavailable");
     const target = document.querySelector<HTMLElement>('[data-work-surface="' + CSS.escape(surface) + '"]');
     if (!target) throw new Error("Content view unavailable");
     const url = new URL(route("/"), location.origin);
+    url.hash = new URLSearchParams({ place }).toString();
     url.searchParams.set("workbenchPane", "embedded-" + key);
     url.searchParams.set("panePlugin", surface); url.searchParams.set("paneItem", id); url.searchParams.set("paneTitle", title);
     return { url: url.href, label: title || target.dataset.workSurfaceLabel || uiText.text("workbench.immersive-shell.plugin") };
@@ -30,7 +31,7 @@ export function pageEmbeds(port: MessagePort, scope: FrameScope, root: HTMLEleme
     const entry = [...entries].find(([, entry]) => entry.frame.contentWindow === message.source);
     if (!entry) return;
     try {
-      const target = embedTarget(message.data.plugin, message.data.itemId, message.data.title ?? "", entry[0]);
+      const target = embedTarget(message.data.plugin, message.data.itemId, message.data.title ?? "", entry[0], entry[1].place);
       entry[1].frame.title = target.label;
       entry[1].frame.src = target.url;
     }
@@ -48,11 +49,17 @@ export function pageEmbeds(port: MessagePort, scope: FrameScope, root: HTMLEleme
     }
     if (entries.has(message.id)) return;
     const frame = document.createElement("iframe"), box = document.createElement("div");
-    entries.set(message.id, { frame, box });
+    // Reuse the first free slot in this page, even if the plugin remounts it with a new request id.
+    const prefix = `embed:${placeKey()}/`;
+    const occupied = new Set(Array.from(entries.values(), entry => entry.place));
+    let slot = 0;
+    while (occupied.has(prefix + slot)) slot++;
+    const place = prefix + slot;
+    entries.set(message.id, { frame, box, place });
     try {
       const { surface, itemId, title = "" } = message.target;
       if (typeof surface !== "string" || typeof itemId !== "string" || typeof title !== "string") throw new Error("Content view unavailable");
-      const { url, label } = embedTarget(surface, itemId, title, message.id);
+      const { url, label } = embedTarget(surface, itemId, title, message.id, place);
       await molisWorkRequest(route("/api/host/plugin-page-check"), { body: {}, scope, headers: { "x-molis-plugin-page": pageId } });
       scope.assertCurrent(); if (entries.get(message.id)?.frame !== frame) return;
       box.style.cssText = "position:absolute;overflow:hidden;z-index:1"; box.hidden = true;

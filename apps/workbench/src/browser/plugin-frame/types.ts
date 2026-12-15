@@ -43,6 +43,8 @@ export interface FrameHost {
   positionChanged?(): void;
 }
 export interface FramePack { id: string; plugin_id: string; view_id?: string; bundle: string; assets: string[];
+  /** A page served in its own document already knows its place. */
+  placeKey?: string;
   /** Read-only opaque frame with no plugin JS bundle or runtime grant (e.g. project-scoped settings before a project is selected). */
   static?: boolean;
   /** Server-trusted manifest `ui.page_routes` paths with `kind === "page"` (default), for own-route navigation validation. */
@@ -63,6 +65,7 @@ export interface FrameConfig {
   realtime?: boolean;
   task?: Readonly<Record<string, string>>;
   mount: UiClientMount | null;
+  placeKey: string;
   appearance?: AppearanceProjection;
   text: FrameLanguage;
   searchRow?: FramePack["searchRow"];
@@ -253,7 +256,7 @@ export type FrameDown =
   | { type: "shelf-settings-result"; id: number; value: unknown }
   | { type: "terminal-event"; event: UiTerminalEvent } | { type: "terminal-sent"; id: number; error?: string }
   | { type: "page-message"; message: UiPageMessage }
-  | { type: "select"; detail: unknown; itemTab: FrameConfig["itemTab"] }
+  | { type: "select"; detail: unknown; itemTab: FrameConfig["itemTab"]; placeKey: string }
   | { type: "open-record"; id: number; request: OpenRecordRequest }
   | { type: "open-record-cancel"; id: number }
   | { type: "locate-text"; id: number; text: string }

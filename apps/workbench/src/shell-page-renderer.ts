@@ -18,6 +18,7 @@ import { shownPagePlugins } from "./page-plugin-visibility.js";
 import { renderPluginDirectoryData, renderPluginTabTitlesData, type PluginDirectory } from "./plugin-directory.js";
 import { renderDeclaredStages, type RenderedStagePage } from "./declared-stages.js";
 import { homeToolKeysScript, homePluginSideTabs } from "./home-plugin-navigation.js";
+import { pluginSideTab } from "./side-panel.js";
 import { renderPersonalMenuItems, renderProjectSettingsDirectorySection, renderProjectSettingsWorkSurface, renderSettingsDirectorySection, renderSettingsWorkSurface } from "./settings-directory.js";
 import { renderAppearanceNotice, renderRuntimePlanDialog } from "./settings-appearance.js";
 import { renderSessionsOverlays, renderSessionsStage } from "./sessions/ui.js";
@@ -30,8 +31,7 @@ type Translate = (text: string, values?: Record<string, string | number>) => str
 function projectSideTabs(enabled: readonly string[], routePrefix: string, directory: PluginDirectory) {
   const home = homePluginSideTabs(routePrefix, directory);
   return [...home, ...sideEntries(enabled, directory).filter(side => !home.some(tab => tab.key === `${side.plugin_id}/${side.view_id}`))
-    .map(side => ({ key: `${side.plugin_id}/${side.view_id}`, title: side.title, ...(side.keys ? { keys: side.keys } : {}), ...(side.context_binding ? { contextOwner: side.plugin_id, contextSurface: side.plugin_id } : {}), icon: (side.icon ?? "package") as PageIcon, order: side.order,
-      src: `${routePrefix}/side/${encodeURIComponent(side.plugin_id)}/${encodeURIComponent(side.view_id)}` }))];
+    .map(side => pluginSideTab(side, `${routePrefix}/side/${encodeURIComponent(side.plugin_id)}/${encodeURIComponent(side.view_id)}`))];
 }
 function stagedFrameSource(view: WorkbenchShellPageView, id: string) {
   const drawn = view.plugin_stage_views?.[`project:${id}`];

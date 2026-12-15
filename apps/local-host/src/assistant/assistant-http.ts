@@ -252,6 +252,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
         (await skillReader(work.project_ref, refs)).invoke(skillCatalogActions.readBodies, { refs: [...refs] }).then(read => read.results)) },
     // The person's own actions in the work's project, as the page there would use them. A dispatch, a follow-up's round among them,
     // binds the person's client anew when it acts, never the snapshot the reads share: what was granted or withdrawn by then counts.
+    homeDirectory: ports.homeDirectory,
     personActions: async (work, use, handed, executorPluginId) => {
       if (handed) {
         if (!executorPluginId) throw assistantErrors.scope("交给执行方的内容没有明确的执行方");

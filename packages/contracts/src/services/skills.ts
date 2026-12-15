@@ -199,6 +199,12 @@ export interface SkillImportCandidate {
   change: "new" | "upgrade";
 }
 
+/** One Skill currently installed from this import source, so the preview can show which Skills a selection would remove. */
+export interface SkillImportInstalledSkill {
+  skill_id: string;
+  name: string;
+}
+
 export interface SkillImportPreviewRequest {
   source: SkillImportSource;
 }
@@ -210,6 +216,11 @@ export interface SkillImportPreview {
   /** The 「给谁用」 pre-selected for the whole import from the source: `both`. */
   applies_to: SkillAppliesTo;
   candidates: SkillImportCandidate[];
+  /**
+   * Skills currently installed from this same source (`[]` on a first import). Any installed Skill omitted from the confirmed
+   * `skill_ids` (whether absent from the new scan, non-importable, or unchecked) will be removed when the replacement package installs.
+   */
+  installed_skills: SkillImportInstalledSkill[];
   /** Active plugin scenes available to bind imported Skills to in the caller's scope. */
   scenes?: SkillSceneChoice[];
 }
@@ -576,7 +587,8 @@ export const skillImportActions = {
         importable: { type: "boolean" }, applies_to: appliesTo, applies_to_from: { enum: ["file", "suggested"] }, compatibility: { enum: ["portable", "native-only"] }, reason: text,
         runs_scripts: { type: "boolean" }, change: { enum: ["new", "upgrade"] } },
         ["skill_id", "name", "description", "file_count", "bytes", "importable", "compatibility", "runs_scripts", "change"]) },
-      scenes: { type: "array", items: SKILL_SCENE_CHOICE_SCHEMA } }, ["preview_id", "package", "applies_to", "candidates"]) } } as ActionDefinition<SkillImportPreviewRequest, SkillImportPreview>,
+      installed_skills: { type: "array", items: object({ skill_id: text, name: text }) },
+      scenes: { type: "array", items: SKILL_SCENE_CHOICE_SCHEMA } }, ["preview_id", "package", "applies_to", "candidates", "installed_skills"]) } } as ActionDefinition<SkillImportPreviewRequest, SkillImportPreview>,
   confirm: { capability_id: "skills.import.confirm", operation: "command", action: { ...person, permissions: [...person.permissions, PLUGIN_INSTALL_WRITE],
     title: "Confirm local skill import", description: "Package selected skills from a single-use preview as a fixed copy. Respect applies_to in SKILL.md or use the person's selection if absent. Install for this project or personal space without enabling. Later source edits do not affect the copy.",
     input_schema: inputSchemaFor<SkillImportConfirmRequest>()(object({ preview_id: { type: "string", minLength: 1, maxLength: 80 },

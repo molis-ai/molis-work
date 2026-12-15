@@ -125,7 +125,8 @@ function rename(page: Page) {
   if (!id || title.querySelector("input")) return;
   const field = document.createElement("input");
   field.className = "mw-input";
-  field.value = title.textContent || "";
+  const current = s.state.sessions.find(item => item.session_id === id);
+  field.value = current ? (current.untitled ? "" : current.title) : (title.textContent || "");
   field.setAttribute("aria-label", uiText.text("coding.session.name"));
   title.replaceChildren(field);
   field.focus();

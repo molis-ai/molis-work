@@ -6,7 +6,7 @@
 
 ## 一次典型调用
 
-Host 把用户 Home 下的 `shelf/`（声明的条目是 `catalog.json`、`files/`、`jobs/`，由本模块表面出口 `@molis-ai/molis-work-module-shelf/surface` 的[文件声明](src/surface/owner-files.ts)列出）以文件客户端（合同 `PluginOwnerFilesClient`）交给 `openShelfStore`；`admit` 经它写入材料副本，`runJob("extract_text")` 在 `jobs/<id>/input` 抽字并产出结果文件。读目录是同步的，改目录的方法都是异步的，调用方要 `await`。第 44B 批起 Shelf 已收归纯平台模块（`system.shelf`，路由 `/api/platform/shelf/…`，由运行时作为平台部件托管，不再作为双实例插件）。
+Host 把用户 Home 下的 `shelf/`（声明的条目是 `catalog.json`、`files/`、`jobs/`，由本模块表面出口 `@molis-ai/molis-work-module-shelf/surface` 的[文件声明](src/surface/owner-files.ts)列出）以文件客户端（合同 `PluginOwnerFilesClient`）交给 `openShelfService`；`admit` 经它写入材料副本，`runJob("extract_text")` 在 `jobs/<id>/input` 抽字并产出结果文件。读目录是同步的，改目录的方法都是异步的，调用方要 `await`。第 44B 批起 Shelf 已收归纯平台模块（`system.shelf`，路由 `/api/platform/shelf/…`，由运行时作为平台部件托管，不再作为双实例插件）。
 
 ## 从哪里读代码
 
@@ -14,7 +14,7 @@ Host 把用户 Home 下的 `shelf/`（声明的条目是 `catalog.json`、`files
 
 | 文件 | 用途 |
 | --- | --- |
-| [src/store.ts](src/store.ts) | `ShelfStore`：设置、运行环境探测、快照，其余转发给下面四个协作者 |
+| [src/service.ts](src/service.ts) | `ShelfService`：设置、运行环境探测、快照，其余转发给下面四个协作者 |
 | [src/catalog.ts](src/catalog.ts) | 目录文件的形状与唯一的读写入口（`ShelfCatalogAccess`） |
 | [src/admissions.ts](src/admissions.ts) | 进货：文件、文件夹、文字、链接、示例、结果再用作材料 |
 | [src/copies.ts](src/copies.ts) | 已在架子上的副本：读取、隐藏、登记原件、编辑、删除 |

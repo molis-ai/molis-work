@@ -11,11 +11,11 @@ import type { GoalEventAcknowledgementsApi, GoalInputBindingsApi, GoalsApplicati
 import type { GoalEventTrustedAuthority, GoalTreeProposalDecisionAuthority, RecordGoalUserDecisionInput } from "@molis-ai/molis-work-plugin-goals/contract";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, bindPluginSyncProject, openPartitionPluginLibrary, partitionPluginScope, pluginSyncDatabaseDeclaration, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, bindPluginSyncProject, partitionPluginScope, pluginSyncDatabaseDeclaration, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { approvalOutcomeCollection, projectApprovalRules, projectReviewDecisions, readApprovalOutcome } from "@molis-ai/molis-work-service-permissions";
 import { GOALS_DATABASE, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { attentionEntries } from "@molis-ai/molis-work-plugin-sdk";
-import { LocalSqliteStorage, PLUGIN_JOURNAL_SCHEMA_SQL } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, LocalSqliteStorage, openPartitionLibrary, PLUGIN_JOURNAL_SCHEMA_SQL } from "@molis-ai/molis-work-storage";
 import { openAcceptance, type AcceptanceService } from "@molis-ai/molis-work-module-acceptance";
 import { ACCEPTANCE_PROVIDER_ID, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { GoalAcceptanceReading, GoalHungRequirement } from "@molis-ai/molis-work-plugin-goals/contract";
@@ -371,7 +371,13 @@ export function partitionGoalsStoreFor(store: LocalProjectDatabase, projectId?: 
       const partition = partitionOfDatabasePath(path.resolve(file));
       if (partition && existsSync(path.join(partition.homeDirectory, "storage-space.json"))) {
         const scope = partitionPluginScope(partition.homeDirectory, partition.partitionId, GOALS_PLUGIN_ID, `${GOALS_PLUGIN_ID}-test`);
-        const lib = openPartitionPluginLibrary(scope, partition.homeDirectory, pluginSyncDatabaseDeclaration(goalsManifest, GOALS_DATABASE));
+        const compiled = pluginSyncDatabaseDeclaration(goalsManifest, GOALS_DATABASE);
+        const lib = openPartitionLibrary({
+          homeDirectory: partition.homeDirectory,
+          partitionRoot: scope.root,
+          pluginUuid: scope.plugin_id,
+          initialize: db => applySqliteBaseline(db, scope.libraryPath(), compiled),
+        });
         try { bindPluginSyncProject(lib.writer, goalsManifest, partition.partitionId); } finally { lib.close(); }
         candidate = scope.libraryPath();
       }

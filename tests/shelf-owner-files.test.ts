@@ -7,7 +7,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginOwnerFilesClient, PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { openShelfStore } from "@molis-ai/molis-work-module-shelf";
+import { openShelfService } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_ACTION_PERMISSIONS, SHELF_OWNER_FILES, SHELF_PLUGIN_ID, shelfActions } from "@molis-ai/molis-work-module-shelf/surface";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -118,7 +118,7 @@ test("PG-026-S1-9 a cancel decides on the run's row as its write finds it: a run
     const files: PluginOwnerFilesClient = { rootPath: () => host.rootPath(), stat: relative => host.stat(relative), read: relative => host.read(relative), list: relative => host.list(relative),
       write: <Result>(run: (writer: PluginOwnerFilesWriter) => Result | PromiseLike<Result>) => turn.then(() => host.write(run)) };
     await host.write(writer => writer.replaceFileAtomic("catalog.json", running));
-    const cancelling = openShelfStore(root, files).cancelJob(jobId);
+    const cancelling = openShelfService(root, files).cancelJob(jobId);
     // The run finishes after the cancel read its row and before the cancel's write lands.
     await host.write(writer => writer.replaceFileAtomic("catalog.json", finished));
     open();

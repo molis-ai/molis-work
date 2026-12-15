@@ -6,7 +6,7 @@ import { cloudServiceEndpoint } from "./cloud-service-endpoint.js";
 import { createTeamSync } from './team-sync.js';
 import { personalRuntimeSyncAuthority } from './personal-runtime-sync-authority.js';
 import type {ProjectDeletionService} from './project-deletion-service.js';
-import {assertProjectSyncChildren} from './project-sync-children.js';
+import {assertPartitionPluginSyncSettled,assertProjectSyncChildren} from './project-sync-children.js';
 import { syncNamespace, type SyncRegistration } from '@molis-ai/molis-work-module-sync-replication';
 import { readHomePluginInstallations } from './effective-plugin-manifests.js';
 import { personSettingsInstallations } from './partition-platform-services.js';
@@ -34,7 +34,7 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
     return createTeamSync({home,space,teamId:space.teamId,...destination,lease,withCatalog,check,lifecycleService,readCatalog,...team});
   }
   if(space.kind!=='personal')return null;
-  let children:readonly SyncRegistration[]=[],discovered:readonly LocalSyncRegistration[]=[];
+  let children:readonly SyncRegistration[]=[],discovered:readonly LocalSyncRegistration[]=[],rawDiscovered:readonly LocalSyncRegistration[]=[];
   const hasPluginReference=(projectId:string,reference:{owner:string;collectionId?:string;assetId:string;version?:number})=>{
     check();
     const owner=discovered.find(row=>row.selection.plugin_uuid===reference.owner
@@ -50,7 +50,7 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
   const plugins=personalDocumentRegistrations(home,space.spaceId,lease.userId,check);
   plugins.push(createPersonalCharacterRegistration(home,space.spaceId,lease.userId,check));
   for(const plugin of plugins)await plugin.refresh();
-  const catalog=createPersonalCatalogRegistration(home,space.spaceId,lease.userId,check,withCatalog,lifecycleService?{service:lifecycleService,refreshChildren:async()=>{for(const child of [...children,...discovered]){await child.refresh();check();}},assertChildrenSettled:projectId=>assertProjectSyncChildren([...children,...discovered],projectId,check)}:undefined);await catalog.refresh();
+  const catalog=createPersonalCatalogRegistration(home,space.spaceId,lease.userId,check,withCatalog,lifecycleService?{service:lifecycleService,refreshChildren:async()=>{for(const child of [...children,...rawDiscovered]){await child.refresh();check();}},assertChildrenSettled:projectId=>{const scoped=rawDiscovered.filter(row=>!row.coversProject||row.coversProject(projectId));assertProjectSyncChildren([...children,...scoped],projectId,check);assertPartitionPluginSyncSettled(home,projectId,check);}}:undefined);await catalog.refresh();
   // V4: which plugins each partition (personal included) has on is its own kind, applied only from the person's own records.
   const enablement=createPersonalEnablementRegistration(home,space.spaceId,lease.userId,check,withCatalog);
   await enablement.refresh();
@@ -97,8 +97,8 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
       ? {
           discover: async () => {
             await runtimeAuthority.refresh();
-            discovered = (await discover(check)).filter(row => !platformConfiguration.has(syncNamespace(row.selection)))
-              .map(registration => tagGroup(runtimeAuthority.bind(registration)));
+            rawDiscovered = (await discover(check)).filter(row => !platformConfiguration.has(syncNamespace(row.selection)));
+            discovered = rawDiscovered.map(registration => tagGroup(runtimeAuthority.bind(registration)));
             return discovered;
           },
         }

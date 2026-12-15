@@ -219,13 +219,14 @@ test("CHO-08, CHO-09, CHO-10: context window scaling, proportional compaction th
   assert.match(material, /未完成计划步骤：「补齐回归用例」/);
 });
 
-test("Coding explains a runtime permission denial from its code across languages", () => {
+test("Coding explains a runtime failure from structured error_code and stop_category across languages", () => {
   const packs = chinesePagePacks("coding");
   withPagePacks("zh", packs, () => {
     const text = pageTextForPacks("zh", packs);
     const timeline = createCodingTimeline(codingTimelineWords(text));
-    assert.equal(timeline.explainFailure("許可されていません", "EFFECT_NOT_AUTHORIZED")?.title, text("coding.failure.not-authorized"));
-    assert.equal(timeline.explainFailure("The document mentions EFFECT_NOT_AUTHORIZED"), null);
+    assert.equal(timeline.explainFailure({ error_code: "EFFECT_NOT_AUTHORIZED" })?.title, text("coding.failure.not-authorized"));
+    assert.equal(timeline.explainFailure({ stop_category: "rate-limit" })?.title, text("coding.failure.rate-limit"));
+    assert.equal(timeline.explainFailure({}), null);
   });
 });
 

@@ -8,15 +8,17 @@ import test, { type TestContext } from "node:test";
 import type { PluginDatabase, PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   pluginSyncDatabaseDeclaration, pluginSyncNamespace, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase,
-  openPartitionPluginLibrary, partitionPluginScope, seedDemoBoard, registerHostCode,
+  partitionPluginScope, seedDemoBoard, registerHostCode,
 } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { partitionDatabasePath } from "@molis-ai/molis-work-module-projects";
 import {
+  applySqliteBaseline,
   ensureStorageSpace,
   LocalSqliteStorage,
   nativeSqliteOwnerBoundary,
   openHomeSqliteFile,
+  openPartitionLibrary,
   sqliteBaselineTriggers,
   sqliteErrorName
 } from "@molis-ai/molis-work-storage";
@@ -340,7 +342,12 @@ test("PLIB-08 SQLD-05 one SQLite library per file: the reader is read-only and o
   const file = ownPath(mine);
   const scope = partitionPluginScope(home, DEMO_PROJECT_ID, mine.id, mine.id);
   const baseline = pluginSyncDatabaseDeclaration(mine.definition.manifest, mine.declaration);
-  const openReader = () => openPartitionPluginLibrary(scope, home, baseline);
+  const openReader = () => openPartitionLibrary({
+    homeDirectory: home,
+    partitionRoot: scope.root,
+    pluginUuid: scope.plugin_id,
+    initialize: db => applySqliteBaseline(db, scope.libraryPath(), baseline),
+  });
   const library = openReader();
   try {
     assert.equal(library.reader.constructor, mineDb.constructor, "the reader is the same kind of connection as the Host's");

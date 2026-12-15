@@ -665,6 +665,7 @@ test("marshalled fixed versions read on demand, stop on cancellation or revocati
     installed_at: "2026-12-01", updated_at: "2026-12-01", uninstalled_at: null, retain_private_data: true };
   const requireGrant = (permission: string) => assert.ok(grants.includes(permission));
   const scope = partitionPluginScope(home, project_id, plugin_id, record.install_id);
+  await mkdir(scope.root, { recursive: true });
   const library = openPartitionPluginDatabase(scope, home, manifest, requireGrant, record);
   t.after(() => library.close());
   let allowed = true;

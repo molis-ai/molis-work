@@ -11,7 +11,7 @@ import { locallyChecked, structuredRoute, submittedCall } from "./prologue-struc
 import { inferenceMaterialReader, withInferenceImages } from "./prologue-inference-materials.js";
 import type { DispatchControl } from "./prologue-node-kit.js";
 import { dispatchParts } from "../model-dispatch.js";
-import { PrologueInferenceError, isDispatchRefusal, markDispatchRefusal, type PrologueCredentialInput, type PrologueInferenceClient, type PrologueTextInput, type PrologueTextResult } from "../inference.js";
+import { PrologueInferenceError, isDispatchRefusal, markDispatchRefusal, modelFailureReason, type PrologueCredentialInput, type PrologueInferenceClient, type PrologueTextInput, type PrologueTextResult } from "../inference.js";
 
 
 /**
@@ -222,7 +222,7 @@ export function createPrologueInference(runtime: Runtime,
         if (result.state !== "completed") {
           const error = result.terminal.type === "failed" ? safeError(result.terminal.error) : undefined;
           // Paid output cut off at the output token / continuation limit is preserved as truncated rather than discarded (Decision 70).
-          if (error instanceof PrologueInferenceError && error.code === "MODEL_OUTPUT_TRUNCATED") {
+          if (error instanceof PrologueInferenceError && error.sdk_code === "MODEL_OUTPUT_TRUNCATED") {
             wait.signal.throwIfAborted();
             if (call && route?.kind === "tool") return kept("truncated", JSON.stringify(call.input));
             if (value.trim()) return kept("truncated");
@@ -230,14 +230,14 @@ export function createPrologueInference(runtime: Runtime,
           // Prologue checked a requested structure after the model finished and found it wanting: the answer is still the model's.
           // On the tool route that is the required call missing, not a check of the text: a provider that ignored the required tool
           // answered in text, which gets the local check. Elsewhere Prologue already checked the text; only the Host's own check remains.
-          if (error instanceof PrologueInferenceError && error.code === "MODEL_STRUCTURED_INVALID" && value.trim()) {
+          if (error instanceof PrologueInferenceError && error.sdk_code === "MODEL_STRUCTURED_INVALID" && value.trim()) {
             wait.signal.throwIfAborted();
             const checked = (accepts || (route?.kind === "tool" && !call)) && checkedText();
             return checked ? { ...execution, state: "completed", value, structured: checked.value } : kept("structure_invalid");
           }
           // The model called the answer tool, or another name, with arguments that do not fit: those arguments are its answer.
-          if (error instanceof PrologueInferenceError && (error.code === "TOOL_ARGUMENTS_INVALID" || error.code === "TOOL_UNKNOWN") && result.toolCalls.length) {
-            if (error.code === "TOOL_ARGUMENTS_INVALID" && call && route?.kind === "tool" && result.toolCalls.length === 1 && accepts) {
+          if (error instanceof PrologueInferenceError && (error.sdk_code === "TOOL_ARGUMENTS_INVALID" || error.sdk_code === "TOOL_UNKNOWN") && result.toolCalls.length) {
+            if (error.sdk_code === "TOOL_ARGUMENTS_INVALID" && call && route?.kind === "tool" && result.toolCalls.length === 1 && accepts) {
               wait.signal.throwIfAborted();
               const answer = route.answerOf(call);
               if (accepts(answer)) return { ...execution, state: "completed", value: JSON.stringify(call.input), structured: answer };
@@ -249,10 +249,10 @@ export function createPrologueInference(runtime: Runtime,
             await checkAuthorityOnly();
             return kept("cancelled");
           }
-          throw new PrologueInferenceError(error instanceof PrologueInferenceError ? error.code : `inference.${result.state}`,
-            error instanceof PrologueInferenceError && error.stop_category === "model-idle" ? error.message : "模型未完成，原材料已保留",
-            error instanceof PrologueInferenceError ? error.status : undefined, execution,
-            error instanceof PrologueInferenceError ? error.stop_category : undefined);
+          const failed = error instanceof PrologueInferenceError ? error : undefined;
+          throw new PrologueInferenceError(failed?.sdk_code ?? `inference.${result.state}`,
+            failed?.stop_category === "model-idle" ? failed.message : "模型未完成，原材料已保留",
+            failed?.status, execution, failed?.stop_category, failed?.reason);
         }
         wait.signal.throwIfAborted();
         // Provider-reported output-limit stops (`max-tokens` / `length`) are always surfaced as `kept: "truncated"`.
@@ -363,12 +363,13 @@ function safeError(error: unknown): Error {
   if (error instanceof PrologueInferenceError || isDispatchRefusal(error)) return error;
   const code = typeof error === "object" && error !== null && "code" in error && typeof error.code === "string" ? error.code : "agent.inference.failed";
   const status = typeof error === "object" && error !== null && "status" in error && typeof error.status === "number" && Number.isInteger(error.status) && error.status >= 400 && error.status <= 599 ? error.status : undefined;
-  if (code === "MODEL_HTTP_ERROR" && (status === undefined || status === 400 || status === 413 || status === 422)
-    && typeof error === "object" && error !== null && "providerReason" in error && error.providerReason === "context-overflow") {
+  const said = typeof error === "object" && error !== null && "providerReason" in error && typeof error.providerReason === "string" ? error.providerReason : undefined;
+  if (code === "MODEL_HTTP_ERROR" && (status === undefined || status === 400 || status === 413 || status === 422) && said === "context-overflow") {
     return new PrologueInferenceError("MODEL_CONTEXT_OVERFLOW", "模型请求超出可用的上下文，原材料已保留", status);
   }
   const stopCategory = typeof error === "object" && error !== null && "stop_category" in error && error.stop_category === "model-idle" ? "model-idle" as const : undefined;
-  return new PrologueInferenceError(code, stopCategory === "model-idle" ? modelIdleReason() : "模型请求失败，原材料已保留", status, undefined, stopCategory);
+  return new PrologueInferenceError(code, stopCategory === "model-idle" ? modelIdleReason() : "模型请求失败，原材料已保留", status, undefined, stopCategory,
+    modelFailureReason(code, { status, provider_reason: said, stop_category: stopCategory }));
 }
 
 /** A cancelled caller need not wait for in-flight work to settle. */

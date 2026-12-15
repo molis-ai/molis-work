@@ -161,6 +161,8 @@ async function projectSubagentView(
       ...(attemptSummaries.length > 1 ? { prior_attempts: attemptSummaries.slice(0, -1) } : {}),
     },
     ...(provenance.errors?.[child.run.id] || latestStream.stop_reason ? { error: provenance.errors?.[child.run.id] ?? latestStream.stop_reason } : {}),
+    ...(latestStream.error_code ? { error_code: latestStream.error_code } : {}),
+    ...(latestStream.stop_category ? { stop_category: latestStream.stop_category } : {}),
   };
   return { session, attempts, view, personOpenings: provenance.person_openings, retryOpenings: provenance.retry_openings };
 }
@@ -221,7 +223,7 @@ export function createPrologueSubagents(
 }
 
 /** Install the observer before dispatch, so unknown role references never reach a provider. */
-export function verifySubagentStart(runtime: Runtime, roles: ReadonlyMap<string, AgentFrozenSubagentRole>, roots: readonly PrologueSubagentRoot[] = []): SubagentStartedObserver {
+export function verifySubagentStart(runtime: Runtime, roles: ReadonlyMap<string, AgentFrozenSubagentRole>, roots: readonly PrologueSubagentRoot[] = []): (observed: Parameters<SubagentStartedObserver>[0]) => void {
   return ({ parentSession, parentRun, childSession, run, workspace }) => {
     const child = runtime.subagents.list().find(child => child.parentSession.id === parentSession.id && child.parentRun.id === parentRun.id
       && child.session.id === childSession.ref.id && child.run.id === run.ref.id);

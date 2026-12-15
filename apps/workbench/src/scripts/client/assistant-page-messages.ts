@@ -48,9 +48,31 @@ export const ASSISTANT_PAGE_MESSAGES_PART = String.raw`  /* ─── What plugi
     else await aboutObject(message.work_id ? null : message.object);
     if (materialRevision !== revision) return;
     const named = message.text ? await pageRequestKey(message.message_id) : undefined;
-    await ensureExecutors();
+    const wantExecutor = Boolean(!message.work_id && message.executor);
+    if (wantExecutor) {
+      const currentWork = getWork();
+      const sameCarrier = currentWork?.executor?.kind === "plugin"
+        && currentWork.executor.plugin_id === message.executor
+        && (!project || currentWork.scope?.project_id === project.id);
+      if (currentWork && !sameCarrier) {
+        await startNew();
+        if (materialRevision !== revision) return;
+      }
+      if (project && nextScope !== "project") nextScope = "project";
+    }
+    await ensureExecutors(wantExecutor);
     if (materialRevision !== revision) return;
-    if (!message.work_id && message.executor && executorOffer(message.executor)) { nextExec = message.executor; nextMode = ""; paintAim(); paintSum(); } // e.g. the 成果库's 「交给 Coding」
+    if (wantExecutor) {
+      if (!executorOffer(message.executor)) {
+        const rejected = executors.find((one) => one.plugin_id === message.executor);
+        const reason = rejected?.problem || readText("workbench.assistant-executor.executor-cannot-be-used-right-now");
+        host.showToast?.(reason, true);
+        return;
+      }
+      nextExec = message.executor; nextMode = ""; paintAim(); paintSum();
+    } else if (!message.work_id && message.source?.surface === "artifacts" && nextExec !== "assistant") {
+      nextExec = "assistant"; nextMode = ""; paintAim(); paintSum();
+    }
     bring(message);
     if (!message.text) { setPanel(true); input.focus(); return; }
     // The same message twice starts one work: it keeps its own key.

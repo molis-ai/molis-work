@@ -4,7 +4,6 @@ import { codingActions, type CodingBeforeWrite } from "./route-entry.js";
 import { readRound, roundTask, saveRound, withRound } from "./rounds.js";
 import type { CodingActivation } from "./route-activation.js";
 import type { CodingExecution } from "./routes.js";
-import { DEFAULT_SESSION_TITLE } from "./session-title.js";
 import { tellSessionChanged } from "./session-notice.js";
 
 const SESSION_TITLE_OUTPUT = {
@@ -42,5 +41,5 @@ export async function nameUntitledSession(a: CodingActivation, execution: Coding
     return;
   }
   const title = (drafted.value as { title: string }).title.trim();
-  await execution.sessions.rename(beforeWrite, a.projectId, sessionId, title, new Date().toISOString(), DEFAULT_SESSION_TITLE);
+  await execution.sessions.rename(beforeWrite, a.projectId, sessionId, title, new Date().toISOString(), { onlyIfUntitled: true });
 }

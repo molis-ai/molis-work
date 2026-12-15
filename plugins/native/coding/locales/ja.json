@@ -662,8 +662,6 @@
     "coding.failure.credential.hint": "モデル設定で認証情報を確認してから、途中から再開してください。",
     "coding.failure.denied": "モデルサービスに認証情報が拒否されました",
     "coding.failure.denied.hint": "モデル設定でAPIキーとアカウント権限を確認してから、途中から再開してください。",
-    "coding.failure.dropped": "モデルサービスとの接続が切れました",
-    "coding.failure.dropped.hint": "完了した操作はすべて保持されています。ネットワークが復旧したら途中から再開できます。",
     "coding.failure.network": "モデルサービスに接続できません",
     "coding.failure.network.hint": "ネットワークやプロキシを確認してから、途中から再開してください。",
     "coding.failure.not-authorized": "このターンの権限が無効になりました",

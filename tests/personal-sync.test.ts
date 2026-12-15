@@ -9,16 +9,19 @@ import type {TestContext} from "node:test";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createHash} from 'node:crypto';
-import {readdirSync,readFileSync} from 'node:fs';
+import {existsSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
 
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
-import { namespacedReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
+import { initializeReplica, namespacedReplicaDatabase, replicaSchemaSql, withoutReplicaEcho, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
+import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
 
 import {PersonalSync,PROJECT_SECTIONS_INLINE_ENCODING,receiveProjectSections,syncNamespace,type SyncRegistration} from '@molis-ai/molis-work-module-sync-replication';
+import type { SyncEvent } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 
-import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
-import {pluginSyncNamespace} from '@molis-ai/molis-work-app-local-host';
+import {openMolisWorkProjectCatalog,withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
+import {bindPersonalSpaceAuthority,createPersonalSync,createWebCatalogAccess,discoverRuntimeSyncCollections,MolisWorkLocalHost,molisWorkHostProjectReference,pluginSyncNamespace,projectCatalogSyncSelection,ProjectDeletionService} from '@molis-ai/molis-work-app-local-host';
 import {pagesManifest} from '@molis-ai/molis-work-plugin-pages';
 
 import {artifactSyncSelection,createPersonalArtifactRegistration,createProjectChunkedContent,createProjectEvidenceContent} from '@molis-ai/molis-work-app-local-host';
@@ -619,10 +622,18 @@ test('D1 schema: atomic CAS, owner isolation, idempotency constraint, disabled p
     assert.equal(small[1]?.value,null);
     db.exec("DELETE FROM sync_events WHERE revision>1");
     assert.equal(head.get('alice')?.revision,21);
+    assert.equal(head.get('alice')?.purged_count,0);
     assert.equal(guarded.get('alice',ns,'write19','item19',0,'{}','[]',1,'fp','write',null),undefined);
+    // Tombstone purged_at is surfaced by round_heads.sql and change_page.sql only when purged_at IS NOT NULL and value='null'.
+    insert.run('alice',ns,'del-doc','doc',1,'null',1);
+    const delRev=Number(head.get('alice')!.revision);
+    assert.equal(read('alice',1).find(row=>row.revision===delRev)?.purged_at,null);
+    db.prepare("UPDATE sync_heads SET purged_at=1766000000000 WHERE space='alice' AND namespace=? AND key='doc'").run(ns);
+    assert.equal(head.get('alice')?.purged_count,1);
+    assert.equal(read('alice',1).find(row=>row.revision===delRev)?.purged_at,1766000000000);
     db.exec("UPDATE sync_policy SET revision=2,namespaces='[]'");
-    assert.throws(()=>insert.run('alice',ns,'three','doc',1,'{}',1),/SYNC_POLICY_CONFLICT/);
-    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM sync_events').get()!.n,1);
+    assert.throws(()=>insert.run('alice',ns,'three','doc',delRev,'{}',1),/SYNC_POLICY_CONFLICT/);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM sync_events').get()!.n,2);
   }finally{db.close();}
 });
 
@@ -656,4 +667,615 @@ test('upload preparation runs only for selected uploads and isolates an unavaila
  await client.save({...client.policy(),selections:[selection]});await client.run();assert.ok(preparations>0);assert.ok(maintenance>0,'selected owners run bounded cleanup after processing uploads');assert.deepEqual(client.status().error,[{code:'fixture.history_active',collection:registration.title,namespace:syncNamespace(registration.selection)}]);await f.clients[1].run();
  assert.equal(f.withStore(1,store=>store.get(b.id).title),'healthy archive');assert.equal(f.withStore(1,store=>store.list().some(page=>page.id===a.id)),false);assert.ok(f.withReplica(0,replica=>replica.counts().pending)>0);
  waiting=false;await client.run();await f.clients[1].run();assert.equal(f.withStore(1,store=>store.get(a.id).title),'waiting archive');
+});
+
+type PurgeFixtureWireEvent = Omit<SyncEvent, 'server_purged_at'> & { attachments: unknown[]; server_purged_at?: unknown };
+
+async function createPurgePullFixture(t: TestContext, options?: {
+  childUnsettled?: () => boolean;
+  onRelease?: (databasePath: string) => Promise<void> | void;
+  onKeyLookup?: (key: string) => void;
+}) {
+  const root = mkdtempSync(join(tmpdir(), 'molis-purge-finalize-'));
+  const prevOrigin = process.env.MOLIS_WORK_SYNC_ORIGIN;
+  const prevLocal = process.env.MOLIS_WORK_SYNC_LOCAL;
+  process.env.MOLIS_WORK_SYNC_ORIGIN = 'https://sync.example.test';
+  delete process.env.MOLIS_WORK_SYNC_LOCAL;
+  t.after(() => {
+    rmSync(root, { recursive: true, force: true });
+    if (prevOrigin === undefined) delete process.env.MOLIS_WORK_SYNC_ORIGIN; else process.env.MOLIS_WORK_SYNC_ORIGIN = prevOrigin;
+    if (prevLocal === undefined) delete process.env.MOLIS_WORK_SYNC_LOCAL; else process.env.MOLIS_WORK_SYNC_LOCAL = prevLocal;
+  });
+
+  const space = personalStorageSpace('https://auth.example.test', 'work', 'alice');
+  const home = join(root, 'home');
+  ensureStorageSpace(home, space);
+  const catalogNs = syncNamespace(projectCatalogSyncSelection);
+  let policy = { spaceId: space.spaceId, revision: 0, selections: [] as Array<typeof projectCatalogSyncSelection> };
+  const events: PurgeFixtureWireEvent[] = [];
+  const purgedAt = new Map<string, unknown>();
+  const requests: string[] = [];
+  let active = true;
+  let busy = false;
+  let panelAlive = false;
+  let releaseCount = 0;
+
+  const withServerPurge = (event: PurgeFixtureWireEvent): PurgeFixtureWireEvent => {
+    const latest = events.filter(item => item.key === event.key).at(-1);
+    if (latest && latest.revision === event.revision && purgedAt.has(event.key)) {
+      return { ...event, server_purged_at: purgedAt.get(event.key) };
+    }
+    return event;
+  };
+
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    requests.push(url.pathname + url.search);
+    if (url.pathname === '/v1/policy') {
+      if (init?.method === 'PUT') {
+        policy = { ...JSON.parse(String(init.body)), revision: policy.revision + 1 };
+      }
+      return Response.json(policy);
+    }
+    if (url.pathname === '/v1/quota') return Response.json({ limitBytes: 100_000_000, usedBytes: 0 });
+    if (url.pathname === '/v1/round') {
+      const purgedCount = [...purgedAt.values()].filter(v => v !== undefined).length;
+      const headRevision = events.at(-1)?.revision ?? 0;
+      return Response.json({
+        format: 1,
+        policy,
+        quota: { limitBytes: 100_000_000, usedBytes: 0 },
+        heads: policy.selections.map(sel => ({
+          namespace: syncNamespace(sel),
+          revision: syncNamespace(sel) === catalogNs ? headRevision : 0,
+          ...(syncNamespace(sel) === catalogNs && purgedCount > 0 ? { purgedCount } : {}),
+        })),
+      });
+    }
+    assert.equal(url.pathname, '/v1/changes');
+    if (init?.method === 'POST') {
+      const payload = JSON.parse(String(init.body));
+      const members = Array.isArray(payload.changes) ? payload.changes : [payload];
+      const receipts: Array<{ accepted: true; revision: number }> = [];
+      for (const member of members) {
+        const existing = events.find(e => e.operationId === member.mutation.operationId);
+        if (existing) {
+          receipts.push({ accepted: true, revision: existing.revision });
+          continue;
+        }
+        const revision = (events.at(-1)?.revision ?? 0) + 1;
+        events.push({ ...member.mutation, revision, attachments: member.attachments ?? [] });
+        receipts.push({ accepted: true, revision });
+      }
+      return Response.json(Array.isArray(payload.changes) ? { receipts } : receipts[0]);
+    }
+    const key = url.searchParams.get('key');
+    if (key !== null) {
+      options?.onKeyLookup?.(key);
+      const latest = events.filter(item => item.key === key).at(-1) ?? null;
+      return Response.json({
+        spaceId: space.spaceId,
+        namespace: url.searchParams.get('namespace'),
+        key,
+        event: latest ? withServerPurge(latest) : null,
+      });
+    }
+    const after = Number(url.searchParams.get('after'));
+    return Response.json({
+      events: events.filter(item => item.revision > after).map(withServerPurge),
+      more: false,
+    });
+  });
+
+  const access = createWebCatalogAccess(home, openMolisWorkProjectCatalog);
+  await access.warm();
+  const deletion = new ProjectDeletionService(access.withCatalog, {
+    isPanelAlive: () => panelAlive,
+    isProjectBusy: () => busy,
+    async releaseProject(databasePath) {
+      releaseCount++;
+      await options?.onRelease?.(databasePath);
+    },
+  });
+  const check = () => { if (!active) throw new Error('ACCOUNT_REVOKED'); };
+  const lease = {
+    userId: 'alice',
+    applicationId: 'work',
+    authOrigin: 'https://auth.example.test',
+    signal: new AbortController().signal,
+    assertCurrent: check,
+    accessToken: async () => 'synthetic-token',
+  };
+  const discover = options?.childUnsettled
+    ? async () => [{
+      selection: { plugin_uuid: '847a42b1-7b1e-446f-b4cb-032d145f1208', collection_id: 'child_tasks' },
+      title: 'Child Tasks',
+      async refresh() {},
+      async prepare() {},
+      withReplica: <T>(run: (replica: import('@molis-ai/molis-work-contracts/platform/sync-transport').SyncReplicaAdapter) => T) => run({
+        cursor: () => 0,
+        next: () => null,
+        acknowledge() {},
+        receive() {},
+        counts: () => ({ pending: 0, conflicts: 0 }),
+        conflicts: () => [],
+        resolve() {},
+        hasProjectChanges: () => options.childUnsettled!(),
+      }),
+    }]
+    : undefined;
+  const sync = (await createPersonalSync(home, space, lease, access.withCatalog, check, discover, deletion, access.read))!;
+  t.after(async () => {
+    sync.close();
+    await access.close();
+  });
+  await sync.save({ ...sync.policy(), selections: [projectCatalogSyncSelection] });
+
+  const catalogSql = <T>(read: (db: DatabaseSync) => T): T => {
+    const db = new DatabaseSync(join(home, 'projects', 'catalog.db'), { readOnly: true });
+    try { return read(db); } finally { db.close(); }
+  };
+
+  return {
+    home, space, access, deletion, sync, events, purgedAt, requests, catalogNs, check, catalogSql,
+    setBusy: (value: boolean) => { busy = value; },
+    setPanelAlive: (value: boolean) => { panelAlive = value; },
+    revoke: () => { active = false; },
+    restoreAuth: () => { active = true; },
+    get releaseCount() { return releaseCount; },
+  };
+}
+
+test('BL-mr21-personal-purge-finalize: pull finalizes server-purged recycled projects, keeps active projects intact, and ignores missing/invalid server_purged_at', async t => {
+  const f = await createPurgePullFixture(t);
+  const recycled = await f.access.withCatalog({ homeDirectory: f.home }, c => c.createProject({ display_name: '30天到期项目', actor_id: 'alice' }));
+  const activeProj = await f.access.withCatalog({ homeDirectory: f.home }, c => c.createProject({ display_name: '活动项目不受影响', actor_id: 'alice' }));
+  const conflicted = await f.access.withCatalog({ homeDirectory: f.home }, c => c.createProject({ display_name: '本地有未发编辑的活动项目', actor_id: 'alice' }));
+  await f.sync.run();
+  assert.equal(f.sync.status().error, null);
+
+  // Recycle `recycled` locally and sync (ordinary <30d tombstone without server_purged_at).
+  await f.deletion.changeRecycled(f.home, { project_id: recycled.project_id, recycled: true, actor_id: 'alice', operation_id: 'rec-1' }, f.check);
+  await f.sync.run();
+  assert.equal(f.sync.status().error, null);
+  assert.equal(await f.access.withCatalog({ homeDirectory: f.home }, c => c.recycle.isRecycled(recycled.project_id)), true);
+  assert.equal(existsSync(recycled.database_path), true, 'missing server_purged_at must never finalize a recycled project');
+
+  // Invalid server_purged_at values must be rejected without finalizing.
+  for (const invalidProof of [0, -1, 1.5, '1766000000000', null, Number.MAX_SAFE_INTEGER + 1]) {
+    f.purgedAt.set(recycled.project_id, invalidProof);
+    await f.sync.run();
+    assert.notEqual(f.sync.status().error, null, `invalid server_purged_at=${String(invalidProof)} must report refusal`);
+    assert.equal(await f.access.withCatalog({ homeDirectory: f.home }, c => c.recycle.isRecycled(recycled.project_id)), true);
+    assert.equal(existsSync(recycled.database_path), true);
+  }
+  f.purgedAt.delete(recycled.project_id);
+
+  // Forged server_purged_at attached to a non-null active event must be rejected without affecting the active project.
+  const activeHead = f.events.filter(e => e.key === activeProj.project_id).at(-1)!;
+  f.events.push({
+    key: activeProj.project_id,
+    operationId: 'forged-active-purge',
+    base: activeHead.revision,
+    revision: (f.events.at(-1)?.revision ?? 0) + 1,
+    value: activeHead.value,
+    attachments: [],
+    server_purged_at: 1_766_000_000_000,
+  });
+  await f.sync.run();
+  assert.notEqual(f.sync.status().error, null);
+  assert.equal(await f.access.withCatalog({ homeDirectory: f.home }, c => c.getProject(activeProj.project_id).display_name), '活动项目不受影响');
+  f.events.pop();
+
+  // Active project with a local unsent rename receiving a purged tombstone holds a conflict and stays active (never finalized).
+  await f.access.withCatalog({ homeDirectory: f.home }, c => c.renameProject(conflicted.project_id, '本机最新编辑', 'alice'));
+  const conflictHead = f.events.filter(e => e.key === conflicted.project_id).at(-1)!;
+  f.events.push({
+    key: conflicted.project_id,
+    operationId: 'remote-purged-conflict',
+    base: conflictHead.revision,
+    revision: (f.events.at(-1)?.revision ?? 0) + 1,
+    value: null,
+    attachments: [],
+  });
+  f.purgedAt.set(conflicted.project_id, 1_766_000_000_100);
+
+  // Mark `recycled` as server-purged (>30 days) with valid server_purged_at.
+  f.purgedAt.set(recycled.project_id, 1_766_000_000_200);
+  await f.sync.run();
+  assert.equal(existsSync(recycled.database_path), false, 'locally recycled project with valid server_purged_at is finalized');
+  await f.access.withCatalog({ homeDirectory: f.home }, c => {
+    assert.equal(c.recycle.isRecycled(recycled.project_id), false);
+    assert.equal(c.listProjects().some(p => p.project_id === recycled.project_id), false);
+    assert.equal(c.getProject(activeProj.project_id).display_name, '活动项目不受影响');
+    assert.equal(c.getProject(conflicted.project_id).display_name, '本机最新编辑', 'conflicted active project stays active');
+    assert.equal(c.recycle.isRecycled(conflicted.project_id), false);
+    const deletions = c.listProjectDeletions();
+    assert.equal(deletions.length, 1);
+    assert.equal(deletions[0]!.project_id, recycled.project_id);
+    assert.equal(deletions[0]!.actor_id, 'alice');
+    assert.equal(deletions[0]!.cleanup_state, 'complete');
+  });
+  assert.equal(f.catalogSql(db => Number(db.prepare("SELECT COUNT(*) AS n FROM project_events WHERE project_id=? AND type='project.restored'").get(recycled.project_id)!.n)), 0);
+  assert.equal(f.catalogSql(db => Number(db.prepare('SELECT COUNT(*) AS n FROM project_catalog_replica_changes WHERE key=?').get(recycled.project_id)!.n)), 0);
+});
+
+test('BL-mr21-personal-purge-finalize: unsettled child tasks, busy runtime, and live terminals block finalization safely and recover on subsequent pull', async t => {
+  let childDirty = false;
+  let dirtyOnRelease = false;
+  const f = await createPurgePullFixture(t, {
+    childUnsettled: () => childDirty,
+    onRelease() {
+      if (dirtyOnRelease) {
+        dirtyOnRelease = false;
+        childDirty = true;
+      }
+    },
+  });
+  const project = await f.access.withCatalog({ homeDirectory: f.home }, c => c.createProject({ display_name: '待结算后清理项目', actor_id: 'alice' }));
+  // Select the discovered child collection so personalRuntimeSyncAuthority authorizes its replica check.
+  await f.sync.run();
+  const childSel = f.sync.status().collections.find(c => c.selection.collection_id === 'child_tasks')!.selection;
+  await f.sync.save({ ...f.sync.policy(), selections: [projectCatalogSyncSelection, childSel] });
+  await f.sync.run();
+  assert.equal(f.sync.status().error, null);
+
+  await f.access.withCatalog({ homeDirectory: f.home }, c => c.commit(() => {
+    c.terminalPanels.insert({
+      panel_id: 'term-live-1',
+      install_id: 'fixture-install',
+      project_id: project.project_id,
+      actor_id: 'alice',
+      key: 'term-1',
+      subject: 'shell',
+      runtime: 'command',
+      launch_command: '/bin/cat',
+      launch_args: [],
+      title: 'cat',
+    }, f.home);
+  }));
+  await f.deletion.changeRecycled(f.home, { project_id: project.project_id, recycled: true, actor_id: 'alice', operation_id: 'rec-busy' }, f.check);
+  await f.sync.run();
+  assert.equal(f.sync.status().error, null);
+
+  // Mark server-purged while project is busy -> rejected, state preserved.
+  f.purgedAt.set(project.project_id, 1_766_000_000_300);
+  f.setBusy(true);
+  await f.sync.run();
+  assert.notEqual(f.sync.status().error, null);
+  assert.equal(await f.access.withCatalog({ homeDirectory: f.home }, c => c.recycle.isRecycled(project.project_id)), true);
+  assert.equal(existsSync(project.database_path), true);
+
+  // Runtime idle, live terminal active -> rejected, state preserved.
+  f.setBusy(false);
+  f.setPanelAlive(true);
+  await f.sync.run();
+  assert.notEqual(f.sync.status().error, null);
+  assert.equal(await f.access.withCatalog({ homeDirectory: f.home }, c => c.recycle.isRecycled(project.project_id)), true);
+  assert.equal(existsSync(project.database_path), true);
+
+  // Terminal closed, child sync owner unsettled -> rejected, state preserved.
+  f.setPanelAlive(false);
+  childDirty = true;
+  await f.sync.run();
+  assert.notEqual(f.sync.status().error, null);
+  assert.equal(await f.access.withCatalog({ homeDirectory: f.home }, c => c.recycle.isRecycled(project.project_id)), true);
+  assert.equal(existsSync(project.database_path), true);
+
+  // Late child-unsettled failure during releaseProject (before commit transaction) keeps project recycled with zero project.restored (#2200).
+  childDirty = false;
+  dirtyOnRelease = true;
+  await f.sync.run();
+  assert.notEqual(f.sync.status().error, null);
+  assert.equal(await f.access.withCatalog({ homeDirectory: f.home }, c => c.recycle.isRecycled(project.project_id)), true);
+  assert.equal(await f.access.withCatalog({ homeDirectory: f.home }, c => c.listProjects().some(p => p.project_id === project.project_id)), false);
+  assert.equal(existsSync(project.database_path), true);
+  assert.equal(f.catalogSql(db => Number(db.prepare("SELECT COUNT(*) AS n FROM project_events WHERE project_id=? AND type='project.restored'").get(project.project_id)!.n)), 0);
+
+  // Once child settles, subsequent sync pull immediately finalizes cleanly without delay.
+  childDirty = false;
+  await f.sync.run();
+  assert.equal(f.sync.status().error, null);
+  assert.equal(existsSync(project.database_path), false);
+  await f.access.withCatalog({ homeDirectory: f.home }, c => {
+    assert.equal(c.recycle.isRecycled(project.project_id), false);
+    assert.equal(c.listProjects().some(p => p.project_id === project.project_id), false);
+    assert.equal(c.listProjectDeletions().length, 1);
+    assert.equal(c.listProjectDeletions()[0]!.cleanup_state, 'complete');
+  });
+  assert.equal(f.catalogSql(db => Number(db.prepare("SELECT COUNT(*) AS n FROM project_events WHERE project_id=? AND type='project.restored'").get(project.project_id)!.n)), 0);
+});
+
+test('BL-mr21-personal-purge-finalize: concurrent/replayed pulls are idempotent by (actor_id, idempotency_key) and preserve account fence', async t => {
+  let revokeDuringLookup = false;
+  let revokeDuringRelease = false;
+  const f = await createPurgePullFixture(t, {
+    onKeyLookup() {
+      if (revokeDuringLookup) {
+        revokeDuringLookup = false;
+        f.revoke();
+      }
+    },
+    onRelease() {
+      if (revokeDuringRelease) {
+        revokeDuringRelease = false;
+        f.revoke();
+      }
+    },
+  });
+  const project = await f.access.withCatalog({ homeDirectory: f.home }, c => c.createProject({ display_name: '并发幂等与账号围栏项目', actor_id: 'alice' }));
+  await f.sync.run();
+  await f.deletion.changeRecycled(f.home, { project_id: project.project_id, recycled: true, actor_id: 'alice', operation_id: 'rec-idem' }, f.check);
+  await f.sync.run();
+  const tombstone = f.events.filter(e => e.key === project.project_id).at(-1)!;
+  const purgedTs = 1_766_000_000_400;
+  f.purgedAt.set(project.project_id, purgedTs);
+
+  // Account revoked during /v1/changes?key= lookup -> aborts without finalizing.
+  revokeDuringLookup = true;
+  await f.sync.run();
+  f.restoreAuth();
+  assert.equal(await f.access.withCatalog({ homeDirectory: f.home }, c => c.recycle.isRecycled(project.project_id)), true);
+  assert.equal(existsSync(project.database_path), true);
+
+  // Account revoked during releaseProject -> aborts before commit without finalizing or emitting project.restored.
+  revokeDuringRelease = true;
+  await f.sync.run();
+  f.restoreAuth();
+  assert.equal(await f.access.withCatalog({ homeDirectory: f.home }, c => c.recycle.isRecycled(project.project_id)), true);
+  assert.equal(existsSync(project.database_path), true);
+  assert.equal(f.catalogSql(db => Number(db.prepare("SELECT COUNT(*) AS n FROM project_events WHERE project_id=? AND type='project.restored'").get(project.project_id)!.n)), 0);
+
+  // Concurrent pulls coalesce cleanly and finalize exactly once.
+  const releasesBefore = f.releaseCount;
+  await Promise.all([f.sync.run(), f.sync.run()]);
+  assert.equal(f.sync.status().error, null);
+  assert.equal(existsSync(project.database_path), false);
+  assert.equal(f.releaseCount, releasesBefore + 1);
+  const deletions = await f.access.withCatalog({ homeDirectory: f.home }, c => c.listProjectDeletions());
+  assert.equal(deletions.length, 1);
+  assert.equal(deletions[0]!.cleanup_state, 'complete');
+
+  // Simulate an interrupted post-commit cleanup and replay the exact same purged event directly via finalizeExpiredPersonalProject receipt key.
+  const db = new DatabaseSync(join(f.home, 'projects', 'catalog.db'));
+  let stagedDir = '';
+  let storedKey = '';
+  try {
+    const row = db.prepare('SELECT deletion_id, idempotency_key, staged_directory FROM project_deletions WHERE project_id=?').get(project.project_id) as { deletion_id: string; idempotency_key: string; staged_directory: string };
+    stagedDir = row.staged_directory;
+    storedKey = row.idempotency_key;
+    assert.equal(storedKey, `sync-purge:${f.space.spaceId}:${project.project_id}:${tombstone.revision}:${purgedTs}`);
+    mkdirSync(stagedDir, { recursive: true });
+    writeFileSync(join(stagedDir, 'leftover.txt'), 'interrupted');
+    db.prepare("UPDATE project_deletions SET cleanup_state='pending', cleaned_at=NULL WHERE deletion_id=?").run(row.deletion_id);
+  } finally {
+    db.close();
+  }
+  const replayed = await f.deletion.finalizeExpiredPersonalProject(
+    f.home,
+    { project_id: project.project_id, actor_id: 'alice', idempotency_key: storedKey, server_purged_at: purgedTs },
+    { authorize: f.check, assertChildrenSettled() {} },
+  );
+  assert.equal(replayed.replayed, true);
+  assert.equal(replayed.deletion.cleanup_state, 'complete');
+  assert.equal(existsSync(stagedDir), false);
+  assert.equal(f.releaseCount, releasesBefore + 1, 'idempotent replay never releases runtime again');
+
+  // Replaying another pull cycle is a no-op with zero duplicate side effects and strictly 1 /v1/round call.
+  const reqCount = f.requests.length;
+  await f.sync.run();
+  assert.equal(f.sync.status().error, null);
+  assert.deepEqual(f.requests.slice(reqCount), ['/v1/round']);
+  assert.equal(f.catalogSql(db => Number(db.prepare("SELECT COUNT(*) AS n FROM project_events WHERE project_id=? AND type='project.restored'").get(project.project_id)!.n)), 0);
+});
+
+test('BL-mr21-personal-purge-finalize: real discoverRuntimeSyncCollections (Shelf + sibling partition plugins + unselected library) blocks dirty recycled partition and finalizes once settled', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'personal-sync-real-discover-'));
+  const space = personalStorageSpace('https://auth.example.test', 'work', 'alice');
+  ensureStorageSpace(home, space);
+  const check = () => {};
+  const releaseSpaceAuthority = bindPersonalSpaceAuthority(home, space.spaceId, check);
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const webCatalog = host.ensureWebCatalog(home, openMolisWorkProjectCatalog);
+  await webCatalog.warm();
+  await host.shelf?.ready();
+  const withCatalog = host.configurePersonalPlanning(home, webCatalog.withCatalog);
+  const catalogNs = syncNamespace(projectCatalogSyncSelection);
+  const events: Array<{ key: string; operationId: string; base: number; revision: number; value: unknown; attachments: unknown[] }> = [];
+  const purgedAt = new Map<string, unknown>();
+  const withServerPurge = (item: (typeof events)[number]) => (
+    item.value === null && purgedAt.has(item.key) ? { ...item, server_purged_at: purgedAt.get(item.key) } : item
+  );
+  const previousOrigin = process.env.MOLIS_WORK_SYNC_ORIGIN;
+  const previousLocal = process.env.MOLIS_WORK_SYNC_LOCAL;
+  process.env.MOLIS_WORK_SYNC_ORIGIN = 'https://sync.example.test';
+  delete process.env.MOLIS_WORK_SYNC_LOCAL;
+  t.after(async () => {
+    if (previousOrigin === undefined) delete process.env.MOLIS_WORK_SYNC_ORIGIN;
+    else process.env.MOLIS_WORK_SYNC_ORIGIN = previousOrigin;
+    if (previousLocal === undefined) delete process.env.MOLIS_WORK_SYNC_LOCAL;
+    else process.env.MOLIS_WORK_SYNC_LOCAL = previousLocal;
+    try { await host.close(); } finally { releaseSpaceAuthority(); }
+    rmSync(home, { recursive: true, force: true });
+  });
+  let policy = { spaceId: space.spaceId, revision: 0, selections: [] as Array<typeof projectCatalogSyncSelection> };
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+    const method = (init?.method ?? 'GET').toUpperCase();
+    if (url.pathname === '/v1/policy') {
+      if (method === 'PUT') policy = { ...JSON.parse(String(init?.body ?? '{}')), revision: policy.revision + 1 };
+      return Response.json(policy);
+    }
+    if (url.pathname === '/v1/quota') {
+      return Response.json({ usedBytes: 0, limitBytes: 100_000_000 });
+    }
+    if (url.pathname === '/v1/round') {
+      const head = events.at(-1)?.revision ?? 0;
+      const latestByKey = new Map<string, (typeof events)[number]>();
+      for (const item of events) latestByKey.set(item.key, item);
+      let purgedCount = 0;
+      for (const item of latestByKey.values()) {
+        if (item.value === null && purgedAt.has(item.key)) purgedCount++;
+      }
+      return Response.json({
+        format: 1,
+        policy,
+        quota: { usedBytes: 0, limitBytes: 100_000_000 },
+        heads: [{ namespace: catalogNs, revision: head, ...(purgedCount > 0 ? { purgedCount } : {}) }],
+      });
+    }
+    if (url.pathname === '/v1/changes' && method === 'POST') {
+      const payload = JSON.parse(String(init?.body ?? '{}')) as { changes?: Array<{ mutation: { key: string; operationId: string; base: number; value: unknown }; attachments?: unknown[] }>; mutation?: { key: string; operationId: string; base: number; value: unknown }; attachments?: unknown[] };
+      const members = Array.isArray(payload.changes) ? payload.changes : [payload as { mutation: { key: string; operationId: string; base: number; value: unknown }; attachments?: unknown[] }];
+      const receipts = members.map(member => {
+        const existing = events.find(item => item.operationId === member.mutation.operationId);
+        if (existing) return { accepted: true, revision: existing.revision };
+        const revision = (events.at(-1)?.revision ?? 0) + 1;
+        events.push({ ...member.mutation, revision, attachments: member.attachments ?? [] });
+        return { accepted: true, revision };
+      });
+      return Response.json(Array.isArray(payload.changes) ? { receipts } : receipts[0]);
+    }
+    if (url.pathname === '/v1/changes' && url.searchParams.has('key')) {
+      const key = url.searchParams.get('key')!;
+      const latest = events.filter(item => item.key === key).at(-1) ?? null;
+      return Response.json({ spaceId: space.spaceId, namespace: catalogNs, key, event: latest ? withServerPurge(latest) : null });
+    }
+    const after = Number(url.searchParams.get('after'));
+    return Response.json({ events: events.filter(item => item.revision > after).map(withServerPurge), more: false });
+  });
+
+  const target = await withCatalog({ homeDirectory: home }, async c => {
+    const p = await c.createProject({ display_name: '真实发现待终清项目', actor_id: 'alice' });
+    c.addProjectPlugin({ project_id: p.project_id, plugin_id: PAGES_PLUGIN_ID, actor_id: 'alice' });
+    return p;
+  });
+  const sibling = await withCatalog({ homeDirectory: home }, async c => {
+    const p = await c.createProject({ display_name: '同 Home 兄弟活跃项目', actor_id: 'alice' });
+    c.addProjectPlugin({ project_id: p.project_id, plugin_id: PAGES_PLUGIN_ID, actor_id: 'alice' });
+    return p;
+  });
+  await host.withProject(molisWorkHostProjectReference({ databasePath: sibling.database_path, projectId: sibling.project_id }), () => undefined, { activatePlugins: true });
+  await host.withProject(molisWorkHostProjectReference({ databasePath: target.database_path, projectId: target.project_id }), () => undefined, { activatePlugins: true });
+  await host.closeProject(target.database_path);
+
+  const deletion = new ProjectDeletionService(withCatalog, {
+    isPanelAlive: () => false,
+    isProjectBusy: () => false,
+    releaseProject: databasePath => host.closeProject(databasePath),
+  });
+  const lease = {
+    userId: 'alice',
+    applicationId: 'work',
+    authOrigin: 'https://auth.example.test',
+    signal: new AbortController().signal,
+    assertCurrent: check,
+    accessToken: async () => 'synthetic-token',
+  };
+  const discover = (authorize: () => void) => discoverRuntimeSyncCollections(home, space.spaceId, host, withCatalog, authorize);
+  const sync = (await createPersonalSync(home, space, lease, withCatalog, check, discover, deletion, webCatalog.read))!;
+  t.after(() => sync.close());
+  // Select only project catalog (Shelf & sibling Pages remain unselected in policy.selections, matching real defaults).
+  await sync.save({ ...sync.policy(), selections: [projectCatalogSyncSelection] });
+  await sync.run();
+  assert.equal(sync.status().error, null);
+
+  // Recycle target locally, upload tombstone, then mark cloud purge.
+  await deletion.changeRecycled(home, { project_id: target.project_id, recycled: true, actor_id: 'alice', operation_id: 'rec-real-discover' }, check);
+  await sync.run();
+  assert.equal(sync.status().error, null);
+
+  const discoveredNow = await discover(check);
+  assert.ok(discoveredNow.some(row => row.selection.plugin_uuid === PAGES_PLUGIN_ID), 'real discoverRuntimeSyncCollections mounts sibling partition Pages');
+  // Seed an unsettled pending sync change inside the recycled project's Pages partition library.
+  const pagesDbPath = partitionLibraryFile(home, target.project_id, PAGES_PLUGIN_ID);
+  const pagesNs = pluginSyncNamespace(pagesManifest, pagesManifest.sync!.collections[0]!.id);
+  const seedDirty = new DatabaseSync(pagesDbPath);
+  try {
+    seedDirty.prepare(`INSERT INTO "${pagesNs}_replica_changes"(key) VALUES (?)`).run('unsynced-page');
+  } finally {
+    seedDirty.close();
+  }
+  purgedAt.set(target.project_id, 1_766_000_000_500);
+  await sync.run();
+  assert.notEqual(sync.status().error, null, 'unsettled plugin library inside recycled partition must block finalization');
+  assert.equal(await withCatalog({ homeDirectory: home }, c => c.recycle.isRecycled(target.project_id)), true);
+  assert.equal(existsSync(target.database_path), true);
+
+  // Clear the pending row -> with Shelf + sibling active Pages mounted in real discoverRuntimeSyncCollections, finalization succeeds cleanly.
+  const clearDirty = new DatabaseSync(pagesDbPath);
+  try {
+    clearDirty.prepare(`DELETE FROM "${pagesNs}_replica_changes"`).run();
+  } finally {
+    clearDirty.close();
+  }
+  await sync.run();
+  assert.equal(sync.status().error, null);
+  assert.equal(existsSync(target.database_path), false);
+  assert.equal(await withCatalog({ homeDirectory: home }, c => c.recycle.isRecycled(target.project_id)), false);
+  assert.equal(await withCatalog({ homeDirectory: home }, c => c.listProjects().some(p => p.project_id === sibling.project_id)), true);
+});
+
+test('BL-mr21-personal-purge-finalize: deferred recycle replayed after serverPurgedCount latched still finalizes, live heads with attachments pass, and withoutReplicaEcho preserves errors', async t => {
+  const f = await createPurgePullFixture(t);
+  const alreadyPurged = await f.access.withCatalog({ homeDirectory: f.home }, c => c.createProject({ display_name: '已清理项', actor_id: 'alice' }));
+  const deferredProject = await f.access.withCatalog({ homeDirectory: f.home }, c => c.createProject({ display_name: '延迟回收后终清项目', actor_id: 'alice' }));
+  const liveWithBlob = await f.access.withCatalog({ homeDirectory: f.home }, c => c.createProject({ display_name: '带附件活跃项目', actor_id: 'alice' }));
+  await f.sync.run();
+
+  // First project recycles and purges cleanly so serverPurgedCount latches at 1.
+  await f.deletion.changeRecycled(f.home, { project_id: alreadyPurged.project_id, recycled: true, actor_id: 'alice', operation_id: 'rec-first' }, f.check);
+  await f.sync.run();
+  f.purgedAt.set(alreadyPurged.project_id, 1_766_000_000_600);
+  await f.sync.run();
+  assert.equal(f.sync.status().error, null);
+  assert.equal(existsSync(alreadyPurged.database_path), false);
+
+  // Locally recycle `liveWithBlob` while its server head is still live with a blob attachment (large JSON payload).
+  await f.deletion.changeRecycled(f.home, { project_id: liveWithBlob.project_id, recycled: true, actor_id: 'alice', operation_id: 'rec-live-blob' }, f.check);
+  const liveHead = f.events.filter(e => e.key === liveWithBlob.project_id).at(-1)!;
+  liveHead.attachments = [{ digest: 'a'.repeat(64), bytes: 128 }];
+
+  // Remote device recycles `deferredProject` while local device is busy -> stored in sync_failures without server_purged_at.
+  f.setBusy(true);
+  const deferredHead = f.events.filter(e => e.key === deferredProject.project_id).at(-1)!;
+  f.events.push({
+    key: deferredProject.project_id,
+    operationId: 'remote-rec-deferred',
+    base: deferredHead.revision,
+    revision: (f.events.at(-1)?.revision ?? 0) + 1,
+    value: null,
+    attachments: [],
+  });
+  await f.sync.run();
+  assert.equal(await f.access.withCatalog({ homeDirectory: f.home }, c => c.recycle.isRecycled(deferredProject.project_id)), false);
+
+  // Server purges `deferredProject` while still deferred locally (purgedCount=2); cycle runs while local pendingPurgeKeys lacks it.
+  f.purgedAt.set(deferredProject.project_id, 1_766_000_000_700);
+  await f.sync.run();
+  assert.equal(await f.access.withCatalog({ homeDirectory: f.home }, c => c.recycle.isRecycled(deferredProject.project_id)), false);
+
+  // Task finishes -> replayDeferred applies the saved recycle tombstone, pendingStamp changes, and next lookup finalizes `deferredProject`.
+  f.setBusy(false);
+  await f.sync.run();
+  assert.equal(f.sync.status().error, null);
+  assert.equal(existsSync(deferredProject.database_path), false);
+  assert.equal(await f.access.withCatalog({ homeDirectory: f.home }, c => c.recycle.isRecycled(deferredProject.project_id)), false);
+
+  // withoutReplicaEcho preserves the original thrown error even if resetting applying=0 throws.
+  const db = new DatabaseSync(':memory:');
+  try {
+    db.exec(replicaSchemaSql());
+    initializeReplica(db as unknown as ReplicaDatabase);
+    const wrapped: ReplicaDatabase = {
+      exec(sql) {
+        if (sql.includes('applying=0')) throw new Error('RESET_FAILURE');
+        return db.exec(sql);
+      },
+      prepare: sql => db.prepare(sql) as ReturnType<ReplicaDatabase['prepare']>,
+    };
+    assert.throws(() => withoutReplicaEcho(wrapped, () => { throw new Error('ORIGINAL_FAILURE'); }), /ORIGINAL_FAILURE/);
+  } finally {
+    db.close();
+  }
 });

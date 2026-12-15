@@ -82,7 +82,7 @@ export const artifactsActions = {
     fileImportInput, imported, write, "concurrent") },
   importExternal: define<ArtifactImportResult>()("import.external", "导入外部文档", "Read a link through a document account connected to this Home and save a personal snapshot. No writeback or automatic sync.", "local_write",
     externalImportInput, imported, [...write, "connectors:document:read"], "concurrent"),
-  importSources: define<{ sources: Record<string, boolean>; offered: ArtifactDocumentSourceOffer[]; connections: ConnectorConnectionView[] }>()("import.sources", "文档来源连接状态", "Check connection status for supported document import sources without returning credentials.", "query", object({}), object({ sources: { type: "object", additionalProperties: { type: "boolean" } }, offered: array(object({ source: text, service_id: text, plugin_id: id, label_ref: OWNED_TEXT_REF_SCHEMA })), connections: array({ type: "object", additionalProperties: true }) })),
+  importSources: define<{ sources: Record<string, boolean>; offered: ArtifactDocumentSourceOffer[]; connections: ConnectorConnectionView[] }>()("import.sources", "文档来源连接状态", "Check connection status for supported document import sources without returning credentials.", "query", object({}), object({ sources: { type: "object", additionalProperties: { type: "boolean" } }, offered: array(object({ source: text, service_id: text, plugin_id: id, label_ref: OWNED_TEXT_REF_SCHEMA, problem: object({ code: text, reason: text }) }, ["source", "service_id", "plugin_id", "label_ref"])), connections: array({ type: "object", additionalProperties: true }) })),
   subjectEmbeds: define<{ embeds: SubjectArtifactEmbed[] }>()("subject.embeds", "读取对象的成果引用", "Read explicit artifact ledger links for the plugin object, including input, output and pinned versions. Retain invalid references and never infer links.", "query", object({ subject_id: id, supported_types: consumerTypes }, ["subject_id"]),
     object({ embeds: array(object({ relationship: { enum: ["input", "output"] }, view: browser })) })),
   links: define<ArtifactReferences>()("links", "这一版被谁引用", "Group links by the plugin that declares each link type. List objects using this revision as input or output, including proposals, and count other references. Read only.",
@@ -106,8 +106,14 @@ const artifactsContentActions = defineWorkflowContentActions({ id: "artifacts", 
   subject_kind: ARTIFACT_SUBJECT_KIND, read_permissions: read, write_permissions: read });
 export const ARTIFACT_ACTIONS: readonly ActionDefinition[] = [...Object.values(artifactsActions), ...Object.values(artifactsContentActions)];
 export const ARTIFACT_ACTION_PERMISSIONS = [...new Set(ARTIFACT_ACTIONS.flatMap(value => value.action.permissions))];
-/** A document source a person can pick: what it is called, and the service whose connections read it. */
-export interface ArtifactDocumentSourceOffer { source: string; service_id: string; plugin_id: string; label_ref: OwnedTextRef }
+/** A document source a person can pick: what it is called, the service whose connections read it, and why it cannot be read when unavailable. */
+export interface ArtifactDocumentSourceOffer {
+  source: string;
+  service_id: string;
+  plugin_id: string;
+  label_ref: OwnedTextRef;
+  problem?: { code: string; reason: string };
+}
 export interface ArtifactActionPorts {
   projectId: string;
   artifacts: ArtifactsApplicationApi;

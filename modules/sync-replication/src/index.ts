@@ -44,6 +44,17 @@ export interface SyncRegistration {
   reconcileRejectedUpload?(key:string,operationId:string,current:SyncEvent|null,check:()=>void):Promise<boolean>;
   /** Conflict-held operations are eligible only for cloud policy inspection, never for ordinary uploads. */
   nextConflictedUpload?(excludeKeys:readonly string[]):SyncMutation|null;
+  /**
+   * Optional owner hook for a tombstone event carrying a verified server-side purge timestamp (`server_purged_at`).
+   * Invoked after collection layers settle (or when checking previously-recycled keys against server heads).
+   * Returns true if a local finalization committed (as opposed to an idempotent replay or no-op skip).
+   */
+  finalizePurged?(event:SyncEvent,serverPurgedAt:number,check:()=>void):Promise<boolean>;
+  /**
+   * Locally retained (recycled) keys waiting for verified server purge proof. Consulted only when `/v1/round`
+   * reports purged tombstones in this namespace, keeping settled idle rounds at one request.
+   */
+  pendingPurgeKeys?():Promise<readonly string[]>;
 }
 export interface SyncAuthority {
   signal:AbortSignal;
@@ -78,7 +89,7 @@ import {conflictPage, syncProgress} from './progress.js';
 import {syncScheduler} from './scheduler.js';
 import {isTransportBackoff,syncTransportBackoff} from './transport-backoff.js';
 import {RejectedChangeBatch,TeamPolicyDenied,syncTransport} from './transport.js';
-import {parseCurrentChange} from './current-change.js';
+import {parseCurrentChange,parseCurrentChangeWithPurge,parseServerPurgedAt} from './current-change.js';
 export { resolveSyncEndpoint } from './endpoint.js';
 
 type ChangePage = {events:SyncEvent[];more:boolean};
@@ -144,6 +155,8 @@ export class PersonalSync {
   private scheduler=syncScheduler(()=>void this.run(),()=>!!this.running,()=>this.backoff.delay(),()=>this.options.authority.signal.aborted);
   private writes=0;
   private pendingWrites=0;
+  private settledPurged=new Map<string,{readonly count:number;readonly pendingStamp:string}>();
+  private deferredPurges=new Map<string,Map<string,{event:SyncEvent;serverPurgedAt:number}>>();
   private device:ReturnType<typeof syncDevicePreference>;
   private registry:ReturnType<typeof syncRegistrations>;
   readonly history:ReturnType<typeof cloudHistory>;
@@ -357,6 +370,13 @@ export class PersonalSync {
     const budget={remaining:32};
     const selectedRegistrations=registrations.filter(r=>summary.heads.has(syncNamespace(r.selection)));
     const layers=partitionSyncLayers(selectedRegistrations);
+    const purgedCandidates=new Map<string,Map<string,{event:SyncEvent;serverPurgedAt:number}>>();
+    const recordPurgedCandidate=(namespace:string,event:SyncEvent,serverPurgedAt:number)=>{
+      let items=purgedCandidates.get(namespace);
+      if(!items){items=new Map();purgedCandidates.set(namespace,items);}
+      const prior=items.get(event.key);
+      if(!prior||event.revision>=prior.event.revision)items.set(event.key,{event,serverPurgedAt});
+    };
     const {onProgress,finish}=this.trackTransfer('cycle');
     const syncOne=async(registration:SyncRegistration)=>{
       const namespace=syncNamespace(registration.selection);
@@ -372,30 +392,39 @@ export class PersonalSync {
       // Some partition facades expose only receive(). A confirmed attachment write can still
       // identify its exact echo in this cycle, including a later page, without retaining the bytes.
       const attachmentReceipts=new Map<number,{key:string;operationId:string}>();
-      const incoming=async(wire:SyncEvent&{attachments?:SyncBlobReference[]},retry=false)=>{
+      const incoming=async(wire:SyncEvent&{attachments?:SyncBlobReference[];server_purged_at?:unknown},retry=false)=>{
         check();
+        const serverPurgedAt=parseServerPurgedAt(wire);
+        const pureEvent:SyncEvent={operationId:wire.operationId,key:wire.key,base:wire.base,revision:wire.revision,value:wire.value};
         const receipt=attachmentReceipts.get(wire.revision);
         const consume=(replica:SyncReplicaAdapter,commit:boolean)=>{
-          const disposition=inspectWire(replica,wire,retry,registration.content);
+          const disposition=inspectWire(replica,pureEvent,retry,registration.content);
           if(disposition==='ignore'||disposition==='cursor'){
-            if(commit)replica.receive(wire,{retry});
+            if(commit)replica.receive(pureEvent,{retry});
             return true;
           }
           return disposition===undefined && !!receipt && receipt.operationId===wire.operationId && receipt.key===wire.key;
         };
         let consumed=registration.withReplica(r=>consume(r,!registration.withMutation));
         if(consumed&&registration.withMutation){
-          consumed=await withSyncMutation(registration,{kind:'receive',event:wire,retry},check,r=>consume(r,true));
+          consumed=await withSyncMutation(registration,{kind:'receive',event:pureEvent,retry},check,r=>consume(r,true));
         }
         if(consumed){
           check();
-          failures.acknowledge(namespace,wire);
+          if(serverPurgedAt!==undefined&&registration.finalizePurged){
+            recordPurgedCandidate(namespace,pureEvent,serverPurgedAt);
+          }
+          failures.acknowledge(namespace,pureEvent);
           attachmentReceipts.delete(wire.revision);
           if(retry)blobs.release(namespace,wire.attachments??[]);
           return;
         }
         const event=await decodeContent(registration,wire,reference=>blobs.download(namespace,reference,registration.protection));check();await registration.prepare(event,{retry});await registration.refresh();check();
-        await withSyncMutation(registration,{kind:'receive',event,retry},check,r=>r.receive(event,{retry}));check();failures.acknowledge(namespace,event);blobs.forget(namespace,event.operationId);blobs.release(namespace,wire.attachments??[]);received=true;
+        await withSyncMutation(registration,{kind:'receive',event,retry},check,r=>r.receive(event,{retry}));check();
+        if(serverPurgedAt!==undefined&&registration.finalizePurged){
+          recordPurgedCandidate(namespace,event,serverPurgedAt);
+        }
+        failures.acknowledge(namespace,event);blobs.forget(namespace,event.operationId);blobs.release(namespace,wire.attachments??[]);received=true;
       };
       await replayDeferred(namespace,failures,wire=>incoming(wire,true),check,received);
       const preparation=summary.readOnly?[]:await registration.prepareUploads?.()??[];check();for(const failed of preparation){transientKeys.add(failed.key);errors.push(syncProblem(failed.error,'sync.export_unavailable',registration.title,namespace));}
@@ -594,6 +623,82 @@ export class PersonalSync {
       for (const layer of layers) {
         await runBounded(layer, 3, syncOne, () => cycleAbort.abort());
       }
+      for (const registration of selectedRegistrations) {
+        if (!registration.finalizePurged) continue;
+        const namespace = syncNamespace(registration.selection);
+        const check = () => assertSyncRegistration(registration, () => this.assert());
+        try {
+          check();
+          const candidates = new Map<string, { event: SyncEvent; serverPurgedAt: number }>();
+          const deferred = this.deferredPurges.get(namespace);
+          if (deferred) {
+            for (const [key, item] of deferred) candidates.set(key, item);
+          }
+          const pulledPurges = purgedCandidates.get(namespace);
+          if (pulledPurges) {
+            for (const [key, item] of pulledPurges) {
+              const existing = candidates.get(key);
+              if (!existing || item.event.revision >= existing.event.revision) candidates.set(key, item);
+            }
+          }
+          const serverPurgedCount = summary.purgedCounts.get(namespace) ?? 0;
+          let lookupFailed = false;
+          let pendingStamp = '[]';
+          if (serverPurgedCount > 0 && registration.pendingPurgeKeys) {
+            const keys = [...await registration.pendingPurgeKeys()].sort((a, b) => a.localeCompare(b));
+            check();
+            pendingStamp = JSON.stringify(keys);
+            const settled = this.settledPurged.get(namespace);
+            if (!settled || settled.count !== serverPurgedCount || settled.pendingStamp !== pendingStamp) {
+              for (const key of keys) {
+                if (candidates.has(key)) continue;
+                check();
+                try {
+                  const params = new URLSearchParams({ namespace, key });
+                  const response = await this.request(`/v1/changes?${params}`, undefined, 'GET', check);
+                  const current = parseCurrentChangeWithPurge(response, this.options.spaceId, namespace, key);
+                  check();
+                  if (current && current.event.value === null && current.serverPurgedAt !== undefined) {
+                    candidates.set(key, { event: current.event, serverPurgedAt: current.serverPurgedAt });
+                  }
+                } catch (error) {
+                  check();
+                  if (isTransportBackoff(error)) throw error;
+                  lookupFailed = true;
+                  errors.push(syncProblem(error, 'sync.asset_unavailable', registration.title, namespace));
+                }
+              }
+            }
+          }
+          let finalizedFailed = false;
+          const nextDeferred = new Map<string, { event: SyncEvent; serverPurgedAt: number }>();
+          for (const key of [...candidates.keys()].sort((a, b) => a.localeCompare(b))) {
+            const item = candidates.get(key)!;
+            check();
+            try {
+              if (await registration.finalizePurged(item.event, item.serverPurgedAt, check)) {
+                pulled = true;
+              }
+              check();
+            } catch (error) {
+              check();
+              if (isTransportBackoff(error)) throw error;
+              finalizedFailed = true;
+              if (!isPermanentItemFailure(error)) nextDeferred.set(key, item);
+              errors.push(syncProblem(error, 'sync.asset_unavailable', registration.title, namespace));
+            }
+          }
+          if (nextDeferred.size) this.deferredPurges.set(namespace, nextDeferred);
+          else this.deferredPurges.delete(namespace);
+          if (!lookupFailed && !finalizedFailed && serverPurgedCount > 0) {
+            this.settledPurged.set(namespace, { count: serverPurgedCount, pendingStamp });
+          }
+        } catch (error) {
+          this.assert();
+          if (isTransportBackoff(error)) throw error;
+          errors.push(syncProblem(error, 'sync.unavailable', registration.title, namespace));
+        }
+      }
     } finally {
       if (this.cycleAbort === cycleAbort) {
         this.cycleAbort = null;
@@ -649,6 +754,7 @@ export class PersonalSync {
       pinSyncProtection(this.options.home,namespace,check,registration.protection);
       if(direction==='download'){
         const wire=failures.event(namespace,key);if(!wire)throw syncError('invalid','sync.retry_item_missing');
+        const serverPurgedAt=parseServerPurgedAt(wire as SyncEvent&{server_purged_at?:unknown});
         const attachments=(wire as SyncEvent&{attachments?:SyncBlobReference[]}).attachments??[];
         const {onProgress,finish}=this.trackTransfer('conflict');
         const transfer=blobTransfer(this.options.home,this.createBlobChannel(check,onProgress));
@@ -660,11 +766,16 @@ export class PersonalSync {
           check();
           await withSyncMutation(registration,{kind:'receive',event,retry:true},check,r=>r.receive(event,{retry:true}));
           check();
+          if(serverPurgedAt!==undefined&&registration.finalizePurged){
+            await registration.finalizePurged(event,serverPurgedAt,check);
+            check();
+          }
           // Keep verified parts until the owner accepts the item, as in the regular receive path.
           try{transfer.release(namespace,attachments);}catch{/* best-effort cleanup after commit */}
         }finally{finish();}
       }
       failures.clear(namespace,key,direction);
+      this.settledPurged.clear();
     });
     await this.run();
   }
@@ -681,6 +792,7 @@ export class PersonalSync {
         if(choice==='remote')await registration.content?.prepare?.(key,inspection.remote);
         check();
         await withSyncMutation(registration,{kind:'resolve',key,choice,revision:inspection.revision,state:inspection.state},check,r=>r.resolve(key,choice,inspection.revision,inspection.state));
+        this.settledPurged.clear();
       }finally{
         finish();
       }
@@ -703,6 +815,7 @@ export class PersonalSync {
       if(!inspection||inspection.revision!==revision)throw syncError('conflict','sync.history_changed');
       await registration.content?.prepare?.(inspection.key,choice==='local'?inspection.local:inspection.remote);check();
       await withSyncMutation(registration,{kind:'restore-recovery',id,choice,revision},check,r=>{if(!r.restoreRecovery)throw syncError('unsupported','sync.restore_unsupported');r.restoreRecovery(id,choice,revision);});
+      this.settledPurged.clear();
     });
     await this.run();
   }
@@ -720,6 +833,7 @@ export class PersonalSync {
     await this.exclusive(async()=>{
       const registration=this.selected(namespace);
       await this.request('/v1/trash/purge',{namespace,key,revision,confirm},'POST',()=>assertSyncRegistration(registration,()=>this.assert()));
+      this.settledPurged.clear();
     });
     await this.run();
   }

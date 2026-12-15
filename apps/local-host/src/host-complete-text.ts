@@ -7,9 +7,9 @@ import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText } from "./ui-error-words.js";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { resolveConfiguredHome } from "./product-home.js";
-import { DEFAULT_PROMPT_CACHE_MODE, TEXT_MODEL_API_FORMATS, modelRequestShape, type ModelApiFormat, type ModelPromptCacheMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { DEFAULT_PROMPT_CACHE_MODE, MODEL_FAILURE_TEXT_KEYS, TEXT_MODEL_API_FORMATS, modelProviderCheckErrors, modelRequestShape, type ModelApiFormat, type ModelPromptCacheMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
-import { checkPrologueLocalStructure, prologueProtocolFor, promptIncludesCache, fitsModelInput, inferenceServiceUnavailableReason, isDispatchRefusal, PrologueInferenceError, UNMARKED_IMAGES, READ_MATERIALS, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
+import { checkPrologueLocalStructure, prologueProtocolFor, promptIncludesCache, fitsModelInput, inferenceServiceUnavailableReason, isDispatchRefusal, modelFailureReason, PrologueInferenceError, UNMARKED_IMAGES, READ_MATERIALS, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { allowsEnvironmentModelCredentials } from "./active-release-profile.js";
 import { modelProviderTemplate } from "./model-provider-templates.js";
@@ -18,7 +18,6 @@ import type { ModelProviderStore } from "./model-provider-store.js";
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { hostLog } from "./host-log.js";
 import { connectorChangeMark } from "./connectors/store.js";
-import { modelProviderCheckErrors, type ModelProviderCheckReason } from "./model-provider-checks.js";
 import { dispatchParts, modelDispatch, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, rolePromptDelivery, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
 
 type TextInput = { readonly prompt: string; readonly task_material_id?: string; readonly text_materials?: readonly AgentOnDemandTextMaterial[] };
@@ -58,8 +57,7 @@ export type HostTextReceipt = Readonly<PrologueExecutionReceipt & { protocol: st
 export type HostTextGenerationResult = PrologueTextResult & { validateResult(): void; prompt_includes_cache?: boolean };
 export type HostTextGenerationFailure = Error & { execution?: PrologueInferenceError["execution"]; validateResult?: () => void };
 /** The codes a model call that failed is raised with here: a caller that answers every failed call with its own code answers these too. */
-export const isModelCallFailureCode = (code: string): boolean => code.startsWith("agent.model_credential_")
-  || code === "model_provider.key_rejected" || code === "model_provider.rate_limited" || code === "model_provider.provider_failed";
+export const isModelCallFailureCode = (code: string): boolean => code.startsWith("agent.model_credential_") || code.startsWith("model_provider.");
 export type HostTextGeneration = (prompt: string, options?: HostTextRequestOptions) => Promise<HostTextGenerationResult>;
 export type HostTextCommitResult = Pick<HostTextGenerationResult, "value" | "structured" | "kept" | "validateResult">;
 export type HostTextForCommit = (prompt: string, options?: HostTextRequestOptions) => Promise<HostTextCommitResult>;
@@ -237,8 +235,8 @@ async function guardedGeneration(run: () => Promise<PrologueTextResult>, changed
     validateResult();
     return Object.defineProperty({ ...result }, "validateResult", { value: validateResult }) as HostTextGenerationResult;
   } catch (error) {
-    // Dispatch already classified terminal refusals; they carry no recordable result.
-    if (error instanceof ActionError) throw error;
+    // Dispatch already classified terminal refusals; they carry no recordable result. A model call's failure does.
+    if (error instanceof ActionError && !(error instanceof PrologueInferenceError)) throw error;
     validateResult();
     if (error instanceof Error) Object.defineProperty(error, "validateResult", { value: validateResult, configurable: true });
     throw error;
@@ -421,7 +419,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
     if (error instanceof ActionError && isDispatchRefusal(error) && error.code.startsWith("agent.model_credential_")) {
       throw new ActionError(error.code, `${error.message}；没有发给模型，材料已保留`, { kind: error.kind, cause: error });
     }
-    if (error instanceof ActionError) throw error;
+    if (error instanceof ActionError && !(error instanceof PrologueInferenceError)) throw error;
     if (authorityFailure && error === authorityFailure.cause) throw error;
     if (isDispatchRefusal(error)) throw new Error(`${error.message}；没有发给模型，材料已保留`);
     // The clock ran out before the model answered: said as that, not as a failure of the model.
@@ -431,14 +429,13 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
     const status = typeof error === "object" && error !== null && "status" in error ? error.status : undefined;
     const message = typeof status === "number" && Number.isInteger(status) && status >= 400 && status <= 599
       ? `模型返回 ${status}，请检查模型配置后重试` : "模型请求失败，材料已保留，可重试";
-    if (error instanceof PrologueInferenceError && error.code.startsWith("agent.inference.image_")) throw error;
-    if (error instanceof PrologueInferenceError && error.code === "MODEL_OUTPUT_TRUNCATED") {
-      throw new PrologueInferenceError(error.code, "模型输出达到上限，材料已保留，可重试", error.status, error.execution, error.stop_category);
-    }
     if (error instanceof PrologueInferenceError) {
-      throw new PrologueInferenceError(error.code, error.stop_category === "model-idle" ? error.message : message, error.status, error.execution, error.stop_category);
+      if (error.sdk_code.startsWith("agent.inference.image_")) throw error;
+      // The provider's reason in its words, so a plugin that shows the message says what the web exit says.
+      throw error.saying(error.reason ? readWorkbenchText(MODEL_FAILURE_TEXT_KEYS[error.reason]) : message);
     }
-    const reason: ModelProviderCheckReason = status === 401 || status === 403 ? "key_rejected" : status === 429 ? "rate_limited" : "provider_failed";
+    // A client outside the runtime's adapter that gives only a status is read as the runtime's own HTTP refusals are.
+    const reason = modelFailureReason("MODEL_HTTP_ERROR", typeof status === "number" ? { status } : {}) ?? "provider_failed";
     throw Object.assign(modelProviderCheckErrors[reason](message), typeof status === "number" ? { status } : {});
   }
   if (!(request.keepPartialOnCancel && result.kept === "cancelled")) signal?.throwIfAborted();
@@ -450,7 +447,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
 
 function modelContextOverflow(error: unknown): boolean {
   return error instanceof PrologueInferenceError
-    && (error.code === "MODEL_CONTEXT_OVERFLOW" || error.code === "CONTEXT_BUDGET_EXCEEDED");
+    && (error.sdk_code === "MODEL_CONTEXT_OVERFLOW" || error.sdk_code === "CONTEXT_BUDGET_EXCEEDED");
 }
 
 function reportTextReceipt(notify: HostTextRequestOptions["onReceipt"], execution: PrologueExecutionReceipt, protocol: string, prompt_includes_cache: boolean): void {

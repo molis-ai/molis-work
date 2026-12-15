@@ -10,7 +10,7 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { AssistantStore, ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME, LocalProjectDatabase,
   markTeamRevoked, molisWorkHostProjectReference, projectGuidanceActionProvider, resumeTeamEvictions, syncDocumentFiles } from "@molis-ai/molis-work-app-local-host";
 import { partitionDatabasePath, projectGuidanceReplica } from "@molis-ai/molis-work-module-projects";
-import { openShelfStore, SHELF_DOCUMENT_PATH } from "@molis-ai/molis-work-module-shelf";
+import { openShelfService, SHELF_DOCUMENT_PATH } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_OWNER_FILES } from "@molis-ai/molis-work-module-shelf/surface";
 import { createAtomicFileDocument, ensureStorageSpace, openBaselineHomeSqlite, releaseHeldHomeSqlite, personalStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
 import { teamPageDraft } from "../apps/local-host/dist/team-page-drafts.js";
@@ -122,7 +122,7 @@ test("T2 revocation preserves only this member's pending words, resumes after in
   await resumeTeamEvictions(input);
   assert.equal(existsSync(teamHome), false);
   assert.ok(existsSync(join(memberRoot, other.spaceId)));
-  const shelf = openShelfStore(root, openTestShelfFiles(personalHome), {}, undefined, {spaceId: personal.spaceId, authorize,
+  const shelf = openShelfService(root, openTestShelfFiles(personalHome), {}, undefined, {spaceId: personal.spaceId, authorize,
     storage: {...createAtomicFileDocument(catalog, authorize), files: syncDocumentFiles(root, SHELF_OWNER_FILES, authorize, authorize)}});
   const recovered = shelf.snapshot().materials.map(item => shelf.readFile(item.item_id).bytes.toString("utf8"));
   const bodies = recovered.map(file => {
@@ -181,7 +181,7 @@ test("T7 ordinary and form drafts keep only whole edited words on Shelf across t
       env: {...process.env, MOLIS_WORK_HOME: installation},
     });
     assert.deepEqual(readdirSync(memberRoot), [], "no replica, recovery marker or purge directory remains");
-    const shelf = openShelfStore(root, openTestShelfFiles(personalHome), {}, undefined, {spaceId: personal.spaceId, authorize,
+    const shelf = openShelfService(root, openTestShelfFiles(personalHome), {}, undefined, {spaceId: personal.spaceId, authorize,
       storage: {...createAtomicFileDocument(catalog, authorize), files: syncDocumentFiles(root, SHELF_OWNER_FILES, authorize, authorize)}});
     const items = shelf.snapshot().materials;
     const recovered = items.map(item => {
@@ -258,7 +258,7 @@ test("P0-07 (Decision 91 / D6): Cloud IM revoke(room) running before isolateTena
   assert.equal(existsSync(teamHome), false);
 
   const root = testShelfRoot(personalHome), catalog = join(root, SHELF_DOCUMENT_PATH);
-  const shelf = openShelfStore(root, openTestShelfFiles(personalHome), {}, undefined, {
+  const shelf = openShelfService(root, openTestShelfFiles(personalHome), {}, undefined, {
     spaceId: personal.spaceId, authorize,
     storage: { ...createAtomicFileDocument(catalog, authorize), files: syncDocumentFiles(root, SHELF_OWNER_FILES, authorize, authorize) },
   });

@@ -118,7 +118,8 @@ export class SkillImportService {
     const preview_id = randomUUID();
     if (this.held.size >= MAX_PREVIEWS) this.held.delete(this.held.keys().next().value!);
     this.held.set(preview_id, { who, plugin_id, name: source.kind === "runtime" ? `从 ${sourceName} 导入的技能` : sourceName, skills });
-    return { preview_id, package: { plugin_id, installed: installed !== undefined && installed !== null }, applies_to, candidates, scenes: skillSceneChoicesOf(active) };
+    const installed_skills = (installed?.manifest.methods ?? []).map(method => ({ skill_id: method.skill_id, name: method.name }));
+    return { preview_id, package: { plugin_id, installed: installed !== undefined && installed !== null }, applies_to, candidates, installed_skills, scenes: skillSceneChoicesOf(active) };
   }
 
   /**

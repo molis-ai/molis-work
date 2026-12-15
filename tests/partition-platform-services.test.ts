@@ -12,14 +12,14 @@ import { DatabaseSync } from "node:sqlite";
 import { LOCAL_PERSON_ACTOR_ID, RUN_MISSED_GRACE_MS, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, type PluginDatabaseDeclaration, type PluginDefinition, type PluginHostServices, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
-  createHostObservation, forgetInstallationPlatformRecords, forgetPartitionPlatformRecords, openPartitionPluginLibrary, overviewWriteJoiner, PartitionPlatformServices, partitionOverviewLibraries,
+  closePartitionLibraries, closePluginLibraries, createHostObservation, forgetInstallationPlatformRecords, forgetPartitionPlatformRecords, openPartitionPluginDatabase, overviewWriteJoiner, PartitionPlatformServices, partitionOverviewLibraries,
   partitionPluginScope, runningPartitionPlatformServices,
 } from "@molis-ai/molis-work-app-local-host";
 import { DueTimer, openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { openPersonSettings } from "@molis-ai/molis-work-app-local-host";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { overviewReaderKind, openOverviewIndex } from "@molis-ai/molis-work-service-search";
-import { createEvidenceContentStore, createLazyFileSecretStore, EVIDENCE_HOME_TABLES, homeSqlitePath, openEvidenceLedger, registerHomeTables, runLibraryTransaction, runWithMolisWorkHome, type SecretStore } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, createEvidenceContentStore, createLazyFileSecretStore, EVIDENCE_HOME_TABLES, homeSqlitePath, openEvidenceLedger, openPartitionLibrary, registerHomeTables, releaseHeldHomeSqlite, runLibraryTransaction, runWithMolisWorkHome, type PartitionLibrary, type SecretStore } from "@molis-ai/molis-work-storage";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { openTestHome } from "./fixtures/test-home.js";
 import {
@@ -266,9 +266,19 @@ function ensurePartition(home: string, partitionId: string): void {
   mkdirSync(join(home, "projects", partitionId), { recursive: true });
 }
 
+function openTodoLibrary(home: string, partitionId: string) {
+  const scope = partitionPluginScope(home, partitionId, TODO_PLUGIN, A.install_id);
+  return openPartitionLibrary({
+    homeDirectory: home,
+    partitionRoot: scope.root,
+    pluginUuid: scope.plugin_id,
+    initialize: db => applySqliteBaseline(db, scope.libraryPath(), todoDb),
+  });
+}
+
 function writeOverviewTasks(home: string, partitionId: string, rows: readonly { id: string; title: string; due_at?: string | null; remind_at?: string | null }[]): void {
   ensurePartition(home, partitionId);
-  const library = openPartitionPluginLibrary(partitionPluginScope(home, partitionId, TODO_PLUGIN, A.install_id), home, todoDb);
+  const library = openTodoLibrary(home, partitionId);
   try {
     const db = library.writer;
     const tx = {
@@ -324,7 +334,7 @@ test("SLIM-20 overview indexes every owner row and continues from a stable posit
     const first = services.readOverview(localPerson, libraries, access, { page_size: 2_001 });
     assert.deepEqual(first.items.map(row => row.row_id), rows.slice(0, 2_001).map(row => row.id));
     assert.ok(first.next_cursor);
-    const library = openPartitionPluginLibrary(partitionPluginScope(home, "project-a", TODO_PLUGIN, A.install_id), home, todoDb);
+    const library = openTodoLibrary(home, "project-a");
     try { library.writer.prepare(`DELETE FROM ${OVERVIEW_TABLE} WHERE row_id = ?`).run(rows[2_000]!.id); }
     finally { library.close(); }
     await services.partitionChanged("project-a");
@@ -545,7 +555,7 @@ test("UPP-34 113 item 20 S2 a plugin write the overview cannot join is still mar
   };
   // One plugin write on the library, as the Host's database clients run it: the joiner is told of the write inside the transaction.
   const write = (joiner: ReturnType<typeof overviewWriteJoiner>, fails = false) => {
-    const library = openPartitionPluginLibrary(partitionPluginScope(home, "project-a", TODO_PLUGIN, A.install_id), home, todoDb);
+    const library = openTodoLibrary(home, "project-a");
     const db = library.writer;
     try {
       runLibraryTransaction({ exec: sql => db.exec(sql), inTransaction: () => db.isTransaction }, hooks => {
@@ -617,7 +627,7 @@ test("UPP-34 overview index preserves rows on non-ENOENT read errors, clears onl
 
 test("UPP-34 overviewRows remove/removePrefix and real EvidenceContentStore disk collection", async () => withHome(home => {
   ensurePartition(home, "project-a");
-  const library = openPartitionPluginLibrary(partitionPluginScope(home, "project-a", TODO_PLUGIN, A.install_id), home, todoDb);
+  const library = openTodoLibrary(home, "project-a");
   try {
     const db = library.writer;
     const tx = {
@@ -924,3 +934,120 @@ test("S-98: a hold or a release still running after its action ended waits for t
   assert.deepEqual(await run("command", services => services.evidence!.release("source-late", [body])),
     { outcome: "ok", value: { holds_released: 0, bodies_deleted: 1, bodies_kept: 0 } });
 });
+
+test("BL-partition-library-old-open: openPartitionPluginDatabase pools under its Home, closes on releaseHeldHomeSqlite, and reopens after unlink", async () => withHome(async home => {
+  ensurePartition(home, "project-a");
+  const manifest: PluginManifest = {
+    plugin_uuid: TODO_PLUGIN, name: "Todo", publisher: { publisher_id: "molis" },
+    entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: [{ permission: "storage:private", reason: "db" }, { permission: "todo:read", reason: "r" }, { permission: "todo:write", reason: "w" }],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    databases: { partition: todoDb },
+  };
+  const scope = partitionPluginScope(home, "project-a", TODO_PLUGIN, A.install_id);
+  const instance = { install_id: A.install_id, installation_generation: "1" };
+  const capture = () => {
+    let borrowed: PartitionLibrary | undefined;
+    const opened = openPartitionPluginDatabase(scope, home, manifest, () => {}, instance, (_path, open) => {
+      borrowed = open();
+      return { db: borrowed, release: () => borrowed!.close() };
+    });
+    return { opened, borrowed: borrowed! };
+  };
+  const first = capture();
+  await first.opened.client.transaction(async () => {}, tx => tx.run("INSERT INTO todos (id) VALUES (?)", ["t-1"]));
+  first.opened.close();
+  // Pooled connection stays open until idle or releaseHeldHomeSqlite, and is shared on immediate reopen.
+  const second = capture();
+  assert.equal(second.borrowed.writer, first.borrowed.writer, "reopen within idle window shares the Home's pooled connection");
+  assert.deepEqual(second.opened.client.all("SELECT id FROM todos").map(r => r.id), ["t-1"]);
+  releaseHeldHomeSqlite(home);
+  assert.equal(second.borrowed.writer.isOpen, false, "releaseHeldHomeSqlite closes the Home's pooled partition libraries together");
+  assert.equal(second.borrowed.reader.isOpen, false);
+  second.opened.close();
+  // Reopening after releaseHeldHomeSqlite opens fresh handles and preserves data.
+  const third = capture();
+  assert.notEqual(third.borrowed.writer, first.borrowed.writer);
+  assert.deepEqual(third.opened.client.all("SELECT id FROM todos").map(r => r.id), ["t-1"]);
+  third.opened.close();
+  // Removing the file on disk while idle forces a fresh open instead of reusing an unlinked descriptor.
+  for (const suffix of ["", "-wal", "-shm"]) rmSync(scope.libraryPath() + suffix, { force: true });
+  const fourth = capture();
+  try {
+    assert.deepEqual(fourth.opened.client.all("SELECT id FROM todos"), []);
+  } finally {
+    fourth.opened.close();
+    releaseHeldHomeSqlite(home);
+  }
+}));
+
+test("C-09 & seam: openPartitionPluginDatabase refuses missing partition without creating it, and closePartitionLibraries evicts only the target partition", async () => withHome(async home => {
+  const manifest: PluginManifest = {
+    plugin_uuid: TODO_PLUGIN, name: "Todo", publisher: { publisher_id: "molis" },
+    entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: [{ permission: "storage:private", reason: "db" }, { permission: "todo:read", reason: "r" }, { permission: "todo:write", reason: "w" }],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    databases: { partition: todoDb },
+  };
+  const missingScope = partitionPluginScope(home, "deleted-project", TODO_PLUGIN, A.install_id);
+  assert.throws(
+    () => openPartitionPluginDatabase(missingScope, home, manifest, () => {}, { install_id: A.install_id, installation_generation: "1" }),
+    { code: "actions.forbidden" },
+    "missing or deleted partition must fail closed (C-09)",
+  );
+  assert.equal(existsSync(missingScope.root), false, "failed open must never recreate the deleted partition directory");
+
+  ensurePartition(home, "project-a");
+  ensurePartition(home, "project-b");
+  const scopeA = partitionPluginScope(home, "project-a", TODO_PLUGIN, A.install_id);
+  const scopeB = partitionPluginScope(home, "project-b", TODO_PLUGIN, A.install_id);
+  const openCapture = (scope: ReturnType<typeof partitionPluginScope>) => {
+    let borrowed: PartitionLibrary | undefined;
+    const opened = openPartitionPluginDatabase(scope, home, manifest, () => {}, { install_id: A.install_id, installation_generation: "1" }, (_path, open) => {
+      borrowed = open();
+      return { db: borrowed, release: () => borrowed!.close() };
+    });
+    opened.close();
+    return borrowed!;
+  };
+  const libA = openCapture(scopeA);
+  const libB = openCapture(scopeB);
+  assert.equal(libA.writer.isOpen, true);
+  assert.equal(libB.writer.isOpen, true);
+  closePartitionLibraries(home, partitionRoot(home, "project-a"));
+  assert.equal(libA.writer.isOpen, false, "target partition pooled writer is closed immediately");
+  assert.equal(libA.reader.isOpen, false, "target partition pooled reader is closed immediately");
+  assert.equal(libB.writer.isOpen, true, "sibling partition pooled writer stays open");
+  assert.equal(libB.reader.isOpen, true, "sibling partition pooled reader stays open");
+
+  // Non-forced eviction (`releasePartition`) preserves an active lease (e.g. concurrent passivePartitionSync) and closes on release.
+  let activeBorrowed: PartitionLibrary | undefined;
+  const activeOpened = openPartitionPluginDatabase(scopeA, home, manifest, () => {}, { install_id: A.install_id, installation_generation: "1" }, (_path, open) => {
+    activeBorrowed = open();
+    return { db: activeBorrowed, release: () => activeBorrowed!.close() };
+  });
+  closePartitionLibraries(home, partitionRoot(home, "project-a"), { force: false });
+  assert.equal(activeBorrowed!.writer.isOpen, true, "active lease is not torn down mid-operation on non-forced eviction");
+  assert.deepEqual(activeOpened.client.all("SELECT id FROM todos"), []);
+
+  // C-09 under an active lease: if the partition directory disappears while an active lease exists, a new open still fails closed.
+  rmSync(scopeA.root, { recursive: true, force: true });
+  assert.throws(
+    () => openPartitionPluginDatabase(scopeA, home, manifest, () => {}, { install_id: A.install_id, installation_generation: "1" }),
+    { code: "actions.forbidden" },
+    "active lease must never bypass C-09 missing-partition refusal",
+  );
+  activeOpened.close();
+  assert.equal(activeBorrowed!.writer.isOpen, false, "deferred close-on-zero shuts down the pooled handle immediately on release");
+
+  // closePluginLibraries closes idle pooled handles for one plugin across all partitions of a Home (used by discardPartitionLibraries before unlink).
+  ensurePartition(home, "project-a");
+  const beforeDiscardA = openCapture(scopeA);
+  const beforeDiscardB = openCapture(scopeB);
+  assert.equal(beforeDiscardA.writer.isOpen, true);
+  assert.equal(beforeDiscardB.writer.isOpen, true);
+  closePluginLibraries(home, TODO_PLUGIN);
+  assert.equal(beforeDiscardA.writer.isOpen, false, "closePluginLibraries closes pooled writer in partition A");
+  assert.equal(beforeDiscardB.writer.isOpen, false, "closePluginLibraries closes pooled writer in partition B");
+  releaseHeldHomeSqlite(home);
+}));

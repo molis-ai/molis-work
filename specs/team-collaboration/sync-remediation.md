@@ -29,7 +29,7 @@
 | Projects 与资源主人 | 目录中实际所属空间、项目是否存活、启用的插件 UUID、对象归属和本次操作。后续由 SRV-3 的共享成员关系提供项目档位 | 路由哈希、对象名字、页面传来的角色、旧房间连接能证明访问权 |
 | [UPS](../../horizontal/permissions/src/permission-service.ts) 与 Host | 本机作用域、调用主体、能力、效果、明确拒绝和撤权信号。团队操作还须匹配服务端当前有效范围 | 本人直接操作、同域默认放行或客户端缓存能绕开团队边界 |
 | Worker 与各写入主人 | 由受信请求推导身份，在最终提交和交付时强制执行相同访问约束。同步、IM、实时、AI 共用撤权事实 | 浏览器传来的 `allow`、版本号或一次查询成功能授权后续写入 |
-| Host、插件与 [Shelf](../../modules/shelf/src/store.ts) | 插件识别领域内的本人编辑，Host 核对来源并组织恢复，Shelf 通过 `recoverDraft` 保存本人原文 | UPS 存正文，或插件能直接查询别人的私表 |
+| Host、插件与 [Shelf](../../modules/shelf/src/service.ts) | 插件识别领域内的本人编辑，Host 核对来源并组织恢复，Shelf 通过 `recoverDraft` 保存本人原文 | UPS 存正文，或插件能直接查询别人的私表 |
 
 **一次团队操作按下面的顺序执行。**
 

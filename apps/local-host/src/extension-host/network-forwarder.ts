@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { SYSTEM_PROXY_ENV_NAMES } from "../pinned-http.js";
 
 export type ForwarderRequest =
   | { readonly t: "issue"; readonly id: number }
@@ -92,12 +93,18 @@ export function forwarderSocketRoot(): string {
 const forwarderUnavailable = (reason: string) => Object.assign(new Error(`The network forwarder could not start: ${reason}`), { code: "FORWARDER_UNAVAILABLE" });
 
 export async function startNetworkForwarder(options: NetworkForwarderOptions = {}): Promise<NetworkForwarder> {
-  // The Host's own code, started bare: none of the Host's flags (a child process takes none) and no environment, so no secret.
+  // The Host's own code, started bare: none of the Host's flags (a child process takes none) and no secrets — only the
+  // machine's system proxy and custom CA variables so plugin traffic honours the user's proxy while enforcing C-04.
   const entry = fileURLToPath(new URL("./network-forwarder-process.js", import.meta.url));
   const { testRoutes, unixSocket } = options;
   const start: ForwarderStart = { ...(testRoutes ? { testRoutes } : {}), ...(unixSocket ? { socketRoot: forwarderSocketRoot() } : {}) };
   const args = Object.keys(start).length ? [entry, JSON.stringify(start)] : [entry];
-  const child = spawn(process.execPath, args, { stdio: ["ignore", "ignore", "inherit", "ipc"], serialization: "advanced", env: {} });
+  const env: Record<string, string> = {};
+  for (const name of SYSTEM_PROXY_ENV_NAMES) {
+    const value = process.env[name];
+    if (value) env[name] = value;
+  }
+  const child = spawn(process.execPath, args, { stdio: ["ignore", "ignore", "inherit", "ipc"], serialization: "advanced", env });
   const waiting = new Map<number, (reply: ForwarderReply) => void>();
   let nextId = 0;
   let ended: Error | undefined;

@@ -1,6 +1,7 @@
 import { codingData } from "./model-data.js";
 import { withoutRemovedWriters } from "./removed-worktrees.js";
 import { sessionState } from "./projection.js";
+import { sessionTitleFor } from "./session-title.js";
 import { withRound } from "./rounds.js";
 import {codingSavedHistoryPage} from './saved-history-view.js';
 import type { ActionLocale } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -395,8 +396,9 @@ const ROUTES: RouteMaker[] = [
       // Letters for people (delegations and their deliveries) are shown with the delegation, not here.
       return { messages: (await codingActions(a.context, beforeWrite).invoke(agent.readMessages, [record.runtime_id, record.runtime_session_id])).filter(message => message.audience !== "people").map(message => {
         const outgoing = message.from_session === record.runtime_session_id, other = coding(outgoing ? message.to_session : message.from_session);
-        return { ...message, from_title: coding(message.from_session)?.title ?? message.from_title, to_title: coding(message.to_session)?.title ?? message.to_title,
-          outgoing, peer: other ? { session_id: other.session_id, title: other.title } : null };
+        const from = coding(message.from_session), to = coding(message.to_session);
+        return { ...message, from_title: from ? sessionTitleFor(from) : message.from_title, to_title: to ? sessionTitleFor(to) : message.to_title,
+          outgoing, peer: other ? { session_id: other.session_id, title: other.title, untitled: other.untitled, delegated: other.delegated } : null };
       }) };
     });
   },

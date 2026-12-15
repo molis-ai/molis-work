@@ -64,6 +64,10 @@ test('S-125 PCSYNC-01/26 malformed round hints never become an empty success or 
   const bad=[{}, {...wire,format:'bad'}, {...wire,format:0}, {...wire,heads:[]}, {...wire,heads:[...wire.heads,...wire.heads]},
     {...wire,heads:[{namespace:'another-account',revision:1}]}, {...wire,heads:[{...wire.heads[0],revision:-1}]},
     {...wire,heads:[{...wire.heads[0],revision:2**53}]},
+    {...wire,heads:[{...wire.heads[0],purgedCount:-1}]},
+    {...wire,heads:[{...wire.heads[0],purgedCount:1.5}]},
+    {...wire,heads:[{...wire.heads[0],purgedCount:'1'}]},
+    {...wire,heads:[{...wire.heads[0],purgedCount:2**53}]},
     {...wire,policy:{...wire.policy,spaceId:'another-account'}},
     // BLIND-11: any non-negative safe-integer capacity is the server's to set; malformed capacities still refuse.
     {...wire,quota:{limitBytes:-1,usedBytes:0}}, {...wire,quota:{limitBytes:'100000000',usedBytes:0}}, {...wire,quota:{limitBytes:2**53,usedBytes:0}}];

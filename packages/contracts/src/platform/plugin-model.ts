@@ -2,6 +2,7 @@ import type { BoundedInferenceReceipt } from "../services/agent-host.js";
 import type { AgentOnDemandTextMaterial } from "../services/agent-host-start.js";
 import type { ActionAvailability, ActionError } from "./actions.js";
 import type { PromptCall } from "./model-prompts.js";
+import type { ModelProviderCheckReason } from "../modules/model-providers.js";
 
 /** A model already configured by the person in this Home; never an endpoint or a credential. */
 export interface PluginModelSelection {
@@ -98,8 +99,12 @@ export interface PluginModelResult {
   readonly usage?: { readonly input_tokens: number; readonly output_tokens: number };
 }
 
+/** What `details.reason` says of a `plugin.model_failed` where the platform knows: a blank reply, or why the provider failed the call. */
+export type PluginModelFailureReason = "agent.inference.empty" | `model_provider.${ModelProviderCheckReason}`;
+
 /** Execution failures keep their original receipt and commit guard when inference actually ran. */
 export type PluginModelFailure = ActionError & {
+  readonly details?: Readonly<Record<string, unknown>> & { readonly reason?: PluginModelFailureReason };
   readonly execution?: BoundedInferenceReceipt;
   readonly validateResult?: () => void;
 };

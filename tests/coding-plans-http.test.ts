@@ -375,7 +375,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.equal(starts[2].text_materials!.length, 0);
     assert.equal((await request("/runs/execute-3/report")).body.report.steps, undefined, "ordinary runs acquire no inferred steps");
     const secondReport = (await request("/runs/execute-2/report")).body.report;
-    assert.match(secondReport.body_markdown, /用户尚未评价/);
+    assert.match(secondReport.body_markdown, /用户还没评价/);
     assert.deepEqual(secondReport.steps.verdicts, {}, "other runs' assessments never leak");
     // Confirmed plans are Coding's process items (artifact-positioning A2).
     const plans = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });

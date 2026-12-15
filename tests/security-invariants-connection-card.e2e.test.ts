@@ -407,7 +407,9 @@ test("a connection card keeps a real press across edits, a save notice and a tic
   assert.deepEqual(await p.writes(), []);
 
   await p.ready();
-  await child.evaluate(`document.getElementById("edit").focus(); window.cnDown = []`);
+  // A real press puts the focus in the frame: a cross-origin frame cannot take it with focus() alone.
+  await child.click("#edit");
+  await child.evaluate("window.cnDown = []");
   await child.frameCommand("Input.insertText", { text: "草稿" });
   await child.waitFor('document.getElementById("saved").textContent === "草稿"');
   await child.evaluate(`window.timer = setInterval(() => {

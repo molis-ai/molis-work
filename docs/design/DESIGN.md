@@ -109,7 +109,7 @@ Remove a line and look again. If the groups still read clearly and the action is
 | Reversible change | Apply directly. Offer Undo when restoration is real, then verify it restores the original object |
 | Irreversible or external action | Show the target, destination and impact. Keep required confirmation, with Cancel on the left and the specific action on the right. Use danger treatment for destructive actions. Cancellation writes nothing. For file approval keep the [complete change review](../system/SECURITY-INVARIANTS.md) available |
 | Failure or partial success | Preserve the draft and any successful results. Identify what remains. Retry only unfinished work. Resolve uncertain external outcomes before resending |
-| Assistant activity | Identify the current object, relevant material and what the person can interrupt or decide. Distinguish accepted, running, waiting, generated and adopted. Recover from actual state after interruption, timeout or reopening. Keep usable results and a way to continue |
+| Assistant activity | Identify the current object, relevant material and what the person can interrupt or decide. Distinguish accepted, running, waiting, generated and adopted. Recover from actual state after interruption, timeout or reopening. Keep usable results and a way to continue. Let optional AI display slots collapse when absent instead of forcing the model to fill them just to balance a layout |
 
 ### Motion
 

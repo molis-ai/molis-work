@@ -109,6 +109,13 @@ test("ASC-08 ASC-36: a completed operation exposes its protected result as navig
   }
 });
 
+test("104-1b: a done card whose answer was cut short adds the platform's one sentence under the result", () => {
+  const presentation = { summary: "拆分结果", text: "{\"steps\":[" };
+  const note = /<p class="mw-ix-result__note" data-ix-result-note>([^<]*)<\/p>/;
+  assert.equal(assistantCardHtml({ ...card("done"), presentation: { ...presentation, truncated: true } }, say).match(note)?.[1], say("common.model.answer-truncated"));
+  assert.doesNotMatch(assistantCardHtml({ ...card("done"), presentation }, say), note);
+});
+
 test("RING-07: Host action headings distinguish execution states from irreversible effects", () => {
   const expected = { ready: "ready", running: "running", done: "done", failed: "failed", unknown: "verify", stale: "stale", dismissed: "cancelled", "needs-input": "answer" } as const;
   for (const status of Object.keys(expected) as Array<keyof typeof expected>) {

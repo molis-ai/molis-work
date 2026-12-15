@@ -90,6 +90,7 @@ export function assistantCardHtml(card: AssistantCard, say: (text: string, value
     ...((state && !open) || outcome ? { status: { text: state && outcome ? say("workbench.assistant-card-view.outcome", { state: say(STATUS[card.status]!), outcome }) : state ? say(STATUS[card.status]!) : outcome, busy: card.status === "running",
       ...(card.status === "failed" ? { tone: "failed" as const } : ["unknown", "stale", "needs-input"].includes(card.status) ? { tone: "waiting" as const } : {}) } } : {}),
     ...(result ? { result: { title: result.title ?? result.summary, body: result.text ?? "",
+      ...(result.truncated ? { note: say("common.model.answer-truncated") } : {}),
       ...(result.link ? { actions: [{ id: "result", label: adoption ? say("workbench.automation-adoption.open-kit") : result.link.label,
         href: result.link.href, variant: "primary" as const, attrs: { "data-ix-press": CARD_RESULT_OPEN,
         // 继续接入 names what the settings must make true, so the way back waits for it (specs/draft-and-return §4, R4): never read from the address.

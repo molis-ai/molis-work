@@ -46,6 +46,17 @@ const BROWSER_BUNDLES = [
     footer: { js: "return tools." + factory + "; })()" + (binding ? ";" : "") },
     outfile: "dist/" + factory + ".js",
   })),
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/onboarding/entry.ts"], outfile: "dist/context-onboarding-client.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/arrival/chooser.ts"], outfile: "dist/chooser-client.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/arrival/search-loader.ts"], outfile: "dist/chooser-search-loader.js" },
+  {
+    ...DEFAULT_BROWSER,
+    entryPoints: ["src/browser/arrival/search.ts"],
+    globalName: "search",
+    banner: { js: "(() => {" },
+    footer: { js: "return search.install; })()" },
+    outfile: "dist/chooser-search.js",
+  },
   ...["runtime", "plugins/frames"].map((entry) => ({
     ...DEFAULT_BROWSER,
     entryPoints: ["src/browser/settings/" + entry + ".ts"],

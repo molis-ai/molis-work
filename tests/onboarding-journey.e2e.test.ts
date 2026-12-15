@@ -164,7 +164,12 @@ test("FSS-37 a new person's first run: the opening, two questions, materials, a 
     document.querySelector('.welcome-options [data-ui-language=en]').getAttribute('aria-current'),
     document.querySelector('.welcome-options').getAttribute('aria-label')
   ]`), ["true", "Language"]);
-  await evaluate("molisWorkOnboardingModelHost.render()");
+  // Repaint the same step through the real titlebar, including the return to the original theme.
+  const theme = await evaluate("document.documentElement.dataset.resolvedTheme");
+  await click("#cx-theme");
+  assert.notEqual(await evaluate("document.documentElement.dataset.resolvedTheme"), theme);
+  await click("#cx-theme");
+  assert.equal(await evaluate("document.documentElement.dataset.resolvedTheme"), theme);
   assert.deepEqual(await evaluate(`[
     document.querySelector('.ob-greeting strong').matches(':lang(en)'),
     getComputedStyle(document.querySelector('.ob-greeting strong')).fontSize,
@@ -212,7 +217,7 @@ test("FSS-37 a new person's first run: the opening, two questions, materials, a 
   await waitFor("document.querySelectorAll('.ob-right .mw-file-group .mw-file-row').length === 4");
   assert.match(await evaluate<string>("document.querySelector('.ob-right .ob-stage-head span').textContent"), /^4 份/);
   assert.equal(await evaluate("document.querySelector('[data-open=folder] .ob-source__act.is-added').textContent"), "已添加 4");
-  assert.ok(await evaluate("!!document.querySelector('.arrival-bar [data-action=blank]')"), "the step can still be skipped");
+  assert.equal(await evaluate("document.querySelector('.arrival-bar .mw-btn--secondary[data-action=blank]').textContent"), "跳过", "the step can still be skipped");
   await assertLayoutClean(evaluate, "sources, folder added");
   await click("[data-open=browser]");
   await evaluate("document.getElementById('cx-browser-text').focus()");
@@ -740,6 +745,67 @@ test("a new project begun from the chooser starts at the sources, a blank start 
   await navigate(() => click("#cx-exit"));
   assert.equal(await evaluate("location.pathname"), "/");
   await waitFor("document.querySelector('.chooser')");
+});
+
+test("a file chosen before reload reaches the Host with its original contents", { timeout: 90_000 }, async t => {
+  const journey = await openJourneyBrowser(t, true);
+  if (!journey) return;
+  const { view, go, setFiles, waitFor, evaluate, click, navigate, command, sessionId, homeDirectory } = journey;
+  const dir = await mkdtemp(join(tmpdir(), "molis-onboarding-file-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const text = "# 项目笔记\n\n这是刷新后继续带入的文件。";
+  const path = join(dir, "笔记.md");
+  await writeFile(path, text);
+  await view(1440);
+  await go("/onboarding?mode=new-project");
+  await waitFor(obView("sources"));
+  const id = await evaluate<string>("new URL(location.href).searchParams.get('journey')");
+  await setFiles("#cx-upload-files", [path]);
+  const listed = "document.querySelector('.ob-right [data-group=files] .mw-file-row')?.textContent.includes('笔记.md')";
+  await waitFor(listed);
+  await navigate(() => command("Page.reload", {}, sessionId));
+  await waitFor(listed);
+  await click("[data-action=prepare]");
+  await waitFor(obView("model"));
+  await click("[data-action=start]");
+  await waitFor(obView("materials"), 20_000);
+  const source = withContextJourneys(homeDirectory, store => store.get(id)).sources.find(s => s.kind === "files");
+  assert.equal(source?.references?.[0]?.original.sha256, createHash("sha256").update(text).digest("hex"));
+});
+
+test("a new project keeps its session choice through reload and continues it after a blank start", { timeout: 90_000 }, async t => {
+  const journey = await openJourneyBrowser(t, true);
+  if (!journey) return;
+  const { view, go, waitFor, evaluate, click, navigate, command, sessionId, press, homeDirectory } = journey;
+  await view(1440);
+  await go("/onboarding?mode=new-project");
+  await waitFor(obView("sources"));
+  const id = await evaluate<string>("new URL(location.href).searchParams.get('journey')");
+  const selected = "document.querySelector('[data-sessions-pick]')?.getAttribute('aria-pressed') === 'true'";
+  await click("[data-open=sessions]");
+  await click("[data-sessions-pick]");
+  await waitFor(selected);
+  assert.ok(withContextJourneys(homeDirectory, store => store.get(id)).sources.some(s => s.kind === "sessions" && s.selected));
+
+  await navigate(() => command("Page.reload", {}, sessionId));
+  await waitFor(obView("sources"));
+  await click("[data-open=sessions]");
+  await waitFor(selected);
+  assert.equal(await evaluate("document.querySelector('.arrival-bar .mw-btn--secondary[data-action=blank]').textContent"), "跳过");
+  await click("[data-action=blank]");
+  await waitFor("!!document.getElementById('cx-blank-name')");
+  await evaluate("document.getElementById('cx-blank-name').focus()");
+  await command("Input.insertText", { text: "会话接续" }, sessionId);
+  await navigate(() => press("Enter"));
+  await waitFor(obView("sources"));
+  const created = withContextJourneys(homeDirectory, store => store.get(id));
+  assert.equal(created.phase, "complete");
+  assert.equal(created.adoption?.blank, true);
+  assert.equal(created.adoption?.title, "会话接续");
+  const next = new URL(await evaluate<string>("location.href"));
+  assert.equal(next.searchParams.get("project"), created.project_id);
+  assert.equal(next.searchParams.get("sessions"), "1");
+  assert.ok(await evaluate("!!document.querySelector('.ob-source[data-src=sessions].is-open')"));
 });
 
 test("the update page says what is new, offers one way on, and goes on to the chooser", { timeout: 60_000 }, async t => {

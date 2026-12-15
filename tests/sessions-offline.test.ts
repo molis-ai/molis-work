@@ -100,8 +100,12 @@ test("RAC-215 the Sessions routes are gone while workspace settings and Goal ter
 
 const EXTERNAL_SESSIONS_WORKBENCH_FILES = new Set([
   // Onboarding's source of the person's AI tool sessions reads them through the BL-177 surface (batch 35, SRB-09).
-  "apps/workbench/src/scripts/context-onboarding.ts",
-  "apps/workbench/src/scripts/context-onboarding-sessions.ts",
+  "apps/workbench/src/browser/onboarding/journey.ts",
+  "apps/workbench/src/browser/onboarding/scope.ts",
+  "apps/workbench/src/browser/onboarding/selection.ts",
+  "apps/workbench/src/browser/onboarding/sessions.ts",
+  "apps/workbench/src/browser/onboarding/sources.ts",
+  "apps/workbench/src/browser/onboarding/state.ts",
   "apps/workbench/src/browser/sessions/api.ts",
   "apps/workbench/src/browser/sessions/detail-view.ts",
   "apps/workbench/src/browser/assistant/materials.ts",

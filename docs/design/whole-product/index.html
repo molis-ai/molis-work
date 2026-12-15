@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Molis Work 整体设计</title>
-<meta name="claude:search" content="Molis Work 整个产品的可点高保真原型，第二版：工作台、文稿、对话、Coding、记忆、约定、数据与演示、创作台、引导。中间一页固定不动，左边用来找，右边用来看和说；黑白灰，靠容器和光影分层。可以走一遍，也可以从全部定样里跳到任一屏，切换深浅、中英和三种宽度。A clickable whole-product UI prototype for an agent workbench.">
+<meta name="claude:search" content="Molis Work 整个产品的可点高保真原型，第三版：工作台、文稿、对话、Coding、记忆、约定、数据与演示、创作台、引导。沿用原来的结构：页签长在纸上，一张纸左列表右内容，能分屏，有侧边栏和底部三块；黑白灰，靠容器和光影分层。可以走一遍，也可以从全部定样里跳到任一屏，切换深浅、中英和三种宽度。A clickable whole-product UI prototype for an agent workbench with tabs, two-column pages and split view.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -12,14 +12,14 @@
 <div class="tour" id="tour" hidden></div>
 <main class="stage">
   <div class="app">
-    <button class="opn" id="opn" data-a="open" data-v="dir"></button>
-    <nav class="pane" id="l" hidden></nav>
-    <section class="pane" id="c"></section>
-    <aside class="pane" id="r" hidden></aside>
+    <div class="tr" id="tr"></div>
+    <div class="win"><div class="main" id="main"></div><aside class="side" id="side" hidden></aside></div>
+    <div class="cv" id="cv" hidden></div>
+    <div class="wt" id="wt" hidden></div>
     <footer class="ft">
       <div class="fl" id="fl"></div>
       <div class="cmp" id="cmp">
-        <div class="l1"><textarea id="say" rows="1"></textarea><button class="ib" id="mic" data-a="rec"></button><button class="sd" id="sd" data-a="send" disabled></button></div>
+        <div class="l1"><textarea id="say" rows="1"></textarea><button class="cnt" id="cnt" data-a="runs"></button><button class="ib" id="mic" data-a="rec"></button><button class="sd" id="sd" data-a="send" disabled></button></div>
         <div class="l2" id="l2"></div>
       </div>
       <div class="yu" id="yu"></div>

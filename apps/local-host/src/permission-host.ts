@@ -21,6 +21,7 @@ import { installedPluginDeclarations, type PluginDeclaration } from "./effective
 import { setOffByPluginPage } from "./plugin-page-commands.js";
 import { createStoredServiceAllows, type StoredServiceAllows } from "./plugin-service-allow.js";
 import { registerActivePermissionServiceReader } from "./home-plugin-store.js";
+import { invalidateExecutorOffers } from "./assistant/assistant-executor.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 
 /**
@@ -247,6 +248,7 @@ type RevocationListener = Parameters<UnifiedPermissionService["onRevoked"]>[0];
 const homeRevocationListeners = new Map<string, Set<RevocationListener>>();
 
 function dispatchHomePermissionRevoked(key: string, ...notice: Parameters<RevocationListener>): void {
+  invalidateExecutorOffers(key);
   const listeners = homeRevocationListeners.get(key);
   if (!listeners || listeners.size === 0) return;
   for (const listener of [...listeners]) {
@@ -698,6 +700,7 @@ export function recordEnabledPluginConsent(service: LocalPermissionService, home
       service.applySync(caller, confirmedConsent(manifest, confirmedGrants, scope, scope));
     }
   }
+  if (home) invalidateExecutorOffers(home);
 }
 
 /** R8 product decision Q3: membership carries the build's declared permissions in this project. Install-sheet choices stay with explicit consent. */

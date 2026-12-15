@@ -840,6 +840,42 @@ test("M10: side browser problems store structured code/details without hardcoded
     await rm(home, { recursive: true, force: true });
   }
 
+  // Decision 97 / M10: navigateTo target-gone refusal uses English diagnostic message + dictionary text_key.
+  const fakeHome = await mkdtemp(join(tmpdir(), "side-browser-m10-nav-"));
+  try {
+    const host = new BrowserHost({ homeDirectory: fakeHome, locate: () => null });
+    const page = host.page("proj-m10-nav");
+    const fakeCdp = {
+      closed: false,
+      on: () => () => undefined,
+      async send(method: string, _params?: Record<string, unknown>, _sessionId?: string, _timeoutMs?: number, beforeSend?: () => void) {
+        if (method === "Target.createTarget") return { targetId: "target-1" };
+        if (method === "Target.attachToTarget") return { sessionId: "session-1" };
+        if (method === "Page.navigate") {
+          page.targetGone("target-1", false);
+          beforeSend?.();
+          return {};
+        }
+        return {};
+      },
+    };
+    (host as unknown as { browser(): Promise<unknown> }).browser = async () => ({ cdp: fakeCdp });
+    await page.ensure();
+    await assert.rejects(
+      page.navigate("https://example.com/"),
+      (error: unknown) => {
+        assert.ok(error instanceof ActionError);
+        assert.equal(error.code, "browser.load_failed");
+        assert.equal(error.text_key, "common.error.unavailable");
+        assert.doesNotMatch(error.message, /[\u4e00-\u9fff]/u);
+        return true;
+      },
+    );
+    await host.close();
+  } finally {
+    await rm(fakeHome, { recursive: true, force: true });
+  }
+
   const renderProblemInLocale = async (locale: "zh" | "en" | "ja", statePayload: Record<string, unknown>) => {
     const makeEl = () => ({
       hidden: true,

@@ -4,6 +4,7 @@ import { LocalSqliteStorage, createFileSecretStore, peekSealedEntry, runWithMoli
 import { TEXT_MODEL_API_FORMATS, inspectPromptCacheChoice, type ModelProviderRecord, type ModelRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { ConnectorConnectionRecord } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { ModelProviderStore, type ModelSecretPort, type ModelSecretTarget } from "./model-provider-store.js";
+import { invalidateExecutorOffers } from "./assistant/assistant-executor.js";
 import { assertOwnedCatalog, assertCurrentCatalog } from "./catalog-schema.js";
 import { withConnectorConnections, type ConnectorConnectionStore } from "./connectors/store.js";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
@@ -38,7 +39,7 @@ export function openConfiguredModels(home: string): { storage: LocalSqliteStorag
   try {
     assertOwnedCatalog(storage, path);
     assertCurrentCatalog(storage, path);
-    return { storage, store: new ModelProviderStore({ db: storage.db, secrets: createModelSecretPort(home) }) };
+    return { storage, store: new ModelProviderStore({ db: storage.db, secrets: createModelSecretPort(home), onChanged: () => invalidateExecutorOffers(home) }) };
   } catch (error) { storage.close(); throw error; }
 }
 

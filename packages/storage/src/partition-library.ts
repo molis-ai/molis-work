@@ -157,8 +157,8 @@ export interface LibraryPoolOptions<K extends string, C extends { close(): void 
    * so a restore swap or a revocation (C-09) never leaves one of them open on the old file.
    */
   readonly homeDirectory: string;
-  /** Opens one key's connection; called lazily, at most once while the connection stays open. */
-  readonly open: (key: K) => C;
+  /** Opens one key's connection; called lazily, at most once while the connection stays open. Optional when callers pass `open` to `acquire`. */
+  readonly open?: (key: K) => C;
   /** How long a connection with no lease stays open before it is closed. */
   readonly idleMs: number;
   /** Told when closing a connection fails; closing never throws out of a timer. */
@@ -166,7 +166,7 @@ export interface LibraryPoolOptions<K extends string, C extends { close(): void 
 }
 
 export interface LibraryPool<K extends string, C extends { close(): void }> {
-  acquire(key: K): LibraryLease<C>;
+  acquire(key: K, open?: (key: K) => C): LibraryLease<C>;
   with<T>(key: K, work: (connection: C) => T): T;
   /** How many connections are open right now. */
   openCount(): number;
@@ -237,11 +237,13 @@ export function createLibraryPool<K extends string, C extends { close(): void }>
     entry.timer = timer;
   };
 
-  const acquire = (key: K): LibraryLease<C> => {
+  const acquire = (key: K, open?: (key: K) => C): LibraryLease<C> => {
     if (disposed) throw new Error("This library pool was disposed; make a new one.");
     let entry = entries.get(key);
     if (entry === undefined) {
-      entry = { connection: options.open(key), leases: 0, timer: undefined };
+      const opener = open ?? options.open;
+      if (!opener) throw new Error("No open callback provided for library pool acquire.");
+      entry = { connection: opener(key), leases: 0, timer: undefined };
       entries.set(key, entry);
     }
     if (entry.timer !== undefined) {

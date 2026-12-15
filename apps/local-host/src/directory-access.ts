@@ -4,6 +4,7 @@ import type { DirectoryAccess } from "@molis-ai/molis-work-contracts/modules/pro
 import type { PermissionCaller, UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { createPermissionService, PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
 import { withHomeDatabase } from "@molis-ai/molis-work-storage";
+import { invalidateExecutorOffers } from "./assistant/assistant-executor.js";
 
 /**
  * Resolve symlinks and on-disk casing for `target` via its deepest existing ancestor without requiring `target` itself
@@ -68,4 +69,5 @@ export function storedDirectoryAccess(home: string): (projectId: string, workspa
 /** Stores the person's switch for a folder after its change committed in the catalog; the permission service is the only place it is kept. */
 export async function writeDirectoryAccess(home: string, caller: PermissionCaller, projectId: string, workspaceId: string, access: DirectoryAccess): Promise<void> {
   await serviceOf(home).setDirectoryAccess(caller, projectId, workspaceId, access === "read_write" ? "read-write" : "read-only");
+  invalidateExecutorOffers(home, projectId);
 }

@@ -302,6 +302,61 @@ test("SLIM-05 113-4① a disposed pool closes its libraries, leaves its Home's r
   assert.equal(kept.openCount(), 0, "the Home's remaining pool is still released");
 });
 
+test("SLIM-05 113-4① pool.acquire(key, open) uses the per-call factory on cache miss without module globals, shares on hit, and rejects missing openers", t => {
+  const { home } = scratch(t);
+  const perCallPool = createLibraryPool<string, Handle>({ homeDirectory: home, idleMs: 60_000 });
+  t.after(() => perCallPool.dispose());
+
+  // Without a default open callback, acquiring a cold key without a per-call factory throws cleanly and caches nothing.
+  assert.throws(() => perCallPool.acquire("cold"), /No open callback/);
+  assert.equal(perCallPool.openCount(), 0);
+
+  // Per-call factory opens on cache miss and is skipped on cache hit.
+  let firstCalls = 0;
+  let secondCalls = 0;
+  const first = perCallPool.acquire("k1", key => { firstCalls += 1; return new Handle(`${key}:first`); });
+  const second = perCallPool.acquire("k1", key => { secondCalls += 1; return new Handle(`${key}:second`); });
+  assert.equal(firstCalls, 1);
+  assert.equal(secondCalls, 0, "cache hit must reuse the pooled connection without calling the per-call factory");
+  assert.equal(first.connection, second.connection);
+  assert.equal(first.connection.key, "k1:first");
+
+  // Throwing from a per-call factory must not poison the pool.
+  assert.throws(() => perCallPool.acquire("boom", () => { throw new Error("open exploded"); }), /open exploded/);
+  assert.equal(perCallPool.openCount(), 1);
+  const recovered = perCallPool.acquire("boom", key => new Handle(`${key}:ok`));
+  assert.equal(recovered.connection.key, "boom:ok");
+
+  // After closing the key, a later acquire uses the new per-call factory.
+  first.release();
+  second.release();
+  perCallPool.close("k1");
+  const reopened = perCallPool.acquire("k1", key => new Handle(`${key}:reopened`));
+  assert.equal(reopened.connection.key, "k1:reopened");
+  reopened.release();
+  recovered.release();
+
+  // When the pool has a default open callback, an explicit per-call factory overrides it on cache miss only.
+  const defaultOpened: string[] = [];
+  const withDefault = createLibraryPool<string, Handle>({
+    homeDirectory: home,
+    idleMs: 60_000,
+    open: key => { defaultOpened.push(key); return new Handle(`${key}:default`); },
+  });
+  t.after(() => withDefault.dispose());
+  const custom = withDefault.acquire("override", key => new Handle(`${key}:custom`));
+  assert.equal(custom.connection.key, "override:custom");
+  assert.deepEqual(defaultOpened, [], "per-call open overrides the pool's default open on cache miss");
+  const shared = withDefault.acquire("override");
+  assert.equal(shared.connection, custom.connection);
+  const fallback = withDefault.acquire("plain");
+  assert.equal(fallback.connection.key, "plain:default");
+  assert.deepEqual(defaultOpened, ["plain"]);
+  custom.release();
+  shared.release();
+  fallback.release();
+});
+
 test("SLIM-05 D7 listing home.db tables opens no SQLite: importing the Host's list and resolving registrations touch no database until a real block opens", t => {
   // The same preload a forwarding MCP runs under (`tests/fixtures/mcp-autostart-no-local-sql.mjs`): any SQLite connection fails loudly.
   const { home } = scratch(t);

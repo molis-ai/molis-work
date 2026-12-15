@@ -57,24 +57,35 @@ export interface SideViews {
   readonly tasks?: boolean;
 }
 
-interface PlatformPage { readonly page: SidePage; readonly icon: PluginIconName; readonly order: number; readonly label: string; readonly onRequest?: true }
+interface PlatformPage { readonly page: SidePage; readonly icon: PluginIconName; readonly order: number; readonly onRequest?: true }
+
+const PAGE_LABEL = {
+  "item-contents": "workbench.side-panel-tab.item-contents",
+  files: "workbench.side-panel-tab.materials",
+  browser: "workbench.side-panel-tab.browser",
+  computer: "workbench.side-panel-tab.computer",
+  discussion: "workbench.side-panel-tab.discussion",
+  conversation: "workbench.side-panel-tab.conversation",
+  help: "workbench.side-panel-tab.help",
+  tasks: "workbench.side-panel-tab.background-tasks",
+} as const satisfies Record<SidePage, string>;
 
 /** The platform's own pages among the plugins' (side-shelf §3.1: Shelf · 灵光 · 资料 · 浏览器 · 电脑 · 讨论; 资料 was 文件, specs/project-knowledge §8.1). */
 const PROJECT_PAGES: readonly PlatformPage[] = [
-  { page: "files", icon: "file", order: 20, label: "workbench.side-panel-tab.materials" },
-  { page: "browser", icon: "globe", order: 30, label: "workbench.side-panel-tab.browser" },
-  { page: "computer", icon: "system", order: 40, label: "workbench.side-panel-tab.computer" },
+  { page: "files", icon: "file", order: 20 },
+  { page: "browser", icon: "globe", order: 30 },
+  { page: "computer", icon: "system", order: 40 },
   // Right-sidebar IM stays beside the work (Decision 66 R21).
-  { page: "discussion", icon: "message", order: 50, label: "workbench.side-panel-tab.discussion" },
+  { page: "discussion", icon: "message", order: 50 },
   // 「这件事的东西」: what belongs to the current work item (specs/work-mainline §4.3, Batch 37-2).
-  { page: "item-contents", icon: "folder-tree", order: 52, label: "workbench.side-panel-tab.item-contents", onRequest: true },
+  { page: "item-contents", icon: "folder-tree", order: 52, onRequest: true },
   // 「对话」: the event cards parked beside the work (specs/work-line §4.4, WLN-14), while one is parked there.
-  { page: "conversation", icon: "panel", order: 55, label: "workbench.side-panel-tab.conversation", onRequest: true },
+  { page: "conversation", icon: "panel", order: 55, onRequest: true },
   // 「帮助」: on-demand help moved here ("在右栏继续看", Batch 03/40 VUX-55).
-  { page: "help", icon: "question", order: 58, label: "workbench.side-panel-tab.help", onRequest: true },
+  { page: "help", icon: "question", order: 58, onRequest: true },
 ];
 /** The background tasks, after them: what was the title bar's button (workbench-navigation「三个方案共用的部分」3). */
-const TASKS_PAGE: PlatformPage = { page: "tasks", icon: "activity", order: 60, label: "workbench.side-panel-tab.background-tasks" };
+const TASKS_PAGE: PlatformPage = { page: "tasks", icon: "activity", order: 60 };
 
 /** A plugin's declared side view as a tab; `src` is where the Host serves its document. */
 export function pluginSideTab(view: { readonly plugin_id: string; readonly view_id: string; readonly title: string; readonly icon?: string | null;
@@ -85,7 +96,7 @@ export function pluginSideTab(view: { readonly plugin_id: string; readonly view_
 
 function sideTabs(pluginTabs: readonly SideTab[], views: SideViews): SideTab[] {
   const pages = [...views.projectTools === false ? [] : PROJECT_PAGES, ...views.tasks ? [TASKS_PAGE] : []]
-    .map(({ page, icon, order, label, onRequest }): SideTab => ({ key: page, title: uiText.text(label), icon, order, ...(onRequest ? { onRequest } : {}), mount: { page } }));
+    .map(({ page, icon, order, onRequest }): SideTab => ({ key: page, title: uiText.text(PAGE_LABEL[page]), icon, order, ...(onRequest ? { onRequest } : {}), mount: { page } }));
   return [...pages, ...pluginTabs].sort((a, b) => a.order - b.order);
 }
 

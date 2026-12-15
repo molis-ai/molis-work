@@ -2,10 +2,12 @@ import { outlivesCall } from "./extension-host/handle-lifetimes.js";
 import type { ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PromptCall, PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginDefinition, PluginModelClient, PluginModelSelection, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { AgentSkillRegistration } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { createPluginModelClient, pluginModelErrors, type PluginModelDispatch, type PluginModelPort } from "@molis-ai/molis-work-plugin-runtime";
 import { checkPrologueLocalStructure, PrologueInferenceError, reportedTokenTotal } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { declaredMethods } from "./agent-definitions/agent-definitions.js";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { hostTextGeneration, isModelCallFailureCode, textModelAvailability, textModelMissing, textModelRequired, type HostTextReceipt, type HostTextRequestOptions, type HostTextGenerationFailure } from "./host-complete-text.js";
 import { observeHostTextUsage } from "./host-text-observation.js";
@@ -29,7 +31,11 @@ export function pluginModelFor(home: PluginPlatformHome | null | undefined, defi
   assertActive: () => void): PluginModelClient | undefined {
   if (!home) return undefined;
   const gate = { keepRetry: outlivesCall, install_id: context.install_id, installation_generation: context.installation_generation, assertActive, requireGrant: (permission: string) => context.requireGrant(permission) };
-  return Object.freeze(createPluginModelClient(definition.manifest, createPluginModelPort(home, () => pluginPrompts(definition)), gate));
+  return Object.freeze(createPluginModelClient(
+    definition.manifest,
+    createPluginModelPort(home, () => pluginPrompts(definition), () => declaredMethods(definition.manifest.methods ?? [], definition.methods ?? []).methods),
+    gate,
+  ));
 }
 
 /** Either builds the service: `model:read` for the list and availability, `model:invoke` for those and requests. */
@@ -41,7 +47,11 @@ const unavailable = (reason: string): ActionAvailability => ({ available: false,
  * stands in for the model (tests), `null` says there is none; otherwise the Home's own configuration, as for every other caller.
  * A call sends only prompts the calling definition declares, with the bodies its package ships. The register also keeps other installations' and not-running ones (PG-051 Q1 b), which are not this one's to send.
  */
-export function createPluginModelPort(home: PluginPlatformHome, declared: () => readonly PromptDefinition[]): PluginModelPort {
+export function createPluginModelPort(
+  home: PluginPlatformHome,
+  declared: () => readonly PromptDefinition[],
+  methods?: () => readonly Pick<AgentSkillRegistration, "skill_id" | "body">[],
+): PluginModelPort {
   const configured = (selection: PluginModelSelection | undefined, team: ReturnType<typeof teamPluginModelHome>) => {
     if (!team) return hostTextGeneration({ homeDirectory: home.directory, selection });
     const selected = selection ?? configuredModelChoices(team.directory)[0];
@@ -74,7 +84,7 @@ export function createPluginModelPort(home: PluginPlatformHome, declared: () => 
       });
     },
     complete(owner, prompt, dispatch) {
-      const sent = resolved(home.directory, owner, prompt, dispatch, declared());
+      const sent = resolved(home.directory, owner, prompt, dispatch, declared(), methods?.());
       return runWithMolisWorkHome(home.directory, () => withPluginModelImages(dispatch, async images => {
         const team = teamPluginModelHome(home.directory);
         const injected = team ? undefined : home.completeText();
@@ -169,9 +179,25 @@ export function createPluginModelPort(home: PluginPlatformHome, declared: () => 
 }
 
 /** What the call sends: the plugin's own prompt as the person left it with the reply language, after the instructions named by `system`; and its data. */
-function resolved(home: string, owner: string, prompt: PromptCall, { system, material_notice_offsets }: PluginModelDispatch, declared: readonly PromptDefinition[]): PreparedPrompt {
+function resolved(
+  home: string,
+  owner: string,
+  prompt: PromptCall,
+  { system, material_notice_offsets }: PluginModelDispatch,
+  declared: readonly PromptDefinition[],
+  declared_methods?: readonly Pick<AgentSkillRegistration, "skill_id" | "body">[],
+): PreparedPrompt {
   try {
-    return preparePrompt(home, { owner_id: owner, prompt_id: prompt.prompt_id, data: prompt.data, caller: owner, declared, material_notice_offsets, ...(system ? { before: system } : {}) });
+    return preparePrompt(home, {
+      owner_id: owner,
+      prompt_id: prompt.prompt_id,
+      data: prompt.data,
+      caller: owner,
+      declared,
+      ...(declared_methods !== undefined ? { declared_methods } : {}),
+      material_notice_offsets,
+      ...(system ? { before: system } : {}),
+    });
   } catch (error) {
     if (error instanceof ActionError && ["prompts.not_found", "prompts.invalid"].includes(error.code)) throw pluginModelErrors.model_instruction_refused(`${error.message}：在 Manifest 的 prompts 里声明这段指令`);
     throw error;

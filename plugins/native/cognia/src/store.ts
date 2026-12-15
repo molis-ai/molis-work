@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { adopted, adoptedFrom, adoptedMaterial, KNOWLEDGE_SOURCE, viewDrafts, type StoredDraft } from "./drafts.js";
 import { contentHash, decodeFile, ignoredPath, linksFor, materialRole, metadata, safeRelativePath } from "./content.js";
-import { COGNIA_LIMITS, canEditMaterial, cogniaErrors, importSkipReason, requireCognia, requireImportFile, stringField, type Domain, type Draft, type ImportEntry, type Material, type Preview, type Receipt, type Source } from "./types.js";
+import { COGNIA_LIMITS, answerFlags, canEditMaterial, cogniaErrors, importSkipReason, requireCognia, requireImportFile, stringField, type AnswerFlags, type Domain, type Draft, type ImportEntry, type Material, type Preview, type Receipt, type Source } from "./types.js";
 import { SKIP_REASON } from "./import-reasons.js";
 import { COGNIA_DATABASE } from "./database.js";
 export { COGNIA_DATABASE };
@@ -93,9 +93,11 @@ export class CogniaStore {
     return workspacePage(this.db, filters, request);
   }
   read(id: string, revision?: number): Material { const row = revision === undefined ? this.db.get("SELECT body FROM cognia_materials WHERE id=?", [id]) : this.db.get("SELECT body FROM cognia_versions WHERE material_id=? AND revision=?", [id, revision]); const value = parse<Material>(row); requireCognia(value, "资料或版本不存在", cogniaErrors.not_found); return value; }
-  detail(id: string, revision?: number): { material: Material; outgoing: ReturnType<typeof linksFor>; incoming: Material[]; references: Draft["references"] } {
+  detail(id: string, revision?: number): AnswerFlags & { material: Material; outgoing: ReturnType<typeof linksFor>; incoming: Material[]; references: Draft["references"] } {
     const material = this.read(id, revision), all = this.materials(); const draft = allDrafts(this.db).find(d => adoptedFrom(d, id));
-    return { material, outgoing: linksFor(material, all), incoming: all.filter(m => m.id !== id && linksFor(m, all).some(l => l.material_id === id)), references: draft?.references ?? [] };
+    // A later edit may have finished or replaced the answer. Only mark the original text.
+    const flags = draft?.body === material.body ? answerFlags(draft) : {};
+    return { material, outgoing: linksFor(material, all), incoming: all.filter(m => m.id !== id && linksFor(m, all).some(l => l.material_id === id)), references: draft?.references ?? [], ...flags };
   }
   private versionData(material: Material): string {
     const row = this.db.get("SELECT data FROM cognia_versions WHERE material_id=? AND revision=?", [material.id, material.revision]);

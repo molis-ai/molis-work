@@ -2,7 +2,7 @@ import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { button } from "./dom.js";
 import { ROLE_KEY, SKIP_REASON_KEY, STATUS_KEY } from "./labels.js";
 import { domainSelect, field, options } from "./list.js";
-import { renderMarkdown, renderReferences } from "./markdown.js";
+import { renderBody, renderReferences } from "./markdown.js";
 import { fail, q, tx, type CogniaPage } from "./page.js";
 import type { Draft, Flow, ImportEntry } from "./types.js";
 
@@ -83,7 +83,8 @@ export function showEdit(page: CogniaPage): void {
 /** The draft the model wrote, to read before it is saved: its text, the sources it cites, and a way to drop it. */
 export function showDraft(page: CogniaPage, draft: Draft): void {
   page.draft = draft;
-  show(page, "cognia.draft.title", "review", `<h3>${esc(draft.title)}</h3><p class="cognia-hint">${tx(page, "cognia.draft.review-hint")}</p>${draft.uncited ? `<p class="cognia-hint">${tx(page, "cognia.draft.uncited")}</p>` : ""}<article class="cognia-body">${renderMarkdown(draft.body, uiText.text, [], draft.references)}</article>`
+  show(page, "cognia.draft.title", "review", `<h3>${esc(draft.title)}</h3><p class="cognia-hint">${tx(page, "cognia.draft.review-hint")}</p>${draft.uncited ? `<p class="cognia-hint">${tx(page, "cognia.draft.uncited")}</p>` : ""}`
+    + `<article class="cognia-body">${renderBody(draft.body, draft, draft.references)}</article>`
     + renderReferences(draft.references, uiText.text) + button(uiText.text("cognia.draft.remove"), "delete-draft", `data-id="${esc(draft.id)}"`),
   draft.saved_id ? "cognia.draft.open-saved" : "cognia.draft.save");
 }
@@ -93,12 +94,6 @@ export function showDrafts(page: CogniaPage): void {
   show(page, "cognia.action.drafts", "drafts", drafts.length
     ? drafts.map((d) => button(`${d.title} · ${uiText.text(d.saved_id ? "cognia.draft.saved" : "cognia.draft.pending")}${d.uncited ? ` · ${uiText.text("cognia.draft.uncited")}` : ""}`, "draft", `data-id="${esc(d.id)}"`)).join("")
     : `<p>${tx(page, "cognia.draft.none")}</p>`, "cognia.dialog.close");
-  page.submit.hidden = true;
-}
-
-export function showStructureInvalid(page: CogniaPage, rawText: string): void {
-  page.draft = null;
-  show(page, "cognia.draft.title", "drafts", `<p class="cognia-hint">${tx(page, "cognia.ai.structure-invalid")}</p><pre class="cognia-body">${esc(rawText)}</pre>`, "cognia.dialog.close");
   page.submit.hidden = true;
 }
 

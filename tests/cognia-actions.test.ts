@@ -12,8 +12,13 @@ import { COGNIA_PLUGIN_ID, COGNIA_ACTIONS, COGNIA_ACTION_PERMISSIONS, cogniaActi
 import { catalogPorts, catalogProject } from "./fixtures/catalog-host.js";
 import { organizedCard } from "./fixtures/knowledge-organize.js";
 import { openCogniaStore } from "./fixtures/plugin-home-stores.js";
-import { MolisWorkLocalHost, directoryForHome, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, directoryForHome, pluginPagesFor, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import type { HostCompleteText } from "@molis-ai/molis-work-app-local-host";
+import { validateKnowledgeGraph } from "../plugins/native/cognia/dist/sync-validation.js";
+import { currentPluginAction } from "@molis-ai/molis-work-plugin-runtime";
+import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { recordingTextModel } from "./fixtures/recording-text-model.js";
+import { openTestHome } from "./fixtures/test-home.js";
 // These calls exercise the real project binder, grants, refresh topics and partition store.
 function projectHost(home: string, model: HostCompleteText | null) {
   const catalog = catalogPorts(home);
@@ -263,6 +268,107 @@ test("query filters evidence by domain; failure and cancellation never persist a
 });
 
 
+function cut(text: string): Response {
+  const events = [
+    { type: "message_start", message: { id: "cut", type: "message", role: "assistant", model: "fixture-model", content: [], usage: { input_tokens: 20, output_tokens: 0 } } },
+    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+    { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
+    { type: "content_block_stop", index: 0 },
+    { type: "message_delta", delta: { stop_reason: "max_tokens" }, usage: { output_tokens: 10 } },
+    { type: "message_stop" },
+  ];
+  return new Response(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
+    { headers: { "content-type": "text/event-stream" } });
+}
+
+async function modelLibrary(t: test.TestContext, answer: () => Response) {
+  const env = await openTestHome(t, { host: { completeText: undefined } });
+  const { requests } = await recordingTextModel(t, env.home, answer, env.withCatalog);
+  const { reference, project_id } = await env.createProject("Cognia answers", [COGNIA_PLUGIN_ID]);
+  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id, audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: COGNIA_ACTION_PERMISSIONS };
+  const client = env.host.actionClient(reference), bound = bindActionClient(client, () => caller);
+  const { material } = await bound.invoke(actions.createMaterial, { title: "Source", body: "Evidence" });
+  return { bound, client, caller, requests, material, home: env.home };
+}
+
+test("Cognia stops at a truncated selection and returns the entire reply without drafting", async t => {
+  const raw = '  資料 🟢\n{"labels":["M1",  ';
+  const { bound, requests } = await modelLibrary(t, () => cut(raw));
+  await assert.rejects(bound.invoke(actions.query, { question: "Which sources?" }), (error: unknown) => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(error.code, "cognia.model_invalid");
+    assert.deepEqual(error.details, { json_invalid: true, truncated: true, text: raw });
+    return true;
+  });
+  assert.deepEqual((await bound.invoke(actions.workspace, {})).drafts, []);
+  assert.equal(requests.length, 1);
+});
+
+for (const mode of ["query", "synthesize"] as const) test(`Cognia ${mode} replays a truncated answer through review and adoption without generating again`, async t => {
+  const raw = '  {"title":"Draft","body":"First  line\n# <未完> 🟢\n';
+  let pick = mode === "query";
+  const expected = pick ? 2 : 1;
+  const { bound, requests, material: source } = await modelLibrary(t, () => {
+    if (!pick) return cut(raw);
+    pick = false;
+    return cogniaScriptedResponse({ name: "submit_answer", input: { labels: ["M1"] } });
+  });
+  const result = mode === "query"
+    ? await bound.invoke(actions.query, { question: "What does the source say?" })
+    : await bound.invoke(actions.synthesize, { material_ids: [source.id] });
+  assert.equal(requests.length, expected);
+  assert.equal(result.raw_text, raw);
+  assert.equal(result.kept, "structure_invalid");
+  assert.equal(result.truncated, true);
+  assert.equal(result.json_invalid, true);
+  const { id } = result.draft;
+  const workspace = await bound.invoke(actions.workspace, {});
+  assert.deepEqual(workspace.drafts.map(d => [d.id, d.truncated, d.json_invalid]), [[id, true, true]]);
+  const reopened = await bound.invoke(actions.draft, { id });
+  for (const draft of [result.draft, reopened.draft]) {
+    assert.equal(draft.body, raw);
+    assert.equal(draft.truncated, true);
+    assert.equal(draft.json_invalid, true);
+    assert.deepEqual(draft.references, []);
+  }
+  const graph = { domains: [], sources: [], materials: [], versions: [], drafts: [{ draft: reopened.draft, archived: 0 }] };
+  assert.deepEqual(validateKnowledgeGraph(graph).drafts[0]!.draft, result.draft);
+  const bad = { ...reopened.draft, truncated: "true" };
+  assert.throws(() => validateKnowledgeGraph({ ...graph, drafts: [{ draft: bad, archived: 0 }] }), { code: "cognia.invalid" });
+  const { material } = await bound.invoke(actions.saveDraft, { id });
+  const saved = await bound.invoke(actions.read, { id: material.id });
+  assert.equal(saved.material.body, raw);
+  assert.equal(saved.truncated, true);
+  assert.equal(saved.json_invalid, true);
+  await bound.invoke(actions.updateMaterial, { id: material.id, title: material.title, body: "My completed text" });
+  const edited = await bound.invoke(actions.read, { id: material.id });
+  assert.equal(edited.truncated, undefined);
+  assert.equal(edited.json_invalid, undefined);
+  assert.equal((await bound.invoke(actions.read, { id: material.id, revision: 1 })).truncated, true);
+  assert.equal(requests.length, expected);
+});
+
+test("Cognia refuses a truncated draft when the model binding changes at commit", async t => {
+  const { home, client, caller, bound, requests, material } = await modelLibrary(t, () => cut("Partial answer"));
+  let changed = false;
+  const validate_authority = async () => {
+    // Change the binding after the model has answered, during the transaction's authority check.
+    if (changed || !requests.length || !currentPluginAction()?.checked?.passed) return;
+    changed = true;
+    withConnectorConnections(home, store => {
+      const connection = store.list("model-api")[0]!;
+      store.setEnabled(connection.connection_id, false);
+      store.setEnabled(connection.connection_id, true);
+    });
+  };
+  await assert.rejects(client.invoke({ ...caller, validate_authority }, actions.synthesize, { material_ids: [material.id] }),
+    { code: "actions.configuration_changed" });
+  assert.equal(changed, true);
+  assert.deepEqual((await bound.invoke(actions.workspace, {})).drafts, []);
+  assert.equal(requests.length, 1);
+});
+
 test("schema failures keep the complete paid reply in the review draft, including prose around otherwise valid JSON", async t => {
   const value = { title: "Model title", body: "From the source [S1]", cited: ["S1"] };
   const replies = [
@@ -278,13 +384,19 @@ test("schema failures keep the complete paid reply in the review draft, includin
     assert.ok("draft" in outcome);
     assert.equal(outcome.kept, "structure_invalid");
     assert.equal(outcome.raw_text, raw);
+    assert.equal(outcome.json_invalid, true);
+    assert.equal(outcome.truncated, undefined);
     const { draft } = outcome;
     assert.equal(draft.title, material.title);
     assert.equal(draft.body, raw);
     assert.equal(draft.uncited, true);
     assert.deepEqual(draft.references, []);
-    assert.equal((await f.bound.invoke(actions.draft, { id: draft.id })).draft.body, raw);
+    const reopened = (await f.bound.invoke(actions.draft, { id: draft.id })).draft;
+    assert.equal(reopened.body, raw);
+    assert.equal(reopened.json_invalid, true);
+    assert.equal(reopened.truncated, undefined);
   }
+  assert.equal(next, replies.length);
 });
 
 test("prose around a catalog selection preserves the full paid reply structurally and stops before answering", async t => {

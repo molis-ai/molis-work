@@ -97,6 +97,27 @@ export function ensureHomeStorageOwner(host: object, homeDirectory: string, befo
   } catch (error) { owner.release(); throw error; }
 }
 
+/**
+ * Every catalog a Host's own lease opens retains that lease until the catalog closes (`retainStorageOwner`), so these calls end before the
+ * Home is given back: `close` refuses new calls and settles once those under way have finished, however long they take.
+ */
+export function catalogCallGate() {
+  let active = 0, closed = false;
+  const idle = new Set<() => void>();
+  return {
+    async run<T>(call: () => Promise<T>): Promise<T> {
+      if (closed) throw hostErrors.closed("Local Host 已关闭");
+      active++;
+      try { return await call(); }
+      finally { if (--active === 0) { for (const resolve of idle) resolve(); idle.clear(); } }
+    },
+    async close(): Promise<void> {
+      closed = true;
+      if (active) await new Promise<void>(resolve => idle.add(resolve));
+    },
+  };
+}
+
 /** A transport's storage resources belong to the same Host lifetime, including when the Web entry borrows that Host. */
 export function retainHomeStorageResources(host: object, close: () => Promise<void>): () => void {
   const held = owners.get(host);

@@ -124,7 +124,7 @@ import { homePluginActions, withPreparedActions } from "./plugin-actions-client.
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { hostLog, logSearchIndexFailure, repeatingFailure } from "./host-log.js";
 import { projectApprovalsProvider } from "./project-review-entry.js";
-import { closeHomeStorageLifetime, ensureHomeStorageOwner, releaseHomeStorageOwner, retainInitializationCleanup } from "./home-storage-lifetime.js";
+import { catalogCallGate, closeHomeStorageLifetime, ensureHomeStorageOwner, releaseHomeStorageOwner, retainInitializationCleanup } from "./home-storage-lifetime.js";
 
 /** One open project: its library, and the library's one 成果库 and process items (D3). */
 export interface MolisWorkProjectRuntime extends ProjectVersionStores {
@@ -234,6 +234,8 @@ export class MolisWorkLocalHost {
   /** Tools of remote MCP connections in 服务连接, as Home actions; absent without a Home. */
   readonly connectorMcp?: ConnectorMcpDirectory;
   private catalogRunner?: LocalWebCatalogRunner;
+  /** Calls under way through any runner `configurePersonalPlanning` handed out; the Home is released only after they end. */
+  private readonly catalogCalls = catalogCallGate();
   private webCatalog?: { home: string; access: ReturnType<typeof createWebCatalogAccess> };
   private readonly systemFunctions?: SystemFunctionsActions;
   private readonly recommendations?: AutomationRecommender;
@@ -546,7 +548,7 @@ export class MolisWorkLocalHost {
     if (this.personalPlanningHome && this.personalPlanningHome !== canonicalHome) throw new ActionError("actions.scope_mismatch", "不能把个人规划服务绑定到其他 Home");
     const {storageOwner} = hostCatalogOwner(this, canonicalHome);
     this.personalPlanningHome = canonicalHome;
-    this.catalogRunner = (options, operation) => withCatalog({ ...options, storageOwner }, operation);
+    this.catalogRunner = (options, operation) => this.catalogCalls.run(() => withCatalog({ ...options, storageOwner }, operation));
     bindPluginCatalog(this, canonicalHome, this.catalogRunner);
     // Membership read without a catalog was unknown and started nothing of the build; a partition already open reads it now.
     void existingPartitionPluginHost(canonicalHome)?.refreshOpen().catch(error => hostLog.warn("plugins", "partition_refresh_after_catalog_failed", error));
@@ -919,7 +921,7 @@ export class MolisWorkLocalHost {
           await this.host.close();
         }], ["partition-plugins", () => existingPartitionPluginHost(this.options.homeDirectory)?.close()], ["functions", () => this.systemFunctions?.dispose()],
         ["agents", () => this.agents?.service.dispose()], ["shelf", () => this.shelf?.close()], ["studio-sandbox", async () => { if (this.options.homeDirectory) await closePluginStudioSandbox(this.options.homeDirectory); }], ["extension-host", async () => { if (this.options.homeDirectory) await closeHomeExtensionHost(this.options.homeDirectory); }], ["permissions", () => this.permissions?.close()], ["observation", () => this.observation?.close()], ["sessions", () => this.sessions?.close()], ["appearance", () => closeHomeAppearance(this.personalPlanningHome)], ["evaluation", () => closeHomeEvaluation(this.personalPlanningHome)], ["assistant", () => this.assistantStore?.close()],
-    ], () => this.webCatalog?.access.close(), [["connectors", () => closeConnectorResources(this.options.homeDirectory, this.connectorMcp)],
+    ], async () => { await this.catalogCalls.close(); await this.webCatalog?.access.close(); }, [["connectors", () => closeConnectorResources(this.options.homeDirectory, this.connectorMcp)],
       ["home-side", () => releaseHomeSide(this)]]);
   }
 

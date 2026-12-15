@@ -89,7 +89,7 @@ export interface ConnectorSetupPlan {
   local_launch?: LocalMcpLaunch;
   local_setup?: LocalMcpSetup;
 }
-interface ConnectorSetupInitiator { actor_id: string; project_id: string | null; runtime_session_id?: string }
+interface ConnectorSetupInitiator { actor_id: string; project_id: string | null; runtime_session_id?: string; service_generation?: string }
 const TTL = 10 * 60_000;
 const hash = (state: string) => createHash("sha256").update(state).digest("hex");
 /**
@@ -105,8 +105,12 @@ export function beginConnectorAuthorization(home: string, state: string, connect
     const expired = db.prepare("DELETE FROM connector_authorization_results WHERE setup_json IS NULL AND expires_at < ? RETURNING id").all(now - TTL);
     if (preparedId) {
       // A CLI retry keeps its original lifetime. Claiming a prepared request must succeed before it can supersede another one.
-      const updated = db.prepare("UPDATE connector_authorization_results SET state_hash=?, connection_id=?, status='pending', expires_at=CASE WHEN json_extract(setup_json,'$.method')='cli' THEN expires_at ELSE ? END WHERE id=? AND service_id=? AND status='prepared' AND expires_at>=?")
-        .run(hash(state), connectionId, now + TTL, id, serviceId, now);
+      const updated = db.prepare(`UPDATE connector_authorization_results SET state_hash=?, connection_id=?, status='pending',
+        expires_at=CASE WHEN json_extract(setup_json,'$.method')='cli' THEN expires_at ELSE ? END
+        WHERE id=? AND service_id=? AND status='prepared' AND expires_at>=?
+          AND (json_extract(initiator_json,'$.service_generation') IS NULL
+            OR json_extract(initiator_json,'$.service_generation')=(SELECT generation FROM connector_services WHERE service_id=?))`)
+        .run(hash(state), connectionId, now + TTL, id, serviceId, now, serviceId);
       if (!updated.changes) throw connectorErrors["connector.connection.invalid"]("接入请求已开始、取消或过期，请查看当前状态");
     } else {
       db.prepare("INSERT INTO connector_authorization_results (id,state_hash,connection_id,service_id,status,expires_at) VALUES (?, ?, ?, ?, 'pending', ?)").run(id, hash(state), connectionId, serviceId, now + TTL);
@@ -183,6 +187,17 @@ export function cancelConnectorAuthorizationsForConnection(home: string, connect
 export function uninstallConnectionServices(home: string, pluginId: string): void {
   if (!hasConnectorsStore(home)) return;
   const states = withConnectorProtocols(home, store => store.sessionsForPlugin(pluginId), true) ?? [];
+  const rows = withConnectorsStore(home, db => db.prepare(
+    `UPDATE connector_authorization_results SET status='cancelled'
+     WHERE service_id IN (SELECT service_id FROM connector_services WHERE plugin_id=?)
+       AND (status IN ('prepared','pending') OR (status='failed' AND json_extract(setup_json,'$.method')='cli'))
+     RETURNING id`
+  ).all(pluginId)) as Array<{ id: string }>;
+  for (const row of rows) {
+    invalidateConnectorRequests(home, row.id);
+    clearConnectorAuthorizationPresentation(home, row.id);
+  }
+  told(home, rows.length);
   for (const state of states) {
     finishConnectorAuthorization(home, state, "cancelled");
     withConnectorProtocols(home, store => store.discard(state));
@@ -241,11 +256,16 @@ export function pendingConnectorAuthorizations(home: string, serviceId?: string)
 /** The same authority record starts before the person enters a credential or an OAuth session exists. */
 export function prepareConnectorAuthorization(home: string, setup: ConnectorSetupPlan, initiator: ConnectorSetupInitiator, now = Date.now()) {
   const { id, created } = withConnectorsStore(home, db => {
-    const plan = JSON.stringify(setup), owner = JSON.stringify(initiator);
+    const plan = JSON.stringify(setup);
     db.exec("BEGIN IMMEDIATE");
     try {
-      const previous = db.prepare("SELECT id FROM connector_authorization_results WHERE setup_json=? AND json_extract(initiator_json,'$.actor_id')=? AND json_extract(initiator_json,'$.project_id') IS ? AND json_extract(initiator_json,'$.runtime_session_id') IS ? AND status IN ('prepared','pending') AND expires_at>=? ORDER BY expires_at DESC LIMIT 1")
-        .get(plan, initiator.actor_id, initiator.project_id, initiator.runtime_session_id ?? null, now) as { id: string } | undefined;
+      const generation = (db.prepare("SELECT generation FROM connector_services WHERE service_id=?").get(setup.service_id) as { generation: string } | undefined)?.generation ?? null;
+      const owner = JSON.stringify({ ...initiator, ...(generation !== null ? { service_generation: generation } : {}) });
+      const previous = db.prepare(`SELECT id FROM connector_authorization_results
+        WHERE setup_json=? AND json_extract(initiator_json,'$.actor_id')=? AND json_extract(initiator_json,'$.project_id') IS ?
+          AND json_extract(initiator_json,'$.runtime_session_id') IS ? AND json_extract(initiator_json,'$.service_generation') IS ?
+          AND status IN ('prepared','pending') AND expires_at>=? ORDER BY expires_at DESC LIMIT 1`)
+        .get(plan, initiator.actor_id, initiator.project_id, initiator.runtime_session_id ?? null, generation, now) as { id: string } | undefined;
       const key = previous?.id ?? randomUUID();
       if (!previous) db.prepare("INSERT INTO connector_authorization_results (id,state_hash,connection_id,service_id,status,expires_at,setup_json,initiator_json) VALUES (?, ?, ?, ?, 'prepared', ?, ?, ?)")
         .run(key, hash(randomUUID()), setup.connection_id ?? "", setup.service_id, now + 24 * 60 * 60_000, plan, owner);
@@ -259,6 +279,10 @@ export function prepareConnectorAuthorization(home: string, setup: ConnectorSetu
 export function assertConnectorSetup(home: string, id: string, actual: Pick<ConnectorSetupPlan, "service_id" | "method"> & Partial<ConnectorSetupPlan>) {
   const request = connectorAuthorizationStatus(home, id);
   if (!request?.setup || request.status !== "prepared") throw connectorErrors["connector.connection.invalid"]("接入请求已开始、取消或过期，请查看当前状态");
+  const serviceGeneration = connectorAuthorizationInitiator(home, id)?.service_generation;
+  if (serviceGeneration !== undefined && new HomeServices(home).get(request.setup.service_id)?.generation !== serviceGeneration) {
+    throw connectorErrors["connector.connection.invalid"]("服务声明已变更或已卸载，请重新准备接入");
+  }
   if (JSON.stringify(request.setup.local_setup) !== JSON.stringify(actual.local_setup)) throw connectorErrors["connector.connection.invalid"]("本地接入方案与准备时不同，请重新准备接入");
   if (JSON.stringify(request.setup.local_launch) !== JSON.stringify(actual.local_launch)) throw connectorErrors["connector.connection.invalid"]("本地启动方案与准备时不同，请重新准备接入");
   for (const key of ["service_id", "method", "connection_id", "endpoint", "authentication", "transport"] as const) {
@@ -273,7 +297,12 @@ export function assertConnectorSetup(home: string, id: string, actual: Pick<Conn
 /** The client stays on the person's machine, so a failed CLI check (usually a missing sign-in) reopens the same request for a retry,
  * only within the request's original lifetime; a failed CLI request past it reads as expired and is never extended. */
 export function reopenFailedCliAuthorization(home: string, id: string): void {
-  const changed = withConnectorsStore(home, db => db.prepare("UPDATE connector_authorization_results SET status='prepared' WHERE id=? AND status='failed' AND json_extract(setup_json,'$.method')='cli' AND expires_at>=?").run(id, Date.now()));
+  const changed = withConnectorsStore(home, db => db.prepare(
+    `UPDATE connector_authorization_results SET status='prepared'
+     WHERE id=? AND status='failed' AND json_extract(setup_json,'$.method')='cli' AND expires_at>=?
+       AND (json_extract(initiator_json,'$.service_generation') IS NULL
+         OR json_extract(initiator_json,'$.service_generation')=(SELECT generation FROM connector_services WHERE service_id=connector_authorization_results.service_id))`
+  ).run(id, Date.now()));
   if (!changed.changes) throw connectorErrors["connector.connection.invalid"]("接入请求已过期或已变化，请重新发起");
   told(home, changed.changes);
 }

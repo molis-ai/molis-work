@@ -5,7 +5,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
+import {
+  assertConnectorSetup,
+  connectorAuthorizationStatus,
+  prepareConnectorAuthorization,
+  reopenFailedCliAuthorization,
+  startConnectorSetupSubmission,
+} from "../apps/local-host/dist/connectors/oauth.js";
 import { HomeServices } from "../apps/local-host/dist/connectors/service-records.js";
+import { withConnectorRequest } from "../apps/local-host/dist/connectors/store.js";
 import { homeIntegrationRegistry, installHostUiText, IntegrationRegistry, registeredBuiltinText, registerHostCode, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { createFileSecretStore, homeSqlitePath, peekSealedEntry, readSecretsFileMeta, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 
@@ -127,4 +135,61 @@ test("RAC-2520 the connection and its confirmed addresses are written in one tra
   const after = secrets();
   assert.equal(after.meta.entryCount, before.meta.entryCount + 1, "only the successful connection adds a credential");
   assert.deepEqual({ sealed: after.sealed, value: after.value }, { sealed: before.sealed, value: before.value }, "the successful write preserves the sentinel");
+});
+
+test("S-104 C-09 changing a service declaration or owner cancels prior prepared and pending token/cli setups and rejects stale continuations", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "declarer-change-setups-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  installHostUiText();
+  const services = new HomeServices(directory);
+  const plugin = servicePlugin("github"), { manifest } = plugin;
+  const other = { ...manifest, plugin_uuid: "79a7ea39-e43c-4b0b-8829-c2fbf78012a0" };
+  services.register(other, other.plugin_uuid, null);
+
+  const initiator = { actor_id: "person", project_id: null };
+  const prepared = prepareConnectorAuthorization(directory, { service_id: "github", method: "token", display_name: "Prepared" }, initiator);
+  const tokenPending = prepareConnectorAuthorization(directory, { service_id: "github", method: "token", display_name: "Pending token" }, initiator);
+  const cliFailed = prepareConnectorAuthorization(directory, { service_id: "github", method: "cli", display_name: "Retryable CLI" }, initiator);
+  const tokenSubmission = startConnectorSetupSubmission(directory, tokenPending.id, { service_id: "github", method: "token" })!;
+  startConnectorSetupSubmission(directory, cliFailed.id, { service_id: "github", method: "cli" })!.fail();
+
+  const entered = Promise.withResolvers<void>(), aborted = Promise.withResolvers<void>();
+  const inFlight = assert.rejects(withConnectorRequest(directory, tokenPending.id, undefined, signal => new Promise<void>(resolve => {
+    entered.resolve();
+    if (signal.aborted) { aborted.resolve(); resolve(); return; }
+    signal.addEventListener("abort", () => { aborted.resolve(); resolve(); }, { once: true });
+  })), { code: "connector.request.changed" });
+  await entered.promise;
+
+  // Declaration update by the same owner cancels all prior prepared/pending-token/retryable-cli setups and aborts in-flight requests.
+  const updatedOther = {
+    ...other,
+    connection_services: other.connection_services!.map(service => service.service_id === "github"
+      ? { ...service, origins: [...(service.origins ?? []), "https://changed.github.example"] } : service),
+  };
+  services.register(updatedOther, updatedOther.plugin_uuid, null);
+  await Promise.all([aborted.promise, inFlight]);
+  for (const id of [prepared.id, tokenPending.id, cliFailed.id]) {
+    assert.equal(connectorAuthorizationStatus(directory, id)?.status, "cancelled", id);
+  }
+  assert.throws(() => tokenSubmission.assertCurrent(), { code: "connector.connection.invalid" });
+  assert.throws(() => assertConnectorSetup(directory, prepared.id, { service_id: "github", method: "token" }), { code: "connector.connection.invalid" });
+  assert.throws(() => reopenFailedCliAuthorization(directory, cliFailed.id), { code: "connector.connection.invalid" });
+
+  // Owner takeover via Host registration also cancels prepared setups created under the displaced owner.
+  const underOther = prepareConnectorAuthorization(directory, { service_id: "github", method: "token", display_name: "Before takeover" }, initiator);
+  assert.equal(connectorAuthorizationStatus(directory, underOther.id)?.status, "prepared");
+  const registry = new IntegrationRegistry({}, directory);
+  await startFixture(registry, plugin);
+  assert.equal(connectorAuthorizationStatus(directory, underOther.id)?.status, "cancelled");
+  assert.throws(() => assertConnectorSetup(directory, underOther.id, { service_id: "github", method: "token" }), { code: "connector.connection.invalid" });
+
+  // A fresh setup prepared after takeover binds the current generation and succeeds; stale generation cannot be claimed.
+  const fresh = prepareConnectorAuthorization(directory, { service_id: "github", method: "token", display_name: "After takeover" }, initiator);
+  assert.equal(assertConnectorSetup(directory, fresh.id, { service_id: "github", method: "token" }).display_name, "After takeover");
+  const db = new DatabaseSync(homeSqlitePath(directory, "home"));
+  try {
+    db.prepare("UPDATE connector_authorization_results SET status='prepared' WHERE id=?").run(underOther.id);
+  } finally { db.close(); }
+  assert.throws(() => assertConnectorSetup(directory, underOther.id, { service_id: "github", method: "token" }), { code: "connector.connection.invalid" });
 });

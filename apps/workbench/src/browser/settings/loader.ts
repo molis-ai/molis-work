@@ -1,5 +1,6 @@
 import { findPage, type SettingsContainer } from "./elements.js";
 import { load } from "./load.js";
+import { mount as bindPluginEnableSettings } from "./plugins/enable.js";
 
 type Bind = (container?: SettingsContainer) => void;
 declare global {
@@ -40,10 +41,8 @@ globalThis.molisWorkBindPluginTrustSettings = (container = document) => {
       : container.querySelectorAll<HTMLElement>(selector);
   for (const root of roots) load("plugins", root, (client) => client.mount(root));
 };
-globalThis.molisWorkBindPluginEnableSettings = (container = document) => {
-  const root = findPage(container, "[data-settings-plugin-disabled]");
-  if (root) load("enable", root, (client) => client.mount(container));
-};
+// The Host renders an active button. Bind it before a first click can be lost to a module download.
+globalThis.molisWorkBindPluginEnableSettings = (container = document) => bindPluginEnableSettings(container);
 globalThis.molisWorkBindProjectGuidance = (container = document, options) => {
   const root = findPage(container, "[data-guidance-editor]");
   if (root) load("guidance", root, (client) => client.mount(container, options));

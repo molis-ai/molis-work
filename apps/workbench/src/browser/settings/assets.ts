@@ -7,7 +7,6 @@ export const settingsEntries = {
   diagnostics: "diagnostics",
   webSearch: "web-search",
   plugins: "plugins/entry",
-  enable: "plugins/enable",
   guidance: "project/guidance",
   project: "project/entry",
   crossSpace: "cross-space",

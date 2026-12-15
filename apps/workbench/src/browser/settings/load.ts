@@ -8,7 +8,6 @@ interface Clients {
   diagnostics: typeof import("./diagnostics.js");
   webSearch: typeof import("./web-search.js");
   plugins: typeof import("./plugins/entry.js");
-  enable: typeof import("./plugins/enable.js");
   guidance: typeof import("./project/guidance.js");
   project: typeof import("./project/entry.js");
   crossSpace: typeof import("./cross-space.js");

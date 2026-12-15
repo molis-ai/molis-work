@@ -116,7 +116,7 @@ test("revoking Todo's model grant during the second part saves neither the first
     else { entered.resolve(); await release.promise; }
     return cut(partial);
   });
-  const refused = assert.rejects(client.invoke(organize.extract, { materials }));
+  const refused = assert.rejects(client.invoke(organize.extract, { materials }), { code: "plugin.grant_denied" });
   try {
     await Promise.race([entered.promise, refused.then(() => assert.fail("the second part must reach the model"))]);
     await setServiceSwitch(host.permissions!.service, TODO_PLUGIN_ID, projectId, "model:invoke", false);

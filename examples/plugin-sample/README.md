@@ -21,13 +21,14 @@ UI 从 Manifest 的 `ui.locales` 读取独立的多语言词包（`locales/{en,z
 1. 点「便笺清单」，再在主区点「新建示例便笺」。右栏通过 `host.scope.whenVisible` 在显示时读 `notes.list` 并订阅 `host.onRefresh`，隐藏时退订。`notes.create` 只通知主区和清单。
 2. 勾选第一张便笺，行上的 `data-dimmed` 让文字变淡，无需声明样式。勾「只看待处理」，再新建一张。刷新后重新打开清单，仍只显示第二张。筛选偏好按 `host.placeKey` 保存在本地，处理标记按便笺 ID 保存。
 3. 从右栏页签菜单打开「当前便笺」。主区选中哪一张，右栏就读取哪一张的标题和编号。依次选 A、B、A，`mountDetail` 用对象、`context_epoch` 和请求序号丢弃迟到的回执。没有聚焦本插件对象时，工作台隐藏这个入口。
-4. 在项目里停用插件，两个视图随之撤下。工作台可在已打开的位置保留「已移除」占位。重新启用后打开清单，确认便笺还在，再卸载。
+4. 将主区向右分屏，在两份主页面里分别选中不同便笺。把其中一份移到右栏再移回，检查选中项跟着原标签走，另一份保持不动。移过去的是便笺主页面，清单和「当前便笺」仍是独立工具。
+5. 在项目里停用插件，两个视图随之撤下。工作台可在已打开的位置保留「已移除」占位。重新启用后打开清单，确认便笺还在，再卸载。
 
-对照 [Manifest](manifest.json) 的 `ui.views`、[服务入口](index.mjs) 返回的 `views` 和[右栏接入说明](../../docs/platform/PLUGIN-DEVELOPMENT.md#右栏视图)。自动验证可单独运行 `node --import tsx --test --test-concurrency=1 --test-name-pattern='91B-0a' tests/plugin-sample.e2e.test.ts`。用例会创建独立 Home，打包外装并操作工作台，另用受控回执复现乱序。
+对照 [Manifest](manifest.json) 的 `ui.views`、[服务入口](index.mjs) 返回的 `views` 和[右栏接入说明](../../docs/platform/PLUGIN-DEVELOPMENT.md#右栏视图)。[外装用例](../../tests/plugin-sample.e2e.test.ts)验证刷新、分屏、移到右栏和停启，另用受控回执复现乱序。[位置用例](../../tests/plugin-place-key.e2e.test.ts)单独验证对象移回和嵌入的生命周期。
 
 ## 已验证的运行方式
 
-直接运行方式见[插件开发指南](../../docs/platform/PLUGIN-DEVELOPMENT.md)：`molis-work plugin dev` 接受源码目录与独立开发状态目录。构建后也可运行 `node --import tsx --test tests/plugin-sample.e2e.test.ts`，测试实际执行 CLI `create`/`pack`、pnpm pack、离线安装 SDK/Contracts tarball，并通过应用 CLI 在独立进程运行、恢复计数，核对权限拒绝与普通目录保护。另一条真实 Host 调用链验证 crash/recover/uninstall。
+直接运行方式见[插件开发指南](../../docs/platform/PLUGIN-DEVELOPMENT.md)。`molis-work plugin dev` 接受源码目录与独立开发状态目录。构建后运行 `node scripts/run-tests.mjs --jobs 1 tests/plugin-sample.e2e.test.ts`，测试会在独立 Home 打包外装并操作工作台，实际执行 CLI `create`/`pack`、pnpm pack、离线安装 SDK/Contracts tarball，并通过应用 CLI 在独立进程运行、恢复计数，核对权限拒绝与普通目录保护。另一条真实 Host 调用链验证 crash/recover/uninstall。
 
 SDK 当前版本为仓库开发版本 0.0.0，尚未宣称发布到 npm；请安装同一次构建得到的本地 tarball，不要依赖 registry 上存在同名发行物。
 

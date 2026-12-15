@@ -2,8 +2,8 @@
 
 ## 1. 分工
 
-- `apps/workbench`：产品 Shell、导航、页面装配和 Host Client。
-- `packages/ui-host`：UI Contribution、Slot、Embed、隔离、权限桥接和生命周期。
+- `apps/workbench` 持有产品 Shell、导航、页面装配、嵌入和隔离框端口。构建与调试入口见[工作台 README](../../apps/workbench/README.md#浏览器模块与调试)。
+- `packages/ui-host` 负责 UI 贡献与槽位校验、平台页面描述和客户端生命周期，见[包边界](../system/PACKAGE-BOUNDARIES.md#工作台与插件视图)。
 - `packages/design-system`：token、基础组件、图标、可访问性、主题和视觉基线。
 - 插件 UI：实际产品页面、Inspector、设置和嵌入内容。
 
@@ -34,17 +34,17 @@ Workbench 不直接访问 SQLite、Module implementation、Node-only API 或 Tau
 
 ## 3. 嵌入
 
-### 插件页面隔离与公共服务（SYS-15，迁移中）
+### 插件页面隔离与公共服务
 
-已迁移的插件客户端在不透明来源的 `sandbox="allow-scripts allow-forms"` iframe 中运行；表单由页面 JavaScript 处理，CSP 的 `form-action 'none'` 拒绝原生表单导航，`connect-src 'none'` 拒绝直接网络连接。可信外壳持有控制令牌、页面授权和 MessageChannel，子页面不能读父 DOM、原生 IPC 或其他插件页面。页面授权绑定实际激活、安装、项目与 actor，生命周期由 Host 撤销。当前迁移范围及未完成页面见 [系统修复 spec](../../specs/archive/system-review-fixes/spec.md)。
+插件客户端在不透明来源的 `sandbox="allow-scripts allow-forms"` iframe 中运行。表单由页面 JavaScript 处理，CSP 的 `form-action 'none'` 拒绝原生表单导航，`connect-src 'none'` 拒绝直接网络连接。可信外壳持有控制令牌、页面授权和 MessageChannel，子页面不能读父 DOM、原生 IPC 或其他插件页面。页面授权绑定实际激活、安装、项目与 actor，生命周期由 Host 撤销。页面 HTML 的生成与客户端隔离分属两步，部分内置贡献仍由宿主调用渲染函数生成初始 HTML。
 
 客户端的 `host` 提供同一组受限服务（类型在 contracts 的 `platform/ui`，SDK 重导出）：`invokeAction(reference,input)` 调用自身或别家的动作，服务端使用实际定义、统一权限服务的判断与 audience；`messages.send/listen` 承接已登记的主区与侧栏上下文消息；`download`、`printDocument`、`loadMedia` 负责导出、无脚本打印与经授权读取的图片/PDF；`terminal.send/listen` 只连接本安装、本项目在服务端创建的终端，返回事件确认结果，不能提交启动命令。直接读父窗口、拼接控制头、任意 URL 代理与从页面传入可信身份都不属于公共服务。
 
-`host.reviews.show` 在页面占位处显示宿主审查区；只回传尺寸和决定完成通知，正文、回执与决策入口留在宿主，批准经过真实宿主确认。
+主区分屏、移到右栏的对象和 `host.view.embed` 共用[对象挂载调用](../system/CALL-CHAINS.md#对象移位与嵌入)。目标插件的隔离框与调用方的框由同一工作台管理，各有自己的端口与页面授权。独立的[右栏工具页](../system/CALL-CHAINS.md#右栏视图)另有同源文档。两类消息的来源检查见 [S-30](../system/security-invariants/S-30.md)。
 
 `host.returns`（`UiPageReturns`，[草稿与返回](../../specs/draft-and-return/spec.md)）让被缺模型挡住的页面去设置、配好再回来：`go({ kind: "model" }, carry)` 在原处打开模型设置并开一张回程，`arrived()` 给刷新、重建后的页面认领。页面只给需要和只含名字的 `carry`（草稿键、步骤、对象 id），来处由框架宿主（`apps/workbench/src/browser/plugin-frame/returns.ts`）按自己的授权与可信 DOM 写；回程只存在这个标签页的 `sessionStorage`，唯一写入方是外层文档的 `settings-return`（`apps/workbench/src/browser/settings-return.ts`），由它读回需要、在设置顶上画返回条、关覆盖层回到原处，并经 `molis-work:return-claim`／`return-settled` 把结果交给来处，只交一次。普通的设置链接、助理的「继续接入」、原处连接卡的「还不能一键连接」也开回程，前者只把人带回来、不交结果。规则见 `S-return-trip-source`、`S-return-trip-destination`、`S-return-trip-delivery`。
 
-被插入内容的 Plugin 必须显式开放 Slot，声明接受的 Contribution Contract。贡献方声明自己提供的 view/command 与权限；UI Host 决定是否装载、放在哪里、何时销毁，并隔离错误和权限。
+通过 `host.view.surfaceSlot` 接收贡献时，接收方显式开放槽位并声明接受的贡献类型。贡献方声明自己提供的视图、命令与权限。UI Host 校验两边的声明。直接[显示另一个对象](PLUGIN-DEVELOPMENT.md#在页面中显示另一个对象)不需要声明这种槽位。
 
 不允许：
 
@@ -53,15 +53,22 @@ Workbench 不直接访问 SQLite、Module implementation、Node-only API 或 Tau
 - Plugin 修改宿主导航/页面而没有 Slot Contract；
 - 页面组合字段反写成新的中央事实。
 
+### 原处卡片与定位
+
+插件预留空元素，宿主在隔离框外绘制内容。[框内的 `childPlaces` 和两端共用的 `frameLayout`](../../apps/workbench/src/browser/plugin-frame/over-frame.ts) 按可见期订阅变化。框内上报占位，框外也观察框及其祖先，按实际边界裁切。滚动、缩放、拖动分隔条、增删内容、字体或图片加载、重新显示都会触发复测。占位尺寸没变也可能平移。每个作用域把变化合到下一帧，只有影响位置的动画运行时才继续跟帧，结束再测一次。静置时两端都停止定位，隐藏时撤下观察，复显重新上报。
+
+- [安装单](../system/security-invariants/S-package-install-sheet.md)、[连接卡](../system/security-invariants/S-plugin-connection-card.md)和[插件位](../system/security-invariants/S-surface-slots.md)共用 [`pageFramedAreas`](../../apps/workbench/src/browser/plugin-frame/framed-area.ts)。待测或移动中暂停确认。指针按下和点击时复核实际位置、裁切、遮挡、控件与可信事件。位置须稳定 500 ms，键盘操作还要求焦点在该控件上稳定同样长时间。到期只更新可操作状态。卡片相交、空间不足或控件不可见时不能提交。
+- [评审槽](../../apps/workbench/src/browser/plugin-frame/reviews.ts)和[对象嵌入](../../apps/workbench/src/browser/plugin-frame/embed.ts)复用定位，各自处理授权与释放。`host.reviews.show` 只回传尺寸和决定完成通知，正文、回执与决策入口留在宿主，批准经过真实宿主确认。定位结果不授予操作权。
+
 ### 页面里的事件与状态归属
 
 工作台是一页：外壳、插件界面和几个 iframe。目标规则是：模块之间不传内部对象（上一节），页面内的状态变化用 DOM `CustomEvent` 宣布、请别的模块改状态也用它。这条通道的词汇登记在一份合同里：[`packages/contracts/src/platform/dom-events.ts`](../../packages/contracts/src/platform/dom-events.ts)（子路径 `@molis-ai/molis-work-contracts/platform/dom-events`）。登记只覆盖这一条通道，页面今天也不是处处守着这条规则；差距写在本节末的「现状与例外」里，不要把规则读成现状。
 
 - **事件**（`DOM_EVENTS`，按名字排序）：名字、种类、主人、发在哪里、载荷、含义。种类只有两种：`announcement`（主人报告自己状态的变化或自己做的决定，主人发、别人听）和 `request`（别人请主人去改它的状态，主人听、别人发；一个界面把自己的情况报给持有共同状态的主人，也是 `request`，如 `molis:surface-focus`、`molis:assistant-surface-changed`）。发在哪里是 `window`、`document` 或某个元素（`bubbles` 说明它是否冒泡）；`window` 上的监听器听不到发在 `document` 上的、不冒泡的事件，两个模块对不上多半就是这一条。带 `cancelable` 的事件（登记里现在六个：请求 `molis:side-open`、`molis:context-panel-open`、`molis-work:open-settings-path`、`molis-work:open-settings-section`、`molis-work:settings-reread`，公告 `molis:assistant-context-action-chosen`）由接住它的一方调用 `preventDefault()`，发的一方读结果决定要不要另想办法。
-- **页面状态的主人**（`PAGE_STATE_OWNERS`）：持有一块页面状态的客户端模块和它持有什么。工作台客户端由许多片段文件拼成一个程序，所以一个主人可以是几个文件。目标规则：一块状态一个主人，别的模块不去改它的内部变量，只发 request、听 announcement。主人这一侧要守住：announcement 从它的文件里发出、request 在它的文件里被听到；别的模块不绕过去。登记的范围是「别的模块要通过事件看到或请它改」的状态；模块内部的变量和存储键都不在其中（`state` 的描述里提到某个存储键，只是说明主人持有什么，那个键本身没有登记）。
+- **页面状态的主人**（`PAGE_STATE_OWNERS`）：持有一块页面状态的客户端模块和它持有什么。一个主人可以由多个协作的 TypeScript 模块实现。目标规则：一块状态一个主人，别的模块不去改它的内部变量，只发 request、听 announcement。主人这一侧要守住：announcement 从它的文件里发出、request 在它的文件里被听到；别的模块不绕过去。登记的范围是「别的模块要通过事件看到或请它改」的状态；模块内部的变量和存储键都不在其中（`state` 的描述里提到某个存储键，只是说明主人持有什么，那个键本身没有登记）。
 - **前缀**（`DOM_EVENT_PREFIXES`）：平台自己的前缀现在有两种写法（`molis-work:`、`molis:`）。合成一种是后续单独的改动；在那之前，平台事件的名字必须落在列表里的某个前缀上。插件主人另用 `molis-<owner>-`，判定见 `dom-events.ts`：同一张 `PAGE_STATE_OWNERS` 表中，该主人的 `files` 全部属于同一个 `plugins/<组>/<目录>/` 包；跨插件与平台、或跨两个插件包的主人必须拆开登记。事件登记的 `owner` 须等于最长完整前缀中的 `<owner>`（`molis:shelf-notice` 的主人是 `shelf`）。平台主人不能用该通用前缀，平台表不再给某个插件开专用前缀（ac-artifacts A4，PG-096）；前缀和登记的主人要对得上。
 
-加一个事件：在 `DOM_EVENTS` 里按名字顺序加一条，与发它的代码在同一个改动里；浏览器代码里把名字写成字符串字面量，不拼接、不放进变量（浏览器程序是模板字符串，不能 import 这份合同，评审时要能从源码直接读到名字）。在 PR 里说明新事件对插件和调用方意味着什么。
+在 `DOM_EVENTS` 里按名字顺序登记新事件，与发送方、接收方同改。浏览器代码里把名字写成可直接核对的字符串字面量。在 PR 里说明新事件对插件和调用方意味着什么。
 
 原先的 DOM 事件静态门禁已随决定 70 退役，但登记规则照旧由作者自查与评审把关：不创建没登记的 `CustomEvent`（或带页面前缀的 `Event`）；名字要能直接读出；不监听带页面前缀却没登记的名字（拼错的监听器永远听不到）；登记了的事件要有代码发或听，删了事件就删条目；主人持有它名下的事件；条目不重复、按名字排序。下面「现状与例外」里的死路与例外照旧记录，新发现的同样补进来。
 
@@ -69,11 +76,11 @@ Workbench 不直接访问 SQLite、Module implementation、Node-only API 或 Tau
 
 登记只覆盖 DOM `CustomEvent`。页面里还有下面这些通道，没有登记：
 
-- 外壳与 iframe 之间的 `postMessage`（`type` 如 `workbench-surface-focus`、`molis:side-open`、`molis:im-visibility`）；
+- 同源工具页与工作台的窗口消息，以及隔离插件框的 `MessagePort` 消息；
 - `data-assistant-context` 属性：界面把自己的对象写在属性里，情境动作从那里读（属性值的形状是 `services/assistant` 合同里的 `AssistantSurfaceContext`）；
-- 传给插件客户端脚本的 `host` 对象（`translate`、`mountPluginClient` 等宿主能力）；
+- 交给插件的 `host` 对象（`view`、`messages`、`scope` 等公开接口）；
 - 存储键（`localStorage` 等）和浏览器自己的事件；
-- 跨标签页通信使用 `BroadcastChannel`，与本页 DOM 事件分别登记。`scripts/settings-models.ts` 通过 `molis-work:model-ready` 通知 `scripts/context-onboarding.ts`。在 `apps/workbench/src/browser/` 下，`language-entry.ts` 使用 `molis-work-ui-language`，`account.ts` 和 `personal-account.ts` 使用 `molis-work-account`，`shell-event-stream.ts` 按会话共享事件流，`stale-signal.ts` 按主题通知数据失效。具体启用条件和降级路径见各入口。
+- 跨标签页通信使用 `BroadcastChannel`。例如[模型设置页](../../apps/workbench/src/scripts/settings-models.ts)通过 `molis-work:model-ready` 频道通知[开始使用页](../../apps/workbench/src/browser/onboarding/entry.ts)，频道本身不另作 DOM 事件登记。发送时机见[同名事件合同](../../packages/contracts/src/platform/dom-events.ts)。在 `apps/workbench/src/browser/` 下，`language-entry.ts` 使用 `molis-work-ui-language`，`account.ts` 和 `personal-account.ts` 使用 `molis-work-account`，`shell-event-stream.ts` 按会话共享事件流，`stale-signal.ts` 按主题通知数据失效。具体启用条件和降级路径见各入口。
 
 工作台由 `apps/workbench/src/browser/shell/initialization.ts` 组装。核对模块间的读写时，检查状态由哪个模块管理、通过哪些参数和返回值传递。需要其他模块操作时，向它发送 request 或订阅 announcement。登记说明预期归属，实际调用方需按当前入口核对。
 
@@ -81,7 +88,7 @@ Workbench 不直接访问 SQLite、Module implementation、Node-only API 或 Tau
 
 - `molis-work:select-item`（主人 `tab-workspace`）：`apps/workbench/src/judgment-rules/client-events.ts`（判断规则页，`client.ts` 的一部分）在自己的行被点击、或地址指定了某条规则时，给自己的界面根发它；`apps/workbench/src/browser/shell/deferred-plugin-client.ts` 在按需装载的界面装好之后，把先前被它截住的那一次补发出去。前者不是工作台在宣布「打开了某项」，后者是重放，都不是主人的决定。
 
-（`molis:surface-focus` 登记为 `request`，不是公告：发它的是各个界面，听它的是主人 `context-actions`。主人自己在 `context-actions.ts` 里也发它，那是替只声明了对象、不自己上报焦点的界面，按人的文字选区代发。）
+各界面发出的 `molis:surface-focus` 是交给 `context-actions` 的请求。只声明对象的界面也可由 [selection.ts](../../apps/workbench/src/browser/contextual/selection.ts) 按文字选区代发，[bus.ts](../../apps/workbench/src/browser/contextual/bus.ts) 接收。
 
 （情境浮条的三个事件，主人是 `context-toolbar`（设计系统的页面程序）：`molis:context-tools` 与 `molis:context-panel-open` 是 `request`，发的是拥有内容的插件，听的是浮条；`molis:context-tool-invoke` 是公告，浮条在插件发布工具的那个元素上发，插件自己执行。工作台已经采用它，Pages 是第一个真实的发送方；组件板的示范是另一个。`molis:context-panel-open` 带 `cancelable`：浮条接住了（有这个情境的浮条在）就 `preventDefault()`，没接住时插件自己把表单放在原处。）
 
@@ -149,8 +156,6 @@ A running installation publishes changes with `services.ui.invalidate(target)`. 
 隔离页面的 `host.terminal.mount(element, { panelId, onEvent })` 按需加载平台已有终端资源。返回的视图提供 `focus()`、`fit()` 和 `dispose()`；卸载视图不停止已接受的进程，停止须显式发送 `kill`。共享滚动、流式文字与复制反馈在子页面中初始化；`navigator.clipboard.writeText` 也接到同一受限复制通道，宿主仍检查真实用户激活，不提供剪贴板读取。
 
 服务端投影的页面使用 `host.view.readDocument(): Promise<string>` 获取自己当前贡献的 HTML。宿主固定读取页面来源，提取该贡献的惰性内容，并在读取前后验证页面授权；页面不能请求其他贡献或宿主整页。普通业务变更仍走自身声明的动作或路由。`readDocument({ input })` 可传当前贡献 Manifest 的 `stage_data.input` / `page_routes` 声明的字符串参数，供 owner 分页和筛选；未声明、重复、过长参数或身份覆盖均拒绝。对象读取可以同时传 `object` 和 `input`，对象身份固定取路径；前后仍复核同一个页面与运行 owner，取消或失效后不交回结果。
-
-页面要在自己的布局里展示另一个已启用插件的对象，使用 `host.view.embed(element, { surface, itemId, title? })`，得到 `ready` 与 `dispose()`。它只提交对象身份和区域坐标；宿主在该区域显示同项目的独立页面，内容 DOM、页面凭据和任意地址均不交给调用插件。区域受父页边界裁切，隐藏随父页隐藏，移除占位元素或关闭父页即释放；创建时复核父页授权，目标交互继续由目标页自己的授权处理。
 
 `host.workspaces.add(path)` 在宿主显示插件、项目与路径，真实确认后关联到当前项目（默认可读写）；`host.workspaces.setReadWrite(id)` 在宿主显示插件、项目与这个文件夹的名字（宿主自己读，不用页面给的），真实确认后把当前项目已有的这个文件夹改成可读写，用在「这个目录设为只读」（`projects.directory_read_only`）拒绝旁的「改成可读写」按钮上。宿主按确认框读到的目录版本提交（`setReadWrite` 与 `readInstructions` 都是）：人点确认前目录在别处改过，就以 409 和一句提示拒绝、什么都不改，页面再调一次即按最新目录重新问。页面看哪个目录是页面自己的状态，项目不再记浏览目录，没有 `select`（[shared-sources-and-surfaces](../../specs/shared-sources-and-surfaces/spec.md) §3）。页面须有 `workspace:read`，不能通过普通请求伪造确认、项目或通用设置权限；隐藏取消尚未完成的关联或设置。
 

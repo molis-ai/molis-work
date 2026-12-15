@@ -18,14 +18,16 @@ Local Host 提供页面模型和操作端口；Workbench renderer 组合公共�
 | --- | --- |
 | [src/ui-composition.ts](src/ui-composition.ts) | UI 组合 |
 | [src/shell-page-renderer.ts](src/shell-page-renderer.ts) | 工作台整页装配 |
-| [src/host-surfaces.ts](src/host-surfaces.ts) | 平台自己的框架界面装配（插件创作台，47-1 C）：外壳据此画它的入口、舞台与资源，与内置插件并排但不在插件目录里 |
+| [src/platform-surfaces.ts](src/platform-surfaces.ts) 和 [src/host-surfaces.ts](src/host-surfaces.ts) | 从 [UI Host 的页面描述](../../packages/ui-host/src/platform-surfaces.ts)派生导航和框内平台部件。`bindPlatformFrames` 绑定 Shelf，另接创作台，后者不属于 Home 部件 |
 | 渲染器的组合根（`createWorkbenchRenderer`） | 只把请求的语言与桌面端口交给各页面渲染器，再返回宿主用的渲染表。Goals 的渲染器见 [plugins/native/goals/src/page/renderers.ts](../../plugins/native/goals/src/page/renderers.ts)，Goal 文档与终端面板见 [plugins/native/goals/src/page/documents.ts](../../plugins/native/goals/src/page/documents.ts)（工作台经 `createGoalsPage` 把壳的端口交给它，T-116），Feed、Inbox、Schedule 舞台见 [src/stage-renderers.ts](src/stage-renderers.ts)，日期、列表与链接前缀见 [src/renderer-helpers.ts](src/renderer-helpers.ts) |
 | [src/home-plugin-page.ts](src/home-plugin-page.ts) | 无项目时的 Home 工作台；复用文档壳和 UI Host 生命周期，装配 Runtime 提供的内容片段 |
-| [src/browser/shell/initialization.ts](src/browser/shell/initialization.ts) | 客户端初始化与恢复 |
+| [src/browser/shell/initialization.ts](src/browser/shell/initialization.ts) | 客户端初始化与恢复，见[浏览器模块与调试](#浏览器模块与调试) |
+| [src/browser/shell/pane-clones.ts](src/browser/shell/pane-clones.ts) | 主区、右栏对象和页内嵌入共用的 `mountObject`，见[对象移位与嵌入](../../docs/system/CALL-CHAINS.md#对象移位与嵌入) |
+| [src/browser/plugin-frame/over-frame.ts](src/browser/plugin-frame/over-frame.ts) | [原处卡片与定位](../../docs/platform/UI-PLATFORM.md#原处卡片与定位)，含评审槽和嵌入的随动 |
 | [src/browser-assets.ts](src/browser-assets.ts) | 浏览器资产入口 |
 | [src/terminal/index.ts](src/terminal/index.ts) | 平台终端零件：`/pty` 连接与页面终端（`./terminal` 子路径），只附着服务端已建好的面板（S-103 ⑦）；按对象开的工作终端已按决定 77 删除 |
 | [src/write-checkers-section.ts](src/write-checkers-section.ts) | 项目设置「写后检查」的宿主标记：每句话都由宿主按页面语言写出（`data-say`、三个 `<template>` 带 `{槽}`、catalog 的表单对话框与删除用的警示对话框），页面程序不带任何中文 |
-| [src/browser/write-checkers.ts](src/browser/write-checkers.ts) | 项目设置「写后检查」的页面程序：有类型的 TypeScript（`tsconfig.browser.json` 按 DOM 检查），构建时 esbuild 从 `write-checkers-factory.ts` 打成 `dist/write-checkers-client.js`（页面全局 `molisWorkWriteCheckers = (host) => {…}`），`src/scripts/write-checkers-client.ts` 读这份包；只有画这一段的两处（工作台脚本、项目设置页）带它，全局设置页不带，`project-settings.ts` 有它才绑定 |
+| [src/browser/write-checkers.ts](src/browser/write-checkers.ts) | 项目设置「写后检查」的页面程序：有类型的 TypeScript（`tsconfig.browser.json` 按 DOM 检查），构建时 esbuild 从 `write-checkers-factory.ts` 打成 `dist/write-checkers-client.js`（页面全局 `molisWorkWriteCheckers = (host) => {…}`），`src/scripts/write-checkers-client.ts` 读这份包；只有画这一段的两处（工作台脚本、项目设置页）带它，全局设置页不带，`src/browser/project-directories.ts` 有它才绑定 |
 | [src/browser/page-dialog.ts](src/browser/page-dialog.ts) | 页内确认框（catalog 的警示对话框）：插件页的 `host.confirm`/`prompt` 与工作台自己的确认（账号区、切换账号前的未存提醒）共用这一份；取消为默认焦点，`⌘+Enter` 提交，`Escape` 关闭并归还焦点，传入的 `signal` 中止时不作答关闭。不用浏览器原生 `confirm()` |
 | [src/assistant-text-html.ts](src/assistant-text-html.ts)、[src/assistant-text-parts.ts](src/assistant-text-parts.ts) | Assistant 正文、代码与审查的 Host HTML 投影；原始文字始终转义，浏览器只绑定阅读与决定操作 |
 
@@ -53,20 +55,34 @@ Goal 后台刷新由工作台判断实际正文及祖先窗格的可见性，Goa
 
 组件板里工作台的那一半只在开发态存在（`BLIND-27`）：设计系统标本已独立到开发专用包 `tooling/design-board`（`@molis-ai/molis-work-design-board`，仅挂 `devDependencies`），工作台的标本、框架页与它们的示范程序都在 `src/board/`（浏览器程序在 `src/board/browser/`），由 `tsconfig.board.json` 与 `tooling/build-client.mjs` 编进 `dist-board/`，入口是子路径 `./board`；`files` 只发 `dist`，安装包与桌面载荷不带它，宿主只在开发者模式下按需加载。标本用到的产品部件统一从子路径 `./board-parts`（`src/board-parts.ts`）取，缺的在那里补一行，不相对引用 `src/` 里的产品文件；产品代码不 import `./board` 或 `./board-parts`。组件板的词在 `resources/locales/catalog/`，只由 `src/board/board-text.ts` 按需读，生产启动不打开它。
 
-以下命令在**仓库根目录**执行，使用 Node.js 24+ 与仓库配置的 pnpm。首次准备运行 `pnpm install --frozen-lockfile` 和 `pnpm build`；之后可单独检查此包。
+以下命令在**仓库根目录**执行。按[开发指南](../../docs/cli-and-development.md)准备依赖并完成首次构建后，可单独检查此包。
 
 ```bash
 pnpm --filter @molis-ai/molis-work-app-workbench typecheck
 pnpm --filter @molis-ai/molis-work-app-workbench build
 ```
 
-已有行为示例与回归：[workbench-ui-platform.test.ts](../../tests/workbench-ui-platform.test.ts)。完成上述构建后运行：
+### 浏览器模块与调试
+
+新增浏览器行为放在 [src/browser/](src/browser/) 的 TypeScript 模块。模块间用显式导入和工厂参数传递依赖。跨产物全局按使用方的 `declare global` 查找，例如 [Shell 端口](src/browser/shell/ports.ts)与[框架端口](src/browser/plugin-frame/types.ts)。包的 `build` 先编译服务端和组件板，再按 [tsconfig.browser.json](tsconfig.browser.json) 检查 DOM 类型，最后由 [tooling/build-client.mjs](tooling/build-client.mjs) 用 esbuild 打包。
+
+调试页面上实际执行的脚本时，也看服务端的组合入口。[模型设置](src/scripts/settings-models.ts)、[网页服务设置](src/scripts/settings-web-service.ts)和[设置重读](src/scripts/settings-reread.ts)仍含可执行模板。[宿主评审工厂](src/scripts/client/agent-review.ts)由隔离框入口注入。
+
+| 调试入口 | 从哪里跟到浏览器 |
+| --- | --- |
+| 主工作台 | `shell/initialization.ts` 的 `mountShell` → `dist/shell-client.js` → [browser-assets.ts](src/browser-assets.ts) 注入工厂与目录 → [page-assets.ts](src/page-assets.ts) 组合 → `dist/workbench-client.js`。请求助手 `UI_REQUEST_CLIENT_SCRIPT` 必须保持在最前。 |
+| 隔离框 | [plugin-frame/entry.ts](src/browser/plugin-frame/entry.ts) → `dist/plugin-frame-client.js` → [plugin-frame.ts](src/plugin-frame.ts) 注入控件、生命周期和宿主评审工厂。区分[独立工具页](../../docs/system/CALL-CHAINS.md#右栏视图)和当前工作台的对象端口。 |
+| 划选推荐 | [contextual/entry.ts](src/browser/contextual/entry.ts) 组装 Context Bus。沿 `selection.ts`、`candidates.ts`、`ranking.ts`、`choices.ts` 查选区、候选、排序与执行。停顿约半秒后后台请求 `/api/contextual/judge`，换选区或关闭后取消，判定失败保留已有候选，选定前不执行。 |
+| 设置 | [settings/loader.ts](src/browser/settings/loader.ts) 找到对应根后按 [settingsEntries](src/browser/settings/assets.ts) 动态导入。记忆页由[独立加载器](src/browser/settings/memory/loader.ts)在出现 `[data-memory-settings]` 时请求 `/assets/molis-work-settings-memory.js`，将该设置页的查询串交给 [entry.ts](src/browser/settings/memory/entry.ts)。 |
+| 其他页面 | [选择页](src/browser/arrival/chooser.ts)、工作台与[组件板](src/board/browser/assistant-frame.ts)共用 [createAssistant](src/browser/assistant/island.ts)。[首次引导](src/browser/onboarding/entry.ts)、[右栏工具](src/browser/side-tools/)和[资料阅读](src/browser/materials/reader.ts)按各自入口追踪。 |
+
+重新构建后重启隔离开发宿主，在浏览器网络面板对照 [Local Host 资源路由](../local-host/src/web-assets.ts) 查看 `/assets/molis-work-workbench.js`、`/assets/molis-work-plugin-frame.js` 和首次打开才请求的资源。检查响应内容、缓存命中和请求次数，切换到对应的框调试。比较实际下发的 JS 和共享 CSS 时分开记录冷启动和首次打开，见[页面资源预算](../../tests/page-assets-budget.test.ts)和[资源缓存](../../tests/workbench-asset-cache.test.ts)。
+
+构建后可运行[界面平台回归](../../tests/workbench-ui-platform.test.ts)。
 
 ```bash
-node scripts/run-tests.mjs tests/workbench-ui-platform.test.ts
+node scripts/run-tests.mjs --jobs 1 tests/workbench-ui-platform.test.ts
 ```
-
-阅读测试中的输入与断言，可以看到接入方式、结果和错误分支。
 
 ## Home 外观
 
@@ -94,14 +110,12 @@ Skill 编辑保存即生效（决定 70）：表单的改动只在页面里，�
 
 插件设置中，安装即授权：每个插件列出它声明的权限与用途，没有逐项开关。权限在界面上的叫法与平台说明只有一张表（`src/permission-words.ts`，安装单与插件设置页的安装预览、已装详情共用，文字在 `workbench.permission-words.*` 三语词条里）；平台没有登记的权限一律叫「插件自己的权限」，插件写的用途以「它说：」引出，不当作平台的话。Host 的预览与已装视图只给权限和插件写的用途。Home 停用/崩溃状态按安装记录与插件 UUID 配对。
 
-目录 SSR 与目录 section 共用实际 `data-directory-panel` 身份；owner 提供的另一目录别名不代表 owner 自己有目录。已存目录宽度从同项目/collection 的 session UI 键在首绘前应用到本页 workspace，和 resizer 共用 `directory-width.ts` 的边界。窄屏或缺少偏好时由响应式 CSS 决定。回归见 `tests/declared-stages.test.ts`。
+目录 SSR 与目录 section 共用实际 `data-directory-panel` 身份；owner 提供的另一目录别名不代表 owner 自己有目录。已存目录宽度从同项目/collection 的 session UI 键在首绘前应用到本页 workspace，和 resizer 共用 `src/browser/shell/directory-width.ts` 的边界。窄屏或缺少偏好时由响应式 CSS 决定。回归见 `tests/declared-stages.test.ts`。
 
 - 浏览器交互回归先等待生产界面的可操作状态，再取点：按 [VUX-22 自然高度折叠合同](../../specs/visual-ui-experience/spec.md#disclosure-segmented)，展开到容纳目标按钮后，才由现有点击助手滚动并验证命中。保留原等待上限、严格点击与业务结果断言；超时或遮挡仍失败，不增加固定睡眠、不关闭动效、不改产品布局。Feed 的预览零入箱、规则保存与真实消费、停用提供方后保留绑定由 `tests/feed-capture-scenes.test.ts` 验收。
-- 负责：工作台界面的组合根：导航、插件选择、设置页、Functions 编辑器、平台工作终端零件（`src/terminal/`），以及进入工作台之前的页面——项目选择页与简介、开场与 Welcome、新建项目引导、更新页（`src/arrival/`、`src/context-onboarding-renderer.ts`、`src/scripts/context-onboarding.ts`）。
+- 负责：工作台界面的组合根：导航、插件选择、设置页、Functions 编辑器、平台工作终端零件（`src/terminal/`），以及进入工作台之前的页面——项目选择页与简介、开场与 Welcome、新建项目引导、更新页（`src/arrival/`、`src/context-onboarding-renderer.ts`、`src/browser/onboarding/entry.ts`）。
 - 不负责：业务 Store、Node 专用实现、Tauri 命令。
-- 公共工作台脚本由 `tooling/build-client.mjs` 在构建时生成：请求助手 bootstrap 保持原样在最前，其余程序由仓库构建工具 `scripts/client-literals.mjs` 在已有函数作用域内复用重复的表达式字符串，再经 esbuild 压缩空白、局部绑定名及等价语法。字面量值、指令序言、属性名、事件名和公开全局不变。字符串池的语义测试为 `node --test tests/client-literals.test.mjs`。运行时只读取生成的 dist 资源。修改后先构建再跑浏览器回归，页面资源预算只能下调。
-- 插件框架的 TypeScript 桥由 `tooling/build-client.mjs` 打包并复用同一字面量压缩，写入 `dist/plugin-frame-client.js`。`src/plugin-frame.ts` 将它和共用控件合成框架脚本。
-- 项目选择页在嵌入助理脚本前去掉注释和行首缩进。源码仍按浏览器脚本门禁检查，打开助理、切换项目和接续工作共用工作台的助理工厂。
+- 按[浏览器模块与调试](#浏览器模块与调试)先构建再验证。主包由 `scripts/client-literals.mjs` 在函数作用域内复用重复表达式字符串，保持字面值与公开全局不变。语义检查用 `node --test tests/client-literals.test.mjs`，页面资源预算只能下调。
 - 账号与空间菜单的浏览器入口在 `src/browser/personal-account.ts`，由 `tsconfig.browser.json` 独立做 DOM 类型检查；包的构建命令用 esbuild 先打包，再参与公共工作台脚本组合。服务器端 `src/scripts/personal-account.ts` 只读取构建资源，不再保存程序字符串。
 - 账号入口可用 Tab 到达、Enter/空格打开，未登录时焦点进入登录按钮；Esc 关闭后返回可见入口，若账号行所在的项目菜单已收起则返回其 summary。浏览器测试先等菜单真正可见，不把尚在 `content-visibility` 过渡中的节点当作能接收焦点。
 - 公开入口：`@molis-ai/molis-work-app-workbench`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/platform/app-host`。
@@ -111,8 +125,7 @@ Skill 编辑保存即生效（决定 70）：表单的改动只在页面里，�
   - 项目设置的插件启用提交该按钮渲染时的安装编号与包内容摘要（插件无版本号、无运行期签名）。过期响应由原请求报告，按钮不换用更新的安装重试。个人空间（`projects/personal/`）的启用沿现有宿主设置动作。
   - 窄屏仍显示完整内容（[布局与滚动](../../docs/design/DESIGN.md#surfaces)、VUX-40）：放置完成卡的长项目名在卡内换行，移动与关闭按钮留在视口内；首页对象行在窄屏与后备字体下仍保留标题和状态。
   - 快捷键召唤的侧栏工具（Manifest `ui.views[].keys`，如 Issue 的 `Mod+Shift+I`）是开关：按钮或组合键打开它的侧栏视图并把键盘送进视图文档，从视图里再按一次收起。同源侧栏视图里的组合键由 `homeToolKeysScript()` 转交给外壳；从视图里收起时键盘回到打开它的地方，打开前没有焦点就离开侧栏；带组合键的视图在页面空闲时预载，第一次按下就可用。视图可回报 `molis:side-status`（`busy` / `attention`），外壳在它的页签和按钮上标点，侧栏收起时也看得到。验证见 `tests/security-invariants-pane-messages.test.ts`。
-  - 可见插件页面的非终端内容中，`Mod+K` 与 `Mod+F` 经同一 plugin-frame 桥进入外壳的全局搜索，分别保留开关与打开／聚焦语义。组合由可信外壳提供；子页已处理、组合输入、重复键和终端目标不转发。嵌套侧栏搜索还需核对同源、真实来源框、当前打开且可见的非 inert 页，不接受消息自报身份。原 Home 工具键与讨论页召回路径保持。安全回归见 `tests/security-invariants-pane-messages.test.ts`（RAC-2801、2802）。
-  - 侧栏脚本（`side-panel*.ts`）发出时去掉整行注释：说明留在源码里，不进页面资源。
+  - 可见插件页面的非终端内容中，`Mod+K` 与 `Mod+F` 经同一 plugin-frame 桥进入外壳的全局搜索，分别保留开关与打开／聚焦语义。组合由可信外壳提供；子页已处理、组合输入、重复键和终端目标不转发。独立右栏工具页打开搜索还需核对同源、真实来源框、当前打开且可见的非 inert 页，不接受消息自报身份。原 Home 工具键与讨论页召回路径保持。安全回归见 `tests/security-invariants-pane-messages.test.ts`（RAC-2801、2802）。
   - 跨请求的页面操作固定点击时的对象：浏览器文件选择绑定 chooser 与网页，网站决定绑定原审查和显示的网站；文件预览绑定 source/kind/id 与本次打开。迟到结果不改后来打开的对象，设置与引用预览的失败也遵守同一约束。判断规则样例与草稿删除更新原记录，保留另一规则或同一规则的新编辑。标签恢复只收当前保存格式，保留当前组、分屏与设置页撤下规则。回归见 `tests/workbench-browser-targets.e2e.test.ts`、`tests/tab-workspace-ops.test.ts`。
   - Goal Frame 跨窗口同步只改变相机、块与展开状态没变时，保留正在交互的块和已加载正文，不重复读取 owner；删除或换引用、版本时仍更新并使旧手势失效。安全边界回归见 `tests/security-invariants-pane-messages.test.ts`。
   - 插件市场从 Host 重读项目成员；既有 `molis-work:plugins-changed` 使这份投影失效，过期读取不覆盖新事实。后台命令停止失败通过共同 UiRequest 显示拒绝、结果未知与可复制的诊断编号，不自动重试；真实命令状态及 Coding 的持久投影仍归它们的 owner。列表、任务卡和事件卡共享本页的进行中尝试，重绘不再次提交；成功后的新读取接回 owner 当前命令，不能仅比较命令数量缓存旧参数；停止反馈用公开 Runtime 端口控制隔离子进程，不调用模型。
@@ -124,7 +137,6 @@ Skill 编辑保存即生效（决定 70）：表单的改动只在页面里，�
   - 插件的提示词正文与方法正文随插件定义（`PluginDefinition` 的 `prompt_bodies`、`agent_skills`、`methods`）走，不在 `registration` 上；Manifest 只写声明（PG-051）。
   - 界面文字用稳定键，中/英/日三语（`zh`/`en`/`ja`）词包齐全，`pnpm health:check` 失败时按上节「界面文字」定位；控件只用 design-system，不引入系统弹窗或原生下拉。
   - `development: true` 只标明隔离预览，不能当作真实团队接通的证明。
-  - 工作台由 `src/browser/shell/initialization.ts` 组装，选择页、引导和看板各有浏览器入口。`tsconfig.browser.json` 检查这些模块，`tooling/build-client.mjs` 打包。改动后跑 `tests/client-script-undeclared.test.ts` 核对交给页面的产物。
   - 助理的发送模块 `apps/workbench/src/browser/assistant/send.ts` 在点击时固定工作、作用域、执行者/方式、Character、页面上下文、材料、HTTP 路由与 request_id。等待草稿或回执时可以继续选择别的工作、项目和输入；回执只更新对应工作，仍属于当前输入时才清掉已发送材料和文字。连接中断后的同一条重试沿用原请求；发送期间的后续输入立即留在对应工作草稿，列表重读和发送回执保留它，回执后再提交。A→B→A 不恢复已发送文字，B 的编辑不算 A 的新草稿。真实 Host/HTTP/Store 与 Chrome 网络 barrier 回归见 `tests/assistant-send-intent.e2e.test.ts`（W2-18-SEND-01/02）。
   - 助理对话的滚动只有一个主人：设计系统的 `window.molisFollow`（VUX-26）。到底跟随、人往上滚就停，新内容不推走读者，「新消息」回到最新；明确发送也回到最新，跳到等人的卡之前先 `release()`。侧栏的 产出、变更、后台任务 是三个同样的折叠组，收起仍显示失败或进行中的数目，更新不擅自展开（VUX-08）。
   - 助理侧栏的六组（工作环境、上下文、连接与工具、产出、变更、后台任务）在 `apps/workbench/src/browser/assistant/island.ts` 与 `apps/workbench/src/browser/assistant/side-context.ts`：上下文只读输入条与工作自己的轮次，工作环境与连接与工具读宿主的 `GET /api/assistant/works/<id>/surroundings`，只在工作、修订或状态变化时再问。改动跑 `node scripts/run-tests.mjs tests/client-script-undeclared.test.ts`。
@@ -135,8 +147,8 @@ Skill 编辑保存即生效（决定 70）：表单的改动只在页面里，�
   - 助理操作卡按完整集合清理，逐张放到时间线时保留其他卡；刷新工作所得成功或失败只影响仍对应原工作 ID 的页面。回归见 `tests/assistant-card-outcomes.test.ts`。
   - 进入工作台之前的页面是一个框架（标题栏 · 舞台 · 常驻底栏，`apps/workbench/src/arrival/shell.ts`）和一张样式表（`/assets/molis-work-arrival.css`，`apps/workbench/src/styles/arrival.ts`）：页面之间是整页跳转，框架不动；控件与部件只用 design-system 的 `mw-*`，页面样式只排版，不另画一套。
   - 项目简介由 `composeProjectBrief` 从公开读口（Goals 目录与状态、Home 事项、长期背景）的结果决定，读不到的部分如实写「读不到」，不猜、不补示例数据；选择页不读任何项目的私有存储。
-  - 模型设置页（`apps/workbench/src/scripts/settings-models.ts`）在第一个能用的模型出现时通过绑定选项报告给设置外壳，`apps/workbench/src/settings-directory.ts` 宣布 `molis-work:model-ready`，开始使用页（`apps/workbench/src/scripts/context-onboarding.ts`）经同名 `BroadcastChannel` 收到；先关设置再宣布、跨标签与桌面壳的限制，机制只写在 `packages/contracts/src/platform/dom-events.ts` 的登记条目（主人是 `settings-directory`），这里不复述，监听者在源码里按事件名搜。独立 Home 的 `apps/workbench/src/scripts/home-model-settings.ts` 同时消费既有打开设置请求与本页链接，使用同一同源/路径校验，不导航宿主。回归：`tests/model-first-setup.e2e.test.ts`
-  - 回程（`specs/draft-and-return/spec.md`）：页面的 `host.returns`、普通设置链接、助理的「继续接入」与原处连接卡去设置时开一张回程。形状检查与窗口号在 `apps/workbench/src/browser/return-trips.ts`，外层文档的唯一写入方 `settings-return` 在 `apps/workbench/src/browser/settings-return.ts`（由 `apps/workbench/src/browser/shell/initialization.ts` 在挂载框架前创建），框架宿主的一半在 `apps/workbench/src/browser/plugin-frame/returns.ts`；`apps/workbench/src/settings-directory.ts` 在打开设置后调它的 `open`／`link`，模型设置与连接页保存后调 `saved`；布局回答 `molis-work:layout-holds` 在 `apps/workbench/src/browser/shell/tab-workspace-places.ts`；返回条的模板与样式归设置外壳，共用件 `renderReturnBar`、`renderResumePrompt` 在插件 SDK 的 `ui`。改动跑 `node scripts/run-tests.mjs tests/security-invariants-return-trips.test.ts tests/settings-return-trips.e2e.test.ts tests/model-first-setup.e2e.test.ts`。
+  - 模型设置页（`apps/workbench/src/scripts/settings-models.ts`）在第一个能用的模型出现时通过绑定选项报告给设置外壳，`apps/workbench/src/browser/shell/settings-directory.ts` 宣布 `molis-work:model-ready`，开始使用页（`apps/workbench/src/browser/onboarding/entry.ts`）经同名 `BroadcastChannel` 收到；先关设置再宣布、跨标签与桌面壳的限制，机制只写在 `packages/contracts/src/platform/dom-events.ts` 的登记条目（主人是 `settings-directory`），这里不复述，监听者在源码里按事件名搜。独立 Home 的 `apps/workbench/src/scripts/home-model-settings.ts` 同时消费既有打开设置请求与本页链接，使用同一同源/路径校验，不导航宿主。回归：`tests/model-first-setup.e2e.test.ts`
+  - 回程（`specs/draft-and-return/spec.md`）：页面的 `host.returns`、普通设置链接、助理的「继续接入」与原处连接卡去设置时开一张回程。形状检查与窗口号在 `apps/workbench/src/browser/return-trips.ts`，外层文档的唯一写入方 `settings-return` 在 `apps/workbench/src/browser/settings-return.ts`（由 `apps/workbench/src/browser/shell/initialization.ts` 在挂载框架前创建），框架宿主的一半在 `apps/workbench/src/browser/plugin-frame/returns.ts`；`apps/workbench/src/browser/shell/settings-directory.ts` 在打开设置后调它的 `open`／`link`，模型设置与连接页保存后调 `saved`；布局回答 `molis-work:layout-holds` 在 `apps/workbench/src/browser/shell/tab-workspace-places.ts`；返回条的模板与样式归设置外壳，共用件 `renderReturnBar`、`renderResumePrompt` 在插件 SDK 的 `ui`。改动跑 `node scripts/run-tests.mjs tests/security-invariants-return-trips.test.ts tests/settings-return-trips.e2e.test.ts tests/model-first-setup.e2e.test.ts`。
 - 改动后必跑：`node scripts/run-tests.mjs tests/style-has-scope.test.ts tests/plugin-declarative-mounting.test.ts tests/builtin-plugin-agent-texts.test.ts tests/plugin-declaration-rules.test.ts tests/builtin-plugin-composition.test.ts tests/workbench-ui-platform.test.ts tests/i18n.test.ts tests/client-script-undeclared.test.ts tests/ui-request-client.test.ts tests/ui-request-client-pages.test.ts tests/settings-requests-through-helper.test.ts tests/web-service-settings-client.test.ts tests/assistant-island-script.test.ts tests/plugin-picker-pins.test.ts tests/settings-call-diagnostics.test.ts tests/capabilities-page.test.ts`
 - 插件安装预览的范围或确认交互改动，验证 `node scripts/run-tests.mjs tests/plugin-trust-view.test.ts tests/i18n.test.ts`。覆盖真实 File、服务端预览/确认与 Home runner 的取消零写、替换比较、中/英/日三语（`zh`/`en`/`ja`）及三宽度明暗状态。
 - 写后检查设置改动加跑：`node scripts/run-tests.mjs tests/write-checkers-settings-http.test.ts`。
@@ -155,9 +167,9 @@ Skill 编辑保存即生效（决定 70）：表单的改动只在页面里，�
 
 上述状态用于追踪架构实现范围；当前行为以本包公开入口、调用方和对应测试为准。
 
-当前项目关联的文件夹（每个只读或可读写，其中一个是默认工作目录）由「项目设置 › 文件夹」页统一维护（`apps/workbench/src/project-directories-section.ts`、`apps/workbench/src/browser/project-directories.ts`：「关联的文件夹」列表每行有名字、路径、默认工作目录 / 只读 / 工具带入·待确认标记，设为默认、确认连入、重新找到位置、移除按钮与「可读写」开关；「默认工作目录」一节有「设回默认位置」与读取说明文件开关；桌面端用系统选文件夹窗口，浏览器里粘贴路径；项目不记资料与 Git 的浏览选择，页面看哪个目录是页面自己的状态），Workspace 不再作为导航插件。页面与嵌入工作台共用 `apps/workbench/src/project-settings-pages.ts` / `apps/workbench/src/scripts/project-settings.ts`；协议和设置归属见 [PROJECT-SETTINGS.md](../../docs/platform/PROJECT-SETTINGS.md)。
+当前项目关联的文件夹（每个只读或可读写，其中一个是默认工作目录）由「项目设置 › 文件夹」页统一维护（`apps/workbench/src/project-directories-section.ts`、`apps/workbench/src/browser/project-directories.ts`：「关联的文件夹」列表每行有名字、路径、默认工作目录 / 只读 / 工具带入·待确认标记，设为默认、确认连入、重新找到位置、移除按钮与「可读写」开关；「默认工作目录」一节有「设回默认位置」与读取说明文件开关；桌面端用系统选文件夹窗口，浏览器里粘贴路径；项目不记资料与 Git 的浏览选择，页面看哪个目录是页面自己的状态），Workspace 不再作为导航插件。独立页和工作台内的项目设置共用 `src/project-settings-pages.ts`，由 `src/browser/settings/loader.ts` 按需绑定项目设置和文件夹控件；协议和设置归属见 [PROJECT-SETTINGS.md](../../docs/platform/PROJECT-SETTINGS.md)。
 
-工作台从现有内置目录与 Manifest 派生独立客户端资源，首次打开时装入惯有 surface DOM 并仅加载该插件自身的客户端脚本与样式表（`C-10` 帧隔离，零跨插件 HTML/客户端拼接）。原 surface 根节点和已挂载实例持续保留；隐藏时使用原 UI Host 生命周期暂停读取。主区用 CSS Grid 分屏。主区、移到右栏的对象和页内嵌入共用同一份工作台文档，由宿主在目标容器里挂载对象（`src/browser/shell/pane-clones.ts`）。插件仍在各自的 `srcdoc` 隔离框内运行，独立侧栏工具页保留同源窗口消息校验（`S-30`、`S-47`、`S-ui-text-page`）。Coding、Git、Diff 各在自身独立的 `srcdoc` 帧运行，各有自己的客户端包（`/assets/molis-work-plugins/<id>.js`）与样式（登记的 `stylesheet`），打开一个面只下载它自己的一份（`pluginSurfaceClients()` 是主区、侧栏文档和按需加载共用的一份名单）。失败保留内容并提供仅重载 UI 资源的按钮，不自动重试业务动作。回归见 `tests/security-invariants-pane-messages.test.ts`。
+工作台从现有内置目录与 Manifest 派生独立客户端资源，首次打开时装入惯有 surface DOM 并仅加载该插件自身的客户端脚本与样式表（`C-10` 帧隔离，零跨插件 HTML/客户端拼接）。隐藏的标签可以保留根节点和挂载实例，按 [UI Host 生命周期](../../docs/platform/UI-PLATFORM.md#原生客户端生命周期)暂停读取。独立右栏工具页的窗口消息与对象端口分开校验，见 [S-30](../../docs/system/security-invariants/S-30.md)、[S-47](../../docs/system/security-invariants/S-47.md) 和 [S-ui-text-page](../../docs/system/security-invariants/S-ui-text-page.md)。Coding、Git、Diff 各在自身独立的 `srcdoc` 帧运行，各有自己的客户端包（`/assets/molis-work-plugins/<id>.js`）与样式（登记的 `stylesheet`），打开一个面只下载它自己的一份（`pluginSurfaceClients()` 是主区、侧栏文档和按需加载共用的一份名单）。失败保留内容并提供仅重载 UI 资源的按钮，不自动重试业务动作。回归见 `tests/security-invariants-pane-messages.test.ts`。
 
 插件样式（PG-070；第 44 批 PEQ-08、第 102-1 批轻量化与 PEQ 收口、第 113 批 SLIM-06 / B1 全插件入框与零外壳注入）：全部内置、安装与平台部件插件页面（含 Goals、Feed、Inbox、Coding、Shelf 等，以及 Coding / Shelf 等插件设置页 `workbench.settings` 槽位）均运行在标准不透明 `srcdoc` 框（`src/browser/plugin-frame/document.ts`，`sandbox="allow-scripts allow-forms"`、零外壳 DOM 权限、`connect-src 'none'`），不再存在旧 `pageClient` / `settingsClient` / `pluginShellStyleLinks` 壳层内联执行通道，也不再将任何内置插件样式注入 `molis-work-workbench.css` 或 `molis-work-settings.css`（第 113 批 B1 彻底删除 `plugin-styles.ts`、`pluginWorkbenchStyles` 与 `pluginSettingsStyles`）。各插件自带的样式作为 `/assets/molis-work-plugins/<id>.css` 仅在其自身 `srcdoc` 框内按需加载。不透明插件 `srcdoc` 框不再加载全量 `molis-work-workbench.css`，改为在 `<head>` 中先链接 `<80 KB` `@layer` 轻量化基础表 `/assets/molis-work-plugin-base.css`（包含核心 SDK 原语、基础舞台与设计系统语法高亮色 `.tok-*`），随后按运行时目录中的 `ui.style_features` 链接 `/assets/molis-work-plugins/feature-<name>.css`，并链接插件自身的样式表。已打开的工作台收到目录变更后，安装插件的导航入口、深链别名和搜索／记录行声明一同更新。`child.ts` 以 `script.async = false` + `Promise.all` 并行加载依赖脚本；`plugin-frame/fetch.ts` 保留非 JSON 请求体（文本、表单、二进制与大小写敏感 multipart 边界），`navigation.ts`/`context-child.ts` 跨平台转发工作台与上下文快捷键（`⌘[`/`⌘]`/`Alt+←`/`→`/`⌘⇧T`/`⌘⇧↵`/`⌘.`，以及由画出对应入口的页面接收的 `⌥[`/`⌥L`/`⌘W`/`⌘1…⌘9`/`⌘,`，BLIND-23）；`navigation.ts` 只转发人真按下的键（`isTrusted`），框里脚本造出的键事件不交给外壳。Characters 的项目页与全局项目入口在自身 section 内携带所需静态样式，随抽取、缓存搬移与重开保留；它的事实仍归 Characters Module，页面归 Host。SDK 的 diff 视图（`mw-diff-*`）由 `packages/design-system/src/styles/diff-view.ts` 定义、随工作台样式表与插件基础表下发，Diff 插件没有自己的样式表。`tests/plugin-styles.test.ts` 与 `tests/plugin-frame-browser-diagnostics.test.ts` 守住上述边界。设置样式表（`renderMolisWorkSettingsStylesheet()`）不带任何插件样式，Coding 的设置页运行在自身不透明 `srcdoc` 帧内并加载其 `coding.css`（PG-070，T-146、T393、SLIM-06、113-B1）。
 

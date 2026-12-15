@@ -42,6 +42,12 @@ the published surface (contracts, plugin-sdk) is the lowest layer
 
 这里的工作区登记指 `modules/local-collab/package.json` 的 Node 包，TypeScript 只编译 `modules/local-collab/src/**/*.ts`。Rust 同步业务也在统一源码目录下的 `server/src/sync`，由根部 `server/Cargo.toml` 指定库入口并由 native-checks 检查，不新增 pnpm 包；`apps/sync-worker` 通过该库的公开入口装配，不持有同步 SQL 或业务实现。
 
+### 工作台与插件视图
+
+- 插件经 `packages/plugin-sdk` 与公开合同接入。[`UiPluginClientHost`](../../packages/contracts/src/platform/ui.ts) 提供位置、选择和嵌入接口。容器、挂载实例、页面授权和宿主控件留在宿主。
+- `packages/ui-host` 提供贡献校验、生命周期与 [`PLATFORM_SURFACES`](../../packages/ui-host/src/platform-surfaces.ts)。工作台和 Local Host 分别消费同一份描述，UI Host 不反向导入应用实现。
+- `apps/workbench` 选择根节点，管理[对象移位与嵌入](CALL-CHAINS.md#对象移位与嵌入)、端口及[原处定位](../platform/UI-PLATFORM.md#原处卡片与定位)。[`mountObject` 与浏览器模块](../../apps/workbench/README.md#浏览器模块与调试)属于工作台内部实现。`apps/local-host` 绑定[平台路由](../../apps/local-host/src/platform-surface-routes.ts)，按当前调用方、项目与安装核权。位置和目标标识都不授予访问权。
+
 ## 2. 强制禁止
 
 - Module implementation 或 Store 导入另一个 Module implementation 或 Store。
@@ -323,7 +329,7 @@ Repository 仅内部可见是目标约束；当前 Goals/Artifacts 等 public en
 | 主链 | 唯一入口 | 落在哪些包 | 不得再有的第二条路 |
 | --- | --- | --- | --- |
 | 权限 | `UnifiedPermissionService` 的 `check`、`recordGrant`、`onRevoked` | 实现：`horizontal/permissions`；类型：`packages/contracts` 的 `platform/permissions`；HTTP 与装配：`apps/local-host`；Prologue 一侧：`horizontal/agent-host` 里唯一的薄适配器 | 各包私建的 `*-authority`、`*-policy`、`*-grants`；私有 TTL 与委托账本；Prologue 自己持久化规则；卸载清权钩子 |
-| 插件 | `PartitionPluginHost` 装配 → `ExtensionHost` 扩展进程 → `srcdoc` 帧 | 装配与扩展进程：`apps/local-host`（`src/extension-host/`）；安装记录：`packages/plugin-runtime`；作者 API 与帧内运行时：`packages/plugin-sdk`、`packages/ui-host`；帧挂载：`apps/workbench`；身份与 Manifest 类型：`packages/contracts`（`platform/plugin-identity`） | `packages/plugin-sandbox`；重复宿主；按来源或官方标签分叉 |
+| 插件 | `PartitionPluginHost` 装配 → `ExtensionHost` 扩展进程 → `srcdoc` 帧 | [`apps/local-host`](../../apps/local-host/src/extension-host/) 装配扩展进程，`packages/plugin-runtime` 持有安装记录，`packages/contracts` 定义[身份](../../packages/contracts/src/platform/plugin-identity.ts)与 Manifest。作者接口与帧挂载见[工作台与插件视图](#工作台与插件视图) | `packages/plugin-sandbox`、重复宿主、按来源或官方标签分叉 |
 | 模型 | `horizontal/agent-host` | `horizontal/agent-host`（唯一依赖 `@prologue/sdk`）、`vendor/prologue-sdk/` | 别处直调模型；独立的图像供应商孤岛 |
 | 动作 | `ActionService` ＋ `/api/internal/action-service` | 目录与调度：`packages/kernel`；HTTP 网关：`apps/local-host`；适配：`apps/mcp`、`apps/cli`、工作流、Agent；合同：`packages/contracts` 的 `platform/actions` | 另外的 `/api/internal/*` 网关；MCP 分流；哈希动作 |
 | 刷新 | `invalidate(target)` → 单条复用 SSE → `onRefresh` | 服务端推送：`apps/local-host`；前端分发：`apps/workbench`；插件接口：`packages/plugin-sdk`；类型：`packages/contracts` 的 `platform/refresh` | 分裂的 SSE；`/view-revision` 轮询；全页 `location.reload()`；野生 `setInterval`；无参全局失效广播 |

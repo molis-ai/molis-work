@@ -223,7 +223,11 @@ test("business writes from another connection are tracked atomically and project
  deliver(f,2);f.a.delete(page.id);assert.equal(f.source.hasProjectChanges!('project'),true);assert.equal(f.source.hasProjectChanges!('other'),false);deliver(f,3);assert.equal(f.source.hasProjectChanges!('project'),false);
 });
 test("SLIM-05: existing databases with missing technical tables recreate them idempotently while keeping existing rows",t=>{
- const f=fixture(t);f.a.create({title:'retained'});const db=new DatabaseSync(partitionLibraryFile(f.aHome,'project', PAGES_PLUGIN_ID));try{db.exec('DROP TABLE '+f.a.namespace+'_replica_resolutions');}finally{db.close();}
+ const f=fixture(t);f.a.create({title:'retained'});
+ // A store open on the library shares its connection with any other open of it, and that connection has its baseline applied: the library
+ // has to be released before it is found without a technical table, the way a restart finds it.
+ f.a.close();
+ const db=new DatabaseSync(partitionLibraryFile(f.aHome,'project', PAGES_PLUGIN_ID));try{db.exec('DROP TABLE '+f.a.namespace+'_replica_resolutions');}finally{db.close();}
  const reopened=openPagesStore(f.aHome,'project');
  try{
   assert.equal(reopened.list()[0]!.title,'retained');

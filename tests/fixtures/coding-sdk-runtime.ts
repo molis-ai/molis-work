@@ -3,7 +3,9 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { homePrompts, LocalHost, LocalProjectDatabase, createPluginPlatform, openHomePluginStore, partitionPluginScope, installHostUiText, registeredBuiltinText, runWithLocale, seedDemoBoard, DEMO_PROJECT_ID, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { acquireStorageOwner, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { projectDirectories, withoutRoles } from "./plugin-actions.js";
 import { parseArtifactSubjectId } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -31,8 +33,11 @@ export async function codingSdkRuntime(t: TestContext, options: { modelEndpoint?
   ownRoles?: true } = {}) {
   installHostUiText();
   const home = await realpath(await mkdtemp(join(tmpdir(), "coding-sdk-regression-"))), file = join(home, "project.db");
+  const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
+  const withCatalog: NonNullable<Parameters<typeof seedConfiguredModels>[3]> = (catalogOptions, operation) =>
+    withMolisWorkProjectCatalog({ ...catalogOptions, storageOwner }, operation);
   // The model Coding lists comes from the Home's provider catalog through `services.model` (PG-047), as it does in the Host.
-  await seedConfiguredModels(home, [{ provider_id: "fixture", model_id: "fixture" }]);
+  await seedConfiguredModels(home, [{ provider_id: "fixture", model_id: "fixture" }], undefined, withCatalog);
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file), sessions = codingSessions(home, DEMO_PROJECT_ID), reviews = new AgentReviewQueue({ permissions: testPermissionService() });
   // Coding keeps its sessions in its own library in the project's partition (`databases.partition`), so it starts as the per-partition
@@ -73,13 +78,13 @@ export async function codingSdkRuntime(t: TestContext, options: { modelEndpoint?
     installDatabase: installs.db, partitionScope });
   await platform.start([{ definition: registerHostCode((options.wrapCoding ?? (definition => definition))(createCodingPlugin())), grants: ["search:read", "goals:read", "goals:write", "artifact:read", "artifact:write", "knowledge:read", "model:read", "storage:private", "workspace:read", "review:git-worktree", "review:git-integration"], localePacks: () => registeredBuiltinText(codingManifest) }, ...(options.extraPlugins ?? [])]);
   t.after(async () => { await platform.closeCoordination(); for (const id of platform.supervisor.enabledPluginIds()) { const active = platform.supervisor.state(id); platform.supervisor.revoke(id); if (active?.install_id) await platform.runtime.stop(active.install_id); }
-    await local.close(); permits.close(); await adapter.close(); store.close(); installs.db.close(); await rm(home, { recursive: true, force: true }); });
+    await local.close(); permits.close(); await adapter.close(); store.close(); installs.db.close(); releaseHeldHomeSqlite(home); storageOwner.release(); await rm(home, { recursive: true, force: true }); });
   const router = platform.router(), prefix = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const call = (path: string, body?: unknown, method = body === undefined ? "GET" : "POST") => runWithLocale("zh", () =>
     router.dispatch({ method, pathname: prefix + path, actor_id: "web-user", ...(body === undefined ? {} : { body }) }));
   const create = (id: string) => sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: id, title: id, runtime_id: "prologue", at: new Date().toISOString() });
   const reopenSdk = async () => { await adapter.close(); adapter = await makeAdapter(); agentHost = new AgentHost({ prompts, reviews }); agentHost.register(adapter); };
-  return { home, store, artifacts, sessions, service, reviews, platform, prompts, call, create, reopenSdk, answerModel: (answer: LoopbackModelAnswer) => { modelAnswer = answer; }, get adapter() { return adapter; } };
+  return { home, withCatalog, store, artifacts, sessions, service, reviews, platform, prompts, call, create, reopenSdk, answerModel: (answer: LoopbackModelAnswer) => { modelAnswer = answer; }, get adapter() { return adapter; } };
 }
 
 export function codingToolResponse(name: string, input: unknown): Response {

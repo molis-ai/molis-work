@@ -1,7 +1,7 @@
 import { agentErrors } from "./errors.js";
 import { isDeepStrictEqual } from "node:util";
 import { compareCodeUnits, reviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
-import { LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   capability, permissionScopeKey, subjectKeyOf,
   type PermissionCaller, type PermissionCheckRequest, type PermissionScope, type PermissionSubject, type UnifiedPermissionService,
@@ -13,6 +13,8 @@ import type {
   AgentDelegationActionChoice,
   AgentReviewDecisions,
   AgentReviewQueueApi,
+  AgentReviewBatchInput,
+  AgentReviewBatchResult,
   AgentReviewReceipt,
   AgentReviewRequest,
   AgentReviewRow,
@@ -26,7 +28,7 @@ import type {
   ReviewDecisionRecord,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { clonePresentedReview } from "./review-presentation.js";
-import type { ReviewDecisionControl, ReviewDecisionStore, StoredReviewDecision } from "./review-decisions.js";
+import type { ReviewDecisionControl, ReviewDecisionEntry, ReviewDecisionSave, ReviewDecisionStore, StoredReviewDecision } from "./review-decisions.js";
 import type { ExactPermission } from "./adapters/prologue-exact-permission.js";
 import { reviewKindPermission, type ReviewPermission } from "./review-permissions.js";
 
@@ -54,6 +56,19 @@ interface DecisionBoundary {
   /** A source can check that it still offers the pending decision when it is about to be saved. */
   beforeSave?(): Promise<void>;
   assertCurrent?(request: AgentReviewRequest): void;
+}
+
+function returnedChoice(review_id: string, error: unknown): AgentReviewBatchResult {
+  const code = error instanceof ActionError ? error.code : "actions.execution_failed";
+  const decision = error instanceof ActionError ? error.details?.review_decision as AgentReviewDecisions["approve"] | undefined : undefined;
+  if (decision?.available === false) return { review_id, code, reason: decision.reason };
+  const key = code === "agent.review_version_changed" ? "common.error.conflict"
+    : code === "agent.review_already_decided" ? "workbench.agent-review.cannot-decide"
+    : code === "agent.review_decision_pending" ? "workbench.agent-review.decision-saving"
+    : code === "agent.pending_not_open" ? "workbench.agent-review.no-waiter"
+    : code === "agent.capability_unavailable" ? "workbench.agent-review.no-owner"
+    : code === "agent.review_not_permitted" ? "workbench.agent-review.authority-ended" : "common.error.unavailable";
+  return { review_id, code, reason: { owner: "workbench", key } };
 }
 
 /**
@@ -597,6 +612,19 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     return this.#respond(input, { kind: "person", actor_id: input.actor_id }, boundary);
   }
 
+  async respondMany({ items, actor_id, submission_id }: AgentReviewBatchInput, boundary?: DecisionBoundary): Promise<AgentReviewBatchResult[]> {
+    if (!submission_id || !items.length || new Set(items.map(item => item.review_id)).size !== items.length) {
+      throw agentErrors.answer_invalid("A submission needs a key and distinct review ids");
+    }
+    const inputs = items.map(({ review_id, version, decision, note, lifespan }) =>
+      ({ review_id, version, decision, actor_id, ...(note ? { note } : {}), ...(lifespan ? { lifespan } : {}) }));
+    const results = await this.#respondBatch(inputs, { kind: "person", actor_id }, boundary, submission_id);
+    return results.map((result, index) => {
+      const { review_id } = inputs[index]!;
+      return result.status === "fulfilled" ? { review_id, receipt: result.value.receipt } : returnedChoice(review_id, result.reason);
+    });
+  }
+
   /** Only the trusted execution owner may consume a matched permission for the exact original request. */
   respondAutomatically(request: AgentReviewRequest, source: Extract<ReviewDecisionSource, { kind: "delegation" | "policy" }>, assertCurrent: () => void,
     beforeEffect?: () => void | Promise<void>): Promise<AgentReviewReceipt> {
@@ -608,9 +636,40 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   isDeciding(reviewId: string): boolean { return this.#claims.get(reviewId)?.responding === true; }
 
   async #respond(input: AgentReviewDecisionInput, source: ReviewDecisionSource, boundary?: DecisionBoundary): Promise<AgentReviewReceipt> {
-    const row = this.#pending(input.review_id), request = row.request, store = this.#decisionStore;
-    if (input.version !== request.reference.version) throw agentErrors.review_version_changed("审查版本已变化，请查看当前提案后再决定");
+    const [result] = await this.#respondBatch([input], source, boundary);
+    if (result.status === "rejected") throw result.reason;
+    if ("error" in result.value) throw result.value.error;
+    return result.value.receipt;
+  }
+
+  async #respondBatch(inputs: readonly AgentReviewDecisionInput[], source: ReviewDecisionSource, boundary?: DecisionBoundary, submissionId?: string) {
+    const store = this.#decisionStore;
     if (!store) throw agentErrors.capability_unavailable("决定存储尚未就绪，不能批准或拒绝");
+    const entries: ReviewDecisionEntry[] = [];
+    let remaining = inputs.length, release!: () => void;
+    const ready = new Promise<void>(resolve => { release = resolve; });
+    const saved = ready.then(() => entries.length ? store.saveMany(entries, submissionId) : []);
+    return Promise.allSettled(inputs.map(input => {
+      // Each owner either reaches commit or leaves before it. Delivery must never be part of the wait for persistence.
+      let waiting = true;
+      const arrive = () => {
+        if (!waiting) return;
+        waiting = false;
+        if (--remaining === 0) release();
+      };
+      return this.#respondOne(input, source, store, async entry => {
+        if (!waiting) throw agentErrors.review_already_decided("This decision has already been submitted");
+        const index = entries.push(entry) - 1;
+        arrive();
+        return (await saved)[index]!;
+      }, boundary).finally(arrive);
+    }));
+  }
+
+  async #respondOne(input: AgentReviewDecisionInput, source: ReviewDecisionSource, store: ReviewDecisionStore,
+    save: (entry: ReviewDecisionEntry) => Promise<ReviewDecisionSave>, boundary?: DecisionBoundary) {
+    const row = this.#pending(input.review_id), request = row.request;
+    if (input.version !== request.reference.version) throw agentErrors.review_version_changed("审查版本已变化，请查看当前提案后再决定");
     if (this.#claims.has(input.review_id)) throw agentErrors.review_decision_pending("原决定正在保存或等待核对，不能再次决定");
     const handler = this.#deciders.get(input.review_id);
     if (!handler) throw agentErrors.capability_unavailable("执行方未接通或已中断，不能只在页面记录一次假批准");
@@ -638,7 +697,6 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
         throw agentErrors.capability_unavailable("只有在宿主执行边界内的命令或普通桌面应用可以设为长期允许");
       }
     }
-    if (source.kind !== "person" && input.remember) throw agentErrors.review_not_permitted("只有本人的明确决定可以新增记住规则");
     await boundary?.beforeEffect?.();
     const answerable = await handler.available?.();
     this.#pending(input.review_id);
@@ -668,19 +726,24 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
         });
         if (checked.verdict !== "allow") throw agentErrors.review_not_permitted("当前权限策略不允许执行该操作");
       }
-      const saved = await store.save({ reference: request.reference, decision: input.decision, actor_id: input.actor_id,
-        decided_at: this.#now().toISOString(), note: input.note ?? null, source }, request, {
+      const assertAnswerable = () => {
+        assertCurrent();
+        requireSynchronous(assertOwnerCurrent?.());
+        if (answerable && !answerable()) throw agentErrors.pending_not_open("原执行等待已经结束");
+      };
+      const saveControl = {
         beforeEffect: async () => {
           await control.beforeEffect();
           await boundary?.beforeSave?.();
         },
         assertCurrent: () => {
-          assertCurrent();
-          requireSynchronous(assertOwnerCurrent?.());
-          this.#pending(input.review_id);
-          if (this.#claims.get(input.review_id) !== claim || this.#deciders.get(input.review_id) !== handler || answerable && !answerable()) throw agentErrors.pending_not_open("原执行等待已经结束");
+          assertAnswerable();
+          if (this.#pending(input.review_id).request.reference.version !== input.version) throw agentErrors.review_version_changed("Review proposal changed before commit");
+          if (this.#claims.get(input.review_id) !== claim || this.#deciders.get(input.review_id) !== handler) throw agentErrors.pending_not_open("原执行等待已经结束");
         },
-      });
+      };
+      const saved = await save({ request, control: saveControl, record: { reference: request.reference, decision: input.decision,
+        actor_id: input.actor_id, decided_at: this.#now().toISOString(), note: input.note ?? null, source } });
       if (saved.state === "not-saved") throw saved.error;
       if (saved.state === "unknown") {
         claim.unknown = true; row.receipt.decision_save_error = "决定保存待核对，不能再次批准或拒绝";
@@ -695,7 +758,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
       }
       committed = true;
       this.#projectDecision(saved.record);
-      try { assertCurrent(); }
+      try { assertAnswerable(); }
       catch (error) { this.deliveryFailed(input.review_id, "决定已保存，送达情况待核对"); throw error; }
       return this.receipt(input.review_id)!;
     }, { source, assertCurrent, effect: <T>(write: () => Promise<T>, assertOwnerCurrent?: () => void) => store.withControl({ ...control,
@@ -710,10 +773,12 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
         try { assertCurrent(); await this.#rememberCommand(keptCommand, request, input.actor_id, row.receipt.decided_at!); }
         catch { this.rememberFailed(input.review_id, "原操作已决定，后续授权范围已变化，请重新设置"); }
       }
-      return this.receipt(input.review_id)!;
+      return { receipt: this.receipt(input.review_id)! };
     } catch (error) {
-      if (committed) this.#consumed.add(input.review_id);
-      throw error;
+      if (!committed) throw error;
+      // A saved choice is spent and never offered for resubmission; what the owner recorded about its delivery stays as it said.
+      this.#consumed.add(input.review_id);
+      return { error, receipt: this.receipt(input.review_id)! };
     } finally { claim.responding = false; if (!claim.unknown && this.#claims.get(input.review_id) === claim) this.#claims.delete(input.review_id); }
   }
 

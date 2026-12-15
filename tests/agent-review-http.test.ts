@@ -2,7 +2,7 @@ import { pageText } from "./fixtures/page-text.js";
 import { personalPartition } from "./fixtures/assistant-partition.js";
 import { testProjectReference } from "./fixtures/test-home.js";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
-import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
+import { AgentReviewQueue, ReviewDecisionStore } from "@molis-ai/molis-work-service-agent-host";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -11,8 +11,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
 
-import { assistantServiceFor, ensureSystemAgentService, MolisWorkLocalHost, handleAgentReviewHttp, handleUnscopedAgentReviews, installHostUiText, resolveWebLocale, runWithLocale, WebSessions, webPageToken, withWebSessionRequest } from "@molis-ai/molis-work-app-local-host";
-import type { AgentReviewRequest, AgentReviewDecisions } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentReviewActions, assistantServiceFor, ensureSystemAgentService, MolisWorkLocalHost, handleAgentReviewHttp, handleUnscopedAgentReviews, installHostUiText, resolveWebLocale, runWithLocale, WebSessions, webPageToken, withWebSessionRequest } from "@molis-ai/molis-work-app-local-host";
+import type { AgentReviewRequest, AgentReviewDecisions, AgentReviewBatchResult, AgentReviewReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -172,6 +172,80 @@ test("同一条不能决定两次——换个入口重放也不行", async () =>
   } finally {
     item.server.close();
   }
+});
+
+test("the protected review door uses one web key, the Host's person and the same receipt for single and batch choices", async t => {
+  const f = await serveHomeRuntime(t), agents = ensureSystemAgentService(f.host, f.home);
+  await agents.ready;
+  const queue = agents.agentHost.reviews, entered = deferred(), release = deferred();
+  t.after(() => release.resolve());
+  const delivered: string[] = [];
+  for (const id of ["single", "first", "second", "stale", "later"]) {
+    queue.request(pending(id, PERSONAL_SPACE_PROJECT_ID));
+    queue.registerDecisionHandler(id, async (input, commit) => {
+      if (id === "first") { entered.resolve(); await release.promise; }
+      const receipt = await commit();
+      delivered.push(id);
+      if (input.decision === "reject") return receipt;
+      queue.consumeApproval(id);
+      return queue.settle(id, { ok: true });
+    });
+  }
+  const save = t.mock.method(ReviewDecisionStore.prototype, "saveMany");
+  const path = "/api/agent/reviews/decide", key = "same-person-submission";
+  const approved = { review_id: "first", version: "proposal-1", decision: "approve", note: "保留这一行\n和下一行", actor_id: "forged" };
+  const body = { actor_id: "forged", submission_id: "forged", items: [
+    approved, { ...approved, review_id: "second", decision: "reject" }, { ...approved, review_id: "stale", version: "old" },
+  ] };
+  const post = (authorized = true) => f.request(path, { method: "POST", body, authorized, headers: { "x-molis-work-idempotency-key": key } });
+  assert.equal((await post(false)).status, 403);
+  await assert.rejects(f.host.homeActionClient().invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null,
+    audience: "agent", principal: { kind: "assistant" }, permissions: [] }, agentReviewActions.decide.definition, body),
+    { code: "actions.forbidden" });
+  assert.equal(save.mock.callCount(), 0); assert.deepEqual(delivered, []);
+  const first = post();
+  await Promise.race([entered.promise, first.then(response => { throw new Error(`owner not reached: ${response.status}`); })]);
+  const duplicate = await post();
+  assert.equal(duplicate.status, 409); assert.equal((await duplicate.json() as { code: string }).code, "request.in_flight");
+  assert.equal(save.mock.callCount(), 0); assert.deepEqual(delivered, []);
+  release.resolve();
+  const response = await first;
+  assert.equal(response.status, 200);
+  const { results } = await response.json() as { results: AgentReviewBatchResult[] };
+  assert.deepEqual(results.map(item => "receipt" in item ? item.receipt.status : item.code), ["approved", "rejected", "agent.review_version_changed"]);
+  assert.equal(queue.receipt("stale")?.status, "pending"); assert.equal(queue.receipt("later")?.status, "pending");
+  assert.equal((await post()).status, 409);
+  assert.equal(save.mock.callCount(), 1);
+  assert.equal(save.mock.calls[0]!.arguments[1], "web:" + key);
+  assert.deepEqual(delivered.sort(), ["first", "second"]);
+  const single = await f.request(path, { method: "POST", body: { ...approved, review_id: "single" } });
+  assert.equal(single.status, 200);
+  const { receipt } = await single.json() as { receipt: AgentReviewReceipt };
+  assert.ok("receipt" in results[0]!);
+  const batchReceipt = results[0].receipt;
+  assert.deepEqual(batchReceipt.source, { kind: "person", actor_id: LOCAL_PERSON_ACTOR_ID });
+  assert.equal(batchReceipt.note, approved.note); assert.equal(batchReceipt.effect_settled, true);
+  assert.deepEqual(batchReceipt, { ...receipt, review_id: "first", decided_at: batchReceipt.decided_at });
+});
+
+test("a review submission cannot borrow a different project's row or choose the same operation twice", async t => {
+  const item = await fixture(), queue = item.agentHost.reviews;
+  t.after(() => { queue.close(); item.server.close(); });
+  let calls = 0;
+  for (const review of [pending("mine"), pending("foreign", "elsewhere")]) {
+    queue.request(review);
+    queue.registerDecisionHandler(review.review_id, async (_input, commit) => { calls++; return commit(); });
+  }
+  const mine = { review_id: "mine", version: "proposal-1", decision: "approve" };
+  const post = (items: unknown[]) => fetch(item.base + "/api/agent/reviews/decide", {
+    method: "POST", headers: { "content-type": "application/json", "x-molis-work-idempotency-key": "review-submission" },
+    body: JSON.stringify({ items }),
+  });
+  assert.equal((await post([mine, { ...mine, review_id: "foreign" }])).status, 404);
+  assert.equal((await post([mine, { ...mine, review_id: "absent" }])).status, 404);
+  assert.equal((await post([mine, { ...mine, decision: "reject" }])).status, 409);
+  assert.equal((await post([mine, { review_id: "missing-version", decision: "approve" }])).status, 400);
+  assert.equal(calls, 0); assert.equal(queue.receipt("mine")?.status, "pending"); assert.equal(queue.receipt("foreign")?.status, "pending");
 });
 
 test("review feedback is kept whole, scoped to the actual decision and cannot replace the Host actor", async () => {

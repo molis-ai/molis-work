@@ -132,6 +132,13 @@ test("105-1a: the efficient workspace runs an in-boundary command in a working s
   assert.throws(() => held!.assertCurrent(), /不再按高效工作区自动执行/);
   await ask("after", "s1", command(["test"]));
   assert.equal(queue.receipt("after")!.status, "pending");
+
+  // Efficient again: the new tier is a new grant. The answer held under the old one stays void; only a new request is answered.
+  await permissions.setProjectTrustTier(PERSON, BOARD, "workspace-auto");
+  assert.throws(() => held!.assertCurrent(), /不再按高效工作区自动执行/);
+  await ask("regranted", "s1", command(["test"]));
+  assert.equal(queue.receipt("regranted")!.status, "approved");
+  assert.equal(queue.receipt("after")!.status, "pending", "a request already waiting for the person is not answered by the new grant");
 });
 
 test("105-1a: a round with an explicit work selection gets no lasting rule and no tier answer", async () => {
@@ -197,6 +204,53 @@ test("105-1a: in the efficient workspace a real round runs a project script and 
   await assert.rejects(readFile(join(f.directory, "checked.txt"), "utf8"), { code: "ENOENT" });
 });
 
+// 105-1a #approval-checks ①: one whole round in the efficient workspace (edit, check, fix, another test file, a project script), then a
+// restart and the next round, counting what the SDK held for approval, what the person was asked, where each permission came from, how
+// many processes started and what was written. Each file change is its own proposal and keeps its own card (the whole development round,
+// edits included, is 115-15's acceptance); a command is never asked again inside the sandbox.
+test("105-1a #approval-checks: an efficient-workspace round asks only for its two file changes, runs its three commands by the tier, and asks nothing again after a restart", { skip: process.platform !== "darwin" && "needs the macOS system sandbox", timeout: 90_000 }, async t => {
+  const f = await commandRounds(t);
+  const project = f.owner.project_id;
+  // Every process start leaves a line; the check fails while the sum is wrong.
+  await writeFile(join(f.directory, "check.mjs"), "import { appendFileSync } from 'node:fs'; appendFileSync('starts.log', process.argv[2] + '\\n'); const { add } = await import('./sum.mjs'); if (add(2, 2) !== 4) process.exit(1);\n");
+  await writeFile(join(f.directory, "build.mjs"), "import { appendFileSync } from 'node:fs'; appendFileSync('starts.log', 'build\\n');\n");
+  await f.permissions.setProjectTrustTier({ ...PERSON, project_id: project }, project, "workspace-auto");
+  /** Runs the round to its end; the person approves each file change it shows, and any other card fails the test. */
+  const finish = async (ref: Awaited<ReturnType<typeof f.start>>) => {
+    for (;;) {
+      const { review, view } = await f.next(ref);
+      if (!review) return view;
+      assert.equal(review.kind, "text-edit", `only a file change is asked: ${JSON.stringify(review.document)}`);
+      await f.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "person" });
+    }
+  };
+  const counted = async () => {
+    await f.queue.refresh(project);
+    const rows = f.queue.list(project);
+    const sources = rows.map(row => { const source = f.queue.receipt(row.review_id)?.source; return `${row.kind}:${source?.kind === "policy" ? source.owner : source?.kind}`; });
+    return { held: rows.length, sources: sources.sort() };
+  };
+  const first = await finish(await f.start("Fix the sum", [
+    { write: { path: "sum.mjs", text: "export const add = (a, b) => a - b;\n" } },
+    { executable: "node", argv: ["check.mjs", "a.test"] },
+    { read: "sum.mjs" },
+    { write: { path: "sum.mjs", text: "export const add = (a, b) => a + b;\n" } },
+    { executable: "node", argv: ["check.mjs", "b.test"] },
+    { executable: "node", argv: ["build.mjs"] },
+  ]));
+  assert.equal(first?.phase, "completed", first?.stop_reason);
+  assert.deepEqual(await counted(), { held: 5, sources: ["command:agent.workspace-tier", "command:agent.workspace-tier", "command:agent.workspace-tier", "text-edit:person", "text-edit:person"] },
+    "the SDK held five proposals: the person answered the two file changes, the tier the three commands");
+  assert.equal(await readFile(join(f.directory, "sum.mjs"), "utf8"), "export const add = (a, b) => a + b;\n", "the fix is what was written");
+  assert.equal(await readFile(join(f.directory, "starts.log"), "utf8"), "a.test\nb.test\nbuild\n", "three processes, each once");
+
+  await f.restart();
+  const second = await f.next(await f.start("Check again", [{ executable: "node", argv: ["check.mjs", "c.test"] }]));
+  assert.equal(second.review, undefined, "after a restart the tier still answers the command");
+  assert.equal(second.view?.phase, "completed", second.view?.stop_reason);
+  assert.equal(await readFile(join(f.directory, "starts.log"), "utf8"), "a.test\nb.test\nbuild\nc.test\n", "nothing from before the restart ran again");
+});
+
 // 105-1a #approval-checks: the platform knows no plugin by name. Two plugin ids it has never seen get the same rule and tier answers.
 test("105-1a: two unseen plugins get the same lasting-rule and workspace-tier answers without the platform naming either", async () => {
   const permissions = testPermissionService();
@@ -211,6 +265,8 @@ test("105-1a: two unseen plugins get the same lasting-rule and workspace-tier an
     const answer = await queue.matchCommandRule(plan(plugin), true);
     assert.equal(answer?.source.owner, "agent.workspace-tier", `the tier answers ${plugin} like any other plugin`);
   }
+  assert.equal(await queue.matchCommandRule(commandPermission({ project_id: "board-elsewhere", plugin_id: plugins[0]! }, facts, true), true), undefined,
+    "one space's tier does not answer the same command in another space");
   // A lasting rule one plugin's person kept does not cover the other plugin's identical command.
   await permissions.setProjectTrustTier(PERSON, BOARD, "cautious");
   await permissions.recordGrant(PERSON, { scope: plan(plugins[0]!).scope, subjectKey: subjectKeyOf(plan(plugins[0]!).subject), capability: plan(plugins[0]!).capability, origin: "explicit_grant", source: "approval_card" });

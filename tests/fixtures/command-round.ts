@@ -8,14 +8,15 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-a
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 
-/** One model turn: run a command (the SDK's `run-command`, a program and its argv, never a shell string), or finish with text. */
-export type ScriptedTurn = { executable: string; argv: string[] } | { text: string };
+/** One model turn: run a command (the SDK's `run-command`, a program and its argv, never a shell string), read or write a file in the folder, or finish with text. */
+export type ScriptedTurn = { executable: string; argv: string[] } | { read: string } | { write: { path: string; text: string } } | { text: string };
+const toolOf = (turn: Exclude<ScriptedTurn, { text: string }>) => "write" in turn ? { name: "write", input: turn.write } : "read" in turn ? { name: "read", input: { path: turn.read } } : { name: "run-command", input: turn };
 
 const sse = (id: string, turn: ScriptedTurn) => {
   const block = "text" in turn
     ? [{ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }, { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: turn.text } }]
-    : [{ type: "content_block_start", index: 0, content_block: { type: "tool_use", id: `call-${id}`, name: "run-command", input: {} } },
-      { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify(turn) } }];
+    : [{ type: "content_block_start", index: 0, content_block: { type: "tool_use", id: `call-${id}`, name: toolOf(turn).name, input: {} } },
+      { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify(toolOf(turn).input) } }];
   const frames = [
     { type: "message_start", message: { id, type: "message", role: "assistant", model: "fixture", content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 0 } } },
     ...block, { type: "content_block_stop", index: 0 },
@@ -25,9 +26,9 @@ const sse = (id: string, turn: ScriptedTurn) => {
   return new Response(frames.map(frame => `event: ${frame.type}\ndata: ${JSON.stringify(frame)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
 };
 
-/** A plugin's one role that may only run commands in its project folder. */
+/** A plugin's one role that reads and writes files and runs commands in its project folder. */
 const runner = {
-  manifest: { roles: [{ role_id: "runner", name: "Runner", execution: "workspace-write" as const, prompts: ["base", "runner"], host_tools: ["run-command"] }] },
+  manifest: { roles: [{ role_id: "runner", name: "Runner", execution: "workspace-write" as const, prompts: ["base", "runner"], host_tools: ["read-file", "write", "run-command"] }] },
   prompts: [agentPrompt("base", "Run the requested checks.", { layer: "base" }), agentPrompt("runner", "Run each command you are asked to.", { layer: "role" })],
 };
 

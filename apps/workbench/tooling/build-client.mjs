@@ -39,6 +39,8 @@ const BROWSER_BUNDLES = [
     minifySyntax: false,
     legalComments: "none",
   },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/contextual/entry.ts"], outfile: "dist/contextual-client.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/contextual/pane.ts"], globalName: "contextPane", outfile: "dist/contextual-pane-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/memory/loader.ts"], outfile: "dist/settings-memory-loader.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/memory/entry.ts"], globalName: "molisWorkMemorySettings", outfile: "dist/settings-memory-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/knowledge/entry.ts"], outfile: "dist/knowledge-client.js" },

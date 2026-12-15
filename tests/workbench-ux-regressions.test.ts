@@ -8,7 +8,7 @@ import { PLUGIN_MEMBERSHIP_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts
 import { TAB_WORKSPACE_MENUS_PART } from "../apps/workbench/dist/scripts/client/tab-workspace-menus.js";
 import { MODEL_SETTINGS_CLIENT_SCRIPT } from "../apps/workbench/dist/scripts/settings-models.js";
 import { CHOOSER_CLIENT_SCRIPT } from "../apps/workbench/dist/arrival/chooser-client.js";
-import { CONTEXT_BAR_SCRIPT } from "../apps/workbench/dist/scripts/client/context-bar.js";
+import { CONTEXT_ACTIONS_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/context-actions.js";
 import { ASSISTANT_PAGE_MESSAGES_PART } from "../apps/workbench/dist/scripts/client/assistant-page-messages.js";
 import { pageText } from "./fixtures/page-text.js";
 
@@ -804,28 +804,16 @@ test("R3-4 chooser-client preserves formatted error and diagnostic ID when cache
 });
 
 // ---------------------------------------------------------------------------
-// 6a. CONTEXT_BAR_SCRIPT: unknown group.intent & prototype keys fall back safely
+// 6a. Toolbar: unknown group.intent & prototype keys fall back safely
 // ---------------------------------------------------------------------------
-test("R3-6a context-bar viewOf falls back cleanly for unknown or prototype group intents", () => {
+test("R3-6a context-bar viewOf falls back cleanly for unknown or prototype group intents", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"] });
   const translated: string[] = [];
-  const viewOf = runInNewContext(`(() => {
-    const makeToolbar = () => ({ hide() {}, pinned: () => [], busy: () => false });
-    const readText = (k) => k;
-    const bus = {};
-    const host = {};
-    const document = { addEventListener() {}, querySelectorAll: () => [] };
-    class MutationObserver { observe() {} }
-    ${CONTEXT_BAR_SCRIPT}
-    return viewOf;
-  })()`, {
-    t: {
-      text: (key: string) => {
-        assert.equal(typeof key, "string", "t.text must never receive undefined");
-        translated.push(key);
-        return `T:${key}`;
-      },
-    },
-  }) as (out: unknown, rulesOnly: boolean, mine: string) => { more: Array<{ title: string }> };
+  const text = (key: string) => {
+    assert.equal(typeof key, "string", "t.text must never receive undefined");
+    translated.push(key);
+    return `T:${key}`;
+  };
 
   const out = {
     judgment: null,
@@ -843,9 +831,21 @@ test("R3-6a context-bar viewOf falls back cleanly for unknown or prototype group
       ],
     },
   };
-  const view = viewOf(out, false, "p1");
+  const body = new TestElement("body");
+  const document = Object.assign(new TestElement("document"), { body, createElement: (tag: string) => new TestElement(tag) });
+  const mount = runInNewContext(`(${CONTEXT_ACTIONS_FACTORY_SCRIPT})`, {
+    document, window: new EventTarget(), Element: TestElement, AbortController, Date, setTimeout, clearTimeout, setInterval, clearInterval,
+    addEventListener() {}, MutationObserver: class { observe() {} }, matchMedia: () => ({ matches: false }),
+    innerWidth: 1440, getSelection: () => null, molisWorkRequest: async () => out, t: { text },
+  });
+  mount({ translate: text, route: (path: string) => path, showToast: assert.fail });
+  document.dispatch("molis:surface-focus", { detail: { context_id: "ctx-1", plugin_id: "p1", object: { id: "doc" }, targets: [] } });
+  await settle();
+  t.mock.timers.tick(350);
+  await settle();
+  body.querySelector("[data-more]")!.click();
   assert.deepEqual(
-    Array.from(view.more.slice(0, 4), group => group.title),
+    body.querySelectorAll(".mw-ctx-menu__label").slice(0, 4).map(label => label.textContent),
     ["T:workbench.context-bar.group-understand", "Custom Group", "unknown_no_title", "toString"],
   );
   assert.equal(translated.includes("workbench.context-bar.group-understand"), true);

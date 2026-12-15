@@ -3,10 +3,6 @@ export type { WorkbenchAppearancePorts } from "./appearance-document.js";
 export type { SideViewDocumentInput } from "./side-view-document.js";
 export { renderHomePluginPage } from "./home-plugin-page.js";
 export { CLIENT_SCRIPT, STYLES } from "./browser-assets.js";
-export { PANE_MESSAGES_SCRIPT, SIDE_FORWARD_SCRIPT } from "./scripts/client/pane-messages.js";
-export { CONTEXT_ACTIONS_FACTORY_SCRIPT } from "./scripts/client/context-actions.js";
-export { CARD_TARGET_ASK_SCRIPT } from "./scripts/client/context-card-target.js";
-export { WORK_RECORDS_FACTORY_SCRIPT } from "./scripts/client/work-records.js";
 export type { MolisWorkOnboardingRenderOptions } from "./onboarding-renderer.js";
 export type { WebProjectNavigation, WebSettingsSection } from "./settings-navigation.js";
 export { listPluginSettingsNavItems, findPluginSettingsNavItem, manifestSettingsViews, pluginSettingsDataAction, pluginSettingsNavItemsFrom, type ManifestSettingsViewDescriptor } from "./plugin-settings-catalog.js";
@@ -63,7 +59,6 @@ export {
 
 export { deferredSurfaceClients, pluginFrameServedStylesheet, pluginOnDemandStylesheet, pluginSurfaceClients, pluginWorkbenchClientAsset } from "./plugin-workbench.js";
 export { pluginSettingsStyleLinks } from "./plugin-workbench.js";
-export { SETTINGS_DIRECTORY_FACTORY_SCRIPT } from "./scripts/client/settings-directory.js";
 // The return trips' checks and their one writer (specs/draft-and-return §2), for the unit tests of S-return-trip-*.
 export {
   RETURN_TRIP_RULES, createReturnOwner, needOfAddress, placeOf, readReturnTrips, returnGo, returnLanding, returnLink, returnTrip, startReturnWindow,
@@ -114,9 +109,7 @@ export { SYNC_SETTINGS_CLIENT_SCRIPT } from './settings-sync.js';
 
 export { replaceHomeSlice } from "./browser/home-slice.js";
 export { matchFileHandlers, dispatchFileHandler } from "./file-handlers.js";
-export { TAB_WORKSPACE_FACTORY_SCRIPT } from "./scripts/client/tab-workspace.js";
-export { PLUGIN_WORKBENCH_FACTORY_SCRIPT } from "./scripts/client/plugin-workbench.js";
-export { SIDE_FILES_FACTORY_SCRIPT, renderSideFiles } from "./side-panel-files.js";
+export { renderSideFiles } from "./side-panel-files.js";
 
 export { reviewDiffFields } from "./agent-review-diff.js";
 export { pluginFrameDeclarations } from "./plugin-directory.js";

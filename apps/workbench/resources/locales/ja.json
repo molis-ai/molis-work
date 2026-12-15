@@ -3797,8 +3797,6 @@
     "workbench.desktop-shelf.original-not-registered": "コピーは保存されましたが、元のファイルを登録できませんでした。今後の処理では元のファイルの変更を確認できません。",
     "workbench.documents-state.collapse-directory": "フォルダを折りたたむ",
     "workbench.documents-state.expand-directory": "フォルダを展開",
-    "workbench.editing-graph.complete-field-first-label": "先にこの項目を入力してください：{label}",
-    "workbench.editing-graph.required-information": "必須項目",
     "workbench.env.add-row": "1行追加",
     "workbench.env.add-user": "ユーザー入力として「保存」を追加",
     "workbench.env.clear": "クリア",

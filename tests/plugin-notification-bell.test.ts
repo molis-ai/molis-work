@@ -1,11 +1,10 @@
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pagePack, pageText } from "./fixtures/page-text.js";
 import { runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { renderImmersiveHeader } from "../apps/workbench/dist/immersive-shell.js";
-import { CLIENT_SCRIPT } from "@molis-ai/molis-work-app-workbench";
-import { PLUGIN_NOTIFICATIONS_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/plugin-notifications.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture.js";
 
@@ -21,9 +20,12 @@ test("the title bar has no bell of its own", () => {
 });
 
 test("waiting plugin notifications reach the dock bell, which opens the market on them", () => {
-  assert.ok(CLIENT_SCRIPT.includes(PLUGIN_NOTIFICATIONS_FACTORY_SCRIPT), "the workbench program reads the notifications");
-  assert.match(PLUGIN_NOTIFICATIONS_FACTORY_SCRIPT, /if \(!projectId\) return;/);
-  assert.match(PLUGIN_NOTIFICATIONS_FACTORY_SCRIPT, /molis-work:plugin-events-open/);
+  const document = new EventTarget();
+  let revealed = false;
+  document.addEventListener("molis-work:plugin-events-reveal", () => { revealed = true; });
+  browserModule("shell/plugin-notifications", {document, CustomEvent}).bindPluginNotifications({projectId: ""});
+  document.dispatchEvent(new CustomEvent("molis-work:plugin-events-open"));
+  assert.equal(revealed, false);
   const english = pageText("en");
   assert.equal(english("workbench.assistant-notice.plugin-review", { count: 1 }), "1 plugin notification to check");
   assert.equal(english("workbench.assistant-notice.plugin-review", { count: 2 }), "2 plugin notifications to check");
@@ -32,8 +34,20 @@ test("waiting plugin notifications reach the dock bell, which opens the market o
 });
 
 test("RAC-1824 the bell opens the market through its entry in the Dock menu, the one place that entry is", () => {
-  assert.ok(PLUGIN_NOTIFICATIONS_FACTORY_SCRIPT.includes(`document.querySelector('[data-global-menu] [data-plugin-id="market"]')?.click();`), "the entry has one place to be clicked");
-  assert.doesNotMatch(PLUGIN_NOTIFICATIONS_FACTORY_SCRIPT, /data-plugin-strip/, "the rail is not looked at");
+  const calls: string[] = [];
+  const document = Object.assign(new EventTarget(), {
+    body: { dataset: { desktopSurface: "home" } },
+    querySelector(selector: string) {
+      assert.equal(selector, '[data-global-menu] [data-plugin-id="market"]');
+      return { click: () => calls.push("market") };
+    },
+  });
+  document.addEventListener("molis-work:plugin-events-reveal", () => calls.push("reveal"));
+  browserModule("shell/plugin-notifications", {document, CustomEvent}).bindPluginNotifications({projectId: "p"});
+  document.dispatchEvent(new CustomEvent("molis-work:plugin-events-open"));
+  document.body.dataset.desktopSurface = "market";
+  document.dispatchEvent(new CustomEvent("molis-work:plugin-events-open"));
+  assert.deepEqual(calls, ["market", "reveal", "reveal"]);
 });
 
 test("the dock combines attention counts, ignores stale reads and opens the plugin market", async () => {

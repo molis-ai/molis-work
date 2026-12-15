@@ -4,9 +4,7 @@ import { el, type DiscussionState } from "./model.js";
 import { sortDiscussionTopics as sortTopics } from "./topics.js";
 import { paintStream } from "./stream.js";
 
-declare global {
-  var molisWorkDiscussionObjects: ((container: HTMLElement) => DiscussionObjectBridge | undefined) | undefined;
-}
+export type DiscussionObjects = (container: HTMLElement) => DiscussionObjectBridge | undefined;
 
 interface ViewActions {
   refreshRoom(): Promise<void>;
@@ -19,6 +17,7 @@ export function createView(
   state: DiscussionState,
   { draftKey, readDraft }: Drafts,
   { refreshRoom, reloadAfterSend, selectTarget }: ViewActions,
+  discussionObjects?: DiscussionObjects,
 ) {
   const paintStatus = () => {
     const msg = state.error || "";
@@ -90,10 +89,10 @@ export function createView(
 
   const bridges = new Map<HTMLElement, DiscussionObjectBridge>();
   const bridgeFor = (container: HTMLElement | null) => {
-    if (!container || !globalThis.molisWorkDiscussionObjects) return null;
+    if (!container || !discussionObjects) return null;
     let bridge = bridges.get(container);
     if (!bridge) {
-      bridge = globalThis.molisWorkDiscussionObjects(container);
+      bridge = discussionObjects(container);
       if (bridge) bridges.set(container, bridge);
     }
     return bridge;

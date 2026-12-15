@@ -2,7 +2,7 @@ const LIST_HINT = { now: "workbench.work-line.list-now-hint", next: "workbench.w
 
 /**
  * The foot of the workbench and the information column's lists (specs/screen-polish §4「底栏第十三版」; specs/work-line §2, §4):
- * from what the page's one attention read (`molis-work:attention`, scripts/client/attention.ts) says is on this project's line it
+ * from what the page's one attention read (`molis-work:attention`, browser/shell/attention.ts) says is on this project's line it
  * counts 办完, 在办 and 接下来 — inside the input while the conversation is closed, on the information column's tabs while it is
  * open — draws the list each opens (one row per event, the tasks behind it under it, a sub-agent's step one level further in),
  * puts what waits for the person in the card stack, marks the key that opens the conversation, and gives the first place in the

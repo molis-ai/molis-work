@@ -23,8 +23,8 @@ export function createSender(state: DiscussionState, drafts: Drafts, view: Discu
       return null;
     }
   };
-  const sendMessage = async (rawText: string): Promise<SendResult> => {
-    const body = String(rawText || "").trim();
+  const sendMessage = async (messageText: string): Promise<SendResult> => {
+    const body = String(messageText || "").trim();
     const target = state.target,
       thread = target.threadId,
       room = state.room?.id,
@@ -53,8 +53,8 @@ export function createSender(state: DiscussionState, drafts: Drafts, view: Discu
     }
     if (entry.pending) return entry.pending;
     // The bottom editor may still be waiting on its debounced write when Send is pressed.
-    const kept = writeDraft(rawText, key);
-    syncDockDraft(key, rawText, kept);
+    const kept = writeDraft(messageText, key);
+    syncDockDraft(key, messageText, kept);
     try {
       localStorage.setItem(receiptKey, JSON.stringify({ signature, id: entry.id }));
     } catch {
@@ -73,12 +73,12 @@ export function createSender(state: DiscussionState, drafts: Drafts, view: Discu
       try {
         const saved = savedSubmission(receiptKey);
         if (saved?.id === entry.id) localStorage.removeItem(receiptKey);
-        if ((!saved || saved.id === entry.id) && localStorage.getItem(key) === rawText) localStorage.removeItem(key);
+        if ((!saved || saved.id === entry.id) && localStorage.getItem(key) === messageText) localStorage.removeItem(key);
       } catch {
         /* Draft storage failure must not turn a sent message into a retry. */
       }
       const dock = document.querySelector<HTMLTextAreaElement>("[data-discussion-dock-input]");
-      if (dock?.value === rawText) syncDockDraft(key, "", true);
+      if (dock?.value === messageText) syncDockDraft(key, "", true);
       if (key === draftKey()) {
         if (state.quote === quote) state.quote = null;
         state.subjects = state.subjects.filter((subject) => !subjects.includes(subject));

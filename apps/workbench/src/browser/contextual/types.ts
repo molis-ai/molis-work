@@ -1,6 +1,6 @@
 import type { UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
-import type { workRecordsFactory } from "../../scripts/client/work-records.js";
+import type { workRecordsFactory } from "../shell/work-records.js";
 
 export interface PaneHost {
   translate: UiTextTool["text"];

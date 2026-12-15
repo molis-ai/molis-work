@@ -109,7 +109,7 @@ const EXTERNAL_SESSIONS_WORKBENCH_FILES = new Set([
   "apps/workbench/src/browser/sessions/api.ts",
   "apps/workbench/src/browser/sessions/detail-view.ts",
   "apps/workbench/src/browser/assistant/materials.ts",
-  "apps/workbench/src/scripts/client/initialization.ts",
+  "apps/workbench/src/browser/shell/initialization.ts",
   "apps/workbench/src/sessions/ui.ts",
   // The Sessions surface's on-demand help words, rendered only by sessions/ui.ts above (batch 40, VUX-55).
   "apps/workbench/src/settings-help-topics.ts",

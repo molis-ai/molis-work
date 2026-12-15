@@ -1,3 +1,4 @@
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { lingguangManifest } from "../plugins/native/lingguang/dist/manifest.js";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
@@ -124,7 +125,6 @@ function selectionPage(t: TestContext) {
       place() {}, focus: () => true, pinned: () => [], pointed: () => [],
     };
   };
-  const script = readFileSync(new URL("../apps/workbench/dist/contextual-client.js", import.meta.url), "utf8");
   const context = {
     window, document, location: { origin: "https://workbench.test" }, CustomEvent, Element: Surface, MutationObserver: class { observe() {} },
     setTimeout, clearTimeout, setInterval, clearInterval, Date, AbortController, crypto: globalThis.crypto,
@@ -140,7 +140,7 @@ function selectionPage(t: TestContext) {
       return path.endsWith("/candidates") || path.endsWith("/judge") ? pending.promise : Promise.resolve({});
     },
   };
-  const client = runInNewContext(script + "\nglobalThis.molisContextual", context);
+  const client = browserModule("contextual/entry", context);
   client.mount({ translate: context.t.text, route: (path: string) => path, showToast: assert.fail }, makeToolbar,
     (event: { source: unknown }) => sides.find(side => event.source === side.contentWindow) ?? null);
   return {

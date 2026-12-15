@@ -1,3 +1,4 @@
+import { settingsModule } from "./fixtures/workbench-browser-module.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runtimeDiagnostics } from "../horizontal/agent-host/src/adapters/prologue-node.js";
@@ -54,7 +55,7 @@ test("the diagnostics section is a closed disclosure that reads only when opened
       return {runtime: null, rounds: [{phase:"failed", materials: [], failures: [{tool:"notes", state:"failed", summary:"read failed", detail:"missing notebook"}]}]};
     },
   };
-  const { mount } = runInNewContext(program + "\nmolisWorkSettings.diagnostics", page);
+  const { mount } = runInNewContext(settingsModule(program), page);
   mount(page.document);
   mount(page.document);
   assert.deepEqual(requests, []);

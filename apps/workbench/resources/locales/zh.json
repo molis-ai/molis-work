@@ -3857,8 +3857,6 @@
     "workbench.desktop-shelf.original-not-registered": "副本已收下，但未能登记原件；后续处理将无法核对原件是否变化。",
     "workbench.documents-state.collapse-directory": "收起目录",
     "workbench.documents-state.expand-directory": "展开目录",
-    "workbench.editing-graph.complete-field-first-label": "请先补充：{label}",
-    "workbench.editing-graph.required-information": "必填信息",
     "workbench.env.add-row": "加一行",
     "workbench.env.add-user": "替用户加一行「保存」",
     "workbench.env.clear": "清空",

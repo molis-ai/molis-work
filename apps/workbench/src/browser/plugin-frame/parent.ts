@@ -4,7 +4,7 @@ import { pageDialogs } from "./dialogs.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageTaskFloat, type TaskFrame, type TaskFrameContext } from "./task-parent.js";
 import { collapsePage, pageRefreshTransport } from "./view.js";
-import { slowSurface } from "../../scripts/client/slow-surface.js";
+import { slowSurface } from "../shell/slow-surface.js";
 import { accountTransition } from "../account-transition.js";
 import { pagePlacement } from "./placement.js";
 import { pageReviews } from "./reviews.js";

@@ -74,7 +74,7 @@
 ### 项目的第一页与当前事项（第 37 批）
 
 - **项目首页。** 单一声明式块排法首页由 `horizontal/surfaces` 驱动（`surfaces.home-layout.*`），项目库按人一行保存 `home_layouts`，每个已启用插件自动按 Opt-In `overview` 呈现一块（新装插件默认排到末尾并显示），支持在「调整」中改序、隐藏/显示、切换行/卡与即时撤销；数据刷新走 `invalidate(target)` → 单复用 SSE → `host.onRefresh`。 · [呈现组合](../../horizontal/surfaces/src/home.ts)
-- **事项。** 左上切换器把选择送到项目受保护入口。服务按调用者权限执行主线动作，`horizontal/mainline` 保存事项容器、引用与排列；来源的名称、完成态和呈现由声明该来源的插件读取。工作台按项目与事项保存页签、草稿、焦点和右栏。助理把在这件事项下开的对话记上 `work_item_id`，输入栏清除范围只改变本条发送。已开始的工作沿原会话或任务引用读回。[主线合同](../../specs/work-mainline/spec.md) · [切换器](../../apps/workbench/src/browser/mainline-switcher.ts) · [项目读取入口](../../apps/local-host/src/mainline-view-http.ts) · [助理输入](../../apps/workbench/src/scripts/client/assistant-composer.ts)
+- **事项。** 左上切换器把选择送到项目受保护入口。服务按调用者权限执行主线动作，`horizontal/mainline` 保存事项容器、引用与排列；来源的名称、完成态和呈现由声明该来源的插件读取。工作台按项目与事项保存页签、草稿、焦点和右栏。助理把在这件事项下开的对话记上 `work_item_id`，输入栏清除范围只改变本条发送。已开始的工作沿原会话或任务引用读回。[主线合同](../../specs/work-mainline/spec.md) · [切换器](../../apps/workbench/src/browser/mainline-switcher.ts) · [项目读取入口](../../apps/local-host/src/mainline-view-http.ts) · [助理输入](../../apps/workbench/src/browser/assistant/composer.ts)
 
 ## 3. 链 2：外部 Runtime 经 MCP → 逐客户端授权 → 同一条业务路径
 
@@ -108,7 +108,7 @@
 
 | # | 环节 | 归谁 | 输入 → 输出 | 身份与权限 | 失败时 | 事件与记录 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 页面发送 | `apps/workbench/src/scripts/client/assistant-island.ts` → `apps/local-host/src/assistant/assistant-http.ts`（`/api/assistant/send`） | 文字、材料、`request_id`（页面自己写的话另带 `written_by: "page"`，路由只认这个值）→ 一次 Send | 链 1 的步骤 2 到 4；项目只决定新工作的范围 | 共同 `ActionError` 按 owner kind 给状态；`assistant.not_found` / `assistant.expired` 404、scope 403、冲突类 409，其余助理业务拒绝 400；Memory 拒绝保留 `memory.*` 及其 kind；未知内部异常 500 / `actions.execution_failed`。失败的工作与修复入口在 `details.work` / `details.action` | 无 |
+| 1 | 页面发送 | `apps/workbench/src/browser/assistant/send.ts` → `apps/local-host/src/assistant/assistant-http.ts`（`/api/assistant/send`） | 文字、材料、`request_id`（页面自己写的话另带 `written_by: "page"`，路由只认这个值）→ 一次 Send | 链 1 的步骤 2 到 4；项目只决定新工作的范围 | 共同 `ActionError` 按 owner kind 给状态；`assistant.not_found` / `assistant.expired` 404、scope 403、冲突类 409，其余助理业务拒绝 400；Memory 拒绝保留 `memory.*` 及其 kind；未知内部异常 500 / `actions.execution_failed`。失败的工作与修复入口在 `details.work` / `details.action` | 无 |
 | 2 | 去重与建工作 | `AssistantService.send`（`apps/local-host/src/assistant/assistant-service.ts`） | `request_id` 先认领 → 新建或取回工作 | 同一 `request_id` 只执行一次，重复请求返回第一次的结果。新工作记录交办材料指明的对象（`origin_material_id`）或已加入的页面对象为来源；运行时受理后才记录本次材料关系 | 失败时释放认领，未发出的话留作草稿 | 助理在 [Home 块](HOME-DATA.md) `home/home.db` 中写入工作、材料、关系 |
 | 3 | 派出一轮 | `AssistantDispatch.dispatch`（`apps/local-host/src/assistant/assistant-dispatch.ts`）→ `horizontal/agent-host/src/index.ts`（`AgentHost.start`） | 任务、材料、`action_gateway: true`、预算 → 一个运行句柄 | Host 从插件声明冻结角色；核对工作区方式、会话归属（项目、插件、安装、actor 必须一致）与本轮 SDK 执行预算 | `assistant.needs_check`；`agent.role_not_declared`、`agent.capability_unavailable`、`agent.session_unknown` 等 | 助理记下这一轮（`addRound`）；Prologue 持久保存运行；这一轮的冻结记录带它的调用编号（`frozen.call_id`） |
 | 4 | 授权来源 | `apps/local-host/src/assistant/assistant-round-actions.ts`（经 `UnifiedPermissionService` 收口） | → 每次调用重新计算的上下文 | 本工作范围内对 `agent` 开放的动作，减去人关掉的；`validate_authority` 在每次派发时重读目录 | `assistant.action_revoked` | 无；每次调用的上下文都带这一轮的调用编号 |
@@ -400,7 +400,7 @@ B9 其余三组的写入已接入动作，见 §10.1.1；插件创作台一组�
 
 | # | 环节 | 归谁 | 输入 → 输出 | 身份与权限 | 失败时 | 事件与记录 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 页面发请求 | `apps/workbench/src/scripts/client/assistant-composer.ts`，经 `packages/ui-host/src/request-client.ts` | 输入框的 `+` 菜单打开、按 `query` 变化 → `POST` `/api/composer/sources`、`/api/composer/pick` | 页面会话凭据加一次性键；页面只带自己的请求，不带身份 | 助手把失败变成带 `code` 的 `Error`；页面忽略已过期的选取 | 无 |
+| 1 | 页面发请求 | `apps/workbench/src/browser/assistant/composer.ts`，经 `packages/ui-host/src/request-client.ts` | 输入框的 `+` 菜单打开、按 `query` 变化 → `POST` `/api/composer/sources`、`/api/composer/pick` | 页面会话凭据加一次性键；页面只带自己的请求，不带身份 | 助手把失败变成带 `code` 的 `Error`；页面忽略已过期的选取 | 无 |
 | 2 | 路由与绑定 | `apps/local-host/src/web-catalog-routes.ts`（没有项目时只列 Home 来源）、`apps/local-host/src/web-project-platform-routes.ts`（项目里列本项目来源）→ `apps/local-host/src/composer-sources-http.ts` | 路径加项目 → 绑定的动作客户端 | 项目由 Host 按路径给；`bindLocalWebActions` 按页面内置权限集与 Runtime grant 造调用者；插件页面没有进这个入口的路（页面授权只到它自己的路由） | 405 只收 `POST`；请求关闭时 `actions.cancelled`（`AbortController` 转成 `caller.signal`） | 无 |
 | 3 | 列来源 | `apps/local-host/src/composer-sources-http.ts` 的 `isSource`，按 `view.action.composer_source` 从动作目录挑；声明形状在 `packages/contracts/src/platform/composer.ts`；来源名按声明的 `title_text`、插件名按 Manifest 的 `name_text`，由同文件 `sourceWords` 从此刻运行的发行物取当前语言的词（`apps/local-host/src/running-plugin-text.ts` 的 `runningPluginText`：安装记录正在运行这份 Manifest，读这个运行实例的语言文件，与插件目录同源；内置、装上的和 `molis-work plugin dev` 跑的插件一样；运行的 Manifest 没有声明这个来源、或缺词时用原文 `title` 与插件名） | 目录 → 每个可用来源的 `capability_id`、`provider_id`、标题（按页面语言取插件语言文件里的词） | 只列此刻发现得到、对这个层（`plain`／`ai`）开放且被授权的来源；只按登记与声明取词，不按插件名开分支 | 来源停用、卸载或不再授权就不列，不报错 | 无 |
 | 4 | 选一项 | 同一文件：只调第 3 步列出的那一个精确能力 | 查询词、`limit`、当前对象（只在来源自己的 `subject_kinds` 内）→ 资料引用 | 调用者仍是页面这个人；来源不能借这次调用拿到别的东西 | 来源不在了 → `composer.source_unavailable`；来源返回不属于自己的资料 → 同一个码 | 无（只读；不写业务数据） |
@@ -485,7 +485,7 @@ B9 其余三组的写入已接入动作，见 §10.1.1；插件创作台一组�
 
 | # | 环节 | 归谁 | 输入 → 输出 | 身份与权限 | 失败时 | 事件与记录 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 页面发送 | `apps/workbench/src/scripts/client/work-records.ts`（唯一发送处；全局搜索、情境条、开场建议、首页建议调它） | 界面阶段 → 队列；每 2 秒至多一次，页面隐藏／离开时循环分批 `keepalive` 立即排空；一批至多 100 条 | 页面不带身份；项目页经 `host.route` 加项目前缀 | 失败不改页面 | `ui.open`、`ui.dwell`、`ui.candidates`、`ui.locate`（含 `loading` 与外壳历史后退的 `returned`） |
+| 1 | 页面发送 | `apps/workbench/src/browser/shell/work-records.ts`（唯一发送处；全局搜索、情境条、开场建议、首页建议调它） | 界面阶段 → 队列；每 2 秒至多一次，页面隐藏／离开时循环分批 `keepalive` 立即排空；一批至多 100 条 | 页面不带身份；项目页经 `host.route` 加项目前缀 | 失败不改页面 | `ui.open`、`ui.dwell`、`ui.candidates`、`ui.locate`（含 `loading` 与外壳历史后退的 `returned`） |
 | 2 | 路由与门 | `apps/local-host/src/observation-shell-entry.ts`、`apps/local-host/src/web-entry-actions.ts` 的 `webEntryDoor.entryOf` | `POST /api/observation/ui` 或 `/projects/<id>/api/observation/ui` → 这次请求的入口凭据 → `observation.report` | 只服务本人、没有 `host_plugin` 与 `delegated_by`、项目与签发时一致；别的路由、插件页面、手写的 `user` 调用一律 `actions.forbidden`；`owner = shell`，只收 `ui.*` | 拒绝，不写记录；`S-observation-records` 有拒绝用例 | `ui.*` |
 | 3 | 插件上报 | `plugins/native/workflows/src/observation.ts`、`plugins/native/workflows/src/plugin.ts`；能不能调问统一权限服务 | 工作流每次交接 → `observation.report`，以自己的安装身份、业务写完之后 await | 插件主人取宿主签发的 `host_plugin.plugin_id`，只收自己前缀；受众只有 `user` 与 `plugin` | 上报被拒或失败不改业务；动作被取消或撤权后不再报失败步骤（S-35） | `io.molis.work.native.workflows.step` |
 | 4 | 上报处理器 | `horizontal/observation/src/report.ts` 的 `handleReport` | 一次上报 → 逐条前缀校验、入队；不限每日累计字节或条数，保留 `L5-15` 64 MiB 磁盘上限与 90 天滚动清理护栏 | 上报方从调用上下文取（插件安装或外壳），不从输入读 | 上报超限、上报方未知、事实不属于自己前缀各自的 `observation.*` 错误码；超限按上报方记一段 `lost` | 合格事实进队列 |

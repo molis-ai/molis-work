@@ -43,7 +43,7 @@ function listenToSideViews(sideFrame: SideFrame, bus: Bus, bar: Bar, choices: Ch
 }
 
 /** The main workbench owns one bus. Its toolbar and side documents only report gestures. */
-function mount(host: ContextHost | SelectionOnly, makeToolbar: MakeToolbar, sideFrame: SideFrame) {
+export function mount(host: ContextHost | SelectionOnly, makeToolbar: MakeToolbar, sideFrame: SideFrame) {
   listenToSelection();
   if ("surfaceOnly" in host) return;
   const api = createContextApi(host.route);
@@ -63,7 +63,3 @@ function mount(host: ContextHost | SelectionOnly, makeToolbar: MakeToolbar, side
   listenToSideViews(sideFrame, bus, bar, choices);
   return { current: () => bus.current()?.focus ?? null, plan: () => bar.plan };
 }
-
-// The shell's initialization script supplies the design-system toolbar and shared side-frame check.
-declare global { var molisContextual: { mount: typeof mount } }
-globalThis.molisContextual = { mount };

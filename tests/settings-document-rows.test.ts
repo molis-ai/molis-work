@@ -1,3 +1,4 @@
+import { settingsModule } from "./fixtures/workbench-browser-module.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -279,7 +280,7 @@ test("网页搜索: broken default keeps its fix link ready for switch-away; cli
   }, { show: (target: Node, failure: unknown) => { target.textContent = String(failure); } });
   const webSearch = settingsClientAsset("/assets/molis-work-settings-webSearch.js");
   assert.ok(webSearch);
-  const webSearchScript = webSearch + "\nmolisWorkSettings.webSearch.mount(document.querySelector('[data-web-search-settings]'));";
+  const webSearchScript = settingsModule(webSearch) + ".mount(document.querySelector('[data-web-search-settings]'));";
   vm.runInNewContext(pageTextScriptForPacks("zh", chinesePagePacks()) + "\n" + webSearchScript, {
     document: doc, CSS: { escape: (v: string) => v }, matchMedia: () => ({ matches: true }),
     getComputedStyle: (target: Node) => ({ display: target === btnFromBanner ? "none" : "inline-flex", getPropertyValue: () => "" }),

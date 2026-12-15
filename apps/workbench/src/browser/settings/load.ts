@@ -12,34 +12,32 @@ interface Clients {
   crossSpace: typeof import("./cross-space.js");
   sync: typeof import("./sync/entry.js");
 }
-declare global {
-  var molisWorkSettings: Clients;
-}
 
+// Keep the synchronous path for an already opened section. Concurrent requests share
+// the module download, while a failed load leaves a later visit free to try again.
+const loaded: Partial<Clients> = {};
 const loading = new Map<SettingsEntry, Promise<void>>();
+
 export function load<K extends SettingsEntry>(name: K, root: HTMLElement, mount: (client: Clients[K]) => void) {
-  const ready = globalThis.molisWorkSettings?.[name];
+  const ready = loaded[name];
   if (ready) return mount(ready);
-  // Callers can also prepare a detached page. Only abandon pages removed during the download.
   const connected = root.isConnected;
   let pending = loading.get(name);
   if (!pending) {
-    pending = new Promise<void>((resolve, reject) => {
-      const script = document.createElement("script");
-      script.src = settingsPath(name);
-      script.onload = () => resolve();
-      script.onerror = () => {
+    pending = import(settingsPath(name)).then(
+      (client: Clients[K]) => {
+        loaded[name] = client;
+      },
+      () => {
         loading.delete(name);
-        script.remove();
-        reject(new Error(globalThis.t.text("workbench.settings-directory.try-again-moment")));
-      };
-      document.head.append(script);
-    });
+        throw new Error(globalThis.t.text("workbench.settings-directory.try-again-moment"));
+      },
+    );
     loading.set(name, pending);
   }
   void pending.then(
     () => {
-      if (!connected || root.isConnected) mount(globalThis.molisWorkSettings[name]);
+      if (!connected || root.isConnected) mount(loaded[name]!);
     },
     (failure) => {
       if (!root.isConnected) return;

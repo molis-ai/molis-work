@@ -1,3 +1,4 @@
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -13,7 +14,6 @@ import {
   renderPluginSettingsContribution,
   pluginWorkbenchPacks,
   renderPluginFrameSurface,
-  SETTINGS_DIRECTORY_FACTORY_SCRIPT,
   type BuiltinPluginWorkbenchPack,
   type MolisWorkSettingsView,
 } from "@molis-ai/molis-work-app-workbench";
@@ -192,14 +192,8 @@ test("RAC-765 the diff view's classes belong to the host page, so the Diff plugi
 });
 
 test("RAC-768 the workbench's settings panel loads a fetched page's plugin sheets before it shows it", () => {
-  const script = SETTINGS_DIRECTORY_FACTORY_SCRIPT;
-  assert.match(script, /molis-work-plugins\//u);
-  assert.ok(script.includes("ensureStyleSheets(html)"), "the panel reads the sheets a fetched page links");
-  assert.ok(script.indexOf("ensureStyleSheets(html)") < script.indexOf("loadFromHtml(section, html, fetchPath)"), "and waits for them before it inserts the page");
-  // The script is a template string: a regex written `\b` there is a backspace, no link tag is ever found and the sheet never loads (found by tests/shelf-plugin.e2e.test.ts).
-  const statement = /const sources = [^\n]*;/u.exec(script)?.[0];
-  assert.ok(statement, "the panel reads the links of a fetched page");
-  const sheets = new Function("html", `${statement} return sources;`) as (html: string) => string[];
+  const { settingsSheets } = browserModule("shell/settings-directory");
+  const sheets = (html: string) => Array.from(settingsSheets(html));
   assert.deepEqual(sheets(`<head><link rel="stylesheet" href="/assets/molis-work-settings.css"><link rel="stylesheet" href="/assets/molis-work-plugins/${SHELF_PLUGIN_ID}.css"></head><p>x</p>`),
     [`/assets/molis-work-plugins/${SHELF_PLUGIN_ID}.css`], "only a plugin's own sheet is brought");
 });
@@ -524,4 +518,3 @@ test("Ruling A4 P1-12 opt-in notices, charts, composition, and resting-state sty
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
 });
-

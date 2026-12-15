@@ -4109,8 +4109,6 @@
     "workbench.desktop-shelf.original-not-registered": "The copy was saved, but the original could not be registered. Later processing cannot check whether the original has changed.",
     "workbench.documents-state.collapse-directory": "Collapse directory",
     "workbench.documents-state.expand-directory": "Expand directory",
-    "workbench.editing-graph.complete-field-first-label": "Complete this field first: {label}",
-    "workbench.editing-graph.required-information": "Required information",
     "workbench.env.add-row": "Add a line",
     "workbench.env.add-user": "Add “保存” as the person",
     "workbench.env.clear": "Clear",

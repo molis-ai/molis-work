@@ -1,3 +1,5 @@
+import { createGlobalSearch } from "../shell/global-search.js";
+
 interface PersonalSearch {
   open(trigger: HTMLElement): void;
   close(target: HTMLElement): void;
@@ -9,22 +11,10 @@ declare global {
   var __CHOOSER_SEARCH__: PersonalSearch | null | undefined;
 }
 
-interface SearchHost {
-  translate: typeof globalThis.t.text;
-  home: true;
-  projectId: string;
-  route(path: string): string;
-  itemTabs: string[];
-  setMobileView(): void;
-  noteSearchActivity(): void;
-}
-
-/** The same search factory as the main workbench, supplied only on the first press. */
-export function install(createSearch: (host: SearchHost) => PersonalSearch | null) {
   const entries: { id: string; accepts_objects: boolean }[] = JSON.parse(
     document.querySelector("script[data-plugin-directory]")?.textContent || "[]",
   );
-  globalThis.__CHOOSER_SEARCH__ = createSearch({
+  globalThis.__CHOOSER_SEARCH__ = createGlobalSearch({
     translate: globalThis.t.text,
     home: true,
     projectId: "",
@@ -33,4 +23,3 @@ export function install(createSearch: (host: SearchHost) => PersonalSearch | nul
     setMobileView: () => {},
     noteSearchActivity: () => {},
   });
-}

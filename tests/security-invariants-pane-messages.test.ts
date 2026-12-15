@@ -1,3 +1,6 @@
+import { CONTEXT_TOOLBAR_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
+import { SIDE_PANEL_SCRIPT } from "../apps/workbench/dist/side-panel.js";
+import { browserExport } from "./fixtures/workbench-browser-module.js";
 import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // S-30. Only the tool document has a window channel. Moved objects and choices
 // travel over their own page ports, including when the same plugin is open twice.
@@ -7,9 +10,13 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { buildSync } from "esbuild";
-import { CONTEXT_ACTIONS_FACTORY_SCRIPT, createWorkbenchLocale, createWorkbenchRenderer, PANE_MESSAGES_SCRIPT, SIDE_FORWARD_SCRIPT } from "@molis-ai/molis-work-app-workbench";
+import { createWorkbenchLocale, createWorkbenchRenderer } from "@molis-ai/molis-work-app-workbench";
 import { installTextForTest, parseLocalePack, t as uiText, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageText } from "./fixtures/page-text.js";
+
+const PANE_MESSAGES_SCRIPT = browserExport("shell/pane-messages", "paneMessages");
+const SIDE_FORWARD_SCRIPT = browserExport("shell/pane-messages", "sideForward");
+const CONTEXT_ACTIONS_FACTORY_SCRIPT = `(host) => ${browserExport("contextual/entry", "mount")}(host, (${CONTEXT_TOOLBAR_CLIENT_SCRIPT}), ${browserExport("shell/pane-messages", "sideFrameFrom")})`;
 
 const ORIGIN = "http://127.0.0.1:4173";
 interface Panes {
@@ -106,8 +113,8 @@ test("S-30 07-S2 the old side window cannot open, focus or show a pane alone", (
 });
 
 // Exercise the shipped page and tool bridges like the asset bridge below.
-function bridge(name: "messages" | "context" | "side-panel-context", globals: Record<string, unknown>) {
-  const path = name === "side-panel-context" ? name : "browser/plugin-frame/" + name;
+function bridge(name: "messages" | "context", globals: Record<string, unknown>) {
+  const path = "browser/plugin-frame/" + name;
   const entry = fileURLToPath(new URL(`../apps/workbench/src/${path}.ts`, import.meta.url));
   const script = buildSync({ entryPoints: [entry], bundle: true, write: false, platform: "browser", format: "iife", globalName: "bridge" }).outputFiles[0]!.text;
   return vm.runInNewContext(script + "\nbridge", { ...globals, crypto, CustomEvent });
@@ -136,8 +143,7 @@ test("S-30 a side command returns once to the requesting tool, never across copi
     querySelector: (selector: string) => selector === "[data-tab-pane].is-focused" ? pane : null,
     addEventListener(type: string, fn: typeof result) { if (type === "molis:side-context-result") result = fn; },
   };
-  const { SIDE_CONTEXT_FACTORY } = bridge("side-panel-context", {});
-  const install = vm.runInNewContext(`(${SIDE_CONTEXT_FACTORY})`, {
+  const install = vm.runInNewContext(browserExport("shell/side-panel-context", "bindSideContext"), {
     document, location: { origin: ORIGIN }, CustomEvent, getComputedStyle: () => ({ visibility: "visible" }),
     requestAnimationFrame: (fn: () => void) => fn(), addEventListener(type: string, fn: typeof message) { if (type === "message") message = fn; },
   });
@@ -371,7 +377,7 @@ test("S-30 RAC-916-L5: a known side owner relays the complete Assistant offer; f
 /**
  * The page's context bus with what a side view has in hand (specs/context-program §21.4 W3-C, specs/context-program/side-shelf.md AC-S04): the
  * shipped factory runs on a small page port. A `workbench-surface-focus` counts only from the window of a side panel plugin
- * frame (the same `SIDE_FRAME_FROM_SCRIPT` check as `molis:side-forward`) or of a split pane; from anywhere else it is dropped:
+ * frame (the same `sideFrameFrom` check as `molis:side-forward`) or of a split pane; from anywhere else it is dropped:
  * nothing is asked of the Host and no toolbar is drawn, here or in any frame.
  */
 function contextPage() {
@@ -559,9 +565,8 @@ test("S-30 RAC-2801 RAC-2802: native search from the nested Issue composer rejec
     const html = renderer.renderMolisWorkProjectIndex([], "tok");
     const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/gu)].map(match => match[1]!).find(code => code.includes("molis:side-key"));
     assert.ok(script, "chooser document ships SIDE_PANEL_SCRIPT");
-    const start = script.lastIndexOf("(() => {\n  if(document.querySelector('[data-tab-workspace]'))return;");
-    assert.ok(start >= 0, "SIDE_PANEL_SCRIPT IIFE located");
-    sidePanelScript = script.slice(start);
+    assert.ok(script.includes(SIDE_PANEL_SCRIPT), "the chooser includes the built side panel");
+    sidePanelScript = SIDE_PANEL_SCRIPT;
   } finally { uninstall(); }
 
   type MockEl = {

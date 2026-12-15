@@ -19,7 +19,8 @@ test("workbench, chooser and component board open one Assistant with the page's 
   for (const { path, board } of entries) {
     await navigate(() => command("Page.navigate", { url: origin + path }, sessionId));
     await waitFor("document.querySelector('[data-assistant-composer] .mw-composer__input')");
-    assert.equal(await evaluate("typeof globalThis.molisAssistant?.createAssistant"), "function", path);
+    const transitions = await evaluate("[typeof globalThis.molisAssistant, typeof globalThis.molisContextual, typeof globalThis.molisWorkSettings]");
+    assert.deepEqual(transitions, ["undefined", "undefined", "undefined"], path);
     if (board) {
       await waitFor("document.querySelector('[data-assistant-head-title]').parentElement.dataset.about === 'board-plan'");
       await evaluate(`document.body.dataset.assistantContext = JSON.stringify({

@@ -8,8 +8,7 @@ const uiText = globalThis.t;
 
 /**
  * The `settings-return` owner (specs/draft-and-return/spec.md §2.2): this window's return trips, in the outer document only. It is set
- * up first in the client (scripts/client/bootstrap.ts), before any frame mounts, so a frame host's claim is answered from the start.
- * Bundled into dist/settings-return-client.js, which defines the page global `molisWorkSettingsReturn` the bootstrap calls.
+ * up first in the client (browser/shell/initialization.ts), before any frame mounts, so a frame host's claim is answered from the start.
  *
  * - The window number (§2.2): the `pagehide` mark is read and removed at once; a new tab, a copied tab and a sign-in landing page
  *   (`returnLanding`) get a new number and lose the copied trips.
@@ -23,7 +22,7 @@ const uiText = globalThis.t;
  *   the Assistant on the Work; then settle, so a page that claims finds itself shown.
  */
 
-/** The parts of the tab workspace (scripts/client/tab-workspace.ts) the owner uses; every one may be missing. */
+/** The parts of the tab workspace (browser/shell/tab-workspace.ts) the owner uses; every one may be missing. */
 export interface SettingsReturnWorkspace {
   exclusive?(): string | null;
   coverPlace?(kind: string | null): string | null | undefined;

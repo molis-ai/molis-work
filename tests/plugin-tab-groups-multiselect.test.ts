@@ -1,9 +1,7 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
-import vm from "node:vm";
-import { buildSync } from "esbuild";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { createTabWorkspaceOps } from "../apps/workbench/dist/tab-workspace-ops.js";
 import { builtinPluginDirectory, clientPluginDirectory, pluginFrameDeclarations } from "@molis-ai/molis-work-app-workbench";
 
@@ -16,9 +14,6 @@ const PAGES_PLUGIN_ID = builtinPluginUuid("pages");
 // keeps ⌘/Ctrl-click for its picking; a middle click there, and a ⌘/Ctrl-click anywhere else, still opens the record
 // behind in its plugin's group.
 
-const { outputFiles } = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/scripts/client/plugin-tab-groups.ts", import.meta.url))],
-  bundle: true, write: false, format: "iife", globalName: "TabGroups", platform: "browser", target: "es2022" });
-const FACTORY = vm.runInNewContext(`${outputFiles[0]!.text};TabGroups.PLUGIN_TAB_GROUPS_FACTORY`, {}) as string;
 const packs = clientPluginDirectory(builtinPluginDirectory()).map(entry => ({ id: entry.id, ...pluginFrameDeclarations(entry) }));
 const ROWS = [...packs.flatMap((pack) => pack.recordRow ? [[pack.id, pack.recordRow.selector, pack.recordRow.idDataset]] : []),
   ...packs.flatMap((pack) => pack.searchRow ? [[pack.id, pack.searchRow.selector, pack.searchRow.idDataset]] : [])];
@@ -63,8 +58,8 @@ function tabGroups() {
   const ops = createTabWorkspaceOps({}), state = ops.create(), pane = state.panes[0]!;
   const window = { addEventListener: (type: string, listener: (event: unknown) => void, capture: boolean) => { assert.equal(capture, true); listeners.set(type, listener); } };
   const document = { createElement: (tag: string) => new Node(tag), body: new Node("body"), addEventListener() {} };
-  const factory = vm.runInNewContext(`(${FACTORY})`, { window, document });
-  factory({ getState: () => state, ops, apply() {}, persist() {}, rows: ROWS, editable: () => false, appendTab() {} });
+  const { createPluginGroups } = browserModule("shell/plugin-tab-groups", { window, document });
+  createPluginGroups({ getState: () => state, ops, apply() {}, persist() {}, rows: (plugin: string) => ROWS.find(row => row[0] === plugin) ?? null, editable: () => false, appendTab() {} });
   const press = (target: Node, init: { type: "click" | "auxclick"; metaKey?: boolean; ctrlKey?: boolean; button?: number }) => {
     const event = { button: 0, metaKey: false, ctrlKey: false, ...init, target, prevented: false, stopped: false,
       preventDefault() { event.prevented = true; }, stopImmediatePropagation() { event.stopped = true; } };

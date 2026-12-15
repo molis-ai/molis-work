@@ -9,7 +9,7 @@ import {readFileSync} from 'node:fs';
 import { appearanceClientSource } from "./appearance-document.js";
 import { FUNCTIONS_STYLES } from "./judgment-rules/styles.js";
 import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./scripts/control.js";
-import { SIDE_PANEL_STYLES, SIDE_LINKS_SCRIPT } from "./side-panel.js";
+import { SIDE_PANEL_STYLES } from "./side-panel.js";
 import { SIDE_BROWSER_STYLES, SIDE_BROWSER_SCRIPT } from "./side-panel-browser.js";
 import { SIDE_COMPUTER_STYLES, SIDE_COMPUTER_SCRIPT } from "./side-panel-computer.js";
 import { SIDE_FILES_STYLES } from "./side-panel-files.js";
@@ -288,6 +288,8 @@ body.immersive-workbench .mw-select-picker__trigger:focus-visible { outline: non
 }
 
 /** Shared workbench behavior. Locale strings and project facts remain page-local. */
+const SIDE_LINKS_SCRIPT = readFileSync(new URL("./side-links.js", import.meta.url), "utf8").trim();
+
 export function workbenchClientSource(): string {
   return `${UI_REQUEST_CLIENT_SCRIPT}${CAPABILITY_ASSET_LOADER}${DROP_ZONE_CLIENT_SCRIPT}${COMPOSER_LOADER_CLIENT_SCRIPT}${COMPOSER_SWEEP_CLIENT_SCRIPT}${SETTINGS_REREAD_CLIENT_SCRIPT}${PLUGIN_SETTINGS_EDITOR}${SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT}${MODEL_SETTINGS_CLIENT_SCRIPT}${MEMORY_SETTINGS_CLIENT_SCRIPT}${WORK_RECORDS_SETTINGS_LOADER_SCRIPT}${KIT_SETTINGS_LOADER_SCRIPT}${CHARACTERS_SETTINGS_LOADER_SCRIPT}${SETTINGS_UPDATE_CLIENT_SCRIPT}${CLIENT_SCRIPT}${WRITE_CHECKERS_CLIENT_SCRIPT}${PROJECT_DIRECTORIES_CLIENT_SCRIPT}${PROJECT_SETTINGS_CLIENT_SCRIPT}${RUNTIME_PLAN_CLIENT_SCRIPT}${WEB_SERVICE_SETTINGS_SCRIPT}${SETTINGS_VIEW_HEIGHT_CLIENT_SCRIPT}${VISUAL_FOUNDATION_CLIENT_SCRIPT}${SIDE_BROWSER_SCRIPT}${SIDE_COMPUTER_SCRIPT}${SIDE_HELP_SCRIPT}${SIDE_LINKS_SCRIPT}${SYNC_INDICATOR_SCRIPT}${AUTOMATION_RECOMMENDATIONS_LOADER}${appearanceClientSource()}`;
 }

@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
@@ -23,5 +22,3 @@ export function renderMaterialsTools(name: "side-materials" | "stage-materials")
           <p class="side-materials-problem" data-${name}-problem role="status" hidden></p>
         </div>`;
 }
-
-export const MATERIALS_READER_CLIENT_SCRIPT = readFileSync(new URL("../dist/materialsReader.js", import.meta.url), "utf8");

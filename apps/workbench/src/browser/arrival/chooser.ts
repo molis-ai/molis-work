@@ -1,9 +1,37 @@
-import type { createAssistant } from "../assistant/island.js";
+import type { Host } from "../assistant/types.js";
+import { createAssistant } from "../assistant/island.js";
 import { createBrief } from "./brief.js";
 import { $, $$, PERSONAL, storage } from "./directory.js";
 
-declare global {
-  var __ARRIVAL_ASSISTANT__: ReturnType<typeof createAssistant> | undefined;
+import type { ShellUi } from "../shell/ports.js";
+import { mountAttention } from "../shell/attention.js";
+import { bindSearch } from "./search-loader.js";
+
+export function startChooser(ui: Pick<ShellUi, "interaction" | "receipts">) {
+  const route = (path: string) => {
+    const id = document.querySelector<HTMLElement>(".chooser")?.dataset.selected;
+    return id && id !== "personal" ? "/projects/" + encodeURIComponent(id) + path : path;
+  };
+  mountAttention({ translate: globalThis.t.text, route, projectId: null, home: true, openItem: () => {} });
+  const assistant = createAssistant(chooserAssistantHost(ui, route));
+  bindSearch();
+  mountChooser(assistant);
+}
+
+export function chooserAssistantHost(ui: Pick<ShellUi, "interaction" | "receipts">, route: Host["route"]): Host {
+  return {
+    translate: globalThis.t.text, route, headers: () => molisWorkControlHeaders(), project: null,
+    interaction: (root, host) => ui.interaction(root, {
+      references: (source, query) => molisWorkRequest<import("@molis-ai/molis-work-contracts/services/search").SearchReferencesResponse>(
+        route("/api/search/references"), { body: { kinds: source.split(","), query },
+          fallback: globalThis.t.text("workbench.chooser.search-not-available-right-now-try-again-later") },
+      ).then(found => ({ items: found.candidates.map(item => ({ value: item.kind + " " + item.id, label: item.label, meta: item.plugin_title })) })),
+      ...host,
+    }),
+    receipts: ui.receipts(globalThis.t.text),
+    placeholder: project => project?.title ? globalThis.t.text("workbench.chooser.ask-about-name-give-assistant-task", { name: project.title })
+      : globalThis.t.text("workbench.chooser.ask-assistant-do-something-personal-space"),
+  };
 }
 
 interface ChooserData {
@@ -24,7 +52,7 @@ interface Selection {
  * the Assistant per project, and go in. It never decides what a project is — the brief is the Host's — and it never
  * blocks: every key and click works before anything has arrived.
  */
-function mountChooser() {
+function mountChooser(assistant: ReturnType<typeof createAssistant>) {
   const arrival = window.molisArrival;
   const root = document.querySelector<HTMLElement>('.arrival[data-screen="chooser"]');
   const dataNode = document.getElementById("arrival-data");
@@ -60,7 +88,6 @@ function mountChooser() {
   else arrival.settleWordmark(wordmark);
 
   /* ───────── The Assistant in the bar speaks for the project being looked at ───────── */
-  const assistant = globalThis.__ARRIVAL_ASSISTANT__ || null;
   const aboutSelection = () => {
     const id = state.selected && state.selected !== PERSONAL ? state.selected : "";
     document.body.dataset.routePrefix = id ? "/projects/" + encodeURIComponent(id) : "";
@@ -350,4 +377,3 @@ function mountChooser() {
   if (!data.projects.length && first === PERSONAL && !data.loadError) showEmpty();
   else void loadBrief(first, { immediate: true });
 }
-mountChooser();

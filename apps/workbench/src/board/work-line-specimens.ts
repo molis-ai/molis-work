@@ -180,7 +180,7 @@ function listRows(id: (typeof WORK_LIST_IDS)[number], checking = false): string 
     + renderListGroup(uiText.text("workbench.work-line.no-event")) + renderTaskRow(check(t.notes));
 }
 
-/** What goes with the next message, in the product's own strip above the composer (scripts/client/assistant-context-strip.ts): the hand adds to it, nothing new is drawn. */
+/** What goes with the next message, in the product's own strip above the composer (browser/assistant/context-strip.ts): the hand adds to it, nothing new is drawn. */
 function handStrip(): string {
   const chip = (key: string) => `<span class="assistant-strip-chip" title="${uiText("workbench.assistant-context-strip.added")}"><span class="assistant-strip-label">${escapeHtml(uiText.text(key))}</span>`
     + `<button type="button" class="assistant-strip-act" aria-label="${escapeHtml(uiText.text("workbench.assistant-context-strip.leave-out-title", { title: uiText.text(key) }))}">×</button></span>`;

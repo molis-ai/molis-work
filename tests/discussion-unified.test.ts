@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { renderAssistantDock } from "../apps/workbench/dist/assistant-dock.js";
-import { DISCUSSION_UNIFIED_CLIENT_SCRIPT, DISCUSSION_UNIFIED_STYLES, sortDiscussionTopics } from "../apps/workbench/dist/discussion-unified.js";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
+import { DISCUSSION_UNIFIED_STYLES, sortDiscussionTopics } from "../apps/workbench/dist/discussion-unified.js";
 import { renderSidePanel } from "../apps/workbench/dist/side-panel.js";
 import { escapeHtml, icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { runInNewContext } from "node:vm";
@@ -35,9 +36,6 @@ test("BLIND-25: unified bottom conversation, info-rail topic switcher, right-rai
     assert.ok(searchFailed && searchFailed !== "workbench.discussion.object-search-failed", `${locale}: object-search-failed localized`);
   }
 
-  assert.match(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /imObjectSearchError/, "non-abort object search failure renders inline error instead of silent catch");
-  assert.match(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /imObjectSearchRetry/, "non-abort object search failure renders inline retry control");
-  assert.match(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /molis-work:draft-flush/, "discussion drafts participate in molis-work:draft-flush (#102)");
 
   // 3. Topic sorting: unread-first, then most recent updated_at desc.
   const sorted = sortDiscussionTopics([
@@ -51,7 +49,6 @@ test("BLIND-25: unified bottom conversation, info-rail topic switcher, right-rai
   // 4. Quiet mist-blue unread styling (var(--accent)), zero amber for discussion unread, zero system notifications.
   assert.match(DISCUSSION_UNIFIED_STYLES, /\.mw-disc-unread-dot\{[^}]*background:var\(--accent\)/);
   assert.doesNotMatch(DISCUSSION_UNIFIED_STYLES, /var\(--amber\)|var\(--warn\)/, "discussion styles never use amber");
-  assert.doesNotMatch(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /\bnew Notification\b/, "zero OS notifications for discussion");
 
   // 5. Sending to the discussion from the composer is exercised in the browser (discussion-unified.e2e) and the assistant's own modules.
 });
@@ -76,14 +73,18 @@ class FakeNode {
   dispatch(type: string) { for (const listener of this.listeners.get(type) ?? []) listener({ type, target: this, preventDefault() {} }); }
   hasAttribute(name: string) { return this.matches("[" + name + "]"); }
   setAttribute() {} removeAttribute() {} getAttribute() { return null; }
-  append() {} prepend() {} replaceChildren() {} remove() {}
+  children: FakeNode[] = [];
+  append(...items: FakeNode[]) { this.children.push(...items); }
+  prepend(...items: FakeNode[]) { this.children.unshift(...items); }
+  replaceChildren(...items: FakeNode[]) { this.children = items; }
+  toggleAttribute() {} remove() {}
   add(option: FakeNode) { this.options.push(option); }
 }
 
 const settle = async () => { for (let i = 0; i < 5; i += 1) await new Promise(resolve => setImmediate(resolve)); };
 
 /** Mount the shipped bundle and exercise its public API and rendered controls, independent of local symbol names. */
-async function openDiscussion(body: string, typed: string | null) {
+async function openDiscussion(body: string, typed: string | null, search?: () => Promise<unknown>) {
   installHostUiText();
   const asked: Array<{ path: string; body: unknown }> = [];
   const closed: string[] = [];
@@ -95,6 +96,12 @@ async function openDiscussion(body: string, typed: string | null) {
     ["[data-discussion-empty]", empty],
     ["[data-discussion-dock-send]", send],
   ]);
+  if (search) {
+    for (const key of ["discussion-object-dialog", "discussion-object-query", "im-object-choices", "discussion-dock"]) {
+      elements.set("[data-" + key + "]", new FakeNode());
+    }
+  }
+  const storage = new Map<string, string>();
   const window = new EventTarget();
   const document = Object.assign(new EventTarget(), {
     body: { dataset: project },
@@ -103,7 +110,11 @@ async function openDiscussion(body: string, typed: string | null) {
     querySelectorAll: (selector: string) => selector === "[data-discussion-dock-status], [data-discussion-status]" ? [dockStatus, status] : [],
   });
   const page = {
-    document, window, t, CustomEvent, crypto: { randomUUID: () => "c-1" },
+    document, window, t, CustomEvent, AbortController,
+    Notification: class { constructor() { assert.fail("the discussion never requests an OS notification"); } },
+    localStorage: { getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) },
+    setTimeout: (fn: () => void) => queueMicrotask(fn), clearTimeout() {},
+    crypto: { randomUUID: () => "c-1" },
     molisWorkPagePrompt: async () => typed,
     molisWorkSubscribeShellEvents() {
       const id = project.projectId;
@@ -123,11 +134,38 @@ async function openDiscussion(body: string, typed: string | null) {
       return {};
     },
   };
-  runInNewContext(DISCUSSION_UNIFIED_CLIENT_SCRIPT, page);
-  const api = (page as typeof page & { molisWorkDiscussion: { ensureReady(): Promise<boolean>; syncPrimaryYield(): void } }).molisWorkDiscussion;
+  browserModule("side-tools/discussion/entry", page).mountDiscussion(search ? () => ({ search, update() {} }) : undefined);
+  const api = (page as typeof page & { molisWorkDiscussion: { dockRight(): Promise<void>; ensureReady(): Promise<boolean>; syncPrimaryYield(): void } }).molisWorkDiscussion;
   assert.equal(await api.ensureReady(), true);
-  return { window, project, api, created, asked, elements, empty, send, status, dockStatus, closed };
+  return { window, document, storage, project, api, created, asked, elements, empty, send, status, dockStatus, closed };
 }
+
+test("BLIND-25 a failed object search shows a retry in place and the dock flushes the active draft", async () => {
+  let searches = 0;
+  const { document, elements, api, storage } = await openDiscussion("hi", null, async () => {
+    if (++searches === 1) throw Error("offline");
+    return { items: [] };
+  });
+  const query = elements.get("[data-discussion-object-query]")!;
+  const choices = elements.get("[data-im-object-choices]")!;
+  query.value = "query";
+  query.dispatch("input");
+  await settle();
+  const error = choices.children[0]!;
+  assert.equal(error.dataset.imObjectSearchError, "");
+  const retry = error.children.find(node => "imObjectSearchRetry" in node.dataset);
+  assert.ok(retry);
+  retry.dispatch("click");
+  await settle();
+  assert.equal(searches, 2);
+  assert.ok(!choices.children.includes(error));
+
+  await api.dockRight();
+  const draftKey = "molis.discussion.draft:one:room-1:main";
+  elements.set("[data-discussion-dock-input]", new FakeNode({ value: "unsent", dataset: { draftFor: draftKey } }));
+  document.dispatchEvent(new Event("molis-work:draft-flush"));
+  assert.equal(storage.get(draftKey), "unsent");
+});
 
 test("BLIND-25: discussion yields the primary action, closes old subscriptions and shows errors in both views instead of an empty state", async () => {
   const { window, project, api, elements, empty, send, status, dockStatus, closed } = await openDiscussion("hello", null);

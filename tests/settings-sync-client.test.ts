@@ -1,3 +1,4 @@
+import { browserExport, settingsModule } from "./fixtures/workbench-browser-module.js";
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createContext, runInContext, runInNewContext } from 'node:vm';
@@ -5,21 +6,18 @@ import { setImmediate as settle } from 'node:timers/promises';
 import { renderMolisWorkKnowledgeClientScript, settingsClientAsset, SYNC_SETTINGS_CLIENT_SCRIPT } from '@molis-ai/molis-work-app-workbench';
 import { numberArg } from '@molis-ai/molis-work-plugin-sdk/ui';
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
-import { PLUGIN_MEMBERSHIP_FACTORY_SCRIPT } from '../apps/workbench/dist/scripts/client/plugin-membership.js';
 import { SYNC_INDICATOR_SCRIPT } from '../apps/workbench/dist/sync-indicator.js';
 import { pageText } from './fixtures/page-text.js';
 
-// Execute the actual page loader and only serve the script it requested.
+const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = browserExport("shell/plugin-membership", "createMembership");
+
+// Run the served sync module against the page double. settings-modules.e2e exercises the real import and repeat bind.
 function startSync(context: {document: object; [key:string]:unknown}) {
+  const program = settingsClientAsset("/assets/molis-work-settings-sync.js");
+  assert.ok(program);
   const page = createContext(context);
-  Object.assign(context.document, {head: {append(script: {src:string;onload():void}) {
-    assert.equal(script.src, '/assets/molis-work-settings-sync.js');
-    const program = settingsClientAsset(script.src);
-    assert.ok(program);
-    runInContext(program,page);
-    script.onload();
-  }}});
-  runInContext(SYNC_SETTINGS_CLIENT_SCRIPT,page);
+  const { mount } = runInContext(settingsModule(program), page);
+  mount(runInContext("document.querySelector('[data-sync-settings]')", page));
 }
 
 class Element {
@@ -48,7 +46,7 @@ test('D-13 unchecking a project reports its effective access under the all-proje
     let selected: boolean = initiallySelected;
     const crossSpace = settingsClientAsset("/assets/molis-work-settings-crossSpace.js");
     assert.ok(crossSpace);
-    runInNewContext(crossSpace + "\nmolisWorkSettings.crossSpace.mount(document.querySelector('[data-personal-cross-space]'));", {
+    runInNewContext(settingsModule(crossSpace) + ".mount(document.querySelector('[data-personal-cross-space]'));", {
       document: { querySelector: () => root, createElement: () => new Element() },
       window: new EventTarget(), CustomEvent,
       t: { text: (key: string, args?: { name?: string }) => [key, args?.name].filter(Boolean).join(' ') },

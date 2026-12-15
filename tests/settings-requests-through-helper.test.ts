@@ -37,8 +37,8 @@ const PROGRAMS: ReadonlyArray<readonly [string, string]> = [
   ["browser sites", "browser/side-tools/browser/sites.ts"],
   ["side-panel-files", "browser/side-tools/files/entry.ts"],
   ["knowledge card", "browser/side-tools/files/card.ts"],
-  ["settings-directory", "scripts/client/settings-directory.ts"],
-  ["attention", "scripts/client/attention.ts"],
+  ["settings-directory", "browser/shell/settings-directory.ts"],
+  ["attention", "browser/shell/attention.ts"],
 ];
 
 const read = (file: string): string => readFileSync(new URL(SOURCES + file, import.meta.url), "utf8");
@@ -76,7 +76,7 @@ for (const [name, file] of PROGRAMS) {
 // W4-10 / BLIND-25: plugin-notifications only opens the market, and side-panel delegates discussion requests to the discussion client;
 // neither sends any HTTP request of its own.
 for (const [name, file] of [
-  ["plugin-notifications", "scripts/client/plugin-notifications.ts"],
+  ["plugin-notifications", "browser/shell/plugin-notifications.ts"],
   ["side-panel", "side-panel.ts"],
 ] as const) {
   test(`${name} sends no request of its own`, () => {

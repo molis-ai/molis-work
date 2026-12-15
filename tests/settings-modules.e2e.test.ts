@@ -85,7 +85,7 @@ test("settings modules bind once, retry sync and history reads, and reopen capab
     );
 
     await go("/settings/sync");
-    await page.wait("globalThis.molisWorkSettings?.sync && document.querySelector('[data-sync-settings]')");
+    await page.wait("document.querySelector('[data-sync-settings]') && performance.getEntriesByName(new URL('/assets/molis-work-settings-sync.js', location.href).href).length > 0");
     // Re-enter the same page with a controlled remote service. Leave the real loader, renderer,
     // subscription and dialogs in place. A second bind while loading must not start a second read.
     await page.evaluate(`(() => {

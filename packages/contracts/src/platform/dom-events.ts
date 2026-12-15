@@ -54,7 +54,7 @@ export const PAGE_STATE_OWNERS = {
     state: "The task's role picker and its default and editor modes.",
   },
   "side-panel": {
-    files: ["apps/workbench/src/side-panel-context.ts", "apps/workbench/src/side-panel.ts", "apps/workbench/src/side-panel-browser.ts", "apps/workbench/src/side-panel-files.ts", "apps/workbench/src/side-panel-help.ts"],
+    files: ["apps/workbench/src/browser/shell/side-panel-context.ts", "apps/workbench/src/browser/shell/side-panel.ts", "apps/workbench/src/browser/side-tools/browser/entry.ts", "apps/workbench/src/browser/side-tools/files/entry.ts", "apps/workbench/src/browser/side-tools/help.ts"],
     state: "The right side's views, their documents and what each was asked to show (a file, a web page, help text, the browser held by the person or by a Work). Whether it is open, its tabs, the current one and its width are the tab workspace's state, not this owner's.",
   },
   "on-demand-help": {
@@ -62,11 +62,11 @@ export const PAGE_STATE_OWNERS = {
     state: "The active Scheme A on-demand help card, its trigger focus return, and skippable first-visit tips.",
   },
   assistant: {
-    files: ["apps/workbench/src/scripts/client/assistant-island.ts", "apps/workbench/src/scripts/client/assistant-choosers.ts", "apps/workbench/src/scripts/client/assistant-browser-handback.ts", "apps/workbench/src/scripts/client/assistant-conversation.ts", "apps/workbench/src/scripts/client/assistant-page-messages.ts", "apps/workbench/src/scripts/client/assistant-send.ts", "apps/workbench/src/scripts/client/assistant-stage.ts", "apps/workbench/src/scripts/client/assistant-work-objects.ts", "apps/workbench/src/browser/plugin-frame/context-child.ts"],
+    files: ["apps/workbench/src/browser/assistant/island.ts", "apps/workbench/src/browser/assistant/choosers.ts", "apps/workbench/src/browser/assistant/browser-handback.ts", "apps/workbench/src/browser/assistant/conversation.ts", "apps/workbench/src/browser/assistant/page-messages.ts", "apps/workbench/src/browser/assistant/send.ts", "apps/workbench/src/browser/assistant/stage.ts", "apps/workbench/src/browser/assistant/work-objects.ts", "apps/workbench/src/browser/plugin-frame/context-child.ts"],
     state: "The bottom Assistant: the Work it shows, the draft and the materials in its input, what waits on the person.",
   },
   "context-actions": {
-    files: ["apps/workbench/src/scripts/client/context-actions.ts", "apps/workbench/src/scripts/client/context-bar.ts", "apps/workbench/src/scripts/client/context-bus.ts", "apps/workbench/src/scripts/client/context-card-target.ts", "apps/workbench/src/scripts/client/context-landing.ts", "apps/workbench/src/browser/plugin-frame/context-child.ts"],
+    files: ["apps/workbench/src/browser/contextual/entry.ts", "apps/workbench/src/browser/contextual/bar.ts", "apps/workbench/src/browser/contextual/bus.ts", "apps/workbench/src/browser/contextual/card-target.ts", "apps/workbench/src/browser/contextual/landing.ts", "apps/workbench/src/browser/plugin-frame/context-child.ts"],
     state: "What the person has in hand on the focused surface, where it would land on the left, the ranked actions offered for it, and the starters offered for the open Work.",
   },
   "task-float": {
@@ -78,19 +78,19 @@ export const PAGE_STATE_OWNERS = {
     state: "The toolbar next to what the person has in hand, in the document that owns it: the tools a plugin offered for the open context, and the small form under it.",
   },
   placement: {
-    files: ["apps/workbench/src/scripts/client/placement.ts", "apps/workbench/src/scripts/client/pane-messages.ts", "apps/workbench/src/browser/plugin-frame/parent.ts", "apps/workbench/src/browser/plugin-frame/presentation.ts", "apps/workbench/src/browser/plugin-frame/context-child.ts"],
+    files: ["apps/workbench/src/browser/shell/placement.ts", "apps/workbench/src/browser/shell/pane-messages.ts", "apps/workbench/src/browser/plugin-frame/parent.ts", "apps/workbench/src/browser/plugin-frame/presentation.ts", "apps/workbench/src/browser/plugin-frame/context-child.ts"],
     state: "Where the objects on the page live (project, personal, Home) and the shared dialogs that use, move, copy or convert them.",
   },
   "tab-workspace": {
-    files: ["apps/workbench/src/scripts/client/tab-workspace.ts", "apps/workbench/src/scripts/client/tab-workspace-panes.ts", "apps/workbench/src/scripts/client/pane-clones.ts", "apps/workbench/src/scripts/client/tab-workspace-places.ts", "apps/workbench/src/scripts/client/tab-workspace-plugins.ts", "apps/workbench/src/scripts/client/system-tabs.ts", "apps/workbench/src/side-view-document.ts", "apps/workbench/src/plugin-document-shell.ts", "apps/workbench/src/browser/plugin-frame/view.ts", "apps/workbench/src/browser/plugin-frame/open-record.ts", "apps/workbench/src/browser/plugin-frame/toolbar-actions.ts"],
+    files: ["apps/workbench/src/browser/shell/tab-workspace.ts", "apps/workbench/src/browser/shell/tab-workspace-panes.ts", "apps/workbench/src/browser/shell/pane-clones.ts", "apps/workbench/src/browser/shell/tab-workspace-places.ts", "apps/workbench/src/browser/shell/tab-workspace-plugins.ts", "apps/workbench/src/browser/shell/system-tabs.ts", "apps/workbench/src/browser/shell/side-view.ts", "apps/workbench/src/browser/shell/plugin-document.ts", "apps/workbench/src/browser/plugin-frame/view.ts", "apps/workbench/src/browser/plugin-frame/open-record.ts", "apps/workbench/src/browser/plugin-frame/toolbar-actions.ts"],
     state: "The open tabs and panes of the work area and of the right side (whether it is open, its tabs, the current one and its width: `side`, per project), the current place, and which item each plugin surface has been asked to show (a plugin's side tab is its own document, which asks its one surface the same way).",
   },
   "settings-directory": {
-    files: ["apps/workbench/src/scripts/client/settings-directory.ts", "apps/workbench/src/scripts/settings-reread.ts", "apps/workbench/src/scripts/home-model-settings.ts", "apps/workbench/src/settings-authorizations.ts", "apps/workbench/src/browser/plugin-frame/child.ts", "apps/workbench/src/browser/plugin-frame/review-permission.ts"],
+    files: ["apps/workbench/src/browser/shell/settings-directory.ts", "apps/workbench/src/scripts/settings-reread.ts", "apps/workbench/src/scripts/home-model-settings.ts", "apps/workbench/src/settings-authorizations.ts", "apps/workbench/src/browser/plugin-frame/child.ts", "apps/workbench/src/browser/plugin-frame/review-permission.ts"],
     state: "The settings area: which global or project settings page is open, and the embedded settings pages inside it, including the standalone Home settings host.",
   },
   "automation-recommendations": {
-    files: ["apps/workbench/src/scripts/client/automation-recommendations.ts"],
+    files: ["apps/workbench/src/browser/capabilities/automation.ts"],
     state: "The project suggestions dialog, its selected project and the report it is showing.",
   },
   "settings-return": {
@@ -98,19 +98,19 @@ export const PAGE_STATE_OWNERS = {
     state: "This window's return trips (specs/draft-and-return): where the person went into the settings from, what the settings had to make true and what goes back, kept in this tab's sessionStorage (molis-work:return-trips, molis-work:return-window, molis-work:return-window-handoff).",
   },
   attention: {
-    files: ["apps/workbench/src/scripts/client/attention.ts"],
+    files: ["apps/workbench/src/browser/shell/attention.ts"],
     state: "What waits on the person, read once for the whole page (W4-10): the background tasks the right side's background-tasks tab counts and lists, the Assistant's notices for the plugin in front, the plugin deliveries waiting in the market and, on a project page, the board's event cursor.",
   },
   "plugin-notifications": {
-    files: ["apps/workbench/src/scripts/client/plugin-notifications.ts"],
+    files: ["apps/workbench/src/browser/shell/plugin-notifications.ts"],
     state: "Opening the market's recovery list on the plugin deliveries that wait.",
   },
   "plugin-event-recovery": {
-    files: ["apps/workbench/src/scripts/client/plugin-event-recovery.ts"],
+    files: ["apps/workbench/src/browser/shell/plugin-event-recovery.ts"],
     state: "The recovery list of plugin deliveries the Runtime could not confirm, as the market read it last.",
   },
   "plugin-membership": {
-    files: ["apps/workbench/src/scripts/client/plugin-membership.ts"],
+    files: ["apps/workbench/src/browser/shell/plugin-membership.ts"],
     state: "Which plugins the project has, brought in line in place when one is added or removed.",
   },
   "acceptance-column": {
@@ -154,7 +154,7 @@ export const PAGE_STATE_OWNERS = {
     state: "The one 「依据」 panel of a round's Skills (specs/prologue-strategies/skill.md §10): which round's line asked, the catalog as read when it opened, and the person's choice until they make it; for a plugin frame, the page's own mark for the round it asked about.",
   },
   discussion: {
-    files: ["apps/workbench/src/discussion-unified.ts"],
+    files: ["apps/workbench/src/browser/side-tools/discussion/entry.ts"],
     state: "The project discussion: its room, topics and unread counts, which topic is open, and whether it is shown in the bottom bar or docked on the right side.",
   },
   "mainline-switcher": {
@@ -162,7 +162,7 @@ export const PAGE_STATE_OWNERS = {
       "apps/workbench/src/browser/mainline-switcher.ts",
       "apps/workbench/src/browser/work-item-page.ts",
       "apps/workbench/src/browser/work-item-contents.ts",
-      "apps/workbench/src/scripts/client/top-corner.ts",
+      "apps/workbench/src/browser/shell/top-corner.ts",
     ],
     state: "The current project's mainline work-item selection, switcher list, per-item counts, and 「放进事项」 picker dialog.",
   },

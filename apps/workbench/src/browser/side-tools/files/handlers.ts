@@ -4,7 +4,7 @@ import type { FileHandlerMode, FileHandlerTarget, MatchedFileHandler } from "../
 import type { Entry } from "./types.js";
 
 declare global {
-  var molisFileHandlers: { match(file: FileHandlerTarget, mode: FileHandlerMode): MatchedFileHandler[] } | undefined;
+  var molisFileHandlers: { match(file: FileHandlerTarget, mode: FileHandlerMode): MatchedFileHandler[]; open?(file: FileHandlerTarget, options?: {mode?:FileHandlerMode; surfaceId?:string}): Promise<unknown> } | undefined;
 }
 
 export const fileTargetOf = (item: Entry | null, content: (FileContent & { path?: string }) | null): FileHandlerTarget => {

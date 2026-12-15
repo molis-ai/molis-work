@@ -1,3 +1,4 @@
+import { browserExport } from "./fixtures/workbench-browser-module.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
@@ -19,12 +20,13 @@ import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { createLocalArtifactHttp, installHostUiText, readPartitionPrivateValues, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { artifactHandoffExecutors, offerExecutors } from "../apps/local-host/dist/assistant/assistant-executor.js";
 import { pluginChanged } from "../apps/local-host/dist/plugin-manifest-changes.js";
-import { ARTIFACT_HANDOFF_CLIENT_SCRIPT } from "../apps/workbench/dist/artifacts/handoff-client.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { payloadOf } from "./fixtures/code-package.js";
 import { pageText } from "./fixtures/page-text.js";
 import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
 import { EXECUTOR_MODES, roleDefinitions, roleOfCapability, roleViews } from "./fixtures/work-executor-fake.js";
+
+const ARTIFACT_HANDOFF_CLIENT_SCRIPT = browserExport("shell/handoff-client", "createHandoff");
 
 const ARTIFACT_VERSION_UUID = "95d5179e-6d8d-4906-96d9-9dc5a07788a1";
 const EXT_EXECUTOR_ID = "9b21e80b-95e0-4d34-9c44-4a31e75d6d11";
@@ -521,7 +523,7 @@ test("BL-1034 client handoff and assistant delegation align on status failures a
     materials: { paintMats: noop }, composer: { say: async () => {} },
   });
   const showHandoff = new Function("document", "window", "globalThis", "crypto", "CustomEvent", "detail", "host",
-    ARTIFACT_HANDOFF_CLIENT_SCRIPT + "\nreturn showHandoff;")(documentMock, windowMock, globals, globals.crypto, CustomEvent, fakeDetail, host);
+    `return ${ARTIFACT_HANDOFF_CLIENT_SCRIPT}(detail, host);`)(documentMock, windowMock, globals, globals.crypto, CustomEvent, fakeDetail, host);
   const ctx = {
     showHandoff, ensureExecutors: choices.ensureExecutors, delegate: messages.delegate,
     state: () => ({ ...targeting, curId: session.curId, files: tray.files.slice(), executors: choices.executors.slice() }),

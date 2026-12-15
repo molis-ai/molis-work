@@ -3,7 +3,6 @@ import test from "node:test";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { runInNewContext } from "node:vm";
-import { ASSISTANT_CLIENT } from "../apps/workbench/dist/scripts/client/assistant-island.js";
 import { isConnectionLoginUrl } from "../apps/workbench/dist/connection-need-card.js";
 import { assistantWorkFixture } from "./fixtures/assistant-browser-contract.js";
 import { LOGIN_URLS_OPENED, LOGIN_URLS_REFUSED } from "./fixtures/connection-login-urls.js";
@@ -12,9 +11,9 @@ const noop = () => {};
 const listener = { addEventListener: noop, removeEventListener: noop };
 const t = { text: pageText("en") };
 
-test("the shared browser bundle exposes one Assistant factory and tolerates a page without a dock", () => {
+test("the Assistant module exports one factory and tolerates a page without a dock", () => {
   const realm = { document: { querySelector: () => null } };
-  const entry = runInNewContext(ASSISTANT_CLIENT + "\nglobalThis.molisAssistant", realm);
+  const entry = assistantModule("island", realm);
   assert.deepEqual(Object.keys(entry), ["createAssistant"]);
   assert.equal(entry.createAssistant({ translate: t.text }), null);
 });

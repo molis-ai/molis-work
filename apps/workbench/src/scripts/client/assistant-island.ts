@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import type { AssistantPendingReview, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { codeLanguage, codeTokens, growCodeTokens } from "@molis-ai/molis-work-plugin-sdk/highlight";
 import { say as uiSay } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -13,6 +12,3 @@ export const assistantTextHtml = (text: string, objects: AssistantWorkView["obje
   renderAssistantTextHtml(text, { objects, say, language: codeLanguage, tokens: assistantGrownTokens });
 export const assistantReviewHtml = (review: AssistantPendingReview, say: AssistantTextPorts["say"], display?: AssistantReviewDisplay): string =>
   renderAssistantReviewHtml(review, { objects: [], say, language: codeLanguage, tokens: codeTokens }, uiSay.text, display);
-
-/** One browser entry for the project, project chooser and component board. */
-export const ASSISTANT_CLIENT = readFileSync(new URL("../../assistant-client.js", import.meta.url), "utf8");

@@ -7,8 +7,7 @@ import { FUNCTIONS_CLIENT_FACTORY_SCRIPT } from "../apps/workbench/dist/judgment
 import {
   SCHEDULE_CLIENT_FACTORY_SCRIPT,
 } from "@molis-ai/molis-work-plugin-schedule";
-import { CLIENT_EVENTS_PRIMARY_SCRIPT } from "../apps/workbench/dist/scripts/client/events-primary.js";
-import { CLIENT_EVENTS_SECONDARY_SCRIPT } from "../apps/workbench/dist/scripts/client/events-secondary.js";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { workbench as feedWorkbench } from "@molis-ai/molis-work-plugin-feed/registration";
 import { workbench as inboxWorkbench } from "@molis-ai/molis-work-plugin-inbox/registration";
 import { renderMolisWorkWorkbenchClientScript } from "./workbench-renderer-fixture.js";
@@ -48,13 +47,22 @@ test("Functions 静默刷新当前草稿时不重挂编辑器，保存失败保�
   assert.doesNotMatch(saveDraft, /fillEditor/);
 });
 
-test("Feed / Inbox 成功路径由当前 owner 刷新，宿主只投递失效通知", () => {
+test("Feed / Inbox 成功路径由当前 owner 刷新，宿主只投递失效通知", async () => {
   const script = renderMolisWorkWorkbenchClientScript();
   // T403 moved the two shell refresh helpers and mutation callers into the registered owners.
   assert.doesNotMatch(script, /refreshFeedStage|refreshInboxStage/);
   assert.doesNotThrow(() => new Function(script));
-  assert.doesNotMatch(CLIENT_EVENTS_PRIMARY_SCRIPT, /location\.reload\(/);
-  assert.doesNotMatch(CLIENT_EVENTS_SECONDARY_SCRIPT, /location\.reload\(/);
+  let click!: (event: { target: unknown }) => Promise<void>;
+  let opened = "", reloads = 0;
+  const { bindEvents } = browserModule("shell/events", {
+    window: {}, document: { addEventListener(type: string, handler: typeof click) { if (type === "click") click = handler; } },
+    location: { reload() { reloads++; } },
+  });
+  bindEvents({ projectMenus: [], navigation: { openSurfaceEntry(id: string) { opened = id; } } });
+  const target = { nodeType: 1, closest: (selector: string) => selector === "[data-work-surface-open]" ? { dataset: { workSurfaceOpen: "feed" } } : null };
+  await click({ target });
+  assert.equal(opened, "feed");
+  assert.equal(reloads, 0);
   // A failed stage refresh keeps the page and says so; it never falls back to a full reload.
   for (const factory of [feedWorkbench.clientFactory!, inboxWorkbench.clientFactory!]) {
     assert.doesNotMatch(factory, /location\.reload\(/);

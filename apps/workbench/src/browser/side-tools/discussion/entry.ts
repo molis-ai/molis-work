@@ -1,6 +1,6 @@
 import { createState, errorText, projectId } from "./model.js";
 import { createDrafts } from "./drafts.js";
-import { createView } from "./view.js";
+import { createView, type DiscussionObjects } from "./view.js";
 import { createRoom } from "./room.js";
 import { createSender } from "./send.js";
 import { createBindings } from "./bindings.js";
@@ -10,14 +10,14 @@ declare global {
   var molisWorkDiscussion: ReturnType<typeof createDiscussion>["api"] | undefined;
 }
 
-function createDiscussion() {
+function createDiscussion(discussionObjects?: DiscussionObjects) {
   const state = createState();
   const drafts = createDrafts(state);
   const view = createView(state, drafts, {
     refreshRoom: () => room.refreshRoom(),
     reloadAfterSend: () => room.reloadAfterSend(),
     selectTarget: (id) => room.selectTarget(id),
-  });
+  }, discussionObjects);
   const room = createRoom(state, drafts, view, () => sender.clearSubmissions());
   const sender = createSender(state, drafts, view, room);
   const bindDom = createBindings(state, drafts, view, room, sender);
@@ -79,11 +79,13 @@ function createDiscussion() {
   return { api, bindDom };
 }
 
-if (!globalThis.molisWorkDiscussion) {
-  const { api, bindDom } = createDiscussion();
-  globalThis.molisWorkDiscussion = api;
-  if (projectId()) {
-    bindDom();
-    void api.ensureReady();
+export function mountDiscussion(discussionObjects?: DiscussionObjects) {
+  if (!globalThis.molisWorkDiscussion) {
+    const { api, bindDom } = createDiscussion(discussionObjects);
+    globalThis.molisWorkDiscussion = api;
+    if (projectId()) {
+      bindDom();
+      void api.ensureReady();
+    }
   }
 }

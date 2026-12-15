@@ -1,3 +1,5 @@
+import { CONTEXT_TOOLBAR_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
+import { browserExport } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
@@ -11,8 +13,6 @@ import test from "node:test";
 import vm from "node:vm";
 import { transformSync } from "esbuild";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
-import { CONTEXT_ACTIONS_FACTORY_SCRIPT, PANE_MESSAGES_SCRIPT, renderPluginFrameClientScript } from "@molis-ai/molis-work-app-workbench";
-import { CONTEXT_PANE_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/context-actions.js";
 import { pageText } from "./fixtures/page-text.js";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
@@ -21,6 +21,10 @@ import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/servic
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { AssistantService, AssistantStore, LocalHost, assistantRoundActions, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
+
+const PANE_MESSAGES_SCRIPT = browserExport("shell/pane-messages", "paneMessages");
+const CONTEXT_ACTIONS_FACTORY_SCRIPT = `(host) => ${browserExport("contextual/entry", "mount")}(host, (${CONTEXT_TOOLBAR_CLIENT_SCRIPT}), ${browserExport("shell/pane-messages", "sideFrameFrom")})`;
+const CONTEXT_PANE_FACTORY_SCRIPT = `(host) => ${browserExport("contextual/pane", "mount")}(host, (${CONTEXT_TOOLBAR_CLIENT_SCRIPT}))`;
 
 // The Host marks a passage it brings only the beginning of in its own words.
 installHostUiText();
@@ -37,13 +41,13 @@ interface Request { path: string; body: Record<string, unknown> }
 /** A script as the host sends it: the same whitespace and syntax pass as `tightenServedJs` (apps/local-host/src/served-page-text.ts). */
 const served = (script: string): string => transformSync(`globalThis.factory = ${script};`, { loader: "js", minifyWhitespace: true, minifySyntax: true, legalComments: "none", charset: "utf8" }).code;
 
-/** The copy of the part that a plugin's frame runs, cut out of the script the host sends to frames (apps/workbench/src/plugin-frame.ts). */
-const frameCopy = (): string => {
-  const sent = renderPluginFrameClientScript(), open = "return {surfaceFocus:(", close = "),mountPluginClient:(";
-  const from = sent.indexOf(open), to = sent.indexOf(close, from);
-  assert.ok(from >= 0 && to > from, "the frame script still hands out the selection reader as surfaceFocus");
-  return sent.slice(from + open.length, to);
-};
+/** Use the plugin frame's own UI port with its real selection reader and toolbar. */
+const frameCopy = () => `(() => {
+  (${browserExport("plugin-frame/entry", "startFrame")})({
+    toolbar: (${CONTEXT_TOOLBAR_CLIENT_SCRIPT}), installControls() {}, lifecycle() {}, receipts() {}
+  });
+  return globalThis.molisFrameUi().surfaceFocus;
+})()`;
 
 /**
  * The page's context script on a small port: what the shipped factory asks the Host (copied out of the vm as JSON), what a surface reports
@@ -92,7 +96,7 @@ function page(script: string, mode: "frame" | "full") {
   const action = { capability_id: "pages.docs.update", provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" };
   const plan = { context_id: "ctx-1", primary: ["k"], more: [], candidates: [{ key: "k", title: "记下这段", hint: "", available: true, apply: "record", action, source: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" } }] };
   const context = vm.createContext({
-    window: top, document, location: { origin: ORIGIN, href: ORIGIN + "/projects/p/" }, innerWidth: 1440, innerHeight: 900, Node: { DOCUMENT_POSITION_FOLLOWING: 4 },
+    window: top, parent: top, TextEncoder, TextDecoder, document, location: { origin: ORIGIN, href: ORIGIN + "/projects/p/" }, innerWidth: 1440, innerHeight: 900, Node: { DOCUMENT_POSITION_FOLLOWING: 4 },
     matchMedia: () => ({ matches: false }), getSelection: () => passage ? selection : null, addEventListener() {}, MutationObserver: class { observe() {} },
     setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; }, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
     CustomEvent: class { type: string; init: unknown; constructor(type: string, init: unknown) { this.type = type; this.init = init; } },

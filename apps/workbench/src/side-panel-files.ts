@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SidePanelPrimitives } from "./side-panel.js";
 import { renderMaterialsTools } from "./materials-reader-client.js";
@@ -184,6 +183,3 @@ dialog.mw-dialog.knowledge-import{width:min(520px,calc(100vw - 32px));max-height
  .side-files-back{display:none}
 }
 `;
-
-/** Factory: the Workbench passes `route`, `readText`, `openRecord(surface, id)` (the search open target) and the shared `kit` (the file preview and `materialsReader`, built once in initialization). */
-export const SIDE_FILES_FACTORY_SCRIPT = readFileSync(new URL("../dist/mountFiles.js", import.meta.url), "utf8");

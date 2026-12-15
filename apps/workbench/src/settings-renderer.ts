@@ -6,7 +6,7 @@ import { renderLanguageHead } from "./language-resource.js";
 import { t as uiText, icon as modelIcon, matchLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderBreadcrumb } from "@molis-ai/molis-work-design-system";
 import { SETTINGS_CLIENT_SCRIPT } from "./browser-assets.js";
-import { ATTENTION_FACTORY_SCRIPT } from "./scripts/client/attention.js";
+import { readFileSync } from "node:fs";
 import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./scripts/control.js";
 import type { MolisWorkSettingsView } from "./settings-view.js";
 import type { createWorkbenchSettingsNavigation } from "./settings-navigation.js";
@@ -137,10 +137,12 @@ function renderMolisWorkSettings(view: MolisWorkSettingsView, controlToken = "")
   ${renderRuntimePlanDialog({ readText, icon })}
   <div class="mw-toast toast" data-settings-toast role="status" aria-live="polite"></div>${renderAppearanceNotice(appearance)}${renderShellEnvironmentBadge(primitives.environmentName?.())}
   ${renderLanguageHead(htmlLang())}${hasPluginFrame ? '<script src="/assets/molis-work-plugin-frame.js"></script>' : ""}<script>${UI_REQUEST_CLIENT_SCRIPT}${SETTINGS_CLIENT_SCRIPT}${view.section === "judgment-rules" ? FUNCTIONS_SYSTEM_CLIENT_SCRIPT : ""}${VISUAL_FOUNDATION_CLIENT_SCRIPT}</script>
-  <script>if (window.top === window) (${ATTENTION_FACTORY_SCRIPT})({ translate: globalThis.t.text, route: path => path, projectId: null, home: true, openItem: () => {} });</script>${view.section === "authorizations" ? '<script defer src="/assets/molis-work-capabilities.js"></script>' : ""}${appearanceClientTag(appearance)}
+  <script>${SETTINGS_ATTENTION}</script>${view.section === "authorizations" ? '<script defer src="/assets/molis-work-capabilities.js"></script>' : ""}${appearanceClientTag(appearance)}
 </body></html>`;
 }
 
 
   return renderMolisWorkSettings;
 }
+
+const SETTINGS_ATTENTION = readFileSync(new URL("./settings-attention.js", import.meta.url), "utf8").trim();

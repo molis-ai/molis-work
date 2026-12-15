@@ -308,7 +308,7 @@ test("W5-01-CODING-37, WLN-34, PWA-155 a row that is not well formed is never wr
 });
 
 test("W5-01-CODING-38 the Home and the page name no plugin: the sources that read and draw the list never say Coding", () => {
-  for (const path of ["apps/workbench/src/scripts/client/attention.ts", "apps/local-host/src/home-overview.ts"]) {
+  for (const path of ["apps/workbench/src/browser/shell/attention.ts", "apps/local-host/src/home-overview.ts"]) {
     assert.doesNotMatch(source(path), /coding/i, `${path} names a plugin`);
   }
 });

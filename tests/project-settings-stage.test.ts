@@ -1,7 +1,7 @@
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { SETTINGS_DIRECTORY_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/settings-directory.js";
 import { PROJECT_SETTINGS_PAGE_STYLES } from "../apps/workbench/dist/styles/project-settings-page.js";
 import {
   renderMolisWorkProjectGuidanceSettings,
@@ -194,15 +194,25 @@ test("settings documents use Codex title, card, and row rhythm instead of Linear
 });
 
 test("switching a settings category resets the stage body to the top", () => {
-  assert.match(SETTINGS_DIRECTORY_FACTORY_SCRIPT, /body\.scrollTop = 0/);
-  assert.match(SETTINGS_DIRECTORY_FACTORY_SCRIPT, /requestAnimationFrame\(resetScroll\)/);
-  // Other sections leave the stage body; a plugin's own page shown as a settings page (角色) goes back to the
-  // surface pool still bound instead of being destroyed (specs/archive/page-interaction-flow).
-  // The node shown stays, and so does the return bar at the top of the column (specs/draft-and-return §9, D2): it belongs to the
-  // trip, not to a section, so switching the category keeps it in place instead of removing it.
-  assert.match(SETTINGS_DIRECTORY_FACTORY_SCRIPT, /if \(child === node \|\| child\.matches\("\[data-settings-return-bar\]"\)\) return;/);
-  assert.match(SETTINGS_DIRECTORY_FACTORY_SCRIPT, /if \(child\.matches\("\[data-work-surface\]"\) && pool\) \{ child\.hidden = true; pool\.append\(child\); \}\s*else child\.remove\(\);/);
-  assert.doesNotMatch(SETTINGS_DIRECTORY_FACTORY_SCRIPT, /child\.hidden = child !== node/);
+  let frame: () => void = () => assert.fail("no scroll reset scheduled");
+  const turns: boolean[] = [], moved: object[] = [], removed: string[] = [];
+  const document = {};
+  const panel = (name: string) => ({ ownerDocument: document, matches: (selector: string) => selector === name,
+    hidden: false, remove: () => removed.push(name) });
+  const current = panel("[data-settings-panel]"), plugin = panel("[data-work-surface]");
+  const body = { scrollTop: 100, scrollLeft: 10, children: [panel("[data-settings-return-bar]"), plugin, panel("[data-settings-panel]"), current] };
+  const {showSettingsPanel} = browserModule("shell/settings-directory", {document,
+    requestAnimationFrame(fn: () => void) { frame = fn; }, molisCraft: { turn(node: object, back: boolean) { assert.equal(node, current); turns.push(back); } },
+  });
+  showSettingsPanel(body, {append: (node: object) => moved.push(node)}, Object.assign(current, {parentElement:body}), "back");
+  assert.deepEqual(removed, ["[data-settings-panel]"]);
+  assert.deepEqual(moved, [plugin]);
+  assert.equal(plugin.hidden, true);
+  assert.deepEqual(turns, [true]);
+  assert.equal(body.scrollTop, 0);
+  body.scrollTop = 56;
+  frame();
+  assert.deepEqual([body.scrollTop, body.scrollLeft], [0, 0]);
   assert.match(PROJECT_SETTINGS_PAGE_STYLES, /overflow-anchor: none/);
   assert.doesNotMatch(PROJECT_SETTINGS_PAGE_STYLES, /:has\(> \.project-rules-document:not\(\[hidden\]\)\)/);
   assert.match(PROJECT_SETTINGS_PAGE_STYLES, /:has\(\.guidance-editor:not\(\[hidden\]\)\)/);
@@ -296,7 +306,6 @@ test("91-0b settings navigation ships scope switch, project settings filter, mol
   assert.match(projectHtml, /href="\/settings\/appearance\?project=project-1"[^>]*>全局</);
   assert.match(projectHtml, /data-settings-nav-filter/);
   assert.match(projectHtml, /data-settings-nav-empty/);
-  assert.match(SETTINGS_DIRECTORY_FACTORY_SCRIPT, /globalThis\.molisCraft\?\.turn\?\.\(node,/);
   assert.doesNotMatch(PROJECT_SETTINGS_PAGE_STYLES, /input\.settings-switch/);
   assert.doesNotMatch(renderMolisWorkSettingsStylesheet(), /input\.settings-switch/);
 });

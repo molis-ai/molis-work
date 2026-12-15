@@ -1,16 +1,18 @@
+import { CONTEXT_TOOLBAR_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
+import { browserExport } from "./fixtures/workbench-browser-module.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { PLUGIN_SETTINGS_EDITOR } from "../apps/workbench/dist/scripts/settings.js";
-import { PLUGIN_MEMBERSHIP_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/plugin-membership.js";
-import { TAB_WORKSPACE_MENUS_PART } from "../apps/workbench/dist/scripts/client/tab-workspace-menus.js";
 import { MODEL_SETTINGS_CLIENT_SCRIPT } from "../apps/workbench/dist/scripts/settings-models.js";
 import { CHOOSER_CLIENT_SCRIPT } from "../apps/workbench/dist/arrival/chooser-client.js";
-import { CONTEXT_ACTIONS_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/context-actions.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { pageText } from "./fixtures/page-text.js";
+
+const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = browserExport("shell/plugin-membership", "createMembership");
+const CONTEXT_ACTIONS_FACTORY_SCRIPT = `(host) => ${browserExport("contextual/entry", "mount")}(host, (${CONTEXT_TOOLBAR_CLIENT_SCRIPT}), ${browserExport("shell/pane-messages", "sideFrameFrom")})`;
 
 /** Lightweight DOM element shim for running real workbench browser scripts in Node without sleeps or a browser. */
 class TestElement {
@@ -639,10 +641,10 @@ test("R3-3 tab-group rename commits on Enter and guards IME composition on renam
     column: "main",
   };
 
-  const menus = runInNewContext(`(() => {
-    ${TAB_WORKSPACE_MENUS_PART}
-    return { openGroupMenu, tabMenu, allTabsMenu };
-  })()`, sandbox) as { openGroupMenu: (p: string, g: string, a: TestElement) => void; tabMenu: TestElement; allTabsMenu: TestElement };
+  const createMenus = runInNewContext(browserExport("shell/tab-workspace-menus", "createMenus"), sandbox);
+  const actions = createMenus({...sandbox, panes: sandbox, strip: sandbox, plugins: sandbox, places: sandbox});
+  const allTabsMenu = docBody.children.find(child => child.dataset.workspaceAllTabs !== undefined)!;
+  const menus = {openGroupMenu: actions.openGroupMenu, tabMenu, allTabsMenu};
 
   const anchor = new TestElement("button");
   menus.openGroupMenu("p1", "g1", anchor);
@@ -763,6 +765,7 @@ test("R3-4 chooser-client preserves formatted error and diagnostic ID when cache
   const doc = {
     documentElement: { lang: "en", dataset: {} },
     body: new TestElement("body"),
+    hidden: true,
     getElementById: (id: string) => id === "arrival-data" ? dataNode : null,
     querySelector: (selector: string) => {
       if (selector === '.arrival[data-screen="chooser"]') return arrivalRoot;
@@ -812,7 +815,7 @@ test("R3-4 chooser-client preserves formatted error and diagnostic ID when cache
   };
   ctx.globalThis = ctx;
 
-  runInNewContext(CHOOSER_CLIENT_SCRIPT, ctx);
+  runInNewContext(CHOOSER_CLIENT_SCRIPT, ctx)({ receipts() {} });
   await settle();
   await settle();
 

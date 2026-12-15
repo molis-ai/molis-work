@@ -1,3 +1,5 @@
+import { browserExport } from "./fixtures/workbench-browser-module.js";
+
 // W3-A3a (specs/context-program §21.2 item 5; 统筹 10-17): a write chosen on the page asks the Assistant which work its card
 // goes into (`molis:assistant-card-target`). The shipped asking and answering scripts run here on a bare document: no
 // answer means a new work, one answer counts, and the Assistant answers only for an open panel on its own work that holds
@@ -6,7 +8,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
-import { CARD_TARGET_ASK_SCRIPT } from "@molis-ai/molis-work-app-workbench";
+
+const CARD_TARGET_ASK_SCRIPT = browserExport("contextual/card-target", "cardTarget");
 
 const page = () => vm.createContext({ document: new EventTarget(), CustomEvent });
 const ask = (context: vm.Context, object: unknown) => vm.runInContext(`${CARD_TARGET_ASK_SCRIPT}(${JSON.stringify(object)})`, context) as string | null;

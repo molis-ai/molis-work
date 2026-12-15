@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderMaterialsTools } from "./materials-reader-client.js";
 
@@ -23,6 +22,3 @@ export const MATERIALS_STAGE_STYLES = String.raw`
 .materials-stage .side-materials-tools{padding:6px 20px}
 .materials-stage-body{width:100%;max-width:960px;margin:0 auto}
 `;
-
-/** Factory: the Workbench passes `route` and the shared `kit` (the file preview and `materialsReader`, built once in initialization). */
-export const MATERIALS_STAGE_FACTORY_SCRIPT = readFileSync(new URL("../dist/mountMaterialsStage.js", import.meta.url), "utf8");

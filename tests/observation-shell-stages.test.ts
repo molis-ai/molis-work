@@ -1,12 +1,14 @@
+import { browserExport } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import vm from "node:vm";
-import { WORK_RECORDS_FACTORY_SCRIPT } from "@molis-ai/molis-work-app-workbench";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { openTestHome } from "./fixtures/test-home.js";
 import { observed } from "./fixtures/observation-block.js";
+
+const WORK_RECORDS_FACTORY_SCRIPT = browserExport("shell/work-records", "workRecordsFactory");
 
 // OCL-07, OCL-10 (specs/observation-collection/spec.md; design §4「工作台界面行为」, §9 D3; contract-design §4, §9): the shell records which
 // object the focused pane shows, the time spent on it per object per minute, and the stages of a list it presents and of finding what was

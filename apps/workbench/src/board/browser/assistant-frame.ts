@@ -1,3 +1,6 @@
+import { createAssistant } from "../../browser/assistant/island.js";
+import { mountAttention } from "../../browser/shell/attention.js";
+import type { ShellUi } from "../../browser/shell/ports.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { accountTransition } from "../../browser/account-transition.js";
 import { installTaskFloatShell } from "../../browser/task-float-shell.js";
@@ -175,14 +178,24 @@ one("[data-asst-attach]").addEventListener("click", () => {
   box.dispatchEvent(new DragEvent("drop", { dataTransfer: picked, bubbles: true, cancelable: true }));
 });
 
-(window as Window & { molisBoardAssistant?: unknown }).molisBoardAssistant = {
+const board = {
   project: S.project,
   route: (path: string) => PREFIX + path,
   toast,
-  openItem: (_surface: string, _id: string, title: string) => toast(uiText.text("workbench.assistant-frame.sample-does-not-open-title-simulated", { title })),
+  openItem: (_surface: string, _id: string, title = "") => toast(uiText.text("workbench.assistant-frame.sample-does-not-open-title-simulated", { title })),
   /** Opens the panel on the starting work (or a new one) the way a page asks the Assistant to open. */
   start(island: unknown) {
     document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: data.current ? { work_id: data.current } : { new: true } }));
     return island;
   },
 };
+
+export function startBoard(ui: Pick<ShellUi, "interaction" | "receipts">) {
+  board.start(createAssistant({
+    translate: globalThis.t.text, route: board.route, headers: () => ({}), project: board.project,
+    showToast: board.toast, openItem: board.openItem, pluginTitle: plugin => plugin,
+    receipts: ui.receipts(globalThis.t.text),
+    interaction: (root, host) => ui.interaction(root, { references: () => Promise.resolve({ items: [] }), ...host }),
+  }));
+  mountAttention({ translate: globalThis.t.text, projectId: board.project.id, openItem: board.openItem, route: board.route });
+}

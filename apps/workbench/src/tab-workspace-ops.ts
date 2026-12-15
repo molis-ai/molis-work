@@ -1,5 +1,5 @@
 // @ts-nocheck
-/** Pure tab-workspace rules for additive tabs, user groups, and split panes. Stringified into the browser client; keep it type-annotation-free. */
+/** Pure tab-workspace rules for additive tabs, user groups, and split panes. */
 export function createTabWorkspaceOps(titles, pluginOfSurface = surface => surface) {
   const GROUP_COLORS = ["blue", "pink", "green", "purple", "yellow", "cyan", "red", "grey"];
   const uid = () => "t" + Math.random().toString(36).slice(2, 10);

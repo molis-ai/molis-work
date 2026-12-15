@@ -10,7 +10,7 @@
 - After adding or changing registrations under `plugins/native`, run `node scripts/generate-plugin-registry.mjs` (verified by `pnpm health:check`).
 - Update `scripts/workspace-packages.mjs` and `scripts/package-owners.mjs --write` when adding a workspace package. Never hardcode plugin names or 1-of-20 hooks in platform packages.
 
-Workbench maintainers assemble platform and plugin tabs with `SideTab` and `pluginSideTab` in `apps/workbench/src/side-panel.ts`. Install `FRAME_VISIBILITY_RELAY_SCRIPT` from `packages/ui-host/src/client-lifecycle.ts` in every document that hosts same-origin child frames, including intermediate documents (see `apps/workbench/src/scripts/client/initialization.ts`). It sends `molis:frame-visible` on load and visibility changes. Isolated `srcdoc` frames keep receiving state through the port in `apps/workbench/src/browser/plugin-frame/{parent,child}.ts`.
+Workbench maintainers assemble platform and plugin tabs with `SideTab` and `pluginSideTab` in `apps/workbench/src/side-panel.ts`. Install `FRAME_VISIBILITY_RELAY_SCRIPT` from `packages/ui-host/src/client-lifecycle.ts` in every document that hosts same-origin child frames, including intermediate documents (see `apps/workbench/src/browser/shell/initialization.ts`). It sends `molis:frame-visible` on load and visibility changes. Isolated `srcdoc` frames keep receiving state through the port in `apps/workbench/src/browser/plugin-frame/{parent,child}.ts`.
 
 ### Opting into team collaboration
 

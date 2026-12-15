@@ -1,6 +1,5 @@
 /** Live tab-strip reorder preview.
- *  State changes stay in tab-workspace-ops; DOM paint stays in the tab-workspace client.
- *  Stringified into the browser factory — keep parameter lists type-annotation-free. */
+ *  State changes stay in tab-workspace-ops; DOM paint stays in the tab-workspace client. */
 
 export const TAB_REORDER_MS = 190;
 

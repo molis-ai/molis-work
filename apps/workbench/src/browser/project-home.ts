@@ -36,9 +36,9 @@ interface HomeHost {
   translate(key: string): string;
   changed(): void;
   receipt(message: string): void;
-  offerApi(path: string, method: string, body: unknown, signal: AbortSignal): Promise<unknown>;
+  offerApi(path: string, method: "POST", body: unknown, signal: AbortSignal): Promise<unknown>;
   offers(input: { root: HTMLElement; current: () => { subject: SurfaceHomeRowDisplay["subject"] } | null;
-    projectKey: string; api: (path: string, method: string, body: unknown) => Promise<unknown>;
+    projectKey: string; api: (path: string, method: "POST", body: unknown) => Promise<unknown>;
     refresh: () => Promise<void>; translate: HomeHost["translate"] }): { refresh(): void; clear(): void };
   /** Reads the displayed language's words for this response's grants into the page (surface-composition §14.6). */
   words(text: NonNullable<SurfaceHomeDisplay["surface_text"]>, signal: AbortSignal): Promise<void>;

@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { escapeHtml, renderButton, t as uiText, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
@@ -213,10 +212,3 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-object-choices{display:flex;flex-direction:column;gap:4px;max-height:260px;overflow:auto}
 .mw-disc-search-error{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:var(--r-row,8px);background:var(--surface);color:var(--danger);font-size:var(--type-note-size,12px)}
 `;
-
-/**
- * Shared client controller (`globalThis.molisWorkDiscussion`) driving both the unified bottom conversation
- * discussion view and the docked right-rail View E. Uses same-origin `/im/api/*` + SSE `/events` (zero polling,
- * zero system notifications, zero amber for discussion unread, strict primary-button yield to amber approval cards).
- */
-export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = readFileSync(new URL("../dist/side-discussion-client.js", import.meta.url), "utf8");

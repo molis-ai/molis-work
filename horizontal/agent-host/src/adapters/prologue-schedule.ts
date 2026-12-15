@@ -1,4 +1,4 @@
-import type { QueuedTask, Runtime } from "@prologue/sdk";
+import type { QueuedTask, QueueWorkResult, Runtime } from "@prologue/sdk";
 import type { AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PrologueRuntimePort } from "./prologue.js";
 import { agentErrors } from "../errors.js";
@@ -30,9 +30,16 @@ export function createPrologueSchedule() {
     task_id: task.ref.id, key: task.key, session_id: task.sessionRef.id, kind: task.work.kind, payload: { ...task.work.payload },
     due_at: new Date(task.dueAtMs).toISOString(), state: task.state, attempts: task.attempts, runs: task.runs, ...(task.lastFailure ? { last_failure: task.lastFailure } : {}) });
   /** A task that falls due before its kind's runner is registered waits for it until the queue cancels this run (`signal`). */
-  const run = async (task: QueuedTask, signal?: AbortSignal): Promise<void> => {
+  const run = async (task: QueuedTask, signal?: AbortSignal): Promise<void | QueueWorkResult> => {
     const runner = await runnerFor(task.work.kind, signal);
-    await runner(view(task));
+    try { await runner(view(task)); }
+    catch (error) {
+      // A task replays its key only while it has attempts left; a caller that wants retries says how many (none by default).
+      // Unknown effects stay with SDK reconciliation.
+      const code = (error as { code?: unknown } | null)?.code;
+      if (task.attempts >= task.maxAttempts || signal?.aborted || code === "EFFECT_RECONCILE_REQUIRED" || code === "STORAGE_RECONCILE_REQUIRED") throw error;
+      return { outcome: "retry" };
+    }
   };
   /** The schedule port, once the runtime and the session index exist. */
   const port = (runtime: Runtime, index: SessionIndexStore, effects: PrologueEffects): NonNullable<PrologueRuntimePort["schedule"]> => ({
@@ -43,7 +50,7 @@ export function createPrologueSchedule() {
       const due = Date.parse(input.due_at);
       if (!Number.isFinite(due)) throw agentErrors.capability_unavailable("定时的时间无效");
       return view(await runtime.queue.enqueue({ key: input.key, sessionRef: session.ref, work: { kind: input.kind, payload: { ...input.payload } }, dueAtMs: due,
-        ...(input.max_attempts ? { maxAttempts: input.max_attempts } : {}) }, control));
+        maxAttempts: input.max_attempts ?? 1 }, control));
     },
     cancel: async key => {
       await effects.beforeEffect(); effects.assertCurrent();

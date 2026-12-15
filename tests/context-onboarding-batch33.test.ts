@@ -406,6 +406,7 @@ test("ONB-41, C9: the model-failure classifier covers all six recoverable classe
   assert.equal(classifyContextModelFailure({ status: 429 }), "rate_limit");
   assert.equal(classifyContextModelFailure(Object.assign(new Error("host-worded"), { status: 401 })), "auth");
   assert.equal(classifyContextModelFailure(Object.assign(new Error("host-worded"), { code: "actions.timeout" })), "timeout");
+  assert.equal(classifyContextModelFailure({ code: "MODEL_STRUCTURED_INVALID" }), "invalid_output");
   assert.equal(classifyContextModelFailure(Object.assign(new Error("empty"), { code: "agent.inference.empty" })), "invalid_output");
   assert.equal(classifyContextModelFailure({ name: "TimeoutError" }), "timeout");
   assert.equal(classifyContextModelFailure(new Error("fetch failed")), "connection");

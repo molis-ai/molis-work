@@ -297,7 +297,8 @@ test("Host structured generation exposes real Run progress and receipts; an answ
     let raw = "";
     for await (const chunk of request.setEncoding("utf8")) raw += chunk;
     const body = JSON.parse(raw); requests++;
-    assert.equal(body.response_format?.type, "json_schema", "a protocol with native structured output is asked natively (decision Q7)");
+    assert.equal(body.tool_choice, "required", "the answer is asked for through the one required submit tool (decision 99)");
+    assert.equal(body.response_format, undefined, "no protocol's own structured-output field is sent (decision 99)");
     response.writeHead(200, { "content-type": "text/event-stream" });
     response.end(`data: ${JSON.stringify({ model: "provider-reported", choices: [{ index: 0, delta: { content: text }, finish_reason: null }] })}\n\n` +
       `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 8, completion_tokens: 2 } })}\n\ndata: [DONE]\n\n`);
@@ -713,10 +714,8 @@ test("P1-03: provider max_tokens/length truncation reports kept='truncated' and 
     const structuredPartial = await generate("return json", {
       structured: { schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] } },
     });
-    // On Anthropic (tool route), SDK emits stopReason="max-tokens" -> kept="truncated".
-    // On OpenAI (native structured route), upstream @prologue/sdk/dist/session/core/run.js:510 overwrites
-    // stopReason="max-tokens" with MODEL_STRUCTURED_INVALID before emitting; paid output is still preserved without `structured`.
-    assert.equal(structuredPartial.kept, format === "anthropic-messages" ? "truncated" : "structure_invalid");
+    // Both lines take the tool route (decision 99): the SDK emits stopReason="max-tokens" -> kept="truncated".
+    assert.equal(structuredPartial.kept, "truncated");
     assert.equal(structuredPartial.value, partial);
     assert.equal("structured" in structuredPartial, false);
 
@@ -796,7 +795,7 @@ test("reply language cannot move an identical saved instruction across the inlin
   const generate = hostTextGeneration({ homeDirectory: home, resolveInference: async () => adapter.inference, env: {
     MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: new URL(endpoint).origin, MOLIS_WORK_TEXT_MODEL: "fixture",
   } })!;
-  const prefixes = new Set<string>();
+  const prefixes = new Set<string>(), suffixes = new Set<string>();
   for (const { locale, line: language } of languages) {
     assert.ok(language.length <= REPLY_LANGUAGE.body.length, `${locale} exceeds the shared character reserve`);
     const start = requests.length;
@@ -806,12 +805,15 @@ test("reply language cannot move an identical saved instruction across the inlin
     assert.deepEqual(pair.map(r => r.readers), [["read-role-prompt"], ["read-role-prompt"]], locale);
     assert.ok(pair[1]!.messages.includes(tail), locale);
     for (const { system } of pair) {
-      assert.ok(system.endsWith(language) && !system.includes(tail), locale);
-      assert.equal(system.split(language).length, 2);
-      prefixes.add(system.slice(0, -language.length));
+      // The reply language closes Work's own instructions; the SDK's dynamic context (its clock line) may follow it, the same for every language.
+      assert.ok(!system.includes(tail), locale);
+      const [before, after] = system.split(language);
+      assert.equal(system.split(language).length, 2, locale);
+      prefixes.add(before!); suffixes.add(after!);
     }
   }
   assert.equal(prefixes.size, 1);
+  assert.equal(suffixes.size, 1, "only the reply language differs between languages");
   assert.equal(register.uses(key).length, languages.length);
 });
 
@@ -856,7 +858,8 @@ test("BL-1002 one structured request keeps a long saved instruction separate fro
       assert.deepEqual(tools, ["read-role-prompt", "read_text_material"]);
       assert.ok(system.includes(key) && system.includes(READ_MATERIALS.body));
       assert.equal(system.split(replyLanguageLine("日本語")).length, 2);
-      assert.ok(system.trimEnd().endsWith(replyLanguageLine("日本語")));
+      const after = system.split(replyLanguageLine("日本語"))[1]!;
+      assert.ok(!after.includes(key) && !after.includes(READ_MATERIALS.body), "the reply language closes Work's own instructions");
       assert.ok(!system.includes(last) && !system.includes(document) && !system.includes("TEST_127"));
     }
     assert.ok(!requests[0]!.messages.includes(last) && !requests[0]!.messages.includes(document));

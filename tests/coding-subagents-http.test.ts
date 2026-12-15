@@ -141,8 +141,9 @@ test("QEA-48: exhausted subagents extend only their own budget without mutating 
     const rows = await port.list(ref);
     return rows.length === 2 && rows.every(row => row.state === "failed") ? rows : undefined;
   }, "both real children fail");
-  const readerTools = ["list", "search", "read", "ask-user"];
-  assert.deepEqual(childCalls[0]!.tools?.map(tool => tool.name), [...readerTools, "board-read", "board-report"]);
+  // A child keeps the tools for reading and reporting its own board step across attempts.
+  const readerTools = ["list", "search", "read", "ask-user", "board-read", "board-report"];
+  assert.deepEqual(childCalls[0]!.tools?.map(tool => tool.name), readerTools);
   await untilSetup(async () => (await adapter.read(ref)).phase === "completed" ? true : undefined, "parent ends before child retry");
 
   const ids = failed.map(row => row.subagent_id);

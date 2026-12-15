@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  promptCacheIsClientControlled,
+  TEXT_MODEL_API_FORMATS, promptCacheIsClientControlled,
   type ModelApiFormat,
 } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import {
@@ -24,7 +24,7 @@ import {
  * 所以这里的断言一律钉在 **Prologue 自己导出的适配器表**上。它改名就红。
  */
 
-const FORMATS: readonly ModelApiFormat[] = ["anthropic-messages", "openai-chat-completions"];
+const FORMATS = TEXT_MODEL_API_FORMATS;
 
 function provider(api_format: ModelApiFormat) {
   return {
@@ -55,7 +55,8 @@ test("我们自己的名字直接喂给 Prologue 会被拒——这正是当初�
 test("两套名字一一对应，没有两种格式挤到同一条线上", () => {
   const mapped = FORMATS.map((format) => prologueProtocolFor(format));
   assert.equal(new Set(mapped).size, FORMATS.length, "两种格式不能映射到同一个 protocol");
-  assert.deepEqual([...mapped].sort(), prologueProtocolFacts().map((entry) => entry.protocol).sort(),
+  // Work exposes Chat Completions and Messages. Responses is a separate SDK protocol.
+  assert.deepEqual([...mapped, "openai-responses"].sort(), prologueProtocolFacts().map((entry) => entry.protocol).sort(),
     "Prologue 有而我们没用到的线，或者反过来，都要在这里被看见");
 });
 

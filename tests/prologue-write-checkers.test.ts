@@ -36,12 +36,12 @@ test("BL221-REFUSAL-03 a malformed persisted checker is refused without rewritin
     assert.deepEqual(await active.client.invoke(person, agentWriteCheckerActions.list, {}), expected, "both valid records use the production list");
     await close();
     // The runtime keeps every record as one row of its own SQLite store; its kinds are scoped by the app identity.
-    type Row = { kind: string; id: string; text: string; record: { metadata: { workspace_id: string; checkers: Array<Record<string, unknown>> } } };
+    type Row = { kind: string; id: string; text: string; record: { metadata: { __header: { workspace_id: string; checkers: Array<Record<string, unknown>> } } } };
     const store = () => new DatabaseSync(join(storageRoot, "records.sqlite"));
     const rows = (): Row[] => {
       const db = store();
       try {
-        return (db.prepare("SELECT kind,id,envelope FROM records WHERE kind LIKE '%~molis-write-checkers'").all() as Array<{ kind: string; id: string; envelope: Uint8Array }>)
+        return (db.prepare("SELECT kind,id,envelope FROM records WHERE kind LIKE '%~app.molis-write-checkers'").all() as Array<{ kind: string; id: string; envelope: Uint8Array }>)
           .map(row => { const text = Buffer.from(row.envelope).toString("utf8"); return { kind: row.kind, id: row.id, text, record: JSON.parse(text) }; });
       } finally { db.close(); }
     };
@@ -50,10 +50,10 @@ test("BL221-REFUSAL-03 a malformed persisted checker is refused without rewritin
       try { db.prepare("UPDATE records SET envelope=? WHERE kind=? AND id=?").run(Buffer.from(text), row.kind, row.id); } finally { db.close(); }
     };
     const saved = rows();
-    const broken = saved.find(row => row.record.metadata.workspace_id === "broken")!;
-    const healthy = saved.find(row => row.record.metadata.workspace_id === "healthy")!;
+    const broken = saved.find(row => row.record.metadata.__header.workspace_id === "broken")!;
+    const healthy = saved.find(row => row.record.metadata.__header.workspace_id === "healthy")!;
     assert.ok(broken && healthy, "the save produced records for both workspaces, without reproducing the private record id");
-    broken.record.metadata.checkers[0]!.args = [17];
+    broken.record.metadata.__header.checkers[0]!.args = [17];
     const malformed = JSON.stringify(broken.record);
     put(broken, malformed);
     active = open();

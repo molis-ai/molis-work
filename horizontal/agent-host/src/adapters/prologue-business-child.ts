@@ -5,7 +5,7 @@ import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
 import { agentErrors } from "../errors.js";
 import { roundGateway } from "./prologue-round-gateway.js";
 import { businessChildTools } from "./prologue-action-gateway.js";
-import { packToDynamicTools } from "./prologue-action-tools.js";
+import { bindRoundTools } from "./prologue-action-tools.js";
 import { prologueToolName } from "./prologue-node-kit.js";
 import { ensureStopGuard } from "./prologue-stop-guard.js";
 import type { PrologueStartInput } from "./prologue-ports.js";
@@ -33,7 +33,7 @@ export async function bindBusinessSubagent(deps: Pick<RunDeps, "runtime" | "stat
     authority.assertCurrent();
     return page;
   }, ref.id, authority.selectPrompt));
-  const session = await deps.runtime.sessions.open(ref, { tools: [...packToDynamicTools(tools.pack, tools.executors, parts.parameterBranches), ...readers] });
+  const session = await deps.runtime.sessions.open(ref, { tools: [...bindRoundTools(tools.tools, tools.executors, parts.parameterBranches), ...readers] });
   if (!session) throw agentErrors.session_unknown("业务子会话不存在");
   deps.state.sessions.set(ref.id, ref);
   deps.state.actionToolSessions.add(ref.id);

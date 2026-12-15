@@ -23,7 +23,7 @@ import { answerPending, readPendingQuestion, childQuestionScope } from "./prolog
 import { readOriginalInput, resolveOriginalInput, originalInputIdByKey, sessionNotifier } from "./prologue-original-inputs.js";
 import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
-import { isTerminalEventType, DEFAULT_CONTEXT_WINDOW_TOKENS, createRuntime, type ConditionCheckers, type ExactRef, type ModelRequestObserved, type QueuedTask, type Runtime, type SessionOpeningReader, type SubagentHandle } from "@prologue/sdk";
+import { isTerminalEventType, DEFAULT_CONTEXT_WINDOW_TOKENS, createRuntime, type ConditionCheckers, type ExactRef, type MemoryPolicyConfig, type ModelRequestObserved, type QueuedTask, type QueueWorkResult, type Runtime, type SessionOpeningReader, type SubagentHandle } from "@prologue/sdk";
 import type { TrackTextRun } from "./prologue-inference.js";
 import { type AgentReviewReceipt, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { GATEWAY_TOOLS } from "../gateway-prompts.js";
@@ -59,6 +59,14 @@ import type { ReviewDecisionStore } from "../review-decisions.js";
  */
 
 /** The Prologue runtime on the Node host, with the Host's limits, posture and the rules every round runs under. */
+
+// Decision 88: retain the envelope TTL and the upper bound for explicitly timed waits.
+const UNBOUNDED_WAIT_HORIZON_MS = 100 * 365 * 24 * 60 * 60 * 1000;
+
+/** The runtime's memory layer from the App's policy, at start and each time the App hands over a new one. */
+export function nodeMemoryConfig(policy: MemoryPolicyConfig) {
+  return { ...policy, formation: { timeoutMs: UNBOUNDED_WAIT_HORIZON_MS, ...policy.formation } };
+}
 /**
  * The Runtime is given the effects layer's own host and guard, never the Node host underneath: a refused start's board
  * write is judged in `runtimeHost`'s storage (S-18), so a Runtime on the bare host would let it through. That storage carries a
@@ -66,11 +74,9 @@ import type { ReviewDecisionStore } from "../review-decisions.js";
  * compile. The mark catches a wrong wiring, not a deliberate one: a copy that keeps the mark (`Object.assign`, a storage rebuilt
  * from pieces) still type-checks.
  */
-export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: Pick<PrologueEffects, "runtimeHost" | "storageGuard">, runScheduled: (task: QueuedTask, signal: AbortSignal) => Promise<void>, surfaceHost: () => PrologueSurfaces | undefined, dispatchChecks: DispatchChecks, conditionCheckers: ConditionCheckers, memoryAccess: ReturnType<typeof createPrologueMemoryAuthority>, modelRequests: RoundState["modelRequests"], starts: ContinuationStarts,
+export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: Pick<PrologueEffects, "runtimeHost" | "storageGuard">, runScheduled: (task: QueuedTask, signal: AbortSignal) => Promise<void | QueueWorkResult>, surfaceHost: () => PrologueSurfaces | undefined, dispatchChecks: DispatchChecks, conditionCheckers: ConditionCheckers, memoryAccess: ReturnType<typeof createPrologueMemoryAuthority>, modelRequests: RoundState["modelRequests"], starts: ContinuationStarts,
   boardAccess: NonNullable<Parameters<typeof createRuntime>[0]["boardAccess"]>, sessionsReach: (from: ExactRef<"session">, to: ExactRef<"session">) => boolean) {
   const budgets = options.budgets ?? DEFAULT_ASSISTANT_BUDGETS;
-  // Decision 88: retain the envelope TTL and the upper bound for explicitly timed waits.
-  const UNBOUNDED_WAIT_HORIZON_MS = 100 * 365 * 24 * 60 * 60 * 1000;
   return createRuntime({
     app: options.app,
     host: effects.runtimeHost,
@@ -104,7 +110,7 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: 
     // Images from one folder use one intake batch. Prologue also reads this intake limit when mounting a run's text resources.
     // Decision 88 D8: remove the SDK's default 15-minute wall-clock kill across subagents, memory formation, and on-demand reading;
     // model streams are instead guarded by the user-configurable `modelIdleMinutes` idle watchdog.
-    config: { orchestration: { board: { maxNodes: Number.MAX_SAFE_INTEGER } }, ...(options.memory ? { memory: { ...options.memory.policy, formation: { timeoutMs: UNBOUNDED_WAIT_HORIZON_MS, ...options.memory.policy.formation } } } : {}), delivery: { defaultTtlMs: UNBOUNDED_WAIT_HORIZON_MS, maxPeopleBodyChars: Number.MAX_SAFE_INTEGER }, session: { maxInputOriginalChars: Number.MAX_SAFE_INTEGER }, background: { outliveRun: true, maxPerSession: budgets.backgroundPerSession }, waits: { maxDeadlineMs: UNBOUNDED_WAIT_HORIZON_MS }, agent: { maxTurns: budgets.childTurns, maxWallClockMs: UNBOUNDED_WAIT_HORIZON_MS }, skill: { maxBodyChars: Number.MAX_SAFE_INTEGER }, tool: { deferToolSchemasBeyond: budgets.eagerToolSchemas, maxTimeoutMs: Number.MAX_SAFE_INTEGER, observation: { maxLines: budgets.observationLines, maxBytes: budgets.observationBytes }, questionnaire: QUESTIONNAIRE_OVERRIDES, ...(options.questionTypes?.length ? { askUserQuestionTypes: options.questionTypes } : {}),
+    config: { orchestration: { board: { maxNodes: Number.MAX_SAFE_INTEGER } }, ...(options.memory ? { memory: nodeMemoryConfig(options.memory.policy) } : {}), delivery: { defaultTtlMs: UNBOUNDED_WAIT_HORIZON_MS, maxPeopleBodyChars: Number.MAX_SAFE_INTEGER }, session: { maxInputOriginalChars: Number.MAX_SAFE_INTEGER }, background: { outliveRun: true, maxPerSession: budgets.backgroundPerSession }, waits: { maxDeadlineMs: UNBOUNDED_WAIT_HORIZON_MS }, agent: { maxTurns: budgets.childTurns, maxWallClockMs: UNBOUNDED_WAIT_HORIZON_MS }, skill: { maxBodyChars: Number.MAX_SAFE_INTEGER }, tool: { deferToolSchemasBeyond: budgets.eagerToolSchemas, maxTimeoutMs: Number.MAX_SAFE_INTEGER, observation: { maxLines: budgets.observationLines, maxBytes: budgets.observationBytes }, questionnaire: QUESTIONNAIRE_OVERRIDES, ...(options.questionTypes?.length ? { askUserQuestionTypes: options.questionTypes } : {}),
       ...(options.referenceKinds?.length && options.questionTypes?.includes("reference") ? { askUserReferenceKinds: options.referenceKinds } : {}) }, context: { maxInstructionChars: budgets.instructionChars, maxUntrustedChars: budgets.untrustedChars }, resource: { publish: { maxBytes: RUN_MATERIAL_BYTES.item, maxTotalBytes: 512 * 1024 * 1024 }, intake: { maxItemsPerBatch: Number.MAX_SAFE_INTEGER, maxItemBytes: RUN_MATERIAL_BYTES.item, maxBatchBytes: RUN_MATERIAL_BYTES.batch } }, model: { images: { maxResponseBytes: 40 * 1024 * 1024, maxImageBytes: 20 * 1024 * 1024, maxImages: budgets.imagesPerResponse } } },
     network: { model: true, mcp: true, loopback: true },
     posture: { sandbox: options.reviewQueue ? "workspace-write" : "read-only" },

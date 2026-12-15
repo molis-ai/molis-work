@@ -129,9 +129,10 @@ test("an agent sees the real pending memory decision while the person's page kee
     },
   }) });
   const text = "Please remember that I prefer short paragraphs.";
-  const run = tools.executors[tools.pack.tools![0]!.registration.name]!;
+  const { registration, executor } = tools.tools[0]!;
+  const run = tools.executors[executor]!;
   const args = { scope: "personal", text, said: text };
-  const receipt = JSON.parse(String(await run({ callId: "memory-proposal", args, registration: tools.pack.tools![0]!.registration } as Parameters<typeof run>[0])));
+  const receipt = JSON.parse(String(await run({ callId: "memory-proposal", args, registration } as Parameters<typeof run>[0])));
   const { candidates } = await asPerson.invoke(memoryActions.candidates, { scope: "personal" });
   assert.equal(candidates.length, 1);
   const candidate = candidates[0]!;

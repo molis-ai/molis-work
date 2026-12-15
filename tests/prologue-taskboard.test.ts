@@ -55,10 +55,11 @@ test("only step-progress from the current holder changes confirmed-plan progress
     const messages = JSON.stringify(body.messages);
     sent.push(messages);
     const cell = `plan-${board.plan}.${first!.id}`;
-    // The model goes on with the last board version a tool told it: a long round may compact that result away (this fixture's
-    // compaction keeps nothing), and the board's version does not move for step progress.
-    const seen = Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1]);
-    if (Number.isSafeInteger(seen)) boardVersion = seen;
+    // Keep the version shown by board-open and board-report. Step progress must not advance it.
+    if (turn === 1 || turn === 2) {
+      assert.ok(JSON.stringify(body.messages.at(-1)).includes(`version ${board.version}`));
+      boardVersion = board.version;
+    }
     const report = (state: string, text: string) => response("", { name: "board-report", input: { board: board.taskboard_id, node: cell, version: boardVersion, state, note: text } });
     switch (++turn) {
       case 1:
@@ -135,48 +136,44 @@ test("only step-progress from the current holder changes confirmed-plan progress
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-// A long confirmed-plan round compacts its context, and the results that told the model the board's version (taking the step
-// up, and the opening board snapshot) go with it. A real model then reports with what it can still see, which is no version:
-// the board refuses and saves nothing, and reading the board again gives the version a report needs. A report with an old
-// version is refused as stale in the guards stage of the next test.
-test("after compaction drops the board version, a report on the held step is refused until the round reads the board again", { timeout: 45_000 }, async t => {
+// The SDK keeps the receipt for a state-changing board-open even when it compacts away the opening snapshot.
+test("after compaction a held step still requires an explicit version, and a fresh read lets the round report", { timeout: 45_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-compacted-board-"));
   // Enough text that reading it takes the round past the compaction threshold below.
   await writeFile(join(root, "evidence.txt"), Array.from({ length: 400 }, (_, line) => `evidence line ${line}: ${"the draft cites its sources and each one checks out. ".repeat(3)}`).join("\n"));
   const run = Promise.withResolvers<AgentRunRef>();
-  let compactions = 0, reads = 0, leftInView: number | undefined, freshVersion: number | undefined;
+  let compactions = 0, heldVersion: number | undefined, freshVersion: number | undefined;
   let phase: "open" | "work" | "reread" | "report" | "done" = "open";
   let beforeStale: AgentStepBoard, afterStale: AgentStepBoard;
-  const versions = (text: string) => [...text.matchAll(/board (?:at|[^ ]+ at) version (\d+)|Plan board snapshot \(version (\d+)/g)].map(match => Number(match[1] ?? match[2]));
   const endpoint = await loopbackModel(t, async (_url, init) => {
     const body = JSON.parse(init.body);
     if (!body.tools?.length) { compactions++; return response('{"selections":[]}'); }
     const board = (await adapter.read(await run.promise)).step_board!;
     const cell = `plan-${board.plan}.${board.nodes[0]!.id}`;
     const messages = JSON.stringify(body.messages);
-    // What the model can still see: the last board version anywhere in this request.
-    const visible = versions(JSON.stringify(body.system) + messages).at(-1);
     const report = (version: number | undefined, note: string) =>
       response("", { name: "board-report", input: { board: board.taskboard_id, node: cell, ...(version === undefined ? {} : { version }), state: "succeeded", note } });
     switch (phase) {
       case "open":
+        assert.ok(messages.includes("BEGIN_PLAN_"), "the opening request includes the plan snapshot");
         phase = "work";
         return response("", { name: "board-open", input: { node: cell } });
       case "work":
-        // The model keeps working on the step until compaction has taken the result that told it the board's version
-        // (compaction keeps the latest turns, so that takes more than one read).
-        if (compactions === 0 || messages.includes("you hold")) {
-          if (++reads > 6) { phase = "done"; return response("Gave up before compaction took the board version."); }
+        if (compactions === 0) {
+          heldVersion = board.version;
           return response("", { name: "read", input: { path: "evidence.txt" } });
         }
-        beforeStale = board; leftInView = visible; phase = "reread";
-        return report(visible, "Verified with what was left in view");
+        assert.ok(messages.includes(`version ${heldVersion}`) && messages.includes(cell), "the board-open receipt survives compaction");
+        assert.ok(!messages.includes("BEGIN_PLAN_"), "the initial snapshot was compacted away");
+        beforeStale = board; phase = "reread";
+        return report(undefined, "Missing the required version");
       case "reread":
         afterStale = board; phase = "report";
         return response("", { name: "board-read", input: { board: board.taskboard_id } });
       case "report":
-        freshVersion = visible; phase = "done";
-        return report(visible, "Verified after reading the board again");
+        freshVersion = board.version; phase = "done";
+        assert.ok(JSON.stringify(body.messages.at(-1)).includes(`version ${freshVersion}`), "board-read returned the current version");
+        return report(freshVersion, "Verified after reading the board again");
       default: return response("Verified the draft.");
     }
   });
@@ -199,8 +196,7 @@ test("after compaction drops the board version, a report on the held step is ref
     });
     assert.equal(done.phase, "completed", done.stop_reason);
     assert.ok(compactions > 0, "the round's context was compacted");
-    assert.ok(beforeStale!, "the result that gave the board version was compacted away before the report");
-    assert.equal(leftInView, undefined, "no board version was left in view");
+    assert.equal(heldVersion, beforeStale!.version);
     assert.deepEqual(done.activity.filter(call => call.name === "board-report" && call.state === "failed").map(call => call.error_code), ["TOOL_ARGUMENTS_INVALID"]);
     assert.deepEqual(afterStale!, beforeStale!, "the refused report saved nothing");
     assert.equal(afterStale!.nodes[0]!.state, "running");

@@ -1559,7 +1559,7 @@ export function connectorReadyChecker(read: ReadConnections): Checker {
     if (row && "project_id" in row && row.project_id !== scope.project_id) throw new ActionError("actions.forbidden", "连接不属于当前工作项目");
     return row;
   };
-  return { id: "molis.connection-ready", version: "1", params,
+  return { id: "molis.connection-ready", params,
     checkParams: input => validParams(input) ? undefined : params.required.map(field => `$.${field}`).join(", "),
     authorize: async (scope, input) => {
       if (!connection(scope, (await read(scope)).connections, input as ReadyParams)) throw new ActionError("actions.forbidden", "当前工作无法核实所选连接");

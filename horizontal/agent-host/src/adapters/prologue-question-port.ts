@@ -88,7 +88,7 @@ export function answerPending(deps: QuestionDeps, scope?: QuestionScope): NonNul
       reply = { kind: "questionnaire", answers: owned.answers };
     }
     await deps.effects.beforeEffect();
-    if (!parked) { await runtime.effects.pendings.answer(pending.ref, reply, await deps.host.readClock(), { assertBeforeAnswer: deps.effects.assertCurrent }); return "delivered"; }
+    if (!parked) { await runtime.effects.answer(pending.ref, reply, { assertBeforeAnswer: deps.effects.assertCurrent }); return "delivered"; }
     await runtime.sessions.answerInterrupted(parked.session, parked.view.ref, parked.view.version, pending.ref, reply, { assertBeforeAnswer: deps.effects.assertCurrent });
     return "queued";
   };

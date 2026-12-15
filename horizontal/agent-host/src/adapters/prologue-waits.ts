@@ -21,6 +21,13 @@ const task = (one: BackgroundTask): AgentBackgroundTask => ({
   ...(one.exitCode === undefined ? {} : { exit_code: one.exitCode }), started_at_ms: one.startedAtMs, ...(one.endedAtMs === undefined ? {} : { ended_at_ms: one.endedAtMs }),
 });
 
+/**
+ * Work arms only step waits (its own and its runs'); a session-scoped observation is armed by an App that asks for one, and
+ * Work never does. The SDK always records a step wait's failure handling, so it is read as given.
+ */
+type StepWait = HeldWait & { readonly scope: Extract<HeldWait["scope"], { kind: "board-step" }>; readonly onFailure: "block" | "continue" };
+const isStepWait = (wait: HeldWait): wait is StepWait => wait.scope.kind === "board-step";
+
 const boardNode = (runtime: Runtime, board: string, node: string) => { try { return runtime.boards.get(boardRef(board)).nodes.find(one => one.id === node); } catch { return undefined; } };
 
 /** One condition as a person would say it. */
@@ -38,7 +45,7 @@ const conditionLabel = async (runtime: Runtime, sessions: WaitSessions, conditio
     return { ref: `${condition.board}/${condition.node}`, label: `${title}那一步` };
   }
   if (condition.kind === "pending") return { ref: condition.pending.id, label: "你的回答" };
-  return { ref: `${condition.check.checker.id}@${condition.check.checker.version}`, label: condition.check.source ? `${condition.check.source.kind} ${condition.check.source.id}` : "外部检查" };
+  return { ref: condition.check.checker.id, label: condition.check.source ? `${condition.check.source.kind} ${condition.check.source.id}` : "外部检查" };
 };
 
 /** Render a local explanation from the original parameters and the SDK's facts, without sending that explanation back. */
@@ -71,7 +78,7 @@ function observationNote(condition: WaitCondition, seen: HeldWait["observations"
   return seen.note;
 }
 
-const waitView = async (runtime: Runtime, sessions: WaitSessions, wait: HeldWait): Promise<AgentCollaborationWait> => {
+const waitView = async (runtime: Runtime, sessions: WaitSessions, wait: StepWait): Promise<AgentCollaborationWait> => {
   const conditions: AgentCollaborationCondition[] = [];
   for (const [index, condition] of wait.on.entries()) {
     const seen = wait.observations[index]!, named = await conditionLabel(runtime, sessions, condition);
@@ -95,7 +102,7 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions) {
   const now = async () => (await runtime.readClock()).wallTimeMs;
   const inProject = async (project: string, sessionId: string) => (await sessions.project(sessionId)) === project;
   const nodeOf = (board: string, node: string) => boardNode(runtime, board, node);
-  const continuationOf = (wait: HeldWait): AgentContinuationView | undefined => {
+  const continuationOf = (wait: StepWait): AgentContinuationView | undefined => {
     const continuation = nodeOf(wait.scope.board, wait.scope.node)?.continuation;
     if (!continuation || continuation.wait.ref.id !== wait.ref.id) return undefined;
     return { taskboard_id: wait.scope.board, node_id: wait.scope.node, session_id: continuation.target.session.id, request_key: continuation.requestKey, state: continuation.state,
@@ -105,13 +112,13 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions) {
    * A continuation held for the person stays held while its step does: once the person starts a round or gives the wait
    * up, the step is given back and the continuation is left as it was (the SDK has no way out of it but a new wait).
    */
-  const stillHeld = (wait: HeldWait, continuation: AgentContinuationView) => HELD.includes(continuation.state) && HELD.includes(nodeOf(wait.scope.board, wait.scope.node)?.state ?? "");
+  const stillHeld = (wait: StepWait, continuation: AgentContinuationView) => HELD.includes(continuation.state) && HELD.includes(nodeOf(wait.scope.board, wait.scope.node)?.state ?? "");
   /**
    * A session's wait that still matters: the open one, or the latest whose continuation was not taken up or given up. A
    * wait that ends its step (a job a work follows, §6.0o) is not one: nothing goes on in the session from it.
    */
   const sessionView = async (sessionId: string): Promise<AgentCollaborationSessionView> => {
-    const held = [...runtime.waits.list({ session: sessionId })].filter(wait => wait.afterwards !== "end-step").sort((a, b) => b.createdAtMs - a.createdAtMs);
+    const held = [...runtime.waits.list({ session: sessionId })].filter(isStepWait).filter(wait => wait.afterwards !== "end-step").sort((a, b) => b.createdAtMs - a.createdAtMs);
     for (const wait of held) {
       const continuation = continuationOf(wait);
       if (wait.state === "waiting" || continuation && !["started", "cancelled"].includes(continuation.state) && (!HELD.includes(continuation.state) || stillHeld(wait, continuation))) {
@@ -128,7 +135,7 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions) {
   };
   const owned = async (project: string, waitId: string) => {
     const wait = runtime.waits.get(waitId);
-    if (!wait || !(await inProject(project, wait.session.id))) throw agentErrors.collaboration_unknown("这个等待不属于这个项目");
+    if (!wait || !isStepWait(wait) || !(await inProject(project, wait.session.id))) throw agentErrors.collaboration_unknown("这个等待不属于这个项目");
     return wait;
   };
   // A person's plan change (`revise`) is the step boards' own; the adapter adds it.
@@ -154,8 +161,8 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions) {
         else if (held?.state === "needs-reconciliation") await runtime.boards.transition({ ref, nodeId: held.id, to: "ready" });
         return sessionView(wait.session.id);
       }
-      if (control.kind === "cancel-wait") await runtime.waits.cancel(wait.ref.id, at, control.note ?? "用户取消了等待");
-      else await runtime.waits.continueEarly(wait.ref.id, at, control.note ?? "用户选择不再等，直接接着做");
+      if (control.kind === "cancel-wait") await runtime.waits.cancel(wait.ref.id, control.note ?? "用户取消了等待");
+      else await runtime.waits.continueEarly(wait.ref.id, control.note ?? "用户选择不再等，直接接着做");
       return sessionView(wait.session.id);
     },
   };
@@ -189,11 +196,10 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions) {
       if (!step) throw new Error("会话的任务图不可读，不能排队");
       // A wait hangs on a step under way: a session that never ran is put under way, and waits once the wait is armed.
       if (step.state === "ready") { await runtime.boards.transition({ ref: boardRef(at.board), nodeId: at.node, to: "running" }); step = nodeOf(at.board, at.node)!; }
-      const nowMs = await now();
       const armed = await runtime.waits.arm({ session, reason, by: "app", arrangement: {
-        scope: { board: at.board, node: at.node, generation: step.generation }, on: [{ kind: "node", board: work.board, node: work.node }],
+        scope: { kind: "board-step", board: at.board, node: at.node, generation: step.generation }, on: [{ kind: "node", board: work.board, node: work.node }],
         mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep", autoContinue: true,
-      } }, nowMs);
+      } });
       // No round of this session runs now: the step waits (a running round would hand it over when it ends).
       if (!armed.already && nodeOf(at.board, at.node)?.state === "running") await runtime.boards.transition({ ref: boardRef(at.board), nodeId: at.node, to: "waiting" });
       return { waitId: armed.wait.ref.id, already: armed.already };

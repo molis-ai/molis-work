@@ -33,7 +33,7 @@ export function createWorkWaits(runtime: Runtime, root: string, isWorkGraph: (gr
   /** The Host's own open wait on the root ends; one that ended meanwhile is left as it ended. */
   const cancelOwn = async (graph: string, note: string) => {
     for (const wait of open(graph).filter(one => one.by === "app")) {
-      await runtime.waits.cancel(wait.ref.id, await now(), note).catch(error => { if (codeOf(error) !== "TASKBOARD_CONFLICT") throw error; });
+      await runtime.waits.cancel(wait.ref.id, note).catch(error => { if (codeOf(error) !== "TASKBOARD_CONFLICT") throw error; });
     }
   };
   /**
@@ -45,10 +45,9 @@ export function createWorkWaits(runtime: Runtime, root: string, isWorkGraph: (gr
     await cancelOwn(graph, "换成等现在没做完的子任务");
     const on = unfinished(graph).filter(node => !only || only.includes(node)).map(node => ({ kind: "node" as const, board: graph, node }));
     if (!on.length) return;
-    const at = await now();
     await runtime.waits.arm({ session: step.session, reason, by: "app", arrangement: {
-      scope: { board: graph, node: root, generation: step.generation }, on, mode: "all", until: "settled", onFailure: "continue",
-      onEarlyContinue: "keep", autoContinue: true } }, at)
+      scope: { kind: "board-step", board: graph, node: root, generation: step.generation }, on, mode: "all", until: "settled", onFailure: "continue",
+      onEarlyContinue: "keep", autoContinue: true } })
       .catch(error => { throw codeOf(error) === "TASKBOARD_CONTINUATION_CONFLICT" ? agentErrors.collaboration_conflict(TAKING_UP) : error; });
   };
   const partsOf = (wait: { on: readonly { kind: string; node?: string }[] }) => wait.on.flatMap(condition => condition.kind === "node" && condition.node ? [condition.node] : []);
@@ -62,7 +61,7 @@ export function createWorkWaits(runtime: Runtime, root: string, isWorkGraph: (gr
     const still = unfinished(graph);
     const wait = open(graph).find(one => one.by === "app" && partsOf(one).includes(node));
     if (!wait || !partsOf(wait).some(one => still.includes(one))) return;
-    await runtime.waits.continueEarly(wait.ref.id, await now(), PART_BACK).catch(error => { if (!NOT_NOW.includes(codeOf(error))) throw error; });
+    await runtime.waits.continueEarly(wait.ref.id, PART_BACK).catch(error => { if (!NOT_NOW.includes(codeOf(error))) throw error; });
   });
   /**
    * A round of the work is under way and the last thing its root waited for, by the Host, is over (taken up, given up, or

@@ -2,7 +2,7 @@ import type { SelectPrompt } from "../model-dispatch.js";
 import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
 import { SESSION_HANDOFF, hostNote } from "../coordination-prompts.js";
-import type { Envelope, ExactRef, Runtime } from "@prologue/sdk";
+import type { DeliveryAcknowledgment, Envelope, EnvelopeDetail, ExactRef, Runtime } from "@prologue/sdk";
 import type { AgentMessageAttachment, AgentPeopleMessageAction, AgentPeopleMessageInput, AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { sameSessionOwner, type SessionIndexStore } from "./prologue-session-index.js";
@@ -119,7 +119,9 @@ async function messageView(sessions: MessageSessions, envelope: Envelope, projec
  */
 export function createSessionMessages(runtime: Runtime, sessions: MessageSessions) {
   const hook = "molis-session-messages";
-  const now = async () => (await runtime.readClock()).wallTimeMs;
+  /** Moves a letter on for its own recipient; the SDK reads the Host time and leaves one already there as it is. */
+  const ack = (envelope: Envelope, action: DeliveryAcknowledgment["action"], detail?: EnvelopeDetail) =>
+    runtime.delivery.acknowledge({ envelope: envelope.ref, recipient: envelope.to, action, ...(detail ? { detail } : {}) });
   const words = (envelope: Envelope, project: string) => letterWords(sessions, envelope, project);
   /** Requests to a session that were given to a round and are not answered yet. */
   const unanswered = (sessionId: string) => {
@@ -139,14 +141,13 @@ export function createSessionMessages(runtime: Runtime, sessions: MessageSession
       if (!recipient) return;
       // An answer ends the request it answers.
       if (envelope.inReplyTo) {
-        const at = await now();
         let asked = runtime.delivery.get(envelope.inReplyTo);
-        if (asked.state === "queued") asked = runtime.delivery.markDelivered(asked.ref, at);
-        if (asked.state === "delivered") asked = runtime.delivery.respond(asked.ref, true, at);
-        if (asked.state === "accepted") runtime.delivery.complete(asked.ref, at);
+        if (asked.state === "queued") asked = await ack(asked, "deliver");
+        if (asked.state === "delivered") asked = await ack(asked, "accept");
+        if (asked.state === "accepted") await ack(asked, "complete");
       }
       // A round running now hears it at once; otherwise it waits for the recipient's next round.
-      if (await sessions.steer(envelope.to.id, hostNote(SESSION_HANDOFF, await words(envelope, recipient.project)))) runtime.delivery.markDelivered(envelope.ref, await now());
+      if (await sessions.steer(envelope.to.id, hostNote(SESSION_HANDOFF, await words(envelope, recipient.project)))) await ack(envelope, "deliver");
       await runtime.delivery.flush();
     })().catch(() => undefined);
   });
@@ -158,8 +159,8 @@ export function createSessionMessages(runtime: Runtime, sessions: MessageSession
       const open = unanswered(sessionId).filter(envelope => envelope.awaitReply);
       const waiting = runtime.delivery.list({ to: { kind: "session", id: sessionId, revision: 1 } as ExactRef<"session"> }).filter(envelope => envelope.state === "queued" && envelope.audience !== "people");
       if (!waiting.length && !open.length) return "";
-      const at = await now(), parts = [];
-      for (const envelope of waiting) { parts.push(await words(envelope, project)); runtime.delivery.markDelivered(envelope.ref, at); }
+      const parts = [];
+      for (const envelope of waiting) { parts.push(await words(envelope, project)); await ack(envelope, "deliver"); }
       if (waiting.length) await runtime.delivery.flush();
       const reminders = await Promise.all(open.map(envelope => words(envelope, project)));
       return hostNote(SESSION_HANDOFF, { incoming: parts, unanswered: reminders });
@@ -168,10 +169,9 @@ export function createSessionMessages(runtime: Runtime, sessions: MessageSession
     async settle(sessionId: string) {
       const open = unanswered(sessionId);
       if (!open.length) return;
-      const at = await now();
       for (let envelope of open) {
-        if (envelope.state === "delivered") envelope = runtime.delivery.respond(envelope.ref, true, at);
-        runtime.delivery.complete(envelope.ref, at);
+        if (envelope.state === "delivered") envelope = await ack(envelope, "accept");
+        await ack(envelope, "complete");
       }
       await runtime.delivery.flush();
     },
@@ -182,9 +182,8 @@ export function createSessionMessages(runtime: Runtime, sessions: MessageSession
     async endUnanswered(sessionId: string, type: "failed" | "tripped") {
       const open = unanswered(sessionId).filter(envelope => envelope.awaitReply);
       if (!open.length) return;
-      const at = await now();
       const reason = type === "failed" ? "mail.recipient_failed" : "mail.recipient_tripped";
-      for (const envelope of open) runtime.delivery.cancel(envelope.ref, { event: type === "failed" ? "failed" : "stopped", note: reason }, at);
+      for (const envelope of open) await runtime.delivery.withdraw(envelope.ref, { event: type === "failed" ? "failed" : "stopped", note: reason });
       await runtime.delivery.flush();
     },
     /** A project's messages, or one session's (sent and received), oldest first. */
@@ -226,10 +225,10 @@ export function createSessionMessages(runtime: Runtime, sessions: MessageSession
       }
       await runtime.sessions.open(from.ref); await runtime.sessions.open(to.ref);
       const attachments: AgentMessageAttachment[] = request.attachments ?? [];
-      const sent = runtime.delivery.send({ from: from.ref, to: to.ref, kind: request.kind, body: request.body, audience: "people", by: actorId,
+      const sent = await runtime.delivery.post({ from: from.ref, to: to.ref, kind: request.kind, body: request.body, audience: "people", by: actorId,
         idempotencyKey: `people.${Date.now().toString(36)}.${Math.random().toString(36).slice(2, 10)}`, attachments,
         ...(request.in_reply_to ? { inReplyTo: { kind: "envelope", id: request.in_reply_to, revision: 1 } as ExactRef<"envelope"> } : {}),
-        ...(request.ttl_ms ? { ttlMs: request.ttl_ms } : {}), ...(request.hops !== undefined ? { hops: request.hops } : {}) }, await now());
+        ...(request.ttl_ms ? { ttlMs: request.ttl_ms } : {}), ...(request.hops !== undefined ? { hops: request.hops } : {}) });
       await runtime.delivery.flush();
       return view(sent, project);
     },
@@ -241,13 +240,10 @@ export function createSessionMessages(runtime: Runtime, sessions: MessageSession
       const from = await sessions.owner(envelope.from.id), to = await sessions.owner(envelope.to.id);
       if (!from || !to || from.project !== project || to.project !== project || !sameMessageOwner(from, to)) throw agentErrors.message_unknown("这封信不属于这个项目");
       if (allowSession && (!(await allowSession(envelope.from.id)) || !(await allowSession(envelope.to.id)))) throw agentErrors.session_unknown("这封信不属于当前会话归属");
-      const at = await now(), how = { by: actorId, ...(detail.event ? { event: detail.event } : {}), ...(detail.note ? { note: detail.note } : {}), ...(detail.attachments ? { attachments: detail.attachments } : {}) };
-      const moved = action === "deliver" ? runtime.delivery.markDelivered(ref, at, how)
-        : action === "accept" ? runtime.delivery.respond(ref, true, at, how)
-        : action === "reject" ? runtime.delivery.respond(ref, false, at, how)
-        : action === "complete" ? runtime.delivery.complete(ref, at, how)
-        : action === "cancel" ? runtime.delivery.cancel(ref, how, at)
-        : runtime.delivery.record(ref, { ...how, event: detail.event ?? "note" }, at);
+      const how: EnvelopeDetail = { by: actorId, ...(detail.event ? { event: detail.event } : {}), ...(detail.note ? { note: detail.note } : {}), ...(detail.attachments ? { attachments: detail.attachments } : {}) };
+      const moved = action === "cancel" ? await runtime.delivery.withdraw(ref, how)
+        : action === "record" ? await ack(envelope, "note", { ...how, event: detail.event ?? "note" })
+        : await ack(envelope, action, how);
       await runtime.delivery.flush();
       return view(moved, project);
     },
@@ -258,7 +254,7 @@ export function createSessionMessages(runtime: Runtime, sessions: MessageSession
       if (!from || !to || from.project !== project || to.project !== project || !sameMessageOwner(from, to)) throw agentErrors.message_unknown("这封信不属于这个项目");
       if (allowSession && (!(await allowSession(envelope.from.id)) || !(await allowSession(envelope.to.id)))) throw agentErrors.session_unknown("这封信不属于当前会话归属");
       if (!OPEN.includes(envelope.state)) throw agentErrors.message_closed("这封信已经结束，不能撤回");
-      runtime.delivery.cancel(envelope.ref);
+      await runtime.delivery.withdraw(envelope.ref);
       await runtime.delivery.flush();
     },
     close() { runtime.hooks.unregister(hook); unsubscribe(); },

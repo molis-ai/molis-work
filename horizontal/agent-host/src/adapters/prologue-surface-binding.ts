@@ -12,7 +12,7 @@ import { deliverDesktopAct } from "./desktop-act-delivery.js";
 
 export type SurfaceRuntime = {
   readonly surfaces: Pick<Runtime["surfaces"], "attach" | "detach" | "reviewTarget">;
-  readonly effects: Pick<Runtime["effects"], "remember" | "forget" | "releaseRun">;
+  readonly effects: Pick<Runtime["effects"], "remember" | "forget">;
 };
 
 /** The original resource is read under the original round, never a later session's focus. */

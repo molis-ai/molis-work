@@ -2,7 +2,7 @@ import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/acti
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isDeepStrictEqual } from "node:util";
 import { agentErrors } from "../errors.js";
-import type { Session, StorageGuard, StorageWriteContext } from "@prologue/sdk";
+import type { StorageGuard, StorageWriteContext } from "@prologue/sdk";
 import type { NodeHost } from "./prologue-node-kit.js";
 import type { AgentSessionWriteObservation, AgentMemoryCapability, AgentMemoryExecutionControl, AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
 
@@ -25,11 +25,17 @@ export interface PrologueEffects {
   /** First-class SDK `ScopedStorage` guard observing logical unprefixed kinds (`sessions`, `memories`, `memory-candidates`). */
   readonly storageGuard: StorageGuard;
   call<T>(control: AgentMemoryExecutionControl, work: () => Promise<T>): Promise<T>;
+  untilInputReceipt<T>(work: () => Promise<T>): Promise<T>;
   guardStorage<T>(control: AgentMemoryExecutionControl, work: () => Promise<T>): Promise<T>;
   memory<T>(control: AgentMemoryExecutionControl | undefined, work: () => Promise<T>): Promise<T>;
   start<T>(execution: AgentStartExecution | undefined, work: () => Promise<T>): Promise<T>;
   bindStart(execution: AgentStartExecution): () => void;
-  session(target: Session): Session;
+  /**
+   * Marks the calling invocation's start as accepted once the SDK accepts the round (`startAgentRun`'s `onAccepted`): from
+   * then on the round is the SDK's, and the submitting invocation's authority no longer reaches into it. The SDK finds a
+   * session by the handle it issued, so the session itself is passed as given.
+   */
+  acceptance(): () => void;
   beforeEffect(): Promise<void>;
   assertCurrent(): void;
   accepted(): boolean;
@@ -312,6 +318,14 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
     const frame = { control, active: true, accepted: false };
     return calls.run(frame, work);
   };
+  // The SDK's progress writer can keep draining Run events after acknowledging an input. Guard the input's
+  // commit through its receipt, then release only this writer's frame, leaving the enclosing invocation guarded.
+  const untilInputReceipt = async <T>(work: () => Promise<T>): Promise<T> => {
+    const caller = calls.getStore();
+    if (!caller?.active) return work();
+    const frame = { control: caller.control, active: true, accepted: false };
+    try { return await calls.run(frame, work); } finally { frame.active = false; }
+  };
   const guardStorage = <T>(control: AgentMemoryExecutionControl, work: () => Promise<T>): Promise<T> => {
     const enclosing = calls.getStore();
     if (!enclosing?.active) return call(control, work);
@@ -341,16 +355,11 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
     frame.control = { beforeEffect: () => execution.beforeStart?.(), assert_current: () => execution.assertBeforeStart?.() };
     return () => { frame.control = before; };
   };
-  const session = (target: Session): Session => new Proxy(target, { get(object, key) {
-    // Everything after `drive` goes through as given: `carry` there names the session's waiting supplements the run takes (specs/ai-input-receipts D29).
-    if (key === "startRun") return (input: Parameters<Session["startRun"]>[0], drive?: Parameters<Session["startRun"]>[1], options?: Parameters<Session["startRun"]>[2]) => {
-      const frame = calls.getStore(), accepted = () => { if (frame) { frame.accepted = true; frame.active = false; } };
-      const run = object.startRun(input, drive ? context => { accepted(); return calls.exit(() => drive(context)); } : undefined, options);
-      return run.then(result => { accepted(); return result; });
-    };
-    const value: unknown = Reflect.get(object, key); return typeof value === "function" ? value.bind(object) : value;
-  } });
-  return { observeSessionWrites, close() { closed = true; for (const observation of observers) observation.closed = true; observers.clear(); }, host: { ...host, storage }, runtimeHost: { ...host, storage: runtimeStorage }, storageGuard, call, guardStorage, memory, start, bindStart, session, beforeEffect, assertCurrent, observeMemoryWrites, accepted: () => calls.getStore()?.accepted ?? false,
+  const acceptance = () => {
+    const frame = calls.getStore();
+    return () => { if (frame) { frame.accepted = true; frame.active = false; } };
+  };
+  return { observeSessionWrites, close() { closed = true; for (const observation of observers) observation.closed = true; observers.clear(); }, host: { ...host, storage }, runtimeHost: { ...host, storage: runtimeStorage }, storageGuard, call, untilInputReceipt, guardStorage, memory, start, bindStart, acceptance, beforeEffect, assertCurrent, observeMemoryWrites, accepted: () => calls.getStore()?.accepted ?? false,
     accept() { const frame = calls.getStore(); if (frame) { frame.accepted = true; frame.active = false; } },
     detach: <T>(work: () => T) => calls.exit(work), bind: (memory: AgentMemoryCapability, control: AgentMemoryExecutionControl) => wrap(memory, control) };
 }

@@ -335,25 +335,41 @@ test("Agent tool declarations preserve each provider's own deadline and leave un
   const tools = service.discover(context);
   const actions = { tools, client: { discover: async () => service.discover(context), invoke: (ref: ExactActionReference, input: unknown, signal?: AbortSignal) => service.invoke({ ...context, signal }, ref, input) } };
   const projected = prologueActionTools(actions, Number.MAX_SAFE_INTEGER);
-  const [checks, declared] = [projected.pack.tools!.filter(tool => tool.afterWriteCheck === true), projected.pack.tools!.filter(tool => tool.afterWriteCheck !== true)];
-  assert.deepEqual(declared.map(tool => tool.registration.timeoutMs), [2_000, 120_000, Number.MAX_SAFE_INTEGER]);
-  // The pack also carries exactly one after-write check, a read, answered only where the round gives its executor (specs/prologue-adoption §6.0p.12).
-  assert.deepEqual(checks.map(tool => [tool.registration.name, tool.registration.effectKind]), [["molis-after-write-" + projected.scope, "read"]]);
+  // After-write checks run through the SDK's resolver, never as a tool the model can choose.
+  assert.deepEqual(projected.tools.map(tool => tool.registration.timeoutMs), [2_000, 120_000, Number.MAX_SAFE_INTEGER]);
+  assert.deepEqual(projected.tools.map(tool => tool.registration.effectKind), ["read", "read", "read"]);
+  assert.ok(projected.tools.every(tool => tool.registration.name.startsWith("molis-action-")));
   // PA-22: a read only when both say so (specs/prologue-adoption §2 item 4): the runtime may start a read before the model has
   // finished speaking, so a query that declares a write, and any command, go through the change path.
   const writes: ActionDefinition = { ...definitions[0]!, capability_id: 'arbitrary.writes', action: { ...definitions[0]!.action, effect: 'local_write' } };
   const command: ActionDefinition = { ...definitions[0]!, capability_id: 'arbitrary.command', operation: 'command', action: { ...definitions[0]!.action, kind: 'operation', effect: 'read' } };
   service.registerProvider({ provider: { provider_id: 'fixture-effects', title: 'fixture', kind: 'system' }, definitions: [writes, command],
     handlers: [writes, command].map(definition => ({ ...definition, handle: () => ({}) })) });
-  const kind = (id: string) => prologueActionTools({ ...actions, tools: service.discover(context).filter(view => view.capability_id === id) }, Number.MAX_SAFE_INTEGER).pack.tools![0]!.registration.effectKind;
+  const kind = (id: string) => prologueActionTools({ ...actions, tools: service.discover(context).filter(view => view.capability_id === id) }, Number.MAX_SAFE_INTEGER).tools[0]!.registration.effectKind;
   assert.equal(kind('arbitrary.tool0'), 'read');
   assert.equal(kind('arbitrary.writes'), 'external_send');
   assert.equal(kind('arbitrary.command'), 'external_send');
 });
 
-test("tool pack identity follows the actual declaration, independently of localized labels", async () => {
-  // The SDK keeps a pack by id for the whole process and refuses a second, different declaration under the same id
-  // (SCENARIO_PACK_INVALID): Coding's 执行 round may suggest and its 修改 round may not, with the same action tools.
+test("an after-write check resolves once from the writing workspace without editing its settings", async () => {
+  const { afterWriteResolver } = await import("../horizontal/agent-host/dist/adapters/prologue-write-checks.js");
+  const checker = { checker_id: "node", display_name: "Node", executable: "node", args: ["--check", "{file}"], applies_to: [".js"], cwd: "." };
+  const notes: unknown[] = [];
+  const resolve = afterWriteResolver({
+    projectId: "project", rootPath: "/workspace", workspaceAt: async () => "workspace", selectPrompt: () => undefined,
+    store: { read: async (project, workspace) => {
+      assert.deepEqual([project, workspace], ["project", "workspace"]);
+      return { workspace_id: workspace, version: 2, checkers: [checker] };
+    }, save: async () => assert.fail("a check may only read its settings") },
+    note: async (_, note) => { notes.push(note); },
+  });
+  const result = await resolve({ path: "index.js", rootRef: { kind: "authorized-root", id: "root", revision: 1 },
+    operationKey: "op", writeCallId: "write", signal: new AbortController().signal });
+  assert.deepEqual(result, { executable: "node", argv: ["--check", "index.js"], cwd: "." });
+  assert.deepEqual(notes, [{ checker_id: "node", display_name: "Node", version: 2, write_call_id: "write" }]);
+});
+
+test("round tool scope follows the actual declaration, independently of localized labels", async () => {
   const { prologueActionTools, actionToolRefs } = await actionToolsModule();
   const { ActionService } = await import('@molis-ai/molis-work-kernel');
   const definition: ActionDefinition = { capability_id: 'arbitrary.read', operation: 'query',
@@ -368,7 +384,7 @@ test("tool pack identity follows the actual declaration, independently of locali
     plain: prologueActionTools(actions('fixture'), 60_000),
     again: prologueActionTools(actions('fixture'), 60_000),
     suggesting: prologueActionTools(actions('fixture'), 60_000, undefined, true),
-    // A round that also carries the coding pack's symbol tool declares a different pack: the same actions, another tool.
+    // Adding the symbol tool changes the scope, even with the same actions.
     symbols: prologueActionTools(actions('fixture'), 60_000, undefined, false, true),
     renamed: prologueActionTools(actions('renamed'), 60_000),
     sooner: prologueActionTools(actions('fixture'), 30_000),
@@ -376,20 +392,13 @@ test("tool pack identity follows the actual declaration, independently of locali
     emptySuggesting: prologueActionTools({ ...actions('fixture'), tools: [] }, 60_000, undefined, true),
   };
   assert.ok(rounds.suggesting.names.some(name => name.startsWith('molis-suggest-')), 'the suggesting round carries the suggest tool');
-  // One id, one declaration: whatever two rounds declare under the same id is the same pack.
-  const byId = new Map<string, string>();
-  for (const [round, projected] of Object.entries(rounds)) {
-    const declared = JSON.stringify(projected.pack);
-    assert.equal(byId.get(projected.pack.id) ?? declared, declared, `${round}: another declaration already holds ${projected.pack.id}`);
-    byId.set(projected.pack.id, declared);
-  }
   const distinct = [rounds.plain, rounds.suggesting, rounds.symbols, rounds.sooner, rounds.empty];
-  assert.equal(new Set(distinct.map(projected => projected.pack.id)).size, distinct.length);
-  assert.deepEqual(rounds.renamed.pack, rounds.plain.pack);
-  // The same choice reuses its pack, and nothing to suggest from is the same pack as no suggesting.
-  assert.equal(rounds.again.pack.id, rounds.plain.pack.id);
-  assert.deepEqual(rounds.again.names, rounds.plain.names);
-  assert.equal(rounds.emptySuggesting.pack.id, rounds.empty.pack.id);
+  assert.equal(new Set(distinct.map(projected => projected.scope)).size, distinct.length);
+  for (const [one, other] of [[rounds.renamed, rounds.plain], [rounds.again, rounds.plain], [rounds.emptySuggesting, rounds.empty]] as const) {
+    assert.equal(one.scope, other.scope);
+    assert.deepEqual(one.tools, other.tools);
+  }
+  assert.equal(rounds.sooner.tools[0]!.registration.timeoutMs, 30_000);
   // A round's stored scope still names its own action tools back to their references.
   const refs = [{ capability_id: definition.capability_id, provider_id: 'fixture' }];
   for (const projected of [rounds.plain, rounds.suggesting, rounds.renamed]) {
@@ -400,7 +409,7 @@ test("tool pack identity follows the actual declaration, independently of locali
 test("the SDK gets stable provider ids, English effects and the original schema constraints across languages", async () => {
   const { prologueActionTools } = await actionToolsModule();
   const rows = [["read", "Read only"], ["local_write", "Change"], ["destructive", "Irreversible change"], ["external_send", "Irreversible change"]] as const;
-  function pack(label: string, description = "Handle the selected note") {
+  function declarations(label: string, description = "Handle the selected note") {
     const tools = rows.flatMap(([effect], index) => ["first", "second"].map((provider_id): ActionView => ({
       capability_id: `note.act${index}`, operation: effect === "read" ? "query" : "command", availability: { available: true },
       provider: { kind: "system", provider_id, title: label },
@@ -409,15 +418,16 @@ test("the SDK gets stable provider ids, English effects and the original schema 
         input_schema: { type: "object", title: label, required: ["title"], properties: { title: {
           type: "string", title: label, description: "Exact title", minLength: 1, examples: ["Meeting notes"] } } } },
     })));
-    return prologueActionTools({ tools, client: { discover: async () => tools, invoke: async () => assert.fail("no action should run") } }).pack;
+    const { scope, tools: declared } = prologueActionTools({ tools, client: { discover: async () => tools, invoke: async () => assert.fail("no action should run") } });
+    return { scope, tools: declared };
   }
-  const base = pack("Notes");
-  for (const title of ["笔记", "ノート"]) assert.deepEqual(pack(title), base);
-  assert.notEqual(pack("Notes", "New meaning").id, base.id);
+  const base = declarations("Notes");
+  for (const title of ["笔记", "ノート"]) assert.deepEqual(declarations(title), base);
+  assert.notEqual(declarations("Notes", "New meaning").scope, base.scope);
   for (const [index, [effect, meaning]] of rows.entries()) {
     const used = new Set<string>();
     for (const provider of ["first", "second"]) {
-      const tool = base.tools!.find(item => item.registration.description?.includes(`[${provider} / note.act${index}]`))!.registration;
+      const tool = base.tools.find(item => item.registration.description?.includes(`[${provider} / note.act${index}]`))!.registration;
       assert.ok(tool.description.startsWith(meaning));
       assert.equal(tool.effectKind, effect === "read" ? "read" : "external_send");
       assert.deepEqual(tool.parameters, { type: "object", required: ["title"], properties: { title: {

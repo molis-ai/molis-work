@@ -89,8 +89,9 @@ test("AC-11 AC-27-1 AC-27-3 AC-27-5 AC-27-6: the model is offered the six types,
 
   // APR-13: the original SDK question can still take the person's answer after a full day.
   const now = performance.now.bind(performance);
-  const clock = t.mock.method(performance, "now", () => now() + 25 * 60 * 60 * 1000);
-  try { await send(good); } finally { clock.mock.restore(); }
+  // Keep the monotonic clock advanced through the resumed run and shutdown.
+  t.mock.method(performance, "now", () => now() + 25 * 60 * 60 * 1000);
+  await send(good);
   while (!["completed", "failed", "stopped", "cancelled"].includes((await adapter.read(handle.ref)).phase)) {
     assert.ok(Date.now() < deadline, "the run did not go on after the answer");
     await new Promise(resolve => setTimeout(resolve, 10));

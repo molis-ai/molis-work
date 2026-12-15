@@ -143,14 +143,11 @@ export function sessionNotifier(runtime: Runtime, index: SessionIndexStore, effe
       }
       const [source, target] = await Promise.all([runtime.sessions.open(from!.ref), runtime.sessions.open(to!.ref)]);
       if (source?.state !== "active" || target?.state !== "active") throw agentErrors.input_not_origin("通知的原会话已不可用");
-      const now = (await runtime.readClock()).wallTimeMs;
       await effects.beforeEffect(); effects.assertCurrent();
-      const envelope = runtime.delivery.receiveInjection({ from: from!.ref, to: to!.ref, body: input.text, idempotencyKey: input.key }, now);
+      // Received and accepted into the target session in one step; the check runs again just before each write.
+      const receipt = await runtime.delivery.inject({ from: from!.ref, to: to!.ref, body: input.text, idempotencyKey: input.key }, { assertCurrent: effects.assertCurrent });
       await runtime.delivery.flush();
-      await effects.beforeEffect(); effects.assertCurrent();
-      await runtime.acceptInjection({ envelope: envelope.ref, accepted: true });
-      await runtime.delivery.flush();
-      return { notification_id: envelope.ref.id };
+      return { notification_id: receipt.envelope.id };
     });
   };
 }

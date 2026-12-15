@@ -831,7 +831,7 @@ for (const source of ["manual", "said", "unverified", "plugin", "auto"] as const
     } finally { await env.close(); }
   });
 
-// The SDK bounds the entire serialized evidence reference, including the personal scope's null project.
+// The SDK bounds the whole command, including the serialized reference and the personal scope’s null project.
 function personalDocumentRef(serializedLength: number) {
   const kind = "document", overhead = JSON.stringify({ kind, id: "", project_id: null }).length;
   return { kind, id: "r".repeat(serializedLength - overhead) };
@@ -843,8 +843,8 @@ test("ordinary adoption refuses an oversized evidence reference without truncati
     const text = "Prefer concise release notes", who = { ...caller("oversized-adopt"), person: false };
     const original = await env.raw.write({ scope: "personal", owner: "memory-owner", operation_id: "oversized-auto", text, origin: "Original observation",
       meta: { kind: "preference", source: "auto", classification: { scenes: ["coding"], lifecycle: "long-term" } } });
-    await assert.rejects(env.service.write(who, { scope: "personal", text, said: text, kind: "preference", rests_on: personalDocumentRef(201) },
-      { originals: [text] }), { code: "MEMORY_META_INVALID" });
+    await assert.rejects(env.service.write(who, { scope: "personal", text, said: text, kind: "preference", rests_on: personalDocumentRef(32_769) },
+      { originals: [text] }), { code: "MEMORY_NOT_ACCEPTED" });
     assert.deepEqual(await env.raw.list("personal", "memory-owner"), [original]);
     assert.deepEqual(env.ledger.changesOf(original.memory_id), []);
   } finally { await env.close(); }

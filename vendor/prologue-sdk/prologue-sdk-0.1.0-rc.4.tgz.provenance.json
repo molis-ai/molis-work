@@ -9,17 +9,17 @@
   "source": {
     "repository": "git+https://github.com/molis-ai/molis-prologue.git",
     "path": "packages/sdk",
-    "commit": "409884d5848a390fd00802213e3889e887726902",
+    "commit": "7772113e8f82d8287df69d9933cc4a8a6f008378",
     "dirty": false,
     "dirtyPaths": [],
     "patches": [],
-    "note": "Official main commit 409884d584 (Prologue PR #255 merge, tree fd44ffb4531ef95866d78143d4cfe9c473342795). First-parent commits after #248: #243 (docs), #249 (Window B 9a2229db5 and Window C 58f0f9754: model, tool and long-task runtime, OS command isolation, Host protocol 5, narrowed app surface), #250 (development manual, review skill and P0/P1/P2 review fixes), #251 (macOS and Linux command isolation lets declared toolchains run, declared caches write, every command its own temporary directory, and Git and system TLS configuration read) and #252 (a check that fails after the model stopped at its output limit reports MODEL_OUTPUT_TRUNCATED), #253 (the macOS command sandbox lets ordinary commands see whether a .git is there, in the workspace and in each directory above it, as on Linux), #254 (an App can replace its whole memory configuration on a running Runtime with Runtime.replaceMemoryConfig) and #255 (sandboxed commands read and run the whole disk except protected credentials; writes stay limited to the workspace, the command's TMPDIR and declared caches; commandToolchains removed). Pull request checks passed on #255 (run 49452486111). User confirmed this commit on 2026-12-14."
+    "note": "Official main commit 7772113e8f (Prologue PR #256 merge, tree 492631e4e11dde3f1277021b36cf2a41870482b9). The one first-parent commit after #255: #256 (a single Run and the built-in Agent share one model retry and fallback chain; before every send, first, retry or switch, the Node Host's beforeModelDispatch gives the App the attempt's sequence, kind, target and previous failure; every sent request settles one usage-recorded with its attempt, keyed by callId with model-reported and fallback). Pull request checks passed on #256 (run 49500694213). User approved this change and the swap on 2026-12-15 (Molis Work 104-1a)."
   },
   "artifact": {
     "file": "prologue-sdk-0.1.0-rc.4.tgz",
-    "bytes": 1986108,
-    "sha256": "87cc07386e2218fd854a37899a7abecc6df83a78d86756201d2eb1f0e2086894",
-    "integrity": "sha512-+kMcH083rmjpzSa4bJwvfoTt3+DUdrWqDeuxOmiIiyFNmR7LEWKYRhtbQNIU6OyFUZAjthARhRVUbOrp1w7jlA=="
+    "bytes": 1984714,
+    "sha256": "fa9ebff7370958e131f783cde9194d0439e53256068fe57cfaea180c71f0155b",
+    "integrity": "sha512-j7eGNsQP8d7qiIos7DI3LhIxd3KJnF4FvX8mPNj71WvnZ1BABvtIQPQ9slYG0Dee9uwfOT7tBQ6cCeeLZS/E5A=="
   },
   "build": {
     "node": "24.14.0",
@@ -27,11 +27,11 @@
     "platform": "darwin",
     "architecture": "arm64",
     "steps": [
-      "Extract git archive 409884d5848a390fd00802213e3889e887726902 into two clean source directories.",
-      "With upstream Node 24.14.0 and pnpm 11.9.0, run pnpm install --frozen-lockfile --offline --ignore-scripts, pnpm build, and pnpm -C packages/sdk pack in each directory.",
-      "Compare both tarballs byte for byte and compute the size, SHA-256 and SHA-512 integrity of the matching archive."
+      "Extract git archive 7772113e8f82d8287df69d9933cc4a8a6f008378 into three clean source directories.",
+      "In each, run pnpm install --frozen-lockfile --offline, pnpm --filter @prologue/sdk build, and pnpm pack in packages/sdk; two with upstream Node 24.14.0 and pnpm 11.9.0.",
+      "Compare the tarballs byte for byte and compute the size, SHA-256 and SHA-512 integrity of the matching archive."
     ],
-    "packedOn": "2026-12-14",
-    "note": "A third clean archive built with Work's Node 24.15.0 and pnpm 11.9.0 (pnpm_config_engine_strict=false for the upstream Node pin) matched both pinned builds byte for byte."
+    "packedOn": "2026-12-15",
+    "note": "The third clean archive was built with Work's Node 24.15.0 and pnpm 11.9.0 and matched both pinned builds byte for byte."
   }
 }

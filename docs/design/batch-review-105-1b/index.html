@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>105-1b 批量审批与命令执行档位 · Molis Work 原型</title>
+  <!-- The product's own stylesheets, exported by ../kit/build.mjs into ../kit/dist/ (not committed; see README).
+       The workbench sheet draws the conversation and the review rows; the settings sheet draws 空间配置. app.js switches
+       them the way the product switches pages. kit.js carries the theme bootstrap and the real renderers (window.mwKit). -->
+  <link rel="stylesheet" href="../kit/dist/workbench.css" id="css-workbench">
+  <link rel="stylesheet" href="../kit/dist/settings.css" id="css-settings" disabled>
+  <link rel="stylesheet" href="../kit/prototype.css">
+  <link rel="stylesheet" href="proto.css?v=34">
+  <script src="../kit/kit.js"></script>
+</head>
+<body class="immersive-workbench proto-on rv-body">
+  <script src="../kit/dist/sprite.js"></script>
+  <div class="proto" role="region" id="proto" aria-label="原型控制（不是产品界面）">
+    <b id="p-title"></b>
+    <span class="proto-group"><span id="p-topic"></span><span class="mw-toggle-group" data-slot="toggle-group" role="group" id="topic"></span></span>
+    <span class="proto-group"><span id="p-scheme"></span><span class="mw-toggle-group" data-slot="toggle-group" role="group" id="scheme"></span></span>
+    <label class="proto-group"><span id="p-state"></span><select class="mw-select" data-slot="select" data-mw-select-skip="true" id="state"></select></label>
+    <span class="proto-group"><span id="p-width"></span><span class="mw-toggle-group" data-slot="toggle-group" role="group" id="width"></span></span>
+    <span class="proto-group"><span id="p-lang"></span><span class="mw-toggle-group" data-slot="toggle-group" role="group" id="lang"></span></span>
+    <span class="proto-group"><span id="p-theme"></span><span class="mw-toggle-group" data-slot="toggle-group" role="group" id="theme"></span></span>
+    <label class="proto-group proto-check"><input type="checkbox" class="mw-check" data-slot="checkbox" id="marks"><span id="p-marks"></span></label>
+    <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-slot="button" id="reset"><span data-slot="button-label"></span></button>
+  </div>
+  <div id="app" class="rv-stage"></div>
+  <script src="../kit/dist/foundation.js"></script>
+  <script src="app.js?v=34"></script>
+</body>
+</html>

@@ -1,5 +1,5 @@
 import { AUTHORIZATION_SCOPE_LISTS, exactParameterView } from "./authorization-scope-view.js";
-import { escapeHtml, icon, renderButton, renderInput, renderSettingRow, renderSettingsSection, renderSwitch, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, icon, renderButton, renderInput, renderSettingRow, renderSettingsSection, renderStatusMark, renderSwitch, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { AUTHORIZATION_OWNERS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { WebProjectNavigation } from "./settings-navigation.js";
 import { PERSONAL_CROSS_SPACE_STYLES } from "./settings-personal-cross-space.js";
@@ -13,6 +13,40 @@ const OWNER_WORD = {
   "assistant-policy": "workbench.authorization.assistant-policy",
   "uninstalled-plugin": "workbench.authorization.uninstalled-plugin",
 } as const;
+
+/**
+ * 「命令执行」 (batch 105, the person's decision of 2026-12-15 ②, specimen 甲 in docs/design/batch-review-105-1b): the selected space's
+ * command tier, what each tier does, and whether this computer's system sandbox is there. Drawn once; the client fills in the state
+ * the Host reads and switches it through the same protected entry the approval card's 「改回谨慎」 uses.
+ */
+function renderCommandTierSection(): string {
+  const text = (key: string) => escapeHtml(uiText.text(key));
+  const facts = (iconName: "check" | "question", keys: readonly string[]) => `<ul>${keys.map(key => `<li>${icon(iconName)}<span>${text(key)}</span></li>`).join("")}</ul>`;
+  const choice = (tier: "cautious" | "workspace-auto", key: string) =>
+    `<button class="mw-toggle" type="button" data-authorization-tier-choice="${tier}" aria-pressed="false">${text(key)}</button>`;
+  return `<div class="up-tier-section" data-authorization-tier hidden>${renderSettingsSection({
+    title: uiText.text("workbench.authorization.command-tier"),
+    id: "command-tier-title",
+    body: `${renderSettingRow({
+      name: uiText.text("workbench.authorization.command-tier-row"), hint: "", hintAttrs: { "data-authorization-tier-hint": true }, className: "up-tier-row", attrs: { "data-authorization-tier-row": true },
+      control: `<div class="mw-toggle-group settings-segmented" role="group" aria-label="${text("workbench.authorization.command-tier-row")}" data-authorization-tier-switch>${choice("cautious", "workbench.authorization.command-tier-cautious")}${choice("workspace-auto", "workbench.authorization.command-tier-workspace")}</div>`,
+    })}
+    <p class="up-tier-msg" data-authorization-tier-status role="status" hidden>${icon("check")}<span data-authorization-tier-status-text></span>${renderButton({ variant: "ghost", size: "sm", label: uiText.text("workbench.authorization.command-tier-undo"), attrs: { "data-authorization-tier-undo": true } })}</p>
+    <p class="settings-form-error up-tier-error" data-authorization-tier-error role="alert" hidden></p>
+    <div class="mw-settings-section__block up-tier-facts">
+      <p class="up-tier-facts__lead" data-authorization-tier-preview>${text("workbench.authorization.command-tier-preview")}</p>
+      <div class="up-tier-facts__cols">
+        <div class="up-tier-facts__can"><h3>${text("workbench.authorization.command-tier-can")}</h3>${facts("check", ["workbench.authorization.command-tier-can-files", "workbench.authorization.command-tier-can-offline", "workbench.authorization.command-tier-can-no-secrets"])}</div>
+        <div><h3>${text("workbench.authorization.command-tier-ask")}</h3>${facts("question", ["workbench.authorization.command-tier-ask-network", "workbench.authorization.command-tier-ask-outside", "workbench.authorization.command-tier-ask-unsandboxed", "workbench.authorization.command-tier-ask-outward"])}</div>
+      </div>
+    </div>
+    ${renderSettingRow({
+      name: uiText.text("workbench.authorization.command-tier-sandbox"), hint: "", hintAttrs: { "data-authorization-tier-sandbox-hint": true },
+      control: `<span id="command-tier-sandbox"><span data-authorization-tier-sandbox="present" hidden>${renderStatusMark({ label: uiText.text("workbench.authorization.command-tier-sandbox-present"), state: "connected", tone: "done" })}</span><span data-authorization-tier-sandbox="missing" hidden>${renderStatusMark({ label: uiText.text("workbench.authorization.command-tier-sandbox-missing"), state: "unavailable", tone: "blocked" })}</span></span>`,
+    })}
+    <p class="mw-settings-section__note up-tier-foot"><span data-authorization-tier-set hidden></span><span>${text("workbench.authorization.command-tier-back")}</span><span>${text("workbench.authorization.command-tier-stricter")}</span></p>`,
+  })}</div>`;
+}
 
 /**
  * Single "Permissions & Allowances" page (Decision 70 · approved U-design `permPage` + 4 approved drafts A–D):
@@ -53,6 +87,7 @@ export function renderAuthorizationSettings(
         ${projects.map(project => option(project.project_id, project.display_name, initialScope === "space" && project.project_id === activeProject)).join("")}
       </select>
     </div>
+    ${renderCommandTierSection()}
     <div class="up-sum" data-authorization-summary aria-live="polite"></div>
     <div class="authorization-tools up-tools">
       ${renderInput({ type: "search", placeholder: uiText.text("workbench.authorization.search-perm"), attrs: { "aria-label": uiText.text("workbench.authorization.search-perm"), "data-authorization-search": true } })}
@@ -123,6 +158,9 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
   const rulesSection = part("rules-section"), ruleForm = part("rule-form"), ruleList = part("rule-list");
   const ruleSwitch = part("default-switch"), ruleError = part("rule-error"), ruleStatus = part("rule-status");
   const reviewsDisclosure = part("reviews-disclosure"), reviewsBody = part("reviews-body");
+  const tierSection = part("tier"), tierRow = part("tier-row"), tierSwitch = part("tier-switch"), tierHint = part("tier-hint"), tierStatus = part("tier-status");
+  const tierStatusText = part("tier-status-text"), tierUndo = part("tier-undo"), tierError = part("tier-error"), tierPreview = part("tier-preview");
+  const tierSandboxHint = part("tier-sandbox-hint"), tierSet = part("tier-set");
   const OWNER_WORD = {
     "work-delegation": "workbench.authorization.work-delegation",
     "desktop-app": "workbench.authorization.desktop-app",
@@ -570,6 +608,61 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
     void submitRule({ kind: "set", scope: { kind: "project_default" }, requires_person: ruleSwitch.checked });
   });
 
+  // 命令执行: the Host's reading of the selected space's tier and sandbox, switched in place with a one-step undo.
+  let tierState = null, tierFailure = null, tierSaving = false, tierUndoTo = null;
+  const TIER_HINT = { cautious: "workbench.authorization.command-tier-hint-cautious", "workspace-auto": "workbench.authorization.command-tier-hint-workspace" };
+  function paintTier() {
+    const pid = activeProjectId(), state = tierState?.partition_id === pid && tierState.exists ? tierState : null;
+    tierSection.hidden = !pid || !state && tierFailure === null;
+    if (tierSection.hidden) return;
+    if (tierFailure !== null) problem(tierError, tierFailure);
+    const on = state?.tier === "workspace-auto", sandbox = state?.sandbox === true, paused = on && !sandbox;
+    tierSwitch.setAttribute("aria-busy", String(tierSaving));
+    for (const choice of tierSwitch.querySelectorAll("[data-authorization-tier-choice]")) {
+      const value = choice.dataset.authorizationTierChoice, needsSandbox = value === "workspace-auto" && !on && !sandbox;
+      choice.setAttribute("aria-pressed", String(value === state?.tier));
+      // Without a working sandbox the efficient workspace would let nothing run by itself, so it is not offered; cautious always is.
+      choice.disabled = !state || tierSaving || needsSandbox;
+      if (needsSandbox) choice.setAttribute("aria-describedby", "command-tier-sandbox"); else choice.removeAttribute("aria-describedby");
+    }
+    for (const mark of tierSection.querySelectorAll("[data-authorization-tier-sandbox]")) mark.hidden = !state || (mark.dataset.authorizationTierSandbox === "present") !== sandbox;
+    if (paused) tierRow.setAttribute("data-paused", ""); else tierRow.removeAttribute("data-paused");
+    tierHint.textContent = state ? ui(paused ? "workbench.authorization.command-tier-hint-paused" : TIER_HINT[state.tier]) : "";
+    tierPreview.hidden = on;
+    tierSandboxHint.textContent = state ? ui(sandbox ? "workbench.authorization.command-tier-sandbox-present-hint" : "workbench.authorization.command-tier-sandbox-missing-hint") : "";
+    tierSet.hidden = !on || !state.set_at;
+    tierSet.textContent = on && state.set_at ? ui("workbench.authorization.command-tier-set", { time: { kind: "date", at: state.set_at, style: "datetime" } }) : "";
+  }
+
+  async function saveTier(tier, undoing) {
+    const pid = activeProjectId(), before = tierState?.tier;
+    if (!pid || !before || tierSaving) return;
+    tierSaving = true;
+    tierError.hidden = true;
+    paintTier();
+    try {
+      const next = await request(new URLSearchParams({ project: pid }), "/command-tier", { method: "POST", body: { tier } });
+      if (activeProjectId() !== pid || !root.isConnected) return;
+      tierState = next;
+      tierFailure = null;
+      tierUndoTo = undoing ? null : before;
+      tierStatus.hidden = undoing;
+      if (!undoing) tierStatusText.textContent = ui(next.tier === "workspace-auto" ? "workbench.authorization.command-tier-on" : "workbench.authorization.command-tier-off");
+    } catch (failure) { problem(tierError, failure); }
+    finally {
+      tierSaving = false;
+      paintTier();
+      // Undo takes its own line away; the switch it put back keeps the keyboard.
+      if (undoing && tierStatus.hidden) tierSwitch.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+    }
+  }
+  tierSwitch?.addEventListener("click", event => {
+    const choice = event.target.closest("[data-authorization-tier-choice]");
+    if (!choice || choice.disabled || !tierState || choice.dataset.authorizationTierChoice === tierState.tier) return;
+    void saveTier(choice.dataset.authorizationTierChoice, false);
+  });
+  tierUndo?.addEventListener("click", () => { if (tierUndoTo) void saveTier(tierUndoTo, true); });
+
   async function loadReviews(take) {
     const rgen = ++reviewsGeneration;
     busy(reviewsBody, true);
@@ -623,10 +716,14 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
       if (owner.value) params.set("owner", owner.value);
       if (owner.value === "mcp-client" && client.value) params.set("client", client.value);
       const pid = activeProjectId();
-      const [authRes, dirRes, rulesRes] = await Promise.allSettled([
+      // A different space starts without the last space's switch outcome or its undo.
+      if (tierState?.partition_id !== pid) { tierStatus.hidden = true; tierUndoTo = null; }
+      paintTier();
+      const [authRes, dirRes, rulesRes, tierRes] = await Promise.allSettled([
         request(params),
         molisWorkRequest("/api/host/directory-grants"),
         pid ? request(new URLSearchParams({ project: pid }), "/project-rules") : Promise.resolve(null),
+        pid ? request(new URLSearchParams({ project: pid }), "/command-tier") : Promise.resolve(null),
       ]);
       if (next !== generation || !root.isConnected) return;
       authFailed = false;
@@ -663,9 +760,18 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
         policy = null;
         rulesErrorReason = rulesRes.reason;
       }
+      if (tierRes.status === "fulfilled") {
+        tierState = tierRes.value;
+        tierFailure = null;
+        tierError.hidden = true;
+      } else {
+        tierState = null;
+        tierFailure = tierRes.reason;
+      }
       syncScopeUi();
       paintList();
       paintRules();
+      paintTier();
     } finally {
       if (next === generation) busy(list, false);
     }
@@ -703,6 +809,23 @@ export const AUTHORIZATION_SETTINGS_STYLES = PERSONAL_CROSS_SPACE_STYLES + `
 .up-scope-wrap{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px;min-width:0;max-width:100%}
 .up-scope{flex:0 1 auto}
 .up-scope-select{width:auto;max-width:min(240px,100%);min-width:0}
+.up-tier-section{margin-bottom:16px;min-width:0}
+.up-tier-section .mw-setting-row__control{flex:none;align-self:center}
+.up-tier-row[data-paused] .mw-setting-row__copy>span{color:var(--ink)}
+.up-tier-msg{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:0;padding:8px 0;color:var(--ink-soft);font-size:var(--type-note-size,12px)}
+.up-tier-msg[hidden]{display:none}
+.up-tier-msg>svg{flex:none;width:14px;height:14px;color:var(--green)}
+.up-tier-msg>span{flex:1 1 16em;min-width:0}
+.up-tier-error{margin:8px 0 0}
+.up-tier-facts{padding-block:12px}
+.up-tier-facts__lead{margin:0 0 8px;color:var(--muted);font-size:var(--type-note-size,12px)}
+.up-tier-facts__cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px 16px}
+.up-tier-facts h3{margin:0 0 4px;color:var(--ink);font-size:var(--type-note-size,12px);font-weight:var(--weight-control);line-height:1.5}
+.up-tier-facts ul{display:grid;gap:2px;margin:0;padding:0;list-style:none}
+.up-tier-facts li{display:flex;align-items:baseline;gap:6px;color:var(--ink-soft);font-size:var(--type-note-size,12px);line-height:1.6}
+.up-tier-facts li svg{flex:none;width:12px;height:12px;color:var(--muted);transform:translateY(2px)}
+.up-tier-facts__can li svg{color:var(--green)}
+.up-tier-foot{display:grid;gap:2px}
 .up-sum{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-bottom:12px;font-size:var(--type-note-size,12px);color:var(--muted)}
 .up-sum span{display:inline-flex;align-items:center;gap:4px}
 .up-sum b{color:var(--ink);font-weight:var(--weight-control);font-variant-numeric:tabular-nums}
@@ -751,6 +874,7 @@ export const AUTHORIZATION_SETTINGS_STYLES = PERSONAL_CROSS_SPACE_STYLES + `
 .up-review-main{display:grid;gap:2px}
 .up-review-main strong{font-size:var(--type-control-size,13px);font-weight:var(--weight-control);color:var(--ink)}
 @media(max-width:520px){
+  .up-tier-facts__cols{grid-template-columns:minmax(0,1fr)}
   .mw-toggle-group.up-scope{display:none}
   .up-scope-wrap,.authorization-tools{min-width:0;max-width:100%}
   .up-scope-select{width:100%;max-width:100%;min-width:0}

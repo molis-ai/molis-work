@@ -208,7 +208,7 @@ test("BL-360: the same browser review drops decisions when its original waiter b
   let live = true, effects = 0;
   const id = "owner-became-unavailable";
   queue.request(review(browser, id, a.origin));
-  queue.registerDecisionHandler(id, async (_input, commit) => { const receipt = commit(); effects++; return receipt; }, async () => () => live);
+  queue.registerDecisionHandler(id, async (_input, commit) => { const receipt = commit(); effects++; return receipt; }, { available: async () => () => live });
   await browser.reloadPage();
   await observedSideBrowser(t, browser, a.origin + "/");
   await browser.waitFor("!!document.querySelector('[data-browser-action=approve-site]')", 15_000);

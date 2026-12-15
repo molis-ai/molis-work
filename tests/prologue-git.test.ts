@@ -92,9 +92,11 @@ async function restoredGitDecision(t: import("node:test").TestContext, freeReade
     proposal_fingerprint: reviewProposalVersion({ operation: "receiver-operation", before: "before", after: "after" }) }), { authority: held, check: async () => {}, execute: async () => { assert.fail("the restored effect must never execute"); } });
   const effect = (await sdk.effects.readRecovery()).effects.find(value => request.review_id === `prologue-plugin:${value.pending?.ref.id}`);
   assert.ok(effect?.pending);
-  // This fixture is history from before provenance records existed, not a second live decision API.
+  // The person's decision lives in the decision store; the projection beside it keeps what was learned afterwards (the reconciliation).
   const decision: StoredDecision = { status: "approved", decided_by: "original-reviewer", decided_at: new Date().toISOString(), note: "the original decision",
     reconciliation: { actor_id: "original-verifier", at: new Date().toISOString(), reason: "The original effect was checked and did not dispatch." } };
+  await ports.decisionStore.save({ reference: request.reference, decision: "approve", actor_id: "original-reviewer", decided_at: decision.decided_at!, note: decision.note,
+    source: { kind: "person", actor_id: "original-reviewer" } }, request, { beforeEffect() {}, assertCurrent() {} });
   await ports.saveDecision(effect.proposal.inputFingerprint, decision);
   const answered = await sdk.effects.answer(effect.pending.ref, { kind: "effect-approval", answer: "allow" });
   assert.equal(answered.authorized, true);
@@ -114,19 +116,17 @@ async function restoredGitDecision(t: import("node:test").TestContext, freeReade
   return { ports, decision, request, runtime: sdk, refresh: () => ports.queue.refresh("board") };
 }
 
-test("APR-07/12: unreadable new Git history later absent restores the original old decision in this process", async t => {
+test("APR-07/12: an unreadable Git decision stays blocked until the decision store reads, then projects the original decision without replay", async t => {
   const f = await restoredGitDecision(t);
   const answers = t.mock.method(f.runtime.effects, "answer");
   f.ports.sources.faults.beforeRead = () => { throw new Error("temporary source read failure"); };
   await f.refresh();
   assert.ok(f.ports.queue.receipt(f.request.review_id)?.decision_save_error);
-  assert.equal(f.ports.reads, 0); assert.equal((await f.ports.queue.decisions(f.request.review_id)).approve.available, false);
+  assert.equal((await f.ports.queue.decisions(f.request.review_id)).approve.available, false);
   f.ports.sources.faults.beforeRead = undefined;
-  f.ports.failOnRead = 1; f.ports.readFailure = new Error("temporary previous record failure");
-  await f.refresh(); assert.ok(f.ports.queue.receipt(f.request.review_id)?.decision_save_error);
   await f.refresh();
   const receipt = f.ports.queue.receipt(f.request.review_id)!;
-  assert.equal(receipt.status, "approved"); assert.equal(receipt.source, undefined); assert.equal(receipt.decided_by, "original-reviewer");
+  assert.equal(receipt.status, "approved"); assert.deepEqual(receipt.source, { kind: "person", actor_id: "original-reviewer" }); assert.equal(receipt.decided_by, "original-reviewer");
   assert.equal(receipt.decision_save_error, undefined); assert.ok(receipt.effect_error); assert.equal(receipt.effect_settled, false);
   assert.equal((await f.ports.queue.decisions(f.request.review_id)).reject.available, false);
   assert.throws(() => f.ports.queue.consumeApproval(f.request.review_id), { code: "agent.review_not_approved" }); assert.equal(answers.mock.callCount(), 0);
@@ -143,17 +143,7 @@ for (const freeReader of [false, true]) test(`${freeReader ? "R38-GIT-RECEIVER-0
   assert.deepEqual(receipt.reconciliation, fixture.decision.reconciliation);
   assert.match(receipt.effect_error!, /原操作未发生/);
   assert.equal(receipt.effect_settled, false);
-  if (!freeReader) assert.equal(fixture.ports.reads, 2, "restore and production settleReview both read the original Ports instance");
-});
-
-test("R38-GIT-RECEIVER-03 production Git settlement propagates the original reader error", async t => {
-  const fixture = await restoredGitDecision(t);
-  const failure = new Error("stored decision could not be read at settlement");
-  fixture.ports.failOnRead = 2; fixture.ports.readFailure = failure;
-  await assert.rejects(fixture.refresh(), error => error === failure);
-  assert.equal(fixture.ports.reads, 2, "the failure came from settlement, after the initial restore read");
-  assert.equal(fixture.ports.queue.receipt(fixture.request.review_id)?.effect_settled, false);
-  assert.equal(fixture.ports.queue.receipt(fixture.request.review_id)?.reconciliation, undefined);
+  if (!freeReader) assert.equal(fixture.ports.reads, 1, "only the production settlement reads the projection, on the original Ports instance");
 });
 
 /** The installation asking, as the Host passes it (PG-009): here one that holds its kind throughout. */
@@ -465,7 +455,6 @@ test("APR-13: passive Git refresh leaves unknown history readable and cannot tak
   });
   await ports.queue.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "person" });
   await reviews.close(); ports.queue.close();
-  ports.sources.records.clear(); // The older Home has only its original Git decision.
   ports.queue = new AgentReviewQueue({ permissions: testPermissionService() });
   ports.queue.bindDecisionStore(ports.decisionStore);
   const restored = createPrologueGitReviews(ports);

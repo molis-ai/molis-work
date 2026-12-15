@@ -128,7 +128,8 @@ test("S-42 “本会话不再询问” for one command does not approve the chan
   await round.ended(handle.ref);
   // The rule holds for the command it was given: the same file's check is approved by it.
   assert.equal(commands().length, 2);
-  assert.match(round.queue.receipt(commands()[1]!.review_id)?.note ?? "", /按长期允许规则批准/);
+  const ruled = round.queue.receipt(commands()[1]!.review_id);
+  assert.ok(ruled?.standing_rule && ruled.source?.kind === "policy" && ruled.source.owner === "agent.command-rule", "answered by the lasting rule, recorded as such");
   for (const row of commands()) seen.add(row.review_id);
   // The same checker, changed by the person: the same file's command is another command, and the person is asked.
   await round.adapter.writeCheckers.save("board", "app", 1, [{ ...NODE, cwd: ".", timeout_ms: 310_001 }]);

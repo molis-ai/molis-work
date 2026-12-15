@@ -74,7 +74,12 @@ async function twoModels(t: TestContext, primaryReply: () => Reply) {
   const moveBackup = (base_url: string) => withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => {
     catalog.models.upsert({ ...catalog.models.get("b-backup")!, base_url });
   });
-  return { home, primary, backup, confirm, generate, moveBackup };
+  const clearBackup = () => {
+    const db = openHomeSqliteDatabase(home, "home");
+    try { new AssistantStore(db).preferences.set(LOCAL_PERSON_ACTOR_ID, "model_fallback", JSON.stringify({})); }
+    finally { db.close(); }
+  };
+  return { home, primary, backup, confirm, generate, moveBackup, clearBackup };
 }
 
 test("a call that names no model goes on to the confirmed backup once the default keeps throttling; each request is its own receipt", { timeout: 30_000 }, async t => {
@@ -130,6 +135,33 @@ for (const path of ["plain", "reader tools"] as const) {
     });
   });
 }
+
+test("a backup changed while the default waits to retry is never sent to: switched off, moved, or no longer the person's backup", { timeout: 30_000 }, async t => {
+  for (const [name, change] of [
+    ["switched off", (models: Awaited<ReturnType<typeof twoModels>>) => withMolisWorkProjectCatalog({ homeDirectory: models.home }, catalog => {
+      catalog.models.upsert({ ...catalog.models.get("b-backup")!, enabled: false });
+    })],
+    ["moved", (models: Awaited<ReturnType<typeof twoModels>>) => models.moveBackup("http://127.0.0.1:9/v1")],
+    ["no longer the backup", (models: Awaited<ReturnType<typeof twoModels>>) => models.clearBackup()],
+  ] as const) {
+    await t.test(name, async t => {
+      let models: Awaited<ReturnType<typeof twoModels>> | undefined, changed = false;
+      // The default refuses with a one-second wait; the backup changes as soon as that first refusal is in.
+      models = await twoModels(t, () => response => {
+        status(503, 1)(response);
+        if (!changed) { changed = true; setImmediate(() => { void change(models!); }); }
+      });
+      models.confirm(models.backup.origin);
+      await assert.rejects(models.generate()("say hello"), (error: Error & { code?: string }) => {
+        assert.match(String(error.code), /configuration_changed|credential_changed|connection_required/);
+        return true;
+      });
+      assert.ok(changed);
+      assert.equal(models.backup.keys.length, 0, "nothing reaches the backup");
+      assert.equal(models.primary.keys.length, 3, "the default still had its retries");
+    });
+  }
+});
 
 test("no backup for a call that names its model, for a refused key, or for a backup moved from the address the person confirmed", { timeout: 30_000 }, async t => {
   await t.test("a named model is kept", async t => {

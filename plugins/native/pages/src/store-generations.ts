@@ -3,7 +3,6 @@ import { readPagesText } from "./ui-text-safe.js";
 import type { PagesBody, PagesRecord, PagesGenerationRecord } from "./contract.js";
 import type { NewDocument } from "./action-schema.js";
 import type { PagesSql } from "./store.js";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginModelResult, PluginModelRetry } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { readPage } from "./pagination.js";
@@ -87,13 +86,14 @@ export abstract class PagesGenerationStore {
       const prior = stored && readGeneration(stored);
       if (prior && prior.request_hash !== record.request_hash) throw generationErrors.changed();
       if (prior?.status === "completed") return { replayed: prior };
-      // A restart loses the temporary check. Only a new request may pay for another answer.
-      if (stored?.answer) throw new ActionError("actions.expired", "The original answer is no longer available in this activation");
       // Time is only a fallback for an unknown attempt after restart. A live model call owns its request until it ends.
       if (prior?.status === "running" && (this.attempts.get(attemptKey(prior)) ?? isGenerationLeaseActive(prior.updated_at))) {
         throw generationErrors.busy();
       }
-      const next = { ...(prior ?? record), status: "running" as const, error: null, updated_at: new Date(Math.max(Date.now(), prior ? Date.parse(prior.updated_at) + 1 : 0)).toISOString() };
+      // An answer held for a save-only retry does not outlive the plugin's run: after a restart the person's retry asks again, and
+      // the flags of the lost answer do not carry over.
+      const { truncated: _lost, ...base } = prior ?? record;
+      const next = { ...base, status: "running" as const, error: null, updated_at: new Date(Math.max(Date.now(), prior ? Date.parse(prior.updated_at) + 1 : 0)).toISOString() };
       this.saveGeneration(next);
       return { prior, next };
     });

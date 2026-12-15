@@ -258,13 +258,26 @@ function personBackup(home: string, primary: TextModelSelection): ModelFallbackS
   return chosen && !(chosen.provider_id === primary.provider_id && chosen.model_id === primary.model_id) ? chosen : undefined;
 }
 
-/** The backup as this call can use it: none when it is gone, switched off, without its key, or moved from the address the person confirmed. */
-function backupTarget(home: string, read: CatalogRead, backup: ModelFallbackSelection): BoundTarget | undefined {
+type BackupTarget = BoundTarget & { offered(): boolean };
+
+/**
+ * The backup as this call can use it: none when it is gone, switched off, without its key, or moved from the address the person
+ * confirmed. `offered` is checked right before each send to it (104-1): the person still has it as their backup, and its connection
+ * is as it was when the call began.
+ */
+function backupTarget(home: string, read: CatalogRead, backup: ModelFallbackSelection): BackupTarget | undefined {
   const selection = { provider_id: backup.provider_id, model_id: backup.model_id };
   const current = () => read(store => configuredTextModelSnapshot(home, store, selection));
   const before = current();
   if (!before || new URL(before.provider.base_url).origin !== backup.confirmed_origin) return undefined;
-  return boundTarget(home, before, current);
+  const bound = boundTarget(home, before, current);
+  if (!bound) return undefined;
+  const chosen = () => {
+    let now: ModelFallbackSelection | null;
+    try { now = savedModelFallback(home, LOCAL_PERSON_ACTOR_ID); } catch { return false; }
+    return now?.provider_id === backup.provider_id && now.model_id === backup.model_id && now.confirmed_origin === backup.confirmed_origin;
+  };
+  return { ...bound, offered: () => !bound.changed() && chosen() };
 }
 
 /** This closure retains the dispatched snapshot, including for failures with execution facts. */
@@ -354,7 +367,7 @@ function validatePrompt(prompt: string): void {
 
 async function completeTextRequest(config: TextConfiguration, credentialRef: string, credential: () => string, prompt: string,
   home: string, request: HostTextRequestOptions = {}, resolveInference: typeof resolvePrologueInference = resolvePrologueInference,
-  changed?: () => boolean, backup?: BoundTarget): Promise<PrologueTextResult & { prompt_includes_cache: boolean }> {
+  changed?: () => boolean, backup?: BackupTarget): Promise<PrologueTextResult & { prompt_includes_cache: boolean }> {
   const { signal } = request, { check: beforeDispatch, sent, select } = dispatchParts(request.beforeDispatch);
   const protocol = prologueProtocolFor(config.api_format), prompt_includes_cache = promptIncludesCache(protocol);
   // Decision 88 / Ruling 28 D8: default to `"until-cancelled"` (no Host wall-clock timer). Prologue's text inference takes a positive
@@ -376,7 +389,8 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
   let authorityFailure: { cause: unknown } | undefined;
   // Prologue moves to the backup only after a send that was not made or that the service said may be made again (104-1).
   const recovery = backup ? { fallback: [{ protocol: prologueProtocolFor(backup.config.api_format), endpoint: modelRequestShape(backup.config, "").url,
-    model: backup.config.model_id, credential_ref: backup.credentialRef }] } : {};
+    model: backup.config.model_id, credential_ref: backup.credentialRef,
+    assertCurrent: () => { if (!backup.offered()) throw new ActionError("actions.configuration_changed", "备用模型或它的连接已改变，没有发出"); } }] } : {};
   const checkAuthority = async (ignoreCancel = false) => {
     if (!ignoreCancel) live()?.throwIfAborted();
     try { await beforeDispatch?.(); }

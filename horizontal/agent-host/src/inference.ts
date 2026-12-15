@@ -16,7 +16,11 @@ export type PrologueUsageReceipt = UsageReceipt;
 /** One request Prologue actually sent for a call (104-1), keyed by its handle: outcome, the model that answered and its usage. */
 export type PrologueAttemptReceipt = ModelAttemptReceipt & { readonly callId: string; readonly usage: PrologueUsageReceipt };
 /** A backup the Host allowed for one call. Prologue moves to it only after a send that was not made or may safely be made again. */
-export interface PrologueFallbackTarget { protocol: string; endpoint: string; model: string; credential_ref: string }
+export interface PrologueFallbackTarget {
+  protocol: string; endpoint: string; model: string; credential_ref: string;
+  /** The caller's own check of this target, run right before each send to it, with its key's (104-1). Throws to send nothing. */
+  assertCurrent?(): void;
+}
 /**
  * A schema-shaped answer. How it is asked for is the Agent Host's (decision Q7, decision 99): one required "submit answer" tool where the
  * call can carry it, else the schema in the instructions and the text checked after the fact. `name` labels the schema.

@@ -185,12 +185,12 @@ test("Pages keeps the first save retry in control when a second retry arrives du
   assert.deepEqual(calls, ["original"]);
 });
 
-test("Pages cannot turn an expired save retry into a fresh paid request after restart", async t => {
-  const { f, project_id, reference, generate, documents, receipt, failed, calls } = await failedSave(t);
+test("after a restart the held answer is gone, so the person's retry of the same request asks the model again and saves once", async t => {
+  const { f, project_id, reference, generate, documents, receipt, calls } = await failedSave(t);
   const { platform } = await partitionInstallation(f.host, { project_id, reference }, PAGES_PLUGIN_ID);
   assert.equal((await platform.supervisor.restart(PAGES_PLUGIN_ID)).status, "running");
-  await assert.rejects(generate(), { code: "actions.expired" });
-  assert.deepEqual(await receipt(), failed);
-  assert.deepEqual(await documents(), []);
-  assert.deepEqual(calls, ["original"]);
+  const { document } = await generate() as { document: { id: string } };
+  assert.deepEqual(calls, ["original", "original"], "one new request, made because the person asked again");
+  assert.deepEqual((await documents()).map(item => item.id), [document.id]);
+  assert.equal((await receipt())?.status, "completed");
 });

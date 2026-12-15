@@ -4,7 +4,7 @@ import { rolePromptReader } from "./prologue-role-materials.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { constants as bufferLimits } from "node:buffer";
-import { collectRun, type ExactRef, type ModelProtocol, type ModelTarget, type Runtime, type UsageReceipt } from "@prologue/sdk";
+import { collectRun, type ExactRef, type ModelDispatchAttempt, type ModelProtocol, type ModelTarget, type Runtime, type UsageReceipt } from "@prologue/sdk";
 import { modelIdleReason } from "./prologue-model-idle.js";
 import { roundTextReader } from "./prologue-text-reader.js";
 import { locallyChecked, structuredRoute, submittedCall } from "./prologue-structured-answer.js";
@@ -75,11 +75,14 @@ export function createPrologueInference(runtime: Runtime,
       fallback: readonly ModelTarget[]) => Promise<T>): Promise<T> => (async () => {
     const { check, sent } = dispatchParts(input.beforeDispatch);
     const prepared = await waitForInference(credential({ ...input, beforeDispatch: check }, wait.signal), wait.signal);
-    // Each backup brings its own key (104-1), checked again when Prologue uses it, as the primary's is.
+    // Each backup brings its own key (104-1). Before each send to it, its key and the caller's own check of it are run again, as the
+    // primary's are before every send: a backup switched off, removed or given a new key during the default's retries is never sent to.
     const fallback: ModelTarget[] = [];
+    const backupChecks = new Map<string, () => Promise<void>>();
     for (const target of input.fallback ?? []) {
-      const { ref } = await waitForInference(credential({ credential_ref: target.credential_ref, resolveCredential: input.resolveCredential }, wait.signal), wait.signal);
+      const { ref, assertCurrent } = await waitForInference(credential({ credential_ref: target.credential_ref, resolveCredential: input.resolveCredential }, wait.signal), wait.signal);
       fallback.push({ protocol: target.protocol as ModelProtocol, endpoint: target.endpoint, model: target.model, ...(ref ? { credentialRef: ref } : {}) });
+      backupChecks.set(JSON.stringify([target.endpoint, target.model]), async () => { await assertCurrent(); target.assertCurrent?.(); });
     }
     let refused: Error | undefined;
     const checkAuthorityOnly = async () => {
@@ -101,7 +104,13 @@ export function createPrologueInference(runtime: Runtime,
       const idleMinutes = wait.timeoutMs >= MAX_TIMER_MS ? modelIdleMinutes?.() ?? DEFAULT_MODEL_IDLE_MINUTES : undefined;
       if (idleMinutes !== undefined && !isModelIdleMinutes(idleMinutes)) throw new RangeError("Invalid modelIdleMinutes");
       const modelIdleMs = idleMinutes === undefined ? undefined : idleMinutes * MILLISECONDS_PER_MINUTE;
-      return await withDispatchGuard({ beforeEffect: guard, bindModelDispatch: () => sent, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), assertCurrent: () => { wait.signal.throwIfAborted(); input.assertDispatchCurrent?.(); if (closed) throw new PrologueInferenceError("agent.inference.closed", "推理服务已关闭"); } },
+      const approveModelAttempt = async (attempt: ModelDispatchAttempt) => {
+        const check = backupChecks.get(JSON.stringify([attempt.target.endpoint, attempt.target.model]));
+        if (!check) return;
+        try { await waitForInference(check(), wait.signal); }
+        catch (error) { if (!wait.signal.aborted && error instanceof Error) refused = markDispatchRefusal(error); throw error; }
+      };
+      return await withDispatchGuard({ beforeEffect: guard, bindModelDispatch: () => sent, approveModelAttempt, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), assertCurrent: () => { wait.signal.throwIfAborted(); input.assertDispatchCurrent?.(); if (closed) throw new PrologueInferenceError("agent.inference.closed", "推理服务已关闭"); } },
         async () => {
           const value = await operation(prepared.ref, guard, checkAuthorityOnly, fallback);
           wait.answered();

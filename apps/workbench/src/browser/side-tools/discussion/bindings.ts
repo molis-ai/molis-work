@@ -243,7 +243,7 @@ export function createBindings(
           key = draftKey();
         if (!text.trim() && !state.subjects.length) return;
         const out = await sendMessage(text);
-        if (out.message && state.target === target && draftKey() === key) {
+        if (out.state === "failed" && state.target === target && draftKey() === key) {
           setError(out.message);
         }
       });

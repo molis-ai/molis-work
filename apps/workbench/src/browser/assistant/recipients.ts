@@ -89,7 +89,7 @@ export function createRecipients({
     const msgMark = glyphOf(sendToGlyphs.message);
     const items = [
       sendToItem(msgMark, readText("workbench.discussion.main-title"), "", display.discussionMode && !display.discussionThreadId, () => composer.enterDiscussion(""), unread[""] ? (typeof unread[""] === "number" ? unread[""] : 1) : 0),
-      ...topics.map((topic) => sendToItem(msgMark, topic.title, ago(topic.updated_at), display.discussionMode && display.discussionThreadId === topic.id, () => composer.enterDiscussion(topic.id), unread[topic.id] ? (typeof unread[topic.id] === "number" ? unread[topic.id] : 1) : 0)),
+      ...topics.map((topic) => sendToItem(msgMark, topic.title, ago(topic.updated_at), display.discussionMode && display.discussionThreadId === topic.id, () => composer.enterDiscussion(topic.id), Number(unread[topic.id] ?? 0))),
     ];
     return [sendToGroup(readText("workbench.discussion.group-label"), items)];
   };

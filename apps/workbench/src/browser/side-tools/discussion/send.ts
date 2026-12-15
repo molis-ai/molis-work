@@ -3,10 +3,7 @@ import type { Drafts } from "./drafts.js";
 import type { DiscussionView } from "./view.js";
 import type { Room } from "./room.js";
 
-interface SendResult {
-  state: "failed" | "sent";
-  message?: string;
-}
+type SendResult = { state: "sent" } | { state: "failed"; message: string };
 interface Submission {
   signature: string;
   id: string;

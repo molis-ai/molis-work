@@ -3,7 +3,7 @@ import type {
   AssistantRound, AssistantWork, AssistantWorkView,
 } from "@molis-ai/molis-work-contracts/services/assistant";
 import type {
-  ComposerDraftAdapter, ComposerOutcome, InteractionClient, InteractionClientHost,
+  InteractionClient, InteractionClientHost,
 } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { InputReceipts } from "@molis-ai/molis-work-design-system";
 import type { BarReceiver } from "../plugin-frame/composer-bridge.js";
@@ -106,10 +106,4 @@ export type Put = (child: HTMLElement) => void;
 
 declare global {
   var molisWorkSubscribeShellEvents: typeof subscribeShellEvents | undefined;
-  var molisWorkDiscussion: {
-    openInBottom(threadId: string): void; leaveBottom(): void; syncPrimaryYield(): void;
-    topics(): { id: string; title: string; updated_at: string }[]; unread(): Record<string, number>;
-    memberCount(): number; dockRight(): void; activeTitle(): string; send(text: string): Promise<ComposerOutcome>;
-    draftKey(id: string): string; draftAdapter(id: string): ComposerDraftAdapter;
-  } | undefined;
 }

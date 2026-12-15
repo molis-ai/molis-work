@@ -4,7 +4,6 @@ import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local
 import { renderAssistantDock } from "../apps/workbench/dist/assistant-dock.js";
 import { DISCUSSION_UNIFIED_CLIENT_SCRIPT, DISCUSSION_UNIFIED_STYLES, sortDiscussionTopics } from "../apps/workbench/dist/discussion-unified.js";
 import { renderSidePanel } from "../apps/workbench/dist/side-panel.js";
-import { workbenchClientSource } from "@molis-ai/molis-work-app-workbench";
 import { escapeHtml, icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { runInNewContext } from "node:vm";
 import { AUTHORIZATION_SETTINGS_CLIENT } from "../apps/workbench/dist/settings-authorizations.js";
@@ -54,12 +53,7 @@ test("BLIND-25: unified bottom conversation, info-rail topic switcher, right-rai
   assert.doesNotMatch(DISCUSSION_UNIFIED_STYLES, /var\(--amber\)|var\(--warn\)/, "discussion styles never use amber");
   assert.doesNotMatch(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /\bnew Notification\b/, "zero OS notifications for discussion");
 
-  // 5. Send-to selector integrates Project Discussion group, hides Assistant controls in discussion mode, and keeps per-topic drafts.
-  const assistantScript = workbenchClientSource();
-  assert.match(assistantScript, /discussionSendToGroup/);
-  assert.match(assistantScript, /data-discussion-unread-count|discussionUnreadCount/);
-  assert.match(assistantScript, /if \(discussionMode\) return \[\]/, "Assistant-only controls hidden while sending to discussion");
-  assert.match(assistantScript, /molis:discussion-return-bottom/);
+  // 5. Sending to the discussion from the composer is exercised in the browser (discussion-unified.e2e) and the assistant's own modules.
 });
 
 /** DOM members used by the discussion and authorization pages. */

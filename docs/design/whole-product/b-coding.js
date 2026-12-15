@@ -1,9 +1,4 @@
 /* 115-1 日常高频 · 115 第二波：计划页、现代化、PR 与评审 */
-LIST.coding = () => ({
-  t: L("会话", "Sessions"), add: L("新会话", "New session"),
-  g: [[L("报名页", "Signup page"), [{ v: "code:signup", n: L("场次选择", "Session picker"), r: note("code:signup") }, ...(F().fork ? [{ v: "code:fork", n: L("场次选择 · 换个做法", "Session picker, another way") }] : []), { v: "plan:signup", n: L("场次选择的做法", "How to build it"), r: F().plan ? st("run") : "" }]], [L("别的", "Others"), [{ v: "modern", n: L("换掉旧海报页", "Replace the poster page"), r: st(F().md ? "run" : "you") }, { n: L("手机上字太小", "Text too small on phones") }]],
-    [L("外部工具里的", "In outside tools"), [{ v: "ext:cc", n: "Claude Code", r: F().exs === "stop" ? L("停了", "stopped") : st("run") }, { v: "ext:cursor", n: "Cursor", r: L("昨天", "yesterday") }]]]
-});
 const apcard = (q, b, o) => `<div class="card" style="margin:4px 0 20px"><div class="q">${q}</div><p class="low" style="margin-top:4px">${b}</p><div class="fx wrap" style="margin-top:16px">${o.map(([t, a, v], i) => bt(t, a, v, i ? (i > 1 ? "q" : "") : "p")).join("")}</div></div>`;
 /* 三种要你点头的：下载依赖、写到仓库外面、没有沙箱 */
 const APPROVE = () => {

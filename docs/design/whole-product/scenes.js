@@ -58,10 +58,8 @@ REG.things = { meta: () => ({ t: L("资料", "Materials"), place: "side" }), ren
 
 /* ==== 双栏里左边那列 ==== */
 const LIST = {
-  tables: () => ({ t: L("表格", "Tables"), add: L("新建", "New"), g: [["", [{ v: "data:signup", n: L("报名表", "Signups"), r: note("data:signup") }, { n: L("设备清单", "Equipment") }, { n: L("开销", "Costs") }]]] }),
   slides: () => ({ t: L("放映介绍", "Screening intro"), add: L("加一页", "Add a slide"), g: [["", [L("封面", "Cover"), L("这部片子", "The film"), L("怎么来", "Getting here"), L("报名进度", "Signups"), L("谢谢", "Thanks")].map((n, i) => ({ n: `<span class="low num">${i + 1}</span>&ensp;${n}`, cur: i === 3, r: i === 3 && stale() ? L("旧", "old") : "" }))]] }),
   files: () => ({ t: L("改动", "Changes"), g: [["", [{ n: "screenings.ts", r: "+9 −3", cur: true }, { n: "signup.tsx", r: "+26 −4" }, { n: "signup.test.ts", r: "+18" }]], [L("评审", "Reviews"), [{ n: L("找反例的", "Counterexamples"), r: F().fx ? st("ok") : "1" }, { n: L("看整体的", "Structure"), r: st("ok") }]]] }),
-  todos: () => ({ t: L("待办", "To-dos"), add: L("加一条", "Add"), g: [["", [{ n: L("全部", "All"), cur: true, r: "5" }, { n: L("会重复的", "Repeating"), r: "3" }, { n: L("等回复", "Waiting on a reply"), r: "2" }]]] }),
   sets: () => ({ t: L("设置", "Settings"), g: [["", SETS().map(([v, i, n, r]) => ({ v, i, n, r: v === "set:links" && r ? `<span style="color:var(--bad)">${r}</span>` : r }))]] }),
   packs: () => ({ t: L("能力包", "Plugins"), g: [["", [{ n: L("全部", "All"), cur: true }, { n: L("在用的", "In use"), r: "4" }]], [L("你做的", "Made by you"), [{ v: "studio", n: L("夜场提醒", "Night show alert") }]]] }),
   flows: () => ({ t: L("工作流", "Workflows"), add: L("新建", "New"), g: [["", [{ v: "flow", n: L("快满时写提醒", "Nearly full reminder") }, { n: L("每周收集来信", "Weekly letters") }]]] })
@@ -154,6 +152,7 @@ const TOUR = () => [
   { say: L("发出去，对话从输入框上面长出来。每一格是谁在办，看圆就知道；下一步的建议收在输入框里。", "Send it and the conversation grows above the input. The circles show who holds each step, and suggested next steps sit inside the input."), run: () => one("doc:guide", { conv: 1 }) },
   { say: L("框里左边那个圆是状态：橙色是有待确认的。点开一次一件，用 1、2 就能答。", "The circle inside is status: orange means something to confirm. Open it, one at a time, answer with 1 or 2."), run: () => { S.done = {}; one("doc:guide", { pop: "card" }); } },
   { say: L("框外两个圆是你和项目。换项目或事项，页签和分屏一起换，回来还是原样。", "The two circles outside are you and the project. Switching takes the tabs and splits along, and they come back as they were."), run: () => { one("doc:guide"); A.pop("proj"); } },
+  { say: L("点列表的名字「文稿」，它就铺成整页：状态、近况、谁在办、时间都对齐。点一行，它缩回一列，正文还在原来的位置。", "Tap the list's name, “Documents”, and it becomes the page, with status, progress, people and time lined up. Tap a row and it narrows again, with the text where it was."), run: () => { one("doc:guide"); S.p[0].full = true; draw(); } },
   { say: L("右上角六格一直在：置物架、灵光、资料、浏览器、电脑、讨论。点一下开，再点一下收，正文不动。", "Six views stay at the top right: Shelf, Ideas, Materials, Browser, Computer, Discussion. Tap to open, tap again to close. The page holds still."), run: () => one("doc:guide", { side: "shelf" }) },
   { say: L("左右分屏，各有各的页签；列表在分屏里也能打开。页签拖到边上就分。", "Split view, each side with its own tabs, and lists still open. Drag a tab to an edge to split."), run: () => at([[["home", "doc:guide", "doc:vol"], "doc:guide", true], [["data:signup", "art:1"], "data:signup"]]) },
   { say: L("写代码：左边过程，右边改动和评审。", "Coding: the run on the left, changes and review on the right."), run: () => at([[["home", "code:signup", "plan:signup"], "code:signup"], [["diff:signup"], "diff:signup"]], { m: "m:signup", f: 1, ratio: .46 }) },

@@ -1,11 +1,6 @@
 /* 91-0c 列表、多选与 @ · 111-3a 空间、发布与引用 */
 
 /* ---- 文稿列表：项目里只有项目的，加上引用来的；个人空间里是自己的 ---- */
-LIST.pages = () => ({
-  t: L("文稿", "Documents"), add: L("新建", "New"), menu: 1, many: 1,
-  g: S.m === "p:me" ? [["", [{ v: "doc:notes", n: L("观影笔记", "Screening notes"), r: F().pub ? L("已发布", "out") : "" }, { v: "doc:films", n: L("片单 2027", "Films for 2027") }, { v: "doc:sound", n: L("音箱摆法", "Speaker layout"), r: L("2 处在用", "used in 2") }]]]
-    : [[L("河岸放映会", "Riverside screening"), [{ v: "doc:guide", n: L("周六入场指引", "Saturday entry guide"), r: note("doc:guide") }, { v: "doc:vol", n: L("志愿者提醒", "Volunteer reminder"), r: st("run") }, ...(F().ref === "copy" ? [{ v: "doc:ref", n: L("户外放映清单", "Outdoor checklist") }] : [])]], ...(F().ref === "copy" ? [] : [[L("引用来的", "Referenced"), [{ v: "doc:ref", n: L("户外放映清单", "Outdoor checklist"), r: F().ref === "gone" ? L("已撤回", "withdrawn") : F().ref === "new" ? "" : L("有新版", "new version") }]]])]
-});
 const plain = (t, ps, m = {}) => ({ meta: () => ({ t: t(), i: "doc", list: "pages", ...(typeof m === "function" ? m() : m) }), render: id => `${hd(id, m.x ? m.x() : "")}<div class="sc"><article class="doc"><h1 contenteditable="true">${t()}</h1>${ps().map(p => `<p contenteditable="true">${p}</p>`).join("")}</article></div>` });
 REG["doc:films"] = plain(() => L("片单 2027", "Films for 2027"), () => [L("春天放一部讲修船的，夏天放两部有水的，秋天留给老片。", "One about boat repair in spring, two with water in summer, and autumn for the classics.")], { sub: "" });
 REG["doc:sound"] = { meta: () => ({ t: L("音箱摆法", "Speaker layout"), i: "doc", list: "pages", sub: L("第 3 版已发布", "Version 3 is published") }), render: id => `${hd(id, bt(I("folder") + L("2 处在用", "Used in 2"), "open", "uses", "s q"))}<div class="sc"><article class="doc"><h1 contenteditable="true">${L("音箱摆法", "Speaker layout")}</h1><p contenteditable="true">${L("露台用四只，前两只离第一排两米，后两只放在中段两侧，朝内偏十五度。", "Four on the terrace: two at the front, two metres from the first row, and two halfway back on either side, turned in fifteen degrees.")}</p></article></div>` };

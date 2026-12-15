@@ -10,7 +10,7 @@ const env = () => ({ MOLIS_WORK_TEXT_API_KEY: "private-fixture-key", MOLIS_WORK_
 type Resolver = NonNullable<HostTextOptions["resolveInference"]>;
 type Client = Awaited<ReturnType<Resolver>>;
 const resolver = (completeText: Client["completeText"]): Resolver => async () => ({ completeTextResult: async (input: Parameters<Client["completeText"]>[0]) => ({ value: await completeText(input), configuredModel: input.model,
-  state: "completed", run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [] }) } as unknown as Client);
+  state: "completed", run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [], attempts: [] }) } as unknown as Client);
 
 test("B42-F01 HostCompleteText hands back the complete model and usage receipt once, without the text", async () => {
   const { value, ...execution } = {
@@ -19,7 +19,7 @@ test("B42-F01 HostCompleteText hands back the complete model and usage receipt o
       input: { source: "reported", tokens: 25 }, output: { source: "estimated", tokens: 4 },
       cacheRead: { source: "reported", tokens: 0 }, cacheWrite: { source: "unknown", tokens: undefined },
       cost: { source: "unknown", amount: undefined, currency: undefined },
-    }],
+    }], attempts: [],
   } satisfies PrologueTextResult;
   const complete = hostCompleteText({ env: env(), resolveInference: async () => ({
     async completeTextResult(input) {
@@ -299,14 +299,14 @@ test("D8 host text inference has no 120s wall-clock cutoff during >130s streamin
           });
           if (input.signal?.aborted) {
             if (input.keep_partial_on_cancel && text) {
-              return { value: text, kept: "cancelled" as const, configuredModel: input.model, state: "completed" as const, run_ref: { kind: "run" as const, id: "stream-long", revision: 1 }, reportedModels: [], usage: [] };
+              return { value: text, kept: "cancelled" as const, configuredModel: input.model, state: "completed" as const, run_ref: { kind: "run" as const, id: "stream-long", revision: 1 }, reportedModels: [], usage: [], attempts: [] };
             }
             throw input.signal.reason;
           }
           text += chunk;
           input.onProgress?.({ type: "text-delta", text: chunk });
         }
-        return { value: text, configuredModel: input.model, state: "completed" as const, run_ref: { kind: "run" as const, id: "stream-long", revision: 1 }, reportedModels: [], usage: [] };
+        return { value: text, configuredModel: input.model, state: "completed" as const, run_ref: { kind: "run" as const, id: "stream-long", revision: 1 }, reportedModels: [], usage: [], attempts: [] };
       },
       async completeText() { assert.fail("unused"); },
       async generateImages() { assert.fail("unused"); },

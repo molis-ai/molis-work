@@ -661,5 +661,5 @@ export class AgentHost implements AgentHostApi {
 
 export { PrologueInferenceError, inferenceServiceUnavailableReason, isDispatchRefusal, modelFailureReason } from "./inference.js";
 export { reportedTokenTotal, reportedPromptTotal, promptIncludesCache, checkPrologueLocalStructure } from "./inference.js";
-export type { PrologueCredentialInput, PrologueProbeInput, PrologueTextInput, PrologueInputImage, PrologueTextResult, PrologueExecutionReceipt, PrologueRunRef, PrologueStructuredRequest, PrologueTextProgress, PrologueImageInput, PrologueImageOutputLimits, PrologueTypeSafeInput, PrologueInferenceClient } from "./inference.js";
+export type { PrologueAttemptReceipt, PrologueFallbackTarget, PrologueCredentialInput, PrologueProbeInput, PrologueTextInput, PrologueInputImage, PrologueTextResult, PrologueExecutionReceipt, PrologueRunRef, PrologueStructuredRequest, PrologueTextProgress, PrologueImageInput, PrologueImageOutputLimits, PrologueTypeSafeInput, PrologueInferenceClient } from "./inference.js";
 export type { PrologueMemoryOptions } from "./adapters/prologue-memory-authority.js";

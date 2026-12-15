@@ -4,14 +4,14 @@ import { rolePromptReader } from "./prologue-role-materials.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { constants as bufferLimits } from "node:buffer";
-import { collectRun, type ExactRef, type ModelProtocol, type Runtime, type UsageReceipt } from "@prologue/sdk";
+import { collectRun, type ExactRef, type ModelProtocol, type ModelTarget, type Runtime, type UsageReceipt } from "@prologue/sdk";
 import { modelIdleReason } from "./prologue-model-idle.js";
 import { roundTextReader } from "./prologue-text-reader.js";
 import { locallyChecked, structuredRoute, submittedCall } from "./prologue-structured-answer.js";
 import { inferenceMaterialReader, withInferenceImages } from "./prologue-inference-materials.js";
 import type { DispatchControl } from "./prologue-node-kit.js";
 import { dispatchParts } from "../model-dispatch.js";
-import { PrologueInferenceError, isDispatchRefusal, markDispatchRefusal, modelFailureReason, type PrologueCredentialInput, type PrologueInferenceClient, type PrologueTextInput, type PrologueTextResult } from "../inference.js";
+import { PrologueInferenceError, isDispatchRefusal, markDispatchRefusal, modelFailureReason, type PrologueAttemptReceipt, type PrologueCredentialInput, type PrologueInferenceClient, type PrologueTextInput, type PrologueTextResult } from "../inference.js";
 
 
 /**
@@ -70,10 +70,17 @@ export function createPrologueInference(runtime: Runtime,
     void task.finally(() => { answered(); active.delete(controller); }).catch(() => {});
     return waitForInference(task, input.keep_partial_on_cancel ? controller.signal : signal);
   };
-  const execute = <T>(input: PrologueCredentialInput & { keep_partial_on_cancel?: boolean }, wait: InferenceWait,
-    operation: (ref: ExactRef<"credential"> | undefined, check: () => Promise<void>, checkAuthorityOnly: () => Promise<void>) => Promise<T>): Promise<T> => (async () => {
+  const execute = <T>(input: PrologueCredentialInput & Pick<PrologueTextInput, "keep_partial_on_cancel" | "fallback">, wait: InferenceWait,
+    operation: (ref: ExactRef<"credential"> | undefined, check: () => Promise<void>, checkAuthorityOnly: () => Promise<void>,
+      fallback: readonly ModelTarget[]) => Promise<T>): Promise<T> => (async () => {
     const { check, sent } = dispatchParts(input.beforeDispatch);
     const prepared = await waitForInference(credential({ ...input, beforeDispatch: check }, wait.signal), wait.signal);
+    // Each backup brings its own key (104-1), checked again when Prologue uses it, as the primary's is.
+    const fallback: ModelTarget[] = [];
+    for (const target of input.fallback ?? []) {
+      const { ref } = await waitForInference(credential({ credential_ref: target.credential_ref, resolveCredential: input.resolveCredential }, wait.signal), wait.signal);
+      fallback.push({ protocol: target.protocol as ModelProtocol, endpoint: target.endpoint, model: target.model, ...(ref ? { credentialRef: ref } : {}) });
+    }
     let refused: Error | undefined;
     const checkAuthorityOnly = async () => {
       wait.closeSignal.throwIfAborted();
@@ -96,7 +103,7 @@ export function createPrologueInference(runtime: Runtime,
       const modelIdleMs = idleMinutes === undefined ? undefined : idleMinutes * MILLISECONDS_PER_MINUTE;
       return await withDispatchGuard({ beforeEffect: guard, bindModelDispatch: () => sent, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), assertCurrent: () => { wait.signal.throwIfAborted(); input.assertDispatchCurrent?.(); if (closed) throw new PrologueInferenceError("agent.inference.closed", "推理服务已关闭"); } },
         async () => {
-          const value = await operation(prepared.ref, guard, checkAuthorityOnly);
+          const value = await operation(prepared.ref, guard, checkAuthorityOnly, fallback);
           wait.answered();
           if (input.keep_partial_on_cancel && typeof value === "object" && value !== null && (value as { kept?: string }).kept === "cancelled") {
             await checkAuthorityOnly();
@@ -107,7 +114,7 @@ export function createPrologueInference(runtime: Runtime,
         });
     } catch (error) { throw refused ?? error; }
   })();
-  const completeTextResult = (input: PrologueTextInput): Promise<PrologueTextResult> => bounded(input, wait => execute(input, wait, async (credentialRef, check, checkAuthorityOnly) => {
+  const completeTextResult = (input: PrologueTextInput): Promise<PrologueTextResult> => bounded(input, wait => execute(input, wait, async (credentialRef, check, checkAuthorityOnly, fallback) => {
     if (input.max_output_tokens !== undefined && (!Number.isSafeInteger(input.max_output_tokens) || input.max_output_tokens < 1)) {
       throw new PrologueInferenceError("agent.inference.invalid_output_tokens", "模型输出令牌数必须是正整数");
     }
@@ -151,7 +158,7 @@ export function createPrologueInference(runtime: Runtime,
           ...(route && !(readers.length && route.kind === "local") ? route.params : {}),
         };
         const start = { protocol: input.protocol, endpoint: input.endpoint, model: input.model,
-          credentialRef, ...(attachments ? { attachments } : {}), messages: [
+          credentialRef, ...(fallback.length ? { fallback } : {}), ...(attachments ? { attachments } : {}), messages: [
             // Keep the caller's dynamic reply language at the end of the system block.
             ...(route?.kind === "local" ? [{ role: "system" as const, text: JSON.stringify({ response_schema: route.schema }) }] : []),
             ...(input.system ? [{ role: "system" as const, text: input.system }] : []),
@@ -176,7 +183,7 @@ export function createPrologueInference(runtime: Runtime,
           ? Math.min(bufferLimits.MAX_STRING_LENGTH, turns * input.max_output_tokens * TEXT_UNITS_PER_TOKEN)
           : bufferLimits.MAX_STRING_LENGTH;
         let streamedText = "", textBeforeLastRead = 0;
-        const streamedModels = new Set<string>(), streamedUsage: UsageReceipt[] = [];
+        const streamedModels = new Set<string>(), streamedUsage: UsageReceipt[] = [], attempts: PrologueAttemptReceipt[] = [];
         let result: Awaited<ReturnType<typeof collectRun>>;
         try {
           result = await collectRun(run, { signal: wait.signal, maxTextChars, maxEvents: maxTextChars + turns * RUN_CONTROL_EVENTS, onEvent: event => {
@@ -192,13 +199,14 @@ export function createPrologueInference(runtime: Runtime,
               streamedModels.add(event.model);
             } else if (event.type === "usage-recorded") {
               streamedUsage.push(event.receipt);
+              if (event.attempt) attempts.push({ ...event.attempt, callId: event.callId, usage: event.receipt });
             }
             if (event.type === "text-delta" || event.type === "model-reported" || event.type === "usage-recorded") input.onProgress?.(event);
           } });
         } catch (error) {
           if (input.keep_partial_on_cancel && input.signal?.aborted && !wait.closeSignal.aborted && streamedText.trim()) {
             await checkAuthorityOnly();
-            const execution = { run_ref: run.ref, state: "cancelled" as const, configuredModel: input.model, reportedModels: [...streamedModels], usage: streamedUsage };
+            const execution = { run_ref: run.ref, state: "cancelled" as const, configuredModel: input.model, reportedModels: [...streamedModels], usage: streamedUsage, attempts };
             input.onReceipt?.(execution);
             return { ...execution, state: "completed", value: streamedText, kept: "cancelled" };
           }
@@ -207,7 +215,7 @@ export function createPrologueInference(runtime: Runtime,
         wait.answered();
         // Text past what the requested tokens or one string can hold does not end the run: it is stopped here, and what came is kept.
         if (result.truncated) await run.cancel();
-        const execution = { run_ref: result.ref, state: result.state ?? "cancelled", configuredModel: input.model, reportedModels: result.reportedModels, usage: result.usage };
+        const execution = { run_ref: result.ref, state: result.state ?? "cancelled", configuredModel: input.model, reportedModels: result.reportedModels, usage: result.usage, attempts };
         input.onReceipt?.(execution);
         const value = readers.length ? result.text.slice(textBeforeLastRead) : result.text;
         const kept = (reason: NonNullable<PrologueTextResult["kept"]>, answer = value): PrologueTextResult => ({ ...execution, state: "completed", value: answer, kept: reason });

@@ -1,5 +1,5 @@
 import { ASSISTANT_BUDGET_SETTING, assistantBudgetSchema } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { MODEL_IDLE_SETTING, MODEL_IDLE_MINUTES_SCHEMA } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { MODEL_FALLBACK_SCHEMA, MODEL_FALLBACK_SETTING, MODEL_IDLE_SETTING, MODEL_IDLE_MINUTES_SCHEMA } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionHandlerBinding, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/settings";
 import { bindSettingsHandlers, defineSettingsActions } from "@molis-ai/molis-work-plugin-sdk";
@@ -25,6 +25,8 @@ const declaration: SettingsDeclaration = {
     { key: ASSISTANT_BUDGET_SETTING, title: { key: "workbench.settings-assistant.budgets" }, layers: ["personal"], schema: assistantBudgetSchema },
     { key: MODEL_IDLE_SETTING, title: { key: "workbench.settings-assistant.model-idle-minutes" }, layers: ["personal"],
       schema: MODEL_IDLE_MINUTES_SCHEMA },
+    { key: MODEL_FALLBACK_SETTING, title: { key: "workbench.settings-models.fallback" }, summary: { key: "workbench.settings-models.fallback-effect" },
+      layers: ["personal"], consequence: ["external", "cost"], schema: MODEL_FALLBACK_SCHEMA },
   ],
   read: { capability_id: assistantSettingActions.read.capability_id },
   write: { capability_id: assistantSettingActions.write.capability_id },

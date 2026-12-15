@@ -41,6 +41,24 @@ export function isModelIdleMinutes(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= MODEL_IDLE_MINUTES_SCHEMA.minimum && value <= MODEL_IDLE_MINUTES_SCHEMA.maximum;
 }
 
+/**
+ * The person's backup for their default text model in single calls (104-1). Off unless set. It is used only for a call that names no
+ * model, only after a temporary failure, and only while the backup's service is still the one the person confirmed: `confirmed_origin`
+ * is the origin they saw when choosing it, so a backup moved to another address is not confirmed until they choose it again.
+ */
+export const MODEL_FALLBACK_SETTING = "model.fallback_selection";
+export interface ModelFallbackSelection { provider_id: string; model_id: string; confirmed_origin: string }
+/** `{}` is off, the default. */
+export type ModelFallbackSetting = ModelFallbackSelection | { [K in keyof ModelFallbackSelection]?: never };
+export const MODEL_FALLBACK_SCHEMA = { type: "object", required: [] as string[], properties: {
+  provider_id: { type: "string", minLength: 1 }, model_id: { type: "string", minLength: 1 }, confirmed_origin: { type: "string", minLength: 1 } } } as const;
+export function isModelFallbackSetting(value: unknown): value is ModelFallbackSetting {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const fields = Object.entries(value);
+  return fields.length === 0 || (fields.length === 3 && ["provider_id", "model_id", "confirmed_origin"]
+    .every(name => typeof (value as Record<string, unknown>)[name] === "string" && ((value as Record<string, string>)[name] as string).trim() !== ""));
+}
+
 /** The window the runtime assumes for a model that states none (`DEFAULT_CONTEXT_WINDOW_TOKENS` of the SDK), said in the settings. */
 export const ASSUMED_MODEL_WINDOW_TOKENS = 120_000;
 /** The person's compaction rate for a model. The top leaves the reply some room; the runtime reserves the rest (`prologue-frozen.ts`). */

@@ -168,7 +168,7 @@
 
 **守住它的用例**：`tests/agent-draft-text.test.ts`、`tests/plugin-platform-composition.test.ts`、`tests/plugin-events.test.ts`、`tests/installed-plugin-host.test.ts`、`tests/system-search-lifecycle.test.ts`、`tests/side-panel-platform.test.ts`、`tests/plugin-model-service.test.ts`、`tests/home-plugin-platform.test.ts`、`tests/home-plugin-private-store.test.ts`、`tests/home-plugin-model-lifecycle.test.ts`。
 
-本人从项目发起 `skills.import.confirm` 后，`apps/local-host/src/plugin-trust-actions.ts` 使用当前项目、操作人和授权构造普通内容包并申请安装预览。返回的预览由 `apps/local-host/src/plugin-install-service.ts` 按原项目和操作者回取，再消费一次完成确认。安装到 Home 的包也保留发起项目。详见 [场景与页面合同 §6.6](../../specs/scene-and-page-contract/spec.md#66-内容包的安装预览)。
+本人从项目发起 `skills.import.confirm` 后，`apps/local-host/src/plugin-install-composition.ts` 使用当前项目、操作人和授权构造普通内容包并申请安装预览。返回的预览由 `apps/local-host/src/plugin-install-service.ts` 按原项目和操作者回取，再消费一次完成确认。安装到 Home 的包也保留发起项目。详见 [场景与页面合同 §6.6](../../specs/scene-and-page-contract/spec.md#66-内容包的安装预览)。
 
 **现状与缺口**
 

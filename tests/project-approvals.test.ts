@@ -646,7 +646,8 @@ test("权限服务 SUP-03：AI 写文件只看目录设没设「可读写」，�
   library.enable(server, true);
   assert.equal(service.check(ask(p1, server, capability.dirWrite("d1"), "local_write")).verdict, "deny", "外部 MCP 服务不借目录的可读写写本机目录");
   await service.setProjectTrustTier(me(), "p1", "workspace-auto");
-  assert.deepEqual(service.check(command), { verdict: "allow", via: "tier_default" }, "高效工作区下命令放行");
+  const tiered = service.check(command);
+  assert.ok(tiered.verdict === "allow" && tiered.via === "tier_default" && tiered.grantId, "高效工作区下命令放行，答复带档位授权 id");
   await service.setProjectTrustTier(me(), "p1", "cautious");
   assert.equal(heard.length, 1, "收回高效工作区是撤权，当场通知");
   assert.equal(service.check(command).verdict, "prompt");

@@ -9,7 +9,7 @@ import { isAbsolute } from "node:path";
 import { isSupportedProtocol, listBuiltInProtocols } from "@prologue/sdk";
 import { withModelIdleWatchdog } from "./prologue-model-idle.js";
 import { createNodeHost, DEVELOPMENT_PACKAGE_HOSTS } from "@prologue/sdk/node";
-import { commandDirectories } from "./command-directories.js";
+import { commandCaches } from "./command-caches.js";
 import type { AgentRuntimeAdapter, AgentRuntimeDiagnostics, AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { endedOnPromise, sanitizeRoundReply } from "./prologue-stop-guard.js";
 import { actionToolRefs } from "./prologue-action-tools.js";
@@ -166,9 +166,9 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     // proxy addresses resolved as above). The common development package sources, as decided for the swap (decision 98 ④);
     // the person's switch and rules come with 115-2.
     network: { env: process.env, commandHosts: DEVELOPMENT_PACKAGE_HOSTS },
-    // Beyond its workspace a command reads and runs the toolchains on the PATH it is given and writes the package managers' caches
-    // (decision 99); everything else outside stays closed, and protected files inside them stay denied.
-    ...commandDirectories({ path: process.env.PATH, storageRoot: options.storageRoot }),
+    // A command reads and runs the whole disk except protected files, and beyond its workspace and temporary directory writes
+    // only the package managers' caches (decision 99 ⑧).
+    ...commandCaches({ path: process.env.PATH, storageRoot: options.storageRoot }),
     beforeNetworkDispatch: () => prepareDispatchFence(dispatchGuards.getStore()),
     beforeCommandDispatch: createCommandDispatchGuard(dispatchGuards),
     // A model call that got no response at all (the connection dropped) is sent again under the retry policy, rather

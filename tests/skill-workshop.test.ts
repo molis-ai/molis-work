@@ -462,10 +462,18 @@ test("BL-1002 a saved CJK method larger than the settings transport reaches tria
   assert.deepEqual(seen, [body, body, body]);
   const updated = await post("plugin-trust/skills/authored/save", { scope: "project", skill_id, fields: { ...form, body: "new" } });
   assert.equal(updated.status, 200);
-  for (const attempt of [post("skills/trial", trial), post("skills/revise", revise),
-    post("skills/revise", { ...revise, scope: "home" }), post("skills/trial", { ...trial, skill_id: "different" })]) {
-    const response = await attempt;
-    assert.ok(response.status >= 400 && response.status < 500);
+  const refusals: ReadonlyArray<{ label: string; route: string; payload: object; status: number; code: string; field?: string }> = [
+    { label: "stale sha256 on skills/trial", route: "skills/trial", payload: trial, status: 400, code: "skills.authored_invalid", field: "body" },
+    { label: "stale sha256 on skills/revise", route: "skills/revise", payload: revise, status: 400, code: "skills.authored_invalid", field: "body" },
+    { label: "cross-scope home on skills/revise", route: "skills/revise", payload: { ...revise, scope: "home" }, status: 404, code: "skills.authored_unknown" },
+    { label: "mismatched skill_id on skills/trial", route: "skills/trial", payload: { ...trial, skill_id: "different" }, status: 404, code: "skills.authored_unknown" },
+  ];
+  for (const { label, route, payload, status, code, field } of refusals) {
+    const response = await post(route, payload);
+    assert.equal(response.status, status, label);
+    const errorBody = await response.json() as { code?: string; details?: { field?: string } };
+    assert.equal(errorBody.code, code, label);
+    if (field !== undefined) assert.equal(errorBody.details?.field, field, label);
   }
   assert.equal(seen.length, 3, "no model receives text from a different owner, scope or a save in another tab");
 });

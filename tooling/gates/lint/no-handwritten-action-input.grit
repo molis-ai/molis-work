@@ -36,12 +36,21 @@ or {
     $params <: JsParameters(items = [$_, JsFormalParameter(binding = $input), ...]),
     $fn <: asserts($input)
   },
+  or {
+    JsPropertyObjectMember(name = `handle`, value = or { JsArrowFunctionExpression(parameters = $params), JsFunctionExpression(parameters = $params) }),
+    JsMethodObjectMember(name = `handle`, parameters = $params),
+    JsMethodClassMember(name = `handle`, parameters = $params)
+  } where {
+    $params <: JsParameters(items = [$_, JsFormalParameter(type_annotation = TsTypeAnnotation(ty = $type)) as $at]),
+    $type <: not inferred(),
+    reports($at)
+  },
   JsCallExpression(callee = r"(?:[\w.]+\.)?(?:bindActionHandler|bindOwnerPluginAction)", arguments = JsCallArguments(args = $args)) where {
     $args <: some or { JsArrowFunctionExpression(parameters = $params), JsFunctionExpression(parameters = $params) } as $fn,
     $params <: or { JsParameters(items = [JsFormalParameter(binding = $input), ...]), $input },
     $fn <: asserts($input)
   },
-  JsCallExpression(callee = r"(?:[\w.]+\.)?bindActionHandler", arguments = JsCallArguments(args = $args)) where {
+  JsCallExpression(callee = r"(?:[\w.]+\.)?(?:bindActionHandler|bindOwnerPluginAction)", arguments = JsCallArguments(args = $args)) where {
     $args <: some or { JsArrowFunctionExpression(parameters = $params), JsFunctionExpression(parameters = $params) },
     $params <: JsParameters(items = [JsFormalParameter(type_annotation = TsTypeAnnotation(ty = $type)) as $at, ...]),
     $type <: not inferred(),
@@ -51,6 +60,12 @@ or {
     $args <: some or { JsArrowFunctionExpression(parameters = $params), JsFunctionExpression(parameters = $params) } as $fn,
     $params <: JsParameters(items = [$_, JsFormalParameter(binding = $input), ...]),
     $fn <: asserts($input)
+  },
+  JsCallExpression(callee = r"(?:[\w.]+\.)?defineAction", arguments = JsCallArguments(args = $args)) where {
+    $args <: some or { JsArrowFunctionExpression(parameters = $params), JsFunctionExpression(parameters = $params) },
+    $params <: JsParameters(items = [$_, JsFormalParameter(type_annotation = TsTypeAnnotation(ty = $type)) as $at, ...]),
+    $type <: not inferred(),
+    reports($at)
   },
   or {
     JsCallExpression(callee = r"(?:[\w.]+\.)?createActionDefinition", type_arguments = TsTypeArguments(ts_type_argument_list = [$type, ...])),

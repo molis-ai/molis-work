@@ -94,9 +94,8 @@ batch("120-1", () => ({ n: L("输入与回执", "Input and receipts"), s: [
   ["receipt-else", L("别处的回执", "Receipts elsewhere"), L("置物架、创作台同一种写法", "Same on the Shelf and in Studio"), () => { Object.assign(F(), { sa: true, sc: true, sout: 1 }); one("home", { side: "shelf" }); }]
 ] }));
 batch("121-1", () => ({ n: L("智能呈现", "Cards and next steps"), s: [
-  ["next-in", L("下一步：放框里", "Next steps: inside"), L("推荐这种：不另占一行，窄了也不挤", "Recommended: no extra row, fine when narrow"), () => chatAt()],
-  ["next-up", L("下一步：放框上", "Next steps: above"), L("对比用：更显眼，但正文少一行", "For comparison: louder, costs a row"), () => { chatAt(); F().hp = "up"; draw(); }],
-  ...["", "up"].map(v => ["next-split" + v, v ? L("分屏：框上", "Split: above") : L("分屏：框里", "Split: inside"), v ? L("窄窗格里又少一行正文", "Costs another row in a narrow pane") : L("窄窗格里照样一行", "Still one row in a narrow pane"), () => { Object.assign(F(), { cv: "", ask: false, ag: false }); at([[["home", "doc:guide"], "doc:guide"], [["chat"], "chat"]], { f: 1 }); F().hp = v; draw(); }]),
+  ["next-in", L("下一步建议", "Next steps"), L("收在输入框里，不另占一行；一开始打字就让开", "Inside the input, no extra row. Gone once you type"), () => chatAt()],
+  ["next-split", L("分屏里的下一步", "Next steps in a split"), L("窄到 600 左右也是同一个位置", "Same place near 600 wide"), () => { Object.assign(F(), { cv: "", ask: false, ag: false }); at([[["home", "doc:guide"], "doc:guide"], [["chat"], "chat"]], { f: 1 }); }],
   ["choose", L("让你选", "Choices"), L("能多选；选完收成一行，随时改", "Pick several. Collapses to one line"), () => chatAt({ cv: "pick", s_b: true, s_c: true }, "data:signup")],
   ["workcard", L("临时工作卡", "Work card"), L("把几处的东西拼成一张，能钉到首页", "Pulls several places together. Pin it home"), () => chatAt({ cv: "card" }, "data:signup")],
   ["workcard-text", L("只有文字时", "Text only"), L("同一件事，纯文字也说得清", "The same thing in plain text"), () => chatAt({ cv: "card", txt: 1 }, "data:signup")],

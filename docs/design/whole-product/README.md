@@ -27,7 +27,7 @@
 | 118-1 引导 | 第一问、最多两句补问、一屏预览，每步都能跳过；中途走了都还在；存摆法不存内容 | `welcome` `ob-ask` `ob-preview` `ob-resume` `ob-new` `ob-open` `prep` `ob-save` |
 | 119-1 情境与置物架 | 划选条五个位置固定，停半秒第四个换成推荐；轻的松手就放加撤销，重的先看样子；在一行上按 M 能用键盘放 | `pick` `pick-date` `pick-more` `make` `drag-light` `drag-heavy` `drag-key` `shelf` `recipe` `edge` `service` |
 | 120-1 输入与回执 | 第一次用麦克风先说清用什么听写；每句话下面写用在哪、没用上为什么；新材料到了接着办，到次数就停下问 | `mic-first` `voice` `voice-fail` `receipt` `steer` `arrive` `arrive-limit` `receipt-else` |
-| 121-1 智能呈现 | 下一步建议放输入框里（推荐），放框上的做了对比；让你选的控件选完收成一行；智能整理点了才排，说清理由 | `next-in` `next-up` `next-split` `next-splitup` `choose` `workcard` `workcard-text` `home` `tidy` `confirm` `worklist` `accept` |
+| 121-1 智能呈现 | 下一步建议放输入框里（用户 2026-12-14 定），在框内最上面一行，开始打字就让开；让你选的控件选完收成一行；智能整理点了才排，说清理由 | `next-in` `next-split` `choose` `workcard` `workcard-text` `home` `tidy` `confirm` `worklist` `accept` |
 | 122-1 主线 | 事项和对话同一张表；一次只提一条发现，点了才连；轻事项能变待办、日程、Issue，也能变回来 | `lines` `lines-group` `lines-time` `lines-conv` `lines-all` `finds` `switch-matter` |
 | 123-1 文稿与数据 | 问卷自动进表；图表旧了只提示，点了才刷新，定稿后冻结；AI 写的段落左边一道细线，改过就没了，来源一直查得到 | `data` `data-rows` `chart-old` `chart-frozen` `template` `versions` `word` `origin` `flow` |
 | 124-1 资料与连接 | 一张表写清每个服务能看、找、写、盯；附件读了哪个、没读哪个写在旁边；没字幕就直说；资料变了逐条列出照旧版写的地方 | `links` `service-on` `service-off` `mcp` `attach` `captions` `no-captions` `recheck` |

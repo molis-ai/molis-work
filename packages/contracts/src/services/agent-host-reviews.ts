@@ -187,8 +187,8 @@ export interface AgentReviewDecisionInput {
 export interface AgentReviewBatchInput {
   readonly actor_id: string;
   readonly submission_id: string;
-  /** Only the rows the person chose; a row left out stays pending. A lasting allow is kept from one card at a time. */
-  readonly items: readonly Omit<AgentReviewDecisionInput, "actor_id" | "remember">[];
+  /** Only the rows the person chose; a row left out stays pending. */
+  readonly items: readonly Omit<AgentReviewDecisionInput, "actor_id">[];
 }
 
 /** In selection order: the saved decision's receipt (even when delivery is still uncertain), or the row returned with why. */

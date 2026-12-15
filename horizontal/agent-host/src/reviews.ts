@@ -616,8 +616,8 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     if (!submission_id || !items.length || new Set(items.map(item => item.review_id)).size !== items.length) {
       throw agentErrors.answer_invalid("A submission needs a key and distinct review ids");
     }
-    const inputs = items.map(({ review_id, version, decision, note, lifespan }) =>
-      ({ review_id, version, decision, actor_id, ...(note ? { note } : {}), ...(lifespan ? { lifespan } : {}) }));
+    const inputs = items.map(({ review_id, version, decision, note, lifespan, remember }) =>
+      ({ review_id, version, decision, actor_id, ...(note ? { note } : {}), ...(lifespan ? { lifespan } : {}), ...(remember ? { remember } : {}) }));
     const results = await this.#respondBatch(inputs, { kind: "person", actor_id }, boundary, submission_id);
     return results.map((result, index) => {
       const { review_id } = inputs[index]!;

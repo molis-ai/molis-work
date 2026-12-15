@@ -214,6 +214,13 @@ test("the protected review door uses one web key, the Host's person and the same
   const { results } = await response.json() as { results: AgentReviewBatchResult[] };
   assert.deepEqual(results.map(item => "receipt" in item ? item.receipt.status : item.code), ["approved", "rejected", "agent.review_version_changed"]);
   assert.equal(queue.receipt("stale")?.status, "pending"); assert.equal(queue.receipt("later")?.status, "pending");
+  // 105-1b scheme D: the card handed back keeps its place in the round's deck beside the ones not yet answered; the saved answers
+  // leave the deck as their own result rows.
+  const listed = (await (await f.request("/api/agent/reviews")).json() as { html: string }).html;
+  assert.equal(listed.match(/data-agent-review-deck="run-1"/g)?.length, 1);
+  assert.deepEqual([...listed.matchAll(/<article class="agent-review-card" data-agent-review-item="([^"]+)"/g)].map(match => match[1]).sort(), ["later", "single", "stale"]);
+  assert.match(listed, /<article class="agent-review-row" data-agent-review-item="first"[^>]*data-agent-review-phase="done"/);
+  assert.match(listed, /<article class="agent-review-row" data-agent-review-item="second"[^>]*data-agent-review-phase="rejected"/);
   assert.equal((await post()).status, 409);
   assert.equal(save.mock.callCount(), 1);
   assert.equal(save.mock.calls[0]!.arguments[1], "web:" + key);

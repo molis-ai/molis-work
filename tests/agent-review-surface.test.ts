@@ -11,6 +11,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { pageText } from "./fixtures/page-text.js";
 import { assistantReviewDisplay, projectAssistantReview } from "../apps/local-host/dist/assistant/assistant-review-words.js";
 import { renderTaskDecision } from "../apps/workbench/dist/work-line-parts.js";
+import { agentReviewDeckDecisions, AGENT_REVIEW_CLIENT_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/agent-review.js";
 
 installHostUiText();
 const test = (name: string, run: () => void | Promise<void>) => nodeTest(name, () => runWithLocale("zh", run));
@@ -401,7 +402,10 @@ test("RING-07 review rings distinguish approval, pending effect, success, failur
     const html = renderAgentReviewSurface({ rows: [item], primitives: p });
     assert.match(html, new RegExp(`data-mw-state="${state}"`));
     assert.match(html, /data-ring-segments/);
-    assert.doesNotMatch(html, /data-icon="(?:clock|circle-alert|check|x|alert)"/);
+    // The state is the ring itself, in the row's status or the round's mark, never an icon standing in for it.
+    const marks = html.match(/<span class="(?:mw-status|agent-review-deck__mark)"[^>]*>[\s\S]*?<\/svg>/g) ?? [];
+    assert.ok(marks.some(mark => mark.includes(`data-mw-state="${state}"`)), state);
+    for (const mark of marks) assert.doesNotMatch(mark, /data-icon=/);
   }
 });
 
@@ -429,13 +433,119 @@ test("A4-2: the file card's check line, the fix-first refusal and the text as wr
   assert.match(errors, /2 个新错误/, "the count includes the ones not listed");
   assert.match(errors, /TS2322<\/b><span>第 18 行 · string 不能赋给 number/);
   assert.match(errors, /已格式化 · 2 处/);
-  assert.match(errors, /class="mw-btn mw-btn--primary" type="button" data-agent-review-reject="r1" data-agent-review-note="写入前的检查发现 2 个新错误，先修好再写这个文件：\napps\/local-host\/src\/connect.ts:18 TS2322 string 不能赋给 number" data-agent-review-fix>先让它修好/);
-  assert.match(errors, /class="mw-btn" type="button" data-agent-review-approve="r1"/, "writing as it is stays possible, no longer primary");
+  // 105-1b scheme D: handing the errors back is the card's first answer and its default; writing as it is stays an answer, not the default.
+  assert.match(errors, /<button type="button" class="agent-review-op" data-deck-choice="fix" [^>]*data-agent-review-reject="r1" data-agent-review-fix data-agent-review-note="写入前的检查发现 2 个新错误，先修好再写这个文件：\napps\/local-host\/src\/connect.ts:18 TS2322 string 不能赋给 number"[^>]*aria-keyshortcuts="1">[\s\S]*?先让它修好/);
+  assert.match(errors, /data-deck-default="fix"/);
+  assert.match(errors, /data-deck-choice="approve" [^>]*data-agent-review-approve="r1"[^>]*aria-keyshortcuts="2"/, "writing as it is stays possible, no longer the default");
+  assert.ok(errors.indexOf("data-agent-review-checks") < errors.indexOf("data-deck-more-body"), "the check line stays under the file's name, outside the folded change");
+  assert.equal(errors.match(/data-agent-review-checks/g)?.length, 1, "and is drawn once");
   assert.match(errors, /data-review-detail="as-written"><summary>看格式化前/);
   const unchecked = renderAgentReviewSurface({ rows: [withChecks({ diagnostics: { state: "unchecked", cause: "missing", reason: "gopls is not on this machine" }, formatting: { state: "unavailable", cause: "missing", reason: "x" } })], primitives: p });
   assert.match(unchecked, /这次没查错误：检查工具不在这台电脑上/);
   assert.doesNotMatch(unchecked, /没有新错误|data-agent-review-fix|as-written/);
-  assert.match(unchecked, /mw-btn mw-btn--primary" type="button" data-agent-review-approve/, "nothing to fix: approving stays first");
+  assert.match(unchecked, /data-deck-default="approve"/, "nothing to fix: approving stays the default");
   const none = renderAgentReviewSurface({ rows: [row()], primitives: p });
   assert.doesNotMatch(none, /data-agent-review-checks/, "a card the check did not see has no line");
+});
+
+// 105-1b scheme D (docs/design/batch-review-105-1b; the person's decision of 2026-12-15 ①): what a round still asks is decided one card
+// at a time, the round's cards kept together; one card submits on its answer, several end in a summary that submits them together.
+function proposal(id: string, run: string, document: AgentReviewRow["request"]["document"], at: string, overrides: Partial<AgentReviewRow> = {}): AgentReviewRow {
+  const item = row(overrides);
+  item.request = { ...item.request, review_id: id, reference: { ...item.request.reference, id }, run: { run_id: run, session_id: "s-1" }, kind: document.kind, document, requested_at: at };
+  return item;
+}
+const deckOf = (html: string, run: string) => {
+  const start = html.indexOf(`data-agent-review-deck="${run}"`);
+  assert.ok(start >= 0, run);
+  return html.slice(start, html.indexOf("</template>", start));
+};
+const cardOf = (html: string, id: string) => {
+  const start = html.indexOf(`data-agent-review-item="${id}"`);
+  assert.ok(start >= 0, id);
+  return html.slice(start, html.indexOf("</article>", start));
+};
+const cardsIn = (deck: string) => [...deck.matchAll(/<article class="agent-review-card" data-agent-review-item="([^"]+)"[^>]*>/g)]
+  .map(match => ({ id: match[1]!, shown: !/\shidden(?=[\s>])/.test(match[0]) }));
+const answersOf = (card: string) => [...card.matchAll(/data-deck-choice="(\w+)" data-deck-key="opt-\w+:[^"]+"[^>]*aria-keyshortcuts="(\d)"/g)].map(match => `${match[2]}:${match[1]}`);
+const command = (extra: object = {}) => ({ kind: "command" as const, command: "pnpm", args: ["test"], cwd: ".", timeout_ms: 30000, escalate: false, ...extra });
+
+test("105-1b: a round's proposals are one deck shown a card at a time with a pager and a summary; a round's one proposal has neither", () => {
+  const t = pageText("zh");
+  const rows = [
+    proposal("install", "run-a", command({ grants: { paths: [], network: true } }), "2026-12-15T01:00:02Z"),
+    proposal("answered", "run-a", row().request.document, "2026-12-15T00:59:00Z", { receipt: receipt({ review_id: "answered", status: "rejected" }) }),
+    proposal("edit", "run-a", row().request.document, "2026-12-15T01:00:00Z"),
+    proposal("single", "run-b", command(), "2026-12-15T02:00:00Z"),
+    proposal("test", "run-a", command(), "2026-12-15T01:00:01Z"),
+  ];
+  const html = renderAgentReviewSurface({ rows, primitives: p });
+  const many = deckOf(html, "run-a"), one = deckOf(html, "run-b");
+  assert.deepEqual(cardsIn(many), [{ id: "edit", shown: true }, { id: "test", shown: false }, { id: "install", shown: false }], "in the order the round asked, one on screen");
+  assert.ok(many.includes(p.escape(t("workbench.agent-review.deck-title", { n: 3 }))));
+  assert.match(many, /data-deck-summary/);
+  assert.match(many, /class="agent-review-pager"/);
+  assert.deepEqual([...many.matchAll(/class="agent-review-pager__mark" data-deck-goto="([^"]+)"/g)].map(match => match[1]), ["edit", "test", "install"], "one mark per card");
+  assert.match(many, /data-deck-submit=""/);
+  assert.deepEqual(cardsIn(one), [{ id: "single", shown: true }]);
+  assert.doesNotMatch(one, /data-deck-summary|agent-review-pager|data-deck-submit/, "one card: its answer is the submission");
+  assert.match(one, /data-deck-choice="later"/, "and it can still be left for later");
+  assert.equal(html.match(/data-agent-review-deck=/g)?.length, 2);
+  assert.doesNotMatch(many, /data-agent-review-item="answered"/, "an answered proposal is its own result row, never a card");
+  assert.match(html, /<article class="agent-review-row" data-agent-review-item="answered"[^>]*data-agent-review-phase="rejected"/);
+  const hostOperation = row();
+  hostOperation.request = { ...hostOperation.request, run: null };
+  assert.doesNotMatch(renderAgentReviewSurface({ rows: [hostOperation], primitives: p }), /data-agent-review-deck/, "an operation with no round keeps its own card");
+});
+
+test("105-1b: answers follow the number keys; a deletion has no default, an in-boundary command may be kept, extra access is this time only", () => {
+  const t = pageText("zh");
+  const removal: AgentReviewRow["request"]["document"] = { kind: "file-changes", title_text: { literal: "清理旧缓存" }, action_text: { literal: "删除不再使用的缓存" },
+    files: [{ path: "tmp/old.json", before_text: "{}", before_mode: "100644", after_text: null, after_mode: null }] };
+  const html = renderAgentReviewSurface({ rows: [
+    proposal("kept", "run-a", command(), "2026-12-15T01:00:00Z"),
+    proposal("network", "run-a", command({ grants: { paths: [{ path: "/tmp/cache", access: "write" }], network: true } }), "2026-12-15T01:00:01Z"),
+    proposal("outside", "run-a", command({ escalate: true }), "2026-12-15T01:00:02Z"),
+    proposal("removal", "run-a", removal, "2026-12-15T01:00:03Z"),
+  ], primitives: p });
+  assert.deepEqual(answersOf(cardOf(html, "kept")), ["1:approve", "2:always", "3:skip"]);
+  assert.match(cardOf(html, "kept"), /data-deck-choice="always" [^>]*data-agent-review-approve="kept" data-agent-review-remember/, "the single card's lasting allow");
+  assert.match(cardOf(html, "kept"), /data-deck-default="approve"/);
+  for (const id of ["network", "outside"]) {
+    assert.deepEqual(answersOf(cardOf(html, id)), ["1:approve", "2:skip"], `${id} is never kept for good`);
+    assert.ok(cardOf(html, id).includes(p.escape(t("workbench.agent-review.deck-approve-extra"))), `${id}: approving says it is this time only`);
+    assert.ok(cardOf(html, id).includes(p.escape(t("workbench.agent-review.deck-once"))), `${id}: where it acts says so too`);
+  }
+  const deletion = cardOf(html, "removal");
+  assert.doesNotMatch(deletion, /data-deck-default=/, "↵ never approves a deletion");
+  assert.match(deletion, /data-deck-deletes/);
+  assert.match(deletion, /class="agent-review-op is-danger" data-deck-choice="approve"/);
+  assert.match(deletion, /class="agent-review-card__org" data-tone="danger"/);
+  assert.doesNotMatch(deletion, /data-deck-other/, "a plugin's file change takes no words back to a round (W5-01-CODING-48)");
+  assert.match(cardOf(html, "kept"), /<textarea[^>]*data-agent-review-feedback data-deck-other/, "a round's command does");
+  assert.doesNotMatch(cardOf(html, "kept"), /maxlength/, "the note is never cut (decision 91)");
+});
+
+test("105-1b: one submission sends only the answered cards, a lasting allow alone with remember, the person's note whole", () => {
+  const picks = [
+    { review_id: "a", version: "1", choice: "approve" }, { review_id: "b", version: "2", choice: "always" },
+    { review_id: "c", version: "1", choice: "skip" }, { review_id: "d", version: "1", choice: "note", note: "  先别装 zod，\n用项目里现成的校验  " },
+    { review_id: "e", version: "1", choice: "fix", note: "写入前的检查发现 1 个新错误" }, { review_id: "f", version: "1", choice: "later" },
+    { review_id: "g", version: "1", choice: null },
+  ] as const;
+  const together = agentReviewDeckDecisions(picks, true);
+  assert.deepEqual(together.items, [
+    { review_id: "a", version: "1", decision: "approve" },
+    { review_id: "b", version: "2", decision: "approve", remember: "permanent" },
+    { review_id: "c", version: "1", decision: "reject" },
+    { review_id: "d", version: "1", decision: "reject", note: "先别装 zod，\n用项目里现成的校验" },
+    { review_id: "e", version: "1", decision: "reject", note: "写入前的检查发现 1 个新错误" },
+  ], "one submission, the lasting allow included, saved together");
+  assert.deepEqual(together.singles, []);
+  const sent = [...together.items, ...together.singles].map(item => item.review_id);
+  assert.ok(!sent.includes("f") && !sent.includes("g"), "「稍后」 and an unanswered card stay pending");
+  const apart = agentReviewDeckDecisions(picks, false);
+  assert.deepEqual(apart.items, []);
+  assert.deepEqual(apart.singles.map(item => [item.review_id, item.decision]), [["a", "approve"], ["b", "approve"], ["c", "reject"], ["d", "reject"], ["e", "reject"]]);
+  assert.doesNotThrow(() => new Function(`return ${AGENT_REVIEW_CLIENT_FACTORY_SCRIPT}`), "the page program, planner included, parses");
 });

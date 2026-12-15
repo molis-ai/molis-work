@@ -71,7 +71,7 @@ interface ReviewEntry { readonly ports: AgentReviewHttpPorts; readonly page: Ret
 const door = webEntryDoor<ReviewEntry>("agent:reviews", () => uiText.text("workbench.agent-review.entry-refused"));
 const reviewId = { type: "string", minLength: 1, maxLength: 200 } as const;
 const choice = { type: "object", properties: { review_id: reviewId, version: reviewId, decision: { enum: ["approve", "reject"] },
-  note: { type: "string" }, lifespan: { enum: ["permanent", "once"] } }, required: ["review_id", "version", "decision"] } as const;
+  note: { type: "string" }, remember: { enum: ["permanent"] }, lifespan: { enum: ["permanent", "once"] } }, required: ["review_id", "version", "decision"] } as const;
 const missing = (message: string) => new ActionError("actions.missing", message);
 const REVIEW_CONFLICT = "agent.review_conflict";
 /** A decision or a check that cannot be recorded (decided, cancelled, too soon, nothing to check against) is a conflict, not a fault. */
@@ -113,7 +113,7 @@ export const agentReviewActions = {
   decide: door.define({ capability_id: "agent.reviews.decide", scope: "home", effect: "local_write",
     title: "决定待审操作", description: "本人逐项批准或拒绝 Agent 请求的操作，实际执行结果见各项回执。",
     input_schema: { type: "object", oneOf: [
-      { ...choice, properties: { ...choice.properties, remember: { enum: ["permanent"] } } },
+      choice,
       { type: "object", properties: { items: { type: "array", items: choice, minItems: 1 } }, required: ["items"] },
     ] } },
   async ({ ports, page }, input, caller) => {

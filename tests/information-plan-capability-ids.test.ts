@@ -1,8 +1,7 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { registeredBuiltinText } from "@molis-ai/molis-work-app-local-host";
-import { bindActionClient, presentActionResult } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { feedInformationPlanAction, feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
@@ -48,14 +47,11 @@ test("B9 Feed information plans use the Host's structured model output", async t
       assert.equal(result.action, null);
     });
   }
-  await t.test("a whitespace-only reply shows a notice without adding it to the original text", async () => {
+  await t.test("a whitespace-only reply shows a notice", async () => {
     answer = "   ";
     const result = await plan();
     assert.equal(result.action, null);
-    const shown = presentActionResult(feedInformationPlanAction.action.result_view, result);
-    assert.ok(shown?.title?.trim());
-    assert.equal(result.message, answer);
-    assert.equal(shown.text, answer);
+    assert.ok(result.message.trim());
   });
 });
 
@@ -72,7 +68,7 @@ function cut(text: string): Response {
     { headers: { "content-type": "text/event-stream" } });
 }
 
-test("104-1b Feed keeps the same unusable answer and distinguishes an output limit from a format error", async t => {
+test("104-1b Feed keeps an unusable answer whole and marks whether it was cut short at the output limit", async t => {
   const home = await openTestHome(t, { host: { completeText: undefined } });
   const raw = '  {"message":"Keep  these updates","action":\r\n{"kind":"configure_filter","name":"发布  ';
   let truncated = false;
@@ -80,27 +76,12 @@ test("104-1b Feed keeps the same unusable answer and distinguishes an output lim
   const { project_id, reference } = await home.createProject("Feed plan", ["feed", "inbox"].map(builtinPluginUuid));
   const client = bindActionClient(home.host.actionClient(reference), () => ({ actor_id: "owner", project_id, audience: "user", locale: "en",
     principal: { kind: "human", entry: "workbench" }, permissions: feedInformationPlanAction.action.permissions }));
-  const view = feedManifest.actions!.find(action => action.capability_id === feedInformationPlanAction.capability_id)!.action.result_view;
   for (const cutShort of [false, true]) {
-    await t.test(cutShort ? "max_tokens shows only the platform truncation note" : "end_turn explains the invalid structure", async () => {
-      truncated = cutShort;
-      const before = model.requests.length;
-      const plan = await client.invoke(feedInformationPlanAction, { prompt: "Help me filter release notes." });
-      assert.equal(model.requests.length, before + 1);
-      assert.equal(plan.message, raw);
-      assert.equal(plan.action, null);
-      assert.equal(plan.json_invalid, true);
-      assert.equal(plan.truncated, cutShort ? true : undefined);
-      const shown = presentActionResult(view, plan);
-      assert.equal(shown?.text, raw);
-      assert.equal(shown?.truncated, cutShort ? true : undefined);
-      if (cutShort) assert.equal(shown?.title, undefined);
-      else {
-        const reason = registeredBuiltinText(feedManifest)!.pack("en")!.messages["feed.information-plan.invalid-structure"];
-        assert.ok(reason);
-        assert.equal(shown?.title, reason);
-      }
-    });
+    truncated = cutShort;
+    const before = model.requests.length;
+    const plan = await client.invoke(feedInformationPlanAction, { prompt: "Help me filter release notes." });
+    assert.equal(model.requests.length, before + 1, "no silent second request");
+    assert.deepEqual([plan.message, plan.action, plan.json_invalid, plan.truncated], [raw, null, true, cutShort ? true : undefined]);
   }
   await home.host.withProject(reference, async ({ store }) => {
     assert.deepEqual(createLocalFeedApplication(store.db).outRules.list(project_id), []);

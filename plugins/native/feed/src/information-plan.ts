@@ -22,7 +22,6 @@ export interface FeedInformationPlan {
   action: FeedInformationPlanAction | null;
   json_invalid?: true;
   truncated?: true;
-  notice?: string;
   context: { project_id: string; items: number; inbox: number };
 }
 type PlanReply = Pick<FeedInformationPlan, "message" | "action">;
@@ -45,9 +44,8 @@ export const feedInformationPlanAction: ActionDefinition<InferActionInput<typeof
     kind: "query", effect: "read", scope: "project", scheduling: "concurrent", execution: { cost: "metered" }, audiences: ["user"], permissions: ["feed:read", "inbox:read", "model:invoke"], subject_kinds: [],
     required_actions: [FEED_STAGE_INBOX_READ],
     input_schema: planInput,
-    output_schema: objectSchema({ ...replyFields, json_invalid: { const: true }, truncated: { const: true }, notice: text,
+    output_schema: objectSchema({ ...replyFields, json_invalid: { const: true }, truncated: { const: true },
       context: objectSchema({ project_id: text, items: { type: "integer", minimum: 0 }, inbox: { type: "integer", minimum: 0 } }) }, ["message", "action", "context"]),
-    result_view: { summary: "Feed", title_pointer: "/notice", text_pointer: "/message", truncated_pointer: "/truncated" },
   },
 };
 
@@ -143,13 +141,9 @@ export function createFeedInformationPlanHandler(feed: FeedApplication, projectI
     });
     await caller.beforeEffect();
     reply.validateResult();
-    if (reply.json_invalid || reply.truncated) {
-      // The platform supplies the cut-short note. Keep the format explanation separate from the paid text.
-      return { message: reply.text, action: null, context: planSummary(context),
-        ...(reply.json_invalid ? { json_invalid: reply.json_invalid } : {}),
-        ...(reply.truncated ? { truncated: reply.truncated } : { notice: uiText.text("feed.information-plan.invalid-structure") }) };
-    }
-    const answer = reply.value as PlanReply;
+    // An answer that is not a plan is kept whole as the message, with no action to run; whether it was cut short stays a structured fact (104-1b).
+    if (reply.json_invalid && reply.text.trim()) return { message: reply.text, action: null, context: planSummary(context), json_invalid: true, ...(reply.truncated ? { truncated: true } : {}) };
+    const answer = reply.json_invalid ? { message: reply.text, action: null } : reply.value as PlanReply;
     let plan = checkedFeedInformationPlan(answer, context);
     // A writing proposal is offered to run only if Inbox's generation would take it as it is (the directory refuses a target this caller
     // cannot reach or an input its schema rejects); otherwise what the model said is still shown, with nothing to run directly. Its rules

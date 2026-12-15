@@ -487,6 +487,9 @@ test("BL-1034 client handoff and assistant delegation align on status failures a
       problem: "state read failed",
     },
   ];
+  let failOffersFetch = false;
+  let existingWork: { work_id: string; executor: { kind: string; plugin_id?: string }; scope: { project_id: string } } | null = null;
+  let startNewCalls = 0;
   const toasts: string[] = [];
   let panelOpened = false;
 
@@ -497,12 +500,12 @@ test("BL-1034 client handoff and assistant delegation align on status failures a
       let project = { id: "proj-1", title: "Project 1" };
       let nextScope = "project", nextExec = "assistant", nextMode = "", curId = null, curEvent = null;
       let works = [], materialRevision = 0, sending = false, files = [], view = null, background = null;
-      const getWork = () => null;
+      const getWork = () => globalThis.readCurrentWork();
       const readText = (key, args) => globalThis.t.text(key, args);
       const paintAim = () => {}, paintSum = () => {}, paintMats = () => {}, render = () => {};
       const showError = () => {}, showWorkError = () => {}, adoptView = () => {}, reload = async () => {}, poll = () => {};
-      const switchTo = async () => {}, startNew = async () => {}, loadWorks = async () => {};
-      const aboutObject = async () => {}, forgetRelated = () => {}, belongsToWork = () => false;
+      const switchTo = async () => {}, startNew = async () => { curId = null; globalThis.noteStartNew(); }, loadWorks = async () => {};
+      const aboutObject = async () => { const w = globalThis.readCurrentWork(); curId = w ? w.work_id : null; }, forgetRelated = () => {}, belongsToWork = () => false;
       const setPanel = (open) => { globalThis.panelOpened(open); }, input = { focus() {} };
       const stepRow = null, detailsPane = null;
       const island = { isConnected: true, dispatchEvent() {}, addEventListener() {} };
@@ -514,7 +517,7 @@ test("BL-1034 client handoff and assistant delegation align on status failures a
         showHandoff,
         ensureExecutors,
         delegate,
-        state: () => ({ nextExec, nextScope, files: files.slice(), executors: executors.slice() }),
+        state: () => ({ nextExec, nextScope, curId, files: files.slice(), executors: executors.slice() }),
       };
     `,
   );
@@ -529,17 +532,25 @@ test("BL-1034 client handoff and assistant delegation align on status failures a
   const ctx = harness(
     documentMock,
     windowMock,
-    { t: { text: enText }, panelOpened: (open: boolean) => { panelOpened = open; } },
+    {
+      t: { text: enText },
+      panelOpened: (open: boolean) => { panelOpened = open; },
+      readCurrentWork: () => existingWork,
+      noteStartNew: () => { startNewCalls++; existingWork = null; },
+    },
     { randomUUID },
     class FakeCustomEvent { constructor(public type: string, public init: { detail?: unknown } = {}) {} get detail() { return this.init.detail; } },
     fakeDetail,
     hostMock,
-    async () => ({ executors: serverOffers }),
+    async () => {
+      if (failOffersFetch) throw new Error("transient 503");
+      return { executors: serverOffers };
+    },
   ) as {
     showHandoff(offers?: unknown): void;
     ensureExecutors(force?: boolean): Promise<void>;
     delegate(message: Record<string, unknown>): Promise<void>;
-    state(): { nextExec: string; nextScope: string; files: Array<Record<string, unknown>>; executors: AssistantExecutorOffer[] };
+    state(): { nextExec: string; nextScope: string; curId: string | null; files: Array<Record<string, unknown>>; executors: AssistantExecutorOffer[] };
   };
   // Bind panelOpened helper via globalThis fallback if needed:
   syncHandoff = offers => ctx.showHandoff(offers);
@@ -611,4 +622,47 @@ test("BL-1034 client handoff and assistant delegation align on status failures a
   assert.deepEqual(buttons(), [], "molis-work:plugins-changed immediately removes buttons for removed executors");
   assert.equal(ctx.state().nextExec, "assistant");
   assert.equal(panelOpened, true);
+
+  // 5. Transient GET /api/assistant/executors failure pushes null (not []), preserving server-rendered executor buttons.
+  const serverBtn = documentMock.createElement("button");
+  serverBtn.dataset.artifactHand = EXT_EXECUTOR_ID;
+  serverBtn.dataset.artifactExecutor = EXT_EXECUTOR_ID;
+  row.append(serverBtn);
+  failOffersFetch = true;
+  await ctx.ensureExecutors(true);
+  ctx.showHandoff();
+  assert.deepEqual(buttons().map(button => button.dataset.artifactExecutor), [EXT_EXECUTOR_ID], "transient executors fetch error must not wipe server-rendered buttons");
+  failOffersFetch = false;
+
+  // 6. Fresh server fragment omitting a revoked executor is never overwritten by stale knownExecutors on showHandoff().
+  serverOffers = [{
+    plugin_id: EXT_EXECUTOR_ID,
+    title: "External Studio",
+    session_kind: "ext_session",
+    capability_ids: { "session.update": `${EXT_EXECUTOR_ID}.session.update`, "run.start": `${EXT_EXECUTOR_ID}.run.start` },
+    modes: [{ id: "execute", title: "Execute" }],
+    default_mode: "execute",
+  }];
+  await ctx.ensureExecutors(true);
+  // Simulate loading a fresh server fragment where EXT_EXECUTOR_ID was omitted after UPS revocation.
+  buttons().forEach(button => button.remove());
+  ctx.showHandoff();
+  assert.deepEqual(buttons(), [], "fresh server fragment omitting an executor must not be repopulated from stale knownExecutors");
+
+  // 7. Clicking Hand to <Executor> when an Assistant work already exists for the artifact starts a new work for that executor.
+  existingWork = { work_id: "w-assistant-1", executor: { kind: "assistant" }, scope: { project_id: "proj-1" } };
+  const startCallsBefore = startNewCalls;
+  await ctx.delegate({
+    message_id: "delegate-over-assistant-work",
+    purpose: "delegate",
+    source: { surface: "artifacts", title: "Result" },
+    object: { kind: "artifact", id: ARTIFACT_VERSION_UUID, title: "Release Brief", version: 1 },
+    materials: [{ title: "Release Brief", text: "Body" }],
+    executor: EXT_EXECUTOR_ID,
+    text: "",
+    work_id: null,
+  });
+  assert.equal(startNewCalls, startCallsBefore + 1, "delegating to a plugin executor over an existing Assistant work must call startNew()");
+  assert.equal(ctx.state().curId, null);
+  assert.equal(ctx.state().nextExec, EXT_EXECUTOR_ID);
 });

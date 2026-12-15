@@ -1264,7 +1264,7 @@
     "coding.report.doc.goal-id": "Goal: {goal}",
     "coding.report.doc.goal-event": "goal event {cursor}",
     "coding.report.doc.goal-fixed": "Fixed source: {reference}",
-    "coding.report.doc.goal-note": "This is the goal fixed when the round started; it doesn’t follow later changes to the session’s goal. This report isn’t goal acceptance.",
+    "coding.report.doc.goal-note": "This is the goal fixed when the turn started; it doesn’t follow later changes to the session’s goal. This report isn’t goal acceptance.",
     "coding.report.doc.questions-heading": "Unanswered questions",
     "coding.report.doc.question-closed": "This turn has ended and the question can’t be answered any more; don’t take it as having received a real answer.",
     "coding.report.doc.answer-heading": "Model’s answer",

@@ -84,11 +84,11 @@ const ROUTES: RouteMaker[] = [
       const relatedIds = [...new Set([...outgoing.map(item => item.to_session), incoming?.from_session, ...referenced].filter((id): id is string => Boolean(id)))];
       const say = codingText;
       const related = relatedIds.map(id => {
-        let session: { title: string; state: string; updated_at: string } | null = null;
+        let session: { title: string; untitled: boolean; delegated: boolean; state: string; updated_at: string } | null = null;
         try { session = execution.sessions.get(projectId, id); } catch { session = null; }
         const relation = [outgoing.some(item => item.to_session === id) ? say("coding.server.relation-delegated-to") : "", incoming?.from_session === id ? say("coding.server.relation-delegated-from") : "",
           referenced.includes(id) ? say("coding.server.relation-referenced") : ""].filter(Boolean);
-        return { session_id: id, title: session?.title ?? null, state: session?.state ?? null, updated_at: session?.updated_at ?? null, relation, outputs: outputs.filter(output => output.session_id === id).slice(-3).reverse().map(({ reference, kind }) => ({ reference, kind })) };
+        return { session_id: id, title: session?.title ?? null, untitled: session?.untitled ?? false, delegated: session?.delegated ?? false, state: session?.state ?? null, updated_at: session?.updated_at ?? null, relation, outputs: outputs.filter(output => output.session_id === id).slice(-3).reverse().map(({ reference, kind }) => ({ reference, kind })) };
       });
       return { outgoing, incoming, related };
     });

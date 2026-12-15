@@ -131,16 +131,18 @@ function drawResult(_L: Translate, node: HTMLElement, child: Child) {
 
 /** A failure reads in plain words first; the original reason stays next to it. */
 function drawError(ports: SubagentCardPorts, node: HTMLElement, child: Child) {
-  if (!child.error) return;
+  const explained = ports.timeline.explainFailure?.(child);
+  if (!explained && !child.error) return;
   let error = node.querySelector<HTMLElement>(".coding-child-error");
   if (!error) {
     error = el("p", "", "coding-child-error");
     part(node, ".coding-child-foot").before(error);
   }
-  const explained = ports.timeline.explainFailure?.(child);
   error.replaceChildren();
-  if (explained) error.append(el("strong", explained.title), document.createTextNode(uiText.text("coding.timeline.colon") + explained.hint), el("span", child.error, "coding-child-error-code"));
-  else error.textContent = child.error;
+  if (explained) {
+    error.append(el("strong", explained.title), document.createTextNode(uiText.text("coding.timeline.colon") + explained.hint));
+    if (child.error) error.append(el("span", child.error, "coding-child-error-code"));
+  } else error.textContent = child.error!;
 }
 
 /** Asks the Host to stop the running subagent, then reads the session again. */

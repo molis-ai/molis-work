@@ -9,7 +9,7 @@
  *
  * The policy is `network-forwarder-core.ts`. This process gives it the system resolver and plain TCP connects, listens on numeric
  * loopback (S-01) and, on request, on a private Unix socket. It answers the Host's `issue` and `revoke` over IPC. Its environment
- * is empty, and the credentials it issues go only to the Host that asked. When the Host goes away, so does it.
+ * carries only the Host's allowlisted proxy and CA variables, and the credentials it issues go only to the Host that asked. When the Host goes away, so does it.
  */
 import { lookup, resolve4, resolve6 } from "node:dns/promises";
 import { once } from "node:events";

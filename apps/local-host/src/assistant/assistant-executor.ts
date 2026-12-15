@@ -216,20 +216,21 @@ function observedExecutorOffers(scope: ExecutorOfferScope): ReadonlyMap<string, 
 export async function offerExecutors(actions: BoundActionClient, scope?: ExecutorOfferScope): Promise<AssistantExecutorOffer[]> {
   const revisionBefore = pluginManifestRevision;
   const providers = executorProviders(await actions.discover());
-  const rows = await Promise.all(providers.map(async (provider): Promise<{ provider: ExecutorProvider; offer: AssistantExecutorOffer }> => {
+  const rows = await Promise.all(providers.map(async (provider): Promise<{ provider: ExecutorProvider; offer: AssistantExecutorOffer; stateChecked: boolean }> => {
     const base = { plugin_id: provider.plugin_id, title: provider.title, session_kind: provider.session_kind,
       capability_ids: { "session.update": provider.roles["session.update"].capability_id, "run.start": provider.roles["run.start"].capability_id } };
     const reason = unavailableReason(provider);
-    if (reason !== null) return { provider, offer: { ...base, modes: [], default_mode: "", problem: reason } };
+    if (reason !== null) return { provider, offer: { ...base, modes: [], default_mode: "", problem: reason }, stateChecked: false };
     try {
       const state = await new WorkExecutor(actions, provider).state();
-      return { provider, offer: { ...base, modes: state.modes.map(mode => ({ id: mode.id, title: mode.title })), default_mode: state.default_mode } };
+      return { provider, offer: { ...base, modes: state.modes.map(mode => ({ id: mode.id, title: mode.title })), default_mode: state.default_mode }, stateChecked: true };
     } catch (error) {
-      return { provider, offer: { ...base, modes: [], default_mode: "", problem: error instanceof Error ? error.message : String(error) } };
+      return { provider, offer: { ...base, modes: [], default_mode: "", problem: error instanceof Error ? error.message : String(error) }, stateChecked: true };
     }
   }));
   if (scope && pluginManifestRevision === revisionBefore) {
-    recordExecutorOffers(scope, revisionBefore, rows.map(({ provider, offer }) => ({
+    // Only cache live `state()` outcomes; `unavailableReason` is already evaluated live on every `artifactHandoffExecutors` read.
+    recordExecutorOffers(scope, revisionBefore, rows.filter(row => row.stateChecked).map(({ provider, offer }) => ({
       provider_id: provider.provider_id,
       plugin_id: provider.plugin_id,
       install_id: installIdOf(provider),

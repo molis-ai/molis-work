@@ -102,6 +102,19 @@ test("委派与交付走会话间的信：只由对应一方推进，发送即�
     const untitled = await call("/sessions/A/delegations", "POST", { task: "没写标题的委派" });
     assert.equal(untitled.status, 200, JSON.stringify(untitled.body));
     assert.deepEqual([untitled.body.session.title, untitled.body.session.untitled, untitled.body.session.delegated], ["", true, true]);
+    const untitledDelegations = (await call("/sessions/A/delegations")).body;
+    const untitledOutgoing = untitledDelegations.outgoing.find((item: { delegation_id: string }) => item.delegation_id === untitled.body.delegation.delegation_id);
+    assert.deepEqual(
+      [untitledOutgoing?.to?.session_id, untitledOutgoing?.to?.title, untitledOutgoing?.to?.untitled, untitledOutgoing?.to?.delegated],
+      [untitled.body.session.session_id, "", true, true],
+      "live untitled delegation target preserves empty title + untitled/delegated metadata instead of looking gone",
+    );
+    const untitledRelated = untitledDelegations.related.find((item: { session_id: string }) => item.session_id === untitled.body.session.session_id);
+    assert.deepEqual(
+      [untitledRelated?.title, untitledRelated?.untitled, untitledRelated?.delegated],
+      ["", true, true],
+      "related session metadata preserves untitled/delegated flags for live untitled sessions",
+    );
     const untitledPath = `/sessions/${untitled.body.session.session_id}/delegations/${untitled.body.delegation.delegation_id}`;
     assert.equal((await call(untitledPath, "POST", { action: "reject", reason: "这次不接。".repeat(2_000) })).status, 400, "too long for the letter: refused, not cut");
     const reason = "这次不接，原因写得比较长。".repeat(100);

@@ -751,9 +751,7 @@ test("BL-skill-import-followups ①+② real Host end-to-end: Home import withou
   await writeSkill(join(userHome, ".claude", "skills"), "notes", good("notes"), { "references/guide.md": "guide\n" });
   await writeSkill(join(userHome, ".claude", "skills"), "legacy", good("legacy"));
   const f = await serveHomeRuntime(t);
-  const personal = await f.personal();
-  // Ensure the personal partition runtime is open so Home-scoped installs commit into it.
-  await f.host.withProject(personal.reference, () => undefined);
+  // Cold-start Home: personal partition is NOT pre-opened before skills.import.preview/confirm without project_id.
 
   const homeCaller: ActionCallContext = {
     actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" },

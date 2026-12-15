@@ -1,6 +1,7 @@
 import { changeCodingSessionLifecycle } from "./session-lifecycle.js";
 import { codingSessionEntry, codingSessionSubject } from "./session-source.js";
 import { readCodingSessions } from "./session-observation.js";
+import { sessionTitleFor } from "./session-title.js";
 import { characterSelection, characterSkillSelection, saveCharacter } from "./characters.js";
 import { materialSelection, resolveMaterials, resolveSupplementMaterials, savedMaterials } from "./materials.js";
 import { planForExecution } from "./plans.js";
@@ -143,7 +144,7 @@ const overlapsFor = async (a: CodingActivation, api: Capabilities, execution: Co
   const sessions = execution.sessions.list(projectId);
   return { directory, text, overlaps: found.overlaps.map(overlap => {
     const other = sessions.find(entry => entry.runtime_session_id === overlap.conversation.session_id);
-    return { runtime_session_id: overlap.conversation.session_id, state: overlap.conversation.state, title: other?.title ?? overlap.conversation.title,
+    return { runtime_session_id: overlap.conversation.session_id, state: overlap.conversation.state, title: other ? sessionTitleFor(other) : overlap.conversation.title,
       task: overlap.conversation.doing, paths: overlap.paths, session_id: other?.session_id ?? null };
   }) };
 };
@@ -445,7 +446,7 @@ const ROUTES: RouteMaker[] = [
       if (!record.runtime_session_id) return { priority: true, notified: [], paths: [] };
       const told = await codingActions(context, beforeWrite).invoke(agent.prioritizeSession, [record.runtime_id, record.runtime_session_id]);
       const sessions = execution.sessions.list(projectId);
-      return { priority: true, paths: told.paths, notified: told.notified.map(runtime => sessions.find(entry => entry.runtime_session_id === runtime)?.title ?? runtime) };
+      return { priority: true, paths: told.paths, notified: told.notified.map(runtime => { const entry = sessions.find(item => item.runtime_session_id === runtime); return entry ? sessionTitleFor(entry) : runtime; }) };
     });
   },
   (a) => {

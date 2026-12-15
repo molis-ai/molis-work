@@ -786,6 +786,10 @@ test("M10: side browser problems store structured code/details without hardcoded
     ["net::ERR_BLOCKED_BY_CLIENT", { code: "browser.load_failed", detail: "blocked_by_client" }],
     ["net::ERR_ABORTED", { code: "browser.load_failed", detail: "aborted" }],
     ["net::ERR_FAILED", { code: "browser.load_failed", detail: "other", error_text: "net::ERR_FAILED" }],
+    // Internal Chinese CdpError strings or arbitrary prose/URLs must never leak into problem.error_text.
+    ["浏览器没有在 30 秒内回应", { code: "browser.load_failed", detail: "unreachable" }],
+    ["发不到浏览器", { code: "browser.load_failed", detail: "unreachable" }],
+    ["http://example.com/?token=secret-123", { code: "browser.load_failed", detail: "unreachable" }],
   ];
   for (const [errorText, expected] of cases) {
     const problem = loadFailureProblem(errorText);

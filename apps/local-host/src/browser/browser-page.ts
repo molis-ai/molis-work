@@ -4,7 +4,7 @@ import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/acti
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { randomUUID } from "node:crypto";
 import type { BrowserClientMessage, BrowserDownload, BrowserPageCapture, BrowserPageProblem, BrowserPageState, BrowserViewport, BrowserAssistantActivity, BrowserControlMode } from "@molis-ai/molis-work-contracts/services/browser";
-import { CdpConnection, type CdpParams } from "./cdp.js";
+import { CdpConnection, CdpError, type CdpParams } from "./cdp.js";
 import type { BrowserHost } from "./browser-host.js";
 import { hostLog } from "../host-log.js";
 
@@ -454,17 +454,25 @@ export class BrowserPage {
     requireSynchronous(assertCurrent?.());
     const top = this.top!, connection = this.connection!;
     let navigation = this.navigation, sent = false;
+    let transportProblem: BrowserPageProblem | null = null;
     const result = await connection.send("Page.navigate", { url }, top.sessionId, undefined, () => {
       requireSynchronous(assertCurrent?.());
       if (this.top !== top || this.connection !== connection) throw browserErrors.load_failed("原页面已不可用");
       requireSynchronous(onDispatch?.());
       navigation = ++this.navigation; sent = true;
       this.problem = null; this.resumeUrl = ""; this.loading = true; this.url = url; this.emit();
-    }).catch(error => { if (!sent || assertCurrent) throw error; return { errorText: error instanceof Error ? error.message : String(error) }; }) as { errorText?: string };
-    if (result.errorText && this.connection === connection && this.top === top && this.navigation === navigation) {
+    }).catch(error => {
+      if (!sent || assertCurrent) throw error;
+      // Map CDP transport/timeout rejections directly to structured details so internal CdpError strings never leak into UI text.
+      transportProblem = error instanceof CdpError && error.kind === "timeout"
+        ? { code: "browser.load_failed", detail: "timed_out" }
+        : { code: "browser.load_failed", detail: "unreachable" };
+      return { errorText: error instanceof Error ? error.message : String(error) };
+    }) as { errorText?: string };
+    if ((result.errorText || transportProblem) && this.connection === connection && this.top === top && this.navigation === navigation) {
       try { requireSynchronous(afterResponse?.()); } catch { return result; /* Known CDP refusal stays known; stale callers cannot update the page. */ }
       this.loading = false;
-      this.problem = loadFailureProblem(result.errorText);
+      this.problem = transportProblem ?? loadFailureProblem(result.errorText!);
       this.emit();
     }
     return result;
@@ -669,7 +677,9 @@ export function loadFailureProblem(errorText: string): BrowserPageProblem {
   if (/CERT|SSL/u.test(errorText)) return { code: "browser.load_failed", detail: "cert_error" };
   if (/BLOCKED_BY_CLIENT/u.test(errorText)) return { code: "browser.load_failed", detail: "blocked_by_client" };
   if (/ABORTED/u.test(errorText)) return { code: "browser.load_failed", detail: "aborted" };
-  return { code: "browser.load_failed", detail: "other", error_text: errorText };
+  // Only expose bounded Chromium error tokens verbatim; drop arbitrary prose or URLs so non-localized backend text never leaks.
+  if (/^net::ERR_[A-Z0-9_]+$/u.test(errorText)) return { code: "browser.load_failed", detail: "other", error_text: errorText };
+  return { code: "browser.load_failed", detail: "unreachable" };
 }
 
 /** A download's file name: what the file system forbids is replaced, and a name over 200 UTF-16 units is cut in whole characters,

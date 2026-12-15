@@ -5,11 +5,20 @@
  */
 export const ARTIFACT_HANDOFF_CLIENT_SCRIPT = String.raw`
   let knownExecutors = null;
-  const paintHandoff = () => {
+  const paintHandoff = (fromLiveOffers = false) => {
     const row = detail?.querySelector("[data-artifact-handoff]");
     if (!row) return;
     const offers = knownExecutors ?? host.executors?.() ?? null;
     if (!Array.isArray(offers)) return;
+    if (!fromLiveOffers) {
+      // Fresh server-rendered detail HTML is authoritative for removals (e.g. UPS revoke);
+      // only filter out server buttons that live status checks already found unusable.
+      const unusable = new Set(offers.filter((item) => item && item.plugin_id && item.problem).map((item) => item.plugin_id));
+      row.querySelectorAll("[data-artifact-executor]").forEach((button) => {
+        if (unusable.has(button.dataset.artifactExecutor)) button.remove();
+      });
+      return;
+    }
     row.querySelectorAll("[data-artifact-executor]").forEach((button) => button.remove());
     for (const item of offers) {
       if (!item || !item.plugin_id || item.problem) continue;
@@ -23,8 +32,11 @@ export const ARTIFACT_HANDOFF_CLIENT_SCRIPT = String.raw`
     }
   };
   const showHandoff = (offers) => {
-    if (offers !== undefined) knownExecutors = Array.isArray(offers) ? offers : null;
-    paintHandoff();
+    if (offers !== undefined) {
+      knownExecutors = Array.isArray(offers) ? offers : null;
+      if (!Array.isArray(offers)) return;
+    }
+    paintHandoff(offers !== undefined);
   };
   document.addEventListener("molis-work:plugins-changed", (event) => {
     const gone = event?.detail?.gone || [], came = event?.detail?.came || [];
@@ -48,7 +60,7 @@ export const ARTIFACT_HANDOFF_CLIENT_SCRIPT = String.raw`
     if (executor) {
       const offers = knownExecutors ?? host.executors?.() ?? null;
       if (Array.isArray(offers) && !offers.some((one) => one && one.plugin_id === executor && !one.problem)) {
-        paintHandoff();
+        paintHandoff(true);
         return;
       }
     }

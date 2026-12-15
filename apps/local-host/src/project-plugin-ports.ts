@@ -207,9 +207,19 @@ async function installedPluginsOf(source: ProjectPluginHost, reference: LocalHos
 const projectScopeOpen = (source: ProjectPluginHost, projectId: string) => !source.ownerClosing?.() && source.host.lifecycle() === "running"
   && source.host.projects().some(row => row.project_id === projectId && row.state !== "closing");
 
+async function resolveProjectInstallReference(source: ProjectPluginHost, projectId: string): Promise<LocalHostProjectReference | undefined> {
+  const open = source.host.projects().find(row => row.project_id === projectId && row.state !== "closing");
+  if (open) return { project_id: open.project_id, storage_key: open.storage_key };
+  if (projectId !== PERSONAL_SPACE_PROJECT_ID || !source.options.homeDirectory) return undefined;
+  const runner = source.catalog?.();
+  if (!runner) return undefined;
+  const found = await runner({ homeDirectory: source.options.homeDirectory }, catalog => catalog.getProject(PERSONAL_SPACE_PROJECT_ID));
+  return found ? { project_id: found.project_id, storage_key: found.database_path } : undefined;
+}
+
 /** Installs a release read from a package in the project the person is in; the project's installed plugins are the ones that run it. */
 export async function installPackageInProject(source: ProjectPluginHost, projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void): Promise<void> {
-  const reference = source.host.projects().find(row => row.project_id === projectId);
+  const reference = await resolveProjectInstallReference(source, projectId);
   if (!reference || !source.options.homeDirectory) throw new ActionError("actions.scope_mismatch", "安装需要一个打开的项目");
   const access = await readCatalogAccess(source.options.homeDirectory);
   const assertInstallCurrent = () => {
@@ -359,7 +369,7 @@ export function projectActionInstallationsIn({ store, project_id }: MolisWorkPro
 
 /** The plugins installed in a project, each with the Manifest it was installed with; the project's built-in plugins are started first so they are listed too. */
 export async function installedPluginsInProject(source: ProjectPluginHost, projectId: string, keptFor?: string): Promise<InstalledPluginEntry[]> {
-  const reference = source.host.projects().find(row => row.project_id === projectId);
+  const reference = await resolveProjectInstallReference(source, projectId);
   if (!reference) throw new ActionError("actions.scope_mismatch", "需要一个打开的项目");
   await ensureProjectPluginActions(source, reference);
   const entries = await source.host.withRuntime(reference, async runtime => {

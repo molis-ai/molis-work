@@ -16,7 +16,7 @@ export const ASSISTANT_CHOOSERS_PART = String.raw`  let executors = [], executor
     executorsReady = false;
     const promise = partitionApi(targetId, "executors").catch(() => null).then((result) => {
       if (request !== executorRequest) return;
-      if (!result) { if (executorsFor === targetId) executorsFor = null; executorsReady = false; host.onExecutors?.(targetId, []); return; }
+      if (!result) { if (executorsFor === targetId) executorsFor = null; executorsReady = false; host.onExecutors?.(targetId, null); return; }
       executors = result.executors || [];
       executorsReady = true;
       if (nextExec !== "assistant" && !executorOffer(nextExec)) { nextExec = "assistant"; nextMode = ""; }

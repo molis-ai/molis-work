@@ -160,7 +160,8 @@ export function pluginInstallPerson(caller: Parameters<ActionHandlerBinding["han
  */
 function skillImportPerson(caller: Parameters<ActionHandlerBinding["handle"]>[0]): { project_id: string; actor_id: string } {
   const actor_id = directInstallPerson(caller);
-  return { project_id: caller.project_id?.trim() ? caller.project_id : PERSONAL_SPACE_PROJECT_ID, actor_id };
+  const projectId = caller.project_id?.trim();
+  return { project_id: projectId || PERSONAL_SPACE_PROJECT_ID, actor_id };
 }
 
 export function pluginInstallHandlers(service: PluginInstallService, imports?: SkillImportService, authoring?: SkillAuthoring): ActionHandlerBinding[] {

@@ -92,7 +92,7 @@ function stateChip(readText: Translate, delegation: Delegation) {
   return chip;
 }
 
-const sessionLink = (coop: Coop, side: Side | null | undefined) => side?.title
+const sessionLink = (coop: Coop, side: Side | null | undefined) => side != null && side.title != null
   ? button(coop, uiText.text("coding.coop.quoted", { title: sessionTitle(side) }), "ghost", () => void coop.ports.openSession(side.session_id, sessionTitle(side)))
   : el("span", uiText.text("coding.coop.gone"), "coding-coop-gone");
 
@@ -294,7 +294,7 @@ function deliveryRow(coop: Coop, delegation: Delegation, delivery: Delivery, pat
 function outgoingCard(coop: Coop, delegation: Delegation) {
   const readText = coop.ports.translate, word = words(readText);
   const card = el("article", "", "coding-coop-card"), head = el("div", "", "coding-coop-head"), path = "/" + encodeURIComponent(delegation.delegation_id);
-  head.append(el("strong", delegation.title), stateChip(readText, delegation));
+  head.append(el("strong", sessionTitle({ title: delegation.title, untitled: !delegation.title })), stateChip(readText, delegation));
   const open = !ENDED.includes(delegation.state), to = el("p", "", "coding-coop-line");
   to.append(document.createTextNode(uiText.text("coding.coop.delegated-to")), sessionLink(coop, delegation.to));
   if (delegation.to?.state) to.append(el("span", uiText.text("coding.coop.there", { state: word.session[delegation.to.state] || delegation.to.state }), "coding-coop-note"));

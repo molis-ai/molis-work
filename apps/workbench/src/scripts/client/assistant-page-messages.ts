@@ -49,7 +49,17 @@ export const ASSISTANT_PAGE_MESSAGES_PART = String.raw`  /* ─── What plugi
     if (materialRevision !== revision) return;
     const named = message.text ? await pageRequestKey(message.message_id) : undefined;
     const wantExecutor = Boolean(!message.work_id && message.executor);
-    if (wantExecutor && project && nextScope !== "project") nextScope = "project";
+    if (wantExecutor) {
+      const currentWork = getWork();
+      const sameCarrier = currentWork?.executor?.kind === "plugin"
+        && currentWork.executor.plugin_id === message.executor
+        && (!project || currentWork.scope?.project_id === project.id);
+      if (currentWork && !sameCarrier) {
+        await startNew();
+        if (materialRevision !== revision) return;
+      }
+      if (project && nextScope !== "project") nextScope = "project";
+    }
     await ensureExecutors(wantExecutor);
     if (materialRevision !== revision) return;
     if (wantExecutor) {

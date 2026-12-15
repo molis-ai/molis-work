@@ -1,7 +1,7 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiPageReviewQuery } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pageDialogs } from "./dialogs.js";
-import { overFrame } from "./over-frame.js";
+import { frameLayout, overFrame } from "./over-frame.js";
 import { openReviewPermission } from "./review-permission.js";
 import type { FrameBox, FrameDown, FrameHost, FrameScope, FrameUp } from "./types.js";
 
@@ -33,28 +33,30 @@ export function pageReviews(port: MessagePort, scope: FrameScope, root: HTMLElem
   const wait = (id: number) => new Promise<boolean>(resolve => {
     waiting.set(id, shown => { waiting.delete(id); resolve(shown); });
   });
-  const layout = (id: number) => {
-    const entry = slots.get(id), box = boxes.get(id);
-    if (!entry) return;
-    if (!visible() || !validBox(box)) {
-      entry.holder.style.visibility = "hidden"; return;
+  // A change of pane can move the owner without changing any of the page's boxes.
+  const measure = () => {
+    const owner = frame.getBoundingClientRect();
+    for (const [id, entry] of slots) {
+      const box = boxes.get(id);
+      if (!visible() || !validBox(box)) { entry.holder.style.visibility = "hidden"; continue; }
+      entry.holder.style.removeProperty("visibility");
+      overFrame(root, owner, entry.holder, entry.content, box, false);
     }
-    // Layout can arrive before or after show. Geometry must not abort the review's owner-page lifetime.
-    entry.holder.style.removeProperty("visibility");
-    overFrame(root, frame.getBoundingClientRect(), entry.holder, entry.content, box, false);
   };
+  const layout = frameLayout(scope, slots, { anchors: () => [frame], measure });
   const showEntry = async (id: number, entry: Slot, { query }: { query: UiPageReviewQuery }) => {
     const { lifetime, signal } = entry;
     await entry.show(entry.content, query.runIds.map(run_id => ({ run_id })), query.sessionId ?? null, query.workspaceId ?? null,
       { runSession: query.runSession, limit: query.limit }, { lifetime, signal });
     if (signal.aborted || slots.get(id) !== entry) return;
-    layout(id);
+    layout();
     entry.reportSize();
   };
   const close = (id: number) => {
     waiting.get(id)?.(false);
     queries.delete(id); boxes.delete(id);
     const entry = slots.get(id); entry?.lifetime.dispose(); entry?.holder.remove(); slots.delete(id);
+    layout();
   };
   scope.own(() => { for (const id of new Set([...slots.keys(), ...queries.keys(), ...waiting.keys()])) close(id); });
   const sync = (shown: boolean) => {
@@ -65,8 +67,8 @@ export function pageReviews(port: MessagePort, scope: FrameScope, root: HTMLElem
       return;
     }
     for (const wake of [...waiting.values()]) wake(true);
+    layout();
     for (const [id, entry] of slots) {
-      layout(id);
       const latest = queries.get(id);
       if (latest) void showEntry(id, entry, latest).then(() => {
         if (scope.alive && queries.has(id)) port.postMessage({ type: "review-shown", id, nonce: latest.nonce } satisfies FrameDown);
@@ -78,7 +80,7 @@ export function pageReviews(port: MessagePort, scope: FrameScope, root: HTMLElem
     if (message.type === "review-show" && (!Number.isSafeInteger(message.nonce) || message.nonce < 1)) return;
     const id = message.id;
     if (message.type === "review-close") { close(id); return; }
-    if (message.type === "review-layout") { boxes.set(id, message.box); layout(id); return; }
+    if (message.type === "review-layout") { boxes.set(id, message.box); layout(); return; }
     try {
       scope.assertCurrent();
       if (!validQuery(message.query) || (!queries.has(id) && queries.size >= 8)) throw new Error("Review view unavailable");

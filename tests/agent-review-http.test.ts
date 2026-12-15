@@ -2,7 +2,7 @@ import { pageText } from "./fixtures/page-text.js";
 import { personalPartition } from "./fixtures/assistant-partition.js";
 import { testProjectReference } from "./fixtures/test-home.js";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
-import { AgentReviewQueue, ReviewDecisionStore } from "@molis-ai/molis-work-service-agent-host";
+import { AgentReviewQueue, commandPermission, ReviewDecisionStore } from "@molis-ai/molis-work-service-agent-host";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -226,6 +226,39 @@ test("the protected review door uses one web key, the Host's person and the same
   assert.deepEqual(batchReceipt.source, { kind: "person", actor_id: LOCAL_PERSON_ACTOR_ID });
   assert.equal(batchReceipt.note, approved.note); assert.equal(batchReceipt.effect_settled, true);
   assert.deepEqual(batchReceipt, { ...receipt, review_id: "first", decided_at: batchReceipt.decided_at });
+});
+
+// 105-1 (the person's decision of 2026-12-15 ②): a record the efficient workspace tier answered can switch its space back to cautious,
+// through the settings page's own door, and only that way round; it offers it only while the tier is still on.
+test("105-1: a tier-answered record offers 「改回谨慎」 while the tier is on, and the person's call from it turns that space back to cautious", async t => {
+  const f = await serveHomeRuntime(t), agents = ensureSystemAgentService(f.host, f.home);
+  await agents.ready;
+  const queue = agents.agentHost.reviews, service = f.host.permissions!.service, space = PERSONAL_SPACE_PROJECT_ID;
+  await service.setProjectTrustTier({ principal: { kind: "human", entry: "workbench" }, project_id: space }, space, "workspace-auto");
+  const permission = commandPermission({ project_id: space, plugin_id: ASSISTANT_PLUGIN_ID },
+    { executable: "pnpm", argv: ["test"], cwd: ".", envAllowlist: ["PATH"], timeoutMs: 30000, escalate: false }, true);
+  const request = queue.request({ ...pending("tiered", space), plugin_id: ASSISTANT_PLUGIN_ID, kind: "command",
+    reference: { owner: { kind: "agent-review", project_id: space, plugin_id: ASSISTANT_PLUGIN_ID, install_id: "install" }, id: "tiered", version: "proposal-1" },
+    document: { kind: "command", command: "pnpm", args: ["test"], cwd: ".", timeout_ms: 30000, env_allowlist: ["PATH"], escalate: false } });
+  queue.registerDecisionHandler("tiered", async (_input, commit) => { const receipt = await commit(); queue.consumeApproval("tiered"); return receipt; }, { permission });
+  const rule = await queue.matchCommandRule(permission, true);
+  assert.equal(rule?.source.owner, "agent.workspace-tier");
+  await queue.respondAutomatically(request, rule.source, rule.assertCurrent);
+  const offered = async () => (await (await f.request("/api/agent/reviews")).json() as { html: string }).html.includes("data-agent-review-tier-off");
+  const tierOn = () => service.listGrantsSync({ scopeKey: `partition:${space}`, subjectKey: `space:${space}`, capabilityPrefix: "trust:workspace-auto", effect: "allow" }).length === 1;
+  const turnBack = (body: unknown, authorized = true) => f.request("/api/agent/reviews/workspace-tier", { method: "POST", body, authorized });
+  assert.equal(await offered(), true, "the record offers switching back while the tier is on");
+
+  assert.equal((await turnBack({ review_id: "tiered" }, false)).status, 403, "without the page's own credential");
+  assert.equal((await turnBack({ review_id: "absent" })).status, 404, "the space is the record's own, so a record is required");
+  assert.equal(tierOn(), true, "a refused call changes nothing");
+
+  const answer = await turnBack({ review_id: "tiered", tier: "workspace-auto" });
+  assert.equal(answer.status, 200);
+  assert.equal((await answer.json() as { tier: string }).tier, "cautious", "the card only ever turns the tier off, whatever it is sent");
+  assert.equal(tierOn(), false);
+  assert.throws(() => rule.assertCurrent(), /不再按高效工作区自动执行/, "the turn the tier answered no longer holds (C-09)");
+  assert.equal(await offered(), false, "a cautious space's records offer nothing to switch back");
 });
 
 test("a review submission cannot borrow a different project's row or choose the same operation twice", async t => {

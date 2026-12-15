@@ -83,6 +83,30 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
           } finally {busy.delete(review_id);if(control.lifetime.alive)recoveryButton.disabled=false;}
           return;
         }
+        // 「改回谨慎」 on a record the efficient workspace tier answered: the Host turns the record's space back to cautious, and the
+        // redrawn list no longer offers it; the outcome stays with the record until the list changes again.
+        const tierOff=event.target.closest('[data-agent-review-tier-off]');
+        if(tierOff && container.contains(tierOff)) {
+          const row=tierOff.closest('[data-agent-review-item]'), review_id=row.dataset.agentReviewItem;
+          if(busy.has(review_id))return;
+          const control=state.control,scopeKey=state.key;
+          busy.add(review_id); tierOff.disabled=true;
+          try {
+            await read('/api/agent/reviews/workspace-tier',{review_id},control);
+            if(!current(state,control) || scopeKey!==state.key)return;
+            await show(container,state.refs,state.sessionId,state.workspaceId,state.scope,state.control);
+            const shown=[...container.querySelectorAll('[data-agent-review-item]')].find(item=>item.dataset.agentReviewItem===review_id);
+            const done=document.createElement('p');done.className='agent-review-rule';done.tabIndex=-1;done.setAttribute('role','status');done.textContent=globalThis.t.text("workbench.agent-review.workspace-tier-off-done");
+            const footer=shown?.querySelector('.agent-review-settled');if(footer){footer.append(done);done.focus({preventScroll:true});}
+          } catch(error) {
+            if(current(state,control) && scopeKey===state.key && container.contains(row)) {
+              let note=row.querySelector('[data-review-error]');
+              if(!note){note=document.createElement('p');note.dataset.reviewError='';note.className='agent-review-error';note.setAttribute('role','alert');row.append(note);}
+              molisWorkRequest.show(note,error);
+            }
+          } finally {busy.delete(review_id);if(control.lifetime.alive && tierOff.isConnected)tierOff.disabled=false;}
+          return;
+        }
         const button=event.target.closest('[data-agent-review-approve],[data-agent-review-reject]');
         if(!button || !container.contains(button)) return;
         const review_id=button.dataset.agentReviewApprove || button.dataset.agentReviewReject;

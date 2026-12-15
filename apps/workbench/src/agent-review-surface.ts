@@ -43,6 +43,8 @@ export interface AgentReviewPrimitives {
    * installation's language files. Absent, a plugin's words show as the platform's "cannot be shown".
    */
   rowWords?(row: AgentReviewRow, draw: () => string): string;
+  /** The rows' space still runs commands under the efficient workspace tier: a record the tier answered offers 「改回谨慎」. */
+  commandTierOn?: boolean;
 }
 
 export type { AgentReviewRow } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -110,6 +112,7 @@ export const AGENT_REVIEW_STYLES = `
 .agent-review-remember { display:inline-flex; align-items:center; gap:8px; margin-right:auto; color:var(--muted); font-size:12px; cursor:pointer; }
 .agent-review-remember input { margin:0; }
 .agent-review-rule { color:var(--muted); }
+.agent-review-rule [data-agent-review-tier-off] { margin-inline-start:8px; }
 .agent-review-feedback { margin-block:12px; }
 .agent-review-feedback .mw-field__label { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
 /* Optional feedback stays one line until someone starts writing, so approve stays within reach. */
@@ -333,7 +336,7 @@ function renderFooter(row: AgentReviewRow, decidable: boolean, readable: boolean
       ? ""
       : `<span>${p.escape(row.receipt.decided_by)}</span>`}
     ${row.receipt?.standing_rule ? `<p class="agent-review-rule">${p.escape(uiText.text("workbench.agent-review.standing-rule", { actor: row.receipt.standing_rule.set_by, time: dateArg(row.receipt.standing_rule.set_at, "datetime") }))}</p>`
-      : source?.kind === "policy" && source.owner === "agent.workspace-tier" ? `<p class="agent-review-rule">${p.escape(uiText.text("workbench.agent-review.workspace-tier", { actor: source.set_by, time: dateArg(source.set_at, "datetime") }))}</p>` : note === null || note === undefined ? "" : `<p>${p.escape(note)}</p>`}
+      : source?.kind === "policy" && source.owner === "agent.workspace-tier" ? `<p class="agent-review-rule">${p.escape(uiText.text("workbench.agent-review.workspace-tier", { actor: source.set_by, time: dateArg(source.set_at, "datetime") }))}${p.commandTierOn ? ` <button class="mw-btn mw-btn--sm" type="button" data-agent-review-tier-off>${p.escape(uiText.text("workbench.agent-review.workspace-tier-off"))}</button>` : ""}</p>` : note === null || note === undefined ? "" : `<p>${p.escape(note)}</p>`}
     ${error === null || error === undefined ? "" : `<p class="agent-review-error">${p.escape(error)}</p>`}
     ${row.receipt?.effect_uncertain ? `<p class="agent-review-error">${p.escape(row.receipt.effect_uncertain)}</p>` : ""}
     ${row.receipt?.effect_uncertain && pluginOperation(row)?.reconcile_action ? `<button class="mw-btn" type="button" data-agent-review-inspect="${p.escape(row.request.review_id)}">${uiText("workbench.agent-review.reconcile")}</button><div data-review-recovery></div>` : ""}

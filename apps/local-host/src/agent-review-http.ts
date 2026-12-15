@@ -17,6 +17,7 @@ import { responseAbortSignal, webEntryDoor, webEntryProvider } from "./web-entry
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { webEffectControl } from "./authorization-settings-control.js";
 import { webManagementAuthenticated } from "./web-sessions.js";
+import { commandSandbox, commandTierCall, storedCommandTier } from "./command-tier-entry.js";
 import { reviewProposalVersion } from "@molis-ai/molis-work-service-agent-host";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { runningHomePluginText, type RunningPluginText, type RunningRelease } from "./running-plugin-text.js";
@@ -312,10 +313,35 @@ export async function handleAgentReviewHttp(
         : row;
     });
     const rowWords = await reviewRowWords(rows, ports.pluginWords);
+    // A record the efficient workspace tier answered offers 「改回谨慎」 only while this space still runs commands that way.
+    const permissions = ports.host.permissions?.service;
+    const tierOn = permissions !== undefined && storedCommandTier(permissions, projectId).tier === "workspace-auto";
     const html = renderAgentReviewSurface({ rows, primitives: {
       escape: escapeHtml, icon, formatDate: value => format.date(value, "datetime-with-seconds"), ...(rowWords ? { rowWords } : {}),
+      ...(tierOn ? { commandTierOn: true } : {}),
     } });
     sendLocalWebJson(response, 200, { reviews: rows, html, total: matched.length, omitted: matched.length - rows.length });
+    return true;
+  }
+
+  // 「改回谨慎」 on a record the efficient workspace tier answered: the same door as the settings page, and only ever towards cautious
+  // (the person's decision of 2026-12-15: the tier is turned on in 空间配置 › 权限与放行 alone). The space is the record's own.
+  if (request.method === "POST" && url.pathname === "/api/agent/reviews/workspace-tier") {
+    const control = webEffectControl(request, response, ports.host, ports.assertAccountCurrent);
+    try {
+      control.assertCurrent();
+      if (!webManagementAuthenticated(request) || request.headers["x-molis-plugin-page"] !== undefined) throw new ActionError("actions.forbidden", readErrorWord("common.error.forbidden"));
+      const body = await readLocalWebBody(request);
+      await ports.agentHost.reviews.refresh(ports.projectId);
+      const review = typeof body.review_id === "string" ? ports.agentHost.reviews.get(body.review_id) : undefined;
+      if (review?.project_id !== ports.projectId) throw missing(uiText.text("workbench.agent-review.review-missing"));
+      const permissions = ports.host.permissions?.service;
+      if (!permissions) throw new ActionError("actions.service_unavailable", readErrorWord("common.error.unavailable"));
+      const page = pluginPageRequest(request);
+      const entry = { partitionId: ports.projectId, exists: true, permissions, sandbox: () => commandSandbox(ports.agentHost, async () => {}), ...(page ? { page } : {}) };
+      sendLocalWebJson(response, 200, await commandTierCall({ host: ports.host, request, entry, signal: responseAbortSignal(response), assertCurrent: control.assertCurrent },
+        { tier: "cautious" }));
+    } catch (error) { refuse(response, error); }
     return true;
   }
 
@@ -359,7 +385,7 @@ export async function handleUnscopedAgentReviews(
   url: URL,
   ports: Pick<AgentReviewHttpPorts, "host" | "agentHost" | "actorId" | "computerHolder" | "assertAccountCurrent" | "now"> & { ready?: () => Promise<void> },
 ): Promise<boolean> {
-  if (url.pathname !== "/api/agent/reviews" && url.pathname !== "/api/agent/reviews/decide") return false;
+  if (url.pathname !== "/api/agent/reviews" && url.pathname !== "/api/agent/reviews/decide" && url.pathname !== "/api/agent/reviews/workspace-tier") return false;
   await ports.ready?.();
   return handleAgentReviewHttp(request, response, url, {
     host: ports.host,

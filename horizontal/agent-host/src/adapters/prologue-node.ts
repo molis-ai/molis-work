@@ -345,6 +345,8 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     return { ...seen, ledger_failures: [...seen.ledger_failures, ...ours.map((entry, at) => ({ ...entry, seq: seen.ledger_failures.length + at + 1 }))] };
   },
     bindChildPromptDispatch(dispatch: ChildPromptDispatch) { state.childPromptDispatch = dispatch; },
+    // The Host's own report, read as the command reviews read it (prologue-review-documents): only `present` is a working sandbox.
+    commandSandbox: () => runtime.capabilities.sandbox === "present",
     /** The person's standing site decisions for the side panel's browser, applied to the running runtime. */
     surfaces: surfaceHost ? { decide: (decision: Parameters<PrologueSurfaces["decide"]>[0]) => surfaceHost!.decide(decision) } : undefined,
     /** Synchronous count of currently live AI runs in this runtime (for bounded `/health.active_work`). */

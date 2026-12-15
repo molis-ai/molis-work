@@ -258,7 +258,8 @@ for (const change of ["revoke", "disable"] as const) {
       await release.promise;
       return JSON.stringify({ title: "Replacement", slides: [{ title: "New slide", bullets: ["Key point"], notes: "" }] });
     });
-    const refused = assert.rejects(client.invoke(actions.outlineAi, { id, text: "New plan", replace: true }));
+    const refused = assert.rejects(client.invoke(actions.outlineAi, { id, text: "New plan", replace: true }),
+      { code: change === "revoke" ? "plugin.grant_denied" : "extension_host.plugin_stopped" });
     try {
       await Promise.race([entered.promise, refused.then(() => assert.fail("the outline request must reach the model"))]);
       if (change === "revoke") await setServiceSwitch(env.host.permissions!.service, PPT_PLUGIN_ID, projectId, "model:invoke", false);

@@ -355,11 +355,11 @@ for (const kind of ["browser", "desktop"] as const) for (const failure of ["expi
 
 for (const ending of ["cancelled", "expired"] as const) for (const stage of ["document", "reference", "authority"] as const) test(`APR-13: ${ending} during approval ${stage} read publishes and saves no new review`, async () => {
   const time = Date.now(), now = () => new Date(time);
-  const queue = new AgentReviewQueue({ permissions: testPermissionService(), now }), entered = deferred(), release = deferred(); let active = true, saved = 0;
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), now }), entered = deferred(), release = deferred(); let active = true;
   const pending: ProloguePending = { ref: { kind: "pending", id: "original", revision: 1 }, kind: "effect-approval", state: "open", why: "Original request",
     effectRef: { kind: "effect", id: "effect", revision: 1 }, origin: { session: "session", run: "run" } };
   const hold = async (at: typeof stage) => { if (stage === at) { entered.resolve(); await release.promise; } };
-  const bridge = new PrologueApprovalBridge({ queue, now, recordRequest: async () => { saved += 1; }, pendings: {
+  const bridge = new PrologueApprovalBridge({ queue, now, pendings: {
     read: async () => pending,
     async document() { await hold("document"); return { kind: "tool-operation", tool: "surface-act", summary: "Original request", fields: [] }; },
     async reference() { await hold("reference"); return { owner: { kind: "agent-review", project_id: "project", plugin_id: "plugin", install_id: "install" }, id: "original", version: "version" }; },
@@ -372,7 +372,7 @@ for (const ending of ["cancelled", "expired"] as const) for (const stage of ["do
     const refused = assert.rejects(mirrored, { code: "agent.pending_not_open" });
     await entered.promise; if (ending === "cancelled") active = false; else pending.state = "expired";
     release.resolve(); await refused;
-    assert.equal(queue.list("project").length, 0); assert.equal(saved, 0);
+    assert.equal(queue.list("project").length, 0);
   } finally { release.resolve(); await bridge.close(); }
 });
 

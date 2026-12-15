@@ -290,7 +290,7 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
             if (!receipt?.effect_uncertain && !receipt?.delivery_error && ["completed", "failed", "denied", "cancelled"].includes(runtime.effects.get(effect.ref)?.state ?? "")) checking.delete(request.review_id);
           }
         };
-        queue.registerDecisionHandler(request.review_id, (decision, commit) => track(decide(decision, commit)), async () => answerable);
+        queue.registerDecisionHandler(request.review_id, (decision, commit) => track(decide(decision, commit)), { available: async () => answerable });
         return request;
       } finally { busy.delete(workspaceKey); }
     })();

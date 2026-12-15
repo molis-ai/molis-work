@@ -332,7 +332,8 @@ function renderFooter(row: AgentReviewRow, decidable: boolean, readable: boolean
     ${row.receipt?.decided_by === null || row.receipt?.decided_by === undefined
       ? ""
       : `<span>${p.escape(row.receipt.decided_by)}</span>`}
-    ${row.receipt?.standing_rule ? `<p class="agent-review-rule">${p.escape(uiText.text("workbench.agent-review.standing-rule", { actor: row.receipt.standing_rule.set_by, time: dateArg(row.receipt.standing_rule.set_at, "datetime") }))}</p>` : note === null || note === undefined ? "" : `<p>${p.escape(note)}</p>`}
+    ${row.receipt?.standing_rule ? `<p class="agent-review-rule">${p.escape(uiText.text("workbench.agent-review.standing-rule", { actor: row.receipt.standing_rule.set_by, time: dateArg(row.receipt.standing_rule.set_at, "datetime") }))}</p>`
+      : source?.kind === "policy" && source.owner === "agent.workspace-tier" ? `<p class="agent-review-rule">${p.escape(uiText.text("workbench.agent-review.workspace-tier", { actor: source.set_by, time: dateArg(source.set_at, "datetime") }))}</p>` : note === null || note === undefined ? "" : `<p>${p.escape(note)}</p>`}
     ${error === null || error === undefined ? "" : `<p class="agent-review-error">${p.escape(error)}</p>`}
     ${row.receipt?.effect_uncertain ? `<p class="agent-review-error">${p.escape(row.receipt.effect_uncertain)}</p>` : ""}
     ${row.receipt?.effect_uncertain && pluginOperation(row)?.reconcile_action ? `<button class="mw-btn" type="button" data-agent-review-inspect="${p.escape(row.request.review_id)}">${uiText("workbench.agent-review.reconcile")}</button><div data-review-recovery></div>` : ""}

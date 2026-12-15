@@ -1,7 +1,5 @@
 import { REJECTED_EDIT, hostNote } from "../coordination-prompts.js";
-import { isDeepStrictEqual } from "node:util";
 import { WORKSPACE_COMMAND_KIND, isAfterWriteCheckOperationKey, type ExactRef, type Runtime } from "@prologue/sdk";
-import type { AgentReviewReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { GATEWAY_TOOLS } from "../gateway-prompts.js";
 import { actionToolReview, gatewayReview, isGatewayChange } from "./prologue-action-gateway.js";
 import { agentActionToolName, MOLIS_ACTION_TOOL_PREFIX } from "./prologue-action-tools.js";
@@ -19,6 +17,8 @@ import { writeCheckKey } from "./prologue-write-checks.js";
 import type { ReviewDecisionStore } from "../review-decisions.js";
 import { agentErrors } from "../errors.js";
 import { matchExactPermission, reusableInput, type ExactPermission } from "./prologue-exact-permission.js";
+import { commandPermission, surfacePermission, type ReviewPermission } from "../review-permissions.js";
+import { reversibleAppAction } from "./prologue-surfaces.js";
 
 /**
  * What the person reviews before a held operation goes through (W4-06 split this out of the Node composition): the
@@ -95,7 +95,8 @@ async function actionCard(deps: ReviewDeps, pending: Pending, effect: Effect, su
 }
 
 /** A command or a file change in the round's own workspace: read from the exact review resource the runtime published. */
-async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"resource">, hold?: (scope: ExactPermission) => void): Promise<Card> {
+async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"resource">, hold?: (scope: ExactPermission) => void,
+  permit?: (permission: ReviewPermission) => void): Promise<Card> {
   const review = await readResource(deps.runtime, ref);
   const index = pending.origin?.session ? await deps.index.read(pending.origin.session) : undefined;
   const attempt = index?.attempts.find(each => each.run_id === pending.origin?.run);
@@ -115,6 +116,11 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
     const run = pending.origin?.run ? deps.state.activeRuns.get(pending.origin.run) : undefined;
     const work = run?.work, directories = attempt?.frozen.directories, directory = attempt?.frozen.directory?.canonical_path;
     const ordinary = typeof review.operationKey === "string" && /^(?:run|start)-command:[1-9][0-9]*$/.test(review.operationKey);
+    // What a decision on this command allows comes from the plan the runtime published, as published (105-1a).
+    if (permit && index) permit(commandPermission(index.owner, { executable: review.executable, argv: review.argv, cwd: review.cwd,
+      envAllowlist: review.envAllowlist, timeoutMs: review.timeoutMs, escalate: review.escalate, ...(review.grants !== undefined ? { grants: review.grants } : {}),
+      background: review.background === true, outlivesRun: review.outlivesRun === true, ...(childDirectory ? { workspacePath: childDirectory } : {}) },
+    Boolean(run?.stop && run.usePolicy && !run.workSelection)));
     if (hold && index && !index.parent_run && work && run?.useExact && directories && directory && !grants && review.escalate === false
       && !check && ordinary) {
       const input = reusableInput({ command: review.executable, args: review.argv, cwd: review.cwd, timeout_ms: review.timeoutMs,
@@ -164,6 +170,7 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
   const { runtime, state, options } = deps;
   const surfaceReviews = new WeakMap<Pending, SurfaceReview>();
   const exactPermissions = new WeakMap<Pending, ExactPermission>();
+  const commandPermissions = new WeakMap<Pending, ReviewPermission>();
   return {
     async read(ref) {
       return runtime.effects.pendings.read(ref);
@@ -215,7 +222,14 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
         ? { title: mcp.tool, scope: { kind: "mcp-exact", source_id: mcp.transport.source, connection_identity: mcpIdentity,
           tool: mcp.tool, tool_digest: mcp.digest, input_json: mcpInput }, control: mcp, work: run.work } : undefined;
       const exact = mcpExact ?? exactPermissions.get(pending);
+      const rulesAllowed = Boolean(run.stop && run.usePolicy && !run.workSelection);
+      const permission = commandPermissions.get(pending) ?? (subject?.what === "surface" && effect
+        ? surfacePermission(subject, rulesAllowed && surfaceReview!.reviewable() && reversibleAppAction(subject.action, effect.proposal.kind)) : undefined);
+      // A command's one automatic answer: the person's lasting allow of this exact plan, or the efficient workspace tier while the
+      // Host reports a working system sandbox (`runtime.capabilities`), which bounds what the command can write and reach.
+      const rule = permission?.lasting ? await options.reviewQueue?.matchCommandRule(permission, runtime.capabilities.sandbox === "present") : undefined;
       const automatic = action && run.policy && action.automatic(run.policy) || app && { ...app, activate: app.assertCurrent }
+        || rule && { ...rule, activate: rule.assertCurrent }
         || mcpExact && mcp && matchExactPermission(mcpExact, mcp.activate)
         || exact && run.useExact && matchExactPermission(exact, control => run.useExact!(pending.ref.id, control));
       const assertCurrent = () => {
@@ -223,7 +237,7 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       };
       assertCurrent();
       return { assertCurrent, ...(run.workSelection ? { workSelection: true } : {}),
-        ...(automatic ? { automatic } : {}),
+        ...(automatic ? { automatic } : {}), ...(permission ? { permission } : {}),
         ...(exact ? { exactPermission: () => this.canAnswer(pending.ref) ? exact : undefined } : {}),
         ...(action?.choice ? { delegationChoice: () => {
           if (!this.canAnswer(pending.ref)) return undefined;
@@ -263,41 +277,17 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       const action = subject.what === "tool" ? await actionCard(deps, pending, effect, subject) : undefined;
       if (action) return action;
       if (!ref) throw new Error("原始审查资源不可用，不能批准");
-      return workspaceCard(deps, pending, ref, held => exactPermissions.set(pending, held));
+      return workspaceCard(deps, pending, ref, held => exactPermissions.set(pending, held), permission => commandPermissions.set(pending, permission));
     },
-  };
-}
-
-/** The decision the person made on a review, kept in the session's index so it reads back after a restart. */
-export function createReviewMemory(deps: Pick<ReviewDeps, "index" | "options">) {
-  return async (sessionId: string, pendingId: string, receipt: AgentReviewReceipt, assertPending?: () => void): Promise<void> => {
-    const request = deps.options.reviewQueue!.get(receipt.review_id);
-    if (!request) throw new Error("原审查请求不可读取，不能保存决定");
-    const saved = { status: receipt.status, decided_by: receipt.decided_by, decided_at: receipt.decided_at, note: receipt.note,
-      requested_at: request.requested_at };
-    if (isDeepStrictEqual((await deps.index.read(sessionId))?.review_decisions?.[pendingId], saved)) return;
-    await deps.index.update(sessionId, index => {
-      if (saved.status === "pending") assertPending?.();
-      const previous = index.review_decisions?.[pendingId];
-      // The initial mirror may finish after a fast user decision. It must not
-      // replace that decision with its earlier pending snapshot.
-      if (saved.status === "pending" && previous && previous.status !== "pending") return;
-      (index.review_decisions ??= {})[pendingId] = saved;
-    });
   };
 }
 
 /** The approval bridge: requests mirrored to the Host's review queue; a refusal with a note reaches the round as a steer. */
-export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort, remember: ReturnType<typeof createReviewMemory>) {
+export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort) {
   const queue = deps.options.reviewQueue;
   if (!queue) return undefined;
   return new PrologueApprovalBridge({
     queue, pendings,
-    async recordRequest(pending, request) {
-      await remember(pending.origin!.session!, pending.ref.id, queue.receipt(request.review_id)!, () => {
-        if (!pendings.canAnswer(pending.ref) || queue.receipt(request.review_id)?.status !== "pending") throw agentErrors.pending_not_open("原等待已结束，不能新增待批投影");
-      });
-    },
     async rememberDesktopApp(pending, request, receipt) {
       const runId = pending.origin?.run, run = runId && deps.state.activeRuns.get(runId);
       const effect = pending.effectRef && deps.runtime.effects.get(pending.effectRef), original = effect?.proposal.subject, document = request.document;
@@ -309,17 +299,17 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort,
       run.assertAuthority();
       await queue.rememberDesktopApp(request, { id: original.scope, label: document.round_allow.label }, receipt.source.actor_id, receipt.decided_at);
     },
-    useRule(request, source) {
+    useRule(request, source, permission) {
       const run = request.run && deps.state.activeRuns.get(request.run.run_id);
       if (!run?.live() || !run.stop || !run.usePolicy || run.workSelection) throw agentErrors.review_not_permitted("原轮次不能继续使用这份许可");
       run.assertAuthority();
-      const held = queue.holdForRun(source, request, run.stop);
+      const held = queue.holdForRun(source, request, permission, run.stop);
       return { assertCurrent: () => { run.assertAuthority(); held.assertCurrent(); },
         activate: () => run.usePolicy!(source.id, held.assertCurrent), release: held.release };
     },
+    // The decision and its source are already saved together in the decision store; a refusal with a note is handed to the round.
     async recordDecision(pending, receipt) {
       if (!pending.origin?.session) throw new Error("审查缺少会话归属，不能保存决定");
-      await remember(pending.origin.session, pending.ref.id, receipt);
       if (receipt.status !== "rejected") return;
       const action = deps.state.actionReviews.get(pending.origin.session)?.releaseEffect(
         pending.effectRef ? deps.runtime.effects.get(pending.effectRef) : undefined);
@@ -347,8 +337,11 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort,
   });
 }
 
-/** A project's review history read back once after a restart, then kept in step with the runtime's effects on each refresh. */
-export function restoreReviewHistory(deps: ReviewDeps, pendings: ProloguePendingPort, remember: ReturnType<typeof createReviewMemory>) {
+/**
+ * A project's review history read back once after a restart, then kept in step with the runtime's effects on each refresh. The decision
+ * store is the only source of a decision (S-review-decision-provenance): an operation with none restored is shown as not approved, never run.
+ */
+export function restoreReviewHistory(deps: ReviewDeps, pendings: ProloguePendingPort) {
   const queue = deps.options.reviewQueue;
   if (!queue) return undefined;
   const restoredBoards = new Set<string>();
@@ -367,18 +360,12 @@ export function restoreReviewHistory(deps: ReviewDeps, pendings: ProloguePending
       const restored = await pendings.read(pending.ref);
       if (!restored) throw new Error("审查历史的待批引用不可读");
       const reference = await pendings.reference(restored);
-      const readPrevious = async () => {
-        const current = await deps.index.read(pending.origin!.session!);
-        if (!current || current.owner.project_id !== projectId) throw new Error("原审查的会话归属不可读");
-        const original = current.attempts.find(item => item.run_id === pending.origin!.run);
-        if (!original) throw new Error("原审查轮次不可读");
-        const document = await pendings.document(restored), previous = current.review_decisions?.[pending.ref.id];
+      const undecided = async () => {
+        const document = await pendings.document(restored);
         const request = { review_id: reference.id, reference, run: { session_id: pending.origin!.session!, run_id: pending.origin!.run! },
-          project_id: projectId, plugin_id: current.owner.plugin_id, kind: document.kind, document,
-          requested_at: previous?.requested_at ?? new Date(effect.preparedAtMs).toISOString() };
-        const decision = previous && previous.status !== "pending" ? previous : { status: "cancelled" as const, decided_by: null, decided_at: null,
-          note: "历史操作没有可恢复的批准；保留原提案供核对，不会重新执行" };
-        return { request, decision };
+          project_id: projectId, plugin_id: index.owner.plugin_id, kind: document.kind, document, requested_at: new Date(effect.preparedAtMs).toISOString() };
+        return { request, decision: { status: "cancelled" as const, decided_by: null, decided_at: null,
+          note: "历史操作没有可恢复的批准；保留原提案供核对，不会重新执行" } };
       };
       let recorded;
       try { recorded = await deps.decisions.read(reference); }
@@ -386,12 +373,12 @@ export function restoreReviewHistory(deps: ReviewDeps, pendings: ProloguePending
         const subject = effect.proposal.subject;
         const document = presentToolReview({ kind: "tool-operation", tool: subject.what === "tool" ? subject.name : effect.proposal.kind, summary: effect.proposal.summary }, []);
         queue.restoreUnreadableDecision({ review_id: reference.id, reference, run: { session_id: pending.origin.session, run_id: pending.origin.run },
-          project_id: projectId, plugin_id: index.owner.plugin_id, kind: document.kind, document, requested_at: new Date(effect.preparedAtMs).toISOString() }, readPrevious);
+          project_id: projectId, plugin_id: index.owner.plugin_id, kind: document.kind, document, requested_at: new Date(effect.preparedAtMs).toISOString() }, undecided);
         deps.state.reviewEffects.set(reference.id, effect.ref);
         continue;
       }
       if (recorded) { queue.restoreRecordedDecision(recorded); deps.state.reviewEffects.set(recorded.request.review_id, effect.ref); continue; }
-      const historical = await readPrevious();
+      const historical = await undecided();
       queue.restoreDecision(historical.request, historical.decision);
       deps.state.reviewEffects.set(reference.id, effect.ref);
     }
@@ -426,10 +413,6 @@ export function restoreReviewHistory(deps: ReviewDeps, pendings: ProloguePending
       }
       if (receipt?.status === "rejected" && ["denied", "cancelled", "failed"].includes(effect.state)) queue.confirmDecisionClosed(request.review_id);
       if (["denied", "cancelled", "failed", "completed"].includes(effect.state)) deps.state.actionReviews.get(effect.proposal.origin?.session ?? "")?.releaseEffect(effect);
-      const latest = queue.receipt(request.review_id);
-      if (latest?.status === "cancelled" && effect.pending?.origin?.session) {
-        await remember(effect.pending.origin.session, effect.pending.ref.id, latest);
-      }
     }
   };
   const detach = queue.registerRefresh(projectId => {

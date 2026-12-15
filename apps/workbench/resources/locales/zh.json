@@ -1715,6 +1715,7 @@
     "workbench.agent-review.rewind-boundary": "只回退所列文件，不撤销命令、网络或 MCP 操作；对话记录会保留。",
     "workbench.agent-review.scope-missing": "执行范围未提供",
     "workbench.agent-review.standing-rule": "按长期允许规则批准 · {actor} 设定于 {time}",
+    "workbench.agent-review.workspace-tier": "项目设为高效工作区，命令在系统沙箱里自动执行 · {actor} 设定于 {time}",
     "workbench.agent-review.steer": "给子任务补充要求",
     "workbench.agent-review.timeout": "超时",
     "workbench.agent-review.timeout-ms": "{milliseconds} 毫秒",

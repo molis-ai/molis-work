@@ -21,7 +21,6 @@ interface CheckpointIndex {
   owner: { project_id: string; plugin_id: string; install_id: string };
   attempts: Array<{ frozen: { directory?: AgentWorkingDirectory }; run_id?: string }>;
   rewinds?: PrologueRewindIntent[];
-  review_decisions?: Record<string, Pick<AgentReviewReceipt, "status" | "decided_by" | "decided_at" | "note">>;
 }
 interface Ports {
   runtime: Runtime;
@@ -29,7 +28,6 @@ interface Ports {
   decisionStore: ReviewDecisionStore;
   readIndex(id: string): Promise<CheckpointIndex | undefined>;
   remember(id: string, intent: PrologueRewindIntent): Promise<void>;
-  decision(id: string, pendingId: string, receipt: AgentReviewReceipt): Promise<void>;
   readResource(ref: ExactRef<"resource">): Promise<unknown>;
 }
 const sameRef = (a: unknown, b: ExactRef<"authorized-root">) => {
@@ -129,15 +127,13 @@ async function sessionCheckpoints(runtime: Runtime, queue: AgentReviewQueue, ind
 }
 
 /** Carries the person's decision to the SDK's pending approval: only while the round that asked still holds it and the effect still waits. */
-async function answerRewind(ports: Ports, decision: AgentReviewDecisionInput, request: AgentReviewRequest, effect: Effect, currentPending: () => ReturnType<Runtime["effects"]["pendings"]["get"]>, sessionId: string, commit: ReviewDecisionCommit): Promise<AgentReviewReceipt> {
+async function answerRewind(ports: Ports, decision: AgentReviewDecisionInput, request: AgentReviewRequest, effect: Effect, currentPending: () => ReturnType<Runtime["effects"]["pendings"]["get"]>, commit: ReviewDecisionCommit): Promise<AgentReviewReceipt> {
   const { runtime, queue } = ports;
   const pending = currentPending();
   if (!pending) throw agentErrors.pending_not_open("这次回退已结束或原执行者不在，不能通过旧批准重新执行");
-  const receipt = await commit();
+  await commit();
   const assertCurrent = () => { commit.assertCurrent(); if (!currentPending()) throw agentErrors.pending_not_open("原回退等待已结束，决定不会送达"); };
   try {
-    assertCurrent();
-    await commit.effect(() => ports.decision(sessionId, pending.ref.id, receipt), assertCurrent);
     assertCurrent();
     if (decision.decision === "approve") queue.consumeApproval(request.review_id);
     const answered = await commit.effect(async () => runtime.effects.answer(pending.ref,
@@ -201,12 +197,11 @@ export function createPrologueCheckpoints(ports: Ports): AgentCheckpointsCapabil
         let recorded;
         try { recorded = await ports.decisionStore.read(request.reference); }
         catch {
-          queue.restoreUnreadableDecision(request, async () => ({ request, decision: (await requireIndex(sessionId)).review_decisions?.[effect.pending!.ref.id] ?? null }));
+          // The decision is the store's alone: unreadable, it stays blocked until the store answers (S-review-decision-provenance).
+          queue.restoreUnreadableDecision(request, async () => ({ request, decision: null }));
           checking.set(request.review_id, { effect, restored: true }); restored.add(intent.operation_id); continue;
         }
-        const decision = index.review_decisions?.[effect.pending.ref.id];
-        if (recorded) queue.restoreRecordedDecision(recorded);
-        else if (decision) queue.restoreDecision(request, decision); else queue.request(request);
+        if (recorded) queue.restoreRecordedDecision(recorded); else queue.request(request);
         await settleRewind(runtime, queue, uncertain, effect.ref, request.review_id, { restored: true });
         if (queue.receipt(request.review_id)?.effect_uncertain) checking.set(request.review_id, { effect, restored: true });
         restored.add(intent.operation_id);
@@ -286,9 +281,9 @@ export function createPrologueCheckpoints(ports: Ports): AgentCheckpointsCapabil
                   && pending?.state === "open" ? pending : undefined;
               };
               queue.registerDecisionHandler(reviewId, (decision, commit) => {
-                const answering = answerRewind(ports, decision, request, effect, currentPending, session.session_id, commit);
+                const answering = answerRewind(ports, decision, request, effect, currentPending, commit);
                 deciding.set(request.review_id, answering); return answering.finally(() => deciding.delete(request.review_id));
-              }, async () => () => Boolean(currentPending()));
+              }, { available: async () => () => Boolean(currentPending()) });
               resolve(request);
               return runtime.effects.waitForDecision(effect.ref);
             },

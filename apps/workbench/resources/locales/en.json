@@ -1717,6 +1717,7 @@
     "workbench.agent-review.rewind-boundary": "Only the listed files are rewound. Commands, network requests and MCP operations are not undone. Conversation history is kept.",
     "workbench.agent-review.scope-missing": "Execution scope wasn’t provided",
     "workbench.agent-review.standing-rule": "Approved by a lasting rule · Set by {actor} at {time}",
+    "workbench.agent-review.workspace-tier": "Ran automatically in the system sandbox: this project is an efficient workspace · Set by {actor} at {time}",
     "workbench.agent-review.steer": "Send instructions to sub-task",
     "workbench.agent-review.timeout": "Timeout",
     "workbench.agent-review.timeout-ms": "{milliseconds} ms",

@@ -342,7 +342,7 @@ test("BL-360: GET carries current decisions and POST rechecks an owner lost afte
   try {
     const queue = item.agentHost.reviews;
     queue.request(pending("availability"));
-    queue.registerDecisionHandler("availability", async (_input, commit) => { calls++; return await commit(); }, async () => () => live);
+    queue.registerDecisionHandler("availability", async (_input, commit) => { calls++; return await commit(); }, { available: async () => () => live });
     const before = await (await fetch(`${item.base}/api/agent/reviews`)).json() as { reviews: Array<{ decisions: { approve: { available: boolean } } }>; html: string };
     assert.equal(before.reviews[0]?.decisions.approve.available, true);
     assert.match(before.html, /data-agent-review-approve/);
@@ -363,7 +363,7 @@ test("BL-360: GET rereads receipts and reapplies the pending filter after all ow
   const read = new Promise<void>(resolve => { entered = resolve; }), waiting = new Promise<void>(resolve => { release = resolve; });
   try {
     queue.request(pending("raced"));
-    queue.registerDecisionHandler("raced", async (_input, commit) => commit(), async () => { entered(); await waiting; return () => true; });
+    queue.registerDecisionHandler("raced", async (_input, commit) => commit(), { available: async () => { entered(); await waiting; return () => true; } });
     const response = fetch(`${item.base}/api/agent/reviews?status=pending`);
     await read; queue.cancel("raced", "stopped"); release();
     const listed = await (await response).json() as { reviews: unknown[]; total: number; html: string };
@@ -410,7 +410,7 @@ test("BL-360: a changed computer holder cannot return the previous project's pen
   const entered = new Promise<void>(resolve => { enter = resolve; }), waiting = new Promise<void>(resolve => { release = resolve; });
   try {
     queue.request(pending("other", "other-project"));
-    queue.registerDecisionHandler("other", async (_input, commit) => commit(), async () => { enter(); await waiting; return () => true; });
+    queue.registerDecisionHandler("other", async (_input, commit) => commit(), { available: async () => { enter(); await waiting; return () => true; } });
     const response = fetch(`${item.base}/api/agent/reviews?run_session_id=s-1&status=pending`);
     await entered; holder.sessionId = "replacement"; release();
     const read = await (await response).json() as { reviews: unknown[]; total: number; html: string };

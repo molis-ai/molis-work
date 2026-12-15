@@ -16,6 +16,7 @@ import type {
 
 import { AgentReviewQueue, type ReviewDecisionCommit } from "../reviews.js";
 import type { ExactPermission } from "./prologue-exact-permission.js";
+import type { ReviewPermission } from "../review-permissions.js";
 
 /**
  * Bridges Prologue's pending effect approvals to the Host Review queue.
@@ -63,6 +64,8 @@ type PrologueApprovalControl = AgentActionReviewControl & {
   beforeAnswer?(): void;
   delegationChoice?(): AgentDelegationActionChoice | undefined;
   exactPermission?(): ExactPermission | undefined;
+  /** What a decision here allows, from the original proposal (105-1a). */
+  readonly permission?: ReviewPermission;
   readonly workSelection?: boolean;
   readonly automatic?: { source: Extract<ReviewDecisionSource, { kind: "delegation" | "policy" }>; beforeEffect?(): void | Promise<void>; assertCurrent(): void; activate(): void };
 };
@@ -75,9 +78,7 @@ export interface PrologueApprovalBridgeOptions {
   recordDecision?(pending: ProloguePending, receipt: AgentReviewReceipt): Promise<void>;
   /** The person permanently allowed acting in the approved ordinary desktop app in UPS (Decision 70). */
   rememberDesktopApp?(pending: ProloguePending, request: AgentReviewRequest, receipt: AgentReviewReceipt): Promise<void> | void;
-  useRule?(request: AgentReviewRequest, source: Extract<ReviewDecisionSource, { kind: "policy" }>): { assertCurrent(): void; activate(): void; release(): void };
-  /** Preserve the original presentation before a later restart projects it. */
-  recordRequest?(pending: ProloguePending, request: AgentReviewRequest): Promise<void>;
+  useRule?(request: AgentReviewRequest, source: Extract<ReviewDecisionSource, { kind: "policy" }>, permission: ReviewPermission | undefined): { assertCurrent(): void; activate(): void; release(): void };
 }
 
 export interface MirrorPendingInput {
@@ -97,7 +98,6 @@ export class PrologueApprovalBridge {
   readonly #recordDecision: PrologueApprovalBridgeOptions["recordDecision"];
   readonly #rememberDesktopApp: PrologueApprovalBridgeOptions["rememberDesktopApp"];
   readonly #useRule: PrologueApprovalBridgeOptions["useRule"];
-  readonly #recordRequest: PrologueApprovalBridgeOptions["recordRequest"];
   readonly #pendingByReview = new Map<string, ProloguePendingRef>();
   readonly #answered = new Set<(run: AgentRunRef, pendingId: string) => void>();
   readonly #working = new Set<Promise<unknown>>();
@@ -130,7 +130,6 @@ export class PrologueApprovalBridge {
     this.#recordDecision = options.recordDecision;
     this.#rememberDesktopApp = options.rememberDesktopApp;
     this.#useRule = options.useRule;
-    this.#recordRequest = options.recordRequest;
   }
 
   /**
@@ -163,7 +162,8 @@ export class PrologueApprovalBridge {
     });
     if (!this.#pendingByReview.has(request.review_id)) {
       const pendingRef = { ...input.pending.ref };
-      this.#queue.registerDecisionHandler(request.review_id, (decision, commit) => this.#track(() => this.#decide(decision, commit, input.approval)), async () => {
+      const { approval } = input;
+      this.#queue.registerDecisionHandler(request.review_id, (decision, commit) => this.#track(() => this.#decide(decision, commit, approval)), { available: async () => {
         if (this.#closed) return () => false;
         const pending = await this.#pendings.read(pendingRef);
         return () => {
@@ -174,7 +174,8 @@ export class PrologueApprovalBridge {
           this.#queue.cancel(request.review_id, "原执行等待已结束");
           return false;
         };
-      }, input.approval.assertCurrent, input.approval.beforeEffect, input.approval.workSelection !== true, input.approval.delegationChoice, input.approval.exactPermission);
+      }, assertApprovalCurrent: approval.assertCurrent, beforeApprovalEffect: approval.beforeEffect, delegationChoice: approval.delegationChoice,
+      exactPermission: approval.exactPermission, permission: approval.permission });
       this.#pendingByReview.set(request.review_id, pendingRef);
     }
     return request;
@@ -224,7 +225,6 @@ export class PrologueApprovalBridge {
       try { await this.#queue.respondAutomatically(request, approval.automatic.source, approval.automatic.assertCurrent, approval.automatic.beforeEffect); }
       catch { /* An uncommitted automatic decision leaves the original wait for the person. */ }
     }
-    if (this.#queue.receipt(request.review_id)?.status === "pending") await this.#recordRequest?.(pending, request);
     return request;
     });
   }
@@ -268,14 +268,10 @@ export class PrologueApprovalBridge {
       this.#queue.cancel(input.review_id, "执行已中断，原待批没有活动等待方；需核对后继续");
       throw agentErrors.pending_not_open("原执行已中断，不能通过批准旧待批恢复它");
     }
-    if (input.remember && approval?.workSelection) throw agentErrors.review_not_permitted("已明确选择工作的权限方式，单次确认不能添加长期规则");
-    if (input.remember === "permanent" && request.document.kind !== "command"
-      && (input.decision !== "approve" || request.document.kind !== "tool-operation" || !request.document.round_allow)) {
-      throw agentErrors.review_not_permitted("这张审查卡没有提供长期应用许可");
-    }
+    // Whether a lasting allow may be kept was the queue's to refuse, from the same original permission target, before this handler ran.
     const source = commit.source;
-    const standing = source?.kind === "policy" && ["agent.command-rule", "agent.desktop-app"].includes(source.owner);
-    const hold = standing ? this.#useRule?.(request, source) : undefined;
+    const standing = source?.kind === "policy" && ["agent.command-rule", "agent.workspace-tier", "agent.desktop-app"].includes(source.owner);
+    const hold = standing ? this.#useRule?.(request, source, approval?.permission) : undefined;
     if (standing && !hold) throw agentErrors.review_not_permitted("原轮次不能继续使用这份许可");
     let receipt: AgentReviewReceipt;
     try { receipt = await commit(() => { this.#assertOpen(); hold?.assertCurrent(); }); }

@@ -5,7 +5,7 @@ import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { AgentReviewQueue, PrologueApprovalBridge, type ProloguePending, type ProloguePendingPort, type ProloguePendingState } from "@molis-ai/molis-work-service-agent-host";
+import { AgentReviewQueue, PrologueApprovalBridge, surfacePermission, type ProloguePending, type ProloguePendingPort, type ProloguePendingState } from "@molis-ai/molis-work-service-agent-host";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const BOARD = "board-coding";
@@ -299,11 +299,10 @@ test("withdrawn reviews retain their original receipt after the SDK closes its w
     const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store, now: () => now });
     const recorded: any[] = [];
     const bridge = new PrologueApprovalBridge({ queue, pendings: ledger.port, now: () => now,
-      recordRequest: async (_pending, request) => { recorded.push({ request }); },
       recordDecision: async (_pending, receipt) => { recorded.push({ receipt }); },
     });
     const request = await bridge.mirrorPending({ pendingRef: ledger.pending.ref, owner: { project_id: BOARD, plugin_id: PLUGIN }, run: RUN });
-    assert.deepEqual(recorded, [{ request }]);
+    assert.deepEqual(recorded, []);
     now = new Date(state === "expired" ? "2026-09-19T02:00:00.000Z" : "2026-09-19T00:10:00.000Z");
     if (state === "no-waiter") ledger.port.canAnswer = () => false;
     else ledger.pending.state = state === "expired" ? "expired" : "cancelled";
@@ -311,8 +310,8 @@ test("withdrawn reviews retain their original receipt after the SDK closes its w
     assert.deepEqual(ledger.answers, [], "withdrawal never answers or dispatches the old effect");
     const receipt = queue.receipt(request.review_id)!;
     assert.equal(receipt.status, "cancelled");
-    // This port writes human delivery. Cancellation/expiry is kept by the original runtime's refresh, covered by the real Pages run.
-    assert.deepEqual(recorded, [{ request }]);
+    // This port hands a person's delivery on. Cancellation/expiry is kept by the original runtime's refresh, covered by the real Pages run.
+    assert.deepEqual(recorded, []);
     const restored = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store, now: () => new Date("2026-09-20T00:00:00.000Z") });
     restored.restoreDecision(request, receipt);
     assert.deepEqual(restored.get(request.review_id), request);
@@ -374,13 +373,16 @@ test("SAI-08: an original decision commit cannot escape to detached asynchronous
   assert.equal(effects, 0); assert.equal(queue.receipt("own")!.status, "approved"); assert.equal(queue.receipt("sibling")!.status, "pending");
 });
 
+// The owner's reading of the original desktop subject: an ordinary action in that app, which the person may allow for good.
+const APP_APPROVAL = { ...APPROVAL, permission: surfacePermission({ surface: "desktop", action: "pointer", scope: "fixture" }, true) };
+
 test("SAI-06/08: an app allowance requires the original pending's accepted delivery", async () => {
   for (const failure of ["uncertain", "refused", "accepted"]) {
     const ledger = pendingLedger(failure === "uncertain" ? { throwOnAnswer: "Delivery lost" } : { authorized: failure === "accepted" });
     const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store, now: () => new Date("2026-09-19T00:00:00.000Z") });
     let allowed = 0;
     const bridge = new PrologueApprovalBridge({ queue, pendings: ledger.port, now: () => new Date("2026-09-19T00:00:00.000Z"), rememberDesktopApp: () => { allowed++; } });
-    const request = bridge.mirror({ pending: ledger.pending, run: RUN, owner: { project_id: BOARD, plugin_id: PLUGIN }, kind: "tool-operation", document: { kind: "tool-operation", tool: "surface-act", summary: "Click original app", fields: [], round_allow: { app: "fixture", label: "Fixture" } }, reference: REFERENCE, approval: APPROVAL });
+    const request = bridge.mirror({ pending: ledger.pending, run: RUN, owner: { project_id: BOARD, plugin_id: PLUGIN }, kind: "tool-operation", document: { kind: "tool-operation", tool: "surface-act", summary: "Click original app", fields: [], round_allow: { app: "fixture", label: "Fixture" } }, reference: REFERENCE, approval: APP_APPROVAL });
     await queue.respond({ review_id: request.review_id, version: request.reference.version, actor_id: "person", decision: "approve", remember: "permanent" });
     assert.equal(allowed, Number(failure === "accepted"));
   }
@@ -389,7 +391,7 @@ test("SAI-06/08: an app allowance requires the original pending's accepted deliv
 test("SAI-06/08: a refused wider app allowance preserves the already accepted decision", async () => {
   const ledger = pendingLedger(), queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store, now: () => new Date("2026-09-19T00:00:00.000Z") });
   const bridge = new PrologueApprovalBridge({ queue, pendings: ledger.port, now: () => new Date("2026-09-19T00:00:00.000Z"), rememberDesktopApp: () => { throw new Error("Work taken back after acceptance"); } });
-  const request = bridge.mirror({ pending: ledger.pending, run: RUN, owner: { project_id: BOARD, plugin_id: PLUGIN }, kind: "tool-operation", document: { kind: "tool-operation", tool: "surface-act", summary: "Click original app", fields: [], round_allow: { app: "fixture", label: "Fixture" } }, reference: REFERENCE, approval: APPROVAL });
+  const request = bridge.mirror({ pending: ledger.pending, run: RUN, owner: { project_id: BOARD, plugin_id: PLUGIN }, kind: "tool-operation", document: { kind: "tool-operation", tool: "surface-act", summary: "Click original app", fields: [], round_allow: { app: "fixture", label: "Fixture" } }, reference: REFERENCE, approval: APP_APPROVAL });
   const receipt = await queue.respond({ review_id: request.review_id, version: request.reference.version, actor_id: "person", decision: "approve", remember: "permanent" });
   assert.deepEqual(ledger.answers, ["allow"]); assert.equal(receipt.status, "approved"); assert.ok(!receipt.delivery_error);
 });

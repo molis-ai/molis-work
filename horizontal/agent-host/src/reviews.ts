@@ -1,11 +1,10 @@
-import { createHash } from "node:crypto";
 import { agentErrors } from "./errors.js";
 import { isDeepStrictEqual } from "node:util";
 import { compareCodeUnits, reviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
 import { LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   capability, permissionScopeKey, subjectKeyOf,
-  type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionScope, type PermissionSubject, type UnifiedPermissionService,
+  type PermissionCaller, type PermissionCheckRequest, type PermissionScope, type PermissionSubject, type UnifiedPermissionService,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type {
@@ -29,6 +28,7 @@ import type {
 import { clonePresentedReview } from "./review-presentation.js";
 import type { ReviewDecisionControl, ReviewDecisionStore, StoredReviewDecision } from "./review-decisions.js";
 import type { ExactPermission } from "./adapters/prologue-exact-permission.js";
+import { reviewKindPermission, type ReviewPermission } from "./review-permissions.js";
 
 /** The owner commits first, then uses the same caller control for its recovery projection and SDK answer. */
 export interface ReviewDecisionCommit {
@@ -36,6 +36,18 @@ export interface ReviewDecisionCommit {
   readonly source: ReviewDecisionSource;
   assertCurrent(): void;
   effect<T>(write: () => Promise<T>, assertOwnerCurrent?: () => void): Promise<T>;
+}
+/**
+ * What an execution owner hands over with its decision handler: whether its wait is still answerable, the checks it runs right before a
+ * decision is saved and acted on, and the permission target it derived from the original proposal (105-1a), never from the card.
+ */
+export interface DecisionOwner {
+  available?: () => Promise<() => boolean>;
+  assertApprovalCurrent?: () => void;
+  beforeApprovalEffect?: () => void | Promise<void>;
+  delegationChoice?: () => AgentDelegationActionChoice | undefined;
+  exactPermission?: () => ExactPermission | undefined;
+  permission?: ReviewPermission;
 }
 interface DecisionBoundary {
   beforeEffect?(): Promise<void>;
@@ -135,12 +147,6 @@ type RunHold = {
   readonly stops: Map<string, { stop(): Promise<void>; claims: Set<string> }>;
 };
 
-const scopeForProject = (projectId: string): PermissionScope =>
-  ({ kind: "partition", partitionId: projectId });
-
-const reviewSubject = (pluginId: string): PermissionSubject =>
-  pluginId === ASSISTANT_PLUGIN_ID ? { kind: "assistant" } : { kind: "plugin", pluginUuid: pluginId };
-
 const personPermissionCaller = (_actorId: string, projectId: string | null, callId: string): PermissionCaller => ({
   principal: { kind: "human", entry: "workbench" },
   project_id: projectId,
@@ -160,58 +166,6 @@ const subjectCheckCaller = (request: AgentReviewRequest): PermissionCaller => ({
   project_id: request.project_id,
   call_id: request.review_id,
 });
-
-/**
- * The canonical capability key for a lasting command allow in UnifiedPermissionService: exact argv, directory,
- * environment and boundary, without session scoping so it persists across sessions and restarts (Decision 70).
- */
-function commandCapability(request: AgentReviewRequest): string | null {
-  const document = request.document;
-  if (request.kind !== "command" || document.kind !== "command" || !request.run || document.escalate !== false) return null;
-  // A command that names extra paths or the network is approved once: never stored as a lasting allow.
-  if (document.grants !== undefined || document.session_rule_blocked) return null;
-  const digest = createHash("sha256").update(JSON.stringify([
-    document.command, document.args, document.cwd, document.workspace_path ?? null,
-    document.env_allowlist ?? null, document.timeout_ms, document.background === true, document.outlives_run === true,
-  ])).digest("hex").slice(0, 32);
-  return capability.exec(`cmd:${digest}`);
-}
-
-/** Derives the UPS `(scope, subject, capability, effect)` target for an explicit `lifespan: "once"` approval. */
-function onceGrantTarget(request: AgentReviewRequest): { scope: PermissionScope; subject: PermissionSubject; capability: string; effect: EffectClass } {
-  const doc = request.document;
-  if (doc.kind === "tool-operation" && doc.tool === "surface-act") {
-    const siteField = doc.fields.find(f => f.key === "site");
-    if (siteField && /^https?:\/\/[^/?#\s]+$/u.test(siteField.value)) {
-      const isUpload = doc.fields.some(f => f.key === "warning");
-      return {
-        scope: { kind: "home" },
-        subject: { kind: "browser", origin: siteField.value },
-        capability: isUpload ? "operate:surface:upload" : capability.operateSurface,
-        effect: "external_send",
-      };
-    }
-    const appId = doc.round_allow?.app ?? doc.fields.find(f => f.key === "app")?.value;
-    if (appId) {
-      return {
-        scope: { kind: "home" },
-        subject: { kind: "desktop_app", bundleId: appId },
-        capability: doc.round_allow ? capability.operateSurface : "operate:surface:once",
-        effect: "external_send",
-      };
-    }
-  }
-  if (doc.kind === "command") {
-    const cap = commandCapability(request) ?? capability.exec(`once:${request.review_id}`);
-    return { scope: scopeForProject(request.project_id), subject: reviewSubject(request.plugin_id), capability: cap, effect: "exec" };
-  }
-  return {
-    scope: scopeForProject(request.project_id),
-    subject: reviewSubject(request.plugin_id),
-    capability: capability.action(`review:${request.kind}`),
-    effect: "external_send",
-  };
-}
 
 interface ReviewRow {
   request: AgentReviewRequest;
@@ -255,7 +209,7 @@ function projectDecisionReceipt(row: ReviewRow, record: ReviewDecisionRecord): v
       ...row.receipt,
       status: record.decision === "approve" ? "approved" : "rejected",
       decided_by: record.actor_id, decided_at: record.decided_at, note: record.note, source: structuredClone(record.source),
-      ...(record.source.kind === "policy" && (record.source.owner === "agent.command-rule" || record.source.owner === "agent.session-rule")
+      ...(record.source.kind === "policy" && record.source.owner === "agent.command-rule"
         ? { standing_rule: { set_by: record.source.set_by, set_at: record.source.set_at } } : {}),
     };
     delete row.receipt.decision_save_error;
@@ -271,7 +225,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   readonly #consumed = new Set<string>();
   readonly #settlements = new Set<ReviewSettlementListener>();
   readonly #listeners = new Set<(request: AgentReviewRequest) => void>();
-  readonly #deciders = new Map<string, { respond: (input: AgentReviewDecisionInput, commit: ReviewDecisionCommit) => Promise<AgentReviewReceipt>; available?: () => Promise<() => boolean>; assertApprovalCurrent?: () => void; beforeApprovalEffect?: () => void | Promise<void>; delegationChoice?: () => AgentDelegationActionChoice | undefined; exactPermission?: () => ExactPermission | undefined }>();
+  readonly #deciders = new Map<string, DecisionOwner & { respond: (input: AgentReviewDecisionInput, commit: ReviewDecisionCommit) => Promise<AgentReviewReceipt> }>();
   readonly #refreshers = new Set<(projectId: string) => Promise<void>>();
   readonly #recoverers = new Map<string, RecoveryHandler>();
   /** Only for a plugin's operation asked for in this process; a restored one has none, so it can never be approved. */
@@ -350,13 +304,40 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     return { source, assertCurrent: () => this.#assertGrantCurrent(checkRequest, row.grantId) };
   }
 
+  /**
+   * The one automatic answer a command can have (105-1a): the person's lasting allow of exactly this plan, or the project's efficient
+   * workspace tier while the command stays inside a working system sandbox (`sandboxed`, the Host's own report). Anything else is asked.
+   */
+  async matchCommandRule(permission: ReviewPermission, sandboxed: boolean): Promise<{ source: PolicySource; assertCurrent(): void } | undefined> {
+    const { scope, subject } = permission;
+    if (!permission.lasting || scope.kind !== "partition" || subject.kind !== "assistant" && subject.kind !== "plugin") return undefined;
+    const projectId = scope.partitionId;
+    const caller: PermissionCaller = { principal: subject.kind === "assistant" ? { kind: "assistant" } : { kind: "plugin", plugin_uuid: subject.pluginUuid }, project_id: projectId };
+    const check: PermissionCheckRequest = { scope: permission.scope, subject: permission.subject, capability: permission.capability, effect: permission.effect, caller };
+    const decision = this.#permissions.check(check);
+    if (decision.verdict !== "allow" || !decision.grantId) return undefined;
+    const owner = decision.via === "persistent_grant" ? "agent.command-rule" : decision.via === "tier_default" && sandboxed ? "agent.workspace-tier" : undefined;
+    if (!owner) return undefined;
+    const listed = await this.#permissions.listGrants(personListCaller(projectId), { scopeKey: permissionScopeKey(permission.scope), effect: "allow",
+      ...(owner === "agent.command-rule" ? { subjectKey: subjectKeyOf(permission.subject), capabilityPrefix: permission.capability } : { capabilityPrefix: capability.workspaceAuto }) });
+    const grant = listed.items.find(item => item.grantId === decision.grantId);
+    if (!grant) return undefined;
+    // Who kept the rule is recorded with it; the tier is the person's own setting (only a person can change it).
+    const setBy = owner === "agent.command-rule" && typeof grant.coverage?.set_by === "string" ? grant.coverage.set_by : LOCAL_PERSON_ACTOR_ID;
+    const setAt = owner === "agent.command-rule" && typeof grant.coverage?.set_at === "string" ? grant.coverage.set_at : grant.createdAt;
+    const source: PolicySource = { kind: "policy", owner, id: grant.grantId, revision: 1, set_by: setBy, set_at: setAt };
+    const assertCurrent = () => this.#assertRuleCurrent(source, check);
+    assertCurrent();
+    return { source, assertCurrent };
+  }
+
   /** Binds a live run's stop hook to a lasting UPS grant so C-09 revocation stops the run immediately. */
-  holdForRun(source: PolicySource, request: AgentReviewRequest, stop: () => Promise<void>) {
+  holdForRun(source: PolicySource, request: AgentReviewRequest, permission: ReviewPermission | undefined, stop: () => Promise<void>) {
     const run = request.run;
     if (!run) throw agentErrors.review_not_permitted("沿用许可与原轮次不一致");
-    const check = this.#checkRequestForPolicy(source, request);
+    const check = this.#checkRequestForPolicy(source, request, permission);
     if (!check) throw agentErrors.review_not_permitted("沿用许可与原轮次不一致");
-    this.#assertGrantCurrent(check, source.id);
+    this.#assertRuleCurrent(source, check);
     const scopeKey = permissionScopeKey(check.scope), subjectKey = subjectKeyOf(check.subject);
     let hold = this.#runHolds.get(source.id);
     if (!hold || hold.stopped) {
@@ -370,7 +351,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     return {
       assertCurrent: () => {
         if (currentHold.stopped) throw agentErrors.review_not_permitted("沿用的原许可已撤销");
-        this.#assertGrantCurrent(check, source.id);
+        this.#assertRuleCurrent(source, check);
       },
       release: () => {
         use.claims.delete(request.review_id);
@@ -390,16 +371,23 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     }
   }
 
-  #checkRequestForPolicy(source: PolicySource, request: AgentReviewRequest): PermissionCheckRequest | undefined {
-    if (source.owner === "agent.desktop-app" && request.document.kind === "tool-operation" && request.document.round_allow) {
-      return { scope: { kind: "home" }, subject: { kind: "desktop_app", bundleId: request.document.round_allow.app }, capability: capability.operateSurface, effect: "external_send", caller: subjectCheckCaller(request) };
+  /** The original permission target a standing rule answers: an ordinary desktop app's allow, or a command inside the Host boundary. */
+  #checkRequestForPolicy(source: PolicySource, request: AgentReviewRequest, permission: ReviewPermission | undefined): PermissionCheckRequest | undefined {
+    const fits = source.owner === "agent.desktop-app" ? permission?.subject.kind === "desktop_app" && permission.capability === capability.operateSurface
+      : (source.owner === "agent.command-rule" || source.owner === "agent.workspace-tier") && permission?.lasting !== undefined;
+    return fits && permission ? { scope: permission.scope, subject: permission.subject, capability: permission.capability, effect: permission.effect, caller: subjectCheckCaller(request) } : undefined;
+  }
+
+  /**
+   * A rule answers only while it still does: the same lasting grant, or the same tier with the command still inside it. The person's own
+   * lasting allow of the same plan, added meanwhile, keeps a tier's answer good: it is the stronger of the two.
+   */
+  #assertRuleCurrent(source: PolicySource, check: PermissionCheckRequest): void {
+    if (source.owner !== "agent.workspace-tier") return this.#assertGrantCurrent(check, source.id);
+    const decision = this.#permissions.check(check);
+    if (decision.verdict !== "allow" || !(decision.via === "persistent_grant" || decision.via === "tier_default" && decision.grantId === source.id)) {
+      throw agentErrors.review_not_permitted("项目已不再按高效工作区自动执行命令");
     }
-    if (source.owner === "agent.command-rule") {
-      const cap = commandCapability(request);
-      if (!cap) return undefined;
-      return { scope: scopeForProject(request.project_id), subject: reviewSubject(request.plugin_id), capability: cap, effect: "exec", caller: subjectCheckCaller(request) };
-    }
-    return undefined;
   }
 
   #assertGrantCurrent(check: PermissionCheckRequest, grantId: string): void {
@@ -409,14 +397,12 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     }
   }
 
-  async #rememberCommand(cap: string, request: AgentReviewRequest, actor: string, at: string): Promise<void> {
-    if (!request.run || request.document.kind !== "command") return;
-    const scope = scopeForProject(request.project_id), subject = reviewSubject(request.plugin_id);
-    const label = [request.document.command, ...request.document.args].join(" ").slice(0, 120);
+  async #rememberCommand(permission: ReviewPermission, request: AgentReviewRequest, actor: string, at: string): Promise<void> {
+    if (!request.run || !permission.lasting) return;
     await this.#permissions.recordGrant(personPermissionCaller(actor, request.project_id, request.review_id), {
-      scope, subjectKey: subjectKeyOf(subject), capability: cap,
-      origin: "explicit_grant", source: "approval_card", subjectLabel: { literal: label },
-      coverage: { kind: "command", command: request.document.command, args: request.document.args, cwd: request.document.cwd || ".", set_by: actor, set_at: at },
+      scope: permission.scope, subjectKey: subjectKeyOf(permission.subject), capability: permission.capability,
+      origin: "explicit_grant", source: "approval_card", subjectLabel: { literal: permission.lasting.label },
+      coverage: { ...permission.lasting.coverage, set_by: actor, set_at: at },
     });
   }
 
@@ -598,32 +584,13 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     return structuredClone(stored);
   }
 
-  /** Host-only dispatch to the execution owner; never exposed as a Plugin capability. */
-  registerDecisionHandler(reviewId: string, handler: (input: AgentReviewDecisionInput, commit: ReviewDecisionCommit) => Promise<AgentReviewReceipt>, available?: () => Promise<() => boolean>, assertApprovalCurrent?: () => void, beforeApprovalEffect?: () => void | Promise<void>, useStanding = true, delegationChoice?: () => AgentDelegationActionChoice | undefined, exactPermission?: () => ExactPermission | undefined): void {
-    const row = deciderRow(this.#rows.get(reviewId), this.#deciders.has(reviewId));
-    this.#deciders.set(reviewId, { respond: handler, available, assertApprovalCurrent, beforeApprovalEffect, delegationChoice, exactPermission });
-    // An exact repeat of a command the person permanently allowed in UPS goes through the same decision path,
-    // attributed to that person and marked as coming from their lasting grant. If it cannot, it simply stays pending.
-    const cap = useStanding ? commandCapability(row.request) : null;
-    if (!cap) return;
-    const scope = scopeForProject(row.request.project_id), subject = reviewSubject(row.request.plugin_id);
-    const checkRequest: PermissionCheckRequest = { scope, subject, capability: cap, effect: "exec", caller: subjectCheckCaller(row.request) };
-    const matched = this.#permissions.check(checkRequest);
-    if (matched.verdict !== "allow" || matched.via !== "persistent_grant" || !matched.grantId) return;
-    const grantId = matched.grantId;
-    queueMicrotask(() => {
-      if (row.receipt.status !== "pending") return;
-      void (async () => {
-        const listed = await this.#permissions.listGrants(personListCaller(row.request.project_id), { scopeKey: permissionScopeKey(scope), subjectKey: subjectKeyOf(subject), capabilityPrefix: cap, effect: "allow" });
-        const grant = listed.items.find(item => item.grantId === grantId && item.capability === cap);
-        if (!grant || row.receipt.status !== "pending") return;
-        const setBy = typeof grant.coverage?.set_by === "string" ? grant.coverage.set_by : LOCAL_PERSON_ACTOR_ID;
-        const setAt = typeof grant.coverage?.set_at === "string" ? grant.coverage.set_at : grant.createdAt;
-        const rule: PolicySource = { kind: "policy", owner: "agent.command-rule", id: grant.grantId, revision: 1, set_by: setBy, set_at: setAt };
-        await this.#respond({ review_id: reviewId, version: row.request.reference.version, decision: "approve", actor_id: rule.set_by,
-          note: `按长期允许规则批准：同一命令已由 ${rule.set_by} 于 ${rule.set_at} 设为长期允许` }, rule, { assertCurrent: () => this.#assertGrantCurrent(checkRequest, grant.grantId) });
-      })().catch(() => { /* A failed or uncertain save never grants execution. */ });
-    });
+  /**
+   * Host-only dispatch to the execution owner; never exposed as a Plugin capability. An automatic answer (a standing rule, the
+   * workspace tier, a work delegation) is the owner's to find from the original proposal, through `respondAutomatically`.
+   */
+  registerDecisionHandler(reviewId: string, handler: (input: AgentReviewDecisionInput, commit: ReviewDecisionCommit) => Promise<AgentReviewReceipt>, owner: DecisionOwner = {}): void {
+    deciderRow(this.#rows.get(reviewId), this.#deciders.has(reviewId));
+    this.#deciders.set(reviewId, { ...owner, respond: handler });
   }
 
   respond(input: AgentReviewDecisionInput, boundary?: DecisionBoundary): Promise<AgentReviewReceipt> {
@@ -655,16 +622,18 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     if (input.lifespan === "once" && input.remember) {
       throw agentErrors.review_not_permitted("单次批准与长期允许不能同时选择");
     }
-    const commandCap = input.remember === "permanent" && request.document.kind === "command" ? commandCapability(request) : null;
+    // What a lasting allow would cover is the owner's reading of the original proposal, never the card's.
+    const permission = handler.permission;
+    const keptCommand = input.remember === "permanent" && request.kind === "command" ? permission : undefined;
     if (input.remember === "permanent") {
       if (source.kind !== "person") throw agentErrors.review_not_permitted("只有本人的明确决定可以新增记住规则");
       if (input.decision !== "approve") {
         throw agentErrors.capability_unavailable("只有在宿主执行边界内的命令或普通桌面应用可以设为长期允许");
       }
-      if (request.document.kind === "command") {
-        if (!commandCap) throw agentErrors.capability_unavailable("只有在宿主执行边界内的命令可以设为长期允许");
-      } else if (request.document.kind === "tool-operation") {
-        if (!request.document.round_allow) throw agentErrors.review_not_permitted("这张审查卡没有提供长期应用许可");
+      if (request.kind === "command") {
+        if (!keptCommand?.lasting) throw agentErrors.capability_unavailable("只有在宿主执行边界内的命令可以设为长期允许");
+      } else if (request.kind === "tool-operation") {
+        if (permission?.subject.kind !== "desktop_app" || permission.capability !== capability.operateSurface) throw agentErrors.review_not_permitted("这张审查卡没有提供长期应用许可");
       } else {
         throw agentErrors.capability_unavailable("只有在宿主执行边界内的命令或普通桌面应用可以设为长期允许");
       }
@@ -688,7 +657,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     const commit: ReviewDecisionCommit = Object.assign(async (assertOwnerCurrent?: () => void) => {
       if (committed) throw agentErrors.review_already_decided("本次决定已经保存");
       if (input.decision === "approve" && input.lifespan === "once" && source.kind === "person") {
-        const target = onceGrantTarget(request);
+        const target = permission ?? reviewKindPermission(request);
         const recorded = await this.#permissions.recordGrant(personPermissionCaller(input.actor_id, request.project_id, request.review_id), {
           scope: target.scope, subjectKey: subjectKeyOf(target.subject), capability: target.capability,
           origin: "explicit_grant", source: "approval_card", lifespan: "once", call_id: request.review_id,
@@ -737,8 +706,8 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
       if (committed && (receipt.delivery_error || receipt.effect_error !== null) && row.receipt.status === "approved") {
         this.#consumed.add(input.review_id);
       }
-      if (commandCap && committed && !receipt.delivery_error && !receipt.effect_error) {
-        try { assertCurrent(); await this.#rememberCommand(commandCap, request, input.actor_id, row.receipt.decided_at!); }
+      if (keptCommand && committed && !receipt.delivery_error && !receipt.effect_error) {
+        try { assertCurrent(); await this.#rememberCommand(keptCommand, request, input.actor_id, row.receipt.decided_at!); }
         catch { this.rememberFailed(input.review_id, "原操作已决定，后续授权范围已变化，请重新设置"); }
       }
       return this.receipt(input.review_id)!;

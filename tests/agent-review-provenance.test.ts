@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { AgentReviewQueue, PrologueApprovalBridge, ReviewDecisionStore, reviewDecisionKey, reviewProposalVersion } from "@molis-ai/molis-work-service-agent-host";
+import { AgentReviewQueue, PrologueApprovalBridge, ReviewDecisionStore, commandPermission, reviewDecisionKey, reviewProposalVersion, surfacePermission } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentReviewRequest, ReviewDecisionRecord } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
@@ -20,7 +20,7 @@ test("APR-08: close after SDK acceptance preserves the decision but cannot creat
     origin: { session: "session", run: "run" }, why: "Click" };
   const document = { kind: "tool-operation" as const, tool: "surface-act", summary: "Click", round_allow: { app: "test.application", label: "Test" }, fields: [] };
   const reference = { ...request("prologue:desktop").reference, version: reviewProposalVersion(document) };
-  const approval = { beforeEffect: async () => {}, assertCurrent() {} };
+  const approval = { beforeEffect: async () => {}, assertCurrent() {}, permission: surfacePermission({ surface: "desktop", action: "pointer", scope: "test.application" }, true) };
   const bridge = new PrologueApprovalBridge({ queue: f.queue, pendings: { read: async () => pending, document: async () => document,
     reference: async () => reference, approvalAuthority: async () => approval, canAnswer: () => true,
     answer: async (_ref, _answer, assertCurrent) => { assertCurrent(); accepted.release(); await returnAnswer.promise; return { authorized: true }; },
@@ -88,12 +88,21 @@ function fixture() {
   let answers = 0;
   const admit = (review: AgentReviewRequest, available?: () => Promise<() => boolean>, assertApprovalCurrent?: () => void) => {
     queue.request(review);
+    const { document } = review;
+    // The execution owner's reading of the command, as the Prologue adapter takes it from the runtime's published plan.
+    const permission = document.kind === "command" ? commandPermission(review, { executable: document.command, argv: document.args, cwd: document.cwd,
+      envAllowlist: document.env_allowlist ?? [], timeoutMs: document.timeout_ms, escalate: document.escalate !== false }, true) : undefined;
     queue.registerDecisionHandler(review.review_id, async (decision, commit) => {
       await commit(); commit.assertCurrent();
       if (decision.decision === "approve") queue.consumeApproval(review.review_id);
       answers++;
       return decision.decision === "approve" ? queue.settle(review.review_id, { ok: true }) : queue.receipt(review.review_id)!;
-    }, available, assertApprovalCurrent);
+    }, { available, assertApprovalCurrent, permission });
+    // The adapter's one automatic answer for a command, through the same decision path as a click.
+    void (async () => {
+      const rule = permission && await queue.matchCommandRule(permission, true);
+      if (rule) await queue.respondAutomatically(review, rule.source, rule.assertCurrent);
+    })().catch(() => { /* a lost race leaves the person's decision */ });
   };
   return { values, hooks, store, queue, admit, answers: () => answers };
 }

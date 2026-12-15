@@ -1,7 +1,7 @@
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { entryTable, setBusy, setStep, showDraft, showStructureInvalid } from "./dialog.js";
+import { entryTable, setBusy, setStep, showDraft } from "./dialog.js";
 import { STATUS_KEY } from "./labels.js";
 import { load, reload } from "./list.js";
 import { fail, filterValue, tx, type CogniaPage } from "./page.js";
@@ -67,17 +67,11 @@ async function saveMaterial(page: CogniaPage, data: FormData, path: string): Pro
 }
 
 async function generate(page: CogniaPage, data: FormData): Promise<void> {
-  const result = await page.api<{ draft?: Draft; kept?: "structure_invalid"; raw_text?: string }>("/ai", {
+  const result = await page.api<{ draft: Draft }>("/ai", {
     mode: page.content.dataset.mode, question: text(data, "question"), domain_id: filterValue(page, "domain"), material_refs: JSON.parse(page.content.dataset.refs || "[]"),
   });
-  if (result.draft) {
-    showDraft(page, result.draft);
-    await reload(page);
-    return;
-  }
-  if (result.kept === "structure_invalid") {
-    showStructureInvalid(page, result.raw_text ?? "");
-  }
+  showDraft(page, result.draft);
+  await reload(page);
 }
 
 async function saveDraft(page: CogniaPage): Promise<void> {
@@ -124,10 +118,11 @@ export function installSubmit(page: CogniaPage): void {
       await runStep(page, data);
     } catch (error) {
       const failure = error as UiRequestFailure;
-      const body = failure?.body as { details?: { json_invalid?: unknown; text?: unknown } } | undefined;
+      const body = failure?.body as { details?: { json_invalid?: unknown; truncated?: unknown; text?: unknown } } | undefined;
       const details = previousFlow === "ai" && failure?.code === "cognia.model_invalid" ? body?.details : undefined;
-      const reply = details?.json_invalid === true && typeof details.text === "string" ? details.text : undefined;
-      fail(page, messageOf(error), reply);
+      const truncated = details?.truncated === true;
+      const reply = (truncated || details?.json_invalid === true) && typeof details?.text === "string" ? details.text : undefined;
+      fail(page, truncated ? uiText.text("common.model.answer-truncated") : messageOf(error), reply);
     } finally {
       setBusy(page, false);
       if (page.flow === previousFlow) page.submit.textContent = previousLabel;

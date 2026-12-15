@@ -5,6 +5,7 @@ import test from "node:test";
 import type { AgentReviewDocument, AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentReviewQueue, commandPermission, type ReviewPermission } from "@molis-ai/molis-work-service-agent-host";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { commandRounds } from "./fixtures/command-round.js";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -186,4 +187,25 @@ test("105-1a: in the efficient workspace a real round runs a project script and 
   const asked = await f.next(await f.start("Check again", [{ executable: "node", argv: ["check.mjs", "c.test"] }]));
   assert.ok(asked.review, "the cautious tier asks");
   await assert.rejects(readFile(join(f.directory, "checked.txt"), "utf8"), { code: "ENOENT" });
+});
+
+// 105-1a #approval-checks: the platform knows no plugin by name. Two plugin ids it has never seen get the same rule and tier answers.
+test("105-1a: two unseen plugins get the same lasting-rule and workspace-tier answers without the platform naming either", async () => {
+  const permissions = testPermissionService();
+  const queue = new AgentReviewQueue({ permissions, decisions: reviewDecisionStorage().store, now: () => new Date(AT) });
+  const plugins = [crypto.randomUUID(), crypto.randomUUID()];
+  const facts = { executable: "npm", argv: ["test"], cwd: ".", envAllowlist: ["PATH"], timeoutMs: 30000, escalate: false };
+  const plan = (plugin_id: string) => commandPermission({ project_id: BOARD, plugin_id }, facts, true);
+  assert.notDeepEqual(plan(plugins[0]!).subject, plan(plugins[1]!).subject, "each plugin is its own subject");
+  for (const plugin of plugins) assert.equal(await queue.matchCommandRule(plan(plugin), true), undefined, "cautious: nothing answers for either");
+  await permissions.setProjectTrustTier(PERSON, BOARD, "workspace-auto");
+  for (const plugin of plugins) {
+    const answer = await queue.matchCommandRule(plan(plugin), true);
+    assert.equal(answer?.source.owner, "agent.workspace-tier", `the tier answers ${plugin} like any other plugin`);
+  }
+  // A lasting rule one plugin's person kept does not cover the other plugin's identical command.
+  await permissions.setProjectTrustTier(PERSON, BOARD, "cautious");
+  await permissions.recordGrant(PERSON, { scope: plan(plugins[0]!).scope, subjectKey: subjectKeyOf(plan(plugins[0]!).subject), capability: plan(plugins[0]!).capability, origin: "explicit_grant", source: "approval_card" });
+  assert.equal((await queue.matchCommandRule(plan(plugins[0]!), true))?.source.owner, "agent.command-rule");
+  assert.equal(await queue.matchCommandRule(plan(plugins[1]!), true), undefined);
 });

@@ -54,8 +54,9 @@ test("a board that could not be read says so with a way to read it again, and dr
 test("the path goes back to steps that have a record and ends on the open one; tabs say which is open", () => {
   const path = renderRecordPath({ label: "Path", steps: [{ label: "Guide", attrs: { "data-go": "" } }, { label: "Build" }, { label: "Tests", attrs: { "data-go": "t" } }] });
   assert.match(path, /<button type="button" data-go="">Guide<\/button>/u);
-  assert.match(path, /<li><span>Build<\/span><\/li>/u);
-  assert.match(path, /<span aria-current="page">Tests<\/span>/u);
+  // Words that may be cut short take keyboard focus, so the shared tip can show them whole.
+  assert.match(path, /<li><span tabindex="0">Build<\/span><\/li>/u);
+  assert.match(path, /<span aria-current="page" tabindex="0">Tests<\/span>/u);
   const tabs = renderRecordTabs({ label: "Open", tabs: [{ id: "", label: "Conversation" }, { id: "t", label: "Tests", current: true, close: { label: "Close Tests" } }] });
   assert.match(tabs, /role="tab" aria-selected="false" data-record-tab=""/u);
   assert.match(tabs, /aria-selected="true" data-record-tab="t"[^>]*>Tests<\/button><button type="button" class="mw-record-tab__close" aria-label="Close Tests"/u);

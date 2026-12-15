@@ -175,7 +175,8 @@ export function textDirectorySection(say: CatalogSay): string {
   return section("text-directory", say, `<div class="mw-catalog__specimens">${specimen(caption(say("workbench.catalog-board.ws.spec-directory")), `<div class="mw-ws-directory">${directory(say)}</div>`)}</div>`);
 }
 
-const list = (rows: readonly string[]) => `<ul class="mw-ws-list">${rows.map(row => `<li>${escapeHtml(row)}</li>`).join("")}</ul>`;
+// A name in the list may be cut short, so each row takes keyboard focus and the shared tip shows it whole.
+const list = (rows: readonly string[]) => `<ul class="mw-ws-list">${rows.map(row => `<li tabindex="0">${escapeHtml(row)}</li>`).join("")}</ul>`;
 const block = (say: CatalogSay, id: string, title: string, body: string, more: { folded?: boolean; fill?: boolean; attrs?: Record<string, string | boolean> } = {}) => renderSideBlock({ id, title, body, closeLabel: say("workbench.catalog-board.ws.close", { name: title }), ...more });
 const shelf = (say: CatalogSay) => list([say("workbench.catalog-board.ws.shelf-1"), say("workbench.catalog-board.ws.shelf-2"), say("workbench.catalog-board.ws.shelf-3")]);
 
@@ -219,7 +220,7 @@ export const WORKSPACE_BOARD_STYLES = `
   .mw-ws-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 320px)); gap: 24px; }
   .mw-ws-directory { width: 228px; }
   .mw-ws-column { width: min(100%, 320px); height: 460px; > .mw-side-column { height: 100%; } }
-  .mw-ws-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; > li { min-height: 34px; line-height: 34px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
+  .mw-ws-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; > li { min-height: 34px; line-height: 34px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; &:focus-visible { outline: var(--focus-stroke); outline-offset: -2px; border-radius: 6px; } } }
   .mw-ws-quiet { margin: 0; color: var(--muted); }
   .mw-ws-capsule { width: min(100%, 560px); }
   .mw-ws-foot { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, 560px) minmax(max-content, 1fr); align-items: center; gap: 12px; width: 100%; > :first-child { justify-self: end; } > :last-child { justify-self: end; } }

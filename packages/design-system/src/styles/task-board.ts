@@ -82,6 +82,7 @@ export const TASK_BOARD_STYLES = `
     li > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     button:not(.mw-btn) { margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; &:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; } &:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; } }
     [aria-current] { color: var(--ink); }
+    span[tabindex]:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; border-radius: 4px; }
   }
   .mw-record-path__fact { flex: none; font-size: 12.5px; }
 

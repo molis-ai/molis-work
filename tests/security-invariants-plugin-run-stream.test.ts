@@ -218,8 +218,8 @@ test("S-plugin-run-stream: the plugin page guard admits the stream request of an
     await authority.bind(admitted, url);
     assert.ok(pluginPageRequest(admitted), "the open page's stream request is bound to that page");
     await assert.rejects(authority.bind(request(opened.page_id, "POST"), url), { code: "actions.forbidden" });
-    await assert.rejects(authority.bind(request("not-an-open-page", "GET"), url));
+    await assert.rejects(authority.bind(request("not-an-open-page", "GET"), url), { code: "actions.forbidden" });
     await authority.finish(opened.page_id, undefined);
-    await assert.rejects(authority.bind(request(opened.page_id, "GET"), url), "a closed page has no stream");
+    await assert.rejects(authority.bind(request(opened.page_id, "GET"), url), { code: "actions.forbidden" }, "a closed page has no stream");
   } finally { rmSync(home, { recursive: true, force: true }); }
 });

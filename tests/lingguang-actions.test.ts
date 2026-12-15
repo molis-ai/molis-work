@@ -1,6 +1,6 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -331,32 +331,71 @@ test("lingguang.conversation.message keeps a cut reply verbatim on its own turn 
   assert.equal(model.requests.length, 2, "only the two explicit turns paid for answers");
 });
 
-test("lingguang.conversation.message refuses a cut reply when the model connection changes at final commit", async t => {
+async function turnBeforeCommit(t: TestContext, answer: string | Response) {
   const env = await openTestHome(t, { host: { completeText: undefined } });
-  const model = await recordingTextModel(t, env.home, () => cut("连接变更前的回答"), env.withCatalog);
-  const project = await env.createProject("Connection", [LINGGUANG_PLUGIN_ID]);
+  const nextAnswer = "再试试傍晚的光。";
+  const model = await recordingTextModel(t, env.home, () => model.requests.length === 1 ? answer : nextAnswer, env.withCatalog);
+  const project = await env.createProject("Brainstorm", [LINGGUANG_PLUGIN_ID]);
   const caller = await env.host.localPersonContext(project.reference);
-  const client = env.host.actionClient(project.reference);
-  const bound = bindActionClient(client, () => caller);
+  const bound = bindActionClient(env.host.actionClient(project.reference), () => caller);
   const { spark } = await bound.invoke(actions.create, { body: "原始材料" });
-  const { conversation } = await bound.invoke(actions.openConversation, { spark_ids: [spark.id] });
-  let changed = false;
-  await assert.rejects(client.invoke({ ...caller, validate_authority: () => {
-    // Change the binding during the transaction's last authority check, after the Host returned the answer.
-    if (changed || !model.requests.length || !currentPluginAction()?.checked?.passed) return;
-    changed = true;
-    withConnectorConnections(env.home, store => {
-      const { connection_id } = store.list("model-api")[0]!;
-      store.setEnabled(connection_id, false);
-      store.setEnabled(connection_id, true);
-    });
-  } }, actions.message, { id: conversation.id, body: "继续" }), { code: "actions.configuration_changed" });
-  assert.equal(changed, true);
-  assert.equal(model.requests.length, 1);
-  const saved = await bound.invoke(actions.getConversation, { id: conversation.id });
-  assert.deepEqual(saved.messages, []);
-  assert.deepEqual(saved.conversation, conversation);
+  const original = await bound.invoke(actions.openConversation, { spark_ids: [spark.id] });
+  const id = original.conversation.id;
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const pending = bound.invoke(actions.message, { id, body: "  早晨呢？\n  看窗边  " }, {
+    async beforeEffect() {
+      // Only transaction preparation marks this action checked, after model delivery and before SQLite begins.
+      if (!model.requests.length || !currentPluginAction()?.checked?.passed) return;
+      entered.resolve();
+      await release.promise;
+    },
+  });
+  await Promise.race([entered.promise, pending.then(() => assert.fail("The turn skipped the commit check"))]);
+  return { home: env.home, requests: model.requests, pending, release: release.resolve, original, nextAnswer,
+    read: () => bound.invoke(actions.getConversation, { id }),
+    send: () => bound.invoke(actions.message, { id, body: "傍晚呢？" }) };
+}
+
+test("104-1b T1 lingguang.conversation.message appends the whole answered turn after a later turn commits first", { timeout: 60_000 }, async t => {
+  const answer = "观察晨光。\n  记录窗框的影子。";
+  const f = await turnBeforeCommit(t, answer);
+  const first = [["user", "傍晚呢？"], ["assistant", f.nextAnswer]];
+  try {
+    assert.equal(f.requests.length, 1);
+    assert.deepEqual(await f.read(), f.original, "no half turn while waiting to commit");
+    const other = await f.send();
+    assert.deepEqual(other.messages.map(({ role, body }) => [role, body]), first);
+    assert.deepEqual(await f.read(), other);
+  } finally { f.release(); }
+  const saved = await f.pending;
+  assert.deepEqual(saved.messages.map(({ role, body }) => [role, body]), [
+    ...first, ["user", "早晨呢？\n  看窗边"], ["assistant", answer],
+  ]);
+  assert.deepEqual(await f.read(), saved);
+  assert.equal(f.requests.length, 2, "only the two explicit turns asked the model");
 });
+
+for (const kind of ["complete", "cut"] as const) {
+  test(`104-1b T3 lingguang.conversation.message refuses a ${kind} reply when the model connection changes at final commit`, { timeout: 60_000 }, async t => {
+    const old = "连接变更前的回答";
+    const f = await turnBeforeCommit(t, kind === "cut" ? cut(old) : old);
+    const refused = assert.rejects(f.pending, { code: "actions.configuration_changed" });
+    try {
+      withConnectorConnections(f.home, store => {
+        const { connection_id } = store.list("model-api")[0]!;
+        store.setEnabled(connection_id, false);
+        store.setEnabled(connection_id, true);
+      });
+    } finally { f.release(); }
+    await refused;
+    assert.deepEqual(await f.read(), f.original);
+    assert.equal(f.requests.length, 1);
+    const fresh = await f.send();
+    assert.deepEqual(fresh.messages.map(({ role, body }) => [role, body]), [["user", "傍晚呢？"], ["assistant", f.nextAnswer]]);
+    assert.deepEqual(await f.read(), fresh);
+    assert.equal(f.requests.length, 2, "only a new message can use the restored connection");
+  });
+}
 
 for (const change of ["revoke", "disable"] as const) {
   test(`lingguang.conversation.message saves neither side of a cut turn on ${change} while waiting`, { timeout: 60_000 }, async t => {

@@ -9,7 +9,7 @@ import { TAB_WORKSPACE_MENUS_PART } from "../apps/workbench/dist/scripts/client/
 import { MODEL_SETTINGS_CLIENT_SCRIPT } from "../apps/workbench/dist/scripts/settings-models.js";
 import { CHOOSER_CLIENT_SCRIPT } from "../apps/workbench/dist/arrival/chooser-client.js";
 import { CONTEXT_ACTIONS_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/context-actions.js";
-import { ASSISTANT_PAGE_MESSAGES_PART } from "../apps/workbench/dist/scripts/client/assistant-page-messages.js";
+import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { pageText } from "./fixtures/page-text.js";
 
 /** Lightweight DOM element shim for running real workbench browser scripts in Node without sleeps or a browser. */
@@ -874,19 +874,11 @@ test("R3-6a context-bar viewOf falls back cleanly for unknown or prototype group
 });
 
 // ---------------------------------------------------------------------------
-// 6b. ASSISTANT_PAGE_MESSAGES_PART: pageRequestKey normalizes <8, >80, non-ASCII,
+// 6b. pageRequestKey normalizes <8, >80, non-ASCII,
 //     whitespace, and punctuation IDs into valid server [A-Za-z0-9-]{8,80} keys
 // ---------------------------------------------------------------------------
 test("R3-6b assistant pageRequestKey guarantees valid server [A-Za-z0-9-]{8,80} request keys for all message IDs", async () => {
-  const start = ASSISTANT_PAGE_MESSAGES_PART.indexOf("  const pageRequestKey = ");
-  const end = ASSISTANT_PAGE_MESSAGES_PART.indexOf("  const delegate = ", start);
-  assert.ok(start > 0 && end > start);
-  const pageRequestKey = runInNewContext(`(() => { ${ASSISTANT_PAGE_MESSAGES_PART.slice(start, end)} return pageRequestKey; })()`, {
-    crypto: globalThis.crypto,
-    TextEncoder,
-    Uint8Array,
-  }) as (id: string) => Promise<string>;
-
+  const { pageRequestKey } = assistantModule("page-messages", { crypto, TextEncoder });
   const serverPattern = /^[A-Za-z0-9-]{8,80}$/;
   // Valid IDs keep the "msg-" prefix verbatim.
   assert.equal(await pageRequestKey("abcd"), "msg-abcd");

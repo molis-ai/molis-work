@@ -4,7 +4,7 @@ import { createContext, runInContext, runInNewContext } from 'node:vm';
 import { setImmediate as settle } from 'node:timers/promises';
 import { renderMolisWorkKnowledgeClientScript, settingsClientAsset, SYNC_SETTINGS_CLIENT_SCRIPT } from '@molis-ai/molis-work-app-workbench';
 import { numberArg } from '@molis-ai/molis-work-plugin-sdk/ui';
-import { ASSISTANT_NOTICES_PART } from '../apps/workbench/dist/scripts/client/assistant-notices.js';
+import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { PLUGIN_MEMBERSHIP_FACTORY_SCRIPT } from '../apps/workbench/dist/scripts/client/plugin-membership.js';
 import { SYNC_INDICATOR_SCRIPT } from '../apps/workbench/dist/sync-indicator.js';
 import { pageText } from './fixtures/page-text.js';
@@ -184,7 +184,17 @@ test('the sync indicator says the running transfer as one sentence', async () =>
 
 test('workbench client scripts avoid fixed polling loops and membership shell reloads', () => {
   assert.doesNotMatch(SYNC_SETTINGS_CLIENT_SCRIPT + settingsClientAsset("/assets/molis-work-settings-sync.js"), /\bsetInterval\s*\(/);
-  assert.doesNotMatch(ASSISTANT_NOTICES_PART, /\bsetInterval\s*\(/);
+  const document = Object.assign(new EventTarget(), {
+    querySelector: () => null, createElement: () => ({ dataset: {} }),
+  });
+  const neverPoll = () => assert.fail("the assistant must not schedule interval polling");
+  const { createNotices } = assistantModule("notices", {
+    document, window: { setInterval: neverPoll }, setInterval: neverPoll, MutationObserver: class { observe() {} },
+  });
+  let paints = 0;
+  createNotices({ island: document, host: {}, session: {}, heading: { drawHead() {} }, paintList: () => paints++ });
+  document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: { notices: [] } }));
+  assert.equal(paints, 1);
   assert.doesNotMatch(PLUGIN_MEMBERSHIP_FACTORY_SCRIPT, /\blocation\.reload\s*\(/);
   assert.doesNotMatch(renderMolisWorkKnowledgeClientScript(), /\bsetInterval\s*\(/);
 });

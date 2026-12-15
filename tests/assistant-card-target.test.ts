@@ -5,7 +5,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
-import { ASSISTANT_WORK_OBJECTS_FACTORY_SCRIPT, CARD_TARGET_ASK_SCRIPT } from "@molis-ai/molis-work-app-workbench";
+import { assistantModule } from "./fixtures/assistant-browser-module.js";
+import { CARD_TARGET_ASK_SCRIPT } from "@molis-ai/molis-work-app-workbench";
 
 const page = () => vm.createContext({ document: new EventTarget(), CustomEvent });
 const ask = (context: vm.Context, object: unknown) => vm.runInContext(`${CARD_TARGET_ASK_SCRIPT}(${JSON.stringify(object)})`, context) as string | null;
@@ -34,8 +35,8 @@ test("W3-A3a: the Assistant answers with its current work only when the panel is
   const context = page();
   const state = { open: true, executor: "assistant", objects: [{ subject: doc }] as unknown[] };
   vm.runInContext(`globalThis.joined = new Set(); globalThis.state = ${JSON.stringify(state)};`, context);
-  const parts = vm.runInContext(`(${ASSISTANT_WORK_OBJECTS_FACTORY_SCRIPT})({ api: () => Promise.resolve({ works: [] }), joined, open: () => state.open, repaint: () => {},
-    current: () => state.current === null ? null : { work: { work_id: "work-1", executor: { kind: state.executor } }, objects: state.objects } })`, context) as { holds(object: unknown): boolean };
+  const parts = assistantModule("work-objects", context).createWorkObjects({ api: () => Promise.resolve({ works: [] }), joined: context.joined, open: () => context.state.open, repaint: () => {},
+    current: () => context.state.current === null ? null : { work: { work_id: "work-1", executor: { kind: context.state.executor } }, objects: context.state.objects } }) as { holds(object: unknown): boolean };
   assert.equal(ask(context, doc), "work-1", "one of the work's own objects");
   const other = { kind: "pages_document", id: "doc-2" };
   assert.equal(ask(context, other), null, "an object the work does not hold");

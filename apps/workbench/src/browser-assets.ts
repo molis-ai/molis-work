@@ -15,6 +15,7 @@ export {
 } from "./scripts/settings.js";
 export { WEB_SERVICE_SETTINGS_SCRIPT } from "./scripts/settings-web-service.js";
 
+import { ASSISTANT_CLIENT } from "./scripts/client/assistant-island.js";
 import { CLIENT_BOOTSTRAP_SCRIPT } from "./scripts/client/bootstrap.js";
 import { CLIENT_DOCUMENTS_STATE_SCRIPT } from "./scripts/client/documents-state.js";
 import { CLIENT_EDITING_GRAPH_SCRIPT } from "./scripts/client/editing-graph.js";
@@ -31,6 +32,7 @@ export const CLIENT_SCRIPT = [
   "\n",
   SETTINGS_RETURN_CLIENT_SCRIPT,
   "\n",
+  ASSISTANT_CLIENT,
   CLIENT_BOOTSTRAP_SCRIPT,
   CLIENT_NAVIGATION_SURFACES_SCRIPT,
   CLIENT_EDITING_GRAPH_SCRIPT,

@@ -7,7 +7,7 @@ import type {
   AssistantRoundDiagnostics,
 } from "@molis-ai/molis-work-contracts/services/assistant";
 import { element as el, findPage, type SettingsContainer } from "./elements.js";
-import { marked } from "./usage.js";
+import { marked } from "../assistant/usage-format.js";
 function bindRegistry(container: SettingsContainer) {
   const root = findPage(container, "[data-prompt-diagnostics]");
   if (!root || root.dataset.promptRegistryBound) return;

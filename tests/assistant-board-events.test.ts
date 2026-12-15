@@ -11,11 +11,11 @@ test("Assistant board advances the live work through one shell event and one fol
     stdin: { resolveDir: process.cwd(), contents: `
       import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
       import { subscribeShellEvents } from "./apps/workbench/src/browser/shell-event-stream";
-      import { ASSISTANT_FOLLOW_FACTORY_SCRIPT } from "./apps/workbench/src/scripts/client/assistant-follow";
+      import { createFollower } from "./apps/workbench/src/browser/assistant/follow";
       require("./apps/workbench/src/board/browser/assistant-frame");
       installTextForTest({ locale: "zh", packs: [globalThis.words] });
       globalThis.molisWorkSubscribeShellEvents = subscribeShellEvents;
-      globalThis.followScript = ASSISTANT_FOLLOW_FACTORY_SCRIPT;
+      globalThis.createFollower = createFollower;
     ` },
     bundle: true, write: false, platform: "browser", format: "iife",
   }).outputFiles[0]!.text;
@@ -33,7 +33,7 @@ test("Assistant board advances the live work through one shell event and one fol
   };
   const reads: string[] = [];
   const context = createContext({
-    window, document, HTMLElement: class {}, location: new URL("https://board.invalid/"), molisWorkAccountTransition: {},
+    window: Object.assign(window, { setTimeout }), document, HTMLElement: class {}, location: new URL("https://board.invalid/"), molisWorkAccountTransition: {},
     words: JSON.parse(readFileSync("apps/workbench/resources/locales/zh.json", "utf8")),
     crypto, atob, URL, TextEncoder, TextDecoder, Response, ReadableStream, AbortController, AbortSignal, setTimeout, clearTimeout,
     async molisWorkRequest(path: string, init: RequestInit & { as?: string }) {
@@ -48,7 +48,7 @@ test("Assistant board advances the live work through one shell event and one fol
   const events: ShellEventFrame[] = [];
   const reader = context.molisWorkSubscribeShellEvents({ frame(frame: ShellEventFrame) { events.push(frame); ready.resolve(); } });
   t.after(() => reader.close());
-  const watcher = runInContext("(" + context.followScript + ")", context)({
+  const watcher = context.createFollower({
     route: window.molisBoardAssistant.route, current: () => "w", followed: () => true,
     show: (next: { work: typeof work }) => shown.resolve(next.work.title),
   });

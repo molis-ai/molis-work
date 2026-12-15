@@ -15,7 +15,7 @@ export { clientPluginDirectory } from "./plugin-directory.js";
 export { drawCatalogText } from "./plugin-text.js";
 export { pluginSurfaceClients } from "./plugin-workbench.js";
 export { createAssistantCodeGrow } from "./scripts/client/assistant-code-grow.js";
-export { ASSISTANT_ISLAND_FACTORY_SCRIPT, assistantTextHtml } from "./scripts/client/assistant-island.js";
+export { ASSISTANT_CLIENT, assistantTextHtml } from "./scripts/client/assistant-island.js";
 export { ATTENTION_FACTORY_SCRIPT } from "./scripts/client/attention.js";
 export { type ConnectionProgressState, renderConnectionCard, renderConnectionItem, renderConnectionProgress, renderConnectionUseMatrix, SERVICE_CONNECTION_PART_STYLES } from "./service-connection-parts.js";
 export { renderConnectorMark } from "./settings-connectors.js";

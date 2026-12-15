@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
-import { ASSISTANT_STEP_ROW_FACTORY_SCRIPT } from "@molis-ai/molis-work-app-workbench";
+import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { CARD_RESULT_OPEN, cardOutcomeSteps } from "@molis-ai/molis-work-app-local-host";
 
 interface Node_ { dataset: Record<string, string>; children: Node_[]; disabled: boolean; pressed: number; ixBase?: string; ix?: { read(): unknown };
@@ -38,7 +38,7 @@ const row = (records: Node_[]) => {
   const jumped: Node_[] = [], other: string[] = [], bound: Node_[] = [];
   let onStep: ((index: number, button: { dataset: { ixStepId: string } }) => void) | null = null;
   const context = vm.createContext({ CSS: { escape: (value: string) => value.replace(/["\\]/g, "\\$&") } });
-  const factory = vm.runInContext(`(${ASSISTANT_STEP_ROW_FACTORY_SCRIPT})`, context) as (input: unknown) => { paint(): void };
+  const factory = assistantModule("step-row", context).createStepRow as (input: unknown) => { paint(): void };
   const made = factory({
     row: { hidden: false, querySelector: () => null, addEventListener: () => {} },
     thread: node({}, records),

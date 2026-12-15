@@ -9,7 +9,7 @@ import type {
   SettingLayerChange,
 } from "@molis-ai/molis-work-contracts/platform/settings";
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
-import { marked, subtotal } from "../usage.js";
+import { marked, subtotal } from "../../assistant/usage-format.js";
 
 type Consumers = { assistant?: boolean };
 interface MemorySummary {

@@ -10,7 +10,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
 import { transformSync } from "esbuild";
-import { CLIENT_SCRIPT, CONTEXT_ACTIONS_FACTORY_SCRIPT, PANE_MESSAGES_SCRIPT, renderPluginFrameClientScript } from "@molis-ai/molis-work-app-workbench";
+import { assistantModule } from "./fixtures/assistant-browser-module.js";
+import { CONTEXT_ACTIONS_FACTORY_SCRIPT, PANE_MESSAGES_SCRIPT, renderPluginFrameClientScript } from "@molis-ai/molis-work-app-workbench";
 import { CONTEXT_PANE_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/context-actions.js";
 import { pageText } from "./fixtures/page-text.js";
 import { DatabaseSync } from "node:sqlite";
@@ -249,8 +250,7 @@ for (const { name, title, expected } of HEADINGS.slice(0, 2)) {
 // 「选中的内容 · <object title>」. Follow the complete title on the workbench page and from a side view's own document: the card the
 // page places goes to the real AssistantService (offerFromPage), what is in hand goes through the Assistant's own page-message script. What
 // the Assistant then holds is read back: the title shown, the passage, and the object the entry named.
-/** The workbench page's script as it is served; the Assistant's page-message part is joined into it. */
-const ISLAND = CLIENT_SCRIPT;
+
 const PREFIX = "选中的内容 · ";
 const TITLES = [
   { name: "a short title", title: "计划" },
@@ -281,45 +281,49 @@ async function assistantHost(t: { after(fn: () => unknown): void }) {
   };
 }
 
-/** The Assistant's own handling of `molis:assistant-open` (assistant-page-messages.ts, as it is joined into the island): the strip's items. */
+/** Deliver a real open event and read the resulting material strip across the browser realm. */
 function assistantStrip() {
-  const begin = ISLAND.indexOf("  const heard = new Set();"), end = ISLAND.indexOf('  window.addEventListener("molis:assistant-message"', begin);
-  assert.ok(begin > 0 && end > begin, "the island still joins in the page-message part");
-  // A message that asks for a new conversation goes through the island's own `startNew` (assistant-head.ts), taken as it is joined in.
-  const fresh = ISLAND.indexOf("  function startNew() {"), freshEnd = ISLAND.indexOf("\n", fresh);
-  assert.ok(fresh > 0 && freshEnd > fresh, "the island still joins in the new-conversation part");
   const listeners: Record<string, (event: unknown) => Promise<void>> = {};
   const files: Array<Record<string, unknown>> = [], begun: string[] = [];
-  // The brought-text rule reads the page's own words (globalThis.t), as the island does in a browser.
-  const run = new Function("document", "files", "begun", "globalThis", `let works=[],curId=null,curEvent=null,nextChar,talkDraft="",sel=null,background=null,view=null,materialRevision=0;
-    const crypto=globalThis.crypto,paintMats=()=>{},setPanel=()=>{},input={focus(){}},loadWorks=async()=>{},switchTo=async()=>{},
-      reload=async()=>{},poll=()=>{},stepRow=null,detailsPane=null,api=async()=>({}),aboutObject=async()=>{},ensureExecutors=async()=>{},
-      askAssistant=()=>{},leaveDiscussion=()=>{},showWork=()=>{ begun.push("left the work in front"); },drawHead=()=>{},render=()=>{ begun.push("a new conversation"); };
-    ${ISLAND.slice(fresh, freshEnd)}
-    ${ISLAND.slice(begin, end)}
-    globalThis.tidyMessage = tidyMessage;
-    globalThis.pageRequestKey = pageRequestKey;
-    globalThis.bring = bring;`);
-  const scope: { t: unknown; crypto: Crypto; tidyMessage?: (raw: unknown) => { text: string } | null;
-    pageRequestKey?: (id: string) => Promise<string>; bring?: (message: unknown) => void } = { t: { text: pageText("zh") }, crypto: globalThis.crypto };
-  run({ addEventListener: (type: string, fn: (event: unknown) => Promise<void>) => { listeners[type] = fn; } }, files, begun, scope);
-  return { files, begun, open: (detail: unknown) => listeners["molis:assistant-open"]!({ detail: JSON.parse(JSON.stringify(detail)) }),
-    /** What the Assistant keeps of a page's `molis:assistant-message` before it sends its words. */
-    tidy: scope.tidyMessage!, request: scope.pageRequestKey!, bring: scope.bring! };
+  const noop = () => {};
+  const readText = pageText("zh");
+  const document = { addEventListener(type: string, fn: (event: unknown) => Promise<void>) { listeners[type] = fn; } };
+  const globals = { document, window: { addEventListener: noop }, t: { text: readText }, crypto, TextEncoder };
+  const session = { works: [], eventTabs: [], curId: null, curEvent: null };
+  const heading = assistantModule("head", globals).createHead({
+    session, readText, display: {}, host: {}, targeting: {}, thread: { addEventListener: noop },
+    island: { dataset: {}, querySelector: () => null }, leaveDiscussion: noop, askAssistant: noop,
+    showWork: () => begun.push("left the work in front"), render: () => begun.push("a new conversation"),
+  });
+  const threadReply = assistantModule("thread-reply", globals).createThreadReply({});
+  const { createPageMessages, pageRequestKey } = assistantModule("page-messages", globals);
+  const { tidyMessage, bring } = createPageMessages({
+    session, heading, threadReply, info: {}, tray: { files, materialRevision: 0, delegatedMaterials: new WeakSet() },
+    materials: { paintMats: noop }, setPanel: noop, input: { focus: noop },
+  });
+  return { get files() { return structuredClone(files); }, begun,
+    open: (detail: unknown) => listeners["molis:assistant-open"]!({ detail: structuredClone(detail) }),
+    tidy: tidyMessage, request: pageRequestKey, bring };
 }
 
-/** The Assistant's own reading of a selection on the page (assistant-materials.ts, as it is joined into the island): what it holds to send. */
-function assistantSelection(text: string) {
-  const begin = ISLAND.indexOf('  document.addEventListener("selectionchange", () => {\n    const cur = getSelection();'), end = ISLAND.indexOf("  const declaredKinds = {};", begin);
-  assert.ok(begin > 0 && end > begin, "the island still reads the selection on the page");
-  let listener: () => void = () => undefined;
-  const node = { nodeType: 1, closest: () => null };
-  const read = new Function("document", "getSelection", "island", "joined", "removed", "paintMats", `let sel = null;
-    ${ISLAND.slice(begin, end)}
-    return () => sel;`)({ addEventListener: (_type: string, fn: () => void) => { listener = fn; } }, () => ({ isCollapsed: false, anchorNode: node, toString: () => text }),
-    { contains: () => false }, new Set(), new Set(), () => undefined) as () => { text: string } | null;
-  listener();
-  return read();
+/** Give the materials controller a page with a selection or an explicitly included document. */
+function assistantMaterials(text: string, context?: { object: { kind: string; id: string } }) {
+  let select = () => {};
+  const surface = { isConnected: true, getClientRects: () => [{}], closest: () => null, getAttribute: () => JSON.stringify(context) };
+  const document = {
+    querySelector: () => null, querySelectorAll: () => context ? [surface] : [],
+    addEventListener(type: string, fn: () => void) { if (type === "selectionchange") select = fn; },
+  };
+  const getSelection = () => ({ isCollapsed: false, anchorNode: { nodeType: 1, closest: () => null }, toString: () => text });
+  const joined = new Set(context ? [context.object.kind + ":" + context.object.id] : []);
+  const tray = { joined, removed: new Set(), files: [], sel: null as { text: string } | null };
+  const readText = pageText("zh");
+  const materials = assistantModule("materials", { document, getSelection, t: { text: readText } }).createMaterials({
+    tray, readText, session: {}, api: async () => ({}), kit: { kindGlyphs: {} }, blocks: {},
+    island: { contains: () => false, querySelector: () => null, addEventListener() {} },
+    conversation: { sidePanelHere: () => false }, heading: { paintEmpty() {} }, externalMentions: () => [], stripPending: () => [],
+  });
+  return { selection() { select(); return tray.sel; }, sendMaterials: materials.sendMaterials };
 }
 
 // 决定 91: what the person selects, and the words a page hands the Assistant to send for them, go whole, however long.
@@ -329,7 +333,7 @@ test("决定 91 the words a page hands the Assistant to send go whole, however l
   assert.equal(message?.text, LONG_WORDS, "only the spaces around it go");
 });
 test("决定 91 a selection the Assistant takes along is kept whole, however long", () => {
-  assert.equal(assistantSelection(LONG_WORDS)?.text, LONG_WORDS);
+  assert.equal(assistantMaterials(LONG_WORDS).selection()?.text, LONG_WORDS);
 });
 
 /**
@@ -527,19 +531,16 @@ test("U-LIM a card with more passages than one Send carries, or an empty one, is
   await assert.rejects(place({ ...body, card: { ...card, materials: [{ title: "空", text: " \n\t " }] } }), (error: unknown) => (error as { code?: string }).code === "assistant.invalid" && /选中的内容是空的/.test(String((error as Error).message)));
 });
 
-/** The composer's upload as the workbench page serves it (assistant-attachments.ts, joined into the island), on a stub Host. */
+/** The composer's upload with a stub Host. */
 function composerUpload(host: (path: string, body: Record<string, unknown>) => unknown) {
-  const open = "const upload = (", close = ")({ readText, api });";
-  const from = ISLAND.indexOf(open), to = ISLAND.indexOf(close, from);
-  assert.ok(from > 0 && to > from, "the island still joins in the composer's upload");
   const asked: Array<{ path: string; body: Record<string, unknown> }> = [];
   let ids = 0;
   class FileReader { result = ""; onload = () => {}; onerror = () => {}; error = null;
     readAsDataURL(file: Blob) { void file.arrayBuffer().then(bytes => { this.result = "data:;base64," + Buffer.from(bytes).toString("base64"); this.onload(); }); } }
-  const factory = new Function("FileReader", "crypto", "globalThis", `return (${ISLAND.slice(from + open.length, to)});`)(FileReader, { randomUUID: () => `u${(ids += 1)}` }, { t: { text: pageText("zh") } });
+  const { createAttachments } = assistantModule("attachments", { FileReader, crypto: { randomUUID: () => `u${++ids}` }, t: { text: pageText("zh") } });
   const readText = (key: string, params?: Record<string, { number?: number }>) => key + (params?.count ? `:${params.count.number}` : "");
   const api = async (path: string, _method: string, body: Record<string, unknown>) => { asked.push({ path, body }); return host(path, body); };
-  return { asked, upload: factory({ readText, api }) as { upload(file: File, beside?: unknown[]): Promise<{ state: string; reason?: string; ref?: string; title?: string }>; material(ref: string): { title: string; text: string } | null } };
+  return { asked, upload: createAttachments({ readText, api }) as { upload(file: File, beside?: unknown[]): Promise<{ state: string; reason?: string; ref?: string; title?: string }>; material(ref: string): { title: string; text: string } | null } };
 }
 
 test("the composer validates file types and image byte capacity", async () => {
@@ -555,11 +556,11 @@ test("the composer validates file types and image byte capacity", async () => {
   // BLIND-20: OOXML spreadsheets (.xlsx) and presentations (.pptx) go through the Host attachment reader; legacy binary sheets/slides and RTF still guide the user to export.
   assert.equal((await upload.upload(new File([new Uint8Array(4)], "plan.xlsx", { type: "" }))).state, "attached");
   assert.equal((await upload.upload(new File([new Uint8Array(4)], "deck.pptx", { type: "" }))).state, "attached");
-  assert.deepEqual(await upload.upload(new File([new Uint8Array(4)], "plan.xls", { type: "" })), { state: "failed", reason: "workbench.assistant-attachments.sheet-save-as-csv-or-pdf" });
-  assert.deepEqual(await upload.upload(new File([new Uint8Array(4)], "deck.ppt", { type: "" })), { state: "failed", reason: "workbench.assistant-attachments.document-save-as-pdf-or-text" });
-  assert.deepEqual(await upload.upload(new File([new Uint8Array(4)], "notes.rtf", { type: "" })), { state: "failed", reason: "workbench.assistant-attachments.document-save-as-pdf-or-text" });
-  assert.deepEqual(await upload.upload(new File([new Uint8Array(limits.image_bytes + 1)], "big.png", { type: "image/png" })), { state: "failed", reason: "workbench.assistant-attachments.image-still-over-5-mb" });
-  assert.deepEqual(await upload.upload(new File([new Uint8Array(4)], "photo.heic", { type: "" })), { state: "failed", reason: "workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can" });
+  assert.deepEqual(structuredClone(await upload.upload(new File([new Uint8Array(4)], "plan.xls", { type: "" }))), { state: "failed", reason: "workbench.assistant-attachments.sheet-save-as-csv-or-pdf" });
+  assert.deepEqual(structuredClone(await upload.upload(new File([new Uint8Array(4)], "deck.ppt", { type: "" }))), { state: "failed", reason: "workbench.assistant-attachments.document-save-as-pdf-or-text" });
+  assert.deepEqual(structuredClone(await upload.upload(new File([new Uint8Array(4)], "notes.rtf", { type: "" }))), { state: "failed", reason: "workbench.assistant-attachments.document-save-as-pdf-or-text" });
+  assert.deepEqual(structuredClone(await upload.upload(new File([new Uint8Array(limits.image_bytes + 1)], "big.png", { type: "image/png" }))), { state: "failed", reason: "workbench.assistant-attachments.image-still-over-5-mb" });
+  assert.deepEqual(structuredClone(await upload.upload(new File([new Uint8Array(4)], "photo.heic", { type: "" }))), { state: "failed", reason: "workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can" });
   // A picture the system names no type for is known by its name and goes.
   assert.equal((await upload.upload(new File([new Uint8Array(4)], "shot.png", { type: "" }))).state, "attached");
 });
@@ -576,12 +577,8 @@ test("a file on the composer retains the full filename, Unicode and final paragr
 
 // 决定 91: a page's unsaved draft goes with a Send whole, however long (the frame no longer drops a long page context either).
 test("决定 91 a 100,000-character unsaved draft goes with the Send whole", () => {
-  const begin = ISLAND.indexOf("  const sendMaterials = () => {"), end = ISLAND.indexOf("  const takeMaterials = ", begin);
-  assert.ok(begin > 0 && end > begin, "the island still gathers what a Send carries in sendMaterials");
   const draft = "草稿正文".repeat(25_000);
   const ctx = { plugin_id: "p", unsaved: true, draft_text: draft, object: { kind: "doc", id: "d1", title: "计划" } };
-  const gather = new Function("pageCtx", "pageObject", "files", "curId", "joined", "removed", "readText", "objectKey",
-    `${ISLAND.slice(begin, end)}\nreturn sendMaterials;`)(() => ctx, () => ({ object: ctx.object, included: true }), [], null, new Set(), new Set(),
-    (key: string) => key, () => "doc:d1") as () => Array<{ material_id: string; text?: string }>;
+  const gather: () => Array<{ material_id: string; text?: string }> = assistantMaterials("", ctx).sendMaterials;
   assert.equal(gather().find(item => item.material_id === "draft")?.text, draft);
 });

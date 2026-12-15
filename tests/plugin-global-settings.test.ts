@@ -2,11 +2,16 @@ import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uu
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import {mkdir, mkdtemp, rm, writeFile, readFile } from "node:fs/promises";
+import { IncomingMessage, ServerResponse } from "node:http";
+import { Socket } from "node:net";
+import { readFileSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { runInNewContext } from "node:vm";
 import { AGENT_RUNTIME_CAPABILITIES, type AgentRuntimeDescriptor } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiContributionDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
   HOTKEY_MODIFIER_REQUIRED,
@@ -16,7 +21,9 @@ import {
   defaultShelfHotKeys,
   parseSettingsWriteBody,
 } from "@molis-ai/molis-work-module-shelf";
-import { captureHostLog, type HostLogEntry, MolisWorkLocalHost, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, type HostLogEntry, MolisWorkLocalHost, pluginInstallActions, pluginPagesFor, registeredBuiltinText, runWithLocale, runWithRegisteredText, WebSessions } from "@molis-ai/molis-work-app-local-host";
+import { handlePluginSettingsPage } from "../apps/local-host/dist/web-catalog-settings.js";
+import { defineSettingsActions } from "@molis-ai/molis-work-plugin-sdk";
 import {
   SHELF_CLIENT_FACTORY_SCRIPT,
   SHELF_SETTINGS_UI_CONTRIBUTION_ID,
@@ -28,14 +35,19 @@ import { feedUiContribution } from "@molis-ai/molis-work-plugin-feed";
 import { inboxUiContribution } from "@molis-ai/molis-work-plugin-inbox";
 
 import {
+  SETTINGS_DIRECTORY_FACTORY_SCRIPT,
   WORKBENCH_UI_SLOTS,
   createWorkbenchUiHost,
   renderPluginSettingsContribution,
 } from "@molis-ai/molis-work-app-workbench";
 import { findPluginSettingsNavItem, isHostGlobalSettingsSection, listPluginSettingsNavItems, pluginSettingsNavItemsFrom } from "@molis-ai/molis-work-app-workbench";
+import { PLUGIN_MEMBERSHIP_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/plugin-membership.js";
 import { renderAppearanceSettingsDocument } from "../apps/workbench/dist/settings-appearance.js";
 import { renderSettingsDirectorySection } from "../apps/workbench/dist/settings-directory.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
+import { PACKAGE_CODE, codeBundle, packageAuthor } from "./fixtures/code-package.js";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { person as sandboxPerson, ref, sandboxTimeout } from "./fixtures/home-sandbox.js";
 import { renderMolisWorkSettings } from "./workbench-renderer-fixture.js";
 import { openTestShelfStore, saveShelfSettings } from "./shelf-direct-actions.js";
 import { pageText } from "./fixtures/page-text.js";
@@ -677,5 +689,539 @@ test("Shelf store keeps the wheel when only a hotkey is patched and repairs a ba
     assert.equal(repaired.hotkeys.toggle.carbon_modifiers, 6144);
   } finally {
     await rm(homeDirectory, { recursive: true, force: true });
+  }
+});
+
+function readDynamicSettingsIdentity(html: string) {
+  const section = html.match(/<section[^>]+data-dynamic-plugin-settings="[^"]+"[^>]*>/u)?.[0];
+  assert.ok(section, "settings page renders dynamic plugin settings section");
+  const read = (attribute: string) => {
+    const value = section.match(new RegExp(`${attribute}="([^"]+)"`, "u"))?.[1];
+    assert.ok(value, `missing ${attribute}`);
+    return value;
+  };
+  return {
+    manifest_digest: read("data-manifest-digest"),
+    plugin_install_id: read("data-plugin-install-id"),
+    installation_generation: read("data-installation-generation"),
+    scope: read("data-plugin-scope"),
+  };
+}
+
+function homeScopedSettingsBundle(pluginId: string, initialValue = "Personal Hello") {
+  const key = "greeting";
+  const example = { values: [{ key, value: initialValue, state: "ok", source: "personal", revision: "1", layers: { personal: initialValue } }] };
+  const settings = defineSettingsActions({
+    scope: "home",
+    read: { capability_id: "homeext.settings.read", title: "Read personal setting", description: "Read the personal greeting", permissions: ["storage:private"] },
+    write: { capability_id: "homeext.settings.write", title: "Write personal setting", description: "Save the personal greeting", permissions: ["storage:private"], effect: "local_write" },
+  });
+  return codeBundle(packageAuthor("home-settings"), (files, manifest) => {
+    files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: pluginId, locale: "en", messages: { "homeext.title": "Personal Greeting" } });
+    files[PLUGIN_PACKAGE_FILES.entry] = PACKAGE_CODE.replace("return { views: [], actions: [", `const initial = ${JSON.stringify(example)};
+    const get = () => JSON.parse(storage.get("home-setting") ?? JSON.stringify(initial));
+    return { views: [], actions: [
+      { capability_id: "homeext.settings.read", version: 1, handle: () => get() },
+      { capability_id: "homeext.settings.write", version: 1, handle: (_caller, input) => {
+        const state = get(), row = state.values[0];
+        if (input.expected_revision !== row.revision || input.key !== row.key) throw Error("stale setting");
+        row.value = input.change.set; row.layers.personal = row.value; row.revision = String(Number(row.revision) + 1);
+        storage.set("home-setting", JSON.stringify(state)); return state;
+      } },`);
+    Object.assign(manifest, {
+      name: "Home Ext",
+      actions: [...(manifest.actions ?? []), settings.read, settings.write],
+      ui: { contributions: [], locales: { default: "en", available: ["en"], text_prefix: "homeext" } },
+      settings_entries: {
+        entries: [{ key, title: { key: "homeext.title" }, layers: ["personal"], schema: { type: "string", maxLength: 80 } }],
+        read: { capability_id: settings.read.capability_id },
+        write: { capability_id: settings.write.capability_id },
+      },
+    });
+  }, { pluginId, scope: "home" });
+}
+
+test("P1-09: running runtime.scope=home external plugin settings_entries appear in settings directory, open without disabled fallback, and persist via POST without project_id", sandboxTimeout, async t => {
+  const f = await serveHomeRuntime(t);
+  const project = await f.project("Home Settings Project");
+  const other = await f.project("Second Project");
+  const pluginId = "77c64d8f-1d5a-4d1c-9a0b-515bc1b2e401";
+  const client = f.host.actionClient(project.reference);
+  const caller = sandboxPerson(project.project_id);
+  const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle: homeScopedSettingsBundle(pluginId) }) as { preview_id: string };
+  await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
+
+  // 1. Discovered in global settings directory without ?project=, with ?project=, and in another project's workbench sidebar.
+  const globalNav = await (await f.request("/settings/appearance")).text();
+  assert.ok(globalNav.includes(`/settings/${pluginId}~home~${pluginId}`), "global /settings/appearance lists home-scoped external settings_entries");
+  const projectNav = await (await f.request(`/settings/appearance?project=${encodeURIComponent(project.project_id)}`)).text();
+  assert.ok(projectNav.includes(`/settings/${pluginId}~home~${pluginId}`), "project-scoped /settings/appearance lists home-scoped external settings_entries");
+  const workbenchHtml = await (await f.request(`/projects/${encodeURIComponent(other.project_id)}/`)).text();
+  assert.match(workbenchHtml, new RegExp(`data-settings-section="${pluginId}~home~${pluginId}"`, "u"), "workbench sidebar lists home-scoped external settings_entries across projects");
+  assert.match(workbenchHtml, new RegExp(`data-settings-section="${pluginId}~home~${pluginId}"[^>]*data-settings-generation="[^"]+"`, "u"), "workbench settings nav row carries installation generation");
+  assert.match(workbenchHtml, new RegExp(`data-settings-section="${pluginId}~home~${pluginId}"[^>]*data-settings-digest="[^"]+"`, "u"), "workbench settings nav row carries manifest digest");
+
+  // 2. Opens cleanly without ?project= (not misclassified as disabled/unavailable).
+  const pageRes = await f.request(`/settings/${pluginId}`);
+  assert.equal(pageRes.status, 200);
+  const pageHtml = await pageRes.text();
+  assert.doesNotMatch(pageHtml, /data-settings-plugin-status=/u, "running home-scoped plugin must not fall back to inactive/disabled card");
+  assert.match(pageHtml, /Personal Hello/u);
+  const identity = readDynamicSettingsIdentity(pageHtml);
+  assert.equal(identity.scope, "home");
+
+  // 3. Writes via POST /api/settings/plugin-entries/write WITHOUT project_id and persists across subsequent GET.
+  const writeRes = await f.request("/api/settings/plugin-entries/write", {
+    method: "POST",
+    body: {
+      ...identity,
+      plugin_id: pluginId,
+      key: "greeting",
+      layer: "personal",
+      change: { set: "Saved Without Project" },
+      expected_revision: "1",
+      request_id: "home-settings-write-1",
+    },
+  });
+  assert.equal(writeRes.status, 200, await writeRes.clone().text());
+  const writeBody = await writeRes.json() as { values: Array<{ key: string; value: unknown; revision: string }> };
+  assert.equal(writeBody.values[0]?.value, "Saved Without Project");
+
+  const rereadHtml = await (await f.request(`/settings/${pluginId}~home~${pluginId}`)).text();
+  assert.match(rereadHtml, /Saved Without Project/u, "persisted home setting renders on reopen");
+});
+
+test("P2-10: settings nav rows stamp generation/digest and patchRows invalidates cached settings panel on in-place upgrade", async () => {
+  const sectionId = "9d49d27c-0ef7-4926-9d31-65bf24851990~project~9d49d27c-0ef7-4926-9d31-65bf24851990";
+  const pluginId = "9d49d27c-0ef7-4926-9d31-65bf24851990";
+  const rendered = renderSettingsDirectorySection(directoryPrimitives, [], [
+    { kind: "entries", section_id: sectionId, plugin_id: pluginId, label: "Ext · v1", installation_generation: "1", manifest_digest: "digest-v1" },
+  ]);
+  const tag = rendered.match(new RegExp(`<button[^>]*data-settings-section="${sectionId}"[^>]*>`, "u"))?.[0];
+  assert.ok(tag, "dynamic settings nav row rendered");
+  assert.match(tag, /data-settings-generation="1"/u);
+  assert.match(tag, /data-settings-digest="digest-v1"/u);
+
+  const toCamel = (name: string) => name.slice(5).replace(/-([a-z])/gu, (_, ch: string) => ch.toUpperCase());
+  const toAttr = (prop: string) => "data-" + prop.replace(/[A-Z]/gu, ch => "-" + ch.toLowerCase());
+
+  class MockElement {
+    tagName: string;
+    ownerDocument: unknown = null;
+    parentElement: MockElement | null = null;
+    hidden = false;
+    scrollTop = 0;
+    scrollLeft = 0;
+    private attrsMap = new Map<string, string>();
+    children: MockElement[] = [];
+    private text = "";
+    dataset: Record<string, string>;
+    constructor(tagName: string) {
+      this.tagName = tagName.toUpperCase();
+      this.dataset = new Proxy({} as Record<string, string>, {
+        get: (_, prop) => (typeof prop === "string" ? this.attrsMap.get(toAttr(prop)) : undefined),
+        set: (_, prop, value) => {
+          if (typeof prop === "string") this.attrsMap.set(toAttr(prop), String(value));
+          return true;
+        },
+        deleteProperty: (_, prop) => {
+          if (typeof prop === "string") this.attrsMap.delete(toAttr(prop));
+          return true;
+        },
+        ownKeys: () => [...this.attrsMap.keys()].filter(k => k.startsWith("data-")).map(toCamel),
+        getOwnPropertyDescriptor: (_, prop) => (typeof prop === "string" && this.attrsMap.has(toAttr(prop))
+          ? { configurable: true, enumerable: true, value: this.attrsMap.get(toAttr(prop)) } : undefined),
+      });
+    }
+    get attributes() {
+      return [...this.attrsMap.entries()].map(([name, value]) => ({ name, value }));
+    }
+    get className() { return this.attrsMap.get("class") ?? ""; }
+    set className(value: string) { this.attrsMap.set("class", value); }
+    get classList() {
+      const list = () => new Set((this.attrsMap.get("class") ?? "").split(/\s+/u).filter(Boolean));
+      const write = (set: Set<string>) => { this.attrsMap.set("class", [...set].join(" ")); };
+      return {
+        [Symbol.iterator]: () => list()[Symbol.iterator](),
+        contains: (name: string) => list().has(name),
+        add: (...names: string[]) => { const s = list(); names.forEach(n => s.add(n)); write(s); },
+        remove: (...names: string[]) => { const s = list(); names.forEach(n => s.delete(n)); write(s); },
+        toggle: (name: string, force?: boolean) => { const s = list(); const on = force ?? !s.has(name); if (on) s.add(name); else s.delete(name); write(s); return on; },
+      };
+    }
+    get textContent(): string {
+      return this.children.length ? this.children.map(child => child.textContent).join("") : this.text;
+    }
+    set textContent(value: string) { this.children = []; this.text = value; }
+    get childNodes() { return [...this.children]; }
+    get isConnected() { return this.parentElement !== null; }
+    hasAttribute(name: string) { return this.attrsMap.has(name); }
+    getAttribute(name: string) { return this.attrsMap.get(name) ?? null; }
+    setAttribute(name: string, value: string) { this.attrsMap.set(name, String(value)); }
+    removeAttribute(name: string) { this.attrsMap.delete(name); }
+    append(...nodes: MockElement[]) {
+      for (const node of nodes) {
+        node.remove();
+        node.parentElement = this;
+        this.children.push(node);
+      }
+    }
+    replaceChildren(...nodes: MockElement[]) {
+      for (const child of this.children) child.parentElement = null;
+      this.children = [];
+      this.text = "";
+      this.append(...nodes);
+    }
+    remove() {
+      if (!this.parentElement) return;
+      const idx = this.parentElement.children.indexOf(this);
+      if (idx >= 0) this.parentElement.children.splice(idx, 1);
+      this.parentElement = null;
+    }
+    before(node: MockElement) {
+      if (!this.parentElement) return;
+      node.remove();
+      const idx = this.parentElement.children.indexOf(this);
+      node.parentElement = this.parentElement;
+      this.parentElement.children.splice(idx, 0, node);
+    }
+    after(node: MockElement) {
+      if (!this.parentElement) return;
+      node.remove();
+      const idx = this.parentElement.children.indexOf(this);
+      node.parentElement = this.parentElement;
+      this.parentElement.children.splice(idx + 1, 0, node);
+    }
+    cloneNode(deep = false): MockElement {
+      const copy = new MockElement(this.tagName);
+      for (const [k, v] of this.attrsMap) copy.attrsMap.set(k, v);
+      copy.text = this.text;
+      if (deep) copy.append(...this.children.map(child => child.cloneNode(true)));
+      return copy;
+    }
+    matches(selector: string): boolean {
+      if (selector === "[data-settings-section]") return this.hasAttribute("data-settings-section");
+      if (selector === "[data-settings-panel]") return this.hasAttribute("data-settings-panel");
+      if (selector === ".settings-content") return this.classList.contains("settings-content");
+      return false;
+    }
+    querySelector(selector: string): MockElement | null {
+      return this.querySelectorAll(selector)[0] ?? null;
+    }
+    querySelectorAll(selector: string): MockElement[] {
+      const out: MockElement[] = [];
+      const visit = (node: MockElement) => {
+        for (const child of node.children) {
+          if (
+            (selector === "[data-settings-section]" && child.hasAttribute("data-settings-section"))
+            || (selector === ".mw-dir-row__headline strong" && child.tagName === "STRONG")
+            || (selector === "[data-settings-directory-nav]" && child.hasAttribute("data-settings-directory-nav"))
+            || (selector === "[data-settings-stage-body]" && child.hasAttribute("data-settings-stage-body"))
+            || (selector === ".settings-content" && child.classList.contains("settings-content"))
+            || (selector === "[data-settings-panel='appearance']" && child.dataset.settingsPanel === "appearance")
+          ) out.push(child);
+          visit(child);
+        }
+      };
+      visit(this);
+      return out;
+    }
+    addEventListener() {}
+    closest() { return null; }
+    contains(target: unknown) { return target === this; }
+  }
+
+  const makeRow = (id: string, title: string, generation?: string, digest?: string) => {
+    const row = new MockElement("button");
+    row.className = "mw-dir-row directory-list-row";
+    row.setAttribute("title", title);
+    row.dataset.settingsSection = id;
+    if (generation) row.dataset.settingsGeneration = generation;
+    if (digest) row.dataset.settingsDigest = digest;
+    const strong = new MockElement("strong");
+    strong.textContent = title;
+    row.append(strong);
+    return row;
+  };
+
+  const navRoot = new MockElement("div");
+  navRoot.dataset.directoryPanel = "settings";
+  const nav = new MockElement("div");
+  nav.setAttribute("data-settings-directory-nav", "");
+  const appearanceRow = makeRow("appearance", "外观");
+  const pluginRow = makeRow(sectionId, "Ext · v1", "1", "digest-v1");
+  nav.append(appearanceRow, pluginRow);
+  navRoot.append(nav);
+
+  const bodyRoot = new MockElement("section");
+  bodyRoot.dataset.workSurface = "settings";
+  const body = new MockElement("div");
+  body.setAttribute("data-settings-stage-body", "");
+  const preset = new MockElement("section");
+  preset.dataset.settingsPanel = "appearance";
+  body.append(preset);
+  bodyRoot.append(body);
+
+  const docBody = new MockElement("body");
+  docBody.dataset.projectId = "p1";
+  docBody.dataset.projectPluginRevision = "rev-1";
+  docBody.append(navRoot, bodyRoot);
+
+  let serverVersion = 1;
+  let nextShellRows = [makeRow("appearance", "外观"), makeRow(sectionId, "Ext · v1", "1", "digest-v1")];
+  const fetchedPaths: string[] = [];
+  const leftSections: string[] = [];
+  let activeCover: string | null = "settings";
+
+  const readers = new Set<{ frame: (event: { kind: string; partition_id: string | null }) => void }>();
+  const streamKey = JSON.stringify(["molis-work-events", undefined, "/api/events"]);
+  const streams = new Map([[streamKey, { readers, rendered: new Set(), catchUp() {}, start() {}, stop() {}, reconnect() {} }]]);
+
+  const doc = {
+    body: docBody,
+    documentElement: { dataset: { uiLanguageTag: "zh" } },
+    querySelector: (selector: string) => {
+      if (selector === "[data-directory-panel=settings]") return navRoot;
+      if (selector === "[data-work-surface=settings]") return bodyRoot;
+      if (selector === 'meta[name="molis-work-event-cursor"]') return { content: "00000000-0000-0000-0000-000000000001:1" };
+      return null;
+    },
+    querySelectorAll: (selector: string) => {
+      if (selector === '[data-directory-panel="settings"] [data-settings-section]' || selector === "[data-directory-panel=settings] [data-settings-section]") {
+        return nav.querySelectorAll("[data-settings-section]");
+      }
+      return [];
+    },
+    createElement: (tag: string) => { const el = new MockElement(tag); el.ownerDocument = doc; return el; },
+    adoptNode: (node: MockElement) => { node.ownerDocument = doc; return node; },
+    importNode: (node: MockElement, deep: boolean) => { const copy = node.cloneNode(deep); copy.ownerDocument = doc; return copy; },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => true,
+  };
+
+  class MockDOMParser {
+    parseFromString(html: string) {
+      if (html === "__SHELL__") {
+        return {
+          body: docBody,
+          querySelector: () => null,
+          querySelectorAll: (selector: string) => selector === '[data-directory-panel="settings"] [data-settings-section]' ? nextShellRows : [],
+        };
+      }
+      const wrapper = new MockElement("div");
+      wrapper.className = "settings-content";
+      const section = new MockElement("section");
+      section.dataset.renderedVersion = html;
+      wrapper.append(section);
+      return {
+        body: wrapper,
+        createElement: (tag: string) => new MockElement(tag),
+        querySelector: (selector: string) => selector === ".settings-content" ? wrapper : null,
+      };
+    }
+  }
+
+  const ctx: Record<string, unknown> = {
+    document: doc,
+    window: { molisShellStreams: streams, addEventListener() {}, removeEventListener() {} },
+    sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    CustomEvent: class { constructor(public type: string, public detail?: unknown) {} },
+    DOMParser: MockDOMParser,
+    URL,
+    URLSearchParams,
+    location: { origin: "http://127.0.0.1:4173", href: "http://127.0.0.1:4173/projects/p1/", search: "" },
+    navigator: { platform: "MacIntel" },
+    CSS: { escape: (text: string) => text },
+    matchMedia: () => ({ matches: false }),
+    requestAnimationFrame: () => {},
+    setTimeout,
+    t: { text: pageText("zh") },
+    molisWorkBindSettingsPage: () => {},
+    molisWorkRequest: async (path: string) => {
+      if (path === "/") return "__SHELL__";
+      fetchedPaths.push(path);
+      return `v${serverVersion}`;
+    },
+  };
+  ctx.globalThis = ctx;
+
+  const settingsDirectory = runInNewContext(`(${SETTINGS_DIRECTORY_FACTORY_SCRIPT})(host)`, {
+    ...ctx,
+    host: {
+      translate: (key: string) => key,
+      projectId: "p1",
+      coverKind: () => activeCover,
+      setDirectory: () => {},
+      setExclusive: () => {},
+      hideDirectory: () => {},
+      registerCover: () => {},
+      noteCover: () => {},
+    },
+  }) as { loadSection(section: string): Promise<void>; leave(section: string): void; getActive(): string };
+
+  runInNewContext(`(${PLUGIN_MEMBERSHIP_FACTORY_SCRIPT})(host)`, {
+    ...ctx,
+    host: {
+      projectId: "p1",
+      route: (path: string) => path,
+      translate: (key: string) => key,
+      leaveSettingsSection: (section: string) => {
+        leftSections.push(section);
+        settingsDirectory.leave(section);
+      },
+    },
+  });
+
+  const sseFrame = [...readers][0]?.frame;
+  assert.ok(sseFrame, "membership script subscribed to shell SSE events");
+
+  // Open v1 and confirm caching works before upgrade.
+  await settingsDirectory.loadSection(sectionId);
+  assert.equal(fetchedPaths.length, 1);
+  assert.equal(body.children[0]?.dataset.renderedVersion, "v1");
+  await settingsDirectory.loadSection(sectionId);
+  assert.equal(fetchedPaths.length, 1, "unchanged generation/digest stays cached");
+
+  // In-place upgrade to v2 while section is open: nav row updates in place, cache is evicted, and open panel reloads v2.
+  serverVersion = 2;
+  nextShellRows = [makeRow("appearance", "外观"), makeRow(sectionId, "Ext · v2", "2", "digest-v2")];
+  sseFrame!({ kind: "directory", partition_id: "p1" });
+  await new Promise(resolve => setTimeout(resolve, 20));
+
+  assert.deepEqual(leftSections, [sectionId], "patchRows notified leaveSettingsSection on stamp/title change");
+  assert.equal(pluginRow.dataset.settingsGeneration, "2");
+  assert.equal(pluginRow.dataset.settingsDigest, "digest-v2");
+  assert.equal(pluginRow.textContent, "Ext · v2");
+  assert.equal(pluginRow.classList.contains("is-selected"), true, "live selection class preserved on in-place nav update");
+  assert.equal(pluginRow.getAttribute("aria-current"), "page");
+  assert.equal(fetchedPaths.length, 2, "currently open settings section immediately reloaded fresh v2 HTML");
+  assert.equal(body.children[0]?.dataset.renderedVersion, "v2");
+
+  // In-place upgrade to v3 while drawer is closed: cache drops without eager fetch, and next open loads fresh v3.
+  activeCover = null;
+  serverVersion = 3;
+  nextShellRows = [makeRow("appearance", "外观"), makeRow(sectionId, "Ext · v3", "3", "digest-v3")];
+  sseFrame!({ kind: "directory", partition_id: "p1" });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(leftSections, [sectionId, sectionId]);
+  assert.equal(fetchedPaths.length, 2, "closed settings drawer does not fetch eagerly while closed");
+  activeCover = "settings";
+  await settingsDirectory.loadSection(sectionId);
+  assert.equal(fetchedPaths.length, 3, "reopening after in-place upgrade fetches fresh v3 HTML instead of serving stale v2 cache");
+  assert.equal(body.children[0]?.dataset.renderedVersion, "v3");
+});
+
+test("P2-13: settings plugin-entries refusal (L549) and ambiguous settings slug (L605) return structured error codes localized across zh/en/ja", sandboxTimeout, async t => {
+  const webSessions = new WebSessions("p2-13-settings-errors");
+  t.after(() => webSessions.close());
+  const f = await serveHomeRuntime(t, {}, { webSessions });
+  const project = await f.project("Settings Errors");
+  const pluginId = "6e30a452-24f4-4c60-b01f-5bc16301b980";
+  const viewOne = `${pluginId}.general`;
+  const viewTwo = `${pluginId}.advanced`;
+  const bundle = codeBundle(packageAuthor("multi-settings"), (files, manifest) => {
+    manifest.ui = {
+      ...manifest.ui,
+      contributions: [viewOne, viewTwo],
+      views: [
+        { view_id: "general", slot: "settings", title: "General Settings" },
+        { view_id: "advanced", slot: "settings", title: "Advanced Settings" },
+      ],
+    };
+    const viewsCode = [
+      { contribution_id: viewOne, kind: "settings-page", label: "General Settings", surfaces: [{ surface_id: "settings", target_slot_id: "workbench.settings", format: "declarative-html" }], slots: [] },
+      { contribution_id: viewTwo, kind: "settings-page", label: "Advanced Settings", surfaces: [{ surface_id: "settings", target_slot_id: "workbench.settings", format: "declarative-html" }], slots: [] },
+    ];
+    files[PLUGIN_PACKAGE_FILES.entry] = files[PLUGIN_PACKAGE_FILES.entry]!.replace(
+      "views: []",
+      `views: [${viewsCode.map(descriptor => `{ descriptor: ${JSON.stringify(descriptor)}, render: () => "<p>ok</p>" }`).join(", ")}]`,
+    );
+  }, { pluginId, name: "Multi Settings" });
+
+  const client = f.host.actionClient(project.reference);
+  const caller = sandboxPerson(project.project_id);
+  const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
+  await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
+
+  const pageGrantRes = await f.request(`/projects/${encodeURIComponent(project.project_id)}/api/host/plugin-pages`, {
+    method: "POST",
+    body: {
+      plugin_id: pluginId,
+      mount: { contribution_id: viewOne, surface: "settings", target_slot_id: "workbench.settings" },
+    },
+  });
+  assert.equal(pageGrantRes.status, 200, await pageGrantRes.clone().text());
+  const { page_id } = await pageGrantRes.json() as { page_id: string };
+
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const { messages } = JSON.parse(readFileSync(new URL(`../apps/workbench/resources/locales/${locale}.json`, import.meta.url), "utf8")) as { messages: Record<string, string> };
+    const headers = { cookie: `molis_work_locale=${locale}` };
+
+    // HTTP transport boundary: plugin page attempting to write plugin settings entries receives structured actions.forbidden (403) with no Chinese leak in en/ja.
+    const writeRefusal = await f.request("/api/settings/plugin-entries/write", {
+      method: "POST",
+      headers: { ...headers, "x-molis-plugin-page": page_id },
+      body: { plugin_id: pluginId, project_id: project.project_id, scope: "project", key: "k", layer: "project", change: { set: "x" }, expected_revision: "1", request_id: `refuse-${locale}` },
+    });
+    assert.equal(writeRefusal.status, 403);
+    const writeBody = await writeRefusal.json() as { code?: string; error?: string };
+    assert.equal(writeBody.code, "actions.forbidden", `${locale}: plugin-page transport refusal returns structured error code`);
+    if (locale !== "zh") {
+      assert.equal(writeBody.error, messages["common.error.forbidden"], `${locale}: transport refusal localized from dictionary`);
+    }
+
+    // L549 defense-in-depth route guard: a request already bound as a plugin page reaches refuseLocalWebRequest -> 403 host.request_refused localized across zh/en/ja.
+    const req = new IncomingMessage(new Socket());
+    req.method = "POST";
+    req.url = "/api/settings/plugin-entries/write";
+    req.headers = { host: "127.0.0.1", "x-molis-work-control-token": f.token, "x-molis-plugin-page": page_id };
+    webSessions.bind(req, f.token);
+    const chunks: Buffer[] = [];
+    let status = 0;
+    const res = new ServerResponse(req);
+    res.writeHead = ((code: number) => { status = code; return res; }) as ServerResponse["writeHead"];
+    res.end = ((chunk?: string | Buffer) => {
+      if (chunk !== undefined) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      res.emit("finish");
+      return res;
+    }) as ServerResponse["end"];
+    const release = await pluginPagesFor(f.home).bind(
+      req,
+      new URL(`http://127.0.0.1/projects/${encodeURIComponent(project.project_id)}/api/host/plugin-page-check`),
+      res,
+    );
+    try {
+      const handled = await runWithLocale(locale, () => handlePluginSettingsPage({
+        request: req,
+        response: res,
+        url: new URL("http://127.0.0.1/api/settings/plugin-entries/write"),
+        serverOptions: { homeDirectory: f.home },
+        webService: {} as never,
+        controlToken: f.token,
+        localHost: f.host,
+        composition: { PAGE_CSP: "", projectSettings: {}, workbenchRenderer: { renderMolisWorkSettings: () => "" } } as never,
+        agentRuntimes: async () => [],
+        projects: [],
+        projectCount: 0,
+        runtimeIntegrations: {} as never,
+        deletionPorts: {} as never,
+      }));
+      assert.equal(handled, true);
+      assert.equal(status, 403);
+      const innerBody = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { code?: string; error?: string };
+      assert.equal(innerBody.code, "host.request_refused", `${locale}: L549 returns structured host.request_refused code`);
+      assert.equal(innerBody.error, messages["workbench.http.local-control-request-was-rejected"], `${locale}: L549 localized from dictionary`);
+    } finally {
+      release?.();
+    }
+
+    // L605: bare plugin UUID matching multiple settings views returns structured actions.conflict (409) with shared text_key.
+    const ambiguous = await f.request(`/settings/${pluginId}?project=${encodeURIComponent(project.project_id)}`, { headers });
+    assert.equal(ambiguous.status, 409);
+    const ambiguousBody = await ambiguous.json() as { code?: string; text_key?: string; error?: string };
+    assert.equal(ambiguousBody.code, "actions.conflict", `${locale}: L605 returns structured conflict code`);
+    assert.equal(ambiguousBody.text_key, "common.error.same-name-choice", `${locale}: L605 carries shared text_key`);
+    assert.equal(ambiguousBody.error, messages["common.error.same-name-choice"], `${locale}: L605 localized from dictionary`);
   }
 });

@@ -53,6 +53,8 @@ export interface DynamicPluginSettingsNavItem {
   readonly icon?: import("@molis-ai/molis-work-plugin-sdk/ui").PluginIconName;
   readonly order?: number;
   readonly address?: { readonly query: string; readonly hash: string };
+  readonly installation_generation?: string;
+  readonly manifest_digest?: string;
 }
 
 export interface MolisWorkSettingsView {

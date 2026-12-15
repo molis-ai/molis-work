@@ -79,8 +79,8 @@ export const HOST_ARTIFACT_PRODUCERS: readonly HostArtifactProducer[] = [
   { ...ARTIFACTS_HOST_PRODUCER, surface: "artifacts" },
 ];
 
-export const artifactManifestSource = (manifest: PluginManifest): ArtifactProducerSource => ({ plugin_id: manifest.plugin_uuid,
-  name: pluginDisplayName(manifest, effectiveManifestText(manifest)), surface: manifest.plugin_uuid,
+export const artifactManifestSource = (manifest: PluginManifest, home?: string): ArtifactProducerSource => ({ plugin_id: manifest.plugin_uuid,
+  name: pluginDisplayName(manifest, effectiveManifestText(manifest, home)), surface: manifest.plugin_uuid,
   artifacts: manifest.artifacts, ...manifest.process_items ? { process_items: manifest.process_items } : {}, actions: manifest.actions ?? [] });
 
 /**
@@ -90,7 +90,7 @@ export const artifactManifestSource = (manifest: PluginManifest): ArtifactProduc
  */
 export function artifactProducerSources(projectId?: string | null, home?: string): readonly ArtifactProducerSource[] {
   return [
-    ...effectivePluginManifests(projectId, home).map(artifactManifestSource),
+    ...effectivePluginManifests(projectId, home).map(manifest => artifactManifestSource(manifest, home)),
     ...HOST_ARTIFACT_PRODUCERS.map(host => ({ plugin_id: host.plugin_id, name: host.name, surface: host.surface, artifacts: { produces: host.produces, consumes: [] }, actions: host.actions })),
   ];
 }

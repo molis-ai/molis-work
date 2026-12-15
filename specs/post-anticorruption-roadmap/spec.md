@@ -270,7 +270,7 @@
 |  | [`91-0c` · 可选列表组件与插件指引](reference/batches/91.md#batch-91-item-0c)（#2635 标本保留，目录与发布移交 `91B-1` 和 `111-3a`） |
 |  | [Design System 流式、布局与行为反馈统一底座](reference/batches/91.md#batch-91-item-1)（已随 `91-0b` [#2222](https://github.com/molis-ai/molis-work/pull/2222) 提前交付；[决定 54](reference/decisions.md#decision-54)、[决定 55](reference/decisions.md#decision-55)、[决定 60](reference/decisions.md#decision-60)） |
 |  | [`91-2` · 平台运行流合同、60 FPS SSE 与 Agent Host 首轮提示词瘦身（4–8K）及热路径减负（对齐决定 70 `D-62`/`D-63`：Prologue 换包已由 `113-7` 一次完成且已删 `A4` 熔断）](reference/batches/91.md#batch-91-item-2) |
-|  | [`91-2T` · 个人助理与 Coding 共用对话任务板](reference/batches/91.md#batch-91-item-2t)（按对话持续更新，共用摘要、列表与详情） |
+|  | [`91-2T` · 个人助理与 Coding 共用对话任务板](reference/batches/91.md#batch-91-item-2t)（按对话持续更新，共用任务板与过程页；样子 12-15 已定稿） |
 |  | [`91-3` · 个人助理流式回答、任务板、过程播报与输入交互](reference/batches/91.md#batch-91-item-3) |
 |  | [`91-4` · Coding 流式过程、任务板、长会话回看与输入交互](reference/batches/91.md#batch-91-item-4) |
 |  | [后续开发指引与插件创作台规范同步更新](reference/batches/91.md#batch-91-item-5)（已随 `91-0a` [#2221](https://github.com/molis-ai/molis-work/pull/2221) + `91-0b` [#2222](https://github.com/molis-ai/molis-work/pull/2222) 与补清小修落稳，[决定 60](reference/decisions.md#decision-60)） |

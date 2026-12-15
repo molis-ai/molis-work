@@ -6,14 +6,14 @@ const T = (id, s, w, n, o = {}) => ({ id, s, w, n, ...o });
 const tick = () => F().tick || 0, after = (n, a, b) => (tick() >= n ? a : b);
 const TB = {
   "doc:guide": () => {
-    const ok = isDone("guide"), off = F().tbs === "bad";
+    const ok = isDone("guide"), off = F().tbs === "bad", odd = F().tbs === "odd";
     return {
       past: [T("g0a", "ok", 0, L("整理报名表", "Tidy the signup table"), { q: L("把报名表里重复的合并掉。", "Merge the duplicates in the signup table."), a: L("合并了 4 行，206 人。", "Merged 4 rows. 206 people.") }), T("g0b", "ok", 2, L("看场地照片", "Look over the venue photos"), { q: L("看看照片里是不是今年的场地。", "Check whether the photos show this year's venue."), a: L("是去年的，今年换了露台。", "Last year's. This year is the terrace.") })],
       items: [
         T("g1", "ok", 2, L("核对场地通知", "Check the venue notice"), { q: L("场地通知里的时间和入口，跟现在的指引对一遍。", "Compare the time and gate in the venue notice with the current guide."), p: [["ok", L("读了场地通知", "Read the venue notice")], ["ok", L("读了周六入场指引", "Read the Saturday entry guide")]], a: L("两处不一样：入口改到东门，开放提前到 18:30。雨天安排没变。", "Two differences: entry moves to the east gate, and doors open at 18:30. The rain plan is unchanged.") }),
-        T("g2", ok ? "ok" : "you", 1, L("改入场指引", "Change the guide"), { dec: "guide", q: L("按场地通知改指引，只动时间和入口。", "Update the guide from the venue notice. Only the time and the gate."), a: L("改了第二段，你采用了。", "Paragraph 2 changed, and you accepted it.") }),
-        T("g3", F().ask ? "" : after(1, "ok", "run"), 1, L("写志愿者提醒", "Write the volunteer reminder"), { r: L("2 分钟", "2 min") }),
-        T("g4", off ? "bad" : after(2, "ok", "run"), 0, L("核对 18 个手机号", "Check 18 phone numbers"), { cmd: 1, r: "11/18" }),
+        T("g2", ok || odd ? "ok" : "you", 1, L("改入场指引", "Change the guide"), { dec: "guide", q: L("按场地通知改指引，只动时间和入口。", "Update the guide from the venue notice. Only the time and the gate."), a: L("改了第二段，你采用了。", "Paragraph 2 changed, and you accepted it.") }),
+        T("g3", F().ask ? "" : odd ? "ok" : after(1, "ok", "run"), 1, L("写志愿者提醒", "Write the volunteer reminder"), { r: L("2 分钟", "2 min") }),
+        T("g4", odd ? "skip" : off ? "bad" : after(2, "ok", "run"), 0, L("核对 18 个手机号", "Check 18 phone numbers"), { cmd: 1, r: "11/18" }),
         T("g5", after(4, "ok", "run"), 3, L("报名页标出新入口", "Show the new gate"), {
           code: 1, c: [
             T("g5a", "ok", 3, L("找出写着旧入口的地方", "Find the old gate"), { q: L("找出还写着南门的地方。", "Find everything that still says south gate."), a: L("2 处：报名页顶部，确认短信。", "Two places: the top of the signup page, and the confirmation text.") }),
@@ -21,7 +21,7 @@ const TB = {
             T("g5c", after(4, "ok", after(3, "run", "")), 3, L("手机上看一遍", "Look at it on a phone"), { r: L("刚开始", "just started"), q: L("390 宽时看一眼顶部那行。", "Check the top line at 390 wide."), a: L("一行放得下。", "It fits on one line.") })
           ]
         }),
-        T("g6", ok && tick() >= 1 ? (F().sent ? "ok" : "run") : "", 2, L("发给 18 位志愿者", "Send to the 18 volunteers"), { r: L("刚开始", "just started"), q: L("把确认过的提醒发给 18 位志愿者。", "Send the confirmed reminder to the 18 volunteers."), a: L("发出去了，18 位都收到。", "Sent. All 18 received it.") })
+        T("g6", odd ? "chk" : ok && tick() >= 1 ? (F().sent ? "ok" : "run") : "", 2, L("发给 18 位志愿者", "Send to the 18 volunteers"), { r: L("刚开始", "just started"), q: L("把确认过的提醒发给 18 位志愿者。", "Send the confirmed reminder to the 18 volunteers."), a: L("发出去了，18 位都收到。", "Sent. All 18 received it.") })
       ]
     };
   },
@@ -66,16 +66,18 @@ const TB = {
 /* 停的是点开的那一件，连它的下级一起 */
 const tbOf = k => { if (!TB[k] || F().nob) return null; const b = TB[k](), z = F().stop || {}; walk(b.items, (x, up) => { if (x.s === "run" && [x, ...up].some(y => z[y.id])) x.s = "hold"; }); return b; };
 A.tbstop = id => { const z = (F().stop ||= {}); z[id] = !z[id]; draw(); };
-const lit = x => x.s === "run" || x.s === "hold" || x.s === "you" || x.s === "bad" || (x.c || []).some(lit);
+const lit = x => x.s === "run" || x.s === "hold" || x.s === "chk" || x.s === "you" || x.s === "bad" || (x.c || []).some(lit);
 const walk = (l, f, up = []) => l.forEach(x => { f(x, up); walk(x.c || [], f, [...up, x]); });
 const tbFind = (k, id) => { let r = null; const b = tbOf(k); b && walk([...(b.past || []), ...b.items], (x, up) => { if (x.id === id) r = { x, up }; }); return r; };
 const tbLive = k => { const o = []; tbOf(k) && walk(tbOf(k).items, x => { if (x.s === "run" && !(x.c || []).some(lit)) o.push(x); }); return o; };
 
+const tbDone = k => { const b = tbOf(k); return b ? [...(b.past || []), ...b.items].filter(x => x.s === "ok") : []; };
+
 /* 记号：在办 = 谁在办 + 一圈在转；别的都尽量轻 */
-const mk = (x, quiet, plain) => { const s = x.s, lab = { ok: L("办完", "Done"), run: ROLES()[x.w][0] + L("在办", " is on it"), you: L("等你", "Waiting for you"), bad: L("没成", "Failed"), hold: L("停着", "Paused") }[s] || L("没轮到", "Not started"); return `<span class="mk ${s || "no"} w${x.w} ${quiet ? "qt" : ""} ${plain ? "sg" : ""}" role="img" aria-label="${lab}">${s === "ok" ? I("check") : s === "bad" ? I("x") : s === "run" || s === "hold" ? I(ROLES()[x.w][2]) : ""}</span>`; };
+const mk = (x, quiet, plain) => { const s = x.s, lab = { ok: L("办完", "Done"), run: ROLES()[x.w][0] + L("在办", " is on it"), you: L("等你", "Waiting for you"), bad: L("没成", "Failed"), hold: L("停着", "Paused"), skip: L("跳过", "Skipped"), chk: L("在核对", "Checking") }[s] || L("没轮到", "Not started"); return `<span class="mk ${s || "no"} w${x.w} ${quiet ? "qt" : ""} ${plain ? "sg" : ""}" role="img" aria-label="${lab}">${s === "ok" ? I("check") : s === "bad" ? I("x") : s === "run" || s === "hold" ? I(ROLES()[x.w][2]) : ""}</span>`; };
 function LN(k, x, d) {
   const kids = x.c || [], on = (x.id in (F().fo || {})) ? F().fo[x.id] : lit(x) && kids.length > 0, cur = tc(k) === x.id, inner = kids.some(lit), canGo = x.ph ? x.s !== "" : x.s !== "";
-  const r = { you: L("等你", "you"), bad: L("没成", "failed"), hold: L("停着", "paused") }[x.s] || (x.s === "run" && !inner ? x.r : x.ph && x.s === "run" ? `${kids.filter(y => y.s === "ok").length}/${kids.length}` : "") || "";
+  const r = { you: L("等你", "you"), bad: L("没成", "failed"), hold: L("停着", "paused"), skip: L("跳过", "skipped"), chk: L("在核对", "checking") }[x.s] || (x.s === "run" && !inner ? x.r : x.ph && x.s === "run" ? `${kids.filter(y => y.s === "ok").length}/${kids.length}` : "") || "";
   const body = `${x.ph && inner ? "" : mk(x, inner)}<span class="n el">${x.n}</span>${r ? `<span class="r num">${r}</span>` : ""}`;
   const attr = `class="ln ${x.s || "no"} ${x.ph ? "ph" : ""} ${cur ? "cur" : ""}" data-id="${x.id}" style="--d:${d}"`;
   const line = canGo ? `<button ${attr} data-a="${x.ph ? "tbfold" : "tb"}" data-v="${k}|${x.id}" ${x.ph ? `aria-expanded="${on}"` : `aria-current="${cur}"`} title="${esc(x.n)}">${body}</button>` : `<div ${attr} title="${esc(x.n)}">${body}</div>`;
@@ -110,7 +112,7 @@ const subOf = k => (tc(k) && tc(k) !== "~" ? tbFind(k, tc(k))?.x : null);
 /* 建议跟着开着的那件换，行数不变，点开时整块不跳 */
 const SUBH = k => { const x = subOf(k); return x.s === "ok" ? [L("说说你是怎么办的", "Walk me through it"), L("再办一次", "Do it again")] : x.cmd ? [L("跑完告诉我", "Tell me when it finishes"), L("换个办法", "Try another way")] : [L("办完先给我看", "Show me before you finish"), L("简单一点", "Keep it simpler")]; };
 /* 路径：从这条对话一级级走到这件事。能点的是有自己过程的那几级 */
-const PTH = (k, f) => { const { x, up } = f, done = { ok: L("办完", "Done"), you: L("等你", "Waiting for you"), bad: L("没成", "Failed"), hold: L("停着", "Paused") }[x.s], when = done || x.r || L("在办", "Running"); return `<nav class="pth" aria-label="${L("路径", "Path")}"><button class="el" data-a="vt" data-v="${k}|">${meta(k).t}</button>${up.map(u => `<i>/</i>${u.ph ? `<span class="el">${u.n}</span>` : `<button class="el" data-a="vt" data-v="${k}|${u.id}">${u.n}</button>`}`).join("")}<i>/</i><span class="el on" aria-current="page">${x.n}</span><span class="sp"></span><span class="who-t num">${ROLES()[x.w][0]}<span class="hidn"> · ${when}</span></span>${x.s === "run" || x.s === "hold" ? bt(x.s === "hold" ? L("继续", "Resume") : L("停", "Stop"), "tbstop", x.id, "s q") : ""}${x.code ? bt(L("在 Coding 里打开", "Open in Coding"), "tbcode", "", "s") : ""}</nav>`; };
+const PTH = (k, f) => { const { x, up } = f, done = { ok: L("办完", "Done"), you: L("等你", "Waiting for you"), bad: L("没成", "Failed"), hold: L("停着", "Paused"), skip: L("跳过", "Skipped"), chk: L("在核对", "Checking") }[x.s], when = done || x.r || L("在办", "Running"); return `<nav class="pth" aria-label="${L("路径", "Path")}"><button class="el" data-a="vt" data-v="${k}|">${meta(k).t}</button>${up.map(u => `<i>/</i>${u.ph ? `<span class="el">${u.n}</span>` : `<button class="el" data-a="vt" data-v="${k}|${u.id}">${u.n}</button>`}`).join("")}<i>/</i><span class="el on" aria-current="page">${x.n}</span><span class="sp"></span><span class="who-t num">${ROLES()[x.w][0]}<span class="hidn"> · ${when}</span></span>${x.s === "run" || x.s === "hold" ? bt(x.s === "hold" ? L("继续", "Resume") : L("停", "Stop"), "tbstop", x.id, "s q") : ""}${x.code ? bt(L("在 Coding 里打开", "Open in Coding"), "tbcode", "", "s") : ""}</nav>`; };
 A.tbcode = () => { S.conv = false; beside("code:signup"); };
 
 /* ---- 过程：交给它的话、它做的、它说的 ---- */
@@ -120,6 +122,7 @@ const handed = (k, x, t) => `<div class="mh">${meta(k).self ? L("开发者交给
 const said = (x, h, live) => `<div class="an">${who(x.w)}<span class="b">${ROLES()[x.w][0]}</span><div class="ans">${h}${live && x.s === "run" ? `<span class="crt"></span>` : ""}</div></div>`;
 const term = (c, o, s, end) => `<div class="tm"><div class="c"><span>$</span>${esc(c)}</div>${o.map(([t, w]) => `<div class="${w || ""}">${t}</div>`).join("")}${s === "run" ? `<div><span class="crt"></span></div>` : ""}</div><div class="fx low sm">${mk({ s, w: 3 }, 0, 1)}${end}</div>`;
 const RECS = {
+  g6: (k, x) => handed(k, x, x.q) + said(x, x.s === "chk" ? stps([["ok", L("发给了 18 位志愿者", "Sent to the 18 volunteers")], ["run", L("断线了，在核对发出去没有", "The connection dropped. Checking whether it went out")]]) + L("核对完再说结果，不会重发一遍。", "I will report once it is checked. Nothing is sent twice.") : x.s === "ok" ? x.a : L("在发，先发还没回的 2 位。", "Sending, starting with the 2 who have not replied.")),
   g3: (k, x) => handed(k, x, L("照新的入场时间，写一条给志愿者的提醒。短、直接，别超过三句。", "Write the volunteers a reminder with the new entry time. Short and direct, three sentences at most.")) + said(x, stps([["ok", L("读了周六入场指引", "Read the Saturday entry guide")], ["ok", L("看了上次发的提醒", "Looked at the last reminder")]]) + (x.s === "ok" ? L("周六改从东门进，18:00 集合，比原来早半小时。雨天照常。到了找门口穿蓝背心的人签到。", "On Saturday come in by the east gate. Meet at 18:00, half an hour earlier than planned. Rain or shine. Sign in with the person in the blue vest.") : L("周六改从东门进，18:00 集合，比原来早半小时。雨天照常。到了找", "On Saturday come in by the east gate. Meet at 18:00, half an hour earlier than planned. Rain or shine. Sign in with")), 1),
   g4: (k, x) => `<p class="low">${L("发之前先看一遍手机号能不能收到，用脚本跑。", "Before sending, a script checks that the numbers can receive messages.")}</p>` + term("python tools/check_phones.py volunteers.csv", [[L("读到 18 个号码", "18 numbers read")], [L("1–6    正常", "1–6    fine")], [L("7      少一位，按报名表补上了", "7      one digit short, fixed from the signup table")], ...(x.s === "bad" ? [[L("错误：volunteers.csv 第 12 行读不了", "error: can't read line 12 of volunteers.csv"), "e"]] : [[L("8–11   正常", "8–11   fine")], ...(x.s === "ok" ? [[L("12–18  正常", "12–18  fine")], [L("18 个都能收到", "All 18 can receive messages")]] : [[L("12     在查", "12     checking")]])])], x.s, x.s === "ok" ? L("跑完了，用了 12 秒", "Finished in 12 s") : x.s === "bad" ? L("停在第 12 行，跑了 7 秒", "Stopped at line 12 after 7 s") : L("跑了 7 秒", "7 s so far")) + (x.s === "bad" ? said({ ...x, s: "ok" }, L("第 12 行是手写的备注，不是号码。跳过它重跑一次就行。", "Line 12 is a handwritten note, not a number. I'll skip it and run again.")) : ""),
   g5: (k, x) => handed(k, x, L("入口改到东门、18:30 开放。把报名页上写着旧入口的地方都改掉。", "Entry moves to the east gate from 18:30. Change everywhere the signup page shows the old gate.")) + said(x, stps([["ok", L("找到 2 处还写着南门", "Found 2 places that still say south gate")], [after(3, "ok", "run"), L("改报名页和确认短信", "Changing the page and the text message")]]) + `<div class="tm"><div class="d">- ${L("南门入场，19:00 开放", "South gate, from 19:00")}</div><div class="a">+ ${L("东门入场，18:30 开放", "East gate, from 18:30")}</div></div>` + (x.s === "ok" ? L("两处都改好了，手机上一行放得下。", "Both are changed, and it fits on one line on a phone.") : L("报名页改好了，短信里那句还在改。", "The page is done. I'm on the text message now."))),
@@ -164,7 +167,7 @@ function tbMove() {
   $$(".tbb").forEach(b => {
     const k = b.dataset.k, was = tbWas.get(k), now = { cur: null, at: {} }, o = b.getBoundingClientRect().top;
     $$(".ln", b).forEach(l => {
-      const id = l.dataset.id, y = l.getBoundingClientRect().top - o, s = [...l.classList].find(c => ["ok", "run", "you", "bad", "hold", "no"].includes(c)); now.at[id] = { y, s }; if (l.classList.contains("cur")) now.cur = y; if (!was || still()) return;
+      const id = l.dataset.id, y = l.getBoundingClientRect().top - o, s = [...l.classList].find(c => ["ok", "run", "you", "bad", "hold", "skip", "chk", "no"].includes(c)); now.at[id] = { y, s }; if (l.classList.contains("cur")) now.cur = y; if (!was || still()) return;
       const p = was.at[id]; if (!p) return void l.animate([{ opacity: 0, transform: "translateY(-5px)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: ease });
       if (Math.abs(p.y - y) > 1) l.animate([{ transform: `translateY(${p.y - y}px)` }, { transform: "none" }], { duration: 260, easing: ease });
       if (p.s !== s) { l.animate([{ color: getComputedStyle(b).getPropertyValue(s === "ok" ? "--ink" : "--low") }, { color: getComputedStyle(l).color }], { duration: 620, easing: "ease-out" }); $(".mk", l)?.animate([{ transform: "scale(.5)", opacity: 0 }, { transform: "scale(1)", opacity: 1 }], { duration: 280, easing: ease }); }
@@ -201,6 +204,7 @@ batch("91-2T", () => ({ n: L("任务板", "Task board"), s: [
   ["tb-narrow", L("旁边放不下", "No room beside"), L("对话末尾留一句在办什么，点它看板", "One line at the end of the conversation leads to it"), () => tbG({}, "", { side: "shelf" })],
   ["tb-tab", L("放不下，点开以后", "No room, opened"), L("板自己占一个标签", "The board takes a tab"), () => tbG({}, "~", { side: "shelf" })],
   ["tb-bad", L("有一件没成", "One failed"), L("说停在哪；它接着怎么办在它自己的过程里", "Says where it stopped. What it does next is in its own record"), () => tbG({ tbs: "bad" }, "g4")],
+  ["tb-odd", L("跳过和在核对", "Skipped, and checking"), L("结果不明的写「在核对」，核对完原位更新，不会重做", "An unclear result says checking, then updates in place. Nothing runs twice"), () => { tbG({ tbs: "odd" }); S.done.guide = 0; draw(); }],
   ["tb-off", L("断线", "Offline"), L("留着断线前的样子，不转了", "Keeps the last state and stops spinning"), () => tbG({ tbs: "off" })],
   ["tb-err", L("没读到", "Couldn't read"), L("事情照常办，只是板没读到", "The work goes on. Only the board is missing"), () => tbG({ tbs: "err" })]
 ] }));

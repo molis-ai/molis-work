@@ -200,12 +200,6 @@ export interface TodoRawReply {
   readonly truncated?: true;
 }
 
-/** A cut reply gets the platform's notice separately, even if the unfinished text also failed validation. */
-export function todoReplyLabel(batch: TodoBatch, reply: TodoRawReply) {
-  const key = reply.truncated ? "todo.review.reply-for" : reply.json_invalid ? "todo.review.invalid-reply" : "todo.review.raw-reply";
-  return { key, titles: reply.materials.map(index => batch.materials[index - 1]!.title) };
-}
-
 /** One organizing pass over some materials: its candidates wait here until the person decides. */
 export interface TodoBatch {
   readonly batch_id: string;

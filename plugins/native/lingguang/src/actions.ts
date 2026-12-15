@@ -3,7 +3,7 @@ import { sparkPublication } from "./publication.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { planPromptMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type { PluginModelRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginModelRequest, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { actionAvailabilityForCaller, ActionError, bindActionHandler, FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type FragmentActionOffer, type FragmentOffersInput, type ActionAvailability, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -17,8 +17,11 @@ const ids = { type: "array", minItems: 1, uniqueItems: true, items: id } as cons
 const spark = object({ id, project_id: id, title: text, body: text, source_kind: { const: "manual" }, source: sourceSchema, status: { enum: ["inbox", "discarded"] }, created_at: text, updated_at: text }, ["id", "project_id", "title", "body", "source_kind", "status", "created_at", "updated_at"]);
 const sparkSummary = object({ id, project_id: id, title: text, summary: text, source_kind: { const: "manual" }, source: sourceSchema, status: { enum: ["inbox", "discarded"] }, created_at: text, updated_at: text }, ["id", "project_id", "title", "summary", "source_kind", "status", "created_at", "updated_at"]);
 const conversation = object({ id, project_id: id, spark_ids: { type: "array", items: id }, created_at: text, updated_at: text });
-const message = object({ id, conversation_id: id, role: { enum: ["user", "assistant", "stub"] }, body: text, created_at: text });
-const conversationState = object({ conversation, sparks: { type: "array", items: spark }, messages: { type: "array", items: message } });
+const messageFields = { id, conversation_id: id, role: { enum: ["user", "assistant", "stub"] }, body: text, created_at: text };
+const message = object({ ...messageFields, truncated: { const: true } }, Object.keys(messageFields));
+const conversationFields = { conversation, sparks: { type: "array", items: spark }, messages: { type: "array", items: message } };
+const conversationState = object(conversationFields);
+const turn = object({ ...conversationFields, truncated: { const: true } }, Object.keys(conversationFields));
 const read = ["lingguang:read"], write = ["lingguang:write"];
 const CONCURRENT = new Set(["conversation.message", "material.read", "source.read"]);
 /** Text read from a file or a public page. Reading keeps no spark: the person keeps what they want from it. */
@@ -65,8 +68,8 @@ export const lingguangActions = {
     object({ id, expected_updated_at: text }), object({ ok: { const: true } }), write),
   openConversation: define<LingguangConversationState>()("conversation.open", "打开灵光对话", "Start or reopen a conversation for the selected sparks, including its history, without calling a model.", "local_write", object({ spark_ids: ids }), conversationState, [...read, ...write]),
   getConversation: define<LingguangConversationState>()("conversation.get", "读取灵光对话", "Read a conversation, its associated sparks and its message history in this space.", "query", object({ id }), conversationState, read),
-  message: define<LingguangConversationState>()("conversation.message", "继续灵光对话", "Use the configured text model to continue a conversation based on the selected sparks and previous messages. A failed or cancelled call leaves no partial turn.", "local_write",
-    object({ id, body: { type: "string", minLength: 1, pattern: "\\S" } }), conversationState, [...read, ...write, "model:invoke"], { cost: "metered" }),
+  message: define<LingguangConversationState & { truncated?: true }>()("conversation.message", "继续灵光对话", "Use the configured text model to continue a conversation based on the selected sparks and previous messages. A failed or cancelled call leaves no partial turn.", "local_write",
+    object({ id, body: { type: "string", minLength: 1, pattern: "\\S" } }), turn, [...read, ...write, "model:invoke"], { cost: "metered" }),
   searchEntries: lingguangSearchActions.entries,
   subject: lingguangSearchActions.subject,
   /**
@@ -105,7 +108,7 @@ export interface LingguangActionPorts extends LingguangStores {
   /** Reading files and public pages, where this machine can. */
   readFile?(input: MaterialUpload, caller: ActionExecutionContext): Promise<LingguangHostMaterial>;
   readSource?(input: MaterialSource, caller: ActionExecutionContext): Promise<LingguangHostMaterial>;
-  completeText?(prompt: PromptCall, options: Pick<PluginModelRequest, "signal" | "onText" | "text_materials"> & { beforeDispatch?: () => Promise<void> }): Promise<string>;
+  completeText?(prompt: PromptCall, options: Pick<PluginModelRequest, "signal" | "onText" | "text_materials"> & { beforeDispatch?: () => Promise<void> }): Promise<PluginModelResult>;
   modelAvailability(): ActionAvailability;
 }
 
@@ -169,12 +172,16 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
       caller.on_progress?.({ stage: "waiting", progress: 0 });
       // What the model writes reaches the page as a preview; the whole reply is saved once it is back, after whatever the
       // conversation holds by then. Cancelling (the signal, or `beforeEffect` in `ports.write`) still saves nothing (C-09).
-      const reply = (await ports.completeText(conversationPrompt, {
+      const reply = await ports.completeText(conversationPrompt, {
         text_materials, signal: caller.signal, beforeDispatch: caller.beforeEffect,
-        ...(caller.on_progress ? { onText: (delta: string) => caller.on_progress!({ stage: "writing", progress: 0, text_delta: delta }) } : {}) })).trim();
+        ...(caller.on_progress ? { onText: (delta: string) => caller.on_progress!({ stage: "writing", progress: 0, text_delta: delta }) } : {}) });
       caller.signal?.throwIfAborted();
-      if (!reply) throw lingguangErrors.empty_reply("模型没有返回正文，输入已保留，可重试");
-      return ports.write(caller, store => store.addReply(input.id, input.body, reply));
+      if (!reply.text.trim()) throw lingguangErrors.empty_reply("模型没有返回正文，输入已保留，可重试");
+      return ports.write(caller, store => {
+        reply.validateResult();
+        const saved = store.addReply(input.id, input.body, reply.text, reply.truncated);
+        return reply.truncated ? { ...saved, truncated: true as const } : saved;
+      });
     }, { availability: caller => actionAvailabilityForCaller(caller, ports.modelAvailability()) }),
     ...createLingguangSearchHandlers(ports.read),
   ];

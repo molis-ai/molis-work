@@ -1,4 +1,3 @@
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
@@ -13,7 +12,8 @@ import { recordingTextModel } from "./fixtures/recording-text-model.js";
 // 104-1b: Issues' two naming routes and the page note they feed. Kept apart from issue-naming.test.ts, which loads Issues' built
 // package: this file reads the page's note module from source (a test loads a package from one side only).
 installHostUiText();
-const issuesEnglish = JSON.parse(readFileSync(new URL("../plugins/native/issues/locales/en.json", import.meta.url), "utf8")).messages as Record<string, string>;
+const issuesPack = JSON.parse(readFileSync(new URL("../plugins/native/issues/locales/en.json", import.meta.url), "utf8")) as { owner: string; messages: Record<string, string> };
+const ISSUES = issuesPack.owner, issuesEnglish = issuesPack.messages;
 type IssueListItem = { id: string; title: string; description: string };
 
 function cut(text: string): Response {
@@ -39,8 +39,8 @@ test("104-1b both Issues naming routes keep cut-short replies without saving or 
   const text = '  {"status":"named",\r\n"title":"保存  🟢 后内容消失  ';
   const model = await recordingTextModel(t, home, () => cut(text));
   const f = await serveHomeRuntime(t, { homeDirectory: home, completeText: undefined });
-  const space = await f.personal([builtinPluginUuid("issues")]);
-  const base = `/projects/${space.project_id}/api/plugins/${builtinPluginUuid("issues")}`;
+  const space = await f.personal([ISSUES]);
+  const base = `/projects/${space.project_id}/api/plugins/${ISSUES}`;
   const post = (path: string, body: unknown) => f.request(`${base}/${path}`, { method: "POST", headers: { cookie: `${LOCALE_COOKIE}=en` }, body });
   const draft_id = crypto.randomUUID(), description = "  Saving loses  my changes.\r\n保存后消失。  ";
   assert.equal((await post("prepare", { draft_id, description })).status, 200);

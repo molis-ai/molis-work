@@ -659,3 +659,158 @@ test("PF-A15: verifiable local app discovery lists human-readable app names, pre
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("P1-11: computer-http sanitizes helper permission failures, preserves ActionError statuses/codes, and emits structured codes on all error exits", async () => {
+  const home = mkdtempSync(path.join(tmpdir(), "cu-http-errors-"));
+  const records = new ComputerRecords(home);
+  const existing = records.start({ session_id: "s-err", run_id: null, project_id: null, goal: "错误出口验证" });
+  let ensureError: unknown = new Error("ENOENT: connect /var/folders/ab/cd/T/helper.sock");
+  let callError: unknown = helperFailure("computer.start_failed", "failed binding /var/folders/ab/cd/T/helper.sock");
+  let forbidError: unknown = null;
+  let shelfError: unknown = null;
+  const settings = new ComputerSettings(home);
+  const origForbid = settings.forbid.bind(settings);
+  settings.forbid = (app) => {
+    if (forbidError) throw forbidError;
+    return origForbid(app);
+  };
+  const helper = {
+    ensure: async () => { throw ensureError; },
+    call: async () => { throw callError; },
+  };
+  const shelf = (): ComputerShelf => ({
+    admit: async () => {
+      if (shelfError) throw shelfError;
+      return { item: { item_id: "item-1" } };
+    },
+    remove: async () => ({ deleted: true }),
+  });
+  const server = createServer((request, response) => {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    void handleComputerHttp(request, response, url, { records, shelf, settings, helper: helper as never, desk: {} as never })
+      .then(handled => { if (!handled) { response.writeHead(404); response.end(); } });
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const reqJson = async (pathname: string, init?: RequestInit) => {
+    const res = await fetch(`${base}${pathname}`, init);
+    return { status: res.status, body: await res.json() as Record<string, unknown> };
+  };
+  try {
+    // 1. GET /api/computer/permissions: raw OS path error is sanitized & localized (never leaks /var/folders/.../helper.sock).
+    const rawPerm = await reqJson("/api/computer/permissions");
+    assert.equal(rawPerm.status, 200);
+    assert.equal(rawPerm.body.permissions, null);
+    assert.equal(typeof rawPerm.body.problem, "string");
+    assert.ok(!String(rawPerm.body.problem).includes("/var/folders"), `raw path leaked: ${String(rawPerm.body.problem)}`);
+    assert.ok(!String(rawPerm.body.problem).includes("helper.sock"), `socket name leaked: ${String(rawPerm.body.problem)}`);
+    assert.equal(rawPerm.body.problem_code, undefined);
+
+    // ActionError with raw OS path attaches problem_code while sanitizing problem.
+    ensureError = helperFailure("computer.start_failed", "listen ENOENT /var/folders/ab/cd/T/helper.sock");
+    const codedPerm = await reqJson("/api/computer/permissions");
+    assert.equal(codedPerm.status, 200);
+    assert.equal(codedPerm.body.permissions, null);
+    assert.equal(codedPerm.body.problem_code, "computer.start_failed");
+    assert.ok(!String(codedPerm.body.problem).includes("/var/folders"), `raw path leaked: ${String(codedPerm.body.problem)}`);
+    assert.ok(!String(codedPerm.body.problem).includes("helper.sock"), `socket name leaked: ${String(codedPerm.body.problem)}`);
+
+    // 2. POST /api/computer/forbidden: 413 too_large is preserved (not flattened to codeless 400), missing/bad bundle_id carries code, 500 stays 500 & sanitized.
+    const oversizedForbidden = await reqJson("/api/computer/forbidden", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ bundle_id: "com.example.app", name: "x".repeat(4_500) }),
+    });
+    assert.equal(oversizedForbidden.status, 413);
+    assert.equal(oversizedForbidden.body.code, "actions.input_too_large");
+
+    const missingBundle = await reqJson("/api/computer/forbidden", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    assert.equal(missingBundle.status, 400);
+    assert.equal(missingBundle.body.code, "actions.input_invalid");
+
+    const invalidBundle = await reqJson("/api/computer/forbidden", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ bundle_id: "bad bundle id!" }),
+    });
+    assert.equal(invalidBundle.status, 400);
+    assert.equal(invalidBundle.body.code, "actions.input_invalid");
+
+    forbidError = new Error("SQLITE_BUSY: cannot open /Users/secret/home.db");
+    const internalForbidden = await reqJson("/api/computer/forbidden", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ bundle_id: "com.example.app" }),
+    });
+    forbidError = null;
+    assert.equal(internalForbidden.status, 500);
+    assert.equal(internalForbidden.body.code, "actions.execution_failed");
+    assert.ok(!String(internalForbidden.body.error).includes("/Users/secret"), `raw path leaked: ${String(internalForbidden.body.error)}`);
+
+    // 3. POST /api/computer/permissions: invalid kind has code, helper ActionError keeps code/status & sanitizes, uncoded helper failure returns 409 with code & sanitized text.
+    const missingKind = await reqJson("/api/computer/permissions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ kind: "unknown" }),
+    });
+    assert.equal(missingKind.status, 400);
+    assert.equal(missingKind.body.code, "actions.input_invalid");
+
+    const codedGrant = await reqJson("/api/computer/permissions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ kind: "accessibility" }),
+    });
+    assert.equal(codedGrant.status, 503);
+    assert.equal(codedGrant.body.code, "computer.start_failed");
+    assert.ok(!String(codedGrant.body.error).includes("/var/folders"), `raw path leaked: ${String(codedGrant.body.error)}`);
+
+    callError = new Error("spawn /tmp/private/helper.sock EACCES");
+    const uncodedGrant = await reqJson("/api/computer/permissions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ kind: "screen_recording" }),
+    });
+    assert.equal(uncodedGrant.status, 409);
+    assert.equal(uncodedGrant.body.code, "computer.failed");
+    assert.ok(!String(uncodedGrant.body.error).includes("/tmp/private"), `raw path leaked: ${String(uncodedGrant.body.error)}`);
+
+    // 4. Control / records / receive error exits emit structured codes and sanitize raw messages.
+    const badControl = await reqJson("/api/computer/control", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "fly" }),
+    });
+    assert.equal(badControl.status, 400);
+    assert.equal(badControl.body.code, "actions.input_invalid");
+
+    const missingRec = await reqJson("/api/computer/records/no-such-record");
+    assert.equal(missingRec.status, 404);
+    assert.equal(missingRec.body.code, "computer.not_found");
+
+    const badReceiveBody = await reqJson(`/api/computer/records/${existing.id}/receive`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "", text: "" }),
+    });
+    assert.equal(badReceiveBody.status, 400);
+    assert.equal(badReceiveBody.body.code, "actions.input_invalid");
+
+    shelfError = new Error("EACCES: open /var/folders/secret/shelf.db");
+    const leakedShelf = await reqJson(`/api/computer/records/${existing.id}/receive`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "t", text: "body" }),
+    });
+    assert.equal(leakedShelf.status, 500);
+    assert.equal(leakedShelf.body.code, "actions.execution_failed");
+    assert.ok(!String(leakedShelf.body.error).includes("/var/folders/secret"), `raw path leaked: ${String(leakedShelf.body.error)}`);
+  } finally {
+    server.close();
+    rmSync(home, { recursive: true, force: true });
+  }
+});

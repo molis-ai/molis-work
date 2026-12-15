@@ -352,7 +352,7 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
     const head=source+download+(note?'<p class="side-files-problem">'+esc(note)+'</p>':'')+(file.truncated?'<p class="side-files-truncated">'+esc(globalThis.t.text("workbench.side-panel-files.only-beginning-shown-open-its-plugin-full-content"))+'</p>':'');
     if(type==='application/pdf'&&pdfUrl){body.classList.add('is-frame');body.innerHTML=head+'<iframe title="'+esc(file.title)+'" src="'+esc(pdfUrl)+'"></iframe>';return;}
     if(safeFileUrl&&/^image\//.test(type)){body.innerHTML=head+'<img alt="'+esc(file.title)+'" src="'+esc(safeFileUrl)+'">';return;}
-    if(file.encoding==='base64'&&/^image\/(png|jpeg|gif|webp|avif|svg\+xml)$/.test(type)&&typeof file.data==='string'&&/^[A-Za-z0-9+/=\s]+$/.test(file.data)){body.innerHTML=head;const img=document.createElement('img');img.alt=file.title||'';img.src='data:'+type+';base64,'+file.data.replace(/\s+/g,'');body.append(img);return;}
+    if(file.encoding==='base64'&&/^image\/(png|jpeg|gif|webp|avif)$/.test(type)&&typeof file.data==='string'&&/^[A-Za-z0-9+/=\s]+$/.test(file.data)){body.innerHTML=head;const img=document.createElement('img');img.alt=file.title||'';img.src='data:'+type+';base64,'+file.data.replace(/\s+/g,'');body.append(img);return;}
     if(file.encoding==='base64'){body.innerHTML=head+'<p class="side-files-note">'+esc(globalThis.t.text("workbench.side-panel-files.kind-file-type-cannot-be-previewed-here-can",{type}))+'</p>';return;}
     body.innerHTML=head+(note&&!file.data?'':renderFilePreview({...file,truncated:false},{escape:esc,text:readText}));
   };

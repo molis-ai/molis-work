@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { Transform } from "node:stream";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONTEXT_ONBOARDING_HOME_STORE, contextJourneyId } from "./context-onboarding-store.js";
 import { contextOnboardingErrors } from "./context-onboarding-errors.js";
 
@@ -23,7 +24,7 @@ function journeyDirectory(home: string, id: string): string {
   return join(home, CONTEXT_ONBOARDING_HOME_STORE.path, "journeys", contextJourneyId(id));
 }
 function staged(home: string, id: string, kind: "files" | "texts" | "notes", sha256: string): string {
-  if (!isStagedDigest(sha256)) throw new Error("暂存标识无效");
+  if (!isStagedDigest(sha256)) throw new ActionError("actions.input_invalid", "暂存标识无效");
   return join(journeyDirectory(home, id), kind, sha256);
 }
 

@@ -2,7 +2,7 @@ import { homeIntegrationRegistry } from "./integration-registry.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readNativePluginJsonBody } from "./native-plugin-http.js";
 import { sendLocalWebJson as json, sendLocalWebRefusal } from "./web-http.js";
-import { localizeWebErrorMessage, readErrorWord } from "./ui-error-words.js";
+import { readErrorWord, readWorkbenchText } from "./ui-error-words.js";
 import { listConnectorConnectionViews } from "./connectors/access.js";
 import { connectorLoginReady } from "./connectors/directory.js";
 import { withContextJourneys } from "./context-onboarding-store.js";
@@ -71,13 +71,13 @@ export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host:
         json(res, 200, { text: text.slice(0, end), chars, shown }); }
       else if (req.method === "GET" && !match[2]) {
         // The plugins that declare they take a code folder, by name, only while this round has one to hand over (batch12-design §7.3).
-        const journey = readContextJourney(home, id, url.searchParams.get("project") ?? undefined);
+        const journey = readScopedJourney(home, id, url.searchParams.get("project"));
         // A round for an existing project shows that project's name; the page cannot read the catalog itself.
         const project = journey.existing ? await ports.withCatalog({ homeDirectory: home }, catalog => catalog.getProject(journey.project_id).display_name).catch(() => null) : null;
         json(res, 200, { ...journey, ...(journey.existing ? { project_title: project } : {}), takers: codeRoot(journey) ? named(ports, "code_root") : [] });
       }
       // The drafting plugin's words for the drafts this round shows (surface-composition §14.6): asked once the drafts are there, not on each poll.
-      else if (req.method === "GET" && match[2] === "words") json(res, 200, { surface_text: draftWords(home, readContextJourney(home, id, url.searchParams.get("project") ?? undefined), host) });
+      else if (req.method === "GET" && match[2] === "words") json(res, 200, { surface_text: draftWords(home, readScopedJourney(home, id, url.searchParams.get("project")), host) });
       else if (req.method === "POST" && match[2] === "reopen") json(res, 200, await door.invoke(as(), actions.reopen.definition, { journey: id }));
       else if (req.method === "POST" && match[2] === "selection") json(res, 200, await door.invoke(as(), actions.select.definition, { journey: id, body: await readNativePluginJsonBody(req, 72_000_000) }));
       else if (req.method === "POST" && match[2] === "start") json(res, 202, await door.invoke(as(), actions.start.definition, { journey: id }));
@@ -86,11 +86,20 @@ export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host:
       else if (req.method === "POST" && match[2] === "secret") json(res, 200, await door.invoke(as(), actions.secret.definition, { journey: id, body: await readNativePluginJsonBody(req) }));
       else json(res, 405, { error: readErrorWord("common.error.method-not-allowed") });
     } catch (error) {
-      if (error instanceof ActionError) sendLocalWebRefusal(res, error);
-      else json(res, 400, { error: localizeWebErrorMessage(error, "common.error.invalid") });
+      sendLocalWebRefusal(res, error);
     }
     return true;
   };
+}
+
+function readScopedJourney(home: string, id: string, expectedProject: string | null): ContextJourney {
+  if (expectedProject !== null) {
+    const current = withContextJourneys(home, store => store.get(id));
+    if ((current.existing ? current.project_id : null) !== expectedProject) {
+      throw new ActionError("actions.input_invalid", readWorkbenchText("workbench.context-onboarding.request-failed-try-again"));
+    }
+  }
+  return readContextJourney(home, id, expectedProject ?? undefined);
 }
 
 const named = (ports: ContextOnboardingPorts, kind: OnboardingMaterialKind) => (ports.takers?.(kind) ?? []).map(({ plugin_id, name }) => ({ plugin_id, name }));

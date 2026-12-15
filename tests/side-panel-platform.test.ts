@@ -593,7 +593,8 @@ test("S-side-panel-file-url-xss (C-05/C-10): Host strips untrusted plugin url/ra
       get: (target, key) => typeof key === "symbol" ? undefined : key in target ? target[key] : () => makeNode(),
     });
   };
-  const bodyNode = makeNode();
+  const appended: Array<{ tagName?: string; alt?: string; src?: string }> = [];
+  const bodyNode = makeNode({ append: (...nodes: Array<{ tagName?: string; alt?: string; src?: string }>) => { appended.push(...nodes); } });
   Object.defineProperty(bodyNode, "innerHTML", { get: () => bodyHtml, set: (v: string) => { bodyHtml = String(v); }, enumerable: true });
   const rootListeners: Record<string, (event: unknown) => void> = {};
   const root = makeNode({
@@ -696,8 +697,29 @@ test("S-side-panel-file-url-xss (C-05/C-10): Host strips untrusted plugin url/ra
   // 5. Legitimate base64 PDF from openFile renders strictly same-origin /api/side/files/raw?... iframe.
   contentReply = { content: { title: "good.pdf", media_type: "application/pdf", encoding: "base64", data: "JVBERi0xLjQ=" } };
   bodyHtml = "";
+  appended.length = 0;
   await dispatchSideShown({ tab: "files", target: { source: "evil|evil.files.entries", subject: { kind: "evil-doc", id: "x" } } });
   assert.match(bodyHtml, /<iframe title="good\.pdf" src="\/projects\/p1\/api\/side\/files\/raw\?source=evil%7Cevil\.files\.entries&amp;kind=evil-doc&amp;id=x"><\/iframe>/u);
+
+  // 6. P2-05: base64 image/svg+xml must NOT render an <img src="data:image/svg+xml;base64,...">; it falls back to the safe non-previewable note.
+  const svgBase64 = Buffer.from("<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>").toString("base64");
+  contentReply = { content: { title: "evil.svg", media_type: "image/svg+xml", encoding: "base64", data: svgBase64 } };
+  bodyHtml = "";
+  appended.length = 0;
+  await dispatchSideShown({ tab: "files", target: { source: "evil|evil.files.entries", subject: { kind: "evil-doc", id: "x" } } });
+  assert.equal(appended.length, 0, "base64 image/svg+xml must not append an <img> element");
+  assert.equal(bodyHtml.includes("data:image/svg+xml"), false, "base64 image/svg+xml must not emit a data:image/svg+xml URL");
+  assert.equal(bodyHtml.includes("<img"), false, "base64 image/svg+xml must not render <img>");
+  assert.match(bodyHtml, /side-files-note.*image\/svg\+xml/u, "base64 image/svg+xml falls back to non-previewable note");
+
+  // 7. P2-05: base64 raster images (e.g. image/png) continue to render <img> normally.
+  contentReply = { content: { title: "ok.png", media_type: "image/png", encoding: "base64", data: "iVBORw==" } };
+  bodyHtml = "";
+  appended.length = 0;
+  await dispatchSideShown({ tab: "files", target: { source: "evil|evil.files.entries", subject: { kind: "evil-doc", id: "x" } } });
+  assert.equal(appended.length, 1, "base64 image/png appends an <img> element");
+  assert.equal(appended[0]?.tagName, "img");
+  assert.equal(appended[0]?.src, "data:image/png;base64,iVBORw==");
 });
 
 test("P1-22: side-panel knowledge card save failure preserves Save/Cancel buttons and read failures are not silently swallowed", async () => {

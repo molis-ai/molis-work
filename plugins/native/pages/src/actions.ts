@@ -66,7 +66,7 @@ const artifactDiffOutput = object({
     block_kind: text, before_index: nullableIndex, after_index: nullableIndex, before_text: nullableText, after_text: nullableText })),
 });
 const generationFields = { request_id: id, project_id: id, request_hash: id, status: { enum: ["running", "failed", "completed"] }, document_id: { type: ["string", "null"] }, inputs: array(snapshot), instructions: text, title: text, error: { type: ["string", "null"] }, updated_at: text };
-const generation = object({ ...generationFields, mode: DOCUMENT_GENERATION_MODE }, Object.keys(generationFields));
+const generation = object({ ...generationFields, mode: DOCUMENT_GENERATION_MODE, truncated: { const: true } }, Object.keys(generationFields));
 const read = ["pages:read"], write = ["pages:write"];
 /** Parsing uploaded files (Word, ZIP, text) is the platform's material reader, asked from inside the importing action. */
 const MATERIALS_READ = "materials:read";
@@ -173,7 +173,7 @@ export const pagesActions = {
     generateInput, object({ document: page, replayed: { type: "boolean" } }), [...read, ...write, "model:invoke"], { cost: "metered" }, "concurrent"), DOCUMENT_GENERATION_PROTOCOL.generate),
   // Only proposes text: nothing in the document changes until the person applies it through `update`.
   ai: readOnly(define<PagesAiResult>()("ai", "文档写作助手", "Use a text model to propose candidate text. Only a subsequent action or the person's acceptance writes it. Refuse when no model is available.", "local_write",
-    aiInput, object({ text, command: text, style: text, not_shorter: { type: "boolean" } }, ["text", "command"]), [...read, "model:invoke"], { cost: "metered" }, "concurrent")),
+    aiInput, object({ text, command: text, style: text, not_shorter: { type: "boolean" }, items: array(text), json_invalid: { const: true }, truncated: { const: true } }, ["text", "command"]), [...read, "model:invoke"], { cost: "metered" }, "concurrent")),
   promote: withAction(define<PagesPinResult>()("promote", "发布文档成果", "Pin the current document as a fixed artifact version. Return the latest version if unchanged.", "local_write", object({ id, goal_id: goalId }, ["id"]), object({ document: page, artifact: ARTIFACT_REFERENCE_SCHEMA, ordinal: { type: "integer", minimum: 1 }, recovered: { type: "boolean" } }), [...read, ...write, "artifact:write"], undefined, "concurrent"), { delegation: pagesDelegations.promote }),
   extract: define<{ document: PagesRecord; cards: number; created: PagesRecord[] }>()("extract", "提取任务与知识", "Extract task cards and knowledge pages from the document. Save all results in one transaction.", "local_write", object({ id }), object({ document: page, cards: { type: "integer", minimum: 0 }, created: array(page) }), [...read, ...write]),
 };
@@ -195,7 +195,7 @@ export const PAGES_ACTIONS: readonly ActionDefinition[] = [...Object.values(page
 export const PAGES_ACTION_PERMISSIONS = [...new Set(PAGES_ACTIONS.flatMap(definition => definition.action.permissions))];
 export interface PagesActionPorts extends PagesStores {
   /** The full result, so the synchronous `validateResult()` can run inside the write transaction. */
-  complete?(prompt: PromptCall, options: Pick<PluginModelRequest, "signal" | "retain_for_retry"> & { beforeDispatch?: () => Promise<void> }): Promise<PluginModelResult>;
+  complete?(prompt: PromptCall, options: Pick<PluginModelRequest, "signal" | "retain_for_retry" | "output"> & { beforeDispatch?: () => Promise<void> }): Promise<PluginModelResult>;
   modelAvailability(): ActionAvailability;
   prepareImport(files: readonly PagesImportFile[], caller: ActionExecutionContext): Promise<PreparedPagesImport>;
   /** A fixed version of a document by its UUID, read back from Pages' own record (batch 111); null when there is none readable. */
@@ -386,12 +386,12 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bind(pagesActions.ai, async (input, caller) => {
       ports.read(store => store.get(input.id));
       caller.signal?.throwIfAborted();
-      const result = await runPagesAi(input, ports.complete ? async prompt => {
-        const reply = await ports.complete!(prompt, { signal: caller.signal, beforeDispatch: caller.beforeEffect });
+      const result = await runPagesAi(input, ports.complete ? async (prompt, output) => {
+        const reply = await ports.complete!(prompt, { signal: caller.signal, beforeDispatch: caller.beforeEffect, ...(output ? { output } : {}) });
         caller.signal?.throwIfAborted();
         await caller.beforeEffect();
         reply.validateResult();
-        return reply.text;
+        return reply;
       } : undefined);
       caller.signal?.throwIfAborted();
       // The result is a candidate the editor offers at the selection; a body edited meanwhile keeps both (decision 70).

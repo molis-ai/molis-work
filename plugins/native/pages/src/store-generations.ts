@@ -32,7 +32,9 @@ function receipt(row: Readonly<Record<string, unknown>>): GenerationReceipt {
 
 /** Pages keeps its own failure kind with the original diagnostic. The public action returns
  * a string in the reader's language. External messages remain literal, even when identical. */
-function readGeneration({ failure, answer: _answer, ...record }: GenerationReceipt): PagesGenerationRecord {
+function readGeneration({ failure, answer, ...stored }: GenerationReceipt): PagesGenerationRecord {
+  // Only the flag the person needs to see leaves the receipt: the answer stopped at the model's output limit.
+  const record = answer?.truncated ? { ...stored, truncated: true as const } : stored;
   if (!failure || !Object.hasOwn(generationWords, failure) || !record.error) return record;
   return { ...record, error: readPagesText(generationWords[failure], record.error) };
 }

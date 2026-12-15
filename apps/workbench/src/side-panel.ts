@@ -511,6 +511,15 @@ export const SIDE_PANE_FACTORY = String.raw`({ops,getState,save=()=>{},remember=
     if(event.data?.type==='molis:side-forward'){const made=forwarded.from(event)&&forwarded.event(event.data.name,event.data.detail);made&&window.dispatchEvent(made);return;}
     if(event.data?.type==='molis:side-open'&&event.source&&event.source!==window){document.dispatchEvent(new CustomEvent('molis:side-open',{detail:event.data,cancelable:true}));return;}
     if(event.data?.type==='molis:side-close'&&event.source&&event.source!==window){setOpen(false);save();return;}
+    // Where the person is beside a side view, for its record ("written on …"): read here, in this page, and handed to the
+    // view that asks, so no view reads the page around it (side-view-document.ts SIDE_PLACE_SCRIPT).
+    if(event.data?.type==='molis:side-place?'&&[...panel.querySelectorAll('[data-side-frame]')].some(frame=>frame.contentWindow===event.source)){
+      const at=document.querySelector('[data-plugin-picker-current] .is-focused')||document.querySelector('[data-plugin-picker-current]');
+      const name=document.body.dataset.arrival?readText("workbench.home-plugin-page.home"):(at?.textContent||document.title.replace(/ · Molis Work$/,'')).trim();
+      event.source.postMessage({type:'molis:side-place',place:{url:(location.pathname+location.search).slice(0,500),
+        title:[name,document.querySelector('.navigator-project-selector strong')?.textContent.trim()].filter(Boolean).join(' · ').slice(0,200)||null}},location.origin);
+      return;
+    }
     if(event.data?.type==='molis:side-key'&&event.source!==window){
       const keys=event.data.keys;
       if(keys==='Mod+Backslash')toggle();

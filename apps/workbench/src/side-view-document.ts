@@ -22,17 +22,18 @@ import { renderInstalledPluginBody } from "./installed-plugin/client-asset.js";
 
 
 /**
- * Where the person is beside this side view, read from the shell around it: the place the work area names and the
- * project. A report for the record ("written on …"), never proof of what was on screen. Every side view hands it to its plugin; the
- * plugin's `status` goes to the side tab as `molis:side-status`, which the panel takes only from its own frame (side-panel.ts).
+ * Where the person is beside this side view, as the side panel around it says when asked (side-panel.ts): the place the work area
+ * names and the project. A report for the record ("written on …"), never proof of what was on screen. The view mounts once it is
+ * answered; outside a panel there is nobody to ask and no place. The plugin's `status` goes to the side tab as `molis:side-status`,
+ * which the panel takes only from its own frame.
  */
-export const SIDE_PAGE_SCRIPT = String.raw`() => {
-  const top = window.top; if (top === window) return null;
-  const doc = top.document, place = doc.querySelector('[data-plugin-picker-current] .is-focused') || doc.querySelector('[data-plugin-picker-current]');
-  const name = doc.body.dataset.arrival ? globalThis.t.text("workbench.home-plugin-page.home") : (place?.textContent || doc.title.replace(/ · Molis Work$/, '')).trim();
-  return { url: (top.location.pathname + top.location.search).slice(0, 500),
-    title: [name, doc.querySelector('.navigator-project-selector strong')?.textContent.trim()].filter(Boolean).join(' · ').slice(0, 200) || null };
-}`;
+export const SIDE_PLACE_SCRIPT = String.raw`(window.parent === window ? Promise.resolve(null) : new Promise(resolve => {
+  addEventListener('message', function answer(event) {
+    if (event.source !== window.parent || event.origin !== location.origin || event.data?.type !== 'molis:side-place') return;
+    removeEventListener('message', answer); resolve(event.data.place ?? null);
+  });
+  parent.postMessage({ type: 'molis:side-place?' }, location.origin);
+}))`;
 
 /**
  * One plugin tab of the side panel (specs/archive/side-panel D13): the Host serves the declared `side` view in its own
@@ -98,9 +99,10 @@ export function renderSideViewDocument(input: SideViewDocumentInput): string | n
   const client = `const __sideCfg = JSON.parse(document.querySelector('script[data-side-view-config]')?.textContent || '{}');
       // The view's frame; when it cannot open, the reason and 「重试」 stand in its place, and 「重试」 opens the frame again here.
       const sideRoot=document.querySelector('[data-side-view-root]'), sideSurface=document.querySelector('[data-deferred-surface]');
+      const sidePlace=${SIDE_PLACE_SCRIPT};
       const mountSide=()=>{
         sideRoot.querySelector('[data-side-view-failure]')?.remove();sideSurface.hidden=false;sideRoot.inert=true;sideRoot.setAttribute('aria-busy','true');
-        void molisPluginFrames.mount(sideSurface, {mountPluginClient, projectId:()=>__sideCfg.projectId, projectTitle:()=>"", route:path=>__sideCfg.routePrefix+path, side:true, page:(${SIDE_PAGE_SCRIPT}), status:status=>parent.postMessage({type:'molis:side-status',status},location.origin), openItem:(plugin,itemId,title)=>parent.postMessage({type:'molis:side-main-open', plugin, itemId, title, from:__sideCfg.surfaceClient.id}, location.origin)}, __sideCfg.surfaceClient).then(()=>{if(sideRoot.isConnected){sideRoot.inert=false;sideRoot.removeAttribute('aria-busy');}}).catch(error=>{if(!sideRoot.isConnected)return;sideRoot.inert=false;sideRoot.removeAttribute('aria-busy');sideSurface.hidden=true;const failure=document.createElement('div');failure.className='mw-empty mw-empty--error';failure.setAttribute('role','alert');failure.dataset.sideViewFailure='';const words=document.createElement('p');molisWorkRequest.show(words,error);const retry=document.createElement('button');retry.type='button';retry.className='mw-btn mw-btn--secondary';retry.textContent=globalThis.t.text("common.control.retry");retry.addEventListener('click',mountSide);failure.append(words,retry);sideRoot.append(failure);});
+        void sidePlace.then(place=>molisPluginFrames.mount(sideSurface, {mountPluginClient, projectId:()=>__sideCfg.projectId, projectTitle:()=>"", route:path=>__sideCfg.routePrefix+path, side:true, page:()=>place, status:status=>parent.postMessage({type:'molis:side-status',status},location.origin), openItem:(plugin,itemId,title)=>parent.postMessage({type:'molis:side-main-open', plugin, itemId, title, from:__sideCfg.surfaceClient.id}, location.origin)}, __sideCfg.surfaceClient)).then(()=>{if(sideRoot.isConnected){sideRoot.inert=false;sideRoot.removeAttribute('aria-busy');}}).catch(error=>{if(!sideRoot.isConnected)return;sideRoot.inert=false;sideRoot.removeAttribute('aria-busy');sideSurface.hidden=true;const failure=document.createElement('div');failure.className='mw-empty mw-empty--error';failure.setAttribute('role','alert');failure.dataset.sideViewFailure='';const words=document.createElement('p');molisWorkRequest.show(words,error);const retry=document.createElement('button');retry.type='button';retry.className='mw-btn mw-btn--secondary';retry.textContent=globalThis.t.text("common.control.retry");retry.addEventListener('click',mountSide);failure.append(words,retry);sideRoot.append(failure);});
       };
       mountSide();`;
   return renderWorkbenchDocument({

@@ -9466,6 +9466,7 @@
     "common.error.model-context-overflow": "这次对话内容超出了模型一次能读完的长度，已有内容都保留着。可以新开一项工作，或精简材料后再试。",
     "common.error.model-refused": "模型拒绝处理这次请求，已有内容都保留着。可以调整表述后再试。",
     "common.error.model-output-truncated": "模型的回复超过了单次输出长度上限，已有内容都保留着。可以缩短要求或换输出上限更大的模型再试；在对话里发送「继续」可以接着生成。",
+    "common.model.answer-truncated": "回答写到了模型单次输出的上限，后面没写完。写出的内容都保留着，可以缩短要求或换输出上限更大的模型再试。",
     "common.error.model-failed": "模型服务返回了异常结果，已有内容都保留着，稍后再试一次即可。",
     "common.error.model-request-refused": "这次请求没有被模型接受，多半是模型名或接口地址不对，或这个模型不支持这项功能。已有内容都保留着，到「设置 › 模型」核对一下再试。",
     "common.error.model-keyless-remote": "不填 API Key 只能连接这台电脑上的模型服务。到「设置 › 模型」填写密钥，或把接口地址改回本机。",

@@ -64,7 +64,7 @@ export function keepNote(root: ParentNode, paint: () => void): void {
  * role; the mainline service asks the owner again and runs only what it still offers. 「改一下」 opens the field first, and its
  * words go with the answer.
  */
-function installDecisionAnswers(host: WorkBarHost, request: TaskPanelLine["request"], ports: { task(id: string | undefined): BackgroundTaskRow | undefined; repaint(): void; again(): void; failed(error: unknown): void; go(task: BackgroundTaskRow): void }) {
+function installDecisionAnswers(host: WorkBarHost, request: TaskPanelLine["request"], accepted: AcceptedAnswers, ports: { task(id: string | undefined): BackgroundTaskRow | undefined; repaint(): void; again(): void; failed(error: unknown): void; go(task: BackgroundTaskRow): void }) {
   let revising = "";
   const deciding = new Set<string>(), asked = (task: BackgroundTaskRow, id: string) => `${task.id}\n${id}`;
   const answer = (part: HTMLElement, target: Element) => {
@@ -79,7 +79,7 @@ function installDecisionAnswers(host: WorkBarHost, request: TaskPanelLine["reque
       ports.repaint();
       void request(host.route("/api/mainline/tasks/decide"), { body: { source: task.source, subject: task.subject, decision: id, role,
         ...(reviewVersion ? { review_version: reviewVersion } : {}), ...(note ? { note } : {}) } })
-        .then(() => { if (revising === key) revising = ""; }).catch(ports.failed).finally(() => {
+        .then(() => { if (revising === key) revising = ""; accepted.accept(key, task.source); }).catch(ports.failed).finally(() => {
           deciding.delete(key);
           ports.repaint();
           ports.again();
@@ -106,7 +106,7 @@ function installDecisionAnswers(host: WorkBarHost, request: TaskPanelLine["reque
       send("revise", note);
     } else if (target.closest("[data-decision-go]")) ports.go(task);
   };
-  return { answer, revising: (task: BackgroundTaskRow, id: string) => revising === asked(task, id), busy: (task: BackgroundTaskRow, id: string) => deciding.has(asked(task, id)) };
+  return { answer, revising: (task: BackgroundTaskRow, id: string) => revising === asked(task, id), busy: (task: BackgroundTaskRow, id: string) => deciding.has(asked(task, id)) || accepted.has(asked(task, id)) };
 }
 
 /** In a decision's field Enter sends the words and Escape puts the field away, neither reaching the dialog or the float; elsewhere Escape closes the float before the conversation (`close` says whether it was open). */
@@ -128,61 +128,63 @@ function installDecisionKeys(close: () => boolean): void {
   });
 }
 
-type StopAttempt =
-  | { state: "pending" }
-  | { state: "succeeded"; afterSequence: number | null; afterTime: number; source: BackgroundTaskRow["source"] };
+/**
+ * An answer the owner accepted keeps its control busy until a read started after it: the task changes on its owner's side, so
+ * until then the page still shows the question or command just answered (WLN-34, WLN-10). A read that cannot reach that owner
+ * keeps it busy too; the next one that does lets it go, and the control shows whatever the owner offers then.
+ */
+type AcceptedAnswers = ReturnType<typeof acceptedAnswers>;
+function acceptedAnswers() {
+  const accepted = new Map<string, { afterSequence: number | null; afterTime: number; source: BackgroundTaskRow["source"] }>();
+  const readSequence = () => (globalThis as { molisWorkAttentionSequence?: () => number }).molisWorkAttentionSequence?.();
+  return {
+    has: (key: string) => accepted.has(key),
+    accept(key: string, source: BackgroundTaskRow["source"]): void {
+      const current = readSequence();
+      accepted.set(key, { afterSequence: typeof current === "number" ? current : null, afterTime: performance.now(), source });
+    },
+    observe(issues: BackgroundTasksReadResult["issues"], started: number, sequence?: number): boolean {
+      let changed = false;
+      for (const [key, answer] of accepted) {
+        const fresher = answer.afterSequence !== null && typeof sequence === "number" ? sequence > answer.afterSequence : started > answer.afterTime;
+        if (!fresher) continue;
+        const { provider_id, capability_id } = answer.source;
+        if (issues.some(({ source }) => source.provider_id === provider_id && source.capability_id === capability_id)) continue;
+        accepted.delete(key);
+        changed = true;
+      }
+      return changed;
+    },
+  };
+}
 
 function stopCommandKey(task: BackgroundTaskRow, command: BackgroundTaskRow["commands"][number]): string {
   return JSON.stringify([task.id, command.role, command.action, command.input]);
 }
 
 /** One page-local attempt per offered stop command across all views of a task. The task's owner still decides its state and available commands. */
-function installTaskStops(host: WorkBarHost, { request, again }: Pick<TaskPanelLine, "request" | "again">, repaint: () => void, failed: (error: unknown) => void) {
-  const attempts = new Map<string, StopAttempt>();
-  const readSequence = () => (globalThis as { molisWorkAttentionSequence?: () => number }).molisWorkAttentionSequence?.();
+function installTaskStops(host: WorkBarHost, { request, again }: Pick<TaskPanelLine, "request" | "again">, accepted: AcceptedAnswers, repaint: () => void, failed: (error: unknown) => void) {
+  const pending = new Set<string>();
   return {
     busy(task: BackgroundTaskRow): boolean {
       const command = task.commands.find(one => one.role === "stop");
-      return command ? attempts.has(stopCommandKey(task, command)) : false;
-    },
-    observe(issues: BackgroundTasksReadResult["issues"], started: number, sequence?: number): boolean {
-      let changed = false;
-      for (const [key, attempt] of attempts) {
-        if (attempt.state !== "succeeded") continue;
-        const fresher = attempt.afterSequence !== null && typeof sequence === "number"
-          ? sequence > attempt.afterSequence
-          : started > attempt.afterTime;
-        if (!fresher) continue;
-        const { provider_id, capability_id } = attempt.source;
-        if (issues.some(({ source }) => source.provider_id === provider_id && source.capability_id === capability_id)) continue;
-        attempts.delete(key);
-        changed = true;
-      }
-      return changed;
+      if (!command) return false;
+      const key = stopCommandKey(task, command);
+      return pending.has(key) || accepted.has(key);
     },
     stop(task: BackgroundTaskRow): void {
       const command = task.commands.find(one => one.role === "stop");
       if (!command) return;
       const key = stopCommandKey(task, command);
-      if (attempts.has(key)) return;
-      attempts.set(key, { state: "pending" });
+      if (pending.has(key) || accepted.has(key)) return;
+      pending.add(key);
       repaint();
       // Mainline confirms that the task's owner still offers this exact command (WLN-39).
       void request(host.route("/api/mainline/tasks/command"), { body: { source: task.source, subject: task.subject, command } })
-        .then(() => {
-          const current = readSequence();
-          attempts.set(key, {
-            state: "succeeded",
-            afterSequence: typeof current === "number" ? current : null,
-            afterTime: performance.now(),
-            source: task.source,
-          });
-        })
-        .catch(error => {
-          attempts.delete(key);
-          failed(error);
-        })
+        .then(() => { accepted.accept(key, task.source); })
+        .catch(failed)
         .finally(() => {
+          pending.delete(key);
           repaint();
           again();
         });
@@ -246,8 +248,9 @@ export function installTasks(host: WorkBarHost, line: TaskPanelLine): WorkTasks 
     back() { if (carded) paintCard(); else shell.hide(); },
   });
   let accepting: { update(): void; destroy(): void } | undefined;
-  const stops = installTaskStops(host, line, () => repaint(), error => failed(error));
-  const answers = installDecisionAnswers(host, request, { task: id => tasks.find(one => one.id === id), repaint: () => repaint(), again, failed: error => failed(error), go: task => go(task) });
+  const accepted = acceptedAnswers();
+  const stops = installTaskStops(host, line, accepted, () => repaint(), error => failed(error));
+  const answers = installDecisionAnswers(host, request, accepted, { task: id => tasks.find(one => one.id === id), repaint: () => repaint(), again, failed: error => failed(error), go: task => go(task) });
   /** The decisions of these tasks in order, the first carrying the primary button; `named`: say which task asks, where the card is not its own. */
   const decisionsOf = (list: readonly BackgroundTaskRow[], named: (task: BackgroundTaskRow) => boolean) => list.flatMap(task => task.decisions.map(decision => ({ task, decision })))
     .map(({ task, decision }, at) => renderTaskDecision({ task: task.id, id: decision.id, ...(decision.reference ? { reference: { id: decision.reference.id, version: decision.reference.version } } : {}), ask: decision.ask, ...(decision.why ? { why: decision.why } : {}), ...(named(task) ? { from: task.title } : {}),
@@ -322,7 +325,7 @@ export function installTasks(host: WorkBarHost, line: TaskPanelLine): WorkTasks 
   let unread: ReadonlySet<string> = new Set();
   const takeTasks = (result: BackgroundTasksReadResult, started: number, sequence?: number): boolean => {
     unread = new Set(result.issues.map(issue => issue.source.provider_id));
-    const commandChanged = stops.observe(result.issues, started, sequence);
+    const commandChanged = accepted.observe(result.issues, started, sequence);
     // Same command count need not mean the same command, details or navigation target.
     const next = JSON.stringify(result.tasks);
     if (next === tasksShown && !commandChanged) {

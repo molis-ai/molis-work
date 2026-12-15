@@ -7,7 +7,8 @@ import type { AgentReportRange } from "@molis-ai/molis-work-contracts/services/a
 import { TEXT_READ_UNITS } from "@molis-ai/molis-work-contracts/text-range";
 import { takeBackAssistantWork } from "./assistant-work-control.js";
 import { numberArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { delegationError, whenThere } from "./assistant-errors.js";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { assistantErrors, delegationError, whenThere } from "./assistant-errors.js";
 import { readWorkbenchText, sanitizeErrorForNotice } from "../ui-error-words.js";
 import { activeLocale, DEFAULT_WEB_LOCALE, pageLocale } from "../web-locale.js";
 import { eventBehind } from "./assistant-line-actions.js";
@@ -458,15 +459,44 @@ export class AssistantDelegations {
   }
 }
 
+/**
+ * Open and persist a root work's own task graph (`graphs.open`) idempotently: reuses an existing `taskboard_id`
+ * without overwriting it, and retries CAS conflicts caused by unrelated concurrent updates (e.g. auto-titling or draft saves).
+ */
+export async function ensureRootWorkGraph(
+  graphsOf: () => Promise<AgentConversationBoardPort>,
+  store: Pick<AssistantStore, "get" | "update">,
+  actorId: string,
+  work: StoredWork,
+  assertCurrent: () => void,
+): Promise<StoredWork> {
+  if (work.delegated_by) return work;
+  const current = store.get(actorId, work.work_id);
+  if (current.delegated_by || current.taskboard_id || !current.session_id) return current;
+  const sessionId = current.session_id;
+  const graphs = await graphsOf();
+  const { taskboard_id } = await graphs.open({ session_id: sessionId, title: current.title });
+  for (let attempt = 0; attempt < 5; attempt++) {
+    assertCurrent();
+    const latest = store.get(actorId, work.work_id);
+    if (latest.delegated_by || latest.taskboard_id) return latest;
+    if (latest.session_id !== sessionId) throw assistantErrors.state("原工作的执行会话已变化");
+    try {
+      return store.update(actorId, work.work_id, latest.revision, { taskboard_id }, false);
+    } catch (error) {
+      if (!(error instanceof ActionError && error.code === "assistant.conflict")) throw error;
+    }
+  }
+  throw assistantErrors.conflict("这项工作已在别处持续更新，未能保存任务图");
+}
+
 /** Where a round of `work` stands: its graph (from its first round on), or for a part, the step it stands on, if added for it. */
 async function placeOn(graphsOf: () => Promise<AgentConversationBoardPort>, ports: DelegationPorts, work: StoredWork, assertCurrent: () => void): Promise<{ work: StoredWork; added?: { taskboard_id: string; node_id: string } }> {
-  if (!work.session_id || !work.delegated_by && work.taskboard_id) return { work };
-  const graphs = await graphsOf();
+  if (!work.session_id) return { work };
   if (!work.delegated_by) {
-    const { taskboard_id } = await graphs.open({ session_id: work.session_id, title: work.title });
-    assertCurrent();
-    return { work: ports.store.update(ports.actorId, work.work_id, null, { taskboard_id }, false) };
+    return { work: work.taskboard_id ? work : await ensureRootWorkGraph(graphsOf, ports.store, ports.actorId, work, assertCurrent) };
   }
+  const graphs = await graphsOf();
   const { taskboard_id, node_id } = work.delegated_by, steps = partSteps(await graphs.read(taskboard_id), work);
   if (open(steps).some(step => step.session_id === work.session_id)) return { work };
   // Its first round stands on the step it was handed out as, which its delegating work waits for (armed before the part

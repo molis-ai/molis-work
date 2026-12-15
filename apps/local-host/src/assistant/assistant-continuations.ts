@@ -230,6 +230,8 @@ export class AssistantContinuations {
 
   private async startWork(request: AgentContinuationStartRequest, work: StoredWork): Promise<AgentContinuationStartAnswer> {
     const later = (code: string): AgentContinuationStartAnswer => ({ later: { code } });
+    // Capture the latest round before any await so a round started while reading view/session supersedes this continuation.
+    const initialLastRoundId = this.ports.store.rounds(work.work_id).at(-1)?.run_id;
     const view = await this.view(work);
     if (!view?.wait || view.wait.wait_id !== request.wait_id) return later("assistant.handback_by_delegations");
     // The wait is over and the runtime says go on: met, or failed or ran out with "go on anyway" (a subagent sent off in the
@@ -251,19 +253,29 @@ export class AssistantContinuations {
       return { refused: { code: "assistant.auto_round_cap", note: "连续自己接着做的轮数到了上限，等用户看一眼" } };
     }
     if (!this.stepGate.pass(work, "continuation", request.request_key, session.latest_run?.ref.run_id ?? null)) {
-      await this.ports.changed(this.ports.store.get(this.ports.actorId, work.work_id), () => !this.stopped.signal.aborted).catch(() => undefined);
+      const asked = whenThere(() => this.ports.store.get(this.ports.actorId, work.work_id));
+      if (asked) await this.ports.changed(asked, () => !this.stopped.signal.aborted).catch(() => undefined);
+      if (!asked || asked.archived || asked.continuation_hold || asked.executor.kind !== "assistant" || asked.session_id !== request.session_id) {
+        return later("assistant.work_changed");
+      }
       return later("assistant.step_asked");
     }
-    const revision = work.revision;
+    let entered = false;
     const current = () => {
-      if (this.stopped.signal.aborted || (this.busy.get(work.work_id) ?? 0) > 1) return false;
+      if (this.stopped.signal.aborted || (this.busy.get(work.work_id) ?? 0) > (entered ? 1 : 0)) return false;
       const now = whenThere(() => this.ports.store.get(this.ports.actorId, work.work_id));
-      return now !== null && now.revision === revision && !now.archived && !now.continuation_hold;
+      if (!now || now.archived || now.continuation_hold || now.executor.kind !== "assistant" || now.reply_target || now.delegated_by?.taken_back_at) return false;
+      if (owner(now) !== request.project_id || now.session_id !== request.session_id) return false;
+      if (now.step_gate) return false;
+      if (now.ask_each_step && !(now.step_answer?.request_key === request.request_key && now.step_answer.decision === "approve")) return false;
+      return this.ports.store.rounds(work.work_id).at(-1)?.run_id === initialLastRoundId;
     };
     if (!current()) return later("assistant.work_changed");
+    const live = this.ports.store.get(this.ports.actorId, work.work_id);
     this.enter(work.work_id);
+    entered = true;
     try {
-      const started = await this.ports.start(work, view.wait.reason, current, session.latest_run?.ref);
+      const started = await this.ports.start(live, view.wait.reason, current, session.latest_run?.ref);
       const runId = (started as { run_id?: unknown } | undefined)?.run_id;
       return typeof runId === "string" ? { run: { run_id: runId, session_id: request.session_id } } : later("assistant.not_started");
     } catch (error) {

@@ -27,9 +27,10 @@
 | 批次 | 定下的做法 | 屏 |
 | --- | --- | --- |
 | 91-0c 列表、多选和 @ | 左边的目录、整页列表、分组、筛、键盘（上下走、回车开、X 勾上、Esc 回整页）。@ 一张表分两组：交给谁、带上什么。勾上几份后，动作收进输入框。目录由 91B-1 落地 | `dirc-off` `dirc` `dir` `list-full` `list-status` `list-fold` `list-todo` `pages` `mention` `tagged` `long` `slash` `many` |
+| 91-2T 任务板（重做的一版，待用户确认） | 只讲办到哪了：一行一件，只有字和一列记号，办完的灰、在办的深、等你的一个橙点；没有总数、结果、下一步和按钮。办完的和没轮到的段各收成一行，只展开在办的。助理的板在对话旁边，Coding 的在右边那一列撑满；旁边放不下时，对话末尾留一句，点它看板。点一件，在这条对话自己的标签里看它的过程，左上角是路径；交给 Coding 的也先在这里看，再分屏打开；等你的去原来那张卡。进展只在板上说一遍，对话正文不再抄一份清单 | `tb` `tb-live` `tb-talk` `tb-run` `tb-code` `tb-split` `tb-deep` `tb-coding` `tb-coding-open` `tb-you` `tb-long` `tb-long-deep` `tb-none` `tb-narrow` `tb-tab` `tb-bad` `tb-off` `tb-err` |
 | 111-3a 空间、发布与引用 | 个人空间排第一；发布是固定一版；项目里的引用只读，有新版自己决定换不换，想改就另存；被撤回只剩标题和时间 | `shell` `plug` `plug-open` `plug-find` `plus` `layout` `rail` `floats` `floats-fold` `side-files` `side-idea` `side-talk` `split` `stack` `switch` `me-first` `me` `publish` `publish-many` `uses` `ref` `ref-copy` `ref-gone` `library` `pack-add` `disk` |
 | 114-2 创作台 | 一句话开始，最多问两句，三个样子挑一个；谁在搭哪块看得见，搭好的先能点；试用时要真做的事只列出来；验收分「行的、修过的、要你试的」 | `studio` `studio-ask` `studio-pick` `studio-make` `studio-qa` `studio-code` `studio-install` |
-| 115-1 Coding 日常 | 主路径四样：标准或 Goal、联网、旁问、分叉。任务板在右边那一列。重启后本地的自己核对，对外发没发出去要你定，定之前只看不写 | `coding` `goal` `board` `recover` `net` `approve-out` `approve-box` `hooks` `browser` `browser-ai` `computer-ask` `computer` `fork` `btw` `outside` `handoff` |
+| 115-1 Coding 日常 | 主路径四样：标准或 Goal、联网、旁问、分叉。任务板见 91-2T。重启后本地的自己核对，对外发没发出去要你定，定之前只看不写 | `coding` `goal` `recover` `net` `approve-out` `approve-box` `hooks` `browser` `browser-ai` `computer-ask` `computer` `fork` `btw` `outside` `handoff` |
 | 115-10 Coding 第二波 | 计划页把主张、代码、要你定的放一起，能批注后送回；老代码一片一片换，对不上只停那一片；深查前先说开几路、花多少 | `plan` `modern` `modern-diff` `review` `ci` `deep` |
 | 116-1 记忆 | 分类、卡片、一条条三层；一条只有一份，范围能多选；会过期的写日期，会变的写「用前先查」；归纳出来的挂着依据；整理过的都能还原 | `knows` `mem-short` `mem-one` `mem-rule` `mem-card` `mem-dream` `mem-past` `mem-used` `mem-said` `mem-inc` |
 | 117-1 助理 | 自己拆活派人，也能直接 @；「每步先问我」「一直办到完」在对话右边开；设置三块：认识你、定时简报、主动帮手；安静准备的只有一行虚线 | `team` `ask-step` `as-goal` `dock` `intro` `intro-done` `briefing` `brief-page` `helper` `offers` `terminal` |

@@ -54,7 +54,8 @@ async function twoModels(t: TestContext, primaryReply: () => Reply) {
   const seed = (provider_id: string, display_name: string, endpoint: string) => seedConfiguredModels(home,
     [{ provider_id, model_id: "m", display_name }], endpoint, withMolisWorkProjectCatalog);
   await seed("a-primary", "A primary", primary.endpoint);
-  await seed("b-backup", "B backup", backup.endpoint);
+  // Written the way a person might type it, not the way Prologue reports a send's endpoint (scheme, host and path only).
+  await seed("b-backup", "B backup", backup.endpoint.replace("http://", "HTTP://"));
   await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => {
     for (const id of ["a-primary", "b-backup"]) {
       const provider = catalog.models.get(id)!;
@@ -136,7 +137,9 @@ for (const path of ["plain", "reader tools"] as const) {
   });
 }
 
-test("a backup changed while the default waits to retry is never sent to: switched off, moved, or no longer the person's backup", { timeout: 30_000 }, async t => {
+for (const path of ["plain", "reader tools"] as const) {
+  const options = path === "plain" ? {} : { text_materials: [{ material_id: "note-1", title: "Note", text: "The note.", delivery: "on-demand" as const }] };
+  test(`${path}: a backup changed while the default waits to retry is never sent to: switched off, moved, or no longer the person's backup`, { timeout: 60_000 }, async t => {
   for (const [name, change] of [
     ["switched off", (models: Awaited<ReturnType<typeof twoModels>>) => withMolisWorkProjectCatalog({ homeDirectory: models.home }, catalog => {
       catalog.models.upsert({ ...catalog.models.get("b-backup")!, enabled: false });
@@ -152,7 +155,7 @@ test("a backup changed while the default waits to retry is never sent to: switch
         if (!changed) { changed = true; setImmediate(() => { void change(models!); }); }
       });
       models.confirm(models.backup.origin);
-      await assert.rejects(models.generate()("say hello"), (error: Error & { code?: string }) => {
+      await assert.rejects(models.generate()("say hello", options), (error: Error & { code?: string }) => {
         assert.match(String(error.code), /configuration_changed|credential_changed|connection_required/);
         return true;
       });
@@ -161,7 +164,8 @@ test("a backup changed while the default waits to retry is never sent to: switch
       assert.equal(models.primary.keys.length, 3, "the default still had its retries");
     });
   }
-});
+  });
+}
 
 test("no backup for a call that names its model, for a refused key, or for a backup moved from the address the person confirmed", { timeout: 30_000 }, async t => {
   await t.test("a named model is kept", async t => {

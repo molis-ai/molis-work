@@ -82,7 +82,7 @@ export function createPrologueInference(runtime: Runtime,
     for (const target of input.fallback ?? []) {
       const { ref, assertCurrent } = await waitForInference(credential({ credential_ref: target.credential_ref, resolveCredential: input.resolveCredential }, wait.signal), wait.signal);
       fallback.push({ protocol: target.protocol as ModelProtocol, endpoint: target.endpoint, model: target.model, ...(ref ? { credentialRef: ref } : {}) });
-      backupChecks.set(JSON.stringify([target.endpoint, target.model]), async () => { await assertCurrent(); target.assertCurrent?.(); });
+      backupChecks.set(dispatchTargetKey(target.endpoint, target.model), async () => { await assertCurrent(); target.assertCurrent?.(); });
     }
     let refused: Error | undefined;
     const checkAuthorityOnly = async () => {
@@ -105,7 +105,7 @@ export function createPrologueInference(runtime: Runtime,
       if (idleMinutes !== undefined && !isModelIdleMinutes(idleMinutes)) throw new RangeError("Invalid modelIdleMinutes");
       const modelIdleMs = idleMinutes === undefined ? undefined : idleMinutes * MILLISECONDS_PER_MINUTE;
       const approveModelAttempt = async (attempt: ModelDispatchAttempt) => {
-        const check = backupChecks.get(JSON.stringify([attempt.target.endpoint, attempt.target.model]));
+        const check = backupChecks.get(dispatchTargetKey(attempt.target.endpoint, attempt.target.model));
         if (!check) return;
         try { await waitForInference(check(), wait.signal); }
         catch (error) { if (!wait.signal.aborted && error instanceof Error) refused = markDispatchRefusal(error); throw error; }
@@ -376,6 +376,12 @@ export function createPrologueInference(runtime: Runtime,
     async close() { closed = true; for (const controller of active.keys()) controller.abort(); await Promise.allSettled([...active.values()]); },
   };
 }
+/** Prologue reports a send's endpoint as scheme, host and path only (`ModelDispatchAttempt`); a backup is found by the same reading. */
+function dispatchTargetKey(endpoint: string, model: string): string {
+  const url = new URL(endpoint);
+  return JSON.stringify([url.origin + url.pathname, model]);
+}
+
 function safeError(error: unknown): Error {
   if (error instanceof PrologueInferenceError || isDispatchRefusal(error)) return error;
   const code = typeof error === "object" && error !== null && "code" in error && typeof error.code === "string" ? error.code : "agent.inference.failed";

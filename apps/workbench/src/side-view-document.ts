@@ -67,6 +67,10 @@ export interface SideViewDocumentInput {
 
 const uiHost = createWorkbenchUiHost();
 
+export function sideViewPlaceKey(plugin: string, view: string): string {
+  return `side:${plugin}/${view}`;
+}
+
 export function renderSideViewDocument(input: SideViewDocumentInput): string | null {
   const directory = pluginDirectoryFor(input.directory);
   const view = sideEntries(input.enabled, directory).find(entry => entry.plugin_id === input.projectPluginId && entry.view_id === input.viewId);
@@ -89,7 +93,8 @@ export function renderSideViewDocument(input: SideViewDocumentInput): string | n
   }
   const framed = renderPluginFrameSurface(html, view.plugin_id, view.title, false, false, surfaceClient.bundle, source?.mount,
     view.plugin_id, source?.producer, Boolean(source && !source.projection), source?.projection ? { owner: view.plugin_id, page: source.projection } : undefined);
-  const sideConfig = { routePrefix: input.routePrefix, projectId: input.projectId, surfaceClient: { ...pluginFrameDeclarations(directory.find(entry => entry.plugin_id === view.plugin_id)?.ui), ...surfaceClient } };
+  const sideConfig = { routePrefix: input.routePrefix, projectId: input.projectId, surfaceClient: { ...pluginFrameDeclarations(directory.find(entry => entry.plugin_id === view.plugin_id)?.ui), ...surfaceClient,
+    placeKey: sideViewPlaceKey(view.plugin_id, view.view_id) } };
   const client = `const __sideCfg = JSON.parse(document.querySelector('script[data-side-view-config]')?.textContent || '{}');
       // The view's frame; when it cannot open, the reason and 「重试」 stand in its place, and 「重试」 opens the frame again here.
       const sideRoot=document.querySelector('[data-side-view-root]'), sideSurface=document.querySelector('[data-deferred-surface]');

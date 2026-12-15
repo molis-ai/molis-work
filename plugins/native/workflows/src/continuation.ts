@@ -1,7 +1,7 @@
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ContinueInput } from "./action-schema.js";
 import type { WorkflowContentPorts } from "./actions.js";
-import { advanceInstance, handoffKey, isActionStation, nextUpdatedAt, type WorkflowArrival, type WorkflowInstance, type WorkflowStepItem, type WorkflowStation } from "./model.js";
+import { advanceInstance, handoffKey, isActionStation, nextUpdatedAt, type WorkflowArrival, type WorkflowHandoffFlags, type WorkflowInstance, type WorkflowStepItem, type WorkflowStation } from "./model.js";
 import { recordStoppedDelivery, type WorkflowsStore, type WorkflowsStores } from "./store.js";
 import { workflowRequestId } from "./content-client.js";
 import { workflowsErrors } from "./error.js";
@@ -24,6 +24,11 @@ interface Dependencies<Reach> {
     target: WorkflowStation & { action: NonNullable<WorkflowStation["action"]> }, retry: boolean): Promise<{ instance: WorkflowInstance; arrived: WorkflowStepItem; arrival: Arrival }>;
 }
 
+/** Only this call's answer, even when a different handoff won the race or this is a redelivery. */
+export function handoffFlags({ json_invalid, truncated }: WorkflowHandoffFlags): WorkflowHandoffFlags {
+  return { ...(json_invalid ? { json_invalid } : {}), ...(truncated ? { truncated } : {}) };
+}
+
 /** One continuation owns its fixed handoff and attempt; the store's CAS, rather than a process queue, settles concurrent calls. */
 export function createWorkflowContinuation<Reach>(d: Dependencies<Reach>) {
   return async (input: ContinueInput, content: WorkflowContentPorts, caller: ActionExecutionContext, reach: Reach, original: ActionExecutionContext) => {
@@ -40,7 +45,7 @@ export function createWorkflowContinuation<Reach>(d: Dependencies<Reach>) {
         return { instance: prepared.stopped };
       }
       // Another call fixed this step's handoff while the model wrote: its delivery goes on, and this answer stays on the step.
-      if ("kept" in prepared) return { instance: prepared.kept };
+      if ("kept" in prepared) return { instance: prepared.kept, ...handoffFlags(prepared.pending) };
       ({ instance: current, pending } = prepared);
     } else if (current.chain.links[from]!.kind === "manual" && input.body !== undefined
       && ((input.title ?? "").trim() !== pending.output.title || (input.body ?? "").trim() !== pending.output.body)) {
@@ -70,7 +75,7 @@ export function createWorkflowContinuation<Reach>(d: Dependencies<Reach>) {
     // Stop cancels uncommitted work. Actual returned results may settle the original attempt, never revive the run.
     await original.beforeEffect();
     const stopped = await d.write(original, store => { original.assert_authority_current?.(); original.signal?.throwIfAborted(); return recordStoppedDelivery(store, current, from, arrived, arrival); });
-    if (stopped) return { instance: stopped };
+    if (stopped) return { instance: stopped, ...handoffFlags(pending) };
     await caller.beforeEffect();
     const { attempted_at: _attempted, attempt_error: _error, ...recorded } = pending;
     try {
@@ -78,12 +83,12 @@ export function createWorkflowContinuation<Reach>(d: Dependencies<Reach>) {
       const advanced = await d.commit(caller, store => store.saveInstance(base, advanceInstance(base, from, recorded, arrived, nextUpdatedAt(base.updated_at), arrival)));
       await d.report?.(workflowStepFact(advanced, from, "succeeded", pending, { ...(recorded.verdict ? { verdict: recorded.verdict } : {}),
         ...(retry && isActionStation(target) ? { retry } : {}) }));
-      return { instance: advanced };
+      return { instance: advanced, ...handoffFlags(pending) };
     } catch (error) {
       await original.beforeEffect(); original.assert_authority_current?.(); original.signal?.throwIfAborted();
       const latest = d.read(store => store.instance(current.instance_id));
       original.assert_authority_current?.(); original.signal?.throwIfAborted();
-      if (latest.steps[from]?.handoff?.key === recorded.key) return { instance: latest };
+      if (latest.steps[from]?.handoff?.key === recorded.key) return { instance: latest, ...handoffFlags(recorded) };
       throw error;
     }
   };

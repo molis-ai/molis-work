@@ -9,6 +9,12 @@ export const MODEL_SETTINGS_STYLES = `
 .model-settings-head,.model-list-head { justify-content:space-between; }
 .model-settings-actions,.model-row { flex-wrap:wrap; }
 .model-settings-panes { display:grid; grid-template-columns:minmax(140px,200px) minmax(0,1fr); gap:32px; margin-top:24px; }
+.model-fallback { margin-top:16px; }
+.model-fallback-note { display:block; color:var(--muted); }
+.model-fallback-facts { display:grid; gap:12px; margin:0; }
+.model-fallback-fact { display:grid; grid-template-columns:minmax(88px,max-content) minmax(0,1fr); gap:16px; align-items:baseline; }
+.model-fallback-fact dt { color:var(--muted); }
+.model-fallback-fact dd { margin:0; color:var(--ink); overflow-wrap:anywhere; }
 .model-provider-list { display:flex; flex-direction:column; gap:4px; }
 .model-provider-group,.model-list h3 { font-size:12px; font-weight:400; color:var(--muted); }
 .model-provider-row { width:100%; padding:8px; border:0; border-radius:6px; background:transparent; color:var(--ink); text-align:left; }

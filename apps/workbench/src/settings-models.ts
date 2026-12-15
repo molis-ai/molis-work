@@ -1,4 +1,4 @@
-import { listArg, t as uiText, renderButton, renderCard, renderChoice, renderSettingRow, renderStateRing, renderStatusMark, renderSwitch, type MwStatusTone, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, t as uiText, renderButton, renderCard, renderChoice, renderSettingRow, renderSettingsSection, renderStateRing, renderStatusMark, renderSwitch, type MwStatusTone, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {
   ModelApiFormat,
   ModelProviderCheck,
@@ -10,7 +10,7 @@ import type {
   ModelThinkingMode,
 } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { TEXT_MODEL_API_FORMATS, ASSUMED_MODEL_WINDOW_TOKENS, COMPACT_AT_PERCENT, DEFAULT_PROMPT_CACHE_MODE, promptCacheIsClientControlled } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import { renderCollapsible, renderCombobox } from "@molis-ai/molis-work-design-system";
+import { renderCollapsible, renderCombobox, renderDialog } from "@molis-ai/molis-work-design-system";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { renderConnectionProgress } from "./service-connection-parts.js";
 
@@ -142,10 +142,48 @@ export function renderModelSettingsDocument(model: ModelSettingsModel): string {
 function renderModelBody(model: ModelSettingsModel, selected: ModelProviderRecord | undefined): string {
   const detail = selected === undefined ? renderEmptyDetail(model) : renderProviderDetail(selected, model, selected === model.draft_provider);
   if (model.providers.length === 0) return detail;
-  return `<div class="model-settings-panes">
+  return `${renderFallback(model)}<div class="model-settings-panes">
       ${renderProviderList(model, selected?.provider_id ?? null)}
       ${detail}
     </div>`;
+}
+
+/** Usable text models in the order the Host takes its default from: the first is the default a call that names no model uses. */
+function usableTextModels(model: ModelSettingsModel): Array<{ provider: ModelProviderRecord; model: ModelRecord }> {
+  return model.providers.filter((provider) => provider.enabled && TEXT_MODEL_API_FORMATS.includes(provider.api_format)
+    && model.health.find((entry) => entry.provider_id === provider.provider_id)?.status === "ready")
+    .flatMap((provider) => provider.models.filter((row) => row.enabled).map((row) => ({ provider, model: row })));
+}
+
+/**
+ * 备用模型 (104-1): off unless the person picks one, and picking one asks them, on one screen, to confirm where their materials would
+ * go. The script reads the saved choice and writes it through the assistant preferences; with fewer than two usable models there is
+ * nothing to fall back to, so there is no row.
+ */
+function renderFallback(model: ModelSettingsModel): string {
+  const { primitives: p } = model;
+  const [primary, ...others] = usableTextModels(model);
+  if (!primary || others.length === 0) return "";
+  const name = (choice: { provider: ModelProviderRecord; model: ModelRecord }) => `${choice.provider.display_name} · ${choice.model.display_name ?? choice.model.model_id}`;
+  const options = others.map((choice) => `<option value="${p.escape(JSON.stringify([choice.provider.provider_id, choice.model.model_id]))}"
+    data-origin="${p.escape(new URL(choice.provider.base_url).origin)}" data-service="${p.escape(choice.provider.display_name)}">${p.escape(name(choice))}</option>`).join("");
+  const fact = (term: string, value: string) => `<div class="model-fallback-fact"><dt>${uiText(term)}</dt><dd>${value}</dd></div>`;
+  return renderSettingsSection({ className: "model-fallback", attrs: { "data-model-fallback": "" }, body: `
+    ${renderSettingRow({ name: uiText.text("workbench.settings-models.fallback"), hint: uiText.text("workbench.settings-models.fallback-effect"), label: true,
+      detail: `<span class="model-fallback-note" data-model-fallback-note hidden></span>`,
+      control: `<select class="mw-select" data-model-fallback-choice disabled><option value="">${uiText("workbench.settings-models.fallback-off")}</option>${options}</select>` })}
+    <p class="settings-form-error" data-model-fallback-error role="alert" hidden></p>
+    ${renderDialog({ labelledBy: "model-fallback-confirm-title", title: uiText.text("workbench.settings-models.fallback-confirm-title"),
+      attrs: { "data-model-fallback-confirm": "" },
+      body: `<dl class="model-fallback-facts">
+        ${fact("workbench.settings-models.fallback-primary", p.escape(name(primary)))}
+        ${fact("workbench.settings-models.fallback-backup", "<span data-model-fallback-backup-name></span>")}
+        ${fact("workbench.settings-models.fallback-receiver", "<span data-model-fallback-receiver></span>")}
+        ${fact("workbench.settings-models.fallback-sends", uiText("workbench.settings-models.fallback-sends-what"))}
+        ${fact("workbench.settings-models.fallback-cost", uiText("workbench.settings-models.fallback-cost-who"))}
+      </dl>`,
+      footer: `${renderButton({ label: uiText.text("common.control.cancel"), variant: "ghost", type: "submit", attrs: { value: "cancel" } })}
+        ${renderButton({ label: uiText.text("workbench.settings-models.fallback-confirm"), variant: "primary", type: "submit", key: "↵", attrs: { value: "confirm" } })}` })}` });
 }
 
 function renderProviderList(model: ModelSettingsModel, selectedId: string | null): string {

@@ -40,6 +40,8 @@ export const MODEL_SETTINGS_CLIENT_SCRIPT = readFileSync(new URL("../../dist/mod
       const clearRefusal = () => { root.querySelectorAll('[data-model-key-error]').forEach((node) => node.remove()); root.querySelectorAll('[aria-invalid]').forEach((node) => node.removeAttribute('aria-invalid')); };
       const progress = (at, state) => { const node = find('[data-connection-progress]'); if (node) globalThis.molisWorkConnectionProgress?.(node, { at, state }); };
       root.addEventListener('input', (event) => {
+        // The backup model saves on its own (below): it is not part of the provider form.
+        if (event.target.closest?.('[data-model-fallback]')) return;
         // Filtering the fetched list changes nothing on the form.
         if (event.target.closest?.('[data-model-picker]')) { const words = event.target.value.trim().toLowerCase(); picks().forEach((o) => { o.hidden = Boolean(words) && !o.textContent.toLowerCase().includes(words); }); return; }
         if (event.target.matches?.('[data-model-api-key], [data-model-connection]')) clearRefusal();
@@ -278,6 +280,47 @@ export const MODEL_SETTINGS_CLIENT_SCRIPT = readFileSync(new URL("../../dist/mod
         if (required) required.disabled = event.target.value !== 'anthropic-messages';
         if (required?.disabled && required.selected) find('[data-model-prompt-cache]').value = 'off';
       });
+      // 备用模型 (104-1): read from and written through the assistant preferences. Choosing one is confirmed on one screen first; the
+      // origin confirmed is stored with it, and a model since moved to another address shows as not in use until chosen again.
+      const fallback = find('[data-model-fallback]');
+      if (fallback) {
+        const KEY = 'model.fallback_selection', path = '/api/assistant/preferences';
+        const choice = fallback.querySelector('[data-model-fallback-choice]'), note = fallback.querySelector('[data-model-fallback-note]');
+        const error = fallback.querySelector('[data-model-fallback-error]'), confirm = fallback.querySelector('[data-model-fallback-confirm]');
+        let saved;
+        const fail = (failure) => { error.hidden = false; molisWorkRequest.show(error, failure); };
+        const paint = (item) => {
+          saved = item;
+          const value = item?.state === 'ok' ? item.value : {};
+          const option = value.provider_id ? [...choice.options].find((o) => o.value === JSON.stringify([value.provider_id, value.model_id])) : undefined;
+          const moved = Boolean(option) && option.dataset.origin !== value.confirmed_origin;
+          choice.value = option && !moved ? option.value : '';
+          note.hidden = !moved; note.textContent = moved ? globalThis.t.text("workbench.settings-models.fallback-reconfirm") : '';
+          choice.disabled = item?.state !== 'ok';
+        };
+        const write = async (value) => {
+          error.hidden = true; choice.disabled = true;
+          try {
+            const result = await molisWorkRequest(path, { body: { key: KEY, layer: 'personal', expected_revision: saved.revision, change: { set: value }, request_id: crypto.randomUUID() } });
+            paint(result.values[0]);
+          } catch (failure) { paint(saved); fail(failure); }
+        };
+        molisWorkRequest(path, { method: 'GET' }).then((result) => paint(result.values.find((item) => item.key === KEY)), fail);
+        choice.addEventListener('change', () => {
+          const option = choice.selectedOptions[0];
+          if (!option.value) { void write({}); return; }
+          confirm.querySelector('[data-model-fallback-backup-name]').textContent = option.textContent;
+          confirm.querySelector('[data-model-fallback-receiver]').textContent = option.dataset.service + ' · ' + option.dataset.origin;
+          confirm.returnValue = '';
+          confirm.showModal();
+        });
+        confirm.addEventListener('close', () => {
+          const option = choice.selectedOptions[0];
+          if (confirm.returnValue !== 'confirm' || !option?.value) { paint(saved); return; }
+          const [provider_id, model_id] = JSON.parse(option.value);
+          void write({ provider_id, model_id, confirmed_origin: option.dataset.origin });
+        });
+      }
       window.addEventListener('beforeunload', (event) => { if (dirty) { event.preventDefault(); event.returnValue = ''; } });
     });
   };

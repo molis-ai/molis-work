@@ -260,6 +260,43 @@ test("105-1a #approval-checks: an efficient-workspace round in a read-write fold
   assert.equal(await readFile(join(f.directory, "starts.log"), "utf8"), "a.test\nb.test\nbuild\nc.test\n", "nothing from before the restart ran again");
 });
 
+// 105-1a #approval-checks contrasts on the real path (macOS system sandbox): another space's tier, a tier turned on while a command
+// waits, and a remembered command with a changed target are each asked, and nothing runs before the person decides.
+test("105-1a #approval-checks: in real rounds another space's tier, a tier turned on while a command waits and a changed target are all asked", { skip: process.platform !== "darwin" && "needs the macOS system sandbox", timeout: 90_000 }, async t => {
+  const f = await commandRounds(t);
+  const project = f.owner.project_id, person = { ...PERSON, project_id: project };
+  await writeFile(join(f.directory, "check.mjs"), "import { appendFileSync } from 'node:fs'; appendFileSync('starts.log', process.argv[2] + '\\n');\n");
+  const starts = () => readFile(join(f.directory, "starts.log"), "utf8").catch(() => "");
+  const sourceOf = (reviewId: string) => { const source = f.queue.receipt(reviewId)?.source; return source?.kind === "policy" ? source.owner : source?.kind; };
+
+  await f.permissions.setProjectTrustTier({ ...PERSON, project_id: "project-elsewhere" }, "project-elsewhere", "workspace-auto");
+  const first = await f.start("Check", [{ executable: "node", argv: ["check.mjs", "a"] }]);
+  const waiting = (await f.next(first)).review;
+  assert.ok(waiting, "another space's efficient tier does not answer this project's command");
+  assert.equal(await starts(), "");
+
+  await f.permissions.setProjectTrustTier(person, project, "workspace-auto");
+  await f.queue.refresh(project);
+  assert.equal(f.queue.receipt(waiting.review_id)?.status, "pending", "a tier turned on later does not answer a command already waiting for the person");
+  assert.equal(await starts(), "");
+  await f.permissions.setProjectTrustTier(person, project, "cautious");
+
+  await f.queue.respond({ review_id: waiting.review_id, version: waiting.reference.version, decision: "approve", actor_id: "person", remember: "permanent" });
+  assert.equal((await f.next(first)).view?.phase, "completed");
+  assert.equal(sourceOf(waiting.review_id), "person");
+  assert.equal(await starts(), "a\n", "approved once, run once");
+
+  const again = await f.next(await f.start("Check again", [{ executable: "node", argv: ["check.mjs", "a"] }]));
+  assert.equal(again.review, undefined, "the person's rule answers the same exact command");
+  assert.equal(await starts(), "a\na\n");
+  await f.queue.refresh(project);
+  assert.deepEqual(f.queue.list(project).map(row => sourceOf(row.review_id)).sort(), ["agent.command-rule", "person"]);
+
+  const changed = (await f.next(await f.start("Check b", [{ executable: "node", argv: ["check.mjs", "b"] }]))).review;
+  assert.ok(changed, "the rule does not cover a changed target");
+  assert.equal(await starts(), "a\na\n", "nothing runs before the person decides");
+});
+
 // User 2026-12-15: a project instruction file keeps its card even in a read-write folder; later rounds read it as instructions.
 test("105-1: in a read-write folder an instruction file the AI writes is still asked, and nothing is written before the person decides", { skip: process.platform !== "darwin" && "needs the macOS system sandbox", timeout: 60_000 }, async t => {
   const f = await commandRounds(t);

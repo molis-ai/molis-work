@@ -1,7 +1,7 @@
 // The sample #receipts-104-1 (specs/post-anticorruption-roadmap/reference/batches/104.md) checks 104-1a, 63-1 and 75-A against: the person
-// has confirmed backup B; A keeps answering with passing failures (429, then 503) until its retry budget is spent, B answers, and Pages
-// saves once. The book's sample assumes one retry of A (three requests); the shipped budget is three tries per target, so here A is sent
-// three times and B once. One business operation, every request on record with its own id, one document in effect.
+// has confirmed backup B; A refuses once in passing (503) and is retried, then says its quota is spent until long after this call could
+// wait (429 with a Retry-After beyond the call's deadline), so the Runtime goes on to B, which answers, and Pages saves once. One business
+// operation, three requests on record each with its own id (first, retry, fallback), one document in effect.
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import test, { type TestContext } from "node:test";
@@ -38,9 +38,10 @@ async function modelServer(t: TestContext, replies: Reply[]) {
   return { requests: () => served, origin: `http://127.0.0.1:${address.port}`, endpoint: `http://127.0.0.1:${address.port}/v1` };
 }
 
-test("104-1 receipts sample: one Pages generation, A retried to its budget then backup B, one document, every request on record", { timeout: 60_000 }, async t => {
+test("104-1 receipts sample: one Pages generation, three requests (A, A again, then backup B), one document, every request on record", { timeout: 60_000 }, async t => {
   const env = await openTestHome(t, { host: { completeText: undefined } });
-  const a = await modelServer(t, [refuse(429, 0), refuse(503, 0), refuse(503, 0)]), b = await modelServer(t, [answer("# 生效文稿\n\n整理好的正文。")]);
+  // Past the longest wait any call here may take (a timer's 2^31-1 ms), so waiting for A would pass the deadline.
+  const a = await modelServer(t, [refuse(503, 0), refuse(429, 2_200_000)]), b = await modelServer(t, [answer("# 生效文稿\n\n整理好的正文。")]);
   for (const [provider_id, display_name, server, model_id] of [["a-primary", "A primary", a, "a-model"], ["b-backup", "B backup", b, "b-model"]] as const) {
     await seedConfiguredModels(env.home, [{ provider_id, model_id, display_name }], server.endpoint, env.withCatalog);
   }
@@ -61,21 +62,21 @@ test("104-1 receipts sample: one Pages generation, A retried to its budget then 
   const made = await pages.invoke(pagesActions.generate, { request_id: "sample", request_hash: "sample", title: "样例文稿", instructions: "整理成文稿。", inputs: [material] });
 
   assert.equal(made.replayed, false);
-  assert.deepEqual([a.requests(), b.requests()], [3, 1], "A to its budget of three, then B once");
+  assert.deepEqual([a.requests(), b.requests()], [2, 1], "A, A again, then B: three requests");
   assert.equal((await pages.invoke(pagesActions.list, {})).items.filter(item => item.id === made.document.id).length, 1, "one document in effect");
 
   const observation = env.host.observation!.layer;
   observation.flush();
   const usage = observed(observation, db => readRecords(db, { fact: "agent.usage", project_id }))!.value.filter(record => record.stage === "inference");
   assert.deepEqual(usage.map(record => [record.detail.attempt, record.detail.attempt_kind, record.conditions.model?.model_id, record.outcome]),
-    [[1, "first", "a-model", "failed"], [2, "retry", "a-model", "failed"], [3, "retry", "a-model", "failed"], [4, "fallback", "b-model", "succeeded"]]);
-  assert.equal(new Set(usage.map(record => record.detail.call_id)).size, 4, "each request has its own id");
+    [[1, "first", "a-model", "failed"], [2, "retry", "a-model", "failed"], [3, "fallback", "b-model", "succeeded"]]);
+  assert.equal(new Set(usage.map(record => record.detail.call_id)).size, 3, "each request has its own id");
   assert.equal(new Set(usage.map(record => record.work.run_id)).size, 1, "all of them belong to the one operation");
   // What came back is reported; what never came back is unknown, never zero; what was sent is an estimate and says so.
   assert.deepEqual(usage.map(record => [record.detail.input_tokens_source, record.detail.output_tokens_source, record.detail.output_tokens ?? null, record.detail.cost_source]),
-    [...Array(3).fill(["estimated", "unknown", null, "unknown"]), ["reported", "reported", 3, "unknown"]]);
-  assert.deepEqual(usage.map(record => record.detail.failure_code ?? null), ["MODEL_HTTP_ERROR", "MODEL_HTTP_ERROR", "MODEL_HTTP_ERROR", null]);
-  assert.equal(usage[3]!.detail.reported_model, "b-model");
+    [...Array(2).fill(["estimated", "unknown", null, "unknown"]), ["reported", "reported", 3, "unknown"]]);
+  assert.deepEqual(usage.map(record => record.detail.failure_code ?? null), ["MODEL_HTTP_ERROR", "MODEL_HTTP_ERROR", null]);
+  assert.equal(usage[2]!.detail.reported_model, "b-model");
   const calls = observed(observation, db => readRecords(db, { fact: "action.call", project_id }))!.value
     .filter(record => record.subjects.some(subject => subject.kind === "action" && subject.id === pagesActions.generate.capability_id));
   assert.equal(calls.length, 1, "one business operation");

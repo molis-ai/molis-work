@@ -20,6 +20,9 @@ export type FeedInformationPlanAction =
 export interface FeedInformationPlan {
   message: string;
   action: FeedInformationPlanAction | null;
+  json_invalid?: true;
+  truncated?: true;
+  notice?: string;
   context: { project_id: string; items: number; inbox: number };
 }
 type PlanReply = Pick<FeedInformationPlan, "message" | "action">;
@@ -42,7 +45,9 @@ export const feedInformationPlanAction: ActionDefinition<InferActionInput<typeof
     kind: "query", effect: "read", scope: "project", scheduling: "concurrent", execution: { cost: "metered" }, audiences: ["user"], permissions: ["feed:read", "inbox:read", "model:invoke"], subject_kinds: [],
     required_actions: [FEED_STAGE_INBOX_READ],
     input_schema: planInput,
-    output_schema: objectSchema({ ...replyFields, context: objectSchema({ project_id: text, items: { type: "integer", minimum: 0 }, inbox: { type: "integer", minimum: 0 } }) }),
+    output_schema: objectSchema({ ...replyFields, json_invalid: { const: true }, truncated: { const: true }, notice: text,
+      context: objectSchema({ project_id: text, items: { type: "integer", minimum: 0 }, inbox: { type: "integer", minimum: 0 } }) }, ["message", "action", "context"]),
+    result_view: { summary: "Feed", title_pointer: "/notice", text_pointer: "/message", truncated_pointer: "/truncated" },
   },
 };
 
@@ -84,6 +89,10 @@ export function feedInformationPlanPrompt(context: ReturnType<typeof feedInforma
   return { prompt_id: "feed.information-plan", data: redactSecrets(prompt), materials: { source: "feed.information-plan", ...context } };
 }
 
+function planSummary(context: ReturnType<typeof feedInformationPlanContext>): FeedInformationPlan["context"] {
+  return { project_id: context.project_id, items: context.items.length, inbox: context.inbox.length };
+}
+
 function noRunnableAction(message: string, context: FeedInformationPlan["context"]): FeedInformationPlan {
   const notice = uiText.text("feed.information-plan.no-runnable-action");
   return { message: message ? `${message}\n\n${notice}` : notice, action: null, context };
@@ -95,7 +104,7 @@ function noRunnableAction(message: string, context: FeedInformationPlan["context
  * to run; any other action is dropped, and the person is told there is nothing to run directly.
  */
 export function checkedFeedInformationPlan({ message, action }: PlanReply, context: ReturnType<typeof feedInformationPlanContext>): FeedInformationPlan {
-  const summary = { project_id: context.project_id, items: context.items.length, inbox: context.inbox.length };
+  const summary = planSummary(context);
   if (action === null && message.trim()) return { message, action, context: summary };
   if (action?.kind === "configure_filter") {
     const source_id = action.source_id.trim(), sample_item_id = action.sample_item_id.trim(), name = action.name.trim(), instructions = action.instructions.trim();
@@ -134,7 +143,13 @@ export function createFeedInformationPlanHandler(feed: FeedApplication, projectI
     });
     await caller.beforeEffect();
     reply.validateResult();
-    const answer = reply.json_invalid ? { message: reply.text, action: null } : reply.value as PlanReply;
+    if (reply.json_invalid || reply.truncated) {
+      // The platform supplies the cut-short note. Keep the format explanation separate from the paid text.
+      return { message: reply.text, action: null, context: planSummary(context),
+        ...(reply.json_invalid ? { json_invalid: reply.json_invalid } : {}),
+        ...(reply.truncated ? { truncated: reply.truncated } : { notice: uiText.text("feed.information-plan.invalid-structure") }) };
+    }
+    const answer = reply.value as PlanReply;
     let plan = checkedFeedInformationPlan(answer, context);
     // A writing proposal is offered to run only if Inbox's generation would take it as it is (the directory refuses a target this caller
     // cannot reach or an input its schema rejects); otherwise what the model said is still shown, with nothing to run directly. Its rules

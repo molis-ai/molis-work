@@ -47,6 +47,7 @@
     "feed.factory.could-not-refresh-feed": "Feed一覧を更新できませんでした。既存の項目はそのまま残っています",
     "feed.factory.original-capture-rule-doesn-t-exist-may-have": "元の収集ルールが見つかりません。すでに削除された可能性があります。",
     "feed.information-plan.connect-text-model": "プランを作成するには、先に「設定 › モデル」でテキストモデルを接続してください。",
+    "feed.information-plan.invalid-structure": "回答がプランの形式に合わないため、そのまま実行できません。原文を参考に手動で進められます。",
     "feed.information-plan.no-runnable-action": "この案には、そのまま実行できる操作がありません。内容を参考に自分で進めるか、言い方を変えて試してください。",
     "feed.information-plan.prompt-required": "何を絞り込みたいか、または整理したいかを1〜2文で入力してください。",
     "feed.information-plan.rule-ready": "ルール案の準備ができました。確認すると保存した時点で有効になり、今後の新着記事にだけ適用されます。先にサンプル記事で試すこともでき、あとからいつでも変更・削除できます。",

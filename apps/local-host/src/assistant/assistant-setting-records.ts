@@ -3,7 +3,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { rollbackPreservingError, type openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { resolveEffectiveSetting, type SettingSnapshot, type SettingsOwnerScope, type SettingsRequestIdentity, type SettingsTransaction, type SettingsWriteReceipt } from "@molis-ai/molis-work-plugin-sdk";
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
-import { DEFAULT_MODEL_IDLE_MINUTES, MODEL_IDLE_SETTING } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { DEFAULT_MODEL_IDLE_MINUTES, MODEL_FALLBACK_SETTING, MODEL_IDLE_SETTING, isModelFallbackSetting, type ModelFallbackSelection } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { assistantErrors } from "./assistant-errors.js";
 import { LOOKBACK_DEFAULT, LOOKBACK_KEY, lookbackHours, modelIdleMinutes } from "./assistant-setting-values.js";
 import { defaultReportSchedule, REPORT_SCHEDULE_KEY, validateReportSchedule } from "./assistant-report-preference.js";
@@ -13,7 +13,12 @@ function checkedBudgets(value: unknown) {
   return value;
 }
 
-const names = new Map([[ASSISTANT_BUDGET_SETTING, "budgets"], [LOOKBACK_KEY, "lookback"], [REPORT_SCHEDULE_KEY, "report_schedule"], [MODEL_IDLE_SETTING, "model_idle_minutes"]]);
+function checkedFallback(value: unknown) {
+  if (!isModelFallbackSetting(value)) throw assistantErrors.setting_invalid(uiText.text("workbench.settings-models.fallback-invalid"));
+  return value;
+}
+
+const names = new Map([[ASSISTANT_BUDGET_SETTING, "budgets"], [LOOKBACK_KEY, "lookback"], [REPORT_SCHEDULE_KEY, "report_schedule"], [MODEL_IDLE_SETTING, "model_idle_minutes"], [MODEL_FALLBACK_SETTING, "model_fallback"]]);
 
 export const assistantReceiptPrefix = (projectId: string | null) => "preferences/receipt/" + JSON.stringify(projectId) + "/";
 
@@ -51,6 +56,14 @@ export class AssistantSettingRecords {
     return modelIdleMinutes(effective.value);
   }
 
+  /** The person's backup for their default text model, or null when it is off. */
+  modelFallback(actor: string): ModelFallbackSelection | null {
+    const effective = resolveEffectiveSetting(this.read(actor, [MODEL_FALLBACK_SETTING])[0]!);
+    if (effective.state !== "ok") throw assistantErrors.state(effective.reason);
+    const value = checkedFallback(effective.value);
+    return value.provider_id === undefined ? null : value;
+  }
+
   budgets(actor: string) {
     const effective = resolveEffectiveSetting(this.read(actor, [ASSISTANT_BUDGET_SETTING])[0]!);
     if (effective.state !== "ok") throw assistantErrors.state(effective.reason);
@@ -63,12 +76,13 @@ export class AssistantSettingRecords {
     const row = this.row(actor, name), revision = String(row?.revision ?? 0);
     const observed = { key, revision, layer_revisions: { personal: revision } };
     const fallback = key === ASSISTANT_BUDGET_SETTING ? DEFAULT_ASSISTANT_BUDGETS : key === REPORT_SCHEDULE_KEY ? defaultReportSchedule()
-      : key === MODEL_IDLE_SETTING ? DEFAULT_MODEL_IDLE_MINUTES : LOOKBACK_DEFAULT;
+      : key === MODEL_IDLE_SETTING ? DEFAULT_MODEL_IDLE_MINUTES : key === MODEL_FALLBACK_SETTING ? {} : LOOKBACK_DEFAULT;
     if (!row || this.get(actor, "inherited/" + name) === revision) return { ...observed, state: "ok", layers: { provider_default: fallback } };
     try {
       const value: JsonValue = JSON.parse(String(row.value));
       if (key === ASSISTANT_BUDGET_SETTING) checkedBudgets(value);
       if (key === MODEL_IDLE_SETTING) modelIdleMinutes(value);
+      if (key === MODEL_FALLBACK_SETTING) checkedFallback(value);
       if (key === LOOKBACK_KEY) lookbackHours(value);
       if (key === REPORT_SCHEDULE_KEY) validateReportSchedule(value);
       return { ...observed, state: "ok", layers: { provider_default: fallback, personal: value } };
@@ -97,6 +111,8 @@ export class AssistantSettingRecords {
           encoded = JSON.stringify(value ?? defaultReportSchedule());
         } else if (key === MODEL_IDLE_SETTING) {
           encoded = String("set" in change ? modelIdleMinutes(value) : DEFAULT_MODEL_IDLE_MINUTES);
+        } else if (key === MODEL_FALLBACK_SETTING) {
+          encoded = JSON.stringify("set" in change ? checkedFallback(value) : {});
         } else {
           if ("set" in change) lookbackHours(value);
           encoded = JSON.stringify(value ?? LOOKBACK_DEFAULT);

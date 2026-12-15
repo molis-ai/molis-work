@@ -46,7 +46,7 @@ function add({ view, row, group }: Tools, label: string, icon: string, action: (
 async function change({ view, edit }: Tools, amendment: Amendment) {
   view.board.dataset.busy = "true";
   try {
-    await view.ports.amend(edit.runId, edit.board.version, amendment, edit.live);
+    await view.ports.amend(edit.runId, amendment, edit.live);
   } finally {
     delete view.board.dataset.busy;
     view.redraw();

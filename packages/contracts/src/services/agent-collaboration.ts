@@ -117,8 +117,8 @@ export interface AgentCollaborationPort {
    */
   serveStarts(starter: AgentContinuationStarter): () => void;
   control(project: string, control: AgentCollaborationControl, actorId: string): Promise<AgentCollaborationSessionView>;
-  /** A person changes a round's plan on the board; `expectedVersion` is the board version they saw. */
-  revise(run: AgentRunRef, amendment: AgentStepAmendment, expectedVersion: number | undefined, actorId: string): Promise<AgentStepBoard>;
+  /** A person changes a round's plan on the board. It applies to the graph as it is now; the step's own state guards it (decision 88 D6). */
+  revise(run: AgentRunRef, amendment: AgentStepAmendment, actorId: string): Promise<AgentStepBoard>;
   /** The Host's own works on their conversations' boards (an Assistant Work and the parts it hands out); absent where the runtime keeps none. */
   boards?: AgentConversationBoardPort;
 }
@@ -215,7 +215,7 @@ const SESSION_VIEWS_OUTPUT = {
 
 export interface AgentCollaborationReadInput { runtime_id: string; session_id?: string }
 export type AgentCollaborationControlInput = AgentCollaborationControl & { runtime_id: string };
-export interface AgentCollaborationReviseInput { runtime_id: string; session_id: string; run_id: string; amendment: AgentStepAmendment; expected_version?: number }
+export interface AgentCollaborationReviseInput { runtime_id: string; session_id: string; run_id: string; amendment: AgentStepAmendment }
 
 /** A step of the round's plan: a confirmed step (`step-N`) or one a person inserted (`user-N`). */
 const STEP = { type: "string", pattern: "^(step|user)-\\d{1,3}$" } as const;
@@ -262,11 +262,11 @@ export const agentCollaborationActions = {
   /** The person changes a round's plan: the change is a report on the board itself; the confirmed plan is never rewritten. */
   revise: {
     capability_id: "agent.collaboration.revise", operation: "command",
-    action: { title: "Revise a turn's plan", description: "Let the person skip, insert, reorder or reassign steps, decide blocked steps and report their own results on the task graph. Local edits use the latest graph. An optional expected_version is informational only.", kind: "operation", scope: "project", effect: "local_write", scheduling: "concurrent",
+    action: { title: "Revise a turn's plan", description: "Let the person skip, insert, reorder or reassign steps, decide blocked steps and report their own results on the task graph. The change applies to the latest graph; the step's own state decides whether it is allowed.", kind: "operation", scope: "project", effect: "local_write", scheduling: "concurrent",
       audiences: ["plugin"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<AgentCollaborationReviseInput>()({ type: "object", required: ["runtime_id", "session_id", "run_id", "amendment"], properties: {
         runtime_id: { type: "string", minLength: 1 }, session_id: { type: "string", minLength: 1 }, run_id: { type: "string", minLength: 1 },
-        amendment: AMENDMENT, expected_version: { type: "integer", minimum: 1 } } }),
+        amendment: AMENDMENT } }),
       output_schema: { type: "object", required: ["board"], properties: { board: { type: "object", required: ["version", "nodes"] } } } },
   } as ActionDefinition<AgentCollaborationReviseInput, { board: AgentStepBoard }>,
 } as const;

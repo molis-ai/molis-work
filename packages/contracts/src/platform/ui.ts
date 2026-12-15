@@ -728,6 +728,8 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
   readonly realtime?: import("./realtime.js").RealtimeBridge;
   /** Follow a round of this plugin's own Agent session as it changes (91-2). */
   readonly runs: UiRunFollower;
+  /** Follow the task board of one of this plugin's own conversations as it changes (91-2T). */
+  readonly boards: UiBoardFollower;
   readonly drafts: UiPageDrafts;
   /** Settings for what a step needs, and the way back to this page with the step named (specs/draft-and-return §2.4). */
   readonly returns: UiPageReturns;
@@ -741,6 +743,17 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
 export interface UiRunFollower {
   follow(session: { readonly runtime_id: string; readonly session_id: string }, run: { readonly session_id: string; readonly run_id: string },
     receive: (view: import("../services/agent-host-run-view.js").AgentRunView) => void, done?: (ended: boolean) => void): () => void;
+}
+
+/**
+ * A page follows the task board of its own plugin's conversation (91-2T): `receive` gets the whole board each time it changes, the
+ * newest version only. `unreadable()` says the board could not be read just now (the work goes on); `done()` that the stream was cut
+ * or refused, after which the page shows the board as offline and follows again when it still needs it. The returned function stops.
+ */
+export interface UiBoardFollower {
+  follow(session: { readonly runtime_id: string; readonly session_id: string },
+    receive: (view: import("../services/agent-host-conversation-board.js").AgentConversationBoardView) => void,
+    unreadable?: () => void, done?: () => void): () => void;
 }
 
 /** A page's HTTP request to the Host (W3-10). The helper uses `cache: "no-store"` and leaves retries to the caller. */

@@ -105,6 +105,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
   readonly messages?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSessionMessagesCapability;
   readonly collaboration?: import("@molis-ai/molis-work-contracts/services/agent-collaboration").AgentCollaborationPort;
   readonly background?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentBackgroundCapability;
+  readonly conversationBoard?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentConversationBoardCapability;
   readonly inputs: NonNullable<AgentRuntimeAdapter["inputs"]> = {
     notify: (input, control) => {
       if (!this.#runtime.sessions.notify) throw agentErrors.capability_unavailable("当前运行时未接通会话通知");
@@ -153,8 +154,9 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     if (runtime.projectBoard) this.projectBoard = runtime.projectBoard;
     if (runtime.messages) this.messages = runtime.messages;
     // A plan change goes through the adapter, which knows which round's graph may still change.
-    if (runtime.collaboration) this.collaboration = { ...runtime.collaboration, revise: (run, amendment, version, actor) => this.#revise(run, amendment, version, actor) };
+    if (runtime.collaboration) this.collaboration = { ...runtime.collaboration, revise: (run, amendment, actor) => this.#revise(run, amendment, actor) };
     if (runtime.background) this.background = runtime.background;
+    if (runtime.conversationBoard) this.conversationBoard = this.#boards(runtime.conversationBoard);
     if (runtime.schedule) this.schedule = runtime.schedule;
     if (runtime.memory) this.memory = runtime.memory;
     if (runtime.subagents) this.subagents = guardedSubagents(runtime.subagents, run => this.read(run), this.#store);
@@ -319,6 +321,38 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     return view;
   }
 
+  /**
+   * The task board of a conversation (91-2T), with what the board itself cannot say: a task whose round is asking the person a
+   * question or for approval is the person's. Following it listens to those rounds too, and calls back when which of them ask
+   * changes, not on every change of theirs, so a streaming reply does not resend the board.
+   */
+  #boards(port: NonNullable<PrologueRuntimePort["conversationBoard"]>): import("@molis-ai/molis-work-contracts/services/agent-host").AgentConversationBoardCapability {
+    type View = import("@molis-ai/molis-work-contracts/services/agent-host").AgentConversationBoardView;
+    const asking = (run: string | undefined) => {
+      const record = run === undefined ? undefined : this.#store.runs.get(run);
+      return Boolean(record && !isTerminalAgentPhase(record.view.phase) && record.state.awaiting_input.length);
+    };
+    const shown = (view: View): View => view.tasks.some(task => task.state === "running" && asking(task.attempt?.run_id))
+      ? { ...view, tasks: view.tasks.map(task => task.state === "running" && asking(task.attempt?.run_id) ? { ...task, state: "waiting" } : task) } : view;
+    return {
+      read: async session => shown(await port.read(session.session_id)),
+      observe: (session, listener, failed) => {
+        let base: View | undefined, asked = "";
+        const rounds = new Map<string, () => void>();
+        const send = () => { if (!base) return; const view = shown(base); asked = askingOf(view); listener(view); };
+        const askingOf = (view: View) => view.tasks.filter(task => task.state === "waiting" && task.attempt?.run_id).map(task => task.attempt!.run_id).join(" ");
+        const changed = () => { if (base && askingOf(shown(base)) !== asked) send(); };
+        const followRounds = (view: View) => {
+          const wanted = new Set(view.tasks.flatMap(task => task.state === "running" && task.attempt?.run_id && this.#store.runs.has(task.attempt.run_id) ? [task.attempt.run_id] : []));
+          for (const [run, stop] of rounds) if (!wanted.has(run)) { stop(); rounds.delete(run); }
+          for (const run of wanted) if (!rounds.has(run)) rounds.set(run, this.observe({ session_id: this.#store.runs.get(run)!.view.ref.session_id, run_id: run }, changed));
+        };
+        const stop = port.watch(session.session_id, view => { base = view; followRounds(view); send(); }, failed);
+        return () => { stop(); for (const off of rounds.values()) off(); rounds.clear(); };
+      },
+    };
+  }
+
   observe(run: AgentRunRef, listener: (view: AgentRunView) => void): () => void {
     const record = this.#store.requireRun(run.run_id);
     record.listeners.add(listener);
@@ -335,7 +369,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
    * from that same graph, so a blocked step is decided (or a step skipped or added) before the plan continues. An
    * earlier plan's graph, or a finished one, stays the record it was.
    */
-  async #revise(run: AgentRunRef, amendment: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStepAmendment, expectedVersion: number | undefined, actorId: string) {
+  async #revise(run: AgentRunRef, amendment: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStepAmendment, actorId: string) {
     const current = await this.read(run);
     if (isTerminalAgentPhase(current.phase)) {
       const record = await this.#store.loadSession(run.session_id);
@@ -344,7 +378,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
       if (later.some(view => view.frozen.execution_plan || !isTerminalAgentPhase(view.phase))) throw agentErrors.session_busy("这一轮之后已有新的计划轮或仍在进行的一轮，它的计划图不再调整；请在最新的计划轮上调整");
       if (!current.step_board || current.step_board.terminal) throw agentErrors.session_busy("这一轮的计划图已经结束，不再调整；请调整计划后开始新一轮");
     }
-    await this.#runtime.collaboration!.revise(run, amendment, expectedVersion, actorId, () => this.#store.requireRun(run.run_id).state.turns);
+    await this.#runtime.collaboration!.revise(run, amendment, actorId, () => this.#store.requireRun(run.run_id).state.turns);
     const updated = await this.read(run);
     if (!updated.step_board) throw new Error(updated.step_board_error ?? "原步骤图不可读取");
     return updated.step_board;

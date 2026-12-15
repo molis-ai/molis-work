@@ -223,6 +223,8 @@ export interface AgentRuntimeAdapter {
   /** Supplements to a round, with what became of each (agent-inputs). */ readonly inputs?: import("./agent-inputs.js").AgentInputsPort;
   /** Background commands of the project's sessions. */
   readonly background?: AgentBackgroundCapability;
+  /** Each conversation's task board as a person reads it (91-2T); absent where the runtime keeps no boards. */
+  readonly conversationBoard?: import("./agent-host-conversation-board.js").AgentConversationBoardCapability;
   start(request: AgentStartRequest, execution?: AgentStartExecution): Promise<AgentRunHandle>;
   read(run: AgentRunRef): Promise<AgentRunView>;
   observe(run: AgentRunRef, listener: (view: AgentRunView) => void): () => void;

@@ -281,14 +281,12 @@ const ROUTES: RouteMaker[] = [
       const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
       const ref = snapshot.runs.find(entry => entry.run_id === request.params.runId);
       if (!ref) throw codingFailure("coding.server.run-elsewhere");
-      const body = bodyOf(request), amendment = stepAmendment(body.amendment), version = body.expected_version;
-      if (version !== undefined && (typeof version !== "number" || !Number.isSafeInteger(version) || version < 1)) throw codingFailure("coding.server.plan-graph-stale");
+      const body = bodyOf(request), amendment = stepAmendment(body.amendment);
       const before = (await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref])).step_board;
       const { board } = await context.services!.actions!.invoke(agentCollaborationActions.revise, {
         ...session,
         run_id: ref.run_id,
         amendment,
-        ...(version !== undefined ? { expected_version: version } : {}),
       }, codingActionControl(beforeWrite));
       // The live round learns of the change through the same supplemental channel a person already uses.
       const affected = amendment.kind === "insert" ? amendment.after : amendment.node;

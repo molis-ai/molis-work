@@ -42,7 +42,7 @@ export type RoundLedger = () => readonly AgentTurnView[];
 
 /** Collaboration port as the runtime passes it to the adapter, carrying the round's input ledger for origin verification. */
 export type PlanCollaborationPort = Omit<AgentCollaborationPort, "revise"> & {
-  revise(run: AgentRunRef, amendment: AgentStepAmendment, expectedVersion: number | undefined, actorId: string, ledger: RoundLedger): Promise<AgentStepBoard>;
+  revise(run: AgentRunRef, amendment: AgentStepAmendment, actorId: string, ledger: RoundLedger): Promise<AgentStepBoard>;
 };
 
 /** Confirmed plan cells on a conversation's board (`plan-<revision>.<step>`), projected back to plan step ids for callers. */
@@ -488,7 +488,6 @@ async function amendPlan(
   runtime: Runtime,
   place: PlanPlace,
   amendment: AgentStepAmendment,
-  _expectedVersion: number | undefined,
   actor: string,
   roundSession: ExactRef<"session"> | undefined,
   ledger: RoundLedger,
@@ -772,7 +771,7 @@ export function createConfirmedPlanBoards(
       const unknown = await unknownStepsOf?.(place, run.session_id);
       return shape(runtime, runtime.boards.get(place.ref), place, run.session_id, alive, attempt.step_facts, unknown);
     },
-    async amend(run: AgentRunRef, amendment: AgentStepAmendment, expectedVersion: number | undefined, actor: string, ledger: RoundLedger): Promise<AgentStepBoard> {
+    async amend(run: AgentRunRef, amendment: AgentStepAmendment, actor: string, ledger: RoundLedger): Promise<AgentStepBoard> {
       const attempt = await original(run), place = await placeFor(run, attempt);
       if (!place) throw agentErrors.plan_step_refused("这一轮没有确认计划的任务图");
       const unknown = await unknownStepsOf?.(place, run.session_id);
@@ -780,7 +779,6 @@ export function createConfirmedPlanBoards(
         runtime,
         place,
         amendment,
-        expectedVersion,
         actor,
         attempt!.session,
         ledger,

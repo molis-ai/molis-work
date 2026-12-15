@@ -132,7 +132,7 @@ export interface TaskboardPorts extends Pick<PagePorts, "lifetime" | "translate"
   /** The directory column's outline of the same tree. */
   readonly outline?: HTMLElement | null;
   readonly navigate: (owner: string, target: BoardTarget) => Promise<void>;
-  readonly amend: (runId: string, version: number, amendment: Amendment, live: boolean) => Promise<void>;
+  readonly amend: (runId: string, amendment: Amendment, live: boolean) => Promise<void>;
   readonly roleName: (id: string | undefined) => string;
   /** The receipt link of a step the person's words started, when there is one. */
   readonly from: (node: StepNode) => Node | null;

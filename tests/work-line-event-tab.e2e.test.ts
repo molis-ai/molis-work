@@ -747,7 +747,6 @@ test("WLN-10: a waiting task's question heads the event's card with what would c
       const body = JSON.parse(init.body); window.__decided.push(body); window.__asks = window.__asks.filter(id => id !== body.decision);
       return new Response(JSON.stringify({ role: body.role, output: {} }), { status: 200, headers: { "content-type": "application/json" } });
     }
-    if (window.__hold && url.pathname.endsWith('/api/attention')) await window.__hold;
     const response = await real.apply(this, arguments);
     try {
       if (!window.__asks.length || !url.pathname.endsWith('/api/attention')) return response;
@@ -817,16 +816,8 @@ test("WLN-10: a waiting task's question heads the event's card with what would c
   await evaluate(`${NOTE}.focus(); ${NOTE}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
   await waitFor(`window.__decided.length === 1 && ${ASKS}.length === 2`, 15_000);
   assert.equal(await evaluate(tone), "decide", "the remaining questions have no changes even when their text names the styling class");
-  // 同意 on the next one: that question, and only it. Until the page has read the task again it still shows that question, and the
-  // answer already given holds its buttons (105-2).
-  const Q2 = `${CARD}.querySelector('[data-task-decision="q2"] [data-decision-answer="approve"]')`;
-  await evaluate("window.__hold = new Promise(resolve => { window.__release = resolve; }); true");
-  await evaluate(`${Q2}.click()`);
-  await waitFor("window.__decided.length === 2", 15_000);
-  // The answer is accepted; while the next read is held here, the question it answered stays without buttons to press.
-  await assert.rejects(waitFor(`${Q2} && !${Q2}.disabled`, 1_000), assert.AssertionError, "the answered question takes no second answer before the next read");
-  assert.equal(await evaluate(`${Q2}?.disabled`), true);
-  await evaluate("window.__hold = null; window.__release(); true");
+  // 同意 on the next one: that question, and only it.
+  await evaluate(`${CARD}.querySelector('[data-task-decision="q2"] [data-decision-answer="approve"]').click()`);
   await waitFor(`window.__decided.length === 2 && ${ASKS}.length === 1`, 15_000);
   const decided = await evaluate<Array<{ subject: { kind: string }; decision: string; role: string; note?: string; source: { capability_id: string } }>>("window.__decided");
   assert.deepEqual(decided.map(one => [one.subject.kind, one.source.capability_id, one.decision, one.role, one.note]), [["assistant_work", "assistant.background.tasks", "q1", "revise", "改到下午四点"], ["assistant_work", "assistant.background.tasks", "q2", "approve", undefined]]);

@@ -102,7 +102,13 @@ export interface Workflow extends WorkflowChain {
 
 export type WorkflowHandoffActor = "function" | "ai" | "person" | "judgment";
 
-export interface WorkflowHandoff {
+/** Facts about this AI answer stay on the handoff, separate from the content sent to another plugin. */
+export interface WorkflowHandoffFlags {
+  readonly json_invalid?: true;
+  readonly truncated?: true;
+}
+
+export interface WorkflowHandoff extends WorkflowHandoffFlags {
   /** Fixed delivery identity `instance_id:from`; receivers return the same item for it, so a retry never delivers twice. */
   readonly key?: string;
   readonly kind: WorkflowLinkKind;

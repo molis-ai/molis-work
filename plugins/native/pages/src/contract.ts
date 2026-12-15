@@ -81,6 +81,8 @@ export interface PagesGenerationRecord {
   readonly title: string;
   readonly error: string | null;
   readonly updated_at: string;
+  /** The model's answer stopped at its output limit; the document holds what came back. */
+  readonly truncated?: true;
 }
 
 /** A text anchor follows its stable comment mark through ProseMirror transactions. */

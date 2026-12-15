@@ -51,6 +51,8 @@ AI 交互部件（`renderInteractionQuestion`、`renderInteractionOperation`、`
 | [src/visual-foundation.ts](src/visual-foundation.ts) | 主题/密度/分层样式入口 |
 | [src/styles/](src/styles) | 工作台、设置、标题栏等表面层 |
 | [src/styles/craft-finish.ts](src/styles/craft-finish.ts) | Soft Workbench 终层（模块名沿用）：桌面与工作面、外壳控件、抬升/圆角/动效 token、提示气泡、`molisCraft` 的完成、落地、轮到你、前进返回与对象走过去。按 `BLIND-27` 已重新合为单文件，保留原先的完整样式级联顺序。配套的浏览器行为（`CRAFT_FINISH_CLIENT_SCRIPT`、`window.molisCraft`）在 [src/browser/craft-finish.ts](src/browser/craft-finish.ts)，构建时由 esbuild 打包为 `dist/craft-finish-client.js` |
+| [src/primitives/workspace-frame.ts](src/primitives/workspace-frame.ts)、[src/styles/workspace-frame.ts](src/styles/workspace-frame.ts) | 工作台骨架的部件（决定 101）：文字目录、右边一列和里面的块、左下三个圆、输入框、右下六格。只有标记和样式，行为由外壳负责；现在只有组件板在用，第 91B-1 批接到产品 |
+| [src/styles/task-board.ts](src/styles/task-board.ts) | 对话任务板、会话标签、路径和过程页的样式（91-2T），渲染函数在 [Plugin SDK 的 `/ui`](../plugin-sdk/src/ui/task-board.ts)。插件页面在 Manifest 声明 `style_features: ["task-board"]` 才加载 |
 | [src/styles/touch-targets.ts](src/styles/touch-targets.ts) | 底栏的触控尺寸，跟在 craft-finish 后面：手机宽度或 `pointer: coarse` 的窗口里底栏与助理输入条是 44px 目标；挤满的助理输入条由岛标记 `data-crowded` 并分步让位（选择器、工作条的清除标记、材料与通知并入「+」菜单） |
 | [src/monogram.ts](src/monogram.ts) | 项目徽标：首字母 + 由项目 id 决定的色相 |
 | [src/interaction.ts](src/interaction.ts)、[src/styles/interaction.ts](src/styles/interaction.ts) | AI 交互部件：问卷（混合字段、推荐理由、逐字段错误）、选项组、操作卡（作用对象与版本、参数预览、状态、结果）、输入框旁的下一步。只收展示参数（`Interaction*View`），用 `data-ix-*` 钩子接行为；样式 `INTERACTION_STYLES` 单独导出，不在共享页面样式表里 |
@@ -65,7 +67,7 @@ AI 交互部件（`renderInteractionQuestion`、`renderInteractionOperation`、`
 [通用设计指南](../../docs/design/DESIGN.md)维护视觉、交互和组件选择。这里说明共享实现的边界。
 
 - 栈保持 HTML Slot。新控件用 `render*` / `mw-*`，随共用令牌适应所有内置皮肤。
-- **token 只从基线文件来（`resources/`，经 `src/baseline.ts`）。** 组件规则里不写 hex，不在后面的层重新声明同名 token 换个数，不用 `!important` 或按插件覆盖去"压"前面的规则——改源头。后层绑的别名（`--desk`、`--lift-1/2/3`）留在结构样式里，规格标 `alias_of`，非基线皮肤写它会被拒。
+- **token 只从基线文件来（`resources/`，经 `src/baseline.ts`）。** 组件规则里不写 hex，不在后面的层重新声明同名 token 换个数，不用 `!important` 或按插件覆盖去"压"前面的规则——改源头。四个高度由皮肤写：`--sheet-shadow` 是纸，`--lift-1` 是纸上的小件，`--lift-2` 是正在写和要决定的，`--lift-3` 是浮层；浅色里 `--page` 和 `--paper` 同色，分区只靠这四个高度和留白。后层绑的别名（`--desk`、`--lift-1/2/3`）留在结构样式里，规格标 `alias_of`，非基线皮肤写它会被拒。
 - `--control-h` 在早层声明，密度与触控规则据此生效。用 `icon("name")` 或 `#icon-name` 引用图标。颜色、形状与焦点按[外观](../../docs/design/DESIGN.md#appearance)和[焦点与可访问性](../../docs/design/DESIGN.md#focus-and-accessibility)选择。
 - **焦点组的局部更新（VUX-28、VUX-36）：** 向页面追加普通正文时，不能因变更的父节点是 `body` 就重新测量全页焦点组；这会把大段代码的布局成本带进无关的键盘维护。`roving-focus` 对子节点增删只标记父节点所属的组，新增子树和属性变化仍检查其中受影响的组；删除、重排、隐藏祖先、禁用与选择变化后仍保留一个有效 Tab 停靠点。本次只收紧已有 DOM 观察范围，不改代码着色、键盘语义或性能门槛。
 - 动效语义见[设计指南](../../docs/design/DESIGN.md#motion)。`src/styles/motion.ts` 装配 `craft-rise`、`craft-fade-in`、`craft-drop` 和 `craft-rise-from-bar`。使用共享 `molisCraft` 的 `celebrate`、`land`、`ask`、`turn`、`carry` 表达完成、到达、等待用户、进退与对象转移。状态环由共享组件管理。

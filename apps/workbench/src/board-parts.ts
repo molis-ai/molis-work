@@ -1,6 +1,7 @@
 // What the component board (`src/board/`, `./board`, developer mode only) draws with: the product's own parts, so a specimen is exactly what a page draws.
 // The board reaches them only here; nothing in the product imports this entry.
 export { appearanceHead, type WorkbenchAppearance } from "./appearance-document.js";
+export { AGENT_REVIEW_STYLES, renderAgentReviewSurface } from "./agent-review-surface.js";
 export { assistantComposerLabels } from "./assistant-composer-labels.js";
 export { CONNECTION_NEED_HEIGHTS, connectionNeedHtml, type ConnectionNeedView } from "./connection-need-card.js";
 export { NO_FAVICON_LINK } from "./document-shell.js";

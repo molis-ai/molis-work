@@ -49,5 +49,6 @@ export interface LingguangMessage {
   readonly conversation_id: string;
   readonly role: LingguangMessageRole;
   readonly body: string;
+  readonly truncated?: true;
   readonly created_at: string;
 }

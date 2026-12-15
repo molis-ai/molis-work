@@ -1,0 +1,82 @@
+// The sample #receipts-104-1 (specs/post-anticorruption-roadmap/reference/batches/104.md) checks 104-1a, 63-1 and 75-A against: the person
+// has confirmed backup B; A keeps answering with passing failures (429, then 503) until its retry budget is spent, B answers, and Pages
+// saves once. The book's sample assumes one retry of A (three requests); the shipped budget is three tries per target, so here A is sent
+// three times and B once. One business operation, every request on record with its own id, one document in effect.
+import assert from "node:assert/strict";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import test, { type TestContext } from "node:test";
+import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, pagesActions } from "@molis-ai/molis-work-plugin-pages";
+import { readRecords } from "@molis-ai/molis-work-service-observation";
+import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { seedConfiguredModels } from "./fixtures/configured-models.js";
+import { observed } from "./fixtures/observation-block.js";
+import { openTestHome } from "./fixtures/test-home.js";
+
+type Reply = (response: ServerResponse) => void;
+const refuse = (code: number, retryAfterSeconds: number): Reply => response => {
+  response.writeHead(code, { "content-type": "application/json", "retry-after": String(retryAfterSeconds) });
+  response.end(JSON.stringify({ error: { message: `status ${code}` } }));
+};
+const answer = (text: string): Reply => response => {
+  response.writeHead(200, { "content-type": "text/event-stream" });
+  response.end(`data: ${JSON.stringify({ model: "b-model", choices: [{ index: 0, delta: { content: text }, finish_reason: null }] })}\n\n` +
+    `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 7, completion_tokens: 3 } })}\n\ndata: [DONE]\n\n`);
+};
+
+/** A local model server answering its requests in turn. */
+async function modelServer(t: TestContext, replies: Reply[]) {
+  let served = 0;
+  const server = createServer((request: IncomingMessage, response: ServerResponse) => {
+    request.resume().on("end", () => replies[Math.min(served++, replies.length - 1)]!(response));
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => { server.closeAllConnections(); return new Promise<void>(resolve => server.close(() => resolve())); });
+  const address = server.address(); assert.ok(address && typeof address !== "string");
+  return { requests: () => served, origin: `http://127.0.0.1:${address.port}`, endpoint: `http://127.0.0.1:${address.port}/v1` };
+}
+
+test("104-1 receipts sample: one Pages generation, A retried to its budget then backup B, one document, every request on record", { timeout: 60_000 }, async t => {
+  const env = await openTestHome(t, { host: { completeText: undefined } });
+  const a = await modelServer(t, [refuse(429, 0), refuse(503, 0), refuse(503, 0)]), b = await modelServer(t, [answer("# 生效文稿\n\n整理好的正文。")]);
+  for (const [provider_id, display_name, server, model_id] of [["a-primary", "A primary", a, "a-model"], ["b-backup", "B backup", b, "b-model"]] as const) {
+    await seedConfiguredModels(env.home, [{ provider_id, model_id, display_name }], server.endpoint, env.withCatalog);
+  }
+  await env.withCatalog({ homeDirectory: env.home }, catalog => {
+    for (const id of ["a-primary", "b-backup"]) catalog.models.upsert({ ...catalog.models.get(id)!, api_format: "openai-chat-completions" });
+  });
+  const db = openHomeSqliteDatabase(env.home, "home");
+  try {
+    new AssistantStore(db).preferences.set(LOCAL_PERSON_ACTOR_ID, "model_fallback", JSON.stringify({ provider_id: "b-backup", model_id: "b-model", confirmed_origin: b.origin }));
+  } finally { db.close(); }
+
+  const { project_id, reference } = await env.createProject("Receipts sample", [PAGES_PLUGIN_ID]);
+  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
+    permissions: PAGES_ACTION_PERMISSIONS };
+  const pages = bindActionClient(env.host.actionClient(reference), () => caller);
+  const material = { entry_plugin_uuid: builtinPluginUuid("inbox"), entry_id: "entry-1", item_id: "item-1", revision: 1, title: "材料 1",
+    body: "会议记录：周五前定稿。", url: null, source_label: "来源", captured_at: "initial", provenance: [] };
+  const made = await pages.invoke(pagesActions.generate, { request_id: "sample", request_hash: "sample", title: "样例文稿", instructions: "整理成文稿。", inputs: [material] });
+
+  assert.equal(made.replayed, false);
+  assert.deepEqual([a.requests(), b.requests()], [3, 1], "A to its budget of three, then B once");
+  assert.equal((await pages.invoke(pagesActions.list, {})).items.filter(item => item.id === made.document.id).length, 1, "one document in effect");
+
+  const observation = env.host.observation!.layer;
+  observation.flush();
+  const usage = observed(observation, db => readRecords(db, { fact: "agent.usage", project_id }))!.value.filter(record => record.stage === "inference");
+  assert.deepEqual(usage.map(record => [record.detail.attempt, record.detail.attempt_kind, record.conditions.model?.model_id, record.outcome]),
+    [[1, "first", "a-model", "failed"], [2, "retry", "a-model", "failed"], [3, "retry", "a-model", "failed"], [4, "fallback", "b-model", "succeeded"]]);
+  assert.equal(new Set(usage.map(record => record.detail.call_id)).size, 4, "each request has its own id");
+  assert.equal(new Set(usage.map(record => record.work.run_id)).size, 1, "all of them belong to the one operation");
+  // What came back is reported; what never came back is unknown, never zero; what was sent is an estimate and says so.
+  assert.deepEqual(usage.map(record => [record.detail.input_tokens_source, record.detail.output_tokens_source, record.detail.output_tokens ?? null, record.detail.cost_source]),
+    [...Array(3).fill(["estimated", "unknown", null, "unknown"]), ["reported", "reported", 3, "unknown"]]);
+  assert.deepEqual(usage.map(record => record.detail.failure_code ?? null), ["MODEL_HTTP_ERROR", "MODEL_HTTP_ERROR", "MODEL_HTTP_ERROR", null]);
+  assert.equal(usage[3]!.detail.reported_model, "b-model");
+  const calls = observed(observation, db => readRecords(db, { fact: "action.call", project_id }))!.value
+    .filter(record => record.subjects.some(subject => subject.kind === "action" && subject.id === pagesActions.generate.capability_id));
+  assert.equal(calls.length, 1, "one business operation");
+});

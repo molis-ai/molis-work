@@ -1,5 +1,6 @@
 import type { OnboardingDraftBatch } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import type { SurfaceHomeText } from "@molis-ai/molis-work-design-system";
+import { PLATFORM_TEXT_OWNER, SHARED_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { api, type Requests } from "./api.js";
 import { briefPreview } from "./blank-name.js";
 import { barStatus, btn, collapsible, errorLine, esc, note, primary, primaryText, question, secondary, status, type Steps } from "./parts.js";
@@ -83,7 +84,10 @@ export function createReview(
     const batches = (d.batches || []).map((b) => b.snapshot).filter((batch): batch is OnboardingDraftBatch => batch !== null),
       candidates = batches.flatMap((b) => b.candidates),
       referenceOnly = batches.reduce((n, b) => n + b.reference_only, 0);
-    const say = (ref: OnboardingDraftBatch["notes"][number]) => globalThis.say({ owner: d.plugin_id!, ...ref });
+    const say = (ref: OnboardingDraftBatch["notes"][number]) =>
+      globalThis.say("literal" in ref
+        ? { literal: ref.literal }
+        : { ...ref, owner: ref.key.startsWith(SHARED_OWNER + ".") ? PLATFORM_TEXT_OWNER : d.plugin_id! });
     if (d.status === "pending")
       return (
         '<p class="mw-brief__quiet" role="status">' +
@@ -102,7 +106,10 @@ export function createReview(
       );
     const open = candidates.filter((c) => !c.decision);
     if (!choices.draftPicked) choices.draftPicked = new Set(open.filter((c) => c.selected).map((c) => c.candidate_id));
-    const notes = batches
+    const truncated = batches.some((b) => b.truncated)
+      ? '<p class="mw-brief__hint" data-cx-truncated>' + globalThis.t.text("common.model.answer-truncated") + "</p>"
+      : "";
+    const notes = truncated + batches
       .flatMap((b) => b.notes)
       .map((n) => '<p class="mw-brief__hint">' + say(n) + "</p>")
       .join("");

@@ -17,7 +17,7 @@ test("BL-360: a visible browser review loses its choices even when the waiter go
     requested_at: new Date().toISOString(), kind: "tool-operation",
     document: { kind: "tool-operation", tool: "surface-act", summary: "Original step", fields: [{ key: "site", label: "Site", value: "https://example.org" }] },
   });
-  queue.registerDecisionHandler("r", async () => assert.fail("a read cannot decide"), async () => () => live);
+  queue.registerDecisionHandler("r", async () => assert.fail("a read cannot decide"), { available: async () => () => live });
 
   // Run the shipped panel. Only the approval has content, and its desktop copy has no focusable box.
   const reject = { dataset: { browserAction: "reject" } };

@@ -423,12 +423,12 @@ test("B2 T3 (Q4): when one part's replies stay unusable or its model call fails,
     "the unorganized material stores why as a code, no wording: the page says it, and that it can be organized again, in the person's language");
   assert.deepEqual(batch.reference_only.map(entry => entry.summary), ["甲只是参考"], "the part that worked is kept");
   // BP todo raw reply kept: the answer that could not be read is kept for the person to read, next to the mark.
-  assert.deepEqual(batch.raw_replies, [{ materials: [2], text: "没有 JSON" }]);
+  assert.deepEqual(batch.raw_replies, [{ materials: [2], text: "没有 JSON", json_invalid: true }]);
   const wrongShape = JSON.stringify({ candidates: [{ title: "missing the kind" }], reference_only: [] });
   const none = fixture(t, () => wrongShape);
   const unread = (await none.me.invoke(organize.extract, { materials })).batch;
   assert.deepEqual(unread.materials.map(material => material.read), ["failed", "failed"], "no part could be read: every material is marked");
-  assert.deepEqual(unread.raw_replies, [{ materials: [1], text: wrongShape }, { materials: [2], text: wrongShape }], "and every answer is still there to read");
+  assert.deepEqual(unread.raw_replies, [{ materials: [1], text: wrongShape, json_invalid: true }, { materials: [2], text: wrongShape, json_invalid: true }], "and every answer is still there to read");
   assert.equal((await none.me.invoke(organize.list, {})).items.length, 1);
   const empty = fixture(t, () => "  ");
   const blank = (await empty.me.invoke(organize.extract, { materials })).batch;
@@ -464,6 +464,7 @@ test("one long material keeps the candidates from its successful part when the n
   const saved = (await f.me.invoke(organize.get, { id: batch.batch_id })).batch;
   assert.equal(calls, 2);
   assert.deepEqual(saved.materials.map(m => [m.read, m.failure]), [["truncated", "quota"]]);
+  assert.equal(saved.truncated, undefined, "partial material coverage is not a model output limit");
   assert.equal(saved.candidates[0]!.title, "发送新版方案");
   assert.deepEqual(saved.candidates[0]!.evidence, [{ material: 1, excerpt: "请周五前发新版方案" }]);
 });
@@ -474,7 +475,7 @@ test("organizing keeps a prose-wrapped answer whole in the saved review batch", 
   const { batch } = await f.me.invoke(organize.extract, { materials: [MAIL] });
   const saved = (await f.me.invoke(organize.get, { id: batch.batch_id })).batch;
   assert.deepEqual(saved.candidates, []);
-  assert.deepEqual(saved.raw_replies, [{ materials: [1], text: raw }]);
+  assert.deepEqual(saved.raw_replies, [{ materials: [1], text: raw, json_invalid: true }]);
   assert.equal(saved.materials[0]?.read, "failed");
 });
 

@@ -18,6 +18,8 @@ export interface SurfaceReview {
   readonly document: AgentReviewDocument;
   readonly control: ReviewDecisionControl & { beforeAnswer?(): void };
   present(): AgentReviewDocument;
+  /** The driver described this very action, and it still stands: only then can the card offer more than this once. */
+  reviewable(): boolean;
 }
 
 function browserCard(subject: Subject, detail: SurfaceReviewDetail): AgentReviewDocument {
@@ -107,5 +109,6 @@ export async function createSurfaceReview(runtime: Runtime, state: RoundState, s
       readable = false;
       return fallback;
     },
+    reviewable: () => readable && current(),
   };
 }

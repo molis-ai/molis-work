@@ -1,4 +1,4 @@
-import { renderLookCard, renderLookGroup, renderLookProof } from "@molis-ai/molis-work-design-system";
+import { BASELINE_SKIN, renderLookCard, renderLookGroup, renderLookProof } from "@molis-ai/molis-work-design-system";
 import type { UiDefinitionRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t as uiText, escapeHtml, icon, renderButton, renderSettingRow, renderSettingsSection, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { WebLocalePreference } from "./i18n.js";
@@ -27,7 +27,7 @@ function renderAppearanceChoices(readText: AppearanceSettingsPrimitives["readTex
     renderButton({ label, variant: "secondary", size: "sm", attrs: { [control]: id, "aria-pressed": String(pressed) } });
   const fonts = choices.fonts.filter(font => font.ref.id !== "system-menlo");
   const proof = renderLookProof(readText, {
-    look: { id: snapshot.skin.id, name: active?.name ?? "Soft Workbench", by: readText("workbench.immersive-shell.built") },
+    look: { id: snapshot.skin.id, name: active?.name ?? snapshot.skin.id, by: readText("workbench.immersive-shell.built") },
     scopes: { skin: scope(snapshot.skin), font: scope(snapshot.font.scheme), mono: scope(snapshot.font.mono) },
   });
   return `<div class="appearance-choices" data-appearance-settings>
@@ -49,7 +49,7 @@ function renderAppearanceChoices(readText: AppearanceSettingsPrimitives["readTex
         </div>
       </section>
       ${renderSettingRow({ className: "appearance-restore", name: uiText.text("workbench.settings-appearance.restore-default-appearance"),
-        hint: uiText.text("workbench.settings-appearance.switch-soft-workbench-system-fonts-every-window-home"),
+        hint: uiText.text("workbench.settings-appearance.restore-default-hint", { skin: choices.skins.find(skin => scope(skin.ref) === scope(BASELINE_SKIN.ref))?.name ?? BASELINE_SKIN.ref.id }),
         control: renderButton({ label: uiText.text("workbench.settings-appearance.restore-default"), variant: "secondary", size: "sm", attrs: { "data-appearance-restore": true } }) })}
     </div>
     <div class="appearance-proof">${proof}</div>

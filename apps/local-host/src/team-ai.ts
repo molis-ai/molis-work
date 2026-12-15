@@ -106,7 +106,7 @@ export function managedTeamText(home: string): HostTextGeneration | undefined {
     await options.beforeDispatch?.();
     const receipt = {run_ref: {kind: "run" as const, id: requestId, revision: 1}, state: "completed" as const,
       configuredModel: typeof reply.configuredModel === "string" ? reply.configuredModel : "managed",
-      reportedModels: [], usage: [], actorUserId: authority.lease.userId, label: reply.label};
+      reportedModels: [], usage: [], attempts: [], actorUserId: authority.lease.userId, label: reply.label};
     recordTeamInference(home, authority.lease.userId, reply.label, requestId, "managed");
     options.onReceipt?.({...receipt, protocol: "team-managed", prompt_includes_cache: false});
     return {...receipt, value: reply.text, validateResult: authority.assertCurrent};

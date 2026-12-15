@@ -2,7 +2,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginHostServices, PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { randomUUID } from "node:crypto";
-import { cogniaErrors, requireCognia, type Draft, type Material, type Reference } from "./types.js";
+import { answerFlags, cogniaErrors, requireCognia, type AnswerFlags, type Draft, type Material, type Reference } from "./types.js";
 import type { DraftInput } from "./action-schema.js";
 import type { CogniaStores } from "./store.js";
 
@@ -19,11 +19,11 @@ export interface CogniaAiPorts {
   retrieval?: PluginHostServices["retrieval"];
   runtimeLabel?: string;
   unavailableReason?: string;
-  complete?(prompt: PromptCall, request: { output: PluginModelSchemaOutput; signal?: AbortSignal }): Promise<Pick<PluginModelResult, "text" | "value" | "json_invalid">>;
+  complete?(prompt: PromptCall, request: { output: PluginModelSchemaOutput; signal?: AbortSignal }): Promise<Pick<PluginModelResult, "text" | "value" | "json_invalid" | "truncated">>;
   signal?: AbortSignal;
   beforeEffect?: () => Promise<void>;
 }
-export type CogniaDraftResult = { readonly draft: Draft; readonly kept?: "structure_invalid"; readonly raw_text?: string };
+export type CogniaDraftResult = AnswerFlags & { readonly draft: Draft; readonly kept?: "structure_invalid"; readonly raw_text?: string };
 
 export async function generateCogniaDraft(stores: CogniaStores, input: DraftInput, ports: CogniaAiPorts): Promise<CogniaDraftResult> {
   requireCognia(ports.complete, ports.unavailableReason ?? "尚未配置文字模型。请在宿主配置文字模型后重试；导入、搜索和阅读仍可使用。", cogniaErrors.model_unavailable);
@@ -49,13 +49,12 @@ export async function generateCogniaDraft(stores: CogniaStores, input: DraftInpu
   const prompt = { prompt_id: "cognia.answer", data: JSON.stringify({ mode, task: question || null }), materials: sources };
   const reply = await ports.complete(prompt, { output: ANSWER_OUTPUT, signal: ports.signal });
   requireCognia(!ports.signal?.aborted, "生成已取消，未保存草稿", cogniaErrors.cancelled);
-  // Keep an invalid paid answer verbatim in the review draft AND tag `{ kept: "structure_invalid", raw_text }` structurally
-  // so non-zh exits never wipe it and callers see both the saved review draft and the raw model output.
+  // The review draft keeps the same answer and flags the caller receives.
+  const flags = answerFlags(reply);
   let answer = reply.json_invalid ? undefined : (reply.value as Answer | undefined);
-  let structureInvalid = Boolean(reply.json_invalid);
   if (!answer?.body.trim()) {
     if (!reply.text.trim()) throw cogniaErrors.model_invalid("模型没有返回正文，未保存草稿；请重试。", undefined, { key: "cognia.error.model-empty-reply" });
-    structureInvalid = true;
+    flags.json_invalid = true;
     answer = { title: "", body: reply.text, cited: [] };
   }
   const title = answer.title.trim() || question || materials.map(m => m.title).join(" / ");
@@ -63,8 +62,11 @@ export async function generateCogniaDraft(stores: CogniaStores, input: DraftInpu
   const cited = new Set(answer.cited);
   const references = sources.filter(source => cited.has(source.label));
   const domain_id = materials.every(m => m.domain_id === materials[0]!.domain_id) ? materials[0]!.domain_id : null;
-  const draft = await stores.write({ beforeEffect: async () => { await ports.beforeEffect?.(); } }, store => store.addDraft({ id: randomUUID(), title, body, references, mode, domain_id, saved_id: null, created_at: new Date().toISOString(), ...(!references.length ? { uncited: true as const } : {}) }));
-  return structureInvalid ? { draft, kept: "structure_invalid", raw_text: reply.text } : { draft };
+  const draft = await stores.write({ beforeEffect: async () => { await ports.beforeEffect?.(); } }, store => store.addDraft({
+    id: randomUUID(), title, body, references, mode, domain_id, saved_id: null, created_at: new Date().toISOString(),
+    ...flags, ...(!references.length ? { uncited: true as const } : {}),
+  }));
+  return { draft, ...flags, ...(flags.json_invalid && { kept: "structure_invalid" as const, raw_text: reply.text }) };
 }
 
 /**
@@ -82,8 +84,9 @@ async function pickForQuestion(stores: CogniaStores, question: string, domain: s
   const catalog = candidates.map((m, i) => ({ label: "M" + (i + 1), title: m.title, path: m.path, tags: m.tags, aliases: m.aliases }));
   const reply = await complete({ prompt_id: "cognia.pick", data: JSON.stringify({ question }), materials: catalog }, { output: PICK_OUTPUT, signal });
   requireCognia(!signal?.aborted, "生成已取消，未保存草稿", cogniaErrors.cancelled);
-  if (reply.json_invalid) throw cogniaErrors.model_invalid("The model returned an invalid source selection.",
-    { json_invalid: true, text: reply.text }, { key: "cognia.ai.invalid-selection" });
+  // A selection cut short at the output limit says so in the platform's shared words, not as an invalid selection (104-1b).
+  if (reply.json_invalid) throw cogniaErrors.model_invalid(reply.truncated ? "The source selection reached the model output limit." : "The model returned an invalid source selection.",
+    { ...answerFlags(reply), text: reply.text }, { key: reply.truncated ? "common.error.model-output-truncated" : "cognia.ai.invalid-selection" });
   const { labels } = reply.value as { labels: string[] };
   const chosen = [...new Set(labels)].flatMap(label => {
     const index = catalog.findIndex(entry => entry.label === label);

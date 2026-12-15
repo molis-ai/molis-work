@@ -1,0 +1,254 @@
+// 「工作台骨架」: the workbench's frame as decision 101 draws it, and the task board that goes with a conversation (91-2T). The
+// prototype is docs/design/whole-product; these are the same parts drawn by the SDK and the design system, so the batches that
+// build them into the product (91B-1, 91-3, 91-4) take them from here. The scene is the prototype's: one screening to prepare.
+import {
+  escapeHtml, foldTaskLines, icon, renderButton, renderCommandRecord, renderRecordPath, renderRecordSteps, renderRecordTabs,
+  renderTaskBoard, renderTaskGlance, renderTaskMark, type TaskLine, type TaskLineState, type TaskWorker,
+} from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderBarCircles, renderBarTools, renderCapsule, renderSideBlock, renderSideColumn, renderTextDirectory } from "@molis-ai/molis-work-design-system";
+import { section, specimen, type CatalogSay } from "./catalog-parts.js";
+
+const EDITOR: TaskWorker = { icon: "edit", tone: "purple" }, ASSISTANT: TaskWorker = { icon: "sparkles" }, DEVELOPER: TaskWorker = { icon: "code", tone: "blue" };
+const caption = (text: string) => escapeHtml(text);
+
+function stateLabel(say: CatalogSay, state: TaskLineState): string {
+  switch (state) {
+    case "done": return say("workbench.catalog-board.ws.state-done");
+    case "running": return say("workbench.catalog-board.ws.state-running");
+    case "waiting": return say("workbench.catalog-board.ws.state-waiting");
+    case "failed": return say("workbench.catalog-board.ws.state-failed");
+    case "held": return say("workbench.catalog-board.ws.state-held");
+    case "checking": return say("workbench.catalog-board.ws.state-checking");
+    case "skipped": return say("workbench.catalog-board.ws.state-skipped");
+    case "queued": return say("workbench.catalog-board.ws.state-queued");
+  }
+}
+/** A line of the sample: the word a state needs beside the name is the state's own, so only a running task is given a note. */
+function line(say: CatalogSay, id: string, state: TaskLineState, name: string, more: Partial<TaskLine> = {}): TaskLine {
+  const spoken = state === "waiting" || state === "failed" || state === "held" || state === "checking" || state === "skipped";
+  return { id, state, name, stateLabel: stateLabel(say, state), ...(spoken ? { note: stateLabel(say, state) } : {}), opens: state !== "queued" && state !== "skipped", attrs: { "data-ws-open": id }, ...more };
+}
+
+const eveningTasks = (say: CatalogSay, current = ""): TaskLine[] => [
+  line(say, "notice", "done", say("workbench.catalog-board.ws.task-notice")),
+  line(say, "guide", "waiting", say("workbench.catalog-board.ws.task-guide"), { attrs: { "data-ws-ask": true } }),
+  line(say, "reminder", "running", say("workbench.catalog-board.ws.task-reminder"), { worker: EDITOR, note: say("workbench.catalog-board.ws.minutes", { n: 2 }), current: current === "reminder" }),
+  line(say, "phones", "running", say("workbench.catalog-board.ws.task-phones"), { worker: ASSISTANT, note: "11/18", current: current === "phones" }),
+  line(say, "page", "running", say("workbench.catalog-board.ws.task-page"), {
+    worker: DEVELOPER, current: current === "page", children: [
+      line(say, "page-find", "done", say("workbench.catalog-board.ws.task-page-find"), { opens: false }),
+      line(say, "page-change", "running", say("workbench.catalog-board.ws.task-page-change"), { worker: DEVELOPER, note: say("workbench.catalog-board.ws.minutes", { n: 1 }), opens: false }),
+      line(say, "page-phone", "queued", say("workbench.catalog-board.ws.task-page-phone")),
+    ],
+  }),
+  line(say, "send", "queued", say("workbench.catalog-board.ws.task-send")),
+];
+
+function longTasks(say: CatalogSay): TaskLine[] {
+  const still = (id: string, state: TaskLineState, name: string, more: Partial<TaskLine> = {}) => line(say, id, state, name, { opens: false, ...more });
+  const stage = (id: string, state: TaskLineState, name: string, children: TaskLine[]) => still(id, state, name, { phase: true, children, ...(state === "running" ? { note: `${children.filter(child => child.state === "done").length}/${children.length}` } : {}) });
+  const some = (id: string, state: TaskLineState) => [1, 2, 3, 4].map(n => still(`${id}${n}`, state, String(n)));
+  return [
+    stage("map", "done", say("workbench.catalog-board.ws.long-map"), some("map", "done")),
+    stage("plan", "done", say("workbench.catalog-board.ws.long-plan"), some("plan", "done")),
+    stage("build", "running", say("workbench.catalog-board.ws.long-build"), [
+      still("split", "done", say("workbench.catalog-board.ws.long-split")), still("fill", "done", say("workbench.catalog-board.ws.long-fill")), still("access", "done", say("workbench.catalog-board.ws.long-access")),
+      still("api", "running", say("workbench.catalog-board.ws.long-api"), { worker: DEVELOPER, children: [
+        still("field", "done", say("workbench.catalog-board.ws.long-field")),
+        still("migrate", "running", say("workbench.catalog-board.ws.long-migrate"), { worker: DEVELOPER, note: "12/14" }),
+        still("undo", "queued", say("workbench.catalog-board.ws.long-undo")),
+      ] }),
+      still("notes", "running", say("workbench.catalog-board.ws.long-notes"), { worker: EDITOR, note: say("workbench.catalog-board.ws.minutes", { n: 1 }) }),
+      still("hold", "waiting", say("workbench.catalog-board.ws.long-hold")),
+      still("alerts", "queued", say("workbench.catalog-board.ws.long-alerts")), still("redirect", "queued", say("workbench.catalog-board.ws.long-redirect")),
+    ]),
+    stage("join", "queued", say("workbench.catalog-board.ws.long-join"), some("join", "queued")),
+    stage("release", "queued", say("workbench.catalog-board.ws.long-release"), some("release", "queued")),
+  ];
+}
+const folded = (say: CatalogSay, lines: readonly TaskLine[], opened: Readonly<Record<string, boolean>> = {}) =>
+  foldTaskLines(lines, { opened, finished: n => say("workbench.catalog-board.ws.finished", { n }), finishedLabel: stateLabel(say, "done"), finishedAttrs: () => ({ "data-ws-unfold": true }) });
+
+const boardLabel = (say: CatalogSay) => say("workbench.catalog-board.ws.tasks-title");
+const eveningBoard = (say: CatalogSay, current = "") => renderTaskBoard({ label: boardLabel(say), lines: eveningTasks(say, current) });
+
+/** The task board alone: an ordinary evening's, a long job's, every mark, and what it says when it cannot be read or is out of date. */
+export function taskBoardSection(say: CatalogSay): string {
+  const pane = (body: string, wide = false) => `<div class="mw-ws-pane${wide ? " mw-ws-pane--wide" : ""}">${body}</div>`;
+  const long = (opened: Readonly<Record<string, boolean>>, hidden: boolean) => `<div data-ws-long${hidden ? " hidden" : ""}>${renderTaskBoard({ label: boardLabel(say), lines: folded(say, longTasks(say), opened) })}</div>`;
+  const states: TaskLineState[] = ["done", "running", "waiting", "failed", "held", "checking", "skipped", "queued"];
+  const marks = renderTaskBoard({ label: boardLabel(say), lines: states.map(state => line(say, `mark-${state}`, state, stateLabel(say, state), { note: "", opens: false, ...(state === "running" || state === "held" ? { worker: EDITOR } : {}) })) });
+  const failure = { text: say("workbench.catalog-board.ws.unread"), action: renderButton({ label: say("workbench.catalog-board.ws.read-again"), variant: "secondary", size: "sm" }) };
+  return section("task-board", say, `<div class="mw-catalog__specimens mw-ws-panes">
+      ${specimen(caption(say("workbench.catalog-board.ws.spec-evening")), pane(eveningBoard(say)))}
+      ${specimen(caption(say("workbench.catalog-board.ws.spec-long")), pane(long({}, false) + long({ "build+": true }, true)))}
+      ${specimen(caption(say("workbench.catalog-board.ws.spec-marks")), pane(marks))}
+      ${specimen(caption(say("workbench.catalog-board.ws.spec-offline")), pane(renderTaskBoard({ label: boardLabel(say), lines: eveningTasks(say), offline: true, notice: say("workbench.catalog-board.ws.offline", { time: "14:32" }) })))}
+      ${specimen(caption(say("workbench.catalog-board.ws.spec-unread")), pane(renderTaskBoard({ label: boardLabel(say), lines: [], failure })))}
+      ${specimen(caption(say("workbench.catalog-board.ws.spec-glance")), pane(renderTaskGlance({ name: say("workbench.catalog-board.ws.task-reminder"), more: say("workbench.catalog-board.ws.more-running", { n: 2 }), stateLabel: stateLabel(say, "running"), worker: EDITOR }), true))}
+    </div>`);
+}
+
+const said = (worker: TaskWorker, name: string, body: string) => `<div class="mw-ws-said"><span class="mw-ws-who">${icon(worker.icon)}</span><div><strong>${escapeHtml(name)}</strong>${body}</div></div>`;
+const asked = (text: string, from = "") => `<div class="mw-ws-asked">${from ? `<small>${escapeHtml(from)}</small>` : ""}<p>${escapeHtml(text)}</p></div>`;
+
+type Opened = { id: string; tab: string; html: string };
+/** What opens from the board: one task done by a role in its own conversation, and one that is a script. */
+function records(say: CatalogSay, root: string): Opened[] {
+  const path = (name: string, fact: string, more = "") => renderRecordPath({
+    label: say("workbench.catalog-board.ws.path-label"), steps: [{ label: root, attrs: { "data-ws-open": "" } }, { label: name }], fact,
+    actions: `${renderButton({ label: say("workbench.catalog-board.ws.stop"), variant: "ghost", size: "sm" })}${more}`,
+  });
+  const reminder = say("workbench.catalog-board.ws.task-reminder"), phones = say("workbench.catalog-board.ws.task-phones"), page = say("workbench.catalog-board.ws.task-page");
+  const editor = say("workbench.catalog-board.ws.role-editor"), developer = say("workbench.catalog-board.ws.role-developer"), done = stateLabel(say, "done"), running = stateLabel(say, "running");
+  return [
+    { id: "reminder", tab: reminder, html: path(reminder, `${editor} · ${say("workbench.catalog-board.ws.minutes", { n: 2 })}`)
+      + asked(say("workbench.catalog-board.ws.reminder-ask"), say("workbench.catalog-board.ws.handed", { role: editor }))
+      + said(EDITOR, editor, renderRecordSteps([{ text: say("workbench.catalog-board.ws.reminder-step-1"), state: "done", stateLabel: done }, { text: say("workbench.catalog-board.ws.reminder-step-2"), state: "running", stateLabel: running }]) + `<p>${escapeHtml(say("workbench.catalog-board.ws.reminder-draft"))}</p>`) },
+    { id: "phones", tab: phones, html: path(phones, `${say("workbench.catalog-board.ws.role-assistant")} · 11/18`)
+      + renderCommandRecord({ command: "python tools/check_phones.py volunteers.csv", lines: [say("workbench.catalog-board.ws.phones-1"), say("workbench.catalog-board.ws.phones-2"), say("workbench.catalog-board.ws.phones-3")], state: "running", stateLabel: running, summary: say("workbench.catalog-board.ws.phones-summary") }) },
+    { id: "page", tab: page, html: path(page, developer, renderButton({ label: say("workbench.catalog-board.ws.open-in-coding"), variant: "secondary", size: "sm" }))
+      + asked(say("workbench.catalog-board.ws.page-ask"), say("workbench.catalog-board.ws.handed", { role: developer }))
+      + said(DEVELOPER, developer, renderRecordSteps([{ text: say("workbench.catalog-board.ws.page-step-1"), state: "done", stateLabel: done }, { text: say("workbench.catalog-board.ws.task-page-change"), state: "running", stateLabel: running }]) + `<p>${escapeHtml(say("workbench.catalog-board.ws.page-said"))}</p>`) },
+  ];
+}
+
+/** A conversation with its tabs: the conversation first, then what was opened from the board. Every panel is here; the demo shows one. */
+function conversation(say: CatalogSay, root: string, main: string, open = ""): string {
+  const opened = records(say, root), close = (name: string) => say("workbench.catalog-board.ws.close", { name });
+  const tabs = renderRecordTabs({ label: say("workbench.catalog-board.ws.tabs-label"), tabs: [{ id: "", label: say("workbench.catalog-board.ws.conversation"), current: open === "", attrs: { "data-ws-open": "" } },
+    ...opened.map(one => ({ id: one.id, label: one.tab, current: open === one.id, attrs: { "data-ws-open": one.id }, close: { label: close(one.tab), attrs: { "data-ws-close": one.id } } }))] });
+  const panel = (id: string, html: string) => `<div class="mw-ws-record" role="tabpanel" data-ws-panel="${id}"${id === open ? "" : " hidden"}>${html}</div>`;
+  return `<header class="mw-ws-head" data-ws-tabs="${escapeHtml(open)}">${tabs}</header>${panel("", main)}${opened.map(one => panel(one.id, one.html)).join("")}`;
+}
+const eveningTalk = (say: CatalogSay) => asked(say("workbench.catalog-board.ws.talk-ask")) + said(ASSISTANT, say("workbench.catalog-board.ws.role-assistant"), `<p>${escapeHtml(say("workbench.catalog-board.ws.talk-said"))}</p>`);
+
+/** A conversation and its board side by side: press a line and its own record opens in a tab of the conversation. */
+export function recordTabsSection(say: CatalogSay): string {
+  const root = say("workbench.catalog-board.ws.doc-guide");
+  return section("record-tabs", say, `<div class="mw-catalog__specimens">
+      ${specimen(caption(say("workbench.catalog-board.ws.spec-conversation")), `<div class="mw-ws-talk" data-ws-talk><div class="mw-ws-sheet">${conversation(say, root, eveningTalk(say), "reminder")}</div><div class="mw-ws-sheet mw-ws-board"><header class="mw-ws-head"><strong>${escapeHtml(boardLabel(say))}</strong></header>${eveningBoard(say, "reminder")}</div></div>`)}
+      ${specimen(caption(say("workbench.catalog-board.ws.spec-deep")), `<div class="mw-ws-pane mw-ws-pane--wide">${renderRecordPath({ label: say("workbench.catalog-board.ws.path-label"), steps: [{ label: say("workbench.catalog-board.ws.long-root"), attrs: {} }, { label: say("workbench.catalog-board.ws.long-build") }, { label: say("workbench.catalog-board.ws.long-api"), attrs: {} }, { label: say("workbench.catalog-board.ws.long-migrate") }], fact: "12/14" })}</div>`)}
+    </div>`);
+}
+
+function directory(say: CatalogSay): string {
+  const row = (label: string, more: { live?: boolean; current?: boolean; mark?: string; attrs?: Record<string, string> } = {}) => ({ label, ...more });
+  const mark = (state: TaskLineState, worker?: TaskWorker) => renderTaskMark({ state, label: stateLabel(say, state), plain: true, ...(worker ? { worker } : {}) });
+  return renderTextDirectory({
+    label: say("workbench.catalog-board.ws.directory-label"),
+    top: [row(say("workbench.catalog-board.ws.home")), row(say("workbench.catalog-board.ws.todo")), row(say("workbench.catalog-board.ws.calendar"))],
+    groups: [
+      { label: say("workbench.catalog-board.ws.group-docs"), icon: "file", hue: "blue", rows: [row(say("workbench.catalog-board.ws.doc-guide"), { live: true, current: true, mark: mark("waiting"), attrs: { "data-ws-page": "doc" } }), row(say("workbench.catalog-board.ws.doc-volunteers"), { live: true }), row(say("workbench.catalog-board.ws.doc-rain"))] },
+      { label: "Coding", icon: "code", hue: "mint", rows: [row(say("workbench.catalog-board.ws.code-picker"), { live: true, mark: mark("running") }), row(say("workbench.catalog-board.ws.code-mail"))] },
+      { label: say("workbench.catalog-board.ws.group-tables"), icon: "database", hue: "orange", rows: [row(say("workbench.catalog-board.ws.table-signups")), row(say("workbench.catalog-board.ws.table-kit"))] },
+    ],
+  });
+}
+
+const TOOLS = ["shelf", "idea", "files", "browser", "computer", "people"] as const;
+const TOOL_ICONS = { shelf: "library", idea: "idea", files: "folder", browser: "globe", computer: "system", people: "message" } as const;
+function toolLabel(say: CatalogSay, id: typeof TOOLS[number]): string {
+  switch (id) {
+    case "shelf": return say("workbench.catalog-board.ws.tool-shelf");
+    case "idea": return say("workbench.catalog-board.ws.tool-idea");
+    case "files": return say("workbench.catalog-board.ws.tool-files");
+    case "browser": return say("workbench.catalog-board.ws.tool-browser");
+    case "computer": return say("workbench.catalog-board.ws.tool-computer");
+    case "people": return say("workbench.catalog-board.ws.tool-people");
+  }
+}
+const barTools = (say: CatalogSay, on: readonly string[] = [], live = false) => renderBarTools({ label: say("workbench.catalog-board.ws.tools-label"), items: TOOLS.map(id => ({ icon: TOOL_ICONS[id], label: toolLabel(say, id), on: on.includes(id), attrs: live ? { "data-ws-tool": id } : {} })) });
+const barCircles = (say: CatalogSay) => renderBarCircles({ label: say("workbench.catalog-board.ws.circles-label"), items: [{ icon: "user", label: say("workbench.catalog-board.ws.circle-you"), dot: "news" }, { icon: "folder", label: say("workbench.catalog-board.ws.circle-project") }, { icon: "grid", label: say("workbench.catalog-board.ws.circle-plugins") }] });
+const capsuleTools = (say: CatalogSay) => renderButton({ label: say("workbench.catalog-board.ws.attach"), icon: "plus", iconOnly: true, variant: "ghost", size: "sm" }) + renderButton({ label: say("workbench.catalog-board.ws.speak"), icon: "mic", iconOnly: true, variant: "ghost", size: "sm" });
+function capsule(say: CatalogSay, options: { state: "wait" | "run" | "idle"; next?: boolean; role?: boolean; value?: string }): string {
+  const status = { wait: say("workbench.catalog-board.ws.status-wait", { n: 2 }), run: say("workbench.catalog-board.ws.status-run", { n: 3 }), idle: say("workbench.catalog-board.ws.status-idle") }[options.state];
+  return renderCapsule({
+    label: say("workbench.catalog-board.ws.input-label"), placeholder: options.role ? say("workbench.catalog-board.ws.input-editor") : say("workbench.catalog-board.ws.input"), status: { state: options.state, label: status }, tools: capsuleTools(say),
+    send: { label: say("workbench.catalog-board.ws.send"), disabled: !options.value }, ...(options.value ? { value: options.value } : {}),
+    ...(options.next ? { next: [{ label: say("workbench.catalog-board.ws.next-1") }, { label: say("workbench.catalog-board.ws.next-2") }] } : {}),
+    ...(options.role ? { role: { icon: "edit" as const, hue: "purple", label: say("workbench.catalog-board.ws.role-editor") } } : {}),
+  });
+}
+
+export function textDirectorySection(say: CatalogSay): string {
+  return section("text-directory", say, `<div class="mw-catalog__specimens">${specimen(caption(say("workbench.catalog-board.ws.spec-directory")), `<div class="mw-ws-directory">${directory(say)}</div>`)}</div>`);
+}
+
+// A name in the list may be cut short, so each row takes keyboard focus and the shared tip shows it whole.
+const list = (rows: readonly string[]) => `<ul class="mw-ws-list">${rows.map(row => `<li tabindex="0">${escapeHtml(row)}</li>`).join("")}</ul>`;
+const block = (say: CatalogSay, id: string, title: string, body: string, more: { folded?: boolean; fill?: boolean; attrs?: Record<string, string | boolean> } = {}) => renderSideBlock({ id, title, body, closeLabel: say("workbench.catalog-board.ws.close", { name: title }), ...more });
+const shelf = (say: CatalogSay) => list([say("workbench.catalog-board.ws.shelf-1"), say("workbench.catalog-board.ws.shelf-2"), say("workbench.catalog-board.ws.shelf-3")]);
+
+/** The right column at two moments: the board with the whole height, and several blocks where the one left longest has become its name. */
+export function sideColumnSection(say: CatalogSay): string {
+  const column = (blocks: readonly string[]) => `<div class="mw-ws-column">${renderSideColumn({ label: say("workbench.catalog-board.ws.side-title"), blocks })}</div>`;
+  return section("side-column", say, `<div class="mw-catalog__specimens"><div class="mw-ws-pair">
+      ${specimen(caption(say("workbench.catalog-board.ws.spec-side-fill")), column([block(say, "tasks", boardLabel(say), eveningBoard(say), { fill: true })]))}
+      ${specimen(caption(say("workbench.catalog-board.ws.spec-side-many")), column([block(say, "idea", toolLabel(say, "idea"), "", { folded: true }), block(say, "shelf", toolLabel(say, "shelf"), shelf(say)), block(say, "tasks", boardLabel(say), eveningBoard(say), { fill: true })]))}
+    </div></div>`);
+}
+
+export function residentBarSection(say: CatalogSay): string {
+  const stage = (body: string) => `<div class="mw-ws-capsule">${body}</div>`;
+  return section("resident-bar", say, `<div class="mw-catalog__specimens">
+      ${specimen(caption(say("workbench.catalog-board.ws.spec-bar")), `<div class="mw-ws-foot">${barCircles(say)}${capsule(say, { state: "wait" })}${barTools(say, ["shelf"])}</div>`)}
+      ${specimen(caption(say("workbench.catalog-board.ws.spec-bar-next")), stage(capsule(say, { state: "run", next: true })))}
+      ${specimen(caption(say("workbench.catalog-board.ws.spec-bar-role")), stage(capsule(say, { state: "idle", role: true, value: say("workbench.catalog-board.ws.input-sample") })))}
+    </div>`);
+}
+
+/** The whole frame, working: the directory, the tabs, a split, the blocks on the right, and a task opened in its conversation. */
+export function workspaceFrameSection(say: CatalogSay): string {
+  const button = (label: string, glyph: "sidebar" | "columns" | "plus", attrs: Record<string, string | boolean>) => renderButton({ label, icon: glyph, iconOnly: true, variant: "ghost", size: "sm", attrs: { title: label, ...attrs } });
+  const talk = say("workbench.catalog-board.ws.talk-page"), guide = say("workbench.catalog-board.ws.doc-guide");
+  const tab = (id: string, label: string, glyph: "file" | "message", on = false) => `<button type="button" class="mw-ws-tab" role="tab" aria-selected="${on}" data-ws-page="${id}">${icon(glyph)}<span>${escapeHtml(label)}</span></button>`;
+  const doc = `<article class="mw-ws-doc"><h3>${escapeHtml(guide)}</h3><p>${escapeHtml(say("workbench.catalog-board.ws.doc-1"))}</p><div class="mw-ws-decision" data-ws-decision><p>${escapeHtml(say("workbench.catalog-board.ws.doc-2"))}</p><div>${renderButton({ label: say("workbench.catalog-board.ws.use-change"), variant: "primary" })}${renderButton({ label: say("workbench.catalog-board.ws.keep-original"), variant: "secondary" })}</div></div><p>${escapeHtml(say("workbench.catalog-board.ws.doc-3"))}</p></article>`;
+  const blocks = TOOLS.map(id => block(say, id, toolLabel(say, id), id === "shelf" ? shelf(say) : `<p class="mw-ws-quiet">${escapeHtml(say("workbench.catalog-board.ws.block-sample", { name: toolLabel(say, id) }))}</p>`, { attrs: { hidden: true } }));
+  return section("workspace-frame", say, `<div class="mw-catalog__specimens">${specimen(caption(say("workbench.catalog-board.ws.spec-frame")), `<div class="mw-ws-bench" data-ws-bench data-ws-talk>
+      <div class="mw-ws-strip">${button(say("workbench.catalog-board.ws.directory-label"), "sidebar", { "data-ws-directory": true, "aria-expanded": "false" })}<div role="tablist" aria-label="${escapeHtml(say("workbench.catalog-board.ws.pages-label"))}">${tab("doc", guide, "file", true)}${tab("talk", talk, "message")}</div>${button(say("workbench.catalog-board.ws.split"), "columns", { "data-ws-split": true, "aria-pressed": "false" })}</div>
+      <div class="mw-ws-body"><div class="mw-ws-dir" hidden>${directory(say)}</div>
+        <main class="mw-ws-sheets"><div class="mw-ws-sheet" data-ws-sheet="doc">${doc}</div><div class="mw-ws-sheet" data-ws-sheet="talk" hidden>${conversation(say, guide, eveningTalk(say))}</div></main>
+        ${renderSideColumn({ label: say("workbench.catalog-board.ws.side-title"), blocks: [...blocks, block(say, "tasks", boardLabel(say), eveningBoard(say), { fill: true, attrs: { hidden: true } })], attrs: { hidden: true } })}</div>
+      <div class="mw-ws-foot">${barCircles(say)}${capsule(say, { state: "wait" })}${barTools(say, [], true)}</div>
+    </div>`)}</div>`);
+}
+
+export const WORKSPACE_BOARD_STYLES = `
+  .mw-ws-pane { width: min(100%, 304px); padding: 18px 20px 18px 26px; box-sizing: border-box; border-radius: 16px; background: var(--paper); box-shadow: var(--sheet-shadow); &.mw-ws-pane--wide { width: min(100%, 600px); } }
+  .mw-ws-panes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 304px), 1fr)); align-items: start; gap: 28px 20px; > .mw-catalog__specimen:has(.mw-ws-pane--wide) { grid-column: 1 / -1; } }
+  .mw-ws-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 320px)); gap: 24px; }
+  .mw-ws-directory { width: 228px; }
+  .mw-ws-column { width: min(100%, 320px); height: 460px; > .mw-side-column { height: 100%; } }
+  .mw-ws-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; > li { min-height: 34px; line-height: 34px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; &:focus-visible { outline: var(--focus-stroke); outline-offset: -2px; border-radius: 6px; } } }
+  .mw-ws-quiet { margin: 0; color: var(--muted); }
+  .mw-ws-capsule { width: min(100%, 560px); }
+  .mw-ws-foot { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, 560px) minmax(max-content, 1fr); align-items: center; gap: 12px; width: 100%; > :first-child { justify-self: end; } > :last-child { justify-self: end; } }
+  .mw-ws-sheet { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border-radius: var(--r-sheet); background: var(--paper); color: var(--ink); box-shadow: var(--sheet-shadow); &[hidden] { display: none; } }
+  .mw-ws-head { flex: none; display: flex; align-items: center; min-height: 50px; padding: 0 12px; font-size: 13px; > strong { padding-inline-start: 14px; font-weight: var(--weight-title, 600); } }
+  .mw-ws-record { flex: 1; display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow: auto; padding: 0 22px 22px; font-size: 14px; line-height: 1.6; &[hidden] { display: none; } p { margin: 0; } > .mw-record-path { margin-inline-end: -10px; } }
+  .mw-ws-asked { align-self: flex-end; max-width: 84%; text-align: end; > small { display: block; margin-bottom: 4px; color: var(--muted); font-size: 12.5px; } > p { display: inline-block; padding: 10px 16px; border-radius: 16px 16px 4px 16px; background: var(--rail); text-align: start; } }
+  .mw-ws-said { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; strong { display: block; font-weight: var(--weight-title, 600); line-height: 22px; } .mw-record-steps { margin: 2px 0 8px; } }
+  .mw-ws-who { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--control-fill-hover); svg { width: 12px; height: 12px; } }
+  .mw-ws-talk:not(.mw-ws-bench) { display: grid; grid-template-columns: minmax(0, 680px) minmax(0, 290px); gap: 10px; width: 100%; > .mw-ws-sheet { height: 400px; } > .mw-ws-board > .mw-tasks { flex: 1; min-height: 0; overflow: auto; padding: 4px 18px 18px 26px; } }
+  .mw-ws-bench {
+    container: bench / inline-size; display: grid; grid-template-rows: 48px minmax(0, 1fr) auto; width: 100%; height: 640px; box-sizing: border-box; overflow: hidden; border-radius: var(--r-sheet); background: var(--page); color: var(--ink); box-shadow: var(--sheet-shadow); text-align: start;
+    .mw-ws-foot { padding: 14px 12px 18px; box-sizing: border-box; grid-template-columns: minmax(max-content, 1fr) minmax(0, 480px) minmax(max-content, 1fr); }
+  }
+  .mw-ws-strip { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0 10px; > [role="tablist"] { flex: 1; display: flex; gap: 3px; min-width: 0; } }
+  .mw-ws-tab { display: inline-flex; align-items: center; gap: 7px; min-width: 0; height: 32px; margin: 0; padding: 0 11px; border: 0; border-radius: var(--r-control); background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; > svg { flex: none; width: 15px; height: 15px; } > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } &:hover { color: var(--ink); } &[aria-selected="true"] { background: var(--paper); color: var(--ink); box-shadow: var(--lift-1); font-weight: var(--weight-control, 500); } &:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; } }
+  .mw-ws-body { position: relative; display: flex; gap: 10px; min-height: 0; padding: 4px 10px 0; > .mw-side-column { flex: none; width: 290px; &[hidden] { display: none; } } }
+  .mw-ws-dir { flex: none; width: 212px; overflow: auto; &[hidden] { display: none; } }
+  .mw-ws-sheets { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; min-width: 0; min-height: 0; }
+  .mw-side-block[hidden] { display: none; }
+  .mw-ws-doc { flex: 1; min-height: 0; overflow: auto; width: min(100%, 620px); margin: 0 auto; padding: 26px 32px 32px; box-sizing: border-box; font-size: 15px; line-height: 1.85; mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 30px), transparent); h3 { margin: 0 0 14px; font-size: 24px; line-height: 1.4; letter-spacing: -.02em; } p { margin: 0 0 14px; } }
+  .mw-ws-decision { margin: 4px 0 20px; padding: 18px 22px; border-radius: var(--r-card); background: var(--paper); box-shadow: var(--lift-2); > p { margin: 0 0 12px; } > div { display: flex; flex-wrap: wrap; gap: 8px; } }
+  /* Too narrow for three columns: the directory lies over the sheet, which blurs behind it, and the right column goes under. */
+  @container bench (max-width: 860px) {
+    .mw-ws-dir { position: absolute; z-index: 2; inset: 4px auto 0 0; width: 240px; }
+    .mw-ws-dir:not([hidden]) ~ .mw-ws-sheets { filter: blur(9px); opacity: .28; pointer-events: none; }
+    .mw-ws-bench .mw-ws-foot { grid-template-columns: auto minmax(0, 1fr); row-gap: 10px; > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; } }
+  }
+  @container bench (max-width: 620px) { .mw-bar-tool { width: 30px; } .mw-bar-circles { gap: 5px; } .mw-ws-body { flex-direction: column; > .mw-side-column { width: auto; max-height: 52%; } } }
+  @media (max-width: 760px) { .mw-ws-talk:not(.mw-ws-bench) { grid-template-columns: minmax(0, 1fr); } .mw-ws-foot { grid-template-columns: auto minmax(0, 1fr); row-gap: 10px; > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; } } }
+`;

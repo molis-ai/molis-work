@@ -48,6 +48,7 @@
     "form.empty.hint": "先建一份，再加题目。开始收集后，别人可以在这台电脑上填，或用导出的填写页在自己的浏览器里填。",
     "form.empty.title": "还没有问卷",
     "form.error.conflict": "问卷已在别处修改，你刚写的内容都保留着。请先复制需要留下的部分，再重新读取。",
+    "form.error.handoff-incomplete": "模型回复已保存在问卷草稿的说明里。请在问卷里补上题目，再继续交接。",
     "form.error.no-project": "缺少项目",
     "form.error.request": "这次没能完成问卷操作，请稍后再试",
     "form.export.csv": "答卷表格（.csv）",

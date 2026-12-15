@@ -2,9 +2,8 @@ import type { Node } from "prosemirror-model";
 import { NodeSelection, TextSelection, type EditorState, type Transaction } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { insertImage } from "./commands.js";
-import { actionItemsFromText } from "./ai.js";
 import { pagesSchema } from "./schema.js";
-import { applyToPagesFrozen, pagesFocusKey, freezePagesFocus, releasePagesFrozen, resolvePagesFrozen } from "./focus.js";
+import { pagesFocusKey, freezePagesFocus, releasePagesFrozen, resolvePagesFrozen } from "./focus.js";
 import { acceptedImageFile, safePagesImageSrc } from "./link.js";
 
 const transients = new WeakMap<EditorView, Set<() => void>>();
@@ -76,19 +75,16 @@ export function pagesPopoverAnchor(view: EditorView, pop: HTMLElement, from: num
   return { close, at: () => active && !view.isDestroyed && pop.isConnected ? resolvePagesFrozen(view, token) : null };
 }
 
-function actionsNode(text: string): Node {
-  const items = actionItemsFromText(text);
-  const nodes = (items.length ? items : [text.trim() || ""]).map((item) => (
-    pagesSchema.nodes.task_item.create({ checked: false }, pagesSchema.nodes.paragraph.create(null, item ? pagesSchema.text(item) : undefined))
-  ));
-  return pagesSchema.nodes.task_list.create(null, nodes);
+/** One unchecked task per confirmed item, each item's words as the person left them. */
+function actionsNode(items: readonly string[]): Node {
+  return pagesSchema.nodes.task_list.create(null, items.map(item =>
+    pagesSchema.nodes.task_item.create({ checked: false }, pagesSchema.nodes.paragraph.create(null, pagesSchema.text(item)))));
 }
 
-export function applyPagesActions(view: EditorView, token: string, text: string, mode: "replace" | "insert_after" | "delete"): boolean {
-  if (mode === "delete") return applyToPagesFrozen(view, token, text, mode).ok;
+export function applyPagesActions(view: EditorView, token: string, items: readonly string[], mode: "replace" | "insert_after"): boolean {
   const at = resolvePagesFrozen(view, token);
   if (!at?.intact) return false;
-  const node = actionsNode(text), end = view.state.doc.resolve(at.to);
+  const node = actionsNode(items), end = view.state.doc.resolve(at.to);
   const tr = mode === "replace" ? view.state.tr.replaceWith(at.from, at.to, node)
     : view.state.tr.insert(end.depth === 0 ? at.to : end.after(1), node);
   view.dispatch(tr.setMeta(pagesFocusKey, { release: token }).scrollIntoView());

@@ -9,6 +9,7 @@ import type {
   ProjectApprovalRule,
 } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { findPage, type SettingsContainer } from "../elements.js";
+import { commandTierView, type CommandTierState } from "./command-tier.js";
 import { el, button, muted, problem } from "./controls.js";
 import { narrowView, type Keep } from "./narrow.js";
 import { isUninstalled, scopeKindOf, groupKindOf, originKindOf, groupIconOf } from "./groups.js";
@@ -142,6 +143,9 @@ function mount(root: HTMLElement) {
   };
   const request = <T = AuthorizationDetail>(params: URLSearchParams, suffix = "", options?: UiRequestInit) =>
     molisWorkRequest<T>(path + suffix + (params.toString() ? "?" + params : ""), options);
+  const commandTier = commandTierView(part, (project, tier) =>
+    request<CommandTierState>(new URLSearchParams({ project }), "/command-tier", tier ? { method: "POST", body: { tier } } : undefined),
+  );
 
   const syncScopeUi = () => {
     const val = project.value;
@@ -642,10 +646,11 @@ function mount(root: HTMLElement) {
       if (owner.value) params.set("owner", owner.value);
       if (owner.value === "mcp-client" && client.value) params.set("client", client.value);
       const pid = activeProjectId();
-      const [authRes, dirRes, rulesRes] = await Promise.allSettled([
+      const [authRes, dirRes, rulesRes, tierRes] = await Promise.allSettled([
         request<AuthorizationList>(params),
         molisWorkRequest<{ grants: DirectoryGrant[] }>("/api/host/directory-grants"),
         pid ? request<Policy>(new URLSearchParams({ project: pid }), "/project-rules") : Promise.resolve(null),
+        commandTier.read(pid),
       ]);
       if (next !== generation || !root.isConnected) return;
       authFailed = false;
@@ -692,6 +697,7 @@ function mount(root: HTMLElement) {
       syncScopeUi();
       paintList();
       paintRules();
+      commandTier.show(tierRes);
     } finally {
       if (next === generation) busy(list, false);
     }

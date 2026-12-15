@@ -17,6 +17,12 @@ export const pagesErrors = defineErrorCodes("pages", {
   unsupported: "invalid",
 });
 
+export const generationErrors = {
+  changed: () => pagesErrors.invalid("同一个请求的材料或要求已改变，请重新生成"),
+  busy: () => pagesErrors.unavailable("这份文稿仍在生成，请稍后查看结果"),
+  superseded: () => pagesErrors.unavailable("此请求已由另一次处理接续，请查看最新结果"),
+};
+
 /** Only reasons owned by Pages can be displayed again in the reader's current language. */
 export const generationWords = {
   empty: "pages.generate.empty-result",

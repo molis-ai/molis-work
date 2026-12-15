@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { readPagesText } from "./ui-text-safe.js";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { PAGES_PLUGIN_ID, type PagesBody, type PagesGenerationRecord } from "./contract.js";
@@ -6,7 +7,8 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, objectLink, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PagesStores } from "./store.js";
-import { generationWords, type GenerationFailure, pagesErrors } from "./error.js";
+import type { PendingGenerationSave } from "./store-generations.js";
+import { generationErrors, generationWords, type GenerationFailure, pagesErrors } from "./error.js";
 import { blocksFromMarkdown } from "./paste-markdown.js";
 import { MAX_BODY_CHARS, pagesBodyChars } from "./document.js";
 import { pagesNodeJSON } from "./schema.js";
@@ -41,13 +43,70 @@ function isConfigurationChanged(error: unknown): boolean {
   return typeof error === "object" && error !== null && (error as { code?: unknown }).code === "actions.configuration_changed";
 }
 
-export async function generatePagesFromMaterials(stores: PagesStores, caller: Pick<ActionExecutionContext, "beforeEffect" | "signal">, record: PagesGenerationRecord,
+function draftBody(text: string, materials: ReturnType<typeof appendix>): PagesBody {
+  // Markdown is the model's format alone. Names, source labels and bodies are literal text nodes.
+  const output = text.trim();
+  const generated = blocksFromMarkdown(output)?.map(pagesNodeJSON)
+    ?? output.split(/\n\n+/).map(text => ({ type: "paragraph", content: [{ type: "text", text }] }));
+  return { type: "doc", content: [...generated, ...materials] };
+}
+
+type GenerationCaller = Pick<ActionExecutionContext, "beforeEffect" | "signal">;
+
+function forget(stores: PagesStores, requestId: string) {
+  const pending = stores.pendingSaves.get(requestId);
+  if (pending) {
+    stores.pendingSaves.delete(requestId);
+    pending.retry.release();
+  }
+}
+
+// A different attempt can finish while this one waits for authority. Only the transaction knows which one wrote the document.
+async function saveDraft(stores: PagesStores, caller: GenerationCaller, request: PagesGenerationRecord, body: PagesBody,
+  flags: PendingGenerationSave["flags"], result?: PluginModelResult) {
+  let replayed = false;
+  const document = await stores.write(caller, store => {
+    result?.validateResult();
+    return store.completeGeneration(request, body, flags, () => { replayed = true; });
+  });
+  forget(stores, request.request_id);
+  return { document, replayed };
+}
+
+async function retrySave(stores: PagesStores, caller: GenerationCaller, record: PagesGenerationRecord, pending: PendingGenerationSave) {
+  const original = pending.request;
+  // Inbox's request hash identifies entries, not their content. Only the exact inputs can reuse the answer.
+  if (original.title !== record.title || original.instructions !== record.instructions || original.mode !== record.mode
+    || !isDeepStrictEqual(original.inputs, record.inputs)) throw generationErrors.changed();
+  pending.saving = true;
+  try {
+    await pending.retry.recheck();
+    const body = draftBody(pending.text, appendix(original));
+    // write awaits this caller's beforeEffect. Check the failed receipt in that transaction without starting another attempt.
+    return await saveDraft(stores, caller, original, body, pending.flags);
+  } finally { pending.saving = false; }
+}
+
+export async function generatePagesFromMaterials(stores: PagesStores, caller: GenerationCaller, record: PagesGenerationRecord,
   complete?: (prompt: PromptCall) => Promise<PluginModelResult>) {
   const { signal } = caller;
   const existing = stores.read(store => store.generation(record.request_id));
-  if (existing && existing.request_hash !== record.request_hash) throw pagesErrors.invalid("同一个请求的材料或要求已改变，请重新生成");
-  if (existing?.status === "completed" && existing.document_id) return { document: stores.read(store => store.get(existing.document_id!)), replayed: true };
+  if (existing && existing.request_hash !== record.request_hash) throw generationErrors.changed();
+  if (existing?.status === "completed" && existing.document_id) {
+    forget(stores, record.request_id);
+    return { document: stores.read(store => store.get(existing.document_id!)), replayed: true };
+  }
   signal?.throwIfAborted();
+  const pending = stores.pendingSaves.get(record.request_id);
+  if (pending) {
+    // A second submission must not consume the check while the first one is waiting for authority.
+    if (pending.saving) throw generationErrors.busy();
+    if (pending.request.updated_at !== existing?.updated_at || pending.request.status !== existing.status) {
+      forget(stores, record.request_id);
+      throw generationErrors.superseded();
+    }
+    return retrySave(stores, caller, record, pending);
+  }
   // Preflight the same serialized content that will be saved, including links, escapes and the smallest non-empty answer.
   const materials = appendix(existing ?? record);
   if (pagesBodyChars({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "x" }] }, ...materials] }) > MAX_BODY_CHARS) {
@@ -55,6 +114,7 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Pi
   }
   const request = await stores.write(caller, store => store.beginGeneration(record));
   if (request.status === "completed" && request.document_id) return { document: stores.read(store => store.get(request.document_id!)), replayed: true };
+  let answer: PendingGenerationSave | undefined;
   const releaseAttempt = () => { stores.read(store => store.releaseGenerationAttempt(request)); };
   const refusedEnds = async () => {
     try { signal?.throwIfAborted(); await caller.beforeEffect(); }
@@ -75,16 +135,15 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Pi
       failure = "empty";
     }
     const message = error instanceof Error ? error.message : "生成失败";
-    const reason = failure ? { failure, message } : message;
     try {
-      await stores.write(caller, store => store.failGeneration(request, reason));
+      const failed = await stores.write(caller, store => store.failGeneration(request, { failure, message, answer: answer?.flags }));
+      if (answer && failed) answer.request = failed;
     } catch (writeError) {
       releaseAttempt();
       throw writeError;
     }
     throw error;
   };
-  let body: PagesBody;
   let result: PluginModelResult;
   try {
     if (!complete) return fail(pagesErrors.unavailable(
@@ -96,20 +155,23 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Pi
     };
     signal?.throwIfAborted();
     result = await complete(prompt);
-    signal?.throwIfAborted();
-    const output = result.text.trim();
-    // However long, the document the model wrote is kept (113-6 ③ C5): only an empty answer has nothing to keep.
-    if (!output) return fail(pagesErrors.invalid(emptyDraft(), undefined, { key: generationWords.empty }), "empty");
-    // Markdown is the model's format alone. Names, source labels and bodies are literal text nodes.
-    const generated = blocksFromMarkdown(output)?.map(pagesNodeJSON)
-      ?? output.split(/\n\n+/).map(text => ({ type: "paragraph", content: [{ type: "text", text }] }));
-    body = { type: "doc", content: [...generated, ...materials] };
   } catch (error) { return fail(error); }
-  // A rejected guard must not be caught as a model/storage failure and retried as another write.
-  await refusedEnds();
+  const { text, retry, json_invalid, truncated } = result;
+  const flags = { json_invalid, truncated };
+  if (!text.trim()) {
+    retry?.release();
+    return fail(pagesErrors.invalid(emptyDraft(), undefined, { key: generationWords.empty }), "empty");
+  }
+  if (retry) {
+    answer = { request, text, retry, flags, saving: true };
+    stores.pendingSaves.set(request.request_id, answer);
+  }
   try {
-    // The model's grant is checked again inside the write, so an answer received after it was withdrawn saves nothing.
-    const document = await stores.write(caller, store => { result.validateResult(); return store.completeGeneration(request, body); });
-    return { document, replayed: false };
-  } catch (error) { return fail(error); }
+    // A rejected guard must not be caught as a model/storage failure and retried as another write.
+    await refusedEnds();
+    try {
+      const body = draftBody(text, materials);
+      return await saveDraft(stores, caller, request, body, flags, result);
+    } catch (error) { return await fail(error); }
+  } finally { if (answer) answer.saving = false; }
 }

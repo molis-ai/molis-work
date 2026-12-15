@@ -12,7 +12,7 @@ export type Slide = PptSlide;
 export type PptHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "onRefresh" | "actionAvailability" | "download" | "printDocument" | "pluginId" | "projectId" | "pluginRoute" | "confirmBox" | "scope">;
 
 /** A failed request: the Host's plain Error with its `code`. */
-export type Failure = Error & { code?: string; body?: { details?: { json_invalid?: unknown; text?: unknown } } };
+export type Failure = Error & { code?: string; body?: { details?: { json_invalid?: unknown; truncated?: unknown; text?: unknown } } };
 
 /** One request to PPT's routes; `path` is under the plugin (`/ppt`, `/ppt/<id>/pptx`). */
 export type PptRequest = <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;

@@ -140,8 +140,9 @@ test("matrix-05 in-scope cross-capability defaults across all 5 EffectClasses an
   // Commands inside a project folder prompt under cautious tier and allow via tier_default under workspace-auto.
   assert.equal(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: cap.exec("git"), effect: "exec" }).verdict, "prompt");
   await service.setProjectTrustTier(HUMAN_A, "proj-a", "workspace-auto");
-  assert.deepEqual(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: cap.exec("git"), effect: "exec" }),
-    { verdict: "allow", via: "tier_default" });
+  const tiered = service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: cap.exec("git"), effect: "exec" });
+  assert.equal(tiered.verdict === "allow" && tiered.via, "tier_default");
+  assert.ok(tiered.verdict === "allow" && tiered.grantId, "the tier answer names the tier's own grant as its source");
 });
 
 test("matrix-06 directory two-tier model: read-only blocks everyone; read-write allows local_write while destructive still prompts (C-08)", async () => {

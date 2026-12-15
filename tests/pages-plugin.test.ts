@@ -5205,7 +5205,7 @@ test("写作助手只依据原文：提示词约束事实与长度；BP pages �
   const original = "材料仅为一段会议纪要，记录了几项分工与时限，涉及方案修订、预算、评审会和市场部文案方向。";
   let prompt = "";
   const longerText = original + "另外，预算须在本周五前提交。";
-  const longer = await runPagesAi({ command: "rewrite", style: "concise", text: original }, async given => { prompt = JSON.stringify(given); return longerText; });
+  const longer = await runPagesAi({ command: "rewrite", style: "concise", text: original }, async given => { prompt = JSON.stringify(given); return { text: longerText }; });
   assert.deepEqual(longer, { text: longerText, command: "rewrite", style: "concise", not_shorter: true }, "the paid result comes back, marked, for the person to decide");
   const call = JSON.parse(prompt);
   assert.equal(call.prompt_id, "pages.writing-assistant");
@@ -5217,11 +5217,11 @@ test("写作助手只依据原文：提示词约束事实与长度；BP pages �
   assert.match(told, /Do not add facts, people, dates, times, numbers, requirements or conclusions not present/);
   // How each command works is the writing method the instruction follows (127-3).
   assert.match(readFileSync(new URL("../plugins/native/pages/methods/pages-writing.md", import.meta.url), "utf8"), /concise, the result must actually be shorter/);
-  const shorter = await runPagesAi({ command: "rewrite", style: "concise", text: original }, async () => "会议纪要记录了方案修订、预算、评审会和文案方向的分工与时限。");
+  const shorter = await runPagesAi({ command: "rewrite", style: "concise", text: original }, async () => ({ text: "会议纪要记录了方案修订、预算、评审会和文案方向的分工与时限。" }));
   assert.equal(shorter.text, "会议纪要记录了方案修订、预算、评审会和文案方向的分工与时限。");
   assert.equal(shorter.not_shorter, undefined, "a shorter one carries no mark");
   // Other commands are not held to the length: an expansion may be longer.
-  const expanded = await runPagesAi({ command: "expand", text: "评审会定在下周三。" }, async () => "评审会定在下周三下午，届时（待补充）需要到场。");
+  const expanded = await runPagesAi({ command: "expand", text: "评审会定在下周三。" }, async () => ({ text: "评审会定在下周三下午，届时（待补充）需要到场。" }));
   assert.match(expanded.text, /（待补充）/);
 });
 

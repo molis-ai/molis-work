@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { escapeHtml, icon, renderButton, renderInput, renderSettingRow, renderSettingsSection, renderSwitch, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, icon, renderButton, renderInput, renderSettingRow, renderSettingsSection, renderStatusMark, renderSwitch, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { AUTHORIZATION_OWNERS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { WebProjectNavigation } from "./settings-navigation.js";
 import { PERSONAL_CROSS_SPACE_STYLES } from "./settings-personal-cross-space.js";
@@ -13,6 +13,40 @@ const OWNER_WORD = {
   "assistant-policy": "workbench.authorization.assistant-policy",
   "uninstalled-plugin": "workbench.authorization.uninstalled-plugin",
 } as const;
+
+/**
+ * 「命令执行」 (batch 105, the person's decision of 2026-12-15 ②, specimen 甲 in docs/design/batch-review-105-1b): the selected space's
+ * command tier, what each tier does, and whether this computer's system sandbox is there. Drawn once; the client fills in the state
+ * the Host reads and switches it through the same protected entry the approval card's 「改回谨慎」 uses.
+ */
+function renderCommandTierSection(): string {
+  const text = (key: string) => escapeHtml(uiText.text(key));
+  const facts = (iconName: "check" | "question", keys: readonly string[]) => `<ul>${keys.map(key => `<li>${icon(iconName)}<span>${text(key)}</span></li>`).join("")}</ul>`;
+  const choice = (tier: "cautious" | "workspace-auto", key: string) =>
+    `<button class="mw-toggle" type="button" data-authorization-tier-choice="${tier}" aria-pressed="false">${text(key)}</button>`;
+  return `<div class="up-tier-section" data-authorization-tier hidden>${renderSettingsSection({
+    title: uiText.text("workbench.authorization.command-tier"),
+    id: "command-tier-title",
+    body: `${renderSettingRow({
+      name: uiText.text("workbench.authorization.command-tier-row"), hint: "", hintAttrs: { "data-authorization-tier-hint": true }, className: "up-tier-row", attrs: { "data-authorization-tier-row": true },
+      control: `<div class="mw-toggle-group settings-segmented" role="group" aria-label="${text("workbench.authorization.command-tier-row")}" data-authorization-tier-switch>${choice("cautious", "workbench.authorization.command-tier-cautious")}${choice("workspace-auto", "workbench.authorization.command-tier-workspace")}</div>`,
+    })}
+    <p class="up-tier-msg" data-authorization-tier-status role="status" hidden>${icon("check")}<span data-authorization-tier-status-text></span>${renderButton({ variant: "ghost", size: "sm", label: uiText.text("workbench.authorization.command-tier-undo"), attrs: { "data-authorization-tier-undo": true } })}</p>
+    <p class="settings-form-error up-tier-error" data-authorization-tier-error role="alert" hidden></p>
+    <div class="mw-settings-section__block up-tier-facts">
+      <p class="up-tier-facts__lead" data-authorization-tier-preview>${text("workbench.authorization.command-tier-preview")}</p>
+      <div class="up-tier-facts__cols">
+        <div class="up-tier-facts__can"><h3>${text("workbench.authorization.command-tier-can")}</h3>${facts("check", ["workbench.authorization.command-tier-can-files", "workbench.authorization.command-tier-can-offline", "workbench.authorization.command-tier-can-no-secrets"])}</div>
+        <div><h3>${text("workbench.authorization.command-tier-ask")}</h3>${facts("question", ["workbench.authorization.command-tier-ask-network", "workbench.authorization.command-tier-ask-outside", "workbench.authorization.command-tier-ask-unsandboxed", "workbench.authorization.command-tier-ask-outward"])}</div>
+      </div>
+    </div>
+    ${renderSettingRow({
+      name: uiText.text("workbench.authorization.command-tier-sandbox"), hint: "", hintAttrs: { "data-authorization-tier-sandbox-hint": true },
+      control: `<span id="command-tier-sandbox"><span data-authorization-tier-sandbox="present" hidden>${renderStatusMark({ label: uiText.text("workbench.authorization.command-tier-sandbox-present"), state: "connected", tone: "done" })}</span><span data-authorization-tier-sandbox="missing" hidden>${renderStatusMark({ label: uiText.text("workbench.authorization.command-tier-sandbox-missing"), state: "unavailable", tone: "blocked" })}</span></span>`,
+    })}
+    <p class="mw-settings-section__note up-tier-foot"><span data-authorization-tier-set hidden></span><span>${text("workbench.authorization.command-tier-back")}</span><span>${text("workbench.authorization.command-tier-stricter")}</span></p>`,
+  })}</div>`;
+}
 
 /**
  * Single "Permissions & Allowances" page (Decision 70 · approved U-design `permPage` + 4 approved drafts A–D):
@@ -53,6 +87,7 @@ export function renderAuthorizationSettings(
         ${projects.map(project => option(project.project_id, project.display_name, initialScope === "space" && project.project_id === activeProject)).join("")}
       </select>
     </div>
+    ${renderCommandTierSection()}
     <div class="up-sum" data-authorization-summary aria-live="polite"></div>
     <div class="authorization-tools up-tools">
       ${renderInput({ type: "search", placeholder: uiText.text("workbench.authorization.search-perm"), attrs: { "aria-label": uiText.text("workbench.authorization.search-perm"), "data-authorization-search": true } })}
@@ -118,6 +153,23 @@ export const AUTHORIZATION_SETTINGS_STYLES = PERSONAL_CROSS_SPACE_STYLES + `
 .up-scope-wrap{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px;min-width:0;max-width:100%}
 .up-scope{flex:0 1 auto}
 .up-scope-select{width:auto;max-width:min(240px,100%);min-width:0}
+.up-tier-section{margin-bottom:16px;min-width:0}
+.up-tier-section .mw-setting-row__control{flex:none;align-self:center}
+.up-tier-row[data-paused] .mw-setting-row__copy>span{color:var(--ink)}
+.up-tier-msg{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:0;padding:8px 0;color:var(--ink-soft);font-size:var(--type-note-size,12px)}
+.up-tier-msg[hidden]{display:none}
+.up-tier-msg>svg{flex:none;width:14px;height:14px;color:var(--green)}
+.up-tier-msg>span{flex:1 1 16em;min-width:0}
+.up-tier-error{margin:8px 0 0}
+.up-tier-facts{padding-block:12px}
+.up-tier-facts__lead{margin:0 0 8px;color:var(--muted);font-size:var(--type-note-size,12px)}
+.up-tier-facts__cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px 16px}
+.up-tier-facts h3{margin:0 0 4px;color:var(--ink);font-size:var(--type-note-size,12px);font-weight:var(--weight-control);line-height:1.5}
+.up-tier-facts ul{display:grid;gap:2px;margin:0;padding:0;list-style:none}
+.up-tier-facts li{display:flex;align-items:baseline;gap:6px;color:var(--ink-soft);font-size:var(--type-note-size,12px);line-height:1.6}
+.up-tier-facts li svg{flex:none;width:12px;height:12px;color:var(--muted);transform:translateY(2px)}
+.up-tier-facts__can li svg{color:var(--green)}
+.up-tier-foot{display:grid;gap:2px}
 .up-sum{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-bottom:12px;font-size:var(--type-note-size,12px);color:var(--muted)}
 .up-sum span{display:inline-flex;align-items:center;gap:4px}
 .up-sum b{color:var(--ink);font-weight:var(--weight-control);font-variant-numeric:tabular-nums}
@@ -166,6 +218,7 @@ export const AUTHORIZATION_SETTINGS_STYLES = PERSONAL_CROSS_SPACE_STYLES + `
 .up-review-main{display:grid;gap:2px}
 .up-review-main strong{font-size:var(--type-control-size,13px);font-weight:var(--weight-control);color:var(--ink)}
 @media(max-width:520px){
+  .up-tier-facts__cols{grid-template-columns:minmax(0,1fr)}
   .mw-toggle-group.up-scope{display:none}
   .up-scope-wrap,.authorization-tools{min-width:0;max-width:100%}
   .up-scope-select{width:100%;max-width:100%;min-width:0}

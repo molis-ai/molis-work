@@ -104,11 +104,12 @@ export function createPluginModelPort(
         // A local lease alone cannot prove the member still has a cloud seat. Hold the provider's sequence
         // until the existing final access check succeeds, without making a network check for every token.
         const teamDeltas: string[] | undefined = team && dispatch.onText ? [] : undefined;
-        let teamReceipt: HostTextReceipt | undefined;
+        // Every Run of the call keeps its receipt (one per request it sent, 104-1): a retry after a context overflow is a second Run.
+        const teamReceipts: HostTextReceipt[] = [];
         const request: HostTextRequestOptions = { ...(images ? { images } : {}), signal, beforeDispatch,
           ...(dispatch.text_materials ? { text_materials: dispatch.text_materials } : {}),
           ...(structured ? { structured } : {}), timeoutMs: dispatch.timeout_ms ?? "until-cancelled", maxOutputTokens: dispatch.max_output_tokens ?? "model-window",
-          onReceipt: team ? receipt => { teamReceipt = receipt; } : observe,
+          onReceipt: team ? receipt => { teamReceipts.push(receipt); } : observe,
           ...(dispatch.onText ? { onProgress: event => {
             if (event.type !== "text-delta") return;
             if (teamDeltas) teamDeltas.push(event.text);
@@ -145,7 +146,7 @@ export function createPluginModelPort(
           signal.throwIfAborted();
           team.authority.assertCurrent();
           accept?.();
-          if (teamReceipt) observe?.(teamReceipt);
+          for (const receipt of teamReceipts) observe?.(receipt);
           if (teamDeltas) for (const delta of teamDeltas) {
             // A callback can itself close the page or leave the account.
             signal.throwIfAborted();

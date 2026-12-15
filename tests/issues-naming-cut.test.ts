@@ -1,19 +1,17 @@
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { installHostUiText, LOCALE_COOKIE, runWithLocale } from "@molis-ai/molis-work-app-local-host";
-import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { LOCALE_COOKIE } from "@molis-ai/molis-work-app-local-host";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
 
-// 104-1b: Issues' two naming routes and the page note they feed. Kept apart from issue-naming.test.ts, which loads Issues' built
-// package: this file reads the page's note module from source (a test loads a package from one side only).
-installHostUiText();
-const issuesEnglish = JSON.parse(readFileSync(new URL("../plugins/native/issues/locales/en.json", import.meta.url), "utf8")).messages as Record<string, string>;
+// 104-1b: Issues' two naming routes keep a cut-short reply and say so. The page's note for that body is tested in
+// issues-naming-note.test.ts, which loads the page module from source (a test loads a package from one side only).
+const issuesPack = JSON.parse(readFileSync(new URL("../plugins/native/issues/locales/en.json", import.meta.url), "utf8")) as { owner: string; messages: Record<string, string> };
+const ISSUES = issuesPack.owner, issuesEnglish = issuesPack.messages;
 type IssueListItem = { id: string; title: string; description: string };
 
 function cut(text: string): Response {
@@ -30,17 +28,12 @@ function cut(text: string): Response {
 }
 
 test("104-1b both Issues naming routes keep cut-short replies without saving or asking again", async t => {
-  // Give the page's note renderer the Host's text tools, as the workbench does before loading a client.
-  const prior = { t: globalThis.t, say: globalThis.say };
-  Object.assign(globalThis, { t: uiText, say });
-  t.after(() => { Object.assign(globalThis, prior); });
-  const { invalidNamingNote, issueNoteText } = await import("../plugins/native/issues/src/browser/note.js");
   const home = await mkdtemp(join(tmpdir(), "issues-cut-"));
   const text = '  {"status":"named",\r\n"title":"保存  🟢 后内容消失  ';
   const model = await recordingTextModel(t, home, () => cut(text));
   const f = await serveHomeRuntime(t, { homeDirectory: home, completeText: undefined });
-  const space = await f.personal([builtinPluginUuid("issues")]);
-  const base = `/projects/${space.project_id}/api/plugins/${builtinPluginUuid("issues")}`;
+  const space = await f.personal([ISSUES]);
+  const base = `/projects/${space.project_id}/api/plugins/${ISSUES}`;
   const post = (path: string, body: unknown) => f.request(`${base}/${path}`, { method: "POST", headers: { cookie: `${LOCALE_COOKIE}=en` }, body });
   const draft_id = crypto.randomUUID(), description = "  Saving loses  my changes.\r\n保存后消失。  ";
   assert.equal((await post("prepare", { draft_id, description })).status, 200);
@@ -54,13 +47,6 @@ test("104-1b both Issues naming routes keep cut-short replies without saving or 
       assert.equal(failure.code, "issues.model_reply_invalid");
       assert.deepEqual(failure.details, { json_invalid: true, text, truncated: true });
       assert.notEqual(failure.error, issuesEnglish["issues.naming.incomplete-answer"], "cut short, not an incomplete answer");
-      const restored = JSON.parse(JSON.stringify(invalidNamingNote({ body: failure })));
-      assert.equal(restored.reply, text);
-      assert.equal(restored.json_invalid, true);
-      assert.equal(restored.truncated, true);
-      for (const locale of ["zh", "en", "ja"] as const) {
-        runWithLocale(locale, () => assert.equal(issueNoteText(restored), uiText.text("common.model.answer-truncated")));
-      }
     });
   }
   const list = async () => (await (await f.request(`${base}/list`)).json() as { items: IssueListItem[] }).items;

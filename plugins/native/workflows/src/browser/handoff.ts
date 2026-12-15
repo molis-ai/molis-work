@@ -13,8 +13,15 @@ import type { InstanceAnswer, PreviewAnswer, Run, WorkflowPayload } from "./type
 
 const uiText = globalThis.t;
 
-export function dataHtml(data: WorkflowPayload) {
-  return `<div class="wf-payload"><strong>${esc(data.title)}</strong><pre>${esc(data.body)}</pre>` + (data.url ? `<a href="${esc(data.url)}" target="_blank" rel="noopener noreferrer">${esc(data.url)}</a>` : "") + "</div>";
+function handoffNote(handoff?: WorkflowHandoff | null) {
+  const note = handoff?.truncated ? uiText.text("common.model.answer-truncated")
+    : handoff?.json_invalid ? uiText.text("workflows.handoff.ai-original") : "";
+  return note ? `<p class="wf-result-note">${esc(note)}</p>` : "";
+}
+
+export function dataHtml(data: WorkflowPayload, handoff?: WorkflowHandoff | null) {
+  return `<div class="wf-payload"><strong>${esc(data.title)}</strong><pre>${esc(data.body)}</pre>` + handoffNote(handoff)
+    + (data.url ? `<a href="${esc(data.url)}" target="_blank" rel="noopener noreferrer">${esc(data.url)}</a>` : "") + "</div>";
 }
 
 function verdictHtml(verdict: WorkflowVerdict) {
@@ -37,7 +44,11 @@ export function handoffKey(page: WorkflowsPage, run: Run, index: number) {
 
 /** The box under a step's heading: the record of its handoff, or what can be done about it now, and any model answer kept beside it. */
 export function renderHandoff(page: WorkflowsPage, run: Run, index: number) {
-  return handoffBox(page, run, index) + keptHtml(run.steps[index]!);
+  const step = run.steps[index]!;
+  // Continuing opens the receiving station. An action shows its input separately in its own details.
+  const incoming = run.chain.stations[index]?.action ? "" : handoffNote(run.steps[index - 1]?.handoff);
+  const submitted = step.pending ? `<div class="wf-record__body">${dataHtml(step.pending.output, step.pending)}</div>` : "";
+  return submitted + handoffBox(page, run, index) + keptHtml(step) + incoming;
 }
 
 /** What the model organised for this step after another call had already handed it on: kept for the person to read, not handed on (decision 70). */
@@ -45,7 +56,7 @@ function keptHtml(step: Run["steps"][number]) {
   const kept = step.kept_handoffs ?? [];
   if (!kept.length) return "";
   return `<details class="wf-record mw-disclosure" data-wf-kept><summary><span>${esc(uiText.text("workflows.handoff.kept"))}</span></summary><div class="wf-record__body">`
-    + kept.map(handoff => `<p class="wf-record__label">${esc(when(handoff.at))}</p>${dataHtml(handoff.output)}`).join("") + "</div></details>";
+    + kept.map(handoff => `<p class="wf-record__label">${esc(when(handoff.at))}</p>${dataHtml(handoff.output, handoff)}`).join("") + "</div></details>";
 }
 
 function ruleHtml({ rule, actor }: WorkflowHandoff) {
@@ -72,7 +83,7 @@ function handoffBox(page: WorkflowsPage, run: Run, index: number) {
     const who = handoff.actor === "ai" ? uiText.text("workflows.handoff.ai-done", { next }) : handoff.actor === "function" ? uiText.text("workflows.handoff.rule-done", { next })
       : handoff.actor === "judgment" ? uiText.text("workflows.handoff.judged", { choice: handoff.verdict?.choice || "", next }) : uiText.text("workflows.handoff.manual-done", { next });
     return `<details class="wf-record mw-disclosure"${handoff.actor === "ai" ? " open" : ""}><summary><span class="wf-handoff__kind" data-kind="${handoff.kind}">${esc(kindName(handoff.kind))}</span><span>${esc(who)}</span><span class="wf-muted">${esc(when(handoff.at))}</span></summary>`
-      + `<div class="wf-record__body"><p class="wf-record__label">${handoff.actor === "ai" ? esc(uiText.text("workflows.handoff.ai-output")) : esc(uiText.text("workflows.handoff.handed-content"))}</p>${dataHtml(handoff.output)}`
+      + `<div class="wf-record__body"><p class="wf-record__label">${handoff.actor === "ai" ? esc(uiText.text("workflows.handoff.ai-output")) : esc(uiText.text("workflows.handoff.handed-content"))}</p>${dataHtml(handoff.output, handoff)}`
       + ruleHtml(handoff)
       + (handoff.verdict ? `<p class="wf-record__label">${esc(uiText.text("workflows.handoff.judgment"))}</p><p class="wf-verdict">${verdictHtml(handoff.verdict)}</p>` : "")
       + `<button class="mw-btn mw-btn--ghost" type="button" data-wf-step="${index + 1}"><span>${esc(uiText.text("workflows.handoff.see-run", { next }))}</span>${ico("arrow")}</button></div></details>`;
@@ -103,10 +114,9 @@ function handoffBox(page: WorkflowsPage, run: Run, index: number) {
   const link = chain.links[index]!, ready = readyState(page, link), next = label(page, chain.stations[index + 1]!);
   const busy = ui.busy && ui.busy.index === index ? ui.busy : null;
   const target = chain.stations[index + 1]!;
-  const submitted = step.pending ? `<div class="wf-record__body">${dataHtml(step.pending.output)}</div>` : "";
   if (target.action && step.pending?.attempted_at && !busy) {
     // The action was called and never confirmed: nothing repeats it until the person has checked.
-    return submitted + '<div class="wf-handoff__bar is-blocked wf-uncertain" role="status"><span data-mw-state="verify" aria-hidden="true"></span><span>'
+    return '<div class="wf-handoff__bar is-blocked wf-uncertain" role="status"><span data-mw-state="verify" aria-hidden="true"></span><span>'
       + esc(step.pending.attempt_error ? uiText.text("workflows.action.last-failed", { action: target.action.title, error: step.pending.attempt_error }) : uiText.text("workflows.action.last-unconfirmed", { action: target.action.title }))
       + " · " + esc(uiText.text("workflows.action.check-first", { place: target.action.group || uiText.text("workflows.run.the-plugin") })) + "</span>"
       + `<button class="mw-btn mw-btn--secondary" type="button" data-wf-action="stop">${esc(uiText.text("workflows.run.end"))}</button>`
@@ -122,12 +132,12 @@ function handoffBox(page: WorkflowsPage, run: Run, index: number) {
       + `<button class="mw-btn mw-btn--primary" type="submit" data-wf-action="handoff-submit"${busy ? ' data-loading aria-disabled="true"' : ""}>${busy ? '<span class="mw-spinner" aria-hidden="true"></span>' : ""}<span>${esc(uiText.text("workflows.manual.submit-to", { next }))}</span></button></footer></form>`;
   }
   if (!ready.ready) {
-    return submitted + `<p class="wf-handoff__bar is-blocked">${ico("alert")}<span>${esc(uiText.text("workflows.handoff.next-blocked", { kind: kindName(link.kind), next }))} <span${ready.raw ? ' translate="no"' : ''}>${esc(ready.reason)}</span></span><button class="mw-btn mw-btn--ghost" type="button" data-wf-action="edit-link" data-link="${index}">${esc(uiText.text("workflows.handoff.configure"))}</button></p>`;
+    return `<p class="wf-handoff__bar is-blocked">${ico("alert")}<span>${esc(uiText.text("workflows.handoff.next-blocked", { kind: kindName(link.kind), next }))} <span${ready.raw ? ' translate="no"' : ''}>${esc(ready.reason)}</span></span><button class="mw-btn mw-btn--ghost" type="button" data-wf-action="edit-link" data-link="${index}">${esc(uiText.text("workflows.handoff.configure"))}</button></p>`;
   }
   const act = step.pending ? uiText.text("workflows.manual.submit-to", { next }) : link.kind === "manual" ? uiText.text("workflows.handoff.review-and-hand", { next }) : link.kind === "ai" ? uiText.text("workflows.handoff.ai-and-hand", { next })
     : link.kind === "judgment" ? uiText.text("workflows.handoff.judge-and-hand", { next }) : uiText.text("workflows.handoff.rule-and-hand", { next });
   const working = busy ? (busy.kind === "preview" ? uiText.text("workflows.handoff.loading") : target.action && (step.pending || link.kind !== "ai" && link.kind !== "judgment") ? uiText.text("workflows.handoff.running") : step.pending ? uiText.text("workflows.run.handing") : link.kind === "ai" ? uiText.text("workflows.run.ai-working") : link.kind === "judgment" ? uiText.text("workflows.handoff.judging") : uiText.text("workflows.run.handing")) : act;
-  return submitted + `<p class="wf-handoff__bar${busy ? " is-working" : ""}"><span class="wf-handoff__kind" data-kind="${link.kind}">${esc(kindName(link.kind))}</span>`
+  return `<p class="wf-handoff__bar${busy ? " is-working" : ""}"><span class="wf-handoff__kind" data-kind="${link.kind}">${esc(kindName(link.kind))}</span>`
     + (step.pending ? "" : `<span>${esc(uiText.text("workflows.handoff.next", { kind: link.kind === "manual" ? uiText.text("workflows.handoff.after-person") : link.kind === "ai" ? uiText.text("workflows.handoff.after-ai") : link.kind === "judgment" ? uiText.text("workflows.handoff.after-judgment") : uiText.text("workflows.handoff.by-rule"), next }))}</span>`)
     + `<button class="mw-btn mw-btn--primary" type="button" data-wf-action="continue" data-index="${index}"${busy ? ' aria-disabled="true" aria-busy="true"' : ""}>${busy ? '<span class="mw-spinner" aria-hidden="true"></span>' : ico("arrow")}<span>${esc(working)}</span></button></p>`;
 }

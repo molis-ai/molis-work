@@ -7,7 +7,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { WORKFLOWS_ACTION_PERMISSIONS, createWorkflowContentPorts, handoffKey, workflowsActions as w, type Workflow, type WorkflowInstance } from "@molis-ai/molis-work-plugin-workflows";
 import { openPagesStore, openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
@@ -15,8 +14,7 @@ import { openLingguangStore } from "./fixtures/plugin-home-stores.js";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { seedConfiguredModels } from "./fixtures/configured-models.js";
-import { scriptedModelServer } from "./fixtures/connector-assistant-model.js";
+import { recordingTextModel } from "./fixtures/recording-text-model.js";
 
 const PROJECT = "project-handoff";
 
@@ -167,15 +165,25 @@ test("an AI handoff whose run changed while the model wrote is written over the 
   } finally { release.resolve(); pages.close(); await host.close(); db.close(); rmSync(home, { recursive: true, force: true }); }
 });
 
-test("QEA-64 · a real generated pending handoff can finish after its model is disabled, without generating or receiving twice", { timeout: 60_000 }, async t => {
-  const prior = process.env.MOLIS_WORK_SECRET_BACKEND;
-  process.env.MOLIS_WORK_SECRET_BACKEND = "file";
-  t.after(() => { if (prior === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = prior; resetSecretStoreCache(); });
+function cut(text: string) {
+  const events = [
+    { type: "message_start", message: { id: "cut", type: "message", role: "assistant", model: "fixture-model", content: [], usage: { input_tokens: 20, output_tokens: 0 } } },
+    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+    { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
+    { type: "content_block_stop", index: 0 },
+    { type: "message_delta", delta: { stop_reason: "max_tokens" }, usage: { output_tokens: 10 } },
+    { type: "message_stop" },
+  ];
+  return new Response(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
+    { headers: { "content-type": "text/event-stream" } });
+}
+
+for (const truncated of [false, true]) test(`QEA-64 · a real ${truncated ? "truncated" : "generated"} pending handoff can finish after its model is disabled, without generating or receiving twice`, { timeout: 60_000 }, async t => {
   const secondEntered = Promise.withResolvers<void>(), releaseSecond = Promise.withResolvers<void>();
   t.after(() => releaseSecond.resolve());
-  const model = await scriptedModelServer(t, () => JSON.stringify({ title: "已生成的固定标题", body: "这一份生成正文只交付一次。" }));
   const home = await realpath(await mkdtemp(join(tmpdir(), "workflow-pending-model-")));
-  await seedConfiguredModels(home, [{ provider_id: "workflow-model", model_id: "fixture" }], model.base);
+  const body = truncated ? '  {"title":"未写完","body":"保留  空格 🟢\n第二行  ' : "这一份生成正文只交付一次。";
+  const model = await recordingTextModel(t, home, () => truncated ? cut(body) : JSON.stringify({ title: "已生成的固定标题", body }));
   const f = await serveHomeRuntime(t, { homeDirectory: home, completeText: undefined });
   const proj = await f.project("生成后恢复项目", ["feed", "pages", "workflows"].map(builtinPluginUuid));
   const project = proj.project_id;
@@ -217,20 +225,23 @@ test("QEA-64 · a real generated pending handoff can finish after its model is d
   assert.ok(firstFail.status >= 400, `lost delivery receipt must fail HTTP response (${firstFail.status})`);
   const pending = store.instance(run.instance_id).steps[0]!.pending!;
   assert.ok(pending);
-  assert.equal(pending.output.body, "这一份生成正文只交付一次。");
+  assert.equal(pending.output.body, body);
+  assert.equal(pending.output.title, truncated ? "原始材料" : "已生成的固定标题");
+  assert.equal(pending.truncated, truncated || undefined);
+  assert.equal(pending.json_invalid, truncated || undefined);
   assert.equal(deliveries, 1);
   assert.equal(pages.list().length, 1);
   const calls = model.requests.length;
-  assert.ok(calls > 0, "the real SDK actually requested the generated content");
+  assert.equal(calls, 1, "one handoff asks the model exactly once");
 
   // Disable the configured model via settings HTTP route.
-  await f.web.post("/api/settings/models/workflow-model", {
+  await f.web.post("/api/settings/models/local-only", {
     display_name: "fixture", base_url: model.base, api_format: "anthropic-messages",
-    enabled: false, prompt_cache: "off", models: [{ model_id: "fixture", enabled: true }], check_connection: true,
+    enabled: false, prompt_cache: "off", models: [{ model_id: "fixture-model", enabled: true }], check_connection: true,
   });
   const readRun = await f.web.get<{ instance: WorkflowInstance; ai_available: boolean }>(`${path}/instances/${run.instance_id}`);
   assert.equal(readRun.ai_available, false);
-  assert.ok(readRun.instance.steps[0]!.pending, "pending generated output remains attached when model is disabled");
+  assert.deepEqual(readRun.instance.steps[0]!.pending, pending, "the run page can reopen the entire pending answer with the model disabled");
   assert.equal(model.requests.length, calls);
   assert.equal(deliveries, 1);
 
@@ -241,10 +252,16 @@ test("QEA-64 · a real generated pending handoff can finish after its model is d
   releaseSecond.resolve();
   const resumedResp = await resuming;
   assert.equal(resumedResp.status, 200, await resumedResp.clone().text());
+  const resumed = await resumedResp.json() as { instance: WorkflowInstance; truncated?: true; json_invalid?: true };
+  assert.equal(resumed.truncated, truncated || undefined);
+  assert.equal(resumed.json_invalid, truncated || undefined);
   const finished = store.instance(run.instance_id);
   assert.equal(finished.status, "done");
   assert.equal(finished.steps[0]!.handoff?.key, pending.key);
   assert.deepEqual(finished.steps[0]!.handoff?.output, pending.output);
+  assert.equal(finished.steps[0]!.handoff?.truncated, truncated || undefined);
+  assert.equal(finished.steps[0]!.handoff?.json_invalid, truncated || undefined);
+  assert.deepEqual(resumed.instance.steps[0]!.handoff, finished.steps[0]!.handoff);
   assert.equal(deliveries, 2);
   assert.equal(pages.list().length, 1, "idempotent Pages receive does not duplicate the page");
   assert.equal(model.requests.length, calls);

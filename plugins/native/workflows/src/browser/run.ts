@@ -154,7 +154,7 @@ function syncFrame(page: WorkflowsPage, slot: HTMLElement, run: Run, index: numb
         + resultActionsHtml(step, index, laterRan) + "</div>"
         + `<details class="wf-result-details" data-wf-result-technical><summary>${esc(uiText.text("workflows.result.technical"))}</summary>`
         + `<pre class="wf-rule"></pre>` + "</details>"
-        + `<details class="wf-result-details"><summary>${esc(uiText.text("workflows.result.input"))}</summary>${dataHtml(step.payload || { title: "", body: "" })}</details></div>`
+        + `<details class="wf-result-details"><summary>${esc(uiText.text("workflows.result.input"))}</summary>${dataHtml(step.payload || { title: "", body: "" }, run.steps[index - 1]?.handoff)}</details></div>`
       : `<div class="mw-empty wf-stage__empty"><span class="mw-empty__mark">${ico("zap")}</span><strong>${esc(uiText.text("workflows.run.not-at-step"))}</strong><p>${esc(uiText.text("workflows.run.will-run", { action: station.action.title }))}</p></div>`;
     // The full returned value can be large: it is written out only when the person opens the technical details.
     const technical = slot.querySelector<HTMLDetailsElement>("[data-wf-result-technical]");

@@ -4,12 +4,13 @@
  * `workflows.instances.continue`; nothing here keeps state.
  */
 import type { ActionExecutionContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { aiHandoffPrompt, applyFunctionRule, handoffKey, holdInstance, linkReadiness,
   type WorkflowHandoff, type WorkflowInstance, type WorkflowLink, type WorkflowPayload, type WorkflowVerdict } from "./model.js";
 import { BRIEF_PRESET, usesBriefPreset } from "./template-fields.js";
 import type { ContinueInput } from "./action-schema.js";
 import type { WorkflowContentPorts, WorkflowsActionPorts } from "./actions.js";
-import { withPending } from "./continuation.js";
+import { handoffFlags, withPending } from "./continuation.js";
 import { workflowsErrors } from "./error.js";
 import type { WorkflowsStore } from "./store.js";
 import { readStep, resolveStation, type Pending, type Reach, type RunScope } from "./step-runner.js";
@@ -67,7 +68,7 @@ async function judge(reach: Reach, link: WorkflowLink, handed: WorkflowPayload):
 }
 
 /** What preparing a handoff left: one to deliver, a run a judgment stopped, or a run whose step another call handed on first (`kept`). */
-export type PreparedHandoff = { stopped: WorkflowInstance } | { kept: WorkflowInstance } | { instance: WorkflowInstance; pending: Pending };
+export type PreparedHandoff = { stopped: WorkflowInstance } | { kept: WorkflowInstance; pending: Pending } | { instance: WorkflowInstance; pending: Pending };
 
 /**
  * What this link hands on — by rule, template, model or the person — fixed and saved before anything reaches the next
@@ -81,7 +82,7 @@ export async function prepareHandoff(scope: HandoffScope, caller: ActionExecutio
   if (!readiness.ready) throw workflowsErrors.not_ready(`这一段还没接上：${readiness.reason}`);
   const handed = await readStep(content, current, from);
   let output: WorkflowPayload, actor: WorkflowHandoff["actor"], rule: WorkflowHandoff["rule"], judged: WorkflowVerdict | undefined;
-  let validateModelAnswer: (() => void) | undefined;
+  let answer: PluginModelResult | undefined;
   if (link.kind === "manual") {
     const edited = { title: (input.title ?? "").trim(), body: (input.body ?? "").trim() };
     if (!edited.title || !edited.body) throw workflowsErrors.invalid("交过去的内容需要标题和正文");
@@ -108,25 +109,24 @@ export async function prepareHandoff(scope: HandoffScope, caller: ActionExecutio
     if (!scope.ports.complete) throw workflowsErrors.not_ready("这一段还没接上：还没有可用的文字模型");
     const prompt = aiHandoffPrompt(link, handed, current.chain.stations[from]!.plugin, current.chain.stations[from + 1]!.plugin);
     caller.signal?.throwIfAborted();
-    const answer = await scope.ports.complete(prompt, { output: AI_HANDOFF_OUTPUT, signal: caller.signal, beforeDispatch: caller.beforeEffect });
+    answer = await scope.ports.complete(prompt, { output: AI_HANDOFF_OUTPUT, signal: caller.signal, beforeDispatch: caller.beforeEffect });
     // Keep a paid reply outside the schema whole so the person can read it in the handoff.
     const reply = answer.json_invalid ? { title: "", body: answer.text } : answer.value as Pick<WorkflowPayload, "title" | "body">;
     output = { title: reply.title.trim() || handed.title, body: reply.body, url: handed.url ?? null, source: handed.source ?? null };
-    validateModelAnswer = answer.validateResult;
     actor = "ai";
     rule = usesBriefPreset(link) ? { preset: BRIEF_PRESET } : link.instructions;
   }
   if (!output.body.trim()) throw workflowsErrors.invalid("交接后的正文是空的，没有交过去");
   const pending: Pending = { key: handoffKey(current, from), kind: link.kind, actor, at: new Date().toISOString(), input: handed, output,
-    ...(rule ? { rule } : {}), ...(judged ? { verdict: judged } : {}) };
+    ...(rule ? { rule } : {}), ...(judged ? { verdict: judged } : {}), ...(answer ? handoffFlags(answer) : {}) };
   const written = await scope.commit(caller, store => {
     // A cancelled, revoked or rebound call writes nothing (C-09): `commit` and the model's own check refuse it here.
-    validateModelAnswer?.();
+    answer?.validateResult();
     if (pending.actor !== "ai") return { instance: store.saveInstance(current, { ...withPending(current, from, pending), chain: resolved }) };
     return keepModelHandoff(store, current, from, pending, resolved);
   });
   // Losing a race delivers nothing: the other call's fixed handoff wins, and this answer stays on the step.
-  return "kept" in written ? written : { pending, instance: written.instance };
+  return { ...written, pending };
 }
 
 /**

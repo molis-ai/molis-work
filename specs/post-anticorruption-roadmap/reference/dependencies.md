@@ -1215,3 +1215,12 @@ flowchart LR
 | `91-2` | 加等 `62-0` 换包 | [91](batches/91.md#batch-91-item-2) |
 | `65-0` | 换包已随 `62-0` 完成，余下 Work 侧接线照旧 | [65](batches/65.md#batch-65-item-0) |
 | `62-2/3`、`91-3`、`62-4A`、`124-2`、`115-2` | 各补一项上游新功能的接线，前置不变 | 见各批 |
+
+<a id="deps-2026-12-14-conversation-board"></a>
+### 个人助理和 Coding 共用对话任务板（91A）
+
+两端先一起定完整对话、任务板和输入框的交互。单轮回复结束后，委派的任务仍可能继续。由 [91-2](batches/91.md#batch-91-item-2) 提供单轮运行流，[91-2T](batches/91.md#batch-91-item-2t) 复用已有的对话板，按对话持续更新。先定读取和订阅接口，共用组件随即可以并行。
+
+[91-3](batches/91.md#batch-91-item-3) 和 [91-4](batches/91.md#batch-91-item-4) 达到各自原有前置即可并行做正文、输入和滚动。两端接入任务板和合入前均等 91-2T，互不等待。分别按[共同验收](../../conversation-execution-ui/spec.md#conversation-board-checks)核对跨轮更新、权限与整屏阅读。
+
+[62-4A](batches/62.md#batch-62-item-4a) 扩展同一接口。[115-1](batches/115.md#batch-115-item-1) 和 [117-1](batches/117.md#batch-117-item-1) 复用任务板和恢复路径的设计，专项的其他工作按各自前置推进。

@@ -148,7 +148,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
     return { ...started, syncProjections: activeSyncProjections({ manifest, syncProjection: loaded.syncProjection }, context, started) };
   }
 
-  async function loadWorker(instance: Instance): Promise<PluginDefinition> {
+  async function loadWorker(instance: Instance, onRevoked?: () => void): Promise<PluginDefinition> {
     await instance.retiring;
     if (instance.host || instance.ending) await endWorker(instance);
     if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
@@ -157,6 +157,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
     let revoked = false;
     const access = ports.localAccess?.(manifest, instance.context.project_id, () => {
       revoked = true;
+      onRevoked?.();
       return endWorker(instance);
     });
     instance.releaseAccess = access?.release;
@@ -216,8 +217,9 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
   }
 
   async function load(instance: Instance): Promise<void> {
+    let accessRevoked = false;
     try {
-      const loaded = await loadWorker(instance);
+      const loaded = await loadWorker(instance, () => { accessRevoked = true; });
       assertWorkerLive(instance);
       verifyEventTypes(loaded);
       // Holding the declarations can publish this worker's skills before start succeeds.
@@ -235,8 +237,10 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       instance.contribution = contribution;
       instance.firstLoadFailed = undefined;
     } catch (error) {
+      const revokedByAccess = accessRevoked;
       await endWorker(instance);
-      if (!instance.stopped) await instance.firstLoadFailed?.(error);
+      // A local_access withdrawal recycles only the elevated worker so the next call degrades to the remaining grants (C-09).
+      if (!instance.stopped && !revokedByAccess) await instance.firstLoadFailed?.(error);
       throw error;
     }
   }

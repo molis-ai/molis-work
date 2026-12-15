@@ -3,12 +3,12 @@
  * by: its code runs in the Home's ExtensionHost, a worker per instance when its code is needed.
  */
 import assert from "node:assert/strict";
-import { createHash, createHmac } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test, type TestContext } from "node:test";
-import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, permissionScopeKey, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginContribution, type PluginManifest, type PluginPackagePayload, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
@@ -244,6 +244,164 @@ test("withdrawing local access during the first load ends the worker before the 
   await permissions.service.revoke(person, grant.grantId);
   assert.ok(!host.running(key));
   await failed;
+});
+
+test("withdrawing local:files or local:network during deferred first load does not report startup failure and the next call degrades cleanly", async t => {
+  for (const revokedCap of [capability.localFiles, capability.localNetwork] as const) {
+    await t.test(revokedCap, async t => {
+      const pluginId = randomUUID();
+      const permHome = await realpath(await mkdtemp(join(tmpdir(), "code-package-revoke-")));
+      t.after(() => rm(permHome, { recursive: true, force: true }));
+      const permissions = createHostPermissions(permHome, { partition: () => [], home: () => undefined });
+      t.after(() => permissions.close());
+      const human = { principal: { kind: "human", entry: "workbench" }, project_id: null } as const;
+      const grant = await permissions.service.recordGrant(human, {
+        scope: { kind: "home" }, subjectKey: subjectKeyOf({ kind: "plugin", pluginUuid: pluginId }), capability: revokedCap, origin: "explicit_grant",
+      });
+      const paused = Promise.withResolvers<void>();
+      const seenPolicies: Array<{ files?: boolean; network?: boolean } | undefined> = [];
+      const revokedTokens: string[] = [];
+      let issuedCount = 0;
+      const networkHost = revokedCap === capability.localNetwork
+        ? new ExtensionHost({
+          launch: { command: process.execPath, args: confinedNodeArgs(extensionHostCodeRoots(home)), cwd: EXTENSION_HOST_DIRECTORY },
+          forwarder: {
+            port: 1,
+            async issue() { return `token-${++issuedCount}`; },
+            async revoke(value) { revokedTokens.push(value); },
+          },
+        })
+        : undefined;
+      if (networkHost) t.after(() => networkHost.stop());
+      let attempts = 0;
+      const declared = manifest({
+        plugin_uuid: pluginId,
+        actions: [serviceAction("counter.count")],
+        local_access: { files: true, network: true, reason_text: { literal: "Local access fixture" } },
+      });
+      const directory = join(home, "plugin-packages", `edition-${++entries}`);
+      await mkdir(directory, { recursive: true });
+      const source = `export default {
+        async start(context) {
+          await context.requireGrant("gate");
+          return { actions: [{ capability_id: "counter.count", handle() { return "degraded-ok"; } }] };
+        },
+      };`;
+      await writeFile(join(directory, PLUGIN_PACKAGE_FILES.entry), source);
+      const release: Release = {
+        pluginId,
+        directory,
+        digest: createHash("sha256").update(source).digest("hex"),
+        publishedAt: PUBLISHED_AT,
+        packaged: { manifest: declared, code: { entrySha256: "test" } },
+      };
+      const definition = codePackageDefinition(release, {
+        host: async policy => {
+          seenPolicies.push(policy ? { ...policy } : undefined);
+          return policy?.network && networkHost ? networkHost : host;
+        },
+        localAccess: (value, projectId, revoke) => installedLocalAccess(permHome, projectId, value, revoke),
+      });
+      const startFailures: unknown[] = [];
+      const here: PluginStartContext = {
+        install_id: `install-${pluginId}`,
+        installation_generation: "g1",
+        provider_id: pluginId,
+        plugin_id: pluginId,
+        deployment: "local",
+        grants: [],
+        project_id: `revoke-${revokedCap}`,
+        async requireGrant() {
+          if (++attempts === 1) {
+            paused.resolve();
+            await new Promise(() => {});
+          }
+        },
+      };
+      t.after(() => definition.stop!(here));
+      const contribution = await definition.startOnFirstUse!(here, async error => { startFailures.push(error); });
+      const firstCall = assert.rejects(async () => action(contribution, "counter.count")(), { code: "extension_host.plugin_stopped" });
+      await paused.promise;
+      await permissions.service.revoke(human, grant.grantId);
+      await firstCall;
+      assert.deepEqual(startFailures, [], "local_access revocation during first load must not mark the plugin crashed");
+      if (revokedCap === capability.localNetwork) assert.deepEqual(revokedTokens, ["token-1"]);
+      assert.equal(await action(contribution, "counter.count")(), "degraded-ok");
+      assert.deepEqual(startFailures, []);
+      assert.deepEqual(seenPolicies, [
+        undefined,
+        revokedCap === capability.localFiles ? { files: true, network: false } : { files: false, network: true },
+        undefined,
+      ]);
+    });
+  }
+  const crashFailures: unknown[] = [];
+  const broken = await installed(
+    'export default { start() { throw new Error("genuine startup crash"); } };',
+    manifest({ plugin_uuid: randomUUID(), actions: [serviceAction("counter.count")] }),
+  );
+  const brokenCtx = context("genuine-crash");
+  t.after(() => broken.stop!(brokenCtx));
+  const brokenContribution = await broken.startOnFirstUse!(brokenCtx, async error => { crashFailures.push(error); });
+  await assert.rejects(async () => action(brokenContribution, "counter.count")(), /genuine startup crash/);
+  assert.equal(crashFailures.length, 1, "genuine startup failures still invoke firstLoadFailed");
+});
+
+test("revoking local:files during deferred first load keeps a real installed plugin running and degrades its next call", sandboxTimeout, async t => {
+  const h = await installedPackageHost({ catalog: true });
+  t.after(() => h.close());
+  const external = await realpath(await mkdtemp(join(tmpdir(), "code-package-ext-")));
+  t.after(() => rm(external, { recursive: true, force: true }));
+  const marker = join(external, "elevated-marker.txt");
+  await h.install(codeBundle(packageAuthor(), (files, declared) => {
+    files[PLUGIN_PACKAGE_FILES.entry] = `import { readFileSync } from "node:fs";
+      export default {
+        start() {
+          let elevated = false;
+          try { elevated = readFileSync(${JSON.stringify(marker)}, "utf8") === "elevated"; } catch {}
+          if (elevated) return new Promise(() => {});
+          return { actions: [
+            { capability_id: "fixture.notes.list", handle: () => [{ id: "1", text: "confined-ok" }] },
+            { capability_id: "fixture.notes.add", handle: () => true },
+          ] };
+        },
+      };`;
+    return {
+      ...declared,
+      local_access: { files: true, reason_text: { literal: "Read fixture marker" } },
+      actions: declared.actions!.map(d => ({ ...d, action: { ...d.action, scheduling: "concurrent" } })),
+    };
+  }));
+  // Write the marker only after install + consent reload complete, so the first deferred load after reopen pauses on the elevated tier.
+  await writeFile(marker, "elevated");
+  await h.reopen();
+  const list = await h.operation("notes.list");
+  assert.ok(list);
+  const started = Promise.withResolvers<() => boolean>();
+  const load = ExtensionHost.prototype.load;
+  t.mock.method(ExtensionHost.prototype, "load", function(this: ExtensionHost, ...args: Parameters<ExtensionHost["load"]>) {
+    const loading = load.apply(this, args);
+    if (args[2].plugin_uuid === PACKAGE_PLUGIN_ID) started.resolve(() => this.running(args[0]));
+    return loading;
+  });
+  const firstCall = assert.rejects(h.client.invoke(caller, list, {}), { code: "extension_host.plugin_stopped" });
+  const running = await started.promise;
+  assert.ok(running());
+  const perms = h.host.permissions!.service;
+  const human = { principal: { kind: "human", entry: "workbench" }, project_id: null } as const;
+  const grants = (await perms.listGrants(h.person, {
+    scopeKey: permissionScopeKey({ kind: "home" }),
+    subjectKey: subjectKeyOf({ kind: "plugin", pluginUuid: PACKAGE_PLUGIN_ID }),
+    capabilityPrefix: capability.localFiles,
+  })).items;
+  assert.ok(grants.length >= 1, "install recorded local:files grant");
+  for (const grant of grants) await perms.revoke(human, grant.grantId);
+  await firstCall;
+  assert.ok(!running());
+  const [row] = await h.plugins();
+  assert.equal(row?.state, "running", "plugin must remain running rather than crashed after local_access revocation");
+  assert.equal(row?.recovery_error, null);
+  assert.deepEqual(await h.client.invoke(caller, list, {}), [{ id: "1", text: "confined-ok" }]);
 });
 
 test("availability stays cold, concurrent calls find their action by id and the next call after idle starts fresh", async t => {

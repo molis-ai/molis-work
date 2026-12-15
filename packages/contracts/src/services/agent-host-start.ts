@@ -413,6 +413,8 @@ export type AgentCreateSessionRequest = AgentCreateSessionInput & AgentSessionOw
  */
 export interface AgentFrozenSubagentRole {
   role_id: string; name: string; execution: AgentRoleExecution;
+  /** The Host also uses this grant for a dispatch with no Character. Only that dispatch inherits the parent's memory reads. */
+  allow_roleless?: true;
   prompts: Array<AgentPromptText & { position?: "after_character" | "round_tail" }>; host_tools: string[];
 }
 

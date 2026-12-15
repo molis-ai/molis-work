@@ -15,7 +15,7 @@ import { roundTextReader } from "./prologue-text-reader.js";
 import { addMaterialBytes } from "./prologue-frozen.js";
 import { markDispatchRefusal } from "../inference.js";
 import { bindBusinessSubagent } from "./prologue-business-child.js";
-import { attachChildTail, childSetup } from "./prologue-child-setup.js";
+import { attachChildTail, childSetup, limitRolelessTools } from "./prologue-child-setup.js";
 import { sessionOpeningReader, canonicalCallerOpening } from "./prologue-session-opening.js";
 import { originalRunEvents, recordOriginalInput } from "./prologue-original-inputs.js";
 import { randomUUID } from "node:crypto";
@@ -54,7 +54,7 @@ import { roundInstructions } from "./prologue-run-instructions.js";
 import { runModelParams } from "./prologue-run-params.js";
 import { placeOf, type PlanPlace, type createConfirmedPlanBoards } from "./prologue-confirmed-plan.js";
 import { READ_ROLE_PROMPT, rolePromptDelivery, rolePromptReader } from "./prologue-role-materials.js";
-import { exactCharacterKey, verifySubagentStart, type PrologueSubagentRoot } from "./prologue-subagents.js";
+import { childGrant, verifySubagentStart, type PrologueSubagentRoot } from "./prologue-subagents.js";
 import { DESKTOP_GUIDANCE, SURFACE_GUIDANCE, SURFACE_UNAVAILABLE } from "../surface-prompts.js";
 import { emptySurfaceAttachment, type PrologueSurfaces, type SurfaceAttachment } from "./prologue-surfaces.js";
 import type { createPrologueWaits } from "./prologue-waits.js";
@@ -378,7 +378,7 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
   return async (observed: Parameters<NonNullable<NonNullable<Parameters<Runtime["startAgentRun"]>[0]["subagents"]>["onStarted"]>>[0]) => {
     verifySubagentStart(runtime, children.roles, children.roots)(observed);
     const registered = runtime.subagents.list().find(child => child.run.id === observed.run.ref.id && child.session.id === observed.childSession.ref.id)!;
-    const role = children.roles.get(exactCharacterKey(registered.character!))!;
+    const role = childGrant(children.roles, registered.character)!;
     const dispatch = children.dispatches.prepared.get(observed.childSession.ref.id);
     children.dispatches.prepared.delete(observed.childSession.ref.id);
     if (dispatch) children.dispatches.runs.set(observed.run.ref.id, dispatch.sent);
@@ -469,7 +469,7 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
         frozen: { ...input.provenance.frozen, role_id: role.role_id, execution: role.execution,
           subagent_workspaces: undefined, character: undefined, compaction: undefined, execution_plan: undefined,
           ...(granted ? { workspace: "required" as const, directory: { canonical_path: granted.path, realpath_verified: true } } : { workspace: "business" as const, directory: undefined }),
-          host_tools: [...role.host_tools], text_materials: (children.materials.get(registered.character!.id)?.materials ?? []).map(
+          host_tools: [...role.host_tools], text_materials: (children.materials.get(role)?.materials ?? []).map(
             ({ material_id, title, delivery }) => ({ material_id, title, delivery })), skills: [], mcp_tools: [], mcp_sources: [], budget: null,
           prompts: role.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, ...(prompt.owner_id ? { owner_id: prompt.owner_id } : {}), hash: prompt.hash, ...(prompt.user_revision !== undefined ? { user_revision: prompt.user_revision } : {}), layer: prompt.layer ?? "role" })) } }] });
     state.runSessions.set(childRun.run_id, childRun.session_id); state.runRefs.set(childRun.run_id, observed.run.ref);
@@ -1021,7 +1021,8 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       hostSystemTools(input).filter(tool => !excludedHostTools.has(tool) || toolOverrides.has(tool)), resolveHostTool);
     // Admission binds the reader before the SDK starts the child. Its observer must use the same
     // selection, even if several children were given the same role and frozen documents.
-    const { childRoots, childRoles, childInstructions, childMaterials } = await childSetup(deps, input, actionTools?.names ?? [], work);
+    const { childRoots, childRoles, childInstructions, childMaterials, roleless } = await childSetup(deps, input, actionTools?.names ?? [], work);
+    if (roleless) limitRolelessTools(runtime, input.session_id, roleless.tools, runDone.signal);
     const plan = input.provenance.frozen.execution_plan;
     // A round works on the board when it carries a plan, may hand out sub-tasks, or holds any tool the catalog marks as
     // working on the board (a delegation tool of the capability gateway included): it stands on its conversation's board,
@@ -1185,10 +1186,10 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     // Every child this round dispatches is let out only after the round's own check passes again (the Runtime asks).
     state.dispatchChecks.set(started.run.ref.id, prepareDispatch);
     if (childRoles.size) state.childAdmissions.set(started.run.ref.id, async request => {
-      const role = request.character && childRoles.get(exactCharacterKey(request.character));
-      if (!role || !request.character) throw agentErrors.role_not_declared("没有可用的子角色授权");
-      attachChildTail(runtime, request.childSessionId, role, runDone.signal, input.selectPrompt);
-      const originals = childMaterials.get(request.character.id)?.originals;
+      const role = childGrant(childRoles, request.character);
+      if (!role) throw agentErrors.role_not_declared("没有可用的子角色授权");
+      attachChildTail(runtime, request.childSessionId, role, runDone.signal, input.selectPrompt, request.character ? undefined : roleless?.instructions);
+      const originals = childMaterials.get(role)?.originals;
       const dispatch = state.childPromptDispatch?.(index.owner.plugin_id, role);
       if (dispatch) {
         prepareToolClauses(request.tools, dispatch.select);
@@ -1207,6 +1208,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       const effects = await bindBusinessSubagent(deps, ref, role, gateway, request.tools, {
         selectPrompt: dispatch?.select, assertCurrent: assertDispatchCurrent, stopping: () => stopping.current !== undefined || aborted, work, ...(windowTokens ? { windowTokens } : {}),
       }, reader);
+      if (!request.character) deps.memoryAuthority.admitClone(request.parentSessionId, ref.id);
       labels.set(ref.id, effects);
     });
 

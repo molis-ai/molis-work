@@ -193,6 +193,8 @@ function sessionDelegation(owner: AgentSessionOwner, session: AgentSessionRef, r
 }
 
 export interface AgentStartAuthority {
+  /** A declared business child whose tools and reviews also govern this owner's own roleless subtasks. */
+  rolelessSubagent?: string;
   /** Original text from the protected Host entry/current Action, never a plugin's start DTO. */
   original_input?: Omit<import("@molis-ai/molis-work-contracts/platform/actions").HostOfferedOriginalInput, "action">;
   /**
@@ -562,6 +564,8 @@ export class AgentHost implements AgentHostApi {
     const { mcp, sources } = await frozenMcp(request, execution, character, characterTools, () => this.mcpLibrary(runtimeId, authority));
     const { compaction, endingReview } = frozenSidePrompts(adapter, promptAuthority);
     const { subagents, childWorkspaces, hostTools } = frozenSubagents(adapter, role, execution, request, promptAuthority, characterTools, worktrees);
+    const self = subagents?.find(child => child.role_id === authority.rolelessSubagent);
+    if (self && workspace === "business") self.allow_roleless = true;
     const directories = runDirectoriesOf(authority, place);
     const characterSkillIds = request.character_skill_ids === undefined ? undefined : [...request.character_skill_ids];
     if (characterSkillIds && !character?.import_snapshot && characterSkillIds.length) throw agentErrors.capability_unavailable("请先选择包含导入 Skills 的 Character");

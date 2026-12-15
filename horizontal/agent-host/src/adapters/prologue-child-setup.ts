@@ -55,14 +55,16 @@ export function childRoleId(role: ChildRole, tools: readonly string[], delivery:
   return `molis-child-${digest.slice(0, 8)}-${digest.slice(8, 12)}-${digest.slice(12, 16)}-${digest.slice(16, 20)}-${digest.slice(20, 32)}`;
 }
 
-export function childTail(role: ChildRole) {
-  return role.prompts.filter(isChildTailPrompt).filter(prompt => prompt.body).map(prompt => ({ role: "system" as const, zone: "dynamic" as const, text: prompt.body }));
+export function childTail(role: ChildRole, instructions?: string) {
+  // Without a Character the SDK has no instructionsRef. Supply the same frozen instructions directly.
+  return [...(instructions ? [{ role: "system" as const, zone: "static" as const, text: instructions }] : []),
+    ...role.prompts.filter(isChildTailPrompt).filter(prompt => prompt.body).map(prompt => ({ role: "system" as const, zone: "dynamic" as const, text: prompt.body }))];
 }
 
 /** The SDK builds a first child's messages itself. Add only this admitted session's frozen tail at its public submit hook.
  * A continuation submits its own messages directly. No parent messages or user text are inspected. */
-export function attachChildTail(runtime: Runtime, session: string, role: ChildRole, done: AbortSignal, select?: SelectPrompt): void {
-  const tail = childTail(role);
+export function attachChildTail(runtime: Runtime, session: string, role: ChildRole, done: AbortSignal, select?: SelectPrompt, instructions?: string): void {
+  const tail = childTail(role, instructions);
   if (!tail.length) return;
   done.throwIfAborted();
   const id = `molis-child-tail-${session}`;
@@ -92,8 +94,7 @@ async function ensurePublishedChildRole(runtime: Runtime, id: string, role: Chil
   }
   // Every sub-task holds a step on the board, so it is told once how the board is used.
   const instructionsRef = await stageInstructions(runtime, delivery.instructions, budgets.instructionChars);
-  // A child reads no memory: the Host chose the parent round's memories for that round alone. Said explicitly, since an
-  // undeclared policy now follows the parent's.
+  // Named Characters never recall. An omitted Character uses the SDK's read-only parent recipe.
   return runtime.characters.create({ id, ...expected,
     ...(instructionsRef ? { instructionsRef } : {}), tools: delivery.materials.length ? [...tools, READ_ROLE_PROMPT] : tools, memoryPolicy: { recall: false, write: false } });
 }
@@ -138,7 +139,8 @@ export async function childSetup(deps: RunDeps, input: PrologueStartInput, actio
     childRoots.push({ id: grant.worktree_id, rootRef: authorized.ref, path: grant.directory.canonical_path });
   }
   const childRoles = new Map<string, ChildRole>();
-  const childMaterials = new Map<string, ReturnType<typeof childPromptDelivery>>();
+  const childMaterials = new Map<ChildRole, ReturnType<typeof childPromptDelivery>>();
+  let roleless: { tools: readonly string[]; instructions: string } | undefined;
   const publishing = new Map<string, ReturnType<typeof ensurePublishedChildRole>>();
   const prepared = await Promise.all((input.subagents ?? []).map(async role => {
     if (work && work.permission.mode !== "original" && (role.execution !== "read-only" || role.host_tools.some(tool => AGENT_TOOLS.some(entry => entry.name === tool && entry.writes)))) return;
@@ -153,7 +155,8 @@ export async function childSetup(deps: RunDeps, input: PrologueStartInput, actio
   for (const entry of prepared) {
     if (!entry) continue;
     const { role, delivery, registered } = entry;
-    if (delivery.materials.length) childMaterials.set(registered.ref.id, delivery);
+    if (delivery.materials.length) childMaterials.set(role, delivery);
+    if (role.allow_roleless) roleless = { tools: registered.input.tools!, instructions: delivery.instructions };
     childRoles.set(exactCharacterKey(registered.ref), role);
   }
   let childInstructions = "";
@@ -164,11 +167,24 @@ export async function childSetup(deps: RunDeps, input: PrologueStartInput, actio
     const roles = [...childRoles].map(([character, role]) => {
       const duty = DUTIES[role.execution];
       input.selectPrompt?.(duty);
-      return { character, duty: duty.body, tools: role.host_tools.map(prologueToolName) };
+      return { character, ...(role.allow_roleless ? { character_optional: true } : {}), duty: duty.body, tools: role.host_tools.map(prologueToolName) };
     });
     childInstructions = composePrompt(scope.body, fillPrompt(CHILD_ROLES.body, {
       turns: (deps.options.budgets ?? DEFAULT_ASSISTANT_BUDGETS).childTurns,
     }), JSON.stringify({ workspaces: childRoots.map(root => root.id), roles }));
   }
-  return { childRoots, childRoles, childInstructions, childMaterials };
+  return { childRoots, childRoles, childInstructions, childMaterials, roleless };
+}
+
+/** Before the SDK computes the envelope, narrow an omitted Character's default (all parent tools) to the child grant. */
+export function limitRolelessTools(runtime: Runtime, session: string, tools: readonly string[], done: AbortSignal) {
+  const id = `molis-child-tools-${session}`;
+  runtime.hooks.register({ id, event: "tool-before", blocking: true, forSession: session, handler: context => {
+    const args = context.input as { character?: unknown; tools?: unknown };
+    if (context.toolName !== "dispatch-subagent" || args.character !== undefined) return { kind: "allow" };
+    const requested = args.tools;
+    if (requested !== undefined && !Array.isArray(requested)) return { kind: "allow" }; // The SDK rejects malformed requests.
+    return { kind: "rewrite", input: { ...args, tools: requested ? tools.filter(name => requested.includes(name)) : tools } };
+  } });
+  done.addEventListener("abort", () => runtime.hooks.unregister(id), { once: true });
 }

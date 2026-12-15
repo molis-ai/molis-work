@@ -9,17 +9,17 @@
   "source": {
     "repository": "git+https://github.com/molis-ai/molis-prologue.git",
     "path": "packages/sdk",
-    "commit": "898b6199f5e72f1633f3044a9fcf97c09286fb2c",
+    "commit": "409884d5848a390fd00802213e3889e887726902",
     "dirty": false,
     "dirtyPaths": [],
     "patches": [],
-    "note": "Official main commit 898b6199f5 (Prologue PR #254 merge, tree 20d9b6b86b09c152d6370e8a5626023bc517e310). First-parent commits after #248: #243 (docs), #249 (Window B 9a2229db5 and Window C 58f0f9754: model, tool and long-task runtime, OS command isolation, Host protocol 5, narrowed app surface), #250 (development manual, review skill and P0/P1/P2 review fixes), #251 (macOS and Linux command isolation lets declared toolchains run, declared caches write, every command its own temporary directory, and Git and system TLS configuration read) and #252 (a check that fails after the model stopped at its output limit reports MODEL_OUTPUT_TRUNCATED), #253 (the macOS command sandbox lets ordinary commands see whether a .git is there, in the workspace and in each directory above it, as on Linux) and #254 (an App can replace its whole memory configuration on a running Runtime with Runtime.replaceMemoryConfig). Upstream Quality passed on 898b6199f5; pull request checks passed on #254 (run 49327613110). User confirmed this commit on 2026-12-14."
+    "note": "Official main commit 409884d584 (Prologue PR #255 merge, tree fd44ffb4531ef95866d78143d4cfe9c473342795). First-parent commits after #248: #243 (docs), #249 (Window B 9a2229db5 and Window C 58f0f9754: model, tool and long-task runtime, OS command isolation, Host protocol 5, narrowed app surface), #250 (development manual, review skill and P0/P1/P2 review fixes), #251 (macOS and Linux command isolation lets declared toolchains run, declared caches write, every command its own temporary directory, and Git and system TLS configuration read) and #252 (a check that fails after the model stopped at its output limit reports MODEL_OUTPUT_TRUNCATED), #253 (the macOS command sandbox lets ordinary commands see whether a .git is there, in the workspace and in each directory above it, as on Linux), #254 (an App can replace its whole memory configuration on a running Runtime with Runtime.replaceMemoryConfig) and #255 (sandboxed commands read and run the whole disk except protected credentials; writes stay limited to the workspace, the command's TMPDIR and declared caches; commandToolchains removed). Pull request checks passed on #255 (run 49452486111). User confirmed this commit on 2026-12-14."
   },
   "artifact": {
     "file": "prologue-sdk-0.1.0-rc.4.tgz",
-    "bytes": 1987206,
-    "sha256": "7aad67e08bfc57fca42b0d0f96447f719fde4e822d20e0b5e9eae53be7c65dee",
-    "integrity": "sha512-jy38+/WFQkaYHdzSw1O6RkrIU+ZJkNMg2RWpq2TVIesAvloCaWjDzlzzhpRmBvcSz+Fyy8fIE2ugTp8WhWYSrQ=="
+    "bytes": 1986108,
+    "sha256": "87cc07386e2218fd854a37899a7abecc6df83a78d86756201d2eb1f0e2086894",
+    "integrity": "sha512-+kMcH083rmjpzSa4bJwvfoTt3+DUdrWqDeuxOmiIiyFNmR7LEWKYRhtbQNIU6OyFUZAjthARhRVUbOrp1w7jlA=="
   },
   "build": {
     "node": "24.14.0",
@@ -27,7 +27,7 @@
     "platform": "darwin",
     "architecture": "arm64",
     "steps": [
-      "Extract git archive 898b6199f5e72f1633f3044a9fcf97c09286fb2c into two clean source directories.",
+      "Extract git archive 409884d5848a390fd00802213e3889e887726902 into two clean source directories.",
       "With upstream Node 24.14.0 and pnpm 11.9.0, run pnpm install --frozen-lockfile --offline --ignore-scripts, pnpm build, and pnpm -C packages/sdk pack in each directory.",
       "Compare both tarballs byte for byte and compute the size, SHA-256 and SHA-512 integrity of the matching archive."
     ],

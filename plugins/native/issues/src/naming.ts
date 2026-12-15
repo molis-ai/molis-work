@@ -50,6 +50,11 @@ export async function nameIssue(model: PluginModelClient | undefined, source: "i
     output: { schema: ISSUE_NAMING_REPLY_SCHEMA, name: "issue_naming" }, text_materials,
     ...(images.length ? { images } : {}), ...(signal ? { signal } : {}), timeout_ms: TIMEOUT_MS, max_output_tokens: OUTPUT_TOKENS,
   });
+  if (result.truncated) {
+    // common.model.* is a page key outside the shared refusal keys. Both pages read the flag to show it.
+    throw issueNamingErrors.model_reply_invalid("The issue naming reply reached the output limit.",
+      { truncated: true, text: result.text, ...(result.json_invalid ? { json_invalid: true } : {}) }, { key: "common.error.upstream" });
+  }
   if (!result.json_invalid) {
     const reply = result.value as NamingReply;
     const words = (reply.status === "named" ? reply.title : reply.question).trim();

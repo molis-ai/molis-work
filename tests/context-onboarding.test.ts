@@ -1,4 +1,4 @@
-import { readStagedNote } from "../apps/local-host/dist/context-onboarding-staging.js";
+import { readStagedNote, stagedFilePath } from "../apps/local-host/dist/context-onboarding-staging.js";
 import { startService } from "./fixtures/integration-plugins.js";
 import { goalApplicationFor } from "./fixtures/goal-application.js";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
@@ -1171,3 +1171,55 @@ for (const change of ['cancelled', 'withdrawn', 'withdrawn and granted again'] a
     assert.equal((await create()).id, other);
   });
 }
+
+test("P2-02: context-onboarding-staging invalid digest throws structured ActionError and web-context-onboarding preserves 413 & propagates 5xx instead of flattening to 400", async t => {
+  const dir = await home(t), id = randomUUID();
+  await assert.rejects(
+    () => stagedFilePath(dir, id, "not-a-valid-sha256"),
+    (error: unknown) => error instanceof ActionError && error.code === "actions.input_invalid",
+    "invalid staging digest must throw structured ActionError(actions.input_invalid)",
+  );
+  await assert.rejects(
+    () => readStagedNote(dir, id, "../escape"),
+    (error: unknown) => error instanceof ActionError && error.code === "actions.input_invalid",
+  );
+
+  const host = new MolisWorkLocalHost({ homeDirectory: dir, completeText: null });
+  hosts.set(dir, host);
+  let failModel = false;
+  const handle = createContextOnboardingHttp({
+    ...pagesPorts(dir),
+    model: async () => {
+      if (failModel) throw new Error("EIO: simulated disk failure /var/folders/secret/db");
+      return {};
+    },
+  }, host);
+  let unhandledError: unknown = null;
+  const server = createServer((req, res) => {
+    const url = new URL(req.url!, "http://127.0.0.1");
+    void runWithMolisWorkHome(dir, () => handle(req, res, url, dir)).catch(error => {
+      unhandledError = error;
+      res.writeHead(500, { "content-type": "application/json" });
+      res.end(JSON.stringify({ code: "actions.execution_failed", error: "internal" }));
+    });
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+
+  // Oversized JSON body to POST /api/onboarding/context preserves 413 actions.input_too_large.
+  const oversized = await fetch(`${origin}/api/onboarding/context`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id, pad: "x".repeat(1_050_000) }),
+  });
+  const oversizedBody = await oversized.json() as Record<string, unknown>;
+  assert.equal(oversized.status, 413);
+  assert.equal(oversizedBody.code, "actions.input_too_large");
+
+  // Non-ActionError (e.g. disk / 5xx error) is NOT flattened into HTTP 400 by web-context-onboarding's catch.
+  failModel = true;
+  const serverFail = await fetch(`${origin}/api/onboarding/context`);
+  assert.equal(serverFail.status, 500);
+  assert.ok(unhandledError instanceof Error && unhandledError.message.includes("EIO"));
+});

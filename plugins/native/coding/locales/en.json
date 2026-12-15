@@ -1558,7 +1558,6 @@
     "coding.server.plan-changed-view": "The plan changed; look at the current revision again",
     "coding.server.plan-confirm-first": "Look at and confirm the current plan version before running it",
     "coding.server.plan-from-turn": "First form a plan from a planning turn",
-    "coding.server.plan-graph-stale": "The plan graph is out of date; refresh before adjusting",
     "coding.server.plan-field-invalid": "Enter valid text for {label}",
     "coding.server.plan-mismatch": "The fixed plan doesn’t match the current draft and can’t be confirmed",
     "coding.server.plan-revision": "The fixed plan’s revision isn’t valid",

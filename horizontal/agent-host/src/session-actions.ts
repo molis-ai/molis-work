@@ -61,7 +61,7 @@ export function registerSessionActions<C extends Call>(register: Register<C>, po
     }),
     // A person's change to a round's plan: the round must be this session's, and the session the caller's.
     register(agentCollaborationActions.revise, async (call, input) => {
-      const { runtime_id, session_id, run_id, amendment, expected_version } = input;
+      const { runtime_id, session_id, run_id, amendment } = input;
       const run = { session_id, run_id };
       const view = await ports.requireRun(call, { runtime_id, session_id }, run);
       const adapter = ports.adapter(call, runtime_id);
@@ -70,7 +70,7 @@ export function registerSessionActions<C extends Call>(register: Register<C>, po
       await fresh(call);
       if (amendment.kind === "insert" && amendment.origin !== undefined) checkOrigin(amendment.origin, (await adapter.read(run)).turns);
       // The person deciding: the calling plugin's actor, else the session's owner.
-      return { board: await adapter.collaboration.revise(run, amendment, expected_version, ports.pluginFor(call)?.actor_id ?? view.owner.actor_id) };
+      return { board: await adapter.collaboration.revise(run, amendment, ports.pluginFor(call)?.actor_id ?? view.owner.actor_id) };
     }),
     register(agentInputActions.send, async (call, input) => {
       const { runtime_id, session_id, run_id, ...send } = input;

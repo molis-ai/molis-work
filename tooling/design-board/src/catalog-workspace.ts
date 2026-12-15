@@ -1,8 +1,9 @@
 // 「工作台骨架」: the workbench's frame as decision 101 draws it, and the task board that goes with a conversation (91-2T). The
 // prototype is docs/design/whole-product; these are the same parts drawn by the SDK and the design system, so the batches that
 // build them into the product (91B-1, 91-3, 91-4) take them from here. The scene is the prototype's: one screening to prepare.
+import type { AgentBoardHolder, AgentConversationBoardView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
-  escapeHtml, foldTaskLines, icon, renderButton, renderCommandRecord, renderRecordPath, renderRecordSteps, renderRecordTabs,
+  conversationTaskLines, escapeHtml, foldTaskLines, icon, renderButton, renderCommandRecord, renderRecordPath, renderRecordSteps, renderRecordTabs,
   renderTaskBoard, renderTaskGlance, renderTaskMark, type TaskLine, type TaskLineState, type TaskWorker,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderBarCircles, renderBarTools, renderCapsule, renderSideBlock, renderSideColumn, renderTextDirectory } from "@molis-ai/molis-work-design-system";
@@ -70,6 +71,30 @@ const folded = (say: CatalogSay, lines: readonly TaskLine[], opened: Readonly<Re
   foldTaskLines(lines, { opened, finished: n => say("workbench.catalog-board.ws.finished", { n }), finishedLabel: stateLabel(say, "done"), finishedAttrs: () => ({ "data-ws-unfold": true }) });
 
 const boardLabel = (say: CatalogSay) => say("workbench.catalog-board.ws.tasks-title");
+
+/**
+ * The same evening as the Host gives it: a conversation board on which the AI wrote only each task's title. Who holds a task,
+ * where it stands and since when are the Host's facts, and the lines come from them, not from words written for the board.
+ */
+function hostBoard(say: CatalogSay): string {
+  const now = Date.UTC(2026, 11, 15, 14, 32), self = { kind: "session", relation: "self", session_id: "evening" } as const, ai = "ai" as const;
+  const attempt = (session_id: string) => ({ session_id, commands: [] });
+  const view: AgentConversationBoardView = { session_id: "evening", version: 12, tasks: [
+    { id: "notice", generation: 1, title: say("workbench.catalog-board.ws.task-notice"), title_from: ai, state: "done", holder: self, attempt: attempt("evening") },
+    { id: "guide", generation: 1, title: say("workbench.catalog-board.ws.task-guide"), title_from: ai, state: "waiting", holder: self, attempt: attempt("evening") },
+    { id: "reminder", generation: 1, title: say("workbench.catalog-board.ws.task-reminder"), title_from: ai, state: "running", started_at_ms: now - 120_000,
+      holder: { kind: "session", relation: "subtask", session_id: "editor", subagent_id: "editor", title: say("workbench.catalog-board.ws.role-editor") }, attempt: attempt("editor") },
+    { id: "page", generation: 1, title: say("workbench.catalog-board.ws.task-page"), title_from: ai, state: "running", started_at_ms: now - 60_000,
+      holder: { kind: "session", relation: "conversation", session_id: "coding", plugin_id: "coding" }, attempt: attempt("coding") },
+    { id: "send", generation: 1, title: say("workbench.catalog-board.ws.task-send"), title_from: ai, state: "queued", after: ["reminder", "page"] },
+  ] };
+  const worker = (holder: AgentBoardHolder): TaskWorker | undefined => holder.kind !== "session" ? undefined
+    : holder.relation === "subtask" ? EDITOR : holder.relation === "conversation" ? DEVELOPER : ASSISTANT;
+  const states: TaskLineState[] = ["done", "running", "waiting", "failed", "held", "checking", "skipped", "queued"];
+  const words = { states: Object.fromEntries(states.map(state => [state, stateLabel(say, state)])) as Record<TaskLineState, string>,
+    elapsed: (ms: number) => say("workbench.catalog-board.ws.minutes", { n: Math.max(1, Math.round(ms / 60_000)) }) };
+  return renderTaskBoard({ label: boardLabel(say), lines: folded(say, conversationTaskLines(view, { words, worker, now })) });
+}
 const eveningBoard = (say: CatalogSay, current = "") => renderTaskBoard({ label: boardLabel(say), lines: eveningTasks(say, current) });
 
 /** The task board alone: an ordinary evening's, a long job's, every mark, and what it says when it cannot be read or is out of date. */
@@ -81,6 +106,7 @@ export function taskBoardSection(say: CatalogSay): string {
   const failure = { text: say("workbench.catalog-board.ws.unread"), action: renderButton({ label: say("workbench.catalog-board.ws.read-again"), variant: "secondary", size: "sm" }) };
   return section("task-board", say, `<div class="mw-catalog__specimens mw-ws-panes">
       ${specimen(caption(say("workbench.catalog-board.ws.spec-evening")), pane(eveningBoard(say)))}
+      ${specimen(caption(say("workbench.catalog-board.ws.spec-host")), pane(hostBoard(say)))}
       ${specimen(caption(say("workbench.catalog-board.ws.spec-long")), pane(long({}, false) + long({ "build+": true }, true)))}
       ${specimen(caption(say("workbench.catalog-board.ws.spec-marks")), pane(marks))}
       ${specimen(caption(say("workbench.catalog-board.ws.spec-offline")), pane(renderTaskBoard({ label: boardLabel(say), lines: eveningTasks(say), offline: true, notice: say("workbench.catalog-board.ws.offline", { time: "14:32" }) })))}

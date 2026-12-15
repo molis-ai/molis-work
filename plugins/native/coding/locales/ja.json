@@ -1544,7 +1544,6 @@
     "coding.server.plan-changed-view": "計画が更新されました。現在のリビジョンをあらためてご確認ください。",
     "coding.server.plan-confirm-first": "この計画で実行する前に、現在の計画バージョンを確認して確定してください。",
     "coding.server.plan-from-turn": "まず計画作成ターンから計画を作成してください。",
-    "coding.server.plan-graph-stale": "計画マップのバージョンが古くなっています。更新してから調整してください。",
     "coding.server.plan-field-invalid": "{label} に有効なテキストを入力してください",
     "coding.server.plan-mismatch": "固定計画と現在の下書きが一致しないため確定できません。",
     "coding.server.plan-revision": "固定計画のリビジョンが無効です。",

@@ -301,7 +301,7 @@
 |  | [Host/MCP/Sessions 热路径去全量扫描、异步化与高收益冗余清理](reference/batches/103.md#batch-103-item-2)（#2211 已合入 `7acf6bea7a`） |
 | [104](reference/batches/104.md) | [全量单次 AI 调用（11 内置插件 + 9 平台能力）双通道纳管与本人显式授权备用模型](reference/batches/104.md#batch-104-item-1)（2026-11-20 加，排在 [`111`](reference/batches/111.md) 与 [`91`](reference/batches/91.md) 之后，不等 38～89，[决定 58](reference/decisions.md#decision-58)、[决定 67](reference/decisions.md#decision-67)） |
 |  | [面向非技术用户的全站结构化三语（`zh`/`en`/`ja`）大白话报错转译与无损安全重试](reference/batches/104.md#batch-104-item-2) |
-| [105](reference/batches/105.md) | [防链式 RCE 免批护栏、全分区分类跨重启审批续接与审批列表局部刷新／批量原子底座](reference/batches/105.md#batch-105-item-1)（2026-11-20 加，经[决定 66](reference/decisions.md#decision-66)与 2026-11-25 拍板解耦排在 [`111`](reference/batches/111.md) 与 [`91`](reference/batches/91.md) 之后一次结项，底层并行波联动归 [62](reference/batches/62.md)，不等 38～89） |
+| [105](reference/batches/105.md) | [`105-1` · 工作区命令授权与沙箱核验、重启续接和批量审批逐项结算](reference/batches/105.md#batch-105-item-1) |
 |  | [单引擎子代理终态缓存核验（113 PR-4 已合二为一）、Mainline 增量校验、「AI 记下的约定」原地修改与预览写按钮禁用](reference/batches/105.md#batch-105-item-2) （其中 ③ **→ [`116-3`](reference/batches/116.md#batch-116-item-3)**，[决定 73](reference/decisions.md#decision-73)、[决定 78](reference/decisions.md#decision-78)） |
 | [106](reference/batches/106.md) | [分区根 `partitionRoot()`、保留分区守卫与 `listPartitions()` 全量归类](reference/batches/106.md#batch-106-item-1)（2026-11-22 加，UPP 批 A 只加不删，前置 `44B`，已合入 [#2314](https://github.com/molis-ai/molis-work/pull/2314) 及复查修复 `#2316`～`#2323`，[决定 66](reference/decisions.md#decision-66)） |
 |  | [Home 单张安装表、`partition_plugins`、`partitions.plugins.set` 与新每分区装配](reference/batches/106.md#batch-106-item-2)（已合入） |
@@ -340,9 +340,9 @@
 |  | [`114-8` · 整项验收与评测基线](reference/batches/114.md#batch-114-item-8) |
 |  | [`114-9` · 创作台流程精简对照实验（原 `86-B`）](reference/batches/114.md#batch-114-item-9)（2026-11-30 [决定 73](reference/decisions.md#decision-73) ④） |
 | [115](reference/batches/115.md) | [`115-1` · 体检与第一波定样](reference/batches/115.md#batch-115-item-1)（2026-11-30 新增 Coding 专项，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)；含 `115-2A` 共 16 步、两波定样） |
-|  | [`115-2` · 联网开关、沙箱命令规则与依赖下载（不含 AI 低风险代批）](reference/batches/115.md#batch-115-item-2)（原 `65-1/2`） |
+|  | [`115-2` · 联网与下载、工作区外授权和长期命令规则](reference/batches/115.md#batch-115-item-2)（原 `65-1/2`） |
 |  | [`115-2A` · TaskBoard 与长程任务执行](reference/batches/115.md#batch-115-item-2a) |
-|  | [`115-3` · 用户 Hooks 与 AI 禁改保护](reference/batches/115.md#batch-115-item-3)（原 `65-3`） |
+|  | [`115-3` · 用户 Hooks、统一写后校验与 AI 禁改保护](reference/batches/115.md#batch-115-item-3)（原 `65-3`） |
 |  | [`115-4` · 桌面操控与右栏浏览器验证（人永远最高优先＋单 FIFO 队列）](reference/batches/115.md#batch-115-item-4)（原 `67-1B`） |
 |  | [`115-5` · 会话分叉、旁问、脱敏导出、接通记忆与插件命令行](reference/batches/115.md#batch-115-item-5)（原 `84-A`，前移） |
 |  | [`115-6` · 外部 AI 工具会话直接控制与运行中交接（平台统一会话条）](reference/batches/115.md#batch-115-item-6)（原 `60-1`） |

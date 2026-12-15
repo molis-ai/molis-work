@@ -4,7 +4,7 @@ Status: current. This folder holds the implementation of the repository guardrai
 guardrail guards, how to run it, the CI layout and the data files are in [tooling/gates/README.md](../../tooling/gates/README.md);
 this file says which module does what, what each refuses and how to change one. Since `113-2` (decision 70) every module here
 runs on the working tree alone: no merge-base comparison and no per-file count baseline (the only shrinking manifest is
-`tooling/gates/platform-plugin-names.json` for guardrail 7, checked against exact current counts in the working tree;
+`tooling/gates/platform-plugin-names.json` for Health 3 / guardrail 5, checked against exact current counts in the working tree;
 `tooling/gates/table-owners.json` is checked in both directions).
 
 ## Entry points
@@ -61,23 +61,26 @@ Tests: `tests/health-gates-table-owners.test.ts`.
 
 Absolute zero: no test process loads a package from both source and build. The graph walk is `scripts/test-imports/graph.mjs`,
 shared with the rewrite tool `scripts/test-imports.mjs`; rules, limits and the fix are in
-[tooling/gates/README.md](../../tooling/gates/README.md#test-import-splits-guardrail-5). Tests:
+[tooling/gates/README.md](../../tooling/gates/README.md#test-import-splits-health-4-guardrail-6). Tests:
 `tests/health-gates-test-imports-tool.test.ts`.
 
 ## Refusal assertions (`test-assert-matchers.mjs`)
 
-F-TEST-03: a refusal test must check what was refused. Two shapes accept any error, so a test of a `C-01..C-12` refusal written
+F-TEST-03: a refusal test must check what was refused. Three shapes accept any error, so a test of a `C-01..C-12` refusal written
 that way passes for the wrong reason (a `TypeError` from a typo, a missing fixture):
 
 1. One argument, `assert.throws(fn)` / `assert.rejects(p)`: nothing says which error is expected.
 2. A string second argument, `assert.throws(fn, "…")` / `assert.rejects(p, "…")`: Node treats it as a failure message only when
    nothing is thrown. A template, a string concatenation, `JSON.stringify(…)` or `undefined` counts as a string.
+3. A tautological second argument (`() => true`, `(_) => { return true; }`, `Boolean`, `Object`, `{}`, `/.*/` / catch-all regex):
+   every error passes without inspecting code, type, or message.
 
-Every tracked `tests/**` file is read from the syntax tree; the receiver is `assert` / `strict` / `nodeAssert`, `t.assert`, or any
+Every tracked test file across the workspace (`tests/**`, package `test(s)/**`, and `*.test.{ts,mts,mjs}`, excluding `specs/archive/`)
+is read from the syntax tree; the receiver is `assert` / `strict` / `nodeAssert`, `t.assert`, or any
 name the file imports from `node:assert` (`import m_x_assert from "node:assert/strict"`, `import { rejects } from "node:assert"`).
 Pass the expected error as argument 2: prefer `{ code: "…" }` (codes are the public contract, message text is not), else an
-`Error` class, `{ name: "…" }`, a `RegExp` or a validation function; a message for the no-throw case goes in argument 3. Tests:
-`tests/health-gates-test-assert-matchers.test.ts`.
+`Error` class, `{ name: "…" }`, a non-trivial `RegExp` or a validation function that actually checks the error; a message for the
+no-throw case goes in argument 3. Tests: `tests/health-gates-test-assert-matchers.test.ts`.
 
 ## Vendored packages (`vendored-provenance.mjs`)
 
@@ -101,7 +104,7 @@ memory and fails when the committed files differ. Fix: `node scripts/generate-pl
 ## Interface words (`translations.mjs`)
 
 Missing keys and argument mismatches for every declared language, and the structure of word packs; see
-[tooling/gates/README.md](../../tooling/gates/README.md#interface-words-part-of-guardrail-6). On its own:
+[tooling/gates/README.md](../../tooling/gates/README.md#interface-words-health-8-guardrail-10). On its own:
 `node scripts/gates/translations.mjs --missing`. Tests: `tests/translation-check.test.ts`.
 
 ## Package boundary modules
@@ -143,7 +146,8 @@ It is no longer a CI step. The writing rules are in [specs/README.md](../../spec
 
 Archived specs (`specs/archive/<dir>/spec.md`) count as definitions only. Tests: `tests/health-gates-spec-coverage.test.ts`.
 
-## platform-plugin-names.mjs (guardrail 7)
+<a id="platform-plugin-namesmjs-guardrail-7"></a>
+## platform-plugin-names.mjs (Health 3, guardrail 5)
 
 `platformPluginNameProblems(snapshot, isSource)` counts, per platform source, the places that name a plugin (the ids come from
 the plugin directories and their Manifests' `plugin_uuid`, never written here; the two generated registries are not counted;
@@ -151,8 +155,11 @@ per User 2026-12-06 approval #18, TS comments are stripped via the TS AST and ge
 `form`/`git`/`diff`/`issues`/`pages`/`schedule`/`todo`/`inbox`/`risk`/`workflows`/`images`/`ppt` are not counted as bare strings,
 CSS/data selectors, or filenames, while plugin UUIDs, packages, `io.molis.work.*`, `<id>[.:_]<x>` compounds, legacy tokens, and
 distinct plugin names remain strictly blocked for all plugins). It also counts the words of each platform dictionary
-(`apps/workbench/resources/locales/<locale>.json`) that name a plugin by its display name in that language, read from the plugin's
-own `<prefix>.directory.name` (user 2026-12-14, decision 97; the generic short ids above are left out here too). It compares each file with its line in
+(`apps/workbench/resources/locales/<locale>.json`, `horizontal/plugin-studio/locales/<locale>.json`, and
+`modules/shelf/locales/<locale>.json`; dev component-board samples under `apps/workbench/resources/locales/catalog/` are
+excluded) that name a plugin or official-integration provider by its display name in that language, read from the plugin's
+own `<prefix>.directory.name` (including `plugins/official-integrations/catalog/providers/<id>/locales/<locale>.json`;
+user 2026-12-14, decision 97; the generic short ids above are left out here too). It compares each file with its line in
 `tooling/gates/platform-plugin-names.json`: an unlisted file or a higher count fails, and a line its file no longer matches must
 be lowered or deleted. Tests: `tests/health-gates-platform-plugin-names.test.ts`.
 

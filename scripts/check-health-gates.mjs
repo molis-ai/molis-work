@@ -8,10 +8,10 @@
 //   1. security invariants: every docs/system/security-invariants/ record names tests that exist and that CI runs
 //      (scripts/gates/security-invariants.mjs; C-01..C-12; PR-blocking vs nightly macOS-only parsed from ci.yml `if:`)
 //   2. table owners: a table is read and written only by the package that creates it (scripts/gates/table-owners.mjs; C-10/C-12)
-//   3. plugin names in the platform: platform code names no plugin; every place still on main is listed, one line per file, with
+//   3. plugin names in the platform: platform code and platform dictionaries name no plugin; every place still on main is listed, one line per file, with
 //      the lane that removes it, and anything else fails (scripts/gates/platform-plugin-names.mjs, tooling/gates/platform-plugin-names.json)
 //   4. test import splits: no test process loads a package from both its source and its build (scripts/gates/test-import-splits.mjs)
-//   5. refusal assertions: no assert.throws/rejects without a matcher or with a bare string one, either accepts any error (scripts/gates/test-assert-matchers.mjs)
+//   5. refusal assertions: no assert.throws/rejects without a matcher, with a bare string/undefined one, or with a tautological one (() => true, Boolean, Object, {}, /.*/) across workspace test files excluding specs/archive/ (scripts/gates/test-assert-matchers.mjs)
 //   6. plugin registry: the built-in plugin registry matches its generator (scripts/generate-plugin-registry.mjs --check)
 //   7. vendored packages: vendored package archives match their sha256 & provenance records (scripts/gates/vendored-provenance.mjs)
 //   8. interface words: every t(…) call reads a declared key written in full, consistent across locales, and every word is read (scripts/gates/translations.mjs)

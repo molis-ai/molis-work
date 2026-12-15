@@ -18,15 +18,11 @@ import {
   type EvaluationMetricsSummary,
   type EvaluationReviewRecordInput,
   type EvaluationReviewRecordOutput,
-  type EvaluationRunCompareInput,
   type EvaluationRunComparison,
   type EvaluationRunExecuteInput,
-  type EvaluationRunGetInput,
-  type EvaluationRunListInput,
   type EvaluationRunListOutput,
   type EvaluationRunView,
   type EvaluationSampleInput,
-  type EvaluationSampleListInput,
   type EvaluationSampleListOutput,
   type EvaluationSamplePutOutput,
   type EvaluationSampleRemoveInput,
@@ -316,24 +312,24 @@ export class EvaluationService {
   } {
     const bound = [
       defineAction(evaluationActions.samplesPut, (caller, input) => this.putSample(caller, input)),
-      defineAction(evaluationActions.samplesList, (caller, input: EvaluationSampleListInput): EvaluationSampleListOutput => {
+      defineAction(evaluationActions.samplesList, (caller, input): EvaluationSampleListOutput => {
         assertPersonCaller(caller);
         return { samples: this.store.listSamples(input) };
       }),
       defineAction(evaluationActions.samplesRemove, (caller, input) => this.removeSample(caller, input)),
       defineAction(evaluationActions.runsExecute, (caller, input) => this.executeRun(caller, input)),
-      defineAction(evaluationActions.runsGet, (caller, input: EvaluationRunGetInput): EvaluationRunView => {
+      defineAction(evaluationActions.runsGet, (caller, input): EvaluationRunView => {
         assertPersonCaller(caller);
         const run = this.store.getRun(input.run_id);
         if (!run) throw evaluationErrors.not_found(`评测运行 ${input.run_id} 不存在`);
         return run;
       }),
-      defineAction(evaluationActions.runsList, (caller, input: EvaluationRunListInput): EvaluationRunListOutput => {
+      defineAction(evaluationActions.runsList, (caller, input): EvaluationRunListOutput => {
         assertPersonCaller(caller);
         const page = this.store.listRuns(caller.actor_id, input);
         return { runs: page.items, next_cursor: page.next_cursor };
       }),
-      defineAction(evaluationActions.runsCompare, (caller, input: EvaluationRunCompareInput): EvaluationRunComparison => {
+      defineAction(evaluationActions.runsCompare, (caller, input): EvaluationRunComparison => {
         assertPersonCaller(caller);
         const baseline = this.store.getRun(input.baseline_run_id);
         if (!baseline) throw evaluationErrors.not_found(`基线评测运行 ${input.baseline_run_id} 不存在`);
@@ -342,7 +338,7 @@ export class EvaluationService {
         return compareEvaluationRuns(baseline, candidate);
       }),
       defineAction(evaluationActions.reviewsRecord, (caller, input) => this.recordReview(caller, input)),
-      defineAction(evaluationActions.metricsSummarize, async (caller, input: EvaluationMetricsSummarizeInput): Promise<EvaluationMetricsSummary> => {
+      defineAction(evaluationActions.metricsSummarize, async (caller, input): Promise<EvaluationMetricsSummary> => {
         assertPersonCaller(caller);
         const normalized = validateMetricsWindow(input);
         const { runs, sampleCount } = this.store.queryRunsForMetrics(normalized);

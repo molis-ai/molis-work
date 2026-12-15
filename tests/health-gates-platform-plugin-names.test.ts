@@ -118,6 +118,27 @@ test("G1 guardrail: a platform dictionary word that names a plugin by its displa
     ["apps/workbench/resources/locales/en.json names a plugin 1 time", "apps/workbench/resources/locales/zh.json names a plugin 1 time"]);
 });
 
+test("G1 guardrail: official-integration provider display names and plugin-studio/shelf platform dictionaries are checked; workbench catalog samples stay excluded", () => {
+  const words = (owner: string, messages: Record<string, string>) => JSON.stringify({ owner, messages });
+  const providers = {
+    "plugins/official-integrations/catalog/providers/wechat/locales/en.json": words("wechat", { "wechat.directory.name": "WeChat" }),
+    "plugins/official-integrations/catalog/providers/wechat/locales/zh.json": words("wechat", { "wechat.directory.name": "微信" }),
+    "plugins/official-integrations/catalog/providers/rss/locales/en.json": words("rss", { "rss.directory.name": "RSS" }),
+    "plugins/native/demo/locales/zh.json": words("demo", { "demo.directory.name": "演示台" }),
+  };
+  const problems = platformPluginNameProblems(tree({ ...providers,
+    "apps/workbench/resources/locales/en.json": words("workbench", { "workbench.a": "Subscribe via RSS" }),
+    "horizontal/plugin-studio/locales/en.json": words("studio", { "studio.a": "Send through WeChat" }),
+    "modules/shelf/locales/zh.json": words("system.shelf", { "shelf.a": "发送到微信", "shelf.b": "打开演示台" }),
+    "apps/workbench/resources/locales/catalog/en.json": words("workbench", { "workbench.catalog.a": "WeChat RSS sample" }),
+  }), isSource);
+  assert.deepEqual(problems.map(problem => problem.split(";")[0]), [
+    "apps/workbench/resources/locales/en.json names a plugin 1 time",
+    "horizontal/plugin-studio/locales/en.json names a plugin 1 time",
+    "modules/shelf/locales/zh.json names a plugin 2 times",
+  ]);
+});
+
 test("G1 guardrail: a listed place passes at its exact count and fails when it names the plugin more often", () => {
   const named = { "packages/alpha/src/named.ts": "export const id = 'io.molis.work.demo';\n" };
   assert.deepEqual(platformPluginNameProblems(tree({ ...named, [PLATFORM_PLUGIN_NAMES_FILE]: listed({ "packages/alpha/src/named.ts": { count: 1 } }) }), isSource), []);

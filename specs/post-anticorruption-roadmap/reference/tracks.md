@@ -216,7 +216,7 @@ C1 管合同与公开 API（含三组极薄 Wave-0 解耦 PR：`W0-F`［`W0-A`/`
 | [102-2](batches/102.md#batch-102-item-2) | 沙箱批量 RSS/CPU 监控与 Tauri 桌面壳/端口/CLI 维护硬化 | F | 是 | C1 |
 | [103-1](batches/103.md#batch-103-item-1) | 休眠项目唤醒索引、热点库长连接复用与 `ProjectLine` 纯读并发 | C1 | 是 | C3、F |
 | [103-2](batches/103.md#batch-103-item-2) | Host/MCP/Sessions 热路径去全量扫描、异步化与高收益冗余清理 | C1 | 是 | C3、D |
-| [104-1](batches/104.md#batch-104-item-1) | 全量单次 AI 调用（`104-1a` 网关＋4 平台调用方 ∥ `104-1b` 11 内置插件按单插件独立小 PR）双通道纳管与显式备用模型 | C2 | 是 | E |
+| [104-1](batches/104.md#batch-104-item-1) | 单次 AI 调用与本人授权的备用模型（`104-1a` 统一选择、执行与逐次回执，`104-1b` 按实际调用逐插件核验） | C2 | 是 | E |
 | [104-2](batches/104.md#batch-104-item-2) | 面向非技术用户的全站结构化三语报错转译与无损安全重试 | A | 是 | B、C2、D |
 | [105-1](batches/105.md#batch-105-item-1) | 防链式 RCE 免批护栏、分类跨重启审批续接与并行波原子审批 | C2 | 是 | A、B、C1、D |
 | [105-2](batches/105.md#batch-105-item-2) | 单引擎子代理终态缓存核验（113 PR-4 已合二为一）、Mainline 增量校验与日常高频交互润色 | A | 是 | C2、C3、D |

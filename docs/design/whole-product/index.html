@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Molis Work 整体设计</title>
-<meta name="claude:search" content="Molis Work 整个产品的可点高保真原型，第三版：工作台、文稿、对话、Coding、记忆、约定、数据与演示、创作台、引导。沿用原来的结构：页签长在纸上，一张纸左列表右内容，能分屏，有侧边栏和底部三块；黑白灰，靠容器和光影分层。可以走一遍，也可以从全部定样里跳到任一屏，切换深浅、中英和三种宽度。A clickable whole-product UI prototype for an agent workbench with tabs, two-column pages and split view.">
+<meta name="claude:search" content="Molis Work 整个产品的可点高保真原型，第四版：项目首页、文稿、对话、Coding、记忆、设置、报名表与演示、创作台、引导。纯白画布，药丸页签，左列表右内容，能分屏，有侧边栏；底部是输入胶囊，输入 @ 选这条消息交给谁、带上什么。可以走一遍，也可以从全部定样里跳到任一屏，切换深浅、中英和三种宽度。A clickable whole-product UI prototype for an agent workbench with tabs, two-column pages, split view and @ mentions.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -12,21 +12,25 @@
 <div class="tour" id="tour" hidden></div>
 <main class="stage">
   <div class="app">
-    <div class="tr" id="tr"></div>
     <div class="win"><div class="main" id="main"></div><aside class="side" id="side" hidden></aside></div>
     <div class="cv" id="cv" hidden></div>
-    <div class="wt" id="wt" hidden></div>
-    <footer class="ft">
-      <div class="fl" id="fl"></div>
-      <div class="cmp" id="cmp">
-        <div class="l1"><textarea id="say" rows="1"></textarea><button class="cnt" id="cnt" data-a="runs"></button><button class="ib" id="mic" data-a="rec"></button><button class="sd" id="sd" data-a="send" disabled></button></div>
-        <div class="l2" id="l2"></div>
+    <footer class="ft" id="ft">
+      <div class="rings" id="rings"></div>
+      <div class="cap" id="cap">
+        <div id="ch" hidden></div>
+        <button id="ro" data-a="who" hidden></button>
+        <textarea id="say" rows="1" spellcheck="false"></textarea>
+        <div id="rec" hidden></div>
+        <button id="stt" data-a="card"></button>
+        <button class="pl" id="mx" data-a="grow" hidden></button>
+        <div id="tl"></div>
+        <button id="sd" data-a="send" disabled></button>
       </div>
-      <div class="yu" id="yu"></div>
       <div class="drop" id="drop"></div>
     </footer>
   </div>
 </main>
+<script src="cover.js"></script>
 <script src="core.js"></script>
 <script src="scenes.js"></script>
 <script>start()</script>

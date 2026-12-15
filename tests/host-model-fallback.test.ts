@@ -9,7 +9,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { hostTextGeneration } from "../apps/local-host/dist/host-complete-text.js";
@@ -23,8 +23,8 @@ const answer = (text: string): Reply => response => {
   response.end(`data: ${JSON.stringify({ model: "served", choices: [{ index: 0, delta: { content: text }, finish_reason: null }] })}\n\n` +
     `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 5, completion_tokens: 1 } })}\n\ndata: [DONE]\n\n`);
 };
-const status = (code: number): Reply => response => {
-  response.writeHead(code, { "content-type": "application/json", "retry-after": "0" });
+const status = (code: number, retryAfterSeconds = 0): Reply => response => {
+  response.writeHead(code, { "content-type": "application/json", "retry-after": String(retryAfterSeconds) });
   response.end(JSON.stringify({ error: { message: `status ${code}` } }));
 };
 
@@ -108,6 +108,28 @@ test("the call with reader tools (on-demand materials, an Agent run) retries and
   assert.ok(models.backup.tools[0]!.length > 0, "the backup is offered the same reader tools as the default");
   assert.deepEqual(models.backup.tools[0], models.primary.tools[0]);
 });
+
+for (const path of ["plain", "reader tools"] as const) {
+  const options = path === "plain" ? {} : { text_materials: [{ material_id: "note-1", title: "Note", text: "The note.", delivery: "on-demand" as const }] };
+  test(`${path}: cancelled while waiting to retry, or refused at the next dispatch, nothing more is sent to the default or the backup`, { timeout: 30_000 }, async t => {
+    await t.test("cancelled during the retry wait", async t => {
+      const controller = new AbortController();
+      // The default asks for a two-second wait; the person cancels as soon as the first refusal is in.
+      const models = await twoModels(t, () => response => { status(503, 2)(response); setImmediate(() => controller.abort()); });
+      models.confirm(models.backup.origin);
+      await assert.rejects(models.generate()("say hello", { ...options, signal: controller.signal }), { name: "AbortError" });
+      assert.deepEqual([models.primary.keys.length, models.backup.keys.length], [1, 0]);
+    });
+    await t.test("authority withdrawn before the retry is sent", async t => {
+      const models = await twoModels(t, () => status(503));
+      models.confirm(models.backup.origin);
+      // Withdrawn once the first request has reached the default: the check before the next dispatch refuses it.
+      const beforeDispatch = () => { if (models.primary.keys.length > 0) throw new ActionError("actions.forbidden", "withdrawn"); };
+      await assert.rejects(models.generate()("say hello", { ...options, beforeDispatch }), { code: "actions.forbidden" });
+      assert.deepEqual([models.primary.keys.length, models.backup.keys.length], [1, 0], "no retry and no switch once refused");
+    });
+  });
+}
 
 test("no backup for a call that names its model, for a refused key, or for a backup moved from the address the person confirmed", { timeout: 30_000 }, async t => {
   await t.test("a named model is kept", async t => {

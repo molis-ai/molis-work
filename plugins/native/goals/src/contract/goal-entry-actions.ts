@@ -75,11 +75,12 @@ const submit = goalAction<{ proposal: GoalTreeProposalRecord; replayed: boolean;
   "Propose new goals and directed parent or dependency links for human approval in the web or management review flow. No goals are created on submission. For five or more changes supply narrative and an explanation per item.", "local_write", tree.treeSubmitInputSchema, tree.treeSubmitResultSchema);
 const treeSubmit: typeof submit = {
   ...submit, action: { ...submit.action, result_view: GOALS_TREE_SUBMIT_RESULT } };
+export type GoalSplitInvalidReply = { json_invalid: true; text: string; truncated?: true };
 const split = goalAction<{ proposal: GoalTreeProposalRecord; replayed: boolean; observed_event_cursor: number }
-  | { json_invalid: true; text: string }>()("goals.fragment.split", GOALS_TREE_INTAKE.verb,
+  | GoalSplitInvalidReply>()("goals.fragment.split", GOALS_TREE_INTAKE.verb,
   "Ask the model to split the selected passage into proposed steps. Only the person's approval in Goals creates the goals.", "local_write",
   splitInput,
-  { oneOf: [tree.treeSubmitResultSchema, object({ json_invalid: { const: true }, text })] });
+  { oneOf: [tree.treeSubmitResultSchema, object({ json_invalid: { const: true }, text, truncated: { const: true } }, ["json_invalid", "text"])] });
 const goalTreeDecisionRef = { capability_id: "goals.tree.decide" } as const;
 const goalEventDecisionRef = { capability_id: "goals.decisions.record" } as const;
 
@@ -136,7 +137,7 @@ export const goalEntryActions = {
     agent_scenario: { id: "goal-steps", title: "Propose goal steps", instructions: "Ask the person before using the model to split the selection.",
       review: { kind: "goal-steps", title: "拆成步骤", fields: [{ field: "summary", label: "提案" }] } },
     permissions: [...split.action.permissions, "model:invoke", "attention:write"], execution: { cost: "metered" as const },
-    intake: GOALS_TREE_INTAKE, result_view: { summary: "拆分结果", text_pointer: "/text", title_pointer: "/proposal/summary", link: GOALS_TREE_SUBMIT_RESULT.link } } },
+    intake: GOALS_TREE_INTAKE, result_view: { summary: "拆分结果", text_pointer: "/text", truncated_pointer: "/truncated", title_pointer: "/proposal/summary", link: GOALS_TREE_SUBMIT_RESULT.link } } },
   treeRead: goalAction<GoalTreeProposalListResult>()("goals.tree.read", "读取结构提案",
     "Reads goal structure proposals in this project, optionally filtered by proposal or root goal.", "query", tree.treeReadInputSchema, tree.treeReadResultSchema),
   treeCheck: goalAction<GoalTreeProposalCheckResult>()("goals.tree.check", "检查结构提案",

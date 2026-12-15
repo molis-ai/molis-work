@@ -3,6 +3,7 @@ import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { Plugin } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import type { PagesFocus } from "./focus.js";
+import type { PagesAiResult } from "./ai.js";
 
 
 export interface PagesEditorHandle {
@@ -60,7 +61,7 @@ export interface PagesEditorMountOptions {
   pages?: () => readonly PagesListItem[];
   onOpenPage?: (id: string) => void;
   onComment?: (markId: string) => void;
-  runAi?: (input: { command: string; text: string; style?: string }, signal: AbortSignal) => Promise<{ text: string; not_shorter?: boolean }>;
+  runAi?: (input: { command: string; text: string; style?: string }, signal: AbortSignal) => Promise<Pick<PagesAiResult, "text" | "not_shorter" | "items" | "json_invalid" | "truncated">>;
   /** One accepted candidate keeps its request identity through an uncertain save; current gates navigation after the write. */
   onCreateFromAi?: (input: { title: string; text: string; request_id: string }, current: () => boolean) => Promise<void>;
   /** What the person has in hand, whenever it changes (specs/archive/contextual-interaction §4.1); `null` is the page as a whole. */

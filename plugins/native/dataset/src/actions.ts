@@ -83,7 +83,7 @@ export const DATASET_ACTION_PERMISSIONS = [...new Set(Object.values(datasetActio
 export interface DatasetActionPorts extends DatasetStores {
   modelAvailability(): ActionAvailability;
   /** The Host's text model, asked for one structured answer; absent when this Home has no model service. */
-  complete?(prompt: PromptCall, request: { signal?: AbortSignal; beforeDispatch?: () => Promise<void>; output: PluginModelSchemaOutput }): Promise<Pick<PluginModelResult, "text" | "value" | "json_invalid">>;
+  complete?(prompt: PromptCall, request: { signal?: AbortSignal; beforeDispatch?: () => Promise<void>; output: PluginModelSchemaOutput }): Promise<Pick<PluginModelResult, "text" | "value" | "json_invalid" | "truncated">>;
   fixed?: Pick<PluginFixedVersionsClient, "fix" | "readJson" | "latest">;
 }
 export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHandlerBinding[] {
@@ -127,8 +127,10 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
       const reply = await ports.complete({ prompt_id: "dataset.name-column", data: input.prompt }, { signal: caller.signal, beforeDispatch: caller.beforeEffect, output: COLUMN_NAME_OUTPUT });
       caller.signal?.throwIfAborted();
       // The answer is paid for: one outside the structure adds no column, and the person is shown what the model wrote, whole.
-      if (reply.json_invalid) throw datasetErrors.invalid("The model returned an invalid column name.",
-        { json_invalid: true, text: reply.text }, { key: "dataset.ai.invalid-reply" });
+      // A name cut short at the output limit says so in the platform's shared words, not as an invalid reply (104-1b).
+      if (reply.json_invalid) throw datasetErrors.invalid(reply.truncated ? "The column name reached the model output limit." : "The model returned an invalid column name.",
+        { json_invalid: true, text: reply.text, ...(reply.truncated && { truncated: true }) },
+        { key: reply.truncated ? "common.error.model-output-truncated" : "dataset.ai.invalid-reply" });
       const name = (reply.value as { name: string }).name.trim();
       if (!name) throw datasetErrors.invalid("模型没有返回有效列名，请调整提示后重试");
       await caller.beforeEffect();

@@ -7,7 +7,7 @@ import type { PagesBody, PagesCommentThread, PagesFolder, PagesRecord } from "./
 import { EMPTY_PAGES_BODY, parsePagesBody } from "./document.js";
 import { mergeBody, parseBlockStamps, sameBody, stampBody, type StampedBody } from "./block-merge.js";
 import { pagesErrors } from "./error.js";
-import { PagesGenerationStore } from "./store-generations.js";
+import { PagesGenerationStore, type PendingGenerationSave } from "./store-generations.js";
 import { pagesTemplateById } from "./templates.js";
 import { PAGES_DATABASE } from "./database.js";
 import { PAGES_SUBJECT_KIND as PAGES_DOCUMENT_KIND, pagesDisplayTitle, readPagesPresentation } from "./presentation.js";
@@ -29,13 +29,14 @@ export interface PagesSql {
 
 /** Where the actions read and write: reads run on their own; a write waits for the call's authority first. */
 export interface PagesStores {
+  readonly pendingSaves: Map<string, PendingGenerationSave>;
   read<T>(run: (store: PagesStore) => T): T;
   write<T>(caller: Pick<ActionExecutionContext, "beforeEffect" | "signal" | "assert_authority_current">, run: (store: PagesStore) => T): Promise<T>;
 }
 
 /** Reads and writes on a store opened for each run, for tests and maintenance; the caller's beforeEffect is awaited, and the Store's own `atomically` still wraps each business operation. */
 export function ownPagesStores(withStore: <T>(run: (store: PagesStore) => T) => T): PagesStores {
-  return { read: withStore, async write(caller, run) { await caller.beforeEffect(); return withStore(run); } };
+  return { pendingSaves: new Map(), read: withStore, async write(caller, run) { await caller.beforeEffect(); return withStore(run); } };
 }
 
 type DocumentPatch = Omit<PagesUpdate, "id" | "markdown" | "body"> & Partial<Pick<PagesRecord, "body">>;

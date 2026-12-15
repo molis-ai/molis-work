@@ -8,6 +8,7 @@ import { noteFailure, showNote } from "./notes.js";
 import type { PagesPage } from "./page.js";
 import { pageTail } from "./request.js";
 import type { Draft, DocumentAnswer, PagesRecord } from "./types.js";
+import type { PagesAiResult } from "../ai.js";
 
 const uiText = globalThis.t;
 
@@ -80,7 +81,7 @@ function ensureEditor(page: PagesPage, body: unknown) {
       if (page.saveTimer || page.dirty) await persist(page);
       signal.throwIfAborted();
       if (!page.sel || page.sel.id !== id) throw new Error(uiText.text("pages.ai.doc-changed"));
-      const result = await page.api<{ text: string; not_shorter?: boolean }>("POST", pageTail(id, "/ai"), input, signal);
+      const result = await page.api<PagesAiResult>("POST", pageTail(id, "/ai"), input, signal);
       // Typing meanwhile keeps the result: the candidate lands at the frozen range, which follows the edits. Another document open now has nowhere for it.
       if (!page.sel || page.sel.id !== id) throw new Error(uiText.text("pages.ai.doc-changed"));
       return result;

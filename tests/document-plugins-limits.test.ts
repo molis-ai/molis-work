@@ -128,7 +128,8 @@ test("AI actions of Form, Dataset, PPT and 灵光 recheck the grant right before
       run: async state => handle(createPptActionHandlers({ ...ownPptStores(run => run(decks)), modelAvailability: () => ({ available: true }), complete: completeOutline(state) }), pptActions.outlineAi.capability_id)
         .handle(revocable(state), { id: deck.id, text: "整理" }) },
     { name: "lingguang.conversation.message", unchanged: () => sparks.conversation(conversation.id).messages.length,
-      run: async state => handle(createLingguangActionHandlers({ ...ownLingguangStores(run => run(sparks)), modelAvailability: () => ({ available: true }), completeText: hostModel(state, "回复") }), lingguangActions.message.capability_id)
+      run: async state => handle(createLingguangActionHandlers({ ...ownLingguangStores(run => run(sparks)), modelAvailability: () => ({ available: true }),
+        completeText: async (prompt, options) => ({ text: await hostModel(state, "回复")(prompt, options), validateResult: () => {} }) }), lingguangActions.message.capability_id)
         .handle(revocable(state, "mcp"), { id: conversation.id, body: "hi" }) },
   ];
   function newState() { return { revoked: false, dispatched: 0, sawBeforeDispatch: [] as unknown[] }; }

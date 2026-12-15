@@ -79,6 +79,9 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: 
   const budgets = options.budgets ?? DEFAULT_ASSISTANT_BUDGETS;
   return createRuntime({
     app: options.app,
+    // The SDK's own model retry policy, stated so single calls use it too (104-1): a passing failure is sent again a bounded number
+    // of times before a call gives up or the person's backup takes over. Agent rounds already followed it.
+    defaults: { retry: { maxAttempts: 3, baseDelayMs: 500, maxDelayMs: 20_000 } },
     host: effects.runtimeHost,
     storageGuard: effects.storageGuard,
     memoryAuthority: memoryAccess.authority,

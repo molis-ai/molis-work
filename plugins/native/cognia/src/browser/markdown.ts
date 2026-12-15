@@ -1,5 +1,6 @@
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { button } from "./dom.js";
+import type { AnswerFlags } from "../types.js";
 import type { Link, Reference, Translate } from "./types.js";
 
 const uiText = globalThis.t;
@@ -29,6 +30,14 @@ function inline(line: string, _L: Translate, outgoing: readonly Link[], referenc
     else text += `<span title="${esc(uiText.text(link?.status === "ambiguous" ? "cognia.link.ambiguous" : "cognia.link.missing"))}">${esc(match[0])}</span>`;
   }
   return text + plain(line.slice(end));
+}
+
+/** Review and the adopted material show the same reply. A malformed answer is plain text, including its Markdown marks. */
+export function renderBody(body: string, flags: AnswerFlags, references: readonly Reference[], outgoing: readonly Link[] = []): string {
+  const note = flags.truncated ? uiText.text("common.model.answer-truncated")
+    : flags.json_invalid ? uiText.text("cognia.ai.structure-invalid") : "";
+  const content = flags.json_invalid ? `<div class="cognia-raw">${esc(body)}</div>` : renderMarkdown(body, uiText.text, outgoing, references);
+  return (note ? `<p class="cognia-hint">${esc(note)}</p>` : "") + content;
 }
 
 /** The small Markdown the reader shows: headings, bullets, quotes, fenced code, bold, inline code and links. Everything is escaped first. */

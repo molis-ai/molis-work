@@ -10,7 +10,7 @@ import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import {
   applyFunctionRule, linkReadiness, parseChain, reopenHeldInstance, withPendingLinks,
   isActionStation, sameUndo, WORKFLOW_PAYLOAD_FIELDS, WORKFLOWS_PLUGIN_ID,
-  type WorkflowStationInfo, type Workflow, type WorkflowChain, type WorkflowInstance, type WorkflowInstanceSummary, type WorkflowStep, type WorkflowStepItem, type WorkflowLink, type WorkflowPayload, type WorkflowStation,
+  type WorkflowStationInfo, type Workflow, type WorkflowChain, type WorkflowHandoffFlags, type WorkflowInstance, type WorkflowInstanceSummary, type WorkflowStep, type WorkflowStepItem, type WorkflowLink, type WorkflowPayload, type WorkflowStation,
 } from "./model.js";
 import { continueInput, createInput, id, text, updateInput } from "./action-schema.js";
 import type { WorkflowSummary, WorkflowsStore, WorkflowsStores } from "./store.js";
@@ -135,10 +135,10 @@ export const workflowsActions = {
     "instances.preview", "预览交接", "Read the current step's input and preview the output of a configured template without calling a model or saving anything.", "query",
     object({ id, from: { type: "integer", minimum: 0 } }, ["id"]),
     object({ from: { type: "integer" }, link: { type: "object" }, readiness: { type: "object" }, input: payload, output: { anyOf: [payload, { type: "null" }] } }), read),
-  continue: define<{ instance: WorkflowInstance }>()("instances.continue", "交给下一站",
+  continue: define<{ instance: WorkflowInstance } & WorkflowHandoffFlags>()("instances.continue", "交给下一站",
     "Hand off content using a judgment rule, template, AI or manual edits. An action step runs with its mapped inputs. Retries reuse a prepared handoff. Set retry_action only to explicitly rerun an action whose outcome is unknown.", "local_write",
     continueInput,
-    object({ instance }), [...write, "model:invoke"], { ...runWrite, execution: { cost: "metered" } }),
+    object({ instance, json_invalid: { const: true }, truncated: { const: true } }, ["instance"]), [...write, "model:invoke"], { ...runWrite, execution: { cost: "metered" } }),
   // Started by the person only: a run a judgment stopped stays stopped until they ask, and then runs that station's handoff again.
   retry: define<{ instance: WorkflowInstance }>()("instances.retry", "重试这一站",
     "Only the person can resume a run held by a judgment rule. Retry that step's handoff under the same judgment and permission checks.", "local_write",

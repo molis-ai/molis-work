@@ -66,7 +66,7 @@ import { SESSIONS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/se
 import { connectorAccountActionProvider } from "./connectors/actions.js";
 import { HomeConsentLedger } from "./home-plugin-store.js";
 import { pluginConsentProvider } from "./installed-plugin-consent-actions.js";
-import { pluginInstallProviderFor } from "./plugin-trust-actions.js";
+import { pluginInstallProviderFor } from "./plugin-install-composition.js";
 import { appearanceForHome, closeHomeAppearance } from "./ui-locale-memory.js";
 import { closeHomeExtensionHost } from "./extension-host/home-extension-host.js";
 import { closeHomeEvaluation, evaluationEnabled, evaluationForHome } from "./evaluation-host.js";

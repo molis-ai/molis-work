@@ -103,9 +103,10 @@ test("extract rolls back both source and new knowledge pages when any insert fai
 });
 
 // BP pages shorter: a "shorter" rewrite that is not shorter still comes back, with `not_shorter` saying so.
-test("pages.ai declares the candidate text, the command, the style and whether a shorter rewrite came out shorter, and no placeholder flag", () => {
+// 104-1b: action items as the model's list, and the model's own flags for an answer that is not a list or was cut short.
+test("pages.ai declares the candidate text, the command, the style, whether a shorter rewrite came out shorter and the model's flags, and no placeholder flag", () => {
   const output = actions.ai.action.output_schema as { properties: Record<string, unknown>; required?: string[] };
-  assert.deepEqual(Object.keys(output.properties).sort(), ["command", "not_shorter", "style", "text"]);
+  assert.deepEqual(Object.keys(output.properties).sort(), ["command", "items", "json_invalid", "not_shorter", "style", "text", "truncated"]);
   assert.deepEqual([...(output.required ?? [])].sort(), ["command", "text"]);
 });
 

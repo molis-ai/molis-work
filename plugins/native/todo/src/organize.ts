@@ -24,6 +24,12 @@ interface StoredMaterial extends TodoBatchMaterial { readonly source_key: string
 interface BatchRow { batch_id: string; origin: string; method: string; title: string; body_json: string; status: string; created_at: string; updated_at: string; revision: number; request_id?: string | null }
 interface BatchBody { materials: StoredMaterial[]; candidates: TodoCandidate[]; reference_only: TodoBatch["reference_only"]; notes: string[]; raw_replies?: TodoRawReply[] }
 
+/** Each stored reply owns its flags. The card needs one answer for the batch, both on creation and on replay. */
+function keptReplies(replies?: readonly TodoRawReply[]) {
+  if (!replies?.length) return {};
+  return { raw_replies: replies, ...(replies.some(reply => reply.truncated) ? { truncated: true as const } : {}) };
+}
+
 /** A material's identity across imports: its owner's object when known, else the full pasted text. */
 export function materialSourceKey(material: Pick<TodoOrganizeMaterial, "subject" | "text">): string {
   return material.subject ? JSON.stringify([material.subject.kind, material.subject.id]) : createHash("sha256").update(material.text).digest("hex");
@@ -89,13 +95,15 @@ export class TodoOrganizer {
   }
 
   /** An undecided candidate for an existing todo, with what it asks checked against the todo as it is now. */
-  private asOfNow(candidate: TodoCandidate, access: TodoAccess): TodoCandidate {
+  private asOfNow(candidate: TodoCandidate, access: TodoAccess, visibleItems?: ReadonlyMap<string, TodoItem>): TodoCandidate {
     if (candidate.decision || !candidate.existing) return candidate;
-    let item: TodoItem;
-    try { item = this.store.get(candidate.existing.item_id, access); } catch (error) {
+    const id = candidate.existing.item_id;
+    let item: TodoItem | undefined;
+    try { item = visibleItems ? visibleItems.get(id) : this.store.get(id, access); } catch (error) {
       if (error instanceof ActionError && error.code === "todo.not_found") return candidate;
       throw error;
     }
+    if (!item) return candidate;
     const existing = currentExisting(candidate.existing, item);
     return { ...candidate, existing, selected: existing.relation === "conflict" ? false : candidate.selected };
   }
@@ -164,15 +172,18 @@ export class TodoOrganizer {
       const dependencies = rest.depends_on.map(other => ids.get(other)).filter((id): id is string => !!id && id !== ownId);
       return { ...rest, candidate_id: ownId, depends_on: [...new Set(dependencies)], selected: preselected(rest), decision: null };
     });
+    const unread = input.raw_replies?.filter(reply => !reply.truncated).length;
     const notes = [
       ...(ignoredAgain ? [`你之前忽略过的 ${ignoredAgain} 条没有再列出`] : []),
       ...(handledAgain ? [`已经在待办里的 ${handledAgain} 条没有再列出`] : []),
-      ...(input.raw_replies?.length ? [`有 ${input.raw_replies.length} 段回答没能整理成条目，原文保留在这份整理结果里`] : []),
+      ...(unread ? [`有 ${unread} 段回答没能整理成条目，原文保留在这份整理结果里`] : []),
       ...materials.filter(material => material.read !== "read").map(material => `「${material.title}」${material.read === "failed" ? "没读成" : "没读完"}${material.note ? "：" + material.note : ""}`),
     ];
     const batch: TodoBatch = { batch_id: crypto.randomUUID(), title: input.title.trim() || `整理 ${materials.length} 份材料`, origin: input.origin,
-      method: input.method, materials: materials.map(strip), candidates, reference_only: input.reference_only, notes,
-      ...(input.raw_replies?.length ? { raw_replies: input.raw_replies } : {}),
+      method: input.method, materials: materials.map(strip), reference_only: input.reference_only, notes,
+      // Show intervening edits on the first review too. Store the original proposals below, even if a field matches for now.
+      candidates: candidates.map(candidate => this.asOfNow(candidate, access, visibleItems)),
+      ...keptReplies(input.raw_replies),
       // An answer that could not be organized is still the person's to read: the batch stays open until they close it.
       status: candidates.length || input.raw_replies?.length ? "open" : "done",
       created_at: at, updated_at: at, revision: 1 };
@@ -410,7 +421,7 @@ function decodeBody(row: BatchRow): BatchBody {
 function fromRow(row: BatchRow, body: BatchBody): TodoBatch {
   return { batch_id: row.batch_id, title: row.title, origin: row.origin as TodoBatch["origin"], method: row.method,
     materials: body.materials.map(strip), candidates: body.candidates, reference_only: body.reference_only, notes: body.notes,
-    ...(body.raw_replies?.length ? { raw_replies: body.raw_replies } : {}), status: row.status as TodoBatch["status"], created_at: row.created_at, updated_at: row.updated_at, revision: row.revision };
+    ...keptReplies(body.raw_replies), status: row.status as TodoBatch["status"], created_at: row.created_at, updated_at: row.updated_at, revision: row.revision };
 }
 
 /** Re-check a person's date edits before they reach the store. */

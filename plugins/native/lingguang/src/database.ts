@@ -32,6 +32,7 @@ export const LINGGUANG_DATABASE: PartitionPluginDatabaseDeclaration = { deletion
     conversation_id TEXT NOT NULL,
     role TEXT NOT NULL,
     body TEXT NOT NULL,
+    truncated INTEGER NOT NULL DEFAULT 0 CHECK (truncated = 0 OR (truncated = 1 AND role = 'assistant')),
     created_at TEXT NOT NULL
   );
 ` };

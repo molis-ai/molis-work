@@ -8,7 +8,7 @@ import type { Failure, OutlineAttempt, Ppt, PptPage } from "./types.js";
 const uiText = globalThis.t;
 
 type OutlinePages = Page<OutlineDocument> & { unavailable_reason: string | null };
-interface OutlineReply { presentation: Ppt; slide_count: number; kept?: "structure_invalid"; raw_text?: string }
+interface OutlineReply { presentation: Ppt; slide_count: number }
 
 /** The outline dialog: pasted text or a document turned into slides, locally or through the model. */
 export function installOutline(page: PptPage): void {
@@ -181,10 +181,6 @@ export function installOutline(page: PptPage): void {
       const payload = await page.request<OutlineReply>("POST", page.api + "/" + encodeURIComponent(record.id) + (attempt.mode === "ai" ? "/outline-ai" : "/outline"),
         { ...(chosen ? { page_id: chosen.id, page_source: chosen.page_source } : { text }), replace, read_version: record.version }, attempt.controller.signal);
       if (s.outline !== attempt || !box.open || s.selected?.id !== record.id || s.editRev !== attempt.revision) return;
-      if (payload.kept === "structure_invalid") {
-        showOutlineError(uiText.text("ppt.actions.invalid-outline") + (payload.raw_text ? "\n" + payload.raw_text : ""));
-        return;
-      }
       // The first new slide; a replace that fell back to adding (the deck changed meanwhile) lands after the kept pages too.
       s.slideKey = payload.presentation.slides[Math.max(0, payload.presentation.slides.length - payload.slide_count)]?.id || s.slideKey;
       page.fillEditor(payload.presentation);
@@ -198,8 +194,9 @@ export function installOutline(page: PptPage): void {
       if (s.outline === attempt && !attempt.controller.signal.aborted) {
         const failure = error as Failure;
         const details = failure?.code === "ppt.invalid" ? failure.body?.details : undefined;
-        const reply = details?.json_invalid === true && typeof details.text === "string" ? details.text : undefined;
-        showOutlineError(messageOf(error) || uiText.text("ppt.error.request"), reply);
+        const truncated = details?.truncated === true;
+        const reply = (truncated || details?.json_invalid === true) && typeof details?.text === "string" ? details.text : undefined;
+        showOutlineError(truncated ? uiText.text("common.model.answer-truncated") : messageOf(error) || uiText.text("ppt.error.request"), reply);
       }
     } finally {
       if (s.outline === attempt) endOutline();

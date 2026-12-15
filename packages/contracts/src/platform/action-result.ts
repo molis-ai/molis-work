@@ -4,6 +4,12 @@ export interface ActionResultView {
   /** JSON Pointers into the original output. Only scalar values become visible text. */
   readonly title_pointer?: string;
   readonly text_pointer?: string;
+  /**
+   * The JSON Pointer to the model's `truncated` flag in the output (`PluginModelResult.truncated`): where the result is shown, the
+   * platform adds its one sentence that the answer stopped at the model's output limit, so a cut-short structured answer is not read as
+   * a format error (104-1b).
+   */
+  readonly truncated_pointer?: string;
   /** A same-origin product destination. Placeholders are {project_id} or {/output/pointer}. */
   readonly link?: {
     readonly label: string;
@@ -26,6 +32,8 @@ export interface ActionResultPresentation {
   readonly summary: string;
   readonly title?: string;
   readonly text?: string;
+  /** Only `true` at `truncated_pointer` sets it. */
+  readonly truncated?: true;
   readonly link?: { readonly label: string; readonly href: string };
   /** The authorization the card reads its state from and cancels; only a string of letters, digits and `-`, at most 100 characters. */
   readonly pending_connection?: { readonly authorization_id: string };
@@ -47,6 +55,7 @@ export function validActionResultView(value: unknown): value is ActionResultView
   if (!object(value) || !nonemptyText(value.summary)
     || (value.title_pointer !== undefined && !pointer(value.title_pointer))
     || (value.text_pointer !== undefined && !pointer(value.text_pointer))
+    || (value.truncated_pointer !== undefined && !pointer(value.truncated_pointer))
     || (value.pending_connection !== undefined && !(object(value.pending_connection) && pointer(value.pending_connection.authorization_pointer)
       && value.pending_connection.authorization_pointer !== ""))) return false;
   if (value.link === undefined) return true;
@@ -88,7 +97,8 @@ export function presentActionResult(view: ActionResultView | undefined, result: 
   const text = view.text_pointer === undefined ? undefined : scalarAt(result, view.text_pointer);
   const link = view.link && presentLink(view.link, result, projectId);
   return { summary: view.summary, ...(title ? { title } : {}),
-    ...(text ? { text } : {}), ...(link ? { link } : {}),
+    ...(text ? { text } : {}), ...(view.truncated_pointer !== undefined && valueAt(result, view.truncated_pointer) === true ? { truncated: true as const } : {}),
+    ...(link ? { link } : {}),
     ...pendingConnection(view, result) };
 }
 

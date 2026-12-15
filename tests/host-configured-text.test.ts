@@ -114,7 +114,7 @@ test("OUTT-01 a Host call leaves output sizing to the provider default unless th
   const budgets: Array<number | undefined> = [];
   t.mock.method(inference, "completeTextResult", async (input: PrologueTextInput): Promise<PrologueTextResult> => {
     budgets.push(input.max_output_tokens);
-    return { value: "ok", configuredModel: input.model, state: "completed", run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [] };
+    return { value: "ok", configuredModel: input.model, state: "completed", run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [], attempts: [] };
   });
   const complete = hostCompleteText({ homeDirectory: f.home, selection: { provider_id: provider.provider_id, model_id: model.model_id } })!;
   for (const context_tokens of [32_768, 96_000]) {
@@ -142,7 +142,7 @@ test("OUTT-04 Skill proposals, trial outputs and judge replies identify which an
   const partial = '  {"body":"按负责人分';
   let cutJudge = false;
   t.mock.method(await resolvePrologueInference(f.home), "completeTextResult", async (input: PrologueTextInput): Promise<PrologueTextResult> => {
-    const receipt = { configuredModel: input.model, state: "completed", run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [] } as const;
+    const receipt = { configuredModel: input.model, state: "completed", run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [], attempts: [] } as const;
     if (input.structured?.name === "skill_trial_judge" && !cutJudge) {
       return { ...receipt, value: "complete", structured: { results: [{ index: 0, verdict: "differs", differences: ["missing"] }] } };
     }
@@ -370,7 +370,7 @@ test("SLIM-20-L1q the configured-model entrance delivers the full long prompt an
   const complete = hostCompleteText({ homeDirectory: f.home, selection: { provider_id: "configured", model_id: "configured-model" },
     resolveInference: (async () => ({ completeTextResult: async (input: { prompt: string; model: string }) => {
       seen.push(input.prompt);
-      return { value: "ok", configuredModel: input.model, state: "completed", run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [] };
+      return { value: "ok", configuredModel: input.model, state: "completed", run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [], attempts: [] };
     } })) as never })!;
   const sent = "\u{1F7E2}".repeat(180_000);
   assert.equal(await complete(sent), "ok");

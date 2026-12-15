@@ -17,6 +17,9 @@ interface WaiterEntry { readonly id: symbol; readonly caller: ActionExecutionCon
 const missing = () => issueError("actions.conflict", "issues.error.capture-expired");
 const text = (value: unknown, max: number) => value === null || typeof value === "string" && [...value].length <= max;
 
+/** Failures of a shared naming call after its model answer arrived; see `name`. */
+const answeredFailures = new WeakSet<object>();
+
 function isPeerScopedEnd(error: unknown): boolean {
   if (error instanceof Error && error.name === "AbortError") return true;
   return error instanceof ActionError && (
@@ -222,22 +225,28 @@ export class IssueCaptures {
             async (signal): Promise<{ value: IssueNamed; committer: symbol | null }> => {
               led = true;
               const { naming, validate } = await nameIssue(model, "issue-draft", held.input, signal);
-              if (this.drafts.get(draftId) !== held) throw missing();
-              if (naming.status === "needs_input") {
-                signal.throwIfAborted();
-                return { value: naming, committer: null };
+              try {
+                if (this.drafts.get(draftId) !== held) throw missing();
+                if (naming.status === "needs_input") {
+                  signal.throwIfAborted();
+                  return { value: naming, committer: null };
+                }
+                if (naming.type === null) {
+                  signal.throwIfAborted();
+                  return { value: { status: "needs_type", title: naming.title }, committer: null };
+                }
+                let committer: symbol | null = null;
+                const sharedCaller = this.activeCaller(this.nameWaiters, draftId, signal, chosenId => {
+                  committer = chosenId;
+                  this.namingCommitter.set(draftId, chosenId);
+                });
+                const issue = await this.capture({ draft_id: draftId, title: naming.title, type: naming.type }, sharedCaller, validate);
+                return { value: { status: "saved", issue }, committer };
+              } catch (error) {
+                // The answer came back and was paid for: a waiter reads what was saved, it never asks the model again (104-1b).
+                if (error !== null && typeof error === "object") answeredFailures.add(error);
+                throw error;
               }
-              if (naming.type === null) {
-                signal.throwIfAborted();
-                return { value: { status: "needs_type", title: naming.title }, committer: null };
-              }
-              let committer: symbol | null = null;
-              const sharedCaller = this.activeCaller(this.nameWaiters, draftId, signal, chosenId => {
-                committer = chosenId;
-                this.namingCommitter.set(draftId, chosenId);
-              });
-              const issue = await this.capture({ draft_id: draftId, title: naming.title, type: naming.type }, sharedCaller, validate);
-              return { value: { status: "saved", issue }, committer };
             },
             {
               signal: caller.signal,
@@ -262,7 +271,8 @@ export class IssueCaptures {
           await caller.beforeEffect();
           if (this.drafts.get(draftId) !== held) throw missing();
           if (held.saved) return { status: "saved", issue: this.store.read(held.saved) };
-          if (!isPeerScopedEnd(error)) throw error;
+          // Only a call interrupted before its answer is taken over, under this caller's own authority.
+          if (!isPeerScopedEnd(error) || answeredFailures.has(error as object)) throw error;
         }
       }
     } finally {

@@ -412,7 +412,7 @@ Before opening an existing library, the Host checks its owner UUID and declared 
 
 普通动作沿用平台[工作记录](../horizontal/observation.md#integration)。只有插件自己能证明的结果，例如异步任务完成或交付后撤销，按需使用[插件上报示例](../../skills/molis-plugin-dev/elements.md#work-records)。内置、创作台生成和外装插件都走同一个入口。
 
-动作可在 `action.result_view` 声明用户可读结果：固定 `summary`、指向原返回值的 `title_pointer` / `text_pointer`（JSON Pointer），以及 `link: { label, href_template }`。链接模板只允许站内路径，支持 `{project_id}` 和 `{/输出字段}` 标量替换，值由平台编码；不执行模板代码，也不修改输入输出合同。工作流保存当次摘要到原步骤历史，默认折叠技术详情；未声明的动作只确认已返回，仍可查看原结果。长正文显示有界节选并明确提示，不能把摘要当完整业务返回值。提供方负责目标页的通用对象深链处理，不在 Host 或工作流按插件 ID 添加分支。示例见 [Plugin SDK README](../../packages/plugin-sdk/README.md)。
+动作可在 `action.result_view` 声明用户可读结果：固定 `summary`、指向原返回值的 `title_pointer` / `text_pointer`（JSON Pointer）、指向模型截断标记的 `truncated_pointer`（值为 `true` 时平台在结果旁加统一一句 `common.model.answer-truncated`，见 [PROLOGUE-AI](PROLOGUE-AI.md)），以及 `link: { label, href_template }`。链接模板只允许站内路径，支持 `{project_id}` 和 `{/输出字段}` 标量替换，值由平台编码；不执行模板代码，也不修改输入输出合同。工作流保存当次摘要到原步骤历史，默认折叠技术详情；未声明的动作只确认已返回，仍可查看原结果。长正文显示有界节选并明确提示，不能把摘要当完整业务返回值。提供方负责目标页的通用对象深链处理，不在 Host 或工作流按插件 ID 添加分支。示例见 [Plugin SDK README](../../packages/plugin-sdk/README.md)。
 
 提供配置位置的 `action_scenes` 会生成查看位置、启用和停用三个动作。默认标题使用英文操作名和稳定的 `scene_id`。宿主用平台词条和插件的 `title_text` 显示这些操作。未改写的 `default_rule` 用 `name_text` 和 `description_text` 显示。三项都是可选的无参单行 `TextRef`，缺省时保留作者的原文。模型使用原有规则正文，权限和版本检查由原场景处理。
 
@@ -507,7 +507,8 @@ Pages 与 Coding 是完整样例；需求与验收见 `specs/archive/system-assi
 - 多段规则共用一次调用时，`complete({ prompt_id, data }, { system: ["reading", "combining"] })` 按列表顺序先装配两段，再装配主指令。单段也可直接写编号。每段都须为同一份 Manifest 已声明的 `instruction`，列表不能为空或重复，也不能包含主指令。宿主逐段取本次安装生效的版本，只有主指令决定回复语言。不要从改写后的正文里按空行拆段。
 - 登记、用户改写、取正文和用量记录都在 `horizontal/prompts`。插件不分内置还是安装的，调用只能点自己 Manifest 里声明的提示词（PG-051）；平台自己的列在 `PLATFORM_PROMPTS`（`builtin-instructions.ts`）。改正文不用改任何版本号，用户改过的那段会在设置里显示“默认已更新”，旁边能看新的默认内容。
 - Runtime 插件调模型用 `context.services.model`（装好的代码包同样用它），不写宿主绑定文件：Manifest 声明 `model:invoke`（只列模型、问能不能用、不发请求的插件声明只读的 `model:read`，它只开 `choices()` 与 `availability()`）；`complete()` 只在插件自己的、声明了 `model:invoke` 且 `scheduling: "concurrent"` 的动作处理器里能调；传 `{ prompt_id, data, materials? }`，发送用户改过的版本；发出前、返回后宿主各问一次这次调用的 `beforeEffect()`，动作返回之后再调是 `actions.expired`。文件、网页以及 `services.materials` 的读取结果都要经上述 `materials` 通道发送。限额、错误码和不做的事见 [Prologue AI 手册第 4 节](PROLOGUE-AI.md)。
-- 模型请求可带 `selection: { provider_id, model_id }`，可用性用 `services.model.availability(selection)`；明确选择失败不改用默认模型。仅指定已有目录项，地址、凭据和供应商配置仍由 Host 管理。
+- 模型请求可带 `selection: { provider_id, model_id }`，可用性用 `services.model.availability(selection)`；明确选择失败不改用默认模型，也不换备用模型。仅指定已有目录项，地址、凭据和供应商配置仍由 Host 管理。
+- 临时故障由平台处理：没点名模型的调用先在原模型上有限重试，本人在「设置 › 模型」确认过备用模型时，请求没发出或服务方说可以重发（限流、临时 5xx、断线）才改用它（[104-1](../../specs/post-anticorruption-roadmap/reference/batches/104.md#scope-104-1)）。插件不写自己的重试循环或换模型逻辑，`validateResult()` 按实际回答的模型核对。
 - 模型提供方让调用失败时（密钥被拒、限流或额度用完、模型不存在、提供方或网络出错、超时、内容过长、拒答、输出超限），插件收到 `plugin.model_failed`，`details.reason` 是 `model_provider.<原因>`。给人看的话由宿主按这个码和原因选：插件把错误原样抛出，页面就显示具体原因；也可以按原因在自己的场景里呈现，但不要按原话猜原因。这几句是宿主的词条，插件不能用 `text_key` 点名。
 - 已发送的纯文本请求遇到空白回答时，插件仍收到 `plugin.model_failed`。宿主把已判定的空答写为 `details.reason === "agent.inference.empty"`，插件可据此呈现本场景的空答提示。其他异常不能按文案猜原因。写入失败记录前仍检查原调用的权限，保留原执行回执。
 - `services.model.choices()` 只返回当前可用模型的名称与能力，不解密或联网。原图输入用 `images: [{ bytes, label? }]`，首次等待前复制，插件服务不设张数与大小上限（所选模型与供应商收不收照旧由它们答），不收路径或 URL；Host 临时副本和 SDK intake 各自清理。成功结果带真实 `execution` 回执和同步 `validateResult()`，失败及 JSON 解码失败在已有推理事实时也保留回执；未知用量保持未知。写业务前先 `await caller.beforeEffect()`，随后立即 `result.validateResult()` 再同步提交；失败记账用相同检查，不能借另一动作或新模型绑定提交旧结果。细节与示例见 Prologue AI 手册第 4 节。

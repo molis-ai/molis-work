@@ -233,7 +233,7 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
         signal, beforeDispatch: async () => signal.throwIfAborted(), onText: delta => { pagesDeltas.push(delta); },
       });
       retained = result;
-      return result.text;
+      return result;
     });
   assert.deepEqual(port.choices().map(model => model.model_id), ['alice-model']);
   assert.equal(port.availability().runtime_label, 'alice · alice-model');

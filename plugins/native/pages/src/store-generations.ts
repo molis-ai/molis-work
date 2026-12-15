@@ -103,10 +103,13 @@ export abstract class PagesGenerationStore {
     return started.next;
   }
 
-  completeGeneration(record: PagesGenerationRecord, body: PagesBody, answer?: AnswerFlags): PagesRecord {
+  completeGeneration(record: PagesGenerationRecord, body: PagesBody, answer?: AnswerFlags, onReplay?: () => void): PagesRecord {
     const document = this.atomically(() => {
       const prior = this.storedGeneration(record.request_id);
-      if (prior?.status === "completed" && prior.document_id) return this.get(prior.document_id);
+      if (prior?.status === "completed" && prior.document_id) {
+        onReplay?.();
+        return this.get(prior.document_id);
+      }
       const writable = prior?.status === "running" || (prior?.status === "failed" && !!prior.answer);
       if (!writable || prior.status !== record.status || prior.updated_at !== record.updated_at || prior.request_hash !== record.request_hash) {
         throw generationErrors.superseded();

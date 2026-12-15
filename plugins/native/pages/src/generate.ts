@@ -61,6 +61,18 @@ function forget(stores: PagesStores, requestId: string) {
   }
 }
 
+// A different attempt can finish while this one waits for authority. Only the transaction knows which one wrote the document.
+async function saveDraft(stores: PagesStores, caller: GenerationCaller, request: PagesGenerationRecord, body: PagesBody,
+  flags: PendingGenerationSave["flags"], result?: PluginModelResult) {
+  let replayed = false;
+  const document = await stores.write(caller, store => {
+    result?.validateResult();
+    return store.completeGeneration(request, body, flags, () => { replayed = true; });
+  });
+  forget(stores, request.request_id);
+  return { document, replayed };
+}
+
 async function retrySave(stores: PagesStores, caller: GenerationCaller, record: PagesGenerationRecord, pending: PendingGenerationSave) {
   const original = pending.request;
   // Inbox's request hash identifies entries, not their content. Only the exact inputs can reuse the answer.
@@ -71,9 +83,7 @@ async function retrySave(stores: PagesStores, caller: GenerationCaller, record: 
     await pending.retry.recheck();
     const body = draftBody(pending.text, appendix(original));
     // write awaits this caller's beforeEffect. Check the failed receipt in that transaction without starting another attempt.
-    const document = await stores.write(caller, store => store.completeGeneration(original, body, pending.flags));
-    forget(stores, record.request_id);
-    return { document, replayed: false };
+    return await saveDraft(stores, caller, original, body, pending.flags);
   } finally { pending.saving = false; }
 }
 
@@ -161,9 +171,7 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Ge
     await refusedEnds();
     try {
       const body = draftBody(text, materials);
-      const document = await stores.write(caller, store => { result.validateResult(); return store.completeGeneration(request, body, flags); });
-      forget(stores, request.request_id);
-      return { document, replayed: false };
+      return await saveDraft(stores, caller, request, body, flags, result);
     } catch (error) { return await fail(error); }
   } finally { if (answer) answer.saving = false; }
 }

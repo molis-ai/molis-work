@@ -6,9 +6,11 @@ import { inboxActions, INBOX_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plu
 import { PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { partitionInstallation, person } from "./fixtures/home-runtime.js";
+import { isKnowledgeOrganize, organizedCardFor } from "./fixtures/knowledge-organize.js";
 import { openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -32,8 +34,12 @@ function draftReply(text: string, truncated: boolean) {
 async function failedSave(t: test.TestContext, { viaInbox = false, truncated = false } = {}) {
   const f = await openTestHome(t, { host: { completeText: undefined } });
   const calls: string[] = [];
+  let sent = 0;
   const configure = async (name: string) => {
-    const url = await loopbackModel(t, () => {
+    const url = await loopbackModel(t, (_url, request) => {
+      sent++;
+      // Saving a document can also schedule a separate knowledge card on the same model.
+      if (isKnowledgeOrganize(request.body)) return cogniaScriptedResponse({ name: "submit_answer", input: JSON.parse(organizedCardFor(request.body)) });
       calls.push(name);
       return draftReply(`Answer ${calls.length} from ${name}`, truncated);
     });
@@ -71,11 +77,11 @@ async function failedSave(t: test.TestContext, { viaInbox = false, truncated = f
   assert.equal(failed?.status, "failed");
   assert.deepEqual(await documents(), []);
   assert.deepEqual(calls, ["original"]);
-  return { f, project_id, reference, generate, receipt, documents, failed, calls, configure, caller, client, bound, failInsert };
+  return { f, project_id, reference, generate, receipt, documents, failed, calls, sent: () => sent, configure, caller, client, bound, failInsert };
 }
 
 for (const origin of ["Pages", "Inbox"] as const) test(`${origin} retries only the save and replays the one committed document`, async t => {
-  const { generate, documents, receipt, calls } = await failedSave(t, { viaInbox: origin === "Inbox" });
+  const { f, project_id, generate, documents, receipt, calls, sent } = await failedSave(t, { viaInbox: origin === "Inbox" });
   const saved = await generate();
   assert.deepEqual(calls, ["original"]);
   assert.equal(saved.replayed, false);
@@ -85,11 +91,14 @@ for (const origin of ["Pages", "Inbox"] as const) test(`${origin} retries only t
   assert.ok(JSON.stringify(document.body).includes("Answer 1 from original"));
   assert.ok(JSON.stringify(document.body).includes(JSON.stringify(input.inputs[0]!.body)));
   assert.equal((await receipt())?.document_id, document.id);
+  await f.host.search!.knowledgeSettled(project_id);
+  const beforeReplay = sent();
   const replay = await generate();
   assert.equal(replay.replayed, true);
   assert.equal(replay.document.id, document.id);
   assert.deepEqual((await documents()).map(row => row.id), [document.id]);
   assert.deepEqual(calls, ["original"]);
+  assert.equal(sent(), beforeReplay, "replay sent no request to the model");
 });
 
 test("Pages keeps the cut-short text and its reported truncation through repeated save failures", async t => {

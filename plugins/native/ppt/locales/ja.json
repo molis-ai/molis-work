@@ -9,6 +9,7 @@
     "ppt.action.reload": "再読み込み",
     "ppt.actions.configure-model-first": "先に利用できるテキストモデルを設定してください。",
     "ppt.actions.invalid-outline": "モデルの回答をスライドにできませんでした。以下が回答の全文です。",
+    "ppt.actions.outline-notice": "{reason}",
     "ppt.actions.model-unavailable-permission": "この機能では AI によるアウトライン整理の権限がまだ有効になっていません。",
     "ppt.actions.pages-unavailable": "利用できる文書の提供元がありません。",
     "ppt.actions.pages-unreadable": "文書を読み込めませんでした。",

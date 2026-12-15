@@ -15,7 +15,7 @@ export function protocolSupportsKnob(protocol: string | undefined, knob: "thinki
 }
 
 /** Anthropic requires max_tokens. Reserve a quarter of the effective window for an ordinary reply (91-2). */
-export function defaultRunOutputTokens(protocol: string | undefined, windowTokens = DEFAULT_CONTEXT_WINDOW_TOKENS): number | undefined {
+function defaultRunOutputTokens(protocol: string | undefined, windowTokens = DEFAULT_CONTEXT_WINDOW_TOKENS): number | undefined {
   return protocol === "anthropic-compatible" ? Math.min(32_000, Math.max(1_024, Math.floor(windowTokens / 4))) : undefined;
 }
 

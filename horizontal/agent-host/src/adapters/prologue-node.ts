@@ -33,7 +33,7 @@ import { createRoundResourceExpiry } from "./prologue-round-resources.js";
 import { createNodePluginOperations, createNodePort, createNodeRuntime, directoriesIdle, nodeMemoryConfig } from "./prologue-node-port.js";
 import { createPrologueRecovery } from "./prologue-recovery.js";
 import { actionDispatchReceipts } from "./prologue-review-effects.js";
-import { createApprovals, createPendingPort, createReviewMemory, restoreReviewHistory } from "./prologue-review-documents.js";
+import { createApprovals, createPendingPort, restoreReviewHistory } from "./prologue-review-documents.js";
 import { createPrologueReviewDecisions } from "./prologue-review-decisions.js";
 import { createPrologueDelegations } from "./prologue-delegations.js";
 import type { WorkDelegationStore } from "../delegations.js";
@@ -293,15 +293,11 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const closeStepBoards = onFailureClose(() => stepBoards.close());
   const reviews = { runtime, host, state, index, options, surfaces, conversationBoards, decisions };
   const pendings = createPendingPort(reviews);
-  const remember = createReviewMemory(reviews);
-  const approvals = createApprovals(reviews, pendings, remember);
-  const closeReviewHistory = restoreReviewHistory(reviews, pendings, remember);
+  const approvals = createApprovals(reviews, pendings);
+  const closeReviewHistory = restoreReviewHistory(reviews, pendings);
   const closeReviews = onFailureClose(async () => { await Promise.all([approvals?.close(), closeReviewHistory?.()]); });
   const checkpoints = options.reviewQueue ? createPrologueCheckpoints({ runtime, queue: options.reviewQueue, decisionStore: decisions, readIndex: index.read, readResource: ref => readResource(runtime, ref),
     remember: (id, intent) => index.update(id, saved => { (saved.rewinds ??= []).push(intent); }),
-    decision: (id, pendingId, receipt) => index.update(id, saved => {
-      (saved.review_decisions ??= {})[pendingId] = { status: receipt.status, decided_by: receipt.decided_by, decided_at: receipt.decided_at, note: receipt.note };
-    }),
   }) : undefined;
   const closeCheckpoints = onFailureClose(() => checkpoints?.close());
   const { assertDirectoriesIdle, trackTextRun } = directoriesIdle(runtime, index);
@@ -351,6 +347,8 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     return { ...seen, ledger_failures: [...seen.ledger_failures, ...ours.map((entry, at) => ({ ...entry, seq: seen.ledger_failures.length + at + 1 }))] };
   },
     bindChildPromptDispatch(dispatch: ChildPromptDispatch) { state.childPromptDispatch = dispatch; },
+    // The Host's own report, read as the command reviews read it (prologue-review-documents): only `present` is a working sandbox.
+    commandSandbox: () => runtime.capabilities.sandbox === "present",
     /** The person's standing site decisions for the side panel's browser, applied to the running runtime. */
     surfaces: surfaceHost ? { decide: (decision: Parameters<PrologueSurfaces["decide"]>[0]) => surfaceHost!.decide(decision) } : undefined,
     /** Synchronous count of currently live AI runs in this runtime (for bounded `/health.active_work`). */

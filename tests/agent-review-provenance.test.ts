@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
+import { appendFile, mkdtemp, readFile, rm } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
-import { AgentReviewQueue, PrologueApprovalBridge, ReviewDecisionStore, reviewDecisionKey, reviewProposalVersion } from "@molis-ai/molis-work-service-agent-host";
+import { AgentReviewQueue, PrologueApprovalBridge, ReviewDecisionStore, commandPermission, reviewDecisionKey, reviewProposalVersion, surfacePermission, type ReviewDecisionStorage } from "@molis-ai/molis-work-service-agent-host";
+import { prologueEffects, type NodeHost } from "@molis-ai/molis-work-service-agent-host/testing";
+import { createPrologueReviewDecisions } from "../horizontal/agent-host/dist/adapters/prologue-review-decisions.js";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentReviewRequest, ReviewDecisionRecord } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
@@ -16,11 +23,11 @@ const gate = () => { let release!: () => void; const promise = new Promise<void>
 
 test("APR-08: close after SDK acceptance preserves the decision but cannot create a new app allowance", async () => {
   const f = fixture(), accepted = gate(), returnAnswer = gate(); let appGrants = 0;
-  const pending = { ref: { kind: "pending" as const, id: "desktop", revision: 1 }, kind: "effect-approval", state: "open" as const,
+  const pending = { ref: { kind: "pending" as const, id: "desktop", revision: 1 }, kind: "effect-approval", state: "open" as const, preparedAtMs: Date.now(),
     origin: { session: "session", run: "run" }, why: "Click" };
   const document = { kind: "tool-operation" as const, tool: "surface-act", summary: "Click", round_allow: { app: "test.application", label: "Test" }, fields: [] };
   const reference = { ...request("prologue:desktop").reference, version: reviewProposalVersion(document) };
-  const approval = { beforeEffect: async () => {}, assertCurrent() {} };
+  const approval = { beforeEffect: async () => {}, assertCurrent() {}, permission: surfacePermission({ surface: "desktop", action: "pointer", scope: "test.application" }, true) };
   const bridge = new PrologueApprovalBridge({ queue: f.queue, pendings: { read: async () => pending, document: async () => document,
     reference: async () => reference, approvalAuthority: async () => approval, canAnswer: () => true,
     answer: async (_ref, _answer, assertCurrent) => { assertCurrent(); accepted.release(); await returnAnswer.promise; return { authorized: true }; },
@@ -74,29 +81,210 @@ test("APR-08: a history placeholder cannot replace a live in-flight decision cla
 /** Controlled storage failures around the production decision service's CAS and read-back algorithm. */
 function fixture() {
   const values = new Map<string, unknown>();
+  const transactions: string[][] = [];
   const hooks: { beforeCreate?: () => Promise<void>; afterCreate?: () => Promise<void>; beforeRead?: () => Promise<void> } = {};
+  const createMany: NonNullable<ReviewDecisionStorage["createMany"]> = async (entries, control) => {
+    await hooks.beforeCreate?.(); await control.beforeEffect(); control.assertCurrent();
+    if (entries.some(({ id }) => values.has(id))) throw new Error("CAS conflict");
+    for (const { id, value } of entries) values.set(id, structuredClone(value));
+    transactions.push(entries.map(entry => entry.id));
+    await hooks.afterCreate?.();
+  };
   const store = new ReviewDecisionStore({
     async read(id) { await hooks.beforeRead?.(); return structuredClone(values.get(id)); },
-    async create(id, value, control) {
-      await hooks.beforeCreate?.(); await control.beforeEffect(); control.assertCurrent();
-      if (values.has(id)) throw new Error("CAS conflict");
-      values.set(id, structuredClone(value)); await hooks.afterCreate?.();
-    },
+    create: (id, value, control) => createMany([{ id, value }], control),
+    createMany,
     async withControl(control, work) { await control.beforeEffect(); control.assertCurrent(); return work(); },
   });
   const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: store });
   let answers = 0;
   const admit = (review: AgentReviewRequest, available?: () => Promise<() => boolean>, assertApprovalCurrent?: () => void) => {
     queue.request(review);
+    const { document } = review;
+    // The execution owner's reading of the command, as the Prologue adapter takes it from the runtime's published plan.
+    const permission = document.kind === "command" ? commandPermission(review, { executable: document.command, argv: document.args, cwd: document.cwd,
+      envAllowlist: document.env_allowlist ?? [], timeoutMs: document.timeout_ms, escalate: document.escalate !== false }, true) : undefined;
     queue.registerDecisionHandler(review.review_id, async (decision, commit) => {
       await commit(); commit.assertCurrent();
       if (decision.decision === "approve") queue.consumeApproval(review.review_id);
       answers++;
       return decision.decision === "approve" ? queue.settle(review.review_id, { ok: true }) : queue.receipt(review.review_id)!;
-    }, available, assertApprovalCurrent);
+    }, { available, assertApprovalCurrent, permission });
+    // The adapter's one automatic answer for a command, through the same decision path as a click.
+    void (async () => {
+      const rule = permission && await queue.matchCommandRule(permission, true);
+      if (rule) await queue.respondAutomatically(review, rule.source, rule.assertCurrent);
+    })().catch(() => { /* a lost race leaves the person's decision */ });
   };
-  return { values, hooks, store, queue, admit, answers: () => answers };
+  return { values, transactions, hooks, store, queue, admit, answers: () => answers };
 }
+
+const choice = (review: AgentReviewRequest, decision: "approve" | "reject" = "approve") =>
+  ({ review_id: review.review_id, version: review.reference.version, decision });
+const submission = (...items: ReturnType<typeof choice>[]) => ({ actor_id: "person", submission_id: "one-choice-set", items });
+
+test("one guarded SDK transaction releases independent answers and never repeats an uncertain delivery", async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-review-decisions-"));
+  const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
+  const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node")) as { createNodeHost(options: { storageRoot: string }): NodeHost };
+  const host = createNodeHost({ storageRoot: join(root, "sdk") }), effects = prologueEffects(host);
+  const store = createPrologueReviewDecisions(effects, "molis.review.decisions");
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: store });
+  const transactions: string[][] = [], answers: string[] = [];
+  const guarded = effects.host.storage.commitGuarded!.bind(effects.host.storage);
+  effects.host.storage.commitGuarded = async (entries, check) => {
+    await guarded(entries, check);
+    transactions.push(entries.map(entry => entry.id));
+    throw new Error("commit return lost");
+  };
+  const pending = (id: string) => ({ ref: { kind: "pending" as const, id, revision: 1 }, kind: "effect-approval", state: "open" as const, preparedAtMs: Date.now(),
+    origin: { session: "session", run: "run" }, why: "Review" });
+  const approval = { beforeEffect: async () => {}, assertCurrent() {} };
+  const bridge = new PrologueApprovalBridge({ queue, pendings: {
+    read: async ref => pending(ref.id), canAnswer: () => true, approvalAuthority: async () => approval,
+    document: async row => request(row.ref.id).document, reference: async row => request("prologue:" + row.ref.id).reference,
+    async answer(ref, answer, assertCurrent) {
+      assertCurrent();
+      answers.push(ref.id + ":" + answer.answer);
+      if (ref.id === "C") throw new Error("delivery unknown");
+      if (answer.answer === "allow") {
+        await appendFile(join(root, "executed"), ref.id);
+        queue.settle("prologue:" + ref.id, { ok: true });
+      }
+      return { authorized: answer.answer === "allow" };
+    },
+  } });
+  t.after(async () => { await bridge.close(); queue.close(); effects.close(); await host.closeStorage(); await rm(root, { recursive: true, force: true }); });
+  const ask = (id: string) => {
+    const { reference, kind, document } = request("prologue:" + id);
+    return bridge.mirror({ pending: pending(id), owner, run: { session_id: "session", run_id: "run" }, reference, kind, document, approval });
+  };
+  const a = ask("A"), b = ask("B"), c = ask("C"), later = ask("later");
+  const batch = submission(choice(a), choice(b, "reject"), choice(c));
+  const results = await queue.respondMany(batch);
+  assert.deepEqual(results.map(result => "receipt" in result && result.receipt.status), ["approved", "rejected", "approved"]);
+  assert.equal(queue.receipt(a.review_id)?.effect_settled, true);
+  assert.equal(queue.receipt(c.review_id)?.delivery_error, "delivery unknown");
+  assert.equal(queue.receipt(later.review_id)?.status, "pending");
+  assert.equal(await store.read(later.reference), undefined);
+  for (const item of batch.items) {
+    const key = reviewDecisionKey(queue.get(item.review_id)!.reference);
+    const saved = await store.storage.read(key) as { submission_id: string; record: ReviewDecisionRecord };
+    assert.equal(saved.submission_id, batch.submission_id);
+    assert.equal(saved.record.decision, item.decision);
+    assert.deepEqual(saved.record.source, { kind: "person", actor_id: batch.actor_id });
+  }
+  const replay = await queue.respondMany(batch);
+  assert.ok(replay.every(result => "code" in result && result.code === "agent.review_already_decided"));
+  assert.deepEqual(transactions, [[a, b, c].map(review => reviewDecisionKey(review.reference))]);
+  assert.deepEqual(answers.sort(), ["A:allow", "B:deny", "C:allow"]);
+  assert.equal(await readFile(join(root, "executed"), "utf8"), "A");
+  assert.throws(() => queue.consumeApproval(c.review_id), { code: "agent.review_not_approved" });
+});
+
+test("a stale selection returns only that row and does not strand the other owners at commit", async t => {
+  const f = fixture(), a = request("A"), b = request("B"), c = request("C");
+  t.after(() => f.queue.close());
+  for (const review of [a, b, c]) f.admit(review);
+  const results = await f.queue.respondMany(submission(choice(a), { ...choice(b), version: "previous" }, choice(c)));
+  assert.deepEqual(results.map(item => "receipt" in item ? item.receipt.effect_settled : item.code), [true, "agent.review_version_changed", true]);
+  assert.deepEqual(results[1], { review_id: "B", code: "agent.review_version_changed", reason: { owner: "workbench", key: "common.error.conflict" } });
+  assert.deepEqual(f.transactions, [[reviewDecisionKey(a.reference), reviewDecisionKey(c.reference)]]);
+  assert.equal(f.answers(), 2); assert.equal(f.queue.receipt("B")?.status, "pending");
+});
+
+test("a single decision racing a batch claims once and only the other keys retry after a CAS conflict", async t => {
+  const f = fixture(), other = new AgentReviewQueue({ permissions: testPermissionService(), decisions: f.store });
+  const a = request("A"), b = request("B"), c = request("C"), entered = gate(), resume = gate();
+  t.after(() => { resume.release(); f.queue.close(); other.close(); });
+  for (const review of [a, b, c]) f.admit(review);
+  let answers = 0;
+  other.request(b);
+  other.registerDecisionHandler("B", async (_input, commit) => { const receipt = await commit(); answers++; return receipt; });
+  f.hooks.beforeCreate = async () => { f.hooks.beforeCreate = undefined; entered.release(); await resume.promise; };
+  const batch = f.queue.respondMany(submission(choice(a), choice(b), choice(c)));
+  await entered.promise;
+  await assert.rejects(f.queue.respond(input(b)), { code: "agent.review_decision_pending" });
+  await other.respond({ ...input(b, "winner"), decision: "reject" });
+  resume.release();
+  const results = await batch;
+  assert.deepEqual(results.map(item => "receipt" in item ? item.receipt.effect_settled : item.code), [true, "agent.review_already_decided", true]);
+  assert.deepEqual(f.transactions, [[reviewDecisionKey(b.reference)], [reviewDecisionKey(a.reference), reviewDecisionKey(c.reference)]]);
+  assert.equal(f.answers(), 2); assert.equal(answers, 1);
+  assert.equal(f.queue.receipt("B")?.status, "rejected"); assert.equal((await f.store.read(b.reference))?.record.actor_id, "winner");
+});
+
+test("two queues submitting identical choices with the same key and clock cannot both deliver", async t => {
+  const f = fixture(), a = request("A"), b = request("B"), recorded = gate(), release = gate();
+  let deliveries = 0;
+  const open = () => {
+    const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: f.store, now: () => new Date(0) });
+    for (const review of [a, b]) {
+      queue.request(review);
+      queue.registerDecisionHandler(review.review_id, async (_input, commit) => { const receipt = await commit(); deliveries++; return receipt; });
+    }
+    return queue;
+  };
+  const first = open(), second = open(), batch = submission(choice(a), choice(b));
+  t.after(() => { release.release(); first.close(); second.close(); f.queue.close(); });
+  f.hooks.afterCreate = async () => { recorded.release(); await release.promise; throw new Error("return lost"); };
+  const writing = first.respondMany(batch);
+  await recorded.promise;
+  const replay = await second.respondMany(batch);
+  assert.deepEqual(replay.map(item => "code" in item && item.code), ["agent.review_already_decided", "agent.review_already_decided"]);
+  assert.equal(deliveries, 0);
+  release.release();
+  assert.deepEqual((await writing).map(item => "receipt" in item && item.receipt.status), ["approved", "approved"]);
+  assert.equal(f.transactions.length, 1); assert.equal(deliveries, 2);
+});
+
+test("a waiter lost after persistence keeps its decision and never blocks the other delivery", async t => {
+  const f = fixture(), a = request("A"), b = request("B");
+  t.after(() => f.queue.close());
+  let open = true;
+  f.admit(a); f.admit(b, async () => () => open);
+  f.hooks.afterCreate = async () => { open = false; };
+  const [first, lost] = await f.queue.respondMany(submission(choice(a), choice(b)));
+  assert.ok(first && "receipt" in first && first.receipt.effect_settled);
+  assert.ok(lost && "receipt" in lost && lost.receipt.delivery_error);
+  assert.equal(lost.receipt.status, "approved"); assert.equal(lost.receipt.effect_settled, false);
+  assert.equal((await f.store.read(b.reference))?.record.decision, "approve");
+  assert.equal(f.answers(), 1);
+  await assert.rejects(f.queue.respond(input(b)), { code: "agent.review_already_decided" });
+  assert.throws(() => f.queue.consumeApproval("B"), { code: "agent.review_not_approved" });
+});
+
+test("owner exit before commit and loss of authority at the storage fence leave independent choices intact", async t => {
+  const f = fixture(), a = request("A"), b = request("B"), c = request("C"), d = request("D");
+  t.after(() => f.queue.close());
+  f.admit(a); f.admit(d); f.queue.request(b); f.queue.request(c);
+  let current = true, delivered = false;
+  f.queue.registerDecisionHandler("B", async () => { throw new ActionError("agent.pending_not_open", "Owner left"); });
+  f.queue.registerDecisionHandler("C", async (_input, commit) => {
+    const receipt = await commit(() => { if (!current) throw new ActionError("agent.review_not_permitted", "Authority ended"); });
+    delivered = true; return receipt;
+  });
+  f.hooks.beforeCreate = async () => { current = false; };
+  const results = await f.queue.respondMany(submission(choice(a), choice(b), choice(c), choice(d)));
+  assert.deepEqual(results.map(item => "receipt" in item ? item.receipt.effect_settled : item.code),
+    [true, "agent.pending_not_open", "agent.review_not_permitted", true]);
+  assert.deepEqual(f.transactions, [[reviewDecisionKey(a.reference), reviewDecisionKey(d.reference)]]);
+  assert.equal(delivered, false); assert.equal(f.answers(), 2);
+  assert.equal(f.queue.isDeciding("B"), false); assert.equal(f.queue.isDeciding("C"), false);
+});
+
+test("a failed batch with absent read-back delivers nothing and leaves both decisions open", async t => {
+  const f = fixture(), a = request("A"), b = request("B");
+  t.after(() => f.queue.close()); f.admit(a); f.admit(b);
+  let writes = 0, reads = 0;
+  f.hooks.beforeCreate = async () => { writes++; throw new Error("write failed"); };
+  f.hooks.beforeRead = async () => { reads++; };
+  const results = await f.queue.respondMany(submission(choice(a), choice(b, "reject")));
+  assert.deepEqual(results.map(item => "code" in item && item.code), ["actions.execution_failed", "actions.execution_failed"]);
+  assert.equal(writes, 1); assert.equal(reads, 2); assert.equal(f.answers(), 0); assert.equal(f.values.size, 0);
+  assert.equal((await f.queue.decisions("A")).approve.available, true);
+  assert.equal((await f.queue.decisions("B")).reject.available, true);
+});
 
 // APR-07 / APR-07/12: version and provenance refer to the original operation; display/order changes cannot mint a second key.
 test("APR-07: canonical proposal versions bind content, while the CAS key excludes version", () => {

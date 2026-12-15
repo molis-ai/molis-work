@@ -7,7 +7,8 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import type { LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { capability as permissionCapability, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { randomUUID } from "node:crypto";
-import { BrowserSiteDecisions, ComputerDesk, ComputerRecords, ComputerSettings, HomeConsentLedger } from "@molis-ai/molis-work-app-local-host";
+import { BrowserSiteDecisions, commandTierActions, ComputerDesk, ComputerRecords, ComputerSettings, ensureSystemAgentService, HomeConsentLedger, type CommandTierState } from "@molis-ai/molis-work-app-local-host";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openTestHome } from "./fixtures/test-home.js";
 import { clientGrants } from "./fixtures/mcp-client-grants.js";
 
@@ -18,9 +19,9 @@ import { desktopState, performSurface, surfaceContext } from "./fixtures/surface
 const PERSON_READER = { actor_id: "local-person", project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
 
 /** The settings page's own read: the Host's control token, as the workbench sends it. */
-function settingsRead<Output>(f: Awaited<ReturnType<typeof openTestHome>>, query: Record<string, string> = {}): Promise<Output> {
+function settingsRead<Output>(f: Awaited<ReturnType<typeof openTestHome>>, query: Record<string, string> = {}, path = "/api/settings/authorizations"): Promise<Output> {
   return new Promise<Output>((resolve, reject) => {
-    httpGet(f.origin + "/api/settings/authorizations?" + new URLSearchParams(query), { headers: { "x-molis-work-control-token": f.controlToken } }, response => {
+    httpGet(f.origin + path + "?" + new URLSearchParams(query), { headers: { "x-molis-work-control-token": f.controlToken } }, response => {
       response.setEncoding("utf8");
       let body = "";
       response.on("data", chunk => { body += chunk; });
@@ -296,4 +297,70 @@ test("P0-02 C-07/C-09: storing a new explicit deny without a prior permanent all
   });
   assert.ok(service.revocationEpoch() > epochBeforeToggle);
   assert.equal(revoked.filter(e => e.capability === permissionCapability.action("demo.toggled")).length, 1, "patchToggle off emits exactly one onRevoked (no duplicate)");
+});
+
+// 105-1 (the person's decision of 2026-12-15 ②): 空间配置 › 权限与放行 › 命令执行 reads and switches the space's tier, the permission service's
+// `trust:workspace-auto`, through the person's own door; the sandbox it shows is the Host's own report.
+test("105-1: only the person switches a space's command tier; the read shows the Host's sandbox report and the permission service answers commands by it", { timeout: 60_000 }, async t => {
+  const f = await openTestHome(t), project = await f.createProject("Command tier");
+  const service = f.host.permissions!.service, path = "/api/settings/authorizations/command-tier";
+  const read = (space: string) => settingsRead<CommandTierState>(f, { project: space }, path);
+  const change = (space: string, tier: string) => f.web.post<CommandTierState>(path + "?project=" + encodeURIComponent(space), { tier });
+  const agents = ensureSystemAgentService(f.host, f.home);
+  await agents.ready;
+  // The runtime's own capability report, read another way than the page's read: present only when it is not listed as missing.
+  const diagnostics = agents.agentHost.adapter("prologue").diagnostics?.();
+  assert.ok(diagnostics);
+  const reported = !diagnostics.host.not_present.some(row => row.capability === "sandbox");
+  const command = (space: string) => ({ scope: { kind: "partition" as const, partitionId: space }, subject: { kind: "assistant" as const },
+    caller: { principal: { kind: "assistant" as const }, project_id: space }, capability: permissionCapability.exec("pnpm"), effect: "exec" as const });
+  const revoked: PermissionRevokedEvent[] = [];
+  t.after(service.onRevoked(event => { if (event.capability === permissionCapability.workspaceAuto) revoked.push(event); }));
+
+  for (const space of [project.project_id, PERSONAL_SPACE_PROJECT_ID]) {
+    assert.deepEqual(await read(space), { partition_id: space, exists: true, tier: "cautious", set_at: null, sandbox: reported });
+    assert.equal(service.check(command(space)).verdict, "prompt", "a cautious space asks before a command");
+
+    // No one but the person: not an Agent, an outside client, a plugin or a call that did not come through the page's door, and not
+    // the permission service for any of them (C-05). Nothing changes.
+    for (const audience of ["user", "agent", "mcp", "plugin"] as const) {
+      await assert.rejects(f.host.homeActionClient().invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, audience, principal: simulatedPrincipal(audience, "runtime:test"),
+        project_id: null, permissions: [] }, commandTierActions.set.definition, { tier: "workspace-auto" }),
+        { code: audience === "plugin" ? "host.plugin_caller_invalid" : "actions.forbidden" }, audience);
+    }
+    for (const principal of [{ kind: "plugin", plugin_uuid: randomUUID() }, { kind: "assistant" }, { kind: "mcp_client", client_id: "runtime:test" }] as const) {
+      await assert.rejects(service.setProjectTrustTier({ principal, project_id: space }, space, "workspace-auto"),
+        { code: "actions.forbidden", details: { floor: "C-05" } }, principal.kind);
+    }
+    await assert.rejects(f.web.get(path + "?project=" + encodeURIComponent(space)), { code: "actions.forbidden" }, "a read without the page's own credential");
+    await assert.rejects(change(space, "always"), { code: "actions.input_invalid" }, "only the two tiers");
+    assert.equal((await read(space)).tier, "cautious");
+    assert.equal(service.check(command(space)).verdict, "prompt");
+
+    const on = await change(space, "workspace-auto");
+    assert.deepEqual([on.tier, typeof on.set_at, on.sandbox], ["workspace-auto", "string", reported]);
+    assert.deepEqual(await read(space), on, "the read is the same stored allow");
+    const tiered = service.check(command(space));
+    assert.ok(tiered.verdict === "allow" && tiered.via === "tier_default", JSON.stringify(tiered));
+    const [grant] = service.listGrantsSync({ scopeKey: `partition:${space}`, subjectKey: `space:${space}`, capabilityPrefix: permissionCapability.workspaceAuto });
+    assert.equal(tiered.grantId, grant?.grantId, "the answer names the tier's own grant, the one the page switched");
+
+    const off = await change(space, "cautious");
+    assert.deepEqual([off.tier, off.set_at], ["cautious", null]);
+    assert.equal(service.check(command(space)).verdict, "prompt", "back to cautious, the tier answers no command");
+    assert.deepEqual(revoked.map(event => [event.scopeKey, event.grantId]), [[`partition:${space}`, grant!.grantId]], "switching back is a revocation (C-09)");
+    revoked.length = 0;
+  }
+
+  // A space that is gone reads as gone and cannot be switched.
+  const gone = randomUUID();
+  assert.deepEqual(await read(gone), { partition_id: gone, exists: false, tier: "cautious", set_at: null, sandbox: reported });
+  await assert.rejects(change(gone, "workspace-auto"), { code: "actions.missing" });
+  assert.equal(service.listGrantsSync({ scopeKey: `partition:${gone}`, capabilityPrefix: permissionCapability.workspaceAuto }).length, 0);
+
+  // The page shows whatever the runtime reports now, not a guess of its own: a runtime that reports the other answer is read so.
+  const runtime = agents.agentHost.adapter("prologue");
+  assert.equal(runtime.commandSandbox?.(), reported);
+  t.mock.method(runtime, "commandSandbox", () => !reported);
+  assert.equal((await read(project.project_id)).sandbox, !reported);
 });

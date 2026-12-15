@@ -6,6 +6,7 @@ import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/serv
 import { agentAuthorizationActions } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { authorizationOwnerTitles } from "./authorization-action-owners.js";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
+import { commandSandbox, commandTierCall, type CommandTier } from "./command-tier-entry.js";
 import { invokeAuthorizationManagement, type AuthorizationManagementPorts } from "./authorization-management.js";
 import type { WebRequestContext } from "./web-route-table.js";
 import { molisWorkHostProjectReference } from "./project-host.js";
@@ -27,7 +28,8 @@ export async function handleAuthorizationManagementHttp(context: WebRequestConte
   const { request, response, url, serverOptions, localHost: host } = context;
   const history = url.pathname === "/api/settings/authorizations/reviews";
   const rules = url.pathname === "/api/settings/authorizations/project-rules";
-  if (!rules && !history && url.pathname !== "/api/settings/authorizations") return false;
+  const tier = url.pathname === "/api/settings/authorizations/command-tier";
+  if (!rules && !history && !tier && url.pathname !== "/api/settings/authorizations") return false;
   const home = serverOptions.homeDirectory, assistant = host.assistantStore;
   const control = authorizationSettingsControl(request, response, host, serverOptions.assertAccountCurrent);
   try {
@@ -39,6 +41,19 @@ export async function handleAuthorizationManagementHttp(context: WebRequestConte
     const list = await context.composition.withCatalog({ homeDirectory: home }, catalog => catalog.listPartitions());
     const projects = new Map(list.map(project => [project.project_id, molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path })]));
     const projectId = url.searchParams.get("project") || null;
+    if (tier) {
+      if (request.method !== "GET" && request.method !== "POST") { sendLocalWebJson(response, 405, { error: "不支持此方法" }); return true; }
+      if (!projectId) throw new ActionError("actions.project_required", "请选择空间");
+      const permissions = host.permissions?.service;
+      if (!permissions) throw new ActionError("actions.service_unavailable", "授权管理暂时不可用");
+      // A space that is gone reads as gone rather than failing the page; only a space the catalog has can be changed.
+      const entry = { partitionId: projectId, exists: projects.has(projectId), permissions, sandbox: () => commandSandbox(context.agentHost, context.agentReady) };
+      const body = request.method === "POST" ? await readLocalWebBody(request) : undefined;
+      const answer = await commandTierCall({ host, request, entry, assertCurrent: control.assertCurrent }, body && { tier: body.tier as CommandTier });
+      control.assertCurrent();
+      sendLocalWebJson(response, 200, answer);
+      return true;
+    }
     if (projectId && !projects.has(projectId)) throw new ActionError("actions.missing", "找不到这份授权所在的项目");
     if (rules) {
       if (request.method !== "GET" && request.method !== "POST") { sendLocalWebJson(response, 405, { error: "不支持此方法" }); return true; }

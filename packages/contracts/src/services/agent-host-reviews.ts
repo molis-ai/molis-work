@@ -183,6 +183,19 @@ export interface AgentReviewDecisionInput {
   lifespan?: "permanent" | "once";
 }
 
+/** One submission of a person's choices on several reviews (105-1b). The person and the one-time key come from the protected entry. */
+export interface AgentReviewBatchInput {
+  readonly actor_id: string;
+  readonly submission_id: string;
+  /** Only the rows the person chose; a row left out stays pending. */
+  readonly items: readonly Omit<AgentReviewDecisionInput, "actor_id">[];
+}
+
+/** In selection order: the saved decision's receipt (even when delivery is still uncertain), or the row returned with why. */
+export type AgentReviewBatchResult =
+  | { readonly review_id: string; readonly receipt: AgentReviewReceipt }
+  | { readonly review_id: string; readonly code: string; readonly reason: OwnedTextRef };
+
 export interface AgentReviewReceipt {
   review_id: string;
   status: AgentReviewStatus;

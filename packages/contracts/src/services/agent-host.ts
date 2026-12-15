@@ -140,6 +140,8 @@ export type {
   AgentReviewRecoveryView,
   AgentReviewRecoveryInput,
   AgentReviewQueueApi,
+  AgentReviewBatchInput,
+  AgentReviewBatchResult,
   AgentWriteCheckCause,
   AgentWriteCheckError,
   AgentWriteChecks,

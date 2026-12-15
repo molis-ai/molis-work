@@ -302,15 +302,13 @@ export const TAB_WORKSPACE_STRIP_PART = `  const tabShareWidth = ${tabShareWidth
     // the way out of 独看, and 全部标签, which appears once the tabs no longer fit (shareTabStrip says when; a phone always shows it).
     const undo = pluginGroups.undoChip(pane.id);
     if (undo) fragment.append(undo);
-    if (!embedded && state.solo?.paneId === pane.id) fragment.append(stripButton("tab-solo-chip", "maximize", globalThis.t.text("workbench.tab-workspace-strip.one-pane-show-all"), { soloChip: "" }));
-    if (!embedded) {
-      const all = stripButton("tab-all-button", "rows", globalThis.t.text("workbench.tab-workspace-strip.all-tabs"), { tabAll: pane.id });
-      const count = document.createElement("span"); count.className = "tab-all-count"; count.textContent = String(pane.tabs.length); all.append(count);
-      all.setAttribute("aria-label", globalThis.t.text("workbench.tab-workspace-strip.all-tabs") + " · " + globalThis.t.text("workbench.tab-workspace-strip.n-n", { n: pane.tabs.length })); all.setAttribute("aria-haspopup", "menu");
-      all.setAttribute("aria-expanded", String(document.querySelector("[data-workspace-all-tabs]:popover-open")?.dataset.forPane === pane.id));
-      all.hidden = true;
-      fragment.append(all);
-    }
+    if (state.solo?.paneId === pane.id) fragment.append(stripButton("tab-solo-chip", "maximize", globalThis.t.text("workbench.tab-workspace-strip.one-pane-show-all"), { soloChip: "" }));
+    const all = stripButton("tab-all-button", "rows", globalThis.t.text("workbench.tab-workspace-strip.all-tabs"), { tabAll: pane.id });
+    const count = document.createElement("span"); count.className = "tab-all-count"; count.textContent = String(pane.tabs.length); all.append(count);
+    all.setAttribute("aria-label", globalThis.t.text("workbench.tab-workspace-strip.all-tabs") + " · " + globalThis.t.text("workbench.tab-workspace-strip.n-n", { n: pane.tabs.length })); all.setAttribute("aria-haspopup", "menu");
+    all.setAttribute("aria-expanded", String(document.querySelector("[data-workspace-all-tabs]:popover-open")?.dataset.forPane === pane.id));
+    all.hidden = true;
+    fragment.append(all);
     // A pane of its own with nothing in it says how to fill it; the titlebar's strip over the project home says nothing.
     if (!pane.tabs.length && !strip.hasAttribute("data-titlebar-tabs")) {
       const empty = document.createElement("p");
@@ -318,23 +316,21 @@ export const TAB_WORKSPACE_STRIP_PART = `  const tabShareWidth = ${tabShareWidth
       empty.textContent = globalThis.t.text("workbench.tab-workspace-strip.switch-plugin-below-drag-tab-here");
       scrollArea.append(empty);
     }
-    if (!embedded) {
-      if (strip.hasAttribute("data-titlebar-tabs")) {
-        const spacer = document.createElement("div");
-        spacer.className = "tab-strip-spacer";
-        spacer.setAttribute("aria-hidden", "true");
-        if (document.documentElement.dataset.nativeDesktop === "true") {
-          spacer.dataset.tauriDragRegion = "";
-        }
-        fragment.append(spacer);
+    if (strip.hasAttribute("data-titlebar-tabs")) {
+      const spacer = document.createElement("div");
+      spacer.className = "tab-strip-spacer";
+      spacer.setAttribute("aria-hidden", "true");
+      if (document.documentElement.dataset.nativeDesktop === "true") {
+        spacer.dataset.tauriDragRegion = "";
       }
-      const add = document.createElement("button"); add.type = "button"; add.className = "tab-add-button"; add.dataset.tabAdd = pane.id;
-      add.setAttribute("aria-label", globalThis.t.text("common.control.open")); add.title = globalThis.t.text("common.control.open"); add.setAttribute("aria-haspopup", "menu"); add.setAttribute("aria-expanded", "false");
-      add.innerHTML = '<svg aria-hidden="true"><use href="#icon-plus"></use></svg>'; fragment.append(add);
+      fragment.append(spacer);
     }
+    const add = document.createElement("button"); add.type = "button"; add.className = "tab-add-button"; add.dataset.tabAdd = pane.id;
+    add.setAttribute("aria-label", globalThis.t.text("common.control.open")); add.title = globalThis.t.text("common.control.open"); add.setAttribute("aria-haspopup", "menu"); add.setAttribute("aria-expanded", "false");
+    add.innerHTML = '<svg aria-hidden="true"><use href="#icon-plus"></use></svg>'; fragment.append(add);
     // The current tab is the ear on its sheet, and the sheet's styles read this one mark (styles/top-strip.ts). Under a cover the
     // cover's own tab is the current piece of the top strip, so no tab there is an ear.
-    if (!(state.exclusive && !embedded && strip.hasAttribute("data-titlebar-tabs"))) fragment.querySelectorAll(".tab-item.is-active").forEach((tab) => { tab.dataset.ear = ""; });
+    if (!(state.exclusive && strip.hasAttribute("data-titlebar-tabs"))) fragment.querySelectorAll(".tab-item.is-active").forEach((tab) => { tab.dataset.ear = ""; });
     strip.replaceChildren(fragment);
     scrollArea.scrollLeft = scrollLeft;
     shareTabStrip(scrollArea);

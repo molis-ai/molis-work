@@ -669,7 +669,7 @@ export function withSidePane(base) {
  *   tab of the page it shows), or null when there is none or it cannot move.
  * - moveToSide(state, paneId, tabId): the tab (or, without one, the page the pane shows) leaves the pane and becomes a tab of
  *   the side, keeping its record and view; the side opens on it. A plugin tab with records in its group does not move (its
- *   records would lose their head). The side's tab is a new document: the plugin's own drafts bring back what it held.
+ *   records would lose their head). A moved tab keeps its id, so the workspace can move its live surface with it.
  * - moveToMain(state, sideTabId): a moved tab goes back to the focused pane, as its tab or its plugin's page.
  * - toggleSolo(state, inSide): show only the focused column (`solo`, not `exclusive`, which is a cover): the other panes and
  *   the side step aside with their places kept; again, everything comes back. With the focus in the open right side

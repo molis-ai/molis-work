@@ -3543,7 +3543,6 @@
     "workbench.context-bus.unavailable": "不可用",
     "workbench.context-bus.undo": "撤销",
     "workbench.context-bus.undone": "已撤销",
-    "workbench.context-landing.can-t-do-that-right-now-try-again": "暂时处理不了，请稍后重试",
     "workbench.context-landing.there-no-place-left-put": "左边没有可以放进去的位置",
     "workbench.context-landing.what-open-left-has-changed-choose-where-put": "左边的内容已经换了，请重新选择要放进去的位置",
     "workbench.context-onboarding-renderer.checking-available-sources": "正在检查可用的来源…",

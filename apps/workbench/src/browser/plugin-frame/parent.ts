@@ -288,6 +288,7 @@ export function frameUi(host: FrameHost, pack: FramePack, message: Extract<Frame
   if (slot && !["openItem", "recordGone", "showToast", "status"].includes(message.name)) return;
   const text = (value: unknown, limit = 1000): value is string => typeof value === "string" && value.length <= limit;
   const paneId = root.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane;
+  const sideTab = root.closest<HTMLElement>("[data-side-pane-tab]")?.dataset.sidePaneTab;
   if (message.name === "showToast") {
     if (text(args[0], 4000)) {
       const normalized = sanitizeFrameToastOptions(args[1]);
@@ -325,12 +326,14 @@ export function frameUi(host: FrameHost, pack: FramePack, message: Extract<Frame
     else host.openBeside?.(args[0], args[1], args[2]);
   } else if (message.name === "setItemView") {
     if (args.length <= 1 && (args[0] === undefined || args[0] === null || text(args[0], 100))) {
-      host.setItemView?.(pack.id, typeof args[0] === "string" ? args[0] : undefined, paneId);
+      host.setItemView?.(pack.id, typeof args[0] === "string" ? args[0] : undefined, sideTab ?? paneId);
     }
   } else if (message.name === "recordGone") {
     if (args.length === 1 && text(args[0], 1000) && args[0]) {
       if (slot) { slot.unavailable(args[0]); return; }
-      document.dispatchEvent(new CustomEvent("molis-work:record-gone", { detail: { plugin: pack.id, itemId: args[0] } }));
+      const item = ownItemTab(root, pack);
+      if (item && item.itemId !== args[0]) return;
+      root.dispatchEvent(new CustomEvent("molis-work:record-gone", { bubbles: true, detail: { plugin: pack.id, itemId: args[0] } }));
     }
   } else if (message.name === "recordSelected") {
     if (scope.visible && args.length === 2 && text(args[0], 1000) && args[0] && text(args[1], 1000)) {
@@ -339,7 +342,7 @@ export function frameUi(host: FrameHost, pack: FramePack, message: Extract<Frame
       }));
     }
   } else if (message.name === "setTitle") {
-    if (args.length === 1 && text(args[0], 300) && args[0] && !host.side && !document.body.hasAttribute("data-pane-embedded")) {
+    if (args.length === 1 && text(args[0], 300) && args[0] && !host.side && !root.closest("[data-surface-host]")) {
       const focusedPane = document.querySelector<HTMLElement>("[data-tab-pane].is-focused");
       if (!paneId || !focusedPane || focusedPane.dataset.tabPane === paneId) {
         document.title = args[0] + " · Molis Work";
@@ -351,8 +354,12 @@ export function frameUi(host: FrameHost, pack: FramePack, message: Extract<Frame
 
 /** The current item belongs to this surface's own pane, including a pane with its own local strip. */
 function ownItemTab(root: HTMLElement, pack: FramePack): FrameConfig["itemTab"] {
+  if (!root.isConnected) return null;
+  const side = root.parentElement?.dataset;
+  if (side?.sidePaneTab && side.sidePaneTab === root.dataset.paneTab && side.sideItem)
+    return { tabId: side.sidePaneTab, itemId: side.sideItem };
   const pane = root.closest<HTMLElement>("[data-tab-pane]");
-  if (!root.isConnected || !pane || root.hasAttribute("data-surface-host")) return null;
+  if (!pane || root.hasAttribute("data-surface-host")) return null;
   const chrome = root.ownerDocument.querySelector<HTMLElement>("[data-titlebar-tabs]");
   const strip = chrome?.checkVisibility({ visibilityProperty: true }) && chrome.dataset.chromePane === pane.dataset.tabPane
     ? chrome : pane.querySelector<HTMLElement>("[data-tab-strip]");
@@ -554,9 +561,9 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     const pathname = prefix && location.pathname.startsWith(prefix) ? (location.pathname.slice(prefix.length) || "/") : location.pathname;
     return pageRoutes?.length && matchesDeclaredRoute(pathname, pageRoutes) ? pathname : "";
   };
-  if (pageRoutes?.length && !slot && !host.side && !document.body.hasAttribute("data-pane-embedded")) {
+  if (pageRoutes?.length && !slot && !host.side) {
     const notifyOwnUrl = () => {
-      if (!scope.alive) return;
+      if (!scope.alive || root.closest("[data-surface-host]")) return;
       const pathname = ownLocalPath();
       if (pathname) port.postMessage({ type: "own-url-changed", pathname, hash: location.hash } satisfies FrameDown);
     };
@@ -797,7 +804,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     if (message.type === "skill-pick") { pickSkill(message); return; }
     if (["ui", "link", "navigate-own", "replace-own-url", "print", "download"].includes(message.type) && (!root.isConnected || !visible())) return;
     if (message.type === "navigate-own") {
-      if (navigatedOwn || host.side) return;
+      if (navigatedOwn || host.side || root.closest("[data-surface-host]")) return;
       const target = typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), pageRoutes) : null;
       if (!target) return;
       navigatedOwn = true;
@@ -807,7 +814,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       return;
     }
     if (message.type === "replace-own-url") {
-      if (host.side || document.body.hasAttribute("data-pane-embedded") || document.querySelectorAll("[data-tab-pane]").length > 1) return;
+      if (host.side || root.closest("[data-surface-host]") || document.querySelectorAll("[data-tab-pane]").length > 1) return;
       const target = typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), pageRoutes) : null;
       if (!target) return;
       const dest = target.pathname + target.search + target.hash;
@@ -956,6 +963,12 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       port.postMessage({ type: "storage-sync", area: "localStorage", key: storageEvent.key.slice(storagePrefix.length), newValue: storageEvent.newValue } satisfies FrameDown);
     });
   }
+  scope.listen(root, "molis-work:focus-object", () => {
+    if (!visible() || frame.hidden) return;
+    frame.focus({ preventScroll: true });
+    frame.contentWindow?.focus();
+    port.postMessage({ type: "focus" } satisfies FrameDown);
+  });
   scope.listen(root, "molis-work:select-item", event => {
     const detail = (event as CustomEvent<{ intent?: string; panel?: string } | undefined>).detail;
     const active = document.activeElement;
@@ -978,7 +991,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     ...(staticFrame ? { static: true } : {}),
     interactionClaimSecret: interactionGate.claimSecret,
     teamDrafts: grant.team_drafts, realtime: grant.realtime, mount: clientMount, subjectSurfaces: surfaces, pluginTitles: readShellPluginTitles(),
-    search: slot ? "" : root.dataset.paneSearch || location.search, origin: location.origin,
+    search: slot ? "" : location.search, origin: location.origin,
     pluginId: pack.plugin_id, bundle: pack.bundle, assets: pack.assets, surface: pack.id, ...(clientModule ? { module: clientModule } : {}),
     searchRow: pack.searchRow, recordRow: pack.recordRow,
     nativeFiles: Boolean(nativeFileInvoke()), shortcuts: navigation.shortcuts, bar: task || settingsSlot || slot ? false : barTakes(Boolean(host.side), mount?.target_slot_id), ...(task ? { task: task.input() } : {}), appearance: environment.initial, text: staticFrame
@@ -987,7 +1000,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     itemTab: ownItemTab(root, pack), placeKey: placeKey(), stage: frameStageWords(root, pack.id),
     projectId: host.projectId?.() ?? "", projectTitle: host.projectTitle?.() ?? "", routePrefix: route(""), side: Boolean(host.side),
     ownPathname: ownLocalPath(), ownHash: ownLocalPath() ? location.hash : "",
-    sideHelp: !host.side && !settingsSlot && (Boolean(document.querySelector('[data-side-tab="help"]')) || document.body.hasAttribute("data-pane-embedded")),
+    sideHelp: !host.side && !settingsSlot && Boolean(document.querySelector('[data-side-tab="help"]')),
     page: page ?? host.page?.() ?? null,
     storage,
   }), fail, () => { childConnected = true; });

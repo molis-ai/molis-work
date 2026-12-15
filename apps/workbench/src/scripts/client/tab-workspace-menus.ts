@@ -336,12 +336,12 @@ export const TAB_WORKSPACE_MENUS_PART = `  const svg = (name) => '<svg aria-hidd
     const goTo = [...state.panes].sort((a, b) => ops.paneNumber(state, a.id) - ops.paneNumber(state, b.id)).map((candidate) => menuRow(split ? globalThis.t.text("workbench.tab-workspace-menus.pane-n-2", { n: ops.paneNumber(state, candidate.id) }) : globalThis.t.text("workbench.tab-workspace-menus.main"), "", act(() => { state.focusedPaneId = candidate.id; column = "main"; }), { checked: !inSide && candidate === pane, data: { focusPane: candidate.id } }));
     if (state.side.tabs.length) goTo.push(menuRow(globalThis.t.text("workbench.tab-workspace-menus.right-2"), "", act(() => { column = "side"; if (!sideOpen) sidePane?.toggle(); }), { checked: inSide, data: { focusPane: "side" } }));
     layoutMenu.replaceChildren(head, menuGroup("", inSide ? [
-      menuRow(globalThis.t.text("workbench.tab-workspace-menus.move-tab-main-area"), "arrow", act(() => moveToMain(sideTab.id)), { disabled: sideTab?.kind !== "pane", data: { layoutAction: "to-main" } }),
+      menuRow(globalThis.t.text("workbench.tab-workspace-menus.move-tab-main-area"), "arrow", () => { layoutMenu.hidePopover(); moveToMain(sideTab.id); }, { disabled: sideTab?.kind !== "pane", data: { layoutAction: "to-main" } }),
       soloRow,
     ] : [
       menuRow(globalThis.t.text("workbench.tab-workspace-menus.split-right"), "columns", act(() => ops.splitPane(state, pane.id, "right", "copy")), { disabled: narrow(), data: { layoutSplit: "right" } }),
       menuRow(globalThis.t.text("workbench.tab-workspace-menus.split-down"), "frame", act(() => ops.splitPane(state, pane.id, "bottom", "copy")), { disabled: narrow(), data: { layoutSplit: "bottom" } }),
-      menuRow(globalThis.t.text("workbench.tab-workspace-menus.move-tab-right"), "arrow", act(() => moveToSide(pane.id)), { disabled: !ops.movable(state, pane.id), data: { layoutAction: "to-side" } }),
+      menuRow(globalThis.t.text("workbench.tab-workspace-menus.move-tab-right"), "arrow", () => { layoutMenu.hidePopover(); moveToSide(pane.id); }, { disabled: !ops.movable(state, pane.id), data: { layoutAction: "to-side" } }),
       soloRow,
     ]), menuGroup("", [
       !inSide && menuRow(globalThis.t.text("workbench.tab-workspace-menus.merge-into-one-pane"), "minus", act(() => ops.mergePanes(state)), { disabled: !split, data: { layoutAction: "merge" } }),

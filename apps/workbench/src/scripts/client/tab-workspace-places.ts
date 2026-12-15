@@ -4,7 +4,6 @@ export const TAB_WORKSPACE_PLACES_PART = `  const coverLabel = (kind) => kind ==
   const coverGlyph = (kind) => document.querySelector((COVER_OPENERS[kind] || '[data-plugin-id][data-work-surface-open="' + CSS.escape(kind) + '"]') + " svg")?.cloneNode(true) || null;
   const coverKindOf = (element) => Object.keys(COVER_OPENERS).find((kind) => element.closest(COVER_OPENERS[kind])) || null;
   const markCoverOpeners = () => {
-    if (embedded) return;
     const active = activeCoverOpener();
     for (const [kind, selector] of Object.entries(COVER_OPENERS)) {
       document.querySelectorAll(selector).forEach((opener) => {
@@ -145,7 +144,7 @@ export const TAB_WORKSPACE_PLACES_PART = `  const coverLabel = (kind) => kind ==
   };
   /** Close the cover over the panes; they show exactly what they showed. Counts as a step back when it is one. */
   const closeCover = () => {
-    if (!state.exclusive || embedded) return false;
+    if (!state.exclusive) return false;
     const pane = ops.focused(state);
     const entry = pane ? paneHistory(pane.id) : null;
     const stepBack = Boolean(entry && coverOf(entry.stack[entry.index]) === state.exclusive && entry.index > 0 && entry.stack[entry.index - 1] === placeId(pane));
@@ -168,7 +167,7 @@ export const TAB_WORKSPACE_PLACES_PART = `  const coverLabel = (kind) => kind ==
    * project's home when there is none. Covers in between are skipped: they lay over the pane, not in it.
    */
   const leavePlugin = (plugin) => {
-    if (embedded || state.exclusive || !plugin || plugin === "home") return false;
+    if (state.exclusive || !plugin || plugin === "home") return false;
     const pane = ops.focused(state);
     if (!pane || ops.shownPlugin(pane) !== plugin) return false;
     pruneHistory(pane);
@@ -220,7 +219,6 @@ export const TAB_WORKSPACE_PLACES_PART = `  const coverLabel = (kind) => kind ==
   };
   // The cover field says which cover lies over the panes (or null), so a cover closing or changing is heard even with no pane focused.
   const announcePlace = () => {
-    if (embedded) return;
     const pane = ops.focused(state);
     const next = { paneId: pane?.id || "", place: pane ? historyId(pane) || "" : "", cover: state.exclusive || null };
     if (next.paneId === announcedPlace.paneId && next.place === announcedPlace.place && next.cover === (announcedPlace.cover ?? null)) return;
@@ -228,18 +226,34 @@ export const TAB_WORKSPACE_PLACES_PART = `  const coverLabel = (kind) => kind ==
     announcedPlace = next;
     document.dispatchEvent(new CustomEvent("molis-work:place-changed", { detail: { ...next, previous } }));
   };
-  // Whether a return trip's place is still in the layout (specs/draft-and-return §2.4): the pane is there and has a view or a tab of the surface.
-  // \`embedded\` is declared after this part, so it is read when asked, never while the part is set up.
+  // A settings trip follows the original tab even when another copy of its object is visible.
+  const returnTab = (id, surface) => {
+    const matches = tab => tab.id === id && tab.plugin === surface;
+    const side = state.side.tabs.find(tab => tab.kind === "pane" && matches(tab));
+    if (side) return { side };
+    const pane = state.panes.find(pane => pane.tabs.some(matches));
+    return pane && { pane };
+  };
+  const returnToTab = (id, surface) => {
+    const target = returnTab(id, surface);
+    if (!target) return false;
+    if (target.side) {
+      column = "side"; sidePane.open(target.side.itemId);
+    } else {
+      column = "main"; activate(target.pane.id, id);
+    }
+    return true;
+  };
   document.addEventListener("molis-work:layout-holds", (event) => {
     const detail = event.detail;
-    if (embedded || !detail || typeof detail !== "object" || typeof detail.pane !== "string" || typeof detail.surface !== "string") return;
+    if (!detail || typeof detail !== "object" || typeof detail.pane !== "string" || typeof detail.surface !== "string") return;
     const pane = paneById(detail.pane);
-    detail.answer = Boolean(pane && (detail.surface === "home" ? !pane.activeTabId && !pane.viewPlugin : pane.viewPlugin === detail.surface || pane.tabs.some((tab) => tab.plugin === detail.surface)));
+    detail.answer = Boolean(returnTab(detail.pane, detail.surface) || pane && (detail.surface === "home" ? !pane.activeTabId && !pane.viewPlugin : pane.viewPlugin === detail.surface || pane.tabs.some((tab) => tab.plugin === detail.surface)));
   });
   /** The page itself moved (a record opened or closed on it): one step of history, outside any history walk. */
   const notePlace = () => {
     const pane = ops.focused(state);
-    if (embedded || !pane || state.exclusive || historyLock || applying) return;
+    if (!pane || state.exclusive || historyLock || applying) return;
     rememberTab(pane);
     persistHistory();
     syncHistoryButtons();
@@ -247,7 +261,7 @@ export const TAB_WORKSPACE_PLACES_PART = `  const coverLabel = (kind) => kind ==
   };
   /** A cover says where inside it the person went; the first place replaces the bare entry the cover opened with. */
   const noteCover = (kind, place, replace = false) => {
-    if (embedded || state.exclusive !== kind || coverPlace === (place || "")) return;
+    if (state.exclusive !== kind || coverPlace === (place || "")) return;
     coverPlace = place || "";
     markCoverOpeners();
     if (historyLock) return;
@@ -281,7 +295,6 @@ export const TAB_WORKSPACE_PLACES_PART = `  const coverLabel = (kind) => kind ==
     if (event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey && (event.key === "ArrowLeft" || event.key === "ArrowRight") && !editable(event.target)) return event.key === "ArrowLeft" ? -1 : 1;
     return 0;
   };
-  const stepHistory = (delta) => { if (embedded) notifyParent("workbench-pane-history", { delta }); else goHistory(delta); };
   // The side buttons would otherwise take the browser away from the workbench.
   const sideButton = (event) => event.button === 3 || event.button === 4;
   const openLayer = () => [...document.querySelectorAll("dialog[open], :popover-open, details[open][data-layer-open], details[open][data-project-menu], details[open][data-global-menu], [data-plugin-picker-popover]:not([hidden]), [data-top-corner-list]:not([hidden]), #mw-account-menu:not([hidden]), [data-work-lists]:not([hidden]), [data-work-line][data-stack-open], [data-work-task-float]:not(:empty), [data-compose-menu]:not([hidden]), [data-assistant-notices]:not([hidden]), [data-assistant-works]:not([hidden]), [data-side-tabs][data-side-menu]:not([hidden]), [data-assistant-panel]:not([hidden]), [data-cover-layer]:not([hidden]), form[aria-busy=true]")].some((node) => !node.closest("[hidden], [inert]") && node.getClientRects().length && getComputedStyle(node).visibility === "visible");`;

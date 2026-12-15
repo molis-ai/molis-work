@@ -281,13 +281,18 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
     if (returnTo?.nodeType === 1) lastTrigger = returnTo;
     if (dialog.open) dialog.close();
   };
-  // The workbench's own documents: this page and the side panel's panes (workbench pages of this origin). A plugin's page is a frame of
-  // its own that the shell never reads; it is asked with \`open-record\` instead.
-  const documents = () => [document, ...[...document.querySelectorAll('#side-panel iframe[data-pane-owner="side"]')].map((frame) => { try { return frame.contentDocument; } catch { return null; } }).filter(Boolean)];
+  // Search stays on the root opened by the workspace, even when two visible copies share a surface.
+  const destination = surface => {
+    const root = host.recordRoot?.();
+    if (root?.dataset.workSurface !== surface) return null;
+    const place = root.dataset.paneTab;
+    return () => root.isConnected && !root.closest("[hidden]") && root.dataset.paneTab === place && host.recordRoot() === root ? root : null;
+  };
   // After the owner opened the object in a surface the workbench draws, bring the matched words into view in whichever pane shows it.
   // For opaque \`srcdoc\` plugin frames, ask the frame over its MessagePort (\`molis-work:locate-text\`, BLIND-21) instead of probing its DOM.
   // \`report(stage)\`: the surface came into view, the words were brought into view, or, after five seconds, only the surface or nothing.
   const locate = (surface, text, report) => {
+    const current = destination(surface);
     const needle = String(text || "").trim().toLowerCase();
     const started = Date.now();
     let seen = false;
@@ -297,36 +302,34 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
       setTimeout(tick, 150);
     };
     const attempt = () => {
-      for (const doc of documents()) {
-        const roots = [...doc.querySelectorAll('[data-work-surface="' + surface + '"]')].filter((el) => !el.closest("[hidden]") && el.getClientRects().length);
-        if (!roots.length && doc !== document && doc.body) roots.push(doc.body);
-        for (const root of roots) {
-          if (!seen) { seen = true; report("visible"); }
-          if (!needle) return "done";
-          const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-            const at = String(node.nodeValue || "").toLowerCase().indexOf(needle);
-            const parent = node.parentElement;
-            if (at < 0 || !parent || !parent.getClientRects().length || parent.closest("[data-global-search-dialog], script, style, [hidden]")) continue;
-            const range = doc.createRange();
-            range.setStart(node, at); range.setEnd(node, at + needle.length);
-            parent.scrollIntoView({ block: "center", behavior: "instant" });
-            const view = doc.defaultView;
-            if (view?.CSS?.highlights && view.Highlight) {
-              if (!doc.querySelector("style[data-search-hit-style]")) {
-                const style = doc.createElement("style"); style.dataset.searchHitStyle = "";
-                style.textContent = "::highlight(molis-search-hit){background:color-mix(in srgb, var(--hue-yellow-fill) 55%, transparent);color:inherit}";
-                doc.head.append(style);
-              }
-              view.CSS.highlights.set("molis-search-hit", new view.Highlight(range));
-              doc.documentElement.dataset.searchHit = needle;
-              setTimeout(() => { view.CSS.highlights.delete("molis-search-hit"); delete doc.documentElement.dataset.searchHit; }, 6000);
-            } else {
-              const selection = view?.getSelection?.(); selection?.removeAllRanges(); selection?.addRange(range);
+      const root = current?.();
+      if (!root) return "done";
+      if (root.getClientRects().length) {
+        if (!seen) { seen = true; report("visible"); }
+        if (!needle) return "done";
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const at = String(node.nodeValue || "").toLowerCase().indexOf(needle);
+          const parent = node.parentElement;
+          if (at < 0 || !parent || !parent.getClientRects().length || parent.closest("[data-global-search-dialog], script, style, [hidden]")) continue;
+          const range = document.createRange();
+          range.setStart(node, at); range.setEnd(node, at + needle.length);
+          parent.scrollIntoView({ block: "center", behavior: "instant" });
+          const view = document.defaultView;
+          if (view?.CSS?.highlights && view.Highlight) {
+            if (!document.querySelector("style[data-search-hit-style]")) {
+              const style = document.createElement("style"); style.dataset.searchHitStyle = "";
+              style.textContent = "::highlight(molis-search-hit){background:color-mix(in srgb, var(--hue-yellow-fill) 55%, transparent);color:inherit}";
+              document.head.append(style);
             }
-            report("highlighted");
-            return "done";
+            view.CSS.highlights.set("molis-search-hit", new view.Highlight(range));
+            document.documentElement.dataset.searchHit = needle;
+            setTimeout(() => { view.CSS.highlights.delete("molis-search-hit"); delete document.documentElement.dataset.searchHit; }, 6000);
+          } else {
+            const selection = view?.getSelection?.(); selection?.removeAllRanges(); selection?.addRange(range);
           }
+          report("highlighted");
+          return "done";
         }
       }
       if (needle && !inFlight) {
@@ -341,10 +344,10 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
           if (found) { report("highlighted"); return; }
           scheduleNext();
         };
-        const claimed = documents().some((doc) => !doc.dispatchEvent(new CustomEvent("molis-work:locate-text", {
+        const claimed = !document.dispatchEvent(new CustomEvent("molis-work:locate-text", {
           cancelable: true,
           detail: { surface, text: String(text || "").trim(), reply },
-        })));
+        }));
         if (claimed) {
           if (!replied) {
             inFlight = true;
@@ -371,17 +374,10 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
     else openPlugin?.(surface);
     mobileDocument();
   };
-  const activeTabOfFocusedPane = () => {
-    const pane = document.querySelector("[data-tab-pane].is-focused") || document.querySelector("[data-tab-pane]");
-    if (!pane) return null;
-    const chrome = document.querySelector("[data-titlebar-tabs]");
-    const strip = chrome?.checkVisibility?.({ visibilityProperty: true }) && chrome.dataset.chromePane === pane.dataset.tabPane
-      ? chrome : pane.querySelector("[data-tab-strip]");
-    return strip?.querySelector('[data-tab-id][aria-current="page"]') || null;
-  };
   // A plugin view listing the kind in \`record_kinds\` was opened on that view; hand it the record and the matched words (\`open-record\`,
   // which its frame claims once it is drawn) and let the page show and mark them itself. A record the page did not show gets one quiet line.
-  const askRecord = (surface, view, request, report, itemId = "") => {
+  const askRecord = (surface, view, request, report) => {
+    const current = destination(surface);
     const started = Date.now();
     const reply = (shown) => {
       if (!shown) { report("failed"); showToast?.(globalThis.t.text("workbench.global-search.record-not-shown")); return; }
@@ -389,12 +385,8 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
       if (request.text) report("highlighted");
     };
     const tick = () => {
-      // If the user already left the opened item tab before this delayed ask ran, do not hijack the new tab back to it.
-      if (itemId) {
-        const tab = activeTabOfFocusedPane();
-        if (tab && (tab.dataset.tabKind !== "item" || tab.dataset.plugin !== surface || tab.dataset.itemId !== itemId)) return;
-      }
-      const claimed = documents().some((doc) => !doc.dispatchEvent(new CustomEvent("molis-work:open-record", { cancelable: true, detail: { surface, view, request, reply } })));
+      if (!current?.()) return;
+      const claimed = !document.dispatchEvent(new CustomEvent("molis-work:open-record", { cancelable: true, detail: { surface, view, request, reply } }));
       if (claimed) return;
       if (Date.now() - started > 5000) { reply(false); return; }
       setTimeout(tick, 150);
@@ -409,7 +401,7 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
     if (asItem) openTabItem?.(target.surface, target.id, title);
     else openPlugin?.(target.surface, view);
     mobileDocument();
-    askRecord(target.surface, view, { kind, id: target.id, ...(text ? { text } : {}), reason: "search" }, report, asItem ? target.id : "");
+    askRecord(target.surface, view, { kind, id: target.id, ...(text ? { text } : {}), reason: "search" }, report);
   };
   // The object's own space opens it the same way, on arrival: the page is addressed by project only, and the record and its words
   // wait in this tab's session for that page to take them.
@@ -418,7 +410,7 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
     catch { /* Without the session the space opens at its start. */ }
     location.assign("/projects/" + encodeURIComponent(project) + "/");
   };
-  // Only the top page of the space it names takes it (a side pane shares this tab's session).
+  // Only the top page of the space it names takes it.
   const landed = (() => {
     if (home || !projectId || window !== window.top) return null;
     try {

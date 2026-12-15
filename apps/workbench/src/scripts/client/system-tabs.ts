@@ -1,6 +1,6 @@
 /** System-owned views share the tab layout without pretending to be installed plugins: the owner named by a
  * `[data-system-view-owner]` element draws into the root when `molis-work:system-view-changed` says it is open. */
-export const SYSTEM_TABS_FACTORY = String.raw`({getState,ops,apply,persist,close,embedded})=>{
+export const SYSTEM_TABS_FACTORY = String.raw`({getState,ops,apply,persist,close})=>{
   const roots=new Map();
   const registered=owner=>typeof owner==='string'&&document.querySelector('[data-system-view-owner="'+CSS.escape(owner)+'"]');
   const root=tab=>{
@@ -11,7 +11,6 @@ export const SYSTEM_TABS_FACTORY = String.raw`({getState,ops,apply,persist,close
     return node;
   };
   const sync=()=>{
-    if(embedded)return;
     const state=getState(),active=state.exclusive?null:ops.activeTab(state);
     if(active?.kind==='system')document.title=active.title+' · Molis Work';
     const tabs=state.panes.flatMap(pane=>pane.tabs).filter(tab=>tab.kind==='system');
@@ -22,7 +21,7 @@ export const SYSTEM_TABS_FACTORY = String.raw`({getState,ops,apply,persist,close
   };
   document.addEventListener('molis-work:system-view-open',event=>{
     const {owner,id,title}=event.detail||{};
-    if(embedded||!registered(owner)||typeof id!=='string'||!id)return;
+    if(!registered(owner)||typeof id!=='string'||!id)return;
     const state=getState();state.exclusive=null;
     let pane=state.panes.find(pane=>pane.tabs.some(tab=>tab.kind==='system'&&tab.owner===owner&&tab.itemId===id));
     if(pane){const tab=pane.tabs.find(tab=>tab.owner===owner&&tab.itemId===id);if(title)tab.title=title;ops.activate(state,pane.id,tab.id);}
@@ -31,7 +30,7 @@ export const SYSTEM_TABS_FACTORY = String.raw`({getState,ops,apply,persist,close
   });
   document.addEventListener('molis-work:system-view-close',event=>{
     const {owner,id}=event.detail||{},state=getState();
-    if(embedded||!registered(owner))return;
+    if(!registered(owner))return;
     const pane=state.panes.find(pane=>pane.tabs.some(tab=>tab.kind==='system'&&tab.owner===owner&&tab.itemId===id));
     const tab=pane?.tabs.find(tab=>tab.owner===owner&&tab.itemId===id);
     if(tab)close(pane.id,tab.id);

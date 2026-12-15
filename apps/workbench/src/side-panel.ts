@@ -208,7 +208,7 @@ body.is-side-resizing{cursor:col-resize;user-select:none}
    names the directory states), and the work and the side sheet start below it. The sheet keeps 28px clear: 8px over the foot,
    and the rest as air under the title bar. */
 @media(min-width:601px) and (max-width:760px){
- html body.immersive-workbench:not([data-pane-embedded]) .immersive-workspace:is(*,.is-plugin-directory-empty){grid-template-rows:auto minmax(0,1fr) minmax(var(--dock-min),auto)}
+ html body.immersive-workbench .immersive-workspace:is(*,.is-plugin-directory-empty){grid-template-rows:auto minmax(0,1fr) minmax(var(--dock-min),auto)}
  html body.immersive-workbench .immersive-titlebar{height:auto}
  html body.immersive-workbench .side-panel{max-height:calc(100dvh - var(--desktop-titlebar-height) - var(--tab-strip-h) - var(--dock-h,48px) - 28px)}
  ${SHARED_BROWSER}{
@@ -247,14 +247,14 @@ body.is-side-resizing{cursor:col-resize;user-select:none}
  * document gets the target as it is (`{ type: "molis:side-target", target }`, to that frame and this origin only), and its
  * page events in `SIDE_FORWARD_SCRIPT` reach this page (`molis:side-forward`), both through the S-30 checks.
  * Answers `{ open(key, target), restore(), toggle(), isOpen() }`: open (or recall) a view, draw the side again from a state the
- * workspace replaced, and collapse or open it as ⌘\ does. On a project page the workspace also hands in `paneSrc(tab)`, the
- * address of the pane page that shows a main tab moved here, `glyph(plugin)`, its tab's glyph, and `toMain(tabId)`, which
+ * workspace replaced, and collapse or open it as ⌘\ does. On a project page the workspace also hands in `showObject`,
+ * which mounts a moved tab in its own body, `glyph(plugin)`, its tab's glyph, and `toMain(tabId)`, which
  * moves such a tab back (the menu of its tab offers it).
  * A reopened tab takes the focus when the strip had it, so Delete and ⌘⇧T go back and forth on one tab.
  * A tab widens after a rest or on keyboard focus; a press never moves the tabs under the pointer (it cancels a pending widening,
  * and focus from a click leaves the widths as they are).
  */
-export const SIDE_PANE_FACTORY = String.raw`({ops,getState,save=()=>{},remember=null,undoChip=()=>null,menu=null,removed=()=>false,gone=()=>false,readText=globalThis.t.text,paneSrc=null,glyph=()=>'',toMain=null,discussionObjects=null})=>{
+export const SIDE_PANE_FACTORY = String.raw`({ops,getState,save=()=>{},remember=null,undoChip=()=>null,menu=null,removed=()=>false,gone=()=>false,readText=globalThis.t.text,showObject=null,disposeObject=null,glyph=()=>'',toMain=null,discussionObjects=null})=>{
   const panel=document.querySelector('[data-side-panel]'),strip=document.querySelector('[data-side-tabs]'),stage=document.querySelector('[data-plugin-stage],.arrival-stage');
   if(!panel||!strip||!stage)return null;
   stage.setAttribute('data-plugin-stage','');
@@ -300,28 +300,38 @@ export const SIDE_PANE_FACTORY = String.raw`({ops,getState,save=()=>{},remember=
     if(body.dataset.sideBody==='discussion'&&projectId){void globalThis.molisWorkDiscussion?.openInSide?.();}
     const src=body.dataset.sideSrc,inner=body.querySelector('[data-side-frame]');
     if(src&&inner&&!inner.getAttribute('src')){inner.onload=()=>{inner.dataset.loaded='';};inner.onerror=()=>{inner.removeAttribute('src');delete inner.dataset.loaded;};inner.src=src;}
-    const pane=body.querySelector('iframe[data-side-pane-src]');if(pane&&!pane.getAttribute('src'))pane.src=pane.dataset.sidePaneSrc;
   };
-  // A main tab moved here (kind "pane", 07-S2) has no tab the server drew: its glyph tab leads the strip and its body holds the
-  // workbench's own pane page (paneSrc), loaded the first time it shows; moved back or closed, both go.
+  // Tool documents stay in their own bodies. A moved tab owns a surface in this document,
+  // keyed by its lasting tab id, even when another work item has the same object open.
+  const objectBody=id=>panel.querySelector('[data-side-pane-tab="'+CSS.escape(id)+'"]');
   const drawPanes=()=>{
-    const moved=side().tabs.filter(tab=>tab.kind==='pane'),keys=new Set(moved.map(tab=>tab.itemId));
-    strip.querySelectorAll('[data-side-pane]').forEach(button=>{if(keys.has(button.dataset.sideTab))return;button.parentElement.remove();panel.querySelector('[data-side-body="'+CSS.escape(button.dataset.sideTab)+'"]')?.remove();});
-    // A record the pane page reported gone (07-AUDIT) is struck through and says so where its tab is drawn; the pane page
-    // itself shows the reason. The report crosses documents as a pane message (S-30); the page checks it before marking.
-    const markGone=(item,tab)=>{const isGone=gone(tab);if(isGone){item.dataset.tabState='gone';item.title=tab.title+' · '+readText("workbench.side-panel.record-gone");}else{item.removeAttribute('data-tab-state');item.title=tab.title;}item.querySelector('[role=tab]')?.setAttribute('aria-label',item.title);};
+    if(!showObject)return;
+    const moved=side().tabs.filter(tab=>tab.kind==='pane');
+    for(const button of strip.querySelectorAll('[data-side-pane]')){
+      if(moved.some(tab=>tab.id===button.dataset.sidePane))continue;
+      const body=objectBody(button.dataset.sidePane);
+      disposeObject(body?.querySelector(':scope > [data-work-surface]'));
+      body?.remove();button.parentElement.remove();
+    }
     for(const tab of moved.slice().reverse()){
-      const existing=strip.querySelector('[data-side-tab="'+CSS.escape(tab.itemId)+'"]');
-      if(!paneSrc)continue;
-      if(existing){markGone(existing.parentElement,tab);continue;}
-      const item=document.createElement('div'),button=document.createElement('button'),name=document.createElement('span'),body=document.createElement('div'),inner=document.createElement('iframe');
-      item.className='tab-item';item.dataset.glyphOnly='';item.title=tab.title;
-      button.type='button';button.className='tab-item-trigger';button.role='tab';button.tabIndex=-1;button.dataset.sideTab=tab.itemId;button.dataset.sidePane='';button.dataset.sidePlugin=tab.plugin;button.ariaLabel=tab.title;
-      button.innerHTML=glyph(tab.plugin);name.className='tab-item-name';name.ariaHidden='true';name.textContent=tab.title;button.append(name);item.append(button);strip.prepend(item);
-      markGone(item,tab);
-      body.className='side-panel-body';body.role='tabpanel';body.ariaLabel=tab.title;body.dataset.sideBody=tab.itemId;body.hidden=true;
-      inner.className='side-pane-frame';inner.title=tab.title;inner.dataset.paneOwner='side';inner.dataset.sidePaneSrc=paneSrc(tab);body.append(inner);
-      (panel.querySelector('[data-side-body]')?.parentElement||panel).append(body);
+      let button=strip.querySelector('[data-side-pane="'+CSS.escape(tab.id)+'"]'),body=objectBody(tab.id);
+      if(!button){
+        const item=document.createElement('div');
+        item.className='tab-item';item.dataset.glyphOnly='';
+        button=document.createElement('button');button.type='button';button.className='tab-item-trigger';button.role='tab';button.tabIndex=-1;
+        button.dataset.sidePane=tab.id;button.dataset.sidePlugin=tab.plugin;
+        button.innerHTML=glyph(tab.plugin)+'<span class="tab-item-name" aria-hidden="true"></span>';item.append(button);strip.prepend(item);
+        body=document.createElement('div');body.className='side-panel-body tab-pane-body';body.role='tabpanel';body.hidden=true;
+        body.dataset.sidePaneTab=tab.id;body.dataset.surfaceHost='';
+        body.id='side-body-'+tab.id;button.setAttribute('aria-controls',body.id);
+        (panel.querySelector('[data-side-body]')?.parentElement||panel).append(body);
+      }
+      button.dataset.sideTab=body.dataset.sideBody=tab.itemId;
+      if(tab.item)body.dataset.sideItem=tab.item;else delete body.dataset.sideItem;
+      const item=button.parentElement,mark=gone(tab)?'gone':removed(tab.plugin)?'removed':'';
+      if(mark)item.dataset.tabState=mark;else delete item.dataset.tabState;
+      item.title=button.ariaLabel=tab.title+(mark?' · '+readText(mark==='gone'?"workbench.side-panel.record-gone":"workbench.side-panel.removed"):'');
+      button.querySelector('.tab-item-name').textContent=body.ariaLabel=tab.title;
     }
   };
   const expanded=()=>{
@@ -365,6 +375,10 @@ export const SIDE_PANE_FACTORY = String.raw`({ops,getState,save=()=>{},remember=
     for(const button of buttons()){const on=button.dataset.sideTab===id;button.toggleAttribute('data-side-closed',!tabOf(button.dataset.sideTab));button.setAttribute('aria-selected',String(on));button.tabIndex=on?0:-1;}
     for(const body of panel.querySelectorAll('[data-side-body]')){
       body.hidden=body.dataset.sideBody!==id;
+      if(body.dataset.sidePaneTab){
+        showObject(body,tabOf(body.dataset.sideBody),open&&!body.hidden);
+        continue;
+      }
       if(body.hidden||!open)continue;
       load(body);
       const inner=target&&body.querySelector('[data-side-frame]'),revision=selectionRevision;
@@ -396,6 +410,7 @@ export const SIDE_PANE_FACTORY = String.raw`({ops,getState,save=()=>{},remember=
       selectionRevision++;
       document.body.dataset.sideOpen='false';panel.inert=true;
       dropHelpTab();
+      draw();
       closing=setTimeout(()=>{if(!open)panel.hidden=true;},matchMedia('(prefers-reduced-motion:reduce)').matches?0:420);
       if(panel.contains(document.activeElement)){const back=trigger?.isConnected&&trigger.getClientRects().length?trigger:switchButton??strip.querySelector('[data-side-tab][aria-selected="true"]');back?.focus({preventScroll:true});if(panel.contains(document.activeElement))document.activeElement.blur();}
       // The side's name and its list go with it: a focus there goes to the switch that opens it again.
@@ -411,6 +426,7 @@ export const SIDE_PANE_FACTORY = String.raw`({ops,getState,save=()=>{},remember=
       if(detail.close===true){dropHelpTab();setOpen(false);save();return true;}
       if(helpBtn)helpBtn.hidden=false;
     }
+    if(tabOf(tab)?.kind==='pane')drawPanes();
     if(tab!==undefined&&!offered(tab))return false;
     setOpen(true,{tab,target:detail.target,focus:detail.focus===true});save();
     return true;
@@ -543,7 +559,7 @@ export const SIDE_PANE_FACTORY = String.raw`({ops,getState,save=()=>{},remember=
       }else keyed(keys);
       return;
     }
-    if(event.data?.type==='molis:side-status'){const body=[...panel.querySelectorAll('[data-side-body]')].find(body=>body.querySelector('iframe')?.contentWindow===event.source);
+    if(event.data?.type==='molis:side-status'){const body=[...panel.querySelectorAll('[data-side-body]')].find(body=>body.querySelector('iframe[data-side-frame]')?.contentWindow===event.source);
       if(body)for(const mark of document.querySelectorAll('[data-side-tab="'+body.dataset.sideBody+'"]')){let ring=mark.querySelector('.side-busy-mark');if(event.data.status){mark.dataset.sideBusy=event.data.status;if(!ring){ring=document.createElement('i');ring.className='side-busy-mark';mark.append(ring);}ring.dataset.mwState=event.data.status==='attention'?'answer':'running';}else{delete mark.dataset.sideBusy;ring?.remove();}}return;}
     if(event.data?.type==='molis:im-close'){setOpen(false);save();}
   });
@@ -569,13 +585,14 @@ export const SIDE_PANE_FACTORY = String.raw`({ops,getState,save=()=>{},remember=
   // The workspace read another state (a reload's, a reset): the side shows what that one says, without saving it again. A
   // narrow window (760 and under, where only the focused pane shows: the side is a sheet over half the work) loads with the
   // side collapsed, its tabs, current tab and width as kept; the saved open stays, so a wide window opens it again.
-  const restore=(changedItem=false)=>{if(changedItem)selectionRevision++;settle();paint();const show=side().open&&!matchMedia('(max-width:760px)').matches;if(show!==open)setOpen(show,{restore:true});else draw();};
-  return {open:(key,target)=>request({tab:key,target}),restore,toggle,isOpen:()=>open};
+  const restore=(changedItem=false)=>{if(changedItem)selectionRevision++;settle();paint();const show=side().open&&((open&&!changedItem)||!matchMedia('(max-width:760px)').matches);if(show!==open)setOpen(show,{restore:true});else draw();};
+  return {open:(key,target)=>request({tab:key,target}),restore,toggle,isOpen:()=>open,
+    close:id=>close(buttons().find(button=>button.dataset.sidePane===id))};
 }`.replace(/^[ \t]*\/\/.*\n/gm, "");
 
 /** The side on a page without a tab workspace (the way in): the same rules and the same pane, held by the page alone. */
 export const SIDE_PANEL_SCRIPT = String.raw`(() => {
-  if(document.body.hasAttribute('data-pane-embedded')||document.querySelector('[data-tab-workspace]'))return;
+  if(document.querySelector('[data-tab-workspace]'))return;
   const ops=(${withSidePane.toString()})({create:()=>({})}),state=ops.create(),readText=globalThis.t.text;
   // No tab workspace here to lend the side its tab menu and its way back (the workbench's are tab-workspace-menus.ts and
   // plugin-tab-groups.ts), so the side has small ones of its own: one closed tab to bring back, by its chip or ⌘⇧T.
@@ -604,15 +621,14 @@ export const SIDE_PANEL_SCRIPT = String.raw`(() => {
  * Links that leave Molis Work open in the side panel's browser (specs/archive/side-panel, 存量接入): every plugin's
  * `target="_blank"` link and `window.open` of a web address, without each plugin knowing about the panel. The person
  * keeps the system browser with ⌘/Ctrl/Shift. Same-origin addresses, downloads, `javascript:`/`mailto:` and
- * `window.open("")` (sign-in popups a page fills itself) are left alone. Runs in the workbench, in its embedded panes
- * and in plugin side views; a frame hands the address to the panel in the window above it.
+ * `window.open("")` (sign-in popups a page fills itself) are left alone. Runs in the workbench and in plugin side views; a frame hands the address to the panel in the window above it.
  * Molis Work's own pages never open a second browser tab (specs/artifact-positioning §4): in the workbench a new-tab
  * link or `window.open` of one opens here, as a plain click on it would.
  */
 export const SIDE_LINKS_SCRIPT = String.raw`(() => {
   if(globalThis.__molisSideLinks)return;globalThis.__molisSideLinks=true;
   const external=(value)=>{try{const url=new URL(String(value),location.href);return /^https?:$/.test(url.protocol)&&url.origin!==location.origin?url.href:'';}catch{return '';}};
-  const hasPanel=()=>!!document.querySelector('[data-side-panel]')&&!document.body?.hasAttribute('data-pane-embedded');
+  const hasPanel=()=>!!document.querySelector('[data-side-panel]');
   const own=(value)=>{try{const url=new URL(String(value),location.href);return window.parent===window&&hasPanel()&&url.origin===location.origin&&!/^\/(api|assets)\//.test(url.pathname)&&!/\/api\//.test(url.pathname)?url.href:'';}catch{return '';}};
   const openHere=(href)=>{const link=document.createElement('a');link.href=href;link.hidden=true;document.body.append(link);link.click();link.remove();};
   const open=(url)=>{

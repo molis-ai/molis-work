@@ -85,7 +85,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["materials", 
     }).catch((error) => { showToast(error, true); return false; });
     { const asked = new URL(location.href), kind = asked.searchParams.get("openObject"), id = asked.searchParams.get("openItem");
       if (kind && id && !asked.searchParams.has("openPlugin")) { asked.searchParams.delete("openObject"); asked.searchParams.delete("openItem"); history.replaceState(history.state, "", asked); void openObject({ kind, id }); } }
-    const workLine = document.body.hasAttribute('data-pane-embedded') ? null : globalThis.molisWorkHomeView?.installWorkBar({ route, openObject, openEvent: (event, quiet) => assistantIsland?.openEvent(event, quiet), toNow: (quiet) => assistantIsland?.toNow(quiet), parked: (subject) => assistantIsland?.parked(subject), dialog: (open) => assistantIsland?.dialog(open),
+    const workLine = globalThis.molisWorkHomeView?.installWorkBar({ route, openObject, openEvent: (event, quiet) => assistantIsland?.openEvent(event, quiet), toNow: (quiet) => assistantIsland?.toNow(quiet), parked: (subject) => assistantIsland?.parked(subject), dialog: (open) => assistantIsland?.dialog(open),
       subtasks: () => assistantIsland?.subtasks() || [], openSubtask: (key) => assistantIsland?.openSubtask(key), attention: () => assistantIsland?.attention() || [], openAttention: (from, only) => assistantIsland?.openAttention(from, only),
       placeName: () => project.display_name || "",
       // What is in front in the focused pane: an object's tab, a surface's own page, or a system view; null under a cover.
@@ -107,8 +107,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["materials", 
     // object's tab where the surface opens objects by id, else the record in the plugin's list.
     (${SIDE_FILES_FACTORY_SCRIPT})({ readText, route, kit: materialsKit, openRecord: (plugin, id, title) => itemTabs.includes(plugin)
       ? tabWorkspace?.openItem(plugin, id, title) : tabWorkspace?.openPluginRecord(plugin, id) });
-    // The UI stages go to the work records from the top page only: a split pane's page is a view of the same workspace.
-    const workRecords = document.body.hasAttribute("data-pane-embedded") ? null : (${WORK_RECORDS_FACTORY_SCRIPT})({ route, current: () => {
+    const workRecords = (${WORK_RECORDS_FACTORY_SCRIPT})({ route, current: () => {
       const tabs = tabWorkspace?.state?.(), pane = tabs && !tabs.exclusive ? tabs.panes.find(entry => entry.id === tabs.focusedPaneId) || tabs.panes[0] : null;
       const tab = pane?.tabs.find(entry => entry.id === pane.activeTabId), surface = tab && (tab.plugin || (tab.owner && "system:" + tab.owner));
       return surface ? { surface, id: tab.itemId || tab.kind } : null;
@@ -116,7 +115,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["materials", 
     // The shell's own back step after a locate is the return stage (OCL-07); only the top page records, so only it answers.
     if (workRecords) globalThis.molisWorkHistoryStep = (delta) => { if (delta < 0) workRecords.returned(); };
     globalSearchPalette = (${GLOBAL_SEARCH_FACTORY_SCRIPT})({
-      translate: readText, itemTabs, records: workRecords,
+      translate: readText, itemTabs, records: workRecords, recordRoot: () => tabWorkspace?.recordRoot?.(),
       route, projectId: project.project_id,
       openPluginRecord: (plugin, id) => tabWorkspace?.openPluginRecord(plugin, id),
       openPlugin: (plugin, view) => tabWorkspace?.openPlugin(plugin, view),
@@ -186,7 +185,6 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["materials", 
     // The receipt under a supplement, the same way: one copy for the Assistant and every plugin that takes supplements (receipts 3c).
     const interaction = (client => (root, host) => client(root, { references: (source, query) => molisWorkRequest(route("/api/search/references"), { body: { kinds: source.split(","), query }, fallback: globalThis.t.text("workbench.initialization.search-not-available-right-now-try-again-later") }).then(found => ({ items: found.candidates.map(item => ({ value: item.kind + " " + item.id, label: item.label, meta: item.plugin_title })) })), ...host }))((${INTERACTION_CLIENT_SCRIPT_TYPED_DATES})), receipts = (${INPUT_RECEIPTS_CLIENT_SCRIPT})(readText);
     deferredClients = (${DEFERRED_PLUGIN_CLIENT_FACTORY_SCRIPT})({
-      paneMessages,
       openView: (root, selection) => tabWorkspace?.openView(root, selection),
       positionNavigationFrom: source => tabWorkspace?.positionNavigationFrom(source) ?? (() => false),
       positionChanged,
@@ -214,7 +212,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["materials", 
     // The 「依据」 panel of a round's Skills (browser/skill-picks.ts): asked for by the Assistant's line and by Coding's through its frame.
     globalThis.molisWorkHomeView?.mountSkillPicks({ project: (project.project_id || null), card: (...args) => globalThis.molisPlacement.card(...args) });
     // Batch 37-2 mainline switcher, lightweight item First Page, and right-sidebar 「这件事的东西」.
-    if (!document.body.hasAttribute("data-pane-embedded") && project.project_id && project.project_id !== "personal") {
+    if (project.project_id && project.project_id !== "personal") {
       let mainlineSwitcherHandle = null;
       const workItemContentsHandle = globalThis.molisWorkMainline?.mountWorkItemContents?.({
         route, showToast,
@@ -354,7 +352,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["materials", 
       tabWorkspace.openPlugin(pageOwner);
     } else if (tabWorkspace && !pageOwnsAddress) {
       const navigationType = performance.getEntriesByType("navigation")[0]?.type;
-      if (navigationType !== "reload" && navigationType !== "back_forward" && !tabWorkspace.isEmbedded?.()) tabWorkspace.landAtProjectRoot();
+      if (navigationType !== "reload" && navigationType !== "back_forward") tabWorkspace.landAtProjectRoot();
     }
     // The restored tab selects the plugin whose notices the shared attention read should include.
     (${ATTENTION_FACTORY_SCRIPT})({ translate: readText, route, projectId: project.project_id,

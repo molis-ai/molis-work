@@ -2,8 +2,8 @@
  * it draws: a microtask ran between every change of one click and measured the page each time. */
 export const SIDE_CONTEXT_FACTORY = String.raw`({panel,strip,select,current})=>{
   let entries=[...strip.querySelectorAll('[data-side-context-owner]')];
-  let epoch=0,signature='',context=null,lastTool=null,queued=false,target=null,sendPending=false;
-  const watched=new WeakMap();
+  let epoch=0,signature='',context=null,owner=null,lastTool=null,queued=false,target=null,sendPending=false;
+  const pending=new Map();
   const visible=node=>!!node&&!node.hidden&&node.getClientRects().length>0&&getComputedStyle(node).visibility!=='hidden';
   const send=()=>{
     sendPending=false;
@@ -14,13 +14,11 @@ export const SIDE_CONTEXT_FACTORY = String.raw`({panel,strip,select,current})=>{
       if(target?.tab===entry.dataset.sideTab)frame?.contentWindow?.postMessage({type:'molis:side-shown',target:target.value},location.origin);
     }
   };
-  const watch=doc=>{
-    if(watched.has(doc))return;
-    const target=doc.querySelector('[data-tab-panes]')||doc.querySelector('[data-tab-workspace]')||doc.querySelector('[data-work-surface]');
+  const watch=()=>{
+    const target=document.querySelector('[data-tab-panes]')||document.querySelector('[data-tab-workspace]')||document.querySelector('[data-work-surface]');
     if(!target)return;
     const observer=new MutationObserver(schedule);
     observer.observe(target,{subtree:true,childList:true,attributes:true,attributeFilter:['data-assistant-context','hidden','class','data-expanded']});
-    watched.set(doc,observer);
   };
   const inspect=(doc,paneId,tabId)=>{
     for(const entry of entries){
@@ -29,9 +27,9 @@ export const SIDE_CONTEXT_FACTORY = String.raw`({panel,strip,select,current})=>{
       const holder=surface.matches('[data-assistant-context]')?surface:surface.querySelector('[data-assistant-context]');
       let value;try{value=JSON.parse(holder?.getAttribute('data-assistant-context')||'null');}catch{continue;}
       if(value?.plugin_id!==entry.dataset.sideContextOwner||typeof value.object?.id!=='string'||typeof value.object.kind!=='string')continue;
-      return {plugin_id:value.plugin_id,pane_id:paneId,tab_id:tabId,view_id:entry.dataset.sideContextSurface,
+      return {surface,context:{plugin_id:value.plugin_id,pane_id:paneId,tab_id:surface.dataset.paneTab||tabId,view_id:entry.dataset.sideContextSurface,
         object_ref:{kind:value.object.kind,id:value.object.id,title:value.object.title,version:value.object.version},
-        revision:value.object.version??null,unsaved:value.unsaved===true};
+        revision:value.object.version??null,unsaved:value.unsaved===true}};
     }
     return null;
   };
@@ -39,14 +37,15 @@ export const SIDE_CONTEXT_FACTORY = String.raw`({panel,strip,select,current})=>{
     queued=false;
     const pane=document.querySelector('[data-tab-pane].is-focused');
     const paneId=pane?.dataset.tabPane||'';
-    let next=null;
+    let inspected=null;
     if(pane&&visible(pane)){
       const strip=pane.querySelector('[data-tab-strip]:not([hidden])')||document.querySelector('[data-titlebar-tabs]');
-      next=inspect(pane,paneId,strip?.querySelector('[data-tab-id][aria-current="page"]')?.dataset.tabId||'');
+      inspected=inspect(pane,paneId,strip?.querySelector('[data-tab-id][aria-current="page"]')?.dataset.tabId||'');
     }
-    const key=JSON.stringify(next);
-    if(key===signature){if(sendPending)send();return;}
-    signature=key;context=next;epoch++;
+    const next=inspected?.context??null,surface=inspected?.surface??null,key=JSON.stringify(next);
+    if(owner===surface&&key===signature){if(sendPending)send();return;}
+    if(owner!==surface||context?.tab_id!==next?.tab_id||context?.pane_id!==next?.pane_id||context?.object_ref.id!==next?.object_ref.id)pending.clear();
+    signature=key;context=next;owner=surface;epoch++;
     if(next?.object_ref.id!==target?.value?.page_id)target=null;
     const active=current();
     if(active&&!entries.some(entry=>entry.dataset.sideTab===active))lastTool=active;
@@ -81,14 +80,19 @@ export const SIDE_CONTEXT_FACTORY = String.raw`({panel,strip,select,current})=>{
     publish();
   });
   document.addEventListener('load',event=>{if(event.target instanceof HTMLIFrameElement)schedule();},true);
-  const result=(data)=>{
-    if(data?.type!=='molis:side-context-result'||data.object_id!==context?.object_ref.id)return;
-    for(const entry of entries)if(!entry.hidden)panel.querySelector('[data-side-body="'+entry.dataset.sideTab+'"] iframe')?.contentWindow?.postMessage(data,location.origin);
-  };
-  document.addEventListener('molis:side-context-result',event=>{result(event.detail);});
+  const tool=entry=>panel.querySelector('[data-side-body="'+entry.dataset.sideTab+'"] iframe[data-side-frame]')?.contentWindow;
+  // The surface can move before the next inspection frame.
+  const currentOwner=()=>visible(owner)&&owner.closest('[data-tab-pane].is-focused')?.dataset.tabPane===context.pane_id
+    &&(!owner.dataset.paneTab||owner.dataset.paneTab===context.tab_id);
+  document.addEventListener('molis:side-context-result',event=>{
+    const data=event.detail,request=pending.get(data?.request_id);
+    if(!request||event.target!==owner||!currentOwner()||data.type!=='molis:side-context-result'||data.object_id!==context.object_ref.id)return;
+    pending.delete(data.request_id);
+    if(tool(request.entry)===request.source)request.source.postMessage(data,location.origin);
+  });
   addEventListener('message',event=>{
-    if(event.origin!==location.origin)return;
-    const entry=entries.find(entry=>panel.querySelector('[data-side-body="'+entry.dataset.sideTab+'"] iframe')?.contentWindow===event.source);
+    if(event.origin!==location.origin||!event.source)return;
+    const entry=entries.find(entry=>tool(entry)===event.source);
     if(!entry)return;
     if(event.data?.type==='molis:side-ready')publish();
     if(event.data?.type!=='molis:side-context-command'||entry.hidden||!context)return;
@@ -96,7 +100,10 @@ export const SIDE_CONTEXT_FACTORY = String.raw`({panel,strip,select,current})=>{
     // view hears so, to ask again under the context it is about to receive, rather than wait for an answer that never comes.
     if(event.data.context_epoch!==epoch){event.source.postMessage({type:'molis:side-context-result',request_id:event.data.command?.request_id,object_id:context.object_ref.id,stale:true},location.origin);return;}
     const message={type:'molis:side-context-command',context_epoch:epoch,context,command:event.data.command};
-    document.dispatchEvent(new CustomEvent('molis:side-context-command',{detail:message}));
+    const id=message.command?.request_id;
+    if(!currentOwner()||typeof id!=='string'||!id||pending.has(id))return;
+    pending.set(id,{entry,source:event.source});
+    owner.dispatchEvent(new CustomEvent('molis:side-context-command',{bubbles:true,detail:message}));
   });
-  watch(document);schedule();
+  watch();schedule();
 }`;

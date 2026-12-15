@@ -3709,7 +3709,6 @@
     "workbench.context-bus.unavailable": "Unavailable",
     "workbench.context-bus.undo": "Undo",
     "workbench.context-bus.undone": "Undone",
-    "workbench.context-landing.can-t-do-that-right-now-try-again": "Can’t do that right now. Try again shortly.",
     "workbench.context-landing.there-no-place-left-put": "There is no place on the left to put it.",
     "workbench.context-landing.what-open-left-has-changed-choose-where-put": "What is open on the left has changed. Choose where to put it again.",
     "workbench.context-onboarding-renderer.checking-available-sources": "Checking available sources…",

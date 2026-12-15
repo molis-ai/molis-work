@@ -1,11 +1,7 @@
-import { returnRelay } from "./return-trips.js";
 import { createSettingsReturn } from "./settings-return.js";
 
-/**
- * The bundle's entry (dist/settings-return-client.js): the page global the client bootstrap calls once, in the outer document, and
- * its `relay`, the tab workspace's pass of a pane frame's settings request.
- */
+/** The settings owner is installed once in the workbench document. */
 declare global {
-  var molisWorkSettingsReturn: (typeof createSettingsReturn & { relay: typeof returnRelay }) | undefined;
+  var molisWorkSettingsReturn: typeof createSettingsReturn | undefined;
 }
-globalThis.molisWorkSettingsReturn = Object.assign(createSettingsReturn, { relay: returnRelay });
+globalThis.molisWorkSettingsReturn = createSettingsReturn;

@@ -60,9 +60,7 @@ export const DEFERRED_PLUGIN_CLIENT_FACTORY_SCRIPT = `(host) => {
   };
   const frameAssets = async root => {
     await noted(root, load('/assets/molis-work-plugin-frame.js'));
-    const assets = globalThis.molisPluginFrames.assets;
-    assets.configure(host.paneMessages);
-    return assets;
+    return globalThis.molisPluginFrames.assets;
   };
   const settle = (root, state) => { root.inert = false; root.removeAttribute('aria-busy'); root.dataset.uiClientState = state; };
   const loading = root => { root.inert = true; root.setAttribute('aria-busy', 'true'); root.dataset.uiClientState = 'loading'; };

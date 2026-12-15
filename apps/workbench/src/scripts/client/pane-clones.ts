@@ -1,7 +1,7 @@
 /**
  * Single-document multi-pane surface cloning and template management (102-1).
- * Keeps live Layer 2 plugin iframes (`iframe[data-plugin-frame]`) attached to their owning `[data-tab-pane-body]`
- * without reparenting, while letting 2+ CSS Grid split panes host independent instances of framed plugins,
+ * Keeps each tab's live Layer 2 plugin iframe across moves between columns, while letting
+ * CSS Grid split panes host independent instances of framed plugins,
  * plugins that draw their own pages (their page client's paneRoot and paneTemplates), Home, and Artifacts in one top workbench document.
  * Joined inside TAB_WORKSPACE_FACTORY_SCRIPT.
  */
@@ -20,7 +20,7 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
   const mountedHomeClones = new WeakMap();
   const mountedMaterialsClones = new WeakMap();
   const artifactCloneRequests = new WeakMap();
-  const RUNTIME_SURFACE_ATTRS = ["data-ui-client-state", "data-plugin-page", "data-expanded", "data-assistant-context", "data-preview-tab", "data-preview-view", "data-pane-tab", "data-pane-key", "data-pane-view", "data-pane-search", "data-pane-clone", "aria-busy"];
+  const RUNTIME_SURFACE_ATTRS = ["data-ui-client-state", "data-plugin-page", "data-expanded", "data-assistant-context", "data-preview-tab", "data-preview-view", "data-pane-tab", "data-pane-key", "data-pane-view", "data-pane-clone", "aria-busy"];
   const stripDuplicateIds = (rootNode) => {
     if (rootNode.id) rootNode.removeAttribute("id");
     rootNode.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
@@ -89,8 +89,9 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
     });
   };
   captureSurfaceTemplates();
-  // Only the grid supplies an existing root. Other placements get a fresh declaration, never a
-  // live page, a source frame's grant or its port. The Host owns the root and the handle.
+  // Only the workspace supplies a selected root. A move of the same tab keeps the
+  // browsing context, including its port, pending opening and edit. Independent slots
+  // always start from a declaration, never another page's root or grant.
   const ownerOf = node => node.dataset.installedPlugin || node.dataset.pluginOwner || node.dataset.pluginClient;
   const mountObject = (container, { plugin, surface, itemId, view, placeKey, reason, record }, selected, select = selectItem) => {
     const node = selected || surfaceTemplates.get(surface)?.cloneNode(true);
@@ -98,6 +99,12 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
     if (!node || !container.isConnected || !plugin || !placeKey || node.dataset.workSurface !== surface
       || (artifact ? "system.artifacts" : ownerOf(node)) !== plugin) {
       throw new Error("Object view unavailable");
+    }
+    const live = mountedObjects.get(node);
+    if (live && node.dataset.paneTab === placeKey && node.parentElement !== container) {
+      container.moveBefore(node, null);
+      live.setVisible(true);
+      return live;
     }
     if (!selected) {
       node.dataset.surfaceHost = "";
@@ -149,19 +156,6 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
       || canonical?.querySelector("iframe[data-plugin-frame]")
       || surfaceTemplates.has(plugin)),
   );
-  const buildPaneSearch = (pane, tab, viewPlugin, isClone = false) => {
-    const params = new URLSearchParams(isClone ? "" : location.search);
-    params.set("workbenchPane", pane.id);
-    params.set("panePlugin", tab?.plugin || viewPlugin || "home");
-    if (isClone || embedded) params.set("paneClone", "1");
-    else params.delete("paneClone");
-    if (tab?.kind === "item" && tab.itemId) params.set("paneItem", tab.itemId);
-    else params.delete("paneItem");
-    const view = readView(pane.id, tab?.id);
-    if (view !== undefined) params.set("paneView", view);
-    else params.delete("paneView");
-    return "?" + params.toString();
-  };
   const dropRemovedTemplates = (gone) => {
     if (!Array.isArray(gone) || !gone.length) return;
     const removed = new Set(gone);

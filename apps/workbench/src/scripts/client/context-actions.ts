@@ -5,23 +5,21 @@
  * for it, by rules at once and by the judgment shortly after; the toolbar shows them without moving what the person is
  * pointing at, and never shows a ranking for a context that is no longer current. A click hands the choice back to
  * the page that owns the object (`molis:assistant-context-action-chosen`), which prepares it through the Host and
- * shows a preview before anything is written. A split pane is its own document: it draws its own toolbar from the plan the
- * top document sends it, and sends its choices back. So is a plugin's tab in the side panel (specs/context-program §21.4 W3-C):
- * its document runs the same part alone, and the top document hears it through the side frames' check (S-30).
+ * shows a preview before anything is written. Only a plugin's side view draws a toolbar in its own document
+ * and sends choices back through the side frames' check (S-30).
  */
 import { compactScript, CONTEXT_TOOLBAR_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { CONTEXT_BAR_SCRIPT } from "./context-bar.js";
 import { CONTEXT_BUS_SCRIPT } from "./context-bus.js";
 import { CONTEXTUAL_SURFACES_SCRIPT } from "./contextual-surfaces.js";
-import { CONTEXT_LANDING_PANE_SCRIPT, CONTEXT_LANDING_SCRIPT } from "./context-landing.js";
+import { CONTEXT_LANDING_SCRIPT } from "./context-landing.js";
 import { SIDE_FRAME_FROM_SCRIPT } from "./pane-messages.js";
 
 // The factory is one closure, so the four files are joined into one script, in the order of the original text.
-// What a surface's own document runs: the selection reader, the naming of an opened item and, in a split pane or a side
-// view, the toolbar it draws for the top document. A side view's document runs this part alone (side-view-document.ts).
+// What a surface's own document runs: the selection reader, the naming of an opened item and, in a side view, the toolbar it draws for the top document. A side view's document runs this part alone (side-view-document.ts).
 const PANE_PART = String.raw`  const readText = host.translate;
-  const embedded = window.parent !== window && document.body.matches("[data-pane-embedded],[data-side-view]");
-  const ownPane = embedded ? new URL(location.href).searchParams.get("workbenchPane") || "pane" : "main";
+  const embedded = window.parent !== window && document.body.matches("[data-side-view]");
+  const ownPane = embedded ? "pane" : "main";
   const panes = host.paneMessages;
   const post=(path,body,signal,page)=>molisWorkRequest(host.route(path),{body,signal,...(page?{headers:{"x-molis-context-page":page}}:{}),fallback:globalThis.t.text("workbench.context-actions.can-t-do-that-right-now-try-again")});
   const newRequestId = () => (crypto.randomUUID ? crypto.randomUUID() : "cx-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
@@ -228,7 +226,6 @@ const PANE_PART = String.raw`  const readText = host.translate;
       void deliver(focus, data.candidate).then(fallback => { if (fallback) parent.postMessage({ type: "workbench-context-action-unhandled", context_id: focus.context_id, key: data.candidate.key, detail: fallback }, location.origin); });
     });
     window.addEventListener("pagehide", () => parent.postMessage({ type: "workbench-surface-focus", focus: null }, location.origin));
-${CONTEXT_LANDING_PANE_SCRIPT}
     return null;
   }`;
 

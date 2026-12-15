@@ -9,7 +9,6 @@ export const TAB_WORKSPACE_PANES_PART = `  const isCurrent = (${isCurrentTabWork
   const splitRatioRange = ${splitRatioRange.toString()}, splitTreeFits = ${splitTreeFits.toString()}, snapSplitRatio = ${snapSplitRatio.toString()};
   const layoutPaneBoxes = ${layoutPaneBoxes.toString()};
   const focusedPaneBoxAfterDrop = ${focusedPaneBoxAfterDrop.toString()};
-  const notifyParent = (type, payload = {}) => { if (embedded) parent.postMessage({ type, paneId: paneParams.get("workbenchPane"), ...payload }, location.origin); };
   const narrow = () => matchMedia("(max-width: 760px)").matches || root.hasAttribute("data-split-narrow");
   const paneById = (id) => state.panes.find((pane) => pane.id === id);
   // Search and record jumps ask the workspace document. Bind the ask once, before either the
@@ -19,7 +18,8 @@ export const TAB_WORKSPACE_PANES_PART = `  const isCurrent = (${isCurrentTabWork
     const ask = event.detail;
     if (!ask || typeof ask.reply !== "function") return;
     if (ask.root === undefined) {
-      const current = !state.exclusive && focusedRoot?.dataset.workSurface === ask.surface ? focusedRoot : null;
+      const active = recordRoot();
+      const current = active?.dataset.workSurface === ask.surface ? active : null;
       const preview = current?.querySelector(":scope > [data-own-surface-preview]:not([hidden])");
       ask.root = preview || current;
       if (preview) ask.surface = preview.dataset.workSurface;
@@ -30,7 +30,6 @@ export const TAB_WORKSPACE_PANES_PART = `  const isCurrent = (${isCurrentTabWork
   document.addEventListener("molis-work:open-record", bindRecordRoot, true);
   document.addEventListener("molis-work:locate-text", bindRecordRoot, true);
   const persist = () => {
-    if (embedded) return;
     // This window's own place, for a language switch's reload (RELOAD_IN_PLACE_KEY): another window of the project writing the
     // shared layout (a settings window, a fresh window starting at home) does not move this one (总规范第 93 条).
     try { sessionStorage.setItem(windowStorageKey, JSON.stringify({ item: currentWorkItemId, state })); } catch { /* Ignore sessionStorage write failure. */ }
@@ -161,7 +160,7 @@ ${TAB_WORKSPACE_CLONES_PART}
   const paneFrameKey = (pane) => {
     // A plugin's own page has a saved tab too, even though activeTabId is null.
     const tab = ops.viewTab(state, pane.id, pane.activeTabId ?? undefined);
-    if (tab) return tab.kind === "system" ? null : embeddedPlace ?? tab.id;
+    if (tab) return tab.kind === "system" ? null : tab.id;
     return pane.id + ":view";
   };
   const apply = () => {
@@ -170,8 +169,8 @@ ${TAB_WORKSPACE_CLONES_PART}
     try {
     if (state.exclusive) {
       root.dataset.exclusive = state.exclusive;
-      if (!embedded) document.title = coverLabel(state.exclusive) + " · Molis Work";
-      if (!embedded && titlebarStrip) {
+      document.title = coverLabel(state.exclusive) + " · Molis Work";
+      if (titlebarStrip) {
         // Covers hide the pane strips. Their name and close button belong in the titlebar.
         const coveredPane = ops.focused(state);
         titlebarStrip.hidden = false;
@@ -215,15 +214,13 @@ ${TAB_WORKSPACE_CLONES_PART}
     // collapsed comes back. The right side alone covers the main stage from the body (the side panel is outside the stage).
     if (state.solo) { ops.settleSolo(state, column === "side"); if (!state.solo) sidePane?.restore(); }
     root.toggleAttribute("data-solo", Boolean(state.solo) && !ops.soloSide(state));
-    if (!embedded) {
-      document.body.toggleAttribute("data-side-solo", ops.soloSide(state));
-      // The right side alone says so at the end of its own strip, with the way back (the main strips draw theirs in renderStrip).
-      let chip = document.querySelector("[data-side-solo-chip]");
-      if (!ops.soloSide(state)) chip?.remove();
-      else if (!chip) { chip = stripButton("tab-solo-chip side-solo-chip", "maximize", globalThis.t.text("workbench.tab-workspace-panes.one-pane-show-all"), { sideSoloChip: "" }); chip.addEventListener("click", () => { toggleSolo(); apply(); persist(); }); document.querySelector("[data-side-tabs]")?.before(chip); }
-    }
+    document.body.toggleAttribute("data-side-solo", ops.soloSide(state));
+    // The right side alone says so at the end of its own strip, with the way back (the main strips draw theirs in renderStrip).
+    let chip = document.querySelector("[data-side-solo-chip]");
+    if (!ops.soloSide(state)) chip?.remove();
+    else if (!chip) { chip = stripButton("tab-solo-chip side-solo-chip", "maximize", globalThis.t.text("workbench.tab-workspace-panes.one-pane-show-all"), { sideSoloChip: "" }); chip.addEventListener("click", () => { toggleSolo(); apply(); persist(); }); document.querySelector("[data-side-tabs]")?.before(chip); }
     root.toggleAttribute("data-split", state.panes.length > 1);
-    const chromeTabs = !embedded && state.panes.length < 2;
+    const chromeTabs = state.panes.length < 2;
     if (titlebarStrip) {
       titlebarStrip.hidden = !chromeTabs;
       if (!chromeTabs) {
@@ -334,8 +331,8 @@ ${TAB_WORKSPACE_CLONES_PART}
       const node = gone ? null : resolvePaneNode(pane, body, tab, viewPlugin, frameKey, paneKey, mountedNow);
       if (pane.id === state.focusedPaneId) focusedRoot = node;
       const shownPlugin = tab ? (tab.kind === "system" ? "" : tab.plugin) : viewPlugin;
-      showRemoved(pane, !node && !gone && shownPlugin && removedPlugin(shownPlugin) ? shownPlugin : null);
-      showGone(pane, gone ? tab : null);
+      showRemoved(body, !node && !gone && shownPlugin && removedPlugin(shownPlugin) ? shownPlugin : null);
+      showGone(body, gone ? tab : null, () => { closeTabBack(pane.id, tab.id); focusActiveTab(); });
       if (node) {
         const returning = node.parentElement === pool;
         const wasMountedHere = node.parentElement === body && !node.hidden;
@@ -353,7 +350,6 @@ ${TAB_WORKSPACE_CLONES_PART}
         mountedNow.add(node);
         const plugin = shownPlugin && ownerOf(node);
         if (plugin && !unchanged) {
-          node.dataset.paneSearch = buildPaneSearch(pane, tab, viewPlugin, isClone);
           mountObject(body, {
             plugin, surface: shownPlugin, itemId, view, placeKey: frameKey,
             reason: intent === "restore" && !mountedObjects.has(node) ? "initial" : intent,
@@ -447,13 +443,12 @@ ${TAB_WORKSPACE_CLONES_PART}
       panesEl.dataset.treeSignature = treeSignature;
     }
     layoutSplits();
-    if (embedded) setMobileView("document");
     } finally {
       applying = false;
       rememberTab(ops.focused(state));
       announcePlace();
       systemTabs.sync();
-      if (!embedded) markFocus();
+      markFocus();
       persistHistory();
       syncHistoryButtons();
       markCoverOpeners();

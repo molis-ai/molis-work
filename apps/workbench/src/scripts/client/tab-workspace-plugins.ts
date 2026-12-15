@@ -1,7 +1,7 @@
 
 /** Plugin pages and the records on them: which surface a plugin shows, opening a plugin, a record or an item (here or beside), and closing an item. A part of TAB_WORKSPACE_FACTORY_SCRIPT, joined in place. */
 export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in settings (it marks the page it renders here) is not a place a pane can show.
-  const settingsPageOf = (plugin) => plugin && !embedded && !placeOf(plugin) && document.querySelector('[data-settings-page="' + CSS.escape(plugin) + '"]') ? plugin : "";
+  const settingsPageOf = (plugin) => plugin && !placeOf(plugin) && document.querySelector('[data-settings-page="' + CSS.escape(plugin) + '"]') ? plugin : "";
   const removeSettingsPages = () => {
     for (const pane of state.panes || []) {
       if (settingsPageOf(pane.viewPlugin)) pane.viewPlugin = null;
@@ -38,7 +38,7 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
     if (last && last.paneTab === paneTab && last.itemId === itemId && last.view === view && intent === "restore" && now - last.at < 250 && (itemId || surface.getAttribute("data-expanded") !== "true")) return;
     const preview = surface.querySelector(':scope > [data-own-surface-preview]:not([hidden])');
     if (preview && intent === "restore" && surface.dataset.previewView === (view || "")) {
-      const pane = paneById(surface.closest('[data-tab-pane]')?.dataset.tabPane) || (embedded ? state.panes[0] : null);
+      const pane = paneById(surface.closest('[data-tab-pane]')?.dataset.tabPane);
       const tab = pane && (pane.tabs.find(tab => tab.id === pane.activeTabId) || pane.tabs.find(tab => tab.kind === "plugin" && tab.plugin === pane.viewPlugin));
       if (tab?.id === surface.dataset.previewTab) { preview.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { view, intent } })); return; }
     }
@@ -80,24 +80,87 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
     state.focusedPaneId = at.paneId; column = "main";
     return false;
   };
-  /* A main tab moved to the right side and back (§4.6.2 S2): the tab keeps its record and view; its document is the pane page
-     there and the pane's own surface here, so the plugin's drafts bring back what it held. */
+  const sideRoot = id => document.querySelector('#side-panel [data-side-pane-tab="' + CSS.escape(id) + '"] > [data-work-surface]');
+  const recordRoot = () => {
+    if (state.exclusive) return null;
+    const side = sideColumn() && ops.sideActive(state);
+    return side?.kind === "pane" ? sideRoot(side.id) : focusedRoot;
+  };
+  // Move a live tab before apply() prunes the old pane. A background tab without a root
+  // and a tab restored on reload both use the same declaration and selection as the grid.
+  const showSideObject = (body, tab, shown) => {
+    let node = body.querySelector(":scope > [data-work-surface]");
+    const gone = goneRecord(tab), removed = removedPlugin(tab.plugin);
+    showGone(body, gone ? tab : null, () => sidePane.close(tab.id));
+    showRemoved(body, !gone && removed ? tab.plugin : null);
+    if (gone || removed) { disposeClone(node); return; }
+    if (node) {
+      const object = mountedObjects.get(node);
+      if (object) object.setVisible(shown); else node.hidden = !shown;
+      return;
+    }
+    if (!shown) return;
+    const surface = tab.plugin, template = surfaceTemplates.get(surface);
+    if (!template) return;
+    const plugin = ownerOf(template);
+    if (plugin) {
+      const selected = panesEl.querySelector('[data-tab-pane-body] > [data-pane-tab="' + CSS.escape(tab.id) + '"]');
+      const object = mountObject(body, { plugin, surface, itemId: tab.item, view: tab.view, placeKey: tab.id, reason: "initial" }, selected);
+      node = object.root;
+      if (!node.hasAttribute("data-pane-clone")) {
+        node.dataset.paneClone = "true";
+        promoteSurvivingClones(new Set([surface]));
+      }
+    } else {
+      // Host-drawn surfaces have no plugin grant. Use the grid's own clone clients.
+      node = template.cloneNode(true);
+      node.dataset.paneClone = "true";
+      node.dataset.paneTab = tab.id;
+      node.hidden = false;
+      body.append(node);
+      if (surface === "materials") mountedMaterialsClones.set(node, host.mountMaterialsClone(node));
+      if (surface === "artifacts") void loadArtifactClone(node, tab.item);
+      else {
+        if (node.hasAttribute("data-deferred-surface")) host.prepareSurface(node, "restore");
+        selectItem(node, tab.item ?? null, tab.view);
+      }
+    }
+    node.dataset.paneKey = tab.item ? ops.tabKey({ kind: "item", plugin: surface, itemId: tab.item }) : "plugin:" + surface;
+    node.dataset.paneView = tab.view || "";
+  };
   const moveToSide = (paneId, tabId) => {
     const moved = ops.moveToSide(state, paneId, tabId);
     if (!moved) return;
-    apply(); persist(); column = "side";
-    sidePane?.restore(); sidePane?.open(moved.itemId);
+    column = "side";
+    sidePane.open(moved.itemId);
+    apply(); persist();
+    sideRoot(moved.id)?.dispatchEvent(new Event("molis-work:focus-object"));
   };
   const moveToMain = (tabId) => {
-    if (!ops.moveToMain(state, tabId)) return;
-    column = "main"; sidePane?.restore(); apply(); persist(); focusActiveTab();
+    const tab = ops.moveToMain(state, tabId);
+    if (!tab) return;
+    const node = tab.id === tabId && sideRoot(tabId);
+    const body = panesEl.querySelector('[data-tab-pane="' + state.focusedPaneId + '"] [data-tab-pane-body]');
+    if (node && body && mountedObjects.has(node)) {
+      delete node.dataset.surfaceHost;
+      mountObject(body, { plugin: ownerOf(node), surface: tab.plugin, itemId: tab.itemId, view: tab.view, placeKey: tab.id, reason: "restore" }, node);
+    }
+    column = "main"; sidePane.restore(); apply(); persist();
+    if (node && focusedRoot === node) node.dispatchEvent(new Event("molis-work:focus-object"));
+    else focusActiveTab();
   };
   const openSettingsPage = (plugin, scope = "global") => document.dispatchEvent(new CustomEvent("molis-work:open-settings-section", { detail: { section: plugin, scope } }));
   const openPlugin = (plugin, view, panel, file) => {
-    if (embedded) { notifyParent("workbench-pane-open", { plugin, ...(typeof view === "string" ? { view, panel, viewIntent: "open" } : {}) }); return; }
     if (openInSide(plugin)) return;
     if (settingsPageOf(plugin)) { openSettingsPage(plugin); return; }
-    if (recall(plugin)) return;
+    if (recall(plugin)) {
+      const tab = ops.sideActive(state);
+      if (typeof view === "string" && tab?.kind === "pane" && tab.plugin === plugin && sideRoot(tab.id)) {
+        writeSideView(tab, view);
+        selectItem(sideRoot(tab.id), null, view, "open", panel);
+      }
+      return;
+    }
     // What opens in the main area takes the focus there (and ends the right side's 独看).
     state.focusedPaneId = ops.focused(state).id; column = "main";
     ops.openPlugin(state, plugin);
@@ -113,7 +176,6 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
     // A plugin with no search rows is still opened, and asked for the record by id below (the side panel's files).
     const spec = searchRowOf(plugin) || [plugin, '[data-record-row-none]', 'none'];
     if (typeof itemId !== 'string' || !itemId) return;
-    if (embedded) { notifyParent('workbench-pane-open', { plugin, recordId: itemId }); return; }
     if (openInSide(plugin, itemId)) return;
     cancelRecordJump?.();
     if (settingsPageOf(plugin)) {
@@ -135,9 +197,13 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
   // After a reload the plugin's page reopens the record that was open in it, quietly: a record that is gone is forgotten.
   const reopenRecord = (plugin) => {
     const itemId = openRecords[plugin];
-    if (!itemId || embedded || state.panes.length > 1) return;
-    if (topLevelSurface(plugin)?.dataset.expanded === "true") return;
-    setTimeout(() => jumpToRecord(plugin, itemId, true), 0);
+    if (!itemId || state.panes.length > 1) return;
+    const root = focusedRoot, opening = mountedObjects.get(root);
+    if (!root || root.dataset.expanded === "true") return;
+    setTimeout(() => {
+      if (recordRoot() === root && mountedObjects.get(root) === opening && !targetedOpenings.has(opening)
+        && openRecords[plugin] === itemId) jumpToRecord(plugin, itemId, true);
+    }, 0);
   };
   // Tell the plugin's page which record to open (the shell's \`open-record\`): its frame claims the ask, hands it to the page once the
   // page is ready (a frame not mounted yet is mounted first) and answers whether the page showed it. A page the workbench draws itself
@@ -145,8 +211,10 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
   const jumpToRecord = (plugin, itemId, quiet) => {
     if (!searchRowOf(plugin)) return;
     cancelRecordJump?.();
-    const pane = ops.focused(state);
-    const current = () => !state.exclusive && ops.focused(state) === pane && pane.viewPlugin === plugin && !pane.activeTabId;
+    const root = recordRoot();
+    if (!root || root.dataset.workSurface !== plugin) return;
+    const place = root.dataset.paneTab;
+    const current = () => recordRoot() === root && root.dataset.paneTab === place;
     let done = false;
     // Withdraws the ask from the plugin's page as well: a quiet reopen still waiting there must not undo the person's choice.
     const asking = new AbortController();
@@ -167,12 +235,11 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
     const request = { id: itemId, reason: quiet ? "restore" : "link" };
     if (!document.dispatchEvent(new CustomEvent("molis-work:open-record", { cancelable: true, detail: { surface: plugin, request, reply, signal: asking.signal } }))) return;
     finish();
-    paneSurface(pane, plugin)?.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId, quiet } }));
+    if (current()) root.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId, quiet } }));
   };
   // \`opened.from\`: the plugin whose own frame asked (plugin-frame/parent), never read from the page's own words.
   const openItem = (plugin, itemId, title, view, opened) => {
     const from = opened && typeof opened === "object" && typeof opened.from === "string" ? opened.from : undefined;
-    if (embedded) { notifyParent("workbench-pane-open", { plugin, itemId, title: titleForItem(plugin, itemId, title), view, from }); return; }
     if (openInSide(plugin, itemId, title) || openItemInSide(plugin, itemId, title, from) || recall(plugin, itemId)) return;
     column = "main";
     const tab = ops.openItem(state, plugin, itemId, titleForItem(plugin, itemId, title));
@@ -186,7 +253,6 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
   };
   // An item (or a plugin's own view) in the pane beside this one; a narrow window has no room, so it opens in place.
   const openBeside = (plugin, itemId, title) => {
-    if (embedded) { notifyParent("workbench-pane-open-beside", { plugin, itemId: itemId || null, title: itemId ? titleForItem(plugin, itemId, title) : null }); return; }
     if (openInSide(plugin, itemId, title)) return;
     if (narrow()) { if (itemId) openItem(plugin, itemId, title); else openPlugin(plugin); return; }
     column = "main";
@@ -199,26 +265,38 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
     let closed = false;
     state.panes.forEach((pane) => pane.tabs.filter((tab) => tab.plugin === plugin && tab.kind === "item" && tab.itemId === itemId).map((tab) => tab.id)
       .forEach((id) => { ops.closeTab(state, pane.id, id); closed = true; }));
+    const moved = state.side.tabs.find(tab => tab.kind === "pane" && tab.plugin === plugin && tab.item === itemId);
+    if (moved) { ops.closeSideTab(state, moved.id); sidePane.restore(); closed = true; }
     // Nor does its plugin's page reopen it after a reload.
     if (openRecords[plugin] === itemId) forgetRecord(plugin);
     if (closed) { apply(); persist(); }
   };
-  // An item tab's view, asked by the plugin it belongs to (its work area, or back to its default), in the pane it is shown in.
+  // The host supplies the containing pane or the moved tab itself. A late call from a
+  // closed tab never falls through to the currently focused copy.
+  const writeSideView = (tab, view) => {
+    if (view === undefined) delete tab.view; else tab.view = view;
+    sideRoot(tab.id).dataset.paneView = view || "";
+    persist();
+  };
   const setItemView = (plugin, view, paneId) => {
-    const pane = (paneId && paneById(paneId)) || ops.focused(state);
+    const side = ops.sideActive(state);
+    if (side?.kind === "pane" && paneId === side.id) {
+      if (side.item && side.plugin === plugin && sidePane.isOpen()) writeSideView(side, view);
+      return;
+    }
+    const pane = paneId ? paneById(paneId) : ops.focused(state);
     const tab = pane?.tabs.find((item) => item.id === pane.activeTabId);
     if (tab?.plugin !== plugin || tab.kind !== "item") return;
     writeView(pane.id, view, tab.id);
-    if (embedded) notifyParent("workbench-pane-view", { view });
   };
   // The mount names its owner and surface. Layout remains the only owner of pane/tab selection.
   const ownSurfaces = (origin) => origin.dataset.pluginOwner && origin.dataset.pluginContribution
     ? [...document.querySelectorAll('[data-plugin-owner][data-plugin-contribution]')].filter(node => node.dataset.pluginOwner === origin.dataset.pluginOwner && node.dataset.pluginContribution === origin.dataset.pluginContribution) : [];
   const projectOwnSurface = (pane, plugin, selection, tab) => {
-    const base = paneSurface(pane, plugin) || topLevelSurface(plugin);
+    const base = pane ? paneSurface(pane, plugin) || topLevelSurface(plugin) : sideRoot(tab.id);
     if (!base) return false;
     const candidates = ownSurfaces(base).filter(node => node.dataset.pluginSurface === (selection.surface || base.dataset.pluginSurface)
-      && node.dataset.pluginSlot === "workbench.main" && (!node.closest('[data-tab-pane]') || node.closest('[data-tab-pane]').dataset.tabPane === pane.id));
+      && node.dataset.pluginSlot === "workbench.main" && (base.contains(node) || !node.closest("[data-surface-host], [data-tab-pane]")));
     const target = candidates.length === 1 ? candidates[0] : (selection.surface === base.dataset.pluginSurface || !selection.surface ? base : null);
     if (!target) return false;
     base.querySelectorAll(':scope > [data-own-surface-preview]').forEach(node => { node.hidden = node !== target; });
@@ -291,7 +369,6 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
   // Only the shell calls this with the protected homepage's reply. It binds the reply back to this pane and its actual mount.
   const openHomeNavigation = (result, pane, home = true) => {
     if (!result || !pane || state.exclusive || pane !== ops.focused(state) || home && ops.shownPlugin(pane) !== "home") return false;
-    if (embedded) return false;
     if (home && result.kind === "settings" && result.section === "plugins") { openSettingsPage(result.section); return true; }
     if (home && result.kind === "work_event") {
       const target = result.target;
@@ -339,13 +416,21 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
     if (!origin?.isConnected || origin.closest('[hidden]')) return false;
     const targets = ownSurfaces(origin).filter(node => node.dataset.pluginSurface === selection.surface && node.dataset.pluginSlot === "workbench.main");
     if (!targets.length) return false;
-    const pane = embedded ? state.panes[0] : paneById(origin.closest('[data-tab-pane]')?.dataset.tabPane) || ops.focused(state);
-    if (!pane) return false;
     const plugin = origin.dataset.pluginClient;
+    const body = origin.closest("[data-side-pane-tab]");
+    if (body) {
+      const tab = ops.sideActive(state);
+      if (tab?.id !== body.dataset.sidePaneTab || tab.plugin !== plugin || !sidePane.isOpen()) return false;
+      if (selection.intent !== "select" && tab.item) { openPlugin(plugin, selection.id, selection.panel); return true; }
+      if (!projectOwnSurface(null, plugin, selection, { id: tab.id, kind: tab.item ? "item" : "plugin", itemId: tab.item })) return false;
+      writeSideView(tab, selection.id);
+      return true;
+    }
+    const pane = paneById(origin.closest('[data-tab-pane]')?.dataset.tabPane) || ops.focused(state);
+    if (!pane) return false;
     const active = pane.tabs.find(tab => tab.id === pane.activeTabId);
     if (selection.intent === "select" && ops.shownPlugin(pane) !== plugin) return false;
     const navigate = ops.shownPlugin(pane) !== plugin || selection.intent !== "select" && active?.kind === "item";
-    if (embedded && navigate) { notifyParent("workbench-pane-open", { plugin, view: selection.id, panel: selection.panel, surface: selection.surface, viewIntent: selection.intent || "open" }); return true; }
     // A selection already in this owner's page keeps its actual pane, even if focus moved meanwhile.
     if (navigate) { state.focusedPaneId = pane.id; ops.openPlugin(state, plugin); }
     // When a directory surface previews into the main pane (intent === "select"), hiding the base iframe while it still
@@ -358,7 +443,5 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
         originFrame.focus({ preventScroll: true });
       }
     }
-    const result = selectPluginView(pane, plugin, selection);
-    if (result && embedded) notifyParent("workbench-pane-view", { view: selection.id });
-    return result;
+    return selectPluginView(pane, plugin, selection);
   };`;

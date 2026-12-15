@@ -12,7 +12,7 @@ const SPARE_HUES = ["blue", "green", "orange", "purple", "cyan", "pink", "yellow
  * Plugin groups on the tab strip: drawing a plugin's automatic group, the plugin tab as the current place, closing a
  * group with a way back, and ⌘/Ctrl- or middle-click on a record opening it as a tab in its group.
  */
-export const PLUGIN_TAB_GROUPS_FACTORY = String.raw`({ getState, ops, apply, persist, readText, rows, embedded, notify, editable, appendTab, removed = () => false, hues = {} }) => {
+export const PLUGIN_TAB_GROUPS_FACTORY = String.raw`({ getState, ops, apply, persist, readText, rows, editable, appendTab, removed = () => false, hues = {} }) => {
   const HUES = { ...${JSON.stringify(SURFACE_HUES)}, ...hues };
   const SPARE = ${JSON.stringify(SPARE_HUES)};
   const hueOf = (plugin) => HUES[plugin] || SPARE[[...String(plugin)].reduce((sum, char) => sum + char.charCodeAt(0), 0) % SPARE.length];
@@ -116,12 +116,10 @@ export const PLUGIN_TAB_GROUPS_FACTORY = String.raw`({ getState, ops, apply, per
   };
   document.addEventListener("keydown", (event) => {
     if (event.key.toLowerCase() !== "t" || !event.shiftKey || event.altKey || !(event.metaKey || event.ctrlKey) || editable(event.target)) return;
-    if (embedded) { event.preventDefault(); notify("workbench-pane-reopen"); return; }
     if (reopen()) event.preventDefault();
   });
   /** Open a record as a tab in its plugin's group and keep the pane where it is; a split pane asks the workbench to. */
   const openBehind = (plugin, itemId, title, targetPaneId) => {
-    if (embedded) { notify("workbench-pane-open", { plugin, itemId, title, background: true }); return; }
     const state = getState();
     const pane = (targetPaneId && state.panes.find((candidate) => candidate.id === targetPaneId)) || ops.focused(state);
     if (pane) state.focusedPaneId = pane.id;

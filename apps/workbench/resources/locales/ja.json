@@ -3493,7 +3493,6 @@
     "workbench.context-bus.unavailable": "利用不可",
     "workbench.context-bus.undo": "元に戻す",
     "workbench.context-bus.undone": "元に戻しました",
-    "workbench.context-landing.can-t-do-that-right-now-try-again": "現在は処理できません。少し待ってから再度お試しください。",
     "workbench.context-landing.there-no-place-left-put": "左側に配置できる場所がありません。",
     "workbench.context-landing.what-open-left-has-changed-choose-where-put": "左側に開いている内容が変わりました。配置先をもう一度選んでください。",
     "workbench.context-onboarding-renderer.checking-available-sources": "利用可能なソースを確認しています…",

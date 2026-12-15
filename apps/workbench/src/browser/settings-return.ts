@@ -30,6 +30,7 @@ export interface SettingsReturnWorkspace {
   pluginTitle?(surface: string): string | undefined;
   closeCover?(): boolean;
   setExclusive?(kind: string | null): void;
+  returnToTab?(id: string, surface: string): boolean;
   shownPlugin?(): string | null | undefined;
   state?(): { focusedPaneId?: string } | null | undefined;
   openItem?(surface: string, id: string): void;
@@ -193,6 +194,7 @@ export function createSettingsReturn(host: SettingsReturnHost): SettingsReturn {
     const place = placeOfTrip(trip);
     if (!place) return "here";
     const tabs = workspace();
+    if (tabs?.returnToTab?.(place.pane, place.surface)) return "here";
     if (tabs?.shownPlugin?.() === place.surface && tabs?.state?.()?.focusedPaneId === place.pane) return "here";
     const object = trip.carry?.object?.id;
     if (!returnLink(prefix, place.surface, object) || (holds(place) === false && !object)) return "gone";
@@ -216,17 +218,23 @@ export function createSettingsReturn(host: SettingsReturnHost): SettingsReturn {
   }
   addEventListener("resize", queueReturnBar, { passive: true });
   document.addEventListener("scroll", queueReturnBar, { capture: true, passive: true });
-  document.addEventListener("molis-work:return-claim", event => {
+  const claim = (event: Event) => {
     const detail = detailOf(event);
     if (detail) detail.answer = owner.claim(detail);
-  });
+  };
+  document.addEventListener("molis-work:return-claim", claim);
   document.addEventListener("molis-work:place-changed", event => {
     const detail = detailOf(event), previous = detail?.previous && typeof detail.previous === "object" ? detail.previous as Detail : null;
     const cover = detail?.cover ?? null, before = previous?.cover ?? null;
     if (started && !closing && cover !== before) for (const trip of owner.list()) if (!trip.outcome && trip.cover.split(" ")[0] === before) void owner.check(trip.id);
     paint();
   });
-  addEventListener("pagehide", () => leaveReturnWindow(storage, windowId, Date.now()));
+  // Installed before the first client scope. Its pagehide cleanup must not cancel
+  // the trips that this document is handing to the next one on reload.
+  addEventListener("pagehide", event => {
+    if (!event.persisted) document.removeEventListener("molis-work:return-claim", claim);
+    leaveReturnWindow(storage, windowId, Date.now());
+  });
   addEventListener("pageshow", event => {
     if (!event.persisted) return;
     try { storage.removeItem(RETURN_TRIP_RULES.keys.handoff); } catch { return; }

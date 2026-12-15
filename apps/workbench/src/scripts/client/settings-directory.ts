@@ -110,13 +110,9 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
     })));
   };
   const returns = host.returns;
-  const modelReady = () => {
-    const frames = [...document.querySelectorAll('#side-panel iframe[data-pane-owner="side"]')].map((frame) => frame.contentDocument);
-    [document, ...frames].forEach((doc) => doc?.dispatchEvent(new CustomEvent("molis-work:model-ready")));
-  };
   // A save whose answer already says this provider can run is not read again (specs/draft-and-return §3.4).
   const modelSaved = async ({ first, ready } = {}) => {
-    try { await returns?.saved("model", ready === true); } finally { if (first) modelReady(); }
+    try { await returns?.saved("model", ready === true); } finally { if (first) document.dispatchEvent(new CustomEvent("molis-work:model-ready")); }
   };
   const bindEmbed = (root, options) => {
     let owner = root;
@@ -507,7 +503,7 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
   document.addEventListener("keydown", (event) => {
     if (event.key !== "," || event.defaultPrevented || event.repeat || event.isComposing || event.shiftKey || event.altKey) return;
     if (!(MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) return;
-    if (document.body.hasAttribute("data-pane-embedded") || !document.querySelector('[data-directory-open="settings"]')) return;
+    if (!document.querySelector('[data-directory-open="settings"]')) return;
     if (document.querySelector("dialog[open]") || event.target?.closest?.(".xterm")) return;
     event.preventDefault();
     openGlobalSettings();

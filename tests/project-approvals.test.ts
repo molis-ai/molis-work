@@ -2,7 +2,7 @@ import { startService } from "./fixtures/integration-plugins.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { ActionError, actionReachesAudience, type ActionCallContext, type ActionProvider, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID, actionReachesAudience, type ActionCallContext, type ActionProvider, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TRUSTED_REVIEW_OWNER_INPUT_SCHEMA, type ProjectApprovalRuleScope, type ProjectTrustedDecision, type TrustedReviewCommand } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { ActionService, withCallId, withTrustedDecision } from "@molis-ai/molis-work-kernel";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
@@ -17,18 +17,20 @@ import type { AddressInfo } from "node:net";
 import { shelfActions, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 import { agentDelegationActions } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { placementActions } from "@molis-ai/molis-work-contracts/services/placement";
-import { functionAuthoringActions } from "@molis-ai/molis-work-module-judgment-rules";
+import { FUNCTIONS_PROVIDER_ID, functionAuthoringActions, functionsActionProvider } from "@molis-ai/molis-work-module-judgment-rules";
 import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { PROJECT_ROOT_SCHEMA_SQL } from "@molis-ai/molis-work-module-projects";
 import { LocalSqliteStorage, isPathWithin, releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { actionPermission, AssistantStore, charactersProvider, connectorAccountActionProvider, pluginReachesPersonalSpace, recordInstallConsent, requireConnectionForCaller, connectionEffectGuard, SkillAuthoringService, withConnectorConnections, webSearchActions, connectorCliActions, connectorLocalActions, connectorManagementActions, connectorRecordActions, createHostPermissions, createMolisWorkLocalHost, hostBoardPermission, hostEnabledPlugins, hostJudgmentRuleEditPermission, hostPermissionAnswers, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome, seedDemoBoard, type HostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
+import { actionPermission, AssistantStore, charactersProvider, connectorAccountActionProvider, pluginReachesPersonalSpace, recordInstallConsent, requireConnectionForCaller, connectionEffectGuard, servicePermission, SkillAuthoringService, withConnectorConnections, webSearchActions, connectorCliActions, connectorLocalActions, connectorManagementActions, connectorRecordActions, createHostPermissions, createMolisWorkLocalHost, hostBoardPermission, hostEnabledPlugins, hostJudgmentRuleEditPermission, hostPermissionAnswers, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome, seedDemoBoard, type HostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
 import { openCharacters } from "./fixtures/characters-store.js";
 import { charactersActions } from "@molis-ai/molis-work-module-characters";
 import { homePermissionServiceFor } from "../apps/local-host/dist/permission-host.js";
 import { notePageCommand } from "../apps/local-host/dist/plugin-page-commands.js";
+import { openFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
+import { resolveMcpActionContext } from "../apps/local-host/dist/mcp-client-calls.js";
 
 const at = "2026-11-14T09:00:00.000Z";
 const person = { actor_id: "actual-person", source: { kind: "person", actor_id: "actual-person",
@@ -2204,4 +2206,165 @@ test("P1-06: same-partition enabled plugin reaches another plugin's Scene via UP
     { code: "actions.scene_missing" },
     "disabled plugin A is refused on scene consumption (C-09)",
   );
+});
+
+test("P0-01 C-09: explicit deny on service:functions:manage (partition or home) blocks UPS manage_permission, Host actionPermission, Agent Round permissions, and judgment-rule writes with zero disk writes", async t => {
+  const home = hostHome(t);
+  const pluginUuid = "9f8e7d6c-5b4a-4321-8fed-cba987654321";
+  const pluginSubject: PermissionSubject = { kind: "plugin", pluginUuid };
+  const subjectKey = subjectKeyOf(pluginSubject);
+  const personalScope: PermissionScope = { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID };
+  const grants = ["functions:manage", "notes:read"] as const;
+  const enabled: HostEnabledPlugins = {
+    partition: id => id === PERSONAL_SPACE_PROJECT_ID ? [{
+      enabledPluginIds: () => [pluginUuid],
+      manifest: pid => pid === pluginUuid ? { permissions: grants.map(permission => ({ permission, reason: "Manage rules & read notes" })) } : undefined,
+      grantsOf: pid => pid === pluginUuid ? [...grants] : undefined,
+    }] : [],
+    home: () => undefined,
+  };
+  const { service, close } = createHostPermissions(home, enabled);
+  t.after(close);
+
+  const functionsResource = openFunctionsService(home, { credential: () => "fixture" });
+  t.after(() => functionsResource.close());
+  const permits = actionPermission(() => service);
+  const guardedActions = new ActionService(undefined, { pluginPermits: permits });
+  const holdEditOnlyActions = new ActionService(undefined, { pluginPermits: () => true });
+  const providerPorts = {
+    credentialAvailable: () => true,
+    holdEdit: hostJudgmentRuleEditPermission(service),
+    read: <T>(operation: (fn: typeof functionsResource.service) => T) => operation(functionsResource.service),
+    run: async <T>(operation: (fn: typeof functionsResource.service) => Promise<T>) => operation(functionsResource.service),
+  };
+  const functionsProvider = functionsActionProvider(providerPorts);
+  guardedActions.registerProvider(functionsProvider);
+  holdEditOnlyActions.registerProvider(functionsProvider);
+
+  const notesProvider: ActionProvider = { provider_id: "notes-provider", plugin_id: "77777777-8888-4999-8aaa-bbbbbbbbbbbb", project_id: PERSONAL_SPACE_PROJECT_ID, title: "Notes", kind: "plugin" };
+  const notesRead = {
+    capability_id: "notes.read",
+    operation: "query" as const,
+    action: {
+      title: "Read notes", description: "Read notes", kind: "query" as const, effect: "read" as const, scope: "project" as const,
+      audiences: ["user", "agent", "plugin"] as const, permissions: ["notes:read"], subject_kinds: [],
+      input_schema: { type: "object" as const, properties: {} }, output_schema: { type: "object" as const, properties: {} },
+    },
+  };
+
+  const humanCaller: ActionCallContext = {
+    actor_id: "local-person", project_id: PERSONAL_SPACE_PROJECT_ID, audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: ["functions:manage"],
+  };
+  const pluginCaller: ActionCallContext = {
+    actor_id: `plugin:${pluginUuid}`, project_id: PERSONAL_SPACE_PROJECT_ID, audience: "plugin",
+    principal: { kind: "plugin", plugin_uuid: pluginUuid }, permissions: [...grants],
+  };
+  const agentRoundCaller: ActionCallContext = {
+    actor_id: "agent:prologue", project_id: PERSONAL_SPACE_PROJECT_ID, audience: "agent",
+    principal: { kind: "plugin", plugin_uuid: pluginUuid }, permissions: [],
+  };
+  const delegatedHumanCaller: ActionCallContext = {
+    ...humanCaller, delegated_by: pluginUuid, delegated_audience: "user", delegated_from_person: true,
+  };
+  const catalog = [
+    { ...functionAuthoringActions.create, provider: functionsProvider.provider },
+    { ...functionAuthoringActions.update, provider: functionsProvider.provider },
+    { ...functionAuthoringActions.list, provider: functionsProvider.provider },
+    { ...notesRead, provider: notesProvider },
+  ];
+
+  // Seed one saved judgment rule as the person.
+  const { function: seed } = await guardedActions.invoke(humanCaller, { capability_id: functionAuthoringActions.create.capability_id, provider_id: FUNCTIONS_PROVIDER_ID }, {
+    function_key: "p0_01_seed", primitive: "choice", name: "原始规则",
+  }) as { function: { id: string; name: string; instructions: string } };
+  const ruleEditCap = capability.assetEdit("judgment-rule", seed.id);
+  const checkRuleEdit = () => service.check({
+    scope: personalScope, subject: pluginSubject,
+    caller: { principal: { kind: "plugin", plugin_uuid: pluginUuid }, project_id: PERSONAL_SPACE_PROJECT_ID },
+    capability: ruleEditCap, effect: "local_write",
+  });
+  const holdsNow = servicePermission(() => service, PERSONAL_SPACE_PROJECT_ID);
+
+  // Baseline: authorized plugin holding functions:manage passes UPS, actionPermission, Agent Round resolution, and custom notes:read.
+  assert.deepEqual(checkRuleEdit(), { verdict: "allow", via: "manage_permission" });
+  assert.equal(permits(pluginCaller, functionAuthoringActions.create, functionsProvider.provider), true);
+  assert.equal(permits(pluginCaller, functionAuthoringActions.update, functionsProvider.provider), true);
+  assert.equal(permits(pluginCaller, notesRead, notesProvider), true, "unrelated custom permission notes:read passes without false positive");
+  assert.equal(holdsNow({ plugin_id: pluginUuid, grants }, "functions:manage"), true);
+  assert.equal(holdsNow({ plugin_id: pluginUuid, grants }, "notes:read"), true);
+  const roundBefore = resolveMcpActionContext(agentRoundCaller, catalog, service);
+  assert.ok(roundBefore.permissions.includes("functions:manage"), "baseline Agent Round carries functions:manage");
+  assert.ok(roundBefore.allowed_actions?.some(item => item.capability_id === functionAuthoringActions.create.capability_id));
+  await guardedActions.invoke(pluginCaller, { capability_id: functionAuthoringActions.update.capability_id, provider_id: FUNCTIONS_PROVIDER_ID }, {
+    id: seed.id, patch: { name: "基线更新", instructions: "基线指令" },
+  });
+  assert.equal(functionsResource.service.get(seed.id).name, "基线更新");
+  assert.equal(functionsResource.service.get(seed.id).instructions, "基线指令");
+
+  // Test explicit deny of `service:functions:manage` in BOTH partition scope and home scope.
+  for (const denyScope of [personalScope, homeScope] as const) {
+    const label = denyScope.kind;
+    await service.patchToggle(me(PERSONAL_SPACE_PROJECT_ID), {
+      scope: denyScope, subjectKey, capability: capability.service("functions:manage"), enabled: false,
+    });
+
+    // 1. Direct UPS check refuses manage_permission with exact verdict (`explicit_deny` / `permissions.deny.asset_edit`).
+    assert.deepEqual(
+      checkRuleEdit(),
+      { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.asset_edit" },
+      `P0-01 (${label}): UPS.check(asset:edit:judgment-rule) denies manage_permission after explicit service:functions:manage deny`,
+    );
+
+    // 2. Host actionPermission & servicePermission block functions:manage actions across direct plugin, delegated human, and Agent Round callers
+    //    without false-positively rejecting unrelated custom permissions (notes:read).
+    assert.equal(permits(pluginCaller, functionAuthoringActions.create, functionsProvider.provider), false, `${label}: plugin create denied`);
+    assert.equal(permits(pluginCaller, functionAuthoringActions.update, functionsProvider.provider), false, `${label}: plugin update denied`);
+    assert.equal(permits(pluginCaller, functionAuthoringActions.list, functionsProvider.provider), false, `${label}: plugin list denied`);
+    assert.equal(permits(delegatedHumanCaller, functionAuthoringActions.create, functionsProvider.provider), false, `${label}: delegated human create denied`);
+    assert.equal(permits(pluginCaller, notesRead, notesProvider), true, `${label}: unrelated notes:read stays allowed`);
+    assert.equal(holdsNow({ plugin_id: pluginUuid, grants }, "functions:manage"), false, `${label}: servicePermission denies functions:manage`);
+    assert.equal(holdsNow({ plugin_id: pluginUuid, grants }, "notes:read"), true, `${label}: servicePermission keeps notes:read`);
+
+    const roundDenied = resolveMcpActionContext(agentRoundCaller, catalog, service);
+    assert.equal(roundDenied.permissions.includes("functions:manage"), false, `${label}: Agent Round strips functions:manage from caller.permissions`);
+    assert.equal(roundDenied.allowed_actions?.some(item => item.capability_id.startsWith("functions.authoring.")), false, `${label}: Agent Round drops functions.authoring.* actions`);
+    assert.ok(roundDenied.permissions.includes("notes:read"), `${label}: Agent Round preserves unrelated notes:read`);
+
+    // 3. Full ActionService chain rejects fresh create & update with exact error codes (`F-TEST-03`) and writes ZERO changes to disk.
+    const rulesBefore = functionsResource.service.list();
+    const seedBefore = functionsResource.service.get(seed.id);
+    await assert.rejects(
+      guardedActions.invoke(pluginCaller, { capability_id: functionAuthoringActions.create.capability_id, provider_id: FUNCTIONS_PROVIDER_ID }, {
+        function_key: `p0_01_blocked_${label}`, primitive: "choice", name: "不应落盘的新规则",
+      }),
+      { code: "actions.plugin_permission" },
+      `${label}: guarded ActionService rejects functions.authoring.create with actions.plugin_permission`,
+    );
+    await assert.rejects(
+      guardedActions.invoke(pluginCaller, { capability_id: functionAuthoringActions.update.capability_id, provider_id: FUNCTIONS_PROVIDER_ID }, {
+        id: seed.id, patch: { name: `不应落盘_${label}`, instructions: "被拒修改" },
+      }),
+      { code: "actions.plugin_permission" },
+      `${label}: guarded ActionService rejects functions.authoring.update with actions.plugin_permission`,
+    );
+    // Defense-in-depth: even bypassing actionPermission directly into functionsActionProvider's holdEdit refuses with exact functions.edit_not_allowed.
+    await assert.rejects(
+      holdEditOnlyActions.invoke(pluginCaller, { capability_id: functionAuthoringActions.update.capability_id, provider_id: FUNCTIONS_PROVIDER_ID }, {
+        id: seed.id, patch: { name: `绕过层不应落盘_${label}`, instructions: "绕过层被拒" },
+      }),
+      { code: "functions.edit_not_allowed" },
+      `${label}: functionsActionProvider holdEdit rejects update with functions.edit_not_allowed`,
+    );
+    assert.equal(functionsResource.service.list().length, rulesBefore.length, `${label}: zero new rules written to disk`);
+    assert.equal(functionsResource.service.get(seed.id).name, seedBefore.name, `${label}: existing rule name unchanged on disk`);
+    assert.equal(functionsResource.service.get(seed.id).instructions, seedBefore.instructions, `${label}: existing rule instructions unchanged on disk`);
+
+    // Re-enabling restores normal manage_permission & actionPermission authorization.
+    await service.patchToggle(me(PERSONAL_SPACE_PROJECT_ID), {
+      scope: denyScope, subjectKey, capability: capability.service("functions:manage"), enabled: true,
+    });
+    assert.deepEqual(checkRuleEdit(), { verdict: "allow", via: "manage_permission" }, `${label}: re-enable restores manage_permission`);
+    assert.equal(permits(pluginCaller, functionAuthoringActions.create, functionsProvider.provider), true, `${label}: re-enable restores actionPermission`);
+  }
 });

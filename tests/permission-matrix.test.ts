@@ -285,6 +285,45 @@ test("matrix-10 asset:edit:* ownership: person, judgment-rule manage_permission,
     { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.asset_edit" });
 });
 
+test("matrix-10b P0-01 C-09: explicit deny on service:functions:manage in project or home scope blocks manage_permission asset:edit bypass", async () => {
+  const { service } = rig({
+    holdsPermission: (subj, _scope, perm) => subj.kind === "plugin" && subj.pluginUuid === PLUGIN_A && perm === "functions:manage",
+  });
+  const subject: PermissionSubject = { kind: "plugin", pluginUuid: PLUGIN_A };
+  const subjectKey = pluginSubjectKey(PLUGIN_A);
+  const manageCap = cap.service("functions:manage");
+  const rule1 = cap.assetEdit("judgment-rule", "r1");
+  const rule2 = cap.assetEdit("judgment-rule", "r2");
+  const checkInProject = (assetCap = rule1) => service.check({
+    scope: PROJECT_A, subject, caller: PLUGIN_CALLER_A, capability: assetCap, effect: "local_write",
+  });
+  const checkInHome = (assetCap = rule1) => service.check({
+    scope: HOME, subject, caller: { principal: { kind: "plugin", plugin_uuid: PLUGIN_A }, project_id: null }, capability: assetCap, effect: "local_write",
+  });
+
+  // Baseline: enabled plugin holding functions:manage edits judgment rules via manage_permission.
+  assert.deepEqual(checkInProject(rule1), { verdict: "allow", via: "manage_permission" });
+  assert.deepEqual(checkInHome(rule1), { verdict: "allow", via: "manage_permission" });
+
+  // 1. Explicit deny on service:functions:manage in project scope blocks manage_permission in that project.
+  await service.patchToggle(HUMAN_A, { scope: PROJECT_A, subjectKey, capability: manageCap, enabled: false });
+  assert.deepEqual(checkInProject(rule1), { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.asset_edit" });
+  assert.deepEqual(checkInProject(rule2), { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.asset_edit" });
+  // Re-enabling lifts the explicit deny.
+  await service.patchToggle(HUMAN_A, { scope: PROJECT_A, subjectKey, capability: manageCap, enabled: true });
+  assert.deepEqual(checkInProject(rule1), { verdict: "allow", via: "manage_permission" });
+
+  // 2. Explicit deny on service:functions:manage in home scope blocks manage_permission in BOTH home and project scopes.
+  await service.patchToggle(HUMAN_A, { scope: HOME, subjectKey, capability: manageCap, enabled: false });
+  assert.deepEqual(checkInProject(rule1), { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.asset_edit" });
+  assert.deepEqual(checkInProject(rule2), { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.asset_edit" });
+  assert.deepEqual(checkInHome(rule1), { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.asset_edit" });
+  // Re-enabling in home restores manage_permission.
+  await service.patchToggle(HUMAN_A, { scope: HOME, subjectKey, capability: manageCap, enabled: true });
+  assert.deepEqual(checkInProject(rule1), { verdict: "allow", via: "manage_permission" });
+  assert.deepEqual(checkInHome(rule1), { verdict: "allow", via: "manage_permission" });
+});
+
 test("matrix-11 local:* and THIS_COMPUTER_SERVICES home-vs-partition scoping and sticky deny on revoke", async () => {
   const { service } = rig();
   const plugin: PermissionSubject = { kind: "plugin", pluginUuid: PLUGIN_A };

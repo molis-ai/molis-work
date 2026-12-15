@@ -195,14 +195,14 @@ describe("the records of this repository", () => {
     assert.deepEqual(vendoredProvenanceProblems(repoRoot), []);
   });
 
-  test("the current Prologue package is official main 7772113e8f (Prologue PR #256)", () => {
+  test("the current Prologue package is official main ba95126191 (Prologue PR #257)", () => {
     const provenance = json(`${folder}/${current}.provenance.json`);
     assert.equal(provenance.artifact.file, current);
     assert.equal(json("horizontal/agent-host/package.json").dependencies["@prologue/sdk"], `file:../../${folder}/${current}`);
-    assert.equal(provenance.source.commit, "7772113e8f82d8287df69d9933cc4a8a6f008378");
-    assert.match(provenance.source.note, /Official main commit 7772113e8f/);
-    assert.equal(provenance.artifact.bytes, 1_984_714);
-    assert.equal(provenance.artifact.sha256, "fa9ebff7370958e131f783cde9194d0439e53256068fe57cfaea180c71f0155b");
+    assert.equal(provenance.source.commit, "ba95126191cd903f1fa446171de7eeabf43a436c");
+    assert.match(provenance.source.note, /Official main commit ba95126191/);
+    assert.equal(provenance.artifact.bytes, 1_984_794);
+    assert.equal(provenance.artifact.sha256, "66363c108695be80a27554a12685d2b3453ec847414492fc150a6ed1a0400ad3");
     const replacedMain255 = json(`${folder}/patch-history.json`).packagesWithoutPatch.find((one: { commit: string }) => one.commit === "409884d5848a390fd00802213e3889e887726902");
     assert.ok(replacedMain255, "the #255 package remains recoverable under its commit");
     assert.equal(replacedMain255.bytes, 1_986_108);
@@ -331,9 +331,9 @@ describe("the records of this repository", () => {
     // The upstream audit keeps every commit it checked; batch 31 added 7e2de40b, 018947ae, 4493a5eb, 4a4d1d3c, 188d9f6c and 3825662d,
     // batch 32 e0625b62, 0a0dfdfa and 02a11ac5, and moved mainHead to 02a11ac5.
     const upstream = record.upstream;
-    assert.equal(upstream.mainHead, "7772113e8f82d8287df69d9933cc4a8a6f008378");
-    assert.equal(upstream.commitsChecked.length, 189);
-    assert.deepEqual(upstream.commitsChecked.slice(-13), [
+    assert.equal(upstream.mainHead, "ba95126191cd903f1fa446171de7eeabf43a436c");
+    assert.equal(upstream.commitsChecked.length, 190);
+    assert.deepEqual(upstream.commitsChecked.slice(-14), [
       "c522a755e7adb5a8cebccf0d8b444eb334797327",
       "8c2d29367760b31708682413b6dcdaffba5e6541",
       "4d5cd8c7685612664c1275f0f0c28b40b00e8403",
@@ -347,6 +347,7 @@ describe("the records of this repository", () => {
       "898b6199f5e72f1633f3044a9fcf97c09286fb2c",
       "409884d5848a390fd00802213e3889e887726902",
       "7772113e8f82d8287df69d9933cc4a8a6f008378",
+      "ba95126191cd903f1fa446171de7eeabf43a436c",
     ]);
     assert.ok(upstream.commitsChecked.includes("cd6db35d22e23e2c3635c0e83c260aa2128d5e9d"));
     assert.ok(upstream.commitsChecked.includes("2b6a3b69b69ca3815b66b2d9870d0eb792577b69"));
@@ -426,7 +427,7 @@ describe("the records of this repository", () => {
     const networkDispatch = record.patches.find((patch: { file: string }) => patch.file === "network-dispatch.patch");
     assert.equal(networkDispatch.package.sha256, "7ee09e00ef074b761c0d44a86a7d357e11485ea26868f3e77fb99ed757ae384e");
     assert.equal(networkDispatch.package.file, "prologue-sdk-0.0.0-rc.1-network-dispatch.tgz");
-    assert.equal(record.upstream.commitsChecked.length, 189);
+    assert.equal(record.upstream.commitsChecked.length, 190);
     // The commit named for retrieval is one that is known to hold every patch; it is not "the last one" (every later commit
     // on main up to the deletion holds them too), so the key must not say so.
     assert.deepEqual(Object.keys(record.retrieval).filter((key) => /^last/i.test(key)), []);

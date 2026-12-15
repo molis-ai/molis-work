@@ -9,17 +9,17 @@
   "source": {
     "repository": "git+https://github.com/molis-ai/molis-prologue.git",
     "path": "packages/sdk",
-    "commit": "7772113e8f82d8287df69d9933cc4a8a6f008378",
+    "commit": "ba95126191cd903f1fa446171de7eeabf43a436c",
     "dirty": false,
     "dirtyPaths": [],
     "patches": [],
-    "note": "Official main commit 7772113e8f (Prologue PR #256 merge, tree 492631e4e11dde3f1277021b36cf2a41870482b9). The one first-parent commit after #255: #256 (a single Run and the built-in Agent share one model retry and fallback chain; before every send, first, retry or switch, the Node Host's beforeModelDispatch gives the App the attempt's sequence, kind, target and previous failure; every sent request settles one usage-recorded with its attempt, keyed by callId with model-reported and fallback). Pull request checks passed on #256 (run 49500694213). User approved this change and the swap on 2026-12-15 (Molis Work 104-1a)."
+    "note": "Official main commit ba95126191 (Prologue PR #257 merge, tree b6ac0609e7474f990f86a69d24e8afed225a8328). First-parent commits after #255: #256 7772113e8f (a single Run and the built-in Agent share one model retry and fallback chain; before every send the Node Host's beforeModelDispatch gives the App the attempt's sequence, kind, target and previous failure; every sent request settles one usage-recorded with its attempt, keyed by callId) and #257 (an Agent run that halts mid-turn again settles the tool calls the model fully sent as interrupted, as before #256). Pull request checks passed on #257 (run 49511584733). User approved this change and the swap on 2026-12-15 (Molis Work 104-1a)."
   },
   "artifact": {
     "file": "prologue-sdk-0.1.0-rc.4.tgz",
-    "bytes": 1984714,
-    "sha256": "fa9ebff7370958e131f783cde9194d0439e53256068fe57cfaea180c71f0155b",
-    "integrity": "sha512-j7eGNsQP8d7qiIos7DI3LhIxd3KJnF4FvX8mPNj71WvnZ1BABvtIQPQ9slYG0Dee9uwfOT7tBQ6cCeeLZS/E5A=="
+    "bytes": 1984794,
+    "sha256": "66363c108695be80a27554a12685d2b3453ec847414492fc150a6ed1a0400ad3",
+    "integrity": "sha512-NKlpOCHGDnjcCv8+OvftXNcGr0ElsguSM+ULHiqPkG1mvyZxdyjpR7X2Rk4oBIQ7XSfNRh+I3dfsvenWnMbLAg=="
   },
   "build": {
     "node": "24.14.0",
@@ -27,7 +27,7 @@
     "platform": "darwin",
     "architecture": "arm64",
     "steps": [
-      "Extract git archive 7772113e8f82d8287df69d9933cc4a8a6f008378 into three clean source directories.",
+      "Extract git archive ba95126191cd903f1fa446171de7eeabf43a436c into three clean source directories.",
       "In each, run pnpm install --frozen-lockfile --offline, pnpm --filter @prologue/sdk build, and pnpm pack in packages/sdk; two with upstream Node 24.14.0 and pnpm 11.9.0.",
       "Compare the tarballs byte for byte and compute the size, SHA-256 and SHA-512 integrity of the matching archive."
     ],

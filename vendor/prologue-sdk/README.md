@@ -1,12 +1,13 @@
 # Prologue SDK 构建来源
 
-## 当前包 · 官方 main `7772113e8f`（2026-12-15，单次调用与 Agent 共用模型重试与备选切换）
+## 当前包 · 官方 main `ba95126191`（2026-12-15，单次调用与 Agent 共用模型重试与备选切换）
 
-`prologue-sdk-0.1.0-rc.4.tgz` 共 **1,984,714 字节**，SHA-256 为 `fa9ebff7370958e131f783cde9194d0439e53256068fe57cfaea180c71f0155b`。官方提交为 `7772113e8f82d8287df69d9933cc4a8a6f008378`，树为 `492631e4e11dde3f1277021b36cf2a41870482b9`。用户于 2026-12-15 批准这次上游改动与换包（[104-1](../../specs/post-anticorruption-roadmap/reference/batches/104.md#scope-104-1)）。相对上一份多一个首父提交：
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **1,984,794 字节**，SHA-256 为 `66363c108695be80a27554a12685d2b3453ec847414492fc150a6ed1a0400ad3`。官方提交为 `ba95126191cd903f1fa446171de7eeabf43a436c`，树为 `b6ac0609e7474f990f86a69d24e8afed225a8328`。用户于 2026-12-15 批准这次上游改动与换包（[104-1](../../specs/post-anticorruption-roadmap/reference/batches/104.md#scope-104-1)）。相对上一份多两个首父提交：
 
-- [#256](https://github.com/molis-ai/molis-prologue/pull/256)：单次 Run 与内置 Agent 共用一段模型重试、等待与备选切换（`model/core/attempts.ts`）；单次 Run 在 App 显式配置 `defaults.retry` 或给出备选链时按策略重试。每次发送（首次、重试、切换）之前，Node Host 的 `beforeModelDispatch` 把这次的顺序号、种类、无凭据的目标与上一次失败交给 App 核准，拒绝即以 `EFFECT_NOT_AUTHORIZED` 结束。每个实际派出的请求结算一条带 `attempt` 的 `usage-recorded`，与 `model-reported`、`fallback` 以同一个 `callId` 对上。
+- [#256](https://github.com/molis-ai/molis-prologue/pull/256)：单次 Run 与内置 Agent 共用一段模型重试、等待与备选切换（`model/core/attempts.ts`）；单次 Run 在 App 显式配置 `defaults.retry` 或给出备选链时按策略重试。每次发送（首次、重试、切换）之前，Node Host 的 `beforeModelDispatch` 把这次的顺序号、种类、无凭据的目标与上一次失败交给 App。每个实际派出的请求结算一条带 `attempt` 的 `usage-recorded`，与 `model-reported`、`fallback` 以同一个 `callId` 对上。
+- [#257](https://github.com/molis-ai/molis-prologue/pull/257)：修 #256 的回归，Agent 一轮中途停下（取消、撤权或需对账）时，模型已完整给出的工具调用照旧以 `TOOL_INTERRUPTED` 收尾。
 
-从三份独立的官方 `git archive` 离线构建。前两份使用上游锁定的 Node 24.14.0，第三份使用 Work 的 Node 24.15.0，均使用 pnpm 11.9.0，三份逐字节一致。[#256 的上游检查](https://github.com/molis-ai/molis-prologue/actions/runs/49500694213)已通过。来源表累计记录 189 个 Prologue 提交。上一份 409884d584 包可按 Git blob `9745f6d349c035b1620c2c3c51fbf4c9648d2636` 找回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+从三份独立的官方 `git archive` 离线构建。前两份使用上游锁定的 Node 24.14.0，第三份使用 Work 的 Node 24.15.0，均使用 pnpm 11.9.0，三份逐字节一致。[#257 的上游检查](https://github.com/molis-ai/molis-prologue/actions/runs/49511584733)已通过。来源表累计记录 190 个 Prologue 提交。上一份 409884d584 包可按 Git blob `9745f6d349c035b1620c2c3c51fbf4c9648d2636` 找回；`7772113e8f` 包只在本次换包分支上用过，不记为历史包。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
 
 ## 上一份：官方 main `409884d584`（2026-12-14，命令沙箱读取对齐业界）
 

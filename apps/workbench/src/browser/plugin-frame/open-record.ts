@@ -7,6 +7,8 @@ import type { FrameDown, FramePack, FrameScope, FrameUp } from "./types.js";
  * aborts when the shell no longer asks (the person chose something else first): the ask is then not handed on, or is withdrawn.
  */
 export interface OpenRecordAsk {
+  /** Host-only routing. Never forwarded with the plain request over the port. */
+  readonly root?: HTMLElement | null;
   readonly surface: string;
   readonly view?: string;
   readonly request: OpenRecordRequest;
@@ -16,6 +18,7 @@ export interface OpenRecordAsk {
 
 /** What the shell asks with `molis-work:locate-text` (BLIND-21): highlight and scroll plain text inside an opaque `srcdoc` frame. */
 export interface LocateTextAsk {
+  readonly root?: HTMLElement | null;
   readonly surface: string;
   readonly text: string;
   reply(found: boolean): void;
@@ -33,12 +36,15 @@ function plainRequest(value: OpenRecordRequest): OpenRecordRequest | null {
 
 /**
  * The shell's side of `open-record` and `locate-text` (BLIND-21, S02/S11) for one framed view: the shell never reads the
- * page's document. The visible frame of the asked surface (and view, when this frame is one view) claims the ask, hands the record
+ * page's document. Only the chosen root can claim a workspace ask. A standalone document has its own single view. It hands the record
  * or text query to its page once the page is ready, and replies with the page's answer; a page that goes away answers `false`.
  */
 export function pageOpenRecords(port: MessagePort, scope: FrameScope, root: HTMLElement, pack: FramePack, visible: () => boolean, ready: Promise<void>) {
   const pending = new Map<number, (shown: boolean) => void>();
   const pendingLocate = new Map<number, (found: boolean) => void>();
+  // One plugin bundle can own multiple work surfaces. A standalone frame has no workspace routing.
+  const targetsPage = (ask: OpenRecordAsk | LocateTextAsk) => ask.root === undefined
+    ? ask.surface === pack.id : ask.root === root && ask.surface === root.dataset.workSurface;
   let sequence = 0;
   scope.own(() => {
     for (const reply of [...pending.values()]) reply(false);
@@ -48,11 +54,13 @@ export function pageOpenRecords(port: MessagePort, scope: FrameScope, root: HTML
   });
   scope.listen(document, "molis-work:open-record", event => {
     const ask = (event as CustomEvent<OpenRecordAsk>).detail;
-    if (event.defaultPrevented || !ask || ask.surface !== pack.id || (ask.view && pack.view_id && ask.view !== pack.view_id)
+    if (event.defaultPrevented || !ask || !targetsPage(ask) || (ask.view && pack.view_id && ask.view !== pack.view_id)
       || !root.isConnected || !visible() || typeof ask.reply !== "function") return;
     const request = plainRequest(ask.request);
     if (!request) return;
     event.preventDefault();
+    const place = ask.root?.dataset.paneTab;
+    const current = () => scope.alive && ask.root?.dataset.paneTab === place;
     const id = ++sequence;
     // The shell's document may be another realm (a side pane): an abort signal is known by its shape, not by `instanceof`.
     const signal = ask.signal && typeof ask.signal.addEventListener === "function" && typeof ask.signal.aborted === "boolean" ? ask.signal : undefined;
@@ -62,18 +70,22 @@ export function pageOpenRecords(port: MessagePort, scope: FrameScope, root: HTML
       if (posted && scope.alive) port.postMessage({ type: "open-record-cancel", id } satisfies FrameDown);
       pending.get(id)?.(false);
     };
-    pending.set(id, shown => { pending.delete(id); signal?.removeEventListener("abort", withdraw); ask.reply(shown); });
+    pending.set(id, shown => {
+      pending.delete(id);
+      signal?.removeEventListener("abort", withdraw);
+      ask.reply(shown && current());
+    });
     signal?.addEventListener("abort", withdraw, { once: true });
     void ready.then(() => {
-      if (!scope.alive || !pending.has(id)) return;
-      if (signal?.aborted) { withdraw(); return; }
+      if (!pending.has(id)) return;
+      if (signal?.aborted || !current() || !visible()) { withdraw(); return; }
       posted = true;
       port.postMessage({ type: "open-record", id, request } satisfies FrameDown);
     }, () => undefined);
   });
   scope.listen(document, "molis-work:locate-text", event => {
     const ask = (event as CustomEvent<LocateTextAsk>).detail;
-    if (event.defaultPrevented || !ask || ask.surface !== pack.id
+    if (event.defaultPrevented || !ask || !targetsPage(ask)
       || !root.isConnected || !visible() || typeof ask.text !== "string" || typeof ask.reply !== "function") return;
     const text = ask.text.trim();
     if (!text) return;

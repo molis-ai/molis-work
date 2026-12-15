@@ -6,10 +6,21 @@
  * Joined inside TAB_WORKSPACE_FACTORY_SCRIPT.
  */
 export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
+  const mountedObjects = new WeakMap();
+  const targetedOpenings = new WeakSet();
+  // Startup may finish on either side of frame ready. Its empty restore belongs only to
+  // this opening, and cannot clear a selection or record already requested for it.
+  document.addEventListener("molis-work:select-item", event => {
+    const opening = mountedObjects.get(event.target);
+    if (!opening) return;
+    const detail = event.detail;
+    if (detail?.itemId || detail?.view || detail?.panel) targetedOpenings.add(opening);
+    else if (detail?.intent === "restore" && targetedOpenings.has(opening)) event.stopImmediatePropagation();
+  }, true);
   const mountedHomeClones = new WeakMap();
   const mountedMaterialsClones = new WeakMap();
   const artifactCloneRequests = new WeakMap();
-  const RUNTIME_SURFACE_ATTRS = ["data-ui-client-state", "data-plugin-page", "data-expanded", "data-assistant-context", "data-preview-tab", "data-preview-view", "data-pane-tab", "data-pane-key", "data-pane-search", "data-pane-clone", "aria-busy"];
+  const RUNTIME_SURFACE_ATTRS = ["data-ui-client-state", "data-plugin-page", "data-expanded", "data-assistant-context", "data-preview-tab", "data-preview-view", "data-pane-tab", "data-pane-key", "data-pane-view", "data-pane-search", "data-pane-clone", "aria-busy"];
   const stripDuplicateIds = (rootNode) => {
     if (rootNode.id) rootNode.removeAttribute("id");
     rootNode.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
@@ -45,6 +56,8 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
   };
   const disposeClone = (node) => {
     if (!node) return;
+    const object = mountedObjects.get(node);
+    if (object) { object.dispose(); return; }
     mountedHomeClones.get(node)?.dispose?.();
     mountedHomeClones.delete(node);
     mountedMaterialsClones.get(node)?.dispose?.();
@@ -73,6 +86,47 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
     });
   };
   captureSurfaceTemplates();
+  // Only the grid supplies an existing root. Other placements get a fresh declaration, never a
+  // live page, a source frame's grant or its port. The Host owns the root and the handle.
+  const ownerOf = node => node.dataset.installedPlugin || node.dataset.pluginOwner || node.dataset.pluginClient;
+  const mountObject = (container, { plugin, surface, itemId, view, placeKey, reason, record }, selected, select = selectItem) => {
+    const node = selected || surfaceTemplates.get(surface)?.cloneNode(true);
+    if (!node || !container.isConnected || !plugin || !placeKey || node.dataset.workSurface !== surface || ownerOf(node) !== plugin) {
+      throw new Error("Object view unavailable");
+    }
+    if (!selected) {
+      node.dataset.surfaceHost = "";
+      node.dataset.paneClone = "true";
+    }
+    if (node.parentElement !== container) container.append(node);
+    node.dataset.paneTab = placeKey;
+    node.hidden = false;
+    const current = () => mountedObjects.get(node) === handle;
+    const intent = reason === "open" ? "open" : "restore";
+    let client, finish;
+    const handle = {
+      root: node,
+      ready: new Promise(resolve => { finish = resolve; }),
+      setVisible(shown) { if (current()) node.hidden = !shown; },
+      dispose() {
+        if (!current()) return;
+        mountedObjects.delete(node);
+        finish(false); // A closed view does not wait for a shared script still in flight.
+        client?.dispose();
+        node.remove();
+      },
+    };
+    mountedObjects.set(node, handle);
+    host.prepareSurface(node, { intent, mountObject }).then(mounted => {
+      if (mounted?.alive && current()) client = mounted;
+      finish(Boolean(client));
+    });
+    select(node, itemId ?? null, view, intent);
+    if (record && document.dispatchEvent(new CustomEvent("molis-work:open-record", {
+      cancelable: true, detail: { ...record, surface, root: node }
+    }))) record.reply(false);
+    return handle;
+  };
   const isFramedSurface = (plugin, canonical) => Boolean(
     plugin
     && plugin !== "home"
@@ -101,13 +155,13 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
     if (!Array.isArray(gone) || !gone.length) return;
     const removed = new Set(gone);
     surfaceTemplates.forEach((tpl, id) => {
-      if (removed.has(id) || (tpl.dataset?.pluginClient && removed.has(tpl.dataset.pluginClient))) {
+      if (removed.has(id) || removed.has(ownerOf(tpl))) {
         surfaceTemplates.delete(id);
       }
     });
-    panesEl.querySelectorAll("[data-work-surface][data-pane-clone]").forEach((el) => {
+    document.querySelectorAll("[data-work-surface][data-pane-clone]").forEach((el) => {
       const id = el.dataset.workSurface;
-      if ((id && removed.has(id)) || (el.dataset.pluginClient && removed.has(el.dataset.pluginClient))) {
+      if (removed.has(id) || removed.has(ownerOf(el))) {
         disposeClone(el);
       }
     });
@@ -117,7 +171,7 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
     document.querySelectorAll("[data-work-surface]:not([data-pane-clone])").forEach((el) => {
       if (!el.closest("[data-surface-host]") && el.dataset.workSurface) livePlugins.add(el.dataset.workSurface);
     });
-    panesEl.querySelectorAll("[data-work-surface][data-pane-clone]").forEach((el) => {
+    panesEl.querySelectorAll("[data-work-surface][data-pane-clone]:not([data-surface-host])").forEach((el) => {
       const id = el.dataset.workSurface;
       if (id && !livePlugins.has(id) && !removedPlugin(id)) {
         el.removeAttribute("data-pane-clone");
@@ -137,7 +191,7 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
     }
   };
   // Decision 88 / D17: hidden open-tab clones are never evicted on a frame-count cap; only closed tabs are disposed.
-  function prunePaneClones() {
+  function prunePaneClones(removedCanonicalIds) {
     panesEl.querySelectorAll("[data-tab-pane]").forEach((section) => {
       const pane = paneById(section.dataset.tabPane);
       const activeKey = pane ? paneFrameKey(pane) : null;
@@ -146,12 +200,16 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
       const body = section.querySelector("[data-tab-pane-body]");
       if (!pane || !body) return;
       [...body.children].forEach((node) => {
-        if (!node.hasAttribute("data-pane-clone")) return;
+        const clone = node.hasAttribute("data-pane-clone");
+        if (!clone && !mountedObjects.has(node)) return;
         const tabKey = node.dataset.paneTab;
         const isViewClone = tabKey === pane.id + ":view";
         const isActive = Boolean(tabKey && tabKey === activeKey && (!isViewClone || node.dataset.paneKey === activePaneKey));
         const kept = isActive || Boolean(tabKey && (pane.tabs.some((item) => item.id === tabKey) || isViewClone));
-        if (!kept) disposeClone(node);
+        if (!kept) {
+          if (!clone) removedCanonicalIds.add(node.dataset.workSurface);
+          disposeClone(node);
+        }
       });
     });
   }

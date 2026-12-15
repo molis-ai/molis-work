@@ -342,7 +342,7 @@ export function frameUi(host: FrameHost, pack: FramePack, message: Extract<Frame
 /** The current item belongs to this surface's own pane, including a pane with its own local strip. */
 function ownItemTab(root: HTMLElement, pack: FramePack): FrameConfig["itemTab"] {
   const pane = root.closest<HTMLElement>("[data-tab-pane]");
-  if (!root.isConnected || !pane) return null;
+  if (!root.isConnected || !pane || root.hasAttribute("data-surface-host")) return null;
   const chrome = root.ownerDocument.querySelector<HTMLElement>("[data-titlebar-tabs]");
   const strip = chrome?.checkVisibility({ visibilityProperty: true }) && chrome.dataset.chromePane === pane.dataset.tabPane
     ? chrome : pane.querySelector<HTMLElement>("[data-tab-strip]");
@@ -400,6 +400,7 @@ async function openFrameGrant(root: HTMLElement, pack: Pick<FramePack, "plugin_i
     || projected.page?.mode !== "code" || projected.page.plugin_id !== pack.plugin_id)) throw new Error("Invalid installed view");
   const grant = pack.authorization ?? projected?.authorization ?? await molisWorkRequest<NonNullable<FramePack["authorization"]>>(route("/api/host/plugin-pages"), { body: { plugin_id: pack.plugin_id, ...(pack.view_id ? { view_id: pack.view_id } : {}), ...(mount ? { mount, ...(root.dataset.pluginProducer ? { producer: root.dataset.pluginProducer } : {}) } : {}) }, scope });
   scope.own(() => {
+    if (root.dataset.pluginPage === grant.page_id) delete root.dataset.pluginPage;
     const closing = leaving();
     void molisWorkRequest(route("/api/host/plugin-pages/" + encodeURIComponent(grant.page_id)), { method: "DELETE", body: closing ? { closing } : {}, keepalive: true }).catch(() => { /* Host shutdown already revokes the activation. */ });
   });
@@ -444,7 +445,7 @@ function taskMessages(root: HTMLElement, frame: HTMLIFrameElement, host: FrameHo
   pageId: string, route: (path: string) => string, task?: TaskFrameContext) {
   const open = pageTaskFloat({ root, frame, scope, port, pageId, route, mount: (child, context) => {
     const fresh = { ...pack }; delete fresh.authorization;
-    return mountFrame(child, { ...host, side: false }, fresh, context);
+    return mountFrame(child, { ...host, side: false }, fresh, { task: context });
   } });
   return (message: FrameUp) => {
     if (message.type === "task-close") { task?.close(); return true; }
@@ -454,15 +455,17 @@ function taskMessages(root: HTMLElement, frame: HTMLIFrameElement, host: FrameHo
   };
 }
 
-export async function mountFrame(root: HTMLElement, host: FrameHost, pack: FramePack, task?: TaskFrameContext, reloaded?: { own: boolean }): Promise<TaskFrame> {
+export async function mountFrame(root: HTMLElement, host: FrameHost, pack: FramePack,
+  { task, scope: prepared, own: reloaded }: { task?: TaskFrameContext; scope?: FrameScope; own?: boolean } = {}): Promise<TaskFrame> {
   if (accountTransition().preparing) throw new Error("Account is switching");
-  const route = host.route ?? (path => path), scope = host.mountPluginClient(root);
+  const route = host.route ?? (path => path), scope = prepared ?? host.mountPluginClient(root);
   if (!scope) throw new Error("View is already mounted");
   // The owner's deferred client already wrote the same guard before it called this; only the raw mounts own it.
   let own = false;
   // The person's「重新加载」on the still-loading note ends this attempt; its scope closes, so a late ready of it lands nowhere.
   const reload = new Error("View reloaded");
   try {
+  scope.assertCurrent();
   const mount = trustedMount(root, pack.plugin_id);
   const settingsSlot = mount?.target_slot_id === "workbench.settings";
   const clientMount = root.hasAttribute("data-plugin-integrated") ? null : mount;
@@ -974,7 +977,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     page: page ?? host.page?.() ?? null,
     storage,
   }), fail, () => { childConnected = true; });
-  own = reloaded ? reloaded.own : root.dataset.uiClientState !== "loading";
+  own = reloaded ?? root.dataset.uiClientState !== "loading";
   if (own) { root.inert = true; root.setAttribute("aria-busy", "true"); root.dataset.uiClientState = "loading"; }
   frame.hidden = Boolean(root.dataset.previewTab);
   root.append(frame);
@@ -983,7 +986,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   } catch (error) {
     if (error === reload) {
       scope.dispose();
-      return mountFrame(root, host, pack, task, { own });
+      return mountFrame(root, host, pack, { task, own });
     }
     if (own) { root.inert = false; root.removeAttribute("aria-busy"); root.dataset.uiClientState = "failed"; }
     scope.dispose(); throw error;

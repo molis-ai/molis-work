@@ -12,6 +12,23 @@ export const TAB_WORKSPACE_PANES_PART = `  const isCurrent = (${isCurrentTabWork
   const notifyParent = (type, payload = {}) => { if (embedded) parent.postMessage({ type, paneId: paneParams.get("workbenchPane"), ...payload }, location.origin); };
   const narrow = () => matchMedia("(max-width: 760px)").matches || root.hasAttribute("data-split-narrow");
   const paneById = (id) => state.panes.find((pane) => pane.id === id);
+  // Search and record jumps ask the workspace document. Bind the ask once, before either the
+  // deferred loader or a live port claims it. A later focus change cannot redirect a waiting ask.
+  let focusedRoot = null;
+  const bindRecordRoot = event => {
+    const ask = event.detail;
+    if (!ask || typeof ask.reply !== "function") return;
+    if (ask.root === undefined) {
+      const current = !state.exclusive && focusedRoot?.dataset.workSurface === ask.surface ? focusedRoot : null;
+      const preview = current?.querySelector(":scope > [data-own-surface-preview]:not([hidden])");
+      ask.root = preview || current;
+      if (preview) ask.surface = preview.dataset.workSurface;
+    }
+    const opening = mountedObjects.get(ask.root);
+    if (opening && ask.request && !ask.signal?.aborted) targetedOpenings.add(opening);
+  };
+  document.addEventListener("molis-work:open-record", bindRecordRoot, true);
+  document.addEventListener("molis-work:locate-text", bindRecordRoot, true);
   const persist = () => {
     if (embedded) return;
     // This window's own place, for a language switch's reload (RELOAD_IN_PLACE_KEY): another window of the project writing the
@@ -39,25 +56,6 @@ export const TAB_WORKSPACE_PANES_PART = `  const isCurrent = (${isCurrentTabWork
     return true;
   };
 ${TAB_WORKSPACE_CLONES_PART}
-  const applyTabContent = (pane, tab, node) => {
-    if (!tab || tab.kind === "system" || !node) return;
-    const isClone = node.hasAttribute("data-pane-clone");
-    if (isClone && tab.plugin === "artifacts") {
-      void loadArtifactClone(node, tab.kind === "item" ? tab.itemId : null);
-      return;
-    }
-    if (isFramedSurface(tab.plugin, node)) {
-      node.dataset.paneSearch = buildPaneSearch(pane, tab, null, isClone);
-      host.prepareSurface?.(node, "restore");
-    }
-    selectItem(node, tab.kind === "item" ? tab.itemId : null, readView(pane.id, tab.id));
-  };
-  const mount = (pane, node) => {
-    const body = panesEl.querySelector('[data-tab-pane="' + pane.id + '"] [data-tab-pane-body]');
-    if (!body || !node) return;
-    if (node.parentElement !== body) body.append(node);
-    node.hidden = false;
-  };
   const collectMounted = () => [
     ...pool.querySelectorAll(":scope > [data-work-surface], :scope > [data-surface-stage]"),
     ...panesEl.querySelectorAll("[data-tab-pane-body] > [data-work-surface], [data-tab-pane-body] > [data-surface-stage]"),
@@ -268,19 +266,20 @@ ${TAB_WORKSPACE_CLONES_PART}
           pool.append(child);
           return;
         }
-        if (!child.querySelector(":scope > iframe[data-plugin-frame]") && !(isFramedSurface(child.dataset.workSurface, child) && child.dataset.uiClientState === "loading")) {
+        if (!mountedObjects.has(child) && !child.querySelector(":scope > iframe[data-plugin-frame]")) {
           child.hidden = true;
           delete child.dataset.paneTab;
           delete child.dataset.paneKey;
           pool.append(child);
         } else if (child.dataset.workSurface) {
           removedCanonicalIds.add(child.dataset.workSurface);
+          mountedObjects.get(child)?.dispose();
         }
       });
       section.remove();
     });
+    prunePaneClones(removedCanonicalIds);
     promoteSurvivingClones(removedCanonicalIds);
-    prunePaneClones();
     // Create missing pane sections in state.panes order so DOM/Tab order stays stable across reloads,
     // then mount surfaces for already-populated panes first so splitting never steals a live surface.
     const populatedPanes = new Set(
@@ -333,6 +332,7 @@ ${TAB_WORKSPACE_CLONES_PART}
       // A tab whose record is gone shows why and the way out instead of its plugin's page (design README, shared part 7).
       const gone = Boolean(tab) && goneRecord(tab);
       const node = gone ? null : resolvePaneNode(pane, body, tab, viewPlugin, frameKey, paneKey, mountedNow);
+      if (pane.id === state.focusedPaneId) focusedRoot = node;
       const shownPlugin = tab ? (tab.kind === "system" ? "" : tab.plugin) : viewPlugin;
       showRemoved(pane, !node && !gone && shownPlugin && removedPlugin(shownPlugin) ? shownPlugin : null);
       showGone(pane, gone ? tab : null);
@@ -341,13 +341,29 @@ ${TAB_WORKSPACE_CLONES_PART}
         const wasMountedHere = node.parentElement === body && !node.hidden;
         const prevPaneKey = node.dataset.paneKey || "";
         const prevView = node.dataset.paneView || "";
-        const nextView = readView(pane.id, tab?.id) || "";
-        const unchanged = !wasExclusive && wasMountedHere && (!frameKey || node.dataset.paneTab === frameKey) && prevPaneKey === paneKey && prevView === nextView && !(tab?.kind === "item" && node.dataset.expanded === "false");
-        mount(pane, node);
-        if (frameKey) node.dataset.paneTab = frameKey;
+        const view = readView(pane.id, tab?.id);
+        const unchanged = !wasExclusive && wasMountedHere && (!frameKey || node.dataset.paneTab === frameKey) && prevPaneKey === paneKey && prevView === (view || "") && !(tab?.kind === "item" && node.dataset.expanded === "false");
+        const isClone = node.hasAttribute("data-pane-clone");
+        const shown = surfaceShows.get(shownPlugin);
+        const defaults = !tab && !isClone && shown !== "page" && viewPlugin !== "home";
+        const intent = !tab && openingPluginIntent === viewPlugin ? "open" : "restore";
+        const itemId = tab?.kind === "item" ? tab.itemId : null;
         node.dataset.paneKey = paneKey;
-        node.dataset.paneView = nextView;
+        node.dataset.paneView = view || "";
         mountedNow.add(node);
+        const plugin = shownPlugin && ownerOf(node);
+        if (plugin && !unchanged) {
+          node.dataset.paneSearch = buildPaneSearch(pane, tab, viewPlugin, isClone);
+          mountObject(body, {
+            plugin, surface: shownPlugin, itemId, view, placeKey: frameKey,
+            reason: intent === "restore" && !mountedObjects.has(node) ? "initial" : intent,
+          }, node, defaults ? () => applyPluginDefault(viewPlugin, node, intent) : selectItem);
+        } else if (!plugin) {
+          if (node.parentElement !== body) body.append(node);
+          if (frameKey) node.dataset.paneTab = frameKey;
+          node.hidden = false;
+          if (isFramedSurface(shownPlugin, node)) host.prepareSurface?.(node, "restore");
+        }
         if (node.matches('[data-work-surface="home"][data-pane-clone]') && !mountedHomeClones.has(node)) {
           const handle = host.mountHomeClone?.(node);
           if (handle) mountedHomeClones.set(node, handle);
@@ -356,39 +372,26 @@ ${TAB_WORKSPACE_CLONES_PART}
           const handle = host.mountMaterialsClone?.(node);
           if (handle) mountedMaterialsClones.set(node, handle);
         }
+        if (!plugin && tab?.kind !== "system") {
+          if (isClone && shownPlugin === "artifacts") {
+            if (!tab || !unchanged) void loadArtifactClone(node, itemId);
+          } else if (!unchanged) {
+            if (defaults) applyPluginDefault(viewPlugin, node, intent);
+            else selectItem(node, itemId, view, intent);
+          }
+        }
         if (tab) {
-          if (!unchanged) applyTabContent(pane, tab, node);
-          if (returning && surfaceShows.get(tab.plugin) === "tab:" + tab.id) restoreScroll(node);
+          if (returning && shown === "tab:" + tab.id) restoreScroll(node);
           if (pane.id === state.focusedPaneId) surfaceShows.set(tab.plugin, "tab:" + tab.id);
         } else if (viewPlugin === "home") {
           if (returning) restoreScroll(node);
           mountedHomeClones.get(node)?.sync?.();
-          if (!unchanged) selectItem(node, null, readView(pane.id));
-        } else {
-          const isClone = node.hasAttribute("data-pane-clone");
-          if (isFramedSurface(viewPlugin, node)) {
-            node.dataset.paneSearch = buildPaneSearch(pane, null, viewPlugin, isClone);
-            host.prepareSurface?.(node, "restore");
-          }
-          if (isClone && viewPlugin === "artifacts") {
-            void loadArtifactClone(node, null);
-          } else {
-            // A plugin page keeps what was open in it. It goes back to its list only after showing one of its tabs,
-            // whose item is not the page's, or when asked to (the plugin tab, the plugin's own back).
-            const shown = surfaceShows.get(viewPlugin);
-            const intent = openingPluginIntent === viewPlugin ? "open" : "restore";
-            if (pane.id === state.focusedPaneId) surfaceShows.set(viewPlugin, "page");
-            if (shown === "page") {
-              if (returning) restoreScroll(node);
-              if (!unchanged) selectItem(node, null, readView(pane.id), intent);
-            } else if (!isClone && !unchanged) {
-              applyPluginDefault(viewPlugin, node, intent);
-              // First showing since the page loaded: reopen what was open before the reload.
-              // A walk through history decides the record itself; otherwise returning from a tab shows the list.
-              if (shown === undefined) reopenRecord(viewPlugin); else if (!historyLock) forgetRecord(viewPlugin);
-            } else if (!unchanged) {
-              selectItem(node, null, readView(pane.id), intent);
-            }
+        } else if (!isClone || viewPlugin !== "artifacts") {
+          if (pane.id === state.focusedPaneId) surfaceShows.set(viewPlugin, "page");
+          if (returning && shown === "page") restoreScroll(node);
+          if (defaults && !unchanged) {
+            // First showing reopens the saved record. A walk through history chooses its own record.
+            if (shown === undefined) reopenRecord(viewPlugin); else if (!historyLock) forgetRecord(viewPlugin);
           }
         }
       }
@@ -396,7 +399,10 @@ ${TAB_WORKSPACE_CLONES_PART}
     collectMounted().forEach((node) => {
       if (mountedNow.has(node) || node.parentElement === pool) return;
       rememberScroll(node);
-      if (node.querySelector("iframe[data-plugin-frame]") || (isFramedSurface(node.dataset.workSurface, node) && !node.hasAttribute("data-pane-clone") && node.dataset.uiClientState === "loading")) {
+      const object = mountedObjects.get(node);
+      if (object) {
+        object.setVisible(false);
+      } else if (node.querySelector("iframe[data-plugin-frame]")) {
         node.hidden = true;
       } else if (node.hasAttribute("data-pane-clone")) {
         const ownerPane = paneById(node.closest("[data-tab-pane]")?.dataset.tabPane);

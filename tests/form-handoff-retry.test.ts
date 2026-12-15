@@ -145,12 +145,13 @@ for (const [scenario, description] of [
   });
 }
 
-test("Form keeps a malformed draft verbatim in the action result and the editable question", async t => {
+test("Form keeps a malformed draft verbatim in the action result and as the editable question's title", async t => {
   const f = await fixture(t, truncatedReply);
   const { form } = await f.client.invoke(formActions.create, { title: "Survey" });
   const result = await f.client.invoke(formActions.draft, { id: form.id, prompt: "Draft some questions." });
   assert.equal(result.status, "done");
-  assert.deepEqual([result.raw_reply, f.store.get(form.id).questions[0]!.title], [raw, raw]);
+  // The result keeps every character; a question title, like any the person types, drops only its outer whitespace (decision 91).
+  assert.deepEqual([result.raw_reply, f.store.get(form.id).questions[0]!.title], [raw, raw.trim()]);
   assert.equal(result.json_invalid, true);
   assert.equal(result.truncated, true);
   assert.equal(f.requests(), 1);

@@ -10,11 +10,11 @@
       "load": "startup"
     },
     {
-      "id": "skin.soft-workbench",
+      "id": "skin.pure-studio",
       "kind": "skin",
       "owner": "design-system",
       "package": "@molis-ai/molis-work-design-system",
-      "path": "resources/skins/soft-workbench.json",
+      "path": "resources/skins/pure-studio.json",
       "load": "startup"
     },
     {
@@ -78,11 +78,11 @@
       "license": {"spdx": "OFL-1.1", "source": "https://www.npmjs.com/package/@fontsource/noto-sans-sc/v/5.3.1", "notice_path": "fonts/README.md"}
     },
     {
-      "id": "skin.pure-studio",
+      "id": "skin.soft-workbench",
       "kind": "skin",
       "owner": "design-system",
       "package": "@molis-ai/molis-work-design-system",
-      "path": "resources/skins/pure-studio.json",
+      "path": "resources/skins/soft-workbench.json",
       "load": "startup"
     },
     {

@@ -71,7 +71,7 @@ test("FSS-54 a skin that writes one surface carries the rest of that surface wit
   assert.deepEqual(aliasOf, { desk: "page", "lift-1": "shadow-soft", "lift-2": "shadow-raised", "lift-3": "shadow" });
   const folio = parseSkinFile(JSON.stringify({ format_version: 1, id: "folio", revision: 1, spec: { id: BASELINE_SPEC.id, revision: BASELINE_SPEC.revision }, name: { literal: "Folio" }, recommended_font: BASELINE_SPEC.baseline_font, light: { page: "#fafafa" }, dark: {}, shared: {}, terminal: {} }), BASELINE_SPEC);
   assert.ok(folio.ok);
-  const baselineSkin = parseSkinFile(read("packages/design-system/resources/skins/soft-workbench.json"), BASELINE_SPEC);
+  const baselineSkin = parseSkinFile(read("packages/design-system/resources/skins/pure-studio.json"), BASELINE_SPEC);
   assert.ok(baselineSkin.ok);
   const resolved = resolveSkin(BASELINE_SPEC, baselineSkin.value, folio.value);
   assert.ok(resolved.ok);
@@ -98,13 +98,13 @@ test("DECISION-60 all four built-in skins meet WCAG AA (>= 4.5:1) across Light a
     const [l1, l2] = [lum(a), lum(b)].sort((x, y) => y - x);
     return (l1! + 0.05) / (l2! + 0.05);
   };
-  const baseFile = parseSkinFile(read("packages/design-system/resources/skins/soft-workbench.json"), BASELINE_SPEC);
+  const baseFile = parseSkinFile(read("packages/design-system/resources/skins/pure-studio.json"), BASELINE_SPEC);
   assert.ok(baseFile.ok);
   const skinFiles = ["soft-workbench", "pure-studio", "warm-atelier", "folio"];
   for (const id of skinFiles) {
     const parsed = parseSkinFile(read(`packages/design-system/resources/skins/${id}.json`), BASELINE_SPEC);
     assert.ok(parsed.ok, id);
-    const resolved = id === "soft-workbench" ? { ok: true as const, value: BASELINE_SKIN } : resolveSkin(BASELINE_SPEC, baseFile.value, parsed.value);
+    const resolved = id === "pure-studio" ? { ok: true as const, value: BASELINE_SKIN } : resolveSkin(BASELINE_SPEC, baseFile.value, parsed.value);
     assert.ok(resolved.ok, id);
     for (const mode of ["light", "dark"] as const) {
       const m = resolved.value[mode];
@@ -155,11 +155,11 @@ test("FSS-54 a broken baseline stops the Host at import with ui.baseline_invalid
     cpSync(new URL("resources", packageRoot), path.join(directory, "resources"), { recursive: true });
     writeFileSync(path.join(directory, "package.json"), JSON.stringify({ type: "module" }));
     symlinkSync(new URL("node_modules", packageRoot), path.join(directory, "node_modules"), "dir");
-    const skinPath = path.join(directory, "resources", "skins", "soft-workbench.json");
-    writeFileSync(skinPath, readFileSync(skinPath, "utf8").replace('"page": "#f5f7fa"', '"page": "url(evil)"'));
+    const skinPath = path.join(directory, "resources", "skins", "pure-studio.json");
+    writeFileSync(skinPath, readFileSync(skinPath, "utf8").replace('"page": "#ffffff"', '"page": "url(evil)"'));
     await assert.rejects(exec(process.execPath, [path.join(directory, "dist", "baseline.js")]), (error: { stderr?: string }) => {
       assert.match(error.stderr ?? "", /ui\.baseline_invalid/u);
-      assert.match(error.stderr ?? "", /resources\/skins\/soft-workbench\.json \$\.light\.page/u);
+      assert.match(error.stderr ?? "", /resources\/skins\/pure-studio\.json \$\.light\.page/u);
       return true;
     });
   } finally {

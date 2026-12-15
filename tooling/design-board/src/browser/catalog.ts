@@ -14,6 +14,7 @@ import { wireCatalogLanguage } from "./catalog-language.js";
 import { wireCatalogDisplay } from "./catalog-display.js";
 import { wireCatalogStage } from "./catalog-stage.js";
 import { wireCatalogBudget } from "./catalog-budget.js";
+import { wireCatalogWorkspace } from "./catalog-workspace.js";
 import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { catalogBrowserSay as say } from "./catalog-say.js";
 type Craft = { land(element: Element): void; celebrate(element: Element): void };
@@ -253,6 +254,7 @@ wireCatalogLanguage();
 wireCatalogDisplay();
 wireCatalogStage();
 wireCatalogBudget();
+wireCatalogWorkspace();
 wireCatalogOnDemandHelp();
 wireCatalogPlatformFeedback();
 

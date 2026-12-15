@@ -1,8 +1,9 @@
 /**
- * The top strip as 方案 C「纸上的页签」 draws it (specs/screen-polish §3, §10; mock docs/design/screen-polish, screens 12–14).
+ * The top strip (specs/screen-polish §3, §10; its look follows decision 101, docs/design/whole-product).
  *
- * The strip holds tabs and nothing else. The current tab is an ear grown on its sheet: paper-coloured, joined to the sheet below
- * with two concave corners, and, while its column has the focus, a 2px accent line on top. Every other tab is words on the desk.
+ * The strip holds tabs and nothing else. The current tab of the column that has the focus is a small pill of paper with its own
+ * faint shadow; in another column it is the same words in ink without the pill. Every other tab is quiet words on the same white
+ * ground. `data-ear` is the mark the page's script puts on the current tab of each column.
  * The first place, 「项目 › 项目主页」 with ⌂ in it (§4「底栏第十三版」第 1 条; mock helm.html, screen 34), is the one fixed piece,
  * before a hairline; it is the project home's tab, so the strip draws no second one, and its list changes the project. Any
  * plugin is reached from ＋ or ⌘K, and its own page is a tab; the start page hangs under ＋ (POLISH-04). A cover (settings, the market) is a tab like the others, after them, with its whole name and its close
@@ -23,10 +24,8 @@ const HOVER = "var(--dur-hover) var(--ease-quint)";
 /** A pane's own strip, where the work area is split: each sheet carries its tabs. */
 const PANE = "html body.immersive-workbench:not([data-pane-embedded]) .tab-workspace[data-split] .tab-workspace-panes>.tab-pane";
 const SIDE_OPEN_TOP = "html body[data-side-open=true] .workbench-header[data-dock][data-dock][data-dock]";
-/** Shared declarations for an ear (top strip and split pane) and its focused accent line. */
-const EAR_BASE = "align-self:flex-end;box-sizing:border-box;height:var(--ear-rise);padding-bottom:var(--ear-foot);border-radius:10px 10px 0 0;background-color:var(--paper);box-shadow:none;color:var(--ink);font-weight:500;transform:none;filter:drop-shadow(0 -1px 1.5px color-mix(in srgb,var(--shadow-color) 9%,transparent))";
-const EAR_CORNERS = `&::before,&::after{content:"";display:block;position:absolute;bottom:0;width:10px;height:10px;pointer-events:none}&::before{right:100%;background:radial-gradient(circle at 0 0,transparent 9.5px,var(--paper) 10px)}&::after{left:100%;background:radial-gradient(circle at 100% 0,transparent 9.5px,var(--paper) 10px)}`;
-const FOCUS_LINE = "background-image:linear-gradient(var(--accent),var(--accent));background-size:calc(100% - 22px) 2px;background-position:50% 0;background-repeat:no-repeat";
+/** The current tab in the strip and in a split pane's own strip. */
+const EAR_BASE = "box-sizing:border-box;height:var(--ear-rest);border-radius:var(--r-control);background-color:var(--paper);box-shadow:var(--lift-1);color:var(--ink);font-weight:500;transform:none";
 
 const SHEET = `
 @media (min-width:761px){html body.immersive-workbench:not(.arrival-page){--desktop-titlebar-height:44px}}
@@ -98,13 +97,14 @@ ${TOP}{
     & .tab-add-button{display:none}
   }
 
-  /* An ear: paper, joined to the sheet by a concave corner on each side. Follows .top-corner-cell and .tab-item so equal specificity wins. */
-  & :is(.tab-item,.top-corner-cell,.side-ear)[data-ear]{${EAR_BASE};${EAR_CORNERS}}
+  /* The current tab: a small pill of paper. Follows .top-corner-cell and .tab-item so equal specificity wins. */
+  & :is(.tab-item,.top-corner-cell,.side-ear)[data-ear]{${EAR_BASE}}
   & :is(.tab-item,.top-corner-cell)[data-ear]{position:relative}
-  /* Without the focus the ear stays its sheet's paper. */
-  &>.tab-strip[data-unfocused] .tab-item[data-ear]{background:var(--paper)}
-  &>:not([data-unfocused]) [data-ear],&>.side-ear:not([data-unfocused]){${FOCUS_LINE}}
-  &>:not([data-unfocused]) [data-ear] .tab-item-icon,&>.dock-pins:not([data-unfocused]) [data-ear]>svg:first-child,&>.side-ear:not([data-unfocused]) .side-ear-glyph svg{color:var(--accent)}
+  /* In a column without the focus the current tab keeps its ink and gives up its pill, so one pill says where typing lands. */
+  &>[data-unfocused] [data-ear],&>.side-ear[data-unfocused],&>.tab-strip[data-unfocused] .tab-group .tab-item[data-ear]{background:transparent;box-shadow:none}
+  /* A plugin's own tabs read as the others do: the pill alone says which is current. A group the person made keeps the colour they gave it. */
+  & .tab-plugin-group .tab-item[data-ear]{color:var(--ink);&::after{display:none}}
+  &>:not([data-unfocused]) [data-ear] .tab-item-icon,&>.dock-pins:not([data-unfocused]) [data-ear]>svg:first-child,&>.side-ear:not([data-unfocused]) .side-ear-glyph svg{color:var(--ink)}
 
   /* ＋ opens the start page: a plain glyph after the last tab (POLISH-04). */
   &>.plugin-picker{order:2;position:static;flex:none;max-width:none;margin-left:0;padding:0}
@@ -127,7 +127,7 @@ ${TOP}{
   &>.desktop-titlebar-drag{order:3;flex:1 1 0;width:auto;min-width:0}
 
   /* The side sheet's own tab: the view it shows, by name, 18px in from the sheet's left edge. */
-  &>.side-ear{order:4;position:absolute;bottom:0;left:calc(100% - var(--sheet-inset,14px) - var(--side-panel-width,35vw) + 18px);display:inline-flex;align-items:center;gap:6px;max-width:min(210px,var(--side-panel-width,35vw) - 150px);padding-inline:10px 8px;border:0;font:inherit;font-size:12px;cursor:pointer}
+  &>.side-ear{order:4;position:absolute;bottom:calc((var(--desktop-titlebar-height,44px) - var(--ear-rest))/2);left:calc(100% - var(--sheet-inset,14px) - var(--side-panel-width,35vw) + 18px);display:inline-flex;align-items:center;gap:6px;max-width:min(210px,var(--side-panel-width,35vw) - 150px);padding-inline:10px 8px;border:0;font:inherit;font-size:12px;cursor:pointer}
   &>.side-ear[hidden]{display:none}
   &>.side-ear>.side-ear-glyph{display:inline-grid;flex:none}
   &>.side-ear svg{flex:none;width:14px;height:14px;color:var(--ink-soft)}
@@ -173,9 +173,9 @@ ${PANE}{
     & .tab-item{height:var(--ear-rest);border-radius:6px;background-color:transparent;box-shadow:none;color:var(--ink-soft);font-size:12px}
     & .tab-item:not([data-ear]):hover{background-color:var(--nav-hover);color:var(--ink)}
     & .tab-item .tab-item-icon{color:currentColor}
-    & .tab-item[data-ear]{position:relative;${EAR_BASE};border-radius:8px 8px 0 0;${EAR_CORNERS}}
-    &:not([data-unfocused]) [data-ear]{${FOCUS_LINE}}
-    &:not([data-unfocused]) [data-ear] .tab-item-icon{color:var(--accent)}
+    & .tab-item[data-ear]{position:relative;${EAR_BASE}}
+    &[data-unfocused] [data-ear]{background-color:transparent;box-shadow:none}
+    &:not([data-unfocused]) [data-ear] .tab-item-icon{color:var(--ink)}
   }
 }
 @media (max-width:760px),(pointer:coarse){
@@ -198,10 +198,8 @@ ${PANE}{
     & :is(.top-corner-project,.top-corner-page){height:44px}
     & .top-corner-manage{display:flex;align-items:center;min-height:44px;padding-block:0}
     /* The current piece is a 36px chip drawn inside a 44px target. */
-    & :is(.tab-item,.top-corner-cell,.side-ear)[data-ear]{position:relative;isolation:isolate;height:44px;padding-bottom:0;border-radius:0;background-color:transparent;filter:none}
-    &>:not([data-unfocused]) [data-ear],&>.side-ear:not([data-unfocused]){background-image:none}
+    & :is(.tab-item,.top-corner-cell,.side-ear)[data-ear]{position:relative;isolation:isolate;height:44px;padding-bottom:0;border-radius:0;background-color:transparent;box-shadow:none}
     & :is(.tab-item,.top-corner-cell,.side-ear)[data-ear]::before{content:"";inset:4px 0;z-index:-1;width:auto;height:auto;border-radius:8px;background:var(--control-fill)}
-    & :is(.tab-item,.top-corner-cell,.side-ear)[data-ear]::after{content:none}
     &>.tab-strip{
       flex:1 1 0;min-width:0;min-height:44px;margin-right:0;overflow:auto hidden;
       &>.tab-scroll{flex:0 1 auto;min-width:0;width:auto!important;padding:0;overflow:visible;mask-image:none}

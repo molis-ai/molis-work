@@ -501,7 +501,7 @@ test("RAC-1766 the Rust and Swift checks run when a changed file is one they rea
     "apps/local-host/native/materials/build.sh", "crates/elsewhere/src/lib.rs", "other/Cargo.toml", "other/Cargo.lock",
     "rust-toolchain.toml", "sub/rust-toolchain", "clippy.toml", "rustfmt.toml", ".cargo/config.toml", ".github/workflows/ci.yml", ".github/workflows/full-suite.yml", ".github/actions/setup-work/action.yml",
     "scripts/gates/native-checks.mjs", "scripts/script-paths.mjs", "tests/native-checks.test.mjs", "scripts/ci-test-selection.mjs", "package.json", ".nvmrc", "pnpm-lock.yaml",
-    "apps/workbench/resources/languages.json", "packages/design-system/resources/skins/soft-workbench.json", "packages/design-system/resources/fonts/system-sans.json",
+    "apps/workbench/resources/languages.json", "packages/design-system/resources/skins/pure-studio.json", "packages/design-system/resources/skins/soft-workbench.json", "packages/design-system/resources/fonts/system-sans.json",
   ]) {
     const decision = change("docs/guide.md", file);
     assert.equal(decision.mode, "whole", `${file}: ${JSON.stringify(decision)}`);

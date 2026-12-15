@@ -30,6 +30,7 @@ export * from "./ui/list-stage.js";
 export * from "./ui/notices.js";
 export * from "./ui/charts.js";
 export * from "./ui/composition.js";
+export * from "./ui/task-board.js";
 export * from "./ui/process-fold.js";
 export { activeUiIntlLocale, activeUiLocale, format, installTextForTest, installUiText, say, t, tryUiText, UI_TEXT_UNAVAILABLE, type TextForTest } from "./ui/text.js";
 export * from "./ui/text-ref.js";

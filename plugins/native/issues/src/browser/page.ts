@@ -87,8 +87,8 @@ export function issuesPage(host: IssuesHost): IssuesPage | null {
       box.hidden = !text;
       box.textContent = text;
       if (typeof note !== "object") return;
-      if (note.models) box.insertAdjacentHTML("beforeend", ` <a href="/settings/models">${esc(t.text("issues.models-link"))}</a>`);
-      if (note.reply) {
+      if ("models" in note && note.models) box.insertAdjacentHTML("beforeend", ` <a href="/settings/models">${esc(t.text("issues.models-link"))}</a>`);
+      if ("reply" in note && note.reply) {
         const reply = document.createElement("span");
         reply.className = "issues-reply";
         reply.dir = "auto";

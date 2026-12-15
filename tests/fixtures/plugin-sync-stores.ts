@@ -1,4 +1,4 @@
-import {existsSync} from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { DatabaseSync } from 'node:sqlite';
 import { readStorageSpace, ensureStorageSpace } from '@molis-ai/molis-work-storage';
 import type { AggregateReplicaContext, AggregateCopyContext } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
@@ -28,6 +28,7 @@ export function ownerSyncFixture(home:string,definition:PluginDefinition,partiti
  let closed=false;const check=()=>{if(closed)throw new Error('原复制接口已关闭');};
  const instance={install_id:manifest.plugin_uuid+'-test',installation_generation:'one'};
  const scope=partitionPluginScope(home,partition,manifest.plugin_uuid,instance.install_id);
+ mkdirSync(scope.root,{recursive:true});
  const connection=openPartitionPluginDatabase(scope,home,manifest,check,instance);
  const db=new DatabaseSync(scope.libraryPath());db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=1000;');
  const sql={get:(query:string,parameters:readonly unknown[]=[])=>db.prepare(query).get(...parameters as never[]),all:(query:string,parameters:readonly unknown[]=[])=>db.prepare(query).all(...parameters as never[]),run:(query:string,parameters:readonly unknown[]=[])=>db.prepare(query).run(...parameters as never[])};

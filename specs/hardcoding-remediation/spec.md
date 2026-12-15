@@ -24,7 +24,7 @@
 | 词表整改 PR #2796、#2797、#2798、#2799、#2800、#2810、#2824 | 记忆触发词、待办日期、自动化推荐关键词、复查关键词、计划步骤前缀、停止原因、编码续轮标记、审查卡按中文标签认目标 |
 | 「批次外 4 处」清理会话 | 「能力执行失败」类别、连接器按报错原文重试、「部分资源未读取」、「未命名演示稿」 |
 | [第 127 批](../post-anticorruption-roadmap/reference/batches/127.md)（[提示词治理](../prompt-governance/spec.md)） | 提示词英文单份、删 `body_by_locale`、`reply_language` 单点注入、`model_description`、内联三语提示词、`ui-error-words` 三语转译 |
-| [BL-post113-platform-plugin-names-and-reload-cleanup](../backlog/BL-post113-platform-plugin-names-and-reload-cleanup.md) | `platform-plugin-names.json` 剩余点名清零、workbench 非语言切换的 `location.reload()` |
+| BL-post113-platform-plugin-names-and-reload-cleanup（[已结清](../../docs/backlog-removed.md)） | `platform-plugin-names.json` 剩余点名清零、workbench 非语言切换的 `location.reload()` |
 
 本方案第 7 节 G 组只列 127 批**没有写到**的模型可见文本，建议并入 127 的范围，不另开批。
 

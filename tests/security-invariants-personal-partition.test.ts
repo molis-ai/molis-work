@@ -19,7 +19,6 @@ import {
   MolisWorkUninstallService,
   MolisWorkWebServiceManager,
   previewLocalProjectsCopy,
-  openPartitionPluginLibrary,
   partitionPluginScope,
   ProjectDeletionService,
   restoreHomeSnapshot,
@@ -37,7 +36,7 @@ import {
   partitionRoot,
   ProjectsModule,
 } from "@molis-ai/molis-work-module-projects";
-import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, ensureStorageSpace, openPartitionLibrary, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 
 async function withHome<T>(run: (home: string) => Promise<T>): Promise<T> {
@@ -289,12 +288,21 @@ async function backupArea(t: TestContext) {
 }
 const NOTES_UUID = "5d1c6f0e-8a7b-4c2d-9e3f-0a1b2c3d4e5f";
 const NOTES = { version: 1, schema: "CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL);", read_permission: "notes:read", write_permission: "notes:write" };
+const openNotes = (home: string, partition: string) => {
+  const scope = partitionPluginScope(home, partition, NOTES_UUID, "notes-install");
+  return openPartitionLibrary({
+    homeDirectory: home,
+    partitionRoot: scope.root,
+    pluginUuid: scope.plugin_id,
+    initialize: db => applySqliteBaseline(db, scope.libraryPath(), NOTES),
+  });
+};
 const writeNote = (home: string, partition: string, body: string) => {
-  const library = openPartitionPluginLibrary(partitionPluginScope(home, partition, NOTES_UUID, "notes-install"), home, NOTES);
+  const library = openNotes(home, partition);
   try { library.writer.prepare("INSERT INTO notes (id, body) VALUES ('n1', ?) ON CONFLICT (id) DO UPDATE SET body = excluded.body").run(body); } finally { library.close(); }
 };
 const readNote = (home: string, partition: string) => {
-  const library = openPartitionPluginLibrary(partitionPluginScope(home, partition, NOTES_UUID, "notes-install"), home, NOTES);
+  const library = openNotes(home, partition);
   try { return library.reader.prepare("SELECT body FROM notes WHERE id = 'n1'").get()?.body; } finally { library.close(); }
 };
 const digest = (file: string) => { const bytes = readFileSync(file); return { size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }; };

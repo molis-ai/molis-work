@@ -15,7 +15,7 @@
 - C-05 记忆防注入名单不认日文；
 - 首页「下一步」的默认规则只收自带插件的 `joins`。
 
-2026-12-13 的集成范围和复验方式见[本轮规范](../bl-next-1213/spec.md)。下表区分已有主线修复和本分支补充。
+2026-12-13 的集成范围和复验方式见[12-13 规范](../bl-next-1213/spec.md)；2026-12-14 的独立子项修复（`M10`、`M19`、`M20`、`M26`、`M28`、`L7`）与主线复核（`M16`、`M22`、`M29`）见[12-14 规范](../bl-next-1214/spec.md)。下表区分已有主线修复和本分支补充。
 
 ## 中影响
 
@@ -30,28 +30,28 @@
 | M7 | `plugins/native/coding/src/session-source.ts` | 会话引用只写最近 3 轮并截掉回答文末 | 本分支保留三轮预览，回答全文走正文分页。更早的轮数和 `coding.runs.list` 翻页起点随会话给出。 |
 | M8 | `apps/local-host/src/sessions-ports.ts:49-52` | 读外部工具会话的命令 15 秒就强行结束；8 MiB 缓冲没有在 §4 登记 | 本分支已修。外部会话命令和版本探测随调用方取消，关闭标准输入。8 MiB 和 256 KiB 整块缓冲已登记到 L5-16。 |
 | M9 | `packages/storage/src/adapters/file-secret-store.ts:151,204` | 读钥匙串 3 秒就杀进程，本人来不及点允许 | 本分支已修。钥匙串读取密码及写入时不再用 3 秒时限，保留不读取密码的元数据探测期限。 |
-| M10 | `apps/local-host/src/browser/browser-page.ts:652-660` | 侧栏浏览器的出错说明写死中文，存进 `problem.message`，en/ja 用户也看到中文 | 只存 `code`，界面用 `t()` 取词 |
+| M10 | `apps/local-host/src/browser/browser-page.ts:652-660` | 侧栏浏览器的出错说明写死中文，存进 `problem.message`，en/ja 用户也看到中文 | 2026-12-14 本分支已修。`BrowserPageState.problem` 改存结构化 `code` 与参数（`detail`/`scheme`/`engine`/`error_text`），删除写死中文 `problem.message`，工作台侧栏浏览器经三语 `t()` 呈现（见 [bl-next-1214](../bl-next-1214/spec.md)）。 |
 | M11 | `horizontal/agent-host/src/adapters/prologue-waits.ts:24-37` | 「在等什么」的标签写死中文，存进合同字段；会话名靠正则从标题里切出来 | 合同存 `kind` 和参数，界面用 `t()` 拼 |
 | M12 | `apps/workbench/src/browser/characters/import-client.ts:295` | 角色任务只能交给进程内的自带 Coding，外装插件找不到也收不到 | Manifest 声明「接受角色任务」，经插件框桥转发 |
 | M13 | `apps/local-host/src/project-deleted-owners.ts:106` | 删除项目的确认框不列外装插件的分区库 | 已修。删除确认展示分区的已安装插件及卸载后保留的库。 |
 | M14 | `apps/local-host/src/installer/runtime-config-adapters.ts` | 安装器写死 `~/.codex` 和 `~/.config` | 本分支与角色导入共用工具目录登记，按 `CODEX_HOME`、`XDG_CONFIG_HOME` 探测、预览、连接和移除。见 [验证范围](../bl-next-1212/spec.md)。 |
 | M15 | `apps/local-host/src/system-materials-actions.ts:270-276` | 另抄一份扩展名对应 MIME 的表，.docx 被标成 `text/plain` | 本分支已修。沿用 #3130 的材料目录和 Office 类型识别。本分支补验列表与读取的 Office、PDF、文本、图片及未知扩展名。 |
-| M16 | `apps/local-host/src/plugin-notification-delivery.ts:46-50` | 手写「自带加外装」合并，自带接收方永远排在前面 | 用 `effectivePluginManifests` |
+| M16 | `apps/local-host/src/plugin-notification-delivery.ts:46-50` | 手写「自带加外装」合并，自带接收方永远排在前面 | 已合 #3180（2026-12-14 复核：`projectNotificationSources` 已改用 `effectivePluginManifests(projectId, home)`）。 |
 
 | M17 | `modules/shelf/src/surface/search.ts:55-64` | Shelf 里的 docx、xlsx 等文件给 AI 读时正文为空；PDF 只给 2 万字预览，不一定标截断（2026-12-12 复查） | 经材料提取登记取全文并分页；读不出时说明原因 已合 #3079（12-12 收尾，改判高影响，`shelf.documents.read`） |
 | M18 | `apps/local-host/src/judgment-rules-host.ts:82-83` | 首页规则名与说明写死中文并存进数据，en/ja 看到中文（G#25 只覆盖给模型的部分） | 存词条键，显示时 `t()`；说明进提示词登记 |
-| M19 | `apps/local-host/src/automation-recommender/scan.ts:19` | 只读 `AGENTS.md`、`CLAUDE.md`，用 GEMINI.md、Cursor 规则等的项目判断不到已有配置 | 从外部工具登记表推出说明文件名 |
-| M20 | `apps/local-host/src/extension-host/network-forwarder.ts:50` | 插件网络转发口直连，不走系统代理（129-4 接通后生效） | 复用宿主的代理选择 |
+| M19 | `apps/local-host/src/automation-recommender/scan.ts:19` | 只读 `AGENTS.md`、`CLAUDE.md`，用 GEMINI.md、Cursor 规则等的项目判断不到已有配置 | 2026-12-14 本分支已修。`EXTERNAL_TOOLS` 增补 `project_instructions`，`scan.ts` 从外部工具登记表派生说明文件与规则目录（覆盖 `GEMINI.md`、`.cursor/rules`、`.github/copilot-instructions.md` 等）。 |
+| M20 | `apps/local-host/src/extension-host/network-forwarder.ts:50` | 插件网络转发口直连，不走系统代理（129-4 接通后生效） | 2026-12-14 本分支已修。复用 `pinned-http.ts` 的 `selectSystemProxy` 选择代理并仅透传 `SYSTEM_PROXY_ENV_NAMES`，保持 `C-04` 与 `C-09` 全部安全边界。 |
 
 | M21 | `apps/workbench/src/home-plugin-navigation.ts:13-16,38-40` | 首页、项目列表、引导页侧栏只列自带插件；外装插件声明的侧栏视图和快捷键不出现（12-12 复核） | 遍历宿主下发的插件目录 |
-| M22 | `apps/workbench/src/scene-onboarding-renderer.ts:12-21` | 场景设置页只下发自带插件的词包，外装插件的设置标题显示占位 | 按生效 Manifest 下发词包 |
+| M22 | `apps/workbench/src/scene-onboarding-renderer.ts:12-21` | 场景设置页只下发自带插件的词包，外装插件的设置标题显示占位 | 已合 #3166（2026-12-14 复核：`sceneSettingText` 已合并 `options.settingOwners` 外装插件词包）。 |
 | M23 | `apps/local-host/src/material-extraction.ts:6-7` | PDF 超过 200 页就截掉，调用方无法续读，未在 §4 登记 | 本分支已修。PDF 文本层按 `startPage` 与 `maxPages` 续读，单次默认且最多 200 页，分段缓冲已登记到 L5-16。返回原页码、处理页数、总页数和未读完标志。 |
 | M24 | `modules/shelf/src/admissions.ts:55`、`surface/ai.ts:100,107`、`job-steps.ts:176` | Shelf 提取自带 12 秒 / 60 秒墙钟，大文件被强杀 | 本分支已修。置物架预览、本地提取和两类 AI 来源读取都改随调用方取消，保留材料容量约束。 |
 | M25 | `horizontal/memory/src/management-pages.ts:31-33` | 按工作筛记忆变更时先取最近 80 条再筛，旧工作的列表为空 | 本分支已修。沿用 #3130 的可见结果游标。本分支将获准范围与工作条件下推至 SQL，核对会话身份后才计入条数，保留遗忘脱敏。 |
-| M26 | `plugins/native/coding/src/session-title.ts:3` 等 6 处 | 「新编码会话」写进数据并当「未命名」判断；ja/en 看到中文 | 存 `untitled` 字段，显示时 `t()` |
+| M26 | `plugins/native/coding/src/session-title.ts:3` 等 6 处 | 「新编码会话」写进数据并当「未命名」判断；ja/en 看到中文 | 2026-12-14 本分支已修。删除 `"新编码会话"` 占位存储与文本比较，改存结构化 `untitled` 标记并在显示时用 Coding 三语词典 `t()` 取词。 |
 | M27 | `horizontal/memory/src/service.ts:1379-1388` 等 | 记忆来源与变更说明存成中文整句和中文日期 | 存字段，显示时拼 |
-| M28 | `horizontal/memory/src/spoken.ts:29` | 「别记住」单向否决词表缺繁体与常见日文 | 补写法，只会更严 |
-| M29 | `apps/local-host/src/computer/app-tiers.ts:44-81` | C-07 名单缺英文、日文类别词和美日主流银行/券商 ID | 补词与 ID；长期用应用类别 |
+| M28 | `horizontal/memory/src/spoken.ts:29` | 「别记住」单向否决词表缺繁体与常见日文 | 2026-12-14 本分支已修。补齐 `DO_NOT_REMEMBER` 繁体中文（避开「記得/記錄」）与常见日文敬体／口语写法，保留决定 90 单向更严注释。 |
+| M29 | `apps/local-host/src/computer/app-tiers.ts:44-81` | C-07 名单缺英文、日文类别词和美日主流银行/券商 ID | 已部分合入 #3061、#3074（2026-12-14 复核：繁／日／英类别词与 `paypay`/`coincheck`/`bitflyer`/`robinhood`/`coinbase` 等已补；`FORBIDDEN_IDS` 美日主流银行／券商精确 bundle ID 与长期按应用类别判定保留跟进）。 |
 
 ## 低影响
 
@@ -63,7 +63,7 @@
 | L4 | `apps/local-host/src/mainline-http.ts` 和 `computer/computer-http.ts` | 放入置物架时有额外字数限制。本分支去掉正文 20 万字和电脑记录标题 200 字的拒绝条件，保留原有 JSON 字节上限，超出时返回 413。 |
 | L5 | `packages/kernel/src/contextual.ts:121-139` | 情境推荐用手调权重，只交前 8 个去处给模型判断；缺 R8 注释和决定出处 |
 | L6 | `apps/workbench/src/assistant-text-parts.ts:51,65-67` | 回复里的对象链接只认直角引号，并按标题找对象 |
-| L7 | `plugins/native/coding/src/timeline-words.ts:55-76` | 失败卡片用正则读停止原因的文字，不读 `stop_category` 和 `error_code` |
+| L7 | `plugins/native/coding/src/timeline-words.ts:55-76` | 失败卡片用正则读停止原因的文字，不读 `stop_category` 和 `error_code`（2026-12-14 本分支已修：改读结构化 `error_code` 与 `stop_category`，删除停止原因文本正则，并移除未引用词条 `coding.failure.dropped*`） |
 | L8 | `plugins/native/pages/src/editor-browser.ts:87,94-100` | 日历块写死从周日开始 |
 | L9 | `apps/workbench/src/browser/project-home-render.ts:172` | 日期格式跟系统地区，不跟界面语言 |
 | L10 | `horizontal/evaluation/src/store.ts:190-199` | 只写日期的查询范围按 UTC 日算 |

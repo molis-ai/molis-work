@@ -16,22 +16,38 @@ test("A4-1: the scoped symbol tool reads as its own kind, never as the internal 
   assert.ok(seen.includes("coding.call.find-symbol"), "the words come from the language files");
 });
 
-test("a full pool reads as the Home handling too much at once; the runtime's other size limits read as too much for one step, not as the turn's budget", () => {
+test("L7: failure explanations read structured error_code and stop_category fields, never prose regexes", () => {
   const words = codingTimelineWords(key => key);
-  const failureOf = (message: string) => words.FAILURES.find(([pattern]) => pattern.test(message))?.[1];
+  assert.equal(words.explainFailure({ error_code: "RESOURCE_CAPACITY_FULL" })?.titleKey, "coding.failure.room");
+  assert.equal(words.explainFailure({ stop_category: "room-full" })?.titleKey, "coding.failure.room");
+  assert.equal(words.explainFailure({ error_code: "RESOURCE_LIMIT_EXCEEDED", stop_category: "model-error" })?.titleKey, "coding.failure.too-large");
+  assert.equal(words.explainFailure({ error_code: "AGENT_BUDGET_EXCEEDED", stop_category: "budget" })?.titleKey, "coding.failure.budget");
+  assert.equal(words.explainFailure({ error_code: "AGENT_BUDGET_EXCEEDED", stop_category: "turn-limit" })?.titleKey, "coding.failure.turns");
+  assert.equal(words.explainFailure({ error_code: "MODEL_NETWORK_FAILED", stop_category: "model-idle" })?.titleKey, "coding.failure.quiet");
+  assert.equal(words.explainFailure({ error_code: "MODEL_NETWORK_FAILED", stop_category: "network" })?.titleKey, "coding.failure.network");
+  assert.equal(words.explainFailure({ error_code: "MODEL_HTTP_ERROR", stop_category: "rate-limit" })?.titleKey, "coding.failure.rate-limit");
+  assert.equal(words.explainFailure({ error_code: "MODEL_HTTP_ERROR", stop_category: "service-unavailable" })?.titleKey, "coding.failure.server");
+  assert.equal(words.explainFailure({ error_code: "MODEL_HTTP_ERROR", stop_category: "auth" })?.titleKey, "coding.failure.denied");
+  assert.equal(words.explainFailure({ error_code: "MODEL_HTTP_ERROR", stop_category: "model-error" })?.titleKey, "coding.failure.provider");
+  assert.equal(words.explainFailure({ error_code: "CREDENTIAL_EXPIRED", stop_category: "auth" })?.titleKey, "coding.failure.credential");
+  assert.equal(words.explainFailure({ error_code: "EFFECT_NOT_AUTHORIZED" })?.titleKey, "coding.failure.not-authorized");
+  assert.equal(words.explainFailure({ stop_category: "time-limit" })?.titleKey, "coding.failure.timeout");
+  assert.equal(words.explainFailure({ stop_category: "context-overflow" })?.titleKey, "coding.failure.context");
+  assert.equal(words.explainFailure({ stop_category: "compaction-failed" })?.titleKey, "coding.failure.compaction");
+  assert.equal(words.explainFailure({ error_code: "MODEL_RESPONSE_INVALID" })?.titleKey, "coding.failure.response");
+  assert.equal(words.explainFailure({ stop_category: "refused" })?.titleKey, "coding.failure.refused");
+  assert.equal(words.explainFailure({ stop_category: "output-truncated" })?.titleKey, "coding.failure.truncated");
+  assert.equal(words.explainFailure({}), null, "absent structured fields produce no guessed explanation");
+
   const full = "RESOURCE_CAPACITY_FULL: Publishing this resource would pass the total capacity limit.";
-  assert.equal(failureOf(full), "coding.failure.room");
   const restore = installTextForTest({ locale: "en", packs: [pagePack("coding", "en")] });
   try {
     assert.match(words.toolHint("RESOURCE_CAPACITY_FULL"), /handling too much at once/, "the tool call says why in words");
     assert.equal(words.toolHint(full), "", "ordinary output beginning with the same code is left as written");
   } finally { restore(); }
-  // The pool's earlier words under the earlier code no longer read as the pool being full.
   for (const other of ["RESOURCE_LIMIT_EXCEEDED: Publishing this resource would pass the total capacity limit.", "RESOURCE_LIMIT_EXCEEDED: A single resource may not exceed 1048576 bytes.", "RESOURCE_LIMIT_EXCEEDED: Only 64 staged resources may be open at once."]) {
-    assert.equal(failureOf(other), "coding.failure.too-large", other);
     assert.equal(words.toolHint(other), "", other);
   }
-  assert.equal(failureOf("AGENT_BUDGET_EXCEEDED: this turn used its allowance"), "coding.failure.budget", "the turn's own budget keeps its words");
 });
 
 

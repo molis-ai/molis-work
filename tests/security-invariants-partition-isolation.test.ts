@@ -12,11 +12,11 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { PLATFORM_PLUGIN_REGISTRATIONS, ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, codePackageDefinition, PluginPackageStore, readHomePluginInstallations, readKeptPackage, createPluginPlatform, existingPartitionPluginHost, HomeConsentLedger, LocalProjectDatabase, MolisWorkLocalHost, openHomePluginStore, onPartitionReminder, openPartitionPluginLibrary, openProjectVersionStores, overviewRowsFor, partitionChanged, PartitionPlatformServices, PartitionPluginAssembly, partitionOverviewLibraries, partitionPluginScope, pluginInstallRecords, projectPluginPlatform, refreshRunningProjectPlugins, runningProjectPluginState, startPartitionPluginInstance, handleProjectPluginHttp, type PartitionPluginScope, createPersonalCatalogRegistration, ProjectDeletionService } from "@molis-ai/molis-work-app-local-host";
+import { PLATFORM_PLUGIN_REGISTRATIONS, ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, codePackageDefinition, PluginPackageStore, readHomePluginInstallations, readKeptPackage, createPluginPlatform, existingPartitionPluginHost, HomeConsentLedger, LocalProjectDatabase, MolisWorkLocalHost, openHomePluginStore, onPartitionReminder, openProjectVersionStores, overviewRowsFor, partitionChanged, PartitionPlatformServices, PartitionPluginAssembly, partitionOverviewLibraries, partitionPluginScope, pluginInstallRecords, projectPluginPlatform, refreshRunningProjectPlugins, runningProjectPluginState, startPartitionPluginInstance, handleProjectPluginHttp, type PartitionPluginScope, createPersonalCatalogRegistration, ProjectDeletionService } from "@molis-ai/molis-work-app-local-host";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { inDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { parsePluginPackage, installIdentity, pluginManifestDigest, SqlitePluginPrivateStorage, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
-import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, ensureStorageSpace, openPartitionLibrary, personalStorageSpace, type PartitionLibrary } from "@molis-ai/molis-work-storage";
 import { openOverviewIndex } from "@molis-ai/molis-work-service-search";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -57,12 +57,21 @@ async function withPartitions<T>(run: (home: string, a: string, b: string) => Pr
 const forbidden = { code: "actions.forbidden" };
 const unavailable = { code: "actions.plugin_unavailable" };
 
+function openScopedLibrary(scope: PartitionPluginScope, home: string, baseline: PartitionPluginDatabaseDeclaration): PartitionLibrary {
+  return openPartitionLibrary({
+    homeDirectory: home,
+    partitionRoot: scope.root,
+    pluginUuid: scope.plugin_id,
+    initialize: db => applySqliteBaseline(db, scope.libraryPath(), baseline),
+  });
+}
+
 test("UPP-06 S-partition-isolation each (plugin, partition) instance reaches only its own partition's library and files; a path into another partition is refused", async () => withPartitions(async (home, a, b) => {
-  const opened = new Map<string, ReturnType<typeof openPartitionPluginLibrary>>();
+  const opened = new Map<string, PartitionLibrary>();
   const members = new Map([[PERSONAL_SPACE_PROJECT_ID, [PLUGIN]], [a, [PLUGIN]], [b, [PLUGIN]]]);
   const assembly = new PartitionPluginAssembly({ home, partitioned: id => id === PLUGIN, members: id => members.get(id) ?? [], installation: id => id === PLUGIN ? record : null,
     async start(scope) {
-      const library = openPartitionPluginLibrary(scope, home, declaration);
+      const library = openScopedLibrary(scope, home, declaration);
       library.writer.prepare("INSERT INTO notes VALUES (?, ?)").run(`note-${scope.partition_id}`, scope.partition_id);
       opened.set(scope.partition_id, library);
       return { async stop() { library.close(); } };
@@ -90,7 +99,7 @@ test("UPP-06 S-partition-isolation each (plugin, partition) instance reaches onl
     mkdirSync(join(inA!.root, "other"), { recursive: true });
     await rm(join(inA!.root, "libraries"), { recursive: true, force: true });
     symlinkSync(join(inB!.root, "libraries"), join(inA!.root, "libraries"));
-    assert.throws(() => openPartitionPluginLibrary(swapped, home, declaration), forbidden);
+    assert.throws(() => openScopedLibrary(swapped, home, declaration), forbidden);
     assert.equal(existsSync(join(inB!.root, "libraries", "ec816a07-64a6-4a90-a5d1-0df59fc85458.db")), false, "nothing was created in B");
     for (const lease of leases) lease.release();
   } finally { await assembly.close(); }
@@ -282,7 +291,7 @@ const assistant = { ...person, audience: "agent", principal: { kind: "assistant"
 
 /** Writes A's and B's overview tables the way a plugin would: through the SDK helper, in the plugin's own transaction. */
 function writeTasks(home: string, partition: string, tasks: readonly { id: string; title: string; remind_at?: string }[]) {
-  const library = openPartitionPluginLibrary(partitionPluginScope(home, partition, OVERVIEW_PLUGIN, "todo-install"), home, overviewDeclaration);
+  const library = openScopedLibrary(partitionPluginScope(home, partition, OVERVIEW_PLUGIN, "todo-install"), home, overviewDeclaration);
   try {
     const db = library.writer;
     const tx = { get: (sql: string, values: readonly unknown[] = []) => (db.prepare(sql).get(...(values as never[])) ?? null) as never,
@@ -297,7 +306,7 @@ function writeTasks(home: string, partition: string, tasks: readonly { id: strin
 
 test("UPP-34 a row written past the SDK is left out of the overview; the plugin's other rows still show and still ring", async () => withPartitions(async (home, a) => {
   writeTasks(home, a, [{ id: "a1", title: "A 的待办", remind_at: "2026-12-01T08:00:00.000Z" }]);
-  const library = openPartitionPluginLibrary(partitionPluginScope(home, a, OVERVIEW_PLUGIN, "todo-install"), home, overviewDeclaration);
+  const library = openScopedLibrary(partitionPluginScope(home, a, OVERVIEW_PLUGIN, "todo-install"), home, overviewDeclaration);
   try {
     const insert = library.writer.prepare(`INSERT INTO ${OVERVIEW_TABLE} (kind, row_id, title, status, tags_json, remind_at, updated_at) VALUES ('task', ?, '坏行', 'open', ?, ?, '2026-11-24T09:00:00.000Z')`);
     insert.run("bad-tags", "{", null);
@@ -1090,7 +1099,7 @@ test("UPP-21 batch 107 a code package with a library in each partition installs 
       const evolvedState = await instance.platform.upgrade(PARTITION_PACKAGE, codePackageDefinition(evolved, worker));
       assert.equal(evolvedState?.status, "running", "same-UUID replacement with changed databases.partition schema succeeds (D11)");
       assert.equal(homeRows.get(scope.install_id)?.package_digest, evolved.digest);
-      const opened = openPartitionPluginLibrary(scope, home, evolvedDb);
+      const opened = openScopedLibrary(scope, home, evolvedDb);
       try {
         const tables = (opened.reader.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>).map(row => row.name);
         assert.ok(tables.includes("notes") && tables.includes("note_tags"), "partition library preserves existing table and applies new table idempotently");
@@ -1613,7 +1622,7 @@ test("UPP-06 S-partition-isolation AP-01 partitionOverviewLibraries, attentionOv
   const dbBPath = join(partitionRoot(home, b), "molis-work.db");
   const dbB = new LocalProjectDatabase(dbBPath);
   dbB.close();
-  const codingLibB = openPartitionPluginLibrary(partitionPluginScope(home, b, codingId, "coding-install"), home, { version: 1, schema: OVERVIEW_TABLE_SQL, read_permission: "r", write_permission: "w" });
+  const codingLibB = openScopedLibrary(partitionPluginScope(home, b, codingId, "coding-install"), home, { version: 1, schema: OVERVIEW_TABLE_SQL, read_permission: "r", write_permission: "w" });
   try {
     codingLibB.writer.prepare(`INSERT INTO ${OVERVIEW_TABLE} (kind, row_id, title, state, waiting, updated_at)
       VALUES ('background_task', 's-b', 'B 的秘密任务', 'running', 0, '2026-11-26T09:00:00.000Z')`).run();
@@ -1660,7 +1669,7 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
   const todoInstall = installIdentity(todoManifest);
   // A future reminder: B2R-03 below re-enables Todo and expects the same reminder to still be due, so it must not be a fixed calendar date that runs out.
   const remindAt = new Date(Math.ceil(Date.now() / 3_600_000) * 3_600_000 + 7 * 86_400_000).toISOString();
-  const todoLib = openPartitionPluginLibrary(partitionPluginScope(f.home, a.project_id, todoManifest.plugin_uuid, todoInstall), f.home, todoManifest.databases!.partition!);
+  const todoLib = openScopedLibrary(partitionPluginScope(f.home, a.project_id, todoManifest.plugin_uuid, todoInstall), f.home, todoManifest.databases!.partition!);
   try {
     const db = todoLib.writer;
     const tx = { get: (sql: string, values: readonly unknown[] = []) => (db.prepare(sql).get(...(values as never[])) ?? null) as never,
@@ -1710,7 +1719,7 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
       uninstalled_at: null, retain_private_data: false, installation_generation: "gen-1", recovery_count: 0, last_error_code: null,
     }, thirdPartyManifest);
   } finally { homeStore.db.close(); }
-  const thirdLib = openPartitionPluginLibrary(partitionPluginScope(f.home, a.project_id, thirdPartyId, thirdInstallId), f.home, thirdPartyDecl);
+  const thirdLib = openScopedLibrary(partitionPluginScope(f.home, a.project_id, thirdPartyId, thirdInstallId), f.home, thirdPartyDecl);
   try {
     const db = thirdLib.writer;
     const tx = { get: (sql: string, values: readonly unknown[] = []) => (db.prepare(sql).get(...(values as never[])) ?? null) as never,
@@ -1751,7 +1760,7 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
   // AP-06: disabling a partition-DB plugin (Schedule) clears its overview_rows in search.db.
   const { scheduleManifest } = await import("@molis-ai/molis-work-plugin-schedule");
   const scheduleInstallId = installIdentity(scheduleManifest);
-  const scheduleLib = openPartitionPluginLibrary(partitionPluginScope(f.home, a.project_id, scheduleManifest.plugin_uuid, scheduleInstallId), f.home, scheduleManifest.databases!.partition!);
+  const scheduleLib = openScopedLibrary(partitionPluginScope(f.home, a.project_id, scheduleManifest.plugin_uuid, scheduleInstallId), f.home, scheduleManifest.databases!.partition!);
   try {
     const db = scheduleLib.writer;
     const tx = { get: (sql: string, values: readonly unknown[] = []) => (db.prepare(sql).get(...(values as never[])) ?? null) as never,

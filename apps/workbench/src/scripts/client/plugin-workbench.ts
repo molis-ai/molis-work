@@ -493,5 +493,8 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
   });
   void refreshUpdates().catch(error => { molisWorkRequest.show(status, error); retry.hidden = false; });
   // Opening the library reads its last place only after the opening that showed it: a restore names its version in the same turn, and that read wins.
-  return { open: surface => { if (surface === "market") void loadMarket(); if (surface === "artifacts" && !artifactRequest) setTimeout(() => { if (!artifactRequest) void loadArtifacts(); }, 0); } };
+  return {
+    open: surface => { if (surface === "market") void loadMarket(); if (surface === "artifacts" && !artifactRequest) setTimeout(() => { if (!artifactRequest) void loadArtifacts(); }, 0); },
+    syncExecutors: (partitionId, offers) => { if (partitionId === projectId) showHandoff(offers); },
+  };
 }`;

@@ -23,7 +23,7 @@ export interface AutomationFitQuestion {
   readonly evidence: readonly AutomationEvidence[];
   /** The dependency names each manifest among the evidence declares, by `evidenceKey`. */
   readonly dependencies: ReadonlyMap<string, readonly string[]>;
-  /** Screened AGENTS.md and CLAUDE.md text, by `evidenceKey`. */
+  /** Screened project instruction/rule files derived from EXTERNAL_TOOLS, by `evidenceKey`. */
   readonly projectDocuments: ReadonlyMap<string, string>;
 }
 export interface AutomationFitPort {

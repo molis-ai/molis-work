@@ -3,6 +3,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingUsageSummary } from "../../usage.js";
 import { errorMessage } from "../dom.js";
 import { planProgress } from "../plan-progress.js";
+import { sessionTitle } from "../session-title.js";
 import type { Amendment } from "../shapes.js";
 import { subagentGroups } from "../subagents.js";
 import { taskboard } from "../taskboard.js";
@@ -50,7 +51,7 @@ async function navigate(page: Page, id: string, target: BoardTarget) {
     await host.view.openTask({ session: id, run: target.run_id, child: target.child_id });
     return;
   }
-  host.openItem(CODING_PLUGIN_ID, id, record.title);
+  host.openItem(CODING_PLUGIN_ID, id, sessionTitle(record));
   await openCodingItem(page, id);
   if (s.current !== id) return;
   host.revealTask?.();

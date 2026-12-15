@@ -27,8 +27,9 @@ function withHome(t: TestContext): string {
 
 function partitionPlatform(t: TestContext, home: string, manifest: PluginManifest) {
   const installs = openHomePluginStore(home);
-  const platform = projectPlatform(t, home, { installDatabase: installs.db,
-    partitionScope: partitionPluginScope(home, DEMO_PROJECT_ID, manifest.plugin_uuid, installIdentity(manifest)) });
+  const partitionScope = partitionPluginScope(home, DEMO_PROJECT_ID, manifest.plugin_uuid, installIdentity(manifest));
+  mkdirSync(partitionScope.root, { recursive: true });
+  const platform = projectPlatform(t, home, { installDatabase: installs.db, partitionScope });
   // Registered after the platform's own cleanup, which still reads the installs while it stops what runs.
   t.after(() => installs.db.close());
   return platform;

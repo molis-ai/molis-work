@@ -130,6 +130,8 @@ export interface AgentSubagentView {
   usage?: AgentRunUsage;
   host_tools?: string[];
   error?: string;
+  error_code?: string;
+  stop_category?: import("./agent-host-runtime.js").AgentStopCategory;
   subagent_id: string;
   parent_run: AgentRunRef;
   role_id: string;

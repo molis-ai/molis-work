@@ -1,7 +1,7 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BUILTIN_PLUGIN_IDS, DEMO_PROJECT_ID, recordProjectEnabledConsentAtHome, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
@@ -50,6 +50,7 @@ test("Coding state propagates workspace permission and availability failures", a
   const home = mkdtempSync(join(tmpdir(), "action-read-workspace-refusal-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+  mkdirSync(join(home, "projects", DEMO_PROJECT_ID), { recursive: true });
   const copy = join(home, "project.sqlite"); seedDemoBoard(copy);
   // The catalog below lists every shipped plugin as written there, not as the person turned it on: their agreement to what runs programs
   // (Git's and Coding's vcs:run; batch 113 #2627) is recorded as their enable records it, or Git and Coding do not start.

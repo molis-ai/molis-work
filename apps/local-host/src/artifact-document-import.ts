@@ -12,6 +12,7 @@ import { resolveConfiguredHome } from "./product-home.js";
 import { listConnectorConnectionViews, resolveApiConnection, withAccount } from "./connectors/access.js";
 import { withConnectorConnections, withConnectorRequest } from "./connectors/store.js";
 import { homeIntegrationRegistry } from "./integration-registry.js";
+import { readErrorWord } from "./ui-error-words.js";
 
 /**
  * What the Host's side of the document import refuses: reading the request, the HTML file and the connected service. Every code is
@@ -28,13 +29,46 @@ const artifactImportErrors = defineErrorCodes("artifacts.document", {
   driver_unavailable: "unavailable",
 });
 
+/** Why a declared document_import source cannot read documents in this partition right now (BL-1003). */
+export interface DocumentImportProblem {
+  readonly code: string;
+  readonly reason: string;
+  readonly text_key: string;
+}
+
+function documentReaderProblem(
+  registry: Awaited<ReturnType<typeof homeIntegrationRegistry>>,
+  integrationId: string,
+  partitionId: string,
+): DocumentImportProblem | null {
+  try {
+    const provider = registry.accountRead("documents", integrationId, partitionId);
+    provider.current();
+    if (!provider.scope.requestService) {
+      return { code: "artifacts.document.driver_unavailable", text_key: "common.error.unavailable", reason: readErrorWord("common.error.unavailable") };
+    }
+    return null;
+  } catch (error) {
+    if (error instanceof ActionError && error.code === "plugin.grant_denied") {
+      return { code: "plugin.grant_denied", text_key: "common.error.forbidden", reason: readErrorWord("common.error.forbidden") };
+    }
+    return { code: "artifacts.document.driver_unavailable", text_key: "common.error.unavailable", reason: readErrorWord("common.error.unavailable") };
+  }
+}
+
 /**
- * List only providers that can answer in the importing partition. A registry failure fails the call.
+ * List only providers that can answer in the importing partition, together with whether an actual readable
+ * implementation and `connections:use` grant are present now (BL-1003). A registry failure fails the call.
  */
 export async function documentImports(home: string, partitionId: string) {
   const registry = await homeIntegrationRegistry(home);
   return Object.fromEntries(registry.listIntegrations("document_import", partitionId).map(entry => [entry.declaration.document_source!,
-    { id: entry.declaration.integration_id, service: entry.declaration.service_id, methods: entry.declaration.connection_methods as readonly string[] }]));
+    {
+      id: entry.declaration.integration_id,
+      service: entry.declaration.service_id,
+      methods: entry.declaration.connection_methods as readonly string[],
+      problem: documentReaderProblem(registry, entry.declaration.integration_id, partitionId),
+    }]));
 }
 
 /** The sources a person can pick, with the name each was declared with: its own, or its service's. */
@@ -42,7 +76,14 @@ export async function documentImportOffers(home: string, partitionId: string): P
   const registry = await homeIntegrationRegistry(home), services = registry.connectionServices();
   return registry.listIntegrations("document_import", partitionId).flatMap(({ declaration }) => {
     const service = services.find(item => item.declaration.service_id === declaration.service_id);
-    return service ? [{ source: declaration.document_source!, service_id: declaration.service_id, ...catalogLabel(service, declaration.title) }] : [];
+    if (!service) return [];
+    const problem = documentReaderProblem(registry, declaration.integration_id, partitionId);
+    return [{
+      source: declaration.document_source!,
+      service_id: declaration.service_id,
+      ...catalogLabel(service, declaration.title),
+      ...(problem ? { problem: { code: problem.code, reason: problem.reason } } : {}),
+    }];
   });
 }
 
@@ -51,12 +92,15 @@ const readsWith = (row: ConnectionView, entry: { service: string; methods: reado
   row.service_id === entry.service && entry.methods.includes(row.auth_method);
 
 export async function documentImportConnections(home: string, partitionId: string) {
-  const imports = Object.values(await documentImports(home, partitionId));
+  const imports = Object.values(await documentImports(home, partitionId)).filter(entry => entry.problem === null);
   return listConnectorConnectionViews(home).filter(row => imports.some(entry => readsWith(row, entry)));
 }
 export async function documentImportConnectionStatus(home: string, partitionId: string): Promise<Record<string, boolean>> {
   const imports = await documentImports(home, partitionId), connections = listConnectorConnectionViews(home);
-  return Object.fromEntries(Object.entries(imports).map(([source, entry]) => [source, connections.some(row => readsWith(row, entry) && row.state === "connected")]));
+  return Object.fromEntries(Object.entries(imports).map(([source, entry]) => [
+    source,
+    entry.problem === null && connections.some(row => readsWith(row, entry) && row.state === "connected"),
+  ]));
 }
 
 export async function importLocalArtifactDocument(input: Record<string, unknown>, ports: Omit<ArtifactDocumentImportPorts, "readExternal" | "readHtml" | "offered"> & {
@@ -98,8 +142,26 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
       const imports = await loadImports(), entry = imports[document.source], service = entry?.service;
       if (!entry) throw documentErrors.source_invalid("请选择支持的文档来源");
       const registry = await homeIntegrationRegistry(home);
-      const provider = registry.accountRead("documents", entry.id, ports.projectId);
-      checkReader = provider.current;
+      const wrapReaderCheck = (verify: () => void) => () => {
+        try { verify(); }
+        catch (error) {
+          if (error instanceof ActionError && error.code === "plugin.integration_unavailable") {
+            throw artifactImportErrors.driver_unavailable("该文档来源的读取驱动当前不可用", undefined, { key: "common.error.unavailable" });
+          }
+          throw error;
+        }
+      };
+      let provider: ReturnType<typeof registry.accountRead<"documents">>;
+      try {
+        provider = registry.accountRead("documents", entry.id, ports.projectId);
+      } catch (error) {
+        if (error instanceof ActionError && error.code === "plugin.integration_unavailable") {
+          throw artifactImportErrors.driver_unavailable("该文档来源的读取驱动当前不可用", undefined, { key: "common.error.unavailable" });
+        }
+        throw error;
+      }
+      checkReader = wrapReaderCheck(provider.current);
+      checkReader();
       const candidates = listConnectorConnectionViews(home, entry.service).filter(row => readsWith(row, entry) && row.state === "connected");
       const id = document.connection_id || (candidates.length === 1 ? candidates[0]!.connection_id : undefined);
       if (!id) throw artifactImportErrors.connection_required(candidates.length ? "该来源有多个账号，请选择要使用的连接" : "请先在连接器设置中连接所选文档工具，并授予文档读取权限");
@@ -121,7 +183,7 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
           if (typeof source_id !== "string" || !source_id || typeof source_url !== "string" || typeof title !== "string"
             || typeof content !== "string" || format !== "text" && format !== "markdown" || !Array.isArray(warnings)
             || warnings.some(warning => typeof warning?.key !== "string")) {
-            throw artifactImportErrors.driver_unavailable("该文档来源的读取驱动当前不可用");
+            throw artifactImportErrors.driver_unavailable("该文档来源的读取驱动当前不可用", undefined, { key: "common.error.unavailable" });
           }
           return { source: document.source, source_id, source_url, title, content, format, warnings, connection_id: id };
         };

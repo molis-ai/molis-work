@@ -57,6 +57,8 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   personalSpace(): Promise<LocalHostProjectReference>;
   /** IANA zone the person works in, so "tomorrow" means their tomorrow. */
   timeZone?: string;
+  /** The Home directory owning these partitions, used to scope cached executor availability observations. */
+  homeDirectory?: string;
   /** The person's own client in the work's partition, to drive the plugin that carries it as its page would; a dispatch's (a Send, a follow-up's round) is its own. */
   personActions?(work: Pick<StoredWork, "project_ref">, use?: "dispatch", handed?: ExecutorHanded, executorPluginId?: string): Promise<BoundActionClient>;
   /** The person's own actions in a work's scope. An effect carries the current workbench decision. */

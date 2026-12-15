@@ -22,6 +22,8 @@ export interface RuntimeSyncOwner {
 export interface LocalSyncRegistration extends SyncRegistration {
   settingsRevision?(): string | null;
   readLocalePacks?(): PluginTextReader | null;
+  /** Present on partition-scoped runtime registrations so project lifecycle checks only query partitions mounted here. */
+  coversProject?(projectId: string): boolean;
 }
 
 /** A shared collection namespace with independent owner journals in each already installed scope. */
@@ -44,9 +46,11 @@ export function runtimeSyncRegistration(home: string, spaceId: string, owners: r
     return value;
   };
   const scope = (key: string) => { const parsed = runtimeSyncKey(key), current = owner(JSON.stringify(parsed.projectId)); return { ...parsed, binding: current.binding, spaceId }; };
+  const homeScoped = byScope.size === 1 && byScope.has('null');
   return {
     selection, title: identity.collection.title,
     readLocalePacks: () => owners.find(row => row.binding.available())?.readLocalePacks?.() ?? null,
+    ...(homeScoped ? {} : { coversProject: (projectId: string) => byScope.has(JSON.stringify(projectId)) }),
     settingsRevision() {
       authorize();
       const revisions: [string, string | null][] = [];
@@ -84,7 +88,13 @@ export function runtimeSyncRegistration(home: string, spaceId: string, owners: r
       },
     });return run(Object.assign(replica,{authorizeKey(key: string,value?: unknown){const current=scope(key);if(!current.binding.replica.authorizeKey)throw new ActionError('actions.forbidden','同步主人尚未声明标识授权');current.binding.replica.authorizeKey(current.key,value===undefined?undefined:readRuntimeSyncValue(current,value));},hasProjectChanges(projectId: string){
       // A partition's changes live only in that partition's own owner; no Home library answers for a project (110-2).
-      authorize();const target=JSON.stringify(projectId);
+      authorize();
+      if(homeScoped){
+        const homeOwner=owner('null');
+        if(!homeOwner.binding.replica.hasProjectChanges)throw new ActionError('actions.plugin_unavailable','同步集合未提供项目变更判断');
+        const dirty=homeOwner.binding.replica.hasProjectChanges(projectId);authorize();return dirty;
+      }
+      const target=JSON.stringify(projectId);
       if(!byScope.has(target))throw new ActionError('actions.plugin_unavailable','项目插件的被动检查尚不可用');
       const counts=owner(target).binding.replica.counts();authorize();return Boolean(counts.pending||counts.conflicts);
     }})); },

@@ -88,7 +88,7 @@ function stateParts(page: Page, session: SessionRecord, visible: readonly Sessio
   return {
     before: session.priority ? uiText.text("coding.session.priority") : "",
     word: session.checkpoint_busy ? uiText.text("coding.session.rewind-pending") : s.SESSION_STATE[session.state] || session.state,
-    after: (session.background_unreadable ? " · " + uiText.text("coding.session.background-unreadable") : "") + (holders ? " · " + holders : "") + (twin ? " · " + uiText.text("coding.session.twin", { title: twin.title.slice(0, 16) }) : ""),
+    after: (session.background_unreadable ? " · " + uiText.text("coding.session.background-unreadable") : "") + (holders ? " · " + holders : "") + (twin ? " · " + uiText.text("coding.session.twin", { title: sessionTitle(twin).slice(0, 16) }) : ""),
     short: shortWord(session.checkpoint_busy ? "waiting-approval" : session.state),
   };
 }

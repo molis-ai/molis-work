@@ -1,5 +1,6 @@
 import {ActionError} from '@molis-ai/molis-work-contracts/platform/actions';
 import {catalogSyncLifecycle,type CatalogSyncLifecycle} from './catalog-sync-lifecycle.js';
+import {assertProjectSyncChildren} from './project-sync-children.js';
 import {validatePortableProject,validateProjectSyncKey} from '@molis-ai/molis-work-module-projects';
 import {ensureStorageSpace,createLocalPayloadProtection,createLazyFileSecretStore,sqliteErrorName} from '@molis-ai/molis-work-storage';
 import type {SqliteReplica} from '@molis-ai/molis-work-sync-journal';
@@ -56,5 +57,59 @@ export function createPersonalCatalogRegistration(home:string,spaceId:string,use
     ...(teamSpaceId?teamPolicy:{content:createSyncJsonContent({spaceId,authorize})}),
     async refresh(){authorize();try{await withCatalog({homeDirectory:home},()=>{});withProjectCatalogReplica(home,authorize,protection,()=>{});available=true;}catch(error){authorize();const code=error&&typeof error==='object'&&'code' in error?error.code:undefined;const name=sqliteErrorName(error);if(name==='SQLITE_BUSY'||name==='SQLITE_LOCKED'||code==='storage.catalog_probe_busy')throw error;available=false;}},
     async prepare(event,receiveOptions){validateProjectSyncKey(event.key,options);if(event.value===null)return;const value=validatePortableProject(event.key,event.value,options);if(withProjectCatalogReplica(home,authorize,protection,r=>r.inspectReceive(event,receiveOptions))!=='apply')return;await withCatalog({homeDirectory:home},async catalog=>{authorize();if(catalog.recycle.isRecycled(event.key)){try{catalog.recycle.inspect(event.key);return;}catch(error){if(!error||typeof error!=='object'||!('code' in error)||error.code!=='catalog.recycle_missing')throw error;}}if(catalog.listPartitions().some(p=>p.project_id===event.key))return;const input={project_id:event.key,display_name:value.project.title,actor_id:userId};if(catalog.recycle.isRecycled(event.key))await catalog.prepareSyncedProjectRestore(input,authorize,teamSpaceId);else await catalog.ensureSyncedProject(input,authorize,teamSpaceId);authorize();});authorize();},
+    async pendingPurgeKeys(){
+      authorize();
+      return withCatalog({homeDirectory:home},catalog=>{
+        authorize();
+        return catalog.recycle.list()
+          .filter(row=>!catalog.recycle.isStagedCopy(row.project_id))
+          .map(row=>row.project_id);
+      });
+    },
+    async finalizePurged(event,serverPurgedAt,check){
+      check();
+      validateProjectSyncKey(event.key,options);
+      if(event.value!==null||!Number.isSafeInteger(serverPurgedAt)||serverPurgedAt<=0){
+        throw catalogErrors.project_storage_invalid('缺少服务端过期或永久清理凭据，本机原件已保留');
+      }
+      const projectId=event.key;
+      const idempotencyKey=`sync-purge:${spaceId}:${projectId}:${event.revision}:${serverPurgedAt}`;
+      const currentHead=withReplica(replica=>replica.head(projectId));
+      if(event.revision<currentHead){
+        throw catalogErrors.project_storage_invalid('服务端项目清理版本早于本机已接收版本，原件已保留');
+      }
+      const state=await withCatalog({homeDirectory:home},catalog=>{
+        check();
+        const existing=catalog.findProjectDeletion(userId,idempotencyKey);
+        if(existing)return 'replay' as const;
+        if(!catalog.recycle.isRecycled(projectId)||catalog.recycle.isStagedCopy(projectId))return 'skip' as const;
+        try{
+          catalog.recycle.inspect(projectId);
+          return 'finalize' as const;
+        }catch(error){
+          if(error&&typeof error==='object'&&'code' in error&&error.code==='catalog.recycle_missing')return 'skip' as const;
+          throw error;
+        }
+      });
+      check();
+      if(state==='skip')return false;
+      if(!lifecycle)throw catalogErrors.project_storage_invalid('项目生命周期服务尚未接入，原件已保留');
+      const catalogOwner:SyncRegistration={selection,title:projectCatalogTitle(),available:()=>available,refresh:async()=>{},prepare:async()=>{},withReplica};
+      const result=await lifecycle.service.finalizeExpiredPersonalProject(
+        home,
+        {project_id:projectId,actor_id:userId,idempotency_key:idempotencyKey,server_purged_at:serverPurgedAt},
+        {
+          authorize:check,
+          refreshChildren:lifecycle.refreshChildren,
+          assertChildrenSettled:targetProjectId=>{
+            check();
+            assertProjectSyncChildren([catalogOwner],targetProjectId,check);
+            lifecycle.assertChildrenSettled(targetProjectId);
+          },
+        },
+      );
+      check();
+      return !result.replayed;
+    },
   };
 }

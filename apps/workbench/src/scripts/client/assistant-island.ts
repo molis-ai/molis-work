@@ -777,11 +777,12 @@ ${ASSISTANT_PAGE_MESSAGES_PART}
       const chosen = next?.id ? next : null;
       if (chosen?.id === project?.id) { project = chosen; paintAim(); paintSum(); return; }
       closeSubtask(); changeMaterialProject(chosen); project = chosen; eventTabs = []; nextChar = undefined; talkDraft = ""; nextScope = project ? "project" : "personal";
-      executors = []; nextExec = "assistant"; nextMode = ""; executorRequest++; executorsFor = null; executorsLoaded = Promise.resolve();
+      executors = []; nextExec = "assistant"; nextMode = ""; executorRequest++; executorsFor = null; executorsReady = false; executorsLoaded = Promise.resolve();
       catalogSeq++; catalog = null; rows = { capabilities: [], methods: [] }; rowsIn = false;
       characterCache.clear();
       void showWork(store.get(scoped("current")));
       if (panel && !panel.hidden) void ensureExecutors();
     },
-    dispose: () => { closeSubtask(); releaseSubtaskAccount?.(); executorRequest++; executorsFor = null; disposeWorkItemPill(); document.removeEventListener("molis-work:attention", placedMoved); follower.stop(); retries.stop(); worksStream?.close(); cancelAnimationFrame(materialsFrame); watchers.forEach((watcher) => watcher.disconnect()); composer?.destroy(); } };
+    executors: () => (executorsReady && executorsFor && project && executorsFor === project.id ? executors : null),
+    dispose: () => { closeSubtask(); releaseSubtaskAccount?.(); executorRequest++; executorsFor = null; executorsReady = false; disposeWorkItemPill(); document.removeEventListener("molis-work:plugins-changed", onExecutorPluginsChanged); document.removeEventListener("molis-work:attention", placedMoved); follower.stop(); retries.stop(); worksStream?.close(); cancelAnimationFrame(materialsFrame); watchers.forEach((watcher) => watcher.disconnect()); composer?.destroy(); } };
 }`;

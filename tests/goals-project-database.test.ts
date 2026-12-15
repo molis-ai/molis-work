@@ -1,18 +1,18 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { GOALS_DATABASE, GOALS_PLUGIN_ID, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { ActionError, actionPermissionDeclarations } from "@molis-ai/molis-work-contracts/platform/actions";
-import { LocalProjectDatabase, openPartitionPluginLibrary, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { materializeGoalEventHistory } from "./goal-event-history-fixture.js";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
 import { goalReplicationDefinition } from "./fixtures/goals-modules.js";
 import { inspectPluginHomeSchema, type PluginProjectSchemaInspector } from "@molis-ai/molis-work-plugin-runtime";
-import { describeSqliteBaseline, describeSqliteSchema, listSqliteObjects } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, describeSqliteBaseline, describeSqliteSchema, listSqliteObjects, openPartitionLibrary } from "@molis-ai/molis-work-storage";
 
 // PLIB-12, PLIB-13 (113-4): Goals declares its own partition library in its Manifest (`databases.partition`),
 // and the Host opens it in every project's partition folder (the refusals are tests/goals-project-database-refusal.test.ts).
@@ -34,7 +34,13 @@ function inspector(): PluginProjectSchemaInspector {
 
 function openGoalsLibrary(home: string) {
   const scope = partitionPluginScope(home, "p-1", GOALS_PLUGIN_ID, "goals-test");
-  return openPartitionPluginLibrary(scope, home, GOALS_DATABASE);
+  mkdirSync(scope.root, { recursive: true });
+  return openPartitionLibrary({
+    homeDirectory: home,
+    partitionRoot: scope.root,
+    pluginUuid: scope.plugin_id,
+    initialize: db => applySqliteBaseline(db, scope.libraryPath(), GOALS_DATABASE),
+  });
 }
 const tableNames = (db: { prepare(sql: string): { all(...args: unknown[]): unknown[] } }) =>
   listSqliteObjects(db as never).filter(object => object.type === "table" && !object.name.startsWith("sqlite_") && !object.name.startsWith("molis_library_") && object.name !== "molis_storage_space").map(object => object.name).sort();

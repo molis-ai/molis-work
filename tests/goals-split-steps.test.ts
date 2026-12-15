@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, presentActionResult, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { GOALS_PLUGIN_ID, goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import type { GoalSplitInput } from "@molis-ai/molis-work-plugin-goals/contract";
 import { currentPluginAction } from "@molis-ai/molis-work-plugin-runtime";
@@ -86,4 +86,5 @@ test("goals.fragment.split replays a truncated answer verbatim with both flags a
   assert.equal(f.requests.length, 1);
   assert.deepEqual(await f.proposals(), []);
   for (const answer of [first, second, replay]) assert.deepEqual(answer, { text, json_invalid: true, truncated: true });
+  assert.equal(presentActionResult(goalsActions.fragmentSplit.action.result_view, replay)?.truncated, true, "the card that ran it says the answer was cut short");
 });

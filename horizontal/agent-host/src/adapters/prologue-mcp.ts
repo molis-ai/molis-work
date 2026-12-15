@@ -76,8 +76,8 @@ const PROLOGUE_MCP_TEXT_KEYS = {
   MCP_PROMPT_ARGUMENTS_INVALID: "common.error.invalid",
 } as const satisfies Partial<Record<PrologueError["code"], string>>;
 
-/** Preserves SDK `CANCELLED` across `createMcpRequestGuard`'s `dispatchRefusal`, which only forwards Prologue codes. */
-function sdkDispatchControl(control: McpControl): ReviewDecisionControl {
+/** Preserves SDK `CANCELLED` across Prologue dispatch and collection write guards, which only forward Prologue codes. */
+function sdkDispatchControl(control: ReviewDecisionControl): ReviewDecisionControl {
   const toSdkError = (error: unknown): never => {
     if (error instanceof ActionError && error.code === "actions.cancelled") {
       throw createPrologueError("CANCELLED", error.message);
@@ -704,7 +704,7 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
         // Changing configuration first closes the old transport; a failed save never implies it is still connected.
         try {
           await close(id, commitControl);
-          const committed = await options.withStorageGuard(commitControl, () => saveConfiguration(runtime, id, previous?.version ?? 0, { ...saved }));
+          const committed = await options.withStorageGuard(sdkDispatchControl(commitControl), () => saveConfiguration(runtime, id, previous?.version ?? 0, { ...saved }));
           return view(saved, committed.version);
         } catch (error) { await discard?.(); throw error; }
       });
@@ -745,7 +745,7 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
           } else if (action === "disconnect") await close(id, dispatch);
           else if (action === "remove") {
             await close(id, dispatch);
-            await options.withStorageGuard(dispatch, () => saveConfiguration(runtime, id, record.version, { ...record.saved, enabled: false, removed: true }));
+            await options.withStorageGuard(sdkDispatchControl(dispatch), () => saveConfiguration(runtime, id, record.version, { ...record.saved, enabled: false, removed: true }));
           } else throw agentErrors.mcp_refused("不支持这个 MCP 操作");
         } finally { callOptions?.signal?.removeEventListener("abort", cancelled); }
       });

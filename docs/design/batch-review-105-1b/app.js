@@ -30,6 +30,8 @@
     "p.marks": ["标出组件板新增", "Mark new catalog parts", "カタログ新規部品を表示"],
     "p.reset": ["从头再来", "Start over", "最初から"],
     "p.rec": ["推荐", "Recommended", "推奨"],
+    "s.D": ["D 一次一张卡，选完翻下一张", "D One card at a time", "D 1 枚ずつ答えて次へ"],
+    "n.D": ["一次只看一项：标题是操作和目标，下面是范围、选项和「其他」输入行；选一个自动翻到下一张，‹ › 回看改选，「稍后处理」留着待批；都过一遍后在汇总卡一次提交。示例（批 2、跳 1、稍后 1）：4 次选择 + 1 次提交。", "One item at a time: the action and target as the heading, then its scope, the options and an Other line. Choosing moves to the next card; ‹ › go back to change; Decide later leaves it pending. A summary card submits once. Example (approve 2, skip 1, later 1): 4 choices + 1 submit.", "1 件ずつ表示：見出しは操作と対象、その下に範囲・選択肢・「その他」の入力行。選ぶと次のカードへ進み、‹ › で戻って変更、「あとで決める」は保留のまま。最後の集計カードで 1 回だけ送信。例（承認 2・スキップ 1・あとで 1）：選択 4 回 + 送信 1 回。"],
     "s.A": ["A 每行选择，底部一次提交", "A Choose per row, submit once", "A 行ごとに選び、まとめて送信"],
     "s.B": ["B 勾选后「批准 / 跳过所选」", "B Select, then approve or skip", "B 選んでから承認／スキップ"],
     "s.C": ["C 逐行即时按钮 + 安全项快捷", "C Per-row buttons + safe shortcut", "C 行ごとに即時 + 安全な項目の一括"],
@@ -42,6 +44,10 @@
     "n.P2": ["审批卡上出现一行入口，看过说明后就地开启；改回在自动执行的记录行上，也能在 权限与放行 里撤销。", "A one-line offer on the approval card turns it on in place after an explanation; switch back from the auto-run record or revoke it in Permissions.", "承認カードの 1 行の入口から、説明を読んでその場でオン。戻すのは自動実行の記録行か「権限と許可」から。"],
     // states
     "st.initial": ["初始", "Initial", "初期"],
+    "st.first": ["第一张", "First card", "最初のカード"],
+    "st.mid": ["翻到中间（已选 2 张）", "Midway (2 chosen)", "途中（2 件選択済み）"],
+    "st.summary": ["汇总卡", "Summary card", "集計カード"],
+    "st.single": ["只有 1 项", "Only one item", "1 件のみ"],
     "st.partial": ["选了一部分", "Partly chosen", "一部を選択"],
     "st.submitting": ["提交中", "Submitting", "送信中"],
     "st.returned": ["一项被退回（内容变了）", "One returned (changed)", "1 件差し戻し（内容変更）"],
@@ -148,6 +154,50 @@
     "B.clear": ["取消选择", "Clear selection", "選択を解除"],
     "B.bar": ["对所选的操作", "Actions on the selection", "選択した項目の操作"],
     "C.quick": ["批准 {n} 项沙箱内的操作", "Approve {n} sandboxed items", "サンドボックス内の {n} 件を承認"],
+    "d.opt.approve": ["批准", "Approve", "承認"],
+    "d.opt.approve.del": ["批准删除", "Approve deletion", "削除を承認"],
+    "d.opt.always": ["批准，以后同样的命令不再问", "Approve, and don't ask again for this exact command", "承認し、同じコマンドは今後確認しない"],
+    "d.opt.skip": ["跳过这次", "Skip this time", "今回は実行しない"],
+    "d.desc.edit": ["把这处改动（+3 −2）写进 src/parser.ts", "Write this change (+3 −2) to src/parser.ts", "この変更（+3 −2）を src/parser.ts に書き込みます"],
+    "d.desc.test": ["在系统沙箱里运行：只写项目文件夹，不联网", "Runs in the system sandbox: writes only the project folder, no network", "システムサンドボックス内で実行：書き込みはプロジェクトフォルダーのみ、通信なし"],
+    "d.desc.always": ["以后完全相同的命令不再问你；可在 权限与放行 里撤销", "This exact command won't ask again; revoke it any time in Permissions", "まったく同じコマンドは今後確認しません。「権限と許可」でいつでも取り消せます"],
+    "d.desc.install": ["只批这一次，不会记住。会联网到 registry.npmjs.org，并写 node_modules 和锁文件", "This time only; it won't be remembered. Reaches registry.npmjs.org and writes node_modules and the lockfile", "今回のみ有効で、記憶されません。registry.npmjs.org に接続し、node_modules とロックファイルに書き込みます"],
+    "d.desc.delete": ["删除 tmp/old-cache/ 里的 214 个文件（38 MB）。不在 Git 里，删了找不回", "Deletes 214 files (38 MB) in tmp/old-cache/. They aren't in Git and can't be recovered", "tmp/old-cache/ の 214 ファイル（38 MB）を削除します。Git 管理外のため復元できません"],
+    "d.desc.skip": ["这次不执行，AI 会知道；以后再提出时仍会问你", "Not run this time, and AI knows. You'll be asked again if it comes up later", "今回は実行しません。AI には伝わり、今後また提案されたときは改めて確認します"],
+    "d.other.label": ["其他：写给 AI 的话", "Other: a note to AI", "その他：AI へのメモ"],
+    "d.other.ph": ["其他：写给 AI 的话（写了就不执行这一项）", "Other: a note to AI (this item won't run)", "その他：AI へのメモ（この項目は実行しません）"],
+    "d.other.send": ["不执行，把这句话交给 AI", "Don't run; send this note to AI", "実行せず、このメモを AI に渡す"],
+    "d.later": ["稍后处理", "Decide later", "あとで決める"],
+    "d.later.title": ["这一项先不处理，留着待批", "Leave this one pending for now", "この項目は保留のままにします"],
+    "d.prev": ["上一项", "Previous item", "前の項目"],
+    "d.next": ["下一项", "Next item", "次の項目"],
+    "d.page": ["{i} / {n}", "{i} of {n}", "{i} / {n}"],
+    "d.pager": ["翻看待批的项", "Browse the items", "項目をめくる"],
+    "d.pip": ["第 {i} 项：{state}", "Item {i}: {state}", "{i} 件目：{state}"],
+    "d.state.none": ["还没选", "Not chosen", "未選択"],
+    "d.state.approve": ["批准", "Approve", "承認"],
+    "d.state.always": ["批准并长期允许", "Approve and always allow", "承認・今後も許可"],
+    "d.state.skip": ["跳过这次", "Skip this time", "今回は実行しない"],
+    "d.state.note": ["跳过并留话", "Skip with a note", "メモ付きで実行しない"],
+    "d.state.later": ["稍后", "Later", "あとで"],
+    "d.state.changed": ["内容变了，等你重看", "Changed; needs another look", "内容が変更、再確認待ち"],
+    "d.current": ["当前选择：{choice}。可以改。", "Current choice: {choice}. You can change it.", "現在の選択：{choice}。変更できます。"],
+    "d.collapse": ["收起", "Collapse", "折りたたむ"],
+    "d.expand": ["展开", "Expand", "展開"],
+    "d.chosen": ["已选 {n}", "{n} chosen", "{n} 件選択済み"],
+    "d.sum.title": ["这一轮的项都过了一遍", "You've been through every item", "すべての項目を確認しました"],
+    "d.sum.hint": ["点一行可以回去改。「稍后」的项不提交，留着待批。", "Select a row to change it. Items set to Later aren't submitted and stay pending.", "行を選ぶと戻って変更できます。「あとで」の項目は送信されず、保留のままです。"],
+    "d.sum.l": ["稍后 {n}", "Later {n}", "あとで {n}"],
+    "d.sum.none": ["都留到稍后了，没有要提交的。", "Everything is set to Later; nothing to submit.", "すべて「あとで」のため、送信するものはありません。"],
+    "d.back": ["返回", "Back", "戻る"],
+    "d.sample.note": ["先别装 zod，用项目里现成的校验写法。", "Don't install zod yet; use the validation code the project already has.", "zod はまだ入れず、プロジェクトにある既存の検証コードを使ってください。"],
+    "d.yournote": ["你的话：", "Your note: ", "あなたのメモ："],
+    "k.options": ["选项", "Options", "選択肢"],
+    "k.confirm": ["确定", "Confirm", "決定"],
+    "k.page": ["翻页", "Page", "ページ"],
+    "k.collapse": ["收起", "Collapse", "折りたたむ"],
+    "new.deck": ["组件板新增 · 逐项提问卡（选项行、其他、翻页）", "New · one-at-a-time card (options, Other, pager)", "新規 · 1 件ずつのカード（選択肢・その他・ページ送り）"],
+    "new.sum": ["组件板新增 · 汇总卡", "New · summary card", "新規 · 集計カード"],
     "C.quick.one": ["批准 1 项沙箱内的操作", "Approve 1 sandboxed item", "サンドボックス内の 1 件を承認"],
     "C.cap": ["只含不联网、不出项目文件夹、不删除的：{list}", "Only items with no network, no writes outside the project and no deletion: {list}", "通信なし・プロジェクト外への書き込みなし・削除なしの項目のみ：{list}"],
     "C.none": ["没有可以一起批准的沙箱内操作。", "No sandboxed items to approve together.", "まとめて承認できるサンドボックス内の項目はありません。"],
@@ -255,17 +305,18 @@
   };
 
   // ---------- State ----------
-  const SCHEMES = { batch: ["A", "B", "C"], tier: ["P1", "P2"] };
+  const SCHEMES = { batch: ["D", "A", "B", "C"], tier: ["P1", "P2"] };
   const STATES = {
+    D: ["first", "mid", "summary", "submitting", "returned", "after", "single"],
     A: ["initial", "partial", "submitting", "returned", "after"], B: ["initial", "partial", "submitting", "returned", "after"], C: ["initial", "partial", "submitting", "returned", "after"],
     P1: ["cautious", "workspace", "nosandbox"], P2: ["offer", "confirm", "enabled", "next", "nosandbox"],
   };
   const ROWS = ["edit", "test", "install", "delete"];
-  const fresh = (keep = {}) => ({ topic: "batch", scheme: "A", state: "initial", lang: "zh", theme: "light", width: "fit", marks: true, ...keep });
+  const fresh = (keep = {}) => ({ topic: "batch", scheme: "D", state: "first", lang: "zh", theme: "light", width: "fit", marks: true, ...keep });
   let S;
   try { S = { ...fresh(), ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { S = fresh(); }
   if (!LANGS.includes(S.lang)) S.lang = "zh";
-  if (!SCHEMES[S.topic]?.includes(S.scheme)) Object.assign(S, { topic: "batch", scheme: "A" });
+  if (!SCHEMES[S.topic]?.includes(S.scheme)) Object.assign(S, { topic: "batch", scheme: "D" });
   if (!STATES[S.scheme].includes(S.state)) S.state = STATES[S.scheme][0];
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* preview without storage */ } };
 
@@ -312,8 +363,8 @@
   function preset() {
     clearTimers();
     const rows = {};
-    for (const id of ROWS) rows[id] = { choice: null, phase: "pending", changed: false, version: 1, remember: false, note: "", open: false, checked: false, checking: false, verified: false, flash: false, record: false };
-    R = { rows, busy: false, msg: null, tier: "cautious", sandbox: true, offer: "shown", pop: false, tierMsg: null, next: false, autoOpen: false, revoked: {}, quickBusy: false };
+    for (const id of ROWS) rows[id] = { choice: null, phase: "pending", changed: false, version: 1, remember: false, note: "", noteKey: null, open: false, checked: false, checking: false, verified: false, flash: false, record: false };
+    R = { rows, present: ROWS, page: 0, collapsed: false, busy: false, msg: null, tier: "cautious", sandbox: true, offer: "shown", pop: false, tierMsg: null, next: false, autoOpen: false, revoked: {}, quickBusy: false };
     const r = rows, st = S.state;
     const decide = (map) => Object.entries(map).forEach(([id, choice]) => { r[id].choice = choice; });
     const after = () => {
@@ -325,6 +376,21 @@
       R.msg = { saved: 3, returned: 1 };
     };
     if (S.topic === "batch") {
+      if (S.scheme === "D") {
+        // The story the presets follow: ① approve, ② approve, ③ Other ("don't install zod yet"), ④ decide later.
+        const chosen = () => { decide({ edit: "approve", test: "approve", install: "note", delete: "later" }); r.install.noteKey = "d.sample.note"; };
+        if (st === "mid") { decide({ edit: "approve", test: "approve" }); R.page = 2; }
+        if (st === "summary") { chosen(); R.page = "summary"; }
+        if (st === "submitting") { chosen(); ["edit", "test", "install"].forEach((id) => { r[id].phase = "saving"; }); R.busy = true; R.page = "summary"; }
+        if (st === "returned" || st === "after") {
+          chosen();
+          r.edit.phase = st === "returned" ? "running" : "done";
+          Object.assign(r.test, { phase: "pending", changed: true, version: 2, choice: null });
+          r.install.phase = "skipped";
+          R.msg = { saved: 2, returned: 1 }; R.page = 0;
+        }
+        if (st === "single") R.present = ["install"];
+      }
       if (S.scheme === "A") {
         if (st === "partial") decide({ edit: "approve", delete: "skip" });
         if (st === "submitting") { decide({ edit: "approve", test: "approve", install: "approve", delete: "skip" }); ROWS.forEach((id) => { r[id].phase = "saving"; }); R.busy = true; }
@@ -360,9 +426,10 @@
 
   // ---------- Rows ----------
   const pending = (id) => R.rows[id].phase === "pending";
-  const decidedIds = () => ROWS.filter((id) => pending(id) && R.rows[id].choice);
-  const pendingIds = () => ROWS.filter(pending);
-  const safeIds = () => ROWS.filter((id) => pending(id) && ITEM[id].safe);
+  const LIST = () => R.present;
+  const decidedIds = () => LIST().filter((id) => pending(id) && R.rows[id].choice);
+  const pendingIds = () => LIST().filter(pending);
+  const safeIds = () => LIST().filter((id) => pending(id) && ITEM[id].safe);
   const IDX = { edit: "①", test: "②", install: "③", delete: "④" };
 
   function statusFor(id) {
@@ -424,7 +491,7 @@
     const chips = settled ? "" : item.chips().map(([tone, label]) => badge(tone, label)).join("");
     const disclose = row.phase === "skipped" ? "" : `<button type="button" class="rv-disclose" aria-expanded="${open}" aria-controls="more-${id}" data-act="disclose" data-row="${id}" data-fk="${id}:disclose">${ic("chevron-right")}<span>${esc(t(discloseKey))}</span></button>`;
     let say = "";
-    if (row.phase === "skipped") say = `<p class="rv-say">${esc(t("r.skipped"))}</p>`;
+    if (row.phase === "skipped") say = `<p class="rv-say">${esc(t("r.skipped"))}${noteOf(id) ? `<span class="rv-say__note">${esc(t("d.yournote"))}${quote(noteOf(id))}</span>` : ""}</p>`;
     if (row.phase === "verify") say = `<p class="rv-say">${row.verified ? esc(t("r.verified")) : `${esc(t("r.verify"))} ${protoTag("proto.lost")}`}</p>`;
     if (row.phase === "done" && id === "install" && row.verified) say = `<p class="rv-say">${esc(t("r.verified"))}</p>`;
     const meta = chips || disclose ? `<div class="rv-row__meta">${chips}${disclose}</div>` : "";
@@ -515,6 +582,7 @@
 
   function batch() {
     const scheme = S.topic === "tier" ? "A" : S.scheme;
+    if (scheme === "D") return deckBatch();
     const open = pendingIds().length;
     const title = open ? t("b.title", { n: open }) : t("b.title.done", { n: ROWS.length });
     const pendingAll = pendingIds();
@@ -533,6 +601,125 @@
       <ol class="rv-list" aria-label="${esc(t("b.list"))}">${ROWS.map(rowHtml).join("")}</ol>
       ${offer()}${bar}
     </section>`;
+  }
+
+  // ---------- D: one card at a time (the recommended option) ----------
+  // A card is one pending item: its action and target as the heading, its scope and one disclosure, then the options as rows (key,
+  // title, what it means, → at the end), an Other line for a note to AI, and the pager with a mark per item. Choosing moves on to the
+  // next item nobody has decided; when none is left a summary card submits everything once. With a single item there is no pager
+  // and no summary: choosing submits it.
+  const noteOf = (id) => R.rows[id].note.trim() || (R.rows[id].noteKey ? t(R.rows[id].noteKey) : "");
+  const quote = (text) => (S.lang === "en" ? `“${esc(text)}”` : `「${esc(text)}」`);
+  // While a submission is being saved its items stay on the summary card, showing 「正在保存」, until each has its own result.
+  const deckIds = () => LIST().filter((id) => pending(id) || R.rows[id].phase === "saving");
+  const LETTERS = ["A", "B", "C", "D"];
+  const OPTS = (id) => [
+    { val: "approve", title: id === "delete" ? "d.opt.approve.del" : "d.opt.approve", desc: `d.desc.${id}`, rec: id !== "delete", danger: id === "delete" },
+    ...(ITEM[id].remember ? [{ val: "always", title: "d.opt.always", desc: "d.desc.always" }] : []),
+    { val: "skip", title: "d.opt.skip", desc: "d.desc.skip" },
+  ];
+  /** The option ↵ picks when nothing is chosen yet. A deletion has none: it is chosen on purpose, never by pressing on through. */
+  const defaultOpt = (id) => (id === "delete" || R.rows[id].choice ? null : "approve");
+  const ringOf = (row) => (row.phase === "saving" ? "saving" : row.changed && !row.choice ? "approval"
+    : { approve: "done", always: "done", skip: "cancelled", note: "cancelled", later: "paused" }[row.choice] || "idle");
+  const wordOf = (row) => t(row.changed && !row.choice ? "d.state.changed" : `d.state.${row.choice || "none"}`);
+  const pageOf = () => { const ids = deckIds(); return R.page === "summary" && ids.length > 1 ? "summary" : Math.max(0, Math.min(Number(R.page) || 0, ids.length - 1)); };
+  const verbTarget = (id) => `<span class="rv-row__verb">${esc(t(ITEM[id].verb))}</span> <code class="rv-row__target" translate="no">${esc(TARGET[id]())}</code>`;
+
+  function pagerHtml(id) {
+    const ids = deckIds(), i = ids.indexOf(id), last = i === ids.length - 1;
+    const allHandled = ids.every((other) => R.rows[other].choice);
+    const pips = ids.map((other, k) => `<button type="button" class="rv-pip" data-act="d-page" data-i="${k}" data-fk="pip:${other}"${k === i ? ' aria-current="step"' : ""} aria-label="${esc(t("d.pip", { i: k + 1, state: wordOf(R.rows[other]) }))}" title="${esc(t("d.pip", { i: k + 1, state: wordOf(R.rows[other]) }))}">${ring(ringOf(R.rows[other]))}</button>`).join("");
+    return `<nav class="rv-pager" aria-label="${esc(t("d.pager"))}">${btn({ variant: "ghost", iconOnly: true, icon: "chevron-left", label: t("d.prev"), disabled: i === 0, attrs: { "data-act": "d-page", "data-i": i - 1, "data-fk": "pager:prev", "aria-keyshortcuts": "ArrowLeft" } })}<span class="rv-pager__n">${esc(t("d.page", { i: i + 1, n: ids.length }))}</span>${btn({ variant: "ghost", iconOnly: true, icon: "chevron-right", label: t("d.next"), disabled: last && !allHandled, attrs: { "data-act": "d-page", "data-i": last ? "summary" : i + 1, "data-fk": "pager:next", "aria-keyshortcuts": "ArrowRight" } })}<span class="rv-pips">${pips}</span></nav>`;
+  }
+
+  /** The keys, said once at the foot of the card (hidden on narrow and touch frames). */
+  const deckKeys = (paging) => `<span class="rv-keys" role="note" aria-label="${esc(t("k.label"))}">${kbd("↑↓")}<span>${esc(t("k.options"))}</span>${kbd("↵")}<span>${esc(t("k.confirm"))}</span>${paging ? `${kbd("←→")}<span>${esc(t("k.page"))}</span>` : ""}${kbd("Esc")}<span>${esc(t("k.collapse"))}</span></span>`;
+
+  function cardHtml(id) {
+    const row = R.rows[id], item = ITEM[id], single = deckIds().length === 1;
+    const counts = id === "edit" ? `<span class="agent-review-count" data-added>+3</span><span class="agent-review-count" data-removed>−2</span>` : "";
+    const chips = item.chips().map(([tone, label]) => badge(tone, label)).join("");
+    const disclose = `<button type="button" class="rv-disclose" aria-expanded="${row.open}" aria-controls="more-${id}" data-act="disclose" data-row="${id}" data-fk="${id}:disclose">${ic("chevron-right")}<span>${esc(t(item.more))}</span></button>`;
+    const detail = row.open ? `<div class="rv-row__detail" id="more-${id}">${moreBody(id)}</div>` : "";
+    const changed = row.changed ? `<div class="rv-changed${row.flash ? " is-arriving" : ""}" role="note"${newPart("new.changed")}><p>${esc(t("r.changed"))} ${protoTag("proto.changed")}</p><dl class="rv-compare" translate="no"><dt>${esc(t("r.was"))}</dt><dd><code>pnpm test -- parser.test.ts</code></dd><dt>${esc(t("r.now"))}</dt><dd><code>pnpm test -- parser.test.ts <ins>tokenizer.test.ts</ins></code></dd></dl></div>` : "";
+    const current = row.phase === "saving" ? `<p class="rv-deck__current" role="status">${mark("saving", "progress", t("sx.saving"))}</p>`
+      : row.choice ? `<p class="rv-deck__current" role="status">${esc(t("d.current", { choice: wordOf(row) }))}</p>` : "";
+    const fallback = defaultOpt(id);
+    const opts = OPTS(id).map((o, k) => {
+      const on = row.choice === o.val;
+      const end = on ? ic("check") : fallback === o.val ? kbd("↵") : ic("arrow");
+      return `<button type="button" class="rv-opt${on ? " is-on" : ""}${o.danger ? " is-danger" : ""}" aria-pressed="${on}" data-act="d-opt" data-row="${id}" data-val="${o.val}" data-fk="opt:${id}:${o.val}" aria-keyshortcuts="${LETTERS[k]} ${k + 1}"${R.busy ? " disabled" : ""}><kbd class="rv-opt__key" aria-hidden="true">${LETTERS[k]}</kbd><span class="rv-opt__copy"><span class="rv-opt__title">${esc(t(o.title))}${o.rec ? `<span class="rv-opt__rec">${esc(t("p.rec"))}</span>` : ""}</span><span class="rv-opt__desc">${esc(t(o.desc))}</span></span><span class="rv-opt__end" aria-hidden="true">${end}</span></button>`;
+    }).join("");
+    const note = row.note || (row.noteKey ? t(row.noteKey) : "");
+    const other = `<div class="rv-other${row.choice === "note" ? " is-on" : ""}">${ic("edit")}<input class="rv-other__input" type="text" data-other="${id}" data-fk="other:${id}" value="${esc(note)}" placeholder="${esc(t("d.other.ph"))}" aria-label="${esc(t("d.other.label"))}" autocomplete="off"${R.busy ? " disabled" : ""}>${btn({ variant: "secondary", iconOnly: true, icon: row.choice === "note" ? "check" : "send", label: t("d.other.send"), disabled: !note.trim() || R.busy, attrs: { "data-act": "d-other", "data-row": id, "data-fk": `othersend:${id}` } })}</div>`;
+    const later = btn({ variant: "ghost", label: t("d.later"), disabled: R.busy, attrs: { "data-act": "d-later", "data-row": id, "data-fk": `later:${id}`, "aria-pressed": String(row.choice === "later"), title: t("d.later.title") } });
+    return `<div class="rv-deck${arrive()}" data-deck="${id}" tabindex="-1" aria-labelledby="q-${id}" data-fk="deck:${id}"${newPart("new.deck")}>
+      <h4 class="rv-q__title" id="q-${id}"><span class="rv-row__icon" aria-hidden="true">${ic(item.icon)}</span><span class="rv-q__text">${verbTarget(id)}${counts}</span></h4>
+      <div class="rv-row__meta">${chips}${disclose}</div>${current}${changed}${detail}
+      <div class="rv-opts" role="group" aria-label="${esc(t("ch.group", { target: TARGET[id]() }))}">${opts}${other}</div>
+      <footer class="rv-deck__foot">${single ? "" : pagerHtml(id)}${deckKeys(!single)}<span class="rv-later">${later}</span></footer>
+    </div>`;
+  }
+
+  function summaryHtml() {
+    const ids = deckIds();
+    const count = (vals) => ids.filter((id) => vals.includes(R.rows[id].choice)).length;
+    const a = count(["approve", "always"]), sk = count(["skip", "note"]), l = count(["later"]), n = a + sk;
+    const del = ["approve"].includes(R.rows.delete.choice) && ids.includes("delete") ? ` <span class="rv-bar__danger">${ic("circle-alert")}${esc(t("b.sum.del"))}</span>` : "";
+    const line = R.busy ? esc(t("b.saving", { n: ids.filter((id) => R.rows[id].phase === "saving").length }))
+      : n ? [a && t("b.sum.a", { n: a }), sk && t("b.sum.s", { n: sk }), l && t("d.sum.l", { n: l })].filter(Boolean).map(esc).join(" · ") + del : esc(t("d.sum.none"));
+    const rows = ids.map((id) => {
+      const row = R.rows[id], note = row.choice === "note" ? noteOf(id) : "";
+      return `<li><button type="button" class="rv-sum__row" data-act="d-goto" data-row="${id}" data-fk="sum:${id}"${R.busy ? " disabled" : ""}><span class="rv-sum__ring" aria-hidden="true">${ring(ringOf(row))}</span><span class="rv-sum__what">${verbTarget(id)}${note ? `<span class="rv-sum__note">${quote(note)}</span>` : ""}</span><span class="rv-sum__choice${row.choice === "approve" && id === "delete" ? " is-danger" : ""}">${esc(row.phase === "saving" ? t("sx.saving") : wordOf(row))}</span>${ic("chevron-right")}</button></li>`;
+    }).join("");
+    return `<div class="rv-deck rv-sum${arrive()}" data-deck="summary" tabindex="-1" aria-labelledby="sum-title" data-fk="deck:summary"${newPart("new.sum")}>
+      <h4 class="rv-q__title" id="sum-title"><span class="rv-q__text">${esc(t("d.sum.title"))}</span></h4>
+      <p class="rv-sum__hint">${esc(t("d.sum.hint"))}</p>
+      <ul class="rv-sum__list">${rows}</ul>
+      <p class="rv-sum__line" role="status" aria-live="polite">${line}</p>
+      <footer class="rv-deck__foot">${btn({ variant: "ghost", icon: "chevron-left", label: t("d.back"), disabled: R.busy, attrs: { "data-act": "d-page", "data-i": ids.length - 1, "data-fk": "sum:back" } })}<span class="rv-later">${btn({ variant: "primary", label: R.busy ? t("b.submit0") : n ? t("b.submit", { n }) : t("b.submit0"), loading: R.busy, disabled: !n, key: `${MOD}↵`, attrs: { "data-act": "d-submit", "data-fk": "sum:submit", "aria-keyshortcuts": "Meta+Enter Control+Enter" } })}</span></footer>
+    </div>`;
+  }
+
+  function deckBatch() {
+    const ids = deckIds(), settled = LIST().filter((id) => !ids.includes(id));
+    const open = pendingIds().length;
+    const title = open ? t("b.title", { n: open }) : t("b.title.done", { n: LIST().length });
+    const chosen = ids.filter((id) => R.rows[id].choice).length;
+    const fold = ids.length ? btn({ variant: "ghost", iconOnly: true, icon: R.collapsed ? "chevron-down" : "chevron-up", label: t(R.collapsed ? "d.expand" : "d.collapse"), attrs: { "data-act": "d-fold", "data-fk": "deck:fold", "aria-expanded": String(!R.collapsed) } }) : "";
+    const page = pageOf();
+    const body = !ids.length || R.collapsed ? "" : page === "summary" ? summaryHtml() : cardHtml(ids[page]);
+    const folded = ids.length && R.collapsed ? `<p class="rv-batch__status">${esc(chosen ? t("d.chosen", { n: chosen }) : t("b.none"))}</p>` : "";
+    return `<section class="rv-batch" data-scheme="D" aria-labelledby="batch-title">
+      <header class="rv-batch__head"><h3 id="batch-title">${esc(title)}</h3><span class="rv-batch__tools">${btn({ variant: "ghost", label: t("b.workperm"), attrs: { "data-act": "toast", "data-arg": "toast.workperm" } })}${fold}</span></header>
+      ${statusLine()}${folded}${body}
+      ${settled.length ? `<ol class="rv-list rv-results" aria-label="${esc(t("b.list"))}">${settled.map(rowHtml).join("")}</ol>` : ""}
+    </section>`;
+  }
+
+  /** The card slides in from the side it came from, once, when the page turns (never on a repaint). */
+  const arrive = () => (R.turn ? ` is-turning-${R.turn}` : "");
+  const turnTo = (to) => { const from = pageOf(), a = from === "summary" ? Infinity : from, b = to === "summary" ? Infinity : to; R.turn = b > a ? "next" : b < a ? "back" : null; };
+
+  /** After a choice: the next item nobody has decided, after this one and then from the top; with none left, the summary. */
+  function advance(fromId) {
+    const ids = deckIds(), i = ids.indexOf(fromId);
+    const order = [...ids.slice(i + 1), ...ids.slice(0, i + 1)];
+    const next = order.find((id) => !R.rows[id].choice);
+    turnTo(next ? ids.indexOf(next) : "summary");
+    R.page = next ? ids.indexOf(next) : "summary";
+    R.focusTo = next ? (defaultOpt(next) ? `opt:${next}:approve` : `deck:${next}`) : "sum:submit";
+  }
+
+  function chooseCard(id, val) {
+    const row = R.rows[id];
+    if (!pending(id) || R.busy) return;
+    if (val === "note") { const input = app.querySelector(`[data-other="${id}"]`); const text = input ? input.value : noteOf(id); if (!text.trim()) return; if (text !== noteOf(id) || !row.noteKey) { row.note = text; row.noteKey = null; } }
+    row.choice = val;
+    row.remember = val === "always";
+    if (deckIds().length === 1) { if (val !== "later") submit([id]); return; }
+    advance(id);
   }
 
   // ---------- 乙: the in-place offer ----------
@@ -634,7 +821,7 @@
     document.getElementById("marks").checked = S.marks;
   }
   function note() {
-    const rec = S.scheme === "A" || S.scheme === "P1";
+    const rec = S.scheme === "D" || S.scheme === "P1";
     return `<div class="rv-note" role="note"><b>${esc(t(`s.${S.scheme}`))}</b>${rec ? `<span class="rv-note__rec">${esc(t("p.rec"))}</span>` : ""}<span>${esc(t(`n.${S.scheme}`))}</span></div>`;
   }
 
@@ -678,6 +865,7 @@
     fit();
     restoreFocus(focus);
     for (const id of ROWS) R.rows[id].flash = false;
+    R.turn = null;
     // The row that came back takes the keyboard, if the keyboard was in the list: the next thing to do is there.
     if (R.focusTo) { const el = app.querySelector(`[data-fk="${R.focusTo}"]`); if (el && app.querySelector(".rv-batch")?.contains(document.activeElement)) el.focus({ preventScroll: false }); R.focusTo = null; }
     if (R.popArrive) { R.popArrive = false; app.querySelector("[data-pop] .mw-btn--primary")?.focus({ preventScroll: true }); }
@@ -703,7 +891,7 @@
   // ---------- Actions ----------
   function submit(ids) {
     const r = R.rows;
-    ids = ids.filter((id) => pending(id) && r[id].choice);
+    ids = ids.filter((id) => pending(id) && r[id].choice && r[id].choice !== "later");
     if (!ids.length || R.busy) return;
     R.busy = true; R.msg = null;
     ids.forEach((id) => { r[id].phase = "saving"; r[id].checked = false; });
@@ -715,17 +903,18 @@
       // finds the version it was given is not the current one and hands only this row back; the others are saved as chosen.
       if (r.test.version === 1 && r.test.phase === "saving") {
         Object.assign(r.test, { version: 2, changed: true, flash: true, phase: "pending", choice: null, remember: false });
-        returned = 1; R.focusTo = S.topic === "batch" && S.scheme === "B" ? "test:check" : "test:approve";
+        returned = 1; R.focusTo = S.topic === "batch" && S.scheme === "B" ? "test:check" : S.topic === "batch" && S.scheme === "D" ? "opt:test:approve" : "test:approve";
       }
       for (const id of ids) {
         if (id === "test" && r.test.changed && pending("test")) continue;
         const row = r[id];
-        if (row.choice === "skip") { row.phase = "skipped"; continue; }
+        if (row.choice === "skip" || row.choice === "note") { row.phase = "skipped"; continue; }
         row.phase = "running";
         if (id === "test") row.changed = false;
         later(900, () => { row.phase = id === "install" && !row.verified ? "verify" : "done"; });
       }
       R.msg = { saved: ids.length - returned, returned };
+      if (S.topic === "batch" && S.scheme === "D") R.page = 0;
     });
   }
 
@@ -761,6 +950,13 @@
     quick() { const ids = safeIds(); ids.forEach((id) => { R.rows[id].choice = "approve"; }); R.quickBusy = true; submit(ids); return true; },
     "pop-open"() { R.pop = !R.pop; R.popArrive = R.pop; },
     noop() { return true; },
+    "d-opt"(b) { chooseCard(b.dataset.row, b.dataset.val); },
+    "d-other"(b) { chooseCard(b.dataset.row, "note"); },
+    "d-later"(b) { chooseCard(b.dataset.row, "later"); },
+    "d-page"(b) { const to = b.dataset.i; turnTo(to === "summary" ? "summary" : Number(to)); R.page = to === "summary" ? "summary" : Number(to); const id = deckIds()[R.page]; R.focusTo = to === "summary" ? "sum:submit" : id ? `deck:${id}` : null; },
+    "d-goto"(b) { const id = b.dataset.row, row = R.rows[id]; turnTo(deckIds().indexOf(id)); R.page = deckIds().indexOf(id); R.focusTo = row.choice && row.choice !== "later" && row.choice !== "note" ? `opt:${id}:${row.choice}` : `deck:${id}`; },
+    "d-submit"() { R.page = "summary"; submit(deckIds()); return true; },
+    "d-fold"() { R.collapsed = !R.collapsed; R.focusTo = "deck:fold"; },
     "pop-close"() { R.pop = false; },
     "offer-no"() { R.offer = "dismissed"; R.pop = false; },
     "tier-on"() { R.pop = false; R.tier = "workspace"; R.offer = "enabled"; R.tierMsg = "on"; },
@@ -785,7 +981,11 @@
     if (el.matches("[data-check]")) { R.rows[el.dataset.check].checked = el.checked; render(); return; }
     if (el.matches("[data-check-all]")) { pendingIds().forEach((id) => { R.rows[id].checked = el.checked; }); render(); }
   });
-  app.addEventListener("input", (event) => { const el = event.target; if (el.matches("[data-note]")) R.rows[el.dataset.note].note = el.value; });
+  app.addEventListener("input", (event) => {
+    const el = event.target;
+    if (el.matches("[data-note]")) R.rows[el.dataset.note].note = el.value;
+    if (el.matches("[data-other]")) { const row = R.rows[el.dataset.other]; row.note = el.value; row.noteKey = null; const send = app.querySelector(`[data-fk="othersend:${el.dataset.other}"]`); if (send) send.disabled = !el.value.trim(); }
+  });
 
   // Keyboard: ↑↓ move between rows, ←→ between Approve and Skip, A / S choose, Backspace clears, ⌘/Ctrl+Enter submits (scheme A),
   // Escape closes the offer's explanation. Letters never act inside a text field or while an input method is composing.
@@ -794,6 +994,7 @@
     const scheme = S.topic === "tier" ? (S.scheme === "P2" ? "A" : null) : S.scheme;
     if (event.key === "Escape" && R.pop) { R.pop = false; render(); app.querySelector('[data-fk="offer:on"]')?.focus(); return; }
     if (!scheme || !app.contains(event.target)) return;
+    if (scheme === "D") { deckKey(event); return; }
     if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && scheme === "A") { event.preventDefault(); submit(decidedIds()); return; }
     if (event.target.matches("textarea, input[type=text]") || event.metaKey || event.ctrlKey || event.altKey) return;
     const rowEl = event.target.closest("li[data-row]");
@@ -820,6 +1021,48 @@
     if (key === "a" || key === "s") { event.preventDefault(); choose(id, key === "a" ? "approve" : "skip", false); render(); return; }
     if (event.key === "Backspace" || event.key === "Delete") { event.preventDefault(); R.rows[id].choice = null; R.rows[id].remember = false; render(); }
   });
+
+  // D: ↑↓ move between the options (and the Other line), ↵ confirms (on the card itself it picks the default), ← → turn the page,
+  // A–D or 1–4 choose directly, Esc collapses the card, ⌘/Ctrl+↵ submits on the summary. In the Other line ↵ sends the note, and
+  // letters and arrows type as usual. Nothing reacts while an input method is composing.
+  function deckKey(event) {
+    const ids = deckIds(), page = pageOf();
+    if (event.key === "Escape") { if (!ids.length) return; event.preventDefault(); R.collapsed = !R.collapsed; R.focusTo = "deck:fold"; render(); return; }
+    const inOther = event.target.matches("[data-other]");
+    if (inOther) {
+      if (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey) { event.preventDefault(); chooseCard(event.target.dataset.other, "note"); render(); }
+      else if (event.key === "ArrowUp") { event.preventDefault(); const opts = [...event.target.closest(".rv-opts").querySelectorAll(".rv-opt")]; opts[opts.length - 1]?.focus(); }
+      return;
+    }
+    if (event.target.matches("textarea, input[type=text]")) return;
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { if (page === "summary") { event.preventDefault(); submit(ids); } return; }
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const deck = event.target.closest("[data-deck]");
+    if (!deck) return;
+    const id = deck.dataset.deck;
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      const i = page === "summary" ? ids.length : page, to = i + (event.key === "ArrowRight" ? 1 : -1);
+      if (to < 0 || (to >= ids.length && !(to === ids.length && ids.every((other) => R.rows[other].choice) && ids.length > 1))) return;
+      turnTo(to >= ids.length ? "summary" : to); R.page = to >= ids.length ? "summary" : to; R.focusTo = R.page === "summary" ? "sum:submit" : `deck:${ids[to]}`; render(); return;
+    }
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const stops = [...deck.querySelectorAll(id === "summary" ? ".rv-sum__row, [data-act=d-submit]:not([disabled])" : ".rv-opt, .rv-other__input")];
+      const at = stops.indexOf(event.target);
+      const next = at < 0 ? stops[event.key === "ArrowDown" ? 0 : stops.length - 1] : stops[at + (event.key === "ArrowDown" ? 1 : -1)];
+      next?.focus(); return;
+    }
+    if (id === "summary") return;
+    const opts = OPTS(id), key = event.key.toUpperCase();
+    const k = /^[1-9]$/.test(event.key) ? Number(event.key) - 1 : LETTERS.indexOf(key);
+    if (k >= 0 && k < opts.length && event.key.length === 1) { event.preventDefault(); chooseCard(id, opts[k].val); render(); return; }
+    // ↵ on the card itself: the default when nothing is chosen; on a card already answered, keep that answer and move on.
+    if (event.key === "Enter" && event.target === deck) {
+      if (defaultOpt(id)) { event.preventDefault(); chooseCard(id, defaultOpt(id)); render(); }
+      else if (R.rows[id].choice) { event.preventDefault(); advance(id); render(); }
+    }
+  }
 
   // Strip controls
   const strip$ = (id, fn) => document.getElementById(id).addEventListener("click", (event) => { const b = event.target.closest("button[data-value]"); if (b) fn(b.dataset.value); });

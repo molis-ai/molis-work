@@ -25,7 +25,7 @@
 
 > 注：不再手写固定份数以免与目录漂移；以下按任务列出参考稿，实施状态以对应规格和代码为准。`plugin-studio-main-path` 与 `studio-package-install` 已被[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70)（无插件版本号、创作台重塑为特化 Coding Agent）取代，移列下方「历史归档与决定 70 已取代原型」。
 
-- [105-1b · 一轮多项待批的逐项选择与命令执行档位定样（可点，待拍板）](batch-review-105-1b/README.md) — 2026-12-15 新增：批量审批 A / B / C 三案、档位开关甲 / 乙两案；定下后随实现落地，核对完按决定 60 移入归档
+- [105-1b · 一轮多项待批的逐项选择与命令执行档位定样（可点，待拍板）](batch-review-105-1b/README.md) — 2026-12-15 新增：批量审批 D（一次一张卡，推荐）与 A / B / C 对比、档位开关甲 / 乙两案；定下后随实现落地，核对完按决定 60 移入归档
 - [助理三条路径定样](assistant-proactive-paths/README.md)
 - [37-1 · 生成页面运行、采用与恢复定样（原型）](generated-page-adoption/README.md)
 - [第 37 批合并定样与事项工作台](batch-37-workbench/README.md) 已于 2026-11-23 确认设计，工程交付见 [#2288](https://github.com/molis-ai/molis-work/pull/2288)。实机体验另验。

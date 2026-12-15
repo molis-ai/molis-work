@@ -1052,3 +1052,143 @@ test("a start the runtime committed stays supervised when its caller turned stal
   assert.notEqual(runtime.get(installId).state, "running");
   assert.deepEqual(stops, ["1.0.0"]);
 });
+
+test("P1-14 assertCurrent-only last-waiter revocation preserves the refusal without recording crashed, and callers arriving during stopActivation queue a clean new start", async () => {
+  const repository = new MemoryPluginRuntimeRepository(), writes: string[] = [], save = repository.save.bind(repository);
+  repository.save = (record, manifest) => { writes.push(record.state); save(record, manifest); };
+  const start1Entered = Promise.withResolvers<void>(), start1Release = Promise.withResolvers<void>();
+  const stop1Entered = Promise.withResolvers<void>(), stop1Release = Promise.withResolvers<void>();
+  const events: string[] = [];
+  let starts = 0, active = 0, maxActive = 0;
+  const native = new NativePluginExecutor();
+  const executor: PluginExecutor = {
+    async start(definition, context) {
+      starts += 1;
+      const run = starts;
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      events.push(`start:${run}`);
+      try {
+        if (run === 1) { start1Entered.resolve(); await start1Release.promise; }
+        return await native.start(definition, context);
+      } finally {
+        active -= 1;
+      }
+    },
+    async stop(definition, context) {
+      const stopRun = starts;
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      events.push(`stop:${stopRun}:enter`);
+      try {
+        if (stopRun === 1) { stop1Entered.resolve(); await stop1Release.promise; }
+        await native.stop(definition, context);
+      } finally {
+        events.push(`stop:${stopRun}:exit`);
+        active -= 1;
+      }
+    },
+  };
+
+  const runtime = new PluginRuntime(repository, executor, { owners: HOST_CODE_OWNERS });
+  const id = runtime.install({ definition: probe("1.0.0"), deployment: "local", grants: [] }).install.install_id;
+  writes.length = 0;
+
+  const errA = new ActionError("actions.cancelled", "caller A revoked before assertCurrent");
+  const errB = new ActionError("actions.cancelled", "caller B revoked in beforeEffect");
+  let aRevoked = false, pauseB = false, bAssertCalls = 0;
+  const bJoining = Promise.withResolvers<void>(), bInBeforeEffect = Promise.withResolvers<void>(), bRelease = Promise.withResolvers<void>();
+
+  // Caller A has only assertCurrent (no beforeEffect); Caller B joins the same in-flight start.
+  const startA = runtime.start(id, { assertCurrent: () => { if (aRevoked) throw errA; } });
+  await start1Entered.promise;
+  const startB = runtime.start(id, {
+    assertCurrent: () => { bAssertCalls += 1; if (bAssertCalls === 2) bJoining.resolve(); },
+    beforeEffect: async () => {
+      if (!pauseB) return;
+      bInBeforeEffect.resolve();
+      await bRelease.promise;
+      throw errB;
+    },
+  });
+  await bJoining.promise;
+  assert.equal(starts, 1, "callers A and B share one in-flight start");
+
+  // After executor.start returns, sharedControl.beforeEffect checks A (still valid), then pauses in B's beforeEffect.
+  // Revoking A while B fails removes B first so beforeEffect completes with A still waiting, and ONLY assertCurrent()
+  // throws A's last-waiter refusal (leaving waiters empty before catch runs stopActivation).
+  pauseB = true;
+  start1Release.resolve();
+  await bInBeforeEffect.promise;
+  aRevoked = true;
+  bRelease.resolve();
+
+  // Catch detaches the doomed shared entry before awaiting stopActivation.
+  await stop1Entered.promise;
+  assert.equal(starts, 1);
+
+  // Authorized callers C and D arrive DURING stopActivation: they must not hitchhike on A/B's doomed teardown,
+  // must stay serialized behind stopActivation via InstallLocks, and must deduplicate onto one clean start #2.
+  const startC = runtime.start(id, { assertCurrent: () => {} });
+  const startD = runtime.start(id, { assertCurrent: () => {} });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(starts, 1, "new start must wait for stopActivation to finish before invoking executor.start");
+  assert.deepEqual(events, ["start:1", "stop:1:enter"]);
+
+  stop1Release.resolve();
+  await assert.rejects(startA, error => error === errA);
+  await assert.rejects(startB, error => error === errB);
+  const [receiptC, receiptD] = await Promise.all([startC, startD]);
+  assert.equal(receiptC.install.state, "running");
+  assert.equal(receiptD.install.state, "running");
+  assert.equal(receiptC.replayed, false);
+  assert.equal(starts, 2, "callers C and D shared one clean start after cleanup finished");
+  assert.equal(maxActive, 1, "stopActivation and the replacement start never overlapped");
+  assert.deepEqual(events, ["start:1", "stop:1:enter", "stop:1:exit", "start:2"]);
+  assert.deepEqual(writes.filter(state => state === "crashed"), [], "assertCurrent revocation never writes crashed");
+  assert.equal(runtime.get(id).state, "running");
+  assert.equal(runtime.get(id).last_error_code, null);
+  await runtime.stop(id);
+});
+
+test("P1-14 captureStartControl caches an assertCurrent-only refusal without beforeEffect so upgrade cleanup never records crashed", async () => {
+  const repository = new MemoryPluginRuntimeRepository(), writes: string[] = [], save = repository.save.bind(repository);
+  repository.save = (record, manifest) => { writes.push(record.state); save(record, manifest); };
+  const stops: string[] = [];
+  let v2Started = false;
+  const makeDef = (version: string): PluginDefinition => {
+    const base = probe(version);
+    return {
+      ...base,
+      async start(context) {
+        const contribution = await base.start(context);
+        if (version === "2.0.0") v2Started = true;
+        return contribution;
+      },
+      async stop() { stops.push(version); },
+    };
+  };
+  const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
+  const id = runtime.install({ definition: makeDef("1.0.0"), deployment: "local", grants: [] }).install.install_id;
+  await runtime.start(id);
+  writes.length = 0;
+
+  const revoked = new ActionError("actions.cancelled", "upgrade caller revoked once");
+  let threwOnce = false, callsAfterThrow = 0;
+  // One-shot assertCurrent (no beforeEffect): throws once after candidate start and would succeed if called again after stopActivation.
+  const assertCurrent = () => {
+    if (threwOnce) { callsAfterThrow += 1; return; }
+    if (v2Started) { threwOnce = true; throw revoked; }
+  };
+
+  await assert.rejects(
+    runtime.upgrade({ install_id: id, definition: makeDef("2.0.0"), assertCurrent }),
+    error => error === revoked,
+  );
+  assert.equal(callsAfterThrow, 0, "cached refusal must replay through cleanup without re-invoking assertCurrent");
+  assert.deepEqual(stops, ["1.0.0", "2.0.0"]);
+  assert.deepEqual(writes.filter(state => state === "crashed"), [], "refused upgrade never writes crashed");
+  assert.equal(runtime.get(id).state, "installed");
+  assert.equal(runtime.get(id).last_error_code, null);
+  assert.equal(runtime.contribution(id), null);
+});

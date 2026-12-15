@@ -277,6 +277,15 @@ export class PluginRuntime implements PluginRuntimeApi {
     let shared = this.starting.get(installId);
     if (!shared) {
       const waiters = new Set<typeof waiter>([waiter]);
+      let entry: {
+        readonly promise: Promise<PluginLifecycleReceipt>;
+        readonly waiters: Set<typeof waiter>;
+      } | undefined;
+      // Drop this shared attempt as soon as all waiters fail, cleanup starts, or it settles so
+      // newly arriving authorized callers wait on the install lock for a fresh clean start.
+      const detach = () => {
+        if (entry && this.starting.get(installId) === entry) this.starting.delete(installId);
+      };
       const sharedControl: NonNullable<Parameters<PluginRuntimeApi["start"]>[1]> = {
         // A person waiting for this same start must hear a failure now.
         get openingPartition() { return [...waiters].every(waiter => waiter.control?.openingPartition); },
@@ -287,7 +296,10 @@ export class PluginRuntime implements PluginRuntimeApi {
             try { current.control?.assertCurrent?.(); }
             catch (error) { current.failed = true; current.error = error; waiters.delete(current); lastError = error; hadError = true; }
           }
-          if (waiters.size === 0 && hadError) throw lastError;
+          if (waiters.size === 0 && hadError) {
+            detach();
+            throw lastError;
+          }
         },
         beforeEffect: async () => {
           let lastError: unknown;
@@ -304,18 +316,24 @@ export class PluginRuntime implements PluginRuntimeApi {
               hadError = true;
             }
           }
-          if (waiters.size === 0 && hadError) throw lastError;
+          if (waiters.size === 0 && hadError) {
+            detach();
+            throw lastError;
+          }
         },
       };
-      const attempt = this.locks.run(installId, () => this.startOnce(installId, sharedControl));
-      shared = { promise: attempt, waiters };
+      const attempt = this.locks.run(installId, async () => {
+        try {
+          return await this.startOnce(installId, sharedControl, detach);
+        } finally {
+          detach();
+        }
+      });
+      entry = shared = { promise: attempt, waiters };
       this.starting.set(installId, shared);
       // Drop the shared attempt before callers resume, so a start that follows
       // `await start()` is a new call and can report an honest replay.
-      const clear = () => {
-        if (this.starting.get(installId) === shared) this.starting.delete(installId);
-      };
-      void attempt.then(clear, clear);
+      void attempt.then(detach, detach);
     } else {
       shared.waiters.add(waiter);
     }
@@ -353,7 +371,7 @@ export class PluginRuntime implements PluginRuntimeApi {
   }
 
   /** Recheck identity even for a live replay. Cold running rows activate again; crashed/quarantined rows require recover. */
-  private async startOnce(installId: string, control?: Parameters<PluginRuntimeApi["start"]>[1]): Promise<PluginLifecycleReceipt> {
+  private async startOnce(installId: string, control?: Parameters<PluginRuntimeApi["start"]>[1], onCleanup?: () => void): Promise<PluginLifecycleReceipt> {
     const { assertCurrent, beforeEffect } = captureStartControl(control) ?? {};
     if (beforeEffect) await beforeEffect();
     assertCurrent?.();
@@ -375,7 +393,7 @@ export class PluginRuntime implements PluginRuntimeApi {
         assertCurrent?.();
         // Redemption owns cleanup if it rejects the contribution.
         startedContext = null;
-        await this.redeem(definition, current, handle.contribution, handle.actor_id);
+        await this.redeem(definition, current, handle.contribution, handle.actor_id, onCleanup);
         startedContext = this.liveContext(installId);
       }
       if (beforeEffect) await beforeEffect();
@@ -384,6 +402,8 @@ export class PluginRuntime implements PluginRuntimeApi {
       this.publish(current, definition, updated, handle?.contribution);
       return this.receipt("start", updated, false);
     } catch (error) {
+      // Detach before asynchronous cleanup so a caller arriving during stopActivation starts a fresh queued attempt.
+      onCleanup?.();
       // A stop revokes the context first and waits for the lock: a start it interrupted is cancelled, not crashed.
       const cancelled = !isIdentityFailure(error) && this.contexts.get(installId)?.revoked() === true;
       this.revokeContext(installId);
@@ -616,6 +636,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     record: PluginInstanceRecord,
     contribution: PluginContribution,
     executorActorId?: string,
+    onCleanup?: () => void,
   ): Promise<void> {
     try {
       assertContributionMatchesManifest(definition.manifest, contribution);
@@ -632,6 +653,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       const machines = undeliveredStateMachines(definition.manifest, contribution);
       if (machines > 0) this.options.notice?.({ code: "plugin.state_machines_undelivered", plugin_id: record.plugin_id, install_id: record.install_id, machines });
     } catch (error) {
+      onCleanup?.();
       const live = this.liveContext(record.install_id);
       try {
         if (live) await outsidePluginAction(() => this.executor.stop(definition, live));

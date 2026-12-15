@@ -74,19 +74,22 @@ export function createActivationContext(record: PluginInstanceRecord, definition
   }, revoke() { active = false; endPluginActivation(context); }, revoked() { return !active; } };
 }
 
-/** An asynchronous refusal keeps its original reason through cleanup and cannot become a crash. */
+/** A refusal from `beforeEffect` or `assertCurrent` keeps its original reason through cleanup and cannot become a crash. */
 export function captureStartControl(control: Parameters<PluginRuntimeApi["start"]>[1]) {
   const check = control?.beforeEffect;
-  if (!check) return control;
+  const checkCurrent = control?.assertCurrent;
+  if (!check && !checkCurrent) return control;
   let refused: { error: unknown } | undefined;
   return {
-    async beforeEffect() {
-      if (refused) throw refused.error;
-      try { await check(); } catch (error) { refused = { error }; throw error; }
-    },
+    ...(check ? {
+      async beforeEffect() {
+        if (refused) throw refused.error;
+        try { await check(); } catch (error) { refused = { error }; throw error; }
+      },
+    } : {}),
     assertCurrent() {
       if (refused) throw refused.error;
-      control?.assertCurrent?.();
+      try { checkCurrent?.(); } catch (error) { refused = { error }; throw error; }
     },
   };
 }

@@ -14,7 +14,7 @@ import { ActionError, type ActionAvailability } from "@molis-ai/molis-work-contr
 import { allowsEnvironmentModelCredentials } from "./active-release-profile.js";
 import { modelProviderTemplate } from "./model-provider-templates.js";
 import { configuredTextModelSnapshot, openConfiguredModels, selectConfiguredTextModel, validateTextModelUrl, type TextModelSelection } from "./configured-models.js";
-import { assistantStoreFor } from "./assistant/assistant-store.js";
+import { savedModelFallback } from "./assistant/assistant-setting-records.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ModelFallbackSelection } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { ModelProviderStore } from "./model-provider-store.js";
@@ -253,7 +253,7 @@ function boundTarget(home: string, before: ModelSnapshot, current: () => ReturnT
 /** The person's backup (104-1), unless it is off, is the default itself, or the preference cannot be read (which confirms nothing). */
 function personBackup(home: string, primary: TextModelSelection): ModelFallbackSelection | undefined {
   let chosen: ModelFallbackSelection | null;
-  try { chosen = assistantStoreFor(home).preferences.modelFallback(LOCAL_PERSON_ACTOR_ID); }
+  try { chosen = savedModelFallback(home, LOCAL_PERSON_ACTOR_ID); }
   catch { return undefined; }
   return chosen && !(chosen.provider_id === primary.provider_id && chosen.model_id === primary.model_id) ? chosen : undefined;
 }

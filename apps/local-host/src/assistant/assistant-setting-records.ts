@@ -1,6 +1,7 @@
 import { ASSISTANT_BUDGET_SETTING, DEFAULT_ASSISTANT_BUDGETS, isAssistantBudget } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { rollbackPreservingError, type openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
+import { homeSqlitePath, openHomeSqliteDatabase, rollbackPreservingError } from "@molis-ai/molis-work-storage";
+import { existsSync } from "node:fs";
 import { resolveEffectiveSetting, type SettingSnapshot, type SettingsOwnerScope, type SettingsRequestIdentity, type SettingsTransaction, type SettingsWriteReceipt } from "@molis-ai/molis-work-plugin-sdk";
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import { DEFAULT_MODEL_IDLE_MINUTES, MODEL_FALLBACK_SETTING, MODEL_IDLE_SETTING, isModelFallbackSetting, type ModelFallbackSelection } from "@molis-ai/molis-work-contracts/modules/model-providers";
@@ -21,6 +22,13 @@ function checkedFallback(value: unknown) {
 const names = new Map([[ASSISTANT_BUDGET_SETTING, "budgets"], [LOOKBACK_KEY, "lookback"], [REPORT_SCHEDULE_KEY, "report_schedule"], [MODEL_IDLE_SETTING, "model_idle_minutes"], [MODEL_FALLBACK_SETTING, "model_fallback"]]);
 
 export const assistantReceiptPrefix = (projectId: string | null) => "preferences/receipt/" + JSON.stringify(projectId) + "/";
+
+/** The person's backup model as saved in this Home (104-1), read without opening the whole Assistant; none before the Home has one. */
+export function savedModelFallback(home: string, actor: string): ModelFallbackSelection | null {
+  if (!existsSync(homeSqlitePath(home, "home"))) return null;
+  const db = openHomeSqliteDatabase(home, "home");
+  try { return new AssistantSettingRecords(db).modelFallback(actor); } finally { db.close(); }
+}
 
 /** The active preferences, their revisions and accepted requests share the Assistant's original SQLite table. */
 export class AssistantSettingRecords {

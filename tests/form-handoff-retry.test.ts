@@ -126,7 +126,7 @@ for (const [scenario, description] of [
       assert.equal(draft.description, raw);
       assert.equal(draft.source_text, handoff.body);
       const details = { draft_id: draft.id, json_invalid: true, ...(scenario === "truncated" ? { truncated: true } : {}) };
-      const text_key = scenario === "truncated" ? "form.error.handoff-truncated" : "form.error.handoff-incomplete";
+      const text_key = "form.error.handoff-incomplete";
       assert.deepEqual(outcome.reason.details, details);
       assert.equal(outcome.reason.text_key, text_key);
       await assert.rejects(f.client.invoke(action, handoff), { code: "form.invalid", details, text_key });

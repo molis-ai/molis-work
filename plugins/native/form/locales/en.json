@@ -49,7 +49,6 @@
     "form.empty.title": "No forms yet",
     "form.error.conflict": "This form changed elsewhere. Your input is safe — copy what you need, then reload the form.",
     "form.error.handoff-incomplete": "The model’s reply is in the draft form’s description. Add questions to the form to continue the handoff.",
-    "form.error.handoff-truncated": "The model’s reply was cut short. The draft form’s description contains everything received. Add questions to continue the handoff.",
     "form.error.no-project": "Missing project",
     "form.error.request": "Couldn’t complete that form action. Please try again.",
     "form.export.csv": "Responses table (.csv)",

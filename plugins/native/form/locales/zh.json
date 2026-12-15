@@ -49,7 +49,6 @@
     "form.empty.title": "还没有问卷",
     "form.error.conflict": "问卷已在别处修改，你刚写的内容都保留着。请先复制需要留下的部分，再重新读取。",
     "form.error.handoff-incomplete": "模型回复已保存在问卷草稿的说明里。请在问卷里补上题目，再继续交接。",
-    "form.error.handoff-truncated": "模型回复被截断了，已收到的内容保存在问卷草稿的说明里。请在问卷里补上题目，再继续交接。",
     "form.error.no-project": "缺少项目",
     "form.error.request": "这次没能完成问卷操作，请稍后再试",
     "form.export.csv": "答卷表格（.csv）",

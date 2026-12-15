@@ -159,8 +159,8 @@ test("P1-07 an answer outside the schema (json_invalid) keeps its raw text as an
   assert.equal(done.status, "done");
   assert.equal(done.raw_reply, rawText);
   assert.equal(done.form.questions.length, 1);
-  assert.deepEqual([done.form.questions[0]!.type, done.form.questions[0]!.title, done.form.questions[0]!.required], ["text", rawText, false]);
-  assert.equal(f.forms.get(f.form.id).questions[0]!.title, rawText, "persisted on the form for editing");
+  assert.deepEqual([done.form.questions[0]!.type, done.form.questions[0]!.title, done.form.questions[0]!.required], ["text", rawText.trim(), false]);
+  assert.equal(f.forms.get(f.form.id).questions[0]!.title, rawText.trim(), "persisted on the form for editing");
 });
 
 test("hardcoding-remediation B2 a scene change: the model wraps its answer in prose, the Host hands it back json_invalid, and the whole text is kept", async t => {

@@ -64,7 +64,7 @@ function PLUGRES() {
 A.plug = (v, el, e) => {
   const [i, k] = spl(v), to = PK()[k][2]; S.pop = null; F().plq = ""; if (!to) { all(); return toast(L("加好了，这里先不画它的页面", "Added. Its page is not drawn here")); }
   const l = LIST[to], id = l ? l().g.flatMap(g => g[1]).find(r => r.v && reg(r.v)).v : to, was = l && S.p[i]?.tabs.find(x => meta(x).list === to), go1 = was || id; if (e && e.altKey && kind() !== "phone") beside(go1); else open(go1, { pane: i });
-  const p = S.p[S.fp]; p.was = 0; S.dirOn = false; if (l && l().full) { p.full = true; p.nolist = false; } draw();
+  const p = S.p[S.fp]; p.was = 0; p.full = !!(l && l().full); draw();
 };
 document.addEventListener("input", e => { if (e.target.id !== "plq") return; F().plq = e.target.value; $("#plr").innerHTML = PLUGRES(); });
 document.addEventListener("keydown", e => {
@@ -91,7 +91,7 @@ batch("91-0c", () => ({ n: L("列表、多选和 @", "Lists, selection and @"), 
   ["tagged", L("选好了角色", "Role chosen"), L("一个圆在左上，只管这一条；空着按退格取消", "One circle, this message only. Backspace clears it"), () => { one("doc:guide"); S.tag = 1; foot(); type(L("把第一段改短，先发给我看看。\n雨天那段也核对一下。", "Shorten the first paragraph and show me.\nCheck the rain plan too.")); }],
   ["long", L("长稿和附件", "Long draft"), L("往上长，过了六行可以展开", "Grows upward, expands past six lines"), () => { one("doc:guide"); S.tag = 2; S.att = [{ n: L("场地通知.pdf", "venue-notice.pdf"), i: "doc" }]; foot(); type(LONG()); }],
   ["slash", L("/ 命令", "/ commands"), L("三个，都能直接说人话代替", "Three, each also works in plain words"), () => { one("code:signup", { m: "m:signup" }); type("/"); }],
-  ["pages", L("列表和详情", "List and detail"), L("左边列表右边内容；窄了只留一边", "List left, content right; one side when narrow"), () => one("art:1")],
+  ["pages", L("列表和详情", "List and detail"), L("左边目录，右边内容；来信的摘要在整页列表里看", "Directory left, content right"), () => one("art:1")],
   ["many", L("选几份一起办", "Act on several"), L("勾上的收进输入框，说一句或点一下就一起办", "Ticked items sit in the input. Say it or tap it"), () => { one("doc:notes", { m: "p:me" }); S.sel = ["doc:notes", "doc:films", "doc:sound"]; draw(); }]
 ] }));
 batch("111-3a", () => ({ n: L("空间、发布与引用", "Spaces and publishing"), s: [

@@ -1,16 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConnectionServiceDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { ConnectorAddressFacts } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { pluginTextOwner, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { connectorWords, serviceDeclaration, type RegisteredConnectionService } from "../integration-declarations.js";
-import { inConnectorTransaction, invalidateConnectorRequests, readConnectorsStore, withConnectorsStore, type ConnectorsDatabase } from "./store.js";
+import { platformChanged } from "../platform-changes.js";
+import { inConnectorTransaction, invalidateConnectorRequests, readConnectorsStore, withConnectorProtocols, withConnectorsStore, type ConnectorsDatabase } from "./store.js";
 
 type Service = PluginConnectionServiceDeclaration;
 type ServiceRow = {
-  plugin_id: string; install_id: string; generation: string; declaration: string; facts: string; words: string; mark: string | null;
+  plugin_id: string; install_id: string; generation: string; installed: number; declaration: string; facts: string; words: string; mark: string | null;
 };
+export type HomeConnectionService = RegisteredConnectionService & { readonly installed: boolean };
 type Words = {
   name: string; name_text: PluginManifest["name_text"]; owner: TextOwner; default?: string;
   packs: Record<string, ReturnType<PluginLocaleReader["pack"]>>;
@@ -74,12 +78,22 @@ function serviceWords(manifest: PluginManifest, service: Service, reader: Plugin
   return JSON.stringify({ name: manifest.name, name_text: manifest.name_text, owner: pluginTextOwner(manifest), default: reader?.default, packs });
 }
 
-function registered(row: ServiceRow): RegisteredConnectionService {
+function clearAuthorizationPresentation(home: string, id: string): void {
+  if (!isUuid(id)) return;
+  const key = `connector-authorization:${id}:presentation`;
+  const raw = runWithMolisWorkHome(home, () => createFileSecretStore().get(key));
+  if (raw === null) return;
+  const protocol = (JSON.parse(raw) as { protocol?: { state: string } }).protocol;
+  if (protocol?.state) withConnectorProtocols(home, store => store.discard(protocol.state));
+  runWithMolisWorkHome(home, () => createFileSecretStore().delete(key));
+}
+
+function registered(row: ServiceRow): HomeConnectionService {
   const words: Words = JSON.parse(row.words);
   const word = connectorWords(words.owner, words.default ? {
     owner: row.plugin_id, textOwner: words.owner, default: words.default, pack: locale => words.packs[locale] ?? null,
   } : null);
-  return { owner: row.plugin_id, installId: row.install_id, ...JSON.parse(row.declaration), facts: JSON.parse(row.facts), textOwner: words.owner, word,
+  return { owner: row.plugin_id, installId: row.install_id, installed: row.installed === 1, ...JSON.parse(row.declaration), facts: JSON.parse(row.facts), textOwner: words.owner, word,
     pluginName: words.name_text ? word(words.name_text) : words.name, generation: row.generation, markUri: row.mark ?? undefined };
 }
 
@@ -87,14 +101,14 @@ function registered(row: ServiceRow): RegisteredConnectionService {
 export class HomeServices {
   constructor(private readonly home: string) {}
 
-  get(id: string): RegisteredConnectionService | undefined {
+  get(id: string): HomeConnectionService | undefined {
     return readConnectorsStore(this.home, undefined, db => {
       const row = db.prepare("SELECT * FROM connector_services WHERE service_id=?").get(id) as ServiceRow | undefined;
       return row && registered(row);
     });
   }
 
-  list(): RegisteredConnectionService[] {
+  list(): HomeConnectionService[] {
     return readConnectorsStore(this.home, [], db => (db.prepare("SELECT * FROM connector_services ORDER BY rowid").all() as ServiceRow[]).map(registered));
   }
 
@@ -126,9 +140,9 @@ export class HomeServices {
     this.change(pluginId);
   }
 
-  private change(pluginId: string, register?: (db: ConnectorsDatabase, held: Map<string, ServiceRow & { installed: number }>, changed: string[]) => void): void {
-    const ids = withConnectorsStore(this.home, db => inConnectorTransaction(db, () => {
-      const rows = db.prepare("SELECT * FROM connector_services WHERE plugin_id=?").all(pluginId) as (ServiceRow & { service_id: string; installed: number })[];
+  private change(pluginId: string, register?: (db: ConnectorsDatabase, held: Map<string, ServiceRow & { service_id: string }>, changed: string[]) => void): void {
+    const { invalidated, cancelled } = withConnectorsStore(this.home, db => inConnectorTransaction(db, () => {
+      const rows = db.prepare("SELECT * FROM connector_services WHERE plugin_id=?").all(pluginId) as (ServiceRow & { service_id: string })[];
       const held = new Map(rows.map(row => [row.service_id, row]));
       const changed: string[] = [];
       register?.(db, held, changed);
@@ -137,12 +151,26 @@ export class HomeServices {
         db.prepare("UPDATE connector_services SET installed=0,generation=? WHERE service_id=?").run(randomUUID(), id);
         changed.push(id);
       }
-      return changed.flatMap(id => {
+      // Declaration or owner changes invalidate prepared plans, retryable CLI checks, and pending token/CLI submissions
+      // (which have no protocol session pinning generation); pending OAuth/MCP sessions remain checked against their pinned generation.
+      const cancelled = changed.flatMap(id => (db.prepare(`UPDATE connector_authorization_results SET status='cancelled'
+        WHERE service_id=? AND (
+          status='prepared'
+          OR (status='failed' AND json_extract(setup_json,'$.method')='cli')
+          OR (status='pending' AND json_extract(setup_json,'$.method') IN ('token','cli'))
+        ) RETURNING id`).all(id) as Array<{ id: string }>).map(row => row.id));
+      const invalidated = changed.flatMap(id => {
         const active = db.prepare("SELECT connection_id FROM connector_connections WHERE service_id=? AND removed_at IS NULL AND disconnected_at IS NULL").all(id);
         if (!active.length) db.prepare("DELETE FROM connector_services WHERE service_id=? AND installed=0").run(id);
         return active.map(row => String(row.connection_id));
       });
+      return { invalidated, cancelled };
     }));
-    for (const id of ids) invalidateConnectorRequests(this.home, id);
+    for (const id of invalidated) invalidateConnectorRequests(this.home, id);
+    for (const id of cancelled) {
+      invalidateConnectorRequests(this.home, id);
+      clearAuthorizationPresentation(this.home, id);
+    }
+    if (cancelled.length > 0) platformChanged(this.home, "connections");
   }
 }

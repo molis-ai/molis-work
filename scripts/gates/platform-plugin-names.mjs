@@ -171,10 +171,12 @@ export const countPlatformPluginNames = (file, text, { plugins, integrations, uu
 // `listPartitions()` (the personal space first, its root from `partitionRoot()`), never by listing the `projects/` directory itself or by
 
 // The platform's own interface words (decision 97, user 2026-12-14): a sentence there says what a plugin does without naming one. A plugin
-// is named by its display name in each language, read from its own dictionary (`<prefix>.directory.name`); the short ids that are
-// generic words are left out as in code. This list only makes the guardrail stricter (decision 90).
-const PLATFORM_DICTIONARY = /^apps\/workbench\/resources\/locales\/([a-z]{2}(?:-[A-Za-z]+)?)\.json$/;
-const PLUGIN_DICTIONARY = /^plugins\/(?:native|official-integrations|content)\/([a-z0-9-]+)\/locales\/([a-z]{2}(?:-[A-Za-z]+)?)\.json$/;
+// is named by its display name in each language, read from its own dictionary (`<prefix>.directory.name`, including official-integration
+// provider dictionaries under `plugins/official-integrations/catalog/providers/<id>/locales/`); the short ids that are generic words are
+// left out as in code. `apps/workbench/resources/locales/catalog/*.json` holds dev component-board sample copy, not shipped platform copy,
+// so it is intentionally excluded. This list only makes the guardrail stricter (decision 90).
+const PLATFORM_DICTIONARY = /^(?:apps\/workbench\/resources|horizontal\/plugin-studio|modules\/shelf)\/locales\/([a-z]{2}(?:-[A-Za-z]+)?)\.json$/;
+const PLUGIN_DICTIONARY = /^plugins\/(?:(?:native|official-integrations|content)|official-integrations\/catalog\/providers)\/([a-z0-9-]+)\/locales\/([a-z]{2}(?:-[A-Za-z]+)?)\.json$/;
 const messagesOf = (text) => {
   try { return JSON.parse(text ?? "{}").messages ?? {}; } catch { return {}; }
 };

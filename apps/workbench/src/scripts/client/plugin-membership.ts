@@ -183,16 +183,39 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
     });
   };
   // The rows of the settings lists a plugin brings (Coding's), per list and keyed by section; each goes where the server puts it,
-  // and a list that was showing a row that went falls back to its first.
+  // an in-place upgrade or title change updates the row and invalidates its cached panel, and a row that went falls back to its first.
+  const rowStamp = (row) => [
+    row.dataset.settingsGeneration || '',
+    row.dataset.settingsDigest || '',
+    row.dataset.settingsAddressQuery || '',
+    row.dataset.settingsAddressHash || '',
+  ].join('\\0');
+  const rowLabel = (row) => (row.querySelector('.mw-dir-row__headline strong')?.textContent ?? row.textContent ?? '').trim();
   const patchRows = (next) => {
-    const left = [];
+    const left = new Set();
     for (const list of LISTS) {
       const theirs = rowsOf(next, list);
       const has = (rows, key) => rows.some((row) => row.dataset.settingsSection === key);
-      rowsOf(document, list).forEach((row) => { if (!has(theirs, row.dataset.settingsSection)) { left.push(row.dataset.settingsSection); row.remove(); } });
+      rowsOf(document, list).forEach((row) => { if (!has(theirs, row.dataset.settingsSection)) { left.add(row.dataset.settingsSection); row.remove(); } });
       theirs.forEach((row, index) => {
         const mine = rowsOf(document, list);
-        if (has(mine, row.dataset.settingsSection)) return;
+        const key = row.dataset.settingsSection;
+        const existing = mine.find((other) => other.dataset.settingsSection === key);
+        if (existing) {
+          if (rowStamp(existing) !== rowStamp(row) || rowLabel(existing) !== rowLabel(row)) {
+            const selected = existing.classList.contains('is-selected');
+            const current = existing.getAttribute('aria-current');
+            attrs(existing, row, ['class', 'aria-current']);
+            const classes = new Set([...row.classList]);
+            if (selected) classes.add('is-selected'); else classes.delete('is-selected');
+            existing.className = [...classes].join(' ');
+            if (current !== null) existing.setAttribute('aria-current', current);
+            else existing.removeAttribute('aria-current');
+            existing.replaceChildren(...[...row.childNodes].map((node) => document.importNode(node, true)));
+            left.add(key);
+          }
+          return;
+        }
         const after = mine.find((other) => other.dataset.settingsSection === theirs[index - 1]?.dataset.settingsSection);
         const node = document.importNode(row, true);
         if (after) after.after(node); else mine[0]?.before(node);

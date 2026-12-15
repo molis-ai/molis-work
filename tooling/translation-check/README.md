@@ -1,6 +1,6 @@
 # Translation check
 
-The repository gate and plugin author commands supply a list of relative paths and a synchronous text reader. See [the gate policies](../gates/README.md#interface-words-part-of-guardrail-6).
+The repository gate and plugin author commands supply a list of relative paths and a synchronous text reader. See [the gate policies](../gates/README.md#interface-words-health-8-guardrail-10).
 
 ## 开发要求
 

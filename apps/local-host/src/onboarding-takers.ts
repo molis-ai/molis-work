@@ -51,7 +51,7 @@ export function onboardingTakers<K extends OnboardingMaterialKind>(kind: K, proj
     const material = intakeMaterial(action.action.intake, "drafts"),
       get = material && own<DraftActions["get"]>(material.get), keep = material && own<DraftActions["keep"]>(material.keep);
     if (material && !(get && keep)) return [];
-    return [{ plugin_id: manifest.plugin_uuid, surface: manifest.plugin_uuid, name: pluginDisplayName(manifest, effectiveManifestText(manifest)), take: { ...action, provider_id: manifest.plugin_uuid } as OnboardingTakes[K],
+    return [{ plugin_id: manifest.plugin_uuid, surface: manifest.plugin_uuid, name: pluginDisplayName(manifest, effectiveManifestText(manifest, project?.home)), take: { ...action, provider_id: manifest.plugin_uuid } as OnboardingTakes[K],
       ...(get && keep ? { drafts: { get, keep, item_kind: (action.action.intake as { item_kind: string }).item_kind } } : {}) }];
   });
 }

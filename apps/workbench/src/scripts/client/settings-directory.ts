@@ -179,6 +179,13 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
       requestAnimationFrame(resetScroll);
     };
     const sectionOrder = () => [...(nav?.querySelectorAll("[data-settings-section]") || [])].map((item) => item.dataset.settingsSection);
+    const navRow = (section) => [...(nav?.querySelectorAll("[data-settings-section]") || [])].find((row) => row.dataset.settingsSection === section) || null;
+    const stampOf = (section) => {
+      const row = navRow(section);
+      return row && (row.dataset.settingsGeneration || row.dataset.settingsDigest)
+        ? (row.dataset.settingsGeneration || "") + "\\0" + (row.dataset.settingsDigest || "")
+        : "";
+    };
     const directionTo = (nextSection) => {
       const order = sectionOrder();
       const fromIndex = order.indexOf(active);
@@ -190,6 +197,8 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
       const wrap = extractContent(page);
       wrap.dataset.settingsPanel = section;
       wrap.dataset.settingsSource = fetchPath || options.sectionPath(section);
+      const stamp = stampOf(section);
+      if (stamp) wrap.dataset.settingsStamp = stamp;
       if (fetchPath) {
         const address = new URL(fetchPath, location.origin);
         wrap.dataset.settingsAddress = fetchPath;
@@ -220,8 +229,10 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
         return;
       }
       const cached = caches.get(section);
+      const currentStamp = stampOf(section);
+      const staleStamp = Boolean(cached && currentStamp && cached.dataset.settingsStamp !== currentStamp);
       const staleFrame = Boolean(cached && (cached.matches('[data-plugin-slot="workbench.settings"]') || cached.querySelector('[data-plugin-slot="workbench.settings"]')) && !cached.querySelector('iframe[data-plugin-frame]'));
-      if (!fresh && !fetchPath && cached && !staleFrame && !cached.dataset.settingsAddress) {
+      if (!fresh && !fetchPath && cached && !staleFrame && !staleStamp && !cached.dataset.settingsAddress) {
         loading = null;
         host.noteCover?.(options.kind, section);
         showNode(cached, dir);
@@ -233,7 +244,7 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
       const requestKey = fetchPath || section;
       // The same page is still loading (the cover was closed and opened again meanwhile): it is the place shown, so the cover says so.
       if (loading?.path === requestKey) { host.noteCover?.(options.kind, section + (fetchPath ? " " + fetchPath : "")); return; }
-      const request = { path: requestKey };
+      const request = { section, path: requestKey };
       loading = request;
       host.noteCover?.(options.kind, section + (fetchPath ? " " + fetchPath : ""));
       const status = document.createElement("p");
@@ -319,8 +330,12 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
       caches.set(section, after);
     };
     const drop = (section) => {
+      if (loading?.section === section) loading = null;
       const before = caches.get(section);
-      if (before) disposePage(before);
+      if (before) {
+        disposePage(before);
+        if (before.parentElement === body) before.remove();
+      }
       caches.delete(section);
     };
     return { loadSection, loadFromHtml, getActive: () => active, caches, replaceRoot, drop };
@@ -541,12 +556,18 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
     url.search = new URLSearchParams([...new FormData(form, event.submitter)].map(([key, value]) => [key, String(value)])).toString();
     if (openProjectSettingsFromUrl(url.href) || openGlobalSettingsFromUrl(url.href)) event.preventDefault();
   });
+  const rowIn = (kind, section) => [...document.querySelectorAll('[data-directory-panel="' + kind + '"] [data-settings-section]')].find((row) => row.dataset.settingsSection === section) || null;
   const leave = (section) => {
-    if (lastSettingsSection === section) lastSettingsSection = "appearance";
-    for (const [panel, first] of [[globalSettings, "appearance"], [projectSettings, "general"]]) {
+    if (lastSettingsSection === section && !rowIn("settings", section)) lastSettingsSection = "appearance";
+    for (const [panel, first, kind] of [[globalSettings, "appearance", "settings"], [projectSettings, "general", "project-settings"]]) {
       if (!panel) continue;
       panel.drop(section);
-      if (panel.getActive() === section) void panel.loadSection(first);
+      if (panel.getActive() !== section) continue;
+      if (rowIn(kind, section)) {
+        if (!host.coverKind || host.coverKind() === kind) void panel.loadSection(section, undefined, true);
+      } else {
+        void panel.loadSection(first);
+      }
     }
   };
   return {

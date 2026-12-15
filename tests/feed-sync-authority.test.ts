@@ -4,13 +4,14 @@ import { scriptRssNetwork } from "./fixtures/source-network.js";
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IntegrationProviderPort } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { ActionService } from "@molis-ai/molis-work-kernel";
+import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { FEED_ACTION_PERMISSIONS, FEED_PLUGIN_ID, FEED_SOURCE_ACTIONS, createFeedSourceHandlers, feedManifest, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
 import { fromProjectConnection, SignalsModule } from "@molis-ai/molis-work-plugin-feed/store";
 import { DEMO_PROJECT_ID, seedDemoBoard, LocalProjectDatabase, partitionPluginScope, runningPartitionPlatformServices, startWebProjectSchedulers } from "@molis-ai/molis-work-app-local-host";
@@ -116,6 +117,8 @@ test("BL-feed-precise-wakeup a Feed project idles to sleep with manual or far-fu
   const home = await mkdtemp(join(tmpdir(), "feed-idle-sleep-")), database = join(home, "project.sqlite");
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   seedDemoBoard(database);
+  // The stub catalog below names the project; a real catalog has made its partition's directory, and a library opens only in a partition that exists (C-09).
+  await mkdir(partitionRoot(home, DEMO_PROJECT_ID), { recursive: true });
   const reference = molisWorkHostProjectReference({ databasePath: database, projectId: DEMO_PROJECT_ID });
   let fetches = 0;
   scriptRssNetwork(t, new Map([[listTestFeedSourceCatalog()[0]!.feed_url, rss]]), [], async () => {

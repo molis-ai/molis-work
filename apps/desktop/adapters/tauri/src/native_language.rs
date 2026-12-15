@@ -954,11 +954,29 @@ mod tests {
 
         let view = bootstrap_view_values(Some("failure"), Some("ja"));
         assert_eq!(view["preferred_locale"], "ja");
-        assert!(view["catalog"]["locales"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|row| row["tag"] == "ja"));
+        let locales = view["catalog"]["locales"].as_array().unwrap();
+        assert!(locales.iter().any(|row| row["tag"] == "ja"));
+        for row in locales {
+            let tag = row["tag"].as_str().unwrap();
+            let log_file = row["log_file"].as_str().unwrap();
+            assert!(
+                log_file.contains("{path}"),
+                "{tag}: bootstrap log_file template must carry {{path}}"
+            );
+            assert_ne!(
+                log_file,
+                builtin_language(tag).unwrap().open_logs_label(),
+                "{tag}: bootstrap log_file must not reuse the tray open-logs verb"
+            );
+        }
+        for (tag, expected) in [
+            ("zh", "日志文件：{path}"),
+            ("en", "Log file: {path}"),
+            ("ja", "ログファイル：{path}"),
+        ] {
+            let row = locales.iter().find(|row| row["tag"] == tag).unwrap();
+            assert_eq!(row["log_file"], expected);
+        }
 
         fs::write(
             home.join("config").join("ui-locale.json"),

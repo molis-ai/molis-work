@@ -64,7 +64,7 @@ fn tray_words() {
     word_keys.sort();
     // Every `workbench.native-*` key is read: a family member above becomes a constant the compiler checks, the fixed fields
     // below are read by name. A key that is neither is a word nothing shows, so the build stops on it (decision 97).
-    let boot_fields = ["boot-loading", "boot-failed"];
+    let boot_fields = ["boot-loading", "boot-failed", "boot-log-file"];
     let fixed: [(&str, &[&str]); 4] = [
         ("workbench.native-tray.", &fields),
         ("workbench.native-tray.", &boot_fields),
@@ -161,8 +161,15 @@ fn tray_words() {
             "wheel": wheel,
             "dialogs": dialogs,
         }));
-        views.push(serde_json::json!({ "tag": tag, "html_lang": descriptor["html_lang"], "direction": descriptor["direction"],
-            "intl": descriptor["intl"], "loading": read_key("workbench.native-tray", boot_fields[0]), "failed": read_key("workbench.native-tray", boot_fields[1]) }));
+        views.push(serde_json::json!({
+            "tag": tag,
+            "html_lang": descriptor["html_lang"],
+            "direction": descriptor["direction"],
+            "intl": descriptor["intl"],
+            "loading": read_key("workbench.native-tray", boot_fields[0]),
+            "failed": read_key("workbench.native-tray", boot_fields[1]),
+            "log_file": read_key("workbench.native-tray", boot_fields[2]),
+        }));
     }
     let boot_tray =
         serde_json::json!({ "default": catalog["default"], "locales": tray }).to_string();

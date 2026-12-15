@@ -2,15 +2,71 @@ import { resolveActionLibraryWords, type ActionLocaleReaders } from "./action-wo
 import { artifactReadCallers } from "./plugin-callers.js";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { ActionError, delegationPersonEntry, requireSynchronous, withControlChecks, type ActionView, type ActionCallContext, type ActionClient, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDeepStrictEqual } from "node:util";
+import { ActionError, delegationPersonEntry, requireSynchronous, withControlChecks, type ActionView, type ActionCallContext, type ActionClient, type ActionReference, type ExactActionReference, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory, PluginExecutionControl, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertActionInput, pluginPrincipalCall } from "@molis-ai/molis-work-kernel";
-import { assertCapturedPluginActionCurrent, currentPluginAction, inPluginInstance, enclosingPluginsOf } from "@molis-ai/molis-work-plugin-runtime";
+import { assertCapturedPluginActionCurrent, currentPluginAction, inPluginInstance, enclosingPluginsOf, pluginInvocationOpen } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginActionProvider, pluginActionView } from "./plugin-action-provider.js";
+import { setOffByPluginPage } from "./plugin-page-commands.js";
 import { snapshotDraftInput } from "./plugin-model-output.js";
 import { checkedReference, stripPluginDelegatedFields } from "./plugin-action-query.js";
 import { ACTIONS_DELEGATE_PERMISSION } from "./plugin-service-permissions.js";
 import { activeLocale } from "./web-locale.js";
+
+type DelegatingScope = NonNullable<ReturnType<typeof currentPluginAction>>;
+
+/** Whether `scope` can share an in-flight delegated command with another concurrent call of the same command and principal. */
+function canShareScope(scope: DelegatingScope): boolean {
+  const caller = scope.caller;
+  return scope.definition.operation === "command"
+    && scope.definition.action.scheduling === "concurrent"
+    && !scope.definition.action.requires_trusted_decision
+    && !caller.stage_scene_metadata
+    && !caller.reviewed_account
+    && !caller.selected_files
+    && !caller.original_file
+    && !caller.original_input
+    && !caller.plugin_round_report
+    && !caller.account_visible;
+}
+
+/**
+ * Strict identity and trust-envelope equality between two Host-issued scopes so a co-sponsoring scope can never
+ * inherit broader permissions, a different actor/principal, a trusted UI entry (`setOffByPluginPage`), or a direct-person flag (S-15 / S-43).
+ */
+function sameDelegationPrincipal(a: DelegatingScope, b: DelegatingScope, pluginUuid: string): boolean {
+  if (!canShareScope(a) || !canShareScope(b)) return false;
+  const ca = a.caller, cb = b.caller;
+  if (ca.project_id !== cb.project_id || ca.actor_id !== cb.actor_id || ca.audience !== cb.audience) return false;
+  if (!isDeepStrictEqual(ca.principal, cb.principal)) return false;
+  if (ca.plugin_install_id !== cb.plugin_install_id || ca.host_plugin?.plugin_id !== cb.host_plugin?.plugin_id) return false;
+  if (Boolean(ca.query_only) !== Boolean(cb.query_only)) return false;
+  if (Boolean(ca.user_action) !== Boolean(cb.user_action)) return false;
+  if (ca.user_action?.source !== cb.user_action?.source
+    || ca.user_action?.whole_confirmation_prompted !== cb.user_action?.whole_confirmation_prompted
+    || ca.user_action?.prompted_subject_id !== cb.user_action?.prompted_subject_id) return false;
+  if (Boolean(ca.runtime_session_missing) !== Boolean(cb.runtime_session_missing)) return false;
+  if (setOffByPluginPage(ca) !== setOffByPluginPage(cb)) return false;
+  if (!isDeepStrictEqual(ca.acting_for, cb.acting_for)) return false;
+  if (!isDeepStrictEqual(ca.scene_binding, cb.scene_binding)) return false;
+  if (!isDeepStrictEqual(ca.allowed_effects, cb.allowed_effects)) return false;
+  if (delegationPersonEntry(ca, a.source?.direct_person_entry === true) !== delegationPersonEntry(cb, b.source?.direct_person_entry === true)) return false;
+  if (!isDeepStrictEqual(enclosingPluginsOf(ca, pluginUuid), enclosingPluginsOf(cb, pluginUuid))) return false;
+  if (!ca.permissions.every(permission => cb.permissions.includes(permission))) return false;
+  if (cb.allowed_actions !== undefined && !isDeepStrictEqual(ca.allowed_actions, cb.allowed_actions)) return false;
+  return true;
+}
+
+function delegationKey(scope: DelegatingScope, pinned: ExactActionReference): string {
+  return JSON.stringify([scope.definition.capability_id, scope.caller.project_id ?? null, pinned.capability_id, pinned.provider_id]);
+}
+
+function defaultAbortError(): Error {
+  const error = new Error("The operation was aborted");
+  error.name = "AbortError";
+  return error;
+}
 
 export const declaresActionDelegation = (manifest: PluginManifest): boolean => manifest.permissions.some(item => item.permission === ACTIONS_DELEGATE_PERMISSION);
 
@@ -36,7 +92,7 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
     if (options.project_id !== undefined && scope.caller.project_id !== options.project_id) throw new ActionError("actions.scope_mismatch", "调用所在的项目与插件实例不一致");
     return scope;
   };
-  const delegate = (scope: NonNullable<ReturnType<typeof currentPluginAction>>, control?: PluginExecutionControl) => {
+  const delegatedBase = (scope: DelegatingScope) => {
     const original = scope.caller;
     // The original's identity and authority stay; what only the original dispatch owns (its own effect fence and retained authority) does not
     // travel to the nested caller. A person's, agent's, MCP client's or workflow's call is reached as workflow and carries no plugin identity.
@@ -50,28 +106,349 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
     // A generated home page's list is what it was approved for, not a pin: it stays.
     const own = pluginPrincipalCall(original);
     const inherited = stripPluginDelegatedFields(own ? unpinned : rawInherited);
-    const source = () => { grant(); assertCapturedPluginActionCurrent(scope, context); };
-    const check = async () => { source(); await original.beforeEffect(); source(); };
-    // The call's own signal (its caller's and its activation's, C-09), so a stop or a revoked grant ends the nested call too.
-    const signal = control?.signal && scope.signal ? AbortSignal.any([scope.signal, control.signal]) : control?.signal ?? scope.signal;
-    // The grant and the original's own fence go first, then the plugin's control, then the original's checks of the target: joined
-    // by the same `withControlChecks` every client that forwards a control uses.
-    // The plugin's control is the delegating handler's own (Workflows reads its run's status in it): it runs in that handler's scope,
-    // taken here, so the read checks of BL-943 see the delegating plugin and not the target the nested call is running in.
-    const delegating = AsyncLocalStorage.snapshot();
-    const fence = { beforeEffect: async () => { await check(); if (control) await delegating(() => control.beforeEffect()); },
-      assert_authority_current: () => { source(); requireSynchronous(control?.assert_authority_current ? delegating(() => control.assert_authority_current!()) : undefined); } };
-    const checks: ActionCallContext = { ...inherited, ...artifactReadCallers(original, options.pluginCaller), validate_authority: async target => { await original.validate_authority?.(target); source(); },
-      assert_authority_current: original.assert_authority_current };
-    const caller: ActionCallContext = { ...inherited, ...artifactReadCallers(original, options.pluginCaller), ...(plugin ? { plugin_install_id, host_plugin } : { audience: "workflow" as const }), locale: activeLocale() ?? undefined,
+    const base: ActionCallContext = {
+      ...inherited,
+      ...artifactReadCallers(original, options.pluginCaller),
+      ...(plugin ? { plugin_install_id, host_plugin } : { audience: "workflow" as const }),
+      locale: activeLocale() ?? undefined,
       // Who handed the call on is asked about what the target names (C-11, 统筹 12-05 security review), and so are the plugins the original
       // call came through, an earlier delegating plugin among them.
-      delegated_by: manifest.plugin_uuid, ...enclosingPluginsOf(original, manifest.plugin_uuid), delegated_audience: original.audience,
+      delegated_by: manifest.plugin_uuid,
+      ...enclosingPluginsOf(original, manifest.plugin_uuid),
+      delegated_audience: original.audience,
       delegated_from_person: delegationPersonEntry(original, scope.source?.direct_person_entry === true),
       ...(scope.source ? { delegated_action: scope.source } : {}),
-      ...(signal ? { signal } : {}), ...(control?.query_only ? { query_only: true as const } : {}), ...withControlChecks(checks, fence),
-      validate_permissions: async permissions => { source(); await original.validate_permissions?.(permissions); source(); } };
-    return { caller, check, source, retain: plugin ? undefined : { audience: "workflow" as const } };
+    };
+    return { original, inherited, base, retain: plugin ? undefined : ({ audience: "workflow" as const }) };
+  };
+  const delegate = (scope: DelegatingScope) => {
+    const { original, inherited, base, retain } = delegatedBase(scope);
+    const source = () => { grant(); assertCapturedPluginActionCurrent(scope, context); };
+    const check = async () => { source(); await original.beforeEffect(); source(); };
+    const fence = { beforeEffect: check, assert_authority_current: source };
+    const checks: ActionCallContext = {
+      ...inherited,
+      ...artifactReadCallers(original, options.pluginCaller),
+      validate_authority: async target => { await original.validate_authority?.(target); source(); },
+      assert_authority_current: original.assert_authority_current,
+    };
+    const caller: ActionCallContext = {
+      ...base,
+      ...(scope.signal ? { signal: scope.signal } : {}),
+      ...withControlChecks(checks, fence),
+      validate_permissions: async permissions => { source(); await original.validate_permissions?.(permissions); source(); },
+    };
+    return { caller, source, retain };
+  };
+  type DelegationParticipant = {
+    readonly scope: DelegatingScope;
+    readonly delegating: <T>(fn: () => T) => T;
+    retained?: RetainedActionAuthority;
+    readonly source: () => void;
+    readonly check: () => Promise<void>;
+    readonly onAbort: () => void;
+  };
+  type ActiveInvocation = {
+    key?: string;
+    readonly leaderScope: DelegatingScope;
+    readonly request: unknown;
+    readonly sharedController: AbortController;
+    readonly participants: Set<DelegationParticipant>;
+    leader?: DelegationParticipant;
+    settled: boolean;
+    active: boolean;
+    join(scope: DelegatingScope, delegating: <T>(fn: () => T) => T, retained?: RetainedActionAuthority): DelegationParticipant;
+    detach(participant: DelegationParticipant): void;
+    pruneAndAbortIfEmpty(reason: unknown): void;
+  };
+  type PendingCheck = {
+    readonly key: string;
+    readonly scope: DelegatingScope;
+    readonly delegating: <T>(fn: () => T) => T;
+    readonly pinned: ExactActionReference;
+    readonly request: unknown;
+    readonly retain: { readonly audience: "workflow" } | undefined;
+    readonly onAbort: () => void;
+  };
+  const activeInvokes = new Map<string, Set<ActiveInvocation>>();
+  const pendingChecks = new Map<string, Set<PendingCheck>>();
+  const pendingByScope = new WeakMap<DelegatingScope, PendingCheck>();
+  /**
+   * 1-to-1 peer sponsorship conservation: a scope co-sponsors at most one other caller's active shared invocation at a time
+   * (via `check()` / `register()`), while still allowing a single scope to run multiple of its own concurrent `invoke()` calls
+   * (e.g. `Promise.all(entries.map(fetched))` in `inbox.evaluateJudgment`).
+   */
+  const peerSponsored = new WeakMap<DelegatingScope, { readonly invocation: ActiveInvocation; readonly participant: DelegationParticipant }>();
+
+  const removeActiveInvoke = (invocation: ActiveInvocation) => {
+    if (!invocation.active || !invocation.key) return;
+    invocation.active = false;
+    const bucket = activeInvokes.get(invocation.key);
+    if (bucket) {
+      bucket.delete(invocation);
+      if (bucket.size === 0) activeInvokes.delete(invocation.key);
+    }
+  };
+  const removePendingCheck = (entry: PendingCheck) => {
+    entry.scope.signal?.removeEventListener("abort", entry.onAbort);
+    if (pendingByScope.get(entry.scope) === entry) pendingByScope.delete(entry.scope);
+    const bucket = pendingChecks.get(entry.key);
+    if (bucket) {
+      bucket.delete(entry);
+      if (bucket.size === 0) pendingChecks.delete(entry.key);
+    }
+  };
+  const releasePendingCheck = (scope: DelegatingScope) => {
+    const existing = pendingByScope.get(scope);
+    if (existing) removePendingCheck(existing);
+  };
+  const prunePendingChecks = () => {
+    for (const bucket of [...pendingChecks.values()]) {
+      for (const entry of [...bucket]) {
+        if (!pluginInvocationOpen(entry.scope) || entry.scope.signal?.aborted || peerSponsored.has(entry.scope)) {
+          removePendingCheck(entry);
+        }
+      }
+    }
+  };
+  const rememberPendingCheck = (key: string, info: Omit<PendingCheck, "key" | "onAbort">) => {
+    releasePendingCheck(info.scope);
+    prunePendingChecks();
+    const entry: PendingCheck = { ...info, key, onAbort: () => removePendingCheck(entry) };
+    let bucket = pendingChecks.get(key);
+    if (!bucket) { bucket = new Set(); pendingChecks.set(key, bucket); }
+    bucket.add(entry);
+    pendingByScope.set(info.scope, entry);
+    info.scope.signal?.addEventListener("abort", entry.onAbort, { once: true });
+  };
+  const detachScopeFromOtherInvocation = (scope: DelegatingScope) => {
+    const owned = peerSponsored.get(scope);
+    if (!owned) return;
+    owned.invocation.detach(owned.participant);
+    owned.invocation.pruneAndAbortIfEmpty(scope.signal?.reason ?? defaultAbortError());
+  };
+  const findMatchingActiveInvocation = (key: string, scope: DelegatingScope, request: unknown): ActiveInvocation | undefined => {
+    const bucket = activeInvokes.get(key);
+    if (!bucket) return undefined;
+    for (const candidate of [...bucket]) {
+      if (candidate.settled || candidate.sharedController.signal.aborted) {
+        removeActiveInvoke(candidate);
+        continue;
+      }
+      if (isDeepStrictEqual(candidate.request, request) && sameDelegationPrincipal(candidate.leaderScope, scope, manifest.plugin_uuid)) {
+        return candidate;
+      }
+    }
+    return undefined;
+  };
+  const participantLiveSync = (participant: DelegationParticipant): boolean => {
+    if (participant.scope.signal?.aborted || !pluginInvocationOpen(participant.scope)) return false;
+    try {
+      participant.source();
+      participant.retained?.assertCurrent();
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  /**
+   * Builds a Host-verified invocation whose signal and authority checks follow the live set of genuine `PluginActionScope`
+   * participants for the same concurrent command, target, input, and principal (S-inflight-dedupe / C-09 / S-43).
+   */
+  const createSharedInvocation = (scope: DelegatingScope, request: unknown, control?: PluginExecutionControl) => {
+    const { original, inherited, base, retain } = delegatedBase(scope);
+    const sharedController = new AbortController();
+    const participants = new Set<DelegationParticipant>();
+
+    const invocation: ActiveInvocation = {
+      leaderScope: scope,
+      request,
+      sharedController,
+      participants,
+      settled: false,
+      active: false,
+      detach(participant) {
+        if (!participants.delete(participant)) return;
+        participant.scope.signal?.removeEventListener("abort", participant.onAbort);
+        if (peerSponsored.get(participant.scope)?.participant === participant) peerSponsored.delete(participant.scope);
+      },
+      pruneAndAbortIfEmpty(reason) {
+        for (const participant of [...participants]) {
+          if (!participantLiveSync(participant)) invocation.detach(participant);
+        }
+        if (participants.size === 0 && !invocation.settled) {
+          removeActiveInvoke(invocation);
+          if (!sharedController.signal.aborted) sharedController.abort(reason);
+        }
+      },
+      join(memberScope, delegating, retained) {
+        const memberOriginal = memberScope.caller;
+        const memberSource = () => {
+          grant();
+          if (!pluginInvocationOpen(memberScope)) throw new ActionError("actions.expired", "原调用已经结束，不能继续产生副作用");
+          assertCapturedPluginActionCurrent(memberScope, context);
+        };
+        const memberCheck = async () => { memberSource(); await memberOriginal.beforeEffect(); memberSource(); };
+        const participant: DelegationParticipant = {
+          scope: memberScope,
+          delegating,
+          retained,
+          source: memberSource,
+          check: memberCheck,
+          onAbort: () => {
+            invocation.detach(participant);
+            invocation.pruneAndAbortIfEmpty(memberScope.signal?.reason ?? defaultAbortError());
+          },
+        };
+        participants.add(participant);
+        if (memberScope !== scope) peerSponsored.set(memberScope, { invocation, participant });
+        if (memberScope.signal?.aborted) participant.onAbort();
+        else memberScope.signal?.addEventListener("abort", participant.onAbort, { once: true });
+        return participant;
+      },
+    };
+    const leader = invocation.join(scope, AsyncLocalStorage.snapshot());
+    invocation.leader = leader;
+
+    const requireLiveSync = <T>(test: (participant: DelegationParticipant) => T, pruneOnError: boolean): { readonly participant: DelegationParticipant; readonly value: T } => {
+      let lastError: unknown;
+      for (const participant of [...participants]) {
+        try {
+          return { participant, value: test(participant) };
+        } catch (error) {
+          lastError = error;
+          if (pruneOnError || participant.scope.signal?.aborted || !pluginInvocationOpen(participant.scope)) {
+            invocation.detach(participant);
+          }
+        }
+      }
+      if (participants.size === 0 && !invocation.settled) {
+        removeActiveInvoke(invocation);
+        if (!sharedController.signal.aborted) sharedController.abort(lastError ?? defaultAbortError());
+      }
+      if (lastError !== undefined) throw lastError;
+      const value = test(leader);
+      sharedController.signal.throwIfAborted();
+      return { participant: leader, value };
+    };
+    const requireLiveAsync = async <T>(test: (participant: DelegationParticipant) => Promise<T>, pruneOnError: boolean): Promise<{ readonly participant: DelegationParticipant; readonly value: T }> => {
+      let lastError: unknown;
+      for (const participant of [...participants]) {
+        try {
+          return { participant, value: await test(participant) };
+        } catch (error) {
+          lastError = error;
+          if (pruneOnError || participant.scope.signal?.aborted || !pluginInvocationOpen(participant.scope)) {
+            invocation.detach(participant);
+          }
+        }
+      }
+      if (participants.size === 0 && !invocation.settled) {
+        removeActiveInvoke(invocation);
+        if (!sharedController.signal.aborted) sharedController.abort(lastError ?? defaultAbortError());
+      }
+      if (lastError !== undefined) throw lastError;
+      const value = await test(leader);
+      sharedController.signal.throwIfAborted();
+      return { participant: leader, value };
+    };
+
+    const source = () => requireLiveSync(participant => { participant.source(); participant.retained?.assertCurrent(); }, true).participant;
+    const check = async () => (await requireLiveAsync(async participant => {
+      await participant.check();
+      if (participant.retained) {
+        await participant.retained();
+        participant.retained.assertCurrent();
+        participant.source();
+      }
+    }, true)).participant;
+    const verifyPostAwait = async () => {
+      await requireLiveAsync(async participant => {
+        await participant.retained!();
+        await participant.check();
+        participant.retained!.assertCurrent();
+        participant.source();
+      }, true);
+    };
+    const signal = control?.signal ? AbortSignal.any([sharedController.signal, control.signal]) : sharedController.signal;
+    const fence = {
+      beforeEffect: async () => {
+        const active = await check();
+        if (control) await active.delegating(() => control.beforeEffect());
+      },
+      assert_authority_current: () => {
+        const active = source();
+        requireSynchronous(control?.assert_authority_current ? active.delegating(() => control.assert_authority_current!()) : undefined);
+      },
+    };
+    const checks: ActionCallContext = {
+      ...inherited,
+      ...artifactReadCallers(original, options.pluginCaller),
+      validate_authority: async target => {
+        await requireLiveAsync(async participant => {
+          await participant.scope.caller.validate_authority?.(target);
+          participant.source();
+        }, false);
+      },
+      assert_authority_current: (target, requiredPermissions) => {
+        requireLiveSync(participant => {
+          participant.source();
+          requireSynchronous(participant.scope.caller.assert_authority_current?.(target, requiredPermissions));
+        }, false);
+      },
+    };
+    const caller: ActionCallContext = {
+      ...base,
+      signal,
+      ...(control?.query_only ? { query_only: true as const } : {}),
+      ...withControlChecks(checks, fence),
+      validate_permissions: async permissions => {
+        await requireLiveAsync(async participant => {
+          participant.source();
+          await participant.scope.caller.validate_permissions?.(permissions);
+          participant.source();
+        }, false);
+      },
+    };
+    return {
+      invocation,
+      leader,
+      caller,
+      check,
+      source,
+      verifyPostAwait,
+      retain,
+      register(pinned: ExactActionReference) {
+        if (!canShareScope(scope) || invocation.settled || sharedController.signal.aborted) return;
+        const key = delegationKey(scope, pinned);
+        invocation.key = key;
+        invocation.active = true;
+        let bucket = activeInvokes.get(key);
+        if (!bucket) { bucket = new Set(); activeInvokes.set(key, bucket); }
+        bucket.add(invocation);
+        prunePendingChecks();
+        const queued = pendingChecks.get(key);
+        if (!queued) return;
+        for (const pending of [...queued]) {
+          if (pending.scope === scope || peerSponsored.has(pending.scope) || !pluginInvocationOpen(pending.scope) || pending.scope.signal?.aborted) continue;
+          if (!isDeepStrictEqual(pending.request, request) || !sameDelegationPrincipal(scope, pending.scope, manifest.plugin_uuid)) continue;
+          removePendingCheck(pending);
+          try {
+            assertCapturedPluginActionCurrent(pending.scope, context);
+            const peerRetained = pending.scope.caller.retainAuthority!([pinned], pending.retain);
+            peerRetained.assertCurrent();
+            if (!invocation.settled && !sharedController.signal.aborted && pluginInvocationOpen(pending.scope) && !pending.scope.signal?.aborted) {
+              invocation.join(pending.scope, pending.delegating, peerRetained);
+            }
+          } catch { /* Stale or revoked pending check cannot join and never affects the leader's own invoke. */ }
+        }
+      },
+      finish() {
+        invocation.settled = true;
+        removeActiveInvoke(invocation);
+        for (const participant of [...participants]) invocation.detach(participant);
+      },
+    };
   };
   // Project only the person-facing directory. The checked target, schema, model descriptions and provider ids stay intact.
   const present = (views: readonly ActionView[], caller: ActionCallContext) => {
@@ -98,32 +475,55 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
       return view && present([view], caller)[0];
     },
     invoke: async <Output>(reference: ActionReference, input: unknown, control?: PluginExecutionControl) => {
-      const ref = checkedReference(reference), scope = originOf(), original = scope.caller, { caller, check, source, retain } = delegate(scope, control);
+      const ref = checkedReference(reference), scope = originOf(), original = scope.caller;
+      releasePendingCheck(scope);
+      detachScopeFromOtherInvocation(scope);
       const request = snapshotDraftInput(ref, input);
-      await check();
-      const pinned = { ...ref, provider_id: await pluginActionProvider(options.client, caller, ref) };
-      await check();
-      // The guard admits the target as the nested call sees it, the audience it is called under: workflow, not narrowed to the original
-      // caller's own audience (user decision 2026-10-20); a plugin's own call keeps the plugin audience it is called under (2026-10-26) and is
-      // a new call of that plugin's to this target (113 P 0a). A target reloaded or made unavailable during the call still keeps its
-      // result from the plugin.
-      const retained = original.retainAuthority!([pinned], retain);
-      await retained(); source();
-      const result = await options.client.invoke(caller, pinned, request);
-      await retained(); await check(); retained.assertCurrent(); source();
-      return result as Output;
+      const shared = createSharedInvocation(scope, request, control);
+      try {
+        await shared.check();
+        const pinned = { ...ref, provider_id: await pluginActionProvider(options.client, shared.caller, ref) };
+        await shared.check();
+        // The guard admits the target as the nested call sees it, the audience it is called under: workflow, not narrowed to the original
+        // caller's own audience (user decision 2026-10-20); a plugin's own call keeps the plugin audience it is called under (2026-10-26) and is
+        // a new call of that plugin's to this target (113 P 0a). A target reloaded or made unavailable during the call still keeps its
+        // result from the plugin.
+        const retained = original.retainAuthority!([pinned], shared.retain);
+        shared.leader.retained = retained;
+        await retained(); shared.source();
+        shared.register(pinned);
+        const result = await options.client.invoke(shared.caller, pinned, request);
+        await shared.verifyPostAwait();
+        return result as Output;
+      } finally {
+        shared.finish();
+      }
     },
     // The target `invoke` would pin, reached the same way, the original caller's own checks of that target that dispatch asks (a client's
     // withdrawn grant, an action switched off for an assistant), and the input schema check dispatch makes; nothing runs, nothing is logged
     // and no guard is kept, so a plugin can refuse a bad input before it records an attempt.
     check: async (reference: ActionReference, input: unknown) => {
-      const ref = checkedReference(reference), scope = originOf(), original = scope.caller, { caller, source } = delegate(scope);
+      const ref = checkedReference(reference), scope = originOf(), original = scope.caller, { caller, source, retain } = delegate(scope);
       source();
       const view = await pluginActionView(options.client, caller, ref), pinned = { ...ref, provider_id: view.provider.provider_id };
       source();
       await original.validate_authority?.(pinned);
       requireSynchronous(caller.assert_authority_current?.(pinned, view.action.permissions));
       assertActionInput(view.action.input_schema, input);
+      if (!canShareScope(scope) || !pluginInvocationOpen(scope) || scope.signal?.aborted || peerSponsored.has(scope)) return;
+      const request = snapshotDraftInput(ref, input), key = delegationKey(scope, pinned), delegating = AsyncLocalStorage.snapshot();
+      prunePendingChecks();
+      const active = findMatchingActiveInvocation(key, scope, request);
+      if (active && active.leaderScope !== scope) {
+        const peerRetained = original.retainAuthority!([pinned], retain);
+        await peerRetained();
+        source();
+        if (!active.settled && !active.sharedController.signal.aborted && pluginInvocationOpen(scope) && !scope.signal?.aborted && !peerSponsored.has(scope)) {
+          active.join(scope, delegating, peerRetained);
+        }
+        return;
+      }
+      rememberPendingCheck(key, { scope, delegating, pinned, request, retain });
     },
   };
 }

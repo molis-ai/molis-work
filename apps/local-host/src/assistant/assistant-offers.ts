@@ -257,7 +257,13 @@ export class AssistantOffers {
       const actions = this.ports.personActions ? await this.ports.personActions(work, currentDecision) : null;
       if (!actions) throw this.ports.fail("assistant.unsupported", "现在不能执行这张卡");
       currentDecision?.assertCurrent();
-      return cardView(await runActionCard(card, { revision: input.revision, values }, {
+      const personControl = currentDecision
+        ? {
+            beforeEffect: () => currentDecision!.beforeEffect(),
+            assertCurrent: () => { currentDecision!.signal?.throwIfAborted(); currentDecision!.assertCurrent(); },
+          }
+        : undefined;
+      const ran = await runActionCard(card, { revision: input.revision, values }, {
         ...this.rules(work),
         store: storeFor(currentDecision?.assertCurrent),
         authority: async () => {
@@ -276,9 +282,11 @@ export class AssistantOffers {
         },
         started: async (view, output, claimed) => {
           this.ports.personRan?.(work, view, claimed.input, output);
-          return false;
+          job = await this.ports.jobs.follow(work, view, output, personControl);
+          return job !== null && this.ports.jobs.claimForCard(claimed, job);
         },
-      }));
+      });
+      return cardView(job && ran.status === "running" ? await this.ports.jobs.linkCard(ran, job) : ran);
     }
     const validate = decision
       ? async () => {
@@ -289,7 +297,7 @@ export class AssistantOffers {
     const review = decision
       ? {
           beforeEffect: () => decision.beforeEffect(),
-          assertCurrent: () => decision.assertCurrent(),
+          assertCurrent: () => { decision.signal?.throwIfAborted(); decision.assertCurrent(); },
         }
       : undefined;
     const ran = await runActionCard(card, { revision: input.revision, values }, {
@@ -313,7 +321,7 @@ export class AssistantOffers {
         };
       },
       started: async (view, output, claimed) => {
-        job = await this.ports.jobs.follow(work, view, output);
+        job = await this.ports.jobs.follow(work, view, output, review);
         return job !== null && this.ports.jobs.claimForCard(claimed, job);
       },
     });

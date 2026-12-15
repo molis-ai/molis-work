@@ -11,6 +11,7 @@ import {
   type PrologueStreamState,
   type PrologueUsageReceipt,
 } from "@molis-ai/molis-work-service-agent-host";
+import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 
 const AT = "2026-09-19T00:00:00.000Z";
 
@@ -686,4 +687,24 @@ test("structured provider reasons survive a common HTTP error and do not imply r
     assert.equal(state.phase, "failed");
     assert.equal(state.stop_category, category);
   }
+});
+
+test("SKL-17: a read's handle names the Skill its own reference asked for, also when an earlier reference read nothing", () => {
+  const state = emptyPrologueStreamState();
+  const ref = (skill_id: string) => ({ source: { kind: "plugin" as const, plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4" }, install_id: "install", skill_id });
+  const read = { provider_id: SKILLS_PROVIDER_ID, capability_id: skillCatalogActions.readBodies.capability_id };
+  apply(state,
+    { type: "tool-call", call: { id: "c1", name: "read-capability", input: { ...read, input: { refs: ["s1", "s2"] } } } },
+    { type: "tool-result", callId: "c1", name: "read-capability", outcome: "returned", text: JSON.stringify({ results: [
+      { ref: ref("first"), ok: false, reason: "over_limit" }, { ref: ref("second"), ok: true, name: "Second", body: "…" }], cut: 1 }) } as PrologueEvent);
+  assert.deepEqual(state.skill_reads, [{ ref: ref("second"), name: "Second", call_id: "c1", handle: "s2" }]);
+});
+
+test("a recovery after the round was published leaves the published usage as it was", () => {
+  const state = emptyPrologueStreamState();
+  // A published view shares `usage` with the state and freezes it.
+  const published = Object.freeze(state.usage);
+  apply(state, { type: "run-recovered", atMs: 0, transcript: "durable-prefix", operations: [] } as PrologueEvent);
+  assert.equal(state.usage.unavailable_reason, "interrupted");
+  assert.notEqual(state.usage, published);
 });

@@ -415,6 +415,175 @@ test("P1-28 literal text_key and TextRef.key are validated in both repository mo
   assert.ok(!issues.some(i => i.key === "alpha.error.known"), JSON.stringify(issues));
 });
 
+test("P1-08 plugin mode ignores heuristic { key } data literals while blocking explicit text keys and keeping repository mode strict", () => {
+  // 1. Third-party plugin without ui.locales: plain data objects with `{ key }` must not block or warn.
+  const noLocalesManifest = { plugin_uuid: ID, ui: { contributions: [] } };
+  const plainDataFiles: Record<string, string> = {
+    "src/data.ts": [
+      'export const tabs = [{ key: "cache.v1" }];',
+      'export const row = { owner: "alice", key: "cache.record" };',
+      'export const typed: { owner: string; key: string } = { owner: "alice", key: "cache.typed" };',
+      'export const makeTab = (k: string) => ({ key: k });',
+      'export const sample = makeTab("cache.v2");',
+    ].join("\n"),
+  };
+  assert.deepEqual(
+    checkPluginTranslations({ files: Object.keys(plainDataFiles), read: f => plainDataFiles[f] ?? null }, noLocalesManifest),
+    [],
+  );
+
+  // Without ui.locales, explicit text reads still block with DECLARE_LOCALES guidance.
+  const explicitNoLocales: Record<string, string> = {
+    "src/explicit.ts": [
+      'import { t } from "@molis-ai/molis-work-plugin-sdk/ui";',
+      'export const a = () => t("notes.missing.t");',
+      'export const b = () => ({ text_key: "notes.missing.err" });',
+      'export const c = () => say({ key: "notes.missing.say" });',
+    ].join("\n"),
+  };
+  const noLocaleIssues = checkPluginTranslations(
+    { files: Object.keys(explicitNoLocales), read: f => explicitNoLocales[f] ?? null },
+    noLocalesManifest,
+  );
+  assert.deepEqual(
+    noLocaleIssues.filter(i => i.code === "ui.locale_missing_key" && i.blocking).map(i => i.key).sort(),
+    ["notes.missing.err", "notes.missing.say", "notes.missing.t"],
+  );
+
+  // 2. Third-party plugin with ui.locales: heuristic `{ key }` / `{ owner, key }` data literals do not block,
+  // while explicit t / say / say({ key }) / host.text({ key }) / TextRef-typed / text_key still block.
+  const notesManifest = {
+    plugin_uuid: ID,
+    ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "notes" } },
+  };
+  const baseLocales: Record<string, string> = {
+    "locales/zh.json": messages("zh", { "notes.known": "已知" }),
+    "locales/en.json": messages("en", { "notes.known": "Known" }),
+  };
+  const benignFiles: Record<string, string> = {
+    ...baseLocales,
+    "src/benign.ts": [
+      'import { t, say } from "@molis-ai/molis-work-plugin-sdk/ui";',
+      'export const ok = () => t("notes.known");',
+      'export const passthrough = (ref: OwnedTextRef) => say(ref);',
+      'export const row = { owner: "alice", key: "notes.record" };',
+      'export const tabs = [{ key: "notes.cache" }];',
+      'export const typedRow: { owner: string; key: string } = { owner: "alice", key: "notes.typed" };',
+      'export const makeTab = () => ({ key: "notes.tab" });',
+      'export const lookupTab = (id: string) => lookup({ key: id });',
+    ].join("\n"),
+  };
+  assert.deepEqual(
+    checkPluginTranslations({ files: Object.keys(benignFiles), read: f => benignFiles[f] ?? null }, notesManifest),
+    [],
+  );
+
+  const explicitErrors: Record<string, string> = {
+    ...baseLocales,
+    "src/explicit.ts": [
+      'import { t, say, say as speak } from "@molis-ai/molis-work-plugin-sdk/ui";',
+      'export const known = () => t("notes.known");',
+      'export const a = () => t("notes.missing.t");',
+      'export const b = () => say("notes.missing.say-str");',
+      'export const c = () => say({ key: "notes.missing.say-ref" });',
+      'export const d = () => say({ owner: "notes", key: "notes.missing.say-owned" }, { locale: "en" });',
+      'export const e = () => speak({ key: "notes.missing.say-alias" });',
+      'export const f = () => host.text({ key: "notes.missing.host-text" });',
+      'export const g = () => ({ text_key: "notes.missing.text-key" });',
+      'export const h: TextRef = { key: "notes.missing.typed-ref" };',
+      'export const i: OwnedTextRef = { owner: "notes", key: "notes.missing.owned-ref" } as const;',
+      'export const j = { key: "notes.missing.satisfies-ref" } satisfies TextRef;',
+      'export const k = (): TextRef => ({ key: "notes.missing.fn-ref" });',
+    ].join("\n"),
+    "src/t-alias.cjs": [
+      'const { t: say } = require("@molis-ai/molis-work-plugin-sdk/ui");',
+      'exports.run = () => say("notes.missing.t-alias");',
+    ].join("\n"),
+  };
+  const explicitIssues = checkPluginTranslations(
+    { files: Object.keys(explicitErrors), read: f => explicitErrors[f] ?? null },
+    notesManifest,
+  );
+  assert.deepEqual(
+    explicitIssues.filter(i => i.code === "ui.locale_missing_key" && i.blocking).map(i => i.key).sort(),
+    [
+      "notes.missing.fn-ref",
+      "notes.missing.host-text",
+      "notes.missing.owned-ref",
+      "notes.missing.satisfies-ref",
+      "notes.missing.say-alias",
+      "notes.missing.say-owned",
+      "notes.missing.say-ref",
+      "notes.missing.say-str",
+      "notes.missing.t",
+      "notes.missing.t-alias",
+      "notes.missing.text-key",
+      "notes.missing.typed-ref",
+    ],
+  );
+  assert.deepEqual(explicitIssues.filter(i => i.code === "ui.locale_dynamic_key"), []);
+
+  // 3. Repository mode retains full heuristic detection (not weakened).
+  const repoResult = read({
+    ...core(),
+    [DIR + "/src/heuristic.ts"]: [
+      'export const tabs = [{ key: "alpha.page.missing-tab" }];',
+      'export const row = { owner: "alpha", key: "alpha.page.missing-row" };',
+    ].join("\n"),
+  });
+  assert.ok(repoResult.problems.some(p => p.includes("alpha.page.missing-tab")), repoResult.problems.join("\n"));
+  assert.ok(repoResult.problems.some(p => p.includes("alpha.page.missing-row")), repoResult.problems.join("\n"));
+});
+
+test("P1-08 discoverWrappers aligns with scanFile in plugin mode for text_key, shorthand, say, and TextRef wrappers", () => {
+  const notesManifest = {
+    plugin_uuid: ID,
+    ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "notes" } },
+  };
+  const pluginFiles: Record<string, string> = {
+    "locales/zh.json": messages("zh", { "notes.known": "已知" }),
+    "locales/en.json": messages("en", { "notes.known": "Known" }),
+    "src/wrappers.ts": [
+      'const err = (k: string) => ({ text_key: k });',
+      'const shortErr = (text_key: string) => ({ text_key });',
+      'const speak = (k: string) => say({ key: k });',
+      'const makeRef = (k: string): TextRef => ({ key: k });',
+      'const fail = (msg: string, k: string) => ({ msg, ...err(k) });',
+      'export const run = () => [',
+      '  err("notes.missing.wrap"),',
+      '  err("notes.known"),',
+      '  shortErr("notes.missing.short"),',
+      '  speak("notes.missing.speak"),',
+      '  makeRef("notes.missing.ref"),',
+      '  fail("raw-msg", "notes.missing.chain"),',
+      '];',
+      'export const dyn = (s: string) => fail("raw-msg", "notes.dyn." + s);',
+    ].join("\n"),
+  };
+  const issues = checkPluginTranslations(
+    { files: Object.keys(pluginFiles), read: f => pluginFiles[f] ?? null },
+    notesManifest,
+  );
+  // Forwarding parameters inside wrappers must not trigger false ui.locale_dynamic_key; only the dynamic caller does.
+  assert.deepEqual(
+    issues.filter(i => i.code === "ui.locale_dynamic_key").map(i => [i.line, i.prefix]),
+    [[14, "notes.dyn."]],
+  );
+  // All caller arguments forwarded into explicit text keys are tracked without blocking on ordinary wrapper params.
+  assert.deepEqual(
+    issues.filter(i => i.code === "ui.locale_missing_key").map(i => [i.key, i.blocking]).sort(([a], [b]) => String(a).localeCompare(String(b))),
+    [
+      ["notes.missing.chain", false],
+      ["notes.missing.ref", false],
+      ["notes.missing.short", false],
+      ["notes.missing.speak", false],
+      ["notes.missing.wrap", false],
+    ],
+  );
+  assert.ok(!issues.some(i => i.key === "notes.known"), JSON.stringify(issues));
+  assert.ok(!issues.some(i => i.key === "raw-msg"), JSON.stringify(issues));
+});
+
 test("FSS-53 the real working tree has registered packs and no translation violations", () => {
   const scan = scanTree(workingTreeSnapshot(process.cwd()));
   assert.deepEqual(repositoryProblems(scan), []);

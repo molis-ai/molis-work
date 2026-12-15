@@ -102,7 +102,7 @@ function talk() {
 
 /* ---- 底栏 ---- */
 const left = () => DEC.filter(d => !isDone(d.id)), ask = () => { const here = d => (showing(d.open) ? 1 : 0); S.wq = left().sort((a, b) => here(a) - here(b)).map(d => d.id); S.wi = 0; };
-const ring = (i, t, v) => `<button class="ring" data-a="pop" data-v="${v}" data-cap="${esc(t)}" aria-label="${esc(t)}" aria-haspopup="menu" aria-expanded="${S.pop === v}">${I(i)}${v === "me" && !F().seen ? `<span class="dot"></span>` : ""}</button>`;
+const ring = (i, t, v) => `<button class="ring" data-a="pop" data-v="${v}" data-cap="${esc(t)}" aria-label="${esc(t)}" aria-haspopup="menu" aria-expanded="${S.pop === v}">${I(i)}${v === "me" && (F().sy === "clash" || F().sy === "full") ? `<span class="dot" style="background:var(--dot)"></span>` : v === "me" && !F().seen ? `<span class="dot"></span>` : ""}</button>`;
 function foot() {
   const n = left(), ta = $("#say"), m = meta(scope()), s = n.length ? "wait" : "run", hint = (S.conv || showing("chat")) && !ta.value && S.tag === null && !S.att.length && !S.rec ? HINTS(S.last).filter(h => !(S.msgs[S.last] || []).some(m => m.me === h)) : [];
   $("#rings").classList.toggle("off", S.conv); $("#rail").classList.toggle("off", S.conv); $("#rings").innerHTML = ring("me", L("你和设置", "You and settings"), "me") + ring(WS()[S.m].i, WS()[S.m].t, "proj") + ring("grid", L("插件", "Plugins"), "plug");
@@ -261,7 +261,7 @@ function proto() {
 /* 演示用：像真的在打字一样触发 */
 const type = (t, at) => { const ta = $("#say"); ta.value = t; ta.focus(); ta.setSelectionRange(at ?? t.length, at ?? t.length); ta.dispatchEvent(new Event("input", { bubbles: true })); };
 function start() {
-  const no = b => { const [x, y] = b.b.split("-"); return +x * 100 + parseInt(y, 10); }; BATCHES.sort((p, q) => no(p) - no(q));
+  const no = b => { const [, p, x, y] = b.b.match(/^([A-Z]*)-?(\d+)-?(\w*)/); return (p === "REL" ? 1e6 : p ? 2e6 : 0) + +x * 100 + (parseInt(y, 10) || (y ? y.charCodeAt(0) - 64 : 0)); }; BATCHES.sort((p, q) => no(p) - no(q));
   const q = new URLSearchParams(location.search), ta = $("#say"); if (q.get("lang")) S.lang = q.get("lang"); if (q.get("mode")) S.mode = q.get("mode"); if (q.has("still")) root.classList.add("still"); if (q.get("w")) { S.w = q.get("w"); $(".stage").className = "stage w" + S.w; } root.lang = S.lang; root.classList.toggle("dark", S.mode === "dark");
   const read = () => { $("#sd").disabled = !ta.value.trim(); const h = $("#ch"); if (!h.hidden && !S.att.length && !S.sel.length && ta.value) foot(); else grow(); mention(token()); }; ta.addEventListener("input", e => { if (!e.isComposing) read(); }); ta.addEventListener("compositionend", read); ta.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== ta && S.mn) { $("#mn")?.remove(); S.mn = null; } }, 120)); ta.addEventListener("focus", () => { if (S.pop) { S.pop = null; pops(); } });
   const i = TOPICS().findIndex(t => t.id === location.hash.slice(1)); if (i >= 0) A.topic(i); else if (q.get("tour")) A.tour(q.get("tour")); else one("doc:guide"); let w = W(); new ResizeObserver(() => { if (Math.abs(W() - w) > 1) { w = W(); draw(); } }).observe($(".app"));

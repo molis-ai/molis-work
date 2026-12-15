@@ -385,24 +385,63 @@ for (const mode of ["cancel", "revoke", "stop"] as const) test(`Dataset ${mode} 
   assert.equal(requests.length, 1);
 });
 
-test("Dataset refuses the column when the model binding changes at commit", async t => {
-  const { home, client, caller, bound, requests, dataset } = await modelTable(t,
+async function columnAtCommit(t: test.TestContext) {
+  const { home, bound, requests, dataset } = await modelTable(t,
     () => cogniaScriptedResponse({ name: "submit_answer", input: { name: "Deadline" } }));
-  let changed = false;
-  const validate_authority = async () => {
-    // Change the binding after the model has answered, during the transaction's authority check.
-    if (changed || !requests.length || !currentPluginAction()?.checked?.passed) return;
-    changed = true;
+  const { id } = dataset;
+  const { dataset: original } = await bound.invoke(actions.update, { id,
+    columns: [{ id: "task", name: "Task", type: "text" }], rows: [{ id: "one", cells: { task: "Plan" } }] });
+  const ready = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  // The model's delivery checks leave checked.passed false. The column action passes its own
+  // beforeEffect after decoding the name, then the database asks again before BEGIN.
+  const pending = bound.invoke(actions.generateAi, { id, prompt: "Project deadline" }, {
+    async beforeEffect() {
+      if (!currentPluginAction()?.checked?.passed) return;
+      ready.resolve();
+      await release.promise;
+    },
+  });
+  await Promise.race([ready.promise, pending.then(() => assert.fail("Column committed before the edit window"))]);
+  return { home, bound, requests, original, pending, resume: release.resolve };
+}
+
+test("104-1b T1 Dataset keeps a renamed column and a new row saved after the AI answer", { timeout: 30_000 }, async t => {
+  const { bound, requests, original, pending, resume } = await columnAtCommit(t);
+  const { id } = original;
+  try {
+    assert.equal(requests.length, 1);
+    const { dataset: edited } = await bound.invoke(actions.update, { id, read_version: original.version,
+      columns: [{ id: "task", name: "Milestone", type: "text" }],
+      rows: [...original.rows, { id: "two", cells: { task: "Ship" } }] });
+    assert.equal(edited.version, original.version + 1);
+    assert.deepEqual(edited.columns.map(column => column.name), ["Milestone"]);
+    assert.equal(edited.rows[1]!.cells.task, "Ship");
+  } finally { resume(); }
+  const result = await pending;
+  const { dataset: saved } = await bound.invoke(actions.get, { id });
+  assert.deepEqual(result.dataset, saved);
+  assert.equal(saved.version, original.version + 2);
+  assert.deepEqual(saved.columns.map(column => column.name), ["Milestone", "Deadline"]);
+  const deadline = saved.columns[1]!.id;
+  assert.deepEqual(saved.rows.map(row => [row.id, row.cells]), [
+    ["one", { task: "Plan", [deadline]: "" }], ["two", { task: "Ship", [deadline]: "" }],
+  ]);
+  assert.equal(requests.length, 1);
+});
+
+test("104-1b T3 Dataset refuses the column even when the model connection is restored before commit", { timeout: 30_000 }, async t => {
+  const { home, bound, requests, original, pending, resume } = await columnAtCommit(t);
+  try {
+    assert.equal(requests.length, 1);
     withConnectorConnections(home, store => {
       const connection = store.list("model-api")[0]!;
       store.setEnabled(connection.connection_id, false);
       store.setEnabled(connection.connection_id, true);
     });
-  };
-  await assert.rejects(client.invoke({ ...caller, validate_authority }, actions.generateAi, { id: dataset.id, prompt: "Project deadline" }),
-    { code: "actions.configuration_changed" });
-  assert.equal(changed, true);
-  assert.deepEqual((await bound.invoke(actions.get, { id: dataset.id })).dataset, dataset);
+  } finally { resume(); }
+  await assert.rejects(pending, { code: "actions.configuration_changed" });
+  assert.equal((await bound.invoke(actions.list, {})).ai_available, true);
+  assert.deepEqual((await bound.invoke(actions.get, { id: original.id })).dataset, original);
   assert.equal(requests.length, 1);
 });
 

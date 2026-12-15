@@ -11,13 +11,16 @@ import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/sh
 import { COGNIA_PLUGIN_ID, COGNIA_ACTIONS, COGNIA_ACTION_PERMISSIONS, cogniaActions as actions, createCogniaPlugin } from "@molis-ai/molis-work-plugin-cognia";
 import { catalogPorts, catalogProject } from "./fixtures/catalog-host.js";
 import { organizedCard } from "./fixtures/knowledge-organize.js";
-import { openCogniaStore } from "./fixtures/plugin-home-stores.js";
+import { openCogniaStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { MolisWorkLocalHost, directoryForHome, pluginPagesFor, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import type { HostCompleteText } from "@molis-ai/molis-work-app-local-host";
 import { validateKnowledgeGraph } from "../plugins/native/cognia/dist/sync-validation.js";
 import { currentPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { recordingTextModel } from "./fixtures/recording-text-model.js";
+import { recordingTextModel, wireText } from "./fixtures/recording-text-model.js";
+import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
+import { partitionInstallation } from "./fixtures/home-runtime.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { openTestHome } from "./fixtures/test-home.js";
 // These calls exercise the real project binder, grants, refresh topics and partition store.
 function projectHost(home: string, model: HostCompleteText | null) {
@@ -281,7 +284,7 @@ function cut(text: string): Response {
     { headers: { "content-type": "text/event-stream" } });
 }
 
-async function modelLibrary(t: test.TestContext, answer: () => Response) {
+async function modelLibrary(t: test.TestContext, answer: Parameters<typeof recordingTextModel>[2]) {
   const env = await openTestHome(t, { host: { completeText: undefined } });
   const { requests } = await recordingTextModel(t, env.home, answer, env.withCatalog);
   const { reference, project_id } = await env.createProject("Cognia answers", [COGNIA_PLUGIN_ID]);
@@ -289,7 +292,13 @@ async function modelLibrary(t: test.TestContext, answer: () => Response) {
     principal: { kind: "human", entry: "workbench" }, permissions: COGNIA_ACTION_PERMISSIONS };
   const client = env.host.actionClient(reference), bound = bindActionClient(client, () => caller);
   const { material } = await bound.invoke(actions.createMaterial, { title: "Source", body: "Evidence" });
-  return { bound, client, caller, requests, material, home: env.home };
+  // Read all rows, including any archived draft which the workspace would hide.
+  const storedDraftIds = () => {
+    const db = openPartitionLibraryDatabase(env.home, project_id, COGNIA_PLUGIN_ID);
+    try { return db.prepare<[], { id: string }>("SELECT id FROM cognia_drafts").all().map(row => row.id); }
+    finally { db.close(); }
+  };
+  return { bound, client, caller, requests, material, storedDraftIds, home: env.home, host: env.host, space: { reference, project_id } };
 }
 
 test("Cognia stops at a truncated selection and returns the entire reply without drafting", async t => {
@@ -350,25 +359,117 @@ for (const mode of ["query", "synthesize"] as const) test(`Cognia ${mode} replay
   assert.equal(requests.length, expected);
 });
 
-test("Cognia refuses a truncated draft when the model binding changes at commit", async t => {
-  const { home, client, caller, bound, requests, material } = await modelLibrary(t, () => cut("Partial answer"));
-  let changed = false;
-  const validate_authority = async () => {
-    // Change the binding after the model has answered, during the transaction's authority check.
-    if (changed || !requests.length || !currentPluginAction()?.checked?.passed) return;
-    changed = true;
-    withConnectorConnections(home, store => {
-      const connection = store.list("model-api")[0]!;
-      store.setEnabled(connection.connection_id, false);
-      store.setEnabled(connection.connection_id, true);
-    });
-  };
-  await assert.rejects(client.invoke({ ...caller, validate_authority }, actions.synthesize, { material_ids: [material.id] }),
-    { code: "actions.configuration_changed" });
-  assert.equal(changed, true);
-  assert.deepEqual((await bound.invoke(actions.workspace, {})).drafts, []);
-  assert.equal(requests.length, 1);
+const sourceQuery = { question: "What does the source say?" };
+const pickSource = () => cogniaScriptedResponse({ name: "submit_answer", input: { labels: ["M1"] } });
+const citedAnswer = (body: string) => cogniaScriptedResponse({ name: "submit_answer", input: { title: "Finding", body, cited: ["S1"] } });
+
+async function draftAtCommit(t: test.TestContext, mode: "query" | "synthesize", answer: () => Response) {
+  let pick = mode === "query";
+  const { home, bound, requests, material, storedDraftIds } = await modelLibrary(t, () => {
+    if (!pick) return answer();
+    pick = false;
+    return pickSource();
+  });
+  const ready = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const control = { async beforeEffect() {
+    // Only the draft transaction's write check sets checked.passed here. Neither model call
+    // sets it during dispatch or delivery, and SQLite waits for this check before BEGIN.
+    if (!currentPluginAction()?.checked?.passed) return;
+    ready.resolve();
+    await release.promise;
+  } };
+  const pending = mode === "query" ? bound.invoke(actions.query, sourceQuery, control)
+    : bound.invoke(actions.synthesize, { material_ids: [material.id] }, control);
+  await Promise.race([ready.promise, pending.then(() => assert.fail("Draft committed before the edit window"))]);
+  return { home, bound, requests, material, storedDraftIds, pending, resume: release.resolve };
+}
+
+for (const mode of ["query", "synthesize"] as const) test(`104-1b T1 Cognia ${mode} cites the fixed source after a post-answer edit`, { timeout: 30_000 }, async t => {
+  const { bound, requests, material, storedDraftIds, pending, resume } = await draftAtCommit(t, mode, () => citedAnswer("Original finding [S1]"));
+  const reference = { label: "S1", material_id: material.id, revision: 1, title: "Source", path: material.path, body: "Evidence" };
+  const expected = mode === "query" ? 2 : 1;
+  try {
+    assert.equal(requests.length, expected);
+    assert.deepEqual(parseFencedMaterials(wireText(requests.at(-1)!)), [reference]);
+    const edited = await bound.invoke(actions.updateMaterial, { id: material.id, title: "Revised source", body: "New evidence" });
+    assert.equal(edited.material.revision, 2);
+    assert.deepEqual(storedDraftIds(), []);
+  } finally { resume(); }
+  const { draft } = await pending;
+  const current = (await bound.invoke(actions.read, { id: material.id })).material;
+  assert.deepEqual([current.revision, current.title, current.body], [2, "Revised source", "New evidence"]);
+  const reopened = (await bound.invoke(actions.draft, { id: draft.id })).draft;
+  assert.deepEqual(reopened, draft);
+  assert.equal(reopened.body, "Original finding [S1]");
+  assert.deepEqual(reopened.references, [reference]);
+  assert.deepEqual(storedDraftIds(), [draft.id]);
+  assert.equal(requests.length, expected);
 });
+
+for (const [stage, change] of [["selection", "stop"], ["answer", "cancel"], ["answer", "revoke"]] as const) {
+  test(`104-1b T2 Cognia query: ${change} during ${stage} leaves only a fresh query's draft after recovery`, { timeout: 30_000 }, async t => {
+    const waiting = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    t.signal.addEventListener("abort", () => release.resolve(), { once: true });
+    const paused = stage === "selection" ? 1 : 2;
+    let calls = 0;
+    const { host, space, bound, client, caller, requests, material, storedDraftIds } = await modelLibrary(t, async () => {
+      const call = ++calls;
+      if (call === paused) { waiting.resolve(); await release.promise; }
+      if (call === 1 || call === paused + 1) return pickSource();
+      return citedAnswer(call === paused ? "Late answer [S1]" : "Fresh answer [S1]");
+    });
+    const { platform, install } = await partitionInstallation(host, space, COGNIA_PLUGIN_ID);
+    const grant = (enabled: boolean) => setServiceSwitch(host.permissions!.service, COGNIA_PLUGIN_ID, space.project_id, "model:invoke", enabled);
+    const controller = new AbortController();
+    const pending = client.invoke({ ...caller, signal: controller.signal }, actions.query, sourceQuery);
+    const refused = assert.rejects(pending, change === "cancel" ? { name: "AbortError" }
+      : { code: change === "revoke" ? "plugin.grant_denied" : "extension_host.plugin_stopped" });
+    try {
+      await Promise.race([waiting.promise, refused.then(() => assert.fail("Query refused before the requested stage"))]);
+      assert.equal(requests.length, paused);
+      const labels = requests.map(request => parseFencedMaterials<{ label: string }[]>(wireText(request)).map(item => item.label));
+      assert.deepEqual(labels, stage === "selection" ? [["M1"]] : [["M1"], ["S1"]]);
+      if (change === "stop") await platform.runtime.stop(install.install_id);
+      else if (change === "revoke") await grant(false);
+      else controller.abort();
+      await refused;
+      assert.deepEqual(storedDraftIds(), []);
+      // Restore access while the old request is still held at the model.
+      if (change === "stop") assert.equal((await platform.supervisor.restart(COGNIA_PLUGIN_ID)).status, "running");
+      if (change === "revoke") await grant(true);
+    } finally { release.resolve(); }
+    assert.deepEqual((await bound.invoke(actions.read, { id: material.id })).material, material);
+    assert.deepEqual(storedDraftIds(), []);
+    assert.equal(requests.length, paused);
+    const { draft } = await bound.invoke(actions.query, sourceQuery);
+    assert.equal(draft.body, "Fresh answer [S1]");
+    assert.deepEqual((await bound.invoke(actions.draft, { id: draft.id })).draft, draft);
+    assert.deepEqual(storedDraftIds(), [draft.id]);
+    assert.equal(requests.length, paused + 2);
+  });
+}
+
+for (const [mode, reply] of [["query", "complete"], ["synthesize", "complete"], ["synthesize", "truncated"]] as const) {
+  test(`104-1b T3 Cognia ${mode} refuses a ${reply} draft when the model binding changes at commit`, { timeout: 30_000 }, async t => {
+    const { home, bound, requests, storedDraftIds, pending, resume } = await draftAtCommit(t, mode,
+      () => reply === "truncated" ? cut("Partial answer") : citedAnswer("Old answer [S1]"));
+    const expected = mode === "query" ? 2 : 1;
+    try {
+      assert.equal(requests.length, expected);
+      withConnectorConnections(home, store => {
+        const connection = store.list("model-api")[0]!;
+        store.setEnabled(connection.connection_id, false);
+        store.setEnabled(connection.connection_id, true);
+      });
+    } finally { resume(); }
+    await assert.rejects(pending, { code: "actions.configuration_changed" });
+    const workspace = await bound.invoke(actions.workspace, {});
+    assert.equal(workspace.ai_available, true);
+    assert.deepEqual(workspace.drafts, []);
+    assert.deepEqual(storedDraftIds(), []);
+    assert.equal(requests.length, expected);
+  });
+}
 
 test("schema failures keep the complete paid reply in the review draft, including prose around otherwise valid JSON", async t => {
   const value = { title: "Model title", body: "From the source [S1]", cited: ["S1"] };

@@ -352,6 +352,7 @@ for (const stop of ["max_tokens", "end_turn"] as const) test(`Dataset keeps an i
     assert.ok(error instanceof ActionError);
     assert.equal(error.code, "dataset.invalid");
     assert.deepEqual(error.details, stop === "max_tokens" ? { json_invalid: true, truncated: true, text: raw } : { json_invalid: true, text: raw });
+    assert.equal(error.text_key, stop === "max_tokens" ? "common.error.model-output-truncated" : "dataset.ai.invalid-reply");
     return true;
   });
   assert.deepEqual((await bound.invoke(actions.get, { id: dataset.id })).dataset, dataset);

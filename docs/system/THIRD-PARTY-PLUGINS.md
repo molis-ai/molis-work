@@ -88,7 +88,7 @@ Manifest 中会改变跨插件默认接线的两类声明，在安装预览里�
 | 能力 | 位置 | 状态 |
 | --- | --- | --- |
 | 四命令 CLI（`create` / `dev` / `pack` / `install`） | `tooling/plugin-cli/src/cli.ts`、`apps/desktop/launchers/cli/main.ts` | 已实现（`dev`/`install` 转发给常驻宿主） |
-| 安装与替换服务 | `apps/local-host/src/plugin-install-service.ts`、`plugin-trust-actions.ts` | 已实现（含个人空间安装与 `supersedes` 前代迁移授权） |
+| 安装与替换服务 | `apps/local-host/src/plugin-install-service.ts`、`plugin-install-composition.ts` | 已实现（含个人空间安装与 `supersedes` 前代迁移授权） |
 | 统一权限与同意存储 | `horizontal/permissions`（`<Home>/home/home.db` 的 `permission_grants`）+ `packages/plugin-runtime` | 已收口至 `home/home.db`（见 [HOME-DATA.md](HOME-DATA.md) §3.2） |
 | 统一 `ExtensionHost` 执行与代码包装载 | `apps/local-host/src/extension-host/`、`installed-code-definition.ts`、`code-package.ts` | 已实现（macOS + Linux 统一 `execution: "sandbox"`） |
 | 安装确认单、设置页「安装插件包」与原处安装单 | `apps/workbench/src/settings-plugins.ts`、`package-install-card.ts` | 已实现 |

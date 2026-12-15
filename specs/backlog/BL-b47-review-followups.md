@@ -8,7 +8,7 @@
 
 第 47 批独立复核修复（[#2264](https://github.com/molis-ai/molis-work/pull/2264)）已结清 ①（安装单按错误码取 `common.package-install.*` 界面文字，见 `apps/workbench/src/browser/plugin-frame/package-install.ts` 的 `failureCopy`；2026-12-09 复核 main 无需再改）、② 和 ⑦（`RAC-1196` 明确崩溃恢复失败时提示词源为 `disabled` 不可生效）。对应改动和验收见[修复需求书](../archive/batch-47-review-fixes/spec.md)。
 
-2026-12-13 [本分支核账](../bl-next-1213/spec.md)，其余编号沿用原处置。
+2026-12-13 [本分支核账](../archive/bl-next-1213/spec.md)，其余编号沿用原处置。
 
 | 子项 | 处置 | 依据 |
 | --- | --- | --- |

@@ -1,23 +1,25 @@
+> 归档（2026-12-14）：判定为**已被取代**。部分实现（ARCV-01..24 已分批提交，其中 ARCV-07 公共动作合同无环门禁已落入 `scripts/gates/action-contract-cycle.mjs` 并随 `pnpm boundary:check` 持续执行；其余 156 文件宿主装配拆解已由路线书 `62-4B-2` 承接，首页等待事项见 `BL-home-waiting-unified-read`，单文件 `--test-name-pattern` 占槽超时机制保留为测试运行器后续评估项，无其他未入 `BACKLOG.md` 的有效孤本约束），现行包边界与依赖图以 `docs/SSOT-MATRIX.md`、`docs/system/PACKAGE-BOUNDARIES.md` 与 `pnpm boundary:check` 为准。
+
 # 全仓架构收敛
 
 状态：暂停待核对（2026-12-08 核对：原 `0587346653` 批 24 项架构治理历史记录，现行边界与包总账以 `docs/SSOT-MATRIX.md`、`docs/system/PACKAGE-BOUNDARIES.md` 为准）。负责人 Codex。以 2026-11-28 的 `0587346653` 为基线，各批在隔离分支提交。工程目标是同一条规则有一个实现，调用者可以从登记、公开合同和包文档找到它。未合入主干的证据单列。
 
 ## 地图与核查范围
 
-包归属、成熟度与公开入口沿用[事实总账](../../docs/SSOT-MATRIX.md)及[包边界](../../docs/system/PACKAGE-BOUNDARIES.md)。[依赖图](dependencies.md)列出此次测量的所有包和边。[重复清单](duplicates.md)记录初筛原样本。下表说明各方向应沿哪条真实路径追到写入者，以及候选涉及的位置。
+包归属、成熟度与公开入口沿用[事实总账](../../../docs/SSOT-MATRIX.md)及[包边界](../../../docs/system/PACKAGE-BOUNDARIES.md)。[依赖图](dependencies.md)列出此次测量的所有包和边。[重复清单](duplicates.md)记录初筛原样本。下表说明各方向应沿哪条真实路径追到写入者，以及候选涉及的位置。
 
 | 方向 | 状态、技术与约束的主人 | 本轮入口与偏离线索 |
 | --- | --- | --- |
 | 界面与设计 | Design System 的基线资源，Workbench 组装外壳，插件渲染各自的内容 | `packages/design-system/resources`、`apps/workbench/resources/languages.json`；目录语言引用在插件重复拼装 |
-| 业务与领域模型 | Module、插件各自的动作与存储，主线现读各主人 | [架构与调用链](../../docs/system/CALL-CHAINS.md)；108/109 已迁分区，部分说明仍按旧 Home 库描述 |
+| 业务与领域模型 | Module、插件各自的动作与存储，主线现读各主人 | [架构与调用链](../../../docs/system/CALL-CHAINS.md)；108/109 已迁分区，部分说明仍按旧 Home 库描述 |
 | API 与数据合同 | contracts 给出动作定义、数据和 UI 形状，SDK 负责作者侧运行工具，Kernel 调度 | `packages/contracts/src/platform`、`packages/plugin-sdk/src`、`packages/kernel/src`；插件动作清单装饰需与原始定义逐项对账 |
 | 状态与数据流 | 公开状态词表（已移除路径 `docs/platform/STATE-VOCABULARY.md`）、插件 Manifest 申报、各插件提交转换与流水 | `system.state-machines` 投影；Agent 运行结束谓词出现两次，先查 SDK 会话状态 |
-| 访问与缓存 | storage 打开 SQLite；各 owner 写自己的表，搜索持有可重建索引 | [数据归属图](../../docs/system/HOME-DATA.md)与 `tooling/gates/table-owners.json`；页面的搜索来源一页读一次，由工具栏与插件页面框共用（`apps/workbench/src/scripts/client/contextual-surfaces.ts`） |
+| 访问与缓存 | storage 打开 SQLite；各 owner 写自己的表，搜索持有可重建索引 | [数据归属图](../../../docs/system/HOME-DATA.md)与 `tooling/gates/table-owners.json`；页面的搜索来源一页读一次，由工具栏与插件页面框共用（`apps/workbench/src/scripts/client/contextual-surfaces.ts`） |
 | 配置与环境 | Home 路径由 storage 解析；发行合同、安装与服务配置由安装器读写 | `apps/local-host/src/installer`；同名 pathState 分别跟随链接、读取链接本身 |
 | 错误与重试 | 动作错误码由合同与错误归属登记约束；调度租约和重试归 scheduler | `tooling/gates/error-owners.json`；同步错误有三处同体函数，核对错误类型和依赖方向 |
-| 日志与观测 | 动作结算出口、ObservationSink、上报动作；采集归 observation | [观测覆盖](../../docs/horizontal/observation.md)；查询与持有入口各自包装打开存储 |
-| 权限与身份 | Kernel 裁决，Host 建立调用上下文和请求有效期，账号合同来自 Auth | [安全不变量](../../docs/system/SECURITY-INVARIANTS.md)；设置入口与一般页面同走 `webEntryDoor`（`apps/local-host/src/settings-entry-doors.ts`），拒绝条件见 S-page-entry-actions |
-| 命名与边界 | [词汇](../../docs/system/GLOSSARY.md)、包登记、导入门禁 | 本次遍历 75 个登记包的运行依赖无环；运行时调用、模块内 import 不在此结论内 |
+| 日志与观测 | 动作结算出口、ObservationSink、上报动作；采集归 observation | [观测覆盖](../../../docs/horizontal/observation.md)；查询与持有入口各自包装打开存储 |
+| 权限与身份 | Kernel 裁决，Host 建立调用上下文和请求有效期，账号合同来自 Auth | [安全不变量](../../../docs/system/SECURITY-INVARIANTS.md)；设置入口与一般页面同走 `webEntryDoor`（`apps/local-host/src/settings-entry-doors.ts`），拒绝条件见 S-page-entry-actions |
+| 命名与边界 | [词汇](../../../docs/system/GLOSSARY.md)、包登记、导入门禁 | 本次遍历 75 个登记包的运行依赖无环；运行时调用、模块内 import 不在此结论内 |
 | 公共工具 | SDK 提供跨 owner 的公开运行工具；contracts 保持底层 | `whole-units` 按码点和码元分别截断，BL-977 仍有复制 |
 | 构建与测试 | pnpm/TypeScript、机器槽、定向测试运行器；原生 macOS 辅助程序和 Rust 同步另有构建入口 | `scripts/build-workspace.mjs`、`scripts/run-tests.mjs`；两份原生构建脚本递归计算源码修改时间 |
 
@@ -65,4 +67,4 @@
 23. ARCV-23：首页与位置框使用同一份 DOM 行更新逻辑。位置框可以独立读取这项能力，首页浏览器脚本继续公开原有函数；保留行节点身份、滚动/焦点、菜单展开、原地换语及安全的按钮目标。以实际首页换语和位置框交互验证。
 24. ARCV-24：Coding 启动一轮时直接验证输入、接收委派、投影运行状态与记入摘要用量，不经 HTTP 路由或激活构造器反向取得这些能力。首次启动、待机恢复与写入前复核仍在原调用点，同一 v1 摘要计数可跨重启累加。验证图片拒绝、委派顺序、摘要合计与重启恢复。
 
-每批先核对替代方案和实际消费者，再迁移、删除、独立复审、构建和定向验证。各批证据及开放项在[进度与任务池](progress.md)。数据库、共享表、派生库、非 SQLite 文件及 Home 之外的状态按[数据所有权地图第 3–8 节](../../docs/system/HOME-DATA.md)查询。各方权限沿[调用链与例外登记](../../docs/system/CALL-CHAINS.md)核对。
+每批先核对替代方案和实际消费者，再迁移、删除、独立复审、构建和定向验证。各批证据及开放项在[进度与任务池](progress.md)。数据库、共享表、派生库、非 SQLite 文件及 Home 之外的状态按[数据所有权地图第 3–8 节](../../../docs/system/HOME-DATA.md)查询。各方权限沿[调用链与例外登记](../../../docs/system/CALL-CHAINS.md)核对。

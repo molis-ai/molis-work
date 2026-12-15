@@ -45,14 +45,14 @@ const TEXT_PROBE = `
   const { runWithLocale } = await import(process.env.LOCAL_HOST + "/web-locale.js");
   const { t } = await import(process.env.SDK_UI);
   installHostUiText();
-  console.log(JSON.stringify({ zh: runWithLocale("zh", () => t("workbench.skin.soft-workbench")), en: runWithLocale("en", () => t("workbench.skin.soft-workbench")), problems: hostTextProblems() }));
+  console.log(JSON.stringify({ zh: runWithLocale("zh", () => t("workbench.skin.pure-studio")), en: runWithLocale("en", () => t("workbench.skin.pure-studio")), problems: hostTextProblems() }));
 `;
 
 test("FSS-59 in a clean release the baseline files are readable and both offline fonts answer 200", { timeout: 300_000 }, async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "molis-baseline-release-"));
   try {
     const { release_directory: release } = await installMolisWorkHome({ homeDirectory: path.join(directory, ".molis-work"), sourceDirectory: ROOT, version: "0.1.0-ui-baseline-test" });
-    for (const file of ["registry.json", "ui-spec.json", "skins/soft-workbench.json", "fonts/system-sans.json"]) {
+    for (const file of ["registry.json", "ui-spec.json", "skins/pure-studio.json", "fonts/system-sans.json"]) {
       assert.ok((await stat(path.join(release, DESIGN_SYSTEM, "resources", file))).isFile(), file);
     }
     const { stdout } = await exec(process.execPath, ["--input-type=module", "-e", PROBE], {
@@ -83,7 +83,7 @@ test("FSS-59 in a clean release the baseline files are readable and both offline
         SDK_UI: `file://${path.join(release, "node_modules/@molis-ai/molis-work-plugin-sdk/dist/ui.js")}`,
       },
     });
-    assert.deepEqual(JSON.parse(words.stdout), { zh: "净透云光", en: "Soft Workbench", problems: [] });
+    assert.deepEqual(JSON.parse(words.stdout), { zh: "极净原生", en: "Pure Studio", problems: [] });
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

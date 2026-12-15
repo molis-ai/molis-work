@@ -18,7 +18,7 @@ registerHomeTables(APPEARANCE_HOME_TABLES);
 const person: ActionCallContext = { actor_id: "appearance-person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null,
   permissions: [APPEARANCE_READ_PERMISSION, APPEARANCE_WRITE_PERMISSION] };
 const font = { id: "system-sans", revision: 1 };
-const baseline: UiAppearanceSelection = { skin: { id: "soft-workbench", revision: 1 }, font: { policy: "follow-skin" }, mono: null };
+const baseline: UiAppearanceSelection = { skin: { id: "pure-studio", revision: 1 }, font: { policy: "follow-skin" }, mono: null };
 const pinned: UiAppearanceSelection = { skin: baseline.skin, font: { policy: "pinned", scheme: font }, mono: font };
 const select = (selection = pinned): UiAppearanceApplyInput => ({ choice: { kind: "selection", selection } });
 const restore: UiAppearanceApplyInput = { choice: { kind: "restore" } };

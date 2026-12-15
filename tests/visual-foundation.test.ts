@@ -91,8 +91,8 @@ test("primary and danger buttons keep semantic foregrounds across Light and Dark
   const arrivalStyles = renderMolisWorkArrivalStylesheet();
   const settingsStyles = renderMolisWorkSettingsStylesheet();
   const workbenchStyles = renderMolisWorkWorkbenchStylesheet();
-  assert.match(VISUAL_FOUNDATION_STYLES, /--action: #1f3c56;[\s\S]*--action-ink: #ffffff;/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /data-resolved-theme="dark"[\s\S]*--action: #e4edf6;[\s\S]*--action-ink: #101924;/);
+  assert.match(VISUAL_FOUNDATION_STYLES, /--action: #191a1e;[\s\S]*--action-ink: #ffffff;/);
+  assert.match(VISUAL_FOUNDATION_STYLES, /data-resolved-theme="dark"[\s\S]*--action: #f2f3f6;[\s\S]*--action-ink: #121316;/);
   assert.match(VISUAL_FOUNDATION_STYLES, /--danger-action: var\(--red\);[\s\S]*--danger-action-ink: var\(--page\);/);
   assert.match(VISUAL_FOUNDATION_STYLES, /\.mw-btn--primary[\s\S]*background: var\(--action\);[\s\S]*color: var\(--action-ink\);/);
   assert.doesNotMatch(VISUAL_FOUNDATION_STYLES, /\.mw-btn--primary[^{}]*\{[^}]*background: var\(--action\) !important/);
@@ -110,9 +110,9 @@ test("visual foundation ships one Soft Workbench world across workbench and sett
   assert.match(VISUAL_FOUNDATION_STYLES, /--shadow-soft: 0 0 0 .5px/);
   assert.match(VISUAL_FOUNDATION_STYLES, /--paper: #ffffff;/);
   // spec → 第三轮 · 视觉精修 + 决定 60: muted and faint keep >= 4.5:1 on sunlit paper.
-  assert.match(VISUAL_FOUNDATION_STYLES, /--muted: #5a6877;/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /--faint: #63707f;/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /--action: #1f3c56;/);
+  assert.match(VISUAL_FOUNDATION_STYLES, /--muted: #5f636e;/);
+  assert.match(VISUAL_FOUNDATION_STYLES, /--faint: #686c77;/);
+  assert.match(VISUAL_FOUNDATION_STYLES, /--action: #191a1e;/);
   assert.match(VISUAL_FOUNDATION_STYLES, /--radius-surface: 16px;/);
   assert.match(renderMolisWorkWorkbenchStylesheet(), /body\[data-board-view\] \.document-pane,[\s\S]*border-radius: 0;[\s\S]*box-shadow: none;/);
   assert.match(renderMolisWorkWorkbenchStylesheet(), /\.tree-node\.is-selected \{[^}]*background: var\(--nav-active\);[^}]*box-shadow: none;/);
@@ -396,10 +396,10 @@ test("final interaction texture keeps Light and Dark type readable on distinct s
   const baseline = renderSkinScope(BASELINE_SKIN, true);
   const light = baseline.match(/color-scheme: light;([^}]+)/u)?.[1] ?? "";
   const dark = baseline.match(/color-scheme: dark;([^}]+)/u)?.[1] ?? "";
-  for (const word of ["--page: #ffffff;", "--paper: #ffffff;", "--ink: #15202b;", "--muted: #5a6877;", "--faint: #63707f;"]) {
+  for (const word of ["--page: #ffffff;", "--paper: #ffffff;", "--ink: #121316;", "--muted: #5f636e;", "--faint: #686c77;"]) {
     assert.ok(light.includes(word), word);
   }
-  for (const word of ["--page: #0f1318;", "--paper: #192029;", "--ink: #ecf1f6;", "--muted: #95a5b5;", "--faint: #8797a6;"]) {
+  for (const word of ["--page: #0f1012;", "--paper: #1a1b20;", "--ink: #f1f2f5;", "--muted: #969ba8;", "--faint: #8b8f9c;"]) {
     assert.ok(dark.includes(word), word);
   }
   assert.match(light, /--hue-indigo: #5e6ad2;/);

@@ -178,12 +178,14 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
         await pagesModel.promise;
         input.onProgress?.({ type: "text-delta", text: "after-seat-loss" });
       }
+      const usage = {
+        input: { source: 'reported', tokens: 4 }, output: { source: 'reported', tokens: 2 },
+        cacheRead: { source: 'unknown', tokens: undefined }, cacheWrite: { source: 'unknown', tokens: undefined },
+        cost: { source: 'unknown', amount: undefined, currency: undefined },
+      } as const;
       const receipt = { value: 'fixture answer', configuredModel: input.model, state: 'completed',
-        run_ref: { kind: 'run', id: `fake-provider-run-${calls}`, revision: 1 }, reportedModels: [], usage: [{
-          input: { source: 'reported', tokens: 4 }, output: { source: 'reported', tokens: 2 },
-          cacheRead: { source: 'unknown', tokens: undefined }, cacheWrite: { source: 'unknown', tokens: undefined },
-          cost: { source: 'unknown', amount: undefined, currency: undefined },
-        }] } as const;
+        run_ref: { kind: 'run', id: `fake-provider-run-${calls}`, revision: 1 }, reportedModels: [], usage: [usage],
+        attempts: [{ callId: `fake-call-${calls}`, sequence: 1, kind: 'first', protocol: input.protocol, model: input.model, outcome: 'completed', usage }] } as const;
       input.onReceipt?.(receipt);
       return receipt;
     },

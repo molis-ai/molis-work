@@ -26,7 +26,10 @@ async function splitFixture(t: TestContext, answer: () => string | Response) {
 }
 
 for (const failure of ["actions.configuration_changed", "actions.forbidden"]) {
-  test(`goals.fragment.split: ${failure} at commit stops both callers without a second model request`, async t => {
+  const title = failure === "actions.forbidden"
+    ? "the caller that asked loses write access at commit; the waiter saves the same paid answer, nothing is asked again"
+    : "the model binding changed at commit; the answer no longer stands, so both callers stop and nothing is asked again";
+  test(`goals.fragment.split: ${title}`, async t => {
     const f = await splitFixture(t, () => JSON.stringify({ steps: [{ title: "Prepare the draft" }] }));
     let changed = false;
     const validate_authority = async () => {
@@ -43,10 +46,33 @@ for (const failure of ["actions.configuration_changed", "actions.forbidden"]) {
     const outcomes = await Promise.allSettled([f.split({ validate_authority }), f.split({ validate_authority })]);
     assert.ok(changed);
     assert.equal(f.requests.length, 1);
-    assert.equal((await f.proposals()).length, 0, "a waiter cannot submit the original caller's answer");
-    assert.deepEqual(outcomes.map(result => result.status === "rejected" ? result.reason.code : "submitted"), [failure, failure]);
+    const ends = outcomes.map(result => result.status === "rejected" ? result.reason.code : "submitted").sort();
+    if (failure === "actions.forbidden") {
+      assert.deepEqual(ends, [failure, "submitted"]);
+      assert.equal((await f.proposals()).length, 1);
+    } else {
+      assert.deepEqual(ends, [failure, failure]);
+      assert.equal((await f.proposals()).length, 0, "an answer whose model binding changed is not saved by anyone");
+    }
   });
 }
+
+test("goals.fragment.split: cancelled after the answer came back, the person's retry of the same request saves that answer without asking again", async t => {
+  const f = await splitFixture(t, () => JSON.stringify({ steps: [{ title: "Invite readers" }] }));
+  const first = new AbortController();
+  const validate_authority = async () => {
+    // The answer is in and the save is being prepared: the person cancels now.
+    if (f.requests.length && currentPluginAction()?.checked?.passed && !first.signal.aborted) first.abort();
+    first.signal.throwIfAborted();
+  };
+  await assert.rejects(f.split({ signal: first.signal, validate_authority }), error =>
+    error instanceof Error && (error.name === "AbortError" || error instanceof ActionError && error.code === "actions.cancelled"));
+  assert.equal((await f.proposals()).length, 0);
+  const retried = await f.split();
+  assert.ok("proposal" in retried);
+  assert.equal(f.requests.length, 1, "the paid answer is saved, not bought again");
+  assert.deepEqual((await f.proposals()).map(row => row.proposal_id), [retried.proposal.proposal_id]);
+});
 
 test("goals.fragment.split: a slow waiter replays the other waiter's submission after the first call is cancelled", { timeout: 30_000 }, async t => {
   const first = new AbortController();

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { ActionError, bindActionHandler } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginModelClient, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { arraySchema, createInFlightCoalescer, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { goalActor } from "./action-contract.js";
@@ -44,22 +44,29 @@ function stepProposal(input: GoalSplitInput, titles: string[]) {
   return { summary, root_goal_id: root?.id, items, narrative: { why_now: reason, problem, expected_effect, main_path: titles, non_goals } };
 }
 
-// A live waiter may take over an interrupted model call, never a failed commit of an answer already received.
-function interruptedCall(error: unknown) {
-  if ((error instanceof Error && error.name === "AbortError")
+// The caller ended, not the request: a live waiter of the same request carries on under its own authority.
+function interruption(error: unknown): error is Error {
+  return (error instanceof Error && error.name === "AbortError")
     || (error instanceof ActionError && (
       error.code === "actions.cancelled"
       || error.code === "actions.forbidden"
       || error.code === "actions.plugin_permission"
       || error.code === "actions.provider_stopped"
       || error.code === "plugin.model_action_required"
-    ))) return { interrupted: error };
+    ));
+}
+
+function interruptedCall(error: unknown) {
+  if (interruption(error)) return { interrupted: error };
   throw error;
 }
 
 export function splitStepsHandler(model: PluginModelClient | undefined, window: GoalsProjectWindow, projectId: string, journal: GoalsJournal,
   submit: GoalTreeApplicationApi["submitGoalTreeProposal"], readProposal: (id: string) => Submitted["proposal"]) {
   const coalescer = createInFlightCoalescer<Submitted | GoalSplitInvalidReply | { interrupted: Error }>();
+  // A paid answer is not thrown away (decision 70). When the caller that asked ends before the answer is saved, the answer is kept
+  // in this activation; the next live caller of the same request saves it once the platform has rechecked it, and nothing is asked again.
+  const held = new Map<string, PluginModelResult>();
   return bindActionHandler(action, async (input, caller) => {
     const actorId = goalActor(caller).actor_id, key = input.idempotency_key, hash = requestHash(input);
     const replay = () => {
@@ -70,25 +77,46 @@ export function splitStepsHandler(model: PluginModelClient | undefined, window: 
       return "json_invalid" in receipt ? receipt : { proposal: readProposal(receipt.proposal_id), observed_event_cursor: receipt.observed_event_cursor, replayed: true };
     };
     const request = JSON.stringify([actorId, key, hash]);
-    // Only the action that called the model can validate its answer. Share the committed result with waiters.
+    // The call that asked validates its own answer; a kept answer was rechecked instead. Share the committed result with waiters.
+    const commit = (reply: PluginModelResult, asked: boolean) => window.write(caller, () => {
+      if (asked) reply.validateResult();
+      const raced = replay();
+      if (raced) return raced;
+      const result = reply.json_invalid
+        ? { json_invalid: true as const, text: reply.text, ...(reply.truncated ? { truncated: reply.truncated } : {}) }
+        : submit({ ...stepProposal(input, (reply.value as Steps).steps.map(step => step.title)), project_id: projectId, actor_id: actorId,
+          submitted_session_id: caller.runtime_session_id, idempotency_key: randomUUID() });
+      const receipt: Receipt = "proposal" in result ? { proposal_id: result.proposal.proposal_id, observed_event_cursor: result.observed_event_cursor } : result;
+      journal.putIdempotency({ projectId, actorId, operation: action.capability_id, key, requestHash: hash, outcome: receipt, at: new Date().toISOString() });
+      return result;
+    });
     const generateAndSubmit = async (signal: AbortSignal) => {
-      if (!model) throw new ActionError("actions.connection_required", t.text("goals.split.model-required"));
-      const passages = input.fragment.targets.map(target => target.text);
-      const reply = await model.complete({ prompt_id: "goals.fragment.split", data: "", materials: { source: "selection", passages } },
-        { output, signal }).catch(interruptedCall);
-      if ("interrupted" in reply) return reply;
-      return window.write(caller, () => {
-        reply.validateResult();
-        const raced = replay();
-        if (raced) return raced;
-        const result = reply.json_invalid
-          ? { json_invalid: true as const, text: reply.text, ...(reply.truncated ? { truncated: reply.truncated } : {}) }
-          : submit({ ...stepProposal(input, (reply.value as Steps).steps.map(step => step.title)), project_id: projectId, actor_id: actorId,
-            submitted_session_id: caller.runtime_session_id, idempotency_key: randomUUID() });
-        const receipt: Receipt = "proposal" in result ? { proposal_id: result.proposal.proposal_id, observed_event_cursor: result.observed_event_cursor } : result;
-        journal.putIdempotency({ projectId, actorId, operation: action.capability_id, key, requestHash: hash, outcome: receipt, at: new Date().toISOString() });
+      let reply = held.get(request);
+      const asked = !reply;
+      if (reply) {
+        held.delete(request);
+        try { await reply.retry!.recheck(); }
+        catch (error) {
+          if (interruption(error)) held.set(request, reply); else reply.retry!.release();
+          return interruptedCall(error);
+        }
+      } else {
+        if (!model) throw new ActionError("actions.connection_required", t.text("goals.split.model-required"));
+        const passages = input.fragment.targets.map(target => target.text);
+        const answer = await model.complete({ prompt_id: "goals.fragment.split", data: "", materials: { source: "selection", passages } },
+          { output, signal, retain_for_retry: true }).catch(interruptedCall);
+        if ("interrupted" in answer) return answer;
+        reply = answer;
+      }
+      try {
+        const result = await commit(reply, asked);
+        reply.retry?.release();
         return result;
-      });
+      } catch (error) {
+        if (!reply.retry || !interruption(error)) { reply.retry?.release(); throw error; }
+        held.set(request, reply);
+        return { interrupted: error };
+      }
     };
     for (;;) {
       // Another waiter may have committed while this caller rechecked its authority to take over.

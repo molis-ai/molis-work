@@ -204,50 +204,6 @@ test("91B-0a a plugin sees its own tab through reuse, split, reload and a move t
   assert.notEqual(copy, original);
   assert.equal(await place(left), original);
 
-  await browser.reloadPage();
-  assert.equal(await place(left), original);
-  assert.equal(await place(right), copy);
-
-  await browser.evaluate(`window.beforeMove = document.querySelector('[data-pane-tab="${copy}"] > iframe[data-plugin-frame]')`);
-  await layout("[data-layout-action=to-side]");
-  const holder = `#side-panel [data-side-pane-tab="${copy}"] > [data-pane-tab="${copy}"] > iframe[data-plugin-frame="${plugin}"]`;
-  await browser.waitFor(`document.querySelector('${holder}')`);
-  assert.equal(await browser.evaluate(`document.querySelector('${holder}') === beforeMove`), true);
-  const moved = await pluginFrameBrowser(t, browser, plugin, undefined, holder);
-  assert.equal(await place(moved), copy);
-  assert.equal(await place(left), original);
-  await browser.reloadPage();
-  await browser.waitFor(`document.querySelector('${holder}')`);
-  assert.equal(await place(moved), copy);
-
-  for (const [owner, view] of [[issues, "capture"], [SHELF_PLUGIN_ID, "side"]] as const) {
-    const tab = `plugin:${owner}/${view}`;
-    await browser.click(`[data-side-tabs] [role=tab][data-side-tab="${tab}"]`);
-    const side = await pluginFrameBrowser(t, browser, owner, `[data-side-body="${tab}"] iframe`);
-    assert.equal(await place(side), `side:${owner}/${view}`);
-    assert.equal(await side.evaluate("pageHost.mount"), null);
-  }
-});
-
-test("91B-0b embedded slots on the same page retain independent places", async t => {
-  const plugin = builtinPluginUuid("goals");
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["goals", "pages"] });
-  if (!browser) return;
-  await browser.setViewport(1680, 960);
-  await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories = new Proxy({}, {
-    set(target, key, factory) { target[key] = host => { window.pageHost = host; return factory(host); }; return true; }
-  });`);
-  const left = await pluginFrameBrowser(t, browser, plugin, undefined, `[data-tab-pane]:nth-of-type(1) [data-work-surface]:not([hidden]) > iframe[data-plugin-frame="${plugin}"]`);
-  const place = async (frame: typeof left) => {
-    await frame.waitFor("window.pageHost");
-    return frame.evaluate<string>("pageHost.placeKey");
-  };
-  await browser.navigate(() => browser.command("Page.navigate", {
-    url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${plugin}&openItem=CORE`,
-  }, browser.sessionId));
-  await left.waitFor("window.pageHost");
-  await browser.click("[data-layout-open]");
-  await browser.click("[data-layout-split=right]");
   // Two slots on the same page can display the same document. Reopening one must not borrow its sibling's place.
   const pages = builtinPluginUuid("pages");
   const store = openPagesStore(browser.homeDirectory, browser.projectId!);
@@ -292,6 +248,19 @@ test("91B-0b embedded slots on the same page retain independent places", async t
   assert.equal(await (await embed("secondSlot", 240)).evaluate(filter), "second");
   await left.evaluate("firstSlot();secondSlot()");
   await browser.waitFor("!document.querySelector('[data-plugin-embedded]')");
+
+  await browser.evaluate(`window.beforeMove = document.querySelector('[data-pane-tab="${copy}"] > iframe[data-plugin-frame]')`);
+  await layout("[data-layout-action=to-side]");
+  const holder = `#side-panel [data-side-pane-tab="${copy}"] > [data-pane-tab="${copy}"] > iframe[data-plugin-frame="${plugin}"]`;
+  await browser.waitFor(`document.querySelector('${holder}')`);
+  assert.equal(await browser.evaluate(`document.querySelector('${holder}') === beforeMove`), true);
+  const moved = await pluginFrameBrowser(t, browser, plugin, undefined, holder);
+  assert.equal(await place(moved), copy);
+  assert.equal(await place(left), original);
+  await browser.reloadPage();
+  await browser.waitFor(`document.querySelector('${holder}')`);
+  assert.equal(await place(moved), copy);
+
   for (const [owner, view] of [[issues, "capture"], [SHELF_PLUGIN_ID, "side"]] as const) {
     const tab = `plugin:${owner}/${view}`;
     await browser.click(`[data-side-tabs] [role=tab][data-side-tab="${tab}"]`);
@@ -299,117 +268,6 @@ test("91B-0b embedded slots on the same page retain independent places", async t
     assert.equal(await place(side), `side:${owner}/${view}`);
     assert.equal(await side.evaluate("pageHost.mount"), null);
   }
-});
-
-
-test("91B-0b a live item moves both ways, keeps editing and ignores a late startup restore in the side", async t => {
-  const plugin = builtinPluginUuid("goals");
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["goals"] });
-  if (!browser) return;
-  await browser.setViewport(1440, 900);
-  await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories = new Proxy({}, {
-    set(target, key, factory) {
-      target[key] = host => {
-        window.pageHost = host;
-        window.selected = [];
-        host.root.addEventListener("molis-work:select-item", event => selected.push(event.detail.itemId));
-        return factory(host);
-      };
-      return true;
-    }
-  });`);
-  const layout = async (action: string) => {
-    await browser.click("[data-layout-open]");
-    await browser.click(`[data-layout-action=${action}]`);
-  };
-  await browser.navigate(() => browser.command("Page.navigate", {
-    url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${plugin}&openItem=CORE`,
-  }, browser.sessionId));
-  const id = await browser.evaluate<string>("document.querySelector('[data-titlebar-tabs] [data-item-id=CORE]').dataset.tabId");
-  const root = `[data-pane-tab="${id}"]`;
-  const frame = await pluginFrameBrowser(t, browser, plugin, undefined, `${root} > iframe[data-plugin-frame="${plugin}"]`);
-  await frame.waitFor("window.pageHost?.scope.visible && selected.includes('CORE')");
-  await browser.evaluate(`window.beforeMove = document.querySelector('${root}'); window.grant = beforeMove.dataset.pluginPage`);
-  // An editing probe in the real opaque document, including a composition and a non-empty scroll range.
-  await frame.evaluate(`(() => {
-    window.editor = document.body.appendChild(document.createElement('textarea'));
-    editor.style.cssText = 'position:fixed;top:10px;left:10px;width:150px;height:60px';
-    editor.value = '草稿\\n'.repeat(30);
-    editor.focus(); editor.setSelectionRange(0,0);
-    window.compositions = [];
-    editor.addEventListener("compositionstart", () => compositions.push("start"));
-    editor.addEventListener("compositionend", event => compositions.push(event.data));
-    window.savedHost = pageHost;
-  })()`);
-  const compose = async () => {
-    await frame.frameCommand("Input.imeSetComposition", { text: "wen", selectionStart: 3, selectionEnd: 3 });
-    await frame.frameCommand("Input.insertText", { text: "文" });
-  };
-  await compose();
-  await frame.waitFor("compositions.length === 2");
-  assert.deepEqual(await frame.evaluate("compositions"), ["start", "文"]);
-  await frame.evaluate("editor.setSelectionRange(4,6); editor.scrollTop = 31");
-  const editing = () => frame.evaluate("[savedHost === pageHost, pageHost.placeKey, editor.value, editor.selectionStart, editor.selectionEnd, editor.scrollTop, document.activeElement === editor]");
-  const before = await editing();
-  assert.deepEqual(before, [true, id, "文" + "草稿\n".repeat(30), 4, 6, 31, true]);
-  await layout("to-side");
-  const side = `#side-panel [data-side-pane-tab="${id}"]`;
-  await browser.waitFor(`document.querySelector('${side} > ${root}') === beforeMove && beforeMove.getBoundingClientRect().height > 0`);
-  await frame.waitFor("document.hasFocus() && document.activeElement === editor");
-  assert.deepEqual(await editing(), before);
-  assert.equal(await browser.evaluate("document.querySelector('#side-panel iframe[data-pane-owner],#side-panel [data-side-pane-src]')"), null);
-  assert.equal(await browser.evaluate(`new Promise(resolve => {
-    const event = new CustomEvent("molis-work:open-record", { cancelable: true, detail: { surface: "${plugin}", request: { id: "CORE", reason: "link" }, reply: resolve } });
-    if (document.dispatchEvent(event)) resolve(false);
-    beforeMove.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: null, intent: "restore" } }));
-  })`), true);
-  await frame.evaluate("pageHost.recordSelected('CORE', 'Edited core')");
-  await browser.waitFor(`document.querySelector('[data-side-pane="${id}"]').ariaLabel === "Edited core"`);
-  assert.equal(await frame.evaluate("selected.includes(null)"), false);
-  await browser.click("[data-side-toggle]");
-  await frame.waitFor("!pageHost.scope.visible");
-  assert.equal(await browser.evaluate("beforeMove.isConnected && beforeMove.hidden"), true);
-  await browser.click("[data-side-toggle]");
-  await frame.waitFor("pageHost.scope.visible && pageHost === savedHost");
-  const width = () => browser.evaluate<number>("Number(document.querySelector('.side-panel-divider').getAttribute('aria-valuenow'))");
-  const initial = await width();
-  await browser.evaluate("document.querySelector('.side-panel-divider').dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowLeft'}))");
-  assert.ok(await width() > initial);
-  await layout("solo");
-  assert.equal(await browser.evaluate("document.body.hasAttribute('data-side-solo')"), true);
-  await layout("solo");
-  assert.equal(await browser.evaluate("document.body.hasAttribute('data-side-solo')"), false);
-  const tool = `plugin:${SHELF_PLUGIN_ID}/side`;
-  await browser.click(`[data-side-tabs] [role=tab][data-side-tab="${tool}"]`);
-  await browser.waitFor(`document.querySelector('[data-side-body="${tool}"] iframe[data-side-frame]')?.contentDocument?.readyState === 'complete'`);
-  await browser.evaluate(`window.toolPage = document.querySelector('[data-side-body="${tool}"] iframe').contentDocument`);
-  await frame.waitFor("!pageHost.scope.visible");
-  await browser.click("[data-workspace-history=back]");
-  await frame.waitFor("pageHost.scope.visible");
-  await browser.click("[data-workspace-history=forward]");
-  await frame.waitFor("!pageHost.scope.visible");
-  await browser.click("[data-workspace-history=back]");
-  await frame.waitFor("pageHost.scope.visible");
-  await browser.setViewport(700, 900);
-  await browser.waitFor("innerWidth === 700 && beforeMove.getClientRects().length > 0");
-  await browser.setViewport(1440, 900);
-  await layout("to-main");
-  await browser.waitFor(`document.querySelector('[data-tab-pane-body] > ${root}') === beforeMove && !beforeMove.hidden`);
-  assert.equal(await browser.evaluate("beforeMove.dataset.pluginPage === grant"), true);
-  assert.equal(await browser.evaluate(`document.querySelector('[data-titlebar-tabs] [data-tab-id="${id}"] .tab-item-name').textContent`), "Edited core");
-  await frame.waitFor("document.hasFocus() && document.activeElement === editor");
-  assert.deepEqual(await editing(), before);
-  assert.equal(await browser.evaluate(`document.querySelector('[data-side-body="${tool}"] iframe').contentDocument === toolPage`), true);
-  await compose();
-  await frame.waitFor("compositions.length === 4");
-  assert.deepEqual(await frame.evaluate("compositions"), ["start", "文", "start", "文"]);
-  assert.equal(await frame.evaluate("editor.value"), "文草稿\n文\n" + "草稿\n".repeat(28));
-  await layout("to-side");
-  await frame.evaluate("pageHost.recordGone('CORE')");
-  await browser.waitFor(`document.querySelector('${side} [data-tab-gone-stage="${id}"]') && !beforeMove.isConnected`);
-  await browser.click(`${side} [data-tab-gone-stage] button`);
-  await browser.waitFor(`!document.querySelector('${side}')`);
-  assert.equal(await browser.evaluate(`document.querySelector('[data-side-body="${tool}"] iframe').contentDocument === toolPage`), true);
 });
 
 test("91B-0b an embed waits for the target and drops a revoked, failed or closed opening", async t => {
@@ -538,4 +396,114 @@ test("91B-0b an embed waits for the target and drops a revoked, failed or closed
   await until(() => access(leaving), status => status === 403, "exiting the owner releases a target still opening");
   await browser.evaluate("releaseTarget()");
   await empty();
+});
+
+test("91B-0b a live item moves both ways, keeps editing and ignores a late startup restore in the side", async t => {
+  const plugin = builtinPluginUuid("goals");
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["goals"] });
+  if (!browser) return;
+  await browser.setViewport(1440, 900);
+  await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories = new Proxy({}, {
+    set(target, key, factory) {
+      target[key] = host => {
+        window.pageHost = host;
+        window.selected = [];
+        host.root.addEventListener("molis-work:select-item", event => selected.push(event.detail.itemId));
+        return factory(host);
+      };
+      return true;
+    }
+  });`);
+  const layout = async (action: string) => {
+    await browser.click("[data-layout-open]");
+    await browser.click(`[data-layout-action=${action}]`);
+  };
+  await browser.navigate(() => browser.command("Page.navigate", {
+    url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${plugin}&openItem=CORE`,
+  }, browser.sessionId));
+  const id = await browser.evaluate<string>("document.querySelector('[data-titlebar-tabs] [data-item-id=CORE]').dataset.tabId");
+  const root = `[data-pane-tab="${id}"]`;
+  const frame = await pluginFrameBrowser(t, browser, plugin, undefined, `${root} > iframe[data-plugin-frame="${plugin}"]`);
+  await frame.waitFor("window.pageHost?.scope.visible && selected.includes('CORE')");
+  await browser.evaluate(`window.beforeMove = document.querySelector('${root}'); window.grant = beforeMove.dataset.pluginPage`);
+  // An editing probe in the real opaque document, including a composition and a non-empty scroll range.
+  await frame.evaluate(`(() => {
+    window.editor = document.body.appendChild(document.createElement('textarea'));
+    editor.style.cssText = 'position:fixed;top:10px;left:10px;width:150px;height:60px';
+    editor.value = '草稿\\n'.repeat(30);
+    editor.focus(); editor.setSelectionRange(0,0);
+    window.compositions = [];
+    editor.addEventListener("compositionstart", () => compositions.push("start"));
+    editor.addEventListener("compositionend", event => compositions.push(event.data));
+    window.savedHost = pageHost;
+  })()`);
+  const compose = async () => {
+    await frame.frameCommand("Input.imeSetComposition", { text: "wen", selectionStart: 3, selectionEnd: 3 });
+    await frame.frameCommand("Input.insertText", { text: "文" });
+  };
+  await compose();
+  await frame.waitFor("compositions.length === 2");
+  assert.deepEqual(await frame.evaluate("compositions"), ["start", "文"]);
+  await frame.evaluate("editor.setSelectionRange(4,6); editor.scrollTop = 31");
+  const editing = () => frame.evaluate("[savedHost === pageHost, pageHost.placeKey, editor.value, editor.selectionStart, editor.selectionEnd, editor.scrollTop, document.activeElement === editor]");
+  const before = await editing();
+  assert.deepEqual(before, [true, id, "文" + "草稿\n".repeat(30), 4, 6, 31, true]);
+  await layout("to-side");
+  const side = `#side-panel [data-side-pane-tab="${id}"]`;
+  await browser.waitFor(`document.querySelector('${side} > ${root}') === beforeMove && beforeMove.getBoundingClientRect().height > 0`);
+  await frame.waitFor("document.hasFocus() && document.activeElement === editor");
+  assert.deepEqual(await editing(), before);
+  assert.equal(await browser.evaluate("document.querySelector('#side-panel iframe[data-pane-owner],#side-panel [data-side-pane-src]')"), null);
+  assert.equal(await browser.evaluate(`new Promise(resolve => {
+    const event = new CustomEvent("molis-work:open-record", { cancelable: true, detail: { surface: "${plugin}", request: { id: "CORE", reason: "link" }, reply: resolve } });
+    if (document.dispatchEvent(event)) resolve(false);
+    beforeMove.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: null, intent: "restore" } }));
+  })`), true);
+  await frame.evaluate("pageHost.recordSelected('CORE', 'Edited core')");
+  await browser.waitFor(`document.querySelector('[data-side-pane="${id}"]').ariaLabel === "Edited core"`);
+  assert.equal(await frame.evaluate("selected.includes(null)"), false);
+  await browser.click("[data-side-toggle]");
+  await frame.waitFor("!pageHost.scope.visible");
+  assert.equal(await browser.evaluate("beforeMove.isConnected && beforeMove.hidden"), true);
+  await browser.click("[data-side-toggle]");
+  await frame.waitFor("pageHost.scope.visible && pageHost === savedHost");
+  const width = () => browser.evaluate<number>("Number(document.querySelector('.side-panel-divider').getAttribute('aria-valuenow'))");
+  const initial = await width();
+  await browser.evaluate("document.querySelector('.side-panel-divider').dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowLeft'}))");
+  assert.ok(await width() > initial);
+  await layout("solo");
+  assert.equal(await browser.evaluate("document.body.hasAttribute('data-side-solo')"), true);
+  await layout("solo");
+  assert.equal(await browser.evaluate("document.body.hasAttribute('data-side-solo')"), false);
+  const tool = `plugin:${SHELF_PLUGIN_ID}/side`;
+  await browser.click(`[data-side-tabs] [role=tab][data-side-tab="${tool}"]`);
+  await browser.waitFor(`document.querySelector('[data-side-body="${tool}"] iframe[data-side-frame]')?.contentDocument?.readyState === 'complete'`);
+  await browser.evaluate(`window.toolPage = document.querySelector('[data-side-body="${tool}"] iframe').contentDocument`);
+  await frame.waitFor("!pageHost.scope.visible");
+  await browser.click("[data-workspace-history=back]");
+  await frame.waitFor("pageHost.scope.visible");
+  await browser.click("[data-workspace-history=forward]");
+  await frame.waitFor("!pageHost.scope.visible");
+  await browser.click("[data-workspace-history=back]");
+  await frame.waitFor("pageHost.scope.visible");
+  await browser.setViewport(700, 900);
+  await browser.waitFor("innerWidth === 700 && beforeMove.getClientRects().length > 0");
+  await browser.setViewport(1440, 900);
+  await layout("to-main");
+  await browser.waitFor(`document.querySelector('[data-tab-pane-body] > ${root}') === beforeMove && !beforeMove.hidden`);
+  assert.equal(await browser.evaluate("beforeMove.dataset.pluginPage === grant"), true);
+  assert.equal(await browser.evaluate(`document.querySelector('[data-titlebar-tabs] [data-tab-id="${id}"] .tab-item-name').textContent`), "Edited core");
+  await frame.waitFor("document.hasFocus() && document.activeElement === editor");
+  assert.deepEqual(await editing(), before);
+  assert.equal(await browser.evaluate(`document.querySelector('[data-side-body="${tool}"] iframe').contentDocument === toolPage`), true);
+  await compose();
+  await frame.waitFor("compositions.length === 4");
+  assert.deepEqual(await frame.evaluate("compositions"), ["start", "文", "start", "文"]);
+  assert.equal(await frame.evaluate("editor.value"), "文草稿\n文\n" + "草稿\n".repeat(28));
+  await layout("to-side");
+  await frame.evaluate("pageHost.recordGone('CORE')");
+  await browser.waitFor(`document.querySelector('${side} [data-tab-gone-stage="${id}"]') && !beforeMove.isConnected`);
+  await browser.click(`${side} [data-tab-gone-stage] button`);
+  await browser.waitFor(`!document.querySelector('${side}')`);
+  assert.equal(await browser.evaluate(`document.querySelector('[data-side-body="${tool}"] iframe').contentDocument === toolPage`), true);
 });

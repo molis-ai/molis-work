@@ -319,7 +319,7 @@ export class LingguangStore {
       const row = this.db.get("SELECT updated_at FROM conversations WHERE id = ?", [conversationId]);
       if (!row) throw lingguangErrors.not_found("找不到这场对话");
       const now = new Date(Math.max(Date.now(), Date.parse(String(row.updated_at)) + 1)).toISOString();
-      insertMessage(this.db, conversationId, { id: crypto.randomUUID(), role: "user", body, created_at: now });
+      insertMessage(this.db, conversationId, { id: crypto.randomUUID(), role: "user", body: body.trim(), created_at: now });
       insertMessage(this.db, conversationId, { id: crypto.randomUUID(), role: "assistant", body: reply, truncated, created_at: now });
       this.db.run("UPDATE conversations SET updated_at = ? WHERE id = ?", [now, conversationId]);
       return this.conversation(conversationId);

@@ -312,7 +312,7 @@ test("lingguang.conversation.message keeps a cut reply verbatim on its own turn 
   assert.equal(model.requests.length, 1);
   assert.equal(first.truncated, true);
   assert.deepEqual(first.messages.map(({ role, body, truncated }) => [role, body, truncated]), [
-    ["user", question, undefined], ["assistant", text, true],
+    ["user", question.trim(), undefined], ["assistant", text, true],
   ]);
   assert.deepEqual((await source.invoke(actions.openConversation, open)).messages, first.messages);
   assert.equal(model.requests.length, 1, "reopening does not ask again");
@@ -321,7 +321,7 @@ test("lingguang.conversation.message keeps a cut reply verbatim on its own turn 
   const second = await source.invoke(actions.message, { id, body: "还有吗？" });
   assert.equal(second.truncated, undefined, "the new turn finished normally");
   assert.deepEqual(second.messages.map(({ body, truncated }) => [body, truncated]), [
-    [question, undefined], [text, true], ["还有吗？", undefined], [answer, undefined],
+    [question.trim(), undefined], [text, true], ["还有吗？", undefined], [answer, undefined],
   ]);
   assert.deepEqual((await source.invoke(actions.getConversation, { id })).messages, second.messages);
   const target = await inProject("Destination");

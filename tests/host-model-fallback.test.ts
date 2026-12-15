@@ -28,17 +28,22 @@ const status = (code: number): Reply => response => {
   response.end(JSON.stringify({ error: { message: `status ${code}` } }));
 };
 
-/** A local model server that records each request's key and answers as told. */
+/** A local model server that records each request's key and the tools it offered, and answers as told. */
 async function modelServer(t: TestContext, reply: () => Reply) {
-  const keys: (string | undefined)[] = [];
+  const keys: (string | undefined)[] = [], tools: string[][] = [];
   const server = createServer((request: IncomingMessage, response: ServerResponse) => {
     keys.push(request.headers.authorization);
-    request.resume().on("end", () => reply()(response));
+    const chunks: Buffer[] = [];
+    request.on("data", chunk => chunks.push(chunk)).on("end", () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as { tools?: { function?: { name?: string } }[] };
+      tools.push((body.tools ?? []).map(tool => tool.function?.name ?? ""));
+      reply()(response);
+    });
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   t.after(() => { server.closeAllConnections(); return new Promise<void>(resolve => server.close(() => resolve())); });
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  return { keys, origin: `http://127.0.0.1:${address.port}`, endpoint: `http://127.0.0.1:${address.port}/v1` };
+  return { keys, tools, origin: `http://127.0.0.1:${address.port}`, endpoint: `http://127.0.0.1:${address.port}/v1` };
 }
 
 /** A Home whose default text model is `a-primary` at one server and whose other model `b-backup` sits at another. */
@@ -89,6 +94,19 @@ test("a call that names no model goes on to the confirmed backup once the defaul
   // The answer rests on the backup: its connection moved since, so the answer is not committed.
   await models.moveBackup("http://127.0.0.1:9/v1");
   assert.throws(() => result.validateResult(), { code: "actions.configuration_changed" });
+});
+
+test("the call with reader tools (on-demand materials, an Agent run) retries and goes on to the backup the same way", { timeout: 30_000 }, async t => {
+  const models = await twoModels(t, () => status(429));
+  models.confirm(models.backup.origin);
+  const text_materials = [{ material_id: "note-1", title: "Note", text: "The whole note, read only when asked for.", delivery: "on-demand" as const }];
+  const result = await models.generate()("summarize the note", { text_materials });
+  assert.equal(result.value, "from backup");
+  assert.deepEqual(result.attempts.map(attempt => [attempt.kind, attempt.outcome]),
+    [["first", "failed"], ["retry", "failed"], ["retry", "failed"], ["fallback", "completed"]]);
+  assert.deepEqual([models.primary.keys.length, models.backup.keys.length], [3, 1]);
+  assert.ok(models.backup.tools[0]!.length > 0, "the backup is offered the same reader tools as the default");
+  assert.deepEqual(models.backup.tools[0], models.primary.tools[0]);
 });
 
 test("no backup for a call that names its model, for a refused key, or for a backup moved from the address the person confirmed", { timeout: 30_000 }, async t => {

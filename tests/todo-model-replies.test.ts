@@ -77,7 +77,7 @@ test("todo.organize.extract keeps each reply and shows the cut on the saved batc
   assert.ok(subject.content.includes(words("common.model.answer-truncated") + "\n" + partial));
 }));
 
-test("todo.onboarding.draft shows the reason and whole reply per part on draft, get and keep without another model request", t => runWithLocale("ja", async () => {
+test("todo.onboarding.draft flags a cut-short reply and keeps every reply whole with its reason on draft, get and keep without another model request", t => runWithLocale("ja", async () => {
   let part = 0;
   const { client, requests } = await fixture(t, () => ++part === 1 ? cut(partial) : wrong);
   const action = (name: string) => todoManifest.actions!.find(item => item.capability_id === name)!;
@@ -89,13 +89,16 @@ test("todo.onboarding.draft shows the reason and whole reply per part on draft, 
   assert.equal(requests.length, 2);
   assert.equal(replay.replayed, true);
   assert.deepEqual((await client.invoke(todoActions.list, {})).items, []);
-  // The onboarding view passes each note to say() with the drafting plugin as its owner.
+  // The onboarding view binds each note the way the platform binds action output: a literal has no owner, a key is the drafting plugin's.
   for (const [snapshot, locale] of [[batch, "ja"], [batches[0]!, "zh"], [kept.batch, "en"]] as const) {
     const reader = createTextReader({ locale, packs: [pagePack("workbench", locale), pagePack("todo", locale)] });
     const words = pageText(locale, "todo");
-    const notes = snapshot.notes.map(note => reader.text({ owner: TODO_PLUGIN_ID, ...note }));
-    assert.ok(snapshot.notes.some(note => reader({ owner: TODO_PLUGIN_ID, ...note }) === escapeHtml(wrong)));
-    assert.equal(notes[notes.indexOf(partial) - 1], words("common.model.answer-truncated"));
+    const bound = (note: (typeof snapshot.notes)[number]) => "literal" in note ? note : { owner: TODO_PLUGIN_ID, ...note };
+    const notes = snapshot.notes.map(note => reader.text(bound(note)));
+    assert.ok(snapshot.notes.some(note => reader(bound(note)) === escapeHtml(wrong)));
+    // The cut-short reply is flagged on the batch; the onboarding page adds the platform's one sentence (it is not Todo's to write).
+    assert.equal(snapshot.truncated, true);
+    assert.equal(notes[notes.indexOf(partial) - 1], words("todo.review.reply-for", { materials: listArg(["First"]) }));
     assert.equal(notes[notes.indexOf(wrong) - 1], words("todo.review.invalid-reply", { materials: listArg(["Second"]) }));
     assert.ok(!notes.includes(words("todo.review.invalid-reply", { materials: listArg(["First"]) })));
   }

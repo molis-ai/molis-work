@@ -1,5 +1,4 @@
 import { createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { ActionDefinition, ActionSchema, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
@@ -60,18 +59,17 @@ function meta(candidate: TodoCandidate): TextRef[] {
   ];
 }
 
-/** Onboarding renders every note with Todo as its owner. Pass verbatim text as an argument, including the entire paid reply. */
-const note = (value: string): TextRef => ({ key: "todo.onboarding.note", args: [text("note", value)] });
-
+/**
+ * Notes were written in words when the batch was drafted, so they stay those words. A reply Todo could not read is labelled and kept whole;
+ * a cut-short one is flagged on the batch, and the onboarding page says so in the platform's one sentence (104-1b).
+ */
 export function onboardingDraftBatch(batch: TodoBatch): OnboardingDraftBatch {
-  const notes = batch.notes.map(note);
+  const notes: TextRef[] = batch.notes.map(note => ({ literal: cutHead(note, ARG_TEXT) }));
   for (const reply of batch.raw_replies ?? []) {
     const { key, titles } = todoReplyLabel(batch, reply);
-    notes.push({ key, args: [{ name: "materials", kind: "list", items: titles }] });
-    if (reply.truncated) notes.push(note(uiText.text("common.model.answer-truncated")));
-    notes.push(note(reply.text));
+    notes.push({ key, args: [{ name: "materials", kind: "list", items: titles }] }, { literal: reply.text });
   }
-  return { batch_id: batch.batch_id, revision: batch.revision, notes, reference_only: batch.reference_only.length,
+  return { batch_id: batch.batch_id, revision: batch.revision, notes, reference_only: batch.reference_only.length, ...(batch.truncated ? { truncated: true as const } : {}),
     candidates: batch.candidates.map(candidate => ({ candidate_id: candidate.candidate_id, title: cutHead(candidate.title, 500), selected: candidate.selected,
       label: { text: { key: KIND_KEYS[candidate.kind] }, state: STATE[candidate.kind] }, meta: meta(candidate),
       ...(candidate.evidence[0] ? { evidence: cutHead(candidate.evidence[0].excerpt, 500) } : {}),

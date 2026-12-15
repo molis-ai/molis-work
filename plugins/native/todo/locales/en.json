@@ -322,7 +322,6 @@
     "todo.read-group.todo.description": "To-dos, their dates and due reminders",
     "todo.read-group.todo.title": "Todo",
     "todo.onboarding.kind-request": "Needs your action",
-    "todo.onboarding.note": "{note}",
     "todo.onboarding.kind-commitment": "Your commitment",
     "todo.onboarding.kind-waiting": "Waiting for someone",
     "todo.onboarding.kind-suggestion": "Suggestion",

@@ -10,7 +10,7 @@ import { AGENT_TOOLS } from "../tool-catalog.js";
 import { agentErrors } from "../errors.js";
 import { assertChildRoleTools } from "../child-role-tools.js";
 import { businessChildTools } from "./prologue-action-gateway.js";
-import { exactCharacterKey, type PrologueSubagentRoot } from "./prologue-subagents.js";
+import type { PrologueSubagentRoot } from "./prologue-subagents.js";
 import { prologueToolName, sameRef, stageInstructions } from "./prologue-node-kit.js";
 import type { RunDeps } from "./prologue-run.js";
 import type { PrologueStartInput } from "./prologue.js";
@@ -78,7 +78,20 @@ export function attachChildTail(runtime: Runtime, session: string, role: ChildRo
   done.addEventListener("abort", release, { once: true });
 }
 
-async function ensurePublishedChildRole(runtime: Runtime, id: string, role: ChildRole, tools: readonly string[], delivery: ReturnType<typeof childPromptDelivery>, budgets = DEFAULT_ASSISTANT_BUDGETS) {
+/** Child roles being published, per Runtime: rounds and restores asking for the same role at once share one publication. */
+const publishing = new WeakMap<Runtime, Map<string, ReturnType<typeof publishChildRole>>>();
+
+function ensurePublishedChildRole(runtime: Runtime, id: string, role: ChildRole, tools: readonly string[], delivery: ReturnType<typeof childPromptDelivery>, budgets = DEFAULT_ASSISTANT_BUDGETS) {
+  const inFlight = publishing.get(runtime) ?? new Map<string, ReturnType<typeof publishChildRole>>();
+  publishing.set(runtime, inFlight);
+  const pending = inFlight.get(id);
+  if (pending) return pending;
+  const publication = publishChildRole(runtime, id, role, tools, delivery, budgets).finally(() => inFlight.delete(id));
+  inFlight.set(id, publication);
+  return publication;
+}
+
+async function publishChildRole(runtime: Runtime, id: string, role: ChildRole, tools: readonly string[], delivery: ReturnType<typeof childPromptDelivery>, budgets: typeof DEFAULT_ASSISTANT_BUDGETS) {
   if (delivery.instructions.length > budgets.instructionChars) {
     throw agentErrors.capability_unavailable(`本轮指令超过设置的 ${budgets.instructionChars} 字符预算，未启动执行。`);
   }
@@ -101,7 +114,6 @@ async function ensurePublishedChildRole(runtime: Runtime, id: string, role: Chil
 
 /** The Host can re-register only the frozen role it originally registered for this exact child. */
 export function childRoleRestorer(runtime: Runtime, budgets = DEFAULT_ASSISTANT_BUDGETS) {
-  const preparing = new Map<string, Promise<void>>();
   return async (ref: ExactRef<"character">, role: ChildRole, child: SubagentHandle, business: boolean, delivery: ReturnType<typeof childPromptDelivery>): Promise<void> => {
     if (ref.revision !== 1 || !ref.id.startsWith("molis-child-")) throw agentErrors.role_not_declared("原子角色不可核验");
     try {
@@ -112,14 +124,9 @@ export function childRoleRestorer(runtime: Runtime, budgets = DEFAULT_ASSISTANT_
     } catch (error) {
       if (!(error instanceof Error && "code" in error && error.code === "CHARACTER_NOT_FOUND")) throw error;
     }
-    const existing = preparing.get(ref.id);
-    if (existing) return existing;
     const tools = [...role.host_tools.map(prologueToolName), ...(business ? businessChildTools(child.tools ?? [], role.execution) : [])];
-    const publication = ensurePublishedChildRole(runtime, ref.id, role, tools, delivery, budgets).then(one => {
-      if (!sameRef(one.ref, ref)) throw agentErrors.role_not_declared("原子角色引用不一致");
-    });
-    preparing.set(ref.id, publication);
-    try { await publication; } finally { preparing.delete(ref.id); }
+    const one = await ensurePublishedChildRole(runtime, ref.id, role, tools, delivery, budgets);
+    if (!sameRef(one.ref, ref)) throw agentErrors.role_not_declared("原子角色引用不一致");
   };
 }
 
@@ -141,23 +148,20 @@ export async function childSetup(deps: RunDeps, input: PrologueStartInput, actio
   const childRoles = new Map<string, ChildRole>();
   const childMaterials = new Map<ChildRole, ReturnType<typeof childPromptDelivery>>();
   let roleless: { tools: readonly string[]; instructions: string } | undefined;
-  const publishing = new Map<string, ReturnType<typeof ensurePublishedChildRole>>();
   const prepared = await Promise.all((input.subagents ?? []).map(async role => {
     if (work && work.permission.mode !== "original" && (role.execution !== "read-only" || role.host_tools.some(tool => AGENT_TOOLS.some(entry => entry.name === tool && entry.writes)))) return;
     assertChildRoleTools(role.execution, role.host_tools, childRoots.length > 0, input.character.tools, input.workspace === "business");
     const tools = [...role.host_tools.map(prologueToolName), ...(input.workspace === "business" ? businessChildTools(actionNames, role.execution) : [])];
     const delivery = childPromptDelivery(role, input.provenance.frozen.model_context?.window_tokens, deps.options.budgets);
     const id = childRoleId(role, tools, delivery);
-    const publication = publishing.get(id) ?? ensurePublishedChildRole(runtime, id, role, tools, delivery, deps.options.budgets);
-    publishing.set(id, publication);
-    return { role, delivery, registered: await publication };
+    return { role, delivery, registered: await ensurePublishedChildRole(runtime, id, role, tools, delivery, deps.options.budgets) };
   }));
   for (const entry of prepared) {
     if (!entry) continue;
     const { role, delivery, registered } = entry;
     if (delivery.materials.length) childMaterials.set(role, delivery);
     if (role.allow_roleless) roleless = { tools: registered.input.tools!, instructions: delivery.instructions };
-    childRoles.set(exactCharacterKey(registered.ref), role);
+    childRoles.set(registered.ref.id, role);
   }
   let childInstructions = "";
   if (childRoles.size) {

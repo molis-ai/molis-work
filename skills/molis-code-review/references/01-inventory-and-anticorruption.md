@@ -38,7 +38,7 @@
 - **逐分支推导失效反例**：
   - 对有分支的决定写清输入、允许的前置状态、分支结果、错误和可见副作用；**简单的声明、转发和适配可按其职责合并说明**。
   - 重点看默认分支、提前返回、异常处理、异步 `await` 后继续执行、事务提交前后与 `finally` 清理。**给每条重要约束举一个会使它失效的具体输入或执行顺序，再找本来应该挡住它的代码。**
-  - 继续核查各模块自己承诺的**组合约束**：例如分页与权限过滤同时存在时，读清两者的先后顺序、跨空过滤页续读和计数口径；一个旧请求晚于新请求返回时，读清提交前复核（`beforeEffect`）与撤销语义如何配合。
+  - 继续核查各模块自己承诺的**组合约束**：例如分页与权限过滤同时存在时，读清两者的先后顺序、跨空过滤页续读和计数口径；一个旧请求晚于新请求返回时，读清提交前复核（`beforeEffect`）与撤销语义如何配合；两份按位置对应的列表（请求项与回答项、句柄与结果）中任一侧先被过滤、去重或分页，再按下标去另一侧取值，就会张冠李戴，核对对齐发生在过滤之前，或每项带着原位置。
 - **各语言易漏语义核查（定位到具体语句，结合 Biome/Grit 与 `native-checks`）**：
   - **TypeScript**：Promise 是否被等待或处理（特别警惕跨包调用因缺构建后 `.d.ts` 逃过单包 `nursery/noFloatingPromises` 的盲区）；是否存在无注释空 `catch`（`no-empty-catch.grit`）、双重强转 `x as unknown as T`（`no-double-cast.grit`）、手写 `any`（`noExplicitAny`）、生产代码遗留 `console.*`/`debugger`；动作收什么是否只写在 schema 里——处理器入参用 `InferActionInput<typeof schema>` + `bindActionHandler` 而非 `input as X`（静态检查看不见存储层另写的同形接口和与绑定解耦的处理器，评审时留心）；合同把字段标成可选（`?`）是否纵容某个写入方漏填必填语义字段。
   - **SQLite（`node:sqlite`）**：空值 `NULL` 参与比较和唯一约束的三值语义、`CHECK` 约束与 `UPDATE ... WHERE` 条件能否表达同一条规则；是否零 `better-sqlite3`、零 `ALTER TABLE` / `ensureSqliteColumn`。

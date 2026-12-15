@@ -304,7 +304,8 @@ export function closeInterruptedPrologueStream(state: PrologueStreamState, readC
   for (const activity of state.activity) {
     if (activity.state === "started") replaceActivity(state.activity, activity, { state: "unknown", summary: "运行已中断，未保存此活动的结束结果；请结合核对事实判断。" });
   }
-  state.usage.unavailable_reason = "interrupted";
+  // `usage` is shared with views already published (frozen), so it is replaced, never changed in place.
+  state.usage = { ...state.usage, unavailable_reason: "interrupted" };
 }
 
 /** A Run that ended is not asleep any more: a wait it was in ends with it. */
@@ -781,7 +782,6 @@ function applyUnknown(state: PrologueStreamState): boolean {
   return true;
 }
 
-/** Every event the stream reads, by type; anything else is an unknown frame. */
 /**
  * A child Agent this round started, and how it ended: one step per child, named by the role it runs as. The child's own work stays in
  * its own session; a cancelled child is a failed step with the runtime's `CANCELLED` code.
@@ -791,7 +791,7 @@ function applySubagent(state: PrologueStreamState, event: PrologueEvent, at: str
   const call_id = `subagent-${child.ref.id}`, step = state.activity.find(item => item.call_id === call_id);
   if (child.type === "subagent-started") {
     if (step) return false;
-    state.activity.push({ call_id, name: "subagent", target: child.character ?? "", state: "started", summary: "subagent", at, sequence: state.next_sequence++ });
+    state.activity.push({ call_id, name: "subagent", target: child.character ?? "", state: "started", summary: "Child Agent working in its own session", at, sequence: state.next_sequence++ });
     return true;
   }
   if (step?.state !== "started") return false;
@@ -799,6 +799,7 @@ function applySubagent(state: PrologueStreamState, event: PrologueEvent, at: str
   return true;
 }
 
+/** Every event the stream reads, by type; anything else is an unknown frame. */
 const HANDLERS: Readonly<Record<string, Handler>> = {
   "tool-generation": applyToolGeneration,
   "command-progress": applyCommandProgress,

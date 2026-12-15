@@ -121,16 +121,16 @@ async function readCatalog<T>(read: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Keep only identities from a successful catalog result. Never retain content, accounts or private file paths in a receipt. */
-export function skillReadFacts(capability: string, result: unknown): Pick<AgentRunSkillRead, "ref" | "name">[] {
-  const rows: Pick<AgentRunSkillRead, "ref" | "name">[] = [];
-  const add = (item: Pick<AgentRunSkillRead, "ref" | "name">) => {
-    if (item?.ref?.source && typeof item.name === "string") rows.push({ ref: item.ref, name: item.name });
-  };
-  if (capability === skillCatalogActions.readResource.capability_id) add(result as SkillResourceContent);
-  if (capability === skillCatalogActions.readBodies.capability_id) {
-    const results = (result as SkillBodyReadAnswer | null)?.results;
-    if (Array.isArray(results)) for (const item of results) if (item?.ok === true) add(item);
-  }
-  return rows;
+/**
+ * Keep only identities from a successful catalog result. Never retain content, accounts or private file paths in a receipt.
+ * One entry per answer, in the order asked (`SkillBodyReadAnswer`): an answer that read nothing stays as `null`, so the n-th entry
+ * is still the one the n-th reference asked for.
+ */
+export function skillReadFacts(capability: string, result: unknown): (Pick<AgentRunSkillRead, "ref" | "name"> | null)[] {
+  const fact = (item: Pick<AgentRunSkillRead, "ref" | "name"> | undefined) =>
+    item?.ref?.source && typeof item.name === "string" ? { ref: item.ref, name: item.name } : null;
+  if (capability === skillCatalogActions.readResource.capability_id) return [fact(result as SkillResourceContent)];
+  if (capability !== skillCatalogActions.readBodies.capability_id) return [];
+  const results = (result as SkillBodyReadAnswer | null)?.results;
+  return Array.isArray(results) ? results.map(item => item?.ok === true ? fact(item) : null) : [];
 }

@@ -196,6 +196,9 @@ async function allSettledOrThrow<T extends readonly unknown[]>(promises: { reado
   return settled.map(outcome => (outcome as PromiseFulfilledResult<unknown>).value) as unknown as T;
 }
 
+/** Marks a confirmed plan's start as begun until its run is recorded under the same key. */
+const PLAN_STARTING = "starting";
+
 /**
  * Start a round in a session: from the person's send, or later from a queued round when the work it waited for is
  * done. The same checks run either way; nothing about a queued round is decided at the moment it starts.
@@ -219,12 +222,17 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
     const actions = codingActions(context, beforeWrite);
     const runId = context.services!.storage!.get(planStartKey);
-    if (runId) {
+    if (runId && runId !== PLAN_STARTING) {
       const { ref, frozen } = await actions.invoke(agent.readRun, [session, { session_id: session.session_id, run_id: runId }]);
       return { run: { ref, frozen }, existing: true };
     }
     const snapshot = await actions.invoke(agent.readSession, [session]);
     if (snapshot.recovery || snapshot.checkpoint_busy) throw codingFailure("coding.server.check-before-plan");
+    // A start that stopped before its run was recorded (a crash, a withdrawn grant) may still have started: the session's own runs say.
+    if (runId === PLAN_STARTING) for (const ref of snapshot.runs) {
+      const existing = await actions.invoke(agent.readRun, [session, ref]);
+      if (existing.frozen.text_materials.some(item => item.source_version_uuid === plan!.confirmed!.version_uuid)) return { run: { ref: existing.ref, frozen: existing.frozen }, existing: true };
+    }
   }
   const role = roleForIntent(body.intent);
   const workspaces = await projectFolders(api!);
@@ -356,6 +364,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     queued, ...(answer ? { resume_answer: answer } : {}),
     budget: { max_turns: Math.max(60, plan ? 8 + plan.content.steps.length * 3 : 0) },
     model_selection: { provider_id: model.provider_id, model_id: model.model_id }, ...(effort ? { reasoning_effort: effort } : {}), skills: chosenSkills, ...(body.auto_skills === false ? { auto_skills: false as const } : {}), action_tools, mcp_tools: chosenMcpTools, mcp_sources: chosenMcpSources }]);
+  if (planStartKey) { await beforeWrite(); beforeWrite.assert_current(); context.services!.storage!.set(planStartKey, PLAN_STARTING); }
   const follower = follow(a, execution, record.session_id, session, workspace.workspace_id, { provider_id: model.provider_id, model_id: model.model_id });
   let run, receipted = false;
   try { run = await start(history).catch(async error => {

@@ -130,7 +130,6 @@ export const SIDE_BROWSER_STYLES = String.raw`
 /** Runs once per workbench document; connects the first time the browser tab shows. */
 // Shipped without its full-line comments (they stay in this source).
 export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
-  if(document.body.hasAttribute('data-pane-embedded'))return;
   const root=document.querySelector('[data-browser]'),projectId=document.body.dataset.projectId;
   if(!root||!projectId)return;
   const readText=globalThis.t.text;

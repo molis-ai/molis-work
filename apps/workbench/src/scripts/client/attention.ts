@@ -28,7 +28,6 @@ import { PERSONAL_ACCESS_CARD_SCRIPT } from "./personal-access-card.js";
 export const ATTENTION_FACTORY_SCRIPT = `(host) => {
   const { translate: readText, projectId, openItem, route: contextRoute, home = false } = host;
   const route = (path) => { const address = contextRoute(path); return home ? address + (address.includes("?") ? "&" : "?") + "view=home" : address; };
-  if (document.body.dataset.paneEmbedded === "true") return;
   (${PERSONAL_ACCESS_CARD_SCRIPT})();
   const tab = document.querySelector('[data-side-tab="tasks"]');
   const count = tab?.parentElement?.querySelector("[data-background-tasks-count]");

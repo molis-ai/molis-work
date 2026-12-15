@@ -34,7 +34,7 @@ function homePluginKeys(): string[] {
 }
 
 /**
- * In a frame (a side view, an embedded pane), a Home tool's chord goes up to the shell, whose side panel answers it:
+ * In a side view, a Home tool's chord goes up to the shell, whose side panel answers it:
  * the chord works wherever the keyboard is. Inline in each document, outside the size-frozen page assets.
  */
 export function homeToolKeysScript(keys = homePluginKeys()): string {

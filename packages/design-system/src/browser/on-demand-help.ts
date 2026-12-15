@@ -318,11 +318,7 @@ if (!globalThis.__molisOnDemandHelpInstalled) {
 
   const canMoveToSide = (): boolean => {
     if (document.body?.hasAttribute("data-standalone-help")) return false;
-    if (window.parent !== window) {
-      if (document.body?.dataset.sideHelpAvailable !== undefined) return document.body.dataset.sideHelpAvailable === "1";
-      if (document.body?.hasAttribute("data-pane-embedded")) return true;
-      return Boolean(document.querySelector('[data-side-tab="help"], [data-help-specimen-side]'));
-    }
+    if (window.parent !== window && document.body?.dataset.sideHelpAvailable !== undefined) return document.body.dataset.sideHelpAvailable === "1";
     return Boolean(document.querySelector('[data-side-tab="help"], [data-help-specimen-side]'));
   };
 
@@ -437,11 +433,7 @@ if (!globalThis.__molisOnDemandHelpInstalled) {
           })),
         };
         close(false);
-        const sideEvent = new CustomEvent("molis:side-open", { detail: { tab: "help", target: payload, focus: true }, cancelable: true });
-        document.dispatchEvent(sideEvent);
-        if (!sideEvent.defaultPrevented && window.parent !== window && document.body?.hasAttribute("data-pane-embedded")) {
-          window.parent.postMessage({ type: "molis:side-open", tab: "help", target: payload, focus: true }, location.origin);
-        }
+        document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "help", target: payload, focus: true }, cancelable: true }));
       });
       foot.append(sideBtn);
     }

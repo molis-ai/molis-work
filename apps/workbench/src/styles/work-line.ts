@@ -16,8 +16,8 @@ import { TASK_FLOAT_STYLES } from "./task-float.js";
  * and properties named here. Written without spaces after `:` and `;`, since the host only strips comments and indentation.
  */
 const W = "body.immersive-workbench";
-/** The shell outside a pane and the component board's real-bar specimen, as the design system's own rules name it. */
-const SHELL = "html :is(body.immersive-workbench:not([data-pane-embedded]),.mw-catalog-bar-stage)";
+/** The workbench shell and the component board's real-bar specimen, as the design system's own rules name it. */
+const SHELL = "html :is(body.immersive-workbench,.mw-catalog-bar-stage)";
 const HOVER = "var(--dur-hover) var(--ease-quint)";
 const MOVE = "var(--dur-move) var(--ease-quint)";
 const ELLIPSIS = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap";

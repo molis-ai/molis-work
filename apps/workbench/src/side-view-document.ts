@@ -201,10 +201,10 @@ html,body{margin:0;min-height:100%;background:var(--paper);color:var(--ink)}
 
 /** The same parent protocol serves Runtime Home views and project side views. */
 export function sideViewBridgeScript(_routePrefix: string): string {
-  return `      // This document and the side panel around it (S-30, the same checks as a split pane): the page events the view may
+  return `      // This document and the side panel around it (S-30): the page events the view may
       // hand up (SIDE_FORWARD_SCRIPT) go to the page; an item the panel was asked to open here comes down as
       // molis:side-target and is handed, as it is, to the view's surface: the view finds it, nobody else reads the id.
-      // What the person selects here is in hand as in a split pane (specs/context-program §21.4 W3-C): this document draws
+      // What the person selects here is in hand (specs/context-program §21.4 W3-C): this document draws
       // the toolbar the top document sends it and sends the choices back, through the same checks.
       {
         const messages = ${PANE_MESSAGES_SCRIPT}, forwarded = ${SIDE_FORWARD_SCRIPT}, bridgeRoute = document.body.dataset.routePrefix || "";

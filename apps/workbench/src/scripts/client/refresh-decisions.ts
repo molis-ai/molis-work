@@ -4,7 +4,6 @@ export const CLIENT_REFRESH_DECISIONS_SCRIPT = `      }
     };
 
     saveUiState = () => {
-      if (window.parent !== window && new URLSearchParams(location.search).has("workbenchPane")) return;
       try {
         sessionStorage.setItem(storageKey, JSON.stringify(readUiState()));
       } catch { /* Ignore sessionStorage write failure while saving UI state. */ }

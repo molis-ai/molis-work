@@ -22,8 +22,7 @@ test("the title bar has no bell of its own", () => {
 
 test("waiting plugin notifications reach the dock bell, which opens the market on them", () => {
   assert.ok(CLIENT_SCRIPT.includes(PLUGIN_NOTIFICATIONS_FACTORY_SCRIPT), "the workbench program reads the notifications");
-  // Every split pane is its own page; only the window itself reads them.
-  assert.match(PLUGIN_NOTIFICATIONS_FACTORY_SCRIPT, /if \(!projectId \|\| document\.body\.dataset\.paneEmbedded === "true"\) return;/);
+  assert.match(PLUGIN_NOTIFICATIONS_FACTORY_SCRIPT, /if \(!projectId\) return;/);
   assert.match(PLUGIN_NOTIFICATIONS_FACTORY_SCRIPT, /molis-work:plugin-events-open/);
   // W4-10: the bell counts them from the page's one attention read, and from the market's list, which is newer than a
   // read that started before it.

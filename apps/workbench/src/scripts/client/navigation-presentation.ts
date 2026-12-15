@@ -31,7 +31,6 @@ export const NAVIGATION_PRESENTATION_SCRIPT = `(readText) => {
  * the ear on its sheet while the project home shows (top-corner.ts). Any other plugin is reached from ＋ (the start page) or ⌘K,
  * and its own page is a tab like any other. A plugin that did not start carries the amber point in the start page and on its tab. */
 export const DOCK_SCRIPT = `(readText, projectId, host = {}) => {
-  if (document.body.hasAttribute('data-pane-embedded') || (window.parent !== window && new URLSearchParams(location.search).has('workbenchPane'))) return;
   const dock = document.querySelector('[data-dock]');
   if (!dock) return;
   const rail = () => [...dock.querySelectorAll('.plugin-rail-items [data-plugin-id]')];

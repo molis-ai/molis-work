@@ -1,5 +1,4 @@
 import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
-import { PANE_MESSAGES_SCRIPT } from "./pane-messages.js";
 
 /** Page-local state: a saved directory from another version is not restored, and the page opens at the root. */
 const DESKTOP_NAVIGATION_STATE = 1;
@@ -10,8 +9,6 @@ const DESKTOP_NAVIGATION_STATE = 1;
  * Notes on the script below. They are kept here rather than inside it because the script is served as it stands: a
  * comment inside it is bytes the browser downloads and never runs.
  *
- * - `paneMessages`: the one split-pane message check (S-30, `pane-messages.ts`), handed to the factories that listen for
- *   pane messages (the tab workspace, the context actions) so the page carries it once.
  * - `settingsReturn`: this window's return trips (settings-return.ts), set up before anything mounts a frame; it reads the tab
  *   workspace only when asked, so it does not wait for it.
  * - `pages`: the page clients of the plugins whose page the shell draws (specs/page-client-lifecycle), started in
@@ -52,7 +49,6 @@ export const CLIENT_BOOTSTRAP_SCRIPT = `  (() => {
       if (!source || ![...document.querySelectorAll("#side-panel iframe[data-side-frame]")].some(frame => frame.contentWindow === source)) return;
       tabWorkspace?.openItem(plugin, itemId, title, undefined, { from });
     });
-    const paneMessages = ${PANE_MESSAGES_SCRIPT};
     const settingsReturn = molisWorkSettingsReturn({ translate: readText, projectId: project.project_id, prefix: routePrefix,
       tabWorkspace: () => tabWorkspace, showToast: (...args) => showToast(...args), setDirectory: (...args) => setDesktopDirectory(...args) });
     let projectHome = null, projectPositions = null, projectStarts = null, materialsStage = null;

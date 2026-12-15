@@ -23,6 +23,7 @@ import type { installRenderers } from "./mainline-ui.js";
 
 interface HomeHost {
   root?: HTMLElement;
+  shown(): boolean;
   read<Output>(suffix: string, body: unknown, signal: AbortSignal): Promise<Output>;
   navigationFrom(source: HTMLElement): (result: unknown) => boolean;
   market(): void;
@@ -154,17 +155,12 @@ function yieldPrimary(root: Element) {
   return { apply, stop: () => observer?.disconnect() };
 }
 
-/** When the home is shown, hidden or has to read again: the root, its holder, the plugin list and the place. */
-function watchHome(root: Element, holder: Element | null, visibility: () => void, reload: () => void, leave: () => void) {
+/** When the home is shown, hidden or has to read again: the root, the plugin list and the place. */
+function watchHome(root: Element, visibility: () => void, reload: () => void, leave: () => void) {
   const observer = new MutationObserver(visibility);
-  const observeChain = (node: Element | null) => {
-    const body = node?.ownerDocument?.body ?? null;
-    for (let current = node; current && current !== body; current = current.parentElement) {
-      observer.observe(current, { attributes: true, attributeFilter: ["hidden"] });
-    }
-  };
-  observeChain(root);
-  observeChain(holder);
+  for (let current: Element | null = root; current && current !== document.body; current = current.parentElement) {
+    observer.observe(current, { attributes: true, attributeFilter: ["hidden"] });
+  }
   const panes = document.querySelector("[data-tab-panes]");
   if (panes) observer.observe(panes, { childList: true });
   document.addEventListener("visibilitychange", visibility);
@@ -212,8 +208,7 @@ export function mountHome(host: HomeHost) {
   const opened = new Set<string>();
   /** Whether the person is arranging the page's blocks; a change is saved at once, with one step back. */
   let adjusting = false, arranging: AbortController | null = null;
-  const holder = window.frameElement;
-  const visible = () => root.isConnected && !document.hidden && !root.closest("[hidden]") && (!holder || holder.isConnected && !holder.closest("[hidden]"));
+  const visible = () => root.isConnected && !root.closest("[hidden]") && host.shown();
   const placement = createPositionPeek(groups, (body, signal) => host.read(body.click ? "/click" : "", body.click ?? body, signal), host,
     { source: () => ({}), expanded: () => false, visible, displayed: () => display ?? undefined, lookup: key => controls.get(key),
       navigate: async () => { /* Placement offers have no peek navigation. */ } });
@@ -707,7 +702,7 @@ export function mountHome(host: HomeHost) {
     }
     await sync(invalidate);
   };
-  const unwatch = watchHome(root, holder, visibility, () => {
+  const unwatch = watchHome(root, visibility, () => {
     cancel(true);
     if (visible()) void syncAll();
   }, () => {

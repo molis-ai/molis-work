@@ -109,7 +109,7 @@ test("MEM-V0-A4-L the noncurrent Feed directory frame stays inside its hidden ow
   assert.match(section[0], /\shidden(?:\s|>)/, "a noncurrent outer owner remains hidden and deferred clients do not load below hidden ancestors");
 });
 
-test("T405-FULL-15: the shell applies the same project's saved directory width before CSS, with collection isolation and embedded exclusion", () => {
+test("T405-FULL-15: the shell applies the same project's saved directory width before CSS, with collection isolation", () => {
   const key = "molis-work-ui:" + PROJECT;
   for (const scope of [undefined, "account/scope"] as const) {
   const prefix = scope ? "molis-account-cache:" + encodeURIComponent(scope) + ":" : "";
@@ -144,8 +144,6 @@ test("T405-FULL-15: the shell applies the same project's saved directory width b
     assert.ok(reads.every(name => name === prefix + key + ":" + collection || collection === "current" && name === prefix + key));
   }
   }
-  const embedded = renderMolisWorkWeb({ ...emptyView(), shown_plugins: [], pane_plugin: "home" });
-  assert.ok(![...embedded.matchAll(/<script>([\s\S]*?)<\/script>/g)].some(match => match[1]!.includes(key)), "embedded panes do not read the outer project's directory preference");
 });
 
 /** Stage pages in the owner document (a framed stage's own document travels inert, so it is not counted). */

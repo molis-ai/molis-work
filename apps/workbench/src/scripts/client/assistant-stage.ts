@@ -5,7 +5,6 @@
  * key again, Esc, or closing the conversation restores.
  */
 export const ASSISTANT_MAX_FACTORY = String.raw`({island,panel})=>{
-  if(document.body.hasAttribute('data-pane-embedded'))return null;
   const expand=island.querySelector('[data-assistant-expand]'),retract=island.querySelector('[data-assistant-retract]');
   let on=false;
   // The panel's foot is set by the sheet; its height is what reaches the work surface's top.

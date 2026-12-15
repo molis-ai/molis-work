@@ -21,9 +21,9 @@
  *   a page), or the plan on show while something is in hand; the Assistant shows them and hands a click back, so it runs
  *   exactly as a click on the row would. A plugin switched off or a grant withdrawn shows within the cache time; choosing
  *   checks again anyway.
- * - `chooseFrom`: a choice made in a split pane's toolbar is handled exactly as one made here, also after the person put the toolbar
+ * - `chooseFrom`: a choice made in a side view's toolbar is handled exactly as one made here, also after the person put the toolbar
  *   away for this passage.
- * - A split pane's or side tab's hold also names the keys under the pointer on its bar and in its menu (`pointed`, W3-C2): they
+ * - A side view's hold also names the keys under the pointer on its bar and in its menu (`pointed`, W3-C2): they
  *   are only looked up in this document's own plan (`landing.hint`), so a key that is not an `attach.` candidate there flashes
  *   nothing; the message has already passed the frame check (S-30) and the current-focus check.
  */
@@ -174,7 +174,7 @@ export const CONTEXT_BUS_SCRIPT = String.raw`  const bus = {
     const placed = await post("/api/assistant/cards", { message_id: newRequestId(), source, card, ...(work_id ? { work_id } : {}) });
     openAssistant({ work_id: placed.work_id });
   };
-  // The split pane's page did not take the choice: same as here, a card, else what is in hand.
+  // The side view did not take the choice: same as here, a card, else what is in hand.
   const unhandled = (contextId, key, detail) => {
     const focus = bus.focus, source = bus.source, plan = bar.plan;
     const candidate = plan && plan.candidates.find((item) => item.key === key);

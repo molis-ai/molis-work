@@ -102,6 +102,7 @@ export const CLIENT_EDITING_GRAPH_SCRIPT = `
         mountMaterialsClone: (surface) => materialsStage?.mountClone?.(surface) || null,
         mountHomeClone: (surface) => globalThis.molisWorkHomeView?.mountHome({
           root: surface,
+          shown: () => pageLifetime.visible,
           read: (suffix, body, signal) => molisWorkRequest(route("/api/host/surface-home" + suffix), { method: "POST", body, signal }),
           navigationFrom: (source) => tabWorkspace?.homeNavigationFrom(source) ?? (() => false),
           market: () => tabWorkspace?.setExclusive("market"),
@@ -129,7 +130,7 @@ export const CLIENT_EDITING_GRAPH_SCRIPT = `
           globalThis.molisWorkDiscussionObjects = make;
           return make;
         })(),
-        showToast, paneMessages, route,
+        showToast, route,
         translate: readText,
         getSurface: () => activeDesktopSurface,
         setWorkSurface: (...args) => setDesktopWorkSurface(...args),

@@ -190,7 +190,7 @@ dialog.mw-dialog.knowledge-import{width:min(520px,calc(100vw - 32px));max-height
 // Shipped without its full-line comments and indentation (they stay in this source).
 export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
   const root=document.querySelector('[data-side-files-root]');
-  if(!root||document.body.hasAttribute('data-pane-embedded'))return;
+  if(!root)return;
   const { readText } = host;
   const $=(selector)=>root.querySelector(selector);
   const list=$('[data-side-files-list]'),filter=$('[data-side-files-filter]'),browse=$('[data-side-files-browse]'),preview=$('[data-side-files-preview]');

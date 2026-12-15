@@ -689,7 +689,7 @@ ${ASSISTANT_PAGE_MESSAGES_PART}
 
   const watchers = [];
   // The bar grows with the composer: what sits above it (the panel, the side panel, popovers, toasts) reads the bar's real height
-  // from --dock-h, written here; while the bar is not drawn (a page embedded in a pane) the sheets' rest height stands.
+  // from --dock-h, written here; while the bar is hidden the sheets' rest height stands.
   const bar = island.closest(".workbench-bar");
   if (bar && "ResizeObserver" in window) {
     const titlebar = bar.closest(".immersive-workspace")?.querySelector(".immersive-titlebar");

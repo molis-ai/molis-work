@@ -118,7 +118,7 @@ export const PLUGIN_TAB_GROUPS_FACTORY = String.raw`({ getState, ops, apply, per
     if (event.key.toLowerCase() !== "t" || !event.shiftKey || event.altKey || !(event.metaKey || event.ctrlKey) || editable(event.target)) return;
     if (reopen()) event.preventDefault();
   });
-  /** Open a record as a tab in its plugin's group and keep the pane where it is; a split pane asks the workbench to. */
+  /** Open a record as a tab in its plugin's group and keep the current tab in view. */
   const openBehind = (plugin, itemId, title, targetPaneId) => {
     const state = getState();
     const pane = (targetPaneId && state.panes.find((candidate) => candidate.id === targetPaneId)) || ops.focused(state);

@@ -1,6 +1,6 @@
 /**
  * What draws the ranked actions: the context toolbar (the design system's page program) in this document, or, when what is in
- * hand sits in a split pane, the same toolbar in that pane's own document, driven by a message. It reads the plan the bus hands it and
+ * hand sits in a side view, the same toolbar in the view's own document, driven by a message. It reads the plan the bus hands it and
  * never decides what is in hand. A fragment of the factory script in context-actions.ts: the pieces share its closure (host, readText, bus,
  * choose, makeToolbar, ...) and are joined there.
  *
@@ -22,7 +22,7 @@ export const CONTEXT_BAR_SCRIPT = String.raw`  const toolbar = makeToolbar({
       title: judgment ? (judgment.model || "Jev") + " · " + Math.round(judgment.latency_ms) + "ms"
         : fallback === "unconfigured" ? globalThis.t.text("workbench.context-bar.no-judgment-model-ordered-shape-selection-only") : globalThis.t.text("workbench.context-bar.rule-order-shape-selection-not-its-meaning") };
   };
-  // The plan as plain data for the toolbar: no function in it, so it crosses to a pane as it is.
+  // The plan as plain data for the toolbar: no function in it, so it crosses to a side view as it is.
   const groupTitles = {
     understand: "workbench.context-bar.group-understand",
     question: "workbench.context-bar.group-question",
@@ -64,7 +64,7 @@ export const CONTEXT_BAR_SCRIPT = String.raw`  const toolbar = makeToolbar({
     // Esc: these actions are not wanted for this passage, nor is a plan still on its way for it (a judgment coming back later
     // would bring the toolbar up again).
     dismissAll() { (this.plan ? this.plan.primary : []).forEach((key) => { bus.dismiss(key); bus.signal(key, "ignored"); }); bus.hush(); this.idle(); },
-    // The pane draws its own toolbar from what it is sent.
+    // The side view draws its own toolbar from what it is sent.
     tell(frame, message) { frame.contentWindow.postMessage({ type: "workbench-context-view", ...message }, location.origin); },
     idle() {
       clearTimeout(this.timer);
@@ -118,7 +118,7 @@ export const CONTEXT_BAR_SCRIPT = String.raw`  const toolbar = makeToolbar({
       const seq = bus.seq, wait = Math.max(0, 350 - (Date.now() - bus.at));
       if (wait) this.timer = setTimeout(() => { if (seq === bus.seq) this.push(); }, wait); else this.push();
     },
-    // ⌘. while writing: bring the toolbar up for the caret (a pane asks for it by message, then takes the focus itself).
+    // ⌘. while writing: bring the toolbar up for the caret (a side view asks for it by message, then takes the focus itself).
     summon(fromPane) {
       if (!this.view || !bus.focus || bus.focus.activity !== "editing" || (!fromPane && !toolbar.hidden())) return false;
       this.summoned = this.view.context_id; this.push(true); if (!fromPane) toolbar.focus();

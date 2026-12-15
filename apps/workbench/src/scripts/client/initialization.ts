@@ -136,6 +136,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["materials", 
       close: () => { if (!startPopover.hidden) startToggle.click(); },
     }) : null;
     projectHome = globalThis.molisWorkHomeView?.mountHome({
+      shown: () => pageLifetime.visible,
       read: (suffix, body, signal) => molisWorkRequest(route("/api/host/surface-home" + suffix), { method: "POST", body, signal }),
       navigationFrom: (source) => tabWorkspace?.homeNavigationFrom(source) ?? (() => false),
       market: () => tabWorkspace?.setExclusive("market"),
@@ -204,7 +205,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["materials", 
       onExecutors: (partitionId, offers) => pluginWorkbench?.syncExecutors?.(partitionId, offers),
       teamComposerDrafts: document.body.hasAttribute("data-team-composer-drafts"),
     });
-    (${CONTEXT_ACTIONS_FACTORY_SCRIPT})({ translate: readText, showToast, route, headers: () => molisWorkControlHeaders(), paneMessages, records: workRecords,
+    (${CONTEXT_ACTIONS_FACTORY_SCRIPT})({ translate: readText, showToast, route, headers: () => molisWorkControlHeaders(), records: workRecords,
       openSearch: (query) => globalSearchPalette?.open(document.activeElement, query) });
     globalThis.molisPlacement = (${PLACEMENT_FACTORY_SCRIPT})({ translate: readText, route, headers: () => molisWorkControlHeaders(), itemTabs,
       openItem: (plugin, id, title) => tabWorkspace?.openItem(plugin, id, title), openPluginRecord: (plugin, id) => tabWorkspace?.openPluginRecord(plugin, id),

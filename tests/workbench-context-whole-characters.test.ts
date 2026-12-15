@@ -11,6 +11,7 @@ import test from "node:test";
 import vm from "node:vm";
 import { transformSync } from "esbuild";
 import { CLIENT_SCRIPT, CONTEXT_ACTIONS_FACTORY_SCRIPT, PANE_MESSAGES_SCRIPT, renderPluginFrameClientScript } from "@molis-ai/molis-work-app-workbench";
+import { CONTEXT_PANE_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/context-actions.js";
 import { pageText } from "./fixtures/page-text.js";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
@@ -245,7 +246,7 @@ for (const { name, title, expected } of HEADINGS.slice(0, 2)) {
 }
 
 // BL-976: the person selects a passage in an object with a long title and hands it to the Assistant. The workbench names the material
-// 「选中的内容 · <object title>」. Follow the complete title on the workbench page and from a side pane's own document: the card the
+// 「选中的内容 · <object title>」. Follow the complete title on the workbench page and from a side view's own document: the card the
 // page places goes to the real AssistantService (offerFromPage), what is in hand goes through the Assistant's own page-message script. What
 // the Assistant then holds is read back: the title shown, the passage, and the object the entry named.
 /** The workbench page's script as it is served; the Assistant's page-message part is joined into it. */
@@ -257,7 +258,7 @@ const TITLES = [
   // Prefix (8 units) + 191 units, then a two-unit character across unit 200 of the material's title.
   { name: "a title whose emoji sits across unit 200 of the material's title", title: "题".repeat(191) + PAIR + "题".repeat(5) },
 ];
-const PANE_SELECTOR = '#side-panel iframe[data-pane-owner="side"]';
+const SIDE_FRAME_SELECTOR = '#side-panel iframe[data-side-frame]';
 const pagesAction = { capability_id: "pages.docs.update", provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" };
 const pagesDefinition: ActionDefinition = { capability_id: pagesAction.capability_id, operation: "command", action: {
   title: "Update document", description: "Write into a document", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: ["pages:write"], subject_kinds: [],
@@ -332,7 +333,7 @@ test("决定 91 a selection the Assistant takes along is kept whole, however lon
 });
 
 /**
- * The workbench page and, beside it, a side pane's own document, each running the shipped context script. A surface on the left (`main`)
+ * The workbench page and, beside it, a side view's own document, each running the shipped context script. A surface on the left (`main`)
  * or in the pane reports the passage in an object titled `title`; the person picks the bar's one choice (a write the page turns into a
  * card, `record`, or one the page around the surface may take, `deliver`), or brings what is in hand to the Assistant. `/api/assistant/cards`
  * goes to `host`; `prepare` fails when `prepareFails` (no card can be made: the Assistant then gets what is in hand).
@@ -372,24 +373,24 @@ function workbench(title: string, host: (body: Record<string, unknown>) => Promi
     parent: win.parent, crypto: { randomUUID: () => "11111111-2222-4333-8444-555555555555" }, AbortController, URL, queueMicrotask, HTMLIFrameElement: class {}, Element: class {}, t: { text: pageText("zh") },
     molisWorkRequest: (path: string, init: { body?: Record<string, unknown> } = {}) => request(path, JSON.parse(JSON.stringify(init.body ?? {})) as Record<string, unknown>),
   });
-  // The workbench page, with the side pane's frame in its side panel.
+  // The workbench page, with the tool frame in its side panel.
   const mainDoc: Record<string, Array<(event: unknown) => void>> = {}, mainWin: Array<(event: unknown) => void> = [];
   const paneWin: Array<(event: unknown) => void> = [], paneDoc: Record<string, Array<(event: unknown) => void>> = {};
   const top: Record<string, unknown> = { addEventListener: (type: string, fn: (event: unknown) => void) => { if (type === "message") mainWin.push(fn); }, dispatchEvent: () => true };
   top.parent = top;
   const paneParent = { postMessage: (data: unknown) => queueMicrotask(() => mainWin.forEach(fn => fn({ origin: ORIGIN, source: frame.contentWindow, data: JSON.parse(JSON.stringify(data)) }))) };
-  const frame: Record<string, unknown> & { contentWindow: unknown } = element({ dataset: { paneOwner: "side" },
+  const frame: Record<string, unknown> & { contentWindow: unknown } = element({ dataset: { sideFrame: "" },
     contentWindow: { postMessage: (data: unknown) => queueMicrotask(() => paneWin.forEach(fn => fn({ origin: ORIGIN, source: paneParent, data: JSON.parse(JSON.stringify(data)) }))) },
-    closest: (selector: string) => selector === "[data-side-panel] [data-side-body]" ? { dataset: { sideBody: "pane-1" } } : null }) as never;
-  const mainDocument = { ...doc(mainDoc, {}), querySelectorAll: (selector: string) => selector === PANE_SELECTOR ? [frame] : [] };
+    closest: (selector: string) => selector === "[data-side-panel] [data-side-body]" ? { dataset: { sideBody: "plugin:notes/list" } } : null }) as never;
+  const mainDocument = { ...doc(mainDoc, {}), querySelectorAll: (selector: string) => selector === SIDE_FRAME_SELECTOR ? [frame] : [] };
   const mainRealm = realm(top, mainDocument, ORIGIN + "/projects/p/");
   (vm.runInContext(`${served(CONTEXT_ACTIONS_FACTORY_SCRIPT)}\nglobalThis.factory`, mainRealm) as (host: unknown) => unknown)(
-    { translate: (text: string) => text, route: (path: string) => path, showToast() {}, paneMessages: vm.runInContext(PANE_MESSAGES_SCRIPT, mainRealm) });
-  // The side pane's own document: embedded, its parent is the page.
+    { translate: (text: string) => text, route: (path: string) => path, showToast() {} });
+  // The tool runs the side view script in its own document.
   const paneWindow: Record<string, unknown> = { parent: paneParent, addEventListener: (type: string, fn: (event: unknown) => void) => { if (type === "message") paneWin.push(fn); }, dispatchEvent: () => true };
-  const paneDocument = { ...doc(paneDoc, { matches: (selector: string) => selector === "[data-pane-embedded],[data-side-view]" }), querySelectorAll: () => [] };
-  const paneRealm = realm(paneWindow, paneDocument, ORIGIN + "/projects/p/?workbenchPane=pane-1");
-  (vm.runInContext(`${served(CONTEXT_ACTIONS_FACTORY_SCRIPT)}\nglobalThis.factory`, paneRealm) as (host: unknown) => unknown)(
+  const paneDocument = { ...doc(paneDoc, { matches: (selector: string) => selector === "[data-side-view]" }), querySelectorAll: () => [] };
+  const paneRealm = realm(paneWindow, paneDocument, ORIGIN + "/projects/p/side/notes/list");
+  (vm.runInContext(`${served(CONTEXT_PANE_FACTORY_SCRIPT)}\nglobalThis.factory`, paneRealm) as (host: unknown) => unknown)(
     { translate: (text: string) => text, route: (path: string) => path, showToast() {}, paneMessages: vm.runInContext(PANE_MESSAGES_SCRIPT, paneRealm) });
   const settle = async () => { for (let round = 0; round < 10; round += 1) { await new Promise(resolve => setImmediate(resolve)); timers.splice(0).forEach(fn => fn()); } };
   const focus = { context_id: "ctx-1", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", activity: "selecting", granularity: "range",

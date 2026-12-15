@@ -4,6 +4,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { buildSync } from "esbuild";
+import { createTabWorkspaceOps } from "../apps/workbench/dist/tab-workspace-ops.js";
 import { builtinPluginDirectory, clientPluginDirectory, pluginFrameDeclarations } from "@molis-ai/molis-work-app-workbench";
 
 const GOALS_PLUGIN_ID = builtinPluginUuid("goals");
@@ -56,19 +57,23 @@ class Node {
   }
 }
 
-/** The handler as a split pane runs it (embedded): opening behind is a message to the workbench, copied out of the vm's realm. */
+/** A background open adds a real item tab without changing what the pane shows. */
 function tabGroups() {
-  const listeners = new Map<string, (event: unknown) => void>(), opened: unknown[] = [];
+  const listeners = new Map<string, (event: unknown) => void>();
+  const ops = createTabWorkspaceOps({}), state = ops.create(), pane = state.panes[0]!;
   const window = { addEventListener: (type: string, listener: (event: unknown) => void, capture: boolean) => { assert.equal(capture, true); listeners.set(type, listener); } };
   const document = { createElement: (tag: string) => new Node(tag), body: new Node("body"), addEventListener() {} };
   const factory = vm.runInNewContext(`(${FACTORY})`, { window, document });
-  factory({ getState: () => ({}), ops: { pluginOfSurface: (surface: string) => surface }, apply() {}, persist() {}, L: (text: string) => text,
-    rows: ROWS, embedded: true, notify: (type: string, detail: object) => opened.push({ type, detail: { ...detail } }), editable: () => false, appendTab() {} });
+  factory({ getState: () => state, ops, apply() {}, persist() {}, rows: ROWS, editable: () => false, appendTab() {} });
   const press = (target: Node, init: { type: "click" | "auxclick"; metaKey?: boolean; ctrlKey?: boolean; button?: number }) => {
     const event = { button: 0, metaKey: false, ctrlKey: false, ...init, target, prevented: false, stopped: false,
       preventDefault() { event.prevented = true; }, stopImmediatePropagation() { event.stopped = true; } };
+    const before = pane.tabs.length;
     listeners.get(init.type)!(event);
-    return { prevented: event.prevented, stopped: event.stopped, opened: opened.splice(0) };
+    assert.equal(pane.activeTabId, null);
+    assert.equal(pane.viewPlugin, null);
+    const opened = pane.tabs.slice(before).map(({ plugin, itemId, title }) => ({ plugin, itemId, title }));
+    return { prevented: event.prevented, stopped: event.stopped, opened };
   };
   return { press };
 }
@@ -95,7 +100,7 @@ test("D24 a ⌘/Ctrl-click in a list that picks several (Pages, 灵光) is left 
     }
     box.removeAttribute("aria-multiselectable");
     assert.deepEqual(press(row, { type: "click", metaKey: true }), { prevented: true, stopped: true,
-      opened: [{ type: "workbench-pane-open", detail: { plugin, itemId: id, title, background: true } }] }, `${plugin}: without the list's word the click opens behind, as before`);
+      opened: [{ plugin, itemId: id, title }] }, `${plugin}: without the list's word the click opens behind, as before`);
   }
 });
 
@@ -103,7 +108,7 @@ test("D24 a middle click on a row of a list that picks several still opens it be
   for (const { plugin, attrs, id, title, list } of LISTED) {
     const { press } = tabGroups(), { row } = listedRow(plugin, attrs, title, list);
     assert.deepEqual(press(row, { type: "auxclick", button: 1 }), { prevented: true, stopped: true,
-      opened: [{ type: "workbench-pane-open", detail: { plugin, itemId: id, title, background: true } }] }, plugin);
+      opened: [{ plugin, itemId: id, title }] }, plugin);
     assert.deepEqual(press(row, { type: "click" }), { prevented: false, stopped: false, opened: [] }, `${plugin}: a plain click stays the plugin's`);
   }
 });
@@ -114,11 +119,11 @@ test("D24 a ⌘-click on a Goal in the tree still opens it behind: only lists th
   const item = new Node("li", { "data-tree-item": "", "data-goal-id": "CORE" }).add(node);
   new Node("section", { "data-record-owner": GOALS_PLUGIN_ID }).add(new Node("ul", { role: "tree" }).add(item));
   assert.deepEqual(press(node, { type: "click", metaKey: true }), { prevented: true, stopped: true,
-    opened: [{ type: "workbench-pane-open", detail: { plugin: GOALS_PLUGIN_ID, itemId: "CORE", title: "Core", background: true } }] });
+    opened: [{ plugin: GOALS_PLUGIN_ID, itemId: "CORE", title: "Core" }] });
 });
 
 test("D24 a list that picks several around the plugin's page, not inside it, does not keep the click", () => {
   const { press } = tabGroups(), { row, page } = listedRow(PAGES_PLUGIN_ID, { "data-page-id": "page-b" }, "Page B", {});
   new Node("div", { role: "treegrid", "aria-multiselectable": "true" }).add(page);
-  assert.deepEqual(press(row, { type: "click", ctrlKey: true }).opened, [{ type: "workbench-pane-open", detail: { plugin: PAGES_PLUGIN_ID, itemId: "page-b", title: "Page B", background: true } }]);
+  assert.deepEqual(press(row, { type: "click", ctrlKey: true }).opened, [{ plugin: PAGES_PLUGIN_ID, itemId: "page-b", title: "Page B" }]);
 });

@@ -6,7 +6,7 @@
  */
 export const PLUGIN_NOTIFICATIONS_FACTORY_SCRIPT = `(host) => {
   const { projectId } = host;
-  if (!projectId || document.body.dataset.paneEmbedded === "true") return;
+  if (!projectId) return;
   document.addEventListener("molis-work:plugin-events-open", () => {
     // The market opens through its one entry in the Dock menu, as ⌘K does; the list then scrolls to the notifications.
     // Already in the market, that entry would take the person back out of it, so only the list is brought into view.

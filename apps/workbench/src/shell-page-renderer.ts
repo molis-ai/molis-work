@@ -17,7 +17,7 @@ import { hostSurfaceDirectory, islandEntries, pluginDirectoryFor, pluginStageSum
 import { shownPagePlugins } from "./page-plugin-visibility.js";
 import { renderPluginDirectoryData, renderPluginTabTitlesData, type PluginDirectory } from "./plugin-directory.js";
 import { renderDeclaredStages, type RenderedStagePage } from "./declared-stages.js";
-import { homeToolKeysScript, homePluginSideTabs } from "./home-plugin-navigation.js";
+import { homePluginSideTabs } from "./home-plugin-navigation.js";
 import { pluginSideTab } from "./side-panel.js";
 import { renderPersonalMenuItems, renderProjectSettingsDirectorySection, renderProjectSettingsWorkSurface, renderSettingsDirectorySection, renderSettingsWorkSurface } from "./settings-directory.js";
 import { renderAppearanceNotice, renderRuntimePlanDialog } from "./settings-appearance.js";
@@ -63,7 +63,6 @@ function deferredSurfaces(enabledPlugins: readonly string[], view: WorkbenchShel
     if (html.includes("data-plugin-client=")) return html;
     const match = html.match(/^(\s*<([a-z][a-z0-9-]*)\b[^>]*data-work-surface="([^"]+)"[^>]*>)([\s\S]*)(<\/\2>\s*)$/);
     if (!match || !deferredIds.has(match[3]!)) return html;
-    if (view.pane_plugin && view.pane_plugin !== match[3]) return match[1]!.replace(/>$/, ' data-pane-placeholder>') + match[5];
     if (!isolatedIds.has(match[3]!)) return match[1]!.replace(/>$/, ' data-deferred-surface>') + '<template data-deferred-content>' + match[4] + '</template>' + match[5];
     const id = match[3]!, entry = WORKBENCH_SURFACE_CATALOG.find(plugin => plugin.manifest.plugin_uuid === id);
     const source = entry && stagedFrameSource(view, entry.manifest.plugin_uuid), settings = listPluginSettingsNavItems(enabledPlugins).some(item => item.section_id === id);
@@ -82,8 +81,6 @@ export interface ShellProject {
 export interface WorkbenchShellPageView {
   page_owner?: string;
   page_stage?: RenderedStagePage;
-  /** Presentation-only: an embedded pane requests this plugin, never execution authority. */
-  pane_plugin?: string;
   /** Presentation-only URL intent; it never grants access to a plugin or a surface. */
   initial_plugin?: string;
   /** The actual owner contributions already read for this request. */
@@ -176,7 +173,7 @@ function resolveShellStageSelection<TView extends WorkbenchShellPageView>(
 ): ResolvedShellStageSelection {
   const page = view.page_stage ?? declared.page;
   const parts = page?.parts;
-  const requested = view.pane_plugin ?? view.initial_plugin;
+  const requested = view.initial_plugin;
   const surfaces = [...(view.plugin_stage_surfaces ?? []), ...declared.surfaces];
   // The platform's own framed surfaces (the studio, 47-1 C) are on every workbench page, as the studio always was by default.
   const offered = [
@@ -333,14 +330,13 @@ export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPag
     const widthPreference = directoryWidthPreferenceScript(
       view.project?.project_id ?? "",
       collection === "archive" || collection === "trash" ? collection : "current",
-      view.pane_plugin !== undefined,
     );
     const html = renderWorkbenchDocument({
       preamble_html: SHELL_DOCUMENT_PREAMBLE,
       lang: htmlLang(),
       title,
       head_before_title_html: controlTokenMeta(controlToken) + (eventCursor ? `<meta name="molis-work-event-cursor" content="${escapeHtml(eventCursor)}">` : "") + projectedPageText(view, owners.catalogTextPacks),
-      head_html: `<script>${themeBootstrapScript};${homeToolKeysScript()};${widthPreference}</script>
+      head_html: `<script>${themeBootstrapScript};${widthPreference}</script>
   <link rel="stylesheet" href="__WORKBENCH_CSS__">${appearanceHead(appearance)}`,
       body_attributes: {
         class: "immersive-workbench",

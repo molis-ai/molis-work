@@ -28,10 +28,10 @@ import { composerFoldRules, composerRestRules, composerRestTouch } from "../comp
 // The selector fragments the Soft Workbench finish layer writes its rules against.
 
 const WORKBENCH = "body.immersive-workbench";
-/** The shell outside a pane. The component board's bar stage takes the same rules so its specimen is the real bar. */
-const SHELL = ":is(body.immersive-workbench:not([data-pane-embedded]), .mw-catalog-bar-stage)";
+/** The workbench shell. The component board's bar stage takes the same rules so its specimen is the real bar. */
+const SHELL = ":is(body.immersive-workbench, .mw-catalog-bar-stage)";
 /** The resident Assistant lives in the workbench bar; the chooser's bar is the same bar (body.immersive-workbench.arrival-page). */
-const ASSIST = "body.immersive-workbench:not([data-pane-embedded])";
+const ASSIST = WORKBENCH;
 const RAIL_LINK = ":is(.plugin-rail, .workspace-chrome) :is(.immersive-plugin-link, .navigator-project-search, .navigator-project-settings, .navigator-directory-toggle, .immersive-show-directory, .personal-account)";
 const PAGES = "body:is(.immersive-workbench, .settings-page, .project-preferences-page)";
 /** A plugin's list page (excluding surfaces that declare their own custom layout). */
@@ -247,7 +247,6 @@ const CRAFT_BAR_STYLES = `
   ${SHELL} { --bar-row: calc(var(--dock-btn) + 12px); --dock-min: calc(var(--bar-row) + 12px); --dock-h: var(--dock-min); --dock-btn: 38px;
     --bar-gap: calc((var(--dock-min) - var(--bar-row)) / 2); }
   @media (max-height: 560px) and (min-width: 601px) { ${SHELL} { --bar-row: calc(var(--dock-btn) + 6px); --dock-min: 52px; --dock-btn: 34px; } }
-  ${WORKBENCH}[data-pane-embedded] .workbench-bar { display: none; }
   @media (min-width: 601px) {
     ${SHELL}, ${SHELL}:not([data-navigation-labels="false"]) { --plugin-rail-width: var(--sheet-inset); }
     ${SHELL} .immersive-workspace,
@@ -1470,7 +1469,6 @@ const CRAFT_PAGES_STYLES = `  /* A phone: two rows at the foot, the Assistant li
   /* A surface rises a few pixels the first time it appears (is-arriving, once); shown again it only cross-fades. */
   ${WORKBENCH} .tab-pane-body > [data-work-surface]:not([hidden]), ${WORKBENCH} .tab-workspace-exclusive > :not([hidden]) { animation: craft-fade-in var(--dur-hover) var(--ease-quint) both; }
   ${WORKBENCH} .tab-pane-body > [data-work-surface].is-arriving:not([hidden]), ${WORKBENCH} .tab-workspace-exclusive > .is-arriving:not([hidden]) { animation: craft-rise var(--dur-arrive) var(--ease-quint) both; }
-  ${WORKBENCH}[data-pane-embedded] .tab-pane-body > [data-work-surface] { animation: none; }
 
   /* Opening a project: the sheet and the bar settle in. Once per page. */
   ${SHELL}.is-craft-opening .immersive-plugin-stage { animation: craft-sheet-open 640ms var(--ease-quint) both 130ms; }

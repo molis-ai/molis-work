@@ -68,7 +68,6 @@ export const SIDE_COMPUTER_STYLES = String.raw`
 `;
 
 export const SIDE_COMPUTER_SCRIPT = String.raw`(() => {
-  if(document.body.hasAttribute('data-pane-embedded'))return;
   const root=document.querySelector('[data-computer]');
   if(!root)return;
   const readText=globalThis.t.text;

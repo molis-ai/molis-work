@@ -11,7 +11,7 @@ import { locallyChecked, structuredRoute, submittedCall } from "./prologue-struc
 import { inferenceMaterialReader, withInferenceImages } from "./prologue-inference-materials.js";
 import type { DispatchControl } from "./prologue-node-kit.js";
 import { dispatchParts } from "../model-dispatch.js";
-import { PrologueInferenceError, isDispatchRefusal, markDispatchRefusal, modelFailureReason, type PrologueAttemptReceipt, type PrologueCredentialInput, type PrologueInferenceClient, type PrologueModelAttempt, type PrologueTextInput, type PrologueTextResult } from "../inference.js";
+import { PrologueInferenceError, isDispatchRefusal, markDispatchRefusal, modelFailureReason, type PrologueAttemptReceipt, type PrologueCredentialInput, type PrologueInferenceClient, type PrologueTextInput, type PrologueTextResult } from "../inference.js";
 
 
 /**
@@ -70,21 +70,17 @@ export function createPrologueInference(runtime: Runtime,
     void task.finally(() => { answered(); active.delete(controller); }).catch(() => {});
     return waitForInference(task, input.keep_partial_on_cancel ? controller.signal : signal);
   };
-  const execute = <T>(input: PrologueCredentialInput & Pick<PrologueTextInput, "keep_partial_on_cancel" | "fallback" | "approveAttempt">, wait: InferenceWait,
+  const execute = <T>(input: PrologueCredentialInput & Pick<PrologueTextInput, "keep_partial_on_cancel" | "fallback">, wait: InferenceWait,
     operation: (ref: ExactRef<"credential"> | undefined, check: () => Promise<void>, checkAuthorityOnly: () => Promise<void>,
       fallback: readonly ModelTarget[]) => Promise<T>): Promise<T> => (async () => {
     const { check, sent } = dispatchParts(input.beforeDispatch);
     const prepared = await waitForInference(credential({ ...input, beforeDispatch: check }, wait.signal), wait.signal);
-    // Each backup brings its own key (104-1); it is checked again before the switch, as the primary's is before every send.
-    const backups = await Promise.all((input.fallback ?? []).map(async target => ({ target,
-      prepared: await waitForInference(credential({ credential_ref: target.credential_ref, resolveCredential: input.resolveCredential }, wait.signal), wait.signal) })));
-    const fallback = backups.map(({ target, prepared: { ref } }) => ({ protocol: target.protocol as ModelProtocol, endpoint: target.endpoint, model: target.model,
-      ...(ref ? { credentialRef: ref } : {}) }));
-    const approveModelAttempt = input.approveAttempt && (async (attempt: PrologueModelAttempt) => {
-      const backup = attempt.kind === "fallback" ? backups.find(({ target }) => target.model === attempt.target.model && target.protocol === attempt.target.protocol) : undefined;
-      if (backup) await waitForInference(backup.prepared.assertCurrent(), wait.signal);
-      await input.approveAttempt!(attempt);
-    });
+    // Each backup brings its own key (104-1), checked again when Prologue uses it, as the primary's is.
+    const fallback: ModelTarget[] = [];
+    for (const target of input.fallback ?? []) {
+      const { ref } = await waitForInference(credential({ credential_ref: target.credential_ref, resolveCredential: input.resolveCredential }, wait.signal), wait.signal);
+      fallback.push({ protocol: target.protocol as ModelProtocol, endpoint: target.endpoint, model: target.model, ...(ref ? { credentialRef: ref } : {}) });
+    }
     let refused: Error | undefined;
     const checkAuthorityOnly = async () => {
       wait.closeSignal.throwIfAborted();
@@ -105,8 +101,7 @@ export function createPrologueInference(runtime: Runtime,
       const idleMinutes = wait.timeoutMs >= MAX_TIMER_MS ? modelIdleMinutes?.() ?? DEFAULT_MODEL_IDLE_MINUTES : undefined;
       if (idleMinutes !== undefined && !isModelIdleMinutes(idleMinutes)) throw new RangeError("Invalid modelIdleMinutes");
       const modelIdleMs = idleMinutes === undefined ? undefined : idleMinutes * MILLISECONDS_PER_MINUTE;
-      return await withDispatchGuard({ beforeEffect: guard, bindModelDispatch: () => sent, ...(modelIdleMs === undefined ? {} : { modelIdleMs }),
-        ...(approveModelAttempt ? { approveModelAttempt } : {}), assertCurrent: () => { wait.signal.throwIfAborted(); input.assertDispatchCurrent?.(); if (closed) throw new PrologueInferenceError("agent.inference.closed", "推理服务已关闭"); } },
+      return await withDispatchGuard({ beforeEffect: guard, bindModelDispatch: () => sent, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), assertCurrent: () => { wait.signal.throwIfAborted(); input.assertDispatchCurrent?.(); if (closed) throw new PrologueInferenceError("agent.inference.closed", "推理服务已关闭"); } },
         async () => {
           const value = await operation(prepared.ref, guard, checkAuthorityOnly, fallback);
           wait.answered();

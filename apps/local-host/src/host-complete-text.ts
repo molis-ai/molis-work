@@ -21,7 +21,7 @@ import type { ModelProviderStore } from "./model-provider-store.js";
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { hostLog } from "./host-log.js";
 import { connectorChangeMark } from "./connectors/store.js";
-import { dispatchParts, modelDispatch, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, rolePromptDelivery, type PrologueModelAttempt, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
+import { dispatchParts, modelDispatch, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, rolePromptDelivery, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
 
 type TextInput = { readonly prompt: string; readonly task_material_id?: string; readonly text_materials?: readonly AgentOnDemandTextMaterial[] };
 
@@ -267,17 +267,6 @@ function backupTarget(home: string, read: CatalogRead, backup: ModelFallbackSele
   return boundTarget(home, before, current);
 }
 
-/**
- * The failures the person's backup takes over (104-1): the service throttled or failed for the moment, or the request did not get
- * through. A refused key or request and a model that is gone stay with the default model; Prologue itself never switches after answer
- * bytes arrived or after a send it may not repeat.
- */
-function backupMayTakeOver(failure: PrologueModelAttempt["previousFailure"]): boolean {
-  if (!failure) return false;
-  if (failure.status !== undefined) return failure.status === 429 || failure.status >= 500;
-  return failure.code === "MODEL_NETWORK_FAILED" || failure.code === "NETWORK_RESOLVE_FAILED";
-}
-
 /** This closure retains the dispatched snapshot, including for failures with execution facts. */
 async function guardedGeneration(run: () => Promise<PrologueTextResult>, changed: () => boolean): Promise<HostTextGenerationResult> {
   const validateResult = () => {
@@ -385,17 +374,9 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
   const waiting = signal && deadline ? AbortSignal.any([signal, deadline]) : (signal ?? deadline);
   const live = () => answered ? signal : waiting;
   let authorityFailure: { cause: unknown } | undefined;
-  // A switch the backup may not take is declined; the call then ends with the failure that prompted it, not with the refusal.
-  let declined: NonNullable<PrologueModelAttempt["previousFailure"]> | undefined;
-  const recovery = backup ? {
-    fallback: [{ protocol: prologueProtocolFor(backup.config.api_format), endpoint: modelRequestShape(backup.config, "").url,
-      model: backup.config.model_id, credential_ref: backup.credentialRef }],
-    approveAttempt: (attempt: PrologueModelAttempt) => {
-      if (attempt.kind !== "fallback" || backupMayTakeOver(attempt.previousFailure)) return;
-      declined = attempt.previousFailure;
-      throw new Error("The backup does not take this failure");
-    },
-  } : {};
+  // Prologue moves to the backup only after a send that was not made or that the service said may be made again (104-1).
+  const recovery = backup ? { fallback: [{ protocol: prologueProtocolFor(backup.config.api_format), endpoint: modelRequestShape(backup.config, "").url,
+    model: backup.config.model_id, credential_ref: backup.credentialRef }] } : {};
   const checkAuthority = async (ignoreCancel = false) => {
     if (!ignoreCancel) live()?.throwIfAborted();
     try { await beforeDispatch?.(); }
@@ -477,9 +458,8 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
       await checkAuthority(keepCancelled);
       return completed;
     })(), signal, deadline, () => answered, request.keepPartialOnCancel === true);
-  } catch (caught) {
+  } catch (error) {
     if (!request.keepPartialOnCancel || !answered) signal?.throwIfAborted();
-    const error = declined ? new PrologueInferenceError(declined.code, "模型请求失败，材料已保留，可重试", declined.status) : caught;
     if (dispatched && changed?.()) throw new ActionError("actions.configuration_changed", "生成期间模型或连接已变化，结果未提交，请重试");
     // A credential refused at the dispatch guard keeps its code and says the material never left.
     if (error instanceof ActionError && isDispatchRefusal(error) && error.code.startsWith("agent.model_credential_")) {

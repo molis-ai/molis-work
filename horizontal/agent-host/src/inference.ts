@@ -3,7 +3,7 @@ import { MODEL_FAILURE_TEXT_KEYS, MODEL_PROVIDER_REASONS, type ImageModelApiForm
 import { asActionError, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { TextRange } from "@molis-ai/molis-work-contracts/text-range";
-import { checkLocalStructure, listBuiltInProtocols, type ExactRef, type JsonSchema, type ModelAttemptReceipt, type ModelDispatchAttempt, type ModelEvent, type TerminalRunState, type UsageReceipt } from "@prologue/sdk";
+import { checkLocalStructure, listBuiltInProtocols, type ExactRef, type JsonSchema, type ModelAttemptReceipt, type ModelEvent, type TerminalRunState, type UsageReceipt } from "@prologue/sdk";
 
 /** Keep the SDK's whole-answer decoder even when the Host supplies the validator for a richer JSON Schema. */
 export function checkPrologueLocalStructure(text: string, schema: JsonSchema, accepts?: (value: unknown) => boolean) {
@@ -13,11 +13,9 @@ export function checkPrologueLocalStructure(text: string, schema: JsonSchema, ac
 }
 
 export type PrologueUsageReceipt = UsageReceipt;
-/** One send Prologue is about to make for a call: its place in the chain, kind, target (no credential) and the previous failure. */
-export type PrologueModelAttempt = ModelDispatchAttempt;
 /** One request Prologue actually sent for a call (104-1), keyed by its handle: outcome, the model that answered and its usage. */
 export type PrologueAttemptReceipt = ModelAttemptReceipt & { readonly callId: string; readonly usage: PrologueUsageReceipt };
-/** A backup the Host allowed for one call. Prologue switches to it only after `approveAttempt` accepts that send. */
+/** A backup the Host allowed for one call. Prologue moves to it only after a send that was not made or may safely be made again. */
 export interface PrologueFallbackTarget { protocol: string; endpoint: string; model: string; credential_ref: string }
 /**
  * A schema-shaped answer. How it is asked for is the Agent Host's (decision Q7, decision 99): one required "submit answer" tool where the
@@ -63,8 +61,6 @@ export interface PrologueTextInput extends PrologueCredentialInput {
   onReceipt?(receipt: PrologueExecutionReceipt): void;
   /** Backups in order (104-1), each with its own credential reference. None unless the Host chose one for a call that named no model. */
   fallback?: readonly PrologueFallbackTarget[];
-  /** Asked before every send of this call (first, retry or switch); throwing refuses that send and ends the call. */
-  approveAttempt?(attempt: PrologueModelAttempt): void | Promise<void>;
   prompt_cache?: "off" | "best-effort" | "required";
   signal?: AbortSignal; max_output_tokens?: number; timeout_ms?: number;
   /** When true, cancelling mid-stream after text has arrived returns the paid partial text with `kept: "cancelled"` (unless authority/credential was revoked). */

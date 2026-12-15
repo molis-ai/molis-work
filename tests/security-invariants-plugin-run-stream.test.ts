@@ -199,3 +199,27 @@ test("a withdrawn page ends the stream without end, and a slow page gets one fra
   assert.ok(!frames.some(frame => frame.type === "end"), "a cut stream says nothing about the round's end");
   assert.equal(runs.listening(), 0);
 });
+
+// The page's own transport guard lets it ask for a run stream: only a GET of that one path, only from a page that is open. Which round it
+// may follow is the stream's own check above.
+test("S-plugin-run-stream: the plugin page guard admits the stream request of an open page and nothing else on that path", async () => {
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { pluginPageRequest, pluginPagesFor } = await import("@molis-ai/molis-work-app-local-host");
+  const home = mkdtempSync(join(tmpdir(), "molis-work-run-stream-guard-"));
+  try {
+    const authority = pluginPagesFor(home), plugin = "5a2626f9-f7d8-48cb-9601-e71483954f68";
+    authority.connect({ manifest: { plugin_uuid: plugin, ui: {}, actions: [], routes: [] } as never, install_id: "install-one", project_id: null, actor_id: "web-user", assertCurrent() {} });
+    const opened = authority.open(plugin, null, "web-user");
+    const request = (pageId: string, method: string) => ({ headers: { "x-molis-plugin-page": pageId }, method }) as unknown as IncomingMessage;
+    const url = new URL("http://127.0.0.1/api/host/plugin-run-stream?session_id=s1&run_id=r1");
+    const admitted = request(opened.page_id, "GET");
+    await authority.bind(admitted, url);
+    assert.ok(pluginPageRequest(admitted), "the open page's stream request is bound to that page");
+    await assert.rejects(authority.bind(request(opened.page_id, "POST"), url), { code: "actions.forbidden" });
+    await assert.rejects(authority.bind(request("not-an-open-page", "GET"), url));
+    await authority.finish(opened.page_id, undefined);
+    await assert.rejects(authority.bind(request(opened.page_id, "GET"), url), "a closed page has no stream");
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});

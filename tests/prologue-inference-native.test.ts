@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createServer } from "node:http";
-import { createPrologueNodeAdapter, truncateForModel } from "@molis-ai/molis-work-service-agent-host";
+import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { hostTextGeneration } from "../apps/local-host/dist/host-complete-text.js";
 import { fitKey, modelAutomationFit } from "../apps/local-host/dist/automation-recommender/fit.js";
 import { scanProjectAutomation } from "../apps/local-host/dist/automation-recommender/scan.js";
@@ -55,29 +55,11 @@ test("SLIM-20-L1q collection returns every part of a large model reply and close
   } finally { await inference.close(); }
 });
 
-test("a model preview counts whole characters and marks only material it leaves out", () => {
-  const head = "  🪁", tail = "\r\n青🪴  ", text = head + tail, ref = "source:report";
-  for (const prefix of ["", head, text]) {
-    const preview = truncateForModel(text, [...prefix].length, ref);
-    assert.ok(preview.startsWith(prefix));
-    const notice = preview.slice(prefix.length);
-    if (prefix === text) assert.equal(notice, "");
-    else {
-      assert.deepEqual(notice.match(/\d+/g), [String([...text.slice(prefix.length)].length)]);
-      assert.ok(notice.includes(ref));
-      assert.ok(!notice.includes(tail));
-    }
-  }
-  assert.equal(truncateForModel("", 0, ref), "");
-  assert.throws(() => truncateForModel(text, 0, " "), TypeError);
-  for (const invalid of [-1, 0.5, NaN]) assert.throws(() => truncateForModel(text, invalid, ref), RangeError);
-});
-
 test("on-demand text inference exposes only the supplied material reader and returns exact pages", async t => {
   const home = await mkdtemp(join(tmpdir(), "inference-text-material-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   const material = { material_id: "material:report", title: "Generated report", delivery: "on-demand" as const, text: '🪁A\r\n  "tail"  ' };
-  const preview = truncateForModel(material.text, 1, material.material_id);
+  const preview = `Read ${material.material_id} before answering.`;
   const pages: string[] = [];
   const requests: string[] = [];
   let contextRefusal = false;

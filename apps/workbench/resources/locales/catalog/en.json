@@ -2707,7 +2707,7 @@
     "workbench.catalog-board.line.offline": "Offline",
     "workbench.catalog-board.line.question": "Go with the first offer at 42,000 for delivery in two weeks?",
     "workbench.catalog-board.line.recent-note": "The second line shows progress or time. Select an event to preview it as current.",
-    "workbench.catalog-board.line.list-note": "Tasks and subtasks follow each event. Standalone tasks appear at the end of In progress.",
+    "workbench.catalog-board.line.list-note": "Tasks and follow-up items follow each event. Standalone tasks appear at the end of In progress.",
     "workbench.catalog-board.line.bar-note": "The top right of the composer opens each list. Pending cards move above it on small screens.",
     "workbench.catalog-board.line.undo": "Undo",
     "workbench.catalog-board.line.restore": "Reset attachments",

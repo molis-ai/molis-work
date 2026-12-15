@@ -1,13 +1,11 @@
-import { SQLITE_BUSY_TIMEOUT_MS } from "@molis-ai/molis-work-storage";
-import { chmodSync, lstatSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { lstatSync, realpathSync, rmSync } from "node:fs";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { pluginErrors, type PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
-import { applySqliteBaseline, bindDatabaseSpace, ensureStorageSpace, openHomeSqliteFile, pluginLibraryFile, readDatabaseSpace } from "@molis-ai/molis-work-storage";
-
-type LibraryConnection = ReturnType<typeof openHomeSqliteFile>;
+import { pluginLibraryFile } from "@molis-ai/molis-work-storage";
+import { closePluginLibraries } from "./plugin-home-database-client.js";
 
 // The one assembly (specs/unified-partition-plugins §4.2 第 2 条, batch 106): an instance per (plugin, partition), started when its partition
 // is opened, a due entry fires, a push or a synchronized write arrives, and stopped again when idle, so the number of running instances follows
@@ -448,8 +446,10 @@ function checkedPartitionLibraryRoots(home: string, pluginUuid: string): string[
  * (`plugin.uninstall_cleanup_pending`) and a retry finishes it.
  */
 export function discardPartitionLibraries(home: string, pluginUuid: string): void {
+  const roots = checkedPartitionLibraryRoots(home, pluginUuid);
+  closePluginLibraries(home, pluginUuid);
   const failures: unknown[] = [];
-  for (const root of checkedPartitionLibraryRoots(home, pluginUuid)) {
+  for (const root of roots) {
     const file = pluginLibraryFile(root, pluginUuid);
     try {
       for (const suffix of LIBRARY_FILES) rmSync(file + suffix, { force: true });
@@ -474,43 +474,4 @@ function resolveExisting(candidate: string): string {
       at = parent;
     }
   }
-}
-
-/**
- * Opens an instance's own library, `<partition root>/libraries/<plugin_uuid>.db`, with its declaration's one current schema (U2): a writer and a
- * read-only reader, bound to the Home's storage space. The path is the scope's, checked again after the directory exists, so a link swapped in under
- * the partition root cannot lead the library elsewhere.
- */
-export function openPartitionPluginLibrary(scope: PartitionPluginScope, home: string | null, declaration: PartitionPluginDatabaseDeclaration): { writer: LibraryConnection; reader: LibraryConnection; close(): void } {
-  const file = scope.libraryPath();
-  // Checked before the directory is made (a link swapped in must not have it made elsewhere) and again after.
-  scope.assertOwnPath(path.dirname(file));
-  mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  scope.assertOwnPath(file);
-  const writer = openHomeSqliteFile(file);
-  let reader: LibraryConnection | undefined;
-  try {
-    // C-11: refuse a foreign space binding BEFORE applySqliteBaseline writes any DDL or WAL state to disk.
-    const space = home !== null ? ensureStorageSpace(home) : null;
-    if (space !== null && readDatabaseSpace(writer) !== null) bindDatabaseSpace(writer, space);
-    applySqliteBaseline(writer, file, declaration);
-    if (space !== null) bindDatabaseSpace(writer, space);
-    writer.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;");
-    writer.exec(`PRAGMA busy_timeout=${SQLITE_BUSY_TIMEOUT_MS}`);
-    try {
-      chmodSync(file, 0o600);
-    } catch { /* Mode is best-effort on this volume. */ }
-    reader = openHomeSqliteFile(file, { readOnly: true });
-  } catch (error) {
-    writer.close();
-    throw error;
-  }
-  let closed = false;
-  const close = () => {
-    if (closed) return;
-    closed = true;
-    reader!.close();
-    writer.close();
-  };
-  return { writer, reader, close };
 }

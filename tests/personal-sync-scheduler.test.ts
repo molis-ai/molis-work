@@ -3,30 +3,36 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import {
-  molisWorkHostProjectReference, openPartitionPluginLibrary, partitionPluginScope,
+  molisWorkHostProjectReference, partitionPluginScope,
   pluginSyncDatabaseDeclaration, runningPartitionPlatformServices,
 } from "@molis-ai/molis-work-app-local-host";
 import { FEED_DATABASE, FEED_PLUGIN_ID, feedManifest, FeedOutRuleStore } from "@molis-ai/molis-work-plugin-feed";
 import { SourcesModule, fromProjectConnection } from "@molis-ai/molis-work-plugin-feed/store";
 import { createOwnScheduleJobs, SCHEDULE_DATABASE, SCHEDULE_PLUGIN_ID, scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
-import { openSqliteConnection } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, openPartitionLibrary, openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { personalSyncFixture } from "./fixtures/personal-sync-coordinator.js";
 import { runtimePersonalSync } from "./fixtures/runtime-personal-sync.js";
 
 function openScheduleLib(home: string, projectId: string) {
-  return openPartitionPluginLibrary(
-    partitionPluginScope(home, projectId, SCHEDULE_PLUGIN_ID, SCHEDULE_PLUGIN_ID),
-    home,
-    pluginSyncDatabaseDeclaration(scheduleManifest, SCHEDULE_DATABASE),
-  );
+  const scope = partitionPluginScope(home, projectId, SCHEDULE_PLUGIN_ID, SCHEDULE_PLUGIN_ID);
+  const declaration = pluginSyncDatabaseDeclaration(scheduleManifest, SCHEDULE_DATABASE);
+  return openPartitionLibrary({
+    homeDirectory: home,
+    partitionRoot: scope.root,
+    pluginUuid: scope.plugin_id,
+    initialize: db => applySqliteBaseline(db, scope.libraryPath(), declaration),
+  });
 }
 
 function openFeedLib(home: string, projectId: string) {
-  return openPartitionPluginLibrary(
-    partitionPluginScope(home, projectId, FEED_PLUGIN_ID, FEED_PLUGIN_ID),
-    home,
-    pluginSyncDatabaseDeclaration(feedManifest, FEED_DATABASE),
-  );
+  const scope = partitionPluginScope(home, projectId, FEED_PLUGIN_ID, FEED_PLUGIN_ID);
+  const declaration = pluginSyncDatabaseDeclaration(feedManifest, FEED_DATABASE);
+  return openPartitionLibrary({
+    homeDirectory: home,
+    partitionRoot: scope.root,
+    pluginUuid: scope.plugin_id,
+    initialize: db => applySqliteBaseline(db, scope.libraryPath(), declaration),
+  });
 }
 
 test("D0347: received Feed and Schedule content stays disabled after Runtime restart and a scheduler wakeup", { timeout: 60_000 }, async t => {

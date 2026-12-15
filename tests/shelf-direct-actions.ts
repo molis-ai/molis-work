@@ -5,7 +5,7 @@ import { pluginRouteMatcher } from "@molis-ai/molis-work-plugin-runtime";
 import { ActionError, type ActionDefinition, type ActionProviderRegistration, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginOwnerFilesClient, PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { SHELF_PREFERENCE_FIELDS, type ShelfAiPorts, type ShelfDeviceSettings, type ShelfMaterialPorts, type ShelfSettingsPatch } from "@molis-ai/molis-work-module-shelf/contract";
-import { mergeShelfSettings, normalizeShelfSettings, openShelfStore, type ShelfStore } from "@molis-ai/molis-work-module-shelf";
+import { mergeShelfSettings, normalizeShelfSettings, openShelfService, type ShelfService } from "@molis-ai/molis-work-module-shelf";
 import { createShelfActionHandlers, shelfManifest, shelfStorePorts, SHELF_ACTIONS, SHELF_OWNER_FILES, SHELF_PLUGIN_ID, type ShelfActionPorts, type ShelfPluginRouteHandler, type ShelfPluginRouteRequest } from "@molis-ai/molis-work-module-shelf/surface";
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import { shelfTestAi } from "./shelf-test-ai.js";
@@ -81,9 +81,9 @@ export function openTestShelfFiles(home: string): PluginOwnerFilesClient {
 }
 
 /** The Shelf of this Home over `openTestShelfFiles`, with the test's own material and AI ports. */
-export function openTestShelfStore(home: string, materials: ShelfMaterialPorts = {}, ai?: ShelfAiPorts): ShelfStore {
+export function openTestShelfStore(home: string, materials: ShelfMaterialPorts = {}, ai?: ShelfAiPorts): ShelfService {
   const files = openTestShelfFiles(home);
-  return openShelfStore(files.rootPath(), files, materials, ai);
+  return openShelfService(files.rootPath(), files, materials, ai);
 }
 
 /** Browser boundary tests drive the plugin's own handlers over a fixture store; Host registration is covered by shelf-actions.test.ts. */
@@ -116,7 +116,7 @@ export class ShelfPluginRouteTable {
  * can withdraw the provider or revoke the call; the Home instance itself is covered by shelf-actions.test.ts. The terminal action
  * needs the Home instance's terminal service, so it is left out here.
  */
-export function shelfStoreProvider(store: () => ShelfStore, ai: ShelfAiPorts = shelfTestAi()): ActionProviderRegistration {
+export function shelfStoreProvider(store: () => ShelfService, ai: ShelfAiPorts = shelfTestAi()): ActionProviderRegistration {
   const handlers = createShelfActionHandlers(shelfStorePorts(store, selection => {
     const state = ai.status(selection);
     return state.available ? { available: true } : { available: false, code: "actions.connection_required", reason: state.reason ?? "请先配置 AI 模型" };
@@ -133,7 +133,7 @@ export function shelfStoreProvider(store: () => ShelfStore, ai: ShelfAiPorts = s
  * It skips the request checks of the settings handlers (`bindSettingsHandlers`: layer, expected revision, receipt replay); Shelf's own
  * value checks in `writeChange` still run. A test about what a save request refuses goes through `shelf.preferences.write`.
  */
-export async function saveShelfSettings(store: ShelfStore, patch: ShelfSettingsPatch): Promise<ShelfDeviceSettings> {
+export async function saveShelfSettings(store: ShelfService, patch: ShelfSettingsPatch): Promise<ShelfDeviceSettings> {
   const next = normalizeShelfSettings(mergeShelfSettings(store.settings(), patch));
   const touched = Object.entries(SHELF_PREFERENCE_FIELDS).filter(([, fields]) => fields.some(field => Object.hasOwn(patch, field)));
   await store.preferences.withWriteTransaction({ owner_id: SHELF_PLUGIN_ID, actor_id: "test", project_id: null }, transaction => {

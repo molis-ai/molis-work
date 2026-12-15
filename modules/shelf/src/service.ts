@@ -53,7 +53,7 @@ function recipeTable(ai: ShelfAiStatus): readonly ShelfRecipeAvailability[] {
  * (`ShelfAdmissions`), what happens to a copy (`ShelfCopies`), runs (`ShelfJobs`) and the clipboard history (`ShelfClipboard`).
  * This class keeps the settings and the snapshot, and forwards the rest.
  */
-export class ShelfStore {
+export class ShelfService {
   private readonly access: ShelfCatalogAccess;
   readonly preferences: ShelfDevicePreferences;
   private readonly admissions: ShelfAdmissions;
@@ -161,8 +161,8 @@ export class ShelfStore {
 }
 
 /** `root` is the real folder behind `files`; the Host that supplies both keeps them the same place. */
-export function openShelfStore(root: string, files: PluginOwnerFilesClient, materials: ShelfMaterialPorts = {}, ai?: ShelfAiPorts, sync?: ShelfSyncOptions): ShelfStore {
-  return new ShelfStore(root, files, materials, ai, sync);
+export function openShelfService(root: string, files: PluginOwnerFilesClient, materials: ShelfMaterialPorts = {}, ai?: ShelfAiPorts, sync?: ShelfSyncOptions): ShelfService {
+  return new ShelfService(root, files, materials, ai, sync);
 }
 
 export function hashBytes(bytes: Uint8Array): string {

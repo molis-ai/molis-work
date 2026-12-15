@@ -1,6 +1,6 @@
 import { OVERVIEW_REFRESH_ENTRY_KEY } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { servesSyncCollection } from "./declared-plugin-sync.js";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { readPartitionReachSync } from "./partition-plugin-reach.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentCallId, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
@@ -12,6 +12,7 @@ import { hasStoredPackage, isAvailableInstallState } from "./installed-release.j
 import { manifestWordResolver, registeredBuiltinText } from "./ui-text-provider.js";
 import type { PluginDueReminder, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OverviewLibrary } from "@molis-ai/molis-work-service-search";
+import { everyShippedPluginWithoutCatalog } from "./home-side.js";
 import { isHomePluginStoreRefusal, openHomePluginStore } from "./home-plugin-store.js";
 import { hostLog } from "./host-log.js";
 import { inPluginChangeRound } from "./plugin-manifest-changes.js";
@@ -19,6 +20,8 @@ import { partitionReachesPlugin, pluginReachDirectory } from "./effective-plugin
 import { forgetInstalledPackageEntry, readInstalledPackageEntries } from "./partition-installed-entries.js";
 import { pluginStopReason } from "./plugin-stop-words.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { partitionRoot } from "@molis-ai/molis-work-module-projects";
+import { closePartitionLibraries } from "./plugin-home-database-client.js";
 import { PARTITION_PLUGIN_IDLE_MS, PartitionPluginAssembly, type PartitionPluginLease, type PartitionStopReason, type PartitionWakeReason } from "./partition-plugin-assembly.js";
 import { notePartitionInstalls, pluginInstallRecords } from "./plugin-install-records.js";
 import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
@@ -705,6 +708,9 @@ export class PartitionPluginHost {
   async openPartition(ports: ProjectPluginPorts): Promise<void> {
     if (this.closed) throw new ActionError("actions.plugin_unavailable", "分区插件宿主已关闭");
     const partitionId = ports.projectId;
+    if (ports.membersWithoutCatalog === "every shipped plugin" || everyShippedPluginWithoutCatalog(this.home)) {
+      mkdirSync(partitionRoot(this.home, partitionId), { recursive: true, mode: 0o700 });
+    }
     this.noteStore(ports.store, ports.projectId);
     storeHosts.set(ports.store, this);
     const opened = this.open.get(partitionId);
@@ -902,6 +908,7 @@ export class PartitionPluginHost {
       for (const key of [...this.failures.keys()]) if ((JSON.parse(key) as string[])[1] === partitionId) this.failures.delete(key);
       for (const key of [...this.incompleteStarts.keys()]) if ((JSON.parse(key) as string[])[1] === partitionId) this.incompleteStarts.delete(key);
       await this.assembly.stopPartition(partitionId);
+      closePartitionLibraries(this.home, partitionRoot(this.home, partitionId), { force: false });
       if (this.peers.get(partitionId)?.empty) this.peers.delete(partitionId);
       // Made by a bare project platform (no Host started the services): nothing keeps it once its last partition closed.
       if (!this.services && this.open.size === 0 && this.assembly.instances().length === 0) await this.close();

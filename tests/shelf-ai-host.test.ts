@@ -21,7 +21,7 @@ import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/action
 
 import type { PluginModelClient, PluginModelRequest, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { shelfActions as a, shelfAiPorts, shelfManifest, SHELF_ACTIONS, SHELF_ACTION_PERMISSIONS, SHELF_PLUGIN_ID, createShelfPart } from "@molis-ai/molis-work-module-shelf/surface";
-import { createExtractablePdf, openShelfStore } from "@molis-ai/molis-work-module-shelf";
+import { createExtractablePdf, openShelfService } from "@molis-ai/molis-work-module-shelf";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { agentDefinitionsFor } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
@@ -332,7 +332,7 @@ test("a folder run reads each file a fixed number of times, however many files i
       const files = openTestShelfFiles(home);
       let reads = 0;
       const counted = Object.freeze({ ...files, read: (relative: string) => { reads += 1; return files.read(relative); } });
-      const store = openShelfStore(counted.rootPath(), counted, materials, shelfAiPorts(fixtureModel({ requests: [] }, () => ({ text: "# 摘要\n\nfacts." })), materials));
+      const store = openShelfService(counted.rootPath(), counted, materials, shelfAiPorts(fixtureModel({ requests: [] }, () => ({ text: "# 摘要\n\nfacts." })), materials));
       const folder = await store.admitFolder({ name: "many", entries: Array.from({ length: count }, (_, index) => ({ relative: `note-${index}.md`, bytes: Buffer.from(`fact ${index}`) })) });
       reads = 0;
       assert.equal((await store.runJob({ recipe: "summarize", item_id: folder.item_id })).job.status, "succeeded");

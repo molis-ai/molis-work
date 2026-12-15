@@ -17,10 +17,10 @@ import { ATTENTION_ENTRIES_TABLE, OVERVIEW_TABLE, PLUGIN_NOTIFICATION_DELIVERY_A
 import { HOST_CONNECTION_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { PluginEvidenceClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
-import { captureHostLog, closeHomeExtensionHost, connectorPluginSlotActions, createNotificationDelivery, createPluginPlatform, declaredNotificationReceivers, DEMO_PROJECT_ID, existingPartitionPluginHost, LocalProjectDatabase, openHomePluginStore, openPartitionPluginLibrary, PartitionPlatformServices, partitionPluginScope, pluginSyncDatabaseDeclaration, seedDemoBoard, withConnectorConnections, withFunctionsService, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, closeHomeExtensionHost, connectorPluginSlotActions, createNotificationDelivery, createPluginPlatform, declaredNotificationReceivers, DEMO_PROJECT_ID, existingPartitionPluginHost, LocalProjectDatabase, openHomePluginStore, PartitionPlatformServices, partitionPluginScope, pluginSyncDatabaseDeclaration, seedDemoBoard, withConnectorConnections, withFunctionsService, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { installIdentity, PluginNotificationQueue } from "@molis-ai/molis-work-plugin-runtime";
 import { homeIntegrationRegistry, installHostUiText, pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
-import { createEvidenceContentStore, createLazyFileSecretStore, ensureStorageSpace, LocalSqliteStorage, releaseHeldHomeSqlite, runWithMolisWorkHome, type SqliteDatabase } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, createEvidenceContentStore, createLazyFileSecretStore, ensureStorageSpace, LocalSqliteStorage, openPartitionLibrary, releaseHeldHomeSqlite, runWithMolisWorkHome, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { goalEntryActions, goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { createConnectionWatch, createFeedInboxHandlers, createFeedItemHandlers, createFeedPlugin, createFeedWriter, FEED_DATABASE, FEED_PLUGIN_ID, feedCaptureScene, feedContentActions, feedInboxActions, feedItemActions, feedNotificationActions, feedQueryActions, feedRuleActions, feedRunsActions, feedManifest, feedSceneBindingId, feedSourceActions, feedSubjectAction, keepFeedReconcile, missedPullRunId, type FeedApplication, type FeedDirectorySnapshot } from "@molis-ai/molis-work-plugin-feed";
@@ -899,7 +899,14 @@ test("BL-feed-precise-wakeup reconciles a stale due entry on plugin startup/reco
     const due = openDueRegistry(home);
     due.register({ install_id: installId, plugin_id: FEED_PLUGIN_ID, partition_id: DEMO_PROJECT_ID }, { entry_key: FEED_WAKE_OBJECT, due_at: staleDue });
     if (mode === "scheduled-source") {
-      const lib = openPartitionPluginLibrary(scope, home, pluginSyncDatabaseDeclaration(feedManifest, FEED_DATABASE));
+      mkdirSync(scope.root, { recursive: true });
+      const declaration = pluginSyncDatabaseDeclaration(feedManifest, FEED_DATABASE);
+      const lib = openPartitionLibrary({
+        homeDirectory: home,
+        partitionRoot: scope.root,
+        pluginUuid: scope.plugin_id,
+        initialize: db => applySqliteBaseline(db, scope.libraryPath(), declaration),
+      });
       try {
         lib.writer.prepare(`INSERT INTO feed_sources (source_id, kind, definition_id, sync_kind, name, description, status, enabled, item_count, origin, config_json, schedule_json,
           credential_ref, account_label, last_sync_at, last_outcome, last_error_code, imported_at, updated_at)

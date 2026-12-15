@@ -1,10 +1,10 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { DatabaseSync } from 'node:sqlite';
 import { createSyncConflictState } from '@molis-ai/molis-work-plugin-sdk';
-import { ensureStorageSpace, type StorageSpace } from '@molis-ai/molis-work-storage';
-import { declaredSyncBinding, openPartitionPluginDatabase, openPartitionPluginLibrary, partitionPluginScope, withPluginSyncAuthority } from '@molis-ai/molis-work-app-local-host';
+import { ensureStorageSpace, type PartitionLibrary, type StorageSpace } from '@molis-ai/molis-work-storage';
+import { declaredSyncBinding, openPartitionPluginDatabase, partitionPluginScope, withPluginSyncAuthority } from '@molis-ai/molis-work-app-local-host';
 import type { PluginDefinition, PluginStartContext, PluginHostServices } from '@molis-ai/molis-work-contracts/platform/plugin';
 
 interface SyncFixtureInput {
@@ -21,7 +21,8 @@ export function partitionPluginSyncFixture(input: SyncFixtureInput) {
   ensureStorageSpace(home, input.space);
   return syncOwner(input, home, (check, instance) => {
     const scope = partitionPluginScope(home, input.projectId, input.definition.manifest.plugin_uuid, instance.install_id);
-    let connections: ReturnType<typeof openPartitionPluginLibrary> | undefined;
+    mkdirSync(scope.root, { recursive: true });
+    let connections: PartitionLibrary | undefined;
     const library = openPartitionPluginDatabase(scope, home, input.definition.manifest, check, instance, (_path, open) => {
       connections = open();
       return { db: connections, release: () => connections?.close() };

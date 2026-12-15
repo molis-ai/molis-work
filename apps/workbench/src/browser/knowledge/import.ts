@@ -13,7 +13,7 @@ const textFile = (name: string) => { const type = materialTypeOf(name); return t
 /** Files the Host recognizes while the import waits (a scanned PDF too), which take seconds to minutes. */
 const slowFile = (name: string) => { const type = materialTypeOf(name); return type === "pdf" || type === "image"; };
 interface Picked { file: File; path: string }
-interface ImportSources { offered: ArtifactDocumentSourceOffer[]; connections: Array<{ connection_id: string; service_id: string; display_name: string; state: string }> }
+interface ImportSources { sources?: Record<string, boolean>; offered: ArtifactDocumentSourceOffer[]; connections: Array<{ connection_id: string; service_id: string; display_name: string; state: string }> }
 
 /** A folder's files keep their path inside it; hidden files and the folders never walked for material (`isSkippedFolder`) are left out. */
 const wanted = (path: string) => !path.split("/").some((segment, index, all) => index < all.length - 1 ? isSkippedFolder(segment) : segment.startsWith("."));
@@ -175,12 +175,24 @@ export function bindKnowledgeImport(root: HTMLElement): void {
       picker.replaceChildren(...sources.offered.map(offer => new Option(globalThis.say.text(offer.label_ref), offer.source)));
       if (sources.offered.some(offer => offer.source === selected)) picker.value = selected;
     }
-    const service = sources.offered.find(offer => offer.source === picker.value)?.service_id;
-    const rows = sources.connections.filter(row => row.service_id === service && row.state === "connected");
+    const offer = sources.offered.find(item => item.source === picker.value);
+    const problem = offer?.problem;
+    const service = offer?.service_id;
+    const rows = problem ? [] : sources.connections.filter(row => row.service_id === service && row.state === "connected");
     const select = $<HTMLSelectElement>("[data-knowledge-import-connection]");
     select.replaceChildren(...rows.map(row => new Option(row.display_name, row.connection_id)));
-    note.textContent = rows.length ? uiText.text("workbench.import.document-read-account-needs-read-access") : uiText.text("workbench.import.document-tool-not-connected-yet-connect-capabilities-connections");
-    connected = rows.length > 0;
+    select.disabled = Boolean(problem) || rows.length === 0;
+    const ready = offer !== undefined && !problem && rows.length > 0 && sources.sources?.[offer.source] !== false;
+    note.textContent = problem
+      ? problem.reason
+      : !offer
+        ? uiText.text("common.error.unavailable")
+        : ready
+          ? uiText.text("workbench.import.document-read-account-needs-read-access")
+          : rows.length > 0
+            ? uiText.text("common.error.unavailable")
+            : uiText.text("workbench.import.document-tool-not-connected-yet-connect-capabilities-connections");
+    connected = ready;
     if (kind() === "online") submit.disabled = !!active || !connected;
   }
 
@@ -229,7 +241,10 @@ export function bindKnowledgeImport(root: HTMLElement): void {
     try {
       const saved = await one({ source: $<HTMLSelectElement>("[data-knowledge-import-source]").value, url, connection_id: $<HTMLSelectElement>("[data-knowledge-import-connection]").value });
       status.textContent = uiText.text("workbench.import.imported-title-organizing-now", { title: saved.title });
-    } catch (error) { status.textContent = request().text(error); }
+    } catch (error) {
+      status.textContent = request().text(error);
+      await connections(true);
+    }
   }
 
   submit.addEventListener("click", () => void (kind() === "online" ? exclusive("online", importOnline) : exclusive("files", importFiles)));

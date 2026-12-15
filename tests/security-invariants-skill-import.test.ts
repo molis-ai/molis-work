@@ -6,7 +6,7 @@ import { syncBuiltinESMExports } from "node:module";
 import os, { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionExecutionContext, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -18,6 +18,7 @@ import { completeContentPackagePayload, contentPackageDraft, contentPackagePaylo
 import { runPluginCli } from "@molis-ai/molis-work-plugin-cli";
 import { openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, SkillImportService, SkillImportDirectories, homeAgentDefinitions, localSkillScan, pluginInstallActions, pluginInstallProvider, suggestedAppliesTo } from "@molis-ai/molis-work-app-local-host";
 import { packageAuthor, codeBundle } from "./fixtures/code-package.js";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { caller, installedPackageHost, sandboxTimeout } from "./fixtures/installed-package-host.js";
 
 // S-skill-import (batch 08, 08-8): importing Skills from this machine reads only the chosen local Agent's Skills folders (Character
@@ -80,7 +81,14 @@ async function harness(hooks: { installed?(): Promise<void>; committing?(): Prom
     retainedOf: pluginId => packages.releasesOf(pluginId),
     installed: async (pluginId, scope, project) => {
       await hooks.installed?.();
-      const record = scope === "project" ? recordsFor(project).find(item => item.plugin_id === pluginId) : undefined;
+      const record = scope === "project"
+        ? recordsFor(project).find(item => item.plugin_id === pluginId)
+        : recordsFor(PERSONAL_SPACE_PROJECT_ID).find(item => item.plugin_id === pluginId) ?? (() => {
+            const stored = packages.record(pluginId);
+            if (!stored || stored.state === "uninstalled") return undefined;
+            const pkg = packages.load(pluginId, stored.package_digest).packaged;
+            return pkg.manifest.runtime?.scope === "home" ? stored : undefined;
+          })();
       return record && packages.load(pluginId, record.package_digest).packaged;
     },
     ...(hooks.installed ? { activeScenes: async () => { await hooks.installed!(); return new Map(); } } : {}) });
@@ -559,4 +567,255 @@ test("BL directory import accepts a standalone skill repository and excludes Git
     assert.equal(f.kept().length, 1);
     assert.equal(JSON.stringify(f.kept()).includes("private repository metadata"), false);
   } finally { await f.done(); }
+});
+
+test("BL-skill-import-followups ① preview reports installed_skills, change, file_count and bytes across fresh import, cancel, and re-import additions/updates/removals", async () => {
+  const h = await harness();
+  try {
+    const notesMd = good("notes"), notesRef = "## 模板\n";
+    const legacyMd = good("legacy");
+    await writeSkill(h.skills, "notes", notesMd, { "references/template.md": notesRef });
+    await writeSkill(h.skills, "legacy", legacyMd);
+    const source = { kind: "runtime" as const, runtime_id: "claude-code" as const };
+
+    // Fresh import: installed_skills is empty, every candidate is `new` with exact file_count and bytes.
+    const fresh = await h.service.preview({ source }, who);
+    assert.equal(fresh.package.installed, false);
+    assert.deepEqual(fresh.installed_skills, []);
+    const freshById = new Map(fresh.candidates.map(c => [c.skill_id, c]));
+    assert.deepEqual(
+      [freshById.get("notes")!.change, freshById.get("notes")!.file_count, freshById.get("notes")!.bytes],
+      ["new", 2, Buffer.byteLength(notesMd) + Buffer.byteLength(notesRef)],
+    );
+    assert.deepEqual(
+      [freshById.get("legacy")!.change, freshById.get("legacy")!.file_count, freshById.get("legacy")!.bytes],
+      ["new", 1, Buffer.byteLength(legacyMd)],
+    );
+
+    // Cancelling before confirm writes nothing.
+    h.nothingWritten();
+
+    // Confirm fresh import.
+    await h.service.confirm({ preview_id: fresh.preview_id, skill_ids: ["notes", "legacy"], scope: "project" }, who);
+    assert.deepEqual(h.kept()[0]!.manifest.methods!.map(m => m.skill_id).sort(), ["legacy", "notes"]);
+
+    // Modify `notes`, delete `legacy` from source, and add `fresh-one`.
+    await writeFile(join(h.skills, "notes", "SKILL.md"), good("notes").replace("按步骤做。", "新版步骤。"));
+    await rm(join(h.skills, "legacy"), { recursive: true, force: true });
+    await writeSkill(h.skills, "fresh-one", good("fresh-one"));
+
+    const reimport = await h.service.preview({ source }, who);
+    assert.equal(reimport.package.installed, true);
+    assert.deepEqual(
+      reimport.installed_skills.map(s => [s.skill_id, s.name]).sort(),
+      [["legacy", "legacy"], ["notes", "notes"]],
+    );
+    const reById = new Map(reimport.candidates.map(c => [c.skill_id, c]));
+    assert.equal(reById.get("notes")!.change, "upgrade");
+    assert.equal(reById.get("fresh-one")!.change, "new");
+    assert.equal(reById.has("legacy"), false);
+
+    // Cancelling the re-import (never calling confirm) leaves the previously installed package intact.
+    assert.deepEqual(h.kept()[0]!.manifest.methods!.map(m => m.skill_id).sort(), ["legacy", "notes"]);
+
+    // Confirming a subset (`fresh-one` only, omitting `notes` as well as missing `legacy`) replaces the package.
+    await h.service.confirm({ preview_id: reimport.preview_id, skill_ids: ["fresh-one"], scope: "project" }, who);
+    assert.deepEqual(h.kept()[0]!.manifest.methods!.map(m => m.skill_id), ["fresh-one"]);
+  } finally { await h.done(); }
+});
+
+test("BL-skill-import-followups ② Home skill import actions accept absent project_id as personal space while preserving direct-human, general install project_id, cross-scope, and async revocation checks", async () => {
+  let picked = "";
+  const directories = new SkillImportDirectories(async () => ({ status: "picked", path: picked }));
+  const h = await harness({ directories });
+  try {
+    await writeSkill(h.skills, "notes", good("notes"));
+    await writeSkill(h.skills, "agenda", good("agenda"));
+    picked = join(h.root, "home-dir-skills");
+    await writeSkill(picked, "dir-skill", good("dir-skill"));
+
+    const user_action = { source: "web" as const, conversation_ref: "home", message_ref: "msg-1" };
+    const homeContext = (projectId: string | null | undefined = null, extra: Partial<ActionCallContext> = {}): ActionCallContext => ({
+      actor_id: LOCAL_PERSON_ACTOR_ID,
+      ...(projectId !== undefined ? { project_id: projectId } : {}),
+      audience: "user",
+      principal: { kind: "human", entry: "workbench" },
+      permissions: [...PLUGIN_INSTALL_PERMISSIONS, SKILLS_MANAGE_PERMISSION],
+      user_action,
+      ...extra,
+    } as ActionCallContext);
+    const source = { kind: "runtime" as const, runtime_id: "claude-code" as const };
+    const previewRef = { capability_id: skillImportActions.preview.capability_id, provider_id: "plugin-install" };
+    const selectRef = { capability_id: skillImportActions.selectDirectory.capability_id, provider_id: "plugin-install" };
+
+    // General plugin install actions MUST still require project_id.
+    const bundle = codeBundle(packageAuthor());
+    await assert.rejects(
+      h.actions.invoke(homeContext(null), { capability_id: pluginInstallActions.preview.capability_id, provider_id: "plugin-install" }, { bundle }),
+      refused("actions.project_required"),
+    );
+
+    // Direct-human authorization (user_action + isDirectHuman) is strictly preserved for skill import actions without project_id.
+    await assert.rejects(h.actions.invoke(homeContext(null, { user_action: undefined }), previewRef, { source }), refused("actions.forbidden"));
+    await assert.rejects(h.actions.invoke(homeContext(null, { delegated_by: "plugin-a" }), previewRef, { source }), refused("actions.forbidden"));
+    await assert.rejects(
+      h.actions.invoke(homeContext(null, { scene_binding: { scene_id: "scene-1", binding_id: "binding-1" } }), previewRef, { source }),
+      refused("actions.forbidden"),
+    );
+
+    // Preview succeeds with project_id: null AND with project_id omitted (undefined).
+    const previewNull = await h.actions.invoke(homeContext(null), previewRef, { source }) as SkillImportPreview;
+    assert.equal(previewNull.package.installed, false);
+    assert.deepEqual(previewNull.installed_skills, []);
+    assert.deepEqual(previewNull.candidates.map(c => c.skill_id).sort(), ["agenda", "notes"]);
+
+    // A Home preview cannot be confirmed into scope: "project" (preview remains unconsumed) or from a project caller.
+    await assert.rejects(
+      h.actions.invoke(homeContext(null), confirming, { preview_id: previewNull.preview_id, skill_ids: ["notes"], scope: "project" }),
+      refused("skills.scope_mismatch"),
+    );
+    await assert.rejects(
+      h.actions.invoke(homeContext("project-one"), confirming, { preview_id: previewNull.preview_id, skill_ids: ["notes"], scope: "home" }),
+      refused("skills.import_preview_unknown"),
+    );
+
+    // Confirming with scope: "home" and project_id omitted (undefined) succeeds and installs into personal space.
+    const confirmed = await h.actions.invoke(homeContext(undefined), confirming, {
+      preview_id: previewNull.preview_id, skill_ids: ["notes", "agenda"], scope: "home",
+    }) as { plugin_id: string };
+    assert.equal(confirmed.plugin_id, previewNull.package.plugin_id);
+    assert.deepEqual(
+      h.recordsFor(PERSONAL_SPACE_PROJECT_ID).map(r => r.plugin_id),
+      [confirmed.plugin_id],
+    );
+
+    // Re-previewing without project_id reports the installed home skills and marks matching candidates as upgrade.
+    const nextPreview = await h.actions.invoke(homeContext(undefined), previewRef, { source }) as SkillImportPreview;
+    assert.equal(nextPreview.package.installed, true);
+    assert.deepEqual(nextPreview.installed_skills.map(s => s.skill_id).sort(), ["agenda", "notes"]);
+    assert.deepEqual(nextPreview.candidates.map(c => [c.skill_id, c.change]).sort(), [["agenda", "upgrade"], ["notes", "upgrade"]]);
+
+    // Directory selection + preview + confirm also work without project_id and reject cross-scope reads.
+    const pickedDir = await h.actions.invoke(homeContext(null), selectRef, {}) as { status: string; directory_id?: string };
+    assert.equal(pickedDir.status, "picked");
+    await assert.rejects(
+      h.actions.invoke(homeContext("project-one"), previewRef, { source: { kind: "project_directory", directory_id: pickedDir.directory_id! } }),
+      refused("skills.import_source_unavailable"),
+    );
+    const dirPreview = await h.actions.invoke(homeContext(undefined), previewRef, { source: { kind: "project_directory", directory_id: pickedDir.directory_id! } }) as SkillImportPreview;
+    assert.deepEqual(dirPreview.candidates.map(c => c.skill_id), ["dir-skill"]);
+    const dirConfirmed = await h.actions.invoke(homeContext(null), confirming, { preview_id: dirPreview.preview_id, skill_ids: ["dir-skill"], scope: "home" }) as { plugin_id: string };
+    assert.equal(dirConfirmed.plugin_id, dirPreview.package.plugin_id);
+  } finally { await h.done(); }
+});
+
+test("BL-skill-import-followups ② async revocation before confirm rejects Home import without project_id and writes nothing", async () => {
+  let waiting = false, entered!: () => void, resume!: () => void;
+  const reached = new Promise<void>(resolve => { entered = resolve; }), held = new Promise<void>(resolve => { resume = resolve; });
+  const h = await harness({ committing: async () => { if (waiting) { entered(); await held; } } });
+  try {
+    await writeSkill(h.skills, "notes", good("notes"));
+    const previewRef = { capability_id: skillImportActions.preview.capability_id, provider_id: "plugin-install" };
+    const homeCaller: ActionCallContext = {
+      actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" },
+      permissions: [...PLUGIN_INSTALL_PERMISSIONS, SKILLS_MANAGE_PERMISSION],
+      user_action: { source: "web", conversation_ref: "home", message_ref: "revoke-test" },
+    };
+    const preview = await h.actions.invoke(homeCaller, previewRef, { source: { kind: "runtime", runtime_id: "claude-code" } }) as SkillImportPreview;
+    let revoked = false;
+    waiting = true;
+    const pending = h.actions.invoke({
+      ...homeCaller,
+      assert_authority_current: ref => {
+        if (revoked && ref?.capability_id === confirming.capability_id && ref.provider_id === confirming.provider_id) {
+          throw new ActionError("actions.forbidden", "home import confirmation revoked");
+        }
+      },
+    }, confirming, { preview_id: preview.preview_id, skill_ids: ["notes"], scope: "home" });
+    const rejected = assert.rejects(pending, refused("actions.forbidden"));
+    await reached;
+    revoked = true;
+    resume();
+    await rejected;
+    assert.equal(existsSync(join(h.home, "plugin-packages")), false, "no package committed");
+    assert.deepEqual(h.recordsFor(PERSONAL_SPACE_PROJECT_ID), [], "no personal install committed");
+  } finally { resume(); await h.done(); }
+});
+
+test("BL-skill-import-followups ①+② real Host end-to-end: Home import without project_id and project import with project_id handle re-import removals", { timeout: 90_000 }, async t => {
+  const userHome = await mkdtemp(join(tmpdir(), "molis-skill-home-e2e-"));
+  const mockedHome = t.mock.method(os, "homedir", () => userHome);
+  syncBuiltinESMExports();
+  t.after(async () => { mockedHome.mock.restore(); syncBuiltinESMExports(); await rm(userHome, { recursive: true, force: true }); });
+
+  await writeSkill(join(userHome, ".claude", "skills"), "notes", good("notes"), { "references/guide.md": "guide\n" });
+  await writeSkill(join(userHome, ".claude", "skills"), "legacy", good("legacy"));
+  const f = await serveHomeRuntime(t);
+  // Cold-start Home: personal partition is NOT pre-opened before skills.import.preview/confirm without project_id.
+
+  const homeCaller: ActionCallContext = {
+    actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" },
+    permissions: [...PLUGIN_INSTALL_PERMISSIONS, SKILLS_MANAGE_PERMISSION, SKILLS_READ_PERMISSION],
+    user_action: { source: "web", conversation_ref: "home", message_ref: "home-import" },
+  };
+  const homeClient = f.host.homeActionClient();
+  const source = { kind: "runtime" as const, runtime_id: "claude-code" as const };
+
+  // Home import with project_id: null
+  const firstHome = await homeClient.invoke(homeCaller, skillImportActions.preview, { source }) as SkillImportPreview;
+  assert.equal(firstHome.package.installed, false);
+  assert.deepEqual(firstHome.installed_skills, []);
+  await assert.rejects(
+    homeClient.invoke(homeCaller, skillImportActions.confirm, { preview_id: firstHome.preview_id, skill_ids: ["notes"], scope: "project" }),
+    refused("skills.scope_mismatch"),
+  );
+  const homeInstalled = await homeClient.invoke(homeCaller, skillImportActions.confirm, {
+    preview_id: firstHome.preview_id, skill_ids: ["notes", "legacy"], scope: "home",
+  }) as { plugin_id: string };
+  const homeCatalog1 = await homeClient.invoke(homeCaller, skillCatalogActions.list, {}) as { skills: SkillCatalogEntry[] };
+  assert.deepEqual(
+    homeCatalog1.skills.filter(s => s.pack.plugin_id === homeInstalled.plugin_id).map(s => s.ref.skill_id).sort(),
+    ["legacy", "notes"],
+  );
+
+  // Re-import in Home without project_id: remove `legacy` from source, add `added`, uncheck `notes` on confirm.
+  await rm(join(userHome, ".claude", "skills", "legacy"), { recursive: true, force: true });
+  await writeSkill(join(userHome, ".claude", "skills"), "added", good("added"));
+  const secondHome = await homeClient.invoke(homeCaller, skillImportActions.preview, { source }) as SkillImportPreview;
+  assert.equal(secondHome.package.installed, true);
+  assert.deepEqual(secondHome.installed_skills.map(s => s.skill_id).sort(), ["legacy", "notes"]);
+  assert.deepEqual(secondHome.candidates.map(c => [c.skill_id, c.change]).sort(), [["added", "new"], ["notes", "upgrade"]]);
+  await homeClient.invoke(homeCaller, skillImportActions.confirm, {
+    preview_id: secondHome.preview_id, skill_ids: ["added"], scope: "home",
+  });
+  const homeCatalog2 = await homeClient.invoke(homeCaller, skillCatalogActions.list, {}) as { skills: SkillCatalogEntry[] };
+  assert.deepEqual(
+    homeCatalog2.skills.filter(s => s.pack.plugin_id === homeInstalled.plugin_id).map(s => s.ref.skill_id),
+    ["added"],
+  );
+
+  // Project-scoped import WITH project_id from a separate runtime source (`codex`)
+  await writeSkill(join(userHome, ".codex", "skills"), "proj-a", good("proj-a"));
+  await writeSkill(join(userHome, ".codex", "skills"), "proj-b", good("proj-b"));
+  const project = await f.project("Skill Import Project");
+  const projectCaller: ActionCallContext = { ...homeCaller, project_id: project.project_id };
+  const projectClient = f.host.actionClient(project.reference);
+  const codexSource = { kind: "runtime" as const, runtime_id: "codex" as const };
+  const firstProj = await projectClient.invoke(projectCaller, skillImportActions.preview, { source: codexSource }) as SkillImportPreview;
+  assert.equal(firstProj.package.installed, false);
+  assert.deepEqual(firstProj.installed_skills, []);
+  const projInstalled = await projectClient.invoke(projectCaller, skillImportActions.confirm, {
+    preview_id: firstProj.preview_id, skill_ids: ["proj-a", "proj-b"], scope: "project",
+  }) as { plugin_id: string };
+  const secondProj = await projectClient.invoke(projectCaller, skillImportActions.preview, { source: codexSource }) as SkillImportPreview;
+  assert.equal(secondProj.package.installed, true);
+  assert.deepEqual(secondProj.installed_skills.map(s => s.skill_id).sort(), ["proj-a", "proj-b"]);
+  await projectClient.invoke(projectCaller, skillImportActions.confirm, {
+    preview_id: secondProj.preview_id, skill_ids: ["proj-a"], scope: "project",
+  });
+  const projCatalog = await projectClient.invoke(projectCaller, skillCatalogActions.list, {}) as { skills: SkillCatalogEntry[] };
+  assert.deepEqual(
+    projCatalog.skills.filter(s => s.pack.plugin_id === projInstalled.plugin_id).map(s => s.ref.skill_id),
+    ["proj-a"],
+  );
 });

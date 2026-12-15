@@ -88,7 +88,7 @@ test("only the person with skill management permission may open the directory pi
 });
 
 test("SKC-05: an Agent or a plugin cannot change a state or import, whatever permission it holds; the same input from the person reaches the provider", async () => {
-  const { service, calls } = serving(capability => capability === "skills.settings.set" ? entry : { preview_id: "pv", package: { plugin_id: "x", version: "1.0.0", installed_version: null }, applies_to: "coding", candidates: [] });
+  const { service, calls } = serving(capability => capability === "skills.settings.set" ? entry : { preview_id: "pv", package: { plugin_id: "x", installed: false }, applies_to: "both", candidates: [], installed_skills: [] });
   for (const caller of [context("agent"), context("plugin")]) {
     await assert.rejects(service.invoke(caller, reference(skillCatalogActions.setState), setInput), code("actions.forbidden"));
     await assert.rejects(service.invoke(caller, reference(skillImportActions.preview), { source: { kind: "runtime", runtime_id: "codex" } }), code("actions.forbidden"));
@@ -142,7 +142,7 @@ test("XD-02 SKC-05: installing and importing enable nothing: import.confirm take
 });
 
 test("import.preview reads from one source: a known local Runtime, or a directory granted to this project", async () => {
-  const { service, calls } = serving(() => ({ preview_id: "pv", package: { plugin_id: "x", version: "1.0.0", installed_version: null }, applies_to: "coding", candidates: [] }));
+  const { service, calls, settled } = serving(() => ({ preview_id: "pv", package: { plugin_id: "x", installed: false }, applies_to: "both", candidates: [], installed_skills: [] }));
   const refused = [
     { source: { kind: "runtime", runtime_id: "unknown-agent" } },
     { source: { kind: "path", path: "/Users/someone/.claude/skills" } },
@@ -157,6 +157,11 @@ test("import.preview reads from one source: a known local Runtime, or a director
   // Another project named in the input is dropped (W1-b): the directory is looked up among this project's own.
   await service.invoke(person, reference(skillImportActions.preview), { source: { kind: "project_directory", directory_id: "d1" }, project_id: "other" });
   assert.equal(calls.length, 3);
+  assert.equal(settled.at(-1)?.output_mismatch, undefined);
+  // Preview output missing `installed_skills` is flagged as an output mismatch.
+  const missingInstalled = serving(() => ({ preview_id: "pv", package: { plugin_id: "x", installed: false }, applies_to: "both", candidates: [] }));
+  await missingInstalled.service.invoke(person, reference(skillImportActions.preview), { source: { kind: "runtime", runtime_id: "claude-code" } });
+  assert.ok((missingInstalled.settled.at(-1)?.output_mismatch?.length ?? 0) > 0);
 });
 
 test("SKC-06: what was named in this round is not an input: a body read carries references only, so no input can claim a manual Skill was named", async () => {

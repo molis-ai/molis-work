@@ -3,7 +3,7 @@ import { objectSchema as object, createActionDefinition, bindOwnerPluginAction, 
 import { ARTIFACT_REFERENCE_SCHEMA as reference, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { type ShelfArtifactPreview, type ShelfItemRecord, type ShelfSnapshot } from "../contract.js";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { ShelfStore } from "../index.js";
+import type { ShelfService } from "../index.js";
 import { shelfErrors } from "../index.js";
 import { checkedDocument, documentFromPreview, shelfCopyOf } from "./result-document.js";
 
@@ -48,7 +48,7 @@ const refused = async <T>(run: () => T | Promise<T>): Promise<T> => {
  * Owner-bound: the results land in the local user's personal Shelf. The 成果库 read is the caller's project's (`services.artifacts` of a
  * Home-level part), and the producer's text comes through its declared document or preview role.
  */
-export function shelfRuntimeActionHandlers(context: PluginStartContext, store: () => Pick<ShelfStore, "admit" | "snapshot">): ActionHandlerBinding[] {
+export function shelfRuntimeActionHandlers(context: PluginStartContext, store: () => Pick<ShelfService, "admit" | "snapshot">): ActionHandlerBinding[] {
   const services = context.services, dependencies = services?.actions?.dependencies;
   // The version is read here, as this plugin; its text is discovered from the producer's declared document or preview role (Audit #10).
   // `projectId` is the caller's: Shelf has no project of its own.

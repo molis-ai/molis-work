@@ -181,7 +181,7 @@
     "form.cap.delete.title": "删除问卷",
     "form.cap.fillpage.description": "生成一个可离线使用的独立网页填写文件，发给别人在浏览器里填写后导出答卷文件发回；页面不会向网络上传任何内容。",
     "form.cap.fillpage.title": "导出填写页文件",
-    "form.cap.get.description": "读取问卷的题目、选项、收集状态、当前编辑版号和最新固定版号。尚未固定过时，固定版号为 0。",
+    "form.cap.get.description": "读取问卷的题目、选项、收集状态、当前编辑版号和最新固定版号。还没固定过时，固定版号为 0。",
     "form.cap.get.title": "读取问卷",
     "form.cap.list.description": "按页读取问卷目录和各问卷的最新固定版号，查看能否用 AI 生成题目。可用 page_size 指定条数，将 next_cursor 作为下一次的 cursor。",
     "form.cap.list.title": "问卷列表",

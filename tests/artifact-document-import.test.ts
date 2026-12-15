@@ -1,5 +1,6 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { serviceInstance, startService } from "./fixtures/integration-plugins.js";
+import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
@@ -11,7 +12,7 @@ import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
-import { MolisWorkLocalHost, withConnectorConnections, DEMO_PROJECT_ID, LocalProjectDatabase, openProjectVersionStores, homeIntegrationRegistry, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, withConnectorConnections, DEMO_PROJECT_ID, LocalProjectDatabase, openProjectVersionStores, homeIntegrationRegistry, installHostUiText, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { ARTIFACT_PRODUCER, ArtifactsModule, artifactsActions, artifactAnalysisContext, artifactOriginalPath, stageArtifactOriginal, artifactVersionPath, DOCUMENT_ARTIFACT_TYPE, importArtifactDocument, type ArtifactDocumentImportPorts, type ArtifactImportResult, type ImportedArtifactDocument } from "@molis-ai/molis-work-module-artifacts";
 import type { RegisterArtifactVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
@@ -914,27 +915,46 @@ test("RAC-2426 the document import reads the Home registry's document_import int
     assert.equal(Object.hasOwn(beforeAttach.sources, "docimport"), false, "no package declares it before it is attached");
     const registry = await homeIntegrationRegistry(home);
     const service = { service_id: "docimport-service", title: "Doc import fixture", group_id: "work" as const, summary: "A document source a package declares",
+      origins: ["https://docs.example.test"],
       auth_kind: "token" as const, auth: { methods: [{ kind: "token" as const, label: "Doc import token" }] }, capabilities: [{ label: "文档导入", fulfillment: "live" as const }] };
     const manifest = { plugin_uuid: "57250966-d199-42e1-a09f-b72ec28a0062", name: "Doc import fixture",
       publisher: { publisher_id: "io.example" },
       entrypoints: [{ deployment: "local" as const, entrypoint: "./plugin.mjs" }],
-      permissions: [{ permission: "storage:private", reason: "保存这个插件自己的数据" }], capabilities: { provides: [] },
+      permissions: [
+        { permission: "storage:private", reason: "保存这个插件自己的数据" },
+        { permission: "connections:use", reason: "通过已连接账号读取外部文档" },
+      ], capabilities: { provides: [] },
       artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, runtime: { scope: "home" as const }, connection_services: [service],
       integrations: [{ integration_id: "docimport", kind: "document_import" as const, service_id: "docimport-service", document_source: "docimport", connection_methods: ["token" as const] }] };
-    assert.equal(await registry.attach(serviceInstance(manifest, "fixture-docimport-install")), true);
+    const readerContribution = {
+      documents: {
+        docimport: {
+          async read({ url }: { url: string }) {
+            return { source_id: "docimport-1", source_url: url, title: "Doc import fixture doc", content: "Imported from docimport fixture", format: "markdown" as const, warnings: [] };
+          },
+        },
+      },
+    };
+    const instanceOpts = { contribution: () => readerContribution, granted: (permission: string) => permission === "connections:use" };
+    assert.equal(await registry.attach(serviceInstance(manifest, "fixture-docimport-install", instanceOpts)), true);
     const personalOnly = await sources();
     assert.equal(Object.hasOwn(personalOnly.sources, "docimport"), false);
     assert.ok(!personalOnly.offered.some(row => row.source === "docimport"));
-    const instance = serviceInstance(manifest, "fixture-docimport-install", { partitionId: project.project_id });
+    const instance = serviceInstance(manifest, "fixture-docimport-install", { partitionId: project.project_id, ...instanceOpts });
     assert.ok(registry.attach(instance));
     const attached = await sources();
-    assert.ok(attached.offered.some(row => row.source === "docimport"));
+    assert.ok(attached.offered.some(row => row.source === "docimport" && row.problem === undefined));
     assert.equal(attached.sources.docimport, false, "the attached package's source is listed by the action, with no connection yet");
     const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "docimport-service", displayName: "Doc import", token: "docimport-token" }).connection_id);
     const connected = await sources();
-    assert.equal(connected.sources.docimport, true, "its connection makes the source connected");
+    assert.equal(connected.sources.docimport, true, "its connection and live reader make the source ready");
     assert.deepEqual(connected.connections.filter(row => row.connection_id === connection).map(row => row.service_id), ["docimport-service"],
       "and the action lists the attached service's connection as a candidate");
+    const writeCaller = { ...caller, permissions: ["artifacts:read", "artifacts:write", "connectors:document:read"] };
+    const imported = await client.invoke(writeCaller, artifactsActions.importExternal, {
+      source: "docimport", url: "https://docs.example.test/fixture-1", connection_id: connection,
+    });
+    assert.equal(imported.title, "Doc import fixture doc");
     registry.detach(manifest.plugin_uuid, instance);
     const detached = await sources();
     assert.ok(!detached.offered.some(row => row.source === "docimport"));
@@ -948,6 +968,273 @@ test("RAC-2426 the document import reads the Home registry's document_import int
     await rm(home, { recursive: true, force: true });
     await rm(otherHome, { recursive: true, force: true });
   }
+});
+
+test("BL-1003 document import availability requires an actual callable reader and grant, aligns listing with import errors across revocations and Homes", async t => {
+  installHostUiText();
+  const homeA = await mkdtemp(join(tmpdir(), "molis-bl1003-home-a-"));
+  const homeB = await mkdtemp(join(tmpdir(), "molis-bl1003-home-b-"));
+  const beforeEnv = process.env.MOLIS_WORK_HOME;
+  let hostA: MolisWorkLocalHost | undefined;
+  let hostB: MolisWorkLocalHost | undefined;
+  t.after(async () => {
+    if (beforeEnv === undefined) delete process.env.MOLIS_WORK_HOME; else process.env.MOLIS_WORK_HOME = beforeEnv;
+    await hostA?.close();
+    await hostB?.close();
+    await rm(homeA, { recursive: true, force: true });
+    await rm(homeB, { recursive: true, force: true });
+  });
+
+  oauthNetwork(t, url => {
+    if (String(url).endsWith("/markdown")) {
+      return Response.json({ object: "page_markdown", markdown: "Built-in Notion body", truncated: false, unknown_block_ids: [] });
+    }
+    return Response.json({ object: "page", properties: {} });
+  });
+
+  const setupHome = async (home: string, label: string) => {
+    await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+    const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
+    const project = await catalog.createProject({ display_name: label, actor_id: "fixture-user" });
+    catalog.close();
+    const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+    const ref = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
+    const client = typedActionClient(host.actionClient(ref));
+    const caller = {
+      actor_id: "fixture-user",
+      project_id: project.project_id,
+      audience: "user" as const,
+      principal: { kind: "human" as const, entry: "workbench" as const },
+      permissions: ["artifacts:read", "artifacts:write", "connectors:document:read"],
+    };
+    return { host, project, client, caller };
+  };
+
+  const a = await setupHome(homeA, "Home A");
+  const b = await setupHome(homeB, "Home B");
+  hostA = a.host;
+  hostB = b.host;
+
+  // Point ambient MOLIS_WORK_HOME at homeB while exercising homeA to verify strict per-Home isolation.
+  process.env.MOLIS_WORK_HOME = homeB;
+
+  // 1. Built-in Notion source in Home A: connected, available, and imports cleanly.
+  await startService(homeA, "notion", a.project.project_id);
+  const notionConn = withConnectorConnections(homeA, store =>
+    store.createToken({ serviceId: "notion", displayName: "Notion A", token: "fixture-notion-a" }).connection_id,
+  );
+  const aInitial = await a.client.invoke(a.caller, artifactsActions.importSources, {});
+  assert.equal(aInitial.sources.notion, true);
+  assert.equal(aInitial.offered.find(row => row.source === "notion")?.problem, undefined);
+  assert.ok(aInitial.connections.some(row => row.connection_id === notionConn));
+  const notionImported = await a.client.invoke(a.caller, artifactsActions.importExternal, {
+    source: "notion", url: "https://notion.so/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", connection_id: notionConn,
+  });
+  assert.equal(notionImported.text_available, true);
+
+  // Helper to build a third-party document_import manifest.
+  const thirdPartyManifest = (pluginUuid: string, id: string, serviceId: string, name: string, origins: string[] | null = ["https://acme.example.test"]) => ({
+    plugin_uuid: pluginUuid,
+    name,
+    publisher: { publisher_id: "io.example.docs" },
+    entrypoints: [{ deployment: "local" as const, entrypoint: "./plugin.mjs" }],
+    permissions: [{ permission: "connections:use", reason: "读取外部文档" }],
+    capabilities: { provides: [] },
+    artifacts: { produces: [], consumes: [] },
+    ui: { contributions: [] },
+    runtime: { scope: "home" as const },
+    connection_services: [{
+      service_id: serviceId,
+      title: name,
+      group_id: "work" as const,
+      summary: "Third-party document source",
+      ...(origins ? { origins } : {}),
+      auth_kind: "token" as const,
+      auth: { methods: [{ kind: "token" as const, label: `${name} token` }] },
+      capabilities: [{ label: "文档导入", fulfillment: "live" as const }],
+    }],
+    integrations: [{
+      integration_id: id,
+      kind: "document_import" as const,
+      service_id: serviceId,
+      document_source: id,
+      connection_methods: ["token" as const],
+    }],
+  });
+
+  const registryA = await homeIntegrationRegistry(homeA);
+  const registryB = await homeIntegrationRegistry(homeB);
+
+  // 2. Third-party source with connected account BUT missing read implementation (null contribution + empty documents map).
+  const missingManifest = thirdPartyManifest("12b38aa1-740d-4293-8135-00b89212a001", "missing-reader", "missing-reader-svc", "Missing Reader Docs");
+  const emptyDocsManifest = thirdPartyManifest("12b38aa1-740d-4293-8135-00b89212a002", "empty-docs", "empty-docs-svc", "Empty Docs Map");
+  registryA.attach(serviceInstance(missingManifest, "missing-install", {
+    partitionId: a.project.project_id,
+    contribution: () => null,
+    granted: permission => permission === "connections:use",
+  }));
+  registryA.attach(serviceInstance(emptyDocsManifest, "empty-docs-install", {
+    partitionId: a.project.project_id,
+    contribution: () => ({ documents: {} }),
+    granted: permission => permission === "connections:use",
+  }));
+  const missingConn = withConnectorConnections(homeA, store =>
+    store.createToken({ serviceId: "missing-reader-svc", displayName: "Missing Acct", token: "fixture-missing" }).connection_id,
+  );
+  const emptyDocsConn = withConnectorConnections(homeA, store =>
+    store.createToken({ serviceId: "empty-docs-svc", displayName: "Empty Acct", token: "fixture-empty" }).connection_id,
+  );
+
+  const withBrokenThirdParty = await a.client.invoke(a.caller, artifactsActions.importSources, {});
+  for (const [source, connId] of [["missing-reader", missingConn], ["empty-docs", emptyDocsConn]] as const) {
+    assert.equal(withBrokenThirdParty.sources[source], false, `${source} must be unavailable without a callable reader`);
+    const offer = withBrokenThirdParty.offered.find(row => row.source === source);
+    assert.equal(offer?.problem?.code, "artifacts.document.driver_unavailable");
+    assert.ok(offer?.problem?.reason && offer.problem.reason.length > 0);
+    assert.equal(withBrokenThirdParty.connections.some(row => row.connection_id === connId), false, `${source} connections must not be offered when reader is missing`);
+
+    await assert.rejects(
+      a.client.invoke(a.caller, artifactsActions.importExternal, { source, url: `https://docs.example.test/${source}`, connection_id: connId }),
+      (error: unknown) => {
+        assert.ok(error instanceof ActionError);
+        assert.equal(error.code, "artifacts.document.driver_unavailable");
+        assert.equal(actionHttpStatus(error), 503);
+        return true;
+      },
+    );
+  }
+
+  // 3. Third-party source with working reader, then grant revoked, then connection revoked, then detached.
+  const revocableManifest = thirdPartyManifest("12b38aa1-740d-4293-8135-00b89212a003", "acme-docs", "acme-docs-svc", "Acme Docs");
+  let acmeGranted = true;
+  let acmeReads = 0;
+  const acmeContribution = {
+    documents: {
+      "acme-docs": {
+        async read({ url }: { url: string }) {
+          acmeReads += 1;
+          return { source_id: "acme-home-a", source_url: url, title: "Acme Home A Doc", content: "Content from Home A", format: "markdown" as const, warnings: [] };
+        },
+      },
+    },
+  };
+  const acmeInstanceA = serviceInstance(revocableManifest, "acme-install-a", {
+    partitionId: a.project.project_id,
+    contribution: () => acmeContribution,
+    granted: permission => permission === "connections:use" && acmeGranted,
+  });
+
+  // Also verify BL-694 sandbox declaration: a reader whose service omits origins/tenant cannot be listed as available or import.
+  const noOriginsManifest = thirdPartyManifest("12b38aa1-740d-4293-8135-00b89212a004", "no-origins", "no-origins-svc", "No Origins Docs", null);
+  const noOriginsContribution = {
+    documents: {
+      "no-origins": {
+        async read({ url }: { url: string }) {
+          return { source_id: "no-origin-1", source_url: url, title: "Never", content: "Never", format: "markdown" as const, warnings: [] };
+        },
+      },
+    },
+  };
+  registryA.attach(serviceInstance(noOriginsManifest, "no-origins-install", {
+    partitionId: a.project.project_id,
+    contribution: () => noOriginsContribution,
+    granted: permission => permission === "connections:use",
+  }));
+  const noOriginsConn = withConnectorConnections(homeA, store =>
+    store.createToken({ serviceId: "no-origins-svc", displayName: "No Origins Acct", token: "fixture-no-origins" }).connection_id,
+  );
+  const noOriginsStatus = await a.client.invoke(a.caller, artifactsActions.importSources, {});
+  assert.equal(noOriginsStatus.sources["no-origins"], false);
+  assert.equal(noOriginsStatus.offered.find(row => row.source === "no-origins")?.problem?.code, "artifacts.document.driver_unavailable");
+  await assert.rejects(
+    a.client.invoke(a.caller, artifactsActions.importExternal, { source: "no-origins", url: "https://acme.example.test/no-origins", connection_id: noOriginsConn }),
+    (error: unknown) => error instanceof ActionError && error.code === "connector.plugin_requests.service_unknown",
+  );
+  registryA.attach(acmeInstanceA);
+  const acmeConnA = withConnectorConnections(homeA, store =>
+    store.createToken({ serviceId: "acme-docs-svc", displayName: "Acme A", token: "fixture-acme-a" }).connection_id,
+  );
+
+  // Healthy state: available and imports cleanly.
+  const acmeReady = await a.client.invoke(a.caller, artifactsActions.importSources, {});
+  assert.equal(acmeReady.sources["acme-docs"], true);
+  assert.equal(acmeReady.offered.find(row => row.source === "acme-docs")?.problem, undefined);
+  const acmeImported = await a.client.invoke(a.caller, artifactsActions.importExternal, {
+    source: "acme-docs", url: "https://acme.example.test/spec-1", connection_id: acmeConnA,
+  });
+  assert.equal(acmeImported.title, "Acme Home A Doc");
+  assert.equal(acmeReads, 1);
+
+  // Revoke connections:use grant while account stays connected: listing reports plugin.grant_denied and import refuses before touching reader.
+  acmeGranted = false;
+  const acmeGrantRevoked = await a.client.invoke(a.caller, artifactsActions.importSources, {});
+  assert.equal(acmeGrantRevoked.sources["acme-docs"], false);
+  assert.equal(acmeGrantRevoked.offered.find(row => row.source === "acme-docs")?.problem?.code, "plugin.grant_denied");
+  assert.equal(acmeGrantRevoked.connections.some(row => row.connection_id === acmeConnA), false);
+  await assert.rejects(
+    a.client.invoke(a.caller, artifactsActions.importExternal, { source: "acme-docs", url: "https://acme.example.test/spec-2", connection_id: acmeConnA }),
+    (error: unknown) => error instanceof ActionError && error.code === "plugin.grant_denied" && error.text_key === "common.error.forbidden",
+  );
+  assert.equal(acmeReads, 1, "revoked grant must block before invoking reader");
+
+  // Restore grant, then disconnect the account: no driver problem, but source is unavailable and import refuses with credentials_unavailable.
+  acmeGranted = true;
+  withConnectorConnections(homeA, store => { store.disconnect(acmeConnA); });
+  const acmeDisconnected = await a.client.invoke(a.caller, artifactsActions.importSources, {});
+  assert.equal(acmeDisconnected.sources["acme-docs"], false);
+  assert.equal(acmeDisconnected.offered.find(row => row.source === "acme-docs")?.problem, undefined);
+  assert.equal(acmeDisconnected.connections.some(row => row.connection_id === acmeConnA && row.state === "connected"), false);
+  await assert.rejects(
+    a.client.invoke(a.caller, artifactsActions.importExternal, { source: "acme-docs", url: "https://acme.example.test/spec-3", connection_id: acmeConnA }),
+    (error: unknown) => error instanceof ActionError && error.code === "artifacts.document.credentials_unavailable",
+  );
+
+  // Reconnect account, verify ready, then detach plugin: disappears from listing and import refuses with source_invalid.
+  const acmeConnA2 = withConnectorConnections(homeA, store =>
+    store.createToken({ serviceId: "acme-docs-svc", displayName: "Acme A2", token: "fixture-acme-reconnect" }).connection_id,
+  );
+  assert.equal((await a.client.invoke(a.caller, artifactsActions.importSources, {})).sources["acme-docs"], true);
+  registryA.detach(revocableManifest.plugin_uuid, acmeInstanceA);
+  const acmeDetached = await a.client.invoke(a.caller, artifactsActions.importSources, {});
+  assert.equal(Object.hasOwn(acmeDetached.sources, "acme-docs"), false);
+  await assert.rejects(
+    a.client.invoke(a.caller, artifactsActions.importExternal, { source: "acme-docs", url: "https://acme.example.test/spec-4", connection_id: acmeConnA2 }),
+    (error: unknown) => error instanceof ActionError && error.code === "artifacts.document.source_invalid",
+  );
+
+  // 4. Cross-Home isolation: Home B has the same source id ("acme-docs") connected WITHOUT a read implementation,
+  // while Home A has a live working reader again. Each Home's listing and actual import stay strictly isolated.
+  registryA.attach(acmeInstanceA);
+  registryB.attach(serviceInstance(revocableManifest, "acme-install-b", {
+    partitionId: b.project.project_id,
+    contribution: () => null,
+    granted: permission => permission === "connections:use",
+  }));
+  const acmeConnB = withConnectorConnections(homeB, store =>
+    store.createToken({ serviceId: "acme-docs-svc", displayName: "Acme B", token: "fixture-acme-b" }).connection_id,
+  );
+
+  // Switch ambient MOLIS_WORK_HOME to homeA while checking homeB so ambient env never masks a cross-Home bug.
+  process.env.MOLIS_WORK_HOME = homeA;
+  const listB = await b.client.invoke(b.caller, artifactsActions.importSources, {});
+  assert.equal(listB.sources["acme-docs"], false, "Home B must not inherit Home A's live reader");
+  assert.equal(listB.offered.find(row => row.source === "acme-docs")?.problem?.code, "artifacts.document.driver_unavailable");
+  assert.equal(listB.connections.some(row => row.connection_id === acmeConnA2 || row.connection_id === acmeConnB), false);
+  await assert.rejects(
+    b.client.invoke(b.caller, artifactsActions.importExternal, { source: "acme-docs", url: "https://acme.example.test/home-b", connection_id: acmeConnB }),
+    (error: unknown) => error instanceof ActionError && error.code === "artifacts.document.driver_unavailable" && actionHttpStatus(error) === 503,
+  );
+
+  // Meanwhile Home A (with ambient env pointing back to homeB) still reads and saves strictly in Home A.
+  process.env.MOLIS_WORK_HOME = homeB;
+  const listA = await a.client.invoke(a.caller, artifactsActions.importSources, {});
+  assert.equal(listA.sources["acme-docs"], true);
+  assert.equal(listA.connections.some(row => row.connection_id === acmeConnB), false, "Home A must never list Home B's connection");
+  const importedInA = await a.client.invoke(a.caller, artifactsActions.importExternal, {
+    source: "acme-docs", url: "https://acme.example.test/home-a-isolated", connection_id: acmeConnA2,
+  });
+  assert.equal(importedInA.title, "Acme Home A Doc");
+  assert.equal(acmeReads, 2);
 });
 
 test("HTML imports publish a complete document after the former parsing deadline", async t => {

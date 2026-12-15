@@ -1,4 +1,5 @@
 import { declaredSyncBinding, servesSyncCollection } from './declared-plugin-sync.js';
+import type { PartitionLibrary } from '@molis-ai/molis-work-storage';
 import { syncOwnerConnection } from './sync-owner-connections.js';
 import { passiveSyncLibraryRevision } from './plugin-sync-library.js';
 import { passiveSyncRevisions } from './sync-status-revision.js';
@@ -66,7 +67,7 @@ export function passivePartitionSync(
   if (!available()) return null;
   const scope = partitionPluginScope(home, projectId, manifest.plugin_uuid, installId);
   const instance = { install_id: installId, installation_generation: installed.installation_generation, requireGrant: allowed };
-  const borrow = syncOwnerConnection<ReturnType<typeof import('./partition-plugin-assembly.js').openPartitionPluginLibrary>>();
+  const borrow = syncOwnerConnection<PartitionLibrary>();
   let observe: ReturnType<typeof passiveSyncRevisions.get>;
   function bind(library: ReturnType<typeof openPartitionPluginDatabase>) {
     if (!("definition" in owner)) {

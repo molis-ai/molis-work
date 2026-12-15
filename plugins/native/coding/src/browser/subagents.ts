@@ -26,6 +26,8 @@ export interface Child {
   readonly result?: string;
   readonly result_html?: string;
   readonly error?: string;
+  readonly error_code?: string;
+  readonly stop_category?: string;
   readonly integration_available?: boolean;
   /** The run the subagent is executing (while it runs). */
   readonly child_run?: { readonly run_id: string };

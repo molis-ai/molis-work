@@ -13,13 +13,17 @@ export function parseSyncRound(value: unknown, spaceId: string, team = false) {
   if (team && typeof fields.readOnly !== 'boolean') return fail();
   const { policy, wire: rawPolicy } = preserveSpaceSyncPolicy(fields.policy, spaceId);
   const quota = parseSyncQuota(fields.quota);
-  const selected = new Set(policy.selections.map(syncNamespace)), heads = new Map<string, number>();
+  const selected = new Set(policy.selections.map(syncNamespace)), heads = new Map<string, number>(), purgedCounts = new Map<string, number>();
   if (fields.heads.length !== selected.size) return fail();
   for (const head of fields.heads) {
-    const { fields: entry } = splitFields(head, ['namespace', 'revision'], fail);
+    const { fields: entry } = splitFields(head, ['namespace', 'revision', 'purgedCount'], fail);
     if (typeof entry.namespace !== 'string' || !selected.has(entry.namespace) || heads.has(entry.namespace)
       || typeof entry.revision !== 'number' || !Number.isSafeInteger(entry.revision) || entry.revision < 0) return fail();
+    if ('purgedCount' in entry && entry.purgedCount !== undefined) {
+      if (typeof entry.purgedCount !== 'number' || !Number.isSafeInteger(entry.purgedCount) || entry.purgedCount < 0) return fail();
+      if (entry.purgedCount > 0) purgedCounts.set(entry.namespace, entry.purgedCount);
+    }
     heads.set(entry.namespace, entry.revision);
   }
-  return { policy, rawPolicy, quota, heads, ...(team && { readOnly: fields.readOnly === true }) };
+  return { policy, rawPolicy, quota, heads, purgedCounts, ...(team && { readOnly: fields.readOnly === true }) };
 }

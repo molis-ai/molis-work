@@ -1,6 +1,14 @@
 # Prologue SDK 构建来源
 
-## 当前包 · 官方 main `898b6199f5`（2026-12-14，窗口 B 与窗口 C）
+## 当前包 · 官方 main `409884d584`（2026-12-14，命令沙箱读取对齐业界）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **1,986,108 字节**，SHA-256 为 `87cc07386e2218fd854a37899a7abecc6df83a78d86756201d2eb1f0e2086894`。官方提交为 `409884d5848a390fd00802213e3889e887726902`，树为 `fd44ffb4531ef95866d78143d4cfe9c473342795`。用户于 2026-12-14 确认换到这一提交（[决定 99](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-99) ⑧）。相对上一份多一个首父提交：
+
+- [#255](https://github.com/molis-ai/molis-prologue/pull/255)：沙箱命令可读、可执行全盘（含主目录），写入仍只限工作区、每条命令的 `TMPDIR` 与 App 声明的 `commandCaches`；硬保护清单补上 gcloud、azure、gnupg、vault、terraform 与 Git、Cargo 凭据；删掉 `commandToolchains` 与 Git/TLS 的单独读取授权。Linux 只按路径遮住固定凭据位置，按名称的敏感文件只在工作区、TMPDIR 与可写缓存里查找遮住；macOS 仍全盘按规则拒读。
+
+从三份独立的官方 `git archive` 离线构建。前两份使用上游锁定的 Node 24.14.0，第三份使用 Work 的 Node 24.15.0，均使用 pnpm 11.9.0，三份逐字节一致。[#255 的上游检查](https://github.com/molis-ai/molis-prologue/actions/runs/49452486111)已通过。来源表累计记录 188 个 Prologue 提交。上一份 898b6199f5 包可按 Git blob `32b84faf823b492629939917bc5176bf2fd27f39` 找回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份：官方 main `898b6199f5`（2026-12-14，窗口 B 与窗口 C）
 
 `prologue-sdk-0.1.0-rc.4.tgz` 共 **1,987,206 字节**，SHA-256 为 `7aad67e08bfc57fca42b0d0f96447f719fde4e822d20e0b5e9eae53be7c65dee`。官方提交为 `898b6199f5e72f1633f3044a9fcf97c09286fb2c`，树为 `20d9b6b86b09c152d6370e8a5626023bc517e310`。用户于 2026-12-14 先确认换到 `0fa3f798ba`（先换包、再做 91-2），同日因 macOS 沙箱挡住 Coding 常用命令，改为确认换到上游修好之后的提交，并在 #253、#254 先后合入后再确认换到这一提交（[决定 99](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-99)）。相对 #248 包，主线多七个首父提交：
 

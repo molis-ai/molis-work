@@ -250,8 +250,9 @@ export class IntegrationRegistry {
       throw pluginErrors.integration_unavailable(`Account reader ${id} is unavailable`);
     }
     const captured = this.capture(entry.plugin_id, partitionId);
-    const reader = captured()[key]?.[id];
-    if (!reader) throw pluginErrors.integration_unavailable(`Account reader ${id} is unavailable`);
+    const readers = captured()[key];
+    const reader = readers && Object.hasOwn(readers, id) ? readers[id] : undefined;
+    if (typeof reader?.read !== "function") throw pluginErrors.integration_unavailable(`Account reader ${id} is unavailable`);
     const current = () => {
       captured();
       if (!scope.granted("connections:use")) throw pluginErrors.grant_denied("Account access was withdrawn", undefined, { key: "common.error.forbidden" });

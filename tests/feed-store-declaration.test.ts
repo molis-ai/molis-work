@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
-import { LocalProjectDatabase, openPartitionPluginLibrary, partitionPluginScope, PROJECT_DATABASE_BASELINE, pluginSyncDatabaseDeclaration } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, partitionPluginScope, PROJECT_DATABASE_BASELINE, pluginSyncDatabaseDeclaration } from "@molis-ai/molis-work-app-local-host";
 import { FEED_DATABASE, FEED_PLUGIN_ID, feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { FeedModule, ListenerHost, SignalsModule, SourcesModule, type FeedSql } from "@molis-ai/molis-work-plugin-feed/store";
-import { describeSqliteSchema, ensureStorageSpace } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, describeSqliteSchema, ensureStorageSpace, openPartitionLibrary } from "@molis-ai/molis-work-storage";
 import { WORKSPACE_PACKAGES } from "../scripts/workspace-packages.mjs";
 
 /**
@@ -135,8 +135,14 @@ test("RAC-2360 RAC-496 Feed opens its own WAL partition library with its declare
   } finally { opened.close(); }
 
   const scope = partitionPluginScope(home, "project-1", FEED_PLUGIN_ID, `${FEED_PLUGIN_ID}-test`);
+  mkdirSync(scope.root, { recursive: true });
   const compiled = pluginSyncDatabaseDeclaration(feedManifest, FEED_DATABASE);
-  const lib = openPartitionPluginLibrary(scope, home, compiled);
+  const lib = openPartitionLibrary({
+    homeDirectory: home,
+    partitionRoot: scope.root,
+    pluginUuid: scope.plugin_id,
+    initialize: db => applySqliteBaseline(db, scope.libraryPath(), compiled),
+  });
   try {
     const mode = (lib.writer.prepare("PRAGMA journal_mode").get() as { journal_mode: string }).journal_mode;
     assert.equal(mode, "wal", "Feed's own partition DB runs in WAL mode");
@@ -161,14 +167,21 @@ test("RAC-2361 RAC-496 SLIM-05: a library with a higher user_version opens idemp
 test("RAC-497 SLIM-05: Feed's partition library opens idempotently across user_version while refusing foreign storage spaces (C-11)", t => {
   const home = scratchHome(t);
   const scope = partitionPluginScope(home, "project-1", FEED_PLUGIN_ID, `${FEED_PLUGIN_ID}-test`);
+  mkdirSync(scope.root, { recursive: true });
   const compiled = pluginSyncDatabaseDeclaration(feedManifest, FEED_DATABASE);
-  const first = openPartitionPluginLibrary(scope, home, compiled);
+  const openFeed = () => openPartitionLibrary({
+    homeDirectory: home,
+    partitionRoot: scope.root,
+    pluginUuid: scope.plugin_id,
+    initialize: db => applySqliteBaseline(db, scope.libraryPath(), compiled),
+  });
+  const first = openFeed();
   first.close();
   const edit = new DatabaseSync(scope.libraryPath());
   edit.exec("PRAGMA user_version = 99");
   edit.close();
 
-  const reopened = openPartitionPluginLibrary(scope, home, compiled);
+  const reopened = openFeed();
   try {
     assert.equal((reopened.reader.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 99, "idempotent open keeps user_version");
   } finally { reopened.close(); }

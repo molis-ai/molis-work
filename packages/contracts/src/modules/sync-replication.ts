@@ -56,7 +56,7 @@ export interface SyncRoundSummary {
   readonly format: 1;
   readonly policy: SpaceSyncPolicy;
   readonly quota: SyncQuotaStatus;
-  readonly heads: readonly { readonly namespace: string; readonly revision: number }[];
+  readonly heads: readonly { readonly namespace: string; readonly revision: number; readonly purgedCount?: number }[];
 }
 
 /**

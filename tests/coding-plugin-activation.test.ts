@@ -9,11 +9,13 @@ import test from "node:test";
 
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import {
   DEMO_PROJECT_ID,
   LocalProjectDatabase, MolisWorkLocalHost,
   createPluginPlatform, openHomePluginStore, partitionPluginScope,
   seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { acquireStorageOwner, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { MemoryPluginConsentLedger, installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
@@ -34,7 +36,15 @@ function project(directory: string, partition?: PluginManifest) {
   const store = new LocalProjectDatabase(file);
   const home = partition ? join(directory, "home") : null;
   if (home) mkdirSync(home, { recursive: true });
+  const storageOwner = home ? acquireStorageOwner(join(home, "agent-runtime")) : null;
+  const withCatalog: NonNullable<Parameters<typeof seedConfiguredModels>[3]> | undefined = storageOwner
+    ? (options, operation) => withMolisWorkProjectCatalog({ ...options, storageOwner }, operation)
+    : undefined;
   const installs = home ? openHomePluginStore(home) : null;
+  const partitionScope = partition && home && installs
+    ? partitionPluginScope(home, DEMO_PROJECT_ID, partition.plugin_uuid, installIdentity(partition))
+    : undefined;
+  if (partitionScope) mkdirSync(partitionScope.root, { recursive: true });
   const artifacts = new ArtifactsModule({
     db: store.db,
     appendEvent: (event) => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId),
@@ -51,10 +61,19 @@ function project(directory: string, partition?: PluginManifest) {
     home: home ? { directory: home, completeText: () => undefined, consents: new MemoryPluginConsentLedger(),
       assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); }, storedServiceAllows: () => undefined } : null,
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
-    ...(partition && home && installs ? { installDatabase: installs.db,
-      partitionScope: partitionPluginScope(home, DEMO_PROJECT_ID, partition.plugin_uuid, installIdentity(partition)) } : {}),
+    ...(installs && partitionScope ? { installDatabase: installs.db, partitionScope } : {}),
   });
-  return { store: { close: () => { store.close(); installs?.db.close(); } }, platform, actions, home };
+  return {
+    store: {
+      close: () => {
+        store.close();
+        installs?.db.close();
+        if (home) releaseHeldHomeSqlite(home);
+        storageOwner?.release();
+      },
+    },
+    platform, actions, home, withCatalog,
+  };
 }
 
 test("Coding 由 Plugin Runtime 启动，并注册它声明的视图", async () => {
@@ -79,7 +98,7 @@ test("Coding 起来时 Agent 服务还没接上：它的状态路由按没人提
   try {
     // A Home the Host has opened once, so its own catalog (where the models are configured) is there.
     await new MolisWorkLocalHost({ homeDirectory: join(directory, "home"), completeText: null }).close();
-    const { store, platform, actions, home } = project(directory, codingManifest);
+    const { store, platform, actions, home, withCatalog } = project(directory, codingManifest);
     try {
       const report = await platform.start([{ definition: registerHostCode(createCodingPlugin()) }]);
       assert.deepEqual(report.running, [CODING_PLUGIN_ID]);
@@ -94,7 +113,7 @@ test("Coding 起来时 Agent 服务还没接上：它的状态路由按没人提
       assert.equal(agentCalls, 0, "the first call was the refused one; nothing was waited on before it");
       // The model list is not a port a later caller attaches: it is the Home's own provider catalog through `services.model`, so a model
       // configured now is listed as soon as the Agent service answers, by the same plugin instance.
-      await seedConfiguredModels(home!, [{ provider_id: "late", model_id: "chosen" }]);
+      await seedConfiguredModels(home!, [{ provider_id: "late", model_id: "chosen" }], undefined, withCatalog);
       fakeAgentHostActions(actions, definition => {
         agentCalls++;
         if (definition.capability_id === agentHostCapabilities.listRuntimes.capability_id) return [];

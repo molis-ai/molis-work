@@ -12,6 +12,8 @@ import { authorizeProjectCreation } from "./team-catalog-access.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { homeProjectPlugins, installedProjectPlugins, pluginChanged } from "./effective-plugin-manifests.js";
 import { PersonalProjectProvisioner } from './personal-project-provisioner.js';
+import { withoutReplicaEcho } from "@molis-ai/molis-work-sync-journal";
+import { projectCatalogJournal } from "./project-catalog-replication-schema.js";
 import {preflightProjectCatalog,projectPluginRequirements} from './project-catalog-replication.js';
 import { ManagedProjectDeletion } from "./managed-project-deletion.js";
 import { advanceReadCheckGeneration } from "@molis-ai/molis-work-plugin-runtime";
@@ -221,6 +223,7 @@ export class MolisWorkProjectCatalog {
     this.projectDeletion = new ManagedProjectDeletion(this.projects, this.projectsDirectory, {
       removeBindings: (projectId, actorId, at) => this.runtimeContexts.removeProjectFacts(projectId, actorId, at),
       removePanels: projectId => this.terminalPanels.deleteForProject(projectId),
+      suppressSyncEcho: run => withoutReplicaEcho(projectCatalogJournal(db), run),
     }, contextBindingValidation, this.commit, projectDeletedHooksFor(homeDirectory), outputsDirectory);
     // A terminal record binds a runtime's work context and journals into the project.
     this.terminalPanels = new PluginTerminalPanels(db, { bind: terminalContextBinder(this.runtimeContexts, homeDirectory),

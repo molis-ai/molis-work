@@ -209,7 +209,8 @@ export class AssistantDispatch {
   /** The plugins that can carry a work in the selected partition, including the personal space on Home. */
   async executors(project_ref: StoredWork["project_ref"]): Promise<AssistantExecutorOffer[]> {
     if (!this.ports.personActions) return [];
-    return offerExecutors(await this.ports.personActions({ project_ref }));
+    const scope = this.ports.homeDirectory !== undefined ? { homeDirectory: this.ports.homeDirectory, projectId: project_ref.project_id } : undefined;
+    return offerExecutors(await this.ports.personActions({ project_ref }), scope);
   }
 
   /** A plugin-carried work's next-round mode, kept on the executor's session so both entries agree. */

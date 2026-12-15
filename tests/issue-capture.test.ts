@@ -1,12 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mkdirSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openPartitionPluginDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
 import { IssueStore, IssueCaptures, ISSUES_PLUGIN_ID, issuesActions, issuesManifest } from "@molis-ai/molis-work-plugin-issues";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-const openIssueDb = (home: string) => openPartitionPluginDatabase(partitionPluginScope(home, "personal", ISSUES_PLUGIN_ID, "issues-test"), home, issuesManifest, () => {}, { install_id: "issues-test", installation_generation: "1" });
+const openIssueDb = (home: string) => {
+  const scope = partitionPluginScope(home, "personal", ISSUES_PLUGIN_ID, "issues-test");
+  mkdirSync(scope.root, { recursive: true });
+  return openPartitionPluginDatabase(scope, home, issuesManifest, () => {}, { install_id: "issues-test", installation_generation: "1" });
+};
 const caller: ActionExecutionContext = { actor_id: "owner", project_id: null, audience: "agent", principal: { kind: "assistant" }, permissions: ["issues:read", "issues:write"], beforeEffect: async () => {} };
 const image = { name: "截图.png", data_url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7x8AAAAASUVORK5CYII=" };
 

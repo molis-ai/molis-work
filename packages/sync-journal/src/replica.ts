@@ -122,9 +122,39 @@ export function replicaTransaction<T>(db: ReplicaDatabase, run: () => T): T {
   catch(error) { rollbackPreservingError(error, () => db.exec('ROLLBACK TO replica_write; RELEASE replica_write')); throw error; }
 }
 
+const SYNC_JOURNAL_TABLE = /^(sync_[a-f0-9]{28}_)?replica_(changes|outbox|conflicts)$/;
+
+/** Read-only check across every replica journal (bare or `sync_<hash>_`-prefixed) in one SQLite library. */
+export function hasUnsettledReplicaJournals(db: ReplicaDatabase): boolean {
+  const rows = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND (name LIKE '%replica_changes' OR name LIKE '%replica_outbox' OR name LIKE '%replica_conflicts')").all();
+  for (const row of rows) {
+    const name = typeof row.name === 'string' ? row.name : '';
+    if (!SYNC_JOURNAL_TABLE.test(name)) continue;
+    if (db.prepare(`SELECT 1 FROM "${name}" LIMIT 1`).get()) return true;
+  }
+  return false;
+}
+
+/** Run local owner cleanup that mirrors an already-authoritative server state without queueing an upload echo. */
+export function withoutReplicaEcho<T>(db: ReplicaDatabase, run: () => T): T {
+  const state = db.prepare('SELECT applying FROM replica_state WHERE id=1').get() as { applying?: unknown } | undefined;
+  if (!state || Number(state.applying) !== 0) return run();
+  db.exec('UPDATE replica_state SET applying=1 WHERE id=1');
+  try {
+    const result = run();
+    db.exec('UPDATE replica_state SET applying=0 WHERE id=1');
+    return result;
+  } catch (error) {
+    rollbackPreservingError(error, () => db.exec('UPDATE replica_state SET applying=0 WHERE id=1'));
+    throw error;
+  }
+}
+
 /** `own`: a key only this device writes (`ownedLocally`) arrived from elsewhere; it moves head and cursor and nothing else. */
 export type ReplicaReceiveDisposition = 'ignore' | 'cursor' | 'acknowledge' | 'own' | 'conflict' | 'apply';
 export interface SqliteReplica extends SyncReplicaAdapter {
+  /** Last observed server revision for this key (0 when never observed). */
+  head(key: string): number;
   /** Read-only observation for asynchronous Host preparation; receive always decides again in its transaction. */
   inspectReceive(event: SyncEvent, options?: {retry?: boolean}): ReplicaReceiveDisposition;
   /** Whether restoring the verified cloud head needs owner lifecycle admission. */
@@ -315,6 +345,7 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
   const adapter: SqliteReplica = {
     ...replicaRecovery(db,owner,head,(key,value)=>apply({key,value}),restore,run=>replicaTransaction(db,run),key=>queueReplicaChange(db,key),comparison,serial),
     cursor,
+    head(key){owner.authorize();return head(key);},
     authorizeKey(key,value){owner.authorize();if(!owner.authorizeKey)throw syncError('unsupported','sync.copy_key_check_missing');owner.authorizeKey(key,value);owner.authorize();},
     ...(owner.maintain?{maintain(){owner.authorize();owner.maintain!();owner.authorize();}}:{}),
     ...(owner.locate?{locate(key:string){owner.authorize();const target=owner.locate!(key);owner.authorize();return target;}}:{}),

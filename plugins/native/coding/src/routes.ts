@@ -23,7 +23,6 @@ import type { CodingSessionStore } from "./store.js";
 import { startCodingObservation } from "./observation-job.js";
 
 export { planContinuesAfterTalk } from "./routes-timeline.js";
-export { DEFAULT_SESSION_TITLE } from "./session-title.js";
 
 export type { CodingModelChoice } from "./models.js";
 

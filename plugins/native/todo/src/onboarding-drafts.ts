@@ -1,4 +1,5 @@
 import { createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { ActionDefinition, ActionSchema, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
@@ -6,7 +7,7 @@ import {
   ONBOARDING_DRAFT_KEEP_RESULT_SCHEMA, ONBOARDING_DRAFT_RESULT_SCHEMA, type OnboardingDraftBatch, type OnboardingDraftCandidate,
 } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import type { TextArg, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { TodoBatch, TodoCandidate } from "./contract.js";
+import { todoReplyLabel, type TodoBatch, type TodoCandidate } from "./contract.js";
 import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
 import { actionFor } from "./candidate-action.js";
 import type { TodoCandidateDecision } from "./organize.js";
@@ -59,9 +60,18 @@ function meta(candidate: TodoCandidate): TextRef[] {
   ];
 }
 
-/** A batch Todo keeps, in the platform's shape. Notes were written in words when the batch was drafted, so they stay those words. */
+/** Onboarding renders every note with Todo as its owner. Pass verbatim text as an argument, including the entire paid reply. */
+const note = (value: string): TextRef => ({ key: "todo.onboarding.note", args: [text("note", value)] });
+
 export function onboardingDraftBatch(batch: TodoBatch): OnboardingDraftBatch {
-  return { batch_id: batch.batch_id, revision: batch.revision, notes: batch.notes.map(note => ({ literal: cutHead(note, ARG_TEXT) })), reference_only: batch.reference_only.length,
+  const notes = batch.notes.map(note);
+  for (const reply of batch.raw_replies ?? []) {
+    const { key, titles } = todoReplyLabel(batch, reply);
+    notes.push({ key, args: [{ name: "materials", kind: "list", items: titles }] });
+    if (reply.truncated) notes.push(note(uiText.text("common.model.answer-truncated")));
+    notes.push(note(reply.text));
+  }
+  return { batch_id: batch.batch_id, revision: batch.revision, notes, reference_only: batch.reference_only.length,
     candidates: batch.candidates.map(candidate => ({ candidate_id: candidate.candidate_id, title: cutHead(candidate.title, 500), selected: candidate.selected,
       label: { text: { key: KIND_KEYS[candidate.kind] }, state: STATE[candidate.kind] }, meta: meta(candidate),
       ...(candidate.evidence[0] ? { evidence: cutHead(candidate.evidence[0].excerpt, 500) } : {}),

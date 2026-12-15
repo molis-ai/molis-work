@@ -14,4 +14,6 @@ export interface TodoQuickPart {
 export interface TodoQuickRead {
   readonly parts: readonly TodoQuickPart[];
   readonly raw_reply?: string;
+  readonly json_invalid?: true;
+  readonly truncated?: true;
 }

@@ -149,7 +149,7 @@
     "todo.quick.drop-date": "Ignore this date",
     "todo.quick.due": "Due {date}",
     "todo.quick.label": "Write down a todo",
-    "todo.quick.raw-reply": "Couldn’t read the dates. View the model’s reply",
+    "todo.quick.raw-reply": "Couldn’t read the dates in this format. View the model’s reply",
     "todo.quick.original": "As written: {phrase}",
     "todo.quick.placeholder": "Write down a todo, e.g. call Wang back by Thursday",
     "todo.quick.planned": "Planned: {date}",
@@ -227,6 +227,8 @@
     "todo.review.protected": "Use the material’s {field}: {value} (yours stays unless you check this)",
     "todo.review.put-away": "Put away",
     "todo.review.raw-reply": "The answer for “{materials}” couldn’t be turned into items. Here it is as it came",
+    "todo.review.invalid-reply": "The reply for “{materials}” didn’t match the to-do list format. Here’s the original reply",
+    "todo.review.reply-for": "Model reply for “{materials}”",
     "todo.review.read-count": {
       "plural_arg": "count",
       "forms": {
@@ -320,6 +322,7 @@
     "todo.read-group.todo.description": "To-dos, their dates and due reminders",
     "todo.read-group.todo.title": "Todo",
     "todo.onboarding.kind-request": "Needs your action",
+    "todo.onboarding.note": "{note}",
     "todo.onboarding.kind-commitment": "Your commitment",
     "todo.onboarding.kind-waiting": "Waiting for someone",
     "todo.onboarding.kind-suggestion": "Suggestion",

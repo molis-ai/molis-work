@@ -1,11 +1,11 @@
-import type { TodoQuickPart, TodoQuickRead } from "../quick-entry.js";
+import type { TodoQuickRead } from "../quick-entry.js";
 import { arrive, iconSvg, make } from "./dom.js";
 import { undoOf } from "./page.js";
 import type { ItemPayload, TodoPage, TodoRow } from "./types.js";
 
 const uiText = globalThis.t;
 
-interface QuickState { readonly title: string; readonly parts: readonly TodoQuickPart[]; readonly rawReply?: string }
+interface QuickState extends TodoQuickRead { readonly title: string }
 
 /** How long typing rests before the line's dates are read: a pause, not every keystroke, asks the model. */
 const READ_PAUSE_MS = 1000;
@@ -41,7 +41,7 @@ export function installQuick(page: TodoPage): void {
     // Only dates read for exactly this line count. The line is the title as typed; a date only fills its own field.
     const read = state.quickRead?.text === text ? state.quickRead.read : null;
     const parts = (read?.parts ?? []).filter((part) => !state.dropped.has(part.phrase));
-    return { title: text, parts, rawReply: read?.raw_reply };
+    return { ...read, title: text, parts };
   };
   const readDates = async () => {
     const text = el.quickInput.value.trim();
@@ -69,9 +69,10 @@ export function installQuick(page: TodoPage): void {
     el.quickSubmit.disabled = !current || state.busy;
     el.quickParts.replaceChildren();
     if (!current) return;
-    if (current.rawReply !== undefined) {
+    if (current.raw_reply !== undefined) {
       const details = make("details", "todo-batch-raw");
-      details.append(make("summary", "", uiText.text("todo.quick.raw-reply")), make("pre", "", current.rawReply));
+      const notice = current.truncated ? uiText.text("common.model.answer-truncated") : uiText.text("todo.quick.raw-reply");
+      details.append(make("summary", "", notice), make("pre", "", current.raw_reply));
       el.quickParts.append(details);
     }
     for (const part of current.parts) {

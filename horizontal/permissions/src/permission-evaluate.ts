@@ -335,10 +335,17 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
     if (once) return { verdict: "allow", grantId: once.grantId, via: "once" };
   }
   // Who may change a Skill, a Character or a judgment rule is the person alone unless a grant says otherwise, or an enabled plugin that holds
-  // the kind's manage permission (user decision 103; step 1 already refused a disabled one, C-09): anyone else is refused, not asked.
+  // the kind's manage permission (user decision 103; step 1 already refused a disabled one, C-09) and has not had that service explicitly
+  // denied in this scope or in the Home: anyone else is refused, not asked.
   if (assetEdit) {
     const kind = editableAssetKindOf(capability), manage = kind && ASSET_MANAGE_PERMISSIONS[kind];
-    if (manage && request.subject.kind === "plugin" && host.holdsPermission(request.subject, request.scope, manage)) return { verdict: "allow", via: "manage_permission" };
+    const manageCapability = manage ? capabilities.service(manage) : undefined;
+    if (manage && manageCapability && request.subject.kind === "plugin"
+      && host.holdsPermission(request.subject, request.scope, manage)
+      && !grants.find(scopeKey, subjectKey, manageCapability).deny
+      && !grants.find(HOME_SCOPE_KEY, subjectKey, manageCapability).deny) {
+      return { verdict: "allow", via: "manage_permission" };
+    }
     // What the person asks the Assistant to do to their own asset (`ASSISTANT_ON_REQUEST`): the asking is the consent, in the space the call
     // comes from only (C-11 refused any other above), and for no other subject.
     if (kind && request.subject.kind === "assistant" && ASSISTANT_ON_REQUEST[kind]?.includes(effect) && sameSpace(request)) return { verdict: "allow", via: "assistant_on_request" };

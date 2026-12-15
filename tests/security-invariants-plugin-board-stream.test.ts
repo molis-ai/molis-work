@@ -104,3 +104,27 @@ test("a board that cannot be read says so instead of sending an empty board", as
   assert.deepEqual(frames.map(frame => frame.type === "view" ? frame.view.version : frame.type), [7, "unreadable", 8]);
   assert.ok(!frames.some(frame => frame.type === "view" && frame.view.tasks.length === 0), "never an empty board in its place");
 });
+
+// The page's own transport guard lets it ask for its board stream: only a GET of that one path, only from a page that is open. Which
+// conversation it may follow is the stream's own check above.
+test("the plugin page guard admits the board stream request of an open page and nothing else on that path", async () => {
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { pluginPageRequest, pluginPagesFor } = await import("@molis-ai/molis-work-app-local-host");
+  const home = mkdtempSync(join(tmpdir(), "molis-work-board-stream-guard-"));
+  try {
+    const authority = pluginPagesFor(home), plugin = "5a2626f9-f7d8-48cb-9601-e71483954f68";
+    authority.connect({ manifest: { plugin_uuid: plugin, ui: {}, actions: [], routes: [] } as never, install_id: "install-one", project_id: null, actor_id: "web-user", assertCurrent() {} });
+    const opened = authority.open(plugin, null, "web-user");
+    const request = (pageId: string, method: string) => ({ headers: { "x-molis-plugin-page": pageId }, method }) as unknown as IncomingMessage;
+    const url = new URL("http://127.0.0.1/api/host/plugin-board-stream?runtime=prologue&session=s1");
+    const admitted = request(opened.page_id, "GET");
+    await authority.bind(admitted, url);
+    assert.ok(pluginPageRequest(admitted), "the open page's board request is bound to that page");
+    await assert.rejects(authority.bind(request(opened.page_id, "POST"), url), { code: "actions.forbidden" });
+    await assert.rejects(authority.bind(request("not-an-open-page", "GET"), url), { code: "actions.forbidden" });
+    await authority.finish(opened.page_id, undefined);
+    await assert.rejects(authority.bind(request(opened.page_id, "GET"), url), { code: "actions.forbidden" }, "a closed page has no board stream");
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});

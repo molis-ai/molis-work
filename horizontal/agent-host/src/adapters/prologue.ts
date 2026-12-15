@@ -330,7 +330,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     type View = import("@molis-ai/molis-work-contracts/services/agent-host").AgentConversationBoardView;
     const asking = (run: string | undefined) => {
       const record = run === undefined ? undefined : this.#store.runs.get(run);
-      return Boolean(record && !isTerminalAgentPhase(record.view.phase) && record.state.awaiting_input.length);
+      return Boolean(record && !isTerminalAgentPhase(record.view.phase) && (record.state.awaiting_input.length || record.state.awaiting_approval.length));
     };
     const shown = (view: View): View => view.tasks.some(task => task.state === "running" && asking(task.attempt?.run_id))
       ? { ...view, tasks: view.tasks.map(task => task.state === "running" && asking(task.attempt?.run_id) ? { ...task, state: "waiting" } : task) } : view;
@@ -347,7 +347,8 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
           for (const [run, stop] of rounds) if (!wanted.has(run)) { stop(); rounds.delete(run); }
           for (const run of wanted) if (!rounds.has(run)) rounds.set(run, this.observe({ session_id: this.#store.runs.get(run)!.view.ref.session_id, run_id: run }, changed));
         };
-        const stop = port.watch(session.session_id, view => { base = view; followRounds(view); send(); }, failed);
+        // A board that could not be read is not sent again as current when a round starts or stops asking.
+        const stop = port.watch(session.session_id, view => { base = view; send(); followRounds(view); }, error => { base = undefined; failed(error); });
         return () => { stop(); for (const off of rounds.values()) off(); rounds.clear(); };
       },
     };

@@ -17,6 +17,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentInputRef } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { AgentCollaborationPort } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { subtaskTitle } from "./prologue-board-view.js";
 import { agentErrors } from "../errors.js";
 import { isValidStoryPoints, STEP_PROGRESS_TOOL } from "../execution-plan.js";
 import { checkOrigin } from "../input-origin.js";
@@ -173,7 +174,7 @@ function ownerOf(runtime: Runtime, assignee: Assignee, session: string): AgentSt
   if (assignee.kind === "session") {
     if (assignee.id === session) return { kind: "session", label: "本会话" };
     const child = runtime.subagents.list().find(one => one.session.id === assignee.id);
-    if (child) { const childTitle = child.key.slice(child.key.indexOf(".") + 1); return { kind: "subtask", label: `子任务「${childTitle}」`, title: childTitle, subagent_id: child.ref.id }; }
+    if (child) { const childTitle = subtaskTitle(child); return { kind: "subtask", label: `子任务「${childTitle}」`, title: childTitle, subagent_id: child.ref.id }; }
     return { kind: "other", label: "另一个会话" };
   }
   return { kind: "other", label: "另一个角色" };

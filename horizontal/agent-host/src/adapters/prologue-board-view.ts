@@ -1,6 +1,6 @@
 import type { Runtime } from "@prologue/sdk";
 import type { AgentBoardHolder, AgentBoardTask, AgentBoardTaskState, AgentConversationBoardView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { ConversationBoards } from "./prologue-conversation-board.js";
+import { ENDED_CELL, type ConversationBoards } from "./prologue-conversation-board.js";
 import type { SessionIndexStore } from "./prologue-session-index.js";
 
 type Board = ReturnType<Runtime["boards"]["get"]>;
@@ -13,7 +13,7 @@ type Node = Board["nodes"][number];
  * adapter adds from the round's own record.
  */
 function stateOf(node: Node): AgentBoardTaskState {
-  if (node.assignee?.kind === "human" && !["succeeded", "failed", "cancelled"].includes(node.state)) return "waiting";
+  if (node.assignee?.kind === "human" && !ENDED_CELL.includes(node.state)) return "waiting";
   if (node.continuation?.state === "blocked") return "held";
   switch (node.state) {
     case "not-started": case "ready": return "queued";
@@ -26,6 +26,9 @@ function stateOf(node: Node): AgentBoardTaskState {
   }
 }
 
+/** A subtask's title: its key is its parent's name, a dot, then the title it was opened with. */
+export const subtaskTitle = (child: { readonly key: string }) => child.key.slice(child.key.indexOf(".") + 1);
+
 /** The board as a person reads it: only what the board says, with each holder placed relative to this conversation. */
 export function conversationBoardView(runtime: Runtime, board: Board, session: string, plugins: ReadonlyMap<string, string | undefined>,
   sessionOf: (board: string) => string | undefined): AgentConversationBoardView {
@@ -37,7 +40,7 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
     if (who.kind === "character") return { kind: "role", character_id: who.id };
     if (who.id === session) return { kind: "session", relation: "self", session_id: who.id };
     const child = subtasks.find(one => one.session.id === who.id);
-    if (child) return { kind: "session", relation: "subtask", session_id: who.id, subagent_id: child.ref.id, title: child.key.slice(child.key.indexOf(".") + 1) };
+    if (child) return { kind: "session", relation: "subtask", session_id: who.id, subagent_id: child.ref.id, title: subtaskTitle(child) };
     const plugin = plugins.get(who.id);
     return { kind: "session", relation: "conversation", session_id: who.id, ...(plugin ? { plugin_id: plugin } : {}) };
   };
@@ -64,14 +67,15 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
  * with the board as it is now and then on every change to it; a board that cannot be read is reported to `failed`, not shown empty.
  */
 export function conversationBoardPort(runtime: Runtime, boards: ConversationBoards, index: SessionIndexStore) {
-  // The plugin of another conversation a task was handed to: read once from the index, it never changes.
+  // The plugin of another conversation a task was handed to: kept once read from the index, it never changes. A failed read is tried again.
   const plugins = new Map<string, string | undefined>();
   const read = async (session: string): Promise<AgentConversationBoardView> => {
     const board = await boards.read(session);
     for (const node of board.nodes) {
       const who = node.assignee;
       if (who?.kind !== "session" || who.id === session || plugins.has(who.id)) continue;
-      plugins.set(who.id, (await index.read(who.id).catch(() => undefined))?.owner.plugin_id);
+      const entry = await index.read(who.id).catch(() => null);
+      if (entry !== null) plugins.set(who.id, entry?.owner.plugin_id);
     }
     return conversationBoardView(runtime, board, session, plugins, id => { const owner = boards.owner(id); return owner?.kind === "conversation" ? owner.session : undefined; });
   };

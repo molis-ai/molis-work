@@ -1,0 +1,252 @@
+/* 105-1b · how this specimen arranges the catalog's parts ([编排]), the sketched conversation frame around them ([示意]) and the
+   prototype's own labels ([原型]). Controls, rows, statuses, diff, settings sections and both themes come from the product's sheets in
+   ../kit/dist/ and from ../kit/prototype.css (the control strip). Tokens only: colours, shadows, radii, durations and curves are the
+   kit's variables; nothing here defines a colour or a timing of its own. Layout answers the frame's width (container queries), so the
+   strip's 1440 / 1024 / 390 switch and a real window of that width look the same. */
+
+/* [原型] the stage under the control strip, and the one line that says which option is on screen */
+body.rv-body { display: block; margin: 0; padding: 0; background: var(--desk, var(--page)); }
+.proto .proto-group { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.proto .proto-check .mw-check { margin: 0; }
+/* the strip wraps onto a second line on mid widths instead of hiding controls; on a phone it scrolls sideways (prototype only) */
+.proto { height: auto; min-height: 40px; flex-wrap: wrap; row-gap: 4px; padding-block: 6px; }
+@media (max-width: 759px) { .proto { flex-wrap: nowrap; height: 40px; padding-block: 0; } }
+.rv-stage { position: fixed; inset: var(--strip-h, 40px) 0 0 0; display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
+.rv-note { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; padding: 6px 12px; border-bottom: 1px dashed var(--line-strong); background: var(--surface-soft); color: var(--ink-soft); font-size: 12px; line-height: 18px; }
+.rv-note b { color: var(--ink); white-space: nowrap; }
+.rv-note__rec { padding: 0 6px; border-radius: var(--r-tag); background: var(--accent-soft); color: var(--accent-strong); white-space: nowrap; }
+.rv-viewport { position: relative; display: grid; min-height: 0; overflow: hidden; }
+.rv-viewport.is-sim { place-items: start center; padding: 12px; }
+.rv-viewport.is-sim .rv-frame { border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--lift-2); }
+.rv-proto-tag { display: inline-flex; align-items: center; padding: 0 6px; border: 1px dashed var(--line-strong); border-radius: var(--r-tag); background: repeating-linear-gradient(-45deg, var(--surface-soft), var(--surface-soft) 6px, var(--rail) 6px, var(--rail) 12px); color: var(--muted); font-size: 11px; font-weight: normal; line-height: 18px; white-space: nowrap; vertical-align: 1px; }
+
+/* [原型] parts the catalog does not have yet, outlined and named when 「标出组件板新增」 is on */
+.rv-marks [data-new] { outline: 1px dashed color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 3px; }
+.rv-marks [data-new]:not(.rv-bar, .rv-offer) { position: relative; }
+.rv-marks [data-new]::after { content: attr(data-new); position: absolute; top: -9px; right: 8px; z-index: 4; max-width: calc(100% - 16px); overflow: hidden; padding: 0 6px; border-radius: var(--r-tag); background: var(--accent-soft); color: var(--accent-strong); font-size: 10px; font-weight: normal; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+.rv-marks :is(.rv-batch, .rv-quick)[data-new]::after { right: auto; left: 12px; }
+.rv-marks .rv-choice[data-new]::after { top: calc(100% + 4px); right: 0; max-width: none; }
+
+/* [示意] the conversation frame: a top line, the thread, a composer. Not the workbench shell; only enough to place the list. */
+.rv-frame { container: frame / inline-size; position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; width: 100%; height: 100%; min-height: 0; overflow: hidden; background: var(--page); color: var(--ink); }
+.rv-top { display: flex; align-items: center; gap: 8px; min-width: 0; height: 44px; padding: 0 16px; border-bottom: 1px solid var(--line); background: var(--paper); font-size: 13px; white-space: nowrap; }
+.rv-top__app { display: inline-flex; flex: none; align-items: center; gap: 6px; color: var(--muted); }
+.rv-top__app svg { width: 14px; height: 14px; }
+.rv-top__sep { flex: none; color: var(--muted); }
+.rv-top__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: var(--weight-title); }
+.rv-top__project { flex: none; color: var(--muted); }
+.rv-top__tag { flex: none; margin-left: auto; }
+.rv-top__tag .is-short { display: none; }
+.rv-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.rv-thread { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; max-width: 760px; margin: 0 auto; padding: 24px 24px 32px; }
+.rv-msg p { margin: 0; font-size: 14px; line-height: 1.7; }
+.rv-msg--user { justify-self: end; max-width: min(80%, 560px); padding: 8px 14px; border-radius: var(--r-row); background: var(--surface-soft); }
+.rv-composer { padding: 8px 16px 12px; border-top: 1px solid var(--line); background: var(--page); }
+.rv-composer__box { display: flex; align-items: center; gap: 8px; max-width: 760px; margin: 0 auto; padding: 4px 4px 4px 12px; border: 1px solid var(--control-border); border-radius: var(--r-control); background: var(--paper); box-shadow: var(--lift-1); }
+.rv-composer__box:focus-within { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
+.rv-composer__input { flex: 1; min-width: 0; height: 32px; border: 0; background: none; color: var(--ink); font-size: 14px; }
+.rv-composer__input:focus-visible { outline: none; }
+.rv-composer__input::placeholder { color: var(--muted); }
+
+/* [编排] the batch: one card for one turn's decisions (a decision with its own actions is a distinct object), rows on hairlines */
+.rv-batch { position: relative; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); box-shadow: var(--lift-1), inset 0 1px 0 var(--edge-highlight, transparent); }
+.rv-batch__head { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 48px; padding: 8px 8px 8px 16px; }
+.rv-batch__head h3 { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: 14px; font-weight: var(--weight-title); line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+.rv-batch__head > .mw-check { flex: none; margin: 0; }
+.rv-batch__tools { display: flex; flex: none; align-items: center; gap: 12px; }
+.rv-batch__hint, .rv-batch__status { margin: 0 16px 8px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.rv-batch__status { color: var(--ink-soft); }
+.rv-keys { display: inline-flex; flex: none; align-items: center; gap: 4px; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.rv-keys span + .mw-kbd { margin-left: 6px; }
+.rv-list { margin: 0; padding: 0; list-style: none; }
+
+/* [编排] a row: what it does to what (one line, never wrapped), its state, the choice; under it the scope and one disclosure */
+.rv-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto auto; grid-template-areas: "icon line status act" ". body body body"; align-items: center; gap: 4px 12px; padding: 12px 16px; border-top: 1px solid var(--line); transition: background-color var(--dur-hover) var(--ease-standard), box-shadow var(--dur-hover) var(--ease-standard); }
+.rv-batch[data-scheme="B"] .rv-row { grid-template-columns: 16px 16px minmax(0, 1fr) auto auto; grid-template-areas: "check icon line status act" ". . body body body"; }
+/* C keeps today's card order: what it is, then its two buttons at the foot of the row */
+.rv-batch[data-scheme="C"] .rv-row { grid-template-columns: 16px minmax(0, 1fr) auto; grid-template-areas: "icon line status" ". body body" ". act act"; }
+.rv-row:focus-visible { outline: var(--focus-stroke); outline-offset: -2px; }
+.rv-row__check { grid-area: check; display: grid; place-items: center; }
+.rv-row__check .mw-check { margin: 0; }
+.rv-row__icon { grid-area: icon; display: grid; place-items: center; color: var(--muted); }
+.rv-row__icon svg { width: 16px; height: 16px; }
+.rv-row__line { grid-area: line; display: flex; align-items: baseline; gap: 0 8px; min-width: 0; margin: 0; }
+.rv-row__verb { flex: none; color: var(--muted); font-size: 13px; }
+/* a long command or path wraps inside its own line rather than being cut: the person decides on all of it */
+.rv-row__target { min-width: 0; color: var(--ink); font: 13px/1.6 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); overflow-wrap: anywhere; }
+.rv-row__line .agent-review-count { flex: none; font: 12px/1.6 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); }
+.rv-row__status { grid-area: status; justify-self: end; font-size: 12px; white-space: nowrap; }
+.rv-status { gap: 6px; }
+.rv-row__act { grid-area: act; display: flex; justify-content: flex-end; gap: 8px; }
+.rv-row__act:empty { display: none; }
+.rv-row__body { grid-area: body; display: grid; gap: 8px; min-width: 0; }
+.rv-row__body:empty { display: none; }
+.rv-row__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+.rv-row__meta .mw-badge { white-space: nowrap; }
+.rv-row__detail { min-width: 0; }
+.rv-row__detail .agent-review-diff-wrap { margin-top: 0; }
+.rv-row__detail .agent-review-meta, .rv-row__detail .agent-review-grants { margin: 0; }
+.rv-row__detail .agent-review-grants + .rv-bounds { margin-top: 8px; }
+.rv-row[data-phase="done"], .rv-row[data-phase="skipped"] { padding-block: 8px; }
+.rv-row[data-phase="done"] .rv-row__target, .rv-row[data-phase="skipped"] .rv-row__target { color: var(--ink-soft); }
+.rv-row[data-phase="skipped"] .rv-row__target { text-decoration: line-through; text-decoration-color: var(--line-strong); }
+.rv-row.is-danger { box-shadow: inset 3px 0 0 var(--red); }
+.rv-row.is-selected { background: var(--nav-active); }
+.rv-row.is-landed { animation: rv-wash var(--dur-arrive) var(--ease-standard); }
+@keyframes rv-wash { from { background-color: var(--amber-soft); } }
+.rv-say { margin: 0; color: var(--ink-soft); font-size: 12px; line-height: 1.6; }
+.rv-say .rv-proto-tag { margin-left: 4px; }
+
+/* [编排] the two-way choice: the segmented control with nothing pressed until the person presses one (组件板新增 state) */
+.rv-choice { flex: none; }
+.rv-choice > .mw-toggle { min-width: 64px; justify-content: center; }
+.rv-choice[data-danger] > .mw-toggle[data-val="approve"][aria-pressed="true"] { color: var(--red); }
+
+/* [编排] the one disclosure per row, drawn as the review list draws its summaries: muted words and a turning chevron */
+.rv-disclose { display: inline-flex; flex: none; align-items: center; gap: 4px; height: 24px; padding: 0 6px 0 2px; border: 0; border-radius: var(--r-tag); background: none; color: var(--muted); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; transition: background-color var(--dur-hover) var(--ease-standard), color var(--dur-hover) var(--ease-standard); }
+.rv-disclose svg { width: 12px; height: 12px; transition: transform var(--dur-move) var(--ease-quint); }
+.rv-disclose[aria-expanded="true"] svg { transform: rotate(90deg); }
+.rv-disclose:hover { background: var(--nav-hover); color: var(--ink); }
+.rv-bounds { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 12px; line-height: 1.6; }
+.rv-bounds dt { color: var(--muted); }
+.rv-bounds dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.rv-files { display: grid; gap: 2px; margin: 0 0 6px; padding: 8px 12px; border-radius: var(--r-control); background: var(--rail); font: 12px/1.6 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); list-style: none; overflow-wrap: anywhere; }
+.rv-files__more { color: var(--muted); font-family: inherit; }
+
+/* [编排] what a choice reveals under its row */
+.rv-extra { margin: 0; }
+.rv-extra.mw-check-row, .rv-extra .mw-check-row { font-size: 12px; }
+.rv-warn { display: flex; align-items: center; gap: 6px; color: var(--red); font-size: 12px; line-height: 1.5; }
+.rv-warn svg { flex: none; width: 14px; height: 14px; }
+.rv-note-field { display: grid; gap: 4px; }
+.rv-note-field__label { color: var(--muted); font-size: 12px; }
+.rv-note-field textarea { min-height: 36px; resize: vertical; }
+
+/* [编排] the row that came back: what changed, before and after, on the decision colour */
+.rv-changed { display: grid; gap: 8px; padding: 8px 12px; border-radius: var(--r-control); background: var(--amber-soft); color: var(--ink); font-size: 12px; line-height: 1.6; }
+.rv-changed p { margin: 0; }
+.rv-changed.is-arriving { animation: rv-rise var(--dur-arrive) var(--ease-quint) both; }
+@keyframes rv-rise { from { opacity: 0; transform: translateY(4px); } }
+.rv-compare { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; margin: 0; }
+.rv-compare dt { color: var(--muted); }
+.rv-compare dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.rv-compare code { font: 12px/1.6 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); }
+.rv-compare ins { padding: 0 2px; border-radius: 3px; background: color-mix(in srgb, var(--green) 20%, transparent); text-decoration: none; }
+
+/* [编排] the summary bar at the foot of the card, laid out as the catalog's selection bar (mw-selection-bar) */
+.rv-bar { position: sticky; bottom: 8px; z-index: 2; display: grid; gap: 2px; margin: 8px; min-height: 44px; padding: 4px 4px 4px 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--popover, var(--paper)); box-shadow: var(--lift-2); color: var(--ink); font-size: 13px; line-height: 20px; }
+.rv-bar__main { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 34px; }
+.rv-bar__sum { flex: 1; min-width: 0; margin: 0; font-weight: var(--weight-control); font-variant-numeric: tabular-nums; }
+.rv-bar__danger, .rv-bar__flag { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; color: var(--muted); font-weight: normal; white-space: nowrap; }
+.rv-bar__danger, .rv-bar__flag.is-danger { color: var(--red); }
+.rv-bar__danger svg { width: 13px; height: 13px; }
+.rv-bar__actions { display: flex; flex: none; align-items: center; gap: 4px; }
+.rv-bar__clear { flex: none; margin-inline-start: 4px; padding-inline-start: 4px; border-inline-start: 1px solid var(--line); }
+.rv-skipnote { display: flex; align-items: baseline; gap: 6px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.rv-skipnote svg { flex: none; width: 12px; height: 12px; transform: translateY(2px); }
+.rv-link { padding: 0; border: 0; background: none; color: var(--accent-strong); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+
+/* [编排] C's shortcut: one button, the items it covers named under it; hovering it marks those rows */
+.rv-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0 16px 10px; }
+.rv-quick__cap { flex: 1 1 240px; min-width: 0; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.rv-batch:has(.rv-quick .mw-btn:is(:hover, :focus-visible)) .rv-row[data-safe="true"][data-phase="pending"] { box-shadow: inset 3px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 5%, transparent); }
+
+/* [编排] 乙: the one-line offer, its explanation as a floating layer, and the line that says it is on */
+.rv-offer { position: relative; display: flex; align-items: center; gap: 10px; margin: 8px 16px; padding: 6px 6px 6px 12px; border-radius: var(--r-control); background: var(--surface-soft); color: var(--ink-soft); font-size: 12px; line-height: 1.6; }
+.rv-offer > svg { flex: none; width: 16px; height: 16px; color: var(--accent-strong); }
+.rv-offer > p { flex: 1; min-width: 0; margin: 0; }
+.rv-offer__actions { display: flex; flex: none; gap: 4px; }
+.rv-offer.is-on > svg { color: var(--green); }
+.rv-offer--quiet { padding-block: 4px; background: none; color: var(--muted); }
+.rv-offer--quiet svg { flex: none; width: 14px; height: 14px; }
+.rv-pop { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 5; display: grid; gap: 12px; width: min(460px, 100%); padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--popover, var(--paper)); box-shadow: var(--lift-3), inset 0 1px 0 var(--edge-highlight, transparent); color: var(--ink); }
+.rv-pop.is-arriving { animation: rv-rise var(--dur-move) var(--ease-quint) both; }
+.rv-pop h4 { margin: 0; font-size: 14px; font-weight: var(--weight-title); line-height: 1.4; }
+.rv-pop__where { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.rv-pop__actions { display: flex; justify-content: flex-end; gap: 8px; }
+.rv-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
+.rv-facts h4 { margin: 0 0 4px; color: var(--ink); font-size: 12px; font-weight: var(--weight-control); line-height: 1.5; }
+.rv-facts ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.rv-facts li { display: flex; align-items: baseline; gap: 6px; color: var(--ink-soft); font-size: 12px; line-height: 1.6; }
+.rv-facts li svg { flex: none; width: 12px; height: 12px; color: var(--muted); transform: translateY(2px); }
+.rv-facts > div:first-child li svg { color: var(--green); }
+.rv-facts__lead { margin: 0 0 8px; color: var(--muted); font-size: 12px; }
+
+/* [编排] the next turn: what ran by itself, in one line, with the way back beside it */
+.rv-auto { display: grid; gap: 8px; padding: 8px 8px 8px 12px; border: 1px solid var(--line); border-radius: var(--r-row); background: var(--paper); }
+.rv-auto__line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; font-size: 12px; }
+.rv-auto__sum { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--ink); }
+.rv-auto__sum .mw-state-ring { flex: none; width: 14px; height: 14px; color: var(--green); }
+.rv-auto__end { flex: none; margin-left: auto; }
+.rv-auto__detail { display: grid; gap: 6px; }
+.rv-auto__detail ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 12px; }
+.rv-auto__detail li { display: flex; justify-content: space-between; gap: 12px; min-width: 0; }
+.rv-auto__detail code { min-width: 0; overflow: hidden; font: 12px/1.6 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); text-overflow: ellipsis; white-space: nowrap; }
+.rv-auto__detail li span { flex: none; color: var(--muted); }
+.rv-auto__detail .agent-review-rule { margin: 0; font-size: 12px; }
+.rv-auto__msg { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; color: var(--ink-soft); font-size: 12px; }
+
+/* [编排] 甲: the settings page inside the frame (the product page fills the window; here the frame stands in for it) */
+.rv-frame--settings { grid-template-rows: auto minmax(0, 1fr); }
+.rv-frame--settings .rv-chrome { position: relative; display: flex; align-items: center; gap: 8px; }
+.rv-frame--settings .rv-chrome .rv-top__tag { margin-left: auto; }
+/* the product's phone rules widen the page header's link; inside the frame it stays the close button */
+body.rv-body .rv-frame--settings .rv-chrome > a { flex: none; width: auto; margin-left: 0; }
+body.rv-body .rv-frame--settings .rv-chrome > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-frame--settings .rv-shell { height: auto; min-height: 0; }
+.rv-frame--settings .settings-navigation { min-height: 0; overflow: auto; }
+.rv-tier-section .mw-setting-row__control { flex: none; align-self: center; }
+.rv-tier-section .mw-setting-row__control > .mw-status { align-self: center; }
+.rv-tier-row.is-paused .mw-setting-row__copy > span { color: var(--ink); }
+.rv-tier-msg { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; padding: 0 0 8px; color: var(--ink-soft); font-size: 12px; }
+.rv-tier-msg svg { flex: none; width: 14px; height: 14px; color: var(--green); }
+.rv-facts-block { padding-block: 4px 12px; }
+.rv-tier-foot { display: grid; gap: 2px; }
+.rv-code { font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 13px; }
+.rv-frame--settings .rv-scope-select { display: none; width: 100%; }
+.rv-cmd-row.is-revoked strong { color: var(--muted); text-decoration: line-through; }
+
+/* Narrow frames: a row puts its choice on its own line under the scope; the bar's words take the first line. */
+@container frame (max-width: 900px) {
+  .rv-keys { display: none; }
+}
+@container frame (max-width: 640px) {
+  .rv-top__project, .rv-top__tag .is-long { display: none; }
+  .rv-top__tag .is-short { display: inline-flex; }
+  .rv-thread { padding: 16px 12px 24px; }
+  .rv-batch__head { padding-left: 12px; }
+  .rv-batch__head h3 { white-space: normal; }
+  .rv-row { grid-template-columns: 16px minmax(0, 1fr) auto; grid-template-areas: "icon line status" ". body body" ". act act"; padding: 12px; }
+  .rv-batch[data-scheme="B"] .rv-row { grid-template-columns: 16px 16px minmax(0, 1fr) auto; grid-template-areas: "check icon line status" ". . body body" ". . act act"; }
+  .rv-row__act { justify-content: stretch; }
+  .rv-row__act > .rv-choice { flex: 1; display: flex; }
+  .rv-row__act > .rv-choice > .mw-toggle { flex: 1; }
+  .rv-row__act > .mw-btn { flex: 1; }
+  .rv-bar { margin: 6px; }
+  .rv-bar__main { flex-wrap: wrap; padding-block: 4px; }
+  .rv-bar__sum { flex-basis: 100%; }
+  .rv-bar__actions { margin-left: auto; }
+  .rv-offer { flex-wrap: wrap; margin-inline: 12px; }
+  .rv-offer__actions { margin-left: auto; }
+  .rv-pop { left: 0; width: auto; }
+  .rv-facts { grid-template-columns: 1fr; }
+  .rv-quick { margin-inline: 12px; }
+  .rv-quick .mw-btn { width: 100%; }
+}
+/* the product page moves its navigation above the content on a phone (a media query, so it cannot see a simulated width);
+   here a narrow frame, simulated or real, leaves the navigation out so the section under review keeps the width */
+@container frame (max-width: 720px) {
+  body.rv-body .rv-frame--settings .rv-shell.settings-shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  body.rv-body .rv-frame--settings .settings-navigation.project-settings-navigation { display: none; }
+}
+@container frame (max-width: 520px) {
+  .rv-frame--settings .mw-setting-row { flex-wrap: wrap; }
+  .rv-frame--settings .mw-setting-row__control { margin-left: auto; }
+  .rv-frame--settings .up-scope { display: none; }
+  .rv-frame--settings .rv-scope-select { display: block; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rv-row, .rv-disclose, .rv-disclose svg { transition: none; }
+  .rv-row.is-landed, .rv-changed.is-arriving, .rv-pop.is-arriving { animation: none; }
+}

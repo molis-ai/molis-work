@@ -2,9 +2,8 @@ import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uu
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
-import { buildSync } from "esbuild";
+import { createOpenRecordHandler } from "@molis-ai/molis-work-plugin-sdk/open-record";
 
 import {
   islandEntries, pluginMarketCards, railEntries,
@@ -218,46 +217,168 @@ test("RAC-31 改正文会写入原库；头脑风暴使用注入模型并保存�
   try { assert.deepEqual(reopened.openConversation([spark.id]).messages, replied.messages); } finally { reopened.close(); }
 });
 
-test("P1-01 129-5 lingguang panePlugin deep link matches plugin_uuid and rejects deprecated short name", () => {
-  const bundled = buildSync({
-    entryPoints: [fileURLToPath(new URL("../plugins/native/lingguang/src/browser/commands.ts", import.meta.url))],
-    bundle: true, write: false, platform: "browser", format: "iife", globalName: "LingguangCommands",
-  }).outputFiles[0]!.text;
-  const runSearch = (search: string, hostPluginId?: string) => {
-    const win = new EventTarget();
-    const ctx: Record<string, unknown> = {
-      t: { text: (k: string) => k },
-      window: win,
-      location: { search },
-      URLSearchParams,
-      CustomEvent,
-      AbortController,
-    };
-    ctx.globalThis = ctx;
-    runInNewContext(bundled, ctx);
-    const { installCommands } = ctx.LingguangCommands as { installCommands(page: unknown): void };
-    const state = { wantedId: null as string | null, wantedByLink: false as boolean | "quiet", records: [], fates: new Map(), loadingFor: null, picks: new Set<string>(), selected: null, fresh: new Map() };
-    const target = { addEventListener() {}, dispatchEvent() {}, querySelector: () => null, contains: () => false };
-    installCommands({
-      s: state,
-      el: { workbench: target, workspace: target, list: target, titleInput: { focus() {}, select() {} } },
-      host: { pluginId: hostPluginId ?? "" },
-      request: async () => ({}),
-      api: "/api/lingguang",
-      life: new AbortController(),
-      showNote() {},
-      save: async () => {},
-      copyDispatch: async () => {},
-      syncTodo() {},
-      queueSave() {},
-      renderList() {},
-      leaveOnFold() {},
-      openWanted: async () => {},
-      loadList: async () => {},
-      listFailed() {},
-    });
-    return state.wantedId;
+// Run the shipped page against one Host port and one document per instance. The fixture supplies no location.
+class SparkElement extends EventTarget {
+  readonly dataset: Record<string, string> = {};
+  readonly classList = { toggle() {} };
+  readonly attributes = new Map<string, string>();
+  readonly controls = new Map<string, SparkElement>();
+  value = "";
+  textContent = "";
+  hidden = true;
+  getAttribute(name: string) { return this.attributes.get(name); }
+  setAttribute(name: string, value: string) { this.attributes.set(name, value); }
+  toggleAttribute() {}
+  querySelector(name: string): SparkElement {
+    if (!this.controls.has(name)) this.controls.set(name, new SparkElement());
+    return this.controls.get(name)!;
+  }
+  querySelectorAll() { return []; }
+  append() {}
+  replaceChildren() {}
+}
+
+function sparkPage(t: test.TestContext, read: (path: string) => unknown, pluginId: string = LINGGUANG_PLUGIN_ID) {
+  const lifetime = new AbortController(), { signal } = lifetime;
+  t.after(() => lifetime.abort());
+  const records = createOpenRecordHandler(signal);
+  const root = new SparkElement(), unreadable: string[] = [];
+  let refresh: (event: { signal: AbortSignal }) => Promise<void>;
+  root.dataset.workSurface = LINGGUANG_PLUGIN_ID;
+  root.addEventListener("molis-work:item-unreadable", event => unreadable.push((event as CustomEvent).detail.itemId));
+  const life = {
+    signal, get alive() { return !signal.aborted; }, assertCurrent: () => signal.throwIfAborted(),
+    own: (dispose: () => void) => signal.addEventListener("abort", dispose), whenVisible() {},
   };
-  assert.equal(runSearch(`?panePlugin=${LINGGUANG_PLUGIN_ID}&paneItem=spark-42`, LINGGUANG_PLUGIN_ID), "spark-42", "matches host plugin_uuid");
-  assert.equal(runSearch("?panePlugin=lingguang&paneItem=spark-old", LINGGUANG_PLUGIN_ID), null, "ignores deprecated short name");
+  const host = {
+    pluginId, placeKey: "initial", onOpenRecord: records.onOpenRecord,
+    onRefresh(handler: typeof refresh) { refresh = handler; return () => {}; },
+    mountPluginClient: () => life, view: { onClosing() {} }, pluginRoute: (path: string) => path, route: (path: string) => path,
+  };
+  runInNewContext(`(${LINGGUANG_CLIENT_FACTORY_SCRIPT})(host)`, {
+    host, t: { text: (key: string) => key }, window: new EventTarget(), Error, CustomEvent, AbortController,
+    URLSearchParams, queueMicrotask, clearTimeout, setTimeout,
+    document: Object.assign(new EventTarget(), { querySelector: () => root, createElement: () => new SparkElement() }),
+    molisWorkRequest: async (path: string) => path === "/api/placement/describe" ? { associations: [] } : read(path),
+  });
+  return {
+    host, unreadable, open: records.receive, close: () => lifetime.abort(),
+    refresh: () => refresh({ signal }),
+    select: (itemId: string | null) => !root.dispatchEvent(new CustomEvent("molis-work:select-item", { cancelable: true, detail: { itemId } })),
+    body: () => root.querySelector("[data-lingguang-body]").value,
+    note: () => root.querySelector("[data-lingguang-note]").textContent,
+    visible: () => !root.querySelector("[data-lingguang-stage-workspace]").hidden,
+  };
+}
+
+const listed = (...ids: string[]) => ({ items: ids.map(id => ({ id, title: id })), next_cursor: null });
+const detail = (id: string) => ({ spark: { id, title: id, body: "Body " + id, status: "inbox" } });
+
+test("P1-01 129-5 91B-0b a workflow step opens only its own spark after list and body arrive, even after an empty selection", async t => {
+  const first = Promise.withResolvers<unknown>(), body = Promise.withResolvers<unknown>(), reading = Promise.withResolvers<void>();
+  const calls: string[] = [];
+  const target = sparkPage(t, path => {
+    calls.push(path);
+    if (path === "/sparks") return first.promise;
+    if (path === "/sparks?cursor=next") return listed("B");
+    reading.resolve();
+    return body.promise;
+  });
+  const sibling = sparkPage(t, () => listed("A", "B"));
+  assert.equal(target.select("B"), true);
+  let answered = false;
+  const opened = target.open({ id: "B", kind: "lingguang_spark", reason: "link" }).then(shown => { answered = true; return shown; });
+  target.select(null);
+  first.resolve({ ...listed("A"), next_cursor: "next" });
+  await reading.promise;
+  assert.equal(answered, false);
+  assert.equal(target.visible(), false);
+  body.resolve(detail("B"));
+  assert.equal(await opened, true);
+  assert.equal(target.body(), "Body B");
+  assert.equal(target.visible(), true);
+  assert.equal(sibling.visible(), false);
+  assert.deepEqual(calls, ["/sparks", "/sparks?cursor=next", "/sparks/B"]);
+  assert.equal(await target.open({ id: "B", reason: "restore" }), true);
+  assert.equal(calls.length, 3, "reopening the same editor preserves it");
+});
+
+test("91B-0b a fresh Lingguang list settles the link before an older startup read returns", async t => {
+  const first = Promise.withResolvers<unknown>();
+  let lists = 0;
+  const page = sparkPage(t, path => {
+    if (path === "/sparks") return ++lists === 1 ? first.promise : listed("B");
+    return detail("B");
+  });
+  const opening = page.open({ id: "B", reason: "link" });
+  await Promise.resolve();
+  await page.refresh();
+  assert.equal(await opening, true);
+  assert.equal(page.body(), "Body B");
+  first.resolve(listed("A"));
+  assert.equal(await page.open({ id: "B", reason: "restore" }), true);
+  assert.equal(lists, 2);
+  assert.deepEqual(page.unreadable, []);
+});
+
+test("91B-0b Lingguang refuses another owner, an unrelated kind and stale body replies", async t => {
+  const foreign = sparkPage(t, () => listed("A"), builtinPluginUuid("goals"));
+  assert.equal(foreign.select("A"), false);
+  assert.equal(await foreign.open({ id: "A", reason: "link" }), false);
+  const late = Promise.withResolvers<unknown>(), started = Promise.withResolvers<void>();
+  const page = sparkPage(t, path => {
+    if (path === "/sparks") return listed("A", "B");
+    if (path === "/sparks/A") { started.resolve(); return late.promise; }
+    return detail("B");
+  });
+  assert.equal(await page.open({ id: "A", kind: "goal", reason: "search" }), false);
+  const old = page.open({ id: "A", reason: "restore" });
+  await started.promise;
+  assert.equal(await page.open({ id: "B", reason: "link" }), true);
+  late.resolve(detail("A"));
+  assert.equal(await old, false);
+  assert.equal(await page.open({ id: "A", reason: "restore" }), false, "a late restore cannot replace the chosen spark");
+  assert.equal(page.body(), "Body B");
+  assert.deepEqual(page.unreadable, []);
+  page.close();
+  assert.equal(await page.open({ id: "B", reason: "link" }), false);
+});
+
+test("91B-0b Lingguang ignores a previous place's response in a reused page", async t => {
+  const started = Promise.withResolvers<void>(), late = Promise.withResolvers<unknown>();
+  const page = sparkPage(t, path => {
+    if (path === "/sparks") return listed("A");
+    started.resolve();
+    return late.promise;
+  });
+  const opening = page.open({ id: "A", reason: "link" });
+  await started.promise;
+  page.host.placeKey = "another";
+  page.select(null);
+  late.resolve(detail("A"));
+  assert.equal(await opening, false);
+  assert.equal(page.visible(), false);
+  assert.deepEqual(page.unreadable, []);
+  assert.equal(page.note(), "");
+});
+
+test("91B-0b missing and refused sparks answer false, a restore stays quiet and a later link can succeed", async t => {
+  let refused = true;
+  const page = sparkPage(t, path => {
+    if (path === "/sparks") return listed("A");
+    if (refused) throw Object.assign(new Error("Read denied"), { status: 403 });
+    return detail("A");
+  });
+  assert.equal(await page.open({ id: "gone", reason: "restore" }), false);
+  assert.equal(await page.open({ id: "A", reason: "restore" }), false);
+  assert.equal(page.note(), "");
+  assert.equal(await page.open({ id: "gone", reason: "link" }), false);
+  assert.equal(page.note(), "lingguang.error.gone");
+  assert.equal(await page.open({ id: "A", reason: "link" }), false);
+  assert.equal(page.note(), "Read denied");
+  assert.deepEqual(page.unreadable, ["gone", "A", "gone", "A"]);
+  assert.equal(page.visible(), false);
+  refused = false;
+  assert.equal(await page.open({ id: "A", reason: "link" }), true);
+  assert.equal(page.body(), "Body A");
 });

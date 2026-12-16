@@ -1,3 +1,4 @@
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
@@ -370,7 +371,15 @@ test("OPEN-PLACE-01 RISK-04 a plugin installed at run time is placed by its Mani
   assert.deepEqual(client.filter(row => row.side || row.side_item).map(({ id, side, side_item }) => ({ id, side, side_item })),
     [{ id: sidecar, side: `plugin:${sidecar}/pad`, side_item: undefined }, { id: tracker, side: undefined, side_item: `plugin:${tracker}/one` }]);
   assert.doesNotMatch(CLIENT_SCRIPT, new RegExp(`plugin:${SHELF_PLUGIN_ID.replace(".", "\\.")}/side|plugin:${builtinPluginUuid("risk")}/record`, "u"), "no built-in side tab is written into the script");
-  assert.ok(CLIENT_SCRIPT.includes("placeOf(plugin)?.side"), "the side open reads the page's directory");
+  const opens: unknown[] = [];
+  const { sideOpeners } = browserModule("shell/tab-workspace", { TextEncoder, TextDecoder });
+  const actions = sideOpeners((id: string) => client.find(entry => entry.id === id),
+    () => ({ open: (key: string, target: unknown) => opens.push([key, target]) }));
+  assert.equal(actions.openInSide(sidecar), true);
+  assert.equal(actions.openInSide(plain), false);
+  assert.equal(actions.openItemInSide(tracker, "r", "Record"), true);
+  assert.equal(actions.openItemInSide(tracker, "r", "Record", tracker), false);
+  assert.deepEqual(structuredClone(opens), [[`plugin:${sidecar}/pad`, null], [`plugin:${tracker}/one`, { item: "r", title: "Record" }]]);
 });
 
 test("RAC-84 PG-060 a plugin's tab opens one object when a Manifest view of it accepts objects, and is named by its views", async () => {
@@ -396,10 +405,16 @@ test("PG-060 RAC-606 the side panel's 打开 opens an object-tab plugin's item a
   // The side panel's file tab decides exactly as search does (specs/archive/side-panel P3): the initialization program reads the
   // object-tab list once from the page's plugin directory, so all three look at one list: Artifacts and every plugin declaring
   // accepts_objects. The script keeps no list by plugin.
-  const objectTabs = clientPluginDirectory(builtinPluginDirectory()).filter(entry => entry.accepts_objects).map(entry => entry.id);
-  assert.ok(CLIENT_SCRIPT.includes('document.querySelector("script[data-plugin-directory]")'), "the page's directory is read once, from the page");
-  assert.ok(CLIENT_SCRIPT.includes("openRecord: (plugin, id, title) => itemTabs.includes(plugin)"),
-    "the side panel's openRecord routes by the same object-tab list search uses");
+  const { objectTabs: readObjectTabs, fileOpener } = browserModule("shell/initialization", { TextEncoder, TextDecoder });
+  const directory = clientPluginDirectory(builtinPluginDirectory());
+  let reads = 0;
+  const objectTabs = readObjectTabs({ querySelector(selector: string) {
+    assert.equal(selector, "script[data-plugin-directory]");
+    reads++;
+    return { textContent: JSON.stringify(directory) };
+  } });
+  assert.equal(reads, 1);
+  assert.deepEqual([...objectTabs], ["materials", ...directory.filter(entry => entry.accepts_objects).map(entry => entry.id)]);
   assert.doesNotMatch(CLIENT_SCRIPT, /\["artifacts",\s*"(?:goals|inbox|feed|pages|files)"/u, "no plugin's tab is written into the script as a list");
   assert.equal(objectTabs.includes("sessions"), false, "SC-4's retired Sessions surface does not return through the catalog");
   // Pages declares `accepts_objects`: its document opens as its own tab. (A project folder's file, which Files opened this way until
@@ -409,7 +424,13 @@ test("PG-060 RAC-606 the side panel's 打开 opens an object-tab plugin's item a
   assert.ok(!objectTabs.includes(builtinPluginUuid("todo")));
   // `openItem` for the object's tab, `openPluginRecord` for a record-only plugin; no tab workspace yet: optional chaining
   // keeps it a no-op instead of throwing.
-  assert.ok(CLIENT_SCRIPT.includes("? tabWorkspace?.openItem(plugin, id, title) : tabWorkspace?.openPluginRecord(plugin, id)"));
+  const calls: string[][] = [];
+  const tabs = { openItem: (...args: string[]) => calls.push(["item", ...args]), openPluginRecord: (...args: string[]) => calls.push(["record", ...args]) };
+  const open = fileOpener(objectTabs, () => tabs);
+  open(builtinPluginUuid("pages"), "a", "Title");
+  open(builtinPluginUuid("todo"), "b", "Task");
+  assert.deepEqual(calls, [["item", builtinPluginUuid("pages"), "a", "Title"], ["record", builtinPluginUuid("todo"), "b"]]);
+  assert.doesNotThrow(() => fileOpener(objectTabs, () => null)(builtinPluginUuid("pages"), "a", "Title"));
 });
 
 test("RISK-04 an item open lands in a plugin's opens_items side view; plugins without one, and side-only plugins, keep their place", async () => {

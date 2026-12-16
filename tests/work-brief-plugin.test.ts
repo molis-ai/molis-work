@@ -990,7 +990,6 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
   };
   const homeWin = Object.assign(new EventTarget(), {
     __wb_ran: undefined as unknown,
-    frameElement: null,
     location: homeLocation,
     history: { replaceState() {}, pushState() {} },
     scrollTo() {},
@@ -1098,6 +1097,7 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
   vm.runInContext(homeBundle, homeCtx);
   const homeView = vm.runInContext("molisWorkHomeView", homeCtx) as { mountHome(h: Record<string, unknown>): { sync(invalidate?: boolean): Promise<void>; dispose?(): void } };
   const mountedHome = homeView.mountHome({
+    shown: () => !homeDoc.hidden,
     root: homeRoot,
     read: async () => homeDisplay,
     navigationFrom: () => () => false,

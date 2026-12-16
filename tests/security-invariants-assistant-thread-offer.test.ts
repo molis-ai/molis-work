@@ -9,7 +9,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { buildSync } from "esbuild";
-import { ASSISTANT_STEP_ROW_FACTORY_SCRIPT, ASSISTANT_THREAD_REPLY_SCRIPT } from "@molis-ai/molis-work-app-workbench";
+import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { assistantThreadActions } from "@molis-ai/molis-work-app-local-host";
 import { pageTextScript } from "./fixtures/page-text.js";
 
@@ -82,7 +82,7 @@ const row = () => {
     querySelector: (selector: string) => selector === ".mw-ix-steps" ? group : selector === ".mw-ix-step" ? steps[0] ?? null : null };
   const context = vm.createContext({ CSS: { escape: (value: string) => value }, document: { documentElement: {} } });
   vm.runInContext(pageTextScript("zh"), context);
-  const factory = vm.runInContext(`(${ASSISTANT_STEP_ROW_FACTORY_SCRIPT})`, context) as (input: unknown) => { offer(message: unknown, unconfirmed: boolean): void };
+  const factory = assistantModule("step-row", context).createStepRow as (input: unknown) => { offer(message: unknown, unconfirmed: boolean): void };
   const made = factory({ row: rowNode, thread: { querySelectorAll: () => [] }, readText: vm.runInContext("t.text", context), el,
     drawn: () => {}, jumpTo: () => {}, bindText: () => {}, view: () => null, open: () => false, other: () => {},
     take: (message: unknown) => { taken.push(message); }, reply: (message: unknown) => { replied.push(message); } });
@@ -109,7 +109,7 @@ test("RAC-916 S-47: the reply goes to the plugin the shell named, for that objec
   const calls: Array<{ path: string; body: Record<string, unknown> }> = [], opened: unknown[] = [];
   const context = vm.createContext({ api: async (path: string, _method: string, body: Record<string, unknown>) => { calls.push({ path, body }); return { work_id: "w9" }; },
     loadWorks: async () => {}, switchTo: async (id: string) => { opened.push(id); }, setPanel: () => {}, showError: (error: unknown) => { throw error; } });
-  const { tidyThread, replyToThread } = vm.runInContext(`${ASSISTANT_THREAD_REPLY_SCRIPT}; ({ tidyThread, replyToThread })`, context) as {
+  const { tidyThread, replyToThread } = assistantModule("thread-reply", context).createThreadReply({ ...context, listing: context }) as {
     tidyThread(raw: unknown): unknown; replyToThread(message: unknown): Promise<void> };
   const draft = { text: "未保存的段落", revision: "7" };
   await replyToThread({ source: { surface: PAGES, title: "Pages", plugin_id: PAGES }, object: { kind: "pages_document", id: "doc-1" }, thread: tidyThread({ ...THREAD, draft }) });

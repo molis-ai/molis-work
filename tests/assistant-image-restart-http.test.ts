@@ -13,7 +13,7 @@ import { serveTestHost, type TestHostServer } from "./fixtures/test-home.js";
 import { pdf } from "./fixtures/material-pdf.js";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/assistant-attachments.js";
+import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { pageText } from "./fixtures/page-text.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 
@@ -52,7 +52,7 @@ test("B35-R5 the same Home reopens its Assistant work with the picture and the o
     } });
   };
   const readText = pageText("zh");
-  const make = new Function("globalThis", "return (" + ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT + ")")({ listArg });
+  const make = assistantModule("attachments", { listArg, crypto }).createAttachments;
   const client = make({ readText, api: async (path: string, method: string, file: File) => {
     assert.deepEqual([path, method], ["/attachments", "POST"]);
     assert.ok(file instanceof File);

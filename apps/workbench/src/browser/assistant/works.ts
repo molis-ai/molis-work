@@ -1,0 +1,68 @@
+import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { createHead } from "./head.js";
+import type { createInfo } from "./info.js";
+import type { Host, Session, Api } from "./types.js";
+
+interface Options {
+  api: Api;
+  host: Host;
+  island: HTMLElement;
+  input: HTMLTextAreaElement;
+  remember: () => void;
+  session: Session;
+  reload: () => Promise<void>;
+  poll: () => void;
+  paintList: () => void;
+  paintAim: (sync?: boolean) => void;
+  info: ReturnType<typeof createInfo>;
+  heading: ReturnType<typeof createHead>;
+}
+
+export function createWorks({
+  api, host, island, input, remember, session, reload, poll, paintList, paintAim, info, heading,
+}: Options) {
+  // Reads asked while one is in flight share it: the start, the panel opening, coming back to the page and a change the Home said
+  // ask for the same list. A caller after a change of its own (fresh) waits for one read that starts after it, shared by every such caller.
+  // Shared only for the same address: on the chooser the route follows the selected project, and another project's list is another read.
+  let worksRead: Promise<void> | null = null, worksAt = "", worksAgain: Promise<void> | null = null, worksGeneration = 0;
+  const loadWorks = (fresh?: boolean): Promise<void> => {
+    const at = host.route("/api/assistant/works");
+    if (!worksRead || at !== worksAt) {
+      worksAt = at; worksAgain = null;
+      const read = worksRead = readWorks(at, ++worksGeneration).finally(() => { if (worksRead === read) worksRead = null; });
+      return read;
+    }
+    if (!fresh) return worksRead;
+    if (!worksAgain) worksAgain = worksRead.then(() => { worksAgain = null; return loadWorks(); });
+    return worksAgain;
+  };
+  const readWorks = async (at: string, generation: number) => {
+    try {
+      const found = new Map<string, AssistantWork>();
+      let cursor: string | null = null;
+      do {
+        const page: { items: AssistantWork[]; next_cursor: string | null } = await api("/works", "GET", undefined, cursor ? at + "?cursor=" + encodeURIComponent(cursor) : at);
+        if (generation !== worksGeneration || at !== worksAt || !island.isConnected) return;
+        for (const work of page.items) found.set(work.work_id, work);
+        cursor = page.next_cursor;
+      } while (cursor);
+      if (generation !== worksGeneration || at !== worksAt || at !== host.route("/api/assistant/works") || !island.isConnected) return;
+      const drafts = new Map(session.works.map((work) => [work.work_id, { draft: work.draft, draft_revision: work.draft_revision }]));
+      const states = (list: AssistantWork[]) => list.map((work) => work.work_id + ":" + work.state).join(" "), was = states(session.works);
+      session.works = [...found.values()].map((work) => ({ ...work, ...(work.work_id === session.curId ? drafts.get(work.work_id) : undefined) }));
+      // A work began, ended or came to wait: the line and the task panel paint from the page's one attention read, asked again now.
+      if (was && was !== states(session.works)) document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
+      if (session.curId && !session.works.some((work) => work.work_id === session.curId)) { session.curId = null; remember(); session.view = null; }
+      // An event in front takes the conversation about it once there is one (said elsewhere), unless words are being written here.
+      const about = !session.curId && session.curEvent && !String(input.value || "").trim() ? heading.aboutEvent(heading.eventOf()!.subject) : null;
+      if (about) { session.curId = about.work_id; remember(); queueMicrotask(() => { if (session.curId === about.work_id && !session.view) reload().then(poll); }); }
+      const currentWork = session.curId ? session.works.find((work) => work.work_id === session.curId) : null;
+      if (currentWork && session.view && session.view.work.work_id === session.curId && (currentWork.revision !== session.view.work.revision || currentWork.state !== session.view.work.state || currentWork.updated_at !== session.view.work.updated_at)) {
+        queueMicrotask(() => { if (session.curId === currentWork.work_id) void reload().then(poll); });
+      }
+      paintList(); paintAim(); info.paintSum(); heading.drawHead();
+    } catch { /* the list stays as it was; the next refresh retries */ }
+  };
+
+  return { loadWorks };
+}

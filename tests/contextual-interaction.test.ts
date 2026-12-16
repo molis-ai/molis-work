@@ -1,3 +1,4 @@
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { lingguangManifest } from "../plugins/native/lingguang/dist/manifest.js";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
@@ -9,12 +10,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
+import { runInNewContext } from "node:vm";
+import type { MakeToolbar, ToolbarView } from "../apps/workbench/src/browser/contextual/view.ts";
 import { EditorState, TextSelection, type Transaction } from "prosemirror-state";
 import {
   FRAGMENT_ANY_OBJECT, FRAGMENT_INTENTS, defineFragmentOffersAction, defineSubjectOffersAction, type ActionReference, type ActionView, type FragmentOfferChoice, type FragmentOffersInput,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ContextualCandidate, SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
+import type { ContextualCandidate, SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { assertActionInput, subjectOfferChoiceKey } from "@molis-ai/molis-work-kernel";
 import {
@@ -89,6 +92,205 @@ test("fragment offers: declarations are checked at registration; the real Pages 
   const unknownIntent = defineFragmentOffersAction("y.fragment.offers", ["doc"], "y", [], [{ ...choice("b", "understand", "y.run"), intent: "invent" as never }]);
   assert.match(inspectActionDeclarations([unknownIntent], undefined).join("\n"), /片段动作选项/);
   assert.equal(new Set(PAGES_FRAGMENT_CHOICES.map(item => item.offer_id)).size, PAGES_FRAGMENT_CHOICES.length);
+});
+
+// The shipped browser bundle on a manual clock. Keep requests pending even after abort to exercise late replies.
+function selectionPage(t: TestContext) {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"] });
+  const window = new EventTarget();
+  let passage = "", view: ToolbarView | undefined, controls!: Parameters<MakeToolbar>[0];
+  class Surface extends EventTarget {
+    body = { dataset: {} };
+    nodeType = 1;
+    isConnected = true;
+    getClientRects() { return [{}]; }
+    getAttribute() { return JSON.stringify({ plugin_id: PAGES_PLUGIN_ID, object: focus().object }); }
+    matches() { return false; }
+    contains() { return true; }
+    closest(selector: string) { return selector === "[data-assistant-context]" ? this : null; }
+    querySelectorAll() { return []; }
+  }
+  const document = new Surface();
+  const sides = ["notes", "related"].map(sideBody => ({
+    isConnected: true, getClientRects: () => [{}],
+    closest: (selector: string) => selector === "[data-side-panel] [data-side-body]" ? { dataset: { sideBody } } : null,
+    contentWindow: { postMessage(message: { op: string; view?: ToolbarView }) { view = message.op === "render" ? message.view : undefined; } },
+  }));
+  const requests: { path: string; body: { focus: SurfaceFocus; signal?: string; landing?: SurfaceLanding }; signal?: AbortSignal;
+    reply(title: string, origin?: string): void; fail(): void }[] = [];
+  const makeToolbar: MakeToolbar = callbacks => {
+    controls = callbacks;
+    return {
+      show(next) { view = next; }, hide() { view = undefined; }, hidden: () => !view, busy: () => false,
+      place() {}, focus: () => true, pinned: () => [], pointed: () => [],
+    };
+  };
+  const context = {
+    window, document, location: { origin: "https://workbench.test" }, CustomEvent, Element: Surface, MutationObserver: class { observe() {} },
+    setTimeout, clearTimeout, setInterval, clearInterval, Date, AbortController, crypto: globalThis.crypto,
+    matchMedia: () => ({ matches: false }), innerWidth: 1280, t: { text: pageText("zh") }, listArg,
+    getSelection: () => passage ? { anchorNode: document, focusNode: document, rangeCount: 1, toString: () => passage,
+      getRangeAt: () => ({ startContainer: document, getBoundingClientRect: () => null }) } : null,
+    molisWorkRequest(path: string, { body, signal }: { body: typeof requests[number]["body"]; signal?: AbortSignal }) {
+      const pending = Promise.withResolvers<unknown>();
+      requests.push({ path, body, signal, fail: () => pending.reject(new Error("offline")), reply(title, origin) {
+        const candidate = { key: "k", title, origin, available: true, apply: "record", source: { provider_id: PAGES_PLUGIN_ID }, action: {} };
+        pending.resolve({ plan: { context_id: body.focus.context_id, primary: ["k"], more: [], candidates: [candidate] }, receipt: {} });
+      } });
+      return path.endsWith("/candidates") || path.endsWith("/judge") ? pending.promise : Promise.resolve({});
+    },
+  };
+  const client = browserModule("contextual/entry", context);
+  client.mount({ translate: context.t.text, route: (path: string) => path, showToast: assert.fail }, makeToolbar,
+    (event: { source: unknown }) => sides.find(side => event.source === side.contentWindow) ?? null);
+  return {
+    requests, window, document, controls,
+    get shown() { return view; },
+    fromSide(data: object, index = 0) { window.dispatchEvent(Object.assign(new Event("message"), { source: sides[index].contentWindow, data })); },
+    select(text: string) { passage = text; document.dispatchEvent(new Event("selectionchange")); },
+    report(context_id: string, activity: SurfaceFocus["activity"] = "selecting") {
+      document.dispatchEvent(new CustomEvent("molis:surface-focus", { detail: focus({ context_id, activity }) }));
+    },
+    tick(ms: number) { t.mock.timers.tick(ms); return new Promise<void>(resolve => setImmediate(resolve)); },
+  };
+}
+
+test("DOM selection waits 120 + 350 ms, a late candidate response cannot replace the judgment or run an action", async t => {
+  const page = selectionPage(t);
+  page.select("first");
+  await page.tick(100);
+  page.select("second 🟢");
+  await page.tick(119);
+  assert.equal(page.requests.length, 0);
+  await page.tick(1);
+  const [rules] = page.requests;
+  assert.equal(rules.path, "/api/contextual/candidates");
+  assert.equal(rules.body.focus.selection_text, "second 🟢");
+  await page.tick(349);
+  assert.equal(page.requests.length, 1);
+  await page.tick(1);
+  assert.equal(page.requests[1].path, "/api/contextual/judge");
+  page.requests[1].reply("Jev");
+  await page.tick(0);
+  assert.equal(page.shown?.actions[0].label, "Jev");
+  rules.reply("rules");
+  await page.tick(0);
+  assert.equal(page.shown?.actions[0].label, "Jev");
+  assert.equal(page.requests.length, 2);
+});
+
+test("reselecting A after B, dismissal and leaving cancel outstanding reads even if replies still arrive", async t => {
+  const page = selectionPage(t);
+  page.report("a");
+  await page.tick(350);
+  const [first, judging] = page.requests;
+  page.report("b");
+  assert.ok(first.signal?.aborted && judging.signal?.aborted);
+  page.report("a");
+  await page.tick(350);
+  assert.equal(page.requests.filter(r => r.path.endsWith("/judge")).length, 2, "B did not reach judgment");
+  const [rules, judge] = page.requests.slice(-2);
+  rules.reply("current");
+  await page.tick(0);
+  judging.reply("old");
+  first.reply("old");
+  await page.tick(0);
+  assert.equal(page.shown?.actions[0].label, "current");
+  page.controls.dismiss();
+  assert.ok(judge.signal?.aborted);
+  judge.reply("closed");
+  await page.tick(0);
+  assert.equal(page.shown, undefined);
+  assert.deepEqual(page.requests.filter(r => r.path.endsWith("/signal")).map(r => r.body.signal), ["ignored"]);
+  for (const [name, target] of [["molis-work:place-changed", page.document], ["pagehide", page.window]] as const) {
+    page.report(name);
+    await page.tick(350);
+    const pending = page.requests.at(-1)!;
+    assert.equal(pending.path, "/api/contextual/judge");
+    target.dispatchEvent(new Event(name));
+    assert.ok(pending.signal?.aborted);
+    assert.equal(page.requests.at(-1)?.path, "/api/contextual/cancel");
+    pending.reply("gone");
+    await page.tick(0);
+    assert.equal(page.shown, undefined);
+  }
+});
+
+test("editing waits 400/900 ms, failed judgment keeps the rule action available only on summon", async t => {
+  const page = selectionPage(t);
+  page.report("writing", "editing");
+  await page.tick(399);
+  assert.equal(page.requests.length, 0);
+  await page.tick(1);
+  assert.equal(page.requests[0].path, "/api/contextual/candidates");
+  page.requests[0].reply("retained");
+  await page.tick(499);
+  assert.equal(page.requests.length, 1);
+  await page.tick(1);
+  assert.equal(page.requests[1].path, "/api/contextual/judge");
+  page.requests[1].fail();
+  await page.tick(0);
+  assert.ok(!page.shown);
+  const summon = Object.assign(new Event("keydown", { cancelable: true }), { key: ".", ctrlKey: true });
+  page.document.dispatchEvent(summon);
+  assert.ok(summon.defaultPrevented);
+  const shown = page.shown as ToolbarView | undefined;
+  assert.equal(shown?.basis.state, "failed");
+  assert.equal(shown?.actions[0].label, "retained");
+  assert.equal(page.requests.length, 2);
+  page.controls.choose("k");
+  await page.tick(0);
+  assert.deepEqual(page.requests.slice(2).map(r => r.path), ["/api/contextual/signal", "/api/contextual/prepare", "/api/assistant/cards"]);
+});
+
+test("the same selection in a second frame changes owner, late rules still work after failed judgment", async t => {
+  const page = selectionPage(t);
+  const report = { type: "workbench-surface-focus", focus: focus() };
+  page.fromSide(report);
+  page.fromSide(report);
+  assert.equal(page.requests.length, 1, "repositioning the same selection does not restart judgment");
+  page.fromSide(report, 1);
+  const [old, current] = page.requests;
+  assert.ok(old.signal?.aborted);
+  assert.equal(current.body.focus.side_tab, "related");
+  await page.tick(350);
+  page.requests[2].fail();
+  await page.tick(0);
+  current.reply("still available");
+  old.reply("stale");
+  await page.tick(0);
+  assert.equal(page.shown?.basis.state, "failed");
+  assert.equal(page.shown?.actions[0].label, "still available");
+  page.fromSide({ type: "workbench-context-action-choose", context_id: report.focus.context_id, key: "k" });
+  await page.tick(0);
+  assert.equal(page.requests.length, 3, "the old frame cannot choose for the new one");
+});
+
+test("a side choice only prepares a preview on the left, two confirmations share one attachment", async t => {
+  const page = selectionPage(t);
+  let confirm!: () => Promise<unknown>;
+  page.window.addEventListener("molis:assistant-context-action-chosen", event => {
+    event.preventDefault();
+    confirm = (event as CustomEvent).detail.run;
+  });
+  page.document.dispatchEvent(new CustomEvent("molis:surface-landing", { detail: {
+    plugin_id: PAGES_PLUGIN_ID, object: focus().object, position: "cursor", version: 3,
+  } }));
+  page.fromSide({ type: "workbench-surface-focus", focus: focus({ context_id: "attach", object: { kind: "doc", id: "d2" } }) });
+  assert.equal(page.requests[0].body.focus.place, "side");
+  assert.equal(page.requests[0].body.landing?.object.id, "d1");
+  page.requests[0].reply("attach", "attach");
+  await page.tick(0);
+  await page.tick(350);
+  assert.equal(page.shown?.actions[0].label, "attach");
+  assert.deepEqual(page.requests.map(r => r.path), ["/api/contextual/candidates", "/api/contextual/judge"]);
+  page.fromSide({ type: "workbench-context-action-choose", context_id: "attach", key: "k" });
+  await page.tick(0);
+  assert.deepEqual(page.requests.slice(2).map(r => r.path), ["/api/contextual/signal", "/api/contextual/prepare"]);
+  await Promise.all([confirm(), confirm()]);
+  assert.deepEqual(page.requests.slice(4).map(r => r.path), ["/api/contextual/attach"]);
+  assert.equal(page.requests[4].body.focus.object.id, "d2");
+  assert.equal(page.requests[4].body.landing?.object.id, "d1");
 });
 
 // ---- kernel ------------------------------------------------------------------------------------------------------

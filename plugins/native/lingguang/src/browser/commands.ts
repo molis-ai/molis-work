@@ -21,6 +21,7 @@ export function installCommands(page: LingguangPage): void {
   const current = () => (s.picks.size ? [...s.picks] : (s.selected ? [s.selected.id] : []));
   const askToggle = () => el.workbench.querySelector<HTMLElement>("[data-lingguang-ask-toggle]");
   const capture = async () => {
+    s.wantedId = null;
     await page.save();
     const payload = await request<{ spark: Spark }>("POST", api, {});
     s.fresh.set(payload.spark.id, payload.spark.title);
@@ -56,6 +57,7 @@ export function installCommands(page: LingguangPage): void {
     if (open) el.askInput.focus();
   };
   const back = async () => {
+    s.wantedId = null;
     await page.save();
     const left = s.selected?.id;
     page.closeWorkspace();
@@ -68,6 +70,7 @@ export function installCommands(page: LingguangPage): void {
       toggleListPick(page, row);
       return;
     }
+    s.wantedId = null;
     if (s.selected && s.selected.id !== id) await page.save();
     if (!s.records.some((item) => item.id === id)) return;
     s.picks = new Set([id]);
@@ -129,24 +132,30 @@ export function installCommands(page: LingguangPage): void {
   }, { signal: page.life.signal });
 
   // A tab or a workflow step can ask for one spark; it opens as soon as the list knows it.
-  const params = new URLSearchParams(location.search);
-  s.wantedId = params.get("panePlugin") === page.host.pluginId ? params.get("paneItem") : null;
+  const owner = el.workbench.dataset.workSurface;
+  if (owner && owner !== page.host.pluginId) return;
+  const open = (id: string, quiet: boolean, signal?: AbortSignal) => {
+    s.wantedId = id;
+    s.wantedByLink = quiet ? "quiet" : true;
+    return page.openWanted(signal);
+  };
+  const off = page.host.onOpenRecord?.((request, signal) => {
+    if (!request.id || (request.kind && request.kind !== "lingguang_spark")) return false;
+    const chosen = s.wantedId ?? (el.workspace.hidden ? undefined : s.selected?.id);
+    if (request.reason === "restore" && chosen && chosen !== request.id) return false;
+    return open(request.id, request.reason === "restore", signal);
+  });
+  if (off) page.life.own(off);
   el.workbench.addEventListener("molis-work:select-item", (event) => {
     // The plugin shown without an item (the workbench also says so while a page loads): nothing new to open, and a
     // spark asked for by link that is still loading is not cancelled by it.
-    const detail = (event as CustomEvent<{ itemId?: string | null; quiet?: boolean } | null>).detail;
-    const itemId = detail?.itemId || null;
-    if (!itemId) { page.leaveOnFold(); return; }
-    event.preventDefault();
-    s.wantedId = itemId;
-    s.wantedByLink = detail?.quiet ? "quiet" : true;
-    if (s.records.some((item) => item.id === itemId)) void page.openWanted().catch((error: unknown) => page.showNote(messageOf(error), true));
-    // The workbench may name the same spark several times while the page settles: one load for it is enough.
-    else if (s.loadingFor !== itemId) {
-      void page.loadList().catch((error: unknown) => { page.listFailed(error); throw error; }).then(page.openWanted).catch((error: unknown) => {
-        if ((error as { status?: number }).status === 403) el.workbench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId } }));
-        page.showNote(messageOf(error), true);
-      });
+    const detail = (event as CustomEvent<{ itemId?: string | null; quiet?: boolean; intent?: string } | null>).detail;
+    if (!detail?.itemId) {
+      if (detail?.intent === "reset") s.wantedId = null;
+      page.leaveOnFold();
+      return;
     }
-  });
+    event.preventDefault();
+    void open(detail.itemId, detail.quiet ?? detail.intent === "restore");
+  }, { signal: page.life.signal });
 }

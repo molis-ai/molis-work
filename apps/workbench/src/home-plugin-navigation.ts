@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SHIPPED_WORKBENCH_PARTS } from "./host-surfaces.js";
 import { pluginSideTab, type SideTab } from "./side-panel.js";
@@ -29,16 +30,16 @@ export function homePluginSideTabs(routePrefix = "", directory: PluginDirectory 
 }
 
 /** The chords frames hand to the shell: the Home tools', and ⌘\ / Ctrl+\, which collapses or opens the right side. */
-function homePluginKeys(): string[] {
+export function homePluginKeys(): string[] {
   return ["Mod+Backslash", ...homePluginSideTabs().flatMap(tab => tab.keys ? [tab.keys] : [])];
 }
 
 /**
- * In a frame (a side view, an embedded pane), a Home tool's chord goes up to the shell, whose side panel answers it:
+ * In a side view, a Home tool's chord goes up to the shell, whose side panel answers it:
  * the chord works wherever the keyboard is. Inline in each document, outside the size-frozen page assets.
  */
 export function homeToolKeysScript(keys = homePluginKeys()): string {
-  return keys.length ? `(()=>{if(window.top===window)return;const keys=${JSON.stringify(keys)};
-addEventListener('keydown',event=>{const chord=(event.metaKey||event.ctrlKey?'Mod+':'')+(event.shiftKey?'Shift+':'')+(event.altKey?'Alt+':'')+String(event.code).replace(/^Key/,'');
-if(event.repeat||event.isComposing||!keys.includes(chord))return;event.preventDefault();try{window.top.postMessage({type:'molis:side-key',keys:chord},location.origin);}catch{/* A shell from another origin cannot hear it. */}},true);})();` : "";
+  return keys.length ? TOOL_KEYS + "(" + JSON.stringify(keys) + ");" : "";
 }
+
+const TOOL_KEYS = readFileSync(new URL("./home-tool-keys.js", import.meta.url), "utf8").trim();

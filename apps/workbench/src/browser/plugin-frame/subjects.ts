@@ -1,7 +1,7 @@
 import type { FrameScope } from "./types.js";
 
 declare global {
-  /** The page's one read of the declared search sources (`scripts/client/contextual-surfaces.ts`, run ahead of this bundle), shared with the context toolbar. */
+  /** The page's one read of the declared search sources (`browser/contextual/surfaces.ts`, run ahead of this bundle), shared with the context toolbar. */
   var molisWorkContextualSurfaces: ((address: string) => Promise<Record<string, { kind: string }>>) | undefined;
 }
 

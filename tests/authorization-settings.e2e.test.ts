@@ -20,6 +20,47 @@ import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
 const chrome = sharedGoalChrome();
 
+test("105-1: a space's command tier saves and undoes at the Host, then follows the sandbox report", { timeout: 60_000 }, async t => {
+  const f = await openTestHome(t), { project_id } = await f.createProject("Command permissions");
+  const agents = ensureSystemAgentService(f.host, f.home);
+  await agents.ready;
+  let sandbox = true;
+  t.mock.method(agents.agentHost.adapter("prologue"), "commandSandbox", () => sandbox);
+  const allowed = () => f.host.permissions!.service.listGrantsSync({
+    scopeKey: "partition:" + project_id, subjectKey: "space:" + project_id, capabilityPrefix: permissionCapability.workspaceAuto,
+  }).some(grant => grant.effect === "allow");
+  const harness = await chrome.harness();
+  assert.ok(harness);
+  const context = await harness.context();
+  t.after(() => context.close());
+  const page = await context.page();
+  await page.command("Page.navigate", { url: f.origin + "/settings/authorizations" });
+  await page.wait("!!document.querySelector('[data-authorization-settings][data-bound]')");
+  const choose = (id: string) => page.evaluate(`(() => {
+    const select = document.querySelector('[data-authorization-project]');
+    select.value = ${JSON.stringify(id)};
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  const auto = '[data-authorization-tier-choice="workspace-auto"]';
+  const cautious = '[data-authorization-tier-choice="cautious"]';
+  await choose(project_id);
+  await page.wait(`!!document.querySelector('${cautious}[aria-pressed=true]')`);
+  assert.equal(allowed(), false);
+  await page.click(auto);
+  await page.wait(`!!document.querySelector('${auto}[aria-pressed=true]') && !document.querySelector('[data-authorization-tier-status]').hidden`);
+  assert.equal(allowed(), true);
+  await page.click("[data-authorization-tier-undo]");
+  await page.wait(`document.activeElement.matches('${cautious}[aria-pressed=true]')`);
+  assert.equal(allowed(), false);
+  await choose("");
+  assert.equal(await page.evaluate("document.querySelector('[data-authorization-tier]').hidden"), true);
+  sandbox = false;
+  await choose(project_id);
+  await page.wait(`!!document.querySelector('[data-authorization-tier-sandbox="missing"]:not([hidden])')`);
+  assert.equal(await page.evaluate(`document.querySelector('${auto}').disabled`), true);
+  assert.equal(await page.evaluate(`document.querySelector('${cautious}').disabled`), false);
+});
+
 test("H1/APR-12: the authorization manager shows the original source, revokes the original grant, and fits at all agreed sizes", { timeout: 110_000 }, async t => {
   const f = await openTestHome(t), project = await f.createProject("Permission browser project", [builtinPluginUuid("todo")]);
   const capability = await f.web.get<{ capabilities: Array<{ capability_id: string; provider_id: string; expected: string }> }>(

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { HostSurfaceRegistration, PluginWorkbenchRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import {
   declaresOwner,
@@ -5,7 +6,7 @@ import {
   type OwnedUiContribution,
   type PluginFrameStyleFeature,
 } from "@molis-ai/molis-work-contracts/platform/ui";
-import { PLATFORM_SURFACES, type PlatformSurface } from "@molis-ai/molis-work-ui-host";
+import { PLATFORM_SURFACES } from "@molis-ai/molis-work-ui-host";
 import { WORKBENCH_SURFACE_CATALOG } from "./host-surfaces.js";
 import { drawCatalogText } from "./plugin-text.js";
 import {
@@ -143,17 +144,19 @@ export function pluginSurfaceClients(packs: readonly BuiltinPluginWorkbenchPack[
   });
 }
 
-/** The platform's own pages mounted on first show beside the plugins' (`on_show`; 角色 is a settings page with a loader of its own). */
-const HOST_SURFACE_CLIENTS: readonly Pick<PluginSurfaceClient, "id" | "bundle" | "assets">[] = PLATFORM_SURFACES.flatMap((surface: PlatformSurface) =>
-  surface.client?.on_show ? [{ id: surface.id, bundle: surface.id, assets: [] }] : []);
+/** The shell mounts these trusted factories on first show. Manifest clients enter through their frame packs. */
+const HOST_SURFACE_CLIENTS = PLATFORM_SURFACES.filter(surface => surface.mount === "deferred")
+  .map(({ id }) => ({ id, bundle: id, assets: [] }));
 
 /** Every surface the deferred loader mounts on first show: the plugins' and the Host's own. */
 export function deferredSurfaceClients(): (Pick<PluginSurfaceClient, "id" | "bundle" | "assets"> & Partial<Pick<PluginSurfaceClient, "plugin_id" | "styles">>)[] {
   return [...pluginSurfaceClients(), ...HOST_SURFACE_CLIENTS];
 }
 
+const register = readFileSync(new URL("../dist/plugin-register.js", import.meta.url), "utf8").trim();
+
 /** Fixed-build client assets derived from the same registration as styles and UI: one per bundle. */
 export function pluginWorkbenchClientAsset(id: string, packs: readonly BuiltinPluginWorkbenchPack[] = BUILTIN_PLUGIN_WORKBENCH): string | null {
   const pack = packs.find(pack => pack.plugin_uuid === id);
-  return pack?.clientFactory ? `globalThis.molisWorkbenchPluginFactories ||= {}; globalThis.molisWorkbenchPluginFactories[${JSON.stringify(id)}] = ${pack.clientFactory};` : null;
+  return pack?.clientFactory ? `;${register}(${JSON.stringify(id)}, ${pack.clientFactory});` : null;
 }

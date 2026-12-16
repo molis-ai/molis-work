@@ -134,7 +134,8 @@ test("91B-0a the packed sample opens both side tabs, follows its own notes and w
     await right.waitFor("document.querySelectorAll('li input').length === 2");
     await page.click("[data-layout-open]");
     await page.click("[data-layout-action=to-side]");
-    const moved = await pluginFrameBrowser(t, driver, plugin_id, '#side-panel iframe[data-pane-owner="side"]');
+    const moved = await pluginFrameBrowser(t, driver, plugin_id, undefined,
+      `#side-panel [data-side-pane-tab] > [data-pane-tab] > iframe[data-plugin-frame="${plugin_id}"]`);
     await moved.waitFor("document.querySelectorAll('li input').length === 2");
     await project.disable(plugin_id);
     // The shell can keep a removed-tab marker. Neither actual view nor its frame may survive.

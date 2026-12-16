@@ -1,4 +1,4 @@
-/** DOM-independent state controller, also serialized into the settings client. */
+/** DOM-independent state controller used by the settings client. */
 export function createConnectorAuthorizationMonitor(ports: {
   read(): Promise<"prepared" | "pending" | "connected" | "cancelled" | "failed" | "expired">;
   connected(): Promise<void>;

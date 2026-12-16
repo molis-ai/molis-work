@@ -1,16 +1,18 @@
+import { CONTEXT_TOOLBAR_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
+import { browserExport, settingsModule } from "./fixtures/workbench-browser-module.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { PLUGIN_SETTINGS_EDITOR } from "../apps/workbench/dist/scripts/settings.js";
-import { PLUGIN_MEMBERSHIP_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/plugin-membership.js";
-import { TAB_WORKSPACE_MENUS_PART } from "../apps/workbench/dist/scripts/client/tab-workspace-menus.js";
-import { MODEL_SETTINGS_CLIENT_SCRIPT } from "../apps/workbench/dist/scripts/settings-models.js";
+import { settingsClientAsset } from "@molis-ai/molis-work-app-workbench";
 import { CHOOSER_CLIENT_SCRIPT } from "../apps/workbench/dist/arrival/chooser-client.js";
-import { CONTEXT_BAR_SCRIPT } from "../apps/workbench/dist/scripts/client/context-bar.js";
-import { ASSISTANT_PAGE_MESSAGES_PART } from "../apps/workbench/dist/scripts/client/assistant-page-messages.js";
+import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { pageText } from "./fixtures/page-text.js";
+
+const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = browserExport("shell/plugin-membership", "createMembership");
+const CONTEXT_ACTIONS_FACTORY_SCRIPT = `(host) => ${browserExport("contextual/entry", "mount")}(host, (${CONTEXT_TOOLBAR_CLIENT_SCRIPT}), ${browserExport("shell/pane-messages", "sideFrameFrom")})`;
 
 /** Lightweight DOM element shim for running real workbench browser scripts in Node without sleeps or a browser. */
 class TestElement {
@@ -370,6 +372,28 @@ test("R3-1 PLUGIN_SETTINGS_EDITOR syncs defaultValue/defaultChecked/defaultSelec
     return { form, field, output, button };
   };
 
+  // A concurrent write conflicts with the revision this form displayed. Do not advance the
+  // revision, erase an in-flight edit, or dispatch a second request while the first is pending.
+  const draft = new TestElement("textarea");
+  draft.value = "sent";
+  draft.defaultValue = "before";
+  const stale = makeRow(draft);
+  holdSave = Promise.withResolvers<void>();
+  const submitStale = () => submit({ target: stale.form, defaultPrevented: false, preventDefault() {} });
+  const saving = submitStale();
+  draft.value = "still typing";
+  await submitStale();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]!.expected_revision, "rev-1");
+  holdSave.reject(new Error("revision conflict"));
+  await saving;
+  holdSave = null;
+  assert.equal(stale.output.textContent, "revision conflict");
+  assert.equal(stale.form.dataset.pluginSettingRevision, "rev-1");
+  assert.equal(draft.defaultValue, "before");
+  assert.equal(draft.value, "still typing");
+  assert.equal(stale.button.disabled, false);
+
   // Case A: textarea starting with CR/LF preserved in data-original
   const textarea = new TestElement("textarea");
   textarea.name = "value";
@@ -617,10 +641,10 @@ test("R3-3 tab-group rename commits on Enter and guards IME composition on renam
     column: "main",
   };
 
-  const menus = runInNewContext(`(() => {
-    ${TAB_WORKSPACE_MENUS_PART}
-    return { openGroupMenu, tabMenu, allTabsMenu };
-  })()`, sandbox) as { openGroupMenu: (p: string, g: string, a: TestElement) => void; tabMenu: TestElement; allTabsMenu: TestElement };
+  const createMenus = runInNewContext(browserExport("shell/tab-workspace-menus", "createMenus"), sandbox);
+  const actions = createMenus({...sandbox, panes: sandbox, strip: sandbox, plugins: sandbox, places: sandbox});
+  const allTabsMenu = docBody.children.find(child => child.dataset.workspaceAllTabs !== undefined)!;
+  const menus = {openGroupMenu: actions.openGroupMenu, tabMenu, allTabsMenu};
 
   const anchor = new TestElement("button");
   menus.openGroupMenu("p1", "g1", anchor);
@@ -684,8 +708,9 @@ test("R3-3 tab-group rename commits on Enter and guards IME composition on renam
     addEventListener: () => {},
   };
   modelCtx.globalThis = modelCtx;
-  runInNewContext(MODEL_SETTINGS_CLIENT_SCRIPT, modelCtx);
-  (modelCtx.molisWorkBindModelSettings as (scope: TestElement) => void)(modelRoot);
+  const models = settingsClientAsset("/assets/molis-work-settings-models.js");
+  assert.ok(models);
+  runInNewContext(settingsModule(models), modelCtx).mount(modelRoot, {}, null);
 
   modelRoot.dispatch("keydown", { key: "Enter", target: pickerInput, isComposing: true, keyCode: 13 });
   modelRoot.dispatch("keydown", { key: "Enter", target: pickerInput, isComposing: false, keyCode: 229 });
@@ -741,6 +766,7 @@ test("R3-4 chooser-client preserves formatted error and diagnostic ID when cache
   const doc = {
     documentElement: { lang: "en", dataset: {} },
     body: new TestElement("body"),
+    hidden: true,
     getElementById: (id: string) => id === "arrival-data" ? dataNode : null,
     querySelector: (selector: string) => {
       if (selector === '.arrival[data-screen="chooser"]') return arrivalRoot;
@@ -790,7 +816,7 @@ test("R3-4 chooser-client preserves formatted error and diagnostic ID when cache
   };
   ctx.globalThis = ctx;
 
-  runInNewContext(CHOOSER_CLIENT_SCRIPT, ctx);
+  runInNewContext(CHOOSER_CLIENT_SCRIPT, ctx)({ receipts() {} });
   await settle();
   await settle();
 
@@ -804,28 +830,16 @@ test("R3-4 chooser-client preserves formatted error and diagnostic ID when cache
 });
 
 // ---------------------------------------------------------------------------
-// 6a. CONTEXT_BAR_SCRIPT: unknown group.intent & prototype keys fall back safely
+// 6a. Toolbar: unknown group.intent & prototype keys fall back safely
 // ---------------------------------------------------------------------------
-test("R3-6a context-bar viewOf falls back cleanly for unknown or prototype group intents", () => {
+test("R3-6a context-bar viewOf falls back cleanly for unknown or prototype group intents", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"] });
   const translated: string[] = [];
-  const viewOf = runInNewContext(`(() => {
-    const makeToolbar = () => ({ hide() {}, pinned: () => [], busy: () => false });
-    const readText = (k) => k;
-    const bus = {};
-    const host = {};
-    const document = { addEventListener() {}, querySelectorAll: () => [] };
-    class MutationObserver { observe() {} }
-    ${CONTEXT_BAR_SCRIPT}
-    return viewOf;
-  })()`, {
-    t: {
-      text: (key: string) => {
-        assert.equal(typeof key, "string", "t.text must never receive undefined");
-        translated.push(key);
-        return `T:${key}`;
-      },
-    },
-  }) as (out: unknown, rulesOnly: boolean, mine: string) => { more: Array<{ title: string }> };
+  const text = (key: string) => {
+    assert.equal(typeof key, "string", "t.text must never receive undefined");
+    translated.push(key);
+    return `T:${key}`;
+  };
 
   const out = {
     judgment: null,
@@ -843,28 +857,32 @@ test("R3-6a context-bar viewOf falls back cleanly for unknown or prototype group
       ],
     },
   };
-  const view = viewOf(out, false, "p1");
+  const body = new TestElement("body");
+  const document = Object.assign(new TestElement("document"), { body, createElement: (tag: string) => new TestElement(tag) });
+  const mount = runInNewContext(`(${CONTEXT_ACTIONS_FACTORY_SCRIPT})`, {
+    document, window: new EventTarget(), Element: TestElement, AbortController, Date, setTimeout, clearTimeout, setInterval, clearInterval,
+    addEventListener() {}, MutationObserver: class { observe() {} }, matchMedia: () => ({ matches: false }),
+    innerWidth: 1440, getSelection: () => null, molisWorkRequest: async () => out, t: { text },
+  });
+  mount({ translate: text, route: (path: string) => path, showToast: assert.fail });
+  document.dispatch("molis:surface-focus", { detail: { context_id: "ctx-1", plugin_id: "p1", object: { id: "doc" }, targets: [] } });
+  await settle();
+  t.mock.timers.tick(350);
+  await settle();
+  body.querySelector("[data-more]")!.click();
   assert.deepEqual(
-    Array.from(view.more.slice(0, 4), group => group.title),
+    body.querySelectorAll(".mw-ctx-menu__label").slice(0, 4).map(label => label.textContent),
     ["T:workbench.context-bar.group-understand", "Custom Group", "unknown_no_title", "toString"],
   );
   assert.equal(translated.includes("workbench.context-bar.group-understand"), true);
 });
 
 // ---------------------------------------------------------------------------
-// 6b. ASSISTANT_PAGE_MESSAGES_PART: pageRequestKey normalizes <8, >80, non-ASCII,
+// 6b. pageRequestKey normalizes <8, >80, non-ASCII,
 //     whitespace, and punctuation IDs into valid server [A-Za-z0-9-]{8,80} keys
 // ---------------------------------------------------------------------------
 test("R3-6b assistant pageRequestKey guarantees valid server [A-Za-z0-9-]{8,80} request keys for all message IDs", async () => {
-  const start = ASSISTANT_PAGE_MESSAGES_PART.indexOf("  const pageRequestKey = ");
-  const end = ASSISTANT_PAGE_MESSAGES_PART.indexOf("  const delegate = ", start);
-  assert.ok(start > 0 && end > start);
-  const pageRequestKey = runInNewContext(`(() => { ${ASSISTANT_PAGE_MESSAGES_PART.slice(start, end)} return pageRequestKey; })()`, {
-    crypto: globalThis.crypto,
-    TextEncoder,
-    Uint8Array,
-  }) as (id: string) => Promise<string>;
-
+  const { pageRequestKey } = assistantModule("page-messages", { crypto, TextEncoder });
   const serverPattern = /^[A-Za-z0-9-]{8,80}$/;
   // Valid IDs keep the "msg-" prefix verbatim.
   assert.equal(await pageRequestKey("abcd"), "msg-abcd");

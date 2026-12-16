@@ -13,7 +13,7 @@ Read exact field types in `packages/contracts/src/platform/plugin-manifest.ts` a
   - `file_handlers`: declare matching `extensions`/`mime_types` with `preview_view`/`import_action`/`export_action`.
   - `ui.icon`: named platform icon or package-relative `.svg` (`C-03` root containment + `C-05` sanitizer, rendered via `<img>` data URI only).
   - `ui.views[].toolbar_actions`: workbench-rendered header buttons dispatched via `action_id` or `host.onToolbarAction`.
-  - **Lazy frame mounting (`#127`/`D17`)**: each plugin view renders in its own isolated `srcdoc` frame (`C-10`, no cross-plugin embedding); no per-page pane ceiling — only visible frames mount.
+  - **Lazy frame mounting** (`C-10`, `D17`). Each plugin view runs in its own isolated `srcdoc` frame. Declare the main view once. The host can split it, move its tab to the right or [embed a target object](ui.md#objects-and-host-controls-in-your-page) without another Manifest entry. The target keeps its own permissions and DOM.
 - **Public web access (`materials:fetch`, `#90`)**: Once the user consents to network reading, plugins may read any public web page without per-site allowlist prompts; `C-04` blocks private/intranet/metadata destinations unconditionally.
 - **Read groups & database (D11)**: Declare `read_groups` with `title_text`/`description_text` to expose safe reads to background tasks. Declare `databases.partition` (`CREATE TABLE IF NOT EXISTS` only, WAL SQLite; same-UUID replacement does not lock schema — add incremental tables/columns on open). Never touch foreign tables or attempt cross-DB transactions.
 
@@ -41,7 +41,7 @@ Return the contribution once in `start().views`. Add a surface for each view to 
 | `keys` | Optional shortcut such as `Mod+Shift+N`. The workbench keeps side shortcuts starting with `Mod+`, optional `Shift+` or `Alt+` modifiers and an alphanumeric key. It acts only on a unique available match. |
 | `order` | Lower finite numbers come first. The default is 100. The workbench handles ordering and shortcut selection, so a successful Manifest check alone cannot confirm either behavior. |
 
-See [side view lifecycle](ui.md#side-view-lifecycle) for opening the tool and following an object.
+Use `slot: "side"` for a tool with its own tab. A moved main tab keeps its original `host.placeKey`. See [position and selection](ui.md#position-and-selection) for restoring a view and [side view lifecycle](ui.md#side-view-lifecycle) for opening a tool and following an object.
 
 ## Work records
 

@@ -495,9 +495,8 @@ test("Functions and judgment sources do not talk to GitHub", async () => {
     "modules/judgment-rules/src/service.ts",
     "apps/local-host/src/judgment-rules-http/route-handlers.ts",
     "apps/workbench/src/judgment-rules/client.ts",
-    "apps/workbench/src/judgment-rules/client-render.ts",
-    "apps/workbench/src/judgment-rules/client-records.ts",
-    "apps/workbench/src/judgment-rules/client-events.ts",
+    ...["entry", "bootstrap", "context", "catalog", "fields", "view", "records", "events", "connection"]
+      .map(name => `apps/workbench/src/browser/settings/judgment/${name}.ts`),
   ];
   for (const relative of files) {
     const source = await readFile(join(ROOT, "..", relative), "utf8");

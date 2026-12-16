@@ -1,5 +1,5 @@
-import { overFrame } from "./over-frame.js";
-import type { FrameBox, FrameScope, Translate } from "./types.js";
+import { frameLayout, overFrame, type PlaceBox } from "./over-frame.js";
+import type { FrameScope, Translate } from "./types.js";
 
 /**
  * A platform area drawn outside an opaque plugin page, over a place the page keeps for it (a connection card, an install sheet, a
@@ -62,7 +62,7 @@ export interface FramedArea {
   /** Height already reserved for the current width, or -1 before the first layout. */
   readonly height: number;
   /** Follows the page's reported box while visible. A missing or out-of-view box unmounts the surface. */
-  layout(box: FrameBox | null): void;
+  layout(box: PlaceBox | null): void;
   /**
    * Replaces what the area shows. A control that had the keyboard focus (by its `data-framed-control` name) has it again, and
    * keeps how long it has had it: drawing the result of a press must not make the next one wait. Each `[data-framed-scroll]` part keeps its scroll position.
@@ -83,19 +83,14 @@ const same = (a: Rect | null, b: Rect | null) => a === b || Boolean(a && b && Ma
   && Math.abs(a.right - b.right) < .5 && Math.abs(a.bottom - b.bottom) < .5);
 const clips = (element: Element) => { const style = getComputedStyle(element); return style.overflowX !== "visible" || style.overflowY !== "visible"; };
 
-/**
- * The trusted half: one registry per mounted page. `visible` is the page's own visibility (`parent.ts`): a hidden frame hides
- * every area. While any area is shown the registry measures each one every frame, so a move the page did not report (a pane
- * resized, the shell laid out again) restarts the steady time as well.
- */
+/** One trusted layout and one steady-time clock for all the areas on this page. */
 export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTMLIFrameElement, visible: () => boolean, t: Translate) {
-  // Only slots reported in view need to follow subsequent movements of the shell.
   const areas = new Set<Entry>();
   const view = root.ownerDocument.defaultView ?? window;
-  let scheduled = 0;
+  let wake = 0, moving = false, unplaced = false, lastOwner: Rect | null = null;
   interface Mounted { holder: HTMLElement; surface: HTMLElement; notice: HTMLElement; cleanup?: void | (() => void) }
-  interface Entry { dom: Mounted | null; box: FrameBox | null; shown: Rect | null; movedAt: number; height: number; step: number; crossed: boolean;
-    focus: { name: string; at: number } | null; redrawing: boolean; press: { at: number; shown: Rect | null } | null;
+  interface Entry { dom: Mounted | null; box: PlaceBox | null; shown: Rect | null; movedAt: number; height: number; step: number; crossed: boolean;
+    focus: { name: string; at: number } | null; redrawing: boolean; press: { at: number; shown: Rect; control: Element } | null;
     reported: boolean; cramped: boolean; options: FramedAreaOptions }
 
   /**
@@ -106,6 +101,12 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
     const owner = frame.getBoundingClientRect();
     let clip = meet(owner, { left: 0, top: 0, right: view.innerWidth, bottom: view.innerHeight });
     let tallest = Math.min(owner.height, view.innerHeight);
+    // Pinch zoom and the on-screen keyboard can crop the page without resizing the layout viewport.
+    if (view.visualViewport) {
+      const { offsetLeft: left, offsetTop: top, width, height } = view.visualViewport;
+      clip = meet(clip, { left, top, right: left + width, bottom: top + height });
+      tallest = Math.min(tallest, height);
+    }
     for (let node: HTMLElement | null = root; node && node !== root.ownerDocument.documentElement; node = node.parentElement) {
       if (!clips(node)) continue;
       tallest = Math.min(tallest, node.clientHeight);
@@ -116,13 +117,12 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
   /** Where the frame shows on screen, for one entry: its box clamped to the frame, and whether the frame is wide enough at all. */
   const place = (entry: Entry, { owner, clip, room }: ReturnType<typeof measureFrame>) => {
     const box = entry.box;
-    const fits = owner.width >= FRAMED_AREA_MIN_WIDTH;
-    const width = box ? Math.min(owner.width, Math.max(FRAMED_AREA_MIN_WIDTH, box.width)) : 0;
-    // The step follows the width the area is drawn at, lowered to the room there is here and in the page; without a box the element keeps the height it has.
-    if (box) entry.step = width >= FRAMED_AREA_WIDE_FROM ? entry.options.heights.wide : entry.options.heights.narrow;
-    const height = !fits ? 0 : box ? Math.min(entry.step, room, entry.options.whole ? Infinity : box.room ?? Infinity) : entry.height;
+    if (!box) return;
+    const width = Math.min(owner.width, Math.max(FRAMED_AREA_MIN_WIDTH, box.width));
+    entry.step = width >= FRAMED_AREA_WIDE_FROM ? entry.options.heights.wide : entry.options.heights.narrow;
+    const height = owner.width < FRAMED_AREA_MIN_WIDTH ? 0 : Math.min(entry.step, room, box.room ?? Infinity);
     if (height !== entry.height) { entry.height = height; entry.options.onHeight(height); }
-    if (!box || !areas.has(entry) || !height || !visible() || !scope.visible || root.ownerDocument.hidden) { unmount(entry); return; }
+    if (box.inView === false || !height || !visible() || !scope.visible || root.ownerDocument.hidden) { unmount(entry); return; }
     const left = owner.left + box.x, top = owner.top + box.y;
     const x = Math.min(box.x, owner.width - width);
     const slot = { left, top, right: left + box.width, bottom: top + box.height };
@@ -137,8 +137,7 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
    * for a `whole` area, the platform's measure draws it lower than its step at all. Measured from what is drawn, never from what the page says, so a
    * page cannot talk its way past it.
    */
-  const cramped = (entry: Entry, surface: HTMLElement) => {
-    const own = rect(surface.getBoundingClientRect());
+  const cramped = (entry: Entry, surface: HTMLElement, own: Rect) => {
     if (entry.options.whole && own.bottom - own.top < entry.step - .5) return true;
     for (const part of surface.querySelectorAll<HTMLElement>("[data-framed-scroll]"))
       if (part.clientHeight < Math.min(FRAMED_AREA_BODY_LEAST, part.scrollHeight) - .5) return true;
@@ -146,8 +145,8 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
     return fixed.some(part => !within(rect(part.getBoundingClientRect()), own));
   };
   /** Under the floor the area's controls are not drawn (and cannot take a press or the focus); one plain line says why. */
-  const crampedState = (entry: Entry, dom: Mounted, now: number) => {
-    const under = cramped(entry, dom.surface);
+  const crampedState = (entry: Entry, dom: Mounted, shown: Rect, now: number) => {
+    const under = cramped(entry, dom.surface, shown);
     if (under === entry.cramped) return;
     entry.cramped = under; entry.movedAt = now;
     const { surface } = dom;
@@ -160,6 +159,7 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
   };
 
   function unmount(entry: Entry) {
+    if (!areas.size) view.clearTimeout(wake);
     const dom = entry.dom;
     if (!dom) return;
     dom.cleanup?.();
@@ -170,43 +170,68 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
     report(entry, false);
   }
 
-  /** One frame: place every area, note which moved, hide the ones that cross another, and show which are not ready yet. */
-  const tick = () => {
-    scheduled = 0;
-    if (!scope.alive || !areas.size) return;
+  // The clock changes only the controls' readiness. No geometry is needed to reach a 500 ms deadline.
+  const readiness = () => {
+    view.clearTimeout(wake);
+    const now = performance.now();
+    let next = Infinity;
+    for (const entry of areas) {
+      if (!entry.dom || entry.crossed) continue;
+      const { surface } = entry.dom;
+      const steadyAt = entry.movedAt + FRAMED_AREA_STEADY_MS;
+      const focusAt = entry.focus ? entry.focus.at + FRAMED_AREA_STEADY_MS : 0;
+      const settling = moving || Boolean(entry.box?.pending) || now < steadyAt;
+      const focused = now < focusAt ? entry.focus?.name : null;
+      if (!moving && !entry.box?.pending && now < steadyAt) next = Math.min(next, steadyAt);
+      if (!settling && focused) next = Math.min(next, focusAt);
+      surface.toggleAttribute("data-unready", settling);
+      for (const control of surface.querySelectorAll<HTMLElement>("[data-framed-control]")) {
+        const unready = settling || control.dataset.framedControl === focused;
+        if (unready !== control.hasAttribute("aria-disabled")) {
+          if (unready) control.setAttribute("aria-disabled", "true"); else control.removeAttribute("aria-disabled");
+        }
+      }
+    }
+    if (Number.isFinite(next)) wake = view.setTimeout(readiness, Math.ceil(next - now));
+  };
+
+  const anchors = () => {
+    const nodes: HTMLElement[] = [frame];
+    for (const entry of areas) if (entry.dom) nodes.push(entry.dom.surface);
+    return nodes;
+  };
+  const measure = (inMotion: boolean) => {
     const now = performance.now(), geometry = measureFrame();
+    unplaced = false;
+    lastOwner = rect(geometry.owner);
     const mounted: Entry[] = [];
     for (const entry of areas) {
       place(entry, geometry);
       if (!entry.dom) continue;
       mounted.push(entry);
-      crampedState(entry, entry.dom, now);
       const shown = rect(entry.dom.surface.getBoundingClientRect());
-      if (!same(shown, entry.shown)) { entry.shown = shown; entry.movedAt = now; }
+      crampedState(entry, entry.dom, shown, now);
+      if (moving || inMotion || !same(shown, entry.shown)) { entry.shown = shown; entry.movedAt = now; }
     }
+    moving = inMotion;
     for (const entry of mounted) {
-      const { holder, surface } = entry.dom!;
+      const { holder } = entry.dom!;
       // Two areas crossing could pair one's header with the other's switches (§3.1): both hide until they part.
       const crossed = mounted.some(other => other !== entry && crosses(entry.shown!, other.shown!));
-      if (crossed !== entry.crossed) { entry.crossed = crossed; holder.style.visibility = crossed ? "hidden" : ""; holder.inert = crossed; }
-      report(entry, !crossed);
-      // Not ready yet (§3.3): within the steady time every control, and a control the focus only just reached, is faded and
-      // said to be unavailable, so a person sees why a press does nothing now.
-      const settling = now - entry.movedAt < FRAMED_AREA_STEADY_MS;
-      const focused = entry.focus && now - entry.focus.at < FRAMED_AREA_STEADY_MS ? entry.focus.name : null;
-      if (settling !== surface.hasAttribute("data-unready")) surface.toggleAttribute("data-unready", settling);
-      for (const control of surface.querySelectorAll<HTMLElement>("[data-framed-control]")) {
-        const unready = settling || control.dataset.framedControl === focused;
-        if (unready !== control.hasAttribute("aria-disabled")) { if (unready) control.setAttribute("aria-disabled", "true"); else control.removeAttribute("aria-disabled"); }
+      if (crossed !== entry.crossed) {
+        entry.crossed = crossed; entry.movedAt = now;
+        holder.style.visibility = crossed ? "hidden" : ""; holder.inert = crossed;
       }
+      report(entry, !crossed);
     }
-    run();
+    readiness();
   };
-  const run = () => { if (!scheduled && areas.size && scope.visible) scheduled = view.requestAnimationFrame(tick); };
-  // A hidden frame forgets which places were in view: shown again, an area mounts once its page reports the place afresh
-  // (`childPlaces`), not from where it was before and then once more when that report arrives.
-  scope.whenVisible(() => { run(); return () => { view.cancelAnimationFrame(scheduled); scheduled = 0; for (const entry of areas) unmount(entry); areas.clear(); }; });
-  scope.own(() => { view.cancelAnimationFrame(scheduled); for (const entry of areas) unmount(entry); areas.clear(); });
+  const schedule = frameLayout(scope, areas, { anchors, measure });
+  // On return wait for a fresh report. Mounting from old coordinates would also repeat a slot's read.
+  scope.whenVisible(() => () => {
+    for (const entry of areas) unmount(entry);
+    areas.clear(); schedule(); view.clearTimeout(wake);
+  });
   /** Whether the control lies wholly inside every scrolling part of the area (a list row half scrolled out does not act). */
   const controlInView = (surface: HTMLElement, control: Element) => {
     const own = rect(control.getBoundingClientRect());
@@ -219,6 +244,26 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
     if (!part) return false;
     const box = part.getBoundingClientRect(), hit = root.ownerDocument.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
     return Boolean(hit && surface.contains(hit));
+  };
+
+  // Recheck on both ends of a press. The frame itself can move before its sibling has been repositioned.
+  const check = (entry: Entry, control: Element): FramedAreaRefusal | Rect => {
+    const dom = entry.dom;
+    if (!dom || !dom.surface.contains(control)) return { reason: "silent" };
+    const { surface, holder } = dom;
+    const now = performance.now();
+    const shown = rect(surface.getBoundingClientRect());
+    crampedState(entry, dom, shown, now);
+    if (entry.cramped) return { reason: "cramped" };
+    const geometry = measureFrame();
+    if (entry.crossed || holder.hidden || holder.inert || !scope.visible || !visible() || !surface.checkVisibility({ visibilityProperty: true })
+      || !frame.checkVisibility({ visibilityProperty: true }) || !within(shown, geometry.clip)) return { reason: "partial", reveal: true };
+    if (!controlInView(surface, control)) return { reason: "partial", reveal: false };
+    if (![control, surface.querySelector("[data-framed-area-head]"), surface.querySelector("[data-framed-area-foot]")].every(part => onTop(surface, part))) return { reason: "covered" };
+    if (!same(shown, entry.shown) || !same(rect(geometry.owner), lastOwner)) {
+      entry.movedAt = now; schedule(); return { reason: "moved" };
+    }
+    return moving || unplaced || entry.box?.pending ? { reason: "moved" } : shown;
   };
 
   function mount(entry: Entry): Mounted {
@@ -234,17 +279,19 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
     // script dispatched is no press: it must not stand in for the person's before a scripted click.
     surface.addEventListener("pointerdown", event => {
       if (!event.isTrusted) return;
-      const now = rect(surface.getBoundingClientRect());
-      if (!same(now, entry.shown)) { entry.shown = now; entry.movedAt = event.timeStamp; }
-      entry.press = { at: event.timeStamp, shown: now };
+      const control = (event.target as Element).closest("[data-framed-control]");
+      const shown = control && check(entry, control);
+      entry.press = control && shown && !("reason" in shown) ? { at: event.timeStamp, shown, control } : null;
     }, true);
     // The focus is kept by the control's name, so a redraw that puts it back on the same control keeps its time.
     surface.addEventListener("focusin", event => {
       const name = (event.target as HTMLElement).dataset?.framedControl ?? "";
       if (!(entry.redrawing && entry.focus?.name === name)) entry.focus = { name, at: event.timeStamp };
-      run();
+      if (!entry.redrawing) readiness();
     });
-    surface.addEventListener("focusout", () => { if (!entry.redrawing) entry.focus = null; });
+    surface.addEventListener("focusout", () => {
+      if (!entry.redrawing) { entry.focus = null; readiness(); }
+    });
     const dom: Mounted = { holder, surface, notice };
     entry.dom = dom;
     entry.movedAt = performance.now();
@@ -263,12 +310,24 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
         get shown() { return entry.reported; },
         get height() { return entry.height; },
         layout(box) {
-          if (closed || !scope.alive) return;
+          if (closed || !scope.visible) return;
+          const previous = entry.box;
           entry.box = box && [box.x, box.y, box.width, box.height].every(Number.isFinite) && box.width > 0
-            ? { x: box.x, y: box.y, width: box.width, height: box.height, ...typeof box.room === "number" && box.room >= 0 ? { room: Math.floor(box.room) } : {} } : null;
-          if (entry.box && box?.inView !== false) areas.add(entry);
-          else areas.delete(entry);
-          place(entry, measureFrame()); run();
+            ? { x: box.x, y: box.y, width: box.width, height: box.height, inView: box.inView !== false,
+              pending: box.pending === "measure" || box.pending === "motion" ? box.pending : undefined,
+              // An installation sheet never takes the page's word for the available height.
+              room: !options.whole && typeof box.room === "number" && box.room >= 0 ? Math.floor(box.room) : undefined } : null;
+          if (entry.box) areas.add(entry); else areas.delete(entry);
+          if (!entry.box || !entry.box.inView) unmount(entry);
+          // Do not lose a movement out and back just because the two reports share a rendering frame.
+          if (entry.box && (!previous || previous.pending === "motion" || entry.box.inView !== previous.inView
+            || entry.box.x !== previous.x || entry.box.y !== previous.y || entry.box.width !== previous.width
+            || entry.box.height !== previous.height || entry.box.room !== previous.room)) {
+            entry.movedAt = performance.now();
+            unplaced = true; // A neighbour may now overlap this one.
+          }
+          if (entry.box?.pending) entry.press = null;
+          schedule();
         },
         redraw(html, rearm) {
           const surface = entry.dom?.surface;
@@ -286,30 +345,24 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
               if (entry.focus) entry.focus.at = performance.now();
             }
           } finally { entry.redrawing = false; }
+          schedule();
         },
         gate(event, control) {
-          const dom = entry.dom;
-          if (!event.isTrusted || !dom || !dom.surface.contains(control)) return { reason: "silent" };
-          const { surface, holder } = dom;
-          // Judged as drawn now, not as the last frame left it.
-          crampedState(entry, dom, event.timeStamp);
-          if (entry.cramped) return { reason: "cramped" };
-          // Measured now, not as the last frame left it: a move within this frame is judged where the area really is.
-          const shown = holder.hidden ? null : rect(surface.getBoundingClientRect());
-          if (shown && !same(shown, entry.shown)) { entry.shown = shown; entry.movedAt = event.timeStamp; }
-          if (!shown || entry.crossed || holder.hidden || !visible() || !within(shown, measureFrame().clip)) return { reason: "partial", reveal: true };
-          if (!controlInView(surface, control)) return { reason: "partial", reveal: false };
-          if (![control, surface.querySelector("[data-framed-area-head]"), surface.querySelector("[data-framed-area-foot]")].every(part => onTop(surface, part))) return { reason: "covered" };
+          if (!event.isTrusted || closed) return { reason: "silent" };
+          const press = entry.press;
+          entry.press = null;
+          const shown = check(entry, control);
+          if ("reason" in shown) return shown;
           // A press is timed from its pointerdown, as the browser stamped it, never from when this handler runs; one made with the
           // keyboard (no pointer, `detail` 0) also needs the focus to have stayed on the control for the steady time.
-          const keyboard = event.detail === 0, press = entry.press;
-          entry.press = null;
+          const keyboard = event.detail === 0;
           const at = keyboard ? event.timeStamp : press?.at;
-          if (at === undefined || at - entry.movedAt < FRAMED_AREA_STEADY_MS || !keyboard && !same(press!.shown, shown)) return { reason: "moved" };
-          if (keyboard && (!entry.focus || entry.focus.name !== (control as HTMLElement).dataset.framedControl || at - entry.focus.at < FRAMED_AREA_STEADY_MS)) return { reason: "moved" };
+          if (at === undefined || at - entry.movedAt < FRAMED_AREA_STEADY_MS
+            || !keyboard && (press?.control !== control || !same(press.shown, shown))) return { reason: "moved" };
+          if (keyboard && (root.ownerDocument.activeElement !== control || !entry.focus || entry.focus.name !== (control as HTMLElement).dataset.framedControl || at - entry.focus.at < FRAMED_AREA_STEADY_MS)) return { reason: "moved" };
           return null;
         },
-        close() { closed = true; areas.delete(entry); unmount(entry); },
+        close() { closed = true; areas.delete(entry); unmount(entry); schedule(); },
       };
     },
   };

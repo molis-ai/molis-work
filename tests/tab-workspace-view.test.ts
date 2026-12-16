@@ -1,12 +1,14 @@
+import { browserExport } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
-import ts from "typescript";
-import { CLIENT_SCRIPT } from "@molis-ai/molis-work-app-workbench";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
+import * as compiled from "../apps/workbench/dist/tab-workspace-ops.js";
 import type { PartitionLabel } from "@molis-ai/molis-work-contracts/platform/partition-scope";
-import { GLOBAL_SEARCH_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/global-search.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
+
+const GLOBAL_SEARCH_FACTORY_SCRIPT = browserExport("shell/global-search", "createGlobalSearch");
 
 const FEED_PLUGIN_ID = builtinPluginUuid("feed");
 const GOALS_PLUGIN_ID = builtinPluginUuid("goals");
@@ -32,18 +34,6 @@ interface Ops {
 }
 
 // Call the exact rules shipped in the public browser program, including its grouped-ops composition.
-// This also catches a source implementation that was changed but left out of the shipped program.
-const syntax = ts.createSourceFile("workbench.js", CLIENT_SCRIPT, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-const names = new Set(["createTabWorkspaceOps", "withPluginGroups", "withSidePane", "withLayout", "settlePluginTabs", "isLoosePluginTab", "isCurrentTabWorkspace", "prunePaneClones", "takeSearchHits", "placeLayoutMenu"]);
-const bodies = new Map<string, string>();
-const visit = (node: ts.Node): void => {
-  if ((ts.isFunctionExpression(node) || ts.isFunctionDeclaration(node)) && node.name && names.has(node.name.text)) bodies.set(node.name.text, node.getText(syntax));
-  ts.forEachChild(node, visit);
-};
-visit(syntax);
-assert.equal(bodies.size, names.size, "the shipped rules include all production owners");
-const context = vm.createContext({ __name: (value: unknown) => value });
-const compiled = Object.fromEntries([...bodies].map(([name, body]) => [name, vm.runInContext("(" + body + ")", context)]));
 // The shipped composition, withLayout (07-S2: 独看, moves between the main area and the side) outermost.
 const fresh = (): Ops => compiled.withLayout(compiled.withSidePane(compiled.withPluginGroups(compiled.createTabWorkspaceOps(), compiled.settlePluginTabs, compiled.isLoosePluginTab)));
 const valid = (value: unknown): boolean => compiled.isCurrentTabWorkspace(value);
@@ -60,11 +50,13 @@ test("D17 ui-03: prunePaneClones disposes closed tab clones while preserving all
   const activeTab = openTabs.at(-1)!;
   type CloneNode = {
     readonly id: string;
+    remove(): void;
     readonly dataset: { paneTab: string; paneKey: string };
     hasAttribute(name: string): boolean;
   };
   const makeClone = (id: string, paneTab: string, paneKey: string): CloneNode => ({
     id,
+    remove() { disposed.push(this); },
     dataset: { paneTab, paneKey },
     hasAttribute: name => name === "data-pane-clone",
   });
@@ -79,17 +71,14 @@ test("D17 ui-03: prunePaneClones disposes closed tab clones while preserving all
     dataset: { tabPane: pane.id },
     querySelector: (selector: string) => (selector === "[data-tab-pane-body]" ? { children } : null),
   };
-  const pruneContext = vm.createContext({
-    __name: (value: unknown) => value,
+  const { createClones } = browserModule("shell/pane-clones", { document: { addEventListener() {}, querySelectorAll: () => [] } });
+  const { prunePaneClones } = createClones({
     panesEl: { querySelectorAll: (selector: string) => (selector === "[data-tab-pane]" ? [section] : []) },
-    paneById: (id: string) => (id === pane.id ? pane : null),
-    paneFrameKey: (targetPane: Pane) => targetPane.activeTabId || `${targetPane.id}:view`,
+    panes: { paneById: (id: string) => (id === pane.id ? pane : null),
+    paneFrameKey: (targetPane: Pane) => targetPane.activeTabId || `${targetPane.id}:view` },
     ops: { tabKey: (tab: Tab) => `item:${tab.plugin}:${tab.itemId}` },
-    disposeClone: (node: CloneNode) => { disposed.push(node); },
   });
-  const prunePaneClones = vm.runInContext("(" + bodies.get("prunePaneClones")! + ")", pruneContext) as () => void;
-  prunePaneClones();
-
+  prunePaneClones(new Set());
   assert.deepEqual(disposed, [closedClone], "only closed-tab clones are disposed; all 7 hidden open-tab frames, active frame, and view frame survive without KEPT_PANE_FRAMES eviction");
 });
 
@@ -213,22 +202,13 @@ test("RAC-2687 copying moving and closing then reopening a plugin group preserve
 });
 
 test("D0037 the shipped divider clamps the snapped ratio to the live pane range", () => {
-  let factory = "";
-  const findFactory = (node: ts.Node): void => {
-    if (ts.isArrowFunction(node) && node.parameters[0] && ts.isObjectBindingPattern(node.parameters[0].name)) {
-      const keys = node.parameters[0].name.elements.map(item => (item.propertyName ?? item.name).getText(syntax));
-      if (["panes", "range", "snap", "defaultRatio"].every(key => keys.includes(key))) factory = node.getText(syntax);
-    }
-    ts.forEachChild(node, findFactory);
-  };
-  findFactory(syntax); assert.ok(factory, "use the actual served divider factory");
   const listeners = new Map<string, (event: unknown) => void>();
   const target = (prefix: string) => ({ addEventListener: (type: string, handle: (event: unknown) => void) => listeners.set(prefix + type, handle) });
   const panes = target("panes:"), sash = { ...target("sash:"), dataset: { tabSash: "split" }, classList: { add() {}, remove() {} }, isConnected: true,
     parentElement: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 1000, height: 1000 }) }, setPointerCapture() {}, hasPointerCapture: () => false, releasePointerCapture() {} };
   const node = { direction: "row", ratio: 0.7 }, root = { classList: { add() {}, remove() {} }, dataset: {} };
   let bounds = [0.55, 0.95];
-  const compiled = vm.runInNewContext("(" + factory + ")", { window: target("window:"), document: target("document:"), AbortController, ResizeObserver: class { observe() {} disconnect() {} } });
+  const compiled = browserModule("shell/tab-sash", { window: target("window:"), document: target("document:"), AbortController, ResizeObserver: class { observe() {} disconnect() {} } }).bindSash;
   compiled({ panes, root, find: () => node, sync() {}, persist() {}, range: () => bounds, snap: () => ({ ratio: 0.5, snapped: true }), defaultRatio: 0.5 });
   listeners.get("panes:pointerdown")!({ button: 0, pointerId: 1, clientX: 700, clientY: 0, target: { closest: () => sash }, preventDefault() {} });
   listeners.get("sash:pointermove")!({ pointerId: 1, clientX: 560, clientY: 0, preventDefault() {} });
@@ -273,8 +253,7 @@ test("the search palette groups the same plugin's results by the labels on the h
 });
 
 test("shipped global search dedupes hits by plugin and id before the cap", () => {
-  assert.ok(bodies.has("takeSearchHits"), "CLIENT_SCRIPT ships takeSearchHits");
-  const takeSearchHits = vm.runInNewContext(`(${bodies.get("takeSearchHits")})`) as (
+  const takeSearchHits = browserModule("shell/global-search").takeSearchHits as (
     items: Array<{ plugin: string; id: string; search: string }>, query: string, limit: number,
   ) => Array<{ plugin: string; id: string }>;
   const duplicate = { plugin: "Pages", id: "page-a", search: "jev 的三个待验证问题" };
@@ -294,8 +273,7 @@ test("shipped global search dedupes hits by plugin and id before the cap", () =>
 });
 
 test("shipped layout menu placement stays inside a short viewport and scrolls when taller", () => {
-  assert.ok(bodies.has("placeLayoutMenu"), "CLIENT_SCRIPT ships placeLayoutMenu");
-  const placeLayoutMenu = vm.runInNewContext(`(${bodies.get("placeLayoutMenu")})`) as (
+  const placeLayoutMenu = browserModule("shell/tab-workspace-menus").placeLayoutMenu as (
     anchor: { top: number; bottom: number; right: number },
     menu: { width: number; height: number },
     viewport: { width: number; height: number },

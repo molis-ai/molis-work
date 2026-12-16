@@ -59,10 +59,12 @@ test("RAC-2092 PCL-01 SLIM-06 Goals runs in an opaque srcdoc frame via clientFac
 // attach-to-a-Goal flow, the Artifacts goal-input client, the Assistant's tab kinds and glyphs); their counts only go down.
 test("PCL-02 the shell's page scripts do not name Goals outside the listed follow-ups", async () => {
   const { readdir, readFile } = await import("node:fs/promises");
-  const dir = new URL("../apps/workbench/src/scripts/client/", import.meta.url);
-  const allowed: Record<string, number> = { "placement.ts": 93, "plugin-workbench.ts": 3, "assistant-materials.ts": 2, "assistant-side-kit.ts": 1 };
+  const dir = new URL("../apps/workbench/src/browser/", import.meta.url);
+  const allowed: Record<string, number> = { "shell/placement.ts": 93, "shell/plugin-workbench.ts": 3, "assistant/materials.ts": 2, "assistant/side-kit.ts": 1 };
   const found: Record<string, number> = {};
-  for (const name of (await readdir(dir)).filter((file) => file.endsWith(".ts"))) {
+  for (const section of ["shell", "assistant"]) for (const file of await readdir(new URL(section + "/", dir))) {
+    if (!file.endsWith(".ts")) continue;
+    const name = section + "/" + file;
     const words = ((await readFile(new URL(name, dir), "utf8")).match(/goal/giu) ?? []).length;
     if (words > (allowed[name] ?? 0)) found[name] = words;
   }

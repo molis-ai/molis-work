@@ -13,10 +13,10 @@ interface PickRequest { request_id: string; selected?: Array<{ ref: MaterialRef;
 interface Row { title: string; plugin_title: string; note: string; ref?: MaterialRef; file?: string }
 type Outcome = "confirmed" | "cancelled" | "unavailable";
 
-interface MaterialsReader { open(input: { item: { subject: { kind: string; id: string }; title: string }; file: unknown; isCurrent: () => boolean }): Promise<boolean>; close(): void; say(error: unknown): void }
+type MaterialsReader = ReturnType<import("../materials/reader.js").MaterialsKit["materialsReader"]>;
 declare global {
   /** The page's reader of the project's folders (workbench initialization), shared with the side panel and the main area. */
-  var molisWorkMaterials: { materialsReader(options: Record<string, unknown>): MaterialsReader } | undefined;
+  var molisWorkMaterials: import("../materials/reader.js").MaterialsKit | undefined;
 }
 
 const GLOB_CHARS = /[*?{}[\]]/u;
@@ -156,16 +156,16 @@ export function bindKnowledgePicker(): void {
     if (!kit || !row.file || !dialog) return;
     const pane = $("preview"), body = $("preview-body"), id = row.file, ticket = viewing = id;
     reader ??= kit.materialsReader({ name: "picker-materials", esc: (value: unknown) => String(value ?? "").replace(/[&<>"]/gu, ch => `&#${ch.charCodeAt(0)};`), body,
-      tools: pane.querySelector("[data-picker-materials-tools]"), held: pane.querySelector("[data-picker-materials-held]"), problem: pane.querySelector("[data-picker-materials-problem]"),
+      tools: pane.querySelector<HTMLElement>("[data-picker-materials-tools]")!, held: pane.querySelector<HTMLElement>("[data-picker-materials-held]")!, problem: pane.querySelector<HTMLElement>("[data-picker-materials-problem]")!,
       post: (path: string, value: unknown) => request()(prefix() + path, { body: value, fallback: uiText.text("workbench.settings-page.that-did-not-finish") }),
-      renderFile: (file: { text?: string }) => { body.replaceChildren(el("pre", "side-materials-text", file.text ?? "")); },
+      renderFile: (file) => { body.replaceChildren(el("pre", "side-materials-text", (file as {text?: string}).text ?? "")); },
       take: (item: Picked) => { if (choose(item)) $("status").textContent = uiText.text("workbench.picker.added-title", { title: item.title }); } });
     reader.close();
     $("preview-title").textContent = row.title;
     body.replaceChildren(el("p", "side-files-note", uiText.text("workbench.assistant-tabs.loading")));
     pane.hidden = false; dialog.classList.add("has-preview");
     try {
-      const file = await request()<unknown>(prefix() + "/api/materials/content?id=" + encodeURIComponent(id), { fallback: uiText.text("workbench.side-panel-files.file-could-not-be-read") });
+      const file = await request()<import("@molis-ai/molis-work-contracts/platform/actions").FileContent>(prefix() + "/api/materials/content?id=" + encodeURIComponent(id), { fallback: uiText.text("workbench.side-panel-files.file-could-not-be-read") });
       if (viewing !== ticket) return;
       if (!await reader.open({ item: { subject: { kind: FILE, id }, title: row.title }, file, isCurrent: () => viewing === ticket })) body.replaceChildren(el("p", "side-files-note", uiText.text("workbench.picker.file-cant-previewed")));
       body.focus();

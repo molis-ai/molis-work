@@ -1,0 +1,208 @@
+import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import type {
+  AssistantWork, AssistantPluginMessage, AssistantObjectRef,
+} from "@molis-ai/molis-work-contracts/services/assistant";
+import type { createChoosers } from "./choosers.js";
+import type { createComposer } from "./composer.js";
+import type { createHead } from "./head.js";
+import type { createInfo } from "./info.js";
+import type { createMaterials } from "./materials.js";
+import type { createRender } from "./render.js";
+import type { createThreadReply } from "./thread-reply.js";
+import type { ReadText, Host, Session, Selection, Display, Editor, Tray, Api, Subject } from "./types.js";
+import type { createWorks } from "./works.js";
+
+// Assistant requests accept 8–80 [A-Za-z0-9-] key characters. Hash any key outside that shape into a separate namespace.
+export const pageRequestKey = async (id: string) => {
+  const key = "msg-" + id;
+  if (/^[A-Za-z0-9-]{8,80}$/.test(key)) return key;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(id)));
+  return "msgv1-" + Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+};
+
+type Incoming = Omit<AssistantPluginMessage, "executor"> & { executor?: string };
+type Material = { kind?: "object"; title: string; text?: string; url?: string };
+export interface PageMessage {
+  message_id: string; purpose: Incoming["purpose"]; source: Incoming["source"] & { title: string };
+  object: AssistantObjectRef | null; thread: NonNullable<Incoming["thread"]> | null;
+  materials: Material[]; text: string; work_id: string | null; executor: string | null;
+}
+type Open = Pick<Incoming, "source" | "object" | "work_id"> & {
+  new?: boolean; open?: boolean; materials?: (Material & { ref?: MaterialRef; subject?: Subject })[];
+};
+interface Options {
+  threadReply: ReturnType<typeof createThreadReply>;
+  display: Display;
+  editorState: Editor;
+  getWork: () => AssistantWork | null;
+  choices: ReturnType<typeof createChoosers>;
+  readText: ReadText;
+  host: Host;
+  targeting: Selection;
+  paintAim: (sync?: boolean) => void;
+  composer: ReturnType<typeof createComposer>;
+  listing: ReturnType<typeof createWorks>;
+  switchTo: (id: string | null) => Promise<void>;
+  heading: ReturnType<typeof createHead>;
+  setPanel: (open: boolean) => void;
+  info: ReturnType<typeof createInfo>;
+  input: HTMLTextAreaElement;
+  tray: Tray;
+  materials: ReturnType<typeof createMaterials>;
+  reload: () => Promise<void>;
+  poll: () => void;
+  api: Api;
+  session: Session;
+  renderer: ReturnType<typeof createRender>;
+  showError: (error: unknown) => void;
+}
+
+export function createPageMessages({
+  threadReply, display, editorState, getWork, choices, readText, host, targeting, paintAim, composer, listing,
+  switchTo, heading, setPanel, info, input, tray, materials, reload, poll, api, session, renderer, showError,
+}: Options) {
+  /* ─── What plugin pages tell the Assistant (spec 8.3): by purpose, never by wording ───────────────────────── */
+  const heard = new Set();
+  const webAddress = (value: unknown) => { try { return typeof value === "string" && ["http:", "https:"].includes(new URL(value).protocol); } catch { return false; } };
+  const tidyMessage = (raw: Incoming): PageMessage | null => {
+    if (!raw || typeof raw !== "object" || typeof raw.message_id !== "string" || !raw.message_id) return null;
+    if (!["background", "change", "suggest", "delegate", "reply"].includes(raw.purpose)) return null;
+    if (!raw.source || typeof raw.source.surface !== "string" || !raw.source.surface) return null;
+    const source = { surface: raw.source.surface, title: typeof raw.source.title === "string" && raw.source.title ? raw.source.title : raw.source.surface, ...(typeof raw.source.plugin_id === "string" && raw.source.plugin_id ? { plugin_id: raw.source.plugin_id } : {}) };
+    const object = raw.object && typeof raw.object.kind === "string" && typeof raw.object.id === "string" && raw.object.kind && raw.object.id
+      ? Object.assign({ kind: raw.object.kind, id: raw.object.id }, typeof raw.object.title === "string" ? { title: raw.object.title } : {},
+        typeof raw.object.version === "number" || typeof raw.object.version === "string" ? { version: raw.object.version } : {}) : null;
+    const mats = Array.isArray(raw.materials) ? raw.materials.filter((item) => item && typeof item.title === "string" && typeof item.text === "string" && item.text)
+      .map((item) => ({ title: item.title, text: item.text, ...(webAddress(item.url) ? { url: item.url } : {}) })) : [];
+    return { message_id: raw.message_id, purpose: raw.purpose, source, object, text: typeof raw.text === "string" ? raw.text.trim() : "", materials:mats,
+      work_id: typeof raw.work_id === "string" && raw.work_id ? raw.work_id : null, executor: typeof raw.executor === "string" && raw.executor ? raw.executor : null, thread: threadReply.tidyThread(raw.thread) };
+  };
+
+  const bring = (message: PageMessage) => {
+    const items: Material[] = message.materials.length || !message.object ? message.materials : [{ kind: "object", title: message.object.title || message.object.id }];
+    items.forEach((item, index) => {
+      let material = tray.files.find(file => file.title === item.title && file.text === item.text && file.url === item.url
+        && file.object?.kind === message.object?.kind && file.object?.id === message.object?.id && file.object?.version === message.object?.version
+        && file.source?.surface === message.source.surface && file.source?.plugin_id === message.source.plugin_id);
+      if (!material) {
+        material = { material_id: "msg-" + message.message_id + "-" + index, kind: item.kind || "text", title: item.title, text: item.text,
+          explicit: true, source: message.source, ...(message.object ? { object: message.object } : {}), ...(item.url ? { url: item.url } : {}) };
+        tray.files.push(material);
+      }
+      if (message.purpose === "delegate" && message.object) tray.delegatedMaterials.add(material);
+    });
+    materials.paintMats();
+  };
+  const showOffer = (message: PageMessage, unconfirmed: boolean) => display.stepRow?.offer(message, unconfirmed);
+  const delegate = async (message: PageMessage) => {
+    const revision = tray.materialRevision;
+    if (editorState.sending) { showOffer(message, false); return; }
+    if (message.work_id && session.works.some((work) => work.work_id === message.work_id)) await switchTo(message.work_id);
+    else await heading.aboutObject(message.work_id ? null : message.object);
+    if (tray.materialRevision !== revision) return;
+    const named = message.text ? await pageRequestKey(message.message_id) : undefined;
+    const wantExecutor = Boolean(!message.work_id && message.executor);
+    if (wantExecutor) {
+      const currentWork = getWork();
+      const sameCarrier = currentWork?.executor?.kind === "plugin"
+        && currentWork.executor.plugin_id === message.executor
+        && (!session.project || currentWork.scope?.project_id === session.project.id);
+      if (currentWork && !sameCarrier) {
+        await heading.startNew();
+        if (tray.materialRevision !== revision) return;
+      }
+      if (session.project && targeting.nextScope !== "project") targeting.nextScope = "project";
+    }
+    await choices.ensureExecutors(wantExecutor);
+    if (tray.materialRevision !== revision) return;
+    if (wantExecutor) {
+      if (!choices.executorOffer(message.executor!)) {
+        const rejected = choices.executors.find((one) => one.plugin_id === message.executor);
+        const reason = rejected?.problem || readText("workbench.assistant-executor.executor-cannot-be-used-right-now");
+        host.showToast?.(reason, true);
+        return;
+      }
+      targeting.nextExec = message.executor!; targeting.nextMode = ""; paintAim(); info.paintSum();
+    } else if (!message.work_id && message.source?.surface === "artifacts" && targeting.nextExec !== "assistant") {
+      targeting.nextExec = "assistant"; targeting.nextMode = ""; paintAim(); info.paintSum();
+    }
+    bring(message);
+    if (!message.text) { setPanel(true); input.focus(); return; }
+    // The same message twice starts one work: it keeps its own key.
+    void composer.say(message.text, { named, written_by: "page" });
+  };
+  document.addEventListener("molis:assistant-open", async (event) => {
+    const raw = (event as CustomEvent<Open>).detail;
+    const detail: Partial<Open> = raw && typeof raw === "object" ? raw : {};
+    const revision = tray.materialRevision;
+    const named = typeof detail.work_id === "string" && detail.work_id ? detail.work_id : "";
+    if (named && !session.works.some((work) => work.work_id === named)) await listing.loadWorks(true);
+    if (tray.materialRevision !== revision) return;
+    // The work on show reads itself again, so a card just placed in it shows now.
+    if (named && session.works.some((work) => work.work_id === named)) await (named === session.curId ? reload().then(poll) : switchTo(named));
+    else if (detail.new === true || named) await heading.startNew();
+    if (tray.materialRevision !== revision) return;
+    const source = detail.source && typeof detail.source.surface === "string" && detail.source.surface
+      ? { surface: detail.source.surface, title: typeof detail.source.title === "string" && detail.source.title ? detail.source.title : detail.source.surface, ...(typeof detail.source.plugin_id === "string" && detail.source.plugin_id ? { plugin_id: detail.source.plugin_id } : {}) } : null;
+    // What was in hand goes in the strip with the object it came from, so the work is linked under it; no words are
+    // written for the person (spec §21.2 point 4). It stands for the page's selection, which is not carried twice.
+    const object = tidyMessage({ message_id: "open", purpose: "delegate", source: { surface: "page" }, object: detail.object })?.object;
+    // A reference the platform's materials service gave (the side panel's quote, snapshot or file as it is) goes in as it is; the Host reads it when the message is sent.
+    const sameRef = (a: unknown, b: unknown) => a && b && JSON.stringify(a) === JSON.stringify(b);
+    const brought = Array.isArray(detail.materials) ? detail.materials.filter((item) => item && typeof item.title === "string" && (typeof item.text === "string" && item.text
+      || item.ref && typeof item.ref === "object" && item.ref.subject && item.ref.pin && !tray.files.some((file) => sameRef(file.reference && "material" in file.reference && file.reference.material, item.ref))
+      || item.subject && !tray.files.some((file) => file.reference && "subject" in file.reference && file.reference.subject.kind === item.subject!.kind && file.reference.subject.id === item.subject!.id))) : [];
+    brought.forEach((item, index) => {
+      if (item.ref) {
+        const { kind, id } = item.ref.subject;
+        tray.files.push({
+          material_id: "mat-" + crypto.randomUUID(), kind: "object", title: item.title, explicit: true,
+          reference: { material: item.ref }, object: { kind, id, title: item.title }, ...(source ? { source } : {}),
+        });
+      } else if (item.subject) {
+        const { kind, id } = item.subject;
+        tray.files.push({
+          material_id: "kn-" + crypto.randomUUID(), kind: "object", title: item.title, explicit: true,
+          reference: { subject: { kind, id } }, object: { kind, id, title: item.title }, ...(source ? { source } : {}),
+        });
+      } else {
+        tray.files.push({
+          material_id: "open-" + Date.now().toString(36) + "-" + index, kind: "text", title: item.title, text: item.text,
+          explicit: true, ...(source ? { source } : {}), ...(object ? { object } : {}),
+        });
+      }
+    });
+    if (brought.length) tray.sel = null;
+    materials.paintMats();
+    if (detail.open !== false) setPanel(true);
+    if (!info.detailsPane || info.detailsPane.hidden || !info.detailsPane.contains(document.activeElement)) input.focus();
+  });
+  window.addEventListener("molis:assistant-message", (event) => {
+    const message = tidyMessage((event as CustomEvent<Incoming>).detail);
+    if (!message || heard.has(message.message_id)) return;
+    heard.add(message.message_id);
+    if (message.purpose === "background") {
+      tray.background = message; materials.paintMats(); return;
+    }
+    if (message.purpose === "change") {
+      if (!message.object) return;
+      materials.forgetRelated(message.object);
+      if (session.view && materials.belongsToWork(message.object)) void reload().then(poll).catch(() => {});
+      return;
+    }
+    if (message.purpose === "suggest") { showOffer(message, false); return; }
+    if (message.purpose === "delegate") {
+      const asked = Boolean(navigator.userActivation && navigator.userActivation.isActive);
+      if (asked) void delegate(message); else showOffer(message, true);
+      return;
+    }
+    if (message.purpose === "reply") {
+      if (!message.work_id || !message.object) return;
+      void api("/works/" + encodeURIComponent(message.work_id) + "/results", "POST", { object: message.object, source: message.source })
+        .then((res) => { if (session.curId === message.work_id) { session.view = res; renderer.render(); } })
+        .catch((error) => showError(error));
+    }
+  });
+
+  return { tidyMessage, bring, delegate };
+}

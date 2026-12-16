@@ -37,7 +37,7 @@ Prologue `mcp/` 已有：stdio / http / in-process 三种传输、协议大版�
 | 来源 | 类型 | 它做了什么 | 采纳 / 拒绝 | 影响 |
 | --- | --- | --- | --- | --- |
 | [MCP 规范](https://modelcontextprotocol.io/specification/2025-06-18/server/tools) | 官方规范 | tools/resources/prompts、能力协商、elicitation、生命周期 | 采纳三面与生命周期；继续不支持 sampling/roots | 发现、健康、提示/资源 |
-| [MCP tool annotations](https://modelcontextprotocol.io/specification/2025-06-18/server/tools) | 官方规范 | readOnly/destructive/idempotent/openWorld | 采纳只加严；P0 不降 effectKind | 注解、审批 |
+| [MCP tool annotations](https://modelcontextprotocol.io/specification/2025-06-18/server/tools) | 官方规范 | readOnly/destructive/idempotent/openWorld | 按[§3.3](#tool-annotations)处理服务信任与标注 | 注解、审批 |
 | [Claude Code MCP](https://code.claude.com/docs/en/mcp) | 官方文档 | 项目配置、认证、工具发现 | 采纳项目级与信任/健康；不自动信任所有服务器 | 信任档、健康、认证 |
 | [OpenHands MCP](https://github.com/OpenHands/OpenHands/pull/7637) | 第三方实现 | MCP 客户端接入与执行 | 采纳连接生命周期；不照搬执行器 | 生命周期、错误 |
 
@@ -51,8 +51,8 @@ Prologue `mcp/` 已有：stdio / http / in-process 三种传输、协议大版�
 
 | 档 | 用途 | 允许 |
 | --- | --- | --- |
-| `trusted` | 公司内网、已审服务 | 仍走同一道门；注解只加严；能否执行由实际能力与有效授权决定 |
-| `standard` | 常规第三方 | 默认来源档；工具可按注解收窄，操作沿用户权限选项与有效授予处理 |
+| `trusted` | 公司内网、已审服务 | 来源信任不替代工具授权，标注按[§3.3](#tool-annotations)处理 |
+| `standard` | 常规第三方 | 默认来源档；标注按[§3.3](#tool-annotations)处理，操作沿用户权限选项与有效授予处理 |
 | `restricted` | 临时/未知来源 | 只读、只允许显式点名的工具；不自动发现进目录 |
 
 - 信任档只影响“可发现/可自动进入哪一面”，**不放宽**副作用链、审批和密钥规则。
@@ -67,11 +67,13 @@ Prologue `mcp/` 已有：stdio / http / in-process 三种传输、协议大版�
 - 工具进同一本 Tool 目录；资源进 Source/Context 的引用入口；提示进“命令/方法”入口。
 - 资源模板按参数读取；补全只用于参数建议，不自动执行。
 
-### 3.3 工具注解：用来加严和分层
+<a id="tool-annotations"></a>
+
+### 3.3 工具注解与逐服务信任
 
 - 读取 MCP `readOnlyHint` / `destructiveHint` / `idempotentHint` / `openWorldHint`。
-- **注解只用来加严/提示，不独自降低 `effectKind` 或授予权限。** 只读路径只开放有可信能力依据、不修改业务内容或产生发送/发布等对外业务效果且在读取授权范围内的工具；不能仅凭 `readOnlyHint`、名字或服务器描述认定只读，性质不明确的仍按可能有副作用处理。实现时同步合同与安全不变量，用真实拒绝测试证明边界；产品权限选择已定，当前代码尚未因此改变。
-- **destructive / openWorld 不能靠注解降级放行**。由实际效果、用户权限方式和有效操作授予决定直接执行、等待确认或拒绝；不再把这些标记等同于每次弹窗。自动执行仍需明确覆盖目标和相应操作，不能以服务器受信、登录成功或模型判断代替。
+- **按[统一权限规范 §5.9 第 47 条和 D-22](../slimming-and-unified-permissions/spec.md)判断工具性质。** 已连接的服务按用户为该服务选择的信任设置处理 `readOnlyHint`。信任开启、标明只读且没有相冲突的效果时，已获读取权限的角色可直接使用。关闭信任后不能仅凭该标注走只读路径。不按工具名猜。标注明确有破坏性或未标明时，按确认规则处理，检查用户已明确记住的有效范围。
+- 标注本身不生成授权。已知写入、发送等效果不能伪装成读取。`destructive` / `openWorld` 仍须核对实际目标、有效授权和硬性限制。角色只读、用户明确拒绝、撤权与 `C-08` 等边界不因登录、来源信任、记住单个工具或模型判断放宽。
 - `idempotentHint: true` 也只表示“对方这么说”，未知结果仍不自动重放；`idempotency` 仍以显式声明为准。
 - 注解冲突时取更严的一档；不认识的注解忽略，不当成放行。
 
@@ -111,7 +113,7 @@ Prologue `mcp/` 已有：stdio / http / in-process 三种传输、协议大版�
 
 - `McpConnectionInput` 增加 `trust: "trusted" | "standard" | "restricted"`（默认 `standard`）。
 - `McpServerInfo`：`name` / `version` / `instructions?` / `capabilities`；instructions 作为外部数据，不进系统指令。
-- `McpToolSpec` 增加 `annotations?: { readOnly?, destructive?, idempotent?, openWorld? }`；只用于加严/分层。
+- `McpToolSpec` 增加 `annotations?: { readOnly?, destructive?, idempotent?, openWorld? }`；按[§3.3](#tool-annotations)解释。
 - `McpSnapshot` 增加 `resourceTemplates`、`completions`（可选）；`McpHealth` 增加 `degraded`。
 - `config.mcp`：`health`（探活间隔/退避/阈值）、`quotas`（并发/每分钟/结果大小/工具数）、`trustDefaults`。
 - `refreshMcp` 返回 `McpDiscoveryDiff`；新增 `mcp-discovery-changed` 事件。
@@ -136,7 +138,7 @@ Prologue `mcp/` 已有：stdio / http / in-process 三种传输、协议大版�
 
 | 期 | 内容 | 完成时能证明 |
 | --- | --- | --- |
-| M0 | 用户权限选项与本次工作/持续授权接线、可信只读能力、信任档与 annotations（只加严）、自动恢复与健康/配额、发现差异 | 授权内连续工作不重复打断；短暂断线自动接续、未知写入不重放；限制与撤权有效，注解不授予权限 |
+| M0 | 用户权限选项与本次工作/持续授权接线、可信只读能力、信任档与 [注解处理](#tool-annotations)、自动恢复与健康/配额、发现差异 | 授权内连续工作不重复打断；短暂断线自动接续、未知写入不重放；限制与撤权有效，注解不授予权限 |
 | M1 | prompts/resources 一等入口、模板/补全、OAuth 公开 | 提示可点名、资源可引用；认证走统一合同 |
 | M2 | 订阅/进度/日志、按服务器搜索、用量评测 | 长任务能看到进展；服务器多时找得到工具 |
 
@@ -146,7 +148,7 @@ Prologue `mcp/` 已有：stdio / http / in-process 三种传输、协议大版�
 | --- | --- | --- |
 | MCPX-01 | 三档信任只影响发现/分层，不放宽审批、密钥或副作用链 | Prologue 单测 + 策略测试 |
 | MCPX-02 | `restricted` 服务器不自动进目录；只读工具也要显式点名 | Prologue 单测 |
-| MCPX-03 | 注解只加严、不产生授权；伪造 readOnly 或来源信任不能让有副作用/性质未知工具进入只读路径；destructive/openWorld 仍核对实际操作授权，不能被注解或模型声明放行 | Prologue 单测 + Molis 拒绝测试 |
+| MCPX-03 | 按[§3.3](#tool-annotations)验证信任开关、可信只读直用、未标注与破坏性工具、冲突标注、撤权和越权拒绝。沿 [62-1A 三条入口](../post-anticorruption-roadmap/reference/batches/62.md#capability-composition)检查真实服务调用与副作用 | Prologue 单测 + Molis 正反例 |
 | MCPX-04 | 未知结果不自动重试；`idempotentHint` 不当作可重放 | Prologue 单测 |
 | MCPX-05 | 发现差异（新增/删除/形状变化）可查；不静默替换 | Prologue live + Molis 投影 |
 | MCPX-06 | 周期探活与工作中自动恢复分别生效，关闭周期探活不阻止短暂故障恢复；退避/限流/重试边界有效，无无限排队或重复恢复；反复失败/需登录/权限变化有合并提醒，其余过程不重复打断 | Prologue 单测 + Molis 状态与通知测试 |
@@ -167,7 +169,7 @@ Prologue `mcp/` 已有：stdio / http / in-process 三种传输、协议大版�
 
 - 不做 MCP 服务器市场/自动安装；安装与配置仍归 App。
 - 不做 sampling/roots 的伪支持；不支持就明确报。
-- 不用注解放宽硬边界；注解只用于加严/分层。
+- 按[§3.3](#tool-annotations)解释标注，不用注解放宽硬边界。
 - 不自动重连到新地址、不自动重放外部副作用。
 - 风险：服务器描述/资源里的提示注入；一律按外部数据，进上下文前过 screening。
 - 风险：健康探活与恢复本身产生流量；常驻探活默认关，工作中恢复有界退避、遵守限流及有效授权，不无限重连。
@@ -181,7 +183,7 @@ Prologue `mcp/` 已有：stdio / http / in-process 三种传输、协议大版�
 
 ### 8.2 2026-11-20 Harness 与安全终校注记（[决定 58](../post-anticorruption-roadmap/reference/decisions.md#decision-58)）
 
-- 第 62 批（`62-1`）合并两条「MCP 工具登记成动作」流水线时须按升级链附带 4 份版本 JSON 升级段，并按本 spec §3.3 对可信只读 MCP 开放至 Coding 只读角色与助理（注解仍仅用于加严与展示，不独自放权）。
+- 按 [62-1A](../post-anticorruption-roadmap/reference/batches/62.md#batch-62-item-1) 的发布前 Clean v1 规则合并两条登记路径并同步备份清单，取消早期的四份 JSON 升级段。可信只读工具按[§3.3](#tool-annotations)验收。
 - 上游 Prologue 窗口 A 同步修补 `mcp/core/invoke.ts:92` 绕过 `kernel/redact` 导致密钥/原始路径漏脱的问题；本仓第 101 批补齐 MCP Launcher `SIGINT`/`SIGTERM` 清理，第 103 批将 `apps/mcp/action-tools.ts:104` 改为 `discoverOne` O(1) 点查。
 
 ## 9. 参考

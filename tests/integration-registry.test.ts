@@ -150,7 +150,7 @@ test("G1 an installed MCP method with a private origin is refused at preview and
     assert.equal(await registry.attach(serviceInstance(bare, "same-install")), true, "kind-only MCP remains admissible");
     const before = registry.connectionServices();
     await assert.rejects(install.preview({ bundle }, { project_id: "t068-preview", actor_id: "person" }),
-      { code: "plugin.declaration_invalid", message: /example-feed.*公开的 HTTPS/ });
+      { code: "plugin.declaration_invalid", text_key: "common.error.invalid", message: /example-feed.*HTTPS/u });
     for (const live of [true, false]) assert.throws(() => registry.attach(serviceInstance(manifest, "same-install", { contribution: () => {
       contributions++; return null;
     }, live: () => live })), { code: "plugin.declaration_invalid" });
@@ -843,7 +843,9 @@ test("FSS-36 OAuth validation and directory labels share the declaring reader wi
       const card = connectorDirectory(registry).find(row => row.connector_id === "jira");
       const option = card?.method_options?.find(row => row.kind === "oauth")?.oauth;
       assert.equal(option?.fields.find(field => field.key === label)?.label, expected);
-      assert.throws(() => resolveOAuthSettings(owner.requestService, method, {}, owner.word), error => error instanceof Error && error.message.includes(expected!));
+      assert.throws(() => resolveOAuthSettings(owner.requestService, method, {}, owner.word), {
+        code: "connector.oauth_declarations.setting_invalid", text_key: "workbench.connector-oauth.setting-required", text_args: { label: expected },
+      });
       const input = { [label]: "https://example.atlassian.net" };
       assert.deepEqual(resolveOAuthSettings(owner.requestService, method, input, owner.word), { values: input, tenant: input[label] });
       assert.equal(oauthEndpointFingerprint(method), fingerprint);

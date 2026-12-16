@@ -448,7 +448,8 @@ test("AC-T1-03 and AC-T1-04 load without node-pty and report its absence at term
       await startService(process.env.MOLIS_WORK_HOME, "github");
       await assert.rejects(startCliLogin(process.env.MOLIS_WORK_HOME, "github"), error => {
         assert.ok(error instanceof ConnectorCliError);
-        assert.match(error.message, /缺少终端原生组件.*交互式 CLI 登录/);
+        assert.equal(error.code, "connector.connection.invalid");
+        assert.equal(error.text_key, "workbench.connectors.error.cli-terminal");
         return true;
       });
       // CLI login goes through the Home's one node-pty loader, so it reuses that loader's result instead of resolving again;

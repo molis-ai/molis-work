@@ -102,7 +102,7 @@ test("RAC-2484: Gmail's refresh rotates the refresh token and writes it back to 
   // Google refuses the next refresh: the connection needs the person, and the Host says so in its list.
   remote.options.tokenStatus = 400;
   secrets.put("expires", String(Date.now() - 60_000));
-  await assert.rejects(resolveApiConnection(f.home, started.connection_id, connectorControl(), "gmail"), /重新授权|拒绝/u);
+  await assert.rejects(resolveApiConnection(f.home, started.connection_id, connectorControl(), "gmail"), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.oauth-refused" });
   assert.equal((listConnectorConnectionViews(f.home, "gmail")[0] as { state: string }).state, "reauth_required");
 });
 
@@ -147,9 +147,9 @@ test("RAC-2481: the Gmail return address is an alias only when it is exactly the
   assert.equal((await f.get(`/projects/a/b${ALIAS}?state=${await gmailState()}&code=c`)).status, 404);
   assert.equal((await f.get(`/x${ALIAS}?state=${await gmailState()}&code=c`)).status, 404);
   // A start with an address that is not this service's alias, or not this machine's, is refused before any record exists.
-  await assert.rejects(startApiOAuth(f.home, { serviceId: "asana", displayName: "Work", clientId: "app", clientSecret: "secret", origin: f.origin, redirectUri: `${f.origin}${ALIAS}` }), /回调地址/u);
-  await assert.rejects(startApiOAuth(f.home, { ...CLIENT, origin: f.origin, redirectUri: `http://evil.example${ALIAS}` }), /回调地址/u);
-  await assert.rejects(startApiOAuth(f.home, { ...CLIENT, origin: f.origin, redirectUri: `${f.origin}${ALIAS}?next=1` }), /回调地址/u);
+  await assert.rejects(startApiOAuth(f.home, { serviceId: "asana", displayName: "Work", clientId: "app", clientSecret: "secret", origin: f.origin, redirectUri: `${f.origin}${ALIAS}` }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.redirect-invalid" });
+  await assert.rejects(startApiOAuth(f.home, { ...CLIENT, origin: f.origin, redirectUri: `http://evil.example${ALIAS}` }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.redirect-invalid" });
+  await assert.rejects(startApiOAuth(f.home, { ...CLIENT, origin: f.origin, redirectUri: `${f.origin}${ALIAS}?next=1` }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.redirect-invalid" });
   assert.equal(withConnectorConnections(f.home, store => store.list()).length, 1, "only the project-path authorization became a connection");
 });
 
@@ -163,7 +163,7 @@ test("Gmail's return address must be a loopback host: 127.0.0.1, localhost and [
     assert.ok(started.authorization_url, `${host} starts a flow`);
   }
   for (const host of ["127.0.0.2:3000", "0.0.0.0:3000", "localhost.evil.example:3000", "localhost.:3000", "[::ffff:127.0.0.1]:3000", "[::2]:3000", "evil.example", "192.168.1.5:3000", "10.0.0.1:3000"]) {
-    await assert.rejects(startApiOAuth(home, { ...CLIENT, origin: `http://${host}`, redirectUri: `http://${host}${ALIAS}` }), /本机/u, host);
+    await assert.rejects(startApiOAuth(home, { ...CLIENT, origin: `http://${host}`, redirectUri: `http://${host}${ALIAS}` }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.local-only" }, host);
   }
 });
 

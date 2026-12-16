@@ -224,7 +224,7 @@ test("RAC-1082 a path setting is one segment: no slash, dot-dot or encoded slash
   });
   assert.equal(oauthEndpoint(vercel.authorize_url!, resolved("vercel", vercel, { integration_slug: "molis" })), "https://vercel.com/integrations/molis/new");
   for (const bad of ["../admin", "a/b", "a%2fb", "a%2Fb", "a\\b"]) assert.throws(() => resolved("vercel", vercel, { integration_slug: bad }), { code: "connector.oauth_declarations.setting_invalid" }, bad);
-  assert.throws(() => resolved("vercel", vercel), { code: "connector.oauth_declarations.setting_invalid" }, "required");
+  assert.throws(() => resolved("vercel", vercel), { code: "connector.oauth_declarations.setting_invalid", text_key: "workbench.connector-oauth.setting-required" }, "required");
   const loose = method({ token_url: "https://auth.example.com/{setting.slug}/token", settings: [{ key: "slug", label: "slug", use: "path", pattern: ".+" }] });
   for (const bad of ["..", "a/b", "%2e%2e"]) assert.throws(() => resolved("vercel", loose, { slug: bad }), { code: "connector.oauth_declarations.setting_invalid" }, bad);
 });
@@ -284,7 +284,7 @@ test("RAC-1082 the authorization address and token request: the platform writes 
     settings: [{ key: "client_auth", label: "Client 认证方式", default: "basic", use: "client_auth", enum: ["basic", "post", "none"] }] });
   assert.equal(oauthSecretRequired(cloudflare, resolved("cloudflare", cloudflare)), true);
   assert.equal(oauthSecretRequired(cloudflare, resolved("cloudflare", cloudflare, { client_auth: "none" })), false);
-  assert.throws(() => resolved("cloudflare", cloudflare, { client_auth: "jwt" }), { code: "connector.oauth_declarations.setting_invalid" });
+  assert.throws(() => resolved("cloudflare", cloudflare, { client_auth: "jwt" }), { code: "connector.oauth_declarations.setting_invalid", text_key: "workbench.connector-oauth.setting-enum" });
   const exp = Math.floor(Date.UTC(2030, 0, 1) / 1000);
   const jwt = `x.${Buffer.from(JSON.stringify({ exp })).toString("base64url")}.y`;
   assert.equal(oauthExpiry(method({ quirks: { expiry: "jwt_exp" } }), { access_token: jwt }, 0), exp * 1000);
@@ -431,7 +431,7 @@ test("RAC-1080 the intended tightenings: x with no name, clickup and supabase wi
   }
   // An account with no workspace or organization yet has nothing to authorize; the message says what to do next.
   for (const [pointer, empty] of [["/*/id", []], ["/teams/*/id", { teams: [] }]] as const) {
-    assert.throws(() => oauthContextValue({ kind: "ids", pointer }, empty, { values: {} }), { code: "connector.oauth_declarations.context_missing", message: /先建一个或加入一个/u }, pointer);
+    assert.throws(() => oauthContextValue({ kind: "ids", pointer }, empty, { values: {} }), { code: "connector.oauth_declarations.context_missing", text_key: "workbench.connectors.error.workspace-required" }, pointer);
   }
 });
 

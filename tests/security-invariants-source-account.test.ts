@@ -267,8 +267,8 @@ test("S-95 C7 RAC-2464: the account of a call that has ended (finished or cancel
   f.setSync(async control => { kept = control.account; });
   await f.pull();
   assert.ok(kept);
-  await assert.rejects(kept.request({ url: `${ORIGIN}/feed` }), /这次连接调用已结束/u);
-  await assert.rejects(kept.describe(), /这次连接调用已结束/u);
+  await assert.rejects(kept.request({ url: `${ORIGIN}/feed` }), { code: "actions.cancelled", text_key: "workbench.connectors.error.request-ended" });
+  await assert.rejects(kept.describe(), { code: "actions.cancelled", text_key: "workbench.connectors.error.request-ended" });
   // Cancelled while the package still runs: the refusal is the cancellation itself.
   const reason = new Error("fixture: the person stopped the pull");
   const { error } = await f.within(async account => { f.abort.abort(reason); return account.request({ url: `${ORIGIN}/feed` }); });

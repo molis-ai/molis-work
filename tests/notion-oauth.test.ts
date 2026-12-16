@@ -3,6 +3,7 @@ import { connectorControl } from "./fixtures/connector-control.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { callbackEnding } from "./fixtures/connector-callback-page.js";
 import assert from "node:assert/strict";
+import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
 import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { request as httpRequest, createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
@@ -178,13 +179,13 @@ test("RAC-2534: only Notion's alias has a host: Gmail, which has an alias withou
   assert.equal(withConnectorConnections(f.home, store => store.list()).length, 0);
   // A start that names Notion's localhost address for another service is refused before any record exists.
   const own = `http://localhost:${f.port}${ALIAS}`;
-  await assert.rejects(startApiOAuth(f.home, { serviceId: "gmail", displayName: "Gmail", clientId: "gmail-app", clientSecret: "s", origin: f.origin, redirectUri: own }), /回调地址/u);
-  await assert.rejects(startApiOAuth(f.home, { serviceId: "asana", displayName: "Work", clientId: "app", clientSecret: "s", origin: f.origin, redirectUri: own }), /回调地址/u);
-  await assert.rejects(startApiOAuth(f.home, { serviceId: "asana", displayName: "Work", clientId: "app", clientSecret: "s", origin: f.origin, redirectUri: `http://localhost:${f.port}${GENERIC}` }), /回调地址/u);
+  await assert.rejects(startApiOAuth(f.home, { serviceId: "gmail", displayName: "Gmail", clientId: "gmail-app", clientSecret: "s", origin: f.origin, redirectUri: own }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.redirect-invalid" });
+  await assert.rejects(startApiOAuth(f.home, { serviceId: "asana", displayName: "Work", clientId: "app", clientSecret: "s", origin: f.origin, redirectUri: own }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.redirect-invalid" });
+  await assert.rejects(startApiOAuth(f.home, { serviceId: "asana", displayName: "Work", clientId: "app", clientSecret: "s", origin: f.origin, redirectUri: `http://localhost:${f.port}${GENERIC}` }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.redirect-invalid" });
   // And Notion's own start takes its alias on the host it names, not a spelling of it: not another port, protocol, host, path or query.
   for (const bad of [`http://localhost:${f.port + 1}${ALIAS}`, `http://127.0.0.2:${f.port}${ALIAS}`,
     `http://localhost.evil.example:${f.port}${ALIAS}`, `http://localhost:${f.port}${ALIAS}?x=1`, `http://localhost:${f.port}/x${ALIAS}`]) {
-    await assert.rejects(startApiOAuth(f.home, { ...CLIENT, origin: f.origin, redirectUri: bad }), /回调地址|本机/u, bad);
+    await assert.rejects(startApiOAuth(f.home, { ...CLIENT, origin: f.origin, redirectUri: bad }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.redirect-invalid" }, bad);
   }
   assert.ok((await startApiOAuth(f.home, { ...CLIENT, origin: f.origin, redirectUri: own })).authorization_url, "its own address is the one accepted");
   // The generic callback is still answered where the origin is: a service without an alias host does not change.
@@ -241,10 +242,10 @@ test("RAC-2536: a Notion connection of the dedicated flow's shape is reauth_requ
   withConnectorConnections(home, store => store.upsertOAuth({ connectionId: id, serviceId: "notion", displayName: "Notion · Acme", accountLabel: "ws-1", accessRef: refs.access, refreshRef: refs.refresh }));
   const view = listConnectorConnectionViews(home, "notion")[0] as { state: string; reauth_note?: string };
   assert.equal(view.state, "reauth_required");
-  assert.match(view.reauth_note ?? "", /新增一条连接/u);
+  assert.equal(view.reauth_note, readWorkbenchText("workbench.connectors.error.replaced-auth"));
   const before = JSON.stringify(withConnectorConnections(home, store => store.list()));
-  await assert.rejects(resolveApiConnection(home, id, connectorControl(), "notion"), /新增一条连接/u);
-  await assert.rejects(resolveApiConnection(home, id, connectorControl(), "notion", true), /新增一条连接/u);
+  await assert.rejects(resolveApiConnection(home, id, connectorControl(), "notion"), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.replaced-auth" });
+  await assert.rejects(resolveApiConnection(home, id, connectorControl(), "notion", true), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.replaced-auth" });
   assert.equal(await resolveApiConnection(home, id, connectorControl(), "notion", "if_available"), null, "no refresh path");
   assert.deepEqual(sent, []);
   assert.equal(JSON.stringify(withConnectorConnections(home, store => store.list())), before);
@@ -492,7 +493,10 @@ test("RAC-2538 FI-C-02 a shared refresh a caller still awaits writes nothing whe
     assert.equal(left!.status, "rejected");
     if (left!.status === "rejected") assert.equal(left!.reason, leaving.signal.reason);
     assert.equal(stayed!.status, "rejected");
-    if (stayed!.status === "rejected") assert.match((stayed!.reason as Error).message, /重新授权/u);
+    if (stayed!.status === "rejected") {
+      assert.equal(stayed!.reason.code, "connector.connection.invalid");
+      assert.equal(stayed!.reason.text_key, "workbench.connectors.error.reauthorized");
+    }
     assert.equal(f.secrets.get("access"), "expired-access");
     assert.equal(f.secrets.get("oauth"), "replaced-refresh");
     assert.equal(f.revision(), changed, "the refused refresh does not touch the connection");
@@ -516,7 +520,7 @@ test("S-95 BM-1117 a refresh writes nothing when the connection was authorized a
     });
     const reauthorized = f.protocol();
     endpoint.requests[0]!.release();
-    await assert.rejects(call, /重新授权/u);
+    await assert.rejects(call, { code: "connector.connection.invalid", text_key: "workbench.connectors.error.reauthorized" });
     assert.equal(f.secrets.get("access"), "expired-access");
     assert.equal(f.secrets.get("oauth"), "original-refresh");
     assert.equal(f.protocol(), reauthorized, "the newer authorization's configuration stays");
@@ -537,7 +541,7 @@ test("S-95 BM-1117 a refresh writes nothing when the grant was saved again meanw
         refreshRef: row.refresh_ref, expiresRef: row.expires_ref, stableAccountValidated: true });
     });
     endpoint.requests[0]!.release();
-    await assert.rejects(call, /重新授权/u);
+    await assert.rejects(call, { code: "connector.connection.invalid", text_key: "workbench.connectors.error.reauthorized" });
     assert.equal(f.secrets.get("access"), "expired-access");
     assert.equal(f.secrets.get("oauth"), "original-refresh");
     assert.equal(f.protocol(), saved);
@@ -553,7 +557,7 @@ test("BM-1117 C-09 a connection left disabled while its refresh is out writes no
     await sent;
     withConnectorConnections(f.home, store => store.setEnabled(f.id, false));
     endpoint.requests[0]!.release();
-    await assert.rejects(call, /断开|停用/u);
+    await assert.rejects(call, { code: "connector.connection.invalid", text_key: "workbench.connectors.error.disconnected" });
     assert.equal(f.secrets.get("access"), "expired-access");
     assert.equal(f.secrets.get("oauth"), "original-refresh");
     assert.equal(f.protocol(), saved);

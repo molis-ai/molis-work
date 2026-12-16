@@ -1,5 +1,6 @@
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
+import { resolveActionErrorText } from "../apps/local-host/dist/ui-error-words.js";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:https";
@@ -235,7 +236,15 @@ test("S-57 RAC-657 the connections page tells the truth about a tenant's service
   // The plugin's request says the same: connect the account again, not choose another or unbind.
   await assert.rejects(createPluginConnectionsPort(home).request({ plugin_id: probe.id, install_id: install.install_id, slot_id: "github", service_id: "jira" },
     { ...connectorControl(), url: new URL("https://acme.atlassian.net/rest/api/3/myself"), method: "GET", headers: {}, signal: new AbortController().signal, beforeEffect: async () => {} }),
-  (error: unknown) => code("connector.plugin_requests.connection_unavailable")(error) && /重新连接/.test((error as Error).message) && !/解除/.test((error as Error).message));
+  (error: unknown) => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(error.code, "connector.plugin_requests.connection_unavailable");
+    assert.equal(error.text_key, "workbench.connectors.error.site-unconfirmed");
+    const instruction = resolveActionErrorText(error, "zh")!;
+    assert.match(instruction, /重新连接/);
+    assert.doesNotMatch(instruction, /解除/);
+    return true;
+  });
   assert.equal(bound.includes(BEARER_VALUE), false);
 });
 

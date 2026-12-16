@@ -5,6 +5,8 @@ import { matchPluginConnectionSlot, PLUGIN_CONNECTIONS_PERMISSION, PLUGIN_CONNEC
 import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { CONNECTOR_USAGES_INPUT_SCHEMA, CONNECTOR_USAGES_INPUT_TYPE, CONNECTOR_USAGES_OUTPUT_TYPE, CONNECTOR_USAGES_SWITCH_INPUT_TYPE, CONNECTOR_USAGES_SWITCH_OUTPUT_TYPE, type ConnectorCallControl, type ConnectorConnectionStatus, type ConnectorConnectionView, type ConnectorUsage, type ConnectorUsagesSwitchResult, defineConnectorUsagesAction, defineConnectorUsagesSwitchAction } from "@molis-ai/molis-work-contracts/services/connector-host";
 import "../assistant/assistant-connection-notices.js";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readWorkbenchText, resolveActionErrorText } from "../ui-error-words.js";
 import { connectionChanged } from "../connection-change-events.js";
 import { homeIntegrationRegistry } from "../integration-registry.js";
 import { CONNECTOR_ACCOUNT_PERMISSIONS, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_PROVIDER_ID, CONNECTOR_RECORDS_READ, CUSTOM_MCP_SERVICE } from "../local-provider-permissions.js";
@@ -60,7 +62,7 @@ export const connectorUsagesSwitchAction: ActionDefinition<InferActionInput<type
  */
 export function connectorUsagesSwitchHandler(home: string, clientFor?: (caller: ActionCallContext) => ActionClient): ActionHandlerBinding {
   return bindActionHandler(connectorUsagesSwitchAction, async (input, caller) => {
-    if (!clientFor) throw new ActionError("actions.connection_required", "当前入口未装配业务目录");
+    if (!clientFor) throw new ActionError("actions.connection_required", "Connector usage directory is unavailable", { text_key: "common.error.unavailable" });
     switchTarget(home, input.from_connection_id, input.to_connection_id);
     const client = clientFor(caller), nested = retainActionAuthority(caller, { ...connectorUsagesSwitchAction, provider_id: "system.connectors" });
     const consumers = (await client.discover(nested)).filter(view => view.action.input_type === CONNECTOR_USAGES_SWITCH_INPUT_TYPE && view.action.output_type === CONNECTOR_USAGES_SWITCH_OUTPUT_TYPE);
@@ -72,8 +74,8 @@ export function connectorUsagesSwitchHandler(home: string, clientFor?: (caller: 
       if (stopped) { report.failed.push({ ...at, code: stopped }); continue; }
       // Only the Host's own consumers for now: one a plugin declares cannot yet tell this nested call from a direct one, and B is not
       // checked against S-95 for it, so it is never called (BL-1045; the hub, 2026-11-05).
-      if (consumer.provider.kind !== "system") { report.failed.push({ ...at, code: connectionSwitchErrors.consumer_unsupported("").code }); continue; }
-      if (!consumer.availability.available) { report.failed.push({ ...at, code: connectionSwitchErrors.consumer_unavailable("").code }); continue; }
+      if (consumer.provider.kind !== "system") { report.failed.push({ ...at, code: connectionSwitchErrors.consumer_unsupported("Only system consumers support account switching", { key: "common.error.forbidden" }).code }); continue; }
+      if (!consumer.availability.available) { report.failed.push({ ...at, code: connectionSwitchErrors.consumer_unavailable("Account switch consumer is unavailable", { key: "common.error.conflict" }).code }); continue; }
       try {
         const result = await client.invoke(nested, at, input) as ConnectorUsagesSwitchResult;
         // Copied by name, not passed on: a consumer's free text or a credential it adds never reaches the page (C-02).
@@ -100,21 +102,22 @@ export const connectorUsagesAction: ActionDefinition<InferActionInput<typeof CON
 
 export function connectorUsagesHandler(home: string, clientFor?: (caller: ActionCallContext) => ActionClient): ActionHandlerBinding {
   return bindActionHandler(connectorUsagesAction, async (value, caller) => {
-    if (!clientFor) throw new ActionError("actions.connection_required", "当前入口未装配业务目录");
+    if (!clientFor) throw new ActionError("actions.connection_required", "Connector usage directory is unavailable", { text_key: "common.error.unavailable" });
     const client = clientFor(caller), nested = retainActionAuthority(caller, { ...connectorUsagesAction, provider_id: "system.connectors" });
     const directory = await client.discover(nested);
     const reporters = directory.filter(view => view.action.input_type === CONNECTOR_USAGES_INPUT_TYPE && view.action.output_type === CONNECTOR_USAGES_OUTPUT_TYPE);
+    const issue = (title: string, reason: string) => readWorkbenchText("workbench.connectors-settings.title-reason", undefined, textArgs({ title, reason }));
     const reports: Array<{ usage: ConnectorUsage; source: { capability_id: string; provider_id: string }; reporter: string }> = [], issues: string[] = [];
     for (const reporter of reporters) {
-      if (!reporter.availability.available) { issues.push(`${reporter.provider.title}：${reporter.availability.reason}`); continue; }
+      if (!reporter.availability.available) { issues.push(issue(reporter.provider.title, resolveActionErrorText(reporter.availability) ?? readWorkbenchText("workbench.connectors.error.usages-unavailable"))); continue; }
       const source = { capability_id: reporter.capability_id, provider_id: reporter.provider.provider_id };
       try {
         const { usages } = await client.invoke(nested, source, value) as { usages: ConnectorUsage[] };
-        if (new Set(usages.map(usage => usage.usage_id)).size !== usages.length) throw new ActionError("actions.output_invalid", "使用位置重复");
+        if (new Set(usages.map(usage => usage.usage_id)).size !== usages.length) throw new ActionError("actions.output_invalid", "Duplicate connector usage ID", { text_key: "common.error.internal" });
         reports.push(...usages.map(usage => ({ usage, source, reporter: reporter.provider.title })));
       } catch (error) {
         caller.signal?.throwIfAborted();
-        issues.push(`${reporter.provider.title}：${error instanceof ActionError ? error.message : "暂时无法读取使用位置"}`);
+        issues.push(issue(reporter.provider.title, resolveActionErrorText(error) ?? readWorkbenchText("workbench.connectors.error.usages-unavailable")));
       }
     }
     await caller.beforeEffect();
@@ -124,16 +127,20 @@ export function connectorUsagesHandler(home: string, clientFor?: (caller: Action
     for (const report of reports) {
       try {
         if (!current.some(view => view.capability_id === report.source.capability_id
-          && view.provider.provider_id === report.source.provider_id && view.availability.available)) throw new ActionError("actions.provider_changed", "使用位置的提供方已不可用");
+          && view.provider.provider_id === report.source.provider_id && view.availability.available)) throw new ActionError("actions.provider_changed", "Usage reporter is no longer available", { text_key: "workbench.connectors.error.usages-unavailable" });
         await nested.validate_authority?.(report.source); valid.push(report);
-      } catch (error) { caller.signal?.throwIfAborted(); issues.push(`${report.reporter}：${error instanceof ActionError ? error.message : "使用位置的读取权限已变化"}`); }
+      } catch (error) { caller.signal?.throwIfAborted(); issues.push(issue(report.reporter, resolveActionErrorText(error) ?? readWorkbenchText("workbench.connectors.error.usages-permission"))); }
     }
     return { usages: valid.map(({ usage, ...report }) => ({ ...report, ...usage,
       actions: usage.actions.map(entry => {
         const view = current.find(view => view.capability_id === entry.action.capability_id && view.provider.provider_id === entry.action.provider_id);
         const authorized = view && actionReachesAudience(view.action, caller.audience) && view.action.permissions.every(permission => caller.permissions.includes(permission))
           && (!caller.allowed_actions || caller.allowed_actions.some(ref => ref.capability_id === view.capability_id && (!ref.provider_id || ref.provider_id === view.provider.provider_id)));
-        const reason = !connectionActive ? "连接已停用或移除" : !usage.enabled ? "业务配置或所用连接不可用" : !view ? "当前作用域中没有这项能力" : !authorized ? "当前调用者未获准使用此能力" : !view.availability.available ? view.availability.reason : undefined;
+        const reason = !connectionActive ? readWorkbenchText("workbench.connectors.error.disconnected")
+          : !usage.enabled ? readWorkbenchText("workbench.connectors.error.usage-disabled")
+          : !view ? readWorkbenchText("workbench.connectors.error.action-missing")
+          : !authorized ? readWorkbenchText("common.error.forbidden")
+          : !view.availability.available ? resolveActionErrorText(view.availability) ?? view.availability.reason : undefined;
         return { ...entry, available: !reason, ...(reason ? { reason } : {}), ...(view ? { title: view.action.title, input_schema: view.action.input_schema, permissions: view.action.permissions } : {}) };
       }),
     })), issues };
@@ -169,7 +176,7 @@ export { connectionEffectGuard, requireConnectionForCaller };
 export type ManagedConnectorView = (ConnectorConnectionView & { revision: string | undefined; status: ConnectorConnectionStatus })
   | Awaited<ReturnType<typeof listProjectMcpConnections>>[number];
 
-const managementErrors = defineErrorCodes("connector.management", { authorization_unknown: "not_found" });
+export const managementErrors = defineErrorCodes("connector.management", { authorization_unknown: "not_found", operation_unknown: "not_found" });
 export { CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE };
 const serviceFilter = { type: "object", properties: { service_id: { type: "string", pattern: "^[a-z0-9-]{1,100}$" } } } as const;
 const connectionInput = { type: "object", properties: { connection_id: { type: "string", pattern: "^[a-z0-9-]{1,100}$" } }, required: ["connection_id"] } as const;
@@ -229,7 +236,7 @@ export const connectorManagementActions: {
 export function connectorManagementHandlers(home: string, remember: ConnectorMcpDirectory["remember"], projectMcp: ProjectMcpManagementPort = noProjectMcp, inspect?: ConnectorActionInspector): ActionHandlerBinding[] {
   const authorization = (id: string) => {
     const result = connectorAuthorizationStatus(home, id);
-    if (!result) throw managementErrors.authorization_unknown("授权记录已失效，请重新发起接入");
+    if (!result) throw managementErrors.authorization_unknown("Authorization record no longer exists", { key: "workbench.connectors.error.authorization-missing" });
     return result;
   };
   const callerControl = (caller: Parameters<ActionHandlerBinding["handle"]>[0]) => ({
@@ -315,19 +322,19 @@ export const connectorSetupAction: ActionDefinition<InferActionInput<typeof setu
 async function selectedPlan(home: string, input: InferActionInput<typeof setupInput>): Promise<ConnectorSetupPlan> {
   const service = (await listConnectorSettingsCards(home)).find(row => row.connector_id === input.service_id);
   const method = service?.method_options?.find(row => row.kind === input.method);
-  if (!method || !["in_app", "paste"].includes(method.support)) throw setupErrors.unsupported(`所选服务标识或方式没有可执行接入处理器。请向 connectors.methods.read 传入 {}，从完整目录读取 connector_id；通用 HTTP/SSE MCP 地址使用 service_id: ${CUSTOM_MCP_SERVICE}、method: mcp，不需另行登记服务。`);
-  if (!input.display_name.trim()) throw setupErrors.invalid("请填写连接名称");
-  if (input.method !== "mcp" && [input.endpoint, input.authentication, input.transport].some(value => value !== undefined)) throw setupErrors.invalid("服务地址与 MCP 认证选项只适用于 MCP 接入");
+  if (!method || !["in_app", "paste"].includes(method.support)) throw setupErrors.unsupported("Selected connection method has no setup handler", { key: "workbench.connectors.error.method-unsupported" });
+  if (!input.display_name.trim()) throw setupErrors.invalid("Missing connection name", { key: "workbench.connectors.error.name-required" });
+  if (input.method !== "mcp" && [input.endpoint, input.authentication, input.transport].some(value => value !== undefined)) throw setupErrors.invalid("MCP options supplied for a different connection method", { key: "workbench.connectors.error.mcp-options" });
   const registry = input.method === "mcp" ? await homeIntegrationRegistry(home) : undefined;
   const server = input.method === "mcp" ? mcpServerFor(registry?.mcpOwner(input.service_id)?.method, input.endpoint) : undefined;
   const endpoint = input.method === "mcp" ? mcpEndpointFor(server ? { [input.service_id]: server } : {}, input.service_id, input.endpoint) : undefined;
   const authentication = server?.auth;
   if (input.authentication && server && (authentication === "none" && input.authentication !== "none" || authentication === "oauth" && input.authentication !== "oauth" || server.stdio && input.authentication === "oauth")) {
-    throw setupErrors.invalid("所选认证方式不适用于该服务的这个地址");
+    throw setupErrors.invalid("Unsupported authentication for this endpoint", { key: "workbench.connectors.error.auth-unsupported" });
   }
   if (input.connection_id) {
     const previous = withConnectorConnections(home, store => store.require(input.connection_id!, input.service_id), "required");
-    if (previous.auth_method !== input.method || !["token", "oauth"].includes(input.method)) throw setupErrors.invalid("请使用原连接的接入方式；无法验证原账号的 MCP 新授权应单独准备");
+    if (previous.auth_method !== input.method || !["token", "oauth"].includes(input.method)) throw setupErrors.invalid("Connection update uses a different or unsupported method", { key: "workbench.connectors.error.original-method" });
   }
   return { service_id: input.service_id, method: input.method, display_name: input.display_name.trim(),
     ...(input.connection_id ? { connection_id: input.connection_id } : {}),
@@ -371,7 +378,7 @@ export function connectorSetupExecuteHandler(home: string, remember: ConnectorMc
     await caller.beforeEffect();
     assertCurrent();
     const request = connectorAuthorizationStatus(home, id), setup = request?.setup;
-    if (!setup || !request) throw setupExecuteErrors.invalid("接入请求不存在，请重新准备");
+    if (!setup || !request) throw setupExecuteErrors.invalid("Setup request not found", { key: "workbench.connectors.error.setup-missing" });
     if (request.status !== "prepared") return request;
     if (setup.method !== "mcp" || setup.authentication !== "none" || !["http", "sse"].includes(setup.transport ?? "")) return { status: "needs_person", authorization_id: id, url: `/settings/connections?setup=${id}` };
     return withConnectorRequest(home, id, caller.signal, async signal => {
@@ -414,12 +421,12 @@ export function connectorRecordHandlers(home: string, permissions?: Pick<Unified
       const connection = withConnectorConnections(home, store => store.require(id), "required");
       const service = connection.service_id;
       const registry = await homeIntegrationRegistry(home);
-      if (!supportsConnectorRecords(connection, registry)) throw recordActionErrors.unsupported("此连接没有固定记录读取适配；请使用已列出的 MCP 工具或对应插件，账号检查不能代替业务读取");
+      if (!supportsConnectorRecords(connection, registry)) throw recordActionErrors.unsupported("No record reader for this connection", { key: "workbench.connectors.error.records-unsupported" });
       const provider = accountProviderGuard(registry, connection, true);
       const current = async () => {
         await beforeEffect(); signal.throwIfAborted(); provider();
         const now = withConnectorConnections(home, store => store.require(id), "required");
-        if (!now.enabled || now.disconnected_at || now.updated_at !== connection.updated_at) throw recordActionErrors.changed("读取期间连接已改变，请核对所选账号后重新读取");
+        if (!now.enabled || now.disconnected_at || now.updated_at !== connection.updated_at) throw recordActionErrors.changed("Connection changed during record read", { key: "workbench.connectors.error.read-changed" });
       };
       await current();
       let result: object;
@@ -429,7 +436,7 @@ export function connectorRecordHandlers(home: string, permissions?: Pick<Unified
       }); }
       catch {
         await current();
-        throw recordActionErrors.unavailable("无法读取所选账号的记录，请检查连接及该账号的访问权限；没有切换账号");
+        throw recordActionErrors.unavailable("Cannot read records for the selected account", { key: "workbench.connectors.error.records-unavailable" });
       }
       await current();
       return { connection_id: id, service_id: service, account_label: connection.display_name, checked_at: new Date().toISOString(), result };
@@ -509,16 +516,16 @@ export const connectorPluginSlotActions: {
 async function assertDeclared(home: string, directory: PluginSlotDirectory, caller: ActionCallContext, input: Omit<InferActionInput<typeof slotBindInput>, "connection_id">, binding: "installation" | "per_record") {
   const manifest = await directory.manifest(input.install_id, input.plugin_id, caller.project_id);
   const declared = matchPluginConnectionSlot(manifest?.connections, input.slot_id);
-  if (!manifest) throw pluginSlotErrors.installation_missing(`这里没有插件 ${input.plugin_id} 的这个安装`);
+  if (!manifest) throw pluginSlotErrors.installation_missing("Plugin installation not found", { key: "workbench.connectors-settings.plugin-that-used-gone" });
   if (!declared || (declared.binding ?? "installation") !== binding || declared.service_id !== input.service_id) {
-    throw pluginSlotErrors.slot_undeclared(`插件没有声明${binding === "per_record" ? "按记录绑定" : "按安装绑定"}、用 ${input.service_id} 的连接槽 ${input.slot_id}`);
+    throw pluginSlotErrors.slot_undeclared("Account binding does not match the declared slot", { key: "common.error.invalid" });
   }
   if (declared.service_kind !== "source") return;
   const registry = await homeIntegrationRegistry(home);
   // S-71/S-97: the record belongs to the consumer, but only the current source provider uses the credential.
   // Read this again at the write so uninstalling the provider during beforeEffect cannot authorize a binding.
   const checkSource = () => {
-    if (!registry.hasSource(declared.service_id)) throw pluginSlotErrors.slot_undeclared("这个服务已不在来源目录里");
+    if (!registry.hasSource(declared.service_id)) throw pluginSlotErrors.slot_undeclared("Service is no longer in the source directory", { key: "workbench.connectors.error.source-missing" });
   };
   checkSource();
   return checkSource;
@@ -534,13 +541,13 @@ function bound(home: string, input: InferActionInput<typeof slotInput>, scope = 
 
 /** A record's scope, in the caller's project: the project is never read from the input. */
 function recordScope(caller: ActionCallContext, input: InferActionInput<typeof recordInput>): string {
-  if (!caller.project_id) throw pluginSlotErrors.project_required("按记录绑定的账号要在一个项目里选择");
+  if (!caller.project_id) throw pluginSlotErrors.project_required("Account binding requires the record's project", { key: "workbench.connectors.error.record-project" });
   return targetScope({ install_id: input.install_id, project_id: caller.project_id, record_key: input.record_key });
 }
 
 function assertSlotSwitchTarget(home: string, store: ConnectorConnectionStore, connectionId: string): void {
   const now = store.get(connectionId);
-  if (!now || shownState(home, now, store.state(now), lastConnectorCheck(store, connectionId)) !== "connected") throw connectionSwitchErrors.target_unavailable("要换成的账号现在不可用，请先连好它");
+  if (!now || shownState(home, now, store.state(now), lastConnectorCheck(store, connectionId)) !== "connected") throw connectionSwitchErrors.target_unavailable("Switch target is unavailable", { key: "workbench.connectors-settings.new-connection-isn-t-available-right-now-check" });
 }
 
 export function connectorPluginSlotHandlers(home: string, directory: PluginSlotDirectory = noInstallations): ActionHandlerBinding[] {
@@ -557,7 +564,7 @@ export function connectorPluginSlotHandlers(home: string, directory: PluginSlotD
     bindActionHandler(connectorPluginSlotActions.readRecord, (input, caller) => ({ connection: bound(home, input, recordScope(caller, input)) })),
     bindActionHandler(connectorPluginSlotActions.bindRecord, async (input, caller) => {
       const scope = recordScope(caller, input);
-      if (input.expected_connection_id !== undefined && input.connection_id === null) throw new ActionError("actions.input_invalid", "换用时请选择新账号");
+      if (input.expected_connection_id !== undefined && input.connection_id === null) throw new ActionError("actions.input_invalid", "Missing replacement account", { text_key: "workbench.connectors.error.choose-replacement" });
       const checkSource = input.connection_id !== null ? await assertDeclared(home, directory, caller, input, "per_record") : undefined;
       await caller.beforeEffect();
       withConnectorConnections(home, store => {
@@ -640,8 +647,8 @@ export function connectorPluginSlotSwitchHandler(home: string, directory: Plugin
     for (const usage_id of input.usage_ids ?? [...uses.keys()]) {
       const use = uses.get(usage_id);
       try {
-        if (!use) throw pluginSlotErrors.usage_missing("这个账号没有这处使用位置");
-        if (use.project_id !== undefined && use.project_id !== caller.project_id) throw pluginSlotErrors.project_required("按记录绑定的账号要在它所在的项目里换");
+        if (!use) throw pluginSlotErrors.usage_missing("Account usage not found", { key: "workbench.connectors-settings.no-longer-uses-old-connection" });
+        if (use.project_id !== undefined && use.project_id !== caller.project_id) throw pluginSlotErrors.project_required("Account binding requires the record's project", { key: "workbench.connectors.error.record-project" });
         const checkSource = await assertDeclared(home, directory, caller, { ...use, service_id: to.service_id }, use.project_id === undefined ? "installation" : "per_record");
         ready.push({ use, checkSource });
       } catch (error) { caller.signal?.throwIfAborted(); result.refused.push({ usage_id, code: refusalCode(error, pluginSlotErrors.switch_failed) }); }
@@ -660,7 +667,7 @@ export function connectorPluginSlotSwitchHandler(home: string, directory: Plugin
             store.bind({ expectedConnectionId: input.from_connection_id, scopeId: scope, pluginId: use.plugin_id, slotId: use.slot_id, serviceId: to.service_id, connectionId: to.connection_id });
             switched = true;
           }
-          if (!switched) throw pluginSlotErrors.usage_missing("这个账号没有这处使用位置");
+          if (!switched) throw pluginSlotErrors.usage_missing("Account usage not found", { key: "workbench.connectors-settings.no-longer-uses-old-connection" });
         });
         result.switched.push(use.usage_id);
       } catch (error) { result.refused.push({ usage_id: use.usage_id, code: refusalCode(error, pluginSlotErrors.switch_failed) }); }
@@ -703,10 +710,11 @@ export { CONNECTOR_ACCOUNT_PERMISSIONS };
 
 const accountErrors = defineErrorCodes("connector.account", {
   unknown: "invalid", disconnected: "invalid", needs_auth: "invalid", configuration: "invalid", unavailable: "invalid",
-});
-const failed = (failure: string | undefined, message: string | undefined, fallback: string) =>
-  failure === "needs_auth" ? accountErrors.needs_auth(message || fallback)
-    : failure === "configuration" ? accountErrors.configuration(message || fallback) : accountErrors.unavailable(message || fallback);
+}, { needs_auth: "reconnect" });
+const failed = (failure: string | undefined) =>
+  failure === "needs_auth" ? accountErrors.needs_auth("Account authorization required", { key: "workbench.connectors.error.login-expired" })
+    : failure === "configuration" ? accountErrors.configuration("Account reader is not configured", { key: "workbench.connectors.error.configuration" })
+    : accountErrors.unavailable("Account reader failed", { key: "workbench.connectors.error.account-unreadable" });
 
 /**
  * Account identity behind one connection, through the same resolver and provider calls its readers use. `oauthFetch` is for tests only:
@@ -717,14 +725,15 @@ export async function readConnectorAccount(home: string, connectionId: string, c
   try { access = await resolveApiConnection(home, connectionId, control); }
   catch (error) {
     await control.beforeEffect(); control.current();
-    if ((error instanceof ActionError && ["connector.connection.invalid","connector.connection.not_found","connector.connection.service_mismatch","connector.connection.disconnected"].includes(error.code)) && error.code === "connector.connection.not_found") throw accountErrors.unknown("没有这条连接");
-    throw accountErrors.disconnected(error instanceof Error ? error.message : "连接不可用");
+    if (error instanceof ActionError && error.code === "connector.connection.not_found") throw accountErrors.unknown("Connection not found", { key: "workbench.connectors.error.missing" });
+    throw accountErrors.disconnected("Cannot resolve account connection", error instanceof ActionError && error.text_key
+      ? { key: error.text_key, args: error.text_args } : { key: "common.service.account-unavailable" });
   }
   // The account changing or going away under the read is the account's refusal and keeps its code (ASC-25), as the check's write said it
   // before FI-C-02 moved the check in front of it; the caller's own cancellation and refusals pass as they are.
   const signal = control.signal;
   const keep = (error: unknown): never => {
-    throw error instanceof ActionError || signal.aborted ? error : accountErrors.disconnected("读取期间连接已变化，请重新检查");
+    throw error instanceof ActionError || signal.aborted ? error : accountErrors.disconnected("Connection changed during account read", { key: "workbench.connectors.error.read-changed" });
   };
   const account = (() => { try { return connectorAccountControl(home, connectionId, control); } catch (error) { return keep(error); } })();
   control = { signal: account.signal, current: () => { try { account.current(); } catch (error) { keep(error); } },
@@ -741,13 +750,15 @@ export async function readConnectorAccount(home: string, connectionId: string, c
       }, { fetchImpl: oauthFetch });
       return { ...identity, login: account.label, account_id: account.account_id };
     } catch (error) {
-      if (error instanceof ActionError || signal.aborted) throw error;
-      throw error instanceof ApiOAuthError && error.refused ? accountErrors.needs_auth(error.message) : accountErrors.unavailable(error instanceof Error ? error.message : "无法读取账号");
+      if (signal.aborted || error instanceof ActionError && !(error instanceof ApiOAuthError)) throw error;
+      if (error instanceof ApiOAuthError && error.refused) throw accountErrors.needs_auth("OAuth account authorization refused", { key: error.text_key, args: error.text_args });
+      throw accountErrors.unavailable("OAuth account read failed", error instanceof ApiOAuthError
+        ? { key: error.text_key, args: error.text_args } : { key: "workbench.connectors.error.account-unreadable" });
     }
   }
   const result = await readPluginIdentity(home, service, { kind: "saved", connection: access.connection }, control);
-  if (!result) throw accountErrors.unknown("这条连接的服务不提供账号读取");
-  if (!result.ok) throw failed(result.failure, result.message, "无法读取账号");
+  if (!result) throw accountErrors.unknown("Service has no account reader", { key: "workbench.connectors.error.account-unsupported" });
+  if (!result.ok) throw failed(result.failure);
   return { ...identity, login: result.login, ...(result.scopes ? { scopes: [...result.scopes] } : {}), ...(result.account_id ? { account_id: result.account_id } : {}) };
 }
 
@@ -765,10 +776,10 @@ export function connectorAccountActionProvider(home: string, remember: Connector
           return await withConnectorRequest(home, id, caller.signal, async signal => {
             const row = withConnectorConnections(home, store => store.get(id), true), revision = row?.updated_at;
             // S-70: an account whose refresh was refused is not read with its old access token; the person logs in again first.
-            if (row?.auth_method === "oauth" && refreshRefused(home, row)) throw accountErrors.needs_auth("这个账号的登录已失效，请重新登录");
+            if (row?.auth_method === "oauth" && refreshRefused(home, row)) throw accountErrors.needs_auth("Account sign-in has expired", { key: "workbench.connectors.error.login-expired" });
             const provider = row?.auth_method === "token" || row?.auth_method === "cli" ? accountProviderGuard(await homeIntegrationRegistry(home), row) : undefined;
             const current = () => {
-              if (signal.aborted && !caller.signal?.aborted) throw accountErrors.disconnected("读取期间连接已变化，请重新检查");
+              if (signal.aborted && !caller.signal?.aborted) throw accountErrors.disconnected("Connection changed during account read", { key: "workbench.connectors.error.read-changed" });
               signal.throwIfAborted();
               requireSynchronous(caller.assert_authority_current?.()); provider?.();
             };
@@ -784,12 +795,12 @@ export function connectorAccountActionProvider(home: string, remember: Connector
             });
             await caller.beforeEffect();
             current();
-            if (revision && !rememberConnectorCheck(home, id, { at: new Date().toISOString(), revision, outcome: "connected", authorization: "verified", account: { login: result.login, ...(result.account_id ? { account_id: result.account_id } : {}) }, ...(result.scopes?.length ? { scopes: result.scopes } : {}) })) throw accountErrors.disconnected("读取期间连接已变化，请重新检查");
+            if (revision && !rememberConnectorCheck(home, id, { at: new Date().toISOString(), revision, outcome: "connected", authorization: "verified", account: { login: result.login, ...(result.account_id ? { account_id: result.account_id } : {}) }, ...(result.scopes?.length ? { scopes: result.scopes } : {}) })) throw accountErrors.disconnected("Connection changed during account read", { key: "workbench.connectors.error.read-changed" });
             return result;
           });
         } catch (error) {
           if (!caller.signal?.aborted && error instanceof ActionError && error.code === "connector.request.changed") {
-            throw accountErrors.disconnected("读取期间连接已变化，请重新检查");
+            throw accountErrors.disconnected("Connection changed during account read", { key: "workbench.connectors.error.read-changed" });
           }
           throw error;
         }

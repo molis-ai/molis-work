@@ -235,7 +235,7 @@ test("S-70 RAC-349 a refresh the token endpoint refuses marks the account for re
   await assert.rejects(restarted.request(target, dispatch()), code("connector.plugin_requests.connection_unavailable"));
   assert.deepEqual([seen.length, refreshes.length], [1, 1], "after a restart it is still refused before anything is sent");
   // A check neither asks the service (the old access token could still pass and clear the mark) nor writes over the mark.
-  await assert.rejects(checkConnectorConnection(home, account!.connection_id, () => {}), /重新登录/);
+  await assert.rejects(checkConnectorConnection(home, account!.connection_id, () => {}), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.login-expired" });
   assert.deepEqual([seen.length, refreshes.length], [1, 1], "the check sent nothing");
   assert.equal(listConnectorConnectionViews(home, "asana")[0]?.state, "reauth_required", "the mark is still there after the check");
   // Nor does the account read an Agent or MCP may call (`connectors.account.read@1`): no read with the old access token, nothing written over the mark.

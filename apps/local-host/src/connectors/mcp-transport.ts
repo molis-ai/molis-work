@@ -91,7 +91,7 @@ export async function captureMcpOperationSource(home: string, id: string) {
   const check = () => {
     const latest = activeMcpConfiguration(home, id);
     if (latest.revision !== revision || !isDeepStrictEqual(mcpOperationTarget(latest.config), target)) {
-      throw connectorErrors["connector.mcp.configuration"]("MCP 连接已改变，请重新读取");
+      throw connectorErrors["connector.mcp.configuration"]("MCP connection changed", { key: "workbench.connectors.error.changed" });
     }
     if (latest.config.transport !== "stdio") assertMcpSource(registry, latest.config, source);
   };
@@ -112,7 +112,7 @@ Promise<{ config: StoredMcpConfiguration; authority: McpOperationAuthority; iden
   const resolved = await resolveMcpServer(home, config.serviceId, config.endpoint, testServers);
   const authority = { server: resolved.server, oauthOrigins: resolved.oauthOrigins, source, commit: mcpSourceCheck(registry), check: () => {
     captured.check();
-    if (config.tokenScheme !== resolved.server.tokenScheme) throw connectorErrors["connector.mcp.configuration"]("MCP 连接已改变，请重新读取");
+    if (config.tokenScheme !== resolved.server.tokenScheme) throw connectorErrors["connector.mcp.configuration"]("MCP connection changed", { key: "workbench.connectors.error.changed" });
   } };
   authority.check();
   return { config, authority, identity };
@@ -141,9 +141,9 @@ function samePin(left: McpSourcePin | undefined, right: McpSourcePin): boolean {
 export function assertMcpSource(registry: IntegrationRegistry, config: McpConfiguration, snapshot?: McpSourceSnapshot): void {
   if (config.serviceId === CUSTOM_MCP_SERVICE) return;
   const owner = registry.mcpOwner(config.serviceId);
-  if (!owner || !snapshot || owner.installation_generation !== snapshot.installation_generation) throw connectorErrors["connector.mcp.configuration"]("MCP 声明的原运行实例已变化，请重新连接");
+  if (!owner || !snapshot || owner.installation_generation !== snapshot.installation_generation) throw connectorErrors["connector.mcp.configuration"]("MCP provider installation changed", { key: "workbench.connectors.error.mcp-owner" });
   const pin = mcpSourcePin(owner, config.endpoint, config.mode);
-  if (!samePin(config.source, pin) || !samePin(snapshot, pin)) throw connectorErrors["connector.mcp.configuration"]("MCP 连接的原声明来源已变化或缺失，请重新连接");
+  if (!samePin(config.source, pin) || !samePin(snapshot, pin)) throw connectorErrors["connector.mcp.configuration"]("MCP provider declaration is missing or changed", { key: "workbench.connectors.error.mcp-owner" });
 }
 
 // A pending authorization cannot be redeemed by a different Host process (S-37). Partitions share that Host.
@@ -152,9 +152,9 @@ const mcpHostSession = randomUUID();
 export function captureMcpSource(registry: IntegrationRegistry, config: McpConfiguration, pending = false): McpSourceSnapshot | undefined {
   if (config.serviceId === CUSTOM_MCP_SERVICE) return undefined;
   const owner = registry.mcpOwner(config.serviceId);
-  if (!owner || !config.source) throw connectorErrors["connector.mcp.configuration"]("MCP 连接的声明来源缺失或已停用，请重新连接");
+  if (!owner || !config.source) throw connectorErrors["connector.mcp.configuration"]("MCP provider declaration is missing or changed", { key: "workbench.connectors.error.mcp-owner" });
   if (pending && config.sourceGeneration !== mcpHostSession + owner.installation_generation) {
-    throw connectorErrors["connector.mcp.configuration"]("MCP 声明的原运行实例已变化，请重新连接");
+    throw connectorErrors["connector.mcp.configuration"]("MCP provider installation changed", { key: "workbench.connectors.error.mcp-owner" });
   }
   const snapshot = { ...config.source, installation_generation: owner.installation_generation };
   assertMcpSource(registry, config, snapshot);
@@ -198,10 +198,10 @@ export function mcpCredentialBridge(config: McpConfiguration): boolean {
 function activeMcpConfiguration(home: string, id: string) {
   return withConnectorConnections(home, (store, readProtocol) => {
     const connection = store.require(id);
-    if (connection.auth_method !== "mcp" || !connection.enabled || connection.disconnected_at) throw connectorErrors["connector.mcp.disconnected"]("MCP 连接已断开，请重新连接");
-    if (store.addressChange(connection)) throw connectorErrors["connector.mcp.configuration"]("请先确认服务地址");
+    if (connection.auth_method !== "mcp" || !connection.enabled || connection.disconnected_at) throw connectorErrors["connector.mcp.disconnected"]("MCP connection disconnected", { key: "workbench.connectors.error.disconnected" });
+    if (store.addressChange(connection)) throw connectorErrors["connector.mcp.configuration"]("Service address confirmation required", { key: "workbench.connectors.error.confirm-address" });
     const config = readProtocol<StoredMcpConfiguration>(id);
-    if (!config || config.protocol !== "mcp" || config.serviceId !== connection.service_id) throw connectorErrors["connector.mcp.configuration"]("MCP 连接配置缺失，请重新连接");
+    if (!config || config.protocol !== "mcp" || config.serviceId !== connection.service_id) throw connectorErrors["connector.mcp.configuration"]("MCP configuration missing or mismatched", { key: "workbench.connectors.error.reconnect" });
     return { config, revision: connection.updated_at };
   }, "required");
 }
@@ -221,12 +221,12 @@ export async function inspectMcpClient(client: Client, signal?: AbortSignal): Pr
   if (capabilities?.tools) {
     let cursor: string | undefined;
     const seen = new Set<string>();
-    do { const page = await client.listTools(cursor ? { cursor } : undefined, { signal }); tools.push(...page.tools); cursor = page.nextCursor; if (cursor && seen.has(cursor)) throw connectorErrors["connector.mcp.provider"]("MCP 工具分页重复"); if (cursor) seen.add(cursor); } while (cursor);
+    do { const page = await client.listTools(cursor ? { cursor } : undefined, { signal }); tools.push(...page.tools); cursor = page.nextCursor; if (cursor && seen.has(cursor)) throw connectorErrors["connector.mcp.provider"]("Repeated MCP tool cursor", { key: "common.error.invalid" }); if (cursor) seen.add(cursor); } while (cursor);
   }
   if (capabilities?.resources) {
     let cursor: string | undefined;
     const seen = new Set<string>();
-    do { const page = await client.listResources(cursor ? { cursor } : undefined, { signal }); resources.push(...page.resources); cursor = page.nextCursor; if (cursor && seen.has(cursor)) throw connectorErrors["connector.mcp.provider"]("MCP 资源分页重复"); if (cursor) seen.add(cursor); } while (cursor);
+    do { const page = await client.listResources(cursor ? { cursor } : undefined, { signal }); resources.push(...page.resources); cursor = page.nextCursor; if (cursor && seen.has(cursor)) throw connectorErrors["connector.mcp.provider"]("Repeated MCP resource cursor", { key: "common.error.invalid" }); if (cursor) seen.add(cursor); } while (cursor);
   }
   return { tools, resources };
 }
@@ -236,7 +236,7 @@ export async function inspectMcpClient(client: Client, signal?: AbortSignal): Pr
 // ---------------------------------------------------------------------------
 
 export function assertMcpAuthorizationPending(home: string, state: string, now: number): void {
-  if (!connectorAuthorizationPending(home, state, now)) throw connectorErrors["connector.mcp.authorization"]("MCP 授权已取消、过期或结束，请重新连接");
+  if (!connectorAuthorizationPending(home, state, now)) throw connectorErrors["connector.mcp.authorization"]("MCP authorization is no longer pending", { key: "workbench.connectors.error.authorization-ended" });
 }
 
 /** Synchronous owner commit: cancellation cannot interleave after the final authority check. */
@@ -244,7 +244,7 @@ export function commitMcpConnection(home: string, config: McpConfiguration, stat
   assertMcpAuthorizationPending(home, state, now);
   check(config, declaration);
   const previous = withConnectorConnections(home, store => store.get(config.connectionId), true);
-  if (previous && (previous.updated_at !== config.previousRevision || previous.disconnected_at !== config.previousDisconnectedAt)) throw connectorErrors["connector.mcp.configuration"]("连接已改变，请重新开始授权");
+  if (previous && (previous.updated_at !== config.previousRevision || previous.disconnected_at !== config.previousDisconnectedAt)) throw connectorErrors["connector.mcp.configuration"]("Connection changed during MCP authorization", { key: "workbench.connectors.error.authorization-changed" });
   const staged = connectorProtocolSecrets(home, config.sessionId);
   const final = connectorProtocolSecrets(home, config.connectionId);
   const credentials = Object.fromEntries(["oauth", "access", "expires", "client"].map(name => [final.reference(name), staged.get(name)]));
@@ -390,9 +390,7 @@ function signalGroup(pid: number, name: NodeJS.Signals): boolean {
 const STDIO_GRACE_MS = 2_000;
 
 /** A declared variable on C-06's block list, named so the person knows which one to take out and why. */
-export const startupCodeVariableRefused = (name: string) => connectorErrors["connector.mcp.configuration"](
-  `环境变量 ${name} 会让程序启动时执行别处的代码或读取别处的设置，本机程序不能带着它启动；请去掉这个变量后重新准备接入`, { key: "workbench.settings-connector-local.error.startup-code-variable", args: { name } },
-  { variable: name });
+export const startupCodeVariableRefused = (name: string) => connectorErrors["connector.mcp.configuration"]("Disallowed startup environment variable", { key: "workbench.settings-connector-local.error.startup-code-variable", args: { name } }, { variable: name });
 const groups = process.platform !== "win32";
 const pause = () => new Promise<void>(resolve => setTimeout(resolve, STDIO_GRACE_MS).unref());
 
@@ -441,7 +439,7 @@ export class McpProcessGroupTransport implements Transport {
   get pid(): number | null { return this.started?.pid ?? null; }
 
   start(): Promise<void> {
-    if (this.started) throw connectorErrors["connector.mcp.provider"]("MCP stdio transport already started");
+    if (this.started) throw connectorErrors["connector.mcp.provider"]("MCP stdio transport already started", { key: "common.error.invalid" });
     const declared = Object.keys(this.parameters.env ?? {}).find(isStartupCodeVariable);
     if (declared) return Promise.reject(startupCodeVariableRefused(declared));
     return new Promise((resolve, reject) => {
@@ -800,11 +798,9 @@ export interface LocalMcpConfiguration extends ConnectorProtocolConfiguration {
   displayName: string;
   launch: LocalMcpLaunch;
 }
-const localMcpInvalid = () => connectorErrors["connector.mcp.configuration"]("本地 MCP 的程序、参数、工作目录或环境变量无效，请重新准备接入");
+const localMcpInvalid = () => connectorErrors["connector.mcp.configuration"]("Invalid local MCP launch configuration", { key: "workbench.connectors.error.local-invalid" });
 /** The program is not on this machine: the person installs it themselves (the Host installs nothing) and checks again. */
-const programMissing = () => connectorErrors["connector.mcp.configuration"](
-  "这台电脑上还没有这个程序。请先按它的官方说明自己装好，再回来检查。", { key: "workbench.settings-connector-local.error.program-missing" },
-  { missing: "program" });
+const programMissing = () => connectorErrors["connector.mcp.configuration"]("Local MCP executable not found", { key: "workbench.settings-connector-local.error.program-missing" }, { missing: "program" });
 // PATH comes from the launch's base environment and SHELL is the person's, so a declaration cannot name them. Variables a runtime acts
 // on at start-up, and the home and configuration directories (`HOME`, `XDG_CONFIG_HOME`, `APPDATA`…), are C-06's one block list
 // (`isStartupCodeVariable`) and are refused by name.
@@ -825,7 +821,7 @@ export function trackMcpDispatch(onDispatch?: () => void) {
     answered: () => reply !== undefined,
     refusal: () => reply?.code,
     send(requestId: RequestId) {
-      if (id !== undefined) throw connectorErrors["connector.mcp.provider"]("MCP 工具已派发，请先核对原来的结果");
+      if (id !== undefined) throw connectorErrors["connector.mcp.provider"]("MCP tool call was already dispatched", { key: "common.service.unknown" });
       id = requestId;
       onDispatch?.();
     },
@@ -933,7 +929,7 @@ export function localMcpConnectionState(home: string, config: LocalMcpConfigurat
   const environment: Record<string, string> = raw ? JSON.parse(raw) : {};
   return { revision, environment, check() {
     const current = withConnectorConnections(home, store => store.require(config.connectionId), "required");
-    if (!current.enabled || current.disconnected_at || current.updated_at !== revision) throw connectorErrors["connector.mcp.disconnected"]("本地 MCP 连接已停用或改变，请重新读取");
+    if (!current.enabled || current.disconnected_at || current.updated_at !== revision) throw connectorErrors["connector.mcp.disconnected"]("Local MCP connection disabled or changed", { key: "workbench.connectors.error.changed" });
   } };
 }
 
@@ -945,10 +941,10 @@ export type LocalMcpSetup = Omit<LocalMcpSetupInput, "display_name" | "connectio
 
 /** Preparation validates the exact plan without starting the selected program. */
 export function localMcpSetupPlan(home: string, input: LocalMcpSetupInput): ConnectorSetupPlan {
-  if (!input.display_name.trim()) throw connectorErrors["connector.mcp.configuration"]("请填写连接名称");
+  if (!input.display_name.trim()) throw connectorErrors["connector.mcp.configuration"]("Missing connection name", { key: "workbench.connectors.error.name-required" });
   const launch = validateLocalMcpLaunch({ executable: input.source.executable, args: input.args, cwd: input.cwd, environment_names: input.environment_names });
   const previous = input.connection_id ? withConnectorConnections(home, store => store.require(input.connection_id!, CUSTOM_MCP_SERVICE), "required") : undefined;
-  if (previous && previous.auth_method !== "mcp") throw connectorErrors["connector.connection.invalid"]("原连接不是本地 MCP 连接，请新增连接");
+  if (previous && previous.auth_method !== "mcp") throw connectorErrors["connector.connection.invalid"]("Cannot replace a non-MCP connection with a local MCP server", { key: "workbench.connectors.error.local-new" });
   return { service_id: CUSTOM_MCP_SERVICE, method: "mcp", display_name: input.display_name.trim(), transport: "stdio",
     ...(previous ? { connection_id: previous.connection_id } : {}),
     local_setup: { source: { kind: "executable", executable: launch.executable }, args: launch.args, cwd: launch.cwd, environment_names: launch.environment_names } };
@@ -962,18 +958,18 @@ export function localMcpSetupPlan(home: string, input: LocalMcpSetupInput): Conn
 export async function connectLocalMcp(home: string, input: { displayName: string; launch: LocalMcpLaunch;
   environment: Record<string, string>; connectionId?: string; expectedRevision?: string; setupId?: string },
   options: { signal?: AbortSignal; beforeDispatch(): void | Promise<void>; submission?: ReturnType<typeof startConnectorSetupSubmission> }) {
-  if (!input.displayName.trim()) throw connectorErrors["connector.mcp.configuration"]("请填写连接名称");
+  if (!input.displayName.trim()) throw connectorErrors["connector.mcp.configuration"]("Missing connection name", { key: "workbench.connectors.error.name-required" });
   const launch = validateLocalMcpLaunch(input.launch), environment = localMcpEnvironment(launch, input.environment);
   const id = input.connectionId ?? randomUUID();
   const previous = withConnectorConnections(home, store => store.get(id), true);
-  if (previous?.updated_at !== input.expectedRevision || Boolean(input.connectionId) !== Boolean(previous) || previous && (previous.service_id !== CUSTOM_MCP_SERVICE || previous.auth_method !== "mcp")) throw connectorErrors["connector.connection.invalid"]("原连接已变化，请重新读取并准备接入");
+  if (previous?.updated_at !== input.expectedRevision || Boolean(input.connectionId) !== Boolean(previous) || previous && (previous.service_id !== CUSTOM_MCP_SERVICE || previous.auth_method !== "mcp")) throw connectorErrors["connector.connection.invalid"]("Original connection changed during local MCP setup", { key: "workbench.connectors.error.setup-changed" });
   const pending = options.submission ?? startConnectorSetupSubmission(home, input.setupId, { service_id: CUSTOM_MCP_SERVICE, method: "mcp", display_name: input.displayName.trim(),
     ...(input.connectionId ? { connection_id: input.connectionId } : {}), transport: "stdio", local_launch: launch });
   const config: LocalMcpConfiguration = { connectionId: id, serviceId: CUSTOM_MCP_SERVICE, protocol: "mcp", transport: "stdio", displayName: input.displayName.trim(),
     mode: launch.environment_names.length ? "environment" : "none", launch };
   const current = async () => {
     await options.beforeDispatch(); options.signal?.throwIfAborted(); pending?.assertCurrent();
-    if (withConnectorConnections(home, store => store.get(id), true)?.updated_at !== previous?.updated_at) throw connectorErrors["connector.connection.invalid"]("原连接在验证期间已变化，请重新准备接入");
+    if (withConnectorConnections(home, store => store.get(id), true)?.updated_at !== previous?.updated_at) throw connectorErrors["connector.connection.invalid"]("Original connection changed during local MCP setup", { key: "workbench.connectors.error.setup-changed" });
   };
   try {
     const inspection = await withConnectorRequest(home, id, options.signal, signal => useLocalMcpClient(home, config, environment, { signal, beforeDispatch: current }, client => inspectMcpClient(client, signal)));
@@ -988,7 +984,7 @@ export async function connectLocalMcp(home: string, input: { displayName: string
     pending?.fail();
     if (error instanceof ActionError) throw error;
     if (options.signal?.aborted) throw options.signal.reason;
-    throw connectorErrors["connector.mcp.provider"]("本地 MCP 未完成启动或能力发现；原连接保持不变，请检查程序、依赖和所需凭据");
+    throw connectorErrors["connector.mcp.provider"]("Local MCP startup or discovery failed", { key: "workbench.connectors.error.local-failed" });
   }
 }
 
@@ -1058,9 +1054,9 @@ interface McpToolRequestOptions extends McpRequestOptions {
 
 function callbackOrigin(raw: string): string {
   let url: URL;
-  try { url = new URL(raw); } catch { throw connectorErrors["connector.mcp.configuration"]("本机回调地址无效"); }
+  try { url = new URL(raw); } catch { throw connectorErrors["connector.mcp.configuration"]("Invalid local callback origin", { key: "workbench.connectors.error.local-only" }); }
   if (!isLoopbackHttpOrigin(url)) {
-    throw connectorErrors["connector.mcp.configuration"]("授权回调必须使用本机 HTTP 地址");
+    throw connectorErrors["connector.mcp.configuration"]("Invalid local callback origin", { key: "workbench.connectors.error.local-only" });
   }
   return url.origin;
 }
@@ -1068,24 +1064,23 @@ function mcpCallback(input: StartMcpConnectionInput, mode: McpConfiguration["mod
   if (mode === "none" && input.origin === undefined && input.redirectUri === undefined) return { origin: "", redirectUri: "" };
   const origin = callbackOrigin(input.origin ?? ""), redirectUri = input.redirectUri?.trim() || origin + CALLBACK;
   const redirect = new URL(redirectUri);
-  if (redirect.username || redirect.password || redirect.search || redirect.hash || (redirect.protocol !== "https:" && redirectUri !== origin + CALLBACK)) throw connectorErrors["connector.mcp.configuration"]("请使用当前本机回调或已登记的 HTTPS 回调地址");
+  if (redirect.username || redirect.password || redirect.search || redirect.hash || (redirect.protocol !== "https:" && redirectUri !== origin + CALLBACK)) throw connectorErrors["connector.mcp.configuration"]("Invalid MCP redirect URI", { key: "workbench.connectors.error.redirect-invalid" });
   return { origin, redirectUri };
 }
-function authorizationError(message: string): ActionError { return connectorErrors["connector.mcp.authorization"](message); }
 function safeError(error: unknown, refusal?: number): ActionError {
   const connectionRefusal = error instanceof ActionError && error.code.startsWith("connector.connection.") && Object.hasOwn(connectorErrors, error.code);
   if (error instanceof ActionError && !connectionRefusal) return error;
-  if (error instanceof UnauthorizedError) return authorizationError("MCP 需要重新授权，请检查账号权限或 OAuth 应用配置");
+  if (error instanceof UnauthorizedError) return connectorErrors["connector.mcp.authorization"]("MCP authorization required", { key: "workbench.connectors.error.mcp-reauthorize" });
   // Only what the server did, never its text. A JSON-RPC number also exists in client-side errors.
   const answer = error instanceof StreamableHTTPError && typeof error.code === "number" && error.code >= 400 ? { http_status: error.code }
     : error instanceof McpError && refusal !== undefined && error.code === refusal ? { jsonrpc_code: refusal } : undefined;
-  return connectorErrors["connector.mcp.provider"]("MCP 连接失败，请检查服务地址、账号权限和 OAuth 应用配置后重试", undefined, answer);
+  return connectorErrors["connector.mcp.provider"]("MCP request failed", { key: "workbench.connectors.error.mcp-failed" }, answer);
 }
 
 function readOAuthCredential<T extends { issuer?: string }>(raw: string | null, allowUnbound = false): T | undefined {
   if (!raw) return undefined;
   const credential = JSON.parse(raw) as T;
-  if (!allowUnbound && !credential.issuer?.trim()) throw authorizationError("MCP 授权凭据缺少签发方，请重新连接");
+  if (!allowUnbound && !credential.issuer?.trim()) throw connectorErrors["connector.mcp.authorization"]("MCP credentials lack an issuer", { key: "workbench.connectors.error.issuer-missing" });
   return credential;
 }
 
@@ -1123,17 +1118,17 @@ async function readMcpFetchBody(input: Parameters<typeof fetch>[0], init?: Reque
   if (ArrayBuffer.isView(raw)) return new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
   if (raw instanceof URLSearchParams) return Buffer.from(raw.toString(), "utf8");
   if (raw instanceof Blob) return new Uint8Array(await raw.arrayBuffer());
-  throw connectorErrors["connector.mcp.configuration"]("MCP 请求正文格式不受支持");
+  throw connectorErrors["connector.mcp.configuration"]("Unsupported MCP request body", { key: "common.error.invalid" });
 }
 
 /** Where a remote MCP request, or a redirect of one, may go on the public path: https, no credentials in the address, an address written into it only a public one. */
 function publicMcpTarget(url: URL): void {
   const host = url.hostname.replace(/^\[|\]$/gu, "");
-  if (url.username || url.password || url.protocol !== "https:" || (isIP(host) && !publicAddress(host))) throw connectorErrors["connector.mcp.configuration"]("MCP 授权服务返回了不安全的地址");
+  if (url.username || url.password || url.protocol !== "https:" || (isIP(host) && !publicAddress(host))) throw connectorErrors["connector.mcp.configuration"]("Unsafe MCP authorization URL", { key: "workbench.connectors.error.authorization-address" });
 }
 
 function checkMcpOrigin(url: URL, oauthOrigins?: readonly string[], resourceOrigin?: string): void {
-  if (oauthOrigins && !oauthOrigins.includes(url.origin) && url.origin !== resourceOrigin) throw authorizationError("MCP 授权地址与安装时确认的源站不符");
+  if (oauthOrigins && !oauthOrigins.includes(url.origin) && url.origin !== resourceOrigin) throw connectorErrors["connector.mcp.authorization"]("Unconfirmed MCP authorization origin", { key: "workbench.connectors.error.authorization-origin" });
 }
 
 /** A request made for no operation (finishing an authorization): the same object every time, so it stays its own operation. */
@@ -1170,7 +1165,7 @@ export function limitMcpMessages(response: Response, maxBytes: number): Response
         if (done) { controller.close(); return; }
         if (over(value)) {
           void reader.cancel().catch(() => {});
-          controller.error(connectorErrors["connector.mcp.provider"](`MCP 服务返回的单条消息太大（超过 ${maxBytes / 1024 / 1024}MB）`));
+          controller.error(connectorErrors["connector.mcp.provider"]("MCP message exceeds the size limit", { key: "workbench.connectors.error.response-limit", args: { limit: maxBytes / 1024 / 1024 } }));
           return;
         }
         controller.enqueue(value);
@@ -1207,7 +1202,7 @@ function guardConnectorMcpFetch(config: McpConfiguration, { server, oauthOrigins
       operation().retired?.();
     } : () => {
       checkActive();
-      if (operation() !== control) throw connectorErrors["connector.mcp.provider"]("MCP operation ended");
+      if (operation() !== control) throw connectorErrors["connector.mcp.provider"]("MCP operation ended", { key: "common.error.invalid" });
     };
     current();
     const url = new URL(input instanceof Request ? input.url : String(input));
@@ -1215,7 +1210,7 @@ function guardConnectorMcpFetch(config: McpConfiguration, { server, oauthOrigins
     checkMcpOrigin(url, oauthOrigins, configured.origin);
     const permittedLocal = url.origin === configured.origin && (testEndpoints || isLoopbackHttpUrl(configured) && (config.serviceId === CUSTOM_MCP_SERVICE || server.loopback && url.href === configured.href));
     if (!permittedLocal) publicMcpTarget(url);
-    else if (url.username || url.password || (url.protocol !== "https:" && url.protocol !== "http:")) throw connectorErrors["connector.mcp.configuration"]("MCP 授权服务返回了不安全的地址");
+    else if (url.username || url.password || (url.protocol !== "https:" && url.protocol !== "http:")) throw connectorErrors["connector.mcp.configuration"]("Unsafe MCP authorization URL", { key: "workbench.connectors.error.authorization-address" });
     await beforeDispatch?.();
     current();
     init?.signal?.throwIfAborted();
@@ -1243,9 +1238,9 @@ function guardConnectorMcpFetch(config: McpConfiguration, { server, oauthOrigins
       redirect: oauthOrigins ? "manual" : { check: publicMcpTarget, credentials: [] },
       // The outcome the door gives a failure is not used here: a business MCP request is already recorded as sent by `dispatch.send(id)`
       // above, before it leaves, and its caller keeps the account of what may have taken effect from that.
-      failure: (reason, detail) => reason === "private_address"
-        ? connectorErrors["connector.mcp.configuration"]("MCP 授权服务返回了不安全的地址")
-        : connectorErrors["connector.mcp.provider"](detail),
+      failure: reason => reason === "private_address"
+        ? connectorErrors["connector.mcp.configuration"]("Unsafe MCP authorization URL", { key: "workbench.connectors.error.authorization-address" })
+        : connectorErrors["connector.mcp.provider"]("MCP transport failed", { key: "workbench.connectors.error.mcp-failed" }),
     });
     current();
     return limitMcpMessages(response, MCP_MESSAGE_MAX_BYTES);
@@ -1400,7 +1395,7 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
         const client = oauth.clientInformation() as OAuthClientInformationMixed | undefined;
         return { client_name: "Molis", client_uri: "https://molis.ai", redirect_uris: [config.redirectUri], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: client?.client_secret ? "client_secret_post" : "none" };
       },
-      state: () => { checkActive(); if (!state) throw connectorErrors["connector.mcp.authorization"]("MCP 授权已失效，请重新连接"); return state; },
+      state: () => { checkActive(); if (!state) throw connectorErrors["connector.mcp.authorization"]("MCP authorization state expired", { key: "workbench.connectors.error.authorization-ended" }); return state; },
       clientInformation: () => { checkActive(); return storedClient(home, secrets, Boolean(authority.server.stdio)); },
       saveClientInformation: client => { checkActive?.(); secrets.put("client", JSON.stringify(client)); },
       tokens: () => { checkActive?.(); return readOAuthCredential<OAuthTokens>(secrets.get("oauth")); },
@@ -1411,15 +1406,15 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
         if (tokens.expires_in !== undefined) secrets.put("expires", String(now() + tokens.expires_in * 1000));
         else secrets.delete("expires");
       },
-      saveCodeVerifier: verifier => { checkActive(); if (!state) throw connectorErrors["connector.mcp.authorization"]("MCP 需要重新授权"); secrets.put("verifier", verifier); },
-      codeVerifier: () => { checkActive(); const verifier = secrets.get("verifier"); if (!verifier) throw connectorErrors["connector.mcp.authorization"]("授权校验信息缺失，请重新连接"); return verifier; },
+      saveCodeVerifier: verifier => { checkActive(); if (!state) throw connectorErrors["connector.mcp.authorization"]("MCP authorization required", { key: "workbench.connectors.error.reconnect" }); secrets.put("verifier", verifier); },
+      codeVerifier: () => { checkActive(); const verifier = secrets.get("verifier"); if (!verifier) throw connectorErrors["connector.mcp.authorization"]("Missing MCP authorization verifier", { key: "workbench.connectors.error.reconnect" }); return verifier; },
       redirectToAuthorization: url => {
         checkActive();
-        if (!state) throw connectorErrors["connector.mcp.authorization"]("MCP 需要重新授权");
+        if (!state) throw connectorErrors["connector.mcp.authorization"]("MCP authorization required", { key: "workbench.connectors.error.reconnect" });
         checkMcpOrigin(url, authority.oauthOrigins);
         const local = url.origin === new URL(config.endpoint).origin && (options.testServers || config.serviceId === CUSTOM_MCP_SERVICE && isLoopbackHttpUrl(url));
         const host = url.hostname.replace(/^\[|\]$/gu, "");
-        if (url.username || url.password || (url.protocol !== "https:" && !local) || (url.protocol === "https:" && !options.testServers && isIP(host) && !publicAddress(host))) throw connectorErrors["connector.mcp.authorization"]("MCP 返回的授权地址无效");
+        if (url.username || url.password || (url.protocol !== "https:" && !local) || (url.protocol === "https:" && !options.testServers && isIP(host) && !publicAddress(host))) throw connectorErrors["connector.mcp.authorization"]("Invalid MCP authorization URL", { key: "workbench.connectors-settings.service-returned-invalid-authorization-address-please-retry" });
         authorizationUrl = url.href;
       },
       discoveryState: () => { checkActive(); return config.discovery; },
@@ -1460,7 +1455,7 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
   async function openRemote(config: McpConfiguration, authority: McpOperationAuthority, session: ReturnType<typeof provider>, signal: AbortSignal | undefined,
     watch: () => McpDispatchWatch): Promise<{ client?: Client; authorizationUrl?: string } & Pick<OpenedMcpConnection, "pushChannel" | "ended">> {
     const token = config.mode === "bearer" ? session.secrets.get("access") : null;
-    if (config.mode === "bearer" && !token) throw connectorErrors["connector.mcp.authorization"]("MCP 令牌缺失，请重新连接");
+    if (config.mode === "bearer" && !token) throw connectorErrors["connector.mcp.authorization"]("Missing MCP bearer token", { key: "workbench.connectors.error.reconnect" });
     const headers = token ? { Authorization: `${authority.server.tokenScheme ?? "Bearer"} ${token}` } : undefined;
     let initialized = false;
     const connect = async (kind: "http" | "sse") => {
@@ -1506,7 +1501,7 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
     signal?.throwIfAborted(); session.checkActive();
     if (authority.server.stdio) {
       const info = session.oauth.clientInformation() as OAuthClientInformationMixed | undefined;
-      if (!info?.client_id || !info.client_secret) throw connectorErrors["connector.mcp.configuration"]("这个本机 MCP 需要应用的 ID 与密钥");
+      if (!info?.client_id || !info.client_secret) throw connectorErrors["connector.mcp.configuration"]("Missing local MCP client credentials", { key: "workbench.connectors.error.app-required" });
       return runStdioMcpChild(home, stdioMcpLaunch(authority.server.stdio, { client_id: info.client_id, client_secret: info.client_secret, origin: new URL(config.endpoint).origin, access_token: session.secrets.get("access") }),
         { ...control, stdioTransport: options.stdioTransport, checkActive: session.checkActive }, run);
     }
@@ -1542,10 +1537,10 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
     }
     const session = provider(home, config, authority, undefined, () => binding.control);
     session.checkActive();
-    const reauthorize = () => connectorErrors["connector.mcp.authorization"]("MCP 需要重新授权");
+    const reauthorize = () => connectorErrors["connector.mcp.authorization"]("MCP authorization required", { key: "workbench.connectors.error.reconnect" });
     if (authority.server.stdio) {
       const info = session.oauth.clientInformation() as OAuthClientInformationMixed | undefined;
-      if (!info?.client_id || !info.client_secret) throw connectorErrors["connector.mcp.configuration"]("这个本机 MCP 需要应用的 ID 与密钥");
+      if (!info?.client_id || !info.client_secret) throw connectorErrors["connector.mcp.configuration"]("Missing local MCP client credentials", { key: "workbench.connectors.error.app-required" });
       const launch = stdioMcpLaunch(authority.server.stdio, { client_id: info.client_id, client_secret: info.client_secret, origin: new URL(config.endpoint).origin, access_token: session.secrets.get("access") });
       return openStdioMcpChild(home, launch, options.stdioTransport, () => ({ assertCurrent: session.checkActive, dispatch: binding.control.dispatch }), { ...binding.control, checkActive: session.checkActive });
     }
@@ -1573,15 +1568,15 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
     const resolved = await resolveServer(home, input.serviceId, input.endpoint);
     const { endpoint, server } = resolved;
     const displayName = input.displayName?.trim();
-    if (!displayName) throw connectorErrors["connector.mcp.configuration"]("连接名称不能为空");
+    if (!displayName) throw connectorErrors["connector.mcp.configuration"]("Missing connection name", { key: "workbench.connectors.error.name-required" });
     const token = input.token?.trim();
-    if (token && (token.length < 8 || token.length > 16_384 || /[\r\n]/u.test(token))) throw connectorErrors["connector.mcp.configuration"]("MCP 令牌格式无效");
+    if (token && (token.length < 8 || token.length > 16_384 || /[\r\n]/u.test(token))) throw connectorErrors["connector.mcp.configuration"]("Invalid MCP bearer token format", { key: "workbench.connectors.error.key-invalid" });
     const mode = mcpAuthentication(input, server);
     const { origin, redirectUri } = mcpCallback(input, mode);
     if (resolved.owner && server.stdio) assertConnectorCredentialVault(home);
     else if (resolved.owner) {
-      if (mode === "oauth" && redirectUri !== origin + CALLBACK) throw authorizationError("此连接器只能使用安装时确认的本机回调");
-      if (mode !== "oauth" && (input.clientId?.trim() || input.clientSecret?.trim())) throw authorizationError("此接入方式不使用 OAuth 应用凭据");
+      if (mode === "oauth" && redirectUri !== origin + CALLBACK) throw connectorErrors["connector.mcp.authorization"]("MCP requires the registered local redirect", { key: "workbench.connectors.error.redirect-local" });
+      if (mode !== "oauth" && (input.clientId?.trim() || input.clientSecret?.trim())) throw connectorErrors["connector.mcp.authorization"]("Client credentials supplied outside OAuth", { key: "workbench.connectors.error.app-unsupported" });
       if (mode !== "none") assertConnectorCredentialVault(home);
     }
     const connectionId = randomUUID();
@@ -1602,11 +1597,11 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
     }
     await control.beforeDispatch?.(); control.signal?.throwIfAborted(); authority.check();
     checkConnectorSetupSubmission(home, input.setupId, { service_id: input.serviceId, method: "mcp", endpoint, authentication: mode, transport: input.transport ?? "http", connection_id: input.connectionId });
-    if (input.transport !== undefined && !["http", "sse"].includes(input.transport)) throw connectorErrors["connector.mcp.configuration"]("MCP 传输方式无效");
-    if (mode === "oauth" && server.registration === "manual" && !input.clientId?.trim()) throw connectorErrors["connector.mcp.configuration"]("此 MCP 服务需要预先注册的 OAuth Client ID；请先配置官方应用");
+    if (input.transport !== undefined && !["http", "sse"].includes(input.transport)) throw connectorErrors["connector.mcp.configuration"]("Invalid MCP transport", { key: "common.error.invalid" });
+    if (mode === "oauth" && server.registration === "manual" && !input.clientId?.trim()) throw connectorErrors["connector.mcp.configuration"]("MCP requires a registered OAuth client", { key: "workbench.connectors.error.client-id" });
     // MCP does not define a stable account identity. An explicit new authorization
     // gets a new connection so it cannot silently switch consumers to another account.
-    if (input.connectionId) throw connectorErrors["connector.mcp.configuration"]("MCP 新授权请新建连接，避免替换原账号；已有授权会自动刷新");
+    if (input.connectionId) throw connectorErrors["connector.mcp.configuration"]("New MCP authorization cannot replace an existing connection", { key: "workbench.connectors.error.mcp-new" });
     const secrets = connectorProtocolSecrets(home, config.sessionId);
     if (token) secrets.put("access", token);
     if (input.clientId?.trim()) secrets.put("client", JSON.stringify({ client_id: input.clientId.trim(), ...(input.clientSecret?.trim() ? { client_secret: input.clientSecret.trim() } : {}) }));
@@ -1616,8 +1611,8 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
       const connected = await useClient(home, config, authority, inspectMcpClient, state, control);
       authority.check(); assertMcpAuthorizationPending(home, state, now());
       if (connected.authorizationUrl) { withConnectorProtocols(home, store => store.update(state, config)); saveConnectorAuthorizationPresentation(home, authorizationId, { authorization_url: connected.authorizationUrl }); return { connectionId, authorizationId, authorizationUrl: connected.authorizationUrl }; }
-      if (!connected.result) throw connectorErrors["connector.mcp.provider"]("MCP 未完成初始化");
-      if (config.mode === "oauth" && !secrets.get("access")) throw connectorErrors["connector.mcp.authorization"]("MCP 未取得访问令牌，请检查 OAuth 应用配置");
+      if (!connected.result) throw connectorErrors["connector.mcp.provider"]("MCP initialization incomplete", { key: "workbench.connectors.error.mcp-failed" });
+      if (config.mode === "oauth" && !secrets.get("access")) throw connectorErrors["connector.mcp.authorization"]("MCP authorization returned no access token", { key: "workbench.connectors.error.auth-permissions" });
       await control.beforeDispatch?.(); control.signal?.throwIfAborted();
       commitMcpConnection(home, config, state, now(), authority.commit, authority.source);
       withConnectorProtocols(home, store => store.discard(state));
@@ -1631,21 +1626,21 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
     let config: McpConfiguration;
     try {
       config = withConnectorProtocols(home, store => store.consume<McpConfiguration>(state, callbackOrigin(input.origin), now(), "mcp")).configuration;
-    } catch { throw connectorErrors["connector.mcp.authorization"]("MCP 授权会话无效、已取消、已过期或已使用，请重新连接"); }
+    } catch { throw connectorErrors["connector.mcp.authorization"]("MCP authorization session is invalid or no longer usable", { key: "workbench.connectors.error.mcp-session" }); }
     return serialized(home, config.connectionId, async () => {
       try {
         const resolved = await resolveServer(home, config.serviceId, config.endpoint);
         const authority = mcpOperationAuthority(config, resolved, true);
         const session = provider(home, config, authority, state);
         session.checkActive?.();
-        if (config.protocol !== "mcp") throw connectorErrors["connector.mcp.authorization"]("授权方式不匹配");
+        if (config.protocol !== "mcp") throw connectorErrors["connector.mcp.authorization"]("MCP callback protocol mismatch", { key: "workbench.connectors.error.authorization-method" });
         const callback = returned ? returned.origin + returned.pathname : input.callback ?? input.origin + CALLBACK;
-        if (callback !== config.redirectUri || returned?.username || returned?.password || returned?.hash) throw connectorErrors["connector.mcp.authorization"]("返回地址不匹配本次授权");
-        if (input.error || returned?.searchParams.get("error")) throw connectorErrors["connector.mcp.authorization"]("授权被取消或拒绝");
-        if (!code.trim()) throw connectorErrors["connector.mcp.authorization"]("MCP 未返回授权码，请重新连接");
+        if (callback !== config.redirectUri || returned?.username || returned?.password || returned?.hash) throw connectorErrors["connector.mcp.authorization"]("MCP redirect URI mismatch", { key: "workbench.connectors.error.redirect-mismatch" });
+        if (input.error || returned?.searchParams.get("error")) throw connectorErrors["connector.mcp.authorization"]("MCP authorization cancelled or refused", { key: "workbench.connectors.error.authorization-denied" });
+        if (!code.trim()) throw connectorErrors["connector.mcp.authorization"]("Missing MCP authorization code", { key: "workbench.connectors.error.code-missing" });
         await auth(session.oauth, { serverUrl: config.endpoint, authorizationCode: code, fetchFn: session.fetch });
         const connected = await useClient(home, config, authority, inspectMcpClient, state);
-        if (!connected.result) throw connectorErrors["connector.mcp.authorization"]("MCP 授权未完成，请重新连接");
+        if (!connected.result) throw connectorErrors["connector.mcp.authorization"]("MCP authorization incomplete", { key: "workbench.connectors.error.authorization-incomplete" });
         commitMcpConnection(home, config, state, now(), authority.commit, authority.source);
         return { connectionId: config.connectionId, serviceId: config.serviceId, ...connected.result };
       } catch (error) {
@@ -1703,10 +1698,10 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
             local?.check();
           }) ?? mcpWithdrawalOf(error);
           if (!dispatch.dispatched()) throw withdrawn ?? error;
-          if (withdrawn) throw new ActionError("actions.outcome_unknown", "MCP 已派发但没有可靠结果，请先核对实际结果", { details: { cause: withdrawn.code } });
+          if (withdrawn) throw new ActionError("actions.outcome_unknown", "MCP call dispatched without a reliable result", { text_key: "common.service.unknown", details: { cause: withdrawn.code } });
           const handled = safeError(error, dispatch.refusal());
           if (handled.code === "connector.mcp.provider" && typeof handled.details?.jsonrpc_code === "number") throw handled;
-          throw new ActionError("actions.outcome_unknown", "MCP 已派发但没有可靠结果，请先核对实际结果", { details: handled.details });
+          throw new ActionError("actions.outcome_unknown", "MCP call dispatched without a reliable result", { text_key: "common.service.unknown", details: handled.details });
         }
       } finally { request.removeEventListener("abort", follow); }
     }));
@@ -1725,12 +1720,12 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
     const revision = createHash("sha256").update(JSON.stringify([row.updated_at, before.transport === "stdio" ? before.launch : before.endpoint, before.mode])).digest("hex");
     const capabilities = await inspectMcpConnection(home, id, options);
     authority.check();
-    if (withConnectorConnections(home, store => store.require(id), "required").updated_at !== row.updated_at) throw connectorErrors["connector.mcp.configuration"]("连接已改变，请重新读取");
+    if (withConnectorConnections(home, store => store.require(id), "required").updated_at !== row.updated_at) throw connectorErrors["connector.mcp.configuration"]("MCP connection changed", { key: "workbench.connectors.error.changed" });
     return { kind: "mcp" as const, connection_id: id, service_id: row.service_id, display_name: row.display_name, revision, available: true, ...capabilities };
   };
   // A call goes by the tools as listed on its connection: listed again unless the server announces changes and has announced none.
   const callMcpConnectionTool = (home: string, id: string, name: string, args: Record<string, unknown>, options: McpToolRequestOptions = {}) => runConnection(home, id, options, async (connection, signal, checkCurrent) => {
-    if (!name.trim() || name.length > 256) throw connectorErrors["connector.mcp.configuration"]("MCP 工具名称无效");
+    if (!name.trim() || name.length > 256) throw connectorErrors["connector.mcp.configuration"]("Invalid MCP tool name", { key: "workbench.connectors.error.tool-invalid" });
     const kept = connection.inspection;
     const available = kept ?? await listOn(connection, signal);
     await options.beforeDispatch?.(); signal.throwIfAborted();
@@ -1738,27 +1733,27 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
     // Only a listing made now is news (it confirms the connection and may show a change); a kept one was reported when it was made.
     if (!kept) options.onInspection?.(available);
     const tool = available.tools.find(tool => tool.name === name);
-    if (!tool) throw new ActionError("actions.provider_changed", "此连接已不再提供所选工具，请重新选择");
+    if (!tool) throw new ActionError("actions.provider_changed", "MCP tool no longer available", { text_key: "workbench.connectors.error.tool-missing" });
     if (options.expectedInputFingerprint && options.expectedInputFingerprint !== mcpInputFingerprint(tool.inputSchema)) {
-      throw new ActionError("actions.provider_changed", "MCP 工具的参数合同已变化，原引用已保留，请重新选择并授权");
+      throw new ActionError("actions.provider_changed", "MCP tool input schema changed", { text_key: "workbench.connectors.error.tool-changed" });
     }
     await options.beforeDispatch?.();
     signal.throwIfAborted(); checkCurrent();
     return connection.client.callTool({ name, arguments: args }, undefined, { signal });
   });
   const readMcpConnectionResource = (home: string, id: string, uri: string, options: McpRequestOptions = {}) => runConnection(home, id, options, async ({ client }, signal, checkCurrent) => {
-    if (!uri.trim() || uri.length > 4096) throw connectorErrors["connector.mcp.configuration"]("资源 URI 无效");
+    if (!uri.trim() || uri.length > 4096) throw connectorErrors["connector.mcp.configuration"]("Invalid resource URI", { key: "workbench.connectors.error.resource-invalid" });
     await options.beforeDispatch?.();
     signal.throwIfAborted(); checkCurrent();
     return client.readResource({ uri }, { signal });
   });
   const resolveMcpConnectionToken = (home: string, id: string, endpoint: string, control?: McpRequestOptions) => serialized(home, id, async () => {
     const { config, authority } = await active(home, id);
-    if (config.transport === "stdio") throw connectorErrors["connector.mcp.configuration"]("本地 MCP 没有可供远程连接复用的令牌");
-    if (!mcpCredentialBridge(config)) throw connectorErrors["connector.mcp.configuration"]("此连接使用宿主传输，请使用已连接的工具操作");
-    if (new URL(endpoint).href !== config.endpoint) throw connectorErrors["connector.mcp.configuration"]("MCP 连接只能用于已绑定的完整服务地址");
+    if (config.transport === "stdio") throw connectorErrors["connector.mcp.configuration"]("Local MCP credentials cannot be reused remotely", { key: "common.error.invalid" });
+    if (!mcpCredentialBridge(config)) throw connectorErrors["connector.mcp.configuration"]("MCP connection requires the managed transport", { key: "workbench.connectors.error.use-tools" });
+    if (new URL(endpoint).href !== config.endpoint) throw connectorErrors["connector.mcp.configuration"]("MCP endpoint does not match the bound URL", { key: "workbench.connectors.error.endpoint-mismatch" });
     const ready = await useClient(home, config, authority, async () => true, undefined, control);
-    if (!ready.result) throw connectorErrors["connector.mcp.authorization"]("MCP 需要重新授权");
+    if (!ready.result) throw connectorErrors["connector.mcp.authorization"]("MCP authorization required", { key: "workbench.connectors.error.reconnect" });
     authority.check();
     return connectorProtocolSecrets(home, id).get("access") ?? null;
   });
@@ -1808,11 +1803,11 @@ const pluginSessions = (pluginUuid: string) => (session: McpSessionOwner) =>
  * Sessions for this UUID close across the Home, including delegated calls (C-09).
  */
 export function closeInstallationMcpSessions(home: string, record: { plugin_id: string }): Promise<void> {
-  return withdrawMcpSessions(home, pluginSessions(record.plugin_id), new ActionError("actions.plugin_unavailable", "插件已卸载"));
+  return withdrawMcpSessions(home, pluginSessions(record.plugin_id), new ActionError("actions.plugin_unavailable", "Plugin uninstalled", { text_key: "workbench.connectors.error.plugin-removed" }));
 }
 /** A deleted project's sessions close now. */
 export const closeProjectMcpSessions = (home: string, projectId: string): Promise<void> =>
-  withdrawMcpSessions(home, owner => owner.project === projectId, new ActionError("actions.unavailable", "所在项目已删除"));
+  withdrawMcpSessions(home, owner => owner.project === projectId, new ActionError("actions.unavailable", "Project deleted", { text_key: "workbench.subject-reader.containing-project-was-deleted" }));
 
 /** Whether a revoked grant's capability is one an MCP connection's call relies on (`C-09`). */
 const reachesMcpSessions = (cap: string) => cap === EXTERNAL_MCP_PERMISSION
@@ -1854,5 +1849,5 @@ export function mcpSessionsRevokedBy(event: PermissionRevokedEvent): ((session: 
 /** Closes the sessions a revocation stops, now; the calls on them report the revocation (`actions.forbidden`). */
 export function closeRevokedMcpSessions(home: string, event: PermissionRevokedEvent, withdraw = withdrawMcpSessions): Promise<void> {
   const match = mcpSessionsRevokedBy(event);
-  return match ? withdraw(home, match, new ActionError("actions.forbidden", "授权已撤销")) : Promise.resolve();
+  return match ? withdraw(home, match, new ActionError("actions.forbidden", "Authorization revoked", { text_key: "workbench.mcp-access.access-revoked" })) : Promise.resolve();
 }

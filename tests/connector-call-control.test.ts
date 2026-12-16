@@ -139,7 +139,7 @@ test("S-97 FI-C-01/02: a Gmail binding ABA stops the old HTTP continuation and l
     f.bind(b.connection_id, "source-a", a.connection_id);
     f.bind(a.connection_id, "source-a", b.connection_id);
   } finally { first.release(); other.release(); }
-  await assert.rejects(old, refused);
+  await assert.rejects(old, { code: "connector.request.changed", text_key: "workbench.connectors.error.request-binding-changed" });
   await f.settled();
   assert.equal((await kept).result.ok, true, "the already-running other slot was not invalidated");
   assert.equal(f.delivered(), 1);

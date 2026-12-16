@@ -64,7 +64,7 @@ test("an installed service presents its packaged mark and accepts only the retur
     const response = await fetch(address + "?" + new URLSearchParams({ state, code: "fixture-code" }));
     return callbackEnding(await response.text());
   };
-  await assert.rejects(start(generic), /本机回调/u);
+  await assert.rejects(start(generic), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.redirect-local" });
   const wrong = await start();
   assert.equal((await finish(generic, wrong.authorization_url))?.[0], "failed");
   assert.equal((await finish(h.origin + path, wrong.authorization_url))?.[0], "failed");
@@ -78,8 +78,8 @@ test("an installed service presents its packaged mark and accepts only the retur
 test("a package cannot claim a different service's callback, another route or another host", () => {
   const pins = (callback: object) => installedAuthPins(parsePluginManifest(bundle({ ...oauth, callback } as PluginOAuthMethodDeclaration).payload.manifest));
   assert.throws(() => pins({ path: "/api/settings/connectors/notion/oauth/callback" }), /callback/u);
-  assert.throws(() => pins({ path: "/api/feed/connectors/example-feed/oauth/callback" }), /回调路径/u);
-  assert.throws(() => pins({ path, project: true }), /回调路径/u);
+  assert.throws(() => pins({ path: "/api/feed/connectors/example-feed/oauth/callback" }), { code: "plugin.declaration_invalid", text_key: "common.error.invalid" });
+  assert.throws(() => pins({ path, project: true }), { code: "plugin.declaration_invalid", text_key: "common.error.invalid" });
   assert.throws(() => pins({ path, host: "example.com" }), /localhost/u);
   assert.ok(pins({ path, host: "localhost" })[0]!.addresses.includes("http://localhost:<port>" + path));
 });

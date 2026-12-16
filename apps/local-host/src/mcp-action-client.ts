@@ -47,7 +47,7 @@ export async function refuseUnlistedMcpTool(host: MolisWorkLocalHost, caller: Ac
 }
 
 /** One already selected Agent proposal: the action is asked of the permission service again at its final check. */
-export async function prepareMcpActionReview(host: Pick<MolisWorkLocalHost, "prepareActionReview"> & PermissionsHost, caller: ActionCallContext,
+export async function prepareMcpActionReview(host: Pick<MolisWorkLocalHost, "prepareActionReview" | "holdMcpTool"> & PermissionsHost, caller: ActionCallContext,
   view: ActionView, input: unknown, project: LocalHostProjectReference, beforeEffect: () => void | Promise<void>, assertCurrent: () => void) {
   caller = resolvedCaller(caller, project);
   await beforeEffect();
@@ -58,7 +58,10 @@ export async function prepareMcpActionReview(host: Pick<MolisWorkLocalHost, "pre
     assertMcpActionAuthority(caller, [view], permissions(), action, fence);
   };
   const held = host.prepareActionReview({ ...resolveMcpActionContext(caller, [view], permissions()), assert_authority_current: check }, view, input, project);
-  return { ...held, beforeEffect: async () => { await beforeEffect(); await held.beforeEffect(); } };
+  const mcp = await host.holdMcpTool(view);
+  return { ...held, assertCurrent: () => { held.assertCurrent(); mcp?.assertCurrent(); },
+    ...(mcp ? { mcp_tool: { ...mcp.facts, confirmationRequired: () => false } } : {}),
+    beforeEffect: async () => { await beforeEffect(); await held.beforeEffect(); mcp?.assertCurrent(); } };
 }
 
 /** Shared by direct MCP and its authenticated local transport. Neither grants itself authority: the permission service answers each check. */

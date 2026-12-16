@@ -16,7 +16,7 @@ import type { SkillSelection } from "./agent-definitions.js";
 import type { AgentActionOffer } from "./agent-host-offers.js";
 import type { AgentRecalledMemory } from "./agent-host-memory.js";
 import type { AgentSessionRef } from "./agent-host-runtime.js";
-import type { AgentDelegationSubject, AgentDelegationTargetOwner, AgentExactDelegationScope } from "./agent-delegations.js";
+import type { AgentDelegationSubject, AgentDelegationTargetOwner } from "./agent-delegations.js";
 
 /** Host-owned, in-memory: authority checks, and the call number the Host gave the round (never from a Plugin payload). */
 export interface AgentStartExecution extends ActionCallOrigin {
@@ -214,7 +214,7 @@ export interface AgentMcpToolRef {
   /** The tool's shape as chosen: execution refuses it once the service offers another shape, and the person chooses again. */
   version: string;
   server_label?: string;
-  /** Pins the endpoint, credentials and launch configuration, independently of tool schema. */
+  /** Pins the endpoint and launch configuration independently of credential freshness and tool schema. */
   configuration_version: number;
 }
 
@@ -541,9 +541,8 @@ export interface AgentActionReviewControl {
 
 /** The Host's original installed provider and actual target owners, resolved with the original action registration. */
 export interface AgentActionReviewAuthority extends AgentActionReviewControl {
+  readonly mcp_tool?: import("./agent-host-ports.js").AgentMcpToolFacts & { confirmationRequired(): boolean };
   resolveDelegation?(): Promise<{
-    /** An MCP action gets its exact tool and connection identity from the original protocol owner. */
-    readonly mcp_scope?: Omit<Extract<AgentExactDelegationScope, { kind: "mcp-exact" }>, "input_json">;
     confirmationRequired(): boolean;
     assertProviderCurrent(): void;
     readonly target_owners: Readonly<Record<string, { readonly identity: AgentDelegationTargetOwner; assertCurrent(): void }>>;

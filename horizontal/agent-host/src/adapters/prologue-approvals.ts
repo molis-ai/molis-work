@@ -52,7 +52,7 @@ export interface ProloguePendingPort {
   finalPresentation?(pending: ProloguePending, document: AgentReviewDocument): AgentReviewDocument;
   reference(pending: ProloguePending): Promise<ReviewReference>;
   /** Persistent original-owner authority, independent of the completed start request. */
-  approvalAuthority(pending: ProloguePending): Promise<PrologueApprovalControl>;
+  approvalAuthority(pending: ProloguePending, owner: MirrorPendingInput["owner"]): Promise<PrologueApprovalControl>;
   /** An open persisted pending without a live SDK waiter cannot resume execution. */
   canAnswer(ref: ProloguePendingRef): boolean;
   answer(
@@ -157,6 +157,7 @@ export class PrologueApprovalBridge {
       plugin_id: input.owner.plugin_id,
       kind: input.kind,
       document: input.document,
+      ...(input.approval.permission?.mcp && input.approval.permission.lasting ? { remember_tool: true as const } : {}),
       requested_at: new Date(input.pending.preparedAtMs).toISOString(),
     });
     if (!this.#pendingByReview.has(request.review_id)) {
@@ -202,7 +203,7 @@ export class PrologueApprovalBridge {
       const document = await this.#pendings.document(pending);
       const reference = await this.#pendings.reference(pending);
       let approval: PrologueApprovalControl;
-      try { approval = await this.#pendings.approvalAuthority(pending); }
+      try { approval = await this.#pendings.approvalAuthority(pending, input.owner); }
       catch (error) { approval = { assertCurrent: () => { throw error; }, beforeEffect: () => { throw error; } }; }
       // Reading the document and its authority can outlive the original waiter. Do not recreate a pending card after
       // cancellation already removed it; the execution owner's synchronous check is immediately before publication.
@@ -269,7 +270,7 @@ export class PrologueApprovalBridge {
     }
     // Whether a lasting allow may be kept was the queue's to refuse, from the same original permission target, before this handler ran.
     const source = commit.source;
-    const standing = source?.kind === "policy" && ["agent.command-rule", "agent.workspace-tier", "agent.folder-write", "agent.desktop-app"].includes(source.owner);
+    const standing = source?.kind === "policy" && ["agent.command-rule", "agent.mcp-tool", "agent.mcp-trust", "agent.workspace-tier", "agent.folder-write", "agent.desktop-app"].includes(source.owner);
     const hold = standing ? this.#useRule?.(request, source, approval?.permission) : undefined;
     if (standing && !hold) throw agentErrors.review_not_permitted("原轮次不能继续使用这份许可");
     let receipt: AgentReviewReceipt;
@@ -300,7 +301,7 @@ export class PrologueApprovalBridge {
           }
         }
       }));
-      if (input.decision === "approve" && result.authorized && input.remember === "permanent" && request.document.kind === "tool-operation" && receipt.source?.kind === "person") {
+      if (input.decision === "approve" && result.authorized && input.remember === "permanent" && request.document.kind === "tool-operation" && !approval?.permission?.mcp && receipt.source?.kind === "person") {
         try {
           if (!approval || !this.#rememberDesktopApp) throw agentErrors.review_not_permitted("原应用许可不可读取");
           this.#assertOpen(); commit.assertCurrent();

@@ -17,7 +17,7 @@ import { writeCheckKey } from "./prologue-write-checks.js";
 import type { ReviewDecisionStore } from "../review-decisions.js";
 import { agentErrors } from "../errors.js";
 import { matchExactPermission, reusableInput, type ExactPermission } from "./prologue-exact-permission.js";
-import { commandPermission, folderWritePermission, surfacePermission, type ReviewPermission } from "../review-permissions.js";
+import { commandPermission, mcpToolPermission, folderWritePermission, surfacePermission, type ReviewPermission } from "../review-permissions.js";
 import { reversibleAppAction } from "./prologue-surfaces.js";
 
 /**
@@ -216,7 +216,7 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       return once;
     },
     async answer(ref, answer, assertBeforeAnswer) { return runtime.effects.answer(ref, answer, { assertBeforeAnswer }); },
-    async approvalAuthority(pending) {
+    async approvalAuthority(pending, owner) {
       const run = pending.origin?.run && state.activeRuns.get(pending.origin.run);
       if (!run) throw agentErrors.review_unreadable("原执行的持续授权不可读取");
       const effect = pending.effectRef && runtime.effects.get(pending.effectRef), subject = effect?.proposal.subject;
@@ -234,24 +234,23 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       const app = effect && subject?.what === "surface" && subject.surface === "desktop" && !["app", "upload", "download"].includes(subject.action) && !run.workSelection
         && effect.proposal.kind === "external_send" && pending.origin?.session && pending.origin.run
         ? await attemptOf(deps, pending).then(({ index }) => index && options.reviewQueue?.matchDesktopApp(index.owner.project_id, index.owner.plugin_id, subject.scope)) : undefined;
-      const mcpInput = mcp && reusableInput(mcp.args), mcpIdentity = mcp?.transport.identity;
-      const mcpExact: ExactPermission | undefined = mcpInput && mcpIdentity && run.work
-        ? { title: mcp.tool, scope: { kind: "mcp-exact", source_id: mcp.transport.source, connection_identity: mcpIdentity,
-          tool: mcp.tool, tool_digest: mcp.digest, input_json: mcpInput }, control: mcp, work: run.work } : undefined;
-      const exact = mcpExact ?? exactPermissions.get(pending);
+      const exact = exactPermissions.get(pending);
       const rulesAllowed = Boolean(run.stop && run.usePolicy && !run.workSelection);
-      const permission = proposalPermissions.get(pending) ?? (subject?.what === "surface" && effect
-        ? surfacePermission(subject, rulesAllowed && surfaceReview!.reviewable() && reversibleAppAction(subject.action, effect.proposal.kind)) : undefined);
+      const facts = mcp?.facts ?? action?.mcp_tool;
+      const permission = facts ? mcpToolPermission(owner, facts, rulesAllowed && !action?.mcp_tool?.confirmationRequired(), !!mcp?.trusted_read)
+        : proposalPermissions.get(pending) ?? (subject?.what === "surface" && effect
+          ? surfacePermission(subject, rulesAllowed && surfaceReview!.reviewable() && reversibleAppAction(subject.action, effect.proposal.kind)) : undefined);
       // A command's one automatic answer: the person's lasting allow of this exact plan, or the efficient workspace tier while the
       // Host reports a working system sandbox (`runtime.capabilities`), which bounds what the command can write and reach. A write into the
       // round's own folder is answered by that folder's 「可读写」 switch (spec §5.9 item 38).
-      const rule = permission?.lasting || permission?.byFolder ? await options.reviewQueue?.matchRule(permission, runtime.capabilities.sandbox === "present") : undefined;
-      const automatic = action && run.policy && action.automatic(run.policy) || app && { ...app, activate: app.assertCurrent }
+      const rule = permission?.lasting || permission?.byFolder || permission?.mcp?.trust && run.stop && run.usePolicy ? await options.reviewQueue?.matchRule(permission, runtime.capabilities.sandbox === "present") : undefined;
+      const automatic = !facts && action && run.policy && action.automatic(run.policy) || app && { ...app, activate: app.assertCurrent }
         || rule && { ...rule, activate: rule.assertCurrent }
-        || mcpExact && mcp && matchExactPermission(mcpExact, mcp.activate)
         || exact && run.useExact && matchExactPermission(exact, control => run.useExact!(pending.ref.id, control));
       const assertCurrent = () => {
         if (!run.live()) throw agentErrors.pending_not_open("原执行已结束"); run.assertAuthority(); selected?.assertCurrent();
+        if (facts && !mcp?.trusted_read && run.work?.permission.mode === "read-only") throw agentErrors.review_not_permitted("当前工作只允许读取");
+        if (rule && action?.mcp_tool?.confirmationRequired()) throw agentErrors.review_not_permitted("此工具需要本人逐次确认");
       };
       assertCurrent();
       return { assertCurrent, ...(run.workSelection ? { workSelection: true } : {}),
@@ -318,7 +317,7 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort)
     },
     useRule(request, source, permission) {
       const run = request.run && deps.state.activeRuns.get(request.run.run_id);
-      if (!run?.live() || !run.stop || !run.usePolicy || run.workSelection) throw agentErrors.review_not_permitted("原轮次不能继续使用这份许可");
+      if (!run?.live() || !run.stop || !run.usePolicy || run.workSelection && !permission?.mcp?.trust) throw agentErrors.review_not_permitted("原轮次不能继续使用这份许可");
       run.assertAuthority();
       const held = queue.holdForRun(source, request, permission, run.stop);
       return { assertCurrent: () => { run.assertAuthority(); held.assertCurrent(); },

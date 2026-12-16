@@ -182,6 +182,8 @@ export interface AgentReviewRequest {
   plugin_id: string;
   kind: AgentReviewKind;
   document: AgentReviewDocument;
+  /** Only the Host can offer lasting tool permission. Respond with remember: permanent on the original card. */
+  remember_tool?: true;
   requested_at: string;
 }
 
@@ -192,7 +194,7 @@ export interface AgentReviewDecisionInput {
   decision: "approve" | "reject";
   actor_id: string;
   note?: string;
-  /** "permanent" stores a lasting UPS allow for this in-boundary command or ordinary desktop app (Decision 70). */
+  /** "permanent" stores a lasting UPS allow for this in-boundary command, MCP tool or ordinary desktop app (Decision 70). */
   remember?: "permanent";
   /** Explicit "once" records a single-use call-bound grant in UnifiedPermissionService (`lifespan: "once"`). */
   lifespan?: "permanent" | "once";

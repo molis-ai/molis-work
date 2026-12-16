@@ -45,7 +45,7 @@ export async function openReviewPermission(trigger: HTMLElement, id: string, ver
     const detail = form.querySelector<HTMLElement>("[data-permission-scope]")!;
     detail.replaceChildren();
     if (mode() === "automatic") {
-      const target = preview.scope.kind === "command-exact" ? preview.scope.workspace_path : preview.scope.kind === "mcp-exact" ? preview.scope.tool : "";
+      const target = preview.scope.kind === "command-exact" ? preview.scope.workspace_path : "";
       if (target) detail.append(target);
       detail.append(exactParameterView(tag => document.createElement(tag), preview.scope.input_json, uiText.text("workbench.authorization.exact-parameters")));
     } else detail.append(uiText.text(mode() === "confirm" ? "workbench.authorization.confirm-scope" : "workbench.authorization.read-only-scope"));

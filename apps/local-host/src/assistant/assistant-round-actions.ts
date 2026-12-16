@@ -110,7 +110,7 @@ const invokeDirectly: ReturnType<typeof assistantWorkConnections> = Object.assig
 export function assistantRoundActions(
   localHost: Pick<MolisWorkLocalHost, "inspectActions" | "inspectActionMetadata" | "actionClient" | "prepareActionReview">
     & { readonly permissions: { readonly service: Pick<UnifiedPermissionService, "check"> } | undefined }
-    & Partial<Pick<MolisWorkLocalHost, "inspectOneActionMetadata" | "inspectPreparedActionMetadata" | "inspectPreparedOneActionMetadata" | "projectActionInstallations" | "shelf" | "connectorMcp">>,
+    & Partial<Pick<MolisWorkLocalHost, "inspectOneActionMetadata" | "inspectPreparedActionMetadata" | "inspectPreparedOneActionMetadata" | "projectActionInstallations" | "shelf" | "holdMcpTool">>,
   work: StoredWork,
   disabled: () => ReadonlySet<string>,
   /** Records a suggestion for the person, checked against the capabilities offered now. */
@@ -281,15 +281,14 @@ export function assistantRoundActions(
           : [...view.action.permissions, ...related?.action.permissions ?? []];
         const held = localHost.prepareActionReview({ ...caller, account_visible, permissions,
           allowed_actions: related ? [action, actionReference(related)] : [action], assert_authority_current: assertEnabled }, view, input, reference, related && actionReference(related));
-        const mcp = await localHost.connectorMcp?.holdTool(view);
+        const mcp = await localHost.holdMcpTool?.(view);
         const assertCurrent = () => { held.assertCurrent(); mcp?.assertCurrent(); };
         const confirmationRequired = () => { confirmation?.(); return confirmAlways?.().has(actionKey(action)) === true; };
         assertCurrent();
         const originalCatalog = discovered;
         const installations = localHost.projectActionInstallations?.bind(localHost);
         return { ...held, assertCurrent, beforeEffect: async () => { await validate?.(); await held.beforeEffect(); mcp?.assertCurrent(); },
-          ...(mcp ? { resolveDelegation: async () => ({ mcp_scope: mcp.scope, confirmationRequired,
-            assertProviderCurrent: mcp.assertCurrent, target_owners: {} }) }
+          ...(mcp ? { mcp_tool: { ...mcp.facts, confirmationRequired } }
           : installations ? { resolveDelegation: async () => {
             const catalog = originalCatalog.length ? originalCatalog
               : view.action.delegation && view.action.delegation !== "confirmation-only" && view.action.delegation.targets.length

@@ -3,7 +3,7 @@ import type { Effect, EffectOrigin, PolicySnapshot } from "@prologue/sdk";
 import type { GatewayRefusalRecorder } from "./prologue-action-gateway.js";
 import { actionReads } from "./prologue-gateway-declared.js";
 import { ActionError, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentActionClient, AgentActionReviewControl, AgentDelegationActionChoice, ReviewDecisionSource } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionReviewAuthority, AgentActionClient, AgentActionReviewControl, AgentDelegationActionChoice, ReviewDecisionSource } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { extractActionDelegation, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { agentErrors } from "../errors.js";
 import { reviewProposalVersion } from "../review-decisions.js";
@@ -23,6 +23,7 @@ export function actionCancelledBeforeDispatch(message: string, review?: AgentAct
 }
 
 interface HeldActionReview {
+  readonly mcp_tool?: AgentActionReviewAuthority["mcp_tool"];
   readonly tool: string;
   readonly args: string;
   readonly view: ActionView;
@@ -100,8 +101,8 @@ export class PrologueActionReviews {
     };
     control.assertCurrent();
     if (this.#calls.has(origin.toolCall)) throw agentErrors.review_version_changed("原工具调用已有固定提案，不能重新绑定");
-    const choice = view.action.account ? undefined : choiceFor(view, input);
-    this.#calls.set(origin.toolCall, { tool, args: reviewProposalVersion(args), view: structuredClone(view), control: heldControl,
+    const choice = view.action.account || original.mcp_tool ? undefined : choiceFor(view, input);
+    this.#calls.set(origin.toolCall, { tool, args: reviewProposalVersion(args), view: structuredClone(view), control: heldControl, mcp_tool: original.mcp_tool,
       ...(choice ? { choice } : {}), assertChoiceCurrent: original.assertCurrent,
       automatic: policy => automaticReview ? {
         source: automaticReview.source(policy), assertCurrent: assertAutomatic,
@@ -124,10 +125,10 @@ export class PrologueActionReviews {
     const work = this.delegation;
     if (work?.permission.mode !== "automatic" || !work.permission.automatic || !original.resolveDelegation) return undefined;
     const facts = await original.resolveDelegation();
-    if ((view.provider.kind === "mcp" && !facts.mcp_scope) || facts.confirmationRequired()) return undefined;
+    if (view.provider.kind === "mcp" || facts.confirmationRequired()) return undefined;
     const decided = await work.store.actionDecision(work.permission.subject, {
       work_epoch: work.permission.work_epoch, view, input,
-      mcp_scope: facts.mcp_scope, confirmation_required: false, target_owners: facts.target_owners,
+      confirmation_required: false, target_owners: facts.target_owners,
     }, control, work.permission);
     if (decided.decision.state !== "delegation") return undefined;
     const source = decided.decision.source;

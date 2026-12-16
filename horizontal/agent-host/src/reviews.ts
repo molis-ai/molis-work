@@ -225,7 +225,7 @@ function projectDecisionReceipt(row: ReviewRow, record: ReviewDecisionRecord): v
       ...row.receipt,
       status: record.decision === "approve" ? "approved" : "rejected",
       decided_by: record.actor_id, decided_at: record.decided_at, note: record.note, source: structuredClone(record.source),
-      ...(record.source.kind === "policy" && record.source.owner === "agent.command-rule"
+      ...(record.source.kind === "policy" && (record.source.owner === "agent.command-rule" || record.source.owner === "agent.mcp-tool")
         ? { standing_rule: { set_by: record.source.set_by, set_at: record.source.set_at } } : {}),
     };
     delete row.receipt.decision_save_error;
@@ -321,29 +321,32 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   }
 
   /**
-   * The one automatic answer a command or a file write can have (105-1a): for a command, the person's lasting allow of exactly this plan,
+   * The one automatic answer a command, MCP tool or file write can have (105-1a): for a command, the person's lasting allow of exactly this plan,
    * or the project's efficient workspace tier while the command stays inside a working system sandbox (`sandboxed`, the Host's own report);
    * for a write into the round's own read-write folder, that folder while it stays read-write (spec §5.9 item 38). Anything else is asked.
    */
   async matchRule(permission: ReviewPermission, sandboxed: boolean): Promise<{ source: PolicySource; assertCurrent(): void } | undefined> {
     const { scope, subject } = permission;
-    if (scope.kind !== "partition" || subject.kind !== "assistant" && subject.kind !== "plugin") return undefined;
-    if (permission.byFolder) return this.#matchFolder(scope.partitionId, permission);
-    if (!permission.lasting) return undefined;
-    const projectId = scope.partitionId;
+    if (subject.kind !== "assistant" && subject.kind !== "plugin") return undefined;
+    if (permission.byFolder && scope.kind === "partition") return this.#matchFolder(scope.partitionId, permission);
+    if (!permission.lasting && !permission.mcp?.trust) return undefined;
+    const projectId = scope.kind === "partition" ? scope.partitionId : permission.mcp?.project;
+    if (!projectId) return undefined;
     const caller: PermissionCaller = { principal: subject.kind === "assistant" ? { kind: "assistant" } : { kind: "plugin", plugin_uuid: subject.pluginUuid }, project_id: projectId };
-    const check: PermissionCheckRequest = { scope: permission.scope, subject: permission.subject, capability: permission.capability, effect: permission.effect, caller };
+    const check = this.#policyCheck(permission, caller);
     const decision = this.#permissions.check(check);
     if (decision.verdict !== "allow" || !decision.grantId) return undefined;
-    const owner = decision.via === "persistent_grant" ? "agent.command-rule" : decision.via === "tier_default" && sandboxed ? "agent.workspace-tier" : undefined;
+    const owner = decision.via === "persistent_grant"
+      ? permission.mcp?.trust ? "agent.mcp-trust" : permission.mcp ? "agent.mcp-tool" : "agent.command-rule"
+      : !permission.mcp && decision.via === "tier_default" && sandboxed ? "agent.workspace-tier" : undefined;
     if (!owner) return undefined;
-    const listed = await this.#permissions.listGrants(personListCaller(projectId), { scopeKey: permissionScopeKey(permission.scope), effect: "allow",
-      ...(owner === "agent.command-rule" ? { subjectKey: subjectKeyOf(permission.subject), capabilityPrefix: permission.capability } : { capabilityPrefix: capability.workspaceAuto }) });
+    const listed = await this.#permissions.listGrants(personListCaller(projectId), { scopeKey: permissionScopeKey(scope), effect: "allow",
+      ...(owner !== "agent.workspace-tier" ? { subjectKey: subjectKeyOf(check.subject), capabilityPrefix: check.capability } : { capabilityPrefix: capability.workspaceAuto }) });
     const grant = listed.items.find(item => item.grantId === decision.grantId);
     if (!grant) return undefined;
     // Who kept the rule is recorded with it; the tier is the person's own setting (only a person can change it).
-    const setBy = owner === "agent.command-rule" && typeof grant.coverage?.set_by === "string" ? grant.coverage.set_by : LOCAL_PERSON_ACTOR_ID;
-    const setAt = owner === "agent.command-rule" && typeof grant.coverage?.set_at === "string" ? grant.coverage.set_at : grant.createdAt;
+    const setBy = owner !== "agent.workspace-tier" && typeof grant.coverage?.set_by === "string" ? grant.coverage.set_by : LOCAL_PERSON_ACTOR_ID;
+    const setAt = owner !== "agent.workspace-tier" && typeof grant.coverage?.set_at === "string" ? grant.coverage.set_at : grant.createdAt;
     const source: PolicySource = { kind: "policy", owner, id: grant.grantId, revision: 1, set_by: setBy, set_at: setAt };
     const assertCurrent = () => this.#assertRuleCurrent(source, check);
     assertCurrent();
@@ -416,11 +419,20 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   }
 
   /** The original permission target a standing rule answers: an ordinary desktop app's allow, or a command inside the Host boundary. */
+  #policyCheck(permission: ReviewPermission, caller: PermissionCaller): PermissionCheckRequest {
+    const trust = permission.mcp?.trust;
+    return trust ? { scope: permission.scope, subject: { kind: "mcp", serverId: trust.serverId },
+      capability: capability.mcpTrustAnnotations, mcpIdentity: trust.identity, effect: "read", caller }
+      : { scope: permission.scope, subject: permission.subject, capability: permission.capability, effect: permission.effect, caller };
+  }
+
   #checkRequestForPolicy(source: PolicySource, request: AgentReviewRequest, permission: ReviewPermission | undefined): PermissionCheckRequest | undefined {
     const fits = source.owner === "agent.desktop-app" ? permission?.subject.kind === "desktop_app" && permission.capability === capability.operateSurface
       : source.owner === "agent.folder-write" ? permission?.byFolder === true
+      : source.owner === "agent.mcp-trust" ? !!permission?.mcp?.trust
+      : source.owner === "agent.mcp-tool" ? !!permission?.mcp && !!permission.lasting
       : (source.owner === "agent.command-rule" || source.owner === "agent.workspace-tier") && permission?.lasting !== undefined;
-    return fits && permission ? { scope: permission.scope, subject: permission.subject, capability: permission.capability, effect: permission.effect, caller: subjectCheckCaller(request) } : undefined;
+    return fits && permission ? this.#policyCheck(permission, subjectCheckCaller(request)) : undefined;
   }
 
   /**
@@ -446,12 +458,14 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     }
   }
 
-  async #rememberCommand(permission: ReviewPermission, request: AgentReviewRequest, actor: string, at: string): Promise<void> {
+  async #rememberRule(permission: ReviewPermission, request: AgentReviewRequest, actor: string, at: string): Promise<void> {
     if (!request.run || !permission.lasting) return;
     await this.#permissions.recordGrant(personPermissionCaller(actor, request.project_id, request.review_id), {
       scope: permission.scope, subjectKey: subjectKeyOf(permission.subject), capability: permission.capability,
       origin: "explicit_grant", source: "approval_card", subjectLabel: { literal: permission.lasting.label },
       coverage: { ...permission.lasting.coverage, set_by: actor, set_at: at },
+    }, current => {
+      if (current?.effect === "deny") throw agentErrors.review_not_permitted("当前权限策略不允许执行该操作");
     });
   }
 
@@ -726,14 +740,16 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     }
     // What a lasting allow would cover is the owner's reading of the original proposal, never the card's.
     const permission = handler.permission;
-    const keptCommand = input.remember === "permanent" && request.kind === "command" ? permission : undefined;
+    const keptRule = input.remember === "permanent" && (request.kind === "command" || permission?.mcp) ? permission : undefined;
     if (input.remember === "permanent") {
       if (source.kind !== "person") throw agentErrors.review_not_permitted("只有本人的明确决定可以新增记住规则");
       if (input.decision !== "approve") {
         throw agentErrors.capability_unavailable("只有在宿主执行边界内的命令或普通桌面应用可以设为长期允许");
       }
-      if (request.kind === "command") {
-        if (!keptCommand?.lasting) throw agentErrors.capability_unavailable("只有在宿主执行边界内的命令可以设为长期允许");
+      if (permission?.mcp) {
+        if (!keptRule?.lasting) throw agentErrors.review_not_permitted("此工具需要本人逐次确认");
+      } else if (request.kind === "command") {
+        if (!keptRule?.lasting) throw agentErrors.capability_unavailable("只有在宿主执行边界内的命令可以设为长期允许");
       } else if (request.kind === "tool-operation") {
         if (permission?.subject.kind !== "desktop_app" || permission.capability !== capability.operateSurface) throw agentErrors.review_not_permitted("这张审查卡没有提供长期应用许可");
       } else {
@@ -752,6 +768,12 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
       if (claim.cancelled) throw agentErrors.pending_not_open("原操作在决定保存期间被取消，决定不会送达");
       if (this.#closed) throw agentErrors.pending_not_open("审查队列已关闭，决定不会送达");
       if (input.decision === "approve") requireSynchronous(handler.assertApprovalCurrent?.());
+      if (input.decision === "approve" && permission?.mcp) {
+        const allowed = this.#permissions.check({ ...permission, caller: subjectCheckCaller(request) });
+        if (allowed.verdict === "deny" || permission.mcp.trust && allowed.verdict !== "allow") {
+          throw agentErrors.review_not_permitted("当前权限策略不允许执行该操作");
+        }
+      }
       if (input.decision === "approve" && pluginOperation(request) && !this.#authorities.get(input.review_id)?.holds()) throw agentErrors.review_not_permitted("原安装的执行授权已结束");
     };
     const control = { beforeEffect: async () => { await boundary?.beforeEffect?.(); if (input.decision === "approve") await handler.beforeApprovalEffect?.(); }, assertCurrent };
@@ -812,8 +834,8 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
       if (committed && (receipt.delivery_error || receipt.effect_error !== null) && row.receipt.status === "approved") {
         this.#consumed.add(input.review_id);
       }
-      if (keptCommand && committed && !receipt.delivery_error && !receipt.effect_error) {
-        try { assertCurrent(); await this.#rememberCommand(keptCommand, request, input.actor_id, row.receipt.decided_at!); }
+      if (keptRule && committed && !receipt.delivery_error && !receipt.effect_error) {
+        try { assertCurrent(); await this.#rememberRule(keptRule, request, input.actor_id, row.receipt.decided_at!); }
         catch { this.rememberFailed(input.review_id, "原操作已决定，后续授权范围已变化，请重新设置"); }
       }
       return { receipt: this.receipt(input.review_id)! };

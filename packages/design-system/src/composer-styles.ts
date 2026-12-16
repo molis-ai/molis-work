@@ -29,6 +29,27 @@ export const COMPOSER_PICTURES_STYLES = `
  * At rest on a phone or in a short window (≤ 600px wide, ≤ 560px tall; user 2026-11-08) it is one row, `composerRestRules()`.
  */
 export const COMPOSER_STYLES = `${COMPOSER_PATTERN_STYLES}${COMPOSER_PICTURES_STYLES}
+  .mw-source-preview {
+    position: fixed; z-index: 60; overflow: auto; overflow-wrap: anywhere; color: var(--ink);
+    &:not([data-positioned]) { visibility: hidden; }
+    > small { display: block; margin-block-start: 2px; color: var(--muted); font-size: 12px; }
+    > p:not([data-problem]) { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; }
+    &[role=dialog] > p[data-inline] { display: block; white-space: pre-wrap; }
+    > p:empty { display: none; }
+    > p[data-problem] { color: var(--tone-attention); }
+    > button:first-child { float: inline-end; margin-block-start: -6px; }
+    > button:last-child { margin-block-start: 10px; }
+  }
+  [data-mw-highlight] { background-color: var(--accent-soft); color: var(--ink); }
+  .mw-citation {
+    display: inline-flex; justify-content: center; align-items: center; padding: 0 4px; min-width: 18px; min-height: 18px;
+    margin-inline: 2px; background: var(--rail); color: var(--ink-soft); border: 0; border-radius: 6px; cursor: pointer;
+    font-size: 11px; vertical-align: text-top; font-variant-numeric: tabular-nums;
+    &:is(:hover, [aria-expanded=true]) { background: var(--control-fill-hover); color: var(--ink); }
+    &:focus-visible { outline: var(--focus-stroke); }
+  }
+  @media (pointer: coarse) { .mw-citation { min-width: 44px; min-height: 44px; } }
+
   .mw-composer { position: relative; display: grid; gap: 6px; width: min(640px, 100%); min-width: 0; container: mw-composer / inline-size; }
   /* Who it goes to: a soft tag beside ＋ in the bottom bar (user 2026-11-10, one input), its glyph and name; "发给：" is spoken, not drawn. */
   .mw-composer__to { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; }

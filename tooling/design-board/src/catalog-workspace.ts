@@ -7,6 +7,7 @@ import {
   renderTaskBoard, renderTaskGlance, renderTaskMark, type TaskLine, type TaskLineState, type TaskWorker,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderBarCircles, renderBarTools, renderCapsule, renderSideBlock, renderSideColumn, renderTextDirectory } from "@molis-ai/molis-work-design-system";
+import { weeklyReport, WEEKLY_STYLES } from "./catalog-weekly.js";
 import { composerLabelsIn } from "./catalog-composer.js";
 import { section, specimen, type CatalogSay } from "./catalog-parts.js";
 
@@ -155,6 +156,7 @@ export function recordTabsSection(say: CatalogSay): string {
   const root = say("workbench.catalog-board.ws.doc-guide");
   return section("record-tabs", say, `<div class="mw-catalog__specimens">
       ${specimen(caption(say("workbench.catalog-board.ws.spec-conversation")), `<div class="mw-ws-talk" data-ws-talk><div class="mw-ws-sheet">${conversation(say, root, eveningTalk(say), "reminder")}</div><div class="mw-ws-sheet mw-ws-board"><header class="mw-ws-head"><strong>${escapeHtml(boardLabel(say))}</strong></header>${eveningBoard(say, "reminder")}</div></div>`)}
+      ${weeklyReport(say)}
       ${specimen(caption(say("workbench.catalog-board.ws.spec-deep")), `<div class="mw-ws-pane mw-ws-pane--wide">${renderRecordPath({ label: say("workbench.catalog-board.ws.path-label"), steps: [{ label: say("workbench.catalog-board.ws.long-root"), attrs: {} }, { label: say("workbench.catalog-board.ws.long-build") }, { label: say("workbench.catalog-board.ws.long-api"), attrs: {} }, { label: say("workbench.catalog-board.ws.long-migrate") }], fact: "12/14" })}</div>`)}
     </div>`);
 }
@@ -241,7 +243,7 @@ export function workspaceFrameSection(say: CatalogSay): string {
     </div>`)}</div>`);
 }
 
-export const WORKSPACE_BOARD_STYLES = `
+export const WORKSPACE_BOARD_STYLES = WEEKLY_STYLES + `
   .mw-ws-pane { width: min(100%, 304px); padding: 18px 20px 18px 26px; box-sizing: border-box; border-radius: 16px; background: var(--paper); box-shadow: var(--sheet-shadow); &.mw-ws-pane--wide { width: min(100%, 600px); } }
   .mw-ws-panes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 304px), 1fr)); align-items: start; gap: 28px 20px; > .mw-catalog__specimen:has(.mw-ws-pane--wide) { grid-column: 1 / -1; } }
   .mw-ws-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 320px)); gap: 24px; }

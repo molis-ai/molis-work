@@ -48,15 +48,21 @@ interface Reader {
   snapshot(): void;
   changed(round: Round, textOnly: boolean, stable: StableReply): void;
   board(state?: ConversationBoardState): void;
+  subtasks(): void;
   offline(lost: boolean): void;
   removed(id: string): void;
 }
 
+/** A work opened from a different page still belongs to its original partition. */
+export function workUrl(work: AssistantWork, session: Session, route: Host["route"], suffix: string) {
+  const project = work.scope.project_id, path = "/api/assistant/works/" + encodeURIComponent(work.work_id) + suffix;
+  return session.project?.id === project ? route(path)
+    : project === PERSONAL_SPACE_PROJECT_ID ? path : "/projects/" + encodeURIComponent(project) + path;
+}
+
 export function followPersonalWork(work: AssistantWork, reader: Reader) {
   const { session } = reader, id = work.work_id, conversation = work.session_id!, project = work.scope.project_id;
-  const path = "/api/assistant/works/" + encodeURIComponent(id) + "/stream";
-  const url = session.project?.id === project ? reader.route(path)
-    : project === PERSONAL_SPACE_PROJECT_ID ? path : "/projects/" + encodeURIComponent(project) + path;
+  const url = workUrl(work, session, reader.route, "/stream");
   let stopped = false, frame = 0, textOnly = true, version = -1;
   let stable: StableReply;
   const current = () => !stopped && id === session.curId;
@@ -107,6 +113,9 @@ export function followPersonalWork(work: AssistantWork, reader: Reader) {
           if (view.version < version) return;
           version = view.version;
           receive(view);
+        } else if (event.type === "subtasks") {
+          session.view.sdk_subtasks = event.value;
+          reader.subtasks();
         } else if (event.type === "round") {
           const rounds = session.view.rounds, last = rounds.at(-1);
           if (last?.run_id !== event.run_id) throw new Error("Missing Assistant round");

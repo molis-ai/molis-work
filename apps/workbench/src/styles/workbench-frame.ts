@@ -249,12 +249,6 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   .bar-panel :is(.mw-menu__item,button,input){min-height:44px}
 }
 @media (max-width:600px),(pointer:coarse){${BAR} :is(.work-line-slot,[data-assistant-island]){--capsule-key:44px}}
-/* A phone, words being written to a work: its tag opens the conversation, so the key that does the same and the state circle
-   step aside while the person writes, and come back when the input is at rest. */
-@media (max-width:440px){
-  ${BAR} .work-line-slot:has(.mw-composer:not([data-rest]) .mw-composer__to .mw-tag) :is([data-assistant-island],.mw-composer__box){--capsule-key:0px;--capsule-state:0px}
-  ${BAR} .work-line-slot:has(.mw-composer:not([data-rest]) .mw-composer__to .mw-tag)>:is(.work-keys,.mw-capsule__state){display:none}
-}
 @media (pointer:coarse){
   ${TOP} .mw-btn,${PAGE} .tab-strip .tab-item,${PAGE} .tab-strip .tab-add-button{min-height:44px}
   ${TOP} .mw-btn,${PAGE} .tab-strip .tab-add-button{min-width:44px}

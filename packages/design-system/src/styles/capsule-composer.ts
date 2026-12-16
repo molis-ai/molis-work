@@ -14,6 +14,7 @@ const DOCK = ".mw-capsule";
 const ROWS = ":is(.assistant-context-strip, .assistant-next-row)";
 const IN = ".assistant-composer > .mw-composer";
 const REST = ".assistant-composer > .mw-composer[data-rest]";
+const PHONE = `${BOX}:has(.mw-composer__to, .mw-btn-group, .work-item-pill:not([hidden]))`;
 
 export const CAPSULE_COMPOSER_STYLES = `
   :is(${DOCK}, .work-line-slot) { --capsule-pad: 9px; --capsule-h: 38px; }
@@ -89,8 +90,24 @@ export const CAPSULE_COMPOSER_STYLES = `
     ${BOX} > .mw-composer__text > .mw-composer__input:not(#mw-composer) { min-height: 44px; padding-block: 10px; font-size: 16px; }
     ${REST} > .mw-composer__box > .mw-composer__text > .mw-composer__input:not(#mw-composer) { height: 44px; max-height: 44px; }
     ${IN} .mw-composer__foot .mw-btn--icon-only { width: 44px; min-width: 44px; }
-    ${REST} .mw-composer__to .mw-tag { max-width: 6em; }
+    /* The receiver and its reset are two distinct touch targets. Neither may reach into the words. */
+    ${REST} .mw-composer__to .mw-tag { max-width: 9em; }
+    ${IN} .mw-composer__to .mw-tag:has([data-composer-receiver]) { min-width: calc(2 * var(--capsule-h)); }
     .assistant-composer > .assistant-answer { height: 44px; border-radius: 22px; }
+  }
+  /* With a recipient or a split send button, a phone needs the two rows even before typing.
+     Keep the circle, conversation key, attachment and send on the bottom row, in the same places. */
+  @media (max-width: 440px) {
+    ${PHONE} { grid-template-columns: repeat(3, var(--capsule-h)) minmax(0, 1fr) auto; row-gap: 4px; }
+    ${PHONE} > .mw-composer__text { grid-area: 5 / 1 / 6 / -2; padding: 0 8px; }
+    ${PHONE}:has(.mw-composer__to) > .mw-composer__text { grid-column-start: 3; }
+    ${PHONE} .mw-composer__to { grid-area: 5 / 1 / 6 / 3; margin: 0; }
+    ${PHONE} .mw-composer__to .mw-tag > svg { display: none; }
+    ${PHONE} .work-item-pill { grid-area: 2 / 1 / 3 / -1; justify-self: start; }
+    ${PHONE} .mw-composer__more { grid-area: 5 / -2 / 6 / -1; }
+    ${PHONE} .mw-composer__start > .mw-compose__anchor { grid-area: 7 / 3; }
+    ${PHONE} .mw-composer__end { grid-area: 7 / 4 / 8 / -1; justify-content: flex-end; }
+    ${PHONE} .mw-composer__end :is(.mw-btn--sm, .mw-btn-group > .mw-btn) { padding-inline: 4px; min-width: var(--capsule-h); }
   }
   /* A phone's one line keeps its words: the scene's choices come once the person is in it. */
   @media (max-width: 600px) { ${DOCK}:not(:focus-within) > ${REST} .mw-composer__more { display: none; } }

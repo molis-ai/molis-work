@@ -6,6 +6,7 @@ import type {
 import { ASSISTANT_REPLY_KIND } from "@molis-ai/molis-work-contracts/services/contextual";
 import { createAssistantCodeGrow } from "../../scripts/client/assistant-code-grow.js";
 import { historyFolds, searchableCode } from "./folds.js";
+import { answerSources } from "./sources.js";
 import { createMaterialTitle } from "./attachments.js";
 import type { createConnection } from "./connection.js";
 import type { createReceipts } from "./receipts.js";
@@ -196,40 +197,29 @@ export function createConversation({
   };
   const FILE_GLYPH: [RegExp, string][] = [[/\.(png|jpe?g|gif|webp|heic|svg)$/i, "image"], [/\.(csv|tsv|xlsx?)$/i, "database"], [/\.(md|markdown|txt|log)$/i, "note"],
     [/\.(js|mjs|ts|tsx|py|json|ya?ml|html?|css|sh|go|rs|java|c|cpp|sql)$/i, "code"]];
-  // A material preview is scoped to the work that was open when requested.
-  const readBack = (material: Pick<AssistantMaterial, "kind" | "title"> & Partial<AssistantMaterial>, title: string) => {
-    if (material.expired || !sidePanelHere()) return null;
-    if (material.kind === "file" && material.text) return () => sidePreview({ preview: { title, media_type: "text/plain", text: material.text } });
-    const workId = session.view?.work?.work_id, pictured = material.kind === "image";
-    if (!workId || !material.material_id || !["text", "file", "selection", "image"].includes(material.kind)) return null;
-    const path = "/works/" + encodeURIComponent(workId) + "/materials/" + encodeURIComponent(material.material_id);
-    return async () => {
-      try {
-        const { image, material: full } = await api<{ image?: { media_type: string; data: string }; material: AssistantMaterial & { original_available?: boolean; truncated?: boolean } }>(pictured ? path + "/image" : path);
-        if (session.view?.work?.work_id !== workId) return;
-        if (image) return sidePreview({ preview: { title, media_type: image.media_type, url: "data:" + image.media_type + ";base64," + image.data } });
-        if (typeof full.text !== "string") return host.showToast?.(readText("workbench.assistant-conversation.material-has-no-text-preview"));
-        sidePreview({ preview: { title, media_type: "text/plain", text: full.text, truncated: full.truncated, source_url: full.url,
-          url: full.original_available ? host.route("/api/assistant" + path + "/original") : undefined } });
-      } catch (error) { host.showToast?.(error, true); }
-    };
-  };
+  const sources = answerSources(thread, session, host, api, readText, () => scrollOwner()?.release());
+  const { readBack } = sources;
   const EXPIRED_IMAGE = "workbench.assistant-conversation.image-no-longer-kept-add-again";
   /** One thing a message carried: its kind at a glance, its name; an object opens where it lives. */
   const materialTitle = createMaterialTitle(readText);
-  const attachmentChip = (material: AssistantMaterial) => {
+  const attachmentChip = (material: AssistantMaterial, round: Round) => {
     const title = materialTitle(material);
     const icon = material.kind === "image" ? "image" : material.kind === "method" || material.kind === "capability" ? "zap" : material.kind === "selection" || material.kind === "text" ? "text"
       : material.object ? kit.objectGlyph({ subject: { kind: material.object.kind } }) : (FILE_GLYPH.find(([pattern]) => pattern.test(material.title)) || [null, "file"])[1];
     const surf = material.source && material.source.surface && material.source.surface !== "page" ? material.source.surface : "";
     const named = material.object && surf ? { subject: { kind: material.object.kind, id: material.object.id }, title: material.object.title || title, open: { surface:surf, id: material.object.id } } : null;
-    const open = named ? () => showObject(named) : readBack(material, title);
-    const chip = el(open ? "button" : "span", "assistant-attachment" + (material.draft ? " is-draft" : ""));
-    if (open) { (chip as HTMLButtonElement).type = "button"; chip.addEventListener("click", open); chip.setAttribute("aria-label", globalThis.t.text("workbench.assistant-conversation.open-named", { title })); }
+    const readable = !material.expired && material.kind !== "method" && material.kind !== "capability" && (!named || !!material.citation);
+    const chip = el(readable || named ? "button" : "span", "assistant-attachment" + (material.draft ? " is-draft" : ""));
+    if (readable || named) (chip as HTMLButtonElement).type = "button";
+    if (readable) sources.bind(chip, material, round.run_id, round.materials.indexOf(material));
+    else if (named) {
+      chip.addEventListener("click", () => showObject(named));
+      chip.setAttribute("aria-label", globalThis.t.text("workbench.assistant-conversation.open-named", { title }));
+    }
     const name = material.draft ? globalThis.t.text("workbench.assistant-conversation.draft", { title }) : title;
     chip.append(kit.glyph(icon), el("span", "assistant-attachment-name", material.expired ? globalThis.t.text("workbench.assistant-conversation.no-longer-valid", { title: name }) : name));
     const kindLabel = materialKindLabel(material.kind);
-    if (kindLabel) chip.title = kindLabel;
+    if (kindLabel && !readable) chip.title = kindLabel;
     if (material.expired) { chip.classList.add("is-expired"); chip.title = globalThis.t.text(EXPIRED_IMAGE); }
     return chip;
   };
@@ -248,7 +238,7 @@ export function createConversation({
   });
   const displayed = new WeakMap<HTMLElement, string>();
   let lastBubble: { id: string; node: HTMLElement } | undefined;
-  const drawReply = (bubble: HTMLElement, turn: Round["turns"][number], live: boolean, stable?: import("./types.js").StableReply) => {
+  const drawReply = (bubble: HTMLElement, round: Round, turn: Round["turns"][number], live: boolean, stable?: import("./types.js").StableReply) => {
     const html = turn.html ?? "";
     const same = displayed.get(bubble) === html;
     lastBubble = { node: bubble, id: turn.turn_id };
@@ -257,13 +247,14 @@ export function createConversation({
     if (window.molisStreamText) window.molisStreamText(bubble, html, { reveal: live && !document.hidden, grow: growCode, stable });
     else bubble.innerHTML = html;
     bindText(bubble);
+    if (round.materials.length) sources.markers(bubble, round);
     displayed.set(bubble, html);
   };
   const appendReply = (work: AssistantWork, round: Round, stable: import("./types.js").StableReply) => {
     const last = round.turns.at(-1);
     if (!lastBubble?.node.isConnected || last?.kind !== "assistant" || last.turn_id !== lastBubble.id ||
         lastBubble.node.dataset.replyId !== work.work_id + ":" + round.run_id + ":" + last.turn_id) return false;
-    drawReply(lastBubble.node, last, true, stable);
+    drawReply(lastBubble.node, round, last, true, stable);
     return true;
   };
   const renderRound = (work: AssistantWork, round: Round, live = false) => {
@@ -290,7 +281,7 @@ export function createConversation({
       const key = "t:" + turn.turn_id;
       entries.push({ key, order: turn.sequence ?? index, turn });
       current.add(key);
-      if (turn.kind === "assistant") current.add("copy:" + turn.turn_id);
+      if (turn.kind === "assistant") { current.add("copy:" + turn.turn_id); current.add("sources:" + turn.turn_id); }
       if (turn.kind === "user") { current.add("fold:" + key); current.add("receipt:" + turn.turn_id); }
     });
     // A corrected tail or reauthorised snapshot can be shorter. Retire the
@@ -298,7 +289,7 @@ export function createConversation({
     for (const child of [...node.children] as HTMLElement[]) {
       const key = child.dataset.entry;
       if (key === "materials" && !round.materials?.length) child.remove();
-      if (key && (key.startsWith("t:") || key.startsWith("copy:") || key.startsWith("fold:t:") || key.startsWith("receipt:")) && !current.has(key)) child.remove();
+      if (key && (key.startsWith("t:") || key.startsWith("copy:") || key.startsWith("sources:") || key.startsWith("fold:t:") || key.startsWith("receipt:")) && !current.has(key)) child.remove();
     }
     const stepsShown = Boolean(round.steps && round.steps.length);
     round.activity.forEach((item, index) => { if (!(stepsShown && item.verb === "todo")) entries.push({ key: "a:" + item.call_id, order: item.sequence ?? (1000 + index), item }); });
@@ -312,10 +303,11 @@ export function createConversation({
       carried = keyed(node, "data-entry", "materials", () => el("div", "assistant-attachments"));
       const compositionHere = host.positions && work.scope.project_id === session.project?.id;
       const shown = round.materials.filter(material => !material.object || !compositionHere);
-      const signature = JSON.stringify(shown.map((material) => [material.material_id, material.title, material.draft]));
+      const signature = JSON.stringify(shown.map((material) => [material.material_id, material.title, material.draft, material.citation, material.object?.version, material.expired]));
       if (carried.dataset.signature !== signature) {
         carried.dataset.signature = signature;
-        carried.replaceChildren(...shown.map(attachmentChip));
+        carried.setAttribute("aria-label", readText("workbench.assistant-source.attached"));
+        carried.replaceChildren(...shown.map(material => attachmentChip(material, round)));
       }
     }
     if (!round.turns.some((turn) => turn.kind === "user")) {
@@ -342,7 +334,7 @@ export function createConversation({
           const reply = JSON.stringify({ plugin_id: "assistant", object: { kind: ASSISTANT_REPLY_KIND, id: replyId, title: work.title } });
           if (bubble.getAttribute("data-assistant-context") !== reply) bubble.setAttribute("data-assistant-context", reply);
         }
-        if (kind === "assistant") drawReply(bubble, turn, live && work.state === "running");
+        if (kind === "assistant") drawReply(bubble, round, turn, live && work.state === "running");
         else if (bubble.dataset.text !== turn.text) { bubble.dataset.text = turn.text; bubble.textContent = turn.text; }
         put(bubble); receipts.line(thread, node, put, turn, round);
         // The Skills this round used, one line under its first reply (SKL-11; POLISH-19: none used, no line); drawn by the Host, opened by the shell's panel.
@@ -353,9 +345,13 @@ export function createConversation({
           put(line);
         }
         if (kind === "assistant") {
+          if (round.materials.length) {
+            const list = sources.list(bubble, round, "sources:" + turn.turn_id, live && work.state === "running" && turn === round.turns.at(-1));
+            if (list) put(list);
+          }
           const copy = keyed(node, "data-entry", "copy:" + turn.turn_id, () => {
             const btnEl = el("button", "assistant-copy", globalThis.t.text("common.control.copy")); btnEl.type = "button";
-            btnEl.addEventListener("click", () => copyFrom(btnEl, () => bubble.dataset.text || ""));
+            btnEl.addEventListener("click", () => copyFrom(btnEl, () => sources.copy(bubble)));
             return btnEl;
           });
           put(copy);
@@ -411,7 +407,7 @@ export function createConversation({
     return node;
   };
 
-  const reset = () => { lastBubble = undefined; fills.clear(); folds.reset(); session.justSent = undefined; };
-  const dispose = () => { reset(); scrollOwner()?.dispose(); };
+  const reset = () => { sources.reset(); lastBubble = undefined; fills.clear(); folds.reset(); session.justSent = undefined; };
+  const dispose = () => { reset(); sources.dispose(); scrollOwner()?.dispose(); };
   return { reset, dispose, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, renderReview, openOnItsPage, materialTitle, sidePanelHere, readBack, EXPIRED_IMAGE, fills, drawn, bindText };
 }

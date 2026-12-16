@@ -466,6 +466,11 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-problem .assistant-card-kicker { margin-bottom: -2px; }
   /* What a message carried: chips with their kind; an object opens where it lives. */
   ${ASSIST} .assistant-attachments { align-self: flex-end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 85%; margin-top: -4px; }
+  ${ASSIST} [data-copy-words] :is(.mw-citation, .assistant-code-head, .assistant-code-more) { display: none; }
+  ${ASSIST} .assistant-sources { max-width: 100%; color: var(--muted); font-size: 12px; }
+  ${ASSIST} .assistant-sources summary { width: fit-content; padding-block: 3px; cursor: pointer; }
+  ${ASSIST} .assistant-sources .assistant-attachment { display: block; max-width: min(100%, 36ch); margin-block: 3px; text-align: start; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  ${ASSIST} .assistant-source-attachments { margin-block-start: 6px; }
   ${ASSIST} .assistant-attachment { display: inline-flex; align-items: center; gap: 5px; max-width: 220px; height: 24px; padding: 0 8px; border: 0; border-radius: 7px; background: var(--wash); color: var(--ink-soft); font: inherit; font-size: 11px; }
   ${ASSIST} button.assistant-attachment { cursor: pointer; transition: background-color var(--dur-hover) var(--ease-quint); }
   ${ASSIST} button.assistant-attachment:hover { background: var(--nav-active); color: var(--ink); }

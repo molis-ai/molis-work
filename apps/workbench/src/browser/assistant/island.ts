@@ -228,6 +228,7 @@ export function createAssistant(host: Host) {
     snapshot() { void choices.ensureExecutors(); renderer.render(); },
     changed: (...args) => renderer.renderLive(...args),
     board: state => { session.board = state; },
+    subtasks() { const work = session.view?.work ?? null; pathPanel.renderPath(work); info.paintSum(); info.paintSideDot(work); },
     offline(lost) { if (lost) thread.append(offline); else offline.remove(); },
     removed(id) {
       if (id !== session.curId) return;

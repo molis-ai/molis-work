@@ -19,6 +19,12 @@ export function sentOriginal(input: AssistantSendInput, offered: Omit<HostOffere
   return Object.freeze({ ...offered });
 }
 
+/** The project's side panel is the person's work surface: the Assistant's own conversation may use it; a work delegated in the
+ * background, a reply in a thread and a report never drive it. The Host attaches it only where this says so (`sidePanel`). */
+export function roundGetsSidePanel(work: Pick<StoredWork, "delegated_by" | "reply_target">, reportOnly: boolean | undefined): boolean {
+  return !(work.delegated_by || work.reply_target || reportOnly);
+}
+
 /**
  * What a round of `work` asks the Host for: whose it is, the session and role it runs as, what it is told and shown,
  * and how far it may go. The Host checks all of it again when it starts the round.

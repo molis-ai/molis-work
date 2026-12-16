@@ -27,7 +27,7 @@ import { WorkExecutor, executorProviders, offerExecutors, type ExecutorRunContro
 import type { ExecutorHanded } from "./assistant-executor-input.js";
 import { AssistantInputs, addressesRound, assertRoundToAddress, inputEvent, inputsOf, type SendIntent } from "./assistant-inputs.js";
 import { carriesExternalSessionInput, chosenFile, stripExternalSessionPersistence } from "./assistant-external-sessions.js";
-import { ownerOf, roundStartInput } from "./assistant-round-start.js";
+import { ownerOf, roundGetsSidePanel, roundStartInput } from "./assistant-round-start.js";
 import { assertAssistantSessionSettled, assistantEndControl, assistantWorkEnding, assistantWorkPermission, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import { recoveryAction } from "./assistant-parked-answer.js";
 import { RUNTIME, sessionRef, assertSendCurrent, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
@@ -446,9 +446,7 @@ export class AssistantDispatch {
           ...(intent?.subtask && intent.resume_answer ? { queued: [intent.resume_answer.queued_input_id] } : {}),
           ...(intent?.report_only ? { report_only: true as const } : {}) }),
           // The request counts as possibly taken in only once the Host hands the round to the runtime: a refusal before that is a known no.
-          // The project's side panel is the person's work surface: the Assistant's own conversation may use it; a work delegated in the
-          // background, a reply in a thread and a report never drive it.
-          { ...authority, ...(delegation ? { delegation } : {}), ...(work.delegated_by || work.reply_target || intent?.report_only ? {} : { sidePanel: true as const }),
+          { ...authority, ...(delegation ? { delegation } : {}), ...(roundGetsSidePanel(work, intent?.report_only) ? { sidePanel: true as const } : {}),
             round_instructions: directives, prompt_materials: work.thread_round ? undefined : intent?.roles,
             handing: () => intent?.handed?.() });
         handoff.accepted(started.ref.run_id); return started;

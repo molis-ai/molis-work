@@ -15,7 +15,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStart
 import { backgroundTaskRow } from "@molis-ai/molis-work-service-mainline";
 import { reply } from "./fixtures/fixture-replies.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
-import { homePrompts, ASSISTANT_AGENT, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME, AssistantReportRounds, AssistantService, AssistantStore, AssistantTaskReports, LocalHost, REPORT_SURFACE, assistantRoundActions, installHostUiText, reportOnlyAuthority, reportTurn, roundStartInput, type TaskReport } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, ASSISTANT_AGENT, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME, AssistantReportRounds, AssistantService, AssistantStore, AssistantTaskReports, LocalHost, REPORT_SURFACE, assistantRoundActions, installHostUiText, reportOnlyAuthority, reportTurn, roundGetsSidePanel, type TaskReport } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
@@ -109,10 +109,11 @@ test("PWA-156 the report's round runs as a read-only role with no host tools, an
   assert.equal(role?.execution, "read-only", "queries only, a browser only looked at");
   assert.deepEqual(role?.host_tools, [], "it waits on nothing and asks nothing: no host tool, so it takes up no continuation of the conversation");
   assert.deepEqual(role?.prompts, ["assistant-base"], "read-only report role omits the work prompt whose tools are unavailable");
+  // The Host attaches the side panel only to a round its caller gave it; a report's round is never given it.
   const work = { work_id: "w", title: "整理周报", scope: { kind: "project", project_id: "p" }, project_ref: P } as never;
-  const round = { actor_id: "user", session: { runtime_id: "prologue", session_id: "s" }, role_id: ASSISTANT_REPORT_ROLE_ID, task: { text: "t" }, text_materials: [], materials: [] } as never;
-  assert.equal(roundStartInput(work, { ...(round as object), report_only: true } as never).browser, false);
-  assert.equal(roundStartInput(work, round).browser, undefined, "an ordinary round keeps the side panel");
+  assert.equal(roundGetsSidePanel(work, true), false, "a report's round never drives the side panel");
+  assert.equal(roundGetsSidePanel(work, undefined), true, "the Assistant's own round keeps the side panel");
+  assert.equal(roundGetsSidePanel({ delegated_by: { taskboard_id: "b", node_id: "n", title: "t", acceptance: "a" } }, undefined), false, "a work delegated in the background does not drive it");
 });
 
 // PWA-133: a task no conversation started is reported once, in a new conversation the system opens for it.

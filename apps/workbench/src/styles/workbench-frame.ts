@@ -141,7 +141,6 @@ ${BAR} .mw-bar-tool:is([hidden],[data-tucked]){display:none}
 /* The one input: the circle that says how things stand at its start, the words, what to bring, send. */
 ${BAR} .work-line-slot{grid-column:2;grid-row:1;position:relative;min-width:0}
 ${BAR} [data-assistant-island]{--capsule-state:var(--capsule-h);--capsule-key:32px}
-${BAR} .mw-capsule__state{position:absolute;z-index:2;left:var(--capsule-pad);bottom:var(--capsule-pad);width:var(--capsule-h);height:var(--capsule-h)}
 /* The conversation's key stands in the place the box keeps for it, just before what there is to bring. */
 ${BAR} .work-keys{position:absolute;z-index:2;right:112px;bottom:var(--capsule-pad);height:var(--capsule-h)}
 @supports (anchor-name:--x){${BAR} .work-keys{position-anchor:--composer-add;right:anchor(left,112px)}}

@@ -10,7 +10,7 @@
  */
 const BOX = ".assistant-composer > .mw-composer > .mw-composer__box";
 /** The input's whole ground: the composer, and the rows the Assistant puts over the words. */
-const DOCK = "[data-assistant-island]";
+const DOCK = ".mw-capsule";
 const ROWS = ":is(.assistant-context-strip, .assistant-next-row)";
 const IN = ".assistant-composer > .mw-composer";
 const REST = ".assistant-composer > .mw-composer[data-rest]";
@@ -74,6 +74,12 @@ export const CAPSULE_COMPOSER_STYLES = `
     font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     &[hidden] { display: none; } &:hover { background: var(--nav-active); color: var(--ink); } &:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
   }
+  /* How things stand, at its start: amber while something waits for the person, the accent while work is under way. */
+  .mw-capsule__state { position: absolute; z-index: 2; left: var(--capsule-pad); bottom: var(--capsule-pad); display: grid; place-items: center; width: var(--capsule-h); height: var(--capsule-h); margin: 0; padding: 0; border: 0; border-radius: 50%; background: var(--control-fill); color: var(--muted); cursor: pointer;
+    svg { width: 18px; height: 18px; } &:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
+    &[data-state="wait"] { background: color-mix(in srgb, var(--amber) 11%, var(--paper)); color: var(--amber); } &[data-state="run"] { background: var(--accent-soft); color: var(--accent); }
+  }
+  ${DOCK}:has(> .mw-capsule__state) { --capsule-state: var(--capsule-h); }
   /* A finger: 44px targets, in the same height. */
   @media (max-width: 600px), (pointer: coarse) {
     :is(${DOCK}, .work-line-slot) { --capsule-pad: 6px; --capsule-h: 44px; }

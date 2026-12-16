@@ -43,18 +43,3 @@ export function renderBarCircles(options: { label: string; items: readonly BarKe
 export function renderBarTools(options: { label: string; items: readonly BarKey[] }): string {
   return `<div class="mw-bar-tools" role="group" aria-label="${escapeHtml(options.label)}">${options.items.map(item => `<button type="button" class="mw-bar-tool" aria-pressed="${item.on ? "true" : "false"}" aria-label="${escapeHtml(item.label)}" title="${escapeHtml(item.label)}"${renderAttrs(item.attrs)}>${icon(item.icon)}</button>`).join("")}</div>`;
 }
-
-/**
- * The one input. The circle at its start is the state of the conversation in front: amber while something waits for the person,
- * the accent while work is under way, quiet otherwise. Next steps sit inside it as its first row and give way as soon as the
- * person types; `role` is who this message is for, in place of nobody in particular.
- */
-export function renderCapsule(options: {
-  placeholder: string; value?: string; label: string; status: { state: "wait" | "run" | "idle"; label: string; attrs?: Attrs };
-  next?: ReadonlyArray<{ label: string; attrs?: Attrs }>; role?: { icon: PluginIconName; label: string; hue?: string }; tools?: string; send: { label: string; disabled?: boolean; attrs?: Attrs }; attrs?: Attrs;
-}): string {
-  const { status, send, role } = options;
-  const who = role ? `<span class="mw-capsule__role" style="--group:var(--hue-${escapeHtml(role.hue ?? "gray")})" role="img" aria-label="${escapeHtml(role.label)}" title="${escapeHtml(role.label)}">${icon(role.icon)}</span>` : "";
-  const next = options.next?.length ? `<div class="mw-capsule__next">${options.next.map(item => `<button type="button"${renderAttrs(item.attrs)}>${escapeHtml(item.label)}</button>`).join("")}</div>` : "";
-  return `<div class="mw-capsule" data-slot="capsule"${next ? " data-tall" : ""}${renderAttrs(options.attrs)}>${next}<div class="mw-capsule__line"><button type="button" class="mw-capsule__state" data-state="${status.state}" aria-label="${escapeHtml(status.label)}" title="${escapeHtml(status.label)}"${renderAttrs(status.attrs)}>${icon(status.state === "wait" ? "clipboard" : "clock")}</button>${who}<textarea rows="1" data-mw-plain-input aria-label="${escapeHtml(options.label)}" placeholder="${escapeHtml(options.placeholder)}">${escapeHtml(options.value ?? "")}</textarea>${options.tools ?? ""}<button type="button" class="mw-capsule__send" aria-label="${escapeHtml(send.label)}"${send.disabled ? " disabled" : ""}${renderAttrs(send.attrs)}>${icon("send")}</button></div></div>`;
-}

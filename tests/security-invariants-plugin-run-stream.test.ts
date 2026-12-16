@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { IncomingMessage, ServerResponse } from "node:http";
 import { Socket } from "node:net";
-import { frameRunFollower } from "../apps/workbench/src/browser/plugin-frame/run-stream.js";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { setImmediate } from "node:timers/promises";
 import test from "node:test";
 import { PrologueAgentAdapter, runViewVersion, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
@@ -404,6 +404,9 @@ test("S-plugin-run-stream: the plugin page guard admits the stream request of an
     await assert.rejects(authority.bind(request(opened.page_id, "GET"), url), { code: "actions.forbidden" }, "a closed page has no stream");
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
+
+const { frameRunFollower }: typeof import("../apps/workbench/src/browser/plugin-frame/run-stream.js") =
+  browserModule("plugin-frame/run-stream", { AbortController, URLSearchParams, TextDecoder, queueMicrotask });
 
 test("one upstream per page and round replays the newest view until its last subscriber leaves", async () => {
   const lifetime = new AbortController();

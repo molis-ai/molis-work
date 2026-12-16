@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
-import { pluginRequest } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { pluginRequest, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import {
   UI_REQUEST_CLIENT_SCRIPT,
   createUiFailureView,
@@ -103,6 +103,18 @@ test("BSH-09 the SDK keeps project request fields, refusal details and individua
   project = "";
   await assert.rejects(client("GET", "/records"), { message: "missing project" });
   assert.equal(seen.length, 4);
+  // 104-2: the same intent sent again carries its one key, so a write the Host already did is refused as done, not done twice.
+  project = "p/一";
+  await failureOf(client("POST", "/records", body, undefined, "same-intent-key"));
+  await failureOf(client("POST", "/records", body, undefined, "same-intent-key"));
+  await failureOf(client("POST", "/records", body));
+  const keys = seen.slice(4).map(one => new Headers(one.init.headers as HeadersInit).get("x-molis-work-idempotency-key"));
+  assert.deepEqual(keys.slice(0, 2), ["same-intent-key", "same-intent-key"]);
+  assert.ok(keys[2] && keys[2] !== "same-intent-key", "without one every request gets a new key");
+  // The step a failure names is read as a field the platform knows, never from words.
+  assert.equal(stepOf(Object.assign(new Error("x"), { recovery: "open_model_settings" })), "open_model_settings");
+  assert.equal(stepOf(Object.assign(new Error("x"), { recovery: "reinstall" })), null);
+  assert.equal(stepOf(null), null);
 });
 
 test("a read carries no control token and no one-time key, and is never cached", async () => {

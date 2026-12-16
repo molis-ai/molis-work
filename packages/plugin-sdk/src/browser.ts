@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 
+import { isActionRecovery, type ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiPluginClientHost, UiRequestScope } from "@molis-ai/molis-work-contracts/platform/ui";
 
 /**
@@ -142,6 +143,11 @@ export const messageOf = (error: unknown): string => error instanceof Error ? er
 
 export const statusOf = (error: unknown): number | undefined => (error as { status?: number } | null)?.status;
 export const codeOf = (error: unknown): string | undefined => (error as { code?: string } | null)?.code;
+/** The next step a failure names (`UiRequestFailure.recovery`), when it names one the platform knows: branch on this, never on codes. */
+export const stepOf = (error: unknown): ActionRecovery | null => {
+  const step = (error as { recovery?: unknown } | null)?.recovery;
+  return isActionRecovery(step) ? step : null;
+};
 export const isAbort = (error: unknown): boolean => (error as { name?: string } | null)?.name === "AbortError";
 
 /** The one input-method guard (UIC-05): a key pressed while a composition is open (Chinese, Japanese…) belongs to the IME. WebKit
@@ -210,9 +216,13 @@ interface PluginRequestOptions {
   };
 }
 
-/** Adapt a page's JSON GET/POST to the Host request, preserving its failure object and cancellation. */
+/**
+ * Adapt a page's JSON GET/POST to the Host request, preserving its failure object and cancellation. `key` is the write's one-time key:
+ * give the same key when the same intent is sent again (the same words, the same choice), so a write the Host already did, whose
+ * answer was lost, is refused as done rather than done twice; without one every request gets a new key.
+ */
 export function pluginRequest(host: PluginRequestHost, { fallback, codes, readRefusal, scope, project }: PluginRequestOptions) {
-  return async <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal): Promise<T> => {
+  return async <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal, key?: string): Promise<T> => {
     const projectId = project?.id();
     if (project && !projectId) throw new Error(project.missing());
     let url = host.route && path.startsWith("/api/") ? host.route(path) : host.pluginRoute(path);
@@ -220,7 +230,7 @@ export function pluginRequest(host: PluginRequestHost, { fallback, codes, readRe
     if (wireProject) url += (url.includes("?") ? "&" : "?") + "project_id=" + encodeURIComponent(wireProject);
     const fields = method === "POST" && body !== undefined ? (wireProject ? { ...body, project_id: wireProject } : body) : undefined;
     try {
-      return await molisWorkRequest<T>(url, { method, body: fields, scope, signal, fallback: fallback() });
+      return await molisWorkRequest<T>(url, { method, body: fields, scope, signal, fallback: fallback(), ...(key ? { key } : {}) });
     } catch (error) {
       if (error instanceof Error && !isAbort(error)) {
         const code = codeOf(error), status = statusOf(error);

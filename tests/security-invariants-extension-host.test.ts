@@ -477,6 +477,18 @@ for (const [scope, acquire, close] of [
   });
 }
 
+test("a Home reached through a link is the same Home: one pool, and closing it by either path ends it", async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-pool-alias-")), target = join(root, "home"), alias = join(root, "alias");
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(target);
+  await symlink(target, alias);
+  const first = await homeExtensionHost(alias);
+  t.after(() => closeHomeExtensionHost(target));
+  assert.equal(await homeExtensionHost(target), first, "the link and the Home itself name one pool");
+  await closeHomeExtensionHost(alias);
+  assert.notEqual(await homeExtensionHost(target), first, "closing through the link ended the Home's pool");
+});
+
 function observeForwarder(t: TestContext) {
   const children = channel("child_process");
   const listening: ChildProcess[] = [];

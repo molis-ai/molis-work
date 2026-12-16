@@ -103,6 +103,7 @@ type AgentStepState = AgentStepBoard["nodes"][number]["state"];
 
 /** Project facts for pages declaring the corresponding stage context. */
 export interface UiStageContext {
+  readonly artifacts?: UiStageArtifactContext;
   readonly demo: boolean;
   readonly creatable_kinds: readonly { readonly station: string; readonly title: string; readonly label?: string; readonly plugin_id: string }[];
 }

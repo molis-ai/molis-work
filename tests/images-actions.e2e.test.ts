@@ -7,7 +7,7 @@ import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { molisWorkHostProjectReference, pluginImageNamespace, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import type { ArtifactContinueResult, ArtifactPinResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import { imagesManifest } from "@molis-ai/molis-work-plugin-images";
-import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
@@ -46,14 +46,14 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
     await browser.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("images")}"]`);
   }
   await browser.waitFor(`document.body.dataset.desktopSurface === '${builtinPluginUuid("images")}'`);
-  // The frame's server-rendered document shows before its client has started: wait for the client (its request globals) before
-  // calling the plugin's API from inside it.
   await clientReady();
   await waitFor("document.querySelector('[data-images-history-empty] strong') && typeof molisWorkControlHeaders === 'function'");
   assert.equal(await evaluate("document.querySelector('[data-images-history-empty] strong').textContent"), locale === "en" ? "No images yet" : "还没有图片");
   assert.equal(await evaluate("document.querySelector('[data-images-prompt]').placeholder"), locale === "en"
     ? "For example: A desk at dawn, coffee and an open book, sunlight from the left, film photography, warm tones."
     : "例如：清晨的书桌，一杯咖啡和翻开的书，阳光从左侧照入，胶片摄影，暖色调。");
+  const text = await evaluate<string>("document.querySelector('[data-images=workbench]').textContent");
+  assert.ok(text.includes(locale === "zh" ? "描述你想要的图片" : "Describe your image"));
   const { connection: chosen } = await api("POST", "/connections", { name: "当前生图服务", api_format: "openai-images", base_url: baseUrl, model: "fixture" });
   pinImageAccountByCard(homeDirectory, chosen, auth.connection_id);
   const { connection: backup } = await api("POST", "/connections", { name: "备用生图服务", api_format: "openai-images", base_url: baseUrl, model: "fixture" });
@@ -153,10 +153,7 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
       await reopen(label);
       assert.notEqual((await api("GET", "/jobs/" + open.id)).job.prompt, label);
       if (kind === "image_job") {
-        await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories = new Proxy({}, { set(target, key, factory) {
-          target[key] = host => { window.imageDrafts = host.drafts; return factory(host); };
-          return true;
-        } });`);
+        browser.observePageClient(imagesManifest.plugin_uuid, "window.imageDrafts = host.drafts;");
         await navigate(() => command("Page.reload", {}, sessionId));
         await clientReady();
         await waitFor("document.querySelector(" + JSON.stringify(row) + ")");
@@ -230,6 +227,9 @@ test("the image service picker fills its form from model-provider templates in J
   await browser.waitFor(`document.querySelector('[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("images")}"]')`);
   if (await browser.evaluate("document.body.dataset.desktopSurface") !== builtinPluginUuid("images")) await browser.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("images")}"]`);
   await clientReady();
+  const text = await evaluate<string>("document.querySelector('[data-images=workbench]').textContent");
+  assert.ok(text.includes("画像を生成"));
+  assert.doesNotMatch(text, /images\.(?:compose|service|history|account|result)\./);
   await click("[data-images-new]");
   await click("[data-images-connection-empty] [data-images-connections]");
   await waitFor("document.querySelector('[data-images-dialog]').open");

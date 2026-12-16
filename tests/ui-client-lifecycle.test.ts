@@ -1,15 +1,15 @@
+import { pageClientScript } from "./fixtures/page-client-script.js";
 import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
 import test from "node:test";
 import vm from "node:vm";
 import type { UiClientScope } from "@molis-ai/molis-work-contracts/platform/ui";
 import { FRAME_VISIBILITY_RELAY_SCRIPT, UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT, UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
-import { IMAGES_CLIENT_FACTORY_SCRIPT, imagesManifest, imagesUiContribution } from "@molis-ai/molis-work-plugin-images";
-import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { pageText, pageTextScript, withPageText } from "./fixtures/page-text.js";
+import { imagesManifest } from "@molis-ai/molis-work-plugin-images";
+import { pageTextScript } from "./fixtures/page-text.js";
 
 /**
- * Lightweight zero-Chrome DOM harness for UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT and IMAGES_CLIENT_FACTORY_SCRIPT.
+ * Lightweight zero-Chrome DOM harness for UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT and the Images browser module.
  * Supports AbortSignal cleanup, hidden and childList mutations, frame messages and short timers.
  */
 
@@ -555,15 +555,9 @@ test("Mounts share one receiver, accept only their same-origin parent and respec
 
 test("Images uses Host lifetime: hidden views stop polling, reopening refreshes, and late detached responses cannot replace current rows", async t => {
   const doc = new FakeDocument();
-  const body = withPageText("zh", ["images"], () => imagesUiContribution.render({
-    contribution_id: imagesUiContribution.descriptor.contribution_id,
-    surface: "workbench",
-    model: { primitives: { escape: escapeHtml, text: pageText("zh", "images") } },
-  }));
-  doc.body.innerHTML = `<section id="parent" hidden>${body}</section>`;
+  doc.body.innerHTML = '<section id="parent" hidden><section id="page"></section></section>';
   const parent = doc.querySelector("#parent")!;
-  const root = doc.querySelector("[data-images=workbench]")!;
-  root.hidden = false;
+  const root = doc.querySelector("#page")!;
   const win = Object.assign(new EventTarget(), { parent: null as unknown });
   win.parent = win;
 
@@ -634,7 +628,7 @@ test("Images uses Host lifetime: hidden views stop polling, reopening refreshes,
   const mount = (vm.runInContext(`(${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})`, ctx) as () => (node: FakeElement) => {
     alive: boolean; signal: AbortSignal; whenVisible(fn: (s: AbortSignal) => (() => void) | void): () => void; dispose(): void;
   } | null)();
-  const imagesFactory = vm.runInContext(`(${IMAGES_CLIENT_FACTORY_SCRIPT})`, ctx) as (host: Record<string, unknown>) => void;
+  const imagesFactory = vm.runInContext(pageClientScript("images"), ctx) as (host: Record<string, unknown>) => void;
 
   const boot = () => {
     let scope: ReturnType<typeof mount> = null;

@@ -16,7 +16,6 @@ import { CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plu
 import { DIFF_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-diff";
 import { GIT_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-git";
 import { workbench as goalsWorkbench } from "@molis-ai/molis-work-plugin-goals/registration";
-import { IMAGES_CLIENT_FACTORY_SCRIPT, renderImagesWorkbench } from "@molis-ai/molis-work-plugin-images";
 import { issuesManifest } from "@molis-ai/molis-work-plugin-issues";
 import { PAGES_CLIENT_FACTORY_SCRIPT, PAGES_TEMPLATES, renderPagesWorkbench } from "@molis-ai/molis-work-plugin-pages";
 import { renderScheduleWorkbench, SCHEDULE_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-schedule";
@@ -124,13 +123,10 @@ const BUNDLES: readonly BundleSpec[] = [
     id: "RAC-142 RAC-143",
     owner: "images",
     dir: "plugins/native/images",
-    script: IMAGES_CLIENT_FACTORY_SCRIPT,
+    script: readFileSync("plugins/native/images/dist/client.mjs", "utf8"),
+    module: true,
     marks: ["data-assistant-context", "molis:placement-result", "images.status.running"],
     forbiddenBundle: /molisWorkControlHeaders|life\.fetch/u,
-    renderEnglish: () => ({
-      html: withPageText("en", ["images"], () => renderImagesWorkbench({ primitives: { escape: String, text: pageText("en", "images") } })),
-      expectedKey: "images.compose.example",
-    }),
   },
   {
     id: "RAC-138 RAC-139",

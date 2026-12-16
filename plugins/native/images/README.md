@@ -9,7 +9,7 @@ Contract: `@molis-ai/molis-work-contracts/platform/plugin`，记录结构见 `@m
 
 生成由明确提交的动作启动，费用由所连接的厂商收取。失败、超时或重启不会自动再次调用；「停止等待」仅停止本机请求，不保证厂商不继续生成或计费。重新使用提示词不立即生图。所选账号失效或服务被删除时保留原选择并显示原因，不自动换成其他账号。只用带账号（密钥）的 HTTPS 生图服务：没有经连接卡钉上账号的服务不可用，不再有不需要密钥的本机服务（用户第 98 条）。生成期间授权改变时不保存过期结果。
 
-生图服务按需添加。页面通过 `GET /connections` 分页读取，每页默认 30 项，将 `next_cursor` 传回即可继续。动作 `images.connections.list` 接受相同的 `cursor` 和 `page_size`，结果数组名为 `connections`。生图角色 `services.list` 按公共合同用 `{}` 读取全部选择。停用账号会保留已选账号与凭据，再次启用后可以发起新任务。
+图片列表、编辑区与生图服务弹窗由隔离框按需加载的 `client.mjs` 绘制，草稿留在浏览器。生图服务按需添加。页面通过 `GET /connections` 分页读取，每页默认 30 项，将 `next_cursor` 传回即可继续。动作 `images.connections.list` 接受相同的 `cursor` 和 `page_size`，结果数组名为 `connections`。生图角色 `services.list` 按公共合同用 `{}` 读取全部选择。停用账号会保留已选账号与凭据，再次启用后可以发起新任务。
 
 每个启用图片的分区（个人空间或项目）拥有自己的 `<分区>/libraries/<plugin_uuid>.db` 和 `<分区>/plugin-files/<plugin_uuid>/assets/`。本人设置的 `connections` 保存服务名称、地址、协议和模型，随本人同步。账号绑定、密钥和待办的绑定变更留在设备。Web 和 MCP 都由常驻宿主执行动作，按分区去重并限制并发。打开或关闭页面不影响已受理的生成。
 

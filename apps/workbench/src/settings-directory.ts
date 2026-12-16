@@ -19,19 +19,19 @@ function localeSwitchHref(locale: import("./i18n.js").WebLocalePreference, nextP
   return `/locale?lang=${locale}&next=${encodeURIComponent(nextPath)}`;
 }
 
-/** Personal identity and login entry stay inside main's project menu, followed by capabilities and settings. */
+/**
+ * The rows the 你 circle's menu carries above the account's own (browser/account-menu.ts puts them there): 通知 with how many want
+ * a hand, 记忆, 能力 and 设置.
+ */
 export function renderPersonalMenuItems(primitives: SettingsDirectoryPrimitives, appearance = false): string {
   const { icon } = primitives;
-  return `<div class="navigator-personal" data-personal-menu>
-    <button class="personal-account" type="button" data-account-link aria-label="${uiText("workbench.settings-directory.account")}">
-      <span class="personal-account-avatar" aria-hidden="true">${icon("user")}</span>
-      <span class="personal-account-copy"><strong data-personal-name>${uiText("workbench.settings-directory.not-signed")}</strong><small data-personal-status>${uiText("workbench.settings-directory.local-space")}</small></span>
-    </button>
-    <button class="immersive-plugin-link account-global-item" type="button" data-unified-account-link aria-label="${uiText("workbench.settings-directory.molis-account")}" title="${uiText("workbench.settings-directory.molis-account")}">${icon("user")}<span data-unified-account-name>${uiText("workbench.settings-directory.molis-account")}</span></button>
-    <a class="immersive-plugin-link account-global-item" href="__SYSTEM_CAPABILITIES__" data-capabilities-open aria-label="${uiText("workbench.settings-directory.open-capabilities")}" title="${uiText("workbench.settings-directory.capabilities")}">${icon("sparkles")}<span>${uiText("workbench.settings-directory.capabilities")}</span></a>
-    <button class="immersive-plugin-link account-global-item personal-settings" type="button" data-plugin-id="settings" data-directory-open="settings" aria-label="${uiText("workbench.settings-directory.open-global-settings")}" title="${uiText("workbench.settings-directory.settings")}">${icon("settings")}<span>${uiText("workbench.settings-directory.settings")}</span></button>
-    ${appearance ? `<button class="immersive-plugin-link account-global-item" type="button" data-appearance-restore>${icon("settings")}<span>${uiText("workbench.settings-directory.restore-built-appearance")}</span></button>` : ""}
-  </div>`;
+  const row = (tag: "a" | "button", glyph: PluginIconName, label: string, attrs: string, after = "") =>
+    `<${tag}${tag === "button" ? ' type="button"' : ""} class="mw-menu__item" ${attrs}>${icon(glyph)}<span>${label}</span>${after}</${tag}>`;
+  return row("button", "bell", uiText("workbench.account-bar.notices"), "data-bar-notices", `<b class="mw-account-count" data-bar-notices-count hidden></b>`)
+    + row("a", "note", uiText("workbench.bar.memory"), `href="/settings/memory"`)
+    + row("a", "sparkles", uiText("workbench.kit.title"), `href="__SYSTEM_CAPABILITIES__" data-capabilities-open`)
+    + row("button", "settings", uiText("workbench.account-bar.settings"), `data-plugin-id="settings" data-directory-open="settings"`)
+    + (appearance ? row("button", "undo", uiText("workbench.settings-directory.restore-built-appearance"), "data-appearance-restore") : "");
 }
 
 export function renderSettingsNav(

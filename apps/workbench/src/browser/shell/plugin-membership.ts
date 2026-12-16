@@ -181,42 +181,6 @@ export const createMembership = (host: MembershipHost) => {
       container.insertBefore(node, cursor && cursor !== anchor ? cursor : anchor);
     }
   };
-  // Plugin-contributed side tabs (non-context-owner; context-owner tabs are reconciled by side-panel-context.ts).
-  const patchSideTabs = (next: Document) => {
-    const strip = document.querySelector<HTMLElement>("[data-side-tabs]"),
-      panel = document.querySelector<HTMLElement>("[data-side-panel]");
-    if (!strip || !panel) return;
-    const allNext = [...next.querySelectorAll<HTMLElement>("[data-side-tabs] [data-side-tab]")];
-    const nextPluginTabs = allNext.filter((tab) => tab.hasAttribute("data-side-plugin") && !tab.hasAttribute("data-side-context-owner"));
-    const nextIds = new Set(nextPluginTabs.map((tab) => tab.dataset.sideTab));
-    const itemOf = (tab: HTMLElement) => tab.closest<HTMLElement>(".tab-item") || tab;
-    const bodyOf = (root: ParentNode, id: string) =>
-      [...root.querySelectorAll<HTMLElement>("[data-side-body]")].find(
-        (node) => node.dataset.sideBody === id && !node.hasAttribute("data-side-removed-body"),
-      );
-    for (const live of [
-      ...strip.querySelectorAll<HTMLElement>(
-        "[data-side-tab][data-side-plugin]:not([data-side-context-owner]):not([data-side-removed]):not([data-side-pane])",
-      ),
-    ]) {
-      const id = live.dataset.sideTab;
-      if (nextIds.has(id)) continue;
-      bodyOf(panel, id!)?.remove();
-      itemOf(live).remove();
-    }
-    const liveTabs = () => [...strip.querySelectorAll<HTMLElement>("[data-side-tab]:not([data-side-removed])")];
-    for (const tab of nextPluginTabs) {
-      const id = tab.dataset.sideTab;
-      if (liveTabs().some((live) => live.dataset.sideTab === id)) continue;
-      const following = allNext
-        .slice(allNext.indexOf(tab) + 1)
-        .map((node) => liveTabs().find((live) => live.dataset.sideTab === node.dataset.sideTab))
-        .find(Boolean);
-      strip.insertBefore(document.importNode(itemOf(tab), true), following ? itemOf(following) : null);
-      const view = bodyOf(next, id!);
-      if (view && !bodyOf(panel, id!)) panel.append(document.importNode(view, true));
-    }
-  };
   // The stage pages that came with a plugin are put in the pool (they load their client when first shown, as every deferred
   // page does); the ones that went with a plugin are taken out. Pages the page already has are never replaced.
   const stageKey = (node: HTMLElement) =>
@@ -388,7 +352,6 @@ export const createMembership = (host: MembershipHost) => {
     patchStages(next, came, gone);
     patchSections(next);
     patchRows(next);
-    patchSideTabs(next);
     patchChoices(next);
     host.directoryChanged?.();
     // The plugins whose pages fill when the project has them fill them now (they are given the page the server renders).

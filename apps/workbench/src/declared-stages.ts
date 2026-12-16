@@ -161,9 +161,8 @@ export function renderStagePage(contribution: UiContribution, model: unknown, ow
   let renderedPage: RenderedStagePage | undefined;
   if (parts) renderedPage = { owner, html: mainPage, parts,
     before_global_search: overlay(parts.overlays?.before_global_search), after_global_search: overlay(parts.overlays?.after_global_search) };
-  const panels = selected.filter(item => item.target_slot_id === "workbench.directory").map(item => once(item.surface_id)).join("");
   const overlays = selected.filter(item => item.target_slot_id === "workbench.overlay").map(item => once(item.surface_id)).join("");
-  return { html: (renderedPage ? main : [mainPage, ...main]).join(""), panels, overlays, surfaces, ...(renderedPage ? { page: renderedPage } : {}) };
+  return { html: (renderedPage ? main : [mainPage, ...main]).join(""), overlays, surfaces, ...(renderedPage ? { page: renderedPage } : {}) };
 }
 
 /**
@@ -174,7 +173,7 @@ export function renderStagePage(contribution: UiContribution, model: unknown, ow
 export function renderDeclaredStages({ enabled, hostSurfaces = false, rendered, model, page_owner, unavailable = [] }: DeclaredStageOptions) {
   const shown = new Set(enabled), refused = new Set(unavailable);
   let page: RenderedStagePage | undefined;
-  const panels: Record<string, string> = {}, overlays: string[] = [], surfaces: Array<Pick<UiRenderRequest, "contribution_id" | "surface">> = [];
+  const overlays: string[] = [], surfaces: Array<Pick<UiRenderRequest, "contribution_id" | "surface">> = [];
   const entries: readonly HostSurfaceRegistration[] = WORKBENCH_SURFACE_CATALOG.filter(entry => HOST_FRAMED_SURFACES.includes(entry) ? hostSurfaces : shown.has(entry.manifest.plugin_uuid));
   const html = entries.flatMap(entry => {
     if (refused.has(entry.manifest.plugin_uuid)) return [];
@@ -186,10 +185,9 @@ export function renderDeclaredStages({ enabled, hostSurfaces = false, rendered, 
     const result = renderStagePage(contribution, model(entry.manifest.plugin_uuid), entry.manifest.plugin_uuid, page_owner === entry.manifest.plugin_uuid,
       request => renderWorkbenchContribution(request.contribution_id, request.surface, request.model), { manifest: entry.manifest, rendered, client: { hasClient: Boolean(entry.workbench.clientFactory), clientMounts: entry.workbench.clientMounts } });
     if (result.page) page = result.page;
-    if (result.panels) panels[entry.manifest.plugin_uuid] = result.panels;
     if (result.overlays) overlays.push(result.overlays);
     surfaces.push(...result.surfaces);
     return result.html ? [result.html] : [];
   });
-  return { html, panels, overlays, surfaces, ...(page ? { page } : {}) };
+  return { html, overlays, surfaces, ...(page ? { page } : {}) };
 }

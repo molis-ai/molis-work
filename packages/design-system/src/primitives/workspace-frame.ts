@@ -18,9 +18,12 @@ export function renderTextDirectory(options: { label: string; top: readonly Text
   return `<nav class="${cx("mw-text-dir", options.className)}" data-slot="text-directory" aria-label="${escapeHtml(options.label)}"${renderAttrs(options.attrs)}><section>${options.top.map(directoryRow).join("")}</section>${groups}</nav>`;
 }
 
-/** One block of the right column. `fill` takes the height the others leave (the task board); folded, only its name is left and the name opens it again. */
-export function renderSideBlock(options: { id: string; title: string; body: string; closeLabel: string; folded?: boolean; fill?: boolean; attrs?: Attrs }): string {
-  return `<section class="mw-side-block" data-side-block="${escapeHtml(options.id)}"${options.folded ? " data-folded" : ""}${options.fill ? " data-fill" : ""} aria-label="${escapeHtml(options.title)}"${renderAttrs(options.attrs)}><header><button type="button" class="mw-side-block__title" aria-expanded="${options.folded ? "false" : "true"}" data-side-fold>${escapeHtml(options.title)}</button><button type="button" class="mw-btn mw-btn--ghost mw-btn--icon mw-btn--sm" data-side-close aria-label="${escapeHtml(options.closeLabel)}">${icon("x")}</button></header><div class="mw-side-block__body">${options.body}</div></section>`;
+/**
+ * One block of the right column: its name, what it lets the person do (`tools`), and ×. `fill` takes the height the others leave;
+ * folded, only its name is left and the name opens it again. `flush` is a body that brings its own edges and scrolling.
+ */
+export function renderSideBlock(options: { id: string; title: string; body: string; closeLabel: string; tools?: string; folded?: boolean; fill?: boolean; flush?: boolean; attrs?: Attrs; bodyAttrs?: Attrs }): string {
+  return `<section class="mw-side-block" data-side-block="${escapeHtml(options.id)}"${options.folded ? " data-folded" : ""}${options.fill ? " data-fill" : ""}${options.flush ? " data-flush" : ""} aria-label="${escapeHtml(options.title)}"${renderAttrs(options.attrs)}><header><button type="button" class="mw-side-block__title" aria-expanded="${options.folded ? "false" : "true"}" data-side-fold>${escapeHtml(options.title)}</button>${options.tools ? `<span class="mw-side-block__tools">${options.tools}</span>` : ""}<button type="button" class="mw-btn mw-btn--ghost mw-btn--icon mw-btn--sm" data-side-close aria-label="${escapeHtml(options.closeLabel)}">${icon("x")}</button></header><div class="mw-side-block__body"${renderAttrs(options.bodyAttrs)}>${options.body}</div></section>`;
 }
 
 export function renderSideColumn(options: { label: string; blocks: readonly string[]; attrs?: Attrs }): string {

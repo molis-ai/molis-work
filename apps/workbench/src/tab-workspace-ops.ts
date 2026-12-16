@@ -575,89 +575,81 @@ export function withPluginGroups(base, settlePane, loose) {
 }
 
 /*
- * The right side (specs/product-flow-governance §4.6.2 口径 1): one more pane of the same workspace state, `state.side`. Its tabs
- * are the views the page offers beside the work (the discussion, Shelf, 灵光, 资料, the browser, the computer, the background
- * tasks, each plugin's `slot: "side"` view), one tab per view, keyed by the view (`itemId`), and the main area's tabs moved
- * there (`kind: "pane"`, keyed "pane:" + the main tab's key; withLayout). Whether it is open, which tab it shows, how wide it is
- * and which offered views the person closed (`closed`) are kept with the rest, so a reload, a project switch and a collapse
- * keep them (PFG-22, PFG-24). A view is a document that stays where it is: these rules only say which one shows.
- * (The function ships as its own text, so what each rule does is said here, not inside it.)
- * - syncSide(state, views, only, keep): settle the tabs on the views the page offers now (`views`, in their declared order): a
- *   view's tab whose view is gone leaves, unless `keep(tab)` says to hold it (a plugin taken out of the project keeps its tabs
- *   where they were, marked removed, as the main area's do: 口径 4); a moved tab is not a view and stays until closed. An
- *   offered view without a tab gets one where its order puts it, unless the person closed it (`closed`, kept across a reload).
- *   `only` limits the views that may join and names views asked for now, which come back even if they were closed.
- * - openSide(state, key, views): bring a view forward: the tab it has is chosen (never a second one); one without gets it back.
- * - selectSide(state, key): choose a tab without opening or closing the side (a collapsed side remembers it for the next open).
- * - closeSideTab(state, tabId): close a tab; an offered view is remembered as closed, so a reload does not bring it back. The
- *   answer is what puts it back (`reopenSideTab`), the record a closed plugin group has too. reopenSideTab puts it back where it
- *   was; a view that got its tab again meanwhile is not doubled. A close that collapsed the side (its last tab) says so
- *   (`collapsed`), and putting that tab back opens the side again, as it was.
+ * The right side (decision 101; docs/design/whole-product): the blocks open beside the work, one under another in the order they
+ * were opened, `state.side`. A block is a view the page offers (置物架, 资料, the browser, the discussion, a plugin's `slot: "side"`
+ * view), keyed by the view (`itemId`), or a tab moved out of the main area (`kind: "pane"`, keyed "pane:" + the tab's key;
+ * withLayout). Each is there once. The state keeps which are open, which the person folded to its name, which was touched last
+ * (`recent`, the last one in front), whether the column shows and how wide it was dragged; a reload, a space switch and ⌘\
+ * keep them (PFG-22, PFG-24). How many fit, and which fold for want of room, is the page's to work out when it draws.
+ * - syncSide(state, views, keep): settle the blocks on the views offered now: one whose view is gone leaves, unless `keep(block)`
+ *   holds it (a plugin taken out of the space keeps its block, marked removed: 口径 4); a moved tab stays until it is closed.
+ * - openSide(state, key, views): the block comes to the front, unfolded, and the column shows; a view with none gets one, last.
+ * - touchSide(state, key), foldSide(state, key, folded): the person used it; folded it to its name, or opened it again.
+ * - closeSide(state, id): the block leaves, the column with the last one; the answer puts it back where it was (reopenSide).
+ * - setSideWidth(state, px): what the person dragged it to; null is the page's own width again.
  */
 export function withSidePane(base) {
   const uid = () => "t" + Math.random().toString(36).slice(2, 10);
-  const RATIO_MIN = .25, RATIO_MAX = .55;
-  const createSide = () => ({ id: "side", tabs: [], activeTabId: null, open: false, ratio: .35, closed: [] });
-  const tabOf = (side, key) => side.tabs.find((tab) => tab.itemId === key) || null;
-  const viewTab = (view) => ({ id: uid(), kind: "side", plugin: view.plugin || "", itemId: view.key, title: view.title || view.key });
-  const forget = (side, key) => { side.closed = side.closed.filter((closed) => closed !== key); };
-  const syncSide = (state, views, only, keep = () => false) => {
-    const side = state.side, offered = new Set(views.map((view) => view.key));
-    only?.forEach((key) => forget(side, key));
-    side.closed = side.closed.filter((closed) => offered.has(closed));
-    side.tabs = side.tabs.filter((tab) => tab.kind === "pane" || offered.has(tab.itemId) || keep(tab));
-    views.forEach((view, index) => {
-      const tab = tabOf(side, view.key);
-      if (tab) { tab.title = view.title || tab.title; tab.plugin = view.plugin || ""; return; }
-      if (only && !only.has(view.key) || side.closed.includes(view.key)) return;
-      const after = views.slice(index + 1).map((next) => side.tabs.findIndex((candidate) => candidate.itemId === next.key)).find((at) => at >= 0);
-      side.tabs.splice(after ?? side.tabs.length, 0, viewTab(view));
+  const createSide = () => ({ id: "side", blocks: [], recent: [], open: false, width: null });
+  const blockOf = (side, key) => side.blocks.find((block) => block.itemId === key) || null;
+  const touch = (side, id) => { side.recent = side.recent.filter((other) => other !== id).concat(id); };
+  const syncSide = (state, views, keep = () => false) => {
+    const side = state.side, offered = new Map(views.map((view) => [view.key, view]));
+    side.blocks = side.blocks.filter((block) => block.kind === "pane" || offered.has(block.itemId) || keep(block));
+    side.blocks.forEach((block) => {
+      const view = offered.get(block.itemId);
+      if (view) { block.title = view.title; block.plugin = view.plugin || ""; }
     });
-    if (!side.tabs.some((tab) => tab.id === side.activeTabId)) side.activeTabId = side.tabs[0]?.id || null;
+    side.recent = side.recent.filter((id) => side.blocks.some((block) => block.id === id));
+    if (!side.blocks.length) side.open = false;
     return state;
   };
   const openSide = (state, key, views = []) => {
-    const side = state.side;
-    if (!tabOf(side, key) && views.some((view) => view.key === key)) syncSide(state, views, new Set([key]));
-    const tab = tabOf(side, key);
-    if (!tab) return null;
-    side.activeTabId = tab.id;
+    const side = state.side, view = views.find((candidate) => candidate.key === key);
+    let block = blockOf(side, key);
+    if (!block) {
+      if (!view) return null;
+      block = { id: uid(), kind: "side", plugin: view.plugin || "", itemId: key, title: view.title };
+      side.blocks.push(block);
+    }
+    delete block.folded;
+    touch(side, block.id);
     side.open = true;
-    return tab;
+    return block;
   };
-  const selectSide = (state, key) => {
-    const tab = tabOf(state.side, key);
-    if (tab) state.side.activeTabId = tab.id;
-    return tab;
+  const touchSide = (state, key) => {
+    const block = blockOf(state.side, key);
+    if (block) touch(state.side, block.id);
+    return block;
   };
-  const closeSideTab = (state, tabId) => {
-    const side = state.side, index = side.tabs.findIndex((tab) => tab.id === tabId);
+  const foldSide = (state, key, folded) => {
+    const block = blockOf(state.side, key);
+    if (!block) return null;
+    if (folded) block.folded = true; else { delete block.folded; touch(state.side, block.id); }
+    return block;
+  };
+  const closeSide = (state, id) => {
+    const side = state.side, index = side.blocks.findIndex((block) => block.id === id);
     if (index < 0) return null;
-    const [tab] = side.tabs.splice(index, 1), active = side.activeTabId === tabId, collapsed = side.open && !side.tabs.length;
-    if (tab.kind === "side" && !side.closed.includes(tab.itemId)) side.closed.push(tab.itemId);
-    if (active) side.activeTabId = (side.tabs[index] || side.tabs[index - 1])?.id || null;
-    if (!side.tabs.length) side.open = false;
-    return { paneId: side.id, side: true, plugin: tab.plugin, title: tab.title, tab, index, active, collapsed };
+    const [tab] = side.blocks.splice(index, 1), collapsed = side.open && !side.blocks.length;
+    side.recent = side.recent.filter((other) => other !== id);
+    if (collapsed) side.open = false;
+    return { paneId: side.id, side: true, plugin: tab.plugin, title: tab.title, tab, index, collapsed };
   };
-  const reopenSideTab = (state, record) => {
+  const reopenSide = (state, record) => {
     const side = state.side;
-    let tab = tabOf(side, record?.tab?.itemId);
     if (!record?.tab) return null;
-    forget(side, record.tab.itemId);
-    if (!tab) { tab = record.tab; side.tabs.splice(Math.min(record.index, side.tabs.length), 0, tab); }
-    if (record.active || !side.tabs.some((candidate) => candidate.id === side.activeTabId)) side.activeTabId = tab.id;
+    let block = blockOf(side, record.tab.itemId);
+    if (!block) { block = record.tab; side.blocks.splice(Math.min(record.index, side.blocks.length), 0, block); }
+    touch(side, block.id);
     if (record.collapsed) side.open = true;
-    return tab;
+    return block;
   };
-  const setSideOpen = (state, open) => { state.side.open = Boolean(open) && state.side.tabs.length > 0; return state.side.open; };
-  const setSideRatio = (state, ratio) => {
-    const next = Number(ratio);
-    if (Number.isFinite(next)) state.side.ratio = Math.min(RATIO_MAX, Math.max(RATIO_MIN, next));
-    return state.side.ratio;
-  };
-  const sideActive = (state) => state.side.tabs.find((tab) => tab.id === state.side.activeTabId) || null;
-  return { ...base, create: () => ({ ...base.create(), side: createSide() }), SIDE_RATIO: [RATIO_MIN, RATIO_MAX],
-    syncSide, openSide, selectSide, closeSideTab, reopenSideTab, setSideOpen, setSideRatio, sideActive };
+  const setSideOpen = (state, open) => { state.side.open = Boolean(open) && state.side.blocks.length > 0; return state.side.open; };
+  const setSideWidth = (state, width) => { state.side.width = Number.isFinite(width) ? Math.round(width) : null; return state.side.width; };
+  const sideFront = (state) => state.side.blocks.find((block) => block.id === state.side.recent.at(-1)) || state.side.blocks.at(-1) || null;
+  return { ...base, create: () => ({ ...base.create(), side: createSide() }),
+    syncSide, openSide, touchSide, foldSide, closeSide, reopenSide, setSideOpen, setSideWidth, sideFront };
 }
 
 /*
@@ -667,17 +659,15 @@ export function withSidePane(base) {
  *   is its tab. Opening what is already open goes there (recall, PFG-24) instead of opening a second copy.
  * - movable(state, paneId, tabId): the tab moveToSide would move (the tab given, else the pane's current one, else the plugin
  *   tab of the page it shows), or null when there is none or it cannot move.
- * - moveToSide(state, paneId, tabId): the tab (or, without one, the page the pane shows) leaves the pane and becomes a tab of
+ * - moveToSide(state, paneId, tabId): the tab (or, without one, the page the pane shows) leaves the pane and becomes a block of
  *   the side, keeping its record and view; the side opens on it. A plugin tab with records in its group does not move (its
  *   records would lose their head). A moved tab keeps its id, so the workspace can move its live surface with it.
- * - moveToMain(state, sideTabId): a moved tab goes back to the focused pane, as its tab or its plugin's page.
- * - toggleSolo(state, inSide): show only the focused column (`solo`, not `exclusive`, which is a cover): the other panes and
- *   the side step aside with their places kept; again, everything comes back. With the focus in the open right side
- *   (`inSide`), the side is that column: `solo` names it (`paneId` is the side's id) and the main area steps aside, since
- *   the side is a column like the main area's (PFG-22). settleSolo(state, inSide) ends it once the focus goes to another
- *   column, the side is opened (or, for the side's, collapsed), or the pane is gone, and the side opens again if solo had
- *   collapsed it. soloSide(state) says whether the side is the one shown.
+ * - moveToMain(state, blockId): a moved tab goes back to the focused pane, as its tab or its plugin's page.
+ * - toggleSolo(state): show only the focused pane (`solo`, not `exclusive`, which is a cover): the other panes and the side
+ *   step aside with their places kept; again, everything comes back. settleSolo(state) ends it once the focus goes to another
+ *   pane, the side is opened or the pane is gone, and the side opens again if solo had collapsed it.
  * - mergePanes(state): every pane's tabs join the focused one, which keeps what it shows.
+ * - splitDirection(state), turnSplit(state): how the split around the focused pane runs, and the other way round.
  * - paneNumber(state, paneId): the pane's number as the stage reads, left to right and top to bottom (the layout's leaves in
  *   order), which is not the order panes were opened in once a split runs down.
  */
@@ -694,7 +684,7 @@ export function withLayout(base) {
     const has = (pane) => itemId ? pane.tabs.some((tab) => base.tabKey(tab) === key) : pane.viewPlugin === plugin || pane.tabs.some((tab) => tab.kind === "plugin" && tab.plugin === plugin);
     const pane = [base.focused(state), ...state.panes].find((candidate) => candidate && has(candidate));
     if (pane) return { paneId: pane.id };
-    return state.side.tabs.some((tab) => tab.itemId === "pane:" + key) ? { side: "pane:" + key } : null;
+    return state.side.blocks.some((block) => block.itemId === "pane:" + key) ? { side: "pane:" + key } : null;
   };
   const movable = (state, paneId, tabId) => {
     const pane = paneOf(state, paneId);
@@ -707,22 +697,19 @@ export function withLayout(base) {
     const tab = movable(state, paneId, tabId);
     if (!tab) return null;
     const key = "pane:" + base.tabKey(tab), side = state.side;
-    let moved = side.tabs.find((candidate) => candidate.itemId === key);
-    if (!moved) {
-      moved = { id: tab.id, kind: "pane", plugin: tab.plugin, itemId: key, title: tab.kind === "plugin" ? base.pluginTitle(tab.plugin) : tab.title };
+    if (!side.blocks.some((block) => block.itemId === key)) {
+      const moved = { id: tab.id, kind: "pane", plugin: tab.plugin, itemId: key, title: tab.kind === "plugin" ? base.pluginTitle(tab.plugin) : tab.title };
       if (tab.kind === "item") moved.item = tab.itemId;
       if (tab.view !== undefined) moved.view = tab.view;
-      side.tabs.unshift(moved);
+      side.blocks.push(moved);
     }
     if (tab.kind === "plugin") base.closePluginGroup(state, paneId, tab.plugin); else base.closeTab(state, paneId, tab.id);
-    side.activeTabId = moved.id;
-    side.open = true;
-    return moved;
+    return base.openSide(state, key);
   };
-  const moveToMain = (state, sideTabId) => {
-    const tab = state.side.tabs.find((candidate) => candidate.id === sideTabId && candidate.kind === "pane");
+  const moveToMain = (state, blockId) => {
+    const tab = state.side.blocks.find((block) => block.id === blockId && block.kind === "pane");
     if (!tab) return null;
-    base.closeSideTab(state, tab.id);
+    base.closeSide(state, tab.id);
     // Bring back the original tab. If this pane already has a copy, openInPane keeps that copy's identity.
     const pane = base.focused(state);
     const shown = base.openInPane(state, pane, { id: tab.id, plugin: tab.plugin, title: tab.title,
@@ -731,22 +718,30 @@ export function withLayout(base) {
     if (tab.view !== undefined) base.writeView(state, pane.id, tab.view, shown.id);
     return shown;
   };
-  const soloSide = (state) => state.solo?.paneId === state.side.id;
-  const toggleSolo = (state, inSide = false) => {
+  const toggleSolo = (state) => {
     const solo = state.solo;
     if (solo) { state.solo = null; if (solo.side) base.setSideOpen(state, true); return false; }
-    if (inSide && state.side.open) { state.solo = { paneId: state.side.id, side: false }; return true; }
     if (state.panes.length < 2 && !state.side.open) return false;
     state.solo = { paneId: base.focused(state).id, side: state.side.open };
     state.side.open = false;
     return true;
   };
-  const settleSolo = (state, inSide = false) => {
+  const settleSolo = (state) => {
     const solo = state.solo;
-    if (!solo || (soloSide(state) ? inSide && state.side.open : solo.paneId === state.focusedPaneId && paneOf(state, solo.paneId) && !state.side.open)) return state;
+    if (!solo || solo.paneId === state.focusedPaneId && paneOf(state, solo.paneId) && !state.side.open) return state;
     state.solo = null;
     if (solo.side) base.setSideOpen(state, true);
     return state;
+  };
+  const splitAround = (state) => {
+    const find = (node) => node?.children ? node.children.some((child) => child.paneId === state.focusedPaneId) ? node : node.children.map(find).find(Boolean) : null;
+    return find(state.layout.tree) || state.layout.tree;
+  };
+  const splitDirection = (state) => splitAround(state)?.direction || state.layout.direction;
+  const turnSplit = (state) => {
+    const node = splitAround(state);
+    if (node?.children) node.direction = node.direction === "row" ? "column" : "row";
+    return base.normalizeLayout(state);
   };
   const mergePanes = (state) => {
     const into = base.focused(state), keep = { activeTabId: into.activeTabId, viewPlugin: into.viewPlugin };
@@ -757,7 +752,7 @@ export function withLayout(base) {
     state.layout = { direction: "row", sizes: [1] };
     return base.normalizeLayout(state);
   };
-  return { ...base, create: () => ({ ...base.create(), solo: null }), locate, movable, moveToSide, moveToMain, toggleSolo, settleSolo, soloSide, mergePanes, paneNumber };
+  return { ...base, create: () => ({ ...base.create(), solo: null }), locate, movable, moveToSide, moveToMain, toggleSolo, settleSolo, mergePanes, splitDirection, turnSplit, paneNumber };
 }
 
 /** Saved tabs use only the fields written by this workspace; a plugin's page is its plugin tab, shown through pane.viewPlugin.
@@ -770,17 +765,17 @@ export function isCurrentTabWorkspace(value) {
   // 独看 (口径 2) is part of the shape too: a layout saved without it, or with a home tab (口径 3), is started again (口径 4).
   const solo = value.solo;
   if (solo !== null && !(solo && typeof solo.paneId === "string" && typeof solo.side === "boolean" && Object.keys(solo).length === 2)) return false;
-  // The right side is part of the shape: a layout saved before it (no `side`) is not read, it is started again (口径 4).
+  // The right side is part of the shape too: a layout saved with another one is started again.
   const side = value.side;
-  if (!side || side.id !== "side" || !Array.isArray(side.tabs) || typeof side.open !== "boolean" || !(side.ratio >= .25 && side.ratio <= .55)) return false;
-  if (side.activeTabId !== null && typeof side.activeTabId !== "string") return false;
-  if (!Object.keys(side).every(key => ["id", "tabs", "activeTabId", "open", "ratio", "closed"].includes(key))) return false;
-  if (!Array.isArray(side.closed) || !side.closed.every(key => typeof key === "string")) return false;
-  if (new Set(side.tabs.map(tab => tab?.itemId)).size !== side.tabs.length) return false;
-  if (!side.tabs.every(tab => tab && typeof tab.id === "string" && typeof tab.itemId === "string" && typeof tab.title === "string" && typeof tab.plugin === "string"
-    && (tab.kind === "side" && Object.keys(tab).every(key => ["id", "kind", "plugin", "itemId", "title"].includes(key))
-      || tab.kind === "pane" && tab.itemId.startsWith("pane:") && (tab.item === undefined || typeof tab.item === "string") && (tab.view === undefined || typeof tab.view === "string")
-        && Object.keys(tab).every(key => ["id", "kind", "plugin", "itemId", "title", "item", "view"].includes(key))))) return false;
+  if (!side || side.id !== "side" || !Array.isArray(side.blocks) || !Array.isArray(side.recent) || typeof side.open !== "boolean") return false;
+  if (side.width !== null && !Number.isFinite(side.width)) return false;
+  if (!Object.keys(side).every(key => ["id", "blocks", "recent", "open", "width"].includes(key))) return false;
+  if (!side.recent.every(id => typeof id === "string") || new Set(side.blocks.map(block => block?.itemId)).size !== side.blocks.length) return false;
+  if (!side.blocks.every(block => block && typeof block.id === "string" && typeof block.itemId === "string" && typeof block.title === "string" && typeof block.plugin === "string"
+    && (block.folded === undefined || block.folded === true)
+    && (block.kind === "side" && Object.keys(block).every(key => ["id", "kind", "plugin", "itemId", "title", "folded"].includes(key))
+      || block.kind === "pane" && block.itemId.startsWith("pane:") && (block.item === undefined || typeof block.item === "string") && (block.view === undefined || typeof block.view === "string")
+        && Object.keys(block).every(key => ["id", "kind", "plugin", "itemId", "title", "folded", "item", "view"].includes(key))))) return false;
   const layout = value.layout;
   if (!layout || !["row", "column"].includes(layout.direction) || !Array.isArray(layout.sizes)) return false;
   if (!Object.keys(layout).every(key => ["direction", "sizes", "tree"].includes(key))) return false;

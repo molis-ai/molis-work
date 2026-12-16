@@ -1,32 +1,24 @@
 /** Presentation binding only. The owner still authorizes every object read and write. The page is read once per frame, before
  * it draws: a microtask ran between every change of one click and measured the page each time. */
-export const bindSideContext = ({
-  panel,
-  strip,
-  select,
-  current,
-}: {
-  panel: HTMLElement;
-  strip: HTMLElement;
-  select(id: string, target?: unknown): void;
-  current(): string | null | undefined;
-}) => {
-  let entries = [...strip.querySelectorAll<HTMLElement>("[data-side-context-owner]")];
+export const bindSideContext = ({ panel, tools }: { panel: HTMLElement; tools: HTMLElement }) => {
+  const found = () => [...tools.querySelectorAll<HTMLElement>("[data-side-context-owner]")];
+  let entries = found();
   let epoch = 0,
     signature = "",
     context: NonNullable<ReturnType<typeof inspect>>["context"] | null = null,
     owner: HTMLElement | null = null,
-    lastTool: string | null = null,
     queued = false,
     target: { tab: string; value: { page_id?: string } } | null = null,
     sendPending = false;
   const pending = new Map<string, { entry: HTMLElement; source: Window }>();
   const visible = (node: HTMLElement | null): node is HTMLElement =>
     !!node && !node.hidden && node.getClientRects().length > 0 && getComputedStyle(node).visibility !== "hidden";
+  const frameOf = (entry: HTMLElement) =>
+    panel.querySelector<HTMLIFrameElement>('[data-side-body="' + CSS.escape(entry.dataset.sideTool!) + '"] iframe[data-side-frame]');
   const send = () => {
     sendPending = false;
     for (const entry of entries) {
-      const frame = panel.querySelector<HTMLIFrameElement>('[data-side-body="' + entry.dataset.sideTab + '"] iframe');
+      const frame = frameOf(entry);
       frame?.contentWindow?.postMessage(
         {
           type: "molis:side-context",
@@ -35,7 +27,7 @@ export const bindSideContext = ({
         },
         location.origin,
       );
-      if (target?.tab === entry.dataset.sideTab)
+      if (target?.tab === entry.dataset.sideTool)
         frame?.contentWindow?.postMessage({ type: "molis:side-shown", target: target!.value }, location.origin);
     }
   };
@@ -116,15 +108,8 @@ export const bindSideContext = ({
     owner = surface;
     epoch++;
     if (next?.object_ref.id !== target?.value?.page_id) target = null;
-    const active = current();
-    if (active && !entries.some((entry) => entry.dataset.sideTab === active)) lastTool = active;
+    // The column is drawn again by the tool coming or going (side-panel.ts).
     for (const entry of entries) entry.hidden = entry.dataset.sideContextOwner !== context?.plugin_id;
-    if (entries.some((entry) => entry.dataset.sideTab === active && entry.hidden)) {
-      const tool = [...strip.querySelectorAll<HTMLElement>("[data-side-tab]")].find(
-        (entry) => !entry.hidden && entry.dataset.sideTab === lastTool,
-      );
-      select(tool?.dataset.sideTab!);
-    }
     send();
   };
   function schedule() {
@@ -137,42 +122,10 @@ export const bindSideContext = ({
     sendPending = true;
     schedule();
   };
-  document.addEventListener("molis-work:plugins-changed", (event) => {
-    const next: Document | undefined = (event as CustomEvent).detail?.next;
-    if (!next) return;
-    const all = [...next.querySelectorAll<HTMLElement>("[data-side-tab]")],
-      theirs = all.filter((tab) => tab.hasAttribute("data-side-context-owner"));
-    const body = (root: ParentNode, id: string) =>
-      [...root.querySelectorAll<HTMLElement>("[data-side-body]")].find((node) => node.dataset.sideBody === id);
-    const item = (tab: HTMLElement) => tab.closest<HTMLElement>(".tab-item") ?? tab;
-    for (const entry of entries)
-      if (!theirs.some((tab) => tab.dataset.sideTab === entry.dataset.sideTab)) {
-        body(panel, entry.dataset.sideTab!)?.remove();
-        item(entry).remove();
-      }
-    for (const tab of theirs)
-      if (!entries.some((entry) => entry.isConnected && entry.dataset.sideTab === tab.dataset.sideTab)) {
-        const following = all
-          .slice(all.indexOf(tab) + 1)
-          .map((node) =>
-            [...strip.querySelectorAll<HTMLElement>("[data-side-tab]")].find((live) => live.dataset.sideTab === node.dataset.sideTab),
-          )
-          .find(Boolean);
-        strip.insertBefore(document.importNode(item(tab), true), following ? item(following) : null);
-        const view = body(next, tab.dataset.sideTab!);
-        if (view) panel.append(document.importNode(view, true));
-      }
-    entries = [...strip.querySelectorAll<HTMLElement>("[data-side-context-owner]")];
-    signature = "";
-    if (![...strip.querySelectorAll<HTMLElement>("[data-side-tab]")].some((tab) => tab.dataset.sideTab === current())) select(lastTool!);
-    update();
-  });
   document.addEventListener("molis-work:place-changed", schedule);
   document.addEventListener("molis:side-shown", (event) => {
-    if (!entries.some((entry) => entry.dataset.sideTab === (event as CustomEvent).detail?.tab))
-      lastTool = (event as CustomEvent).detail?.tab;
-    if ((event as CustomEvent).detail?.target)
-      target = { tab: (event as CustomEvent).detail.tab, value: (event as CustomEvent).detail.target };
+    const { detail } = event as CustomEvent;
+    if (detail?.target) target = { tab: detail.tab, value: detail.target };
     publish();
   });
   document.addEventListener(
@@ -182,8 +135,7 @@ export const bindSideContext = ({
     },
     true,
   );
-  const tool = (entry: HTMLElement) =>
-    panel.querySelector<HTMLIFrameElement>('[data-side-body="' + entry.dataset.sideTab + '"] iframe[data-side-frame]')?.contentWindow;
+  const tool = (entry: HTMLElement) => frameOf(entry)?.contentWindow;
   // The surface can move before the next inspection frame.
   const currentOwner = () =>
     visible(owner) &&
@@ -226,4 +178,12 @@ export const bindSideContext = ({
   });
   watch();
   schedule();
+  return {
+    /** The page offers other views now. */
+    refresh() {
+      entries = found();
+      signature = "";
+      schedule();
+    },
+  };
 };

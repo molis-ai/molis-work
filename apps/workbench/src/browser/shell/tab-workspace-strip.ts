@@ -538,11 +538,6 @@ export function createStrip(
             node!.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane !== workspace.state.focusedPaneId),
       ),
     );
-    document
-      .querySelectorAll<HTMLElement>("[data-side-tabs], [data-side-ear]")
-      .forEach((node) => node.toggleAttribute("data-unfocused", workspace.column !== "side"));
-    // 项目主页's glyph is its tab (the ear), so the Dock carries the main column's mark as the strip beside it does.
-    document.querySelector<HTMLElement>("[data-dock-pins]")?.toggleAttribute("data-unfocused", workspace.column === "side");
   };
   const focusActiveTab = () => {
     const selected = (
@@ -555,8 +550,6 @@ export function createStrip(
       scrollTabIntoStrip(selected.closest<HTMLElement>("[data-tab-id]")!);
       return;
     }
-    // Scheme C has no Home tab in the strip: closing the last tab or a cover over Home returns focus to the first place.
-    document.querySelector<HTMLElement>("[data-top-corner-toggle]")?.focus({ preventScroll: true });
   };
   const handleStripKey = (paneId: string, event: KeyboardEvent) => {
     if (!paneId || (event.target as HTMLElement).closest<HTMLElement>("[data-tab-close], [data-tab-group-toggle], [data-tab-pane-close]"))

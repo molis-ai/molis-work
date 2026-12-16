@@ -22,6 +22,10 @@
       "types": "./dist/primitives/navigation.d.ts",
       "import": "./dist/primitives/navigation.js"
     },
+    "./workspace-frame": {
+      "types": "./dist/primitives/workspace-frame.d.ts",
+      "import": "./dist/primitives/workspace-frame.js"
+    },
     "./work-records": {
       "types": "./dist/primitives/work-records.d.ts",
       "import": "./dist/primitives/work-records.js"

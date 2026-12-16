@@ -187,7 +187,7 @@ export function createOpenings(
     document.querySelector<HTMLElement>('#side-panel [data-side-pane-tab="' + CSS.escape(id) + '"] > [data-work-surface]');
   const recordRoot = () => {
     if (workspace.state.exclusive) return null;
-    const side = workspace.places.sideColumn() && workspace.ops.sideActive(workspace.state);
+    const side = workspace.places.sideColumn() && workspace.ops.sideFront(workspace.state);
     return side && side.kind === "pane" ? sideRoot(side.id) : workspace.panes.focusedRoot;
   };
   // Move a live tab before apply() prunes the old pane. A background tab without a root
@@ -289,14 +289,14 @@ export function createOpenings(
       return;
     }
     if (recall(plugin)) {
-      const tab = workspace.ops.sideActive(workspace.state);
+      const tab = workspace.ops.sideFront(workspace.state);
       if (typeof view === "string" && tab?.kind === "pane" && tab.plugin === plugin && sideRoot(tab.id)) {
         writeSideView(tab, view);
         selectItem(sideRoot(tab.id)!, null, view, "open", panel);
       }
       return;
     }
-    // What opens in the main area takes the focus there (and ends the right side's 独看).
+    // What opens in the main area takes the focus there .
     workspace.state.focusedPaneId = workspace.ops.focused(workspace.state).id;
     workspace.column = "main";
     workspace.ops.openPlugin(workspace.state, plugin);
@@ -435,9 +435,9 @@ export function createOpenings(
           closed = true;
         }),
     );
-    const moved = workspace.state.side.tabs.find((tab) => tab.kind === "pane" && tab.plugin === plugin && tab.item === itemId);
+    const moved = workspace.state.side.blocks.find((tab) => tab.kind === "pane" && tab.plugin === plugin && tab.item === itemId);
     if (moved) {
-      workspace.ops.closeSideTab(workspace.state, moved.id);
+      workspace.ops.closeSide(workspace.state, moved.id);
       workspace.sidePane!.restore();
       closed = true;
     }
@@ -457,9 +457,9 @@ export function createOpenings(
     workspace.panes.persist();
   };
   const setItemView = (plugin: string, view: string, paneId?: string) => {
-    const side = workspace.ops.sideActive(workspace.state);
-    if (side?.kind === "pane" && paneId === side.id) {
-      if (side.item && side.plugin === plugin && workspace.sidePane!.isOpen()) writeSideView(side, view);
+    const side = workspace.state.side.blocks.find((block) => block.kind === "pane" && block.id === paneId);
+    if (side) {
+      if (side.item && side.plugin === plugin && workspace.sidePane!.shows(side.id)) writeSideView(side, view);
       return;
     }
     const pane = paneId ? workspace.panes.paneById(paneId) : workspace.ops.focused(workspace.state);
@@ -719,8 +719,8 @@ export function createOpenings(
     const plugin = origin.dataset.pluginClient!;
     const body = origin.closest<HTMLElement>("[data-side-pane-tab]");
     if (body) {
-      const tab = workspace.ops.sideActive(workspace.state);
-      if (tab?.id !== body.dataset.sidePaneTab || tab!.plugin !== plugin || !workspace.sidePane!.isOpen()) return false;
+      const tab = workspace.state.side.blocks.find((block) => block.id === body.dataset.sidePaneTab);
+      if (tab?.plugin !== plugin || !workspace.sidePane!.shows(tab.id)) return false;
       if (selection.intent !== "select" && tab!.item) {
         openPlugin(plugin, selection.id, selection.panel);
         return true;

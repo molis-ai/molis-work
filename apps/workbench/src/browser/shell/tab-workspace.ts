@@ -595,7 +595,7 @@ export function createTabWorkspace(host: TabHost) {
     if (typeof plugin !== "string" || typeof itemId !== "string" || goneRecords.has(goneKey(plugin, itemId))) return;
     goneRecords.add(goneKey(plugin, itemId));
     panes.apply();
-    // A main tab moved to the right side is drawn by the side's own strip: its draw runs off the side's state too, not off this
+    // A main tab moved to the right side is drawn there: its draw runs off the side's state too, not off this
     // workspace's apply(), so mark that tab there as well.
     sidePane?.restore();
   };
@@ -665,8 +665,6 @@ export function createTabWorkspace(host: TabHost) {
       /* Ignore unavailable or corrupt persisted tab layout. */
     }
     sidePane?.restore();
-    // The right side kept alone (独看) has the focus it had.
-    if (ops.soloSide(state)) column = "side";
     if (state.exclusive) coverPlace = places.historyCoverPlace(state.exclusive);
     const dropParams = (...names: string[]) => {
       const url = new URL(location.href);
@@ -809,8 +807,7 @@ export function createTabWorkspace(host: TabHost) {
       strip.shareTabStrip((node.matches("[data-tab-scroll]") ? node : node.querySelector<HTMLElement>("[data-tab-scroll]"))!);
     }
   });
-  // Dragging the side panel changes the space reserved in the bar without resizing the window. Watch both independent
-  // boxes before paint, never the strip whose width sharing writes (--tabs-hug), which would feed back into this observer.
+  // Watch the bar's own box before paint, never the strip whose width sharing writes (--tabs-hug), which would feed back into this observer.
   const titlebarWatched = new WeakSet<HTMLElement>();
   const shareTitlebar = (bar: HTMLElement) => {
     const scroll = bar.querySelector<HTMLElement>(":scope > [data-titlebar-tabs] [data-tab-scroll]");
@@ -822,8 +819,6 @@ export function createTabWorkspace(host: TabHost) {
     titlebarWatched.add(bar);
     const sizes = new ResizeObserver(() => shareTitlebar(bar));
     sizes.observe(bar);
-    const side = document.querySelector<HTMLElement>("[data-side-panel]");
-    if (side) sizes.observe(side);
     new MutationObserver(() => shareTitlebar(bar)).observe(bar, { childList: true, subtree: true });
   };
   const titlebarStrip = document.querySelector<HTMLElement>("[data-titlebar-tabs]");
@@ -857,7 +852,7 @@ export function createTabWorkspace(host: TabHost) {
   const persistHistory = () => {
     // A closed pane's way back goes with it (VUX-36): the map holds only the panes that are open.
     for (const paneId of tabHistory.keys())
-      if (paneId !== "side" && !state.panes.some((pane) => pane.id === paneId)) tabHistory.delete(paneId);
+      if (!state.panes.some((pane) => pane.id === paneId)) tabHistory.delete(paneId);
     try {
       sessionStorage.setItem(HISTORY_KEY, JSON.stringify(Object.fromEntries(tabHistory)));
     } catch {
@@ -894,21 +889,24 @@ export function createTabWorkspace(host: TabHost) {
     clones.captureSurfaceTemplates();
     panes.apply();
   });
-  // The right side, drawn from state.side; a tab closed there joins the closed groups, so ⌘⇧T reopens whichever closed last.
+  // The right column, drawn from state.side; a block closed there joins the closed groups, so ⌘⇧T reopens whichever closed last.
   const sidePane = createSidePane({
     ops,
     getState: () => state,
     save: panes.persist,
     remember: pluginGroups.keep,
-    undoChip: pluginGroups.undoChip,
-    menu: (tab, entries) => menus.openSideTabMenu(tab, entries),
     removed: removedPlugin,
     gone: goneRecord,
-    readText,
+    place: () => {
+      const tab = ops.activeTab(state);
+      return {
+        url: (location.pathname + location.search).slice(0, 500),
+        title: [tab?.title || ops.pluginTitle(ops.shownPlugin(ops.focused(state))), document.body.dataset.projectTitle].filter(Boolean).join(" · ").slice(0, 200) || null,
+      };
+    },
     discussionObjects: host.discussionObjects,
     showObject: plugins.showSideObject,
     disposeObject: clones.disposeClone,
-    glyph: strip.iconMarkup,
     toMain: (id) => plugins.moveToMain(id),
   });
   let cancelRecordJump: Workspace["cancelRecordJump"] = null;
@@ -984,15 +982,15 @@ export function createTabWorkspace(host: TabHost) {
     }
     // Arrows, Home and End move through its items by the shared roving focus (design-system browser/roving-focus.ts).
   });
-  // The titlebar's layout button, drawn by the shell (immersive-shell.ts) after the right side's glyphs.
+  // The top strip's split button, drawn by the shell (immersive-shell.ts).
   document.addEventListener("click", (event) => {
     const button = (event.target as HTMLElement)?.closest?.<HTMLElement>("[data-layout-open]");
     if (button) menus.openLayoutMenu(button);
   });
-  /* Which column the person is in, the focused main pane or the right side (§4.6 口径 1: one focus over both): the layout menu
-     acts on it and the titlebar's arrows walk its way back. It follows where they press or move the focus, a frame included. */
+  /* Which column the person is in, the focused main pane or the right side (§4.6 口径 1: one focus over both): what is
+     said and asked is about it. It follows where they press or move the focus, a frame included. */
   const columnOf = (node: HTMLElement) =>
-    node?.closest?.<HTMLElement>("[data-side-panel], [data-side-tabs], [data-side-ear]")
+    node?.closest?.<HTMLElement>("[data-side-panel]")
       ? "side"
       : node?.closest?.<HTMLElement>("[data-tab-panes], [data-titlebar-tabs]")
         ? "main"
@@ -1029,27 +1027,13 @@ export function createTabWorkspace(host: TabHost) {
   document.addEventListener("pointerdown", (event) => followColumn(event.target as HTMLElement), true);
   document.addEventListener("focusin", (event) => followColumn(event.target as HTMLElement));
   window.addEventListener("blur", () => setTimeout(() => followColumn(document.activeElement! as HTMLElement)));
-  /* The right side's way back (07-S1, kept under "side" with the panes' history): the tabs it showed, in turn. A step back shows
-     the one before; a collapse or 独看 ending redraws what depends on the side. */
-  document.addEventListener("molis:side-shown", (event) => {
+  /* A block came or went on the right: 独看 may have ended, and a column with nothing left in sight gives the focus back. */
+  document.addEventListener("molis:side-shown", () => {
     if (state.solo) panes.apply();
-    if (!(event as CustomEvent).detail?.open) {
-      if (column === "side") column = "main";
+    if (column === "side" && !sidePane?.isOpen()) {
+      column = "main";
       places.syncHistoryButtons();
       strip.markFocus();
-      return;
-    }
-    // On a phone only one column shows: the side opening (by an event, the Assistant or ⌘\, the focus where it was) is the one shown,
-    // so 主区 | 右侧 says 右侧.
-    if (window.matchMedia("(max-width: 760px)").matches && column !== "side") {
-      column = "side";
-      places.syncHistoryButtons();
-      strip.markFocus();
-    }
-    if ((event as CustomEvent).detail.tab) {
-      places.rememberPlace("side", (event as CustomEvent).detail.tab, places.sideKept);
-      persistHistory();
-      places.syncHistoryButtons();
     }
   });
   // ⌘⇧↵ / Ctrl+Shift+Enter shows only the focused pane, and brings the rest back (口径 2).
@@ -1373,8 +1357,8 @@ export function createTabWorkspace(host: TabHost) {
     const plugin = (event as CustomEvent).detail?.plugin,
       itemId = (event as CustomEvent).detail?.itemId;
     if (applying || !plugin || !itemId) return;
-    const side = ops.sideActive(state);
-    if (side?.kind === "pane" && (event as CustomEvent).detail.paneTab === side.id) {
+    const side = state.side.blocks.find((block) => block.kind === "pane" && block.id === (event as CustomEvent).detail.paneTab);
+    if (side) {
       if (
         side.plugin === plugin &&
         side.item === itemId &&
@@ -1483,17 +1467,15 @@ export function createTabWorkspace(host: TabHost) {
     if (panes.isCurrent(savedState)) {
       state = ops.normalizeLayout(savedState);
       panes.apply();
-      sidePane?.restore(true);
+      sidePane?.restore();
       panes.persist();
       if (openingSource && detail.source) openSource(detail.source, nextId, switchNumber);
       return;
     }
     state = ops.create();
-    sidePane?.restore(true);
+    sidePane?.restore();
     panes.apply();
     if (nextId) {
-      const contentsBtn = document.querySelector<HTMLElement>('[data-side-tab="item-contents"]');
-      if (contentsBtn) contentsBtn.hidden = false;
       sidePane?.open("item-contents");
       if (detail.source) {
         openSource(detail.source, nextId, switchNumber);

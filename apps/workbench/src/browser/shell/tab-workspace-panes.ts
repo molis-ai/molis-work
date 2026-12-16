@@ -305,31 +305,12 @@ export function createPanes(
       // However the cover went away (a tab, the Dock, history), its category column goes with it.
       workspace.places.leaveCoverDirectory();
       workspace.ops.normalizeLayout(workspace.state);
-      // 独看 ends once the focus goes to another column or the right side opens (or, alone itself, collapses); the side it
-      // collapsed comes back. The right side alone covers the main stage from the body (the side panel is outside the stage).
+      // 独看 ends once the focus goes to another pane or the right side opens; the side it collapsed comes back.
       if (workspace.state.solo) {
-        workspace.ops.settleSolo(workspace.state, workspace.column === "side");
+        workspace.ops.settleSolo(workspace.state);
         if (!workspace.state.solo) workspace.sidePane?.restore();
       }
-      workspace.root.toggleAttribute("data-solo", Boolean(workspace.state.solo) && !workspace.ops.soloSide(workspace.state));
-      document.body.toggleAttribute("data-side-solo", workspace.ops.soloSide(workspace.state));
-      // The right side alone says so at the end of its own strip, with the way back (the main strips draw theirs in renderStrip).
-      let chip = document.querySelector<HTMLElement>("[data-side-solo-chip]");
-      if (!workspace.ops.soloSide(workspace.state)) chip?.remove();
-      else if (!chip) {
-        chip = workspace.strip.stripButton(
-          "tab-solo-chip side-solo-chip",
-          "maximize",
-          globalThis.t.text("workbench.tab-workspace-panes.one-pane-show-all"),
-          { sideSoloChip: "" },
-        );
-        chip.addEventListener("click", () => {
-          workspace.menus.toggleSolo();
-          apply();
-          persist();
-        });
-        document.querySelector<HTMLElement>("[data-side-tabs]")?.before(chip);
-      }
+      workspace.root.toggleAttribute("data-solo", Boolean(workspace.state.solo));
       workspace.root.toggleAttribute("data-split", workspace.state.panes.length > 1);
       const chromeTabs = workspace.state.panes.length < 2;
       if (workspace.titlebarStrip) {

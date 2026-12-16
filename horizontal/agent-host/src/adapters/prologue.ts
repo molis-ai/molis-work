@@ -25,7 +25,7 @@ import type {
 
 import { freezeExecutionPlan } from "../execution-plan.js";
 import { switchRunModel } from "./prologue-model-switch.js";
-import { controlFailure } from "./prologue-control-errors.js";
+import { controlFailure, stopNotSubmitted } from "./prologue-control-errors.js";
 import { PrologueMemoryUsage } from "./prologue-memory-usage.js";
 import { restorePrologueRun } from "./prologue-restored-session.js";
 import { readSupplementaryInput } from "./prologue-original-inputs.js";
@@ -397,9 +397,11 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
   }
 
   async control(run: AgentRunRef, control: AgentRunControl): Promise<void> {
+    let dispatched = false;
     try {
       await this.read(run);
       const record = this.#store.requireRun(run.run_id);
+      dispatched = true;
       switch (control.kind) {
         case "stop":
           await record.control.stop("stopped");
@@ -432,7 +434,10 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
         }
       }
       this.#store.publish(run.run_id);
-    } catch (error) { throw controlFailure(error); }
+    } catch (error) {
+      if (control.kind === "stop" && !dispatched) throw stopNotSubmitted(error);
+      throw controlFailure(error);
+    }
   }
 
   async readWriteChecks(session: AgentSessionRef, runId: string, writeIds: string[]) {

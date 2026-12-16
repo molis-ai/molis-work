@@ -1,4 +1,5 @@
 import { prepareToolClauses, type ActionLabels } from "./prologue-tool-clauses.js";
+import { stopNotSubmitted } from "./prologue-control-errors.js";
 import { modelReceipts } from "./prologue-model-receipts.js";
 import type { ChildPromptDispatch } from "../model-dispatch.js";
 import { appliedSupplements, steerNotice } from "./prologue-supplements.js";
@@ -842,7 +843,8 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
         // Persist user intent before cancellation; the SDK still owns when
         // the run actually ends. Repeated clicks reuse the first request.
         return at.stopping.current ??= (async () => {
-          await deps.index.update(input.session_id, index => { index.attempts[at.attemptIndex]!.stop_intent = reason; });
+          try { await deps.index.update(input.session_id, index => { index.attempts[at.attemptIndex]!.stop_intent = reason; }); }
+          catch (error) { throw stopNotSubmitted(error); }
           // The accepted Run owns its terminal settlement after this control invocation returns.
           deps.effects.detach(() => { actionController.abort(); void at.surface.release("stopped").catch(() => undefined); control.stop(reason); });
         })().catch(error => { at.stopping.current = undefined; throw error; });

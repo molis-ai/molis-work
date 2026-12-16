@@ -65,11 +65,18 @@
 
 ### 右栏视图
 
-1. 插件用 [`ui.views`](../../skills/molis-plugin-dev/elements.md#side-views) 声明 `slot: "side"`，在 `start` 返回对应贡献。[`UiViewRegistry`](../../packages/ui-host/src/view-registry.ts) 按可用插件解析视图。工作台的 [`sideEntries`](../../apps/workbench/src/plugin-catalog.ts) 取出右栏项，[页面渲染器](../../apps/workbench/src/shell-page-renderer.ts) 经 [`pluginSideTab`](../../apps/workbench/src/side-panel.ts) 转成与平台页签共用的 `SideTab`。
-2. 主区发 `molis:side-open`。[`createSidePane`](../../apps/workbench/src/browser/shell/side-panel.ts) 解析目标，调用 [`withSidePane`](../../apps/workbench/src/tab-workspace-ops.ts) 的操作更新 `state.side`。移动已有标签走下方的[对象挂载](#对象移位与嵌入)。
+1. 插件用 [`ui.views`](../../skills/molis-plugin-dev/elements.md#side-views) 声明 `slot: "side"`，在 `start` 返回对应贡献。[`UiViewRegistry`](../../packages/ui-host/src/view-registry.ts) 按可用插件解析视图。工作台的 [`sideEntries`](../../apps/workbench/src/plugin-catalog.ts) 取出右栏项，[页面渲染器](../../apps/workbench/src/shell-page-renderer.ts) 经 [`pluginSideTab`](../../apps/workbench/src/side-panel.ts) 转成与平台视图共用的 `SideTab`：底栏的一个工具和右边一列里的一块。
+2. 主区发 `molis:side-open`。[`createSidePane`](../../apps/workbench/src/browser/shell/side-panel.ts) 解析目标，调用 [`withSidePane`](../../apps/workbench/src/tab-workspace-ops.ts) 的操作更新 `state.side`（开着哪几块、顺序、折叠、最近用过的、宽度），再按可用高度决定哪几块先收成标题（[`foldForRoom`](../../apps/workbench/src/browser/shell/side-fit.ts)）。移动已有标签走下方的[对象挂载](#对象移位与嵌入)。
 3. 项目请求进入 [`sideViewRoute`](../../apps/local-host/src/web-project-platform-routes.ts)。[`renderSideViewDocument`](../../apps/workbench/src/side-view-document.ts) 查找有效视图，通过 [`runtimeSideView`](../../apps/local-host/src/project-plugin-stages.ts) 绑定当前安装的贡献和表面。[工具页](../../apps/workbench/src/browser/shell/side-view.ts) 每次挂载时向所在右栏问一次当前位置，随即挂插件隔离框。显示与隐藏见[视图生命周期](../platform/UI-PLATFORM.md#原生客户端生命周期)。
 4. 同源工具页的[转发桥](../../apps/workbench/src/browser/shell/side-bridge.ts)只接收直接父页的指令。工作台用 [`sideFrameFrom`](../../apps/workbench/src/browser/shell/pane-messages.ts) 核对源与实际工具窗口，`sideForward` 只转发登记的事件。跟随对象时，[`bindSideContext`](../../apps/workbench/src/browser/shell/side-panel-context.ts) 按工具窗口和 `context_epoch` 把命令交给当前聚焦的根。[插件桥](../../apps/workbench/src/browser/plugin-frame/messages.ts) 经端口投递。回执须匹配请求、对象及仍在原窗格和标签的根，且只回到原工具一次。拒绝用例见 [S-30](security-invariants/S-30.md)。
 5. 写动作声明的 `invalidates` 或 `services.ui.invalidate` 经[宿主刷新服务](../../apps/local-host/src/plugin-refresh.ts)进入 `/api/events`。工作台 [`pageRefreshTransport`](../../apps/workbench/src/browser/plugin-frame/view.ts) 核对页面授权并转发匹配通知，插件通过 `host.onRefresh` 重读受影响的内容。
+
+### 工作台目录
+
+1. 插件在 Manifest 的 `actions` 声明 [`defineDirectoryListAction`](../../packages/contracts/src/platform/workbench-directory.ts)，用 [`bindDirectoryListHandler`](../../packages/plugin-sdk/src/directory-list.ts) 绑定。平台按输入输出类型认这个动作，不认插件名。
+2. 目录打开时，[`mountDirectoryList`](../../apps/workbench/src/browser/shell/directory.ts) 把每个窗格眼前页面的插件发给 `POST /api/directory/list`。Host 以本人身份逐个调用，词条换成当前语言后返回；一个读不出来只影响它自己那一组。
+3. 行由 [`renderTextDirectory`](../../packages/design-system/src/primitives/workspace-frame.ts) 统一画。点行走 `openItem` / `openBehind` / `openBeside`，点组名打开插件主页面。
+4. 写动作的 `invalidates` 或 `services.ui.invalidate` 经 `/api/events` 到达后，开着的目录重读；目录关着时不读。
 
 ### 对象移位与嵌入
 

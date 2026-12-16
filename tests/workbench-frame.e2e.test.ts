@@ -1,0 +1,207 @@
+import assert from "node:assert/strict";
+import test, { type TestContext } from "node:test";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { sandboxTimeout } from "./fixtures/home-sandbox.js";
+
+/** The workbench's frame as a person uses it (decisions 101 and 104; docs/design/whole-product): what opens, what gives way, what stays. */
+const chrome = sharedGoalChrome();
+const PAGES = builtinPluginUuid("pages"), TODO = builtinPluginUuid("todo");
+const settled = "new Promise(resolve => setTimeout(() => requestAnimationFrame(() => Promise.allSettled(document.getAnimations().filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished)).then(() => requestAnimationFrame(() => resolve(true)))), 60))";
+type Box = { left: number; top: number; right: number; bottom: number; width: number; height: number };
+
+async function open(t: TestContext, width = 1440, height = 900) {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["pages", "todo"] });
+  if (!b) return null;
+  const api = `/projects/${b.projectId}/api/plugins/`;
+  const body = Array.from({ length: 40 }, (_, at) => `Paragraph ${at + 1}: volunteers arrive an hour early and check the list, the chairs and the power.`).join("\n\n");
+  for (const title of ["Entry guide", "Thanks"]) await b.web.post(`${api}${PAGES}/pages`, { title, markdown: body });
+  await b.web.post(`${api}${TODO}/items`, { title: "Renew the projector" });
+  await b.setViewport(width, height);
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/` }, b.sessionId));
+  await b.waitFor("document.querySelector('.mw-bar-circles') && document.querySelector('[data-directory]')");
+  const box = (selector: string) => b.evaluate<Box>(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; })()`);
+  const key = async (key: string, modifiers = 0) => {
+    const code = { Escape: 27, ArrowDown: 40, ArrowUp: 38 }[key] ?? 0;
+    for (const type of ["rawKeyDown", "keyUp"]) await b.command("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code, modifiers }, b.sessionId);
+  };
+  const plugin = async (id: string) => {
+    await b.click('[data-bar-menu="plugins"]');
+    await b.click(`[data-bar-panel="plugins"] [data-plugin-id="${id}"]`);
+    await b.waitFor(`document.querySelector('[data-tab-panes] [data-work-surface="${id}"]')?.getClientRects().length > 0`);
+  };
+  const row = async (title: string) => {
+    const at = `[data-directory-list] button[title="${title}"]`;
+    await b.waitFor(`document.querySelector(${JSON.stringify(at)})`);
+    await b.click(at);
+  };
+  const focus = () => b.evaluate<string>("document.activeElement?.getAttribute('aria-label') || document.activeElement?.textContent?.trim() || document.activeElement?.tagName");
+  return { ...b, box, key, plugin, row, focus, settle: () => b.evaluate(settled) };
+}
+
+test("the directory is closed until asked for, lists what is in front, and is remembered for its space", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  const standing = () => b.evaluate<string>("document.querySelector('[data-workspace]').dataset.directory");
+  assert.equal(await standing(), "closed");
+  await b.plugin(PAGES);
+  const before = await b.box("[data-plugin-stage]");
+  await b.click("[data-directory-toggle]");
+  await b.waitFor("document.querySelector('[data-directory-list] button[title=\"Entry guide\"]')");
+  await b.settle();
+  const names = await b.evaluate<string[]>("[...document.querySelectorAll('[data-directory-list] .mw-text-dir__group')].map(node => node.textContent.trim())");
+  assert.equal(names.length, 1, `one plugin is in front, so one group: ${names}`);
+  assert.ok((await b.box("[data-plugin-stage]")).left > before.left + 100, "the work gives way");
+  assert.ok((await b.box("[data-directory-list]")).right <= (await b.box("[data-plugin-stage]")).left + 1, "nothing is covered");
+
+  await b.row("Entry guide");
+  await b.waitFor("document.querySelector('[data-directory-list] [aria-current]')?.title === 'Entry guide'");
+  assert.equal(await standing(), "open", "choosing a row keeps a directory that has its own room");
+
+  await b.reloadPage();
+  await b.waitFor("document.querySelector('[data-workspace]').dataset.directory === 'open'");
+  await b.click("[data-directory-toggle]");
+  await b.reloadPage();
+  await b.waitFor("document.querySelector('[data-workspace]').dataset.directory === 'closed'");
+
+  // Without room it floats over the page, which waits; Escape puts it away and gives the focus back.
+  await b.setViewport(700, 800);
+  await b.click("[data-directory-toggle]");
+  assert.equal(await standing(), "over");
+  assert.equal(await b.evaluate("document.querySelector('[data-plugin-stage]').inert"), true);
+  await b.key("Escape");
+  await b.waitFor("document.querySelector('[data-workspace]').dataset.directory === 'closed'");
+  assert.equal(await b.evaluate("document.activeElement?.hasAttribute('data-directory-toggle')"), true);
+});
+
+test("several blocks stand beside the work, the oldest folds for room, and the page they stand beside is not loaded again", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  await b.plugin(PAGES);
+  await b.evaluate("document.querySelectorAll('[data-tab-panes] iframe').forEach(frame => { frame.__kept = true; })");
+  const tools = await b.evaluate<string[]>("[...document.querySelectorAll('[data-side-tool]:not([hidden])')].map(node => node.dataset.sideTool)");
+  assert.ok(tools.length >= 4, tools.join());
+  const open4 = tools.slice(0, 4), state = () => b.evaluate<{ key: string; folded: boolean; top: number; bottom: number }[]>("[...document.querySelectorAll('[data-side-block]:not([hidden])')].map(node => { const r = node.getBoundingClientRect(); return { key: node.dataset.sideBlock, folded: node.hasAttribute('data-folded'), top: r.top, bottom: r.bottom }; })");
+  for (const tool of open4) await b.click(`[data-side-tool="${tool}"]`);
+  await b.settle();
+  const blocks = await state(), bar = await b.box("[data-work-state]");
+  assert.deepEqual(blocks.map(block => block.key), open4, "in the order they were opened");
+  assert.deepEqual(blocks.map(block => block.folded), [true, true, false, false], "untouched longest first");
+  for (const [at, block] of blocks.entries()) {
+    assert.ok(block.bottom <= bar.top, `${block.key} ends above the bar`);
+    if (at) assert.ok(block.top >= blocks[at - 1]!.bottom, `${block.key} stands under the one before`);
+  }
+  assert.ok((await b.box("[data-tab-pane-body]")).right < (await b.box("[data-side-panel]")).left, "the work gave way");
+
+  // A name opens its block again and the next oldest folds in its place.
+  await b.click(`[data-side-block="${open4[0]}"] [data-side-fold]`);
+  await b.settle();
+  assert.deepEqual((await state()).map(block => block.folded), [false, true, true, false]);
+
+  // Everything comes back as it was after a reload; the tool puts its own block away and the last one takes the column with it.
+  await b.reloadPage();
+  await b.waitFor("document.querySelectorAll('[data-side-block]:not([hidden])').length === 4");
+  for (const tool of open4) await b.click(`[data-side-tool="${tool}"]`);
+  await b.waitFor("document.querySelector('[data-side-panel]').hidden");
+  assert.equal(await b.evaluate("document.body.dataset.sideOpen"), "false");
+});
+
+test("opening a block or the directory keeps the page in front as it is", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  await b.plugin(PAGES);
+  await b.evaluate("document.querySelectorAll('[data-tab-panes] iframe').forEach(frame => { frame.contentWindow && (frame.dataset.kept = '1'); frame.addEventListener('load', () => { window.reloaded = true; }); })");
+  const tool = await b.evaluate<string>("document.querySelector('[data-side-tool]:not([hidden])').dataset.sideTool");
+  await b.click(`[data-side-tool="${tool}"]`);
+  await b.click("[data-directory-toggle]");
+  await b.click('[data-layout-open]');
+  await b.click('[data-layout-split="right"]');
+  await b.settle();
+  assert.equal(await b.evaluate("Boolean(window.reloaded)"), false);
+});
+
+test("a split stands in the top strip: each pane's tabs over its own sheet, clear of the keys at both ends", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  await b.plugin(TODO);
+  await b.plugin(PAGES);
+  await b.click("[data-layout-open]");
+  await b.click('[data-layout-split="right"]');
+  await b.waitFor("document.querySelectorAll('[data-tab-pane]').length === 2");
+  await b.settle();
+  const read = () => b.evaluate<{ strip: number; left: number; right: number; sheet: number; body: number; end: number }[]>(`[...document.querySelectorAll('[data-tab-pane]')].map(pane => {
+    const strip = pane.querySelector('[data-tab-strip]').getBoundingClientRect(), sheet = pane.querySelector('[data-tab-pane-body]').getBoundingClientRect();
+    const items = [...pane.querySelectorAll('.tab-item, .tab-add-button')].filter(node => node.getClientRects().length).map(node => node.getBoundingClientRect());
+    return { strip: strip.top, left: Math.min(...items.map(r => r.left)), right: Math.max(...items.map(r => r.right)), sheet: sheet.left, body: sheet.top, end: sheet.right };
+  }).sort((a, b) => a.sheet - b.sheet)`);
+  const [left, right] = await read(), keys = await b.box(".workspace-history"), layout = await b.box("[data-layout-open]");
+  assert.deepEqual([left!.strip, right!.strip], [0, 0]);
+  assert.equal(left!.body, right!.body, "both sheets start on one line");
+  assert.ok(left!.left >= keys.right, "the first pane's tabs start after the way back");
+  assert.ok(left!.right <= right!.sheet, "and stay over their own sheet");
+  assert.ok(right!.left >= right!.sheet - 1 && right!.right <= layout.left, "the second pane's are over its sheet, before the layout key");
+  // The keys under the strip still take a press.
+  await b.click("[data-directory-toggle]");
+  assert.equal(await b.evaluate("document.querySelector('[data-workspace]').dataset.directory"), "open");
+  assert.equal(await b.evaluate("document.querySelectorAll('[data-directory-list] .mw-text-dir__group').length"), 2, "both panes' plugins are listed");
+  await b.click("[data-layout-open]");
+  await b.click('[data-layout-action="turn"]');
+  await b.waitFor("document.querySelectorAll('[data-tab-pane][data-at-top]').length === 1");
+});
+
+test("the input is one row while the words fit, and the last line of a page is readable above the bar", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  const input = ".assistant-composer .mw-composer__input";
+  const rest = await b.box(".mw-capsule");
+  await b.click(input);
+  await b.command("Input.insertText", { text: "Move the entry to the east gate" }, b.sessionId);
+  await b.settle();
+  assert.equal((await b.box(".mw-capsule")).height, rest.height, "a short sentence stays on the row");
+  await b.command("Input.insertText", { text: " and tell the volunteers, the venue and everyone who signed up that the doors open at half past six" }, b.sessionId);
+  await b.settle();
+  const tall = await b.box(".mw-capsule");
+  assert.ok(tall.height > rest.height + 20 && Math.abs(tall.bottom - rest.bottom) < 1, "longer words take rows above it; its foot stays");
+  assert.equal(await b.evaluate(`document.activeElement === document.querySelector(${JSON.stringify(input)})`), true);
+
+  // The page stops above the bar: only a narrow strip of the sheet fades, and it holds no line of text.
+  await b.plugin(PAGES);
+  const page = await b.box(`[data-tab-panes] [data-work-surface="${PAGES}"]`), bar = await b.box("[data-bar-you]");
+  assert.ok(page.bottom <= bar.top, "the page ends above what stands in the bar");
+  assert.ok(bar.top - page.bottom < 40, "and close to it");
+});
+
+test("the circles' panels open one at a time, by key too, and give the focus back", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  for (const id of ["projects", "plugins"]) {
+    await b.click(`[data-bar-menu="${id}"]`);
+    await b.settle();
+    const panel = await b.box(`[data-bar-panel="${id}"]`), circle = await b.box(`[data-bar-menu="${id}"]`);
+    assert.ok(panel.bottom <= circle.top && panel.top >= 0, "it rises from its circle, inside the window");
+    assert.equal(await b.evaluate("document.querySelectorAll('[data-bar-panel]:not([hidden])').length"), 1);
+  }
+  await b.key("Escape");
+  await b.waitFor("!document.querySelector('[data-bar-panel]:not([hidden])')");
+  assert.equal(await b.evaluate("document.activeElement?.dataset.barMenu"), "plugins");
+  await b.click('[data-bar-menu="projects"]');
+  const first = await b.focus();
+  await b.key("ArrowDown");
+  assert.notEqual(await b.focus(), first);
+});
+
+test("at every width the bar's parts keep clear of each other", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  for (const [width, height] of [[1440, 900], [1024, 768], [800, 700], [390, 844]] as const) {
+    await b.setViewport(width, height);
+    await b.settle();
+    const parts = await b.evaluate<Record<string, Box>>(`(() => { const at = node => { const r = node.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; };
+      return { circles: at(document.querySelector('.mw-bar-circles')), input: at(document.querySelector('.mw-capsule')), last: at([...document.querySelectorAll('.mw-bar-tool')].filter(node => node.getClientRects().length).at(-1)), first: at([...document.querySelectorAll('.mw-bar-tool')].find(node => node.getClientRects().length)) }; })()`);
+    const { circles, input, first, last } = parts as { circles: Box; input: Box; first: Box; last: Box };
+    const overlap = (a: Box, c: Box) => a.left < c.right - 1 && a.right > c.left + 1 && a.top < c.bottom - 1 && a.bottom > c.top + 1;
+    assert.ok(!overlap(circles, input) && !overlap(first, input) && !overlap(circles, first), `${width}: ${JSON.stringify(parts)}`);
+    assert.ok(circles.left >= 0 && last.right <= width && input.bottom <= height, `${width}: inside the window`);
+    assert.ok(await b.evaluate("document.documentElement.scrollWidth <= innerWidth"), `${width}: nothing scrolls sideways`);
+  }
+});

@@ -962,3 +962,25 @@ test("MLN-05 / PFG-22 system tabs (lightweight work-item First Page) round-trip 
   badPlugin.panes[0].tabs[0].plugin = TODO_PLUGIN_ID;
   assert.equal(isCurrentTabWorkspace(badPlugin), false);
 });
+
+test("splitting from the strip puts the other thing open here beside what shows, and home when there is nothing else", () => {
+  const state = ops.create();
+  ops.openItem(state, PAGES_PLUGIN_ID, "guide", "Guide");
+  ops.openItem(state, TODO_PLUGIN_ID, "chairs", "Chairs");
+  const first = ops.focused(state)!, shown = first.activeTabId;
+  ops.splitBeside(state, "right");
+  assert.equal(state.panes.length, 2);
+  const second = ops.focused(state)!;
+  assert.deepEqual(second.tabs.map(tab => tab.itemId), ["guide"], "moved, not doubled");
+  assert.equal(state.panes.find(pane => pane.id === first.id)?.activeTabId, shown, "what was shown still shows");
+  assert.equal(ops.splitDirection(state), "row");
+  ops.turnSplit(state);
+  assert.equal(ops.splitDirection(state), "column", "the same two panes, one over the other");
+  assert.deepEqual(state.panes.map(pane => pane.tabs.map(tab => tab.itemId)), [["chairs"], ["guide"]]);
+
+  const alone = ops.create();
+  ops.openItem(alone, PAGES_PLUGIN_ID, "guide", "Guide");
+  ops.splitBeside(alone, "bottom");
+  const home = ops.focused(alone)!;
+  assert.deepEqual([alone.panes.length, home.tabs.length, home.activeTabId, home.viewPlugin], [2, 0, null, null]);
+});

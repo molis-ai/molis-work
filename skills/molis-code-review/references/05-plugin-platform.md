@@ -51,7 +51,7 @@
 4. **成果、文件处理器与导入导出（`S07`）**：核对 `113.1` 补齐的 `file_handlers`（扩展名/MIME 预览与导入导出声明）、二进制流式与 `BlobHandle` 旁路（严禁把大文件 base64 塞进同步 JSON 绕过 `L5-16` 256 KiB 门禁）。
 5. **到期提醒与通用通知渠道（`S08`/`S09`）**：到期唤醒统一走 `services.due.register` / `PluginDefinition.onDue`（已退役旧 `services.scheduler.join` 与 `background.wakeups`；核查 `Schedule` 已收口为纯后台触发器，人用日历归 `Jelly`、待办归 `Todo`）；通知走 `notifications.channels` Opt-In 声明与「设置 › 通知」用户自主勾选。
 6. **设置、多标签/标题栏动作/自定义图标（`S10`/`S11`）**：核对 `settings_entries` / `slot: "settings"` / `person_settings`；核对 `accepts_objects` + `recordRow`（及 `record-gone` 404 回传）、`ui.views[].toolbar_actions` 标题栏动作，以及 `ui.icon` 包内 SVG 的 `C-05` 严格消毒。
-   - 核对[插件页面与可选目录](../../../docs/platform/PLUGIN-DEVELOPMENT.md#workbench-directory)：关闭目录仍可独立走通主路径；复用 SDK 列表/多选组件须在 Manifest 声明 `style_features: ["list-stage"]`；内置与外装共用目录贡献接口，严禁按插件名分支或另建索引；目录不决定发布资格，涉及发布时核对成果类型、`push.kinds`、动作与权限。涉及待落地的目录/发布工作台演进（`91B-1` / `111-3a`）时，直接对照[体验规格](../../../specs/product-experience-polish/spec.md#workbench-directory)核对，不把规划项当现行回归。
+   - 核对[插件页面与可选目录](../../../docs/platform/PLUGIN-DEVELOPMENT.md#workbench-directory)：关闭目录仍可独立走通主路径；复用 SDK 列表/多选组件须在 Manifest 声明 `style_features: ["list-stage"]`；目录由插件的只读动作（`defineDirectoryListAction`）给数据、工作台统一画，行编号须与 `host.openItem` / 搜索的 `open.id` 一致，`state` 只在主人真的知道时给；内置与外装同一接口，严禁按插件名分支、另建索引、轮询或往目录里画 HTML；目录不决定发布资格，涉及发布时核对成果类型、`push.kinds`、动作与权限。目录与右边多块已由 `91B-1` 落地，发布与引用待 `111-3a`，直接对照[体验规格](../../../specs/product-experience-polish/spec.md#workbench-directory)核对，不把规划项当现行回归。
 7. **精准失效刷新与实时回放（`S15`）**：逐条追踪 `/api/events` SSE 投递与断线重连回放——核查是否按接收端当前会话、账号、启用源与分区授权逐帧校验；某个挂起的 `subject` 读取器是否绝不阻塞其他插件安装；已删除条目在回放时是否干净退化为分区级全主题提示而不泄露已删 ID；撤权会话或宿主重启旧 UUID 是否只收到零正文的重置信号；未知刷新主题在作者校验期报精确诊断而不阻断合法主题运行。
 
 ## 4. 插件创作台（Plugin Studio）专项核查

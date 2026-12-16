@@ -4,9 +4,13 @@ export interface BoundedInferenceReceipt {
   readonly state: "completed" | "failed" | "cancelled" | "tripped";
   readonly configuredModel: string;
   readonly reportedModels: readonly string[];
-  /** Per dispatched request, when this is a model execution rather than an aggregate. */
+  /** Every send in order. The outer reference identifies the final Run. A context retry starts a new Run. */
   readonly attempts?: readonly (Readonly<{
+    run_ref: BoundedInferenceReceipt["run_ref"];
     callId: string;
+    /** Dispatch role only, without the address or the connection. */
+    target: "primary" | "fallback" | "indeterminate";
+    /** The original sequence within the logical model call. */
     sequence: number;
     kind: "first" | "retry" | "fallback";
     protocol: string;
@@ -20,6 +24,7 @@ export interface BoundedInferenceReceipt {
     }> }
   ))[];
   readonly usage: readonly {
+    readonly promptIncludesCache?: boolean;
     readonly input: InferenceTokenCount; readonly output: InferenceTokenCount;
     readonly cacheRead: InferenceTokenCount; readonly cacheWrite: InferenceTokenCount;
     readonly cost: { readonly source: InferenceUsageSource; readonly amount?: number; readonly currency?: string };

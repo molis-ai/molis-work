@@ -11,7 +11,7 @@ import { locallyChecked, structuredRoute, submittedCall } from "./prologue-struc
 import { inferenceMaterialReader, withInferenceImages } from "./prologue-inference-materials.js";
 import type { DispatchControl } from "./prologue-node-kit.js";
 import { dispatchParts } from "../model-dispatch.js";
-import { PrologueInferenceError, isDispatchRefusal, markDispatchRefusal, modelFailureReason, type PrologueAttemptReceipt, type PrologueCredentialInput, type PrologueInferenceClient, type PrologueTextInput, type PrologueTextResult } from "../inference.js";
+import { PrologueInferenceError, isDispatchRefusal, markDispatchRefusal, modelFailureReason, promptIncludesCache, type PrologueAttemptReceipt, type PrologueCredentialInput, type PrologueInferenceClient, type PrologueTextInput, type PrologueTextResult } from "../inference.js";
 
 
 /**
@@ -216,10 +216,16 @@ export function createPrologueInference(runtime: Runtime,
             } else if (event.type === "model-reported") {
               streamedModels.add(event.model);
             } else if (event.type === "usage-recorded") {
-              streamedUsage.push(event.receipt);
-              if (event.attempt) attempts.push({ ...event.attempt, callId: event.callId, target: targetOf(event.callId), usage: event.receipt });
+              // A backup may count cached tokens differently from the default. Resolve the
+              // missing flag while the receipt is still paired with its actual protocol.
+              const receipt = event.attempt && event.receipt.promptIncludesCache === undefined
+                ? { ...event.receipt, promptIncludesCache: promptIncludesCache(event.attempt.protocol) } : event.receipt;
+              streamedUsage.push(receipt);
+              if (event.attempt) attempts.push({ ...event.attempt, run_ref: run.ref,
+                callId: event.callId, target: targetOf(event.callId), usage: receipt });
+              input.onProgress?.({ ...event, receipt });
             }
-            if (event.type === "text-delta" || event.type === "model-reported" || event.type === "usage-recorded") input.onProgress?.(event);
+            if (event.type === "text-delta" || event.type === "model-reported") input.onProgress?.(event);
           } });
         } catch (error) {
           if (input.keep_partial_on_cancel && input.signal?.aborted && !wait.closeSignal.aborted && streamedText.trim()) {
@@ -233,7 +239,7 @@ export function createPrologueInference(runtime: Runtime,
         wait.answered();
         // Text past what the requested tokens or one string can hold does not end the run: it is stopped here, and what came is kept.
         if (result.truncated) await run.cancel();
-        const execution = { run_ref: result.ref, state: result.state ?? "cancelled", configuredModel: input.model, reportedModels: result.reportedModels, usage: result.usage, attempts };
+        const execution = { run_ref: result.ref, state: result.state ?? "cancelled", configuredModel: input.model, reportedModels: result.reportedModels, usage: streamedUsage, attempts };
         input.onReceipt?.(execution);
         const value = readers.length ? result.text.slice(textBeforeLastRead) : result.text;
         const kept = (reason: NonNullable<PrologueTextResult["kept"]>, answer = value): PrologueTextResult => ({ ...execution, state: "completed", value: answer, kept: reason });

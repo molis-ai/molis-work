@@ -10,10 +10,11 @@ import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { createPrologueNodeAdapter, reportedPromptTotal } from "@molis-ai/molis-work-service-agent-host";
 import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { hostTextGeneration } from "../apps/local-host/dist/host-complete-text.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { cachedAnswer } from "./fixtures/cached-model-answer.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
@@ -105,6 +106,20 @@ test("a call that names no model goes on to the confirmed backup once the defaul
   // The answer rests on the backup: its connection moved since, so the answer is not committed.
   await models.moveBackup("http://127.0.0.1:9/v1");
   assert.throws(() => result.validateResult(), { code: "actions.configuration_changed" });
+});
+
+test("the backup keeps its own prompt cache basis when it speaks a different protocol", async t => {
+  const models = await twoModels(t, () => status(429, 2_200_000), () => cachedAnswer("from backup"));
+  await withMolisWorkProjectCatalog({ homeDirectory: models.home }, catalog => {
+    catalog.models.upsert({ ...catalog.models.get("b-backup")!, api_format: "anthropic-messages" });
+  });
+  models.confirm(models.backup.origin);
+  const result = await models.generate()("say hello");
+  assert.equal(result.value, "from backup");
+  assert.equal(result.attempts.at(-1)!.kind, "fallback");
+  // The default includes the cache in its input, but the backup reports input, reads and writes separately.
+  assert.equal(reportedPromptTotal(result.usage.slice(-1), result.prompt_includes_cache!), 30 + 8 + 2);
+  assert.equal(reportedPromptTotal([result.attempts.at(-1)!.usage], true), 30 + 8 + 2);
 });
 
 test("a material read on the backup can be followed by the final answer on the default with the same model id", async t => {

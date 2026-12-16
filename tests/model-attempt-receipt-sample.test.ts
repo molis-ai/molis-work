@@ -11,6 +11,7 @@ import { PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, pagesActions } from "@molis-
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { cachedAnswer } from "./fixtures/cached-model-answer.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { observed } from "./fixtures/observation-block.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -24,19 +25,6 @@ const answer = (text: string): Reply => response => {
   response.writeHead(200, { "content-type": "text/event-stream" });
   response.end(`data: ${JSON.stringify({ model: "b-model", choices: [{ index: 0, delta: { content: text }, finish_reason: null }] })}\n\n` +
     `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 7, completion_tokens: 3 } })}\n\ndata: [DONE]\n\n`);
-};
-
-const cachedAnswer = (text: string): Reply => response => {
-  response.writeHead(200, { "content-type": "text/event-stream" });
-  const send = (type: string, data: object) => response.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
-  send("message_start", { message: { id: "sample", type: "message", role: "assistant", model: "b-model", content: [],
-    usage: { input_tokens: 30, cache_read_input_tokens: 8, cache_creation_input_tokens: 2, output_tokens: 0 } } });
-  send("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
-  send("content_block_delta", { index: 0, delta: { type: "text_delta", text } });
-  send("content_block_stop", { index: 0 });
-  send("message_delta", { delta: { stop_reason: "end_turn" }, usage: { output_tokens: 3 } });
-  send("message_stop", {});
-  response.end();
 };
 
 /** A local model server answering its requests in turn. */

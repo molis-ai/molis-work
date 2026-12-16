@@ -15,6 +15,7 @@ export function checkPrologueLocalStructure(text: string, schema: JsonSchema, ac
 export type PrologueUsageReceipt = UsageReceipt;
 /** One request Prologue actually sent for a call (104-1), keyed by its handle: outcome, the model that answered and its usage. */
 export type PrologueAttemptReceipt = ModelAttemptReceipt & {
+  readonly run_ref: PrologueRunRef;
   readonly callId: string;
   /** From the dispatch for this handle. Identical visible routes cannot identify one of two configurations. */
   readonly target: "primary" | "fallback" | "indeterminate";

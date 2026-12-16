@@ -88,8 +88,24 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
     const driver = { sessionId: page.sessionId, command: browser.command.bind(browser),
       on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
     const child = await pluginFrameBrowser(t, driver, PACKAGE_PLUGIN_ID, undefined, `[data-work-surface="${PACKAGE_PLUGIN_ID}"] iframe[data-plugin-frame]`);
-    await page.evaluate(`document.querySelector('${tile} [data-work-surface-open]').click()`);
+    const surface = `[data-work-surface="${PACKAGE_PLUGIN_ID}"]`;
+    const pending = Promise.withResolvers<void>();
+    const off = browser.on("Fetch.requestPaused", () => pending.resolve());
+    await page.command("Fetch.enable", { patterns: [{ urlPattern: "*/api/stage/" + PACKAGE_PLUGIN_ID + "*" }] });
+    try {
+      await page.evaluate(`document.querySelector('${tile} [data-work-surface-open]').click()`);
+      await pending.promise;
+      await page.wait(`document.querySelector('${surface}[aria-busy=true] > iframe')?.isConnected`);
+      await page.wait(`document.querySelector('${surface} > .mw-spinner svg')?.checkVisibility({ opacityProperty: true })`);
+      const size = await page.evaluate<number>(`document.querySelector('${surface} > .mw-spinner svg').getBoundingClientRect().width`);
+      assert.ok(size > 0);
+      assert.equal(await page.evaluate(`document.querySelector('${surface}').inert`), true);
+    } finally {
+      off();
+      await page.command("Fetch.disable");
+    }
     await child.waitFor("document.querySelector('[data-note-key]')");
+    await page.wait(`!document.querySelector('${surface} > .mw-spinner') && !document.querySelector('${surface}').inert`);
     const panel = await pluginFrameBrowser(t, driver, PACKAGE_PLUGIN_ID, undefined, `[data-directory-panel="${PACKAGE_PLUGIN_ID}"] iframe[data-plugin-frame]`);
     await panel.waitFor("document.querySelector('[data-note-index]')");
     assert.equal(await child.evaluate("document.querySelector('[data-ui-client-root]').dataset.firstNote"), "shore");

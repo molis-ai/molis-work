@@ -4,7 +4,7 @@ import { pageDialogs } from "./dialogs.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageTaskFloat, type TaskFrame, type TaskFrameContext } from "./task-parent.js";
 import { collapsePage, pageRefreshTransport } from "./view.js";
-import { slowSurface } from "../shell/slow-surface.js";
+import { setSurfaceState, slowSurface } from "../shell/slow-surface.js";
 import { accountTransition } from "../account-transition.js";
 import { pagePlacement } from "./placement.js";
 import { pageReviews } from "./reviews.js";
@@ -478,7 +478,8 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const route = host.route ?? (path => path), scope = prepared ?? host.mountPluginClient(root);
   if (!scope) throw new Error("View is already mounted");
   // The owner's deferred client already wrote the same guard before it called this; only the raw mounts own it.
-  let own = false;
+  const own = reloaded ?? root.dataset.uiClientState !== "loading";
+  if (own) setSurfaceState(root, "loading");
   // The person's「重新加载」on the still-loading note ends this attempt; its scope closes, so a late ready of it lands nowhere.
   const reload = new Error("View reloaded");
   try {
@@ -647,7 +648,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   scope.whenVisible(() => { state(); navigation.focus(); return state; });
   const fail = (error: Error) => {
     settleSlow();
-    if (own) { root.inert = false; root.removeAttribute("aria-busy"); root.dataset.uiClientState = "failed"; }
+    if (own) setSurfaceState(root, "failed");
     readyReject(error);
   };
   const connectionSlot = pageConnectionSlot(port, scope, frame, root, grant.page_id, route, uiText.text);
@@ -917,7 +918,8 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       else if (message.type === "ready") {
         settleSlow();
         childReady = true;
-        if (own) { root.inert = false; root.removeAttribute("aria-busy"); root.dataset.uiClientState = "ready"; }
+        frame.style.removeProperty("opacity");
+        if (own) setSurfaceState(root, "ready");
         const sideRoot = root.closest<HTMLElement>("[data-side-view-root]");
         if (sideRoot) {
           sideRoot.inert = false;
@@ -1008,8 +1010,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     page: page ?? host.page?.() ?? null,
     storage,
   }), fail, () => { childConnected = true; });
-  own = reloaded ?? root.dataset.uiClientState !== "loading";
-  if (own) { root.inert = true; root.setAttribute("aria-busy", "true"); root.dataset.uiClientState = "loading"; }
+  frame.style.opacity = "0";
   frame.hidden = Boolean(root.dataset.previewTab);
   root.append(frame);
   const assetLayout = pageFrameAssets(port, scope, root, frame);
@@ -1019,7 +1020,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       scope.dispose();
       return mountFrame(root, host, pack, { task, own });
     }
-    if (own) { root.inert = false; root.removeAttribute("aria-busy"); root.dataset.uiClientState = "failed"; }
+    if (own) setSurfaceState(root, "failed");
     scope.dispose(); throw error;
   }
 }

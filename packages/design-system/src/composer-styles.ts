@@ -1,3 +1,4 @@
+import { COMPOSER_CHIP_STYLES } from "./primitives/code-basics.js";
 import { COMPOSER_PATTERN_STYLES } from "./styles/patterns.js";
 
 // The attachment strip's picture layout (Coding A3): one row of 40px previews that scrolls sideways rather than growing the box;
@@ -28,7 +29,7 @@ export const COMPOSER_PICTURES_STYLES = `
  *
  * At rest on a phone or in a short window (≤ 600px wide, ≤ 560px tall; user 2026-11-08) it is one row, `composerRestRules()`.
  */
-export const COMPOSER_STYLES = `${COMPOSER_PATTERN_STYLES}${COMPOSER_PICTURES_STYLES}
+export const COMPOSER_STYLES = `${COMPOSER_PATTERN_STYLES}${COMPOSER_PICTURES_STYLES}${COMPOSER_CHIP_STYLES}
   .mw-composer { position: relative; display: grid; gap: 6px; width: min(640px, 100%); min-width: 0; container: mw-composer / inline-size; }
   /* Who it goes to: a soft tag beside ＋ in the bottom bar (user 2026-11-10, one input), its glyph and name; "发给：" is spoken, not drawn. */
   .mw-composer__to { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; }
@@ -93,7 +94,7 @@ export const COMPOSER_STYLES = `${COMPOSER_PATTERN_STYLES}${COMPOSER_PICTURES_ST
   /* Keep permission and duration legible as the folder name gives way in the narrow composer. */
   .mw-composer__folder .mw-cmdchip__name { font-family: inherit; color: var(--ink); }
   .mw-composer__folder .mw-cmdchip__name span { overflow: hidden; text-overflow: ellipsis; }
-  .mw-composer__folder .mw-cmdchip__source { flex: 0 1 auto; }
+  .mw-composer__folder .mw-cmdchip__source { white-space: nowrap; }
   .mw-composer__folder .mw-btn { flex: none; }
   .mw-composer__box > .mw-cmdchip { justify-self: start; max-width: calc(100% - 24px); margin: 10px 12px 0; }
   .mw-composer__box > .mw-cmdprompt { margin: 0 12px; }

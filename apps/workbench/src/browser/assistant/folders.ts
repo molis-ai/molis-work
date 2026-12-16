@@ -46,7 +46,7 @@ export async function askFolder(card: HTMLElement, key: string, prompt: string, 
   submit: (id?: string) => Promise<void>, error: (cause: unknown) => void) {
   if (card.dataset.folder === key) return;
   card.dataset.folder = key;
-  const form = el("form", "assistant-folder-form"), list = el("div", "assistant-folder-list");
+  const form = el("form", "assistant-folder-form assistant-card"), list = el("div", "assistant-folder-list");
   const skip = el("button", "mw-btn", say("workbench.composer.folder-skip"));
   const send = el("button", "mw-btn mw-btn--primary", say("workbench.composer.folder-send"));
   const actions = el("div", "assistant-folder-actions");
@@ -67,7 +67,7 @@ export async function askFolder(card: HTMLElement, key: string, prompt: string, 
   try {
     const rows = await api<AssistantFolder[]>("/folders");
     if (!rows.length) list.append(el("small", "", say("workbench.composer.folder-unavailable")));
-    for (const row of rows) {
+    for (const row of rows.sort((a, b) => Number(!a.access) - Number(!b.access))) {
       const label = el("label"), radio = el("input", "mw-radio");
       radio.type = "radio"; radio.name = "folder"; radio.disabled = !row.access;
       radio.onchange = () => { selected = row.workspace_id; send.disabled = skip.disabled; };

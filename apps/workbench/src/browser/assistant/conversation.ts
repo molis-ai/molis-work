@@ -265,7 +265,11 @@ export function createConversation({
     const entries: ({ key: string; order: number } & ({ turn: Round["turns"][number] } | { turn?: undefined; item: AssistantActivity }))[] = [];
     round.turns.forEach((turn, index) => entries.push({ key: "t:" + turn.turn_id, order: turn.sequence ?? index, turn }));
     const stepsShown = Boolean(round.steps && round.steps.length);
-    round.activity.forEach((item, index) => { if (!(stepsShown && item.verb === "todo")) entries.push({ key: "a:" + item.call_id, order: item.sequence ?? (1000 + index), item }); });
+    const choosingFolder = round.awaiting_input.some(question => question.answerable && folderQuestion(question.questions));
+    round.activity.forEach((item, index) => {
+      if (stepsShown && item.verb === "todo" || choosingFolder && item.verb === "ask" && item.state === "started") return;
+      entries.push({ key: "a:" + item.call_id, order: item.sequence ?? (1000 + index), item });
+    });
     entries.sort((a, b) => a.order - b.order);
     // Which Agent ran this round, when the work changed hands.
     if (round.executor === "plugin") { const tag = keyed(node, "data-entry", "executor", () => el("p", "assistant-round-executor")); const carrier = getWork(); setText(tag, carrier && carrier.executor.kind === "plugin" ? globalThis.t.text("workbench.assistant-conversation.carried-name", { name: carrier.executor.title }) : globalThis.t.text("workbench.assistant-conversation.carried-executor-plugin")); put(tag); }

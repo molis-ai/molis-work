@@ -25,7 +25,7 @@ registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
 test("SLIM-17 the Studio's Agent block is a valid Agent declaration", () => {
   assert.equal(manifestProblems(declarationManifest({ agent: PLUGIN_STUDIO_AGENT, prompts: declarationsOf(PLUGIN_STUDIO_PROMPTS) })), "");
   const builder = PLUGIN_STUDIO_AGENT.roles.find(role => role.role_id === PLUGIN_STUDIO_ROLE_ID)!;
-  assert.equal(builder.execution, "workspace-write");
+  assert.equal(builder.execution, "operate");
   // Checks run in the sandbox through the Studio's actions, never as shell commands.
   assert.ok(!builder.host_tools?.includes("run-command"));
   // P1-22: pure JSON compaction prompt does not ask the model to localize its reply language.

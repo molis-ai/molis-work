@@ -37,7 +37,11 @@ test("ROLE-01 ROLE-04 ROLE-07 ROLE-08 roles are saved, added to a project, froze
   // RAC-459: the Assistant's picker in a project reads the same catalog the page does, through Characters' public action.
   const choices = async (project: string) => {
     const response = await fetch(`${origin}/projects/${project}/api/assistant/characters`, { headers: { origin, "x-molis-work-control-token": token } });
-    assert.equal(response.status, 200); return (await response.json()).catalog as CharacterRoleCatalog;
+    assert.equal(response.status, 200);
+    const { catalog, role_tools } = await response.json() as { catalog: CharacterRoleCatalog; role_tools: string[] };
+    for (const tool of ["ask-user", "read-file", "list", "search"]) assert.ok(role_tools.includes(tool), tool);
+    for (const tool of ["write", "edit-file", "run-command"]) assert.ok(!role_tools.includes(tool), tool);
+    return catalog;
   };
   const a = (method: string, path: string, body?: unknown, authorized = true) => request(first.project_id, method, path, body, authorized);
   const b = (method: string, path: string, body?: unknown) => request(second.project_id, method, path, body);

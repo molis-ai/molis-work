@@ -5,6 +5,14 @@ import { say, t, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** A value is an SDK text argument or another of Coding's keys read in the same language (a field's name). */
 type Values = Readonly<Record<string, TextArgValue | { readonly key: string }>>;
+/** The runtime marks a canceled child as a failed step with its own code. */
+export function childStepLabel(step: { state: string; error_code?: string }): string {
+  return t.text(step.state === "completed" ? "coding.delegation-state.completed"
+    : step.state === "started" ? "coding.state.running"
+    : step.state !== "failed" ? "coding.timeline.no-result"
+    : step.error_code === "CANCELLED" ? "coding.state.cancelled" : "coding.timeline.failed");
+}
+
 export type CodingText = (key: string, values?: Values) => string;
 
 const codingInvalid = defineErrorCodes("coding", { invalid: "invalid" }).invalid;

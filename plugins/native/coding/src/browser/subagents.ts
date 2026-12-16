@@ -1,3 +1,4 @@
+import type { FailureFacts } from "../timeline-words.js";
 import { listArg, format, renderTaskAttemptBudget, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { AgentRunUsage, AgentSubagentBudgetView, AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -27,7 +28,8 @@ export interface Child {
   readonly result_html?: string;
   readonly error?: string;
   readonly error_code?: string;
-  readonly stop_category?: string;
+  readonly stop_category?: FailureFacts["stop_category"];
+  readonly model_failure?: FailureFacts["model_failure"];
   readonly integration_available?: boolean;
   /** The run the subagent is executing (while it runs). */
   readonly child_run?: { readonly run_id: string };

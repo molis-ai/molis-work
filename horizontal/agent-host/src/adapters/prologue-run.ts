@@ -39,6 +39,7 @@ import type { createPrologueCheckpoints } from "./prologue-checkpoints.js";
 import { createPrologueCompactor } from "./prologue-compaction.js";
 import type { PrologueCredentialBridge } from "./prologue-credentials.js";
 import type { PrologueEffects } from "./prologue-effects.js";
+import type { PrologueHostStop } from "./prologue-ports.js";
 import { mcpConnectionId, type createPrologueMcpLibrary } from "./prologue-mcp.js";
 import type { createPrologueMemory } from "./prologue-memory.js";
 import type { createSessionMessages } from "./prologue-messages.js";
@@ -726,24 +727,26 @@ interface RoundLifecycle {
 }
 
 /** Single internal lifecycle observer for one round: repair-limit stop, command receipts, and idempotent terminal cleanup. */
-export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at: RoundLifecycle): { readonly hostStop: () => string | undefined; readonly markReady: () => void; readonly dispose: (type: TerminalRunState) => void; readonly isSettled: () => boolean } {
+export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at: RoundLifecycle): { readonly hostStop: () => PrologueHostStop | undefined; readonly markReady: () => void; readonly dispose: (type: TerminalRunState) => void; readonly isSettled: () => boolean } {
   const { started } = at;
   const control = started.control;
   // The Host stops a round itself (an interaction refused twice) before its next model call, then keeps why it did,
   // so the stop reads back with its reason live and after a restart; a failed save leaves only the live reason.
-  let hostStop: string | undefined;
+  let hostStop: PrologueHostStop | undefined;
   let ready = false;
   let settled = false;
   let pendingTerminal: TerminalRunState | undefined;
   let unsubscribe: (() => void) | undefined;
   const outputs: ExactRef<"resource">[] = [];
-  const stopForHost = (reason: string) => {
+  const stopForHost = (category: PrologueHostStop["category"], reason: string) => {
     if (hostStop || isTerminalAgentPhase(prologuePhaseOf(control.state))) return;
-    hostStop = reason;
+    hostStop = { category, reason };
     at.onAborted();
     void at.surface.release("stopped").catch(() => undefined);
     control.stop("stopped");
-    void deps.index.update(input.session_id, index => { Object.assign(index.attempts[at.attemptIndex]!, { stop_intent: "stopped", stop_reason: reason }); }).catch(() => undefined);
+    void deps.index.update(input.session_id, index => {
+      Object.assign(index.attempts[at.attemptIndex]!, { stop_intent: "stopped", stop_reason: reason, stop_category: category });
+    }).catch(() => undefined);
   };
   const settle = (type: TerminalRunState) => {
     if (settled) return;
@@ -760,7 +763,7 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
     roundEnded(deps, at, type);
   };
   const observeSupplement = appliedSupplements(deps.index, input.session_id, input.selectPrompt,
-    () => stopForHost("这条补充的指令或方法不可用，请重新选择并发送"),
+    () => stopForHost("supplement-unavailable", "An instruction or method the supplement named is unavailable"),
     [input.action_gateway?.client, input.actions?.client], input.materialDispatch?.replay);
   unsubscribe = started.run.subscribe(withInteractionRepairLimit(stopForHost, (event) => {
     // The SDK can skip a candidate that would not save space. Only an applied summary
@@ -801,7 +804,7 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
   readonly stopping: { current: Promise<void> | undefined }; readonly onAborted: () => void;
   readonly actionReviews: ReturnType<typeof roundGateway>["reviews"];
   readonly idleRun: () => string | undefined;
-  readonly hostStop: () => string | undefined;
+  readonly hostStop: () => PrologueHostStop | undefined;
 }): Awaited<ReturnType<PrologueRuntimePort["startAgentRun"]>> {
   const { started, actionController } = at;
   const control = started.control;
@@ -838,7 +841,7 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
           && !deps.runtime.effects.openEffects().some(effect => effect.proposal.origin?.run === started.run.ref.id)) return "failed";
         return state;
       },
-      get stopReason() { return at.hostStop(); },
+      get hostStop() { return at.hostStop(); },
       stop(reason) {
         if (isTerminalAgentPhase(prologuePhaseOf(control.state))) return Promise.resolve();
         // Persist user intent before cancellation; the SDK still owns when

@@ -151,6 +151,7 @@ export function modelFailureReason(code: string, facts: ModelFailureFacts = {}):
   switch (code) {
     case "MODEL_HTTP_ERROR":
       // The provider's own label says more than the status does.
+      if (said === "context-overflow") return "context_overflow";
       if (said === "quota-exceeded") return "quota_exhausted";
       if (said === "model-not-found" || said === "param-unsupported") return "request_refused";
       // 403 is a key the provider knows but does not let use this model or feature; the runtime files that under its auth label too.

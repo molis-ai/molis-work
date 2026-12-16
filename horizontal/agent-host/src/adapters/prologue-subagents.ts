@@ -75,7 +75,7 @@ export interface PrologueSubagentProjection {
 interface ChildLedgerFacts {
   /** `sealed`: the attempt's ledger has the SDK's terminal event, so it takes no more events. */
   attempts: { ref: ExactRef<"run">; sealed: boolean; terminal?: "completed" | "failed" | "cancelled"; usage?: AgentSubagentView["usage"]; stop_reason?: string }[];
-  latest: Pick<PrologueStreamState, "activity" | "usage" | "stop_reason" | "error_code" | "stop_category"> & { result: string | null };
+  latest: Pick<PrologueStreamState, "activity" | "usage" | "stop_reason" | "error_code" | "stop_category" | "model_failure"> & { result: string | null };
   /** The first attempt's one caller opening; shown as the task only once the parent's provenance proves that generation. */
   opening: string | undefined;
 }
@@ -101,6 +101,7 @@ function childLedgerFacts(attempts: PrologueSubagentProjection["attempts"]): Chi
   return {
     attempts: summaries,
     latest: { activity: latest.activity, usage: latest.usage, stop_reason: latest.stop_reason, error_code: latest.error_code, stop_category: latest.stop_category,
+      model_failure: latest.model_failure,
       result: latest.turns.filter(turn => turn.kind === "assistant").map(turn => turn.text).join("\n\n") || null },
     opening: canonicalCallerOpening(attempts[0]!.events),
   };
@@ -174,6 +175,7 @@ function childView(
     ...(provenance.errors?.[child.run.id] || latest.stop_reason ? { error: provenance.errors?.[child.run.id] ?? latest.stop_reason } : {}),
     ...(latest.error_code ? { error_code: latest.error_code } : {}),
     ...(latest.stop_category ? { stop_category: latest.stop_category } : {}),
+    ...(latest.model_failure ? { model_failure: latest.model_failure } : {}),
   };
 }
 

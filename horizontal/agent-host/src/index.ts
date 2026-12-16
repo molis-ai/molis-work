@@ -131,7 +131,6 @@ export { PrologueApprovalBridge } from "./adapters/prologue-approvals.js";
 export {
   applyRunEvent,
   applyToolFailures,
-  classifyPrologueStopReason,
   closeInterruptedPrologueStream,
   emptyPrologueStreamState,
   prologuePhaseOf,

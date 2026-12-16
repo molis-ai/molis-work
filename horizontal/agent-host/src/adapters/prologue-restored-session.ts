@@ -6,7 +6,7 @@ import { agentErrors } from "../errors.js";
 import type { PrologueControlPort, PrologueRestoredSession, PrologueRuntimePort } from "./prologue-ports.js";
 import type { RunRecord, SessionRecord } from "./prologue-run-store.js";
 import { emptyRoundFacts, noteRoundEvent, sanitizeInternalIds } from "./announce-guard.js";
-import { applyRunEvent, classifyPrologueStopReason, closeInterruptedPrologueStream, runStreamState } from "./prologue-stream.js";
+import { applyRunEvent, closeInterruptedPrologueStream, runStreamState } from "./prologue-stream.js";
 
 /** Restore only immutable observations. SDK reads and active execution stay with their existing owners. */
 export function restoredSessionRecords(restored: PrologueRestoredSession, readCall?: PrologueRuntimePort["unexecutedApprovalCall"]): { session: SessionRecord; records: RunRecord[] } {
@@ -67,14 +67,14 @@ export function restorePrologueRun(saved: PrologueRestoredSession["runs"][number
       // The run is sealed. Whether its effects still need checking comes from the original effect ledger.
       state.phase = saved.stop_intent === "stopped" ? "stopped" : "failed";
       state.stop_reason = saved.uncertain_effect
-        ? "原轮已结束，过程记录不完整，原操作结果仍需核对。不会自动重跑。"
+        ? "The round ended with an incomplete record; its effects still need checking"
         : saved.stop_intent === "stopped"
-        ? "已停止（服务在这一轮结束时中断，过程记录不完整；运行时确认它已结束，没有待核对的操作）"
-        : "这一轮在服务中断时结束，过程记录不完整；运行时确认它已结束，没有待核对的操作。不会自动重跑。";
+        ? "Stopped; the service was interrupted as the round ended and the record is incomplete, nothing left to check"
+        : "The round ended when the service was interrupted; the record is incomplete, nothing left to check";
       state.stop_category = saved.uncertain_effect ? "outcome-unknown" : saved.stop_intent === "stopped" ? "stopped" : "interrupted";
     } else {
       state.phase = "reconcile-required";
-      state.stop_reason = "这轮执行在中断前没有提交完整事件账，已发生的操作需要核对；不会自动重跑。";
+      state.stop_reason = "The round was interrupted before its event ledger was committed; its effects need checking";
       state.stop_category = "outcome-unknown";
     }
   }
@@ -85,8 +85,9 @@ export function restorePrologueRun(saved: PrologueRestoredSession["runs"][number
   }
   if (state.phase === "cancelled" && saved.stop_intent === "stopped") {
     state.phase = "stopped";
-    state.stop_reason = saved.stop_reason ?? "已停止";
-    state.stop_category = saved.stop_reason ? classifyPrologueStopReason(saved.stop_reason) ?? undefined : "stopped";
+    state.stop_reason = saved.stop_reason ?? "Stopped";
+    // The Host's own stop saved its category with its reason (`watchRoundLifecycle`); a stop with neither is the person's.
+    state.stop_category = saved.stop_category ?? "stopped";
   }
   return { state, endedAt, phase: saved.uncertain_effect ? "reconcile-required" as const : state.phase };
 }

@@ -12,28 +12,23 @@ import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { pageText } from "./fixtures/page-text.js";
 
 test("runtime stop reasons keep their distinct next steps in each page language", () => {
-  const cases = [
-    ["MODEL_NETWORK_FAILED: fetch failed", "network"],
-    ["MODEL_AUTH_FAILED: 401 invalid api key", "auth"],
-    ["MODEL_HTTP_ERROR: 529 overloaded", "rate-limit"],
-    ["MODEL_HTTP_ERROR: 503 Service Unavailable", "service-unavailable"],
-    ["MODEL_CONTEXT_OVERFLOW: context length exceeded", "context-overflow"],
-    ["MODEL_REFUSED: safety", "refused"],
-    ["EFFECT_RECONCILE_REQUIRED: The write timed out; its outcome is unknown.", "outcome-unknown"],
-    ["ROOT_PATH_PROTECTED: That path resolves to a credential file.", "path-protected"],
-    ["STORAGE_UNAVAILABLE: The lease store could not be read.", "storage-unavailable"],
-    ["MODEL_OUTPUT_TRUNCATED", "output-truncated"],
-    ["RUN_INTERRUPTED", "interrupted"],
-    ["CONTEXT_COMPACTION_FAILED", "compaction-failed"],
-    ["AGENT_BUDGET_EXCEEDED: This run already used its allocated tokens.", "turn-budget"],
-  ] as const;
+  // A model call the provider failed reads the same words in a round as in a single call; other stops read their category's words.
+  const model = [["unreachable", "common.error.model-network"], ["key_rejected", "common.error.model-auth"],
+    ["permission_denied", "common.error.model-permission"], ["quota_exhausted", "common.error.model-quota"], ["rate_limited", "common.error.model-rate-limit"],
+    ["provider_failed", "common.error.model-unavailable"], ["context_overflow", "common.error.model-context-overflow"],
+    ["content_refused", "common.error.model-refused"], ["output_truncated", "common.error.model-output-truncated"]] as const;
+  const stops = [["outcome-unknown", "outcome-unknown"], ["path-protected", "path-protected"], ["storage-unavailable", "storage-unavailable"],
+    ["interrupted", "interrupted"], ["compaction-failed", "compaction-failed"], ["budget", "turn-budget"], ["guardrail", "guardrail"],
+    ["question-unreadable", "question-unreadable"], ["supplement-unavailable", "supplement-unavailable"]] as const;
   for (const locale of ["zh", "en", "ja"] as const) {
     const text = pageText(locale);
     inAssistantPage(locale, () => {
-      for (const [reason, key] of cases) assert.equal(stopInWords(reason), text("workbench.assistant-stop." + key), reason);
-      assert.equal(stopInWords("too many tool turns", undefined, 17), text("workbench.assistant-stop.turn-limit", { count: 17 }));
-      assert.equal(stopInWords("MODEL_NETWORK_FAILED: fetch failed", "guardrail"), text("workbench.assistant-stop.guardrail"));
-      assert.notEqual(stopInWords(cases[6][0]), stopInWords("MODEL_TIMEOUT: timed out"));
+      for (const [model_failure, key] of model) assert.equal(stopInWords({ stop_category: "model-failed", model_failure }), text(key), model_failure);
+      for (const [stop_category, key] of stops) assert.equal(stopInWords({ stop_category }), text("workbench.assistant-stop." + key), stop_category);
+      assert.equal(stopInWords({ stop_category: "turn-limit" }, 17), text("workbench.assistant-stop.turn-limit", { count: 17 }));
+      // Without a category nothing is read from the reason: the generic sentence, never the runtime's words.
+      assert.equal(stopInWords({}), text("common.error.internal"));
+      assert.notEqual(stopInWords({ stop_category: "outcome-unknown" }), stopInWords({ stop_category: "model-failed", model_failure: "timed_out" }));
     });
   }
 });

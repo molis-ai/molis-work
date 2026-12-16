@@ -129,7 +129,7 @@ function drawResult(_L: Translate, node: HTMLElement, child: Child) {
   part(result, "summary").textContent = uiText.text("coding.card.conclusion", { preview: cutWithEllipsis(preview, 90, { prefixLength: 90 }) });
 }
 
-/** A failure reads in plain words first; the original reason stays next to it. */
+/** A failure reads in plain words from its structured facts; the runtime's own reason is for developers and is not shown. */
 function drawError(ports: SubagentCardPorts, node: HTMLElement, child: Child) {
   const explained = ports.timeline.explainFailure?.(child);
   if (!explained && !child.error) return;
@@ -139,10 +139,8 @@ function drawError(ports: SubagentCardPorts, node: HTMLElement, child: Child) {
     part(node, ".coding-child-foot").before(error);
   }
   error.replaceChildren();
-  if (explained) {
-    error.append(el("strong", explained.title), document.createTextNode(uiText.text("coding.timeline.colon") + explained.hint));
-    if (child.error) error.append(el("span", child.error, "coding-child-error-code"));
-  } else error.textContent = child.error!;
+  if (explained) error.append(el("strong", explained.title), document.createTextNode(uiText.text("coding.timeline.colon") + explained.hint));
+  else error.textContent = uiText.text("coding.round.failed");
 }
 
 /** Asks the Host to stop the running subagent, then reads the session again. */

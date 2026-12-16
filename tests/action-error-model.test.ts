@@ -23,7 +23,7 @@ import {
 import { bindLocalWebActions, changeMcpClientCredential, handleAgentReviewHttp, handleFunctionsHttp, installHostUiText, LocalActionGatewayClient, LocalMcpServer, MolisWorkLocalHost, rememberUiLocale, runWithLocale, sendLocalWebJson, sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
-import { AgentHost, AgentReviewQueue, applyRunEvent, classifyPrologueStopReason, emptyPrologueStreamState, presentToolReview, reviewField, reviewPresentation, reviewText } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, applyRunEvent, emptyPrologueStreamState, modelFailureReason, presentToolReview, reviewField, reviewPresentation, reviewText } from "@molis-ai/molis-work-service-agent-host";
 import {
   actionErrorBody,
   actionErrorFromResponse,
@@ -817,45 +817,56 @@ test("RAC-2920 material size refusals tell the person how to continue in the req
   }
 });
 
-test("classifyPrologueStopReason is the single canonical stop-category classifier", () => {
-  const cases: Array<[string, string | null]> = [
-    ["MEMORY_SCOPE_DENIED: forbidden", "memory-permission"],
-    ["too many tool turns", "turn-limit"],
-    ["MODEL_CONTEXT_OVERFLOW: prompt is too long", "context-overflow"],
-    ["AGENT_BUDGET_EXCEEDED: This run already used 1200 of its 390 tokens", "budget"],
-    ["MODEL_TIMEOUT: timed out", "time-limit"],
-    ["MODEL_HTTP_ERROR: 401 unauthorized", "auth"],
-    ["MODEL_HTTP_ERROR: 529 overloaded", "rate-limit"],
-    ["MODEL_HTTP_ERROR: 503 Service Unavailable", "service-unavailable"],
-    ["MODEL_NETWORK_FAILED: fetch failed", "network"],
-    ["MODEL_REFUSED: safety", "refused"],
-    ["MODEL_OUTPUT_TRUNCATED", "output-truncated"],
-    ["RUN_INTERRUPTED", "interrupted"],
-    ["compaction-cancelled", "compaction-cancelled"],
-    ["CONTEXT_COMPACTION_FAILED", "compaction-failed"],
-    ["guardrail safety failed", "guardrail-error"],
-    ["guardrail safety", "guardrail"],
-    ["cancelled", "cancelled"],
-    // The Host's own sentences are not read back: the stop that wrote them carries `stop_category`.
-    ["被护栏 safety 拦下：policy", null],
-    ["已取消", null],
-    ["stopped", "stopped"],
-    ["RUNTIME_INTERNAL_CRASH", "model-error"],
-    // Prologue #235: a write that timed out or an owner-gated tool that failed ends the run in reconcile-required.
-    ["EFFECT_RECONCILE_REQUIRED: The write timed out; its outcome is unknown.", "outcome-unknown"],
-    ["ROOT_PATH_PROTECTED: That path resolves to a credential file and is not reachable through the workspace.", "path-protected"],
-    ["STORAGE_UNAVAILABLE: The lease store could not be read.", "storage-unavailable"],
-    // What the Home handles at once filled the pool, in memory or on disk: the runtime's own code.
-    ["RESOURCE_CAPACITY_FULL: Publishing this resource would pass the total capacity limit.", "room-full"],
-    ["RESOURCE_CAPACITY_FULL: Publishing this batch would pass the total resource capacity limit.", "room-full"],
-    ["RESOURCE_CAPACITY_FULL: Publishing this resource would pass the stored capacity limit.", "room-full"],
-    ["ordinary domain message", null],
+test("104-2 a run's failure is read from the runtime's code and facts: the provider's reason is the one a single call gets", () => {
+  type Failed = { code: string; safeMessage: string; status?: number; providerReason?: string; bodyRejected?: true };
+  const ended = (error: Failed) => {
+    const state = emptyPrologueStreamState();
+    applyRunEvent(state, { type: "failed", error } as Parameters<typeof applyRunEvent>[1], null);
+    return [state.stop_category, state.model_failure ?? null] as const;
+  };
+  // Every provider failure ends the round as model-failed with exactly the reason the single call path names for the same facts.
+  const provider: Failed[] = [
+    { code: "MODEL_HTTP_ERROR", safeMessage: "x", status: 401 }, { code: "MODEL_HTTP_ERROR", safeMessage: "x", status: 403 },
+    { code: "MODEL_HTTP_ERROR", safeMessage: "x", status: 400, bodyRejected: true }, { code: "MODEL_HTTP_ERROR", safeMessage: "x", status: 429 },
+    { code: "MODEL_HTTP_ERROR", safeMessage: "x", status: 429, providerReason: "quota-exceeded" }, { code: "MODEL_HTTP_ERROR", safeMessage: "x", status: 402 },
+    { code: "MODEL_HTTP_ERROR", safeMessage: "x", status: 408 }, { code: "MODEL_HTTP_ERROR", safeMessage: "x", status: 413 },
+    { code: "MODEL_HTTP_ERROR", safeMessage: "x", status: 529 }, { code: "MODEL_HTTP_ERROR", safeMessage: "x", status: 503 },
+    { code: "MODEL_HTTP_ERROR", safeMessage: "x", status: 404, providerReason: "model-not-found" }, { code: "MODEL_NETWORK_FAILED", safeMessage: "x" },
+    { code: "MODEL_RESPONSE_INVALID", safeMessage: "x" }, { code: "MODEL_REFUSED", safeMessage: "x" }, { code: "MODEL_OUTPUT_TRUNCATED", safeMessage: "x" },
+    { code: "CONTEXT_BUDGET_EXCEEDED", safeMessage: "x" },
   ];
-  for (const [reason, expected] of cases) {
-    assert.equal(classifyPrologueStopReason(reason), expected, reason);
+  for (const error of provider) {
+    const reason = modelFailureReason(error.code, { status: error.status, provider_reason: error.providerReason, body_rejected: error.bodyRejected === true });
+    assert.ok(reason, JSON.stringify(error));
+    assert.deepEqual(ended(error), ["model-failed", reason], JSON.stringify(error));
   }
+  // The same diagnostic words with different facts are different failures, and words that say one thing never override the facts.
+  const words = "The model provider rejected the request (rate limit).";
+  assert.deepEqual(ended({ code: "MODEL_HTTP_ERROR", safeMessage: words, status: 401 }), ["model-failed", "key_rejected"]);
+  assert.deepEqual(ended({ code: "MODEL_HTTP_ERROR", safeMessage: words, status: 403 }), ["model-failed", "permission_denied"]);
+  assert.deepEqual(ended({ code: "MODEL_HTTP_ERROR", safeMessage: words, status: 429, providerReason: "quota-exceeded" }), ["model-failed", "quota_exhausted"]);
+  assert.deepEqual(ended({ code: "MODEL_HTTP_ERROR", safeMessage: words, status: 429 }), ["model-failed", "rate_limited"]);
+  // The runtime's other codes say their own kind of stop.
+  const runtime: Array<[string, string, string]> = [
+    ["MEMORY_SCOPE_DENIED", "forbidden", "memory-permission"],
+    ["AGENT_BUDGET_EXCEEDED", "This run used all of its 20 turns", "turn-limit"],
+    ["AGENT_BUDGET_EXCEEDED", "This run already used 1200 of its 390 tokens", "budget"],
+    ["AGENT_BUDGET_EXCEEDED", "The run passed its wall clock limit", "time-limit"],
+    ["RUN_INTERRUPTED", "interrupted", "interrupted"],
+    ["CONTEXT_COMPACTION_FAILED", "x", "compaction-failed"],
+    ["GUARDRAIL_FAILED", "x", "guardrail-error"],
+    ["EFFECT_RECONCILE_REQUIRED", "The write timed out; its outcome is unknown.", "outcome-unknown"],
+    ["ROOT_PATH_PROTECTED", "That path resolves to a credential file.", "path-protected"],
+    ["STORAGE_UNAVAILABLE", "The lease store could not be read.", "storage-unavailable"],
+    ["RESOURCE_CAPACITY_FULL", "Publishing this resource would pass the total capacity limit.", "room-full"],
+    ["RUNTIME_INTERNAL_CRASH", "boom", "model-error"],
+  ];
+  for (const [code, safeMessage, category] of runtime) assert.deepEqual(ended({ code, safeMessage }), [category, null], code);
   // The runtime's other size limits, and the pool's earlier words under the earlier code, are not the pool being full.
-  for (const reason of POOL_FULL_LOOKALIKES) assert.notEqual(classifyPrologueStopReason(reason), "room-full", reason);
+  for (const reason of POOL_FULL_LOOKALIKES) {
+    const [code, ...rest] = reason.split(": ");
+    assert.notEqual(ended({ code: code!, safeMessage: rest.join(": ") })[0], "room-full", reason);
+  }
 });
 
 test("a round's stop category comes from the event that ended it, not from the words it shows", () => {

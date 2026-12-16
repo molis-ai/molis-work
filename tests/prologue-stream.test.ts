@@ -290,11 +290,13 @@ test("a guardrail stop is terminal but is not a failure", () => {
   const state = emptyPrologueStreamState();
   apply(state, { type: "tripped", stage: "output", rail: "secret-scan", why: "输出里有密钥形状的串" });
   assert.equal(state.phase, "stopped");
-  assert.match(state.stop_reason ?? "", /被护栏 secret-scan 拦下/u);
+  // The person reads the category; the diagnostic names the rail for developers.
+  assert.equal(state.stop_category, "guardrail");
+  assert.match(state.stop_reason ?? "", /\bsecret-scan\b/u);
 
   const railBroke = emptyPrologueStreamState();
   apply(railBroke, { type: "tripped", stage: "input", rail: "pii", why: "", railFailed: true });
-  assert.match(railBroke.stop_reason ?? "", /自身出错/u);
+  assert.equal(railBroke.stop_category, "guardrail-error");
 });
 
 test("the Run's own step list is kept as the runtime last replaced it; malformed entries are left out", () => {
@@ -328,7 +330,8 @@ test("compaction is a phase, not an outcome", () => {
   assert.equal(failed.stop_reason, undefined, "放得下就接着跑，不先写停下的原因");
   assert.match(failed.activity.at(-1)?.output ?? "", /原上下文未被替换；窗口还放得下就接着用它/u);
   apply(failed, { type: "failed", error: { code: "CONTEXT_COMPACTION_INVALID", safeMessage: "Compaction failed; the old prefix is still in force." } } as never);
-  assert.match(failed.stop_reason ?? "", /原上下文未被替换，而它已放不下模型窗口/u);
+  assert.equal(failed.phase, "failed");
+  assert.equal(failed.stop_category, "compaction-failed");
 });
 
 test("an unrecognized frame is counted, neither treated as progress nor dropped (BL-1019: prototype names included)", () => {
@@ -679,13 +682,14 @@ test("reused tool ids settle only the still-open activity of each round", () => 
 });
 
 test("structured provider reasons survive a common HTTP error and do not imply retries", () => {
-  for (const [providerReason, status, category] of [["auth-invalid", undefined, "auth"], ["context-overflow", 400, "context-overflow"],
-    ["quota-exceeded", 403, "rate-limit"], ["model-not-found", undefined, "request-refused"], ["param-unsupported", undefined, "request-refused"],
-    [undefined, 400, "request-refused"], [undefined, 404, "request-refused"], [undefined, 422, "request-refused"], [undefined, undefined, "model-error"]] as const) {
+  // The same reasons a single call gets: an error frame with no status is the provider failing, as it is there.
+  for (const [providerReason, status, reason] of [["auth-invalid", undefined, "key_rejected"], ["context-overflow", 400, "context_overflow"],
+    ["quota-exceeded", 403, "quota_exhausted"], ["model-not-found", undefined, "request_refused"], ["param-unsupported", undefined, "request_refused"],
+    [undefined, 400, "request_refused"], [undefined, 404, "request_refused"], [undefined, 422, "request_refused"], [undefined, undefined, "provider_failed"]] as const) {
     const state = emptyPrologueStreamState();
     apply(state, { type: "failed", error: { code: "MODEL_HTTP_ERROR", safeMessage: "Request rejected", ...(status ? { status } : {}), ...(providerReason ? { providerReason } : {}) } });
     assert.equal(state.phase, "failed");
-    assert.equal(state.stop_category, category);
+    assert.deepEqual([state.stop_category, state.model_failure], ["model-failed", reason], `${providerReason} ${status}`);
   }
 });
 

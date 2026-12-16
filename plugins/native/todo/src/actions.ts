@@ -7,13 +7,14 @@ import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pageFields, pageOutput } from "./pagination.js";
 import { deleteTopics, notifyingWrites } from "./refresh.js";
-import { createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema as array, type ActionShape, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
+import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
+import { bindDirectoryListHandler, createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema as array, type ActionShape, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler, FRAGMENT_ANY_OBJECT, PERSONAL_SPACE_PROJECT_ID, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type FragmentActionOffer, type FragmentOffersInput, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TODO_PLUGIN_ID, TODO_SUBJECT_KIND, todoSourceRef, type TodoChange, type TodoItem, type TodoView } from "./contract.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isTodoDate, localDate } from "./dates.js";
 import type { TodoAccess, TodoStores } from "./store.js";
-import { todoFlags, type TodoFlag } from "./views.js";
+import { selectView, todoFlags, type TodoFlag } from "./views.js";
 import { createTodoSearchHandlers, todoSearchActions } from "./search.js";
 import { createTodoWorkEventsHandler, todoWorkEventsAction } from "./work-events.js";
 import { createTodoOrganizeHandlers, todoOrganizeActions } from "./organize-actions.js";
@@ -123,6 +124,7 @@ export const todoActions = {
   workEvents: described(todoWorkEventsAction,
     "Reads notable to-do activity and links for the current window to show on Home and in briefs, without running any actions."),
   searchEntries: todoSearchActions.entries,
+  directoryList: defineDirectoryListAction("todo.directory.list", TODO_READ),
   subject: todoSearchActions.subject,
   composerPick: todoSearchActions.pick,
   fragmentOffers: described(defineFragmentOffersAction("todo.fragment.offers", [FRAGMENT_ANY_OBJECT], "选中的内容可以记成待办", [...TODO_READ], []),
@@ -201,6 +203,11 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
   });
   return [
     ...publication,
+    bindDirectoryListHandler(todoActions.directoryList, caller => read(store => {
+      // A waiting to-do is waiting on someone else.
+      const items = selectView(store.list(todoAccess(caller)), "all", today());
+      return [{ rows: items.map(item => ({ id: item.id, title: item.title, ...(item.status === "doing" ? { state: "running" as const } : {}) })) }];
+    })),
     bindActionHandler(todoActions.list, (input, caller) => read(store => {
       const access = todoAccess(caller);
       const day = today(input.today);

@@ -5,7 +5,7 @@ import { calendarFirstDay, calendarWeekdays, icon, renderPluginStageShell } from
 
 export const TODO_UI_CONTRIBUTION_ID = "io.molis.work.native.todo.ui.v1";
 
-export type TodoUiSurface = "directory" | "workbench";
+export type TodoUiSurface = "workbench";
 
 export interface TodoUiPrimitives {
   escape(value: unknown): string;
@@ -21,7 +21,6 @@ export const todoUiDescriptor: UiContributionDeclaration = {
   kind: "primary-page",
   label: "待办",
   surfaces: [
-    { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
   ],
   slots: [],
@@ -31,8 +30,6 @@ export const todoUiContribution: UiContribution<TodoUiModel> = {
   descriptor: todoUiDescriptor,
   render(request: UiRenderRequest<TodoUiModel>): string {
     switch (request.surface as TodoUiSurface) {
-      case "directory":
-        return "";
       case "workbench":
         return renderTodoWorkbench(request.model);
       default:

@@ -1,5 +1,5 @@
 import type { InteractionPicked, InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { renderInteractionQuestion, type InteractionControl, type InteractionField } from "@molis-ai/molis-work-design-system";
+import { renderInteractionQuestion, type InteractionQuestionView, type InteractionControl, type InteractionField } from "@molis-ai/molis-work-design-system";
 import { AGENT_QUESTION_UNAVAILABLE_KEYS, type AgentPendingQuestion, type AgentQuestion, type AgentQuestionProblem, type AgentQuestionProblemReason } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { dateTimeLocale } from "./web-locale.js";
@@ -76,11 +76,11 @@ function typedField(item: AgentQuestion, say: Say, draft: InteractionValues): { 
 }
 
 /** The card, with what the person already wrote back in place. */
-export function agentQuestionHtml(question: AgentPendingQuestion, say: Say, draft: InteractionValues = {},
+export function agentQuestionView(question: AgentPendingQuestion, say: Say, draft: InteractionValues = {},
   /** What answering leads to, in the asker's words; an Agent's run goes on by default. */
   note = say("workbench.agent-question-card.answering-lets-this-turn-go-on"),
   /** A closed card offers to ask again with this draft (D5); only where the surface starts that round. */
-  reask = false): string {
+  reask = false): InteractionQuestionView {
   const fields: InteractionField[] = question.questions?.length
     ? question.questions.map(item => ({ label: item.prompt, optional: !item.required, ...(item.help ? { hint: item.help } : {}),
       ...typedField(item, say, draft) ?? { id: `q${item.index}`, control: { kind: "choice" as const, multiple: item.multiple, recommendedLabel: say("workbench.agent-question-card.suggested"), options: item.options.map(option => ({ value: String(option.index), label: option.label,
@@ -94,11 +94,15 @@ export function agentQuestionHtml(question: AgentPendingQuestion, say: Say, draf
         control: { kind: "text" as const, value: typeof draft.text === "string" ? draft.text : "", multiline: true } }] : []),
     ];
   const closed = question.answerable === false;
-  return renderInteractionQuestion({
+  return {
     id: `q-${question.pending_id}`, kicker: say("workbench.agent-question-card.needs-your-answer"), state: closed ? "unavailable" : "answer", title: question.prompt, fields, optionalLabel: say("workbench.agent-question-card.optional"), clearLabel: say("workbench.agent-question-card.clear-choice"),
     ...(closed ? { banner: { text: question.unavailable_code ? say(AGENT_QUESTION_UNAVAILABLE_KEYS[question.unavailable_code]) : question.unavailable_reason || say("workbench.agent-question-card.this-question-cannot-be-answered-right-now"), tone: "quiet" as const, actions: reask ? [{ id: "reask", label: say("workbench.agent-question-card.ask-again") }] : [] } } : {}),
     footer: { note, keys: "⌘↵", actions: closed ? [] : [{ id: "answer", label: say("workbench.agent-question-card.submit-answer"), variant: "primary", type: "submit" }] },
-  });
+  };
+}
+
+export function agentQuestionHtml(...args: Parameters<typeof agentQuestionView>): string {
+  return renderInteractionQuestion(agentQuestionView(...args));
 }
 
 const REASONS: Partial<Record<AgentQuestionProblemReason, string>> = {

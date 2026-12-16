@@ -697,11 +697,11 @@ export function createMenus(
               soloRow,
             ]
           : [
-              menuRow(globalThis.t.text("workbench.tab-workspace-menus.split-right"), "columns", act(() => ops.splitPane(state, pane.id, "right", "copy")), {
+              menuRow(globalThis.t.text("workbench.tab-workspace-menus.split-right"), "columns", act(() => ops.splitBeside(state, "right")), {
                 disabled: narrow,
                 data: { layoutSplit: "right" },
               }),
-              menuRow(globalThis.t.text("workbench.tab-workspace-menus.split-down"), "frame", act(() => ops.splitPane(state, pane.id, "bottom", "copy")), {
+              menuRow(globalThis.t.text("workbench.tab-workspace-menus.split-down"), "frame", act(() => ops.splitBeside(state, "bottom")), {
                 disabled: narrow,
                 data: { layoutSplit: "bottom" },
               }),

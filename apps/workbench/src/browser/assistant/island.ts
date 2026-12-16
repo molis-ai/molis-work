@@ -389,7 +389,7 @@ export function createAssistant(host: Host) {
   const bar = island.closest<HTMLElement>(".workbench-bar");
   if (bar && "ResizeObserver" in window) {
     const titlebar = bar.closest<HTMLElement>(".immersive-workspace")?.querySelector<HTMLElement>(".immersive-titlebar");
-    const watcher = new ResizeObserver(() => measureDock(bar, island, titlebar));
+    const watcher = new ResizeObserver(() => measureDock(bar, titlebar));
     watcher.observe(bar);
     watcher.observe(island);
     if (titlebar) watcher.observe(titlebar);

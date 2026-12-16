@@ -38,7 +38,6 @@ export const TOUCH_TARGET_STYLES = `
   @media (max-width: 600px), (pointer: coarse) {
     ${SHELL} { --dock-btn: 44px; --menu-row: 44px; }
     ${ASSIST} .assistant-strip-chip { height: 44px; }
-    ${ASSIST} .bar-center:has(>.assistant-context-strip:not([hidden])) { --context-row: 50px; }
     ${SHELL} :is(.assistant-popover, .assistant-next-row, .assistant-context-strip, .assistant-panel) :is(button:not(.assistant-inline-object), summary, a[href]:not(.assistant-link), input:not([type=checkbox], [type=radio]), select, textarea) { min-width: 44px; min-height: 44px; }
     ${ASSIST} .assistant-head { height: 52px; }
     /* At 44px the key is no longer a small part: it comes back without overshooting (POLISH-35). */

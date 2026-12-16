@@ -129,6 +129,8 @@ export function createComposer({
     // An event's tab in front: the words are about that event (WLN-03); the cross goes back to now.
     const about = heading.eventOf();
     if (about && !work?.reply_target) return { open, icon: "sparkles" as const, label: about.title, reset: () => { void switchTo(null); input.focus(); }, resetLabel: readText("workbench.assistant-dock.start-new-work-instead") };
+    // A new work of the Assistant's, on a page that takes no words of its own, is what the input is for: it needs no name.
+    if (!work && !place && !globalThis.molisBarReceivers?.front() && targeting.nextExec === "assistant" && !targeting.nextChar) return null;
     if (!work) return { open, icon: "sparkles" as const, label: place + (targeting.nextExec !== "assistant" && choices.executorOffer(targeting.nextExec) ? choices.executorOffer(targeting.nextExec)!.title : targeting.nextChar ? targeting.nextChar.title : readText("workbench.common.assistant")),
     };
     const where = work.scope?.project_id !== session.project?.id ? scopeLabel(work.scope, work.scope_title) : "";
@@ -236,7 +238,7 @@ export function createComposer({
       setTimeout(syncComposer, 0);
     }
   };
-  const shown = () => JSON.stringify([display.discussionMode, display.discussionThreadId, receiverNow().label, Boolean(getWork()), deliveryNow(), controlsNow().map((one) => [one.id, one.label, "value" in one ? one.value : undefined, "options" in one ? one.options : undefined])]);
+  const shown = () => JSON.stringify([display.discussionMode, display.discussionThreadId, receiverNow()?.label, Boolean(getWork()), deliveryNow(), controlsNow().map((one) => [one.id, one.label, "value" in one ? one.value : undefined, "options" in one ? one.options : undefined])]);
   const assistantInputName = () => attr(input, "aria-label", words.input);
   let refreshComposerWords = assistantInputName;
   // A framed composer can remount in the same object tab. Keep the tab identity only for restoring its editor.

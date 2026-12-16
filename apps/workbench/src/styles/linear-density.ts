@@ -2,11 +2,6 @@
 export const LINEAR_DENSITY_STYLES = `
   body.immersive-workbench {
     --desktop-titlebar-height: 32px;
-    --desktop-titlebar-control-height: 26px;
-    --workspace-chrome-height: 32px;
-    --desktop-project-header-height: 36px;
-    --immersive-sidebar-width: 240px;
-    --plugin-rail-width: 48px;
     --dir-row-h: 32px;
     --dir-row-2h: 40px;
     --control-h: 32px;
@@ -15,20 +10,10 @@ export const LINEAR_DENSITY_STYLES = `
   }
   /* Compact keeps the Mira metrics: 28px controls and rows; phones and coarse pointers still get 44px below. */
   html[data-density="compact"] body.immersive-workbench { --dir-row-h: 28px; --dir-row-2h: 36px; --control-h: 28px; }
-  body.immersive-workbench .immersive-workspace {
-    grid-template-rows: var(--desktop-titlebar-height) minmax(0, 1fr);
-  }
   body.immersive-workbench .plugin-section { position: relative; }
   body.immersive-workbench .plugin-section > .immersive-plugin-link { min-height: var(--dir-row-h); }
   body.immersive-workbench .plugin-section.is-expanded > .plugin-section-body > .desktop-directory-panel:not([hidden]) > [data-directory-list-actions] { min-height: var(--control-h); }
   body.immersive-workbench .immersive-plugin-link { min-height: var(--dir-row-h); gap: 8px; padding: 0 8px 0 8px; }
-  body.immersive-workbench .desktop-module-item { min-height: var(--dir-row-h); padding: 4px 8px; }
-  /* 4px here + the 8px gap before the drag strip + the tab strip's 4px keep the last titlebar control 16px from the edge. */
-  body.immersive-workbench .immersive-titlebar { height: var(--desktop-titlebar-height); min-height: var(--desktop-titlebar-height); padding: 0 4px 0 0; }
-  html[data-native-desktop="true"] body.immersive-workbench .immersive-titlebar {
-    margin-inline-start: var(--desktop-window-safe-inline-start, 88px);
-    padding-left: 0;
-  }
   body.immersive-workbench .tab-strip { height: var(--tab-strip-h); min-height: var(--tab-strip-h); padding-block: 4px; }
   body.immersive-workbench .tab-group { height: 28px; }
   body.immersive-workbench .tab-item,
@@ -94,13 +79,10 @@ export const LINEAR_DENSITY_STYLES = `
   body.immersive-workbench dialog:is([data-create-dialog], [data-frame-picker]) header button[data-dialog-close] { width: 28px; height: 28px; }
   body.immersive-workbench dialog:is([data-create-dialog], [data-frame-picker]) .dialog-body { padding: 12px 16px; }
   :is(body.project-preferences-page, .settings-stage), body.settings-page { --control-h: 32px; }
-  @media (max-width: 1050px) {
-    body.immersive-workbench { --immersive-sidebar-width: 220px; }
-  }
   @media (max-width: 760px), (pointer: coarse) {
     body.immersive-workbench {
-      --control-h: 44px; --tab-strip-h: 44px; --desktop-titlebar-height: 44px; --workspace-chrome-height: 44px;
-      --desktop-project-header-height: 44px; --dir-row-h: 44px; --dir-row-2h: 44px;
+      --control-h: 44px; --tab-strip-h: 44px; --desktop-titlebar-height: 44px;
+      --dir-row-h: 44px; --dir-row-2h: 44px;
     }
     :is(body.project-preferences-page, .settings-stage), body.settings-page { --control-h: 44px; }
     body.immersive-workbench .tab-strip,
@@ -109,9 +91,6 @@ export const LINEAR_DENSITY_STYLES = `
     body.immersive-workbench [data-tab-reorder-slot] { height: 44px; min-height: 44px; }
     body.immersive-workbench .tab-item[data-pinned] { width: 44px; min-width: 44px; max-width: 44px; }
     body.immersive-workbench :is(.tab-item-close, .tab-add-button) { width: 44px; height: 44px; }
-    /* A pane's close is a touch target too, and its strip keeps the room for it. */
-    body.immersive-workbench .tab-pane-close { top: 0; width: 44px; height: 44px; }
-    body.immersive-workbench .tab-pane > .tab-strip { padding-right: 50px; }
     body.immersive-workbench .plugin-stage-back { width: 44px; height: 44px; min-height: 44px; }
     body.immersive-workbench .mw-stage-entry {
       height: auto; min-height: 44px;
@@ -123,18 +102,6 @@ export const LINEAR_DENSITY_STYLES = `
     body.immersive-workbench .form-actions > button { min-height: 44px; }
     body.immersive-workbench :is(.form-actions, .event-form-actions) { --control-h: 44px; }
     body.immersive-workbench dialog:is([data-create-dialog], [data-frame-picker]) header button[data-dialog-close] { width: 44px; height: 44px; }
-  }
-  @media (max-width: 600px) {
-    body.immersive-workbench .immersive-workspace{
-      grid-template-rows: auto auto auto minmax(0, 1fr);
-    }
-    body.immersive-workbench .immersive-titlebar {
-      height: auto; min-height: calc(var(--desktop-titlebar-height) + var(--tab-strip-h));
-      flex-wrap: wrap; overflow: visible;
-    }
-    body.immersive-workbench .immersive-titlebar [data-titlebar-tabs] {
-      flex: 1 1 100%; min-width: 0; width: auto; order: 2;
-    }
   }
   body.immersive-workbench .tab-pane-body > .immersive-artifact-surface.plugin-stage-shell,
   body.immersive-workbench .tab-pane-body > .plugin-stage-shell {
@@ -150,15 +117,5 @@ export const LINEAR_DENSITY_STYLES = `
     max-height: 100%;
     display: flex;
     flex-direction: column;
-  }
-  /* Low-height desktop density (pointer: fine, 601..∞ width, ≤600 height). Keep the 48px rail,
-     every entry visible and stacked vertically; only shrink vertical padding/gaps so the middle
-     .plugin-rail-items gains at least one full 32px button. <=600px drawer and (pointer: coarse)
-     keep their 44px rules above. */
-  @media (min-width: 601px) and (max-height: 600px) and (pointer: fine) {
-    body.immersive-workbench .plugin-stack {
-      --plugin-rail-gap: 4px;
-      padding-bottom: 4px;
-    }
   }
 `;

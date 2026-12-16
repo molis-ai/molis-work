@@ -31,9 +31,7 @@ export function createStrip(
   >,
 ) {
   const paneMarkup = () =>
-    '<nav class="tab-strip" data-tab-strip></nav><div class="tab-pane-body" data-tab-pane-body></div><button type="button" class="tab-pane-close" data-tab-pane-close aria-label="' +
-    globalThis.t.text("workbench.tab-workspace-strip.close-pane") +
-    '"><svg aria-hidden="true"><use href="#icon-x"></use></svg></button><div class="tab-drop-edges" data-tab-edges><button type="button" data-tab-edge="left" aria-label="' +
+    '<nav class="tab-strip" data-tab-strip></nav><div class="tab-pane-body" data-tab-pane-body></div><div class="tab-drop-edges" data-tab-edges><button type="button" data-tab-edge="left" aria-label="' +
     globalThis.t.text("workbench.tab-workspace-strip.split-left") +
     '"></button><button type="button" data-tab-edge="right" aria-label="' +
     globalThis.t.text("workbench.tab-workspace-strip.split-right") +
@@ -172,11 +170,10 @@ export function createStrip(
       Number.parseFloat(cs.borderRightWidth);
     return Math.min(TAB_SHARE_MAX, Math.ceil(chrome + inner));
   };
-  const shareTabStrip = (scroll: HTMLElement, settled = false) => {
+  const shareTabStrip = (scroll: HTMLElement) => {
     if (!scroll) return;
     const strip = scroll.parentElement;
     if (!strip || strip.clientWidth < 1) return;
-    const prevStripWidth = strip.clientWidth;
     // Scroll padding aligns a clipped active tab; it is not reserved content
     // for the next layout. Reusing it can alternate between sharing and hug.
     const scrollPad = scroll.querySelector<HTMLElement>("[data-tab-scroll-pad]");
@@ -212,7 +209,7 @@ export function createStrip(
         const pages = child.querySelector<HTMLElement>(".tab-group-pages") || child;
         const kids = [...pages.children].filter(
           (el) =>
-            (el.classList.contains("tab-item") || el.classList.contains("tab-group-sep") || el.hasAttribute("data-tab-reorder-slot")) &&
+            (el.classList.contains("tab-item") || el.hasAttribute("data-tab-reorder-slot")) &&
             !gone(el) &&
             el.getClientRects().length,
         );
@@ -235,7 +232,6 @@ export function createStrip(
     const stripStyle = getComputedStyle(strip);
     const innerWidth =
       strip.clientWidth - (Number.parseFloat(stripStyle.paddingLeft) || 0) - (Number.parseFloat(stripStyle.paddingRight) || 0);
-    let chrome = 0;
     const allot = () => {
       let siblingChrome = 0;
       const stripKids = [...strip.children].filter((child) => child === scroll || child.getClientRects().length);
@@ -250,7 +246,6 @@ export function createStrip(
         siblingChrome +=
           child.getBoundingClientRect().width + (Number.parseFloat(box.marginLeft) || 0) + (Number.parseFloat(box.marginRight) || 0);
       }
-      chrome = siblingChrome + gapOf(strip) * Math.max(0, stripKids.length - 1);
       return tabScrollAllotment(innerWidth, siblingChrome, gapOf(strip), stripKids.length);
     };
     // On a phone the titlebar's row scrolls when it cannot hold it all (workbench-navigation.ts); its edges fade like other scrollers.
@@ -262,27 +257,6 @@ export function createStrip(
       all.hidden = false;
       allotted = allot();
     }
-    // The titlebar's strip is as wide as its tabs want (＋ follows them). Its box takes that from here, not from its content, so
-    // sharing the widths below cannot move the box it was measured in. Measured after the all-tabs button settles, using exact non-scroll chrome
-    // so a cover chip arriving in a narrow strip gets its full width on the first pass.
-    let hugChanged = false;
-    if (strip.hasAttribute("data-titlebar-tabs")) {
-      const lacking = [...strip.querySelectorAll<HTMLElement>(":scope > .tab-view-chip > span")].reduce(
-        (sum, name) => sum + Math.max(0, name.scrollWidth - name.clientWidth),
-        0,
-      );
-      const around = reserved + chrome + (strip.clientWidth - innerWidth) + 1 + lacking;
-      const sizes: Record<string, number> = { "--tabs-hug": hugs.reduce((sum, hug) => sum + hug, 0), "--tabs-floor": floor };
-      for (const name in sizes) {
-        const value = Math.ceil(around + sizes[name]) + "px";
-        if (strip.style.getPropertyValue(name) !== value) {
-          strip.style.setProperty(name, value);
-          hugChanged = true;
-        }
-      }
-    }
-    // Expanding --tabs-hug (e.g. phone cover → desktop) widens the strip synchronously; re-measure allotted before writing scroll.style.width.
-    if (hugChanged && !settled && strip.clientWidth !== prevStripWidth) return shareTabStrip(scroll, true);
     const share = tabShareWidth(allotted - reserved, hugs, min);
     if (share == null) {
       if (!(scroll.style.getPropertyValue("--tab-share-width") || scroll.style.width)) return;
@@ -471,15 +445,6 @@ export function createStrip(
       empty.textContent = globalThis.t.text("workbench.tab-workspace-strip.switch-plugin-below-drag-tab-here");
       scrollArea.append(empty);
     }
-    if (strip.hasAttribute("data-titlebar-tabs")) {
-      const spacer = document.createElement("div");
-      spacer.className = "tab-strip-spacer";
-      spacer.setAttribute("aria-hidden", "true");
-      if (document.documentElement.dataset.nativeDesktop === "true") {
-        spacer.dataset.tauriDragRegion = "";
-      }
-      fragment.append(spacer);
-    }
     const add = document.createElement("button");
     add.type = "button";
     add.className = "tab-add-button";
@@ -490,8 +455,17 @@ export function createStrip(
     add.setAttribute("aria-expanded", "false");
     add.innerHTML = '<svg aria-hidden="true"><use href="#icon-plus"></use></svg>';
     fragment.append(add);
-    // The current tab is the ear on its sheet, and the sheet's styles read this one mark (styles/top-strip.ts). Under a cover the
-    // cover's own tab is the current piece of the top strip, so no tab there is an ear.
+    if (strip.hasAttribute("data-titlebar-tabs")) {
+      const spacer = document.createElement("div");
+      spacer.className = "tab-strip-spacer";
+      spacer.setAttribute("aria-hidden", "true");
+      if (document.documentElement.dataset.nativeDesktop === "true") {
+        spacer.dataset.tauriDragRegion = "";
+      }
+      fragment.append(spacer);
+    }
+    // The current tab is the raised one; the sheet's styles read this one mark (styles/workbench-frame.ts). Under a cover the
+    // cover's own tab is the current piece of the top strip, so no tab there is raised.
     if (!(workspace.state.exclusive && strip.hasAttribute("data-titlebar-tabs")))
       fragment.querySelectorAll<HTMLElement>(".tab-item.is-active").forEach((tab) => {
         tab.dataset.ear = "";

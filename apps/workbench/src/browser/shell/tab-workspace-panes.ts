@@ -206,6 +206,12 @@ export function createPanes(
       pane.style.marginRight = leaf.x1 < 99.99 ? TAB_SASH_INSET + "px" : "0";
       pane.style.marginTop = leaf.y0 > 0.01 ? TAB_SASH_INSET + "px" : "0";
       pane.style.marginBottom = leaf.y1 < 99.99 ? TAB_SASH_INSET + "px" : "0";
+      // Where the pane meets the window's own parts (styles/workbench-frame.ts): its strip stands in the top strip, clear of what
+      // is at its two ends, and its sheet shares the bottom bar's edge.
+      pane.toggleAttribute("data-at-top", leaf.y0 <= 0.01);
+      pane.toggleAttribute("data-at-start", leaf.x0 <= 0.01);
+      pane.toggleAttribute("data-at-end", leaf.x1 >= 99.99);
+      pane.toggleAttribute("data-at-foot", leaf.y1 >= 99.99);
     }
   };
   // Splits that cannot all keep their panes' minimum size at this stage size take the narrow layout (VUX-24), not a squeeze.
@@ -245,10 +251,6 @@ export function createPanes(
     );
     markNarrow();
     markHiddenPanes();
-    // A sheet that reaches the bottom bar shares that edge with it (styles/workbench-frame.ts).
-    const foot = workspace.panesEl.getBoundingClientRect().bottom - 2;
-    for (const pane of workspace.panesEl.querySelectorAll<HTMLElement>(":scope > [data-tab-pane]"))
-      pane.toggleAttribute("data-at-foot", pane.getBoundingClientRect().bottom >= foot);
   };
   const paneFrameKey = (pane: Pane) => {
     // A plugin's own page has a saved tab too, even though activeTabId is null.
@@ -422,8 +424,6 @@ export function createPanes(
         if (!section) return;
         section.classList.toggle("is-focused", pane.id === workspace.state.focusedPaneId);
 
-        const closePane = section.querySelector<HTMLElement>("[data-tab-pane-close]");
-        if (closePane) closePane.hidden = workspace.state.panes.length < 2;
         const inStrip = section.querySelector<HTMLElement>("[data-tab-strip]");
         const useTitlebar = chromeTabs && workspace.titlebarStrip && pane.id === workspace.state.focusedPaneId;
         if (useTitlebar) {

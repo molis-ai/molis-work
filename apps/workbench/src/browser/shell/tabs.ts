@@ -141,6 +141,7 @@ export interface TabOps extends SideOps {
   settleSolo(state: WorkspaceState): void;
   paneNumber(state: WorkspaceState, paneId: string): number;
   mergePanes(state: WorkspaceState): void;
+  splitBeside(state: WorkspaceState, edge: string): void;
   splitDirection(state: WorkspaceState): string;
   turnSplit(state: WorkspaceState): void;
   openPlugin(state: WorkspaceState, plugin: string): Tab;

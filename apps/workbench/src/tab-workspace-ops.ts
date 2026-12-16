@@ -667,6 +667,8 @@ export function withSidePane(base) {
  *   step aside with their places kept; again, everything comes back. settleSolo(state) ends it once the focus goes to another
  *   pane, the side is opened or the pane is gone, and the side opens again if solo had collapsed it.
  * - mergePanes(state): every pane's tabs join the focused one, which keeps what it shows.
+ * - splitBeside(state, edge): a second pane at that edge of the focused one, with the other thing last opened here in it; with
+ *   nothing else open, the project's home.
  * - splitDirection(state), turnSplit(state): how the split around the focused pane runs, and the other way round.
  * - paneNumber(state, paneId): the pane's number as the stage reads, left to right and top to bottom (the layout's leaves in
  *   order), which is not the order panes were opened in once a split runs down.
@@ -733,6 +735,15 @@ export function withLayout(base) {
     if (solo.side) base.setSideOpen(state, true);
     return state;
   };
+  const splitBeside = (state, edge) => {
+    const pane = base.focused(state), shown = pane.tabs.find((tab) => tab.id === pane.activeTabId);
+    const plugin = shown?.plugin ?? pane.viewPlugin;
+    const other = pane.tabs.findLast((tab) => tab !== shown && !(tab.kind === "plugin" && tab.plugin === plugin));
+    if (other) return base.splitPane(state, pane.id, edge, "move", pane.id, other.id);
+    base.splitPane(state, pane.id, edge, "copy");
+    Object.assign(base.focused(state), { tabs: [], activeTabId: null, groups: [], viewPlugin: null });
+    return base.normalizeLayout(state);
+  };
   const splitAround = (state) => {
     const find = (node) => node?.children ? node.children.some((child) => child.paneId === state.focusedPaneId) ? node : node.children.map(find).find(Boolean) : null;
     return find(state.layout.tree) || state.layout.tree;
@@ -752,7 +763,7 @@ export function withLayout(base) {
     state.layout = { direction: "row", sizes: [1] };
     return base.normalizeLayout(state);
   };
-  return { ...base, create: () => ({ ...base.create(), solo: null }), locate, movable, moveToSide, moveToMain, toggleSolo, settleSolo, mergePanes, splitDirection, turnSplit, paneNumber };
+  return { ...base, create: () => ({ ...base.create(), solo: null }), locate, movable, moveToSide, moveToMain, toggleSolo, settleSolo, mergePanes, splitBeside, splitDirection, turnSplit, paneNumber };
 }
 
 /** Saved tabs use only the fields written by this workspace; a plugin's page is its plugin tab, shown through pane.viewPlugin.

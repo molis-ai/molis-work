@@ -8,6 +8,7 @@
  */
 export const ARRIVAL_STYLES = String.raw`
   :root { --arrival-titlebar-h: 44px; }
+  body.arrival-page { --dock-min: 76px; --dock-h: var(--dock-min); }
   html:has(> body.arrival-page), body.arrival-page { height: 100dvh; max-height: 100dvh; overflow: hidden; overscroll-behavior: none; background: var(--desk); }
   body.arrival-page { margin: 0; caret-color: var(--ink); color: var(--ink); }
   body.arrival-page ::selection { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--ink); }
@@ -56,10 +57,12 @@ export const ARRIVAL_STYLES = String.raw`
   .arrival-theme { display: none; }
   .arrival[data-screen="welcome"] .arrival-theme { display: inline-flex; }
 
-  /* ───────── The bar: the same .workbench-bar, three blocks whose contents change ───────── */
-  .arrival-bar .bar-start { grid-column: 1; gap: 8px; }
-  .arrival-bar .bar-center { grid-column: 2; }
-  .arrival-bar .bar-end { grid-column: 3; gap: 8px; }
+  /* ───────── The bar: three blocks whose contents change, level with the input's foot ───────── */
+  .arrival-bar { position: relative; z-index: 30; display: grid; grid-template-columns: minmax(150px, 1fr) minmax(200px, 680px) minmax(max-content, 1fr); align-items: end; gap: 24px; min-width: 0; padding: 10px var(--sheet-inset, 14px); }
+  .arrival-bar :is(.bar-start, .bar-end) { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 56px; }
+  .arrival-bar .bar-start { grid-column: 1; }
+  .arrival-bar .bar-center { grid-column: 2; position: relative; min-width: 0; }
+  .arrival-bar .bar-end { grid-column: 3; justify-content: flex-end; }
   .arrival-bar :is(.bar-start, .bar-center, .bar-end):empty { visibility: hidden; }
   /* Only the chooser's bar has the Assistant to keep room for. The journey's centre is a status: it gives way to the way back and the buttons (a longer language, a narrower window), and the steps go first. */
   @media (min-width: 601px) {
@@ -350,6 +353,7 @@ export const ARRIVAL_STYLES = String.raw`
     .mw-bar-context__text, .mw-btn__key { display: none; }
     /* The three blocks never share a cell: the status on its own row, the way back and the actions below it (the actions wrap rather than run under it). */
     html body.immersive-workbench.arrival-page .arrival-bar { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; gap: 4px 8px; padding-block: 8px max(8px, env(safe-area-inset-bottom)); }
+    .arrival-bar :is(.bar-start, .bar-end) { min-height: 44px; }
     html body.immersive-workbench.arrival-page .arrival-bar .bar-center { grid-column: 1 / -1; grid-row: 1; }
     html body.immersive-workbench.arrival-page .arrival-bar .bar-start { grid-column: 1; grid-row: 2; }
     html body.immersive-workbench.arrival-page .arrival-bar .bar-end { grid-column: 2; grid-row: 2; justify-self: stretch; flex-wrap: wrap; justify-content: flex-end; }

@@ -70,7 +70,7 @@ const PAGE_LABEL = {
 
 /** The platform's own pages among the plugins' (side-shelf §3.1: Shelf · 灵光 · 资料 · 浏览器 · 电脑 · 讨论; 资料 was 文件, specs/project-knowledge §8.1). */
 const PROJECT_PAGES: readonly PlatformPage[] = [
-  { page: "files", icon: "file", order: 20 },
+  { page: "files", icon: "folder", order: 20 },
   { page: "browser", icon: "globe", order: 30 },
   { page: "computer", icon: "system", order: 40 },
   // Right-sidebar IM stays beside the work (Decision 66 R21).

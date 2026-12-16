@@ -1015,7 +1015,7 @@ export function createTabWorkspace(host: TabHost) {
     if (
       next === "main" &&
       node &&
-      !node.closest?.<HTMLElement>("[data-tab-strip], [data-tab-pane-close], [data-tab-edge], [data-tab-close], [data-tab-add]")
+      !node.closest?.<HTMLElement>("[data-tab-strip], [data-tab-edge], [data-tab-close], [data-tab-add]")
     ) {
       const paneId = node.closest?.<HTMLElement>("[data-tab-pane]")?.dataset.tabPane;
       if (paneId && paneId !== state.focusedPaneId && panes.paneById(paneId)) {
@@ -1056,14 +1056,6 @@ export function createTabWorkspace(host: TabHost) {
   panesEl.addEventListener("click", (event) => {
     const pane = (event.target as HTMLElement).closest<HTMLElement>("[data-tab-pane]");
     if (!pane) return;
-    const closePane = (event.target as HTMLElement).closest<HTMLElement>("[data-tab-pane-close]");
-    if (closePane) {
-      event.preventDefault();
-      ops.closePane(state, pane.dataset.tabPane!);
-      panes.apply();
-      panes.persist();
-      return;
-    }
     const edge = (event.target as HTMLElement).closest<HTMLElement>("[data-tab-edge]");
     if (edge) {
       if (panes.narrow()) return;

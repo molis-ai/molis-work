@@ -9,26 +9,6 @@ export const NAVIGATION_OWNERSHIP_STYLES = `  /* Runtime pane: owner and tab bar
     .settings-navigation { margin: 0; padding: 8px 8px; border-right: 0; border-bottom: 1px solid var(--line); }
     .settings-navigation a { min-height: 44px; }
   }
-  /* A read-only Runtime pane shows only its parent guard: no tabs, chrome, terminal or menu. */
-
-  /* Navigation ownership correction: directory controls its own rail, while
-     Focus and Runtime stay with the selected Goal. */
-
-  @media (min-width: 761px) {
-
-    /* Light location states stay embedded in their rail. Paper and elevation
-       remain reserved for content surfaces and overlays. */
-    html[data-resolved-theme="light"] body[data-desktop-shell="true"] .desktop-tree-directory .tree-entry.is-selected {
-      background: color-mix(in srgb, var(--blue) 8%, transparent) !important;
-      box-shadow: none;
-    }
-
-  }
-
-  @media (max-width: 760px) {
-
-    html:not([data-native-desktop="true"]) body[data-desktop-shell="true"] .workspace { grid-row: 3; }
-  }
 
 `;
 

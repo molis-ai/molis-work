@@ -3,8 +3,6 @@
  * workbench and settings pages, so it speaks the same tokens and wins over nothing but its own selectors.
  */
 const WORKBENCH = "body.immersive-workbench";
-/** The workbench bar and the component board's real-bar specimen. */
-const BAR = "html :is(body.immersive-workbench, .mw-catalog-bar-stage) .workbench-bar";
 
 export const NAVIGATION_FLOW_STYLES = `
   /* A cover names itself where the tabs are and carries its own close. */
@@ -20,24 +18,4 @@ export const NAVIGATION_FLOW_STYLES = `
   @media (max-width: 760px), (pointer: coarse) {
     ${WORKBENCH} .tab-view-chip-close { width: 44px; height: 44px; }
   }
-
-  /* The two groups of the bar sit in trays as tall as the composer: the Dock on the left, the person's own plugins
-     on the right. A tray is a recessed tone, not a raised surface, so the composer stays the one
-     raised thing in the bar and the current entry still reads as a paper tile lifted out of its tray. */
-  /* On a phone the two groups already sit on their own row under the composer; trays there only add weight. */
-  @media (min-width: 601px) {
-    ${BAR} { --bar-tray: color-mix(in srgb, var(--ink) 4%, transparent); --bar-tray-edge: color-mix(in srgb, var(--ink) 6%, transparent); }
-    ${BAR} .bar-start { padding: 6px; border-radius: var(--r-composer, 15px); background: var(--bar-tray); box-shadow: inset 0 0 0 1px var(--bar-tray-edge); }
-  }
-  @media (min-width: 601px) and (max-height: 560px) {
-    ${BAR} .bar-start { padding: 3px; }
-  }
-  /* The left column never gets narrower than its tray's least content — the switcher's glyph, 项目主页 and the +N
-     fold, with the tray's padding and the gaps between them — so what folds stays inside the tray instead of sliding
-     under the composer. */
-  /* --bar-l, --bar-m and --bar-r: the least width of the left, middle and right columns. */
-  @media (min-width: 601px) {
-    ${BAR} { --bar-l:calc(var(--dock-btn) * 2 + 84px); grid-template-columns: minmax(var(--bar-l), 1fr) minmax(200px, var(--bar-m, 660px)) minmax(var(--bar-r, max-content), 1fr); }
-  }
-  @media (min-width: 601px) and (max-width: 1100px) { ${BAR} { --bar-m:560px; } }
 `;

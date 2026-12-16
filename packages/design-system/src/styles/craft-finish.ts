@@ -3,7 +3,6 @@ import { ASSISTANT_STAGE_STYLES } from "./assistant-stage.js";
 import { ASSISTANT_PROCESS_STYLES } from "./assistant-process.js";
 import { DROPDOWN, MOTION_STYLES, renderMenuMotion } from "./motion.js";
 import { BAR_ZONE_STYLES } from "./bar-zones.js";
-import { composerFoldRules, composerRestRules, composerRestTouch } from "../composer-styles.js";
 
 /** Soft Workbench finish: the last layer of every Molis Work page (module name kept from the craft pass).
  *
@@ -32,7 +31,6 @@ const WORKBENCH = "body.immersive-workbench";
 const SHELL = ":is(body.immersive-workbench, .mw-catalog-bar-stage)";
 /** The resident Assistant lives in the workbench bar; the chooser's bar is the same bar (body.immersive-workbench.arrival-page). */
 const ASSIST = WORKBENCH;
-const RAIL_LINK = ":is(.plugin-rail, .workspace-chrome) :is(.immersive-plugin-link, .navigator-project-search, .navigator-project-settings, .navigator-directory-toggle, .immersive-show-directory, .personal-account)";
 const PAGES = "body:is(.immersive-workbench, .settings-page, .project-preferences-page)";
 /** A plugin's list page (excluding surfaces that declare their own custom layout). */
 const STAGE_SHELL = "body.immersive-workbench .plugin-stage-shell:not([data-stage-custom-layout], .mw-layout-primitives)";
@@ -41,9 +39,6 @@ const STAGE_OPEN = `${STAGE_SHELL}[data-expanded="true"]`;
 
 /** Dialogs that open in the middle of the viewport. Edge sheets travel in from their edge instead. */
 const CENTRED_DIALOG = ":is(dialog.mw-dialog, dialog.global-search-dialog, dialog.runtime-plan-dialog):not(.mw-sheet)";
-
-const RESTING_ASSISTANT = ".assistant-composer > .mw-composer[data-rest]";
-const RESTING_ASSISTANT_WITH_ROLE = `${SHELL} ${RESTING_ASSISTANT}:has([data-composer-control="character"])`;
 
 /** The finish layer, first part: tokens, the desk and sheet, titlebar tabs, the plugin rail and the bottom bar down to the switcher and the work tabs. */
 const CRAFT_BAR_STYLES = `
@@ -54,29 +49,6 @@ const CRAFT_BAR_STYLES = `
   :where(${PAGES}) ::placeholder { color: var(--faint); opacity: 1; }
   :where(${PAGES}) :is(input, textarea):-webkit-autofill { -webkit-text-fill-color: var(--ink); box-shadow: inset 0 0 0 40px var(--paper); }
 
-  /* ─── Desk and sheet ─── */
-  ${WORKBENCH} .immersive-workspace { background: var(--desk); }
-  ${SHELL} .immersive-titlebar { background: var(--desk); box-shadow: none; }
-  ${SHELL} .plugin-stack { background: var(--desk); border-right: 0; }
-  @media (min-width: 601px) {
-    ${SHELL} .tab-workspace { padding: 0 var(--sheet-inset) 0 0; background: var(--desk); box-sizing: border-box; }
-    ${SHELL} .tab-workspace-panes { background: transparent; }
-    /* The window is one white ground and the sheet is told from it by its shadow alone (decision 101), so nothing above the sheet
-       may cut that shadow: the stage gives it room on every side and still holds what overflows the window. */
-    ${SHELL} :is(.immersive-titlebar, .workspace-history) { background: transparent; }
-    ${SHELL} .immersive-plugin-stage { overflow: visible; clip-path: inset(-24px -14px -44px -14px); }
-    ${SHELL} .immersive-plugin-stage > .tab-workspace { overflow: visible; background: transparent; }
-    ${SHELL} .tab-workspace-panes > .tab-pane,
-    ${SHELL} .tab-workspace-exclusive {
-      border-radius: var(--r-sheet); overflow: clip; background: var(--paper); box-shadow: var(--sheet-shadow);
-    }
-    ${SHELL} .tab-workspace[data-exclusive] .tab-workspace-exclusive { inset: 0 var(--sheet-inset) 0 0; }
-    ${SHELL} .tab-workspace-panes > .tab-pane.is-focused { box-shadow: var(--sheet-shadow); }
-    /* Split panes: the focused one carries a copper hint so typing lands where you expect. */
-    ${SHELL} .tab-workspace[data-split] .tab-workspace-panes > .tab-pane.is-focused {
-      box-shadow: var(--sheet-shadow), 0 0 0 1px color-mix(in srgb, var(--accent) 38%, transparent);
-    }
-  }
   /* Settings documents keep their grouped cards; the sheet under them is a half-step off paper. */
   ${WORKBENCH} .tab-workspace-exclusive > .settings-stage { background: var(--surface-soft); }
   /* The sheet is the card; the home page lays itself out inside it (project-home.ts). */
@@ -121,139 +93,34 @@ const CRAFT_BAR_STYLES = `
   ${PAGES} .tab-view-chip:active:not([aria-current="page"]) { transform: scale(.97); }
   ${WORKBENCH} .tab-pane > .tab-strip .tab-view-chip { height: 24px; }
   @media (max-width: 760px), (pointer: coarse) { ${WORKBENCH} :is(.tab-strip, .tab-pane > .tab-strip) .tab-view-chip { height: 44px; } }
-  ${SHELL} ${RAIL_LINK} {
-    border-radius: 8px;
-    transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint);
-  }
-  /* Icons stay neutral: position and a name say which tool it is, not a colour. */
-  ${SHELL} ${RAIL_LINK} svg { color: var(--muted); transition: color var(--dur-hover) var(--ease-quint); }
-  ${SHELL} ${RAIL_LINK}:hover { background: var(--nav-hover); }
-  ${SHELL} ${RAIL_LINK}:is(:hover, [aria-current], [aria-expanded="true"]) svg { color: var(--ink); }
-  /* The rail's own toggle lives with Back and Forward in the titlebar, where macOS keeps a sidebar button. */
-  ${SHELL} .workspace-history .navigation-labels-toggle { flex: none; align-self: center; margin: 0; padding: 0; min-height: 0; }
-  /* A phone has no personal row at the top: the Dock carries those entries at the foot of the page. */
-  @media (max-width: 600px) {
-    ${SHELL} { --assistant-island-row: 0px; }
-  }
 
-  /* ─── Bottom bar: the Dock, the resident Assistant, the project ─── */
-  /* No global sidebar: the work spans the window and the resident bar under it holds the way around.
-     Controls sit straight on the desk; only the composer and the current Dock item are raised. */
-  /* --dock-min is the bar at rest; the bar grows with the composer (its words, its strip), and the island writes the height it
-     really has into --dock-h, the one value everything that sits above the bar reads (the panel, the side panel, popovers, toasts). */
-  /* --bar-row is one height for the bar's three parts at rest (user 2026-11-10, one input): the Dock's tray (its buttons and
-     padding), the person's own tray and the composer's one row share it and its top and bottom edges, and the project's avatar is
-     centred on it; --bar-gap is what the bar leaves above and below. */
-  ${SHELL} { --bar-row: calc(var(--dock-btn) + 12px); --dock-min: calc(var(--bar-row) + 12px); --dock-h: var(--dock-min); --dock-btn: 38px;
-    --bar-gap: calc((var(--dock-min) - var(--bar-row)) / 2); }
-  @media (max-height: 560px) and (min-width: 601px) { ${SHELL} { --bar-row: calc(var(--dock-btn) + 6px); --dock-min: 52px; --dock-btn: 34px; } }
-  @media (min-width: 601px) {
-    ${SHELL}, ${SHELL} { --plugin-rail-width: var(--sheet-inset); }
-    ${SHELL} .immersive-workspace{ grid-template-rows: var(--desktop-titlebar-height) minmax(0, 1fr) minmax(var(--dock-min), auto); }
-    ${SHELL} .immersive-plugin-stage { grid-row: 2; }
-  }
-  ${SHELL} .workbench-bar {
-    grid-column: 1 / -1; grid-row: 3; position: relative; z-index: 30; min-width: 0;
-    /* The end column is at least as wide as its fixed buttons (Shelf, 灵光, chat, project), so they are never squeezed;
-       the Assistant keeps 200px down to the 601px desktop minimum. */
-    display: grid; grid-template-columns: minmax(150px, 1fr) minmax(200px, 660px) minmax(max-content, 1fr); align-items: end; gap: 24px;
-    padding: 0 var(--sheet-inset); background: transparent;
-  }
-  /* Each side stays inside its column: the Dock folds what does not fit instead of running under the Assistant. */
-  /* The composer grows upward; the two sides stay in the rest band at the bottom, level with its foot. */
-  ${SHELL} .bar-start { justify-self: start; position: relative; display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; min-height: var(--dock-min); }
-  ${SHELL} .bar-center { position: relative; min-width: 0; container: assistant-bar / inline-size; }
-  html ${SHELL} .workbench-bar .bar-end { justify-self: stretch; position: relative; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; min-height: var(--dock-min); }
-  /* Both trays at --bar-row with --bar-gap above and below, after the groups' own rules so this height is the one they take. */
-  @media (min-width: 601px) { html ${SHELL} .workbench-bar :is(.bar-start, .bar-end) { box-sizing: border-box; min-height: var(--bar-row); margin-block: var(--bar-gap); } }
-
-  /* The resident Assistant: the platform composer (unified-input K3) as wide as its column allows; the bar keeps its rest
-     height and grows with it. */
-  ${SHELL} .bar-center > .assistant-composer { position: relative; padding-block: var(--bar-gap); }
-  ${SHELL} .assistant-composer > .mw-composer { width: 100%; }
-  /* The receipt chip above the input (specs/ai-input-receipts §4.1; 2026-11-09 audit fix): shown only while a question waits, its words
-     are what the next Send does and one click switches it. 44px to a finger, as every target. */
-  ${SHELL} .assistant-composer > .assistant-answer {
-    display: inline-flex; align-items: center; max-width: calc(100% - 12px); height: 28px; margin: 0 0 4px 6px; padding: 0 8px;
-    border: 0; border-radius: 7px; background: var(--nav-hover); color: var(--ink-soft);
-    font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-  ${SHELL} .assistant-composer > .assistant-answer[hidden] { display: none; }
-  ${SHELL} .assistant-composer > .assistant-answer:hover { background: var(--nav-active); color: var(--ink); }
+  /* ─── The foot: the resident input's own menus and the conversation over it (where the foot stands: the workbench's and the way in's own sheets) ─── */
   /* A page in front takes the input (one input, O2): the Assistant's own parts around the box are not about it. */
   ${SHELL} [data-assistant-island][data-receiver="page"] :is(.assistant-context-strip, .assistant-next-row, .assistant-answer) { display: none !important; }
-  ${SHELL} .assistant-composer > .assistant-answer:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -1px); }
-  @media (max-width: 600px), (pointer: coarse) { ${SHELL} .assistant-composer > .assistant-answer { height: 44px; } }
   /* Its menus (＋, @, the delivery ▾) rise over the open Assistant panel above the bar (z 50), as the island's menus did (z 60). */
   ${SHELL} .assistant-composer :is(.mw-compose__menu, .mw-composer__controls) { z-index: 60; }
-  /* At rest the bar's input is one row at every size (user 2026-11-10, one input): ＋, who it goes to, the hint, the scene
-     controls, send; writing grows it. Only the bar has this class, so the short scope. */${composerRestRules(RESTING_ASSISTANT)}
-  /* Where the one row cannot hold them and still leave the words their room, the scene controls wait behind 更多 (the bar has no
-     side columns since its plugin icons moved up, so its box is wider than the narrow box's 480px, but not wide enough for them). */
-  @container mw-composer (max-width: 600px) {${composerFoldRules(RESTING_ASSISTANT)} }
-  /* The role choice sits with the receiver. Opening the details panel takes over the choice without shifting the input's right edge. */
-  ${RESTING_ASSISTANT_WITH_ROLE} > .mw-composer__box { grid-template-columns: auto var(--bar-receiver-track, auto) auto minmax(var(--bar-input-minimum, 0px), 1fr) auto; }
-  ${RESTING_ASSISTANT_WITH_ROLE} .mw-composer__text { grid-column: 4; }
-  ${RESTING_ASSISTANT_WITH_ROLE} :is(.mw-composer__more, .mw-composer__controls) { grid-column: 3; }
-  @media (min-width: 601px) { ${SHELL} .assistant-composer > .mw-composer[data-rest] > .mw-composer__box { box-sizing: border-box; min-height: var(--bar-row); } }
-  /* A fine pointer keeps the bar's sizes from 601px (touch-targets.ts): at rest the box's buttons follow --bar-row rather than the
-     narrow window's 44px controls, so in a short window the input is the Dock's height too and the work keeps those 8px. */
-  @media (min-width: 601px) and (max-width: 760px) and (pointer: fine) {
-    ${SHELL} .assistant-composer > .mw-composer[data-rest] > .mw-composer__box { --control-h: min(44px, calc(var(--bar-row) - 4px)); }
-    ${SHELL} .assistant-composer > .mw-composer[data-rest] > .mw-composer__box .mw-btn--primary { min-height: var(--control-h); }
-  }
-  /* The receiver's name opens its conversation (the island's click). At rest, one row, a long name (a session titled by its task)
-     gives way to the hint beside it: about nine characters, the rest under the pointer. */
-  ${SHELL} .assistant-composer .mw-composer__to .mw-tag { cursor: pointer; }
-  ${SHELL} .assistant-composer > .mw-composer[data-rest] .mw-composer__to .mw-tag { max-width: 9em; }
-  @media (max-width: 600px), (pointer: coarse) {${composerRestTouch(RESTING_ASSISTANT)}
-    /* Reserve the 44px input plus its inline padding; the receiver's name gives way when the More button needs a column. */
-    ${SHELL} ${RESTING_ASSISTANT} > .mw-composer__box {
-      --bar-receiver-track: minmax(0, max-content); --bar-input-minimum: 58px;
-      grid-template-columns: auto var(--bar-receiver-track) minmax(var(--bar-input-minimum), 1fr) auto auto;
-    }
-    ${SHELL} .assistant-composer > .mw-composer[data-rest] .mw-composer__to .mw-tag { max-width: min(100%, 9em); }
-  }
   /* 「发给」 (one input, O4): the platform's menu in the top layer, risen from the tag (the island places it), the receiver now on the nav's active wash. */
   ${SHELL} .assistant-send-to:popover-open { position: fixed; inset: auto; margin: 0; max-height: min(440px, 60vh); overflow-y: auto; animation-name: craft-rise-from-bar; }
   ${SHELL} .assistant-send-to .mw-menu__item[aria-checked="true"] { background: var(--nav-active); }
   ${SHELL} .assistant-send-to .mw-menu__shortcut { display: inline-grid; place-items: center; }
   ${SHELL} .assistant-send-to .mw-menu__shortcut svg { width: 14px; height: 14px; color: var(--ink-soft); }
-  /* A short window gives its height to writing (DESIGN.md → Layout, ≤ 560px tall): at rest the composer is one row (its own
-     rule, composer-styles.ts); once something is written it starts at one line and sits tighter, so the panel above keeps room;
-     it still grows with what is written, and its targets keep their size: the text row's top padding moves into the input, so the
-     input itself stays the target (30px with a mouse, 44px to a finger). */
-  @media (max-height: 560px) {
-    ${SHELL} .bar-center > .assistant-composer { padding-block: 4px var(--bar-gap); }
-    ${SHELL} .bar-center > .assistant-composer:has(> .mw-composer[data-rest]) { padding-block: var(--bar-gap); }
-    ${SHELL} .assistant-composer > .mw-composer:not([data-rest]) { gap: 2px; }
-    ${SHELL} .assistant-composer > .mw-composer:not([data-rest]) .mw-composer__text { padding-top: 0; }
-    ${SHELL} .assistant-composer > .mw-composer:not([data-rest]) .mw-composer__text > .mw-composer__input:not(#mw-composer) { box-sizing: border-box; min-height: 30px; padding-block: 6px 2px; }
-    ${SHELL} .assistant-composer > .mw-composer:not([data-rest]) .mw-composer__foot { padding-block: 2px 4px; }
-  }
-  @media (max-height: 560px) and (pointer: coarse), (max-height: 560px) and (max-width: 600px) {
-    ${SHELL} .assistant-composer > .mw-composer:not([data-rest]) .mw-composer__text > .mw-composer__input:not(#mw-composer) { min-height: 44px; }
-  }
-  /* The conversation opens upward from the input in two columns (DESIGN.md「The conversation」): the conversation column —
-     one line that names what is talked about, then only what was said — and the information column to its right: what is
-     known about the thing in front, or one of the three lists, chosen by the tabs at its top. There is no tab row. Its height
-     follows what it holds, between a floor and the work surface's top. Where it stands against the input and the card stack
-     is the work line's (apps/workbench styles/work-line.ts); here it is one sheet a little wider than the input. */
+  /* The conversation opens upward from the input (docs/design/whole-product): a sheet as wide as the input that names what is
+     talked about and holds only what was said, and where there is room a second beside it — what is known about the thing in
+     front, or one of the three lists. Its height follows what it holds, between a floor and the work surface's top; how wide
+     each may be is measured (assistant/layout.ts). */
   ${ASSIST} .assistant-panel {
-    --assistant-side-w: 272px;
     /* No higher than the title bar, or than a settings return bar's foot while one shows (--return-bar-bottom, settings-return.ts), so 回去 stays in reach. */
-    --assistant-room-y: calc(100dvh - max(var(--desktop-titlebar-height, 0px), var(--return-bar-bottom, 0px)) - var(--dock-h, 76px) - 32px);
-    position: absolute; z-index: 50; left: -40px; right: -40px; bottom: calc(100% + 8px + var(--next-row, 0px) + var(--context-row, 0px)); display: flex; flex-direction: column; overflow: hidden;
-    min-height: min(480px, var(--assistant-room-y)); max-height: min(620px, var(--assistant-room-y));
-    border-radius: 16px; background: var(--paper); box-shadow: var(--lift-3); transform-origin: bottom center; animation: craft-dock-rise var(--dur-move) var(--ease-quint) both;
+    --assistant-room-y: calc(100dvh - max(var(--desktop-titlebar-height, 0px), var(--return-bar-bottom, 0px)) - var(--dock-h, 76px) - 20px);
+    position: absolute; z-index: 50; left: 0; bottom: calc(100% + 10px); display: flex; flex-direction: column; width: var(--assistant-w, 100%);
+    min-height: min(280px, var(--assistant-room-y)); max-height: min(62dvh, 560px, var(--assistant-room-y)); transform-origin: bottom center; animation: craft-dock-rise var(--dur-move) var(--ease-quint) both;
   }
   ${ASSIST} .assistant-panel[hidden] { display: none; }
   /* Maximised: up to the tab strip (the height is measured, assistant-stage.ts); the work surface and the side give way and come back as they were. */
-  ${ASSIST} .assistant-panel[data-max] { height: var(--assistant-max-h, 620px); max-height: none; animation: none; }
+  ${ASSIST} .assistant-panel[data-max] { height: var(--assistant-room-y); max-height: none; animation: none; }
   ${ASSIST}[data-assistant-max] :is([data-plugin-stage], [data-side-panel], .side-panel-divider) { visibility: hidden; }
   /* The conversation column's one line (helm.html .lv-t): the state mark, whose words these are, then what it is and where it is
      kept in a smaller hand; its three 28px keys stand at the top right, 8px in. */
-  ${ASSIST} .assistant-head { position: relative; flex: none; display: flex; align-items: center; gap: 7px; height: 44px; min-width: 0; padding: 0 8px 0 20px; box-shadow: inset 0 -1px 0 var(--line); white-space: nowrap; }
+  ${ASSIST} .assistant-head { position: relative; flex: none; display: flex; align-items: center; gap: 7px; height: 50px; min-width: 0; padding: 0 10px 0 20px; white-space: nowrap; }
   ${ASSIST} .assistant-head-mark { flex: none; display: inline-grid; place-items: center; color: var(--muted); }
   ${ASSIST} .assistant-head-mark:empty { display: none; }
   ${ASSIST} .assistant-head-mark svg { width: 14px; height: 14px; }
@@ -298,14 +165,14 @@ const CRAFT_BAR_STYLES = `
   ${ASSIST} .assistant-works-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
   ${ASSIST} .assistant-works-meta { font-size: 11px; color: var(--muted); }
   ${ASSIST} .assistant-works-new { flex-direction: row; font-size: 13px; color: var(--muted); }
-  /* The body: the conversation, then the information column. On a phone the column lies over the conversation when asked for. */
-  ${ASSIST} .assistant-body { position: relative; flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) var(--assistant-side-w); }
-  ${ASSIST} .assistant-panel[data-layout="drawer"] .assistant-body { grid-template-columns: minmax(0, 1fr); }
-  ${ASSIST} .assistant-main { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-  /* The information column (helm.html .lz): a shade back from the conversation, its cards 8px apart. It never sets the
-     conversation's height (POLISH-17: the height follows what was said): its own content scrolls inside it. */
-  ${ASSIST} .assistant-side { --sidebg: color-mix(in srgb, var(--ink) 3.5%, var(--popover)); container: info-col / size; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--sidebg); box-shadow: inset 1px 0 0 var(--line); color: var(--ink-soft); font-size: 13px; line-height: 1.5; }
-  ${ASSIST} .assistant-panel[data-layout="drawer"] .assistant-side { position: absolute; z-index: 4; inset: 44px 0 0; display: none; }
+  /* The body: the conversation, then the information. Where there is no room beside, the second lies over the first when asked for. */
+  ${ASSIST} .assistant-body { position: relative; flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  ${ASSIST} .assistant-panel[data-layout="split"] .assistant-body { grid-template-columns: minmax(0, 1fr) var(--assistant-side-w, 304px); }
+  ${ASSIST} :is(.assistant-main, .assistant-side) { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: 20px; background: var(--popover); box-shadow: var(--lift-3); }
+  ${ASSIST} .assistant-main { position: relative; }
+  /* It never sets the conversation's height (POLISH-17: the height follows what was said): its own content scrolls inside it. */
+  ${ASSIST} .assistant-side { --sidebg: var(--popover); container: info-col / size; gap: 8px; padding: 12px; color: var(--ink-soft); font-size: 13px; line-height: 1.5; }
+  ${ASSIST} .assistant-panel[data-layout="drawer"] .assistant-side { position: absolute; z-index: 4; inset: 50px 0 0; display: none; box-shadow: inset 0 1px 0 var(--line); border-radius: 0 0 20px 20px; }
   ${ASSIST} .assistant-panel[data-layout="drawer"]:is([data-side="open"]) .assistant-side, ${ASSIST} .assistant-panel[data-layout="drawer"] .assistant-side:not([data-info="info"]) { display: flex; }
   /* The column's tabs (.zt): 信息, then the three lists with their counts, words on the column's own ground; the chosen one is a
      white pill. ← → move between them. */
@@ -712,15 +579,8 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-msg-more:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
   /* A plugin's own floating bars and menus stay inside its stage, under the bottom bar and its menus. */
   ${SHELL} .immersive-plugin-stage { isolation: isolate; }
-  /* The next steps sit just above the input, as part of it: the open panel moves up to make room (48px leaves 8px above a touch row). */
-  ${ASSIST} .assistant-next-row{position:absolute;z-index:55;inset:auto auto calc(100% + 6px) 0;max-width:100%}
-  ${ASSIST} .assistant-next-row .mw-ix-steps{--mw-ix-step-h:32px;overflow-x:auto}
-  ${ASSIST} .assistant-next-row .mw-ix-step:not(:hover){background:var(--paper)}
-  ${ASSIST} .bar-center:has(>.assistant-next-row:not([hidden])){--next-row:48px}
-  /* What the next Send carries, above the next steps: a chip each; the object on show, not added, is dashed with + to add it. */
-  ${ASSIST} .assistant-context-strip{position:absolute;z-index:55;inset:auto auto calc(100% + 6px + var(--next-row,0px)) 0;max-width:100%}
-  ${ASSIST} .assistant-strip-row{display:flex;gap:6px;overflow-x:auto}
-  ${ASSIST} .bar-center:has(>.assistant-context-strip:not([hidden])){--context-row:38px}
+  /* What the next Send carries, then the next steps: rows of the input itself, over the words (capsule-composer.ts). A chip each; the object on show, not added, is dashed with + to add it. */
+  ${ASSIST} .assistant-strip-row{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
   ${ASSIST} .assistant-strip-chip{display:inline-flex;flex:none;align-items:center;gap:4px;max-width:240px;height:32px;padding:0 0 0 8px;border:0;border-radius:8px;background:var(--paper);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink);font:inherit;font-size:12px}
   ${ASSIST} .assistant-strip-chip.is-optional{box-shadow:none;outline:1px dashed var(--line-strong);outline-offset:-1px;color:var(--muted)}
   ${ASSIST} .assistant-strip-chip.is-work{padding:0 8px;color:var(--muted);cursor:pointer}
@@ -731,13 +591,6 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} :is(.assistant-strip-act,.is-work):hover{background:var(--nav-hover);color:var(--ink)}
   ${ASSIST} :is(.assistant-strip-act,.is-work):focus-visible{outline:var(--focus-stroke);outline-offset:var(--focus-stroke-inset,-1px)}
   ${ASSIST} .assistant-notice-actions{display:flex;gap:6px;justify-content:flex-end}
-  ${ASSIST} .assistant-composer > .mw-composer { grid-column: 2; }
-  ${ASSIST} .assistant-composer > .assistant-answer { grid-column: 1 / -1; }
-  /* Written in, the receiver row is the composer's foot (the shared composer, batch 10): with Anchor Positioning the count
-     stands just after the receiver there, not over the text at the top right. */
-  @supports (anchor-name: --x) {
-    ${ASSIST} .assistant-composer > .mw-composer:not([data-rest]) .mw-composer__to { anchor-name: --assistant-receiver; }
-  }
   ${ASSIST} .assistant-notices { left: auto; right: 0; gap: 8px; }
   ${ASSIST} .assistant-notices > [hidden] { display: none; }
   ${ASSIST} .assistant-notice { display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 8px; background: var(--nav-hover); }
@@ -753,9 +606,6 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
     ${SHELL} dialog.global-search-dialog[open] { position: fixed; inset: auto 0 calc(var(--dock-h) + 4px) 0; margin: 0 auto; width: min(640px, calc(100vw - 32px)); max-height: min(70dvh, 560px); }
   }
   @keyframes craft-dock-rise { from { opacity: 0; transform: translateY(12px) scale(.985); } to { opacity: 1; transform: none; } }
-  @media (max-width: 1100px) {
-    ${SHELL} .workbench-bar { grid-template-columns: minmax(120px, 1fr) minmax(200px, 560px) minmax(max-content, 1fr); gap: 12px; }
-  }
   ${SHELL} .dock-window-action {
     display: inline-flex; align-items: center; gap: 8px; width: auto; height: 28px; padding: 0 8px; border: 0; border-radius: 8px;
     background: transparent; color: var(--ink-soft); font: inherit; font-size: 12px; cursor: pointer;
@@ -766,31 +616,7 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
 `;
 
 /** The finish layer, third part: the phone bar, project menu, directories, controls, overlays, plugin pages and the reduced-motion rule. */
-const CRAFT_PAGES_STYLES = `  /* A phone: two rows at the foot, the Assistant line first, then the Dock and the project (a plugin's own list opens
-     in a drawer from the button left of the project). */
-  @media (max-width: 600px) {
-    ${SHELL} { --plugin-rail-width: 0px; --workspace-chrome-height: 0px; --assistant-island-row: 0px; --dock-min: 116px; }
-    ${SHELL} .immersive-workspace{ grid-template-rows: auto 0 0 minmax(0, 1fr) auto; }
-    ${SHELL} .workbench-bar {
-      z-index: 45; grid-row: 5; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto 50px; gap: 0 4px;
-      padding: 4px 8px max(8px, env(safe-area-inset-bottom));
-    }
-    ${SHELL} .bar-center { grid-column: 1 / -1; grid-row: 1; align-self: center; }
-    ${SHELL} .bar-start { grid-column: 1; grid-row: 2; min-height: 0; }
-    html ${SHELL} .workbench-bar .bar-end { grid-column: 2; grid-row: 2; justify-self: end; min-height: 0; }
-    ${SHELL} .bar-center > .assistant-composer { padding-block: 4px; }
-    /* At rest the composer is one row (composer-styles.ts): the Assistant line comes back to the bar's rest height. */
-    ${SHELL} .bar-center > .assistant-composer:has(> .mw-composer[data-rest]) { padding-block: 2px; }
-    html ${SHELL} .workbench-bar :is(.bar-start, .bar-end) { gap: 0; }
-    html ${SHELL} .immersive-sidebar-scrim:not([hidden]) { bottom: var(--dock-h); }
-    ${SHELL} .assistant-panel { position: fixed; left: 10px; right: 10px; bottom: calc(var(--dock-h) + var(--line-rise, 0px) + 6px + var(--next-row, 0px) + var(--context-row, 0px)); width: auto; height: min(70dvh, 560px); }
-    /* The next steps' band, from the panel's edge down to the bar, is the bar's own ground: the page does not show between the steps.
-       It sits on the bar's top edge, above what of the line stacks over the input at this width (--center-rise, measured). */
-    ${ASSIST} .bar-center > .assistant-next-row { inset: auto -8px calc(100% + var(--center-rise, 0px)); max-width: none; padding: 8px 8px 6px; background: var(--desk); }
-    ${ASSIST} .bar-center > .assistant-context-strip { inset: auto -8px calc(100% + var(--center-rise, 0px) + var(--next-row, 0px)); max-width: none; padding: 6px 8px 0; background: var(--desk); }
-  }
-
-  /* 能力包 › 提示词: two groups of object rows (the system's, the plugins'); 编辑 opens one textarea in place under the row. */
+const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object rows (the system's, the plugins'); 编辑 opens one textarea in place under the row. */
   .prompt-settings-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 12px; }
   .prompt-settings-search { flex: 1 1 220px; min-width: 0; }
   .prompt-role-focus { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 16px; padding: 12px 12px; border-radius: 8px; background: var(--nav-hover); font-size: 13px; }
@@ -917,7 +743,7 @@ const CRAFT_PAGES_STYLES = `  /* A phone: two rows at the foot, the Assistant li
   ${PAGES} :is(.mw-menu, .plugin-market-project-popover) { border: 0; border-radius: var(--r-card); box-shadow: var(--lift-3); }
   /* Dark reads as three layers: whatever floats (menus, popovers, dialogs, the Assistant panel) sits a step above the
      work surface on --popover, edged by the light ring in its lift rather than by a darker shadow. */
-  html[data-resolved-theme="dark"] ${PAGES} :is(.mw-menu, .mw-popover, .plugin-market-project-popover, .tree-filter, [data-plugin-picker-popover], ${CENTRED_DIALOG}, dialog.mw-sheet, .assistant-panel) { background-color: var(--popover); }
+  html[data-resolved-theme="dark"] ${PAGES} :is(.mw-menu, .mw-popover, .plugin-market-project-popover, [data-plugin-picker-popover], ${CENTRED_DIALOG}, dialog.mw-sheet, .assistant-panel) { background-color: var(--popover); }
   ${PAGES} .mw-menu :is([role="menuitem"], [role="option"], button) { transition: background-color 130ms var(--ease-quint), color 130ms var(--ease-quint); }
 
   /* The Workbench's toast element is the one toast (.mw-toast, primitives) kept on the page: shown by is-visible, it rises in
@@ -1025,8 +851,6 @@ const CRAFT_PAGES_STYLES = `  /* A phone: two rows at the foot, the Assistant li
   ${SHELL}.is-craft-opening .immersive-plugin-stage { animation: craft-sheet-open 640ms var(--ease-quint) both 130ms; }
   ${SHELL}.is-craft-opening .immersive-titlebar .tab-strip--chrome { animation: craft-fade-in 420ms var(--ease-quint) both 130ms; }
   ${SHELL}.is-craft-opening .workbench-bar > * { animation: craft-bar-in 420ms var(--ease-quint) both; }
-  ${SHELL}.is-craft-opening .workbench-bar > .bar-center { animation-delay: 130ms; }
-  ${SHELL}.is-craft-opening .workbench-bar > .bar-end { animation-delay: 130ms; }
   @keyframes craft-bar-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
   @keyframes craft-sheet-open { from { opacity: 0; transform: translateY(10px) scale(.994); } to { opacity: 1; transform: none; } }
 
@@ -1176,7 +1000,6 @@ const CRAFT_PAGES_STYLES = `  /* A phone: two rows at the foot, the Assistant li
   .mw-catalog-bar-frame { display: block; width: min(100%, 1100px); height: 440px; border: 0; border-radius: 14px; background: var(--desk); box-shadow: inset 0 0 0 1px var(--hairline); }
   body.mw-bar-specimen-page { background: var(--desk); }
   .mw-catalog-bar-stage { box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; height: 100dvh; padding: 0 16px; background: var(--desk); }
-  .mw-catalog-bar-stage .workbench-bar { min-height: var(--dock-min); padding: 0; background: transparent; }
   .mw-catalog .mw-craft-space { display: grid; grid-template-columns: 70px 1fr; grid-template-rows: 1fr 30px; column-gap: 0; width: min(100%, 440px); height: 200px; padding: 12px 12px 0; border-radius: 14px; background: var(--desk); box-shadow: inset 0 0 0 1px var(--hairline); overflow: hidden; }
   .mw-catalog .mw-craft-space__dir { grid-row: 1; margin: 16px 0 0; border-radius: 10px 0 0 10px; background: repeating-linear-gradient(180deg, color-mix(in srgb, var(--ink) 9%, transparent) 0 6px, transparent 6px 14px) 10px 12px / 44px 100% no-repeat, var(--surface-soft); }
   .mw-catalog .mw-craft-space__main { grid-row: 1; display: grid; grid-template-rows: 18px 1fr; }

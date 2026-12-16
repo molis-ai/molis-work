@@ -20,13 +20,15 @@ const ELLIPSIS = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
 const PHONE = "(max-width:760px)";
 
 const SHEET = `
-${PAGE}{--frame-gap:10px;--desktop-titlebar-height:52px;--bar-h:88px;--bar-row:56px;--side-top:var(--desktop-titlebar-height);--side-bottom:var(--bar-h);--tab-strip-h:0px;--foot-fade:20px;background:var(--page)}
+${PAGE}{--frame-gap:10px;--desktop-titlebar-height:52px;--bar-h:88px;--dock-h:var(--bar-h);--side-top:var(--desktop-titlebar-height);--strip-safe:14px;--strip-keys:105px;--stage-start:var(--frame-gap);--stage-end:var(--frame-gap);--side-bottom:var(--bar-h);--tab-strip-h:0px;--foot-fade:20px;background:var(--page)}
 @media ${PHONE}{${PAGE}{--desktop-titlebar-height:48px;--bar-h:124px;--side-sheet-h:min(52dvh,max(calc((100dvh - 172px)*.5),calc(100dvh - 332px)));--side-top:auto}}
 
+html[data-native-desktop="true"] body.immersive-workbench:not(.arrival-page){--strip-safe:var(--desktop-window-safe-inline-start,88px)}
+html body[data-side-open=true].immersive-workbench:not(.arrival-page){--stage-end:calc(var(--side-panel-width,320px) + var(--frame-gap)*2)}
+${PAGE} [data-directory="open"]{--stage-start:var(--tree-width,228px)}
 ${PAGE} .immersive-workspace[data-workspace]{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:var(--desktop-titlebar-height) minmax(0,1fr);width:100%;height:100dvh;overflow:hidden;background:var(--page)}
-${TOP}{grid-column:1/-1;grid-row:1;position:relative;z-index:30;display:flex;align-items:center;gap:2px;width:auto;height:auto;min-width:0;padding:0 14px;border:0;background:none;box-shadow:none}
-${STAGE}{grid-column:2;grid-row:2;position:relative;min-width:0;min-height:0;margin:0 var(--frame-gap);border:0;border-radius:0;background:none;box-shadow:none;overflow:visible;transition:margin var(--dur-move) var(--ease-quint)}
-html body[data-side-open=true].immersive-workbench:not(.arrival-page) .immersive-workspace[data-workspace]>.immersive-plugin-stage{margin-right:calc(var(--side-panel-width,320px) + var(--frame-gap)*2)}
+${TOP}{grid-column:1/-1;grid-row:1;position:relative;z-index:30;display:flex;align-items:center;gap:0;width:auto;height:auto;min-width:0;padding:0 14px 0 var(--strip-safe);border:0;background:none;box-shadow:none}
+${STAGE}{grid-column:2;grid-row:2;position:relative;min-width:0;min-height:0;margin:0 var(--stage-end) 0 var(--frame-gap);border:0;border-radius:0;background:none;box-shadow:none;overflow:visible;transition:margin var(--dur-move) var(--ease-quint)}
 body.is-side-resizing .immersive-plugin-stage{transition:none!important}
 
 /* The top strip: the directory's switch and the way back, the tabs, ＋, and the split at the far end. */
@@ -37,15 +39,16 @@ ${TOP}{
   & :is(.titlebar-start,.titlebar-layout) .mw-btn:is(:hover,[aria-expanded="true"]):not(:disabled){background:var(--nav-hover);color:var(--ink)}
   & :is(.titlebar-start,.titlebar-layout) .mw-btn:disabled{opacity:.35}
   & .titlebar-start .mw-btn>svg,& .titlebar-layout .mw-btn>svg{width:16px;height:16px}
-  &>.desktop-titlebar-drag{flex:1 1 0;align-self:stretch;width:auto;min-width:24px}
+  &>.desktop-titlebar-drag{flex:1 1 0;align-self:stretch;width:auto;min-width:8px}
+  &:has(>.tab-strip:not([hidden]))>.desktop-titlebar-drag{flex:0 0 8px}
   &>.titlebar-layout{flex:none;display:flex}
-  &>.tab-strip{flex:0 1 auto;align-self:stretch;min-width:0;height:auto;padding:0;gap:2px;overflow:visible;background:none;border:0}
+  &>.tab-strip{flex:1 1 0;align-self:stretch}
 }
 /* A tab is quiet words; the current one, in the pane that has the focus, is a small pill of paper. */
 ${PAGE} .tab-strip{
-  &>.tab-scroll{align-self:stretch;align-items:center;box-sizing:border-box;height:auto;min-width:0;gap:3px;padding:0 2px}
+  box-sizing:border-box;min-width:0;height:auto;min-height:0;padding:0;gap:2px;overflow:visible;background:none;border:0;
+  &>.tab-scroll{flex:0 1 auto;align-self:stretch;align-items:center;box-sizing:border-box;width:auto;height:auto;min-width:0;gap:3px;padding:0 2px}
   & :is(.tab-group,.tab-group>.tab-group-pages){align-self:stretch;align-items:center;height:auto;min-height:0;padding:0;gap:3px;border-radius:0;background:none;box-shadow:none}
-  & .tab-group .tab-group-sep{display:none}
   & .tab-item{height:33px;padding:0 11px;border-radius:9px;background:none;box-shadow:none;color:var(--muted);font-size:13px}
   & .tab-item:hover{background:none;color:var(--ink)}
   & .tab-item .tab-item-icon{width:15px;height:15px;color:currentColor}
@@ -63,7 +66,7 @@ ${PAGE} .tab-strip{
   &>.tab-view-chip .tab-view-chip-close{display:grid;place-items:center;width:20px;height:20px;padding:0;border:0;border-radius:6px;background:none;color:var(--muted);cursor:pointer}
   &>.tab-view-chip .tab-view-chip-close:hover{background:var(--nav-active);color:var(--ink)}
   &>.tab-view-chip .tab-view-chip-close svg{width:12px;height:12px}
-  &>.tab-strip-spacer{display:none}
+  &>.tab-strip-spacer{flex:1 1 0;align-self:stretch;min-width:0}
 }
 
 /* The sheet. Its ground is drawn behind the page, so the page stops above the bar and the ground can go on fading past it. */
@@ -75,8 +78,17 @@ ${STAGE} ${SHEET_BODY}>*{border-radius:18px;background:none}
 ${STAGE} :is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive){clip-path:inset(-60px -60px 0 -60px)}
 ${STAGE} :is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive)::before{border-radius:18px 18px 0 0;mask-image:linear-gradient(#000 calc(100% - var(--bar-h) - var(--foot-fade)),transparent calc(100% - var(--bar-h) + 8px));mask-clip:no-clip}
 ${STAGE} :is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive)>*{bottom:calc(var(--bar-h) - 4px);border-radius:18px 18px 0 0;mask-image:linear-gradient(#000 calc(100% - var(--foot-fade)),transparent)}
-/* Split: each pane's own strip stands on the ground and its body is the sheet; the space between two is the divider's. */
-${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-pane>.tab-strip{height:33px;min-height:33px;margin:0 0 8px;padding:0;border:0;background:none}
+/* Split: each pane has its own strip and its body is the sheet; the space between two is the divider's. The strips at the top stand
+   in the top strip itself, each over its own sheet and clear of the keys at the two ends; what they leave empty still drags the window. */
+${STAGE}:has(.tab-workspace[data-split]){z-index:31;pointer-events:none}
+${STAGE} .tab-workspace[data-split]:not([data-exclusive]) .tab-workspace-panes{margin-top:calc(var(--desktop-titlebar-height)*-1)}
+${STAGE} .tab-workspace[data-split] :is(.tab-pane-body,.tab-sash,.tab-strip>*,.tab-scroll>*){pointer-events:auto}
+${STAGE} .tab-workspace[data-split] :is(.tab-strip,.tab-scroll,.tab-group,.tab-group-pages){pointer-events:none}
+${STAGE} .tab-workspace[data-split] .tab-item{pointer-events:auto}
+${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-pane>.tab-strip{flex:none;height:33px;margin:2px 0 8px;padding:0}
+${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-pane[data-at-top]>.tab-strip{height:var(--desktop-titlebar-height);margin:0}
+${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-pane[data-at-top][data-at-start]>.tab-strip{padding-inline-start:max(0px,calc(var(--strip-safe) + var(--strip-keys) - var(--stage-start)))}
+${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-pane[data-at-top][data-at-end]>.tab-strip{padding-inline-end:max(0px,calc(53px - var(--stage-end)))}
 ${STAGE} .tab-workspace[data-split] .tab-sash::before{content:none}
 ${STAGE} .tab-workspace[data-split] .tab-sash-handle{width:4px;height:44px;border-radius:2px;background:var(--line-strong);box-shadow:none;opacity:0}
 ${STAGE} .tab-workspace[data-split] .tab-split[data-direction="column"]>.tab-sash>.tab-sash-handle{width:44px;height:4px}
@@ -115,45 +127,27 @@ ${BAR} .mw-bar-tool:is([hidden],[data-tucked]){display:none}
 .side-tools-menu{position:fixed;inset:auto;margin:0}
 /* The one input: the circle that says how things stand at its start, the words, what to bring, send. */
 ${BAR} .work-line-slot{grid-column:2;grid-row:1;position:relative;min-width:0}
-${BAR} .assistant-composer{position:relative;padding:0}
-${BAR} .assistant-composer>.mw-composer{width:100%}
-${BAR} .mw-composer__box{box-sizing:border-box;min-height:56px;padding:9px;border-radius:22px;background:var(--paper);box-shadow:var(--lift-2)}
-${BAR} .mw-composer__box:focus-within{box-shadow:0 0 0 1.35px color-mix(in srgb,var(--accent) 50%,transparent),var(--lift-2)}
-${BAR} .mw-composer[data-state="failed"] .mw-composer__box{box-shadow:0 0 0 1.35px color-mix(in srgb,var(--red) 55%,transparent),var(--lift-2)}
+${BAR} [data-assistant-island]{--capsule-state:38px;--capsule-key:32px}
 ${BAR} .mw-capsule__state{position:absolute;z-index:2;left:9px;bottom:9px}
-${BAR} .mw-composer .mw-composer__text{padding:4px 8px 0}
-${BAR} .mw-composer .mw-composer__text>.mw-composer__input:not(#mw-composer){min-height:24px;max-height:min(40dvh,320px);padding:0;font-size:15px;line-height:24px}
-${BAR} .mw-composer__foot{min-height:38px;margin-top:9px;padding:0 0 0 47px;gap:1px}
-${BAR} .mw-composer__start{gap:1px}
-${BAR} .mw-composer__start>.mw-compose__anchor{order:3;margin-inline-start:34px;anchor-name:--composer-add}
-${BAR} .mw-composer__start>:is(.mw-composer__more,.mw-composer__controls){order:2}
-${BAR} .mw-composer__start>.mw-compose__anchor:only-child,${BAR} .mw-composer__to+.mw-compose__anchor:last-child{margin-inline-start:auto}
-${BAR} .mw-composer__to:not(:has([data-tag-remove])){display:none}
-${BAR} .mw-composer__start:has(>.mw-composer__to)>:is(.mw-composer__more,.mw-composer__controls){margin-inline-start:auto}
-${BAR} .mw-composer :is(.mw-composer__start,.mw-composer__end) .mw-btn--icon-only{width:32px;min-width:32px;height:38px;min-height:38px;border-radius:10px;color:var(--muted)}
-${BAR} .mw-composer :is(.mw-composer__start,.mw-composer__end) .mw-btn--icon-only:hover:not(:disabled){color:var(--ink)}
-${BAR} .mw-composer .mw-composer__end [data-composer-send].mw-btn--icon-only{width:38px;min-width:38px;margin-inline-start:4px;border-radius:50%;background:var(--action);color:var(--action-ink)}
-${BAR} .mw-composer .mw-composer__end [data-composer-send].mw-btn--icon-only:disabled{background:var(--control-fill-hover);color:var(--muted);opacity:1}
-${BAR} .work-keys{position:absolute;z-index:2;right:112px;bottom:9px;display:flex;align-items:center;height:38px;gap:2px}
-@supports (anchor-name:--x){${BAR} .work-keys{position-anchor:--composer-add;right:calc(anchor(left,112px) + 2px);bottom:9px}}
-${BAR} .work-expand{position:relative;flex:none;display:grid;place-items:center;width:32px;height:38px;margin:0;padding:0;border:0;border-radius:10px;background:none;color:var(--muted);cursor:pointer;transition:color ${HOVER}}
-${BAR} .work-expand::before{content:none}
+/* The conversation's key stands in the place the box keeps for it, just before what there is to bring. */
+${BAR} .work-keys{position:absolute;z-index:2;right:112px;bottom:9px;height:38px}
+@supports (anchor-name:--x){${BAR} .work-keys{position-anchor:--composer-add;right:anchor(left,112px)}}
+${BAR} .work-expand{position:relative;display:grid;place-items:center;width:32px;height:38px;margin:0;padding:0;border:0;border-radius:10px;background:none;color:var(--muted);cursor:pointer;transition:color ${HOVER}}
 ${BAR} .work-expand:hover{color:var(--ink)}
-${BAR} .work-expand>svg{width:16px;height:16px}
+${BAR} .work-expand>svg{width:16px;height:16px;transition:rotate var(--dur-move) var(--ease-quint)}
+${BAR} .work-expand[aria-expanded="true"]>svg{rotate:180deg}
 /* What the circle is about: the card that waits, and the list. */
 ${BAR} .work-pop{position:absolute;z-index:45;left:0;bottom:calc(100% + 10px);display:flex;flex-direction:column;gap:2px;box-sizing:border-box;width:min(420px,100%);max-height:min(560px,calc(100dvh - var(--bar-h) - 72px));padding:8px;overflow:auto;border-radius:18px;background:var(--popover);box-shadow:var(--lift-3);pointer-events:auto;animation:craft-rise-from-bar var(--dur-move) var(--ease-quint)}
 ${BAR} .work-pop[hidden]{display:none}
-${BAR} .work-pop .work-stack{height:auto}
 ${BAR} .work-pop .work-stack[hidden]{display:none}
-${BAR} .work-pop .work-stack-card{height:auto;gap:8px;padding:10px 10px 12px;border-radius:12px;background:none;box-shadow:none}
-${BAR} .work-pop .work-stack-card:is([data-behind],[data-behind="2"])::before,${BAR} .work-pop .work-stack-card::after{content:none}
-${BAR} .work-pop .work-stack-body{flex-wrap:wrap}
-${BAR} .work-pop .work-stack-ask{flex:1 0 100%;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;white-space:normal;color:var(--ink);font-size:14px;line-height:1.6}
 .work-pop-all{display:flex;align-items:center;gap:4px;align-self:flex-start;min-height:30px;padding:0 10px;border:0;border-radius:8px;background:none;color:var(--muted);font:inherit;font-size:12.5px;cursor:pointer}
 .work-pop-all:hover{background:var(--nav-hover);color:var(--ink)}
 .work-pop-all>svg{width:12px;height:12px}
 .work-pop-group>h3{display:flex;align-items:baseline;gap:6px;margin:8px 10px 2px;color:var(--muted);font-size:12px;font-weight:500}
 .work-pop-group>h3>small{font-size:11px;font-variant-numeric:tabular-nums}
+/* While the conversation is open it is the input's: the circles and the tools step back. */
+${BAR} :is(.mw-bar-circles,.mw-bar-tools){transition:opacity ${HOVER},visibility ${HOVER}}
+${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0;visibility:hidden}
 /* The circles' panels. */
 .bar-panel{position:absolute;z-index:50;box-sizing:border-box;width:310px;max-width:calc(100vw - 20px);padding:6px;overflow:auto;overscroll-behavior:contain;border-radius:15px;background:var(--popover);color:var(--ink);box-shadow:var(--lift-3);transform-origin:bottom left;animation:craft-rise-from-bar var(--dur-move) var(--ease-quint)}
 .bar-panel[hidden]{display:none}
@@ -219,7 +213,7 @@ ${BAR} .work-pop .work-stack-ask{flex:1 0 100%;display:-webkit-box;-webkit-box-o
   ${TOP}>.tab-strip{flex:1 1 0}
   ${TOP} .tab-scroll>:not([data-ear],:has([data-ear])),${TOP} .tab-group .tab-item:not([data-ear]){display:none}
   ${STAGE}{margin:0 8px}
-  html body[data-side-open=true].immersive-workbench:not(.arrival-page) .immersive-workspace[data-workspace]>.immersive-plugin-stage{margin-right:8px;margin-bottom:calc(var(--bar-h) + var(--side-sheet-h) + 8px)}
+  html body[data-side-open=true].immersive-workbench:not(.arrival-page) .immersive-workspace[data-workspace]>.immersive-plugin-stage{margin-bottom:calc(var(--bar-h) + var(--side-sheet-h) + 8px)}
   html body[data-side-open=true] .immersive-plugin-stage ${SHEET_BODY}>*{bottom:0!important;border-radius:18px!important;mask-image:none!important}
   html body[data-side-open=true] .immersive-plugin-stage ${SHEET_BODY}::before{border-radius:18px!important;mask-image:none!important}
   ${BAR} .work-line-row{grid-template-columns:auto minmax(0,1fr);padding:6px 11px 12px}
@@ -233,6 +227,7 @@ ${BAR} .work-pop .work-stack-ask{flex:1 0 100%;display:-webkit-box;-webkit-box-o
 @media (pointer:coarse){
   ${TOP} .mw-btn,${PAGE} .tab-strip .tab-item,${PAGE} .tab-strip .tab-add-button{min-height:44px}
   ${TOP} .mw-btn{min-width:44px}
+  ${PAGE}{--strip-keys:144px}
 }
 @media (prefers-reduced-motion:reduce){
   ${STAGE}{transition:none}

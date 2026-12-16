@@ -148,7 +148,7 @@ export const createSidePane = ({
         if (next !== node) (panel as HTMLElement & { moveBefore(node: Node, before: Node | null): void }).moveBefore(node, next);
         after = node;
         const fold = folded(tab),
-          mark = tab.kind === "pane" && gone(tab) ? "record-gone" : tab.plugin && removed(tab.plugin) ? "removed" : "";
+          mark = tab.kind === "pane" && gone(tab) ? "record-gone" : (tab.kind === "pane" ? removed(tab.plugin!) : !views.tool(tab.itemId!)) ? "removed" : "";
         const title = node.querySelector<HTMLElement>("[data-side-fold]")!;
         title.textContent = node.ariaLabel =
           tab.title + (mark ? " · " + text(mark === "record-gone" ? "workbench.side-panel.record-gone" : "workbench.side-panel.removed") : "");

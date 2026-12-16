@@ -27,7 +27,7 @@ export const WORKSPACE_FRAME_STYLES = `
   .mw-side-block {
     display: flex; flex-direction: column; flex: 0 1 auto; min-height: 46px; min-width: 0; overflow: hidden; border-radius: 16px; background: var(--paper); color: var(--ink); box-shadow: var(--sheet-shadow);
     &[data-fill]:not([data-folded]) { flex: 1 1 auto; }
-    &[data-folded] { flex: none; .mw-side-block__body { display: none; } .mw-side-block__title { color: var(--muted); font-weight: var(--weight-control, 500); } }
+    &[data-folded] { flex: none; > .mw-side-block__body.mw-side-block__body { display: none; } .mw-side-block__title { color: var(--muted); font-weight: var(--weight-control, 500); } }
     > header { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 46px; padding: 0 8px 0 18px; }
     &[data-fill] > header { padding-inline-start: 26px; }
   }

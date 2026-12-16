@@ -12,7 +12,7 @@ import { linkKindOf, type ArtifactLinkKind, type ArtifactLinkKinds } from "./art
 import { DOCUMENT_ARTIFACT_TYPE } from "./artifact-document-type.js";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { OWNED_TEXT_REF_SCHEMA, type OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { defineDirectoryListAction, type DirectoryListRow } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
+import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 
 import { bindDirectoryListHandler, bindFileEntriesHandler, bindSearchEntriesHandler, workflowStartPage, arraySchema as array, createActionDefinition, nullableSchema as nullable, objectSchema as object, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { text, id, version, reference, consumerTypes, record } from "./plugin-action-schemas.js";
@@ -259,15 +259,8 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
         revision: `${record.version}:${record.content_digest}`, title: record.title, folder: [ports.typeTitle?.(record.artifact_type_id, record) ?? record.artifact_type_id],
         media_type: record.media_type, size: record.size_bytes ?? null, updated_at: record.created_at, open: { surface: "artifacts", id: artifactVersionPath(record) } }));
     }),
-    // The workbench directory: the newest readable version of each 成果, under its type as the page groups them.
-    bindDirectoryListHandler(artifactsActions.directory, () => {
-      const types = new Map<string, DirectoryListRow[]>();
-      for (const record of newestReadable(ports)) {
-        const type = ports.typeTitle?.(record.artifact_type_id, record) ?? record.artifact_type_id;
-        types.set(type, [...types.get(type) ?? [], { id: artifactVersionPath(record), title: record.title }]);
-      }
-      return [...types].map(([title, rows]) => ({ title, rows }));
-    }),
+    // The workbench directory: the newest readable version of each 成果, in the project's order; the page itself groups them by type.
+    bindDirectoryListHandler(artifactsActions.directory, () => [{ rows: newestReadable(ports).map(record => ({ id: artifactVersionPath(record), title: record.title })) }]),
     bindActionHandler(artifactsActions.browser, input => {
       ports.refreshKeptVersions?.();
       return readArtifactBrowser(ports.artifacts.query, ports.projectId, input.reference ?? null, input.supported_types);

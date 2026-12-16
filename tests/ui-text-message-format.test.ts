@@ -83,6 +83,8 @@ test("FSS-44: dates: each style, written in the language", () => {
     assert.match(formatDate(at, "datetime", "en"), /^Nov 7, 2026, 9:30\sAM$/u);
     assert.equal(formatDate(at, "month-day", "zh"), "11月7日");
     for (const locale of ["zh", "en", "ja"]) {
+      const numeric = new Intl.DateTimeFormat(locale, { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
+      assert.equal(formatDate(at, "datetime-numeric", locale), numeric.format(new Date(at)));
       const compact = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
       assert.equal(formatDate(at, "month-day-time", locale), compact.format(new Date(at)));
     }

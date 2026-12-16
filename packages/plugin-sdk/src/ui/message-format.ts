@@ -30,6 +30,7 @@ const DATE_OPTIONS: Readonly<Record<Exclude<TextDateStyle, "relative">, Intl.Dat
   date: { dateStyle: "medium" },
   time: { timeStyle: "short" },
   datetime: { dateStyle: "medium", timeStyle: "short" },
+  "datetime-numeric": { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false },
   "time-with-seconds": { hour: "numeric", minute: "numeric", second: "numeric" },
   "datetime-with-seconds": { year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" },
   weekday: { weekday: "long" },

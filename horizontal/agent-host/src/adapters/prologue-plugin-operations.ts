@@ -89,13 +89,15 @@ async function settleReview(ports: Ports, effect: Effect, request: AgentReviewRe
     return;
   }
   if (receipt?.status === "approved") {
-    // The outcome projection only adds what was learned afterwards (a failure reason, a reconciliation); an unreadable one adds nothing.
-    const saved = await readProjection().catch(() => undefined);
-    if (current.state === "failed" && dispatch.state === "not-dispatched" && saved?.reconciliation_undone && !saved?.reconciliation) {
+    // A failed, undispatched effect can have a manual reconciliation or its undo. On recovery let the
+    // original read failure interrupt settlement so the next refresh retries before caching a conclusion.
+    const mayHaveReconciliation = current.state === "failed" && dispatch.state === "not-dispatched";
+    const saved = restored && mayHaveReconciliation ? await readProjection() : await readProjection().catch(() => undefined);
+    if (mayHaveReconciliation && saved?.reconciliation_undone && !saved?.reconciliation) {
       queue.uncertain(request.review_id, "已撤销未发生收口，请重新核对原操作；不会自动重复执行", { restored });
       return;
     }
-    const reconciled = current.state === "failed" && dispatch.state === "not-dispatched" ? saved?.reconciliation : undefined;
+    const reconciled = mayHaveReconciliation ? saved?.reconciliation : undefined;
     const outcome = current.state === "completed" && dispatch.state === "dispatched" && dispatch.ok === true
       ? { ok: true } : { ok: false, error: reconciled ? "经核对，原操作未发生；不会自动重试"
         : error instanceof Error ? error.message : saved?.failure_reason ?? "这次操作没有完成；需要时重新预览，不会自动重试" };

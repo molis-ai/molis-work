@@ -146,6 +146,29 @@ for (const freeReader of [false, true]) test(`${freeReader ? "R38-GIT-RECEIVER-0
   if (!freeReader) assert.equal(fixture.ports.reads, 1, "only the production settlement reads the projection, on the original Ports instance");
 });
 
+for (const undone of [false, true]) test(`R38-GIT-RECEIVER-03: retry the original reconciliation after a read error (undone=${undone})`, async t => {
+  const f = await restoredGitDecision(t);
+  const answers = t.mock.method(f.runtime.effects, "answer");
+  const dispatches = t.mock.method(f.runtime.effects, "dispatch");
+  if (undone) await f.ports.undoReconciliation([...f.ports.decisions.keys()][0]!, { actor_id: "original-verifier", at: new Date().toISOString() });
+  const failure = new Error("temporary reconciliation read failure");
+  f.ports.failOnRead = 1;
+  f.ports.readFailure = failure;
+  await assert.rejects(f.refresh(), error => error === failure);
+  assert.equal(f.ports.reads, 1);
+  const receipt = () => f.ports.queue.receipt(f.request.review_id)!;
+  assert.equal(receipt().effect_settled, false);
+  assert.equal(receipt().reconciliation, undefined);
+  assert.equal(receipt().effect_error, null);
+  await f.refresh();
+  assert.equal(receipt().status, "approved");
+  assert.equal(receipt().decided_by, "original-reviewer");
+  assert.deepEqual(receipt().reconciliation, undone ? undefined : f.decision.reconciliation);
+  assert.equal(Boolean(receipt().effect_uncertain), undone);
+  assert.equal(answers.mock.callCount(), 0);
+  assert.equal(dispatches.mock.callCount(), 0);
+});
+
 /** The installation asking, as the Host passes it (PG-009): here one that holds its kind throughout. */
 const held = gitAuthority();
 const heldFor = (kind: string) => gitAuthority(kind);

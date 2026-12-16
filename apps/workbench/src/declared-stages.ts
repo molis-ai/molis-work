@@ -132,9 +132,13 @@ export function renderStagePage(contribution: UiPageContribution, model: unknown
         const manifest = options?.manifest;
         const title = options?.title ?? (manifest ? drawCatalogText(manifest, resolve => pluginNameWords(manifest, resolve).name) : contribution.descriptor.label);
         const directory = mount.target_slot_id === "workbench.directory";
+        const stage = directory ? descriptor.stage_surface ?? "workbench" : surface;
+        if (directory && !selected.some(item => item.surface_id === stage && item.target_slot_id === "workbench.main")) {
+          throw new Error(`Directory target is not a declared stage of ${contribution_id}: ${stage}`);
+        }
         const installed = projection ? { owner, page: projection + (directory ? "&directory=" + encodeURIComponent(surface) : "") } : undefined;
         return renderPluginFrameSurface({ request: (own as UiPageData | null)?.request, query: Boolean(manifest && stageDataAction(manifest)) },
-          owner, title, !directory, false, owner, mount, owner,
+          stage === "workbench" ? owner : `${owner}:${stage}`, title, !directory, false, owner, mount, owner,
           options?.producer, false, installed, directory ? undefined : manifest?.ui.help);
       }
       const html = draw({ contribution_id, surface, model: publishing ? scoped : own });

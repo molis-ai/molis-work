@@ -23,6 +23,9 @@ function measure() {
   }
 }
 function check(node: HTMLElement) {
+  // A disclosure with a hidden continuation owns its vertical fade. There
+  // is no horizontal scroll range from which to infer its state.
+  if (node.dataset.overflowFade === "block") return;
   if (!due.size) requestAnimationFrame(measure);
   due.add(node);
 }

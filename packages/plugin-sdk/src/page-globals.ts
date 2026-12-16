@@ -61,6 +61,11 @@ export type ShowMoreOptions = {
 export type StreamTextOptions = {
   /** Whether text that arrived with this update is shown arriving. Only a reply still being written; never a restore, a redraw or history. */
   reveal?: boolean;
+  /** For one wrapped reply, only reparse HTML after a sealed prefix of complete
+   * blocks. `open` ends the wrapper's opening tag, `from` ends the prefix and
+   * `keep` counts its direct child nodes. Offsets are UTF-16 code units.
+   * Supply only when those blocks are already on screen. */
+  stable?: { open: number; from: number; keep: number };
   /** Coalesce burst mid-stream updates to at most one DOM patch per animation frame; final (`reveal: false`) flushes immediately. */
   pace?: boolean;
   /**

@@ -26,7 +26,7 @@ export function assistantPaintMap(pieces: ReadonlyArray<[string | null, string]>
   return kinds.join(" ") + "|" + marks.join(".");
 }
 
-export function assistantCodeHtml(code: string, hint: string, ports: AssistantTextPorts, original = false): string {
+export function assistantCodeHtml(code: string, hint: string, ports: AssistantTextPorts, original = false, closed = true): string {
   // The lines exactly as written, first and last included (VUX-33). Copy takes them from `data-code`, never from the coloured
   // DOM; a blank last line, which a line break at the end of <pre> would not show, is held open by a <br>.
   const text = String(code || "");
@@ -42,7 +42,9 @@ export function assistantCodeHtml(code: string, hint: string, ports: AssistantTe
   const source = escapeHtml(text).replace(/\r/g, "&#13;");
   const body = pieces && !paint ? pieces.map(([kind, value]) => kind ? `<span class="tok-${escapeHtml(kind)}">${cr(value)}</span>` : cr(value)).join("") : cr(text);
   const count = (key: string) => escapeHtml(ports.say(key, { n: lines }));
-  const html = `<figure class="assistant-code" data-lines="${lines}"${lines > 18 ? " data-folded" : ""} data-code="${source}"${paint ? ` data-paint="${escapeHtml(paint)}"` : ""}><figcaption class="assistant-code-head"><span class="assistant-code-lang">${escapeHtml(LANGUAGE_NAME[language] || hint || ports.say("workbench.assistant-code-grow.code"))}</span><span class="assistant-code-lines">${count("workbench.assistant-code-grow.lines")}</span><button class="assistant-code-copy" type="button">${escapeHtml(ports.say("common.control.copy"))}</button></figcaption><pre><code${original ? ' translate="no"' : ""}>${body}${text.endsWith("\n") ? "<br>" : ""}</code></pre>${lines > 18 ? `<button class="assistant-code-more" type="button">${count("workbench.assistant-code-grow.show-all-n-n")}</button>` : ""}</figure>`;
+  // VUX-33: offer a fold for a long block only once its fence is complete.
+  const foldable = closed && lines > 18;
+  const html = `<figure class="assistant-code" data-lines="${lines}"${foldable ? " data-folded" : ""} data-code="${source}"${paint ? ` data-paint="${escapeHtml(paint)}"` : ""}><figcaption class="assistant-code-head"><span class="assistant-code-lang">${escapeHtml(LANGUAGE_NAME[language] || hint || ports.say("workbench.assistant-code-grow.code"))}</span><span class="assistant-code-lines">${count("workbench.assistant-code-grow.lines")}</span><button class="assistant-code-copy" type="button">${escapeHtml(ports.say("common.control.copy"))}</button></figcaption><pre><code${original ? ' translate="no"' : ""}>${body}${text.endsWith("\n") ? "<br>" : ""}</code></pre>${foldable ? `<button class="assistant-code-more" type="button" aria-expanded="false">${count("workbench.assistant-code-grow.show-all-n-n")}</button>` : ""}</figure>`;
   return original ? html.replaceAll("\r", "&#13;") : html;
 }
 
@@ -98,7 +100,7 @@ const listHtml = (list: List): string => {
 };
 
 /** Keep the Assistant's indentation rules, including blank-separated items and indented continuation lines. */
-export function assistantListHtml(lines: string[], start: number, ports: AssistantTextPorts): { html: string; end: number } {
+export function assistantListHtml(lines: string[], start: number, ports: AssistantTextPorts): { html: string; end: number; count: number } {
   const roots: List[] = [], stack: Array<{ indent: number; list: List }> = [];
   let index = start, lastItem: ListItem | null = null;
   while (index < lines.length) {
@@ -121,5 +123,5 @@ export function assistantListHtml(lines: string[], start: number, ports: Assista
     const item: ListItem = { task: task ? task[1]! : null, parts: [assistantInlineHtml(task ? task[2]! : match[3]!, ports)] };
     top.list.items.push(item); lastItem = item; index += 1;
   }
-  return { html: roots.map(listHtml).join(""), end: index };
+  return { html: roots.map(listHtml).join(""), end: index, count: roots.length };
 }

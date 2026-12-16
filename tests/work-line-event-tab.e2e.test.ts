@@ -1,4 +1,4 @@
-import { selectMatter } from "./fixtures/workbench-bar.js";
+import { foldConversation, selectMatter } from "./fixtures/workbench-bar.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -166,13 +166,6 @@ test("WLHR-02 WLHR-03: the real event card shows each Agent proposal and records
 });
 type EventBrowser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
 
-async function foldConversation(browser: EventBrowser) {
-  if (await browser.evaluate("document.querySelector('button[data-dialog-open]').ariaExpanded === 'true'")) {
-    await browser.click("button[data-dialog-open]");
-    await browser.waitFor("document.querySelector('[data-assistant-panel]').hidden");
-  }
-}
-
 async function openEvent(browser: EventBrowser, row: string) {
   await foldConversation(browser);
   const target = row.replace("[data-work-lists]", "[data-work-overview]");
@@ -231,10 +224,7 @@ test("MLN-06 WLN-20: returning to an item's event restores its conversation, dra
   // A desktop window: the demo project has five more plugins' rows since batch 108, and the default window no longer holds the item list.
   await browser.setViewport(1440, 960);
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + "/projects/" + projectId + "/" }, browser.sessionId));
-  const selectItem = async (id: string, name: string) => {
-    await foldConversation(browser);
-    await selectMatter(browser, id, name);
-  };
+  const selectItem = (id: string, name: string) => selectMatter(browser, id, name);
   await selectItem(first, "合同事项");
   const row = `[data-work-lists] [data-work-event*="todo-planned:${task.id}"]`;
   await waitFor(`Boolean(document.querySelector(${JSON.stringify(row)}))`);

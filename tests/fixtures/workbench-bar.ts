@@ -34,7 +34,16 @@ export const openGlobalSearch = "document.dispatchEvent(new KeyboardEvent('keydo
 
 type Workbench = Pick<NonNullable<Awaited<ReturnType<typeof import("./goal-browser.js").openGoalBrowser>>>, "click" | "waitFor" | "evaluate">;
 
+/** The open conversation hides both the project circle and the tool strip. */
+export async function foldConversation(browser: Workbench) {
+  if (await browser.evaluate("document.querySelector('button[data-dialog-open]').ariaExpanded === 'true'")) {
+    await browser.click("button[data-dialog-open]");
+    await browser.waitFor("document.querySelector('[data-assistant-panel]').hidden");
+  }
+}
+
 export async function selectMatter(browser: Workbench, id: string, name: string) {
+  await foldConversation(browser);
   await browser.click("[data-bar-menu=projects]");
   const row = `[data-project-matters] [data-ml-pick="${id}"]`;
   await browser.waitFor(`document.querySelector('[data-mainline-search]')?.checkVisibility() || !!document.querySelector('${row}')`);

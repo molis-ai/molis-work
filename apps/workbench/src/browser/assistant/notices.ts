@@ -40,7 +40,6 @@ export function createNotices({
   const attentionRead = (body: unknown, signal: AbortSignal) => host.positionRead!("/api/host/surface-attention", body, signal);
   const attentionObjects = noticePop && host.positions?.mount(objectList, attentionRead, { source: () => ({}), onNavigate: () => setNotices(false) });
   let attentionObjectsCount = 0, attentionSubjects: Subject[] = [], canRestoreAttention = false, badgeRead: AbortController | null = null, badgeAt: string | null | undefined = null;
-  session.signal.addEventListener("abort", () => badgeRead?.abort(), { once: true });
   const readBadge = (cursor?: string) => {
     if (!attentionObjects || document.hidden || cursor !== undefined && cursor === badgeAt) return;
     badgeAt = cursor; badgeRead?.abort();
@@ -165,7 +164,7 @@ export function createNotices({
     const count = barNotices()?.querySelector<HTMLElement>("[data-bar-notices-count]");
     if (count) { count.hidden = !wanted; count.textContent = String(wanted); }
     const listedNow = [...open.map(notice => notice.notice_id), pluginWaiting].join(" ");
-    if (noticePop && !noticePop.hidden || !open.length && !pluginWaiting) seen = listedNow;
+    if ((noticePop && !noticePop.hidden && !noticeList.hidden) || (!open.length && !pluginWaiting)) seen = listedNow;
     if (you && you.dataset.dot !== "wait") { if (listedNow !== seen) you.dataset.dot = "news"; else delete you.dataset.dot; }
     session.unreadWorks = new Set(open.filter((notice) => notice.work_id && !URGENT.has(notice.kind)).map((notice) => notice.work_id!));
     session.urgentWorks = new Set(open.filter((notice) => notice.work_id && URGENT.has(notice.kind)).map((notice) => notice.work_id!));
@@ -181,9 +180,21 @@ export function createNotices({
   };
   const observer = new MutationObserver(paintLook);
   observer.observe(objectList, { childList: true, subtree: true });
-  session.signal.addEventListener("abort", () => observer.disconnect(), { once: true });
+  session.signal.addEventListener("abort", () => {
+    badgeRead?.abort();
+    attentionSubjects = [];
+    notices = [];
+    lookOnly = null;
+    observer.disconnect();
+    attentionObjects?.destroy();
+    if (noticePop) noticePop.hidden = true;
+    // The account bar lives outside this island. Its next owner starts with a clean button.
+    const count = barNotices()?.querySelector<HTMLElement>("[data-bar-notices-count]");
+    if (count) { count.hidden = true; count.textContent = ""; }
+    if (you?.dataset.dot === "news") delete you.dataset.dot;
+  }, { once: true });
   const setNotices = (open: boolean, what?: string, trigger?: HTMLElement) => {
-    if (!noticePop) return;
+    if (!noticePop || session.signal.aborted) return;
     if (open) {
       noticeWhat = what || "notices"; if (noticeWhat !== "objects") lookOnly = null;
       noticeTrigger = trigger || you;
@@ -212,9 +223,11 @@ export function createNotices({
   };
   document.addEventListener("click", event => {
     if ((event.target as Element | null)?.closest?.("[data-bar-notices]")) setNotices(true, "notices", you ?? undefined);
-  });
+  }, { signal: session.signal });
   // Notices come with the page's attention read (attention.ts).
-  const loadNotices = () => document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
+  const loadNotices = () => {
+    if (!session.signal.aborted) document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
+  };
   let autoSeenPending: string | null = null, autoSeenFor: string | null = null, autoSeenFailures = 0, autoSeenRetryAfter = 0;
   const seeOpenWork = () => {
     if (autoSeenFor !== session.curId) { autoSeenFor = session.curId; autoSeenFailures = 0; autoSeenRetryAfter = 0; }
@@ -245,7 +258,7 @@ export function createNotices({
       if (auto && autoSeenFor === (target.work_id || "")) { autoSeenFailures = 0; autoSeenRetryAfter = 0; }
       loadNotices();
     } catch {
-      if (auto && autoSeenFor === (target.work_id || "")) {
+      if (!session.signal.aborted && auto && autoSeenFor === (target.work_id || "")) {
         autoSeenFailures += 1;
         autoSeenRetryAfter = Date.now() + Math.min(30000, 1000 * (2 ** Math.min(autoSeenFailures - 1, 5)));
         paintAttention();

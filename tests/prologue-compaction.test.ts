@@ -74,6 +74,30 @@ test("cold compaction carries protected requests and previous data separately an
   assert.ok(data.endsWith([task, correction].map(text => `<current-request-${nonce} source="user">\n${text}\n</current-request-${nonce}>`).join("\n")));
 });
 
+test("a cold snapshot is sent with the round's output limit and one cut at that limit never replaces the history", async t => {
+  const requests: { max_tokens?: number }[] = [];
+  let finish = "stop";
+  const endpoint = await loopbackModel(t, async (_url, request) => {
+    requests.push(JSON.parse(request.body));
+    const chunk = { choices: [{ index: 0, delta: { content: "Goal: check the second line. Next: rea" }, finish_reason: finish }],
+      usage: { prompt_tokens: 9, completion_tokens: 8 } };
+    return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
+  }, "/v1/chat/completions");
+  const root = await mkdtemp(join(tmpdir(), "molis-compaction-cut-"));
+  const runtime = await sdkRuntime(t, root);
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const compact = createPrologueCompactor({ runtime, connection: { current: { protocol: "openai-compatible", endpoint, model: "fixture" } },
+    prompt, maxOutputTokens: 777 });
+  const receipts: string[] = [];
+  assert.equal(await compact({ older, instructions: [task], reportUsage: async ({ callId }) => { receipts.push(callId); } }),
+    "Goal: check the second line. Next: rea");
+  finish = "length";
+  await assert.rejects(compact({ older, instructions: [task], reportUsage: async ({ callId }) => { receipts.push(callId); } }),
+    { code: "MODEL_OUTPUT_TRUNCATED" });
+  assert.deepEqual(requests.map(request => request.max_tokens), [777, 777]);
+  assert.equal(receipts.length, 2, "the cut snapshot's usage is still charged to the round");
+});
+
 function fixture(events: unknown[] = []) {
   let listener: ((event: unknown) => void) | undefined;
   let creates = 0, cancels = 0, unsubscribes = 0;
@@ -261,12 +285,13 @@ test("a switched round fuses successive snapshots, preserves the task, live stee
       for (const text of [task, correction]) assert.ok(visible.includes(text), "compaction saw the person's complete request");
       if (i) assert.ok(visible.includes(result(i)), "the preceding snapshot reached the next compaction");
       if (i > 1) assert.ok(!visible.includes(result(i - 1)), "older snapshots left the working history");
+      // Both paths are held to the round's own output limit.
+      assert.equal(body.max_tokens, 12_345);
       if (compactionPath(body) === "prefix") {
         assert.deepEqual(body.tools, parent.tools);
         assert.ok(body.tools?.length);
         assert.deepEqual(body.system, parent.system);
         assert.deepEqual(body.tool_choice, { type: "none" });
-        assert.equal(body.max_tokens, 12_345);
       }
       const turn = parents.indexOf(parent) + 1;
       const next = parents[turn]!;

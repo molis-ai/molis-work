@@ -567,6 +567,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
     } } : {}),
     ...(input.compaction ? {
       compactor: createPrologueCompactor({ runtime: deps.runtime, prompt: input.compaction.prompt, connection: parts.compactionConnection,
+        ...(params.maxOutputTokens === undefined ? {} : { maxOutputTokens: params.maxOutputTokens }),
         selectPrompt: clause => input.selectPrompt?.(clause, input.provenance.frozen.compaction!.prompt_id) }),
       ...(deps.options.beforeCompaction ? { beforeCompaction: deps.options.beforeCompaction } : {}),
     } : {}),

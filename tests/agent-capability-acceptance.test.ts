@@ -335,8 +335,8 @@ test("ACC-10 A plugin's background reader can query the project but cannot execu
   const run = await composition.agentHost.adapter("prologue").read(result.run);
   assert.equal(run.frozen.execution, "read-only");
   assert.deepEqual(run.activity.map(step => [step.name, step.state]), [["read-capability", "completed"], ["change-capability", "failed"]]);
-  const refusal = run.activity[1]!.error_code;
-  assert.ok(refusal === "actions.forbidden" || refusal === "AGENT_TOOL_NOT_ALLOWED", refusal);
+  // The change tool is not bound to a read-only round, so the runtime refuses the call by name before any Host check.
+  assert.equal(run.activity[1]!.error_code, "AGENT_TOOL_NOT_ALLOWED");
   assert.equal(model.requests.length, 3);
   assert.equal(toolField(model.requests[1]!.messages, "note"), note);
   for (const request of model.requests) {

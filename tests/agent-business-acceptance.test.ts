@@ -186,8 +186,14 @@ test("ACC-07 Both reads run, writes wait in order and only the approved note sur
     } }] });
   const { work, ref, session } = await send(f, "Check both offices and propose one note per office.");
   await until(() => entered.length, "first read");
-  // The SDK runs reads side by side only when they are also replayable by their arguments, which a capability's answer is not:
-  // the two queries run one after the other until the SDK can run a fresh read concurrently (62-1A follow-up).
+  // The SDK runs reads side by side only when they are also replayable by their arguments, which a capability's answer is not,
+  // so the gateway declares none replayable. Until the SDK can run a fresh read concurrently the two queries run one after the other.
+  await t.test("ACC-07 Independent concurrent providers enter before either query returns",
+    { todo: "62-1A follow-up: the SDK runs reads concurrently only when they may be replayed by their arguments" }, async () => {
+      const deadline = AbortSignal.timeout(500);
+      await until(() => entered.length === 2 || deadline.aborted, "both queries in flight");
+      assert.deepEqual(entered.toSorted(), ["office.east", "office.west"]);
+    });
   release.resolve();
   const first = await pending(f, work.work_id);
   assert.deepEqual(entered.toSorted(), ["office.east", "office.west"]);

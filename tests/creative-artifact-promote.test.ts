@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { datasetActions } from "@molis-ai/molis-work-plugin-dataset";
-import { FORM_CLIENT_FACTORY_SCRIPT, formActions, renderFormWorkbench } from "@molis-ai/molis-work-plugin-form";
+import { formActions } from "@molis-ai/molis-work-plugin-form";
 import {
   pagesActions, PAGES_CLIENT_FACTORY_SCRIPT,
   renderPagesWorkbench,
@@ -18,18 +18,13 @@ const primitives = {
   escape: (value: unknown) => String(value ?? ""),
 };
 
-test("Pages、Forms、PPT 的列表和顶栏都有存为固定版本（放进 Artifacts）", () => {
+test("Pages、PPT 的列表和顶栏都有存为固定版本（放进 Artifacts）", () => {
   // Pages' words are stable keys: the page is shown in the person's language, as the Host would.
   const pages = withPageText("zh", ["pages"], () => renderPagesWorkbench({ primitives: { ...primitives, text: pageText("zh", "pages") } }));
   assert.match(pages, /data-pages-artifact-bar/);
   // Named by what the person gets: a version that no longer changes, kept in this location's Artifacts.
   assert.match(pages, /存为固定版本/);
   assert.match(PAGES_CLIENT_FACTORY_SCRIPT, /data-pages-artifact/);
-
-  const form = withPageText("zh", ["form"], () => renderFormWorkbench({ primitives: { ...primitives, text: pageText("zh", "form") } }));
-  assert.match(form, /data-form-artifact-bar/);
-  assert.match(form, /data-form-publish/);
-  assert.match(FORM_CLIENT_FACTORY_SCRIPT, /data-form-artifact/);
 
   const ppt = withPageText("zh", ["ppt"], () => renderPptWorkbench({ primitives: { ...primitives, text: pageText("zh", "ppt") } }));
   assert.match(ppt, /data-ppt-artifact-bar/);

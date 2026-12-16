@@ -14,7 +14,6 @@ import { AGENT_QUESTION_UNAVAILABLE_CODES } from "@molis-ai/molis-work-contracts
 import { TOKEN_LABELS } from "../plugins/native/workflows/dist/template-fields.js";
 import { CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
 import { DIFF_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-diff";
-import { FORM_CLIENT_FACTORY_SCRIPT, renderFormWorkbench } from "@molis-ai/molis-work-plugin-form";
 import { GIT_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-git";
 import { workbench as goalsWorkbench } from "@molis-ai/molis-work-plugin-goals/registration";
 import { IMAGES_CLIENT_FACTORY_SCRIPT, renderImagesWorkbench } from "@molis-ai/molis-work-plugin-images";
@@ -95,15 +94,12 @@ const BUNDLES: readonly BundleSpec[] = [
     id: "RAC-154 RAC-155",
     owner: "form",
     dir: "plugins/native/form",
-    script: FORM_CLIENT_FACTORY_SCRIPT,
+    script: readFileSync("plugins/native/form/dist/client.mjs", "utf8"),
+    module: true,
     marks: ["data-assistant-context", "molis:placement-result", "molis-work:model-ready", "form.save.saved", "form.conflict"],
     forbiddenBundle: /molisWorkControlHeaders|320281a5-951e-4d88-8059-982a0578e75e/u,
     checkEsbuildVersion: true,
     buildBundlePattern: /esbuild src\/browser\/factory\.ts --bundle/,
-    renderEnglish: () => ({
-      html: withPageText("en", ["form"], () => renderFormWorkbench({ primitives: { escape: String, text: String } })),
-      expectedKey: "form.action.new",
-    }),
   },
   {
     id: "RAC-167 RAC-168",

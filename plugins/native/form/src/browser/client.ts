@@ -10,6 +10,7 @@ import { formRequest } from "./request.js";
 import { importAnswers, submitPreview } from "./results.js";
 import { queueSave, save } from "./save.js";
 import { draftNote, setBusy, showNote } from "./status.js";
+import { mountFormWorkbench } from "./workbench.js";
 import type { FormClientHost } from "./types.js";
 
 /** Answers typed in the preview: remembered as unsent, and a required-field note goes once nothing required is empty. */
@@ -97,11 +98,10 @@ const listen = (page: FormPage) => {
 
 /**
  * The Forms page in the workbench: the list of forms, the editor, the preview, the results and the full-screen fill page.
- * Built with esbuild into the plugin's client pack (src/client.ts reads the bundle); type-checked by tsconfig.browser.json.
  */
 export function formClient(host: FormClientHost): void {
-  const bench = document.querySelector<HTMLElement>("[data-form=workbench]");
-  if (!bench) return;
+  const { root: bench } = host;
+  mountFormWorkbench(bench);
   const request = formRequest(host);
   const page = formPage(host, request, bench);
   page.draft = formDraft({ host, request, readText: page.readText, ask: page.one("[data-form-draft-ask]")!, prompt: page.aiPrompt,

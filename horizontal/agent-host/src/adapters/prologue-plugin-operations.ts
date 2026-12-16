@@ -79,20 +79,27 @@ async function settleReview(ports: Ports, effect: Effect, request: AgentReviewRe
     try { await runtime.effects.cancel(effect.ref); } catch (failure) { error ??= failure; }
     current = runtime.effects.get(effect.ref);
   }
+  const guidance = "这项操作的结果尚未确定，请按审查列出的内容核对；不会自动重复执行";
   const readProjection = () => ports.readDecision(effect.proposal.inputFingerprint);
   if (!current || dispatch.state === "unknown" || !["completed", "failed", "denied", "cancelled"].includes(current.state)) {
     const saved = receipt?.status === "approved" ? await readProjection().catch(() => undefined) : undefined;
     const reason = inspectionFailure instanceof Error ? inspectionFailure.message
       : error instanceof Error ? error.message : saved?.failure_reason ?? receipt?.effect_uncertain;
-    const guidance = "这项操作的结果尚未确定，请按审查列出的内容核对；不会自动重复执行";
     queue.uncertain(request.review_id, reason ?? guidance, { restored });
     return;
   }
   if (receipt?.status === "approved") {
-    // A failed, undispatched effect can have a manual reconciliation or its undo. On recovery let the
-    // original read failure interrupt settlement so the next refresh retries before caching a conclusion.
+    // Automatic and manual refresh both need the original reconciliation or its undo. An unreadable
+    // record keeps just this operation unresolved. Other outcomes use the projection for diagnostics only.
     const mayHaveReconciliation = current.state === "failed" && dispatch.state === "not-dispatched";
-    const saved = restored && mayHaveReconciliation ? await readProjection() : await readProjection().catch(() => undefined);
+    let saved: Decision | undefined;
+    try { saved = await readProjection(); }
+    catch {
+      if (mayHaveReconciliation) {
+        queue.uncertain(request.review_id, receipt.effect_uncertain ?? guidance, { restored });
+        return;
+      }
+    }
     if (mayHaveReconciliation && saved?.reconciliation_undone && !saved?.reconciliation) {
       queue.uncertain(request.review_id, "已撤销未发生收口，请重新核对原操作；不会自动重复执行", { restored });
       return;
@@ -168,10 +175,11 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
     return read;
   };
   const refresh = async (projectId: string) => {
+    // History settles each newly loaded item once. Retry an unresolved read only on a later refresh.
+    const previous = [...checking];
     await restore(projectId);
-    // Only live requests whose committed decision lost its return need checking.
-    // They keep no execution authority after the store resolves the unknown save.
-    for (const [reviewId, original] of checking) {
+    for (const [reviewId, original] of previous) {
+      if (checking.get(reviewId) !== original) continue;
       const effect = runtime.effects.get(original.effect.ref);
       if (!effect || recovering.has(effect.ref.id)) continue;
       const request = queue.get(reviewId);

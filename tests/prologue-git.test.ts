@@ -113,7 +113,7 @@ async function restoredGitDecision(t: import("node:test").TestContext, freeReade
     ports.readDecision = async key => decisions.get(key);
   }
   reviews = createPrologueGitReviews(ports);
-  return { ports, decision, request, runtime: sdk, refresh: () => ports.queue.refresh("board") };
+  return { ports, decision, request, reviews, runtime: sdk, refresh: () => ports.queue.refresh("board") };
 }
 
 test("APR-07/12: an unreadable Git decision stays blocked until the decision store reads, then projects the original decision without replay", async t => {
@@ -154,8 +154,9 @@ for (const undone of [false, true]) test(`R38-GIT-RECEIVER-03: retry the origina
   const failure = new Error("temporary reconciliation read failure");
   f.ports.failOnRead = 1;
   f.ports.readFailure = failure;
-  await assert.rejects(f.refresh(), error => error === failure);
+  await f.refresh();
   assert.equal(f.ports.reads, 1);
+  assert.ok(f.ports.queue.receipt(f.request.review_id)?.effect_uncertain);
   const receipt = () => f.ports.queue.receipt(f.request.review_id)!;
   assert.equal(receipt().effect_settled, false);
   assert.equal(receipt().reconciliation, undefined);
@@ -167,6 +168,44 @@ for (const undone of [false, true]) test(`R38-GIT-RECEIVER-03: retry the origina
   assert.equal(Boolean(receipt().effect_uncertain), undone);
   assert.equal(answers.mock.callCount(), 0);
   assert.equal(dispatches.mock.callCount(), 0);
+});
+
+test("R38-GIT-RECEIVER-03: refreshing an undone reconciliation by hand cannot infer non-dispatch from a read error", async t => {
+  const f = await restoredGitDecision(t);
+  await f.refresh();
+  const observe = async () => ({ revision: "checked", observed_at: new Date().toISOString(), files: [], matches_before: true, matches_after: false });
+  const input = { review_id: f.request.review_id, actor_id: "original-verifier" };
+  const control = { beforeEffect() {}, assertCurrent() {} };
+  await f.ports.queue.recover({ ...input, action: "undo" }, observe, control);
+  f.ports.failOnRead = f.ports.reads + 1;
+  f.ports.readFailure = new Error("unavailable projection");
+  for (const attempt of [1, 2]) {
+    const result = await f.ports.queue.recover({ ...input, action: "refresh" }, observe, control);
+    assert.ok(result.receipt.effect_uncertain, "still unresolved after refresh " + attempt);
+    assert.equal(result.receipt.effect_error, null);
+    assert.equal(result.receipt.reconciliation, undefined);
+  }
+});
+
+test("R38-GIT-RECEIVER-03: a persistently unreadable reconciliation leaves other workspaces usable", async t => {
+  const f = await restoredGitDecision(t);
+  const originalKey = [...f.ports.decisions.keys()][0]!;
+  const read = f.ports.readDecision.bind(f.ports);
+  f.ports.readDecision = async key => {
+    if (key === originalKey) throw new Error("projection not available");
+    return read(key);
+  };
+  await f.refresh();
+  let executions = 0;
+  const other = await f.reviews.prepare(gitIntent({ project_id: "board", workspace_id: "other", operation_id: "different",
+    proposal_fingerprint: reviewProposalVersion({ workspace: "other", operation_id: "different" }) }),
+    { authority: held, check: async () => {}, execute: async () => { executions++; } });
+  await f.refresh();
+  const result = await f.ports.queue.respond({ review_id: other.review_id, version: other.reference.version, decision: "approve", actor_id: "person" });
+  assert.ok(result.effect_settled);
+  assert.equal(executions, 1);
+  assert.ok(f.ports.queue.receipt(f.request.review_id)?.effect_uncertain);
+  assert.equal(f.ports.queue.receipt(f.request.review_id)?.effect_error, null);
 });
 
 /** The installation asking, as the Host passes it (PG-009): here one that holds its kind throughout. */

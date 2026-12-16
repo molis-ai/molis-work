@@ -37,7 +37,7 @@ function sceneProbe(short: string, scenePermissions: readonly string[]) {
   const scene: ActionSceneDefinition = { scene_id: `${id}.arrived`, version: 1, title: "到达", description: "处理到达的文字", trigger: "arrived", scope: "project",
     subject_kinds: ["feedback"], event_schema: textInput, input_schema: textInput, result_schema: decisionOutput, permissions: [...scenePermissions] };
   const state = { step: "write" as Step, hook: () => {}, outcome: undefined as unknown, prepared: undefined as unknown, services: undefined as PluginHostServices | undefined,
-    retained: undefined as (() => unknown) | undefined, bindings: new Map<string, ActionSceneBinding>(), entryId: "" };
+    retained: undefined as (() => unknown) | undefined, prepareEffect: false, bindings: new Map<string, ActionSceneBinding>(), entryId: "" };
   const table: PluginDatabaseDeclaration = { version: 1, read_permission: read, write_permission: write,
     schema: `CREATE TABLE ${short}_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);\n${ATTENTION_TABLE_SQL}` };
   const manifest: PluginManifest = { plugin_uuid: id, name: id,
@@ -54,7 +54,7 @@ function sceneProbe(short: string, scenePermissions: readonly string[]) {
       // A read-only callback that tries to write: it is handed no way to.
       prepare: async (_caller, event) => {
         if (state.step === "write") try {
-          await state.services!.database!.transaction(async () => {}, tx => {
+          await state.services!.database!.transaction(async () => { state.prepareEffect = true; }, tx => {
             tx.run(`INSERT INTO ${short}_notes (text) VALUES (?)`, ["from-prepare"]);
             state.services!.contextLedger!.join(tx, w => { w.put({ key: "edge-from-prepare", type: "probe.refers", source: ref("from-prepare"), target: ref("from-prepare-target"), cause: "测试" }); });
           });
@@ -205,7 +205,10 @@ test("RAC-848 S-88 a read-only scene callback cannot write, and nothing of its a
   const open = env.probes.sceneopen!;
   await env.seedEntry(open, "after-prepare");
   assert.equal(await runScene(env, open, "write", "after-prepare"), "ran");
-  assert.ok(refusedFor(open.state.prepared, /A read-only scene cannot write business records/), `prepare ran read-only and was refused: ${String((open.state.prepared as Error)?.message)}`);
+  assert.ok(open.state.prepared instanceof ActionError);
+  assert.equal(open.state.prepared.code, "actions.forbidden");
+  assert.equal(open.state.prepared.text_key, "common.error.forbidden");
+  assert.equal(open.state.prepareEffect, false, "read-only prepare was refused before its transaction's beforeEffect");
   assert.equal(env.edge(open, "from-prepare"), undefined);
   assert.equal(env.noted(open, "from-prepare"), false);
 });
@@ -254,6 +257,6 @@ test("RAC-849 S-88 a caller revoked after the callback's wait writes nothing, an
   assert.equal(env.disposition(open, entryId), undefined);
   assert.equal(env.noted(open, "revoked-entry"), false);
   assert.equal(await runScene(env, open, "retained", "kept-entry"), "ran");
-  assert.throws(() => open.state.retained!(), (error: ActionError) => refusedFor(error, /仍在执行的事务/));
+  assert.throws(() => open.state.retained!(), { code: "actions.forbidden", text_key: "common.error.forbidden" });
   assert.equal(env.edge(open, "kept-entry"), undefined);
 });

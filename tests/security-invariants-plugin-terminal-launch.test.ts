@@ -10,6 +10,8 @@ import test, { type TestContext } from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { WebSocket } from "ws";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
+import { localizeActionErrorResponse } from "../apps/local-host/dist/ui-error-words.js";
 import { LocalHost, LocalProjectDatabase, PluginHostExecutor, captureHostLog, hostDependencyCheck, partitionMembersMoved, runningPluginPlatform, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginHostServices, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -35,7 +37,7 @@ import { typedActionClient } from "./fixtures/typed-actions.js";
 const TERMINAL = "terminal:run", WORKSPACE = "workspace:read";
 type Where = "project";
 type Use = (own: PluginHostServices, caller: ActionExecutionContext) => unknown;
-type Outcome = { outcome: string; text_key?: string; message?: string; value?: unknown };
+type Outcome = { outcome: string; text_key?: string; text_args?: ActionError["text_args"]; message?: string; value?: unknown };
 type Fixture = Awaited<ReturnType<typeof serveHomeRuntime>>;
 type Project = Awaited<ReturnType<Fixture["project"]>>;
 
@@ -74,7 +76,7 @@ function launchProbe(name: string, options: { terminal?: boolean; ownerFiles?: b
       const use = next; next = undefined;
       try { return { outcome: "ok", value: await use!(context.services!, caller) ?? null }; }
       catch (error) {
-        if (error instanceof ActionError && error.text_key) return { outcome: error.code, text_key: error.text_key };
+        if (error instanceof ActionError && error.text_key) return { outcome: error.code, text_key: error.text_key, ...(error.text_args ? { text_args: error.text_args } : {}) };
         return error instanceof Error && "code" in error ? { outcome: String(error.code), message: error.message } : { outcome: "error", message: String(error) };
       }
     } })) };
@@ -702,6 +704,10 @@ test("RAC-2564 S-103 a command is an absolute path or a bare name on the platfor
     const marker = f.marker();
     const answer = await run(f, probe, "project", "run", own => opened(own, { key, title: "探针", program: { command, args: [marker] }, directory }), { project });
     await refused(f, answer, code, marker, panelOf(install.install_id, project.project_id, key), key);
+    if (key === "missing-name") {
+      assert.equal(answer.text_key, "workbench.runtime-host.error.command-missing");
+      assert.deepEqual(answer.text_args, { command });
+    }
   }
   const marker = f.marker();
   const answer = await run(f, probe, "project", "run", own => opened(own, { key: "named", program: { command: "sh", args: ["-c", `pwd -P > '${marker}.cwd'; env > '${marker}'; exec /bin/cat`] },
@@ -902,6 +908,7 @@ test("RAC-2569 S-103 a terminal's record is its installation's, project's and pe
   assert.deepEqual((await list(other)).value, [], "another installation lists nothing");
   for (const [answer, why] of [[await close(probe, stranger), "another person"], [await close(other), "another installation"]] as const) {
     assert.equal(answer.outcome, "actions.missing", `${why}: ${answer.message}`);
+    assert.equal(answer.text_key, "workbench.plugin-terminal.error.not-found", why);
     assert.deepEqual(await panelState(f, panelId), { started: false, attached: true }, `${why}: the terminal still runs`);
   }
   assert.equal((await close(probe)).outcome, "ok");
@@ -959,7 +966,7 @@ test("BTR-01 BTR-02 BTR-03 a terminal record whose arguments are damaged is refu
     assert.equal(replaceArgs.run(damaged, panelId).changes, 1);
     const corrupted = facts();
     for (const [answer, why] of [[await list(), "list"], [await reopen(), "reopen"]] as const)
-      assert.deepEqual({ outcome: answer.outcome, message: answer.message }, { outcome: "actions.execution_failed", message: "终端面板的启动参数记录无效" }, `${why} refuses ${damaged}`);
+      assert.deepEqual({ outcome: answer.outcome, text_key: answer.text_key }, { outcome: "actions.execution_failed", text_key: "common.error.internal" }, `${why} refuses ${damaged}`);
     assert.deepEqual(facts(), corrupted, `refusing ${damaged} leaves the panel, its aliases and the project's terminal events as they are`);
     await nothingRan(f, marker, panelId, `refusing ${damaged}`);
   }
@@ -1017,7 +1024,12 @@ test("TERM-CATALOG-01 TERM-CATALOG-02 TERM-CATALOG-03 terminal list hides a real
   }, { project });
   assert.equal(failed.outcome, "actions.unavailable", failed.message);
   assert.ok(observed instanceof ActionError, "the plugin sees the availability error, not SQLite");
-  assert.equal(observed.message, "项目目录暂时读不到");
+  const catalogWords = "workbench.chooser.can-t-read-project-list-right-now";
+  assert.equal(failed.text_key, catalogWords);
+  assert.equal(observed.code, "actions.unavailable");
+  assert.equal(observed.text_key, catalogWords);
+  assert.equal(observed.text_args, undefined);
+  assert.match(observed.message, /^[\x20-\x7E]+$/u);
   assert.equal(observed.details, undefined); assert.equal(observed.cause, undefined);
   assert.doesNotMatch(JSON.stringify(observed) + observed.message, /catalog\.db|actor_id|SQLITE|home-runtime-|\/(?:Users|private|var)\//u);
   assert.equal(logged.length, 1);
@@ -1028,15 +1040,21 @@ test("TERM-CATALOG-01 TERM-CATALOG-02 TERM-CATALOG-03 terminal list hides a real
   assert.doesNotMatch(JSON.stringify(warning), /catalog\.db|actor_id|home-runtime-|\/(?:Users|private|var)\//u);
   // D0256: the same catalog failure in command paths is projected identically, before a process/record effect.
   for (const method of ["open", "close"] as const) {
+    let commandError: unknown;
     const denied = await run(f, probe, "project", "run", async own => {
       damagedColumn = "panel_id";
       const stopCapturing = captureHostLog(logged);
       try { return method === "open" ? await own.terminal!.open({ ...launch(f, "kept", marker, { root: "workspace", workspace_id }), directory: { root: "workspace", workspace_id }, subject: "kept-subject" })
         : await own.terminal!.close({ key: "kept" }); }
+      catch (error) { commandError = error; throw error; }
       finally { damagedColumn = undefined; stopCapturing(); }
     }, { project });
     assert.equal(denied.outcome, "actions.unavailable", method + ": " + denied.message);
-    assert.equal(denied.message, "项目目录暂时读不到");
+    assert.equal(denied.text_key, catalogWords);
+    assert.ok(commandError instanceof ActionError);
+    assert.equal(commandError.message, observed.message);
+    assert.equal(commandError.text_args, undefined);
+    assert.doesNotMatch(JSON.stringify(commandError) + commandError.message, /SQLITE|panel_id|catalog\.db|未装配|尚未配置/);
     assert.doesNotMatch(JSON.stringify(denied), /SQLITE|panel_id|catalog\.db|未装配|尚未配置/);
     assert.deepEqual(await snapshot(), records, method + " leaves the terminal record unchanged");
     assert.deepEqual(await panelState(f, panelId), { started: false, attached: true }, method + " leaves the existing process running");
@@ -1047,6 +1065,9 @@ test("TERM-CATALOG-01 TERM-CATALOG-02 TERM-CATALOG-03 terminal list hides a real
   assert.deepEqual(await panelState(f, panelId), { started: false, attached: true }, "the existing process still runs");
   assert.equal(await ranIn(marker), folder);
   // D0256: a real catalog refusal rendered by the real workbench helper is readable to the person, without internal/old terms.
+  const { status, body } = localizeActionErrorResponse(observed, "zh");
+  assert.equal(status, 503);
+  assert.equal(body.text_key, catalogWords);
   const chrome = locateTestChrome(); assert.ok(chrome, "TERM-CATALOG visible negative needs the dedicated browser");
   const browser = await ChromeHarness.start(join(f.home, "catalog-visible-browser"), { executable: chrome });
   try {
@@ -1054,9 +1075,10 @@ test("TERM-CATALOG-01 TERM-CATALOG-02 TERM-CATALOG-03 terminal list hides a real
     await page.command("Page.navigate", { url: f.origin + "/projects/" + project.project_id + "/" });
     await page.wait("Boolean(globalThis.molisWorkRequest?.show)");
     await page.evaluate(`(() => { const notice = document.createElement('p'); notice.id = 'terminal-catalog-error'; document.body.append(notice);
-      molisWorkRequest.show(notice, Object.assign(new Error(${JSON.stringify(failed.message)}), { code: ${JSON.stringify(failed.outcome)} })); })()`);
+      molisWorkRequest.show(notice, Object.assign(new Error(${JSON.stringify(body.error)}), { code: ${JSON.stringify(body.code)} })); })()`);
     const visible = await page.evaluate<string>("document.getElementById('terminal-catalog-error').innerText");
-    assert.equal(visible, "项目目录暂时读不到");
+    assert.equal(visible, workbenchPlatformText.pack("zh")!.messages[catalogWords]);
+    assert.notEqual(visible, observed.message);
     assert.doesNotMatch(visible, /catalog|workspace|board|尚未配置|未装配|SQLITE|actor_id|\/(?:Users|private|var)\//iu);
   } finally { await browser.close(); }
 });

@@ -35,7 +35,7 @@ export function joinPluginTransaction<T>(owner: PluginDatabase, handle: PluginDa
   const resolvedOwner = ownerAliases.get(owner) ?? owner;
   const check = () => {
     if (!transaction || transaction.owner !== resolvedOwner || active.get(handle) !== transaction) {
-      throw new ActionError("actions.forbidden", "需要此插件当前项目库中仍在执行的事务");
+      throw new ActionError("actions.forbidden", "Expected a live transaction from this plugin's project database", { text_key: "common.error.forbidden" });
     }
     transaction.check();
   };
@@ -47,7 +47,7 @@ export function joinPluginTransaction<T>(owner: PluginDatabase, handle: PluginDa
     check();
     transaction!.hooks.beforeCommit(effect, once);
   });
-  requireSynchronous(result, "调度写入必须在当前事务内同步完成");
+  requireSynchronous(result, "Scheduled writes must complete synchronously in the active transaction");
   check();
   return result;
 }

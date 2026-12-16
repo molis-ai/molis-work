@@ -1,10 +1,11 @@
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageFields, pageResult, type ResultAnalysis } from "./pagination.js";
 import { afterWrite, indexedTopics, notify, notifyingWrite, refreshMetadata } from "./refresh.js";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { callerProject, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { bindDirectoryListHandler, collectPagesSync, callerProject, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { createFormDrafting, formDraftOutputSchema, type FormDraftResult, type FormModelCall } from "./drafting.js";
 import { actionAvailabilityForCaller, actionAvailabilityReason, platformActionUnavailable, bindActionHandler, ActionError, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { FORM_ARTIFACT_TYPE_ID, FORM_ARTIFACT_SCHEMA_VERSION, FORM_PLUGIN_ID, formContent, type FormRecord, type FormSubmissionRecord, type FormSubmissionSource } from "./contract.js";
@@ -76,6 +77,7 @@ export const formActions = {
   placementPut: refreshMetadata(defineObjectPutAction("form.placement.put", ["form"], "问卷", write), afterWrite),
   placementRemove: refreshMetadata(defineObjectRemoveAction("form.placement.remove", ["form"], "问卷", write), afterWrite),
   searchEntries: formSearchActions.entries,
+  directoryList: defineDirectoryListAction("form.directory.list", read),
   subject: formSearchActions.subject,
 };
 export const FORM_ACTION_PERMISSIONS = [...new Set(Object.values(formActions).flatMap(d => d.action.permissions))];
@@ -195,6 +197,10 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
     bindArtifactCompare(formActions.artifactCompare, FORM_ARTIFACT_TYPE_ID,
       id => objectOrMissing(() => read(store => formContent(store.get(id)))),
       (value, current) => sameArtifactFields(readFixedForm(value), current, ["title", "description", "questions"]), undefined, kept),
+    bindDirectoryListHandler(formActions.directoryList, () => read(store => [{
+      // The page keeps sub-second edits in order; the search listing rounds to seconds.
+      rows: collectPagesSync(cursor => store.listPage({ cursor })).map(form => ({ id: form.id, title: form.title || t.text("form.untitled") })),
+    }])),
     ...createFormSearchHandlers(read),
   ];
 }

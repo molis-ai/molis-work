@@ -9,7 +9,7 @@ import { icon, renderPluginStageShell } from "@molis-ai/molis-work-plugin-sdk/ui
 
 export const FORM_UI_CONTRIBUTION_ID = "io.molis.work.native.form.ui.v1";
 
-export type FormUiSurface = "directory" | "workbench";
+export type FormUiSurface = "workbench";
 
 export interface FormUiPrimitives {
   escape(value: unknown): string;
@@ -25,7 +25,6 @@ export const formUiDescriptor: UiContributionDeclaration = {
   kind: "primary-page",
   label: "Forms",
   surfaces: [
-    { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
   ],
   slots: [],
@@ -35,8 +34,6 @@ export const formUiContribution: UiContribution<FormUiModel> = {
   descriptor: formUiDescriptor,
   render(request: UiRenderRequest<FormUiModel>): string {
     switch (request.surface as FormUiSurface) {
-      case "directory":
-        return "";
       case "workbench":
         return renderFormWorkbench(request.model);
       default:

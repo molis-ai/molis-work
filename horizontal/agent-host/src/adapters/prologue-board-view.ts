@@ -1,6 +1,7 @@
 import type { Runtime } from "@prologue/sdk";
 import type { AgentBoardHolder, AgentBoardTask, AgentBoardTaskState, AgentConversationBoardView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ENDED_CELL, type ConversationBoards } from "./prologue-conversation-board.js";
+import { isWorkRoot } from "./prologue-work-graphs.js";
 import type { SessionIndexStore } from "./prologue-session-index.js";
 
 type Board = ReturnType<Runtime["boards"]["get"]>;
@@ -44,15 +45,23 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
     const plugin = plugins.get(who.id);
     return { kind: "session", relation: "conversation", session_id: who.id, ...(plugin ? { plugin_id: plugin } : {}) };
   };
-  const tasks = board.nodes.map((node): AgentBoardTask => {
+  const root = board.nodes.find(node => isWorkRoot(node, session));
+  const tasks = board.nodes.filter(node => node !== root).map((node): AgentBoardTask => {
     const tries = node.attempts.filter(attempt => attempt.generation === node.generation), latest = tries.at(-1), holder = holderOf(node);
     const commands = (latest?.receipts ?? []).flatMap(receipt => receipt.kind === "command" ? [receipt.commandId] : []);
     const from = node.from && sessionOf(node.from.board);
+    // The SDK increments generation on handback. A child that finished its
+    // run without reporting the step no longer owns it. Only its exact retained
+    // authority can link back to that conversation, never its task name/key.
+    const returned = !latest && holder?.kind === "session" && holder.relation === "self" && subtasks.find(child =>
+      child.parentSession.id === session && child.authority?.board.id === board.ref.id
+      && child.authority.node === node.id && child.authority.generation === node.generation);
     return {
       id: node.id, generation: node.generation, title: node.title, title_from: node.addedIn?.modelCall ? "ai" : "host", state: stateOf(node),
-      ...(node.parent ? { parent: node.parent } : {}),
+      ...(node.parent && node.parent !== root?.id ? { parent: node.parent } : {}),
       ...(node.dependsOn.length ? { after: [...node.dependsOn] } : {}),
       ...(holder ? { holder } : {}),
+      ...(returned ? { returned_by: { subagent_id: returned.ref.id, session_id: returned.session.id } } : {}),
       ...(from ? { handed_from: { session_id: from, task_id: node.from!.node } } : {}),
       ...(latest ? { attempt: { session_id: latest.session.id, ...(latest.run ? { run_id: latest.run.id } : {}), commands } } : {}),
       ...(tries[0] ? { started_at_ms: tries[0].startedAtMs } : {}),
@@ -81,6 +90,12 @@ export function conversationBoardPort(runtime: Runtime, boards: ConversationBoar
   };
   return {
     read,
+    // A spawned run belongs to the SDK. Its open questions and approvals survive
+    // normal shutdown in the pending ledger, outside the Host's own run store.
+    subtaskAsking(session: string, run: string) {
+      return runtime.effects.pendings.openOf(session).some(one => one.origin?.run === run);
+    },
+    watchQuestions(changed: () => void) { return runtime.effects.pendings.subscribe(changed); },
     watch(session: string, listener: (view: AgentConversationBoardView) => void, failed: (error: unknown) => void): () => void {
       let stopped = false, reading: Promise<void> = Promise.resolve(), sent: number | undefined;
       // Reads run one after another, so a slow read never lands after the next one; a board already sent at its version is not

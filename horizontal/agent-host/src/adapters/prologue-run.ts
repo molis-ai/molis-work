@@ -390,7 +390,7 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
     const observeSupplement = appliedSupplements(deps.index, input.session_id, dispatch?.select, () => observed.control.stop("cancelled"), [], dispatch?.replay);
     unsubSubagent = observed.run.subscribe(event => {
       observeSupplement(event);
-      for (const changed of state.subagentListeners) changed(observed.parentRun.id);
+      for (const changed of state.subagentListeners) changed(observed.parentRun.id, event.type === "text-delta" || event.type === "reasoning-delta" ? "delta" : undefined);
       if (event.type === "tool-result" && event.resourceRef) outputs.push(event.resourceRef);
       if (isTerminalEventType(event.type) && !subagentDone) {
         subagentDone = true;

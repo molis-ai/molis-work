@@ -150,7 +150,7 @@ export interface RoundState {
   readonly dispatchChecks: Map<string, DispatchGuard>;
   /** Runs' first-dispatch bindings; invoked before the SDK freezes the child's first run. */
   readonly childAdmissions: Map<string, NonNullable<import("./prologue-collaboration.js").DispatchChecks["onAdmitted"]>>;
-  readonly subagentListeners: Set<(parentRunId: string) => void>;
+  readonly subagentListeners: Set<(parentRunId: string, kind?: "delta") => void>;
   readonly childActionControllers: Map<string, AbortController>;
   /** Who hears each model request the runtime's rounds send (the run store, which records it against its round). */
   readonly modelRequests: Set<(request: ModelRequestObserved) => void>;

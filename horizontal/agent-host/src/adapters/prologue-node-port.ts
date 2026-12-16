@@ -677,7 +677,7 @@ async function continueSubagentAttempt(
   const observeSupplement = appliedSupplements(deps.index, parentRun.session_id, dispatch?.select, () => continued.control.stop("cancelled"));
   unsubContinued = continued.run.subscribe(event => {
     observeSupplement(event);
-    for (const changed of state.subagentListeners) changed(parentRun.run_id);
+    for (const changed of state.subagentListeners) changed(parentRun.run_id, event.type === "text-delta" || event.type === "reasoning-delta" ? "delta" : undefined);
     if (isTerminalEventType(event.type)) {
       if (!continuedDone) {
         continuedDone = true;
@@ -759,7 +759,7 @@ function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePort["sub
     workspaces: true as const,
     ...port,
     async subscribe(run, changed) {
-      const listen = (parentRunId: string) => { if (parentRunId === run.run_id) changed(); };
+      const listen = (parentRunId: string, kind?: "delta") => { if (parentRunId === run.run_id) changed(kind); };
       deps.state.subagentListeners.add(listen);
       const stopSdk = deps.runtime.subagents.subscribe(event => {
         if (event.handle.parentRun.id === run.run_id) changed();

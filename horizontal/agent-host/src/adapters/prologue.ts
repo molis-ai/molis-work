@@ -310,28 +310,57 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
    */
   #boards(port: NonNullable<PrologueRuntimePort["conversationBoard"]>): import("@molis-ai/molis-work-contracts/services/agent-host").AgentConversationBoardCapability {
     type View = import("@molis-ai/molis-work-contracts/services/agent-host").AgentConversationBoardView;
-    const asking = (run: string | undefined) => {
-      const record = run === undefined ? undefined : this.#store.runs.get(run);
-      return Boolean(record && !isTerminalAgentPhase(record.view.phase) && (record.state.awaiting_input.length || record.state.awaiting_approval.length));
+    type Task = View["tasks"][number];
+    const child = (task: Task) => task.holder?.kind === "session" && task.holder.relation === "subtask"
+      && task.holder.session_id === task.attempt?.session_id;
+    const asking = (task: Task) => {
+      if (task.state !== "running" || !task.attempt?.run_id) return false;
+      const { run_id, session_id } = task.attempt;
+      if (child(task)) return port.subtaskAsking(session_id, run_id);
+      const record = this.#store.runs.get(run_id);
+      return Boolean(record && record.view.ref.session_id === session_id && !isTerminalAgentPhase(record.view.phase)
+        && (record.state.awaiting_input.length || record.state.awaiting_approval.length));
     };
-    const shown = (view: View): View => view.tasks.some(task => task.state === "running" && asking(task.attempt?.run_id))
-      ? { ...view, tasks: view.tasks.map(task => task.state === "running" && asking(task.attempt?.run_id) ? { ...task, state: "waiting" } : task) } : view;
+    const shown = (view: View, waiting = new Set(view.tasks.filter(asking))): View => waiting.size
+      ? { ...view, tasks: view.tasks.map(task => waiting.has(task) ? { ...task, state: "waiting" } : task) } : view;
     return {
       read: async session => shown(await port.read(session.session_id)),
       observe: (session, listener, failed) => {
-        let base: View | undefined, asked = "";
+        let base: View | undefined, waiting = new Set<Task>();
         const rounds = new Map<string, () => void>();
-        const send = () => { if (!base) return; const view = shown(base); asked = askingOf(view); listener(view); };
-        const askingOf = (view: View) => view.tasks.filter(task => task.state === "waiting" && task.attempt?.run_id).map(task => task.attempt!.run_id).join(" ");
-        const changed = () => { if (base && askingOf(shown(base)) !== asked) send(); };
+        const send = (view: View) => {
+          base = view;
+          waiting = new Set(view.tasks.filter(asking));
+          listener(shown(view, waiting));
+        };
+        const changed = () => {
+          if (base?.tasks.some(task => asking(task) !== waiting.has(task))) send(base);
+        };
+        let offQuestions: (() => void) | undefined;
         const followRounds = (view: View) => {
-          const wanted = new Set(view.tasks.flatMap(task => task.state === "running" && task.attempt?.run_id && this.#store.runs.has(task.attempt.run_id) ? [task.attempt.run_id] : []));
+          let children = false;
+          const wanted = new Set<string>();
+          for (const task of view.tasks) {
+            const run = task.attempt?.run_id;
+            if (task.state !== "running" || !run) continue;
+            if (child(task)) children = true;
+            else if (this.#store.runs.has(run)) wanted.add(run);
+          }
+          if (children) offQuestions ??= port.watchQuestions(changed);
+          else { offQuestions?.(); offQuestions = undefined; }
           for (const [run, stop] of rounds) if (!wanted.has(run)) { stop(); rounds.delete(run); }
           for (const run of wanted) if (!rounds.has(run)) rounds.set(run, this.observe({ session_id: this.#store.runs.get(run)!.view.ref.session_id, run_id: run }, changed));
         };
         // A board that could not be read is not sent again as current when a round starts or stops asking.
-        const stop = port.watch(session.session_id, view => { base = view; send(); followRounds(view); }, error => { base = undefined; failed(error); });
-        return () => { stop(); for (const off of rounds.values()) off(); rounds.clear(); };
+        const release = () => {
+          base = undefined;
+          waiting.clear();
+          offQuestions?.(); offQuestions = undefined;
+          for (const off of rounds.values()) off();
+          rounds.clear();
+        };
+        const stop = port.watch(session.session_id, view => { send(view); if (base === view) followRounds(view); }, error => { release(); failed(error); });
+        return () => { stop(); release(); };
       },
     };
   }

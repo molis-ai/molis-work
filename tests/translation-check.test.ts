@@ -52,6 +52,23 @@ test("PRM-10 4c: an unused word, a key built at runtime, a missing translation a
     .some(issue => issue.includes("ui.locale_args alpha.page.open")));
 });
 
+test("104-2 a raise site's message written in a person's words blocks the repository; an English one naming its words by key passes", () => {
+  const zh = { "alpha.page.open": "打开{name}", "alpha.page.close": "关闭" }, en = { "alpha.page.open": "Open {name}", "alpha.page.close": "Close" };
+  const clean = { ...core(), [ZH]: messages("zh", zh), [EN]: messages("en", en),
+    [DIR + "/src/errors.ts"]: 'import { defineErrorCodes } from "@molis-ai/molis-work-plugin-sdk"; export const alphaErrors = defineErrorCodes("alpha", { gone: "not_found" });' };
+  const raised = (code: string) => repositoryProblems(read({ ...clean, [DIR + "/src/use.ts"]: 'import { alphaErrors } from "./errors.js";\n' + code }))
+    .filter(issue => issue.includes("raise site"));
+  assert.deepEqual(raised('export const a = () => alphaErrors.gone("Note not found", { key: "alpha.page.close" });'), []);
+  assert.deepEqual(raised('export const a = (why: string) => alphaErrors.gone(why, { key: "alpha.page.close" });'), [], "a message passed on is not written here");
+  for (const code of [
+    'export const a = () => alphaErrors.gone("没有找到这条", { key: "alpha.page.close" });',
+    'export const a = (reason: "gone") => alphaErrors[reason]("没有找到");',
+    'export const a = () => new ActionError("actions.not_found", "找不到");',
+    'export const a = (name: string) => new Error(`读取 ${name} 失败`);',
+    'export const a = (name: string) => new Error("Reading " + name + "失败");',
+  ]) assert.equal(raised(code).length, 1, code);
+});
+
 test("FSS-53 the locale gate reads the declared owner, t aliases, constants and both languages", () => {
   const result = read(core());
   assert.deepEqual(result.problems, []);
@@ -407,6 +424,8 @@ test("P1-28 literal text_key and TextRef.key are validated in both repository mo
       'export const g = (why) => errs.bad("failed: " + why, { key: "alpha.error.joined-message" });',
       // A call that is not a raiser passes its `{ key }` as data: no words are read from it.
       'export const i = (client, action, name) => client.invoke(action, { key: name });',
+      // A message in a person's words is noted for a third-party plugin, not blocked (104-2).
+      'export const h = () => new ActionError("alpha.broken", "坏了");',
     ].join("\n"),
     // CJS require tryUiText
     "src/cjs.js": [
@@ -421,6 +440,7 @@ test("P1-28 literal text_key and TextRef.key are validated in both repository mo
     assert.ok(issues.some(i => i.code === "ui.locale_missing_key" && i.key === key && i.blocking), key + " " + JSON.stringify(issues));
   assert.ok(issues.some(i => i.code === "ui.locale_missing_key" && i.key === "alpha.page.absent" && i.blocking), JSON.stringify(issues));
   assert.deepEqual(issues.filter(i => i.code === "ui.locale_dynamic_key").map(i => i.prefix), ["alpha.error."], JSON.stringify(issues));
+  assert.deepEqual(issues.filter(i => i.code === "ui.raise_message_language").map(i => [i.file, i.blocking]), [["src/errors.js", false]]);
   assert.ok(!issues.some(i => i.key === "alpha.error.known"), JSON.stringify(issues));
 });
 

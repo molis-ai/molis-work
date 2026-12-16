@@ -77,9 +77,14 @@ export async function handlePluginStageFragmentHttp(request: IncomingMessage, re
     }
     signal.throwIfAborted();
     ports.invalidateWebView();
-    const data = await readRuntimeStageOwner(owner, (action, bound) => ports.bind(action, bound, signal), target.object ? { ...input, object_id: target.object.id } : input, Boolean(target.object));
+    const data = await readRuntimeStageOwner(owner, (action, bound) => ports.bind(action, bound, signal), target.object ? { ...input, object_id: target.object.id } : input, Boolean(target.object), !target.object && Boolean(owner.view.render));
     if (!(await ports.shown()).includes(pluginId)) throw new ActionError("actions.plugin_disabled", "此项目不再显示该插件");
     signal.throwIfAborted(); owner.assertCurrent(); assertPluginReadAllowed();
+    if (!owner.view.render) {
+      response.setHeader("content-language", htmlLang());
+      sendLocalWebJson(response, 200, { producer: owner.producer, page: { data, request: input, object: target.object } });
+      return true;
+    }
     const model = ports.renderer.stageFragmentModel(pluginId, { ...ports.context, shown_plugins: showing }, data, target.object);
     owner.assertCurrent(); assertPluginReadAllowed();
     const html = owner.view.render({ contribution_id: owner.view.descriptor.contribution_id, surface, model });

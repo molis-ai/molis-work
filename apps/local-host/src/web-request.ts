@@ -265,7 +265,7 @@ function projectWebView({ options, webViewCache, localHost, hostReference, shown
     const prepared = await readRuntimeStageData(plugins, stagePlugins,
       (action, owner) => bindLocalWebAction(localHost, hostReference, action, { stage_read: ownerRead(owner) }), stage_request, owner,
       scope === "shell" ? (captured, surfaces, data) => renderPackageDirectoryPanels(captured, surfaces,
-        composition.workbenchRenderer.declaredStageModel(captured.entry.manifest.plugin_uuid, view), data) : undefined);
+        composition.workbenchRenderer.declaredStageModel(captured.entry.manifest.plugin_uuid, view), data) : undefined, view.route_prefix);
     const pinned_plugins = serverOptions.homeDirectory
       ? readNavigationPins(serverOptions.homeDirectory, () => defaultNavigationPinSeed(effectivePageDirectory(undefined, serverOptions.homeDirectory)))
       : undefined;
@@ -273,7 +273,7 @@ function projectWebView({ options, webViewCache, localHost, hostReference, shown
       ...(pinned_plugins !== undefined ? { pinned_plugins } : {}) };
     // A fragment consumes its matched owner's data, not the other stages or the Home shell.
     if (scope === "page") return setStageErrors(view, prepared.errors);
-    const partitionStages = renderPartitionPluginStages(prepared.entries.filter(entry => !entry.workbench), { views: prepared.views, page_owner: view.page_owner,
+    const partitionStages = renderPartitionPluginStages(prepared.entries.filter(entry => !entry.workbench), { views: prepared.views, page_owner: view.page_owner, directory: view.plugin_directory,
       model: id => composition.workbenchRenderer.declaredStageModel(id, view) });
     return setStageErrors({ ...view, plugin_stages: partitionStages.html, plugin_panels: { ...partitionStages.panels, ...prepared.panels }, plugin_overlays: partitionStages.overlays,
       plugin_stage_surfaces: partitionStages.surfaces, ...(partitionStages.page ? { page_stage: partitionStages.page } : {}), unavailable_plugin_stages: partitionStages.unavailable }, prepared.errors);

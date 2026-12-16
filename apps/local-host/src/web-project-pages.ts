@@ -54,6 +54,7 @@ function pageStillShown(match: ProjectPageRoute, view: MolisWorkWebView) {
 function renderOwnedPageSurface(owner: RuntimeStageOwner, surface: string, stage: StagePageModel, data: unknown, request: Readonly<Record<string, string>>) {
   owner.assertCurrent();
   const model = owner.packaged ? { route_prefix: stage.route_prefix, shown_plugins: stage.shown_plugins, primitives: stage.primitives } : stage;
+  if (!owner.view.render) throw new ActionError("actions.unavailable", "This view does not provide a server document");
   const html = owner.view.render({ contribution_id: owner.view.descriptor.contribution_id, surface, model: { ...model, data, request } });
   owner.assertCurrent();
   return html;
@@ -114,7 +115,7 @@ async function withProjectPluginSurfaces(view: MolisWorkWebView, input: {
   const owner = input.match?.owner;
   const pageItem = owner?.packaged && installed.find(item => item.pluginId === owner.entry.manifest.plugin_uuid && item.stage);
   if (owner?.packaged && !pageItem) throw new ActionError("actions.provider_changed", "原舞台实例已变化，请重新打开");
-  if (owner && pageItem) {
+  if (owner?.view.render && pageItem) {
     const key = owner.entry.manifest.plugin_uuid, main = projectHomeStageLocation(owner.entry.manifest, owner.view);
     if (!main) throw new ActionError("actions.unavailable", "插件没有可用的主舞台");
     const body = renderOwnedPageSurface(owner, main.surface, input.stageModel(key, view), view.stage_data?.[key], view.stage_request?.[key] ?? {});
@@ -122,9 +123,10 @@ async function withProjectPluginSurfaces(view: MolisWorkWebView, input: {
       html: installedStageSection({ pluginId: key, label: pageItem.label,
         prefix: view.route_prefix, installation: owner.installation, html: body }), before_global_search: "", after_global_search: "" } };
   }
+  const hasFrame = (id: string) => view.plugin_stage_views?.[`project:${id}`]?.projection;
   const forms = await projectSettingForms(store, input.projectId, view.shown_plugins ?? input.configuration.plugins);
   return { ...view, ...(forms.length ? { dynamic_plugin_settings: forms } : {}),
-    plugin_stages: [...(view.plugin_stages ?? []), ...installed.flatMap(item => item !== pageItem && item.stage ? [item.stage] : [])],
+    plugin_stages: [...(view.plugin_stages ?? []), ...installed.flatMap(item => item !== pageItem && item.stage && !hasFrame(item.pluginId) ? [item.stage] : [])],
     unavailable_plugin_stages: [...(view.unavailable_plugin_stages ?? []), ...installed.flatMap(item => item.unavailable ? [item.unavailable] : [])],
     plugin_directory: mergePluginDirectories(installed.map(item => item.directory), builtin.directory, view.plugin_directory ?? [], builtinMarketDirectory(homeDirectory)) };
 }
@@ -155,7 +157,7 @@ async function withStageArtifactContexts(view: MolisWorkWebView, artifactActions
   const next: Record<string, unknown> = { ...view.stage_data };
   let changed = false;
   for (const [key, value] of Object.entries(view.stage_data)) {
-    if (key === frameOwner) continue; // The package receives only its own authorized stage read.
+    if (key === frameOwner || !view.plugin_stage_views?.[`project:${key}`]?.render) continue;
     const payload = asStagePayload(value);
     if (!payload?.artifact_subject_id) continue;
     const artifact_context = await readSubjectArtifactContext(payload.artifact_subject_id, artifactActions, readArtifactDisplay, view.project?.project_id, homeDirectory);
@@ -232,6 +234,10 @@ export function createLocalProjectPagesHttp(ports: {
     if (payload?.route_error) {
       const { status, error, code } = payload.route_error;
       sendJson(response, status, { error, ...(code ? { code } : {}) });
+      return true;
+    }
+    if (!owner.view.render) {
+      sendJson(response, 200, { data: rawStage, request: view.stage_request?.[match.plugin_id] });
       return true;
     }
     const stageData = !owner.packaged && payload?.artifact_subject_id

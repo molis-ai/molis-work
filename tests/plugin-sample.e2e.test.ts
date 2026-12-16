@@ -50,7 +50,7 @@ test("91B-0a the sample ignores late replies after returning to the same note", 
   let context!: (message: unknown) => void;
   const asked: string[] = [];
   mount({
-    pluginId: pack.owner, root: { querySelector: () => page }, mount: { surface: "detail" },
+    pluginId: pack.owner, root: page, mount: { surface: "detail" },
     scope: { alive: true, own() {}, assertCurrent() {}, whenVisible: (start: (signal: AbortSignal) => void) => start(signal) },
     messages: { listen(listener: typeof context) { context = listener; }, send() {} }, onRefresh() {},
     invokeAction(_reference: unknown, input: { subject_id: string }) {

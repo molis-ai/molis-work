@@ -231,7 +231,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     mount: config.mount, search: config.search, connectionSlot: childConnectionSlot(port, scope), connectionNeed: childConnectionNeed(port, scope), packageInstall: childPackageInstall(port, scope),
     openView: (selection: import("@molis-ai/molis-work-contracts/platform/ui").UiViewSelection) => send({ type: "view-open", selection }),
     ...pageDialogs(scope, uiText.text), pickMaterialText: childMaterialPaste(port, scope), confirmBox: pageConfirmBox(scope, uiText.text), drafts: childDrafts(port, scope, config.teamDrafts, config.realtime),
-    reviews: childReviews(port, scope), view: childView(port, scope, config.task), workspaces: childWorkspaces(port, scope, credentials.take),
+    reviews: childReviews(port, scope), view: childView(port, scope, config.task, config.initial), workspaces: childWorkspaces(port, scope, credentials.take),
     returns: childReturns(port, scope),
     ...pageFiles(port, scope, globalThis.molisWorkRequest, copyText, credentials.take),
     ...(config.nativeFiles ? { nativeFiles: childNativeFiles(port, scope, credentials.take) } : {}),
@@ -388,7 +388,8 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   if (typeof factory !== "function") throw new Error(uiText.text("common.child.view-entry-missing"));
   childPresentation(port, scope, credentials.take);
   childModal(port, scope);
-  factory(host satisfies UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLImageElement | HTMLIFrameElement>);
+  await factory(host satisfies UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLImageElement | HTMLIFrameElement>);
+  scope.assertCurrent();
   childPlacement(port, scope, path => config.routePrefix + path, credentials.take);
   childFrameAssets(port, scope, root);
   childNavigation(port, scope, config, () => itemTab);

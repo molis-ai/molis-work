@@ -1,21 +1,25 @@
-/** Keep the workbench's loading state visible until the frame finishes its first render. */
+/** A restored tab can paint one frame before the browser composites its iframe. Its static ring stays behind the opaque page. */
 export function setSurfaceState(root: HTMLElement, state: "loading" | "ready" | "idle" | "failed"): void {
-  const pending = root.querySelector<HTMLElement>(":scope > [data-ui-client-loading]");
+  const loading = state === "loading";
   root.dataset.uiClientState = state;
-  root.inert = state === "loading";
-  if (state !== "loading") {
-    root.removeAttribute("aria-busy");
-    pending?.remove();
-    return;
-  }
-  root.setAttribute("aria-busy", "true");
-  if (pending) return;
+  root.inert = loading;
+  if (loading) root.setAttribute("aria-busy", "true");
+  else root.removeAttribute("aria-busy");
+
+  const existing = root.querySelector<HTMLElement>(":scope > [data-ui-client-ring]");
+  const behind = state === "ready" && root.dataset.pluginSlot === "workbench.main" && root.hasAttribute("data-work-surface");
+  const icon = loading ? "running" : behind ? "doing" : undefined;
+  if (existing?.dataset.mwState === icon) return;
+  existing?.remove();
+  if (!icon) return;
+  // Mount a still ring directly. Changing a live ring's state would animate the transition behind the page.
   const ring = root.ownerDocument.createElement("span");
-  ring.className = "mw-spinner";
-  ring.dataset.uiClientLoading = "";
+  if (loading) ring.className = "mw-spinner";
+  ring.dataset.mwState = icon;
+  ring.dataset.uiClientRing = "";
   ring.setAttribute("aria-hidden", "true");
-  ring.style.cssText = "position:absolute;inset:0;margin:auto;width:24px;height:24px;pointer-events:none;color:var(--muted)";
-  root.append(ring);
+  ring.style.cssText = "position:absolute;inset:0;margin:auto;width:24px;height:24px;--ring-size:24px;pointer-events:none";
+  root.prepend(ring);
 }
 
 /**

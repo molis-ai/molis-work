@@ -101,8 +101,53 @@ export function sanitizePluginFrameStyleFeatures(value: unknown): readonly Plugi
 
 type AgentStepState = AgentStepBoard["nodes"][number]["state"];
 
+/** Project facts for pages declaring the corresponding stage context. */
+export interface UiStageContext {
+  readonly demo: boolean;
+  readonly creatable_kinds: readonly { readonly station: string; readonly title: string; readonly label?: string; readonly plugin_id: string }[];
+}
+
+/** A pinned version's display data. No raw file, storage path or private metadata. */
+export interface UiStageArtifact {
+  readonly version_uuid: string;
+  readonly selected?: {
+    readonly artifact_id: string;
+    readonly title: string;
+    readonly version: number;
+    readonly artifact_type_id: string;
+    readonly type_title: string;
+    readonly schema_version: number;
+    readonly producer_plugin_id: string;
+    readonly personal: boolean;
+    readonly created_at: string;
+    readonly notice: string;
+    readonly unavailable_reason?: string;
+    readonly document?: {
+      readonly content: string;
+      readonly original_file?: { readonly filename: string; readonly mime: string };
+      readonly source_url?: string;
+      readonly warnings: readonly string[];
+    };
+  };
+}
+
+export interface UiStageArtifactContext {
+  readonly subject_id: string;
+  readonly outputs: number;
+  readonly inputs: readonly {
+    readonly version_uuid: string;
+    readonly version: number | null;
+    readonly title: string | null;
+    readonly state: "available" | "unavailable" | "archived" | "missing";
+    readonly reason: string | null;
+  }[];
+  readonly items: readonly UiStageArtifact[];
+  readonly unavailable?: string;
+}
+
 /** Only this view's declared query result and inputs. No Host rendering functions or enclosing page. */
 export interface UiPageData<Data = JsonValue> {
+  readonly context?: UiStageContext;
   readonly data?: Data;
   readonly request?: Readonly<Record<string, string>>;
   readonly object?: { readonly id: string; readonly surface: string };
@@ -333,6 +378,10 @@ export interface UiSettingsAddressParamsDeclaration {
  */
 export interface UiStageDataDeclaration {
   readonly action: string;
+  /** Additional parameters for readData, never forwarded from a URL opened by a person. */
+  readonly read_input?: readonly string[];
+  /** Optional project facts. An artifact subject still requires the page's existing read permission. */
+  readonly context?: readonly ("creatable_kinds" | "artifacts")[];
   /** The same owner's read-only query for one object, called with exactly `{ object_id }`. */
   readonly object_action?: string;
   /**
@@ -344,8 +393,6 @@ export interface UiStageDataDeclaration {
    * key. Omitted means the stage reads nothing from the request.
    */
   readonly input?: readonly string[];
-  /** Additional parameters for readData, never forwarded from a URL opened by a person. */
-  readonly read_input?: readonly string[];
 }
 
 /**
@@ -434,7 +481,7 @@ export interface StagePagePrimitives {
 }
 
 /** The model every plugin's stage is drawn with, whoever draws it: the page's place and plugins, and the answer of its `stage_data` action. */
-export interface StagePageModel<Data = unknown> extends UiPageData<Data> {
+export interface StagePageModel<Data = unknown> extends Omit<UiPageData<Data>, "context"> {
   readonly route_prefix: string;
   /** The plugins the page shows. */
   readonly shown_plugins: readonly string[];

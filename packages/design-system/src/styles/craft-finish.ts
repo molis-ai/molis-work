@@ -112,9 +112,11 @@ const CRAFT_BAR_STYLES = `
     /* No higher than the title bar, or than a settings return bar's foot while one shows (--return-bar-bottom, settings-return.ts), so 回去 stays in reach. */
     --assistant-room-y: calc(100dvh - max(var(--desktop-titlebar-height, 0px), var(--return-bar-bottom, 0px)) - var(--dock-h, 76px) - 20px);
     --assistant-foot: calc(100% + 10px);
-    --reading-height: calc(var(--reading-extent) - var(--assistant-foot));
+    --assistant-min-height: min(280px, var(--assistant-room-y), var(--reading-content, 100dvh));
+    --reading-height: max(var(--assistant-min-height), var(--reading-extent) - var(--assistant-foot));
     position: absolute; z-index: 50; left: 0; bottom: var(--assistant-foot); height: var(--reading-height, auto); display: flex; flex-direction: column; width: var(--assistant-w, 100%);
-    min-height: min(280px, var(--assistant-room-y)); max-height: min(62dvh, 560px, var(--assistant-room-y)); transform-origin: bottom center; animation: craft-dock-rise var(--dur-move) var(--ease-quint) both;
+    /* A retry or prompt may raise the dock. Give back the space below the reading position before moving the text. */
+    min-height: var(--assistant-min-height); max-height: min(62dvh, 560px, var(--assistant-room-y)); transform-origin: bottom center; animation: craft-dock-rise var(--dur-move) var(--ease-quint) both;
   }
   ${ASSIST} .assistant-panel[hidden] { display: none; }
   ${ASSIST}[data-side-lifted] .assistant-panel { max-height: min(40dvh, var(--assistant-room-y)); }

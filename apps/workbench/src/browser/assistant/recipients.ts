@@ -5,7 +5,7 @@ import type { createComposer } from "./composer.js";
 import type { createHead } from "./head.js";
 import type { createMaterials } from "./materials.js";
 import { attr } from "./shared.js";
-import { el } from "./stage.js";
+import { el, typeableOrCap } from "./stage.js";
 import type { ReadText, Host, Session, Display, Editor } from "./types.js";
 
 import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -72,7 +72,7 @@ export function createRecipients({
       item.append(badge);
     }
     if (on) { const tick = el("span", "mw-menu__shortcut"); attr(tick, "aria-hidden", "true"); tick.append(glyphOf(sendToGlyphs.check)); item.append(tick); }
-    item.addEventListener("click", () => { closeSendTo(false); pick(); setTimeout(() => input.focus(), 0); });
+    item.addEventListener("click", () => { closeSendTo(false); pick(); typeableOrCap(input, session.signal); });
     return item;
   };
   const sendToGroup = (label: string, items: HTMLElement[]) => {

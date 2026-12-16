@@ -2,7 +2,7 @@ import type {
   AssistantRelatedWork, AssistantObjectRef, AssistantLanding,
 } from "@molis-ai/molis-work-contracts/services/assistant";
 import { sourcePreviews } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { el } from "./stage.js";
+import { dockRow, type el } from "./stage.js";
 import type { ReadText } from "./types.js";
 
 export interface StripItem {
@@ -17,6 +17,7 @@ interface Landing extends Pick<AssistantLanding, "plugin_id" | "position" | "obj
 
 export const createContextStrip = (input: { signal: AbortSignal; field: HTMLTextAreaElement; onReading(): void; strip: HTMLElement; el: typeof el; readText: ReadText; items(): StripItem[]; open(): boolean; focused(): boolean; go(work: AssistantRelatedWork): void; add(item: StripItem): void; drop(item: StripItem): void }) => {
   const { strip, readText, el } = input;
+  const visible = dockRow(strip);
   let signature = "";
   const row = el("div", "assistant-strip-row");
   row.dataset.overflowFade = "";
@@ -107,7 +108,7 @@ export const createContextStrip = (input: { signal: AbortSignal; field: HTMLText
     if (there) items.push(there);
     const held = strip.contains(document.activeElement);
     const shown = items.length > 0 && (input.open() || previews.pinned || held || input.focused() || items.some((item) => item.put));
-    strip.hidden = !shown;
+    visible(shown, items.length > 0);
     if (!shown) {
       previews.dismiss();
       if (!items.length) {

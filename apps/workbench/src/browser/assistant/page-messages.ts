@@ -10,6 +10,7 @@ import type { createMaterials } from "./materials.js";
 import type { createRender } from "./render.js";
 import type { createThreadReply } from "./thread-reply.js";
 import type { ReadText, Host, Session, Selection, Display, Editor, Tray, Api, Subject, Round } from "./types.js";
+import { typeableOrCap } from "./stage.js";
 import type { createWorks } from "./works.js";
 
 // Assistant requests accept 8–80 [A-Za-z0-9-] key characters. Hash any key outside that shape into a separate namespace.
@@ -106,13 +107,18 @@ export function createPageMessages({
     materials.paintMats();
   };
   const showOffer = (message: PageMessage, unconfirmed: boolean) => display.stepRow?.offer(message, unconfirmed);
+  const samePlace = () => {
+    const revision = tray.materialRevision, project = session.project?.id;
+    return () => !session.signal.aborted && project === session.project?.id && tray.materialRevision === revision;
+  };
   const delegate = async (message: PageMessage) => {
-    const revision = tray.materialRevision;
+    const current = samePlace();
     if (editorState.sending) { showOffer(message, false); return; }
     if (message.work_id && session.works.some((work) => work.work_id === message.work_id)) await switchTo(message.work_id);
     else await heading.aboutObject(message.work_id ? null : message.object);
-    if (tray.materialRevision !== revision) return;
+    if (!current()) return;
     const named = message.text ? await pageRequestKey(message.message_id) : undefined;
+    if (!current()) return;
     const wantExecutor = Boolean(!message.work_id && message.executor);
     if (wantExecutor) {
       const currentWork = getWork();
@@ -121,12 +127,12 @@ export function createPageMessages({
         && (!session.project || currentWork.scope?.project_id === session.project.id);
       if (currentWork && !sameCarrier) {
         await heading.startNew();
-        if (tray.materialRevision !== revision) return;
+        if (!current()) return;
       }
       if (session.project && targeting.nextScope !== "project") targeting.nextScope = "project";
     }
     await choices.ensureExecutors(wantExecutor);
-    if (tray.materialRevision !== revision) return;
+    if (!current()) return;
     if (wantExecutor) {
       if (!choices.executorOffer(message.executor!)) {
         const rejected = choices.executors.find((one) => one.plugin_id === message.executor);
@@ -146,14 +152,14 @@ export function createPageMessages({
   document.addEventListener("molis:assistant-open", async (event) => {
     const raw = (event as CustomEvent<Open>).detail;
     const detail: Partial<Open> = raw && typeof raw === "object" ? raw : {};
-    const revision = tray.materialRevision;
+    const before = document.activeElement, current = samePlace();
     const named = typeof detail.work_id === "string" && detail.work_id ? detail.work_id : "";
     if (named && !session.works.some((work) => work.work_id === named)) await listing.loadWorks(true);
-    if (tray.materialRevision !== revision) return;
+    if (!current()) return;
     // The work on show reads itself again, so a card just placed in it shows now.
     if (named && session.works.some((work) => work.work_id === named)) await (named === session.curId ? reload().then(poll) : switchTo(named));
     else if (detail.new === true || named) await heading.startNew();
-    if (tray.materialRevision !== revision) return;
+    if (!current()) return;
     const source = detail.source && typeof detail.source.surface === "string" && detail.source.surface
       ? { surface: detail.source.surface, title: typeof detail.source.title === "string" && detail.source.title ? detail.source.title : detail.source.surface, ...(typeof detail.source.plugin_id === "string" && detail.source.plugin_id ? { plugin_id: detail.source.plugin_id } : {}) } : null;
     // What was in hand goes in the strip with the object it came from, so the work is linked under it; no words are
@@ -187,7 +193,8 @@ export function createPageMessages({
     if (brought.length) tray.sel = null;
     materials.paintMats();
     if (detail.open !== false) setPanel(true);
-    if (!info.detailsPane || info.detailsPane.hidden || !info.detailsPane.contains(document.activeElement)) input.focus();
+    if (detail.open !== false && (document.activeElement === before || document.activeElement === document.body)
+      && (!info.detailsPane || info.detailsPane.hidden || !info.detailsPane.contains(document.activeElement))) typeableOrCap(input, session.signal);
   }, { signal: session.signal });
   window.addEventListener("molis:assistant-message", (event) => {
     const message = tidyMessage((event as CustomEvent<Incoming>).detail);

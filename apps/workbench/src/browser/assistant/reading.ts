@@ -14,15 +14,20 @@ export function readingPlaces(thread: HTMLElement, panel: HTMLElement, session: 
     if (state === "following") {
       thread.style.removeProperty("--reading-lead");
       panel.style.removeProperty("--reading-extent");
+      panel.style.removeProperty("--reading-content");
       return;
     }
     if (!key || panel.hidden || panel.dataset.record || panel.hasAttribute("data-max")) return;
     // Measure once against the actual containing block. The dock can change height while
     // the person is reading, and switches between absolute and fixed placement on resize.
-    const extent = panel.offsetHeight + parseFloat(getComputedStyle(panel).bottom);
+    const height = panel.offsetHeight, extent = height + parseFloat(getComputedStyle(panel).bottom);
     const lead = !thread.scrollTop && thread.scrollHeight <= thread.clientHeight
       ? parseFloat(getComputedStyle(thread, "::before").marginTop) : 0;
-    if (lead > 0) thread.style.setProperty("--reading-lead", lead + "px");
+    if (lead > 0) {
+      thread.style.setProperty("--reading-lead", lead + "px");
+      // Only the unused part can give way. A tall draft still has to leave a readable conversation.
+      panel.style.setProperty("--reading-content", height - lead + "px");
+    }
     // Long transcripts have no spare space, but the first/last board can still resize the sheet.
     if (extent > 0) panel.style.setProperty("--reading-extent", extent + "px");
   };

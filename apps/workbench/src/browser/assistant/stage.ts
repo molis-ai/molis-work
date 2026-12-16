@@ -1,3 +1,5 @@
+import { motionCurve, motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
+
 export const createPresentation = ({island,panel,signal}: { island: HTMLElement; panel: HTMLElement; signal: AbortSignal })=>{
   const expand=island.querySelector<HTMLElement>('[data-assistant-expand]'),retract=island.querySelector<HTMLElement>('[data-assistant-retract]');
   let on=false;
@@ -52,6 +54,61 @@ export function setText(node: Element, text: string) { if (node.textContent !== 
 /** Keep the sheets above the dock and share its resting height with the bar. */
 export function measureDock(bar: HTMLElement, titlebar?: Element | null) {
   const height = bar.offsetHeight;
+  const titleBottom = titlebar?.getBoundingClientRect().bottom;
   if (height) document.body.style.setProperty("--dock-h", height + "px"); else document.body.style.removeProperty("--dock-h");
-  if (titlebar) document.body.style.setProperty("--workbench-titlebar-bottom", Math.ceil(titlebar.getBoundingClientRect().bottom) + "px");
+  if (titleBottom !== undefined) document.body.style.setProperty("--workbench-titlebar-bottom", Math.ceil(titleBottom) + "px");
+}
+
+/** A departing row no longer takes space or clicks. Animate only a still
+ * available row being put away, never a removed file or an obsolete action. */
+export function dockRow(row: HTMLElement) {
+  let leaving: Animation | undefined;
+  const finish = () => {
+    leaving = undefined;
+    row.hidden = true;
+    row.inert = false;
+    delete row.dataset.leaving;
+  };
+  return (visible: boolean, putAway = false) => {
+    if (visible || !putAway) {
+      if (leaving) { leaving.cancel(); finish(); }
+      row.hidden = !visible;
+      return;
+    }
+    if (row.hidden || leaving) return;
+    if (!row.animate || document.documentElement.hasAttribute("data-craft-still") || matchMedia("(prefers-reduced-motion: reduce)").matches) return finish();
+    row.dataset.leaving = "";
+    row.inert = true;
+    const exit = leaving = row.animate({ opacity: [1, 0] }, { duration: motionDuration("--dur-press"), easing: motionCurve() });
+    exit.onfinish = exit.oncancel = () => { if (leaving === exit) finish(); };
+  };
+}
+
+/** Only the navigation that requested focus may take it. A receiver can
+ * briefly be disabled during a handoff. Wait at most the shell's move, and
+ * yield as soon as the person picks another target. */
+export function typeableOrCap(input: HTMLTextAreaElement, signal: AbortSignal) {
+  const ready = () => input.isConnected && !input.disabled && !input.readOnly && !input.closest("[inert], [hidden]");
+  if (signal.aborted || document.activeElement === input) return;
+  if (ready()) return input.focus({ preventScroll: true });
+  if (!input.isConnected) return;
+  const observer = new MutationObserver(() => {
+    if (!ready()) return;
+    cancel();
+    input.focus({ preventScroll: true });
+  });
+  const cancel = () => {
+    observer.disconnect();
+    clearTimeout(cap);
+    signal.removeEventListener("abort", cancel);
+    document.removeEventListener("focusin", cancel, true);
+    document.removeEventListener("pointerdown", cancel, true);
+  };
+  const cap = window.setTimeout(cancel, motionDuration());
+  signal.addEventListener("abort", cancel, { once: true });
+  document.addEventListener("focusin", cancel, true);
+  document.addEventListener("pointerdown", cancel, true);
+  for (let node: HTMLElement | null = input; node; node = node.parentElement) {
+    observer.observe(node, { attributes: true, attributeFilter: ["readonly", "disabled", "inert", "hidden"] });
+  }
 }

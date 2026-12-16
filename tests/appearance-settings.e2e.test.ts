@@ -15,7 +15,7 @@ const candidate = '[data-look-card="folio"] .mw-look-card__pick';
 const proof = "document.querySelector('.mw-look-proof')";
 const pageSkin = "document.documentElement.dataset.uiSkin";
 const shown = "JSON.parse(document.getElementById('ui-environment')?.dataset.selection ?? 'null')?.skin.id";
-const toast = "document.querySelector('[data-toast], [data-settings-toast], [data-molis-host-toast]')";
+const toast = "document.querySelector('[data-toast], [data-molis-host-toast]')";
 const folio = "folio@1";
 const standard = "pure-studio@1";
 

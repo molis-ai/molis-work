@@ -109,7 +109,7 @@ export function createWorkbenchProjectSettingsPages(ports: ProjectSettingsPagePo
     ${navigation}
     <div class="settings-content" id="settings-content">${page}</div>
   </main>
-  <div class="mw-toast toast" data-settings-toast role="status" aria-live="polite"></div>${renderAppearanceNotice(appearance)}${renderShellEnvironmentBadge(ports.environmentName?.())}
+  ${renderAppearanceNotice(appearance)}${renderShellEnvironmentBadge(ports.environmentName?.())}
   <script>${UI_REQUEST_CLIENT_SCRIPT}${SETTINGS_REREAD_CLIENT_SCRIPT}${SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT}${WRITE_CHECKERS_CLIENT_SCRIPT}${PROJECT_DIRECTORIES_CLIENT_SCRIPT}${PROJECT_SETTINGS_CLIENT_SCRIPT}${MEMORY_SETTINGS_CLIENT_SCRIPT}${KIT_SETTINGS_LOADER_SCRIPT}${CHARACTERS_SETTINGS_LOADER_SCRIPT}${open === "rules" ? AUTHORIZATION_SETTINGS_CLIENT : ""}${VISUAL_FOUNDATION_CLIENT_SCRIPT}</script>${appearanceClientTag(appearance)}${knowledgeClientTag()}
 </body></html>`;
   }

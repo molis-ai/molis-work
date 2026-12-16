@@ -16,7 +16,6 @@ export const imagesUiDescriptor: UiContributionDeclaration = {
   kind: "primary-page",
   label: "图片",
   surfaces: [
-    { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
   ],
   slots: [],
@@ -25,7 +24,6 @@ export const imagesUiDescriptor: UiContributionDeclaration = {
 export const imagesUiContribution: UiContribution<ImagesUiModel> = {
   descriptor: imagesUiDescriptor,
   render(request: UiRenderRequest<ImagesUiModel>): string {
-    if (request.surface === "directory") return "";
     if (request.surface === "workbench") return renderImagesWorkbench(request.model);
     throw new Error(`Unknown Images UI surface: ${request.surface}`);
   },

@@ -459,10 +459,9 @@ test("file drops mark the receiving area and a failed binary preview can be retr
   await b.click("[data-side-file][data-source=reports]");
   await b.waitFor("document.querySelector('[data-side-files-body] [role=alert]')");
   await b.click("[data-side-files-body] button");
-  await b.waitFor("document.querySelector('[data-side-files-body] a[download]')");
-  const downloads = join(b.homeDirectory, "file-downloads");
-  await mkdir(downloads);
-  await b.command("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
+  // A file the reader cannot show says so in place, once the retry has read it.
+  await b.waitFor("document.querySelector('[data-side-files-body] .file-preview-note')");
+});
   await b.click("[data-side-files-body] a[download]");
   const deadline = Date.now() + 8_000;
   for (;;) {

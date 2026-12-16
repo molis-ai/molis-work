@@ -113,6 +113,7 @@
     "workbench.agent-host.error.service-selection": "The selected service is disabled or disconnected. Reconnect or deselect it.",
     "workbench.agent-host.error.service-tool-missing": "The selected tool is no longer available. Choose another one.",
     "workbench.agent-host.error.service-busy": "Another operation is in progress for this service. Wait for it to finish or cancel the connection.",
+    "workbench.agent-host.error.storage-busy": "Another Molis Work window is using AI on this computer. Continue there or close that window and try again.",
     "workbench.agent-host.error.service-folder-revoked": "Access to the original work folder was revoked. Choose a folder you’ve granted access to.",
     "workbench.agent-host.error.service-folder-changed": "The original work folder has changed. Select it again.",
     "workbench.agent-host.error.service-settings-changed": "Service settings have changed. Check the sign-in details for the current connection before saving.",

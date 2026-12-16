@@ -258,7 +258,7 @@ export function isDispatchRefusal(error: unknown): error is Error { return error
  */
 export function inferenceServiceUnavailableReason(error: unknown): string | undefined {
   const code = typeof error === "object" && error !== null && "code" in error ? String((error as { code: unknown }).code) : "";
-  if (code === "agent.storage_busy") return tryUiText("workbench.agent-host.error.service-busy") ?? code;
+  if (code === "agent.storage_busy") return tryUiText("workbench.agent-host.error.storage-busy") ?? code;
   if (code === "agent.inference.unbound" || code === "agent.inference.closed" || code === "agent.inference.home_in_use") return tryUiText("workbench.agent-host.error.service-unavailable") ?? code;
   return undefined;
 }

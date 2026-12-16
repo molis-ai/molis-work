@@ -113,6 +113,7 @@
     "workbench.agent-host.error.service-selection": "選択したサービスが無効か、切断されています。再接続するか、選択を解除してください。",
     "workbench.agent-host.error.service-tool-missing": "選択したツールは利用できなくなりました。選び直してください。",
     "workbench.agent-host.error.service-busy": "このサービスでは別の処理が進行中です。完了を待つか、接続をキャンセルしてください。",
+    "workbench.agent-host.error.storage-busy": "別の Molis Work ウィンドウでこのパソコンの AI サービスを使用中です。そちらで続けるか、そのウィンドウを閉じてからもう一度お試しください。",
     "workbench.agent-host.error.service-folder-revoked": "元の作業フォルダへのアクセス許可が取り消されました。許可済みのフォルダを選び直してください。",
     "workbench.agent-host.error.service-folder-changed": "元の作業フォルダが変わりました。選び直してください。",
     "workbench.agent-host.error.service-settings-changed": "サービスの設定が変わりました。現在の接続の認証情報を確認してから保存してください。",

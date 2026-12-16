@@ -13,7 +13,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
 import { MessageChannel, Worker, type MessagePort } from "node:worker_threads";
-import { ACTION_ERROR_KIND_NAMES, ActionError, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_KIND_NAMES, ActionError, isActionRecovery, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { currentPluginInvocation, platformRefusal } from "@molis-ai/molis-work-plugin-runtime";
 import type { FromRelay, RelayStart } from "./host-relay.js";
@@ -49,6 +49,7 @@ receiveErrorsAs(sent => new ActionError(sent.code!, sent.message, {
   ...(isRecord(sent.details) ? { details: sent.details } : {}),
   ...(sent.text_key ? { text_key: sent.text_key } : {}),
   ...(isRecord(sent.text_args) ? { text_args: sent.text_args as Record<string, string | number> } : {}),
+  ...(isActionRecovery(sent.recovery) ? { recovery: sent.recovery } : {}),
 }));
 
 sendDatabaseBridges();

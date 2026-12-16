@@ -1,4 +1,4 @@
-import { ActionError, actionErrorFromAvailability, isActionErrorKind, isSharedRefusalTextKey, pluginMayNameTextKey, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, isActionErrorKind, isActionRecovery, isSharedRefusalTextKey, pluginMayNameTextKey, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /**
  * Apply the contract's `pluginMayNameTextKey` rule to a plugin's failures and availability. Strip a foreign key and its arguments
@@ -47,13 +47,14 @@ export function pluginRefusalDoor(textPrefix: string, activation: object): Plugi
   };
   const error = (thrown: unknown): unknown => {
     if (!thrown || typeof thrown !== "object" || vouched.has(thrown)) return thrown;
-    const failure = thrown as { readonly code?: unknown; readonly message?: unknown; readonly name?: unknown; readonly stack?: unknown; readonly kind?: unknown; readonly details?: unknown; readonly text_key?: unknown };
+    const failure = thrown as { readonly code?: unknown; readonly message?: unknown; readonly name?: unknown; readonly stack?: unknown; readonly kind?: unknown; readonly details?: unknown; readonly text_key?: unknown; readonly recovery?: unknown };
     if (mayName(failure.text_key)) return attribute(thrown, failure.text_key);
     // Rebuilt rather than edited: a frozen error cannot lose a field, and `cause` would carry the key along.
     const message = typeof failure.message === "string" ? failure.message : "";
     const details = failure.details && typeof failure.details === "object" && !Array.isArray(failure.details) ? failure.details as Record<string, unknown> : undefined;
     const rebuilt = typeof failure.code === "string"
-      ? new ActionError(failure.code, message, { ...(isActionErrorKind(failure.kind) ? { kind: failure.kind } : {}), ...(details ? { details } : {}) })
+      ? new ActionError(failure.code, message, { ...(isActionErrorKind(failure.kind) ? { kind: failure.kind } : {}), ...(details ? { details } : {}),
+        ...(isActionRecovery(failure.recovery) ? { recovery: failure.recovery } : {}) })
       : Object.assign(new Error(message), typeof failure.name === "string" ? { name: failure.name } : {});
     if (typeof failure.stack === "string") rebuilt.stack = failure.stack;
     return attribute(rebuilt);

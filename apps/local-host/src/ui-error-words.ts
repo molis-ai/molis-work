@@ -3,7 +3,7 @@ import { isSharedRefusalTextKey, platformErrorKind, pluginMayNameTextKey, ACTION
 import { refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
 import type { OwnedTextRef, TextArg } from "@molis-ai/molis-work-contracts/platform/ui";
 import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
-import { MODEL_FAILURE_TEXT_KEYS, type ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { MODEL_FAILURE_TEXT_KEYS, modelFailureRecovery, type ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { actionErrorResponse, isRecord, syncReasonText, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader, firstLocaleMatch, matchLocale, say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
@@ -73,6 +73,8 @@ const COMMON_ERROR_KEYS = [
   "common.error.browser-download-missing",
   "common.error.browser-auth-failed",
   "common.error.model-auth",
+  "common.error.model-permission",
+  "common.error.model-quota",
   "common.error.model-rate-limit",
   "common.error.model-unavailable",
   "common.error.model-network",
@@ -396,20 +398,28 @@ function isWrongLanguageForLocale(message: string, locale: string, status = 500)
 }
 
 /**
- * The words key of a model call's failure, chosen by the Host from its code: `model_provider.<reason>`, or that code as `details.reason`
- * beside `plugin.model_failed`. A plugin names no key for it.
+ * The provider's reason a model call failed, read by the Host from the code: `model_provider.<reason>`, or that code as `details.reason`
+ * beside `plugin.model_failed`. A plugin names no words or step for it: the Host gives both from the reason.
  */
-function modelFailureKey(code: unknown, details: unknown): CommonErrorKey | undefined {
+function modelFailureReasonOf(code: unknown, details: unknown): ModelProviderCheckReason | undefined {
   const raised = code === "plugin.model_failed" && isRecord(details) ? details.reason : code;
   if (typeof raised !== "string" || !raised.startsWith("model_provider.")) return undefined;
   const reason = raised.slice("model_provider.".length);
-  return Object.hasOwn(MODEL_FAILURE_TEXT_KEYS, reason) ? MODEL_FAILURE_TEXT_KEYS[reason as ModelProviderCheckReason] : undefined;
+  return Object.hasOwn(MODEL_FAILURE_TEXT_KEYS, reason) ? reason as ModelProviderCheckReason : undefined;
 }
 
-/** A plugin's model call the provider failed, in the Host's words for its reason; null for any other body. */
-export function pluginModelFailureWords(body: { readonly code?: unknown; readonly details?: unknown }, localeOverride?: string | null): string | null {
-  const key = body.code === "plugin.model_failed" ? modelFailureKey(body.code, body.details) : undefined;
-  return key ? readErrorWord(key, localeOverride) : null;
+function modelFailureKey(code: unknown, details: unknown): CommonErrorKey | undefined {
+  const reason = modelFailureReasonOf(code, details);
+  return reason ? MODEL_FAILURE_TEXT_KEYS[reason] : undefined;
+}
+
+/** A plugin's model call the provider failed, in the Host's words for its reason and with the step the reason offers; null for any other body. */
+export function pluginModelFailure(body: { readonly code?: unknown; readonly details?: unknown }, localeOverride?: string | null):
+  Pick<ActionErrorBody, "error" | "recovery"> | null {
+  const reason = body.code === "plugin.model_failed" ? modelFailureReasonOf(body.code, body.details) : undefined;
+  if (!reason) return null;
+  const recovery = modelFailureRecovery(reason);
+  return { error: readErrorWord(MODEL_FAILURE_TEXT_KEYS[reason], localeOverride), ...(recovery ? { recovery } : {}) };
 }
 
 function keyForError(code: string | undefined, details: unknown, status: number): CommonErrorKey {
@@ -478,8 +488,8 @@ export function localizeWebErrorBody(status: number, value: unknown, localeOverr
   // carries free text; any other key reads as no key. Arguments are plain strings and numbers, set into the words as text.
   const keyed = sharedRefusalWords(record, localeOverride);
   if (keyed !== null) return { ...record, error: keyed };
-  const modelWords = pluginModelFailureWords(record, locale);
-  if (modelWords !== null) return { ...record, error: modelWords };
+  const modelFailure = pluginModelFailure(record, locale);
+  if (modelFailure !== null) return { ...record, ...modelFailure };
   if (code?.startsWith("account.")) return { ...record, error: readErrorWord(keyForError(code, record.details, status), locale) };
 
   const technicalKey = classifyTechnicalMessage(raw);
@@ -636,11 +646,11 @@ export function gatewayActionErrorResponse(
   if (activation) {
     const words = resolveActionErrorText(error, locale);
     if (words !== null) return { status: response.status, body: { ...response.body, error: words } };
-    const body = stripTextKey(response.body), modelKey = modelFailureKey(body.code, body.details);
-    return { status: response.status, body: modelKey ? { ...body, error: readErrorWord(modelKey, locale) } : body };
+    const body = stripTextKey(response.body), modelFailure = pluginModelFailure(body, locale);
+    return { status: response.status, body: modelFailure ? { ...body, ...modelFailure } : body };
   }
-  const modelWords = pluginModelFailureWords(response.body, locale);
-  if (modelWords !== null) return { status: response.status, body: { ...stripTextKey(response.body), error: modelWords } };
+  const modelFailure = pluginModelFailure(response.body, locale);
+  if (modelFailure !== null) return { status: response.status, body: { ...stripTextKey(response.body), ...modelFailure } };
   const key = response.body.text_key;
   if (typeof key === "string") {
     if (options && "pluginTextPrefix" in options) {
@@ -665,7 +675,8 @@ export function localizeActionErrorResponse(error: unknown, localeOverride?: str
   const response = actionErrorResponse(error);
   const words = webRefusalWords(error, response, localeOverride);
   if (words !== null) {
-    return { status: response.status, body: { ...response.body, error: words } };
+    const recovery = response.body.recovery ?? pluginModelFailure(response.body)?.recovery;
+    return { status: response.status, body: { ...response.body, error: words, ...(recovery ? { recovery } : {}) } };
   }
   const localized = localizeWebErrorBody(response.status, response.body, localeOverride) as ActionErrorBody;
   return { status: response.status, body: localized };
@@ -687,7 +698,7 @@ export function localizeWebErrorMessage(
   const response = actionErrorResponse(error);
   const words = webRefusalWords(error, response, locale);
   if (words !== null) return words;
-  const syncWords = syncRefusalWords(response.body, locale) ?? pluginModelFailureWords(response.body, locale);
+  const syncWords = syncRefusalWords(response.body, locale) ?? pluginModelFailure(response.body, locale)?.error ?? null;
   if (syncWords !== null) return syncWords;
   const raw = response.body.error;
   const code = response.body.code;

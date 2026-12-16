@@ -3,7 +3,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { withRecordedCallId } from "./call-id-response.js";
 import { withPluginInteraction } from "./plugin-interaction-answer.js";
-import { pluginModelFailureWords, sharedRefusalWords } from "./ui-error-words.js";
+import { pluginModelFailure, sharedRefusalWords } from "./ui-error-words.js";
 
 /** L5-16. Admission budget for local routes that buffer and parse a complete JSON body. */
 export const LOCAL_JSON_CONTROL_BYTES = 256 * 1024;
@@ -103,8 +103,8 @@ export async function dispatchNativePluginJsonHttp(
   } catch (error) {
     const refusal = actionErrorResponse(error);
     // A refusal that names shared words (a scene mismatch does) answers with them, as the plugin-route exit does (`localizeWebErrorBody`).
-    const words = sharedRefusalWords(refusal.body) ?? pluginModelFailureWords(refusal.body);
-    write(response, { ...refusal, body: withPluginInteraction(words === null ? refusal.body : { ...refusal.body, error: words }) });
+    const words = sharedRefusalWords(refusal.body), modelFailure = words === null ? pluginModelFailure(refusal.body) : null;
+    write(response, { ...refusal, body: withPluginInteraction(words !== null ? { ...refusal.body, error: words } : modelFailure ? { ...refusal.body, ...modelFailure } : refusal.body) });
     return true;
   }
 }

@@ -81,12 +81,12 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
   // Kept as controlHeaders/molisWorkControlHeaders for the callers that still use those names: the values are the page-session
   // proof and the one-time key (and the retired control-token header, listed so a caller cannot send one).
   const controlHeaders = ["content-type", pageSessionHeader, "x-molis-work-control-token", "x-molis-work-idempotency-key"];
-  const failure = (message: string, code: string, status: number, callId: string | null, body: unknown): UiRequestFailure =>
-    Object.assign(new Error(message), { code, status, callId, body });
+  const failure = (message: string, code: string, status: number, callId: string | null, body: unknown, recovery: string | null = null): UiRequestFailure =>
+    Object.assign(new Error(message), { code, status, callId, body, recovery: recovery as UiRequestFailure["recovery"] });
   const text = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
   const refused = (body: unknown, status: number, fallback: string): UiRequestFailure => {
     const fields = body !== null && typeof body === "object" ? body as Record<string, unknown> : {};
-    return failure(text(fields.error) ?? fallback, text(fields.code) ?? codes.uncoded, status, text(fields.call_id), body);
+    return failure(text(fields.error) ?? fallback, text(fields.code) ?? codes.uncoded, status, text(fields.call_id), body, text(fields.recovery));
   };
   const writeHeaders = (key?: string): Record<string, string> => ({
     "content-type": "application/json",
@@ -126,8 +126,8 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
     } catch (error) {
       if ((error as { name?: string } | null)?.name === "AbortError") throw error;
       throw read || init.readOnly
-        ? failure(ports.readText("common.request-client.can-t-reach-molis-work-service-try-again"), codes.unreachable, 0, null, null)
-        : failure(ports.readText("common.request-client.we-can-t-tell-whether-finished-refresh-page"), codes.outcomeUnknown, 0, null, null);
+        ? failure(ports.readText("common.request-client.can-t-reach-molis-work-service-try-again"), codes.unreachable, 0, null, null, "retry")
+        : failure(ports.readText("common.request-client.we-can-t-tell-whether-finished-refresh-page"), codes.outcomeUnknown, 0, null, null, "check_result");
     }
     init.scope?.assertCurrent(init.signal);
     if (as === "response") return response;
@@ -146,7 +146,7 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
     const response = await call(url, { ...init, method: "POST", as: "response" }) as Response;
     const fallback = init.fallback ?? ports.readText("common.request-client.can-t-do-that-right-now-try-again");
     const invalid = () => failure(fallback, codes.invalidResponse, response.status, null, null);
-    const interrupted = () => failure(ports.readText("common.request-client.we-can-t-tell-whether-finished-refresh-page"), codes.outcomeUnknown, response.status, null, null);
+    const interrupted = () => failure(ports.readText("common.request-client.we-can-t-tell-whether-finished-refresh-page"), codes.outcomeUnknown, response.status, null, null, "check_result");
     const current = () => { init.signal?.throwIfAborted(); init.scope?.assertCurrent(init.signal); };
     current();
     if (!response.ok) {

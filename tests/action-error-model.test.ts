@@ -38,6 +38,7 @@ import { todoErrors } from "@molis-ai/molis-work-plugin-todo";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { receiveError, sendError } from "../apps/local-host/dist/extension-host/marshal.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { serveNativeHttp } from "./fixtures/native-http.js";
@@ -155,6 +156,28 @@ test("a response round-trips into the same code, kind and details", () => {
   assert.equal(actionErrorFromResponse(500, { error: "x", code: "ENOENT" }).code, "actions.execution_failed");
   const bare = actionErrorFromResponse(502, null);
   assert.deepEqual([bare.code, bare.message, bare.kind], ["actions.execution_failed", "能力执行失败", "upstream"]);
+});
+
+test("104-2 a failure's next step comes from its owner and survives the body, the HTTP round trip and the extension process", () => {
+  // An owner declares the step a code implies; a platform code implies its own; a raise site may name another.
+  const pages = defineErrorCodes("pages", { save_failed: "internal", gone: "not_found" }, { save_failed: "retry_save" });
+  assert.equal(pages.save_failed("Save failed", { key: "common.error.internal" }).recovery, "retry_save");
+  assert.equal(Object.hasOwn(pages.gone("Gone", { key: "common.error.not-found" }), "recovery"), false, "no step unless one is named");
+  assert.equal(new ActionError("actions.outcome_unknown", "Not confirmed").recovery, "check_result");
+  assert.equal(new ActionError("actions.connection_required", "Connect first").recovery, "reconnect");
+  assert.equal(new ActionError("actions.outcome_unknown", "Not confirmed", { recovery: "retry_save" }).recovery, "retry_save");
+  for (const failure of [pages.save_failed("Save failed"), new ActionError("actions.outcome_unknown", "Not confirmed")]) {
+    const response = actionErrorResponse(failure);
+    assert.equal(response.body.recovery, failure.recovery);
+    assert.equal(actionErrorFromResponse(response.status, response.body).recovery, failure.recovery);
+    assert.equal(receiveError(sendError(failure)) instanceof ActionError, true);
+    assert.equal((receiveError(sendError(failure)) as ActionError).recovery, failure.recovery, "the extension process copy keeps the step");
+  }
+  // A body naming a step that is not one of the platform's is read as naming none.
+  assert.equal(Object.hasOwn(actionErrorFromResponse(500, { error: "x", code: "owner.broken", recovery: "reinstall" }), "recovery"), false);
+  assert.equal(Object.hasOwn(actionErrorBody({ code: "owner.broken", message: "x", recovery: "reinstall" }), "recovery"), false);
+  assert.throws(() => defineErrorCodes("notes", { gone: "not_found" }, { missing: "retry" } as never), /not declared/u);
+  assert.throws(() => defineErrorCodes("notes", { gone: "not_found" }, { gone: "reinstall" } as never), /Recovery "reinstall"/u);
 });
 
 test("every row of ACTION_ERROR_KINDS is a code in the one format a code has, and its kind answers a status", () => {

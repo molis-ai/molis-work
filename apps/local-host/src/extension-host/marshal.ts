@@ -64,6 +64,7 @@ export interface SentError {
   readonly details?: unknown;
   readonly text_key?: string;
   readonly text_args?: unknown;
+  readonly recovery?: string;
 }
 
 const isRef = (value: unknown): value is FunctionRef => {
@@ -352,7 +353,7 @@ const isSentError = (value: unknown): value is SentError => typeof value === "ob
 /** An error as data: its name, message and the structured fields an `ActionError` carries. No stack: it names files of the other side. */
 export function sendError(error: unknown): SentError {
   const source = error instanceof Error ? error : new Error(String(error));
-  const fields = source as Error & { code?: unknown; kind?: unknown; details?: unknown; text_key?: unknown; text_args?: unknown };
+  const fields = source as Error & { code?: unknown; kind?: unknown; details?: unknown; text_key?: unknown; text_args?: unknown; recovery?: unknown };
   return {
     [ERROR]: true, name: source.name, message: source.message,
     ...(typeof fields.code === "string" ? { code: fields.code } : {}),
@@ -360,6 +361,7 @@ export function sendError(error: unknown): SentError {
     ...(fields.details !== undefined ? { details: safeData(fields.details) } : {}),
     ...(typeof fields.text_key === "string" ? { text_key: fields.text_key } : {}),
     ...(fields.text_args !== undefined ? { text_args: safeData(fields.text_args) } : {}),
+    ...(typeof fields.recovery === "string" ? { recovery: fields.recovery } : {}),
   };
 }
 
@@ -368,7 +370,8 @@ const ACTION_ERROR_BRAND = Symbol.for("molis.work.ActionError");
 /** Rebuild a sent error. Each side passes its own constructor for errors that carry a code (the Host: `ActionError`). */
 let coded: (sent: SentError) => Error = sent => {
   const error = Object.assign(new Error(sent.message), { name: sent.name, code: sent.code, ...(sent.kind ? { kind: sent.kind } : {}),
-    ...(sent.details !== undefined ? { details: sent.details } : {}), ...(sent.text_key ? { text_key: sent.text_key } : {}), ...(sent.text_args !== undefined ? { text_args: sent.text_args } : {}) });
+    ...(sent.details !== undefined ? { details: sent.details } : {}), ...(sent.text_key ? { text_key: sent.text_key } : {}), ...(sent.text_args !== undefined ? { text_args: sent.text_args } : {}),
+    ...(sent.recovery ? { recovery: sent.recovery } : {}) });
   if (sent.name === "ActionError") Object.defineProperty(error, ACTION_ERROR_BRAND, { value: true });
   return error;
 };

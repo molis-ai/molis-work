@@ -11,6 +11,22 @@ export interface ActionErrorText {
   readonly args?: Readonly<Record<string, string | number>>;
 }
 
+/**
+ * What the person can do next about a failure, as a typed action a page offers as a button. The failure's owner names it (in the
+ * code's declaration, or where it raises); a page offers only the ones it can carry out and never picks one from the words.
+ * - `retry`: running the same request again is safe, because nothing it was to do was done.
+ * - `retry_save`: the answer is kept; only saving it is tried again, without asking the model again.
+ * - `check_result`: whether it was done is not known; look at the result before doing anything again. Never offered with `retry`.
+ * - `open_model_settings`, `reconnect`: the person's model or service connection needs fixing first.
+ * - `adjust_materials`: what was sent is too large for the model; change what is sent and try again.
+ */
+export const ACTION_RECOVERY_NAMES = ["retry", "retry_save", "check_result", "open_model_settings", "reconnect", "adjust_materials"] as const;
+export type ActionRecovery = (typeof ACTION_RECOVERY_NAMES)[number];
+
+export function isActionRecovery(value: unknown): value is ActionRecovery {
+  return typeof value === "string" && (ACTION_RECOVERY_NAMES as readonly string[]).includes(value);
+}
+
 export interface ActionErrorOptions {
   /** Without one, the platform table (`ACTION_ERROR_KINDS`) says what a code is; a code nobody classified is a caller mistake (`invalid`). */
   readonly kind?: ActionErrorKind;
@@ -20,6 +36,8 @@ export interface ActionErrorOptions {
   readonly text_key?: string;
   /** Optional placeholder values for `text_key` (plain string or number arguments). */
   readonly text_args?: Readonly<Record<string, string | number>>;
+  /** The next step this failure offers; without one, the step its platform code implies (`platformErrorRecovery`), if any. */
+  readonly recovery?: ActionRecovery;
   readonly cause?: unknown;
 }
 
@@ -31,6 +49,7 @@ export class ActionError extends Error {
   declare readonly details?: Readonly<Record<string, unknown>>;
   declare readonly text_key?: string;
   declare readonly text_args?: Readonly<Record<string, string | number>>;
+  declare readonly recovery?: ActionRecovery;
 
   constructor(readonly code: string, message: string, options: ActionErrorOptions = {}) {
     super(message, options.cause === undefined ? undefined : { cause: options.cause });
@@ -39,6 +58,8 @@ export class ActionError extends Error {
     if (options.details) this.details = options.details;
     if (options.text_key) this.text_key = options.text_key;
     if (options.text_args) this.text_args = options.text_args;
+    const recovery = options.recovery ?? platformErrorRecovery(code);
+    if (recovery) this.recovery = recovery;
   }
 
   /** Recognize ActionErrors constructed by another bundled copy of contracts or rebuilt across ExtensionHost IPC. */
@@ -105,6 +126,19 @@ export const ACTION_ERROR_KINDS = {
   "placement.same_location": K_INVALID, "search.entry_duplicate": K_INVALID, "files.entry_duplicate": K_INVALID,
 } as const satisfies Readonly<Record<string, ActionErrorKind>>;
 
+/**
+ * The next step a platform code implies, whoever raises it: the outcome is not known, or a connection the call needs is missing.
+ * A raise site may still name another.
+ */
+const ACTION_ERROR_RECOVERIES: Readonly<Partial<Record<keyof typeof ACTION_ERROR_KINDS, ActionRecovery>>> = {
+  "actions.outcome_unknown": "check_result", "actions.delivery_unknown": "check_result",
+  "actions.connection_required": "reconnect", "actions.reauthorize": "reconnect", "actions.binding_required": "reconnect",
+};
+
+export function platformErrorRecovery(code: string): ActionRecovery | undefined {
+  return Object.hasOwn(ACTION_ERROR_RECOVERIES, code) ? ACTION_ERROR_RECOVERIES[code as keyof typeof ACTION_ERROR_RECOVERIES] : undefined;
+}
+
 /** `<prefix>.<reason>`: lower-case words joined by dots, the owner's name first. */
 export const ACTION_ERROR_CODE = /^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$/u;
 const OWNER_PREFIX = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/u;
@@ -139,15 +173,23 @@ function declaredCode(prefix: string, reason: string, kind: unknown): string {
 /**
  * An owner declares its codes once, `defineErrorCodes("notes", { not_found: "not_found" })`; each entry raises an `ActionError` with the code
  * `<prefix>.<reason>` and that kind. The prefix is the owner's name (a second word after it groups a family: `notes.event`); `actions`
- * is the platform's, and a platform code cannot be declared again.
+ * is the platform's, and a platform code cannot be declared again. `recoveries` names the next step a code offers the person, for the
+ * codes whose meaning implies one (`{ save_failed: "retry_save" }`).
  */
-export function defineErrorCodes<const Reasons extends Readonly<Record<string, ActionErrorKind>>>(prefix: string, reasons: Reasons): ErrorCodeRaisers<Reasons> {
+export function defineErrorCodes<const Reasons extends Readonly<Record<string, ActionErrorKind>>>(prefix: string, reasons: Reasons,
+  recoveries?: Readonly<{ [Reason in keyof Reasons]?: ActionRecovery }>): ErrorCodeRaisers<Reasons> {
   if (!OWNER_PREFIX.test(prefix)) throw new TypeError(`错误码前缀 ${JSON.stringify(prefix)} 不合规：写主人的名字，小写字母开头，可含数字和下划线，用点接子段（prefix）`);
   if (prefix.split(".")[0] === "actions") throw new TypeError(`错误码前缀 ${JSON.stringify(prefix)} 不合规：actions 是平台自己的，主人要用自己的名字开头`);
-  const raise = (code: string, kind: ActionErrorKind) => (
+  const raise = (code: string, kind: ActionErrorKind, recovery: ActionRecovery | undefined) => (
     message: string,
     text?: ActionErrorText,
     details?: Readonly<Record<string, unknown>>,
-  ) => new ActionError(code, message, { kind, details, text_key: text?.key, text_args: text?.args });
-  return Object.fromEntries(Object.entries(reasons).map(([reason, kind]) => [reason, raise(declaredCode(prefix, reason, kind), kind)])) as ErrorCodeRaisers<Reasons>;
+  ) => new ActionError(code, message, { kind, details, text_key: text?.key, text_args: text?.args, recovery });
+  const declared: Readonly<Record<string, unknown>> = recoveries ?? {};
+  for (const [reason, recovery] of Object.entries(declared)) {
+    if (!Object.hasOwn(reasons, reason)) throw new TypeError(`Recovery for ${prefix}.${reason} names a reason that is not declared`);
+    if (!isActionRecovery(recovery)) throw new TypeError(`Recovery ${JSON.stringify(recovery)} of ${prefix}.${reason} is not one of ${ACTION_RECOVERY_NAMES.join(", ")}`);
+  }
+  return Object.fromEntries(Object.entries(reasons).map(([reason, kind]) => [reason,
+    raise(declaredCode(prefix, reason, kind), kind, declared[reason] as ActionRecovery | undefined)])) as ErrorCodeRaisers<Reasons>;
 }

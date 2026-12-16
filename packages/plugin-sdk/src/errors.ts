@@ -1,5 +1,5 @@
 import { isRecord } from "./json-value.js";
-import { ACTION_ERROR_CODE, ACTION_ERROR_KIND_NAMES, ActionError, isActionErrorKind, platformErrorKind, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_CODE, ACTION_ERROR_KIND_NAMES, ActionError, isActionErrorKind, isActionRecovery, platformErrorKind, type ActionErrorKind, type ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import { trySharedUiText } from "./ui/text.js";
 import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
 
@@ -38,6 +38,8 @@ export interface ActionErrorBody {
    * HTTP boundary can still answer in the page's language. */
   readonly text_key?: string;
   readonly text_args?: Readonly<Record<string, string | number>>;
+  /** The next step the failure offers the person (`ActionError` `recovery`), so a page across a process or HTTP boundary offers the same one. */
+  readonly recovery?: ActionRecovery;
   /** The Host's diagnostic number of the call, stamped by the Host's exits, never by this SDK. */
   readonly call_id?: string;
 }
@@ -54,6 +56,7 @@ interface CodedFailure {
   readonly details?: unknown;
   readonly text_key?: unknown;
   readonly text_args?: unknown;
+  readonly recovery?: unknown;
 }
 
 /** A code of ours, including the shared cloud and Home tenant refusal. */
@@ -113,6 +116,7 @@ export function actionErrorBody(error: unknown, options: ActionErrorBodyOptions 
     code,
     ...(isRecord(failure.details) ? { details: { ...failure.details } } : {}),
     ...words,
+    ...(isActionRecovery(failure.recovery) ? { recovery: failure.recovery } : {}),
   };
 }
 
@@ -137,5 +141,6 @@ export function actionErrorFromResponse(status: number, body: unknown): ActionEr
   const raw = typeof answer.error === "string" && answer.error !== "" ? answer.error : "";
   const words = !raw && code === FALLBACK_CODE ? { text_key: FALLBACK_TEXT_KEY } : textOf(answer);
   const message = !raw || isGenericFailure({ code, ...words }) ? fallbackMessage() : raw;
-  return new ActionError(code, message, { kind, ...(isRecord(answer.details) ? { details: answer.details } : {}), ...words });
+  return new ActionError(code, message, { kind, ...(isRecord(answer.details) ? { details: answer.details } : {}), ...words,
+    ...(isActionRecovery(answer.recovery) ? { recovery: answer.recovery } : {}) });
 }

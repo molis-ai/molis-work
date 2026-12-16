@@ -1,5 +1,5 @@
 import type { InvalidateTarget, RefreshEvent } from "./refresh.js";
-import type { ActionAvailability, ActionReference, ActionSubject } from "./actions.js";
+import type { ActionAvailability, ActionRecovery, ActionReference, ActionSubject } from "./actions.js";
 import type { AgentRuntimeDescriptor, AgentStepBoard } from "../services/agent-host.js";
 import type { AgentInputQuestion, AgentTurnSteer } from "../services/agent-inputs.js";
 import type { UiConnectionNeedOutcome, UiConnectionNeedTarget, UiConnectionSlotChoice, UiConnectionSlotRequest } from "./ui-connections.js";
@@ -808,6 +808,11 @@ export interface UiRequestFailure extends Error {
   readonly callId: string | null;
   /** The parsed JSON of the answer; the text when it is not JSON; `null` when there is no body. */
   readonly body: unknown;
+  /**
+   * The next step the failure offers (the error body's `recovery`). The browser names its own: `retry` for a read that got no answer,
+   * `check_result` for a write that got none. `null` when there is none: the page offers no step it was not given.
+   */
+  readonly recovery: ActionRecovery | null;
 }
 
 /** The request half: what `createUiRequest` returns. */

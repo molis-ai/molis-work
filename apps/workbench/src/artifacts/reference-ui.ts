@@ -4,16 +4,9 @@ import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui"
 
 export const ARTIFACT_REFERENCE_UI_CONTRIBUTION_ID = "io.molis.work.native.artifacts.reference.v1";
 
-export interface ArtifactReferenceUiPrimitives {
-  escape(value: string): string;
-  icon(name: "external" | "copy" | "file"): string;
-  text(value: string): string;
-}
-
 export interface ArtifactReferenceUiModel {
   readonly value: string;
   readonly label: string;
-  readonly primitives: ArtifactReferenceUiPrimitives;
 }
 
 export const artifactReferenceUiContribution: UiContribution<ArtifactReferenceUiModel> = {

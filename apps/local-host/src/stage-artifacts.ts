@@ -12,14 +12,9 @@ function documentData(version: ArtifactVersionRecord) {
   if (!isImportedDocumentVersion(version) || version.availability !== "available" || version.content_kind !== "inline") return;
   const payload = version.payload;
   if (!payload || typeof payload !== "object" || Array.isArray(payload) || typeof payload.content !== "string") return;
-  const original = payload.original_file;
   return {
     content: payload.content,
     ...(typeof payload.source_url === "string" ? { source_url: payload.source_url } : {}),
-    ...(original && typeof original === "object" && !Array.isArray(original) ? { original_file: {
-      filename: typeof original.filename === "string" ? original.filename.trim() : version.title,
-      mime: typeof original.mime === "string" ? original.mime : "",
-    } } : {}),
     warnings: importedDocumentWarnings(version).map(warning => say.text(warning)),
   };
 }

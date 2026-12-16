@@ -26,6 +26,8 @@ export interface LocalWebStageRead {
   readonly installation_generation: string;
   readonly scope: "home" | "project";
   assertCurrent(): void;
+  /** Keep a successful read's authority check until the whole page is ready to send. */
+  onRead?(check: () => void): void;
 }
 
 /** What the Host's own entry adds to the person's call: the file the person handed it (an import), never any authority. */
@@ -417,7 +419,9 @@ function boundLocalWebClient(host: MolisWorkLocalHost, reference: LocalHostProje
       const { caller } = await current();
       entry.stage_read?.assertCurrent();
       if (entry.stage_read && !entrance(caller, definition)) throw new ActionError("actions.forbidden", "页面只能调用此次绑定的舞台入口及原提供方");
-      return invokeWithLocalWebAuthority(client, asEntry(caller), definition, input, control, transport);
+      const result = await invokeWithLocalWebAuthority(client, asEntry(caller), definition, input, control, transport);
+      entry.stage_read?.onRead?.(() => caller.assert_authority_current?.(definition));
+      return result;
     },
   };
 }

@@ -300,7 +300,7 @@ const pageOwnerRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
       invalidateWebView: () => webViewCache.delete(options.databasePath), renderer: composition.workbenchRenderer,
       context: { route_prefix: options.routePrefix ?? "", project: options.project ?? null, demo: Boolean(options.demo),
         get plugin_directory() { return effectivePageDirectory(options.projectId, pluginPorts.homeDirectory); } },
-      bind: (action, owner, signal) => bindLocalWebAction(localHost, hostReference, action, { signal, stage_read: ownerRead(owner) }),
+      bind: (action, owner, signal, onRead) => bindLocalWebAction(localHost, hostReference, action, { signal, stage_read: { ...ownerRead(owner), onRead } }),
       allowPluginStageRead: (callingPluginUuid, callingProjectId, owner, action) => {
         if (callingProjectId !== options.projectId) return false;
         const permits = actionPermission(() => localHost.permissions?.service);

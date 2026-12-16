@@ -19,7 +19,7 @@ export { workbenchLanguageResource } from "./language-resource.js";
 export { installCatalogTextScope } from "./plugin-text.js";
 export {
   artifactWorkbench,
-  createArtifactReferenceRenderer,
+  renderArtifactReference,
   createWorkbenchUiHost,
   mountContributionsOf,
   renderPluginSettingsContribution,

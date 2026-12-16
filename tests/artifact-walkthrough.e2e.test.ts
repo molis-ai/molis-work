@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
+import { PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { installStageContext } from "./fixtures/stage-context.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
@@ -54,3 +57,32 @@ for (const width of [1440, 390]) {
     assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
   });
 }
+
+test("an installed stage opens the linked artifact version in the workbench without offering the original file in its frame", { timeout: 90_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["goals", "pages"] });
+  if (!b) return;
+  const { localHost, projectId, databasePath, navigate, command, sessionId, origin, evaluate, waitFor } = b;
+  assert.ok(localHost && projectId);
+  const selected = await installStageContext(localHost, molisWorkHostProjectReference({ projectId, databasePath }), "image");
+  const stage = await pluginFrameBrowser(t, b, PACKAGE_PLUGIN_ID);
+  const prefix = "/projects/" + projectId;
+  await b.setViewport(1440, 900);
+  await navigate(() => command("Page.navigate", { url: origin + prefix + "/?openPlugin=" + PACKAGE_PLUGIN_ID }, sessionId));
+  const title = ".artifact-embed h3 a[data-workbench-item-plugin=artifacts]";
+  await stage.waitFor(`document.querySelector('${title}')?.checkVisibility()`, 15_000);
+  const path = "/artifacts/versions/" + selected;
+  assert.deepEqual(await stage.evaluate(`[...document.querySelectorAll('.artifact-embed')].map(card => [
+    card.dataset.artifactId, card.dataset.artifactVersion, card.querySelector('h3')?.textContent,
+    card.querySelector('.artifact-document-body')?.textContent,
+    [...card.querySelectorAll('a[data-workbench-item-plugin=artifacts]')].map(link => link.dataset.workbenchItemId)
+  ])`), [["A", "1", "Report A", "Report A v1", [path, path]]]);
+  assert.equal(await stage.evaluate(`document.querySelectorAll('[download], .artifact-embed img, [data-artifact-file-url], a[href$="/file"]').length`), 0);
+  await stage.click(title);
+  const detail = "document.querySelector('[data-artifact-detail] [data-artifact-id]')";
+  await waitFor(`document.body.dataset.desktopSurface === 'artifacts' && ${detail}?.checkVisibility() && ${detail}.querySelector('h1')`, 15_000);
+  assert.deepEqual(await evaluate(`(() => {
+    const card = ${detail};
+    return [card.dataset.artifactId, card.dataset.artifactVersion, card.querySelector('h1').textContent,
+      JSON.parse(card.querySelector('.artifact-reference-label input').value).version_uuid];
+  })()`), ["A", "1", "Report A", selected]);
+});

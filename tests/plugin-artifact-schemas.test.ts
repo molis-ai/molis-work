@@ -32,7 +32,7 @@ test("RAC-2340 platform Artifact navigation and declared surfaces remain reachab
   const host = createWorkbenchUiHost([]);
   assert.equal(host.list().length, 2);
   const html = host.mountDeclared({ contribution_id: "io.molis.work.native.artifacts.reference.v1", surface: "reference",
-    model: { value: "result", label: "kept", primitives: { text: (text: string) => text, escape: (text: string) => text, icon: () => "" } } }).html;
+    model: { value: "result", label: "kept" } }).html;
   assert.match(html, /data-copy-value="result"/u);
 }));
 

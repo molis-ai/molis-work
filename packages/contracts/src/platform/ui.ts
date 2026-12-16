@@ -125,7 +125,6 @@ export interface UiStageArtifact {
     readonly unavailable_reason?: string;
     readonly document?: {
       readonly content: string;
-      readonly original_file?: { readonly filename: string; readonly mime: string };
       readonly source_url?: string;
       readonly warnings: readonly string[];
     };

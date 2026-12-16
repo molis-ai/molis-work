@@ -192,6 +192,41 @@ test("UIV-15: unreadable indices identify the sent attachments after rows change
   assert.deepEqual(rows, [{ name: "b.txt", failed: true }, { name: "c.txt", failed: false }]);
 });
 
+test("104-2 a failed send offers the step its failure names and keeps the draft and its attachment", { timeout: 120_000 }, async (t) => {
+  const c = await open(t);
+  if (!c) return;
+  await c.mountPlain();
+  await c.page.evaluate(`(() => {
+    const root = document.getElementById("composer-probe"); globalThis.composerHandle.destroy(); root.replaceChildren();
+    globalThis.sends = 0;
+    globalThis.composerHandle = window.molisComposer(root, { kind: "plain", labels: ${JSON.stringify(COMPOSER_PLAIN_LABELS)}, entry: "steps", draft: { conversation: "one" },
+      attachments: { upload: async file => ({ state: "attached", title: file.name, ref: file.name }) },
+      submit: () => { globalThis.sends++; return new Promise(resolve => { globalThis.finishSend = resolve; }); } });
+    globalThis.composerHandle.attach([new File(["a"], "a.txt")]);
+  })()`);
+  await c.page.wait("document.querySelectorAll('#composer-probe .mw-upload').length === 1 && !document.querySelector('#composer-probe .is-reading')");
+  const action = "(() => { const a = document.querySelector('#composer-probe [data-composer-status-action]'); return a ? [a.getAttribute('data-composer-status-action'), a.getAttribute('href')] : null; })()";
+  const fail = async (outcome: Record<string, unknown>) => {
+    await c.page.evaluate(`(() => { const root = document.getElementById("composer-probe"); const field = root.querySelector("textarea"); field.value = "写好的草稿"; field.dispatchEvent(new Event("input", { bubbles: true })); root.querySelector("[data-composer-send]").click(); })()`);
+    await c.page.wait("typeof globalThis.finishSend === 'function'");
+    await c.page.evaluate(`(() => { const finish = globalThis.finishSend; globalThis.finishSend = undefined; finish(${JSON.stringify(outcome)}); })()`);
+    await c.page.wait("document.querySelector('#composer-probe .mw-composer__status')");
+  };
+  // The model settings are the fix: a link to them, not another send.
+  await fail({ state: "failed", message: "no model", recovery: "open_model_settings" });
+  assert.deepEqual(await c.page.evaluate(action), ["settings", "/settings/models"]);
+  // Whether it was done is not known: nothing that sends again.
+  await fail({ state: "failed", message: "not confirmed", recovery: "check_result" });
+  assert.equal(await c.page.evaluate(action), null);
+  // A definite failure with no named step: sending again is the person's own send.
+  await fail({ state: "failed", message: "refused" });
+  assert.deepEqual(await c.page.evaluate(action), ["retry", null]);
+  // Every failure kept what was typed and attached.
+  assert.equal(await c.page.evaluate("document.querySelector('#composer-probe textarea').value"), "写好的草稿");
+  assert.equal(await c.page.evaluate("document.querySelectorAll('#composer-probe .mw-upload').length"), 1);
+  assert.equal(await c.page.evaluate("globalThis.sends"), 3, "one request per press, none on its own");
+});
+
 test("UIC-08: an AI composer with no stop callback has no inert stop button", { timeout: 120_000 }, async (t) => {
   const c = await open(t);
   if (!c) return;

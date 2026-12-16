@@ -1,4 +1,5 @@
 import type { ComposerOutcome } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import type { ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { composerDeliveries, pickComposerDelivery } from "../composer-rules.js";
 import type { ComposerDrafts } from "./composer-drafts.js";
@@ -45,7 +46,7 @@ export function composerSender(c: Composer, drafts: ComposerDrafts, retained: Co
       if (current) current.note = receipt && ai ? receipt.replayed ? { caption: labels.notice, text: ai.labels.replayed }
         : receipt.delivered === "queued" ? { caption: labels.notice, text: ai.labels.queued } : undefined : undefined;
     } else if (outcome.state === "failed") {
-      c.phase = "failed"; c.failure = outcome.message;
+      c.phase = "failed"; c.failure = outcome.message; c.recovery = outcome.recovery;
       for (const { index, reason } of outcome.unreadable ?? []) {
         const item = submitted.items[index];
         if (item && c.items.includes(item)) Object.assign(item, { state: "failed", reason });
@@ -78,7 +79,10 @@ export function composerSender(c: Composer, drafts: ComposerDrafts, retained: Co
       c.phase = "sending"; c.close(); c.paint();
       let outcome: ComposerOutcome;
       try { outcome = await options.submit({ text, materials, ...(delivery ? { delivery } : {}), controls: values(), request_id: c.requestId }, signal, acknowledge); }
-      catch (error) { outcome = { state: "failed", message: error instanceof Error ? error.message : String(error) }; }
+      catch (error) {
+        const recovery = (error as { recovery?: unknown } | null)?.recovery;
+        outcome = { state: "failed", message: error instanceof Error ? error.message : String(error), ...(typeof recovery === "string" ? { recovery: recovery as ActionRecovery } : {}) };
+      }
       if (!acknowledged) { if (outcome.state === "sent") acknowledged = true; settle(outcome, submitted); }
     },
     async confirm() {

@@ -19,11 +19,23 @@ export function firstScreen(c: ComposerBasics, text: string): MwComposerOptions 
   return { kind: "ai", labels: ai.labels, ...common, ...(receiver ? { receiver: { label: receiver.label, ...(receiver.icon ? { icon: receiver.icon } : {}), ...(receiver.open ? { open: true } : {}), ...(receiver.reset ? { resetLabel: receiver.resetLabel ?? c.fill(labels.remove, { name: receiver.label }) } : {}) } } : {}) };
 }
 
+/**
+ * A failed send offers the step its failure names: the fix elsewhere as a link (the model settings, the service connections), nothing
+ * when sending the same again would not help (the outcome is not known, the materials are too large), otherwise a send again.
+ */
+function failedStatus(c: Composer): Status {
+  const { labels } = c, base = { caption: labels.failed, text: c.failure };
+  if (c.recovery === "open_model_settings") return { ...base, action: globalThis.t!.text!("common.recovery.open-model-settings"), actionId: "settings", href: "/settings/models" };
+  if (c.recovery === "reconnect") return { ...base, action: globalThis.t!.text!("common.recovery.reconnect"), actionId: "settings", href: "/settings/connectors" };
+  if (c.recovery === "check_result" || c.recovery === "adjust_materials" || c.recovery === "retry_save") return base;
+  return { ...base, action: labels.retry, actionId: "retry" };
+}
+
 /** The one status line: what is under way first, then what stops a send, then notes, then the turn running. */
 function status(c: Composer): Status {
   const { labels } = c;
   if (c.phase === "sending") return { caption: labels.sending, text: labels.sendingText };
-  if (c.phase === "failed") return { caption: labels.failed, text: c.failure, action: labels.retry, actionId: "retry" };
+  if (c.phase === "failed") return failedStatus(c);
   if (c.phase === "unknown") return { caption: labels.unknown, text: labels.unknownText, action: labels.check, actionId: "check" };
   if (c.items.some((item) => item.state === "failed")) return { caption: labels.notice, text: labels.blocked, tone: "blocked" };
   if (c.note) return c.note;

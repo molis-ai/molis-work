@@ -38,6 +38,7 @@ import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import type { AssistantNotices } from "./assistant-notices.js";
 import { readWorkbenchText } from "../ui-error-words.js";
 import { savedFailure } from "./assistant-saved-text.js";
+import { assistantFailure } from "./assistant-error.js";
 
 
 /** The directory lists at most this many; the gateway itself searches all of them. */
@@ -519,7 +520,7 @@ export class AssistantDispatch {
     void call.then(() => ({ state: "completed" as const }), (error: unknown) => {
       // Refused at its own check before any effect (the stop reached it first): it did not happen.
       if ((error as { code?: unknown })?.code === "actions.cancelled" || (error as { name?: unknown })?.name === "AbortError") return { state: "not-run" as const };
-      return { state: "failed" as const, failure: savedFailure(error) };
+      return { state: "failed" as const, failure: savedFailure(error), failure_code: assistantFailure(error).code };
     }).then(outcome => {
       try { this.store.saveUnsettled(this.actorId, { ...change, ...outcome, settled_at: this.now().toISOString() }); } catch { /* The store closed with the Host. */ }
     });

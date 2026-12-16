@@ -3,11 +3,14 @@ import { ACTION_ERROR_TEXT_KEYS, isSharedRefusalTextKey } from "@molis-ai/molis-
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { AssistantSavedText } from "@molis-ai/molis-work-contracts/services/assistant";
+
+type AssistantWords = Extract<AssistantSavedText, { readonly key: string }>;
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** Only the Assistant's producers call this: its owner is never supplied by the notice or a plugin. */
-export function assistantWords(key: `workbench.assistant-${string}`, args?: TextArgs) {
-  return { owner: "workbench" as const, key, ...(args ? { args: textArgs(args) } : {}) };
+export function assistantWords(key: `workbench.assistant-${string}`, args?: TextArgs): AssistantWords {
+  return { owner: "workbench", key, ...(args ? { args: textArgs(args) } : {}) };
 }
 
 /** Resolve this with the viewer's locale. The recorded task and label are independent, verbatim inputs. */
@@ -17,12 +20,15 @@ export const scheduledMessage = ({ label, text }: { label: string; text: string 
 export const reportedTask = ({ title, outcome, origin }: Pick<import("./assistant-task-reports.js").ReportFact, "title" | "outcome" | "origin">) =>
   assistantWords(outcome === "done" ? "workbench.assistant-notice.task-report-done" : "workbench.assistant-notice.task-report-failed", { title, from: origin });
 
-/** Persist only the code and the words the workbench can resolve later, never a diagnostic or a plugin's private key. */
-export function savedFailure(error: unknown) {
+/**
+ * Persist only the words the workbench can resolve later, never a diagnostic or a plugin's private key. It is a plain text reference: the
+ * reader refuses any field a reference does not have, so nothing else rides on it.
+ */
+export function savedFailure(error: unknown): AssistantWords {
   const failure = assistantFailure(error);
-  const { code, text_key, text_args } = failure;
+  const { text_key, text_args } = failure;
   const own = text_key && (isSharedRefusalTextKey(text_key) || !refusingActivation(error) && text_key.startsWith("workbench."));
-  return { code, owner: "workbench" as const, key: own ? text_key : ACTION_ERROR_TEXT_KEYS[actionErrorKind(failure)],
+  return { owner: "workbench", key: own ? text_key : ACTION_ERROR_TEXT_KEYS[actionErrorKind(failure)],
     ...(own && text_args ? { args: textArgs(text_args) } : {}) };
 }
 
@@ -31,5 +37,4 @@ export type SavedFailure = ReturnType<typeof savedFailure>;
 export const handoffBlocked = (title: string, failure: SavedFailure) =>
   ({ ...assistantWords("workbench.assistant-notice.handoff-blocked", { title }), failure });
 
-export const roundLimit = (count: number) =>
-  ({ ...assistantWords("workbench.assistant-notice.handoff-auto-limit", { count }), code: "assistant.auto_round_cap" });
+export const roundLimit = (count: number) => assistantWords("workbench.assistant-notice.handoff-auto-limit", { count });

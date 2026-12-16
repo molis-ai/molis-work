@@ -83,7 +83,8 @@ export function changeIdentity(view: Omit<ActionView, "availability">) {
   };
 }
 
-type StoredUnsettled = AssistantUnsettledChange & { action: ExactActionReference; failure?: SavedFailure };
+/** `failure` is the words the person reads; `failure_code` what the next round is told. */
+type StoredUnsettled = AssistantUnsettledChange & { action: ExactActionReference; failure?: SavedFailure; failure_code?: string };
 
 /** A change that can be taken back: the public view plus the exact undo to run. */
 interface StoredUndo extends AssistantUndoable {

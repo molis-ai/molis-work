@@ -8,7 +8,7 @@ import { whenThere } from "./assistant-errors.js";
 import { inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import { agentContinuationStarts } from "../agent-continuation-starts.js";
 import { roundsOnItsOwn } from "./assistant-delegation.js";
-import { handoffBlocked, roundLimit, savedFailure } from "./assistant-saved-text.js";
+import { handoffBlocked, roundLimit } from "./assistant-saved-text.js";
 import { repeatingFailure } from "../host-log.js";
 import { AssistantStepGate } from "./assistant-step-gate.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -248,9 +248,8 @@ export class AssistantContinuations {
     const auto = roundsOnItsOwn(this.ports.store.rounds(work.work_id));
     const { autoRounds } = this.ports.store.preferences.budgets(this.ports.actorId);
     if (auto >= autoRounds) {
-      const failure = roundLimit(autoRounds);
-      this.ports.notify?.(work, handoffBlocked(work.title, failure), `auto-cap-${request.request_key}`.slice(0, 80));
-      return { refused: failure };
+      this.ports.notify?.(work, handoffBlocked(work.title, roundLimit(autoRounds)), `auto-cap-${request.request_key}`.slice(0, 80));
+      return { refused: { code: "assistant.auto_round_cap" } };
     }
     if (!this.stepGate.pass(work, "continuation", request.request_key, session.latest_run?.ref.run_id ?? null)) {
       const asked = whenThere(() => this.ports.store.get(this.ports.actorId, work.work_id));
@@ -282,7 +281,7 @@ export class AssistantContinuations {
       // A revoked or stale start changes no wait and writes no business record: it stays eligible for the next round.
       if (!current()) return later("assistant.work_changed");
       const code = (error as { code?: unknown } | undefined)?.code;
-      return { refused: { ...savedFailure(error), code: typeof code === "string" ? cutHead(code, 64) : "assistant.start_failed" } };
+      return { refused: { code: typeof code === "string" ? cutHead(code, 64) : "assistant.start_failed" } };
     } finally { this.end(work.work_id); }
   }
 }

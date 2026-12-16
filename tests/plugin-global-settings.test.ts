@@ -171,14 +171,15 @@ test("FIX-4 a page that declares runtimes queries once and renders the returned 
   assert.equal(fixture.runtimeQuery.mock.callCount(), 1);
 });
 
-// A Host refusal without words keeps its sentence until batch 104-2 gives it a key; its diagnostic is logged under the answered id.
+// A Host refusal without words of its own reads the shared sentence for its kind, never its message; its diagnostic is logged under the answered id.
 async function assertSettingsFailure(t: TestContext, get: () => Promise<Response>, message: string) {
   const entries: HostLogEntry[] = [];
   t.after(captureHostLog(entries));
   const response = await get();
   assert.equal(response.status, 500);
   const body = await response.json() as { error: string; code: string; diagnostic_id: string };
-  assert.deepEqual({ error: body.error, code: body.code }, { error: message, code: "actions.execution_failed" });
+  assert.deepEqual({ error: body.error, code: body.code }, { error: pageText("zh")("common.error.internal"), code: "actions.execution_failed" });
+  assert.ok(!body.error.includes(message), "the message stays a diagnostic");
   assert.ok(body.diagnostic_id, "the existing HTTP error chain supplies a diagnostic id");
   const diagnostic = entries.find(item => item.call_id === body.diagnostic_id && item.area === "web" && item.event === "request_failed");
   assert.deepEqual(diagnostic?.error, { name: "ActionError", code: body.code });
@@ -601,7 +602,9 @@ test("Shelf drop-wheel preference persists through the store and HTTP settings p
     change: { set: { ...hotkeys.value, toggle } } });
   const bare = await remap({ key_code: 2, carbon_modifiers: 0 });
   assert.equal(bare.status, 400);
-  assert.equal(((await bare.json()) as { error: string }).error, "$.toggle.carbon_modifiers: below minimum");
+  const bareBody = await bare.json() as { error: string; code: string };
+  assert.equal(bareBody.code, "shelf.invalid", "a value outside the setting's schema is refused by the setting's owner");
+  assert.ok(!bareBody.error.includes("$.toggle"), "the schema path stays a diagnostic");
   assert.equal(openTestShelfStore(homeDirectory).settings().hotkeys.toggle.key_code, 2);
   const remapped = await remap(remappedChord);
   assert.equal(remapped.status, 200);

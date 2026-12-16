@@ -214,7 +214,7 @@ export class AssistantRoundMaterials {
     const unsettled = this.store.unsettled(this.actorId, work.work_id, true);
     if (unsettled.length) {
       dynamic.push(...chunked({ title: "Changes in progress when the round stopped" }, "unsettled",
-        JSON.stringify(unsettled.map(({ action, state, failure }) => ({ action, state, error_code: failure?.code })))));
+        JSON.stringify(unsettled.map(({ action, state, failure_code }) => ({ action, state, error_code: failure_code })))));
       told.unsettled = unsettled.filter(change => change.state !== "pending").map(change => change.change_id);
     }
     const objects = await this.link.workObjects(work);

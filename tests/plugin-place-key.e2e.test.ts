@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { addProjectPlugin, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { ISSUES_UI_CONTRIBUTION_ID } from "@molis-ai/molis-work-plugin-issues";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codeBundle, NOTES_CLIENT, withStage } from "./fixtures/code-package.js";
 import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
@@ -302,7 +303,10 @@ test("91B-0a a plugin sees its own tab through reuse, split, reload and a move t
     await browser.click(`[data-side-tabs] [role=tab][data-side-tab="${tab}"]`);
     const side = await pluginFrameBrowser(t, browser, owner, `[data-side-body="${tab}"] iframe`);
     assert.equal(await place(side), `side:${owner}/${view}`);
-    assert.equal(await side.evaluate("pageHost.mount"), null);
+    // A declared plugin surface receives the same mount as an installed package. The integrated Shelf has no plugin mount.
+    assert.deepEqual(await side.evaluate("[pageHost.side, pageHost.mount]"), [true, owner === issues
+      ? { contribution_id: ISSUES_UI_CONTRIBUTION_ID, surface: "capture", target_slot_id: "workbench.side" }
+      : null]);
   }
 });
 

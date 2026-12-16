@@ -353,6 +353,39 @@ test("Agent tool declarations preserve each provider's own deadline and leave un
   assert.equal(kind('arbitrary.command'), 'external_send');
 });
 
+test("only a known concurrent query can overlap another read, with no replay or async discovery during scheduling", async t => {
+  const { agentActionToolName, prologueActionTools } = await actionToolsModule();
+  const { prologueActionGateway } = await import("../horizontal/agent-host/dist/adapters/prologue-action-gateway.js");
+  const serial: ActionView = { capability_id: "notes.read", operation: "query", availability: { available: true },
+    provider: { kind: "plugin", provider_id: "a", title: "Notes" },
+    action: { kind: "query", effect: "read", title: "Read", description: "Read notes", scope: "project",
+      audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
+  const parallel: ActionView = { ...serial, provider: { ...serial.provider, provider_id: "b" }, action: { ...serial.action, scheduling: "concurrent" } };
+  const command: ActionView = { ...parallel, capability_id: "notes.check", operation: "command", action: { ...parallel.action, kind: "operation" } };
+  const tools = [serial, parallel, command];
+  const client = { discover: t.mock.fn(async () => tools), invoke: async () => assert.fail("scheduling must not invoke an action") };
+  const fixed = prologueActionTools({ tools, client });
+  const gateway = prologueActionGateway({ client, operate: true });
+  const read = gateway.tools.find(tool => tool.registration.name === "read-capability")!.registration;
+  const accepts = read.concurrentRead;
+  assert.ok(typeof accepts === "function");
+  const target = { provider_id: "b", capability_id: "notes.read" };
+  assert.equal(accepts(target), false);
+  for (const view of tools) gateway.declare(view);
+  for (const view of tools) {
+    const ref = { provider_id: view.provider.provider_id, capability_id: view.capability_id };
+    const registration = fixed.tools.find(tool => tool.registration.name === agentActionToolName(ref))!.registration;
+    assert.equal(accepts(ref), view === parallel);
+    assert.equal(registration.concurrentRead === true, view === parallel);
+    assert.notEqual(registration.idempotent, true);
+  }
+  assert.notEqual(read.idempotent, true);
+  assert.equal(accepts({ capability_id: "notes.read" }), false);
+  gateway.declare({ ...parallel, availability: { available: false, code: "actions.unavailable", reason: "Disabled" } });
+  assert.equal(accepts(target), false);
+  assert.equal(client.discover.mock.callCount(), 0);
+});
+
 test("an after-write check resolves once from the writing workspace without editing its settings", async () => {
   const { afterWriteResolver } = await import("../horizontal/agent-host/dist/adapters/prologue-write-checks.js");
   const checker = { checker_id: "node", display_name: "Node", executable: "node", args: ["--check", "{file}"], applies_to: [".js"], cwd: "." };

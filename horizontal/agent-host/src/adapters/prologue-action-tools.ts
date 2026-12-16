@@ -115,7 +115,9 @@ export function prologueActionTools(
     return {
       description: actionDescription(view),
       parameters: schema.type !== "object" ? { type: "object", properties: { input: schema }, required: ["input"] } : schema,
-      effectKind: actionReads(view) ? "read" as const : "external_send" as const,
+      ...(actionReads(view)
+        ? { effectKind: "read" as const, concurrentRead: view.action.scheduling === "concurrent" }
+        : { effectKind: "external_send" as const }),
       timeoutMs: Math.min(timeoutMs, view.action.execution?.timeout_ms ?? timeoutMs),
     };
   });

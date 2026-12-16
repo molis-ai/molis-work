@@ -2949,7 +2949,7 @@ test("a change's receipt survives micro-compaction in the next request; gateway 
     title: "Post an entry", description: "Post an entry to the ledger", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"],
     permissions: ["notes:write"], subject_kinds: [], input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } } };
   const page: ActionDefinition = { capability_id: "fixture.ledger.page", operation: "query", action: {
-    title: "Read a page", description: "Read a page of the ledger", kind: "query", effect: "read", scope: "project", audiences: ["agent"],
+    title: "Read a page", description: "Read a page of the ledger", kind: "query", effect: "read", scheduling: "concurrent", scope: "project", audiences: ["agent"],
     permissions: ["notes:read"], subject_kinds: [], input_schema: { type: "object", properties: {} } } };
   // Both well over the SDK's 512-byte floor, so only the effect kind decides which one is compacted.
   const receipt = `RECEIPT-${"r".repeat(800)}`;

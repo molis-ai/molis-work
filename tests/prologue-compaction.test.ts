@@ -288,7 +288,7 @@ test("a switched round fuses successive snapshots, preserves the task, live stee
       for (const text of [task, correction]) assert.ok(visible.includes(text), "compaction saw the person's complete request");
       if (i) assert.ok(visible.includes(result(i)), "the preceding snapshot reached the next compaction");
       if (i > 1) assert.ok(!visible.includes(result(i - 1)), "older snapshots left the working history");
-      // Both paths are sent with the round's own output limit. Only the cold path also refuses a snapshot cut at it.
+      // Switching the model keeps the round's output limit on both paths.
       assert.equal(body.max_tokens, 12_345);
       if (compactionPath(body) === "prefix") {
         assert.deepEqual(body.tools, parent.tools);
@@ -507,7 +507,7 @@ test("Node file observations include the tail of ordinary source files beyond 20
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-for (const scenario of ["invalid", "prose", "oversize", "studio"] as const)
+for (const scenario of ["invalid", "prose", "oversize", "truncated", "studio"] as const)
 test(`early compaction continues in the available window and records only the text actually sent (${scenario})`, { timeout: 60_000 }, async t => {
   const studio = scenario === "studio", response = studio ? "prose" : scenario;
   const plugin_id = studio ? PLUGIN_STUDIO_AGENT_OWNER : codingManifest.plugin_uuid;
@@ -539,6 +539,10 @@ test(`early compaction continues in the available window and records only the te
     atSend.push(register.uses(side).length);
     if (compactionPath(body)) {
       compactions++;
+      if (response === "truncated") {
+        assert.equal(compactionPath(body), "prefix");
+        return cogniaModelResponse("Retain the corrected scope. Next, check", 15, "max_tokens");
+      }
       if (response === "prose") return cogniaModelResponse("Retain the corrected scope.");
       if (response === "oversize") return cogniaModelResponse("示例".repeat(25_000));
       return cogniaModelResponse("   ");
@@ -583,10 +587,16 @@ test(`early compaction continues in the available window and records only the te
     assert.notEqual(languageUses[0]!.call_id, uses[0]!.call_id);
     assert.equal(languageUses[0]!.call_id, register.uses(`${plugin_id}/${roleBase}`)[0]!.call_id);
     assert.equal(parentSummary[0], false);
-    assert.equal(parentSummary.some(Boolean), response === "prose", "invalid or oversized output does not replace any history");
+    assert.equal(parentSummary.some(Boolean), response === "prose", "only a complete, valid snapshot replaces the history");
     const activities = view.activity.filter(item => item.name === "compaction");
     assert.equal(activities.length, compactions, "there is no second Host call to repair the output");
-    assert.ok(activities.every(item => item.state === (response === "invalid" ? "failed" : "completed")));
+    assert.ok(activities.every(item => item.state === (response === "invalid" || response === "truncated" ? "failed" : "completed")));
+    if (response === "truncated") {
+      // A failed compaction has no final usage confirmation. Each reported charge still enters the parent totals once.
+      assert.deepEqual(view.usage?.compaction, { recorded_calls: compactions, incomplete: true });
+      assert.equal(view.usage.tokens.input, files.length * 30 + (1 + compactions) * 50);
+      assert.equal(view.usage.tokens.output, files.length * 8 + (1 + compactions) * 15);
+    }
     assert.equal(calls, files.length + 1, "the round went on to its answer with the history it had");
   } finally {
     await adapter.close();

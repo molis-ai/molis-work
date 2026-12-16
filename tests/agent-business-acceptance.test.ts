@@ -169,6 +169,7 @@ test("ACC-07 Both reads run, writes wait in order and only the approved note sur
     action: { ...query, capability_id: "office." + side, action: { ...query.action, scheduling: "concurrent" as const } } }));
   const entered: string[] = [], release = Promise.withResolvers<void>();
   const f = await assistantGateway(t, [
+    () => reply({ name: "find-capabilities", input: {} }),
     () => reply(queries.map(({ provider, action }) => read(provider, action.capability_id))),
     body => {
       for (const { action } of queries) assert.equal(toolField(body.messages, action.capability_id), "open");
@@ -186,26 +187,23 @@ test("ACC-07 Both reads run, writes wait in order and only the approved note sur
     } }] });
   const { work, ref, session } = await send(f, "Check both offices and propose one note per office.");
   await until(() => entered.length, "first read");
-  // The SDK runs reads side by side only when they are also replayable by their arguments, which a capability's answer is not,
-  // so the gateway declares none replayable. Until the SDK can run a fresh read concurrently the two queries run one after the other.
-  await t.test("ACC-07 Independent concurrent providers enter before either query returns",
-    { todo: "62-1A follow-up: the SDK runs reads concurrently only when they may be replayed by their arguments" }, async () => {
-      const deadline = AbortSignal.timeout(500);
-      await until(() => entered.length === 2 || deadline.aborted, "both queries in flight");
-      assert.deepEqual(entered.toSorted(), ["office.east", "office.west"]);
-    });
+  await t.test("ACC-07 Independent concurrent providers enter before either query returns", async () => {
+    const deadline = AbortSignal.timeout(500);
+    await until(() => entered.length === 2 || deadline.aborted, "both queries in flight");
+    assert.deepEqual(entered.toSorted(), ["office.east", "office.west"]);
+  });
   release.resolve();
   const first = await pending(f, work.work_id);
   assert.deepEqual(entered.toSorted(), ["office.east", "office.west"]);
   assert.equal(first.fields.find(field => field.label === "内容")?.value, "skip this");
   assert.deepEqual(f.seen, []);
-  assert.equal(f.requests.length, 2);
+  assert.equal(f.requests.length, 3);
   await f.service.outcomes.decide(work.work_id, { review_id: first.review_id, version: first.version, decision: "reject" });
   const second = await pending(f, work.work_id, first.review_id);
   assert.equal(second.fields.find(field => field.label === "内容")?.value, "keep this");
   assert.equal(f.queue.receipt(first.review_id)?.status, "rejected");
   assert.deepEqual(f.seen, []);
-  assert.equal(f.requests.length, 2, "the original turn proposed both writes");
+  assert.equal(f.requests.length, 3, "the original turn proposed both writes");
   await f.service.outcomes.decide(work.work_id, { review_id: second.review_id, version: second.version, decision: "approve" });
   const check = async () => {
     const view = await completed(f, ref);
@@ -217,7 +215,7 @@ test("ACC-07 Both reads run, writes wait in order and only the approved note sur
     assert.deepEqual([first, second].map(row => f.queue.receipt(row.review_id)?.status), ["rejected", "approved"]);
     assert.deepEqual(f.seen, [{ text: "keep this" }]);
     assert.deepEqual(f.notes.prepare("SELECT body FROM notes").all().map(row => row.body), ["keep this"]);
-    assert.equal(f.requests.length, 3);
+    assert.equal(f.requests.length, 4);
     assert.equal(entered.length, 2);
   };
   await check();

@@ -175,7 +175,7 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
     // not, sending them again goes under the same key.
     if (stepOf(error) === "check_result") return { state: "unknown", check: async () => {
       await refreshState(page).then(() => readCurrent(page));
-      return refs.inputReceipts.lost(id) ? "not-sent" : "sent";
+      return refs.inputReceipts.settled(id);
     } };
     const sentMaterials = run && !isTerminalOrReconcilingAgentPhase(run.phase) ? picks : materials;
     const failures = failedMaterialsOf(error);

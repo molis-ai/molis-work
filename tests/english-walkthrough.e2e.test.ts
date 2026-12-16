@@ -88,7 +88,7 @@ test("VUX-40: switching the language from Settings reloads in place with the spl
     // The link asks for Goals, which the other pane holds: the shell goes there and says so; the layout is measured once that has passed
     // (a toast waits while the pointer rests on it, so the pointer moves off first).
     await command("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 }, sessionId);
-    await waitFor("![...document.querySelectorAll('.mw-toast')].some(toast => toast.checkVisibility())", 15_000);
+    await waitFor("!document.querySelector('.mw-toast.is-visible')", 15_000);
     assert.equal(await evaluate(`document.querySelectorAll('${paneSelector}').length`), 2, `${tag}: the project still has both panes`);
     const layout = (await layoutFindings(evaluate)).filter((finding) => finding.kind !== "tiny-target");
     const spills = (await evaluate<TextWrapIssue[]>(TEXT_WRAP_AUDIT)).filter((issue) => issue.kind === "spill");

@@ -20,8 +20,8 @@ const ELLIPSIS = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
 const PHONE = "(max-width:760px)";
 
 const SHEET = `
-${PAGE}{--frame-gap:10px;--desktop-titlebar-height:52px;--bar-h:88px;--dock-h:var(--bar-h);--side-top:var(--desktop-titlebar-height);--strip-safe:14px;--strip-keys:105px;--stage-start:var(--frame-gap);--stage-end:var(--frame-gap);--side-bottom:var(--bar-h);--tab-strip-h:0px;--foot-fade:20px;background:var(--page)}
-@media ${PHONE}{${PAGE}{--desktop-titlebar-height:48px;--bar-h:124px;--side-sheet-h:min(52dvh,max(calc((100dvh - 172px)*.5),calc(100dvh - 332px)));--side-top:auto}}
+${PAGE}{--frame-gap:10px;--desktop-titlebar-height:52px;--bar-h:88px;--foot:var(--bar-h);--dock-h:var(--bar-h);--side-top:var(--desktop-titlebar-height);--strip-safe:14px;--strip-keys:105px;--stage-start:var(--frame-gap);--stage-end:var(--frame-gap);--side-bottom:var(--bar-h);--tab-strip-h:0px;--foot-fade:20px;background:var(--page)}
+@media ${PHONE}{${PAGE}{--desktop-titlebar-height:48px;--bar-h:124px;--foot:var(--dock-h);--side-sheet-h:min(52dvh,max(calc((100dvh - 172px)*.5),calc(100dvh - 332px)));--side-top:auto}}
 
 html[data-native-desktop="true"] body.immersive-workbench:not(.arrival-page){--strip-safe:var(--desktop-window-safe-inline-start,88px)}
 html body[data-side-open=true].immersive-workbench:not(.arrival-page){--stage-end:calc(var(--side-panel-width,320px) + var(--frame-gap)*2)}
@@ -68,16 +68,16 @@ ${PAGE} .tab-strip{
   &>.tab-strip-spacer{flex:1 1 0;align-self:stretch;min-width:0}
 }
 
-/* The sheet. Its ground is drawn behind the page, so the page stops above the bar and the ground can go on fading past it. The bar's
-   real height (--dock-h, measured as the input grows) says where. */
+/* The sheet. Its ground is drawn behind the page, so the page stops above the bar (--foot) and the ground can go on fading past it.
+   On a phone the bar stacks and grows with the input, so there the foot follows its measured height (--dock-h). */
 ${STAGE} :is(.tab-workspace,.tab-workspace-panes,.tab-pane){background:none;box-shadow:none;border:0;border-radius:0;overflow:visible}
 ${STAGE} ${SHEET_BODY}{position:relative;isolation:isolate;overflow:visible;border-radius:0;background:none;box-shadow:none}
 ${STAGE} .tab-workspace[data-exclusive]>.tab-workspace-exclusive{position:absolute;inset:0}
 ${STAGE} ${SHEET_BODY}::before{content:"";position:absolute;z-index:-1;inset:0;border-radius:18px;background:var(--paper);box-shadow:var(--sheet-shadow)}
 ${STAGE} ${SHEET_BODY}>*{border-radius:18px;background:none}
 ${STAGE} :is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive){clip-path:inset(-60px -60px 0 -60px)}
-${STAGE} :is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive)::before{border-radius:18px 18px 0 0;mask-image:linear-gradient(#000 calc(100% - var(--dock-h) - var(--foot-fade)),transparent calc(100% - var(--dock-h) + 8px));mask-clip:no-clip}
-${STAGE} :is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive)>*{bottom:calc(var(--dock-h) - 4px);block-size:auto;border-radius:18px 18px 0 0;mask-image:linear-gradient(#000 calc(100% - var(--foot-fade)),transparent)}
+${STAGE} :is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive)::before{border-radius:18px 18px 0 0;mask-image:linear-gradient(#000 calc(100% - var(--foot) - var(--foot-fade)),transparent calc(100% - var(--foot) + 8px));mask-clip:no-clip}
+${STAGE} :is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive)>*{bottom:calc(var(--foot) - 4px);block-size:auto;border-radius:18px 18px 0 0;mask-image:linear-gradient(#000 calc(100% - var(--foot-fade)),transparent)}
 ${STAGE} ${SHEET_BODY}${SHEET_BODY}>[data-page-dialog]{border-radius:0;mask-image:none}
 /* Split: each pane has its own strip and its body is the sheet; the space between two is the divider's. The strips at the top stand
    in the top strip itself, each over its own sheet and clear of the keys at the two ends; what they leave empty still drags the window. */
@@ -91,7 +91,7 @@ ${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-pane[data-at-top]>
 ${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-pane[data-at-top][data-at-start]>.tab-strip{padding-inline-start:max(0px,calc(var(--strip-safe) + var(--strip-keys) - var(--stage-start)))}
 ${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-pane[data-at-top][data-at-end]>.tab-strip{padding-inline-end:max(0px,calc(53px - var(--stage-end)))}
 ${STAGE} .tab-workspace[data-split] .tab-sash::before{content:none}
-${STAGE} .tab-workspace[data-split] .tab-split[data-direction="row"]:has(.tab-pane[data-at-foot])>.tab-sash{height:calc(100% - var(--dock-h) + 4px)}
+${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-split[data-direction="row"]>.tab-sash{height:calc(100% - var(--foot) + 4px)}
 ${STAGE} .tab-workspace[data-split] .tab-sash-handle{width:4px;height:44px;border-radius:2px;background:var(--line-strong);box-shadow:none;opacity:0}
 ${STAGE} .tab-workspace[data-split] .tab-split[data-direction="column"]>.tab-sash>.tab-sash-handle{width:44px;height:4px}
 ${STAGE} .tab-workspace[data-split] .tab-sash-handle>svg{display:none}

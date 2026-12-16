@@ -840,7 +840,8 @@ export function testTouchTargets(scheme: "light" | "dark") {
         const { fit } = await w.line(`${name} · ${width}`, [...kinds], 44);
         // B36F-04: the current work's role picker is the control measured by line(), also when it folds into More.
         assert.equal(await w.evaluate("!!document.querySelector('[data-assistant-composer] [data-composer-control=character]')"), true);
-        assert.equal(fit.folded, width < 480, `${name} · ${width}: the role picker folds on a narrow phone`);
+        // The one-line input (decisions 101, 104) keeps the scene's choices behind 更多 at every width; line() opens it and measures them.
+        assert.equal(fit.folded, true, `${name} · ${width}: the role picker waits behind 更多`);
         await w.typeAndLeave(`${name} · ${width}`, fit);
         assert.deepEqual(await w.shellFindings(), [], `${name} · ${width}: the bar lays out cleanly with 44px targets`);
         assert.ok(fit.input >= (width <= 600 ? 64 : 44), `${name} · ${width}: the input keeps its floor (${fit.input}px)`);

@@ -3,6 +3,7 @@ import { btn, choice, esc, glyph, primary, title, type Steps } from "./parts.js"
 import type { Intro, Page } from "./state.js";
 import type { Render } from "./types.js";
 
+export const preferences = (globalThis as typeof globalThis & { molisWorkPreferences: { theme(): string; density(): string } }).molisWorkPreferences;
 export const introKey = "molis-work:onboarding-intro";
 export const readIntro = () => {
   try {
@@ -109,9 +110,7 @@ export function createWelcome(
     );
   }
   function appearance() {
-    const prefs = (globalThis as typeof globalThis & { molisWorkPreferences?: { theme(): string; density(): string } }).molisWorkPreferences,
-      theme = prefs ? prefs.theme() : "system",
-      density = prefs ? prefs.density() : "standard";
+    const theme = preferences.theme(), density = preferences.density();
     const opt = (attr: string, value: string, label: string, current: string, g: string) =>
       choice({ label: globalThis.t.text(label), icon: g, selected: current === value, attrs: { [attr]: value } });
     return {
@@ -166,24 +165,15 @@ export function createWelcome(
       app.querySelector(".opening")!.classList.add("is-done", "is-ready");
       return;
     }
-    const handle = arrival.typeWordmark(wordmark, {
+    openingHandle = arrival.typeWordmark(wordmark, {
       pace: "ritual",
-      delay: 400,
       onDone: () => app.querySelector(".opening")?.classList.add("is-done", "is-ready"),
     });
-    const glow = app.querySelector(".opening-glow");
-    arrival.arrive(glow, [{ opacity: 0 }, { opacity: 1 }], { duration: 1600 });
-    openingHandle = handle;
-    // The way on arrives a moment after the name is typed (about 2.9s), not after the caret has finished blinking.
-    clearTimeout(readyTimer);
-    readyTimer = window.setTimeout(() => app.querySelector(".opening")?.classList.add("is-ready"), 2900);
   }
-  let openingHandle: ReturnType<ArrivalMotion["typeWordmark"]> = null,
-    readyTimer = 0;
+  let openingHandle: ReturnType<ArrivalMotion["typeWordmark"]> = null;
   /** Any key or click ends the typing at once, and the way on is there. */
   function endOpeningTyping() {
     openingHandle?.skip?.();
-    clearTimeout(readyTimer);
     app.querySelector(".opening")?.classList.add("is-done", "is-ready");
   }
   /** The opening ends by settling its wordmark into the title bar. */
@@ -191,16 +181,13 @@ export function createWelcome(
     const big = app.querySelector<HTMLElement>(".ob-greeting-wordmark [data-wordmark]"),
       small = document.querySelector<HTMLElement>(".arrival-titlebar [data-wordmark]");
     openingHandle?.skip?.();
-    clearTimeout(readyTimer);
     if (small) {
       small.style.visibility = "visible";
       small.dataset.state = "done";
     }
     if (big && small && !arrival.still()) {
       small.style.visibility = "hidden";
-      app.querySelector(".opening-glow")?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 640, fill: "forwards" });
-      app.querySelector(".opening-caption")?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 240, fill: "forwards" });
-      await arrival.flyTo(big, small, { duration: 640 });
+      await arrival.flyTo(big, small);
       small.style.visibility = "visible";
     }
     setIntro(next);

@@ -116,12 +116,10 @@ export const ARRIVAL_STYLES = String.raw`
   .mw-brief--error .mw-empty { margin: 36px 0 0; justify-items: start; text-align: left; }
 
   /* ───────── Opening: the first screen a new person sees ───────── */
-  .opening,.welcome{--ob-warm:color-mix(in srgb,var(--accent) 26%,transparent);--ob-cool:color-mix(in srgb,var(--ink) 9%,transparent);--ob-glow:radial-gradient(ellipse 65% 74% at 0% 4%,var(--ob-warm),transparent 100%),radial-gradient(ellipse 65% 78% at 100% 100%,var(--ob-cool),transparent 100%)}
+  .opening,.welcome{--ob-warm:var(--accent-soft);--ob-cool:var(--wash);--ob-glow:radial-gradient(ellipse 65% 74% at 0% 4%,var(--ob-warm),transparent 100%),radial-gradient(ellipse 65% 78% at 100% 100%,var(--ob-cool),transparent 100%)}
   .opening{isolation:isolate;overflow:hidden;display:grid;align-items:end;padding:clamp(32px,5vw,72px)}
   .opening-glow,.welcome::before{position:absolute;inset:0;z-index:-1;pointer-events:none;background:var(--ob-glow)}
   .welcome::before{content:""}
-  html[data-resolved-theme="dark"] .opening-glow{opacity:.5}
-  html[data-resolved-theme="dark"] .welcome::before{opacity:.5}
   .opening-copy { display: grid; gap: clamp(20px, 3vh, 36px); }
   .opening-caption .mw-caption { font-size: 30px; letter-spacing: -.03em; margin: 0; padding: 0; }
   .ob-greeting-wordmark { font-size: 0; line-height: 0; }
@@ -216,7 +214,11 @@ export const ARRIVAL_STYLES = String.raw`
   .ob-source__act { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; pointer-events: none; }
   .ob-source__act svg { width: 14px; height: 14px; }
   .ob-source .mw-dir-row:hover .ob-source__act.mw-btn { background: var(--nav-press); }
-  .ob-source__act.is-added { min-height: 28px; padding: 0 10px; border-radius: 999px; background: var(--green-soft); color: var(--green); font-size: 12px; font-weight: var(--weight-control, 500); }
+  @media (pointer: coarse) {
+    .chooser-dir .mw-dir-row--meta, .arrival .chooser-search, .arrival .chooser-search input,
+    .ob-source .ob-source__act.mw-btn, .arrival .mw-choice, .arrival .arrival-tools .mw-btn { min-height: 44px; }
+    .arrival .arrival-bar .mw-btn { min-height: 44px; min-width: 44px; }
+  }
   .ob-source__act.is-quiet { color: var(--faint); font-size: 12px; }
   .ob-source .is-unavailable { cursor: default; }
   .ob-source .is-unavailable :is(.mw-dir-row__icon, .mw-dir-row__copy) { opacity: .55; }

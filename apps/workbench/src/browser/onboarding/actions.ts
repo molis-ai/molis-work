@@ -12,7 +12,7 @@ import { pickerOf } from "./sources.js";
 import type { Page, Progress, Selection } from "./state.js";
 import type { Render, SourceKind } from "./types.js";
 import type { Uploads } from "./uploads.js";
-import { introKey, type Welcome } from "./welcome.js";
+import { introKey, preferences, type Welcome } from "./welcome.js";
 
 interface ActionHost extends Frame {
   selection: Selection;
@@ -151,15 +151,14 @@ export function bindActions(host: ActionHost) {
       return;
     }
     if (b.id === "cx-theme") {
-      const theme = document.documentElement.dataset.resolvedTheme === "dark" ? "light" : "dark";
-      document.documentElement.dataset.theme = theme;
-      document.documentElement.dataset.resolvedTheme = theme;
-      try {
-        localStorage.setItem("molis-work:theme", theme);
-      } catch {
-        /* Ignore localStorage failure while toggling onboarding theme. */
-      }
-      render();
+      // Let the document's delegated preference handler apply this click like an appearance choice.
+      const theme = preferences.theme();
+      const dark = theme === "dark" || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+      b.dataset.themeOption = dark ? "light" : "dark";
+      document.addEventListener("click", () => {
+        delete b.dataset.themeOption;
+        b.removeAttribute("aria-pressed");
+      }, { once: true });
       return;
     }
     if (b.dataset.open && pickerOf(b.dataset.open)) {
@@ -396,29 +395,29 @@ export function bindActions(host: ActionHost) {
     }
     page.busy = true;
     page.error = "";
-    b.disabled = true;
     try {
-      if (action === "new-journey") await restart();
-      else if (action === "resume") {
-        await save();
-        const url = new URL(location.href);
-        url.searchParams.set("journey", selection.config.resume!.id);
-        url.searchParams.delete("oauth");
-        location.assign(url);
-      } else if (action === "skip-auth") await skipAuth();
-      else if (action === "sources") {
-        selection.journey!.previewed = false;
-        await save();
-      } else if (action === "prepare") await prepare();
-      else if (action === "connect") await connect(selection.journey!.previewed === true);
-      else if (action === "start" || action === "retry") await start();
-      else if (action === "restart") await reopen();
-      else if (action === "adopt") await adopt();
+      await window.molisBusy!(b, async () => {
+        if (action === "new-journey") await restart();
+        else if (action === "resume") {
+          await save();
+          const url = new URL(location.href);
+          url.searchParams.set("journey", selection.config.resume!.id);
+          url.searchParams.delete("oauth");
+          location.assign(url);
+        } else if (action === "skip-auth") await skipAuth();
+        else if (action === "sources") {
+          selection.journey!.previewed = false;
+          await save();
+        } else if (action === "prepare") await prepare();
+        else if (action === "connect") await connect(selection.journey!.previewed === true);
+        else if (action === "start" || action === "retry") await start();
+        else if (action === "restart") await reopen();
+        else if (action === "adopt") await adopt();
+      });
     } catch (err) {
       page.error = keepFailure(err);
     } finally {
       page.busy = false;
-      b.disabled = false;
       render();
     }
   });

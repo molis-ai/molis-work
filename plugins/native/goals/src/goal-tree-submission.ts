@@ -1,3 +1,4 @@
+import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import { treeErrors, type TreeErrorCode } from "./goal-tree-errors.js";
 import { requestHash } from "./module/command-support.js";
 import { randomUUID } from "node:crypto";
@@ -29,12 +30,12 @@ export class GoalTreeSubmissionApplication implements Pick<GoalTreeApplicationAp
     const actorId = this.requiredText(
       input.actor_id,
       "goals.goal_tree_proposal.actor_required",
-      "提交 Goal Tree 提案需要当前 Runtime 的 actor_id",
+      "Missing actor ID for proposal submission", { key: "common.error.invalid" },
     );
     const summary = this.requiredText(
       input.summary,
       "goals.goal_tree_proposal.summary_required",
-      "Goal Tree 提案需要面向用户的自然语言摘要",
+      "Missing proposal summary", { key: "goals.error.proposal-summary-required" },
     );
     const items = this.normalizer.normalizeGoalTreeProposalItems(input.items);
     const narrative = this.normalizer.normalizeGoalTreeProposalNarrative(input.narrative, items.length);
@@ -58,7 +59,7 @@ export class GoalTreeSubmissionApplication implements Pick<GoalTreeApplicationAp
       const currentCursor = this.ports.governance.query.eventCursor(input.project_id);
       const baseEventCursor = input.base_event_cursor ?? currentCursor;
       if (baseEventCursor > currentCursor) {
-        throw treeErrors["goals.goal_tree_proposal.base_cursor_invalid"]("Goal Tree 提案的 base_event_cursor 必须是当前目标资料库已观察到的事件游标");
+        throw treeErrors["goals.goal_tree_proposal.base_cursor_invalid"]("Invalid proposal base event cursor", { key: "common.error.invalid" });
       }
 
       let previous: GoalTreeProposalRecord | null = null;
@@ -68,26 +69,26 @@ export class GoalTreeSubmissionApplication implements Pick<GoalTreeApplicationAp
           proposal_id: supersedesProposalId,
         }).proposals[0] ?? null;
         if (!previous) {
-          throw treeErrors["goals.goal_tree_proposal.not_found"](`找不到 Goal Tree 提案: ${supersedesProposalId}`);
+          throw treeErrors["goals.goal_tree_proposal.not_found"]("Goal tree proposal not found", { key: "goals.error.proposal-missing" });
         }
         if (previous.state !== "pending") {
-          throw treeErrors["goals.goal_tree_proposal.revision_not_pending"]("只能修订仍待用户决定的 Goal Tree 提案");
+          throw treeErrors["goals.goal_tree_proposal.revision_not_pending"]("Revision target is no longer pending", { key: "goals.error.proposal-closed" });
         }
         if (previous.submitted_by !== actorId) {
-          throw treeErrors["goals.goal_tree_proposal.revision_not_owner"]("只有原提案的当前 Runtime 可以创建它的修订版本");
+          throw treeErrors["goals.goal_tree_proposal.revision_not_owner"]("Only the original submitter may revise a proposal", { key: "goals.error.revision-owner" });
         }
       }
       const canonicalSupersedesProposalId = previous?.proposal_id ?? null;
       const effectiveRootGoalId = rootGoalId ?? previous?.root_goal_id ?? null;
       if (effectiveRootGoalId) this.requireGoalOnBoard(input.project_id, effectiveRootGoalId);
       if (!previous && items.some((item) => item.supersedes_item_id)) {
-        throw treeErrors["goals.goal_tree_proposal.item_revision_without_proposal"]("条目要引用 supersedes_item_id 时，必须同时指定 supersedes_proposal_id");
+        throw treeErrors["goals.goal_tree_proposal.item_revision_without_proposal"]("Superseded item without a superseded proposal", { key: "common.error.invalid" });
       }
       if (previous) {
         const priorItemIds = new Set(previous.items.map((item) => item.item_id));
         for (const item of items) {
           if (item.supersedes_item_id && !priorItemIds.has(item.supersedes_item_id)) {
-            throw treeErrors["goals.goal_tree_proposal.item_revision_unknown"]("修订条目只能引用被修订提案中的已有 item_id");
+            throw treeErrors["goals.goal_tree_proposal.item_revision_unknown"]("Superseded item not found in original proposal", { key: "goals.error.proposal-item-missing" });
           }
         }
       }
@@ -96,7 +97,7 @@ export class GoalTreeSubmissionApplication implements Pick<GoalTreeApplicationAp
         const existingItem = this.ports.governance.records.findGoalTreeItemOwner(item.item_id);
         if (!existingItem) continue;
         const conflictingProposalId = existingItem.proposal_id;
-        throw treeErrors["goals.goal_tree_proposal.item_id_conflict"](`items[${index}].item_id=${item.item_id} 已被提案 ${conflictingProposalId} 使用；请为修订条目提供新的全局唯一 item_id，并用 supersedes_item_id 保留来源关联。`, undefined, {
+        throw treeErrors["goals.goal_tree_proposal.item_id_conflict"](`Proposal item ${index + 1} reuses an assigned item ID`, { key: "common.error.invalid" }, {
             path: `items[${index}].item_id`,
             received_value: item.item_id,
             conflicting_proposal_id: conflictingProposalId,
@@ -164,19 +165,19 @@ export class GoalTreeSubmissionApplication implements Pick<GoalTreeApplicationAp
     return result;
   }
 
-  private requiredText(value: string, code: TreeErrorCode, message: string): string {
-    const text = value.trim();
-    if (!text) throw treeErrors[code](message);
-    return text;
+  private requiredText(value: string, code: TreeErrorCode, message: string, text: ActionErrorText): string {
+    const trimmed = value.trim();
+    if (!trimmed) throw treeErrors[code](message, text);
+    return trimmed;
   }
 
   private requireGoalsLibrary(projectId: string): void {
-    if (!this.ports.goals.query.getBoard(projectId)) throw treeErrors["goals.board.not_found"](`这个项目还没有初始化目标资料库: ${projectId}`);
+    if (!this.ports.goals.query.getBoard(projectId)) throw treeErrors["goals.board.not_found"]("Goal board not initialized for project", { key: "goals.error.board.not-found" });
   }
 
   private requireGoalOnBoard(projectId: string, goalId: string): GoalRecord {
     const goal = this.ports.goals.query.getGoal(projectId, goalId);
-    if (!goal) throw treeErrors["goals.not_found"](`Goal 不存在: ${goalId}`);
+    if (!goal) throw treeErrors["goals.not_found"]("Goal not found in project", { key: "goals.error.not-found" });
     return goal;
   }
 }

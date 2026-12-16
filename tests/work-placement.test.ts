@@ -381,7 +381,8 @@ test("Goals keeps a Goal's materials: bind once, list both ways, release keeps h
   assert.equal(bound.replayed, false);
   const repeat = await handlers.get(goalsInputActions.bind.capability_id)!.handle(caller, { goal_id: "g1", subject: { kind: "presentation", id: "d1" }, title: "Q4 发布评审" }) as { replayed: boolean };
   assert.equal(repeat.replayed, true);
-  await assert.rejects(async () => handlers.get(goalsInputActions.bind.capability_id)!.handle(caller, { goal_id: "missing", subject: { kind: "presentation", id: "d1" }, title: "x" }), /找不到这个目标/);
+  await assert.rejects(async () => handlers.get(goalsInputActions.bind.capability_id)!.handle(caller, { goal_id: "missing", subject: { kind: "presentation", id: "d1" }, title: "x" }),
+    { code: "goals.not_found", text_key: "goals.error.not-found" });
   const listed = await handlers.get(goalsInputActions.list.capability_id)!.handle(caller, { subject: { kind: "presentation", id: "d1" } }) as { items: unknown[] };
   assert.equal(listed.items.length, 1);
   assert.deepEqual(handlers.get(goalsInputActions.release.capability_id)!.handle(caller, { goal_id: "g1", binding_id: bound.binding.binding_id }), { released: true });

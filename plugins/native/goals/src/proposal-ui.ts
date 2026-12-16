@@ -1,4 +1,5 @@
-import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, say, storedTextRefOf, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { GOALS_PLUGIN_ID } from "./identity.js";
 import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { GoalTreeProposalRecord } from "./contract/governance-collaboration.js";
 import { goalTreeProposalNeedsDecision } from "./decision-groups.js";
@@ -80,13 +81,14 @@ function renderGoalTreeProposalDecision(proposal: GoalTreeProposalRecord, view: 
   const undecidedItems = proposal.items.filter((item) => item.state === "pending" || item.state === "conflict");
   const issuesByItem = new Map<string, Array<{ message: string; recovery: string }>>();
   for (const item of undecidedItems) {
-    const persistedConflict = item.state === "conflict"
-      ? [{
-          message: String(item.conflict?.message ?? uiText.text("goals.proposal-ui.some-parts-proposal-still-cannot-be-written-safely")),
-          recovery: String(item.conflict?.recovery ?? uiText.text("goals.proposal-ui.current-goal-tree-stays-unchanged-runtime-will-revise")),
-        }]
-      : [];
-    if (persistedConflict.length) issuesByItem.set(item.item_id, persistedConflict);
+    if (item.state !== "conflict") continue;
+    const conflict = item.conflict;
+    const described = conflict && !("message_text" in conflict) ? conflict : null;
+    const words = storedTextRefOf(conflict?.message_text, GOALS_PLUGIN_ID);
+    issuesByItem.set(item.item_id, [{
+      message: words ? say.text(words) : String(described?.message ?? uiText.text("goals.proposal-ui.some-parts-proposal-still-cannot-be-written-safely")),
+      recovery: String(described?.recovery ?? uiText.text("goals.proposal-ui.current-goal-tree-stays-unchanged-runtime-will-revise")),
+    }]);
   }
   const invalidItemCount = issuesByItem.size;
   const actionableItems = undecidedItems.filter((item) => item.state === "pending" && !issuesByItem.has(item.item_id));
@@ -108,12 +110,7 @@ function renderGoalTreeProposalDecision(proposal: GoalTreeProposalRecord, view: 
   );
   const prefilledRejectReason = [...new Set(problemItems.flatMap((item) => {
     const title = semanticItemCopies.get(item.item_id)?.title ?? "";
-    const issues = issuesByItem.get(item.item_id) ?? (item.state === "conflict"
-      ? [{
-          message: String(item.conflict?.message ?? uiText.text("goals.proposal-ui.some-parts-proposal-still-cannot-be-written-safely")),
-          recovery: "",
-        }]
-      : []);
+    const issues = issuesByItem.get(item.item_id) ?? [];
     return issues
       .map((issue) => issue.message.trim())
       .filter(Boolean)

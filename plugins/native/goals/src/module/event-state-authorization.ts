@@ -1,3 +1,4 @@
+import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import { canonicalJsonValue as canonicalizeValue } from "@molis-ai/molis-work-plugin-sdk";
 import { goalErrors, type GoalErrorCode } from "./errors.js";
 import {
@@ -21,9 +22,10 @@ function requiredEnum<T extends string>(
   allowed: readonly T[],
   code: GoalErrorCode,
   message: string,
+  text: ActionErrorText,
 ): T {
   if (typeof value !== "string" || !(allowed as readonly string[]).includes(value)) {
-    throw goalErrors[code](message, undefined, { value });
+    throw goalErrors[code](message, text, { value });
   }
   return value as T;
 }
@@ -33,7 +35,7 @@ export function requiredClosureKind(value: unknown): GoalEventClosureKind {
     value,
     goalEventClosureKinds,
     "goals.event_closure.invalid_kind",
-    "收尾类型只能是 complete 或 cancel",
+    "Closure kind must be complete or cancel", { key: "goals.error.event-closure.invalid-kind" },
   );
 }
 
@@ -62,7 +64,7 @@ function normalizeTrustedDecision(
     if (scope.action) effects.push({ kind: "deny_action", action: scope.action });
   }
   if (!effects.length && scope.requirement_ids.length) {
-    throw goalErrors["goals.event_decision.effect_scope_mismatch"]("认可或退回要求在平台的逐项审阅里做，这里的决定只管问题、动作和结果说明");
+    throw goalErrors["goals.event_decision.effect_scope_mismatch"]("Requirement review is outside goal decision scope", { key: "goals.error.review-requirements-separately" });
   }
   return { effects, accepts_requirements: input.accepts_requirements === true };
 }
@@ -256,13 +258,13 @@ function assertEffectsMatchScope(
   for (const effect of effects) {
     if (effect.kind === "accept_concerns" || effect.kind === "reject_concerns") {
       if (scope.concern_ids.length === 0) {
-        throw goalErrors["goals.event_decision.effect_scope_mismatch"]("Concern 效果必须声明适用的 concern_ids");
+        throw goalErrors["goals.event_decision.effect_scope_mismatch"]("Concern effect has no concerns in scope", { key: "goals.error.event-decision.effect-scope-mismatch" });
       }
       continue;
     }
     if (effect.kind === "authorize_agreement_change") continue;
     if (!scope.action || effect.action !== scope.action) {
-      throw goalErrors["goals.event_decision.effect_scope_mismatch"]("动作效果必须匹配声明的 scope.action，不能把授权扩大到范围之外");
+      throw goalErrors["goals.event_decision.effect_scope_mismatch"]("Action effect is outside the declared scope", { key: "goals.error.event-decision.effect-scope-mismatch" });
     }
   }
 }
@@ -275,7 +277,7 @@ export function resolveRecordedDecision(
   if (request?.purpose === "agreement_change") {
     const proposed = request.proposed_change;
     if (!proposed) {
-      throw goalErrors["goals.event_decision.missing_proposed_change"]("约定变更请求必须带有可审阅的具体变化");
+      throw goalErrors["goals.event_decision.missing_proposed_change"]("Agreement change request lacks a proposed change", { key: "goals.error.event-decision.missing-proposed-change" });
     }
     const callerEffects = input.effects ?? [];
     const denyAction = request.scope.action || "set_agreement";
@@ -287,26 +289,26 @@ export function resolveRecordedDecision(
       return true;
     });
     if (extra.length) {
-      throw goalErrors["goals.event_decision.effect_widened"]("批准约定变更时不能附加请求里没有的效果或另一份变化");
+      throw goalErrors["goals.event_decision.effect_widened"]("Approval adds an effect or change outside the request", { key: "goals.error.event-decision.effect-widened" });
     }
     if (authorize && deny) {
-      throw goalErrors["goals.event_decision.effect_conflict"]("不能同时批准和拒绝同一份约定变更");
+      throw goalErrors["goals.event_decision.effect_conflict"]("Agreement change both approved and denied", { key: "goals.error.event-decision.effect-conflict" });
     }
     if (input.scope && (input.scope.requirement_ids?.length || input.scope.event_ids?.length || input.scope.concern_ids?.length || input.scope.action)) {
       if (!scopeIsSubset(scope, request.scope) || !scopeIsSubset(request.scope, scope)) {
-        throw goalErrors["goals.event_decision.scope_expanded"]("批准约定变更时不能替换请求中的范围");
+        throw goalErrors["goals.event_decision.scope_expanded"]("Approval changed the requested scope", { key: "goals.error.event-decision.scope-expanded" });
       }
     }
     const accepts = input.accepts_requirements === true || authorize;
     if (accepts) {
       if (deny) {
-        throw goalErrors["goals.event_decision.effect_conflict"]("不能同时批准和拒绝同一份约定变更");
+        throw goalErrors["goals.event_decision.effect_conflict"]("Agreement change both approved and denied", { key: "goals.error.event-decision.effect-conflict" });
       }
       if (input.authorized_change) {
         const left = JSON.stringify(canonicalizeValue(input.authorized_change));
         const right = JSON.stringify(canonicalizeValue(proposed));
         if (left !== right) {
-          throw goalErrors["goals.event_decision.change_mismatch"]("批准时的约定变化必须与请求中的具体变化一致，不能加宽或替换");
+          throw goalErrors["goals.event_decision.change_mismatch"]("Approved change differs from requested change", { key: "goals.error.event-decision.change-mismatch" });
         }
       }
       return {
@@ -326,7 +328,7 @@ export function resolveRecordedDecision(
   const normalized = normalizeTrustedDecision(input, scope);
   if (normalized.effects.some((effect) => effect.kind === "authorize_agreement_change")) {
     if (!input.authorized_change) {
-      throw goalErrors["goals.event_decision.missing_proposed_change"]("授权约定变更必须带上可审阅的具体变化");
+      throw goalErrors["goals.event_decision.missing_proposed_change"]("Agreement change authorization lacks a proposed change", { key: "goals.error.event-decision.missing-proposed-change" });
     }
     return { ...normalized, authorized_change: input.authorized_change, scope };
   }
@@ -341,11 +343,11 @@ function normalizeEffects(effects: DecisionEffects): DecisionEffects {
       raw?.kind,
       goalEventDecisionEffectKinds,
       "goals.event_decision.invalid_effect",
-      "决定效果必须是有限的明确授权，不能从结论或选项猜测；认可或退回要求在平台的逐项审阅里做",
+      "Invalid goal decision effect", { key: "goals.error.event-decision.invalid-effect" },
     );
     const action = raw.action?.trim();
     if ((kind === "authorize_action" || kind === "deny_action") && !action) {
-      throw goalErrors["goals.event_decision.invalid_effect"]("动作授权必须写明具体动作");
+      throw goalErrors["goals.event_decision.invalid_effect"]("Action authorization lacks a target action", { key: "goals.error.event-decision.invalid-effect" });
     }
     const key = `${kind}:${action ?? ""}`;
     if (seen.has(key)) continue;

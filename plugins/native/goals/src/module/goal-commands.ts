@@ -1,6 +1,5 @@
 import type { DeactivateGoalRelationInput } from "../action-schema.js";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { goalErrors } from "./errors.js";
+import { goalErrors, relationGraphError } from "./errors.js";
 import { randomUUID } from "node:crypto";
 
 import {
@@ -52,7 +51,7 @@ export class GoalCommands {
       this.context.requireGoalsLibrary(projectId);
       const goalId = input.goal_id?.trim() || `goal-${randomUUID()}`;
       if (repository.getGoal(goalId)) {
-        throw goalErrors["goals.goal.exists"](`Goal 已存在: ${goalId}`);
+        throw goalErrors["goals.goal.exists"]("Goal already exists", { key: "goals.error.goal.exists" });
       }
       const at = this.context.now().toISOString();
       const definitionState = input.definition_state ?? "draft";
@@ -74,7 +73,7 @@ export class GoalCommands {
         at,
       });
       const goal = repository.getGoal(goalId);
-      if (!goal) throw new Error("Goal 写入后无法读取");
+      if (!goal) throw new Error("Cannot read goal after insert");
       const outcome = { goal, observed_event_cursor: cursor };
       this.context.remember(
         projectId,
@@ -108,11 +107,11 @@ export class GoalCommands {
       this.context.requireNonTrashedGoal(projectId, input.from_goal_id);
       this.context.requireNonTrashedGoal(projectId, input.to_goal_id);
       if (input.from_goal_id === input.to_goal_id) {
-        throw goalErrors["goals.relation.self_reference"]("Goal 不能关联到自身");
+        throw goalErrors["goals.relation.self_reference"]("A goal cannot link to itself", { key: "goals.error.relation.self-reference" });
       }
       if ((input.state ?? "active") === "active" && ["part_of", "depends_on"].includes(input.type)) {
         const issue = this.lifecycle.validateRelationGraph?.(projectId, input);
-        if (issue) throw new ActionError(issue.code, issue.message);
+        if (issue) throw relationGraphError(issue);
       }
       // A reason is optional when drawing a relation (BP goals relation reason optional).
       const relationReason = (input.reason ?? "").trim();
@@ -127,7 +126,9 @@ export class GoalCommands {
         input.state ?? "active",
       );
       if (alreadyActive) {
-        throw goalErrors["goals.relation.already_exists"](input.state === "proposed" ? "这条待确认关系已经存在" : "这条关系已经生效");
+        const proposed = input.state === "proposed";
+        throw goalErrors["goals.relation.already_exists"](proposed ? "Relation already proposed" : "Relation already active",
+          { key: proposed ? "goals.error.relation-already-proposed" : "goals.error.relation.already-exists" });
       }
       const relationId = `relation-${randomUUID()}`;
       const at = this.context.now().toISOString();
@@ -189,10 +190,10 @@ export class GoalCommands {
       this.context.requireGoalsLibrary(projectId);
       const relation = repository.getRelation(projectId, input.relation_id);
       if (!relation) {
-        throw goalErrors["goals.relation.not_found"](`找不到关系: ${input.relation_id}`);
+        throw goalErrors["goals.relation.not_found"]("Relation not found", { key: "goals.error.relation.not-found" });
       }
       if (relation.state !== "active") {
-        throw goalErrors["goals.relation.not_active"]("只有正在生效的关系可以解除");
+        throw goalErrors["goals.relation.not_active"]("Only active relations can be removed", { key: "goals.error.relation.not-active" });
       }
       const at = this.context.now().toISOString();
       repository.db.prepare(`
@@ -214,7 +215,7 @@ export class GoalCommands {
         at,
       });
       const updated = repository.getRelation(projectId, input.relation_id);
-      if (!updated) throw new Error("关系停用后无法读取");
+      if (!updated) throw new Error("Cannot read relation after deactivation");
       const outcome = { relation: updated, observed_event_cursor: cursor };
       this.context.remember(
         projectId,
@@ -231,18 +232,18 @@ export class GoalCommands {
 
   validateGoalInput(input: CreateGoalInput): void {
     if (!input.title?.trim()) {
-      throw goalErrors["goals.goal.title_required"]("Goal 必须有名称");
+      throw goalErrors["goals.goal.title_required"]("A goal needs a title", { key: "goals.error.goal.title-required" });
     }
     const reviewStatus = input.decomposition_review?.status;
     if (reviewStatus != null && !(goalDecompositionReviewStatuses as readonly string[]).includes(reviewStatus)) {
-      throw goalErrors["goals.goal.decomposition_review_invalid"](`拆分评审的状态只能是 ${goalDecompositionReviewStatuses.join("、")} 之一，收到「${String(reviewStatus)}」`);
+      throw goalErrors["goals.goal.decomposition_review_invalid"]("Invalid decomposition review status", { key: "common.error.invalid" });
     }
     for (const criterion of input.acceptance_criteria) {
       if (!criterion.statement.trim() || !criterion.pass_condition.trim()) {
-        throw goalErrors["goals.goal.acceptance_invalid"]("每条验收条件都要说明检查什么和怎样算通过");
+        throw goalErrors["goals.goal.acceptance_invalid"]("Acceptance criterion lacks a statement or pass condition", { key: "goals.error.goal.acceptance-invalid" });
       }
       if (!(goalDecisionMethods as readonly string[]).includes(criterion.decision_method)) {
-        throw goalErrors["goals.goal.acceptance_invalid"](`验收条件的判断方式只能是 ${goalDecisionMethods.join("、")} 之一，收到「${String(criterion.decision_method)}」`);
+        throw goalErrors["goals.goal.acceptance_invalid"]("Invalid acceptance decision method", { key: "goals.error.acceptance-method-invalid" });
       }
     }
   }

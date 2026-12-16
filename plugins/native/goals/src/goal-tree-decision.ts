@@ -1,3 +1,4 @@
+import { planningErrors } from "./module/errors.js";
 import { treeErrors, type TreeErrorCode } from "./goal-tree-errors.js";
 import { requestHash } from "./module/command-support.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -43,7 +44,7 @@ export class GoalTreeDecisionApplication implements Pick<GoalTreeApplicationApi,
     const proposalId = this.requiredText(
       input.proposal_id,
       "goals.goal_tree_proposal.id_required",
-      "需要指定要决定的 Goal Tree proposal_id",
+      "Missing proposal ID for decision",
     );
     const runtimeActorId = nullableDialogueText(input.runtime_actor_id);
     const hash = requestHash({
@@ -61,7 +62,7 @@ export class GoalTreeDecisionApplication implements Pick<GoalTreeApplicationApi,
       this.requireGoalsLibrary(input.project_id);
       const proposal = this.ports.query.readNative(input.project_id, proposalId);
       if (proposal.state !== "pending" && proposal.state !== "partially_applied") {
-        throw treeErrors["goals.goal_tree_proposal.decision_not_pending"]("只有仍有待处理条目的 Goal Tree 提案可以继续决定");
+        throw treeErrors["goals.goal_tree_proposal.decision_not_pending"]("Proposal has no pending decisions", { key: "goals.error.proposal-closed" });
       }
       const { decisions, itemsById, planningConflicts } = this.plan.prepare(input, proposal, authority);
 
@@ -223,7 +224,8 @@ export class GoalTreeDecisionApplication implements Pick<GoalTreeApplicationApi,
         const blocking = graph.issues.filter((issue) =>
           issue.code === "goals.planning.part_of_cycle" || issue.code === "goals.planning.dependency_cycle" || issue.code === "goals.planning.execution_cycle");
         if (blocking[0]) {
-          throw treeErrors[blocking[0].code as "goals.planning.part_of_cycle" | "goals.planning.dependency_cycle" | "goals.planning.execution_cycle"](blocking[0].message, undefined, {
+          const failure = planningErrors[blocking[0].code];
+          throw treeErrors[blocking[0].code as "goals.planning.part_of_cycle" | "goals.planning.dependency_cycle" | "goals.planning.execution_cycle"](failure.message, { key: failure.key }, {
             goal_ids: blocking[0].goal_ids,
             relation_ids: blocking[0].relation_ids,
           });
@@ -306,11 +308,11 @@ export class GoalTreeDecisionApplication implements Pick<GoalTreeApplicationApi,
   }
 
   private requireGoalsLibrary(projectId: string): void {
-    if (!this.ports.goals.query.getBoard(projectId)) throw treeErrors["goals.board.not_found"](`这个项目还没有初始化目标资料库: ${projectId}`);
+    if (!this.ports.goals.query.getBoard(projectId)) throw treeErrors["goals.board.not_found"]("Goal board not initialized for project", { key: "goals.error.board.not-found" });
   }
   private requiredText(value: string, code: TreeErrorCode, message: string): string {
     const text = value.trim();
-    if (!text) throw treeErrors[code](message);
+    if (!text) throw treeErrors[code](message, { key: "common.error.invalid" });
     return text;
   }
 }

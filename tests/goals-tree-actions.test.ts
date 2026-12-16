@@ -62,7 +62,8 @@ test("tree actions preserve proposals, protected authority, atomic materializati
       assert.equal(error.code, "goals.goal_tree_proposal.user_confirmation_required");
       assert.equal(error.kind, "invalid");
       assert.equal(actionHttpStatus(error), 400);
-      assert.equal(error.message, "items[0].requires_user_confirmation: Goal Tree 提案的每个条目都必须等待用户确认，不能提前物化为正式事实");
+      assert.equal(error.text_key, "goals.error.proposal-confirmation-required");
+      assert.deepEqual(error.text_args, { number: 1 });
       assert.equal(error.details?.path, "items[0].requires_user_confirmation");
       assert.deepEqual(error.details?.issues, [
         { code: "goals.goal_tree_proposal.user_confirmation_required", path: "items[0].requires_user_confirmation",
@@ -125,8 +126,9 @@ test("tree actions preserve proposals, protected authority, atomic materializati
     // request is refused as unknown and nothing is saved (the client's audience rule is pinned in mcp-action-grants.test.ts).
     await assert.rejects(served.grant("runtime:tree", project.project_id, [view]), { status: 404, code: "actions.missing" });
     assert.deepEqual((await clientGrants(host, "runtime:tree")).filter(row => row.capability === capability.mcpAction(GOALS_PLUGIN_ID, goalsActions.treeDecide.capability_id)), [], "a refused grant leaves no record");
-    await assert.rejects(client.invoke({ ...trusted, user_action: undefined }, goalsActions.treeDecide, decision), { code: "goals.goal_tree_proposal.untrusted_actor" });
-    await assert.rejects(client.invoke({ ...trusted, user_action: { ...trusted.user_action!, source: "runtime_dialogue" } }, goalsActions.treeDecide, decision), { code: "goals.goal_tree_proposal.untrusted_actor" });
+    const untrusted = { code: "goals.goal_tree_proposal.untrusted_actor", text_key: "goals.error.decision-person-only" };
+    await assert.rejects(client.invoke({ ...trusted, user_action: undefined }, goalsActions.treeDecide, decision), untrusted);
+    await assert.rejects(client.invoke({ ...trusted, user_action: { ...trusted.user_action!, source: "runtime_dialogue" } }, goalsActions.treeDecide, decision), untrusted);
     // W3-07-5-01 / W1-b: the reviewed business draft cannot carry a source or an identity. An authority beside it is dropped before the
     // handler: a direct call is answered as the plain one (only the protected entry decides), and a prepared request carries the plain draft.
     const plainDecide = await outcome(client.invoke(trusted, goalsActions.treeDecide, decision));

@@ -1,3 +1,5 @@
+import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
+import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { canonicalJsonValue as canonicalize } from "@molis-ai/molis-work-plugin-sdk";
 import { goalErrors, type GoalErrorCode } from "./errors.js";
 import {
@@ -36,13 +38,13 @@ export function parseOptionalReportProgress(
   if (record == null) return null;
   const unexpected = Object.keys(record).filter((key) => !REPORT_PROGRESS_KEYS.has(key));
   if (unexpected.length) {
-    throw goalErrors["goals.event_report.unknown_progress_field"](`不能使用未许可的进展字段：${unexpected.join("、")}`, undefined, {
+    throw goalErrors["goals.event_report.unknown_progress_field"]("Unexpected report progress fields", { key: "goals.error.event-report.unknown-progress-field", args: { fields: format.list.text(unexpected) } }, {
       fields: unexpected,
     });
   }
   const summary = record.summary.trim();
   if (!summary) {
-    throw goalErrors["goals.event_progress.summary_required"]("进展摘要需要原文");
+    throw goalErrors["goals.event_progress.summary_required"]("Progress summary is empty", { key: "goals.error.event-progress.summary-required" });
   }
   return {
     summary,
@@ -53,13 +55,13 @@ export function parseOptionalReportProgress(
 
 export function assertConfigText(value: string, label: string): string {
   if (EXECUTABLE_CONFIG.test(value)) {
-    throw goalErrors["goals.event_config.executable_content"](`${label}不能包含可执行内容`);
+    throw goalErrors["goals.event_config.executable_content"](`Executable content in ${label}`, { key: "goals.error.event-config.executable-content" });
   }
   return value;
 }
 
-export function requiredText(value: string | undefined, code: GoalErrorCode, message: string): string {
-  if (typeof value !== "string" || !value.trim()) throw goalErrors[code](message);
+export function requiredText(value: string | undefined, code: GoalErrorCode, message: string, text: ActionErrorText): string {
+  if (typeof value !== "string" || !value.trim()) throw goalErrors[code](message, text);
   return value;
 }
 
@@ -67,7 +69,7 @@ function normalizeTypeSource(source: GoalEventTypeSource | undefined, actorId: s
   const kind = source?.kind ?? "local";
   const normalized: GoalEventTypeSource = { kind };
   if (source?.label != null) {
-    normalized.label = assertConfigText(source.label, "类型来源说明");
+    normalized.label = assertConfigText(source.label, "record type source");
   }
   if (!normalized.label) normalized.label = kind === "runtime" ? `Runtime · ${actorId}` : "当前 Goal 局部定义";
   return normalized;
@@ -77,18 +79,18 @@ export function normalizeTypeDefinition(
   input: GoalEventTypeDefinitionInput,
   actorId: string,
 ): GoalEventTypeDefinition {
-  assertAllowedKeys(input, TYPE_KEYS, "事件类型");
-  const typeId = requiredText(input.type_id, "goals.event_config.type_id_required", "事件类型 ID 不能为空").trim();
+  assertAllowedKeys(input, TYPE_KEYS, "record type");
+  const typeId = requiredText(input.type_id, "goals.event_config.type_id_required", "Missing record type ID", { key: "common.error.invalid" }).trim();
   if (typeId.includes("/") || /\s/u.test(typeId)) {
-    throw goalErrors["goals.event_config.invalid_type_id"]("事件类型 ID 不能包含空白或路径分隔符");
+    throw goalErrors["goals.event_config.invalid_type_id"]("Whitespace or path separator in record type ID", { key: "common.error.invalid" });
   }
-  const name = assertConfigText(requiredText(input.name, "goals.event_config.type_name_required", "事件类型名称不能为空").trim(), "事件类型名称");
-  const purpose = assertConfigText(requiredText(input.purpose, "goals.event_config.type_purpose_required", "事件类型用途不能为空").trim(), "事件类型用途");
+  const name = assertConfigText(requiredText(input.name, "goals.event_config.type_name_required", "Missing record type name", { key: "goals.error.event-config.type-name-required" }).trim(), "record type name");
+  const purpose = assertConfigText(requiredText(input.purpose, "goals.event_config.type_purpose_required", "Missing record type purpose", { key: "goals.error.event-config.type-purpose-required" }).trim(), "record type purpose");
   const fields = input.fields.map((field, index) => normalizeField(field, index));
   const seen = new Set<string>();
   for (const field of fields) {
     if (seen.has(field.field_id)) {
-      throw goalErrors["goals.event_config.duplicate_field_id"](`字段 ID 重复: ${field.field_id}`, undefined, { field_id: field.field_id });
+      throw goalErrors["goals.event_config.duplicate_field_id"]("Duplicate field ID in record type", { key: "goals.error.event-config.duplicate-field-id", args: { field: field.name } }, { field_id: field.field_id });
     }
     seen.add(field.field_id);
   }
@@ -104,24 +106,24 @@ export function normalizeTypeDefinition(
 }
 
 function normalizeField(field: GoalEventTypeDefinitionInput["fields"][number], index: number): GoalEventFieldDefinition {
-  assertAllowedKeys(field, FIELD_KEYS, `字段 ${index + 1}`);
-  const fieldId = requiredText(field.field_id, "goals.event_config.field_id_required", `字段 ${index + 1} 缺少稳定 ID`).trim();
+  assertAllowedKeys(field, FIELD_KEYS, `field ${index + 1}`);
+  const fieldId = requiredText(field.field_id, "goals.event_config.field_id_required", "Missing record field ID", { key: "common.error.invalid" }).trim();
   if (RESERVED_FIELD_IDS.has(fieldId)) {
-    throw goalErrors["goals.event_config.reserved_field"](`字段 ID ${fieldId} 不能用来伪造批准或连接状态`, undefined, { field_id: fieldId });
+    throw goalErrors["goals.event_config.reserved_field"]("Reserved field ID in record type", { key: "goals.error.event-config.reserved-field" }, { field_id: fieldId });
   }
   if (!goalEventFieldFormats.includes(field.format)) {
-    throw goalErrors["goals.event_config.unsupported_field_format"](`不支持的字段格式: ${String(field.format)}`, undefined, { field_id: fieldId });
+    throw goalErrors["goals.event_config.unsupported_field_format"]("Unsupported record field format", { key: "goals.error.event-config.unsupported-field-format" }, { field_id: fieldId });
   }
   const source = field.source
     ? {
         kind: field.source.kind,
-        ...(field.source.label ? { label: assertConfigText(field.source.label, "字段来源说明") } : {}),
+        ...(field.source.label ? { label: assertConfigText(field.source.label, "field source") } : {}),
       }
     : { kind: "local" as const };
   return {
     field_id: fieldId,
-    name: assertConfigText(requiredText(field.name, "goals.event_config.field_name_required", `字段 ${fieldId} 缺少名称`).trim(), "字段名称"),
-    purpose: assertConfigText(requiredText(field.purpose, "goals.event_config.field_purpose_required", `字段 ${fieldId} 缺少用途`).trim(), "字段用途"),
+    name: assertConfigText(requiredText(field.name, "goals.event_config.field_name_required", "Missing record field name", { key: "goals.error.event-config.field-name-required", args: { number: index + 1 } }).trim(), "field name"),
+    purpose: assertConfigText(requiredText(field.purpose, "goals.event_config.field_purpose_required", "Missing record field purpose", { key: "goals.error.event-config.field-purpose-required", args: { number: index + 1 } }).trim(), "field purpose"),
     format: field.format,
     required: field.required,
     source,
@@ -130,7 +132,7 @@ function normalizeField(field: GoalEventTypeDefinitionInput["fields"][number], i
 
 export function assertNextTypeVersion(previous: GoalEventTypeDefinition, next: GoalEventTypeDefinition): void {
   if (next.type_id !== previous.type_id) {
-    throw goalErrors["goals.event_config.invalid_type_id"]("新类型版本必须使用原来的类型 ID");
+    throw goalErrors["goals.event_config.invalid_type_id"]("New record type version changed the type ID", { key: "common.error.invalid" });
   }
 }
 
@@ -160,8 +162,8 @@ export function sameTypeShape(
 
 export function normalizeBinding(input: GoalEventRequirementBinding): GoalEventRequirementBinding {
   return {
-    type_id: requiredText(input.type_id, "goals.event_config.binding_type_required", "要求绑定必须包含类型 ID").trim(),
-    requirement_id: requiredText(input.requirement_id, "goals.event_config.binding_requirement_required", "要求绑定必须包含要求 ID").trim(),
+    type_id: requiredText(input.type_id, "goals.event_config.binding_type_required", "Missing record type ID for requirement binding", { key: "common.error.invalid" }).trim(),
+    requirement_id: requiredText(input.requirement_id, "goals.event_config.binding_requirement_required", "Missing requirement ID for binding", { key: "common.error.invalid" }).trim(),
   };
 }
 
@@ -183,16 +185,16 @@ export function normalizePayload(
   const normalized = Object.create(null) as Record<string, string>;
   for (const key of Object.keys(payload)) {
     if (RESERVED_FIELD_IDS.has(key)) {
-      throw goalErrors["goals.event_report.forged_authority"](`领域 payload 不能伪造 ${key}`, undefined, { field_id: key });
+      throw goalErrors["goals.event_report.forged_authority"]("Report fields cannot assert authority", { key: "goals.error.event-report.forged-authority" }, { field_id: key });
     }
     const field = allowed.get(key);
-    if (!field) throw goalErrors["goals.event_report.unknown_field"](`未登记的字段: ${key}`, undefined, { field_id: key });
+    if (!field) throw goalErrors["goals.event_report.unknown_field"]("Report field is not defined for this record type", { key: "goals.error.event-report.unknown-field" }, { field_id: key });
     setOwn(normalized, key, payload[key]);
   }
   for (const field of fields) {
     const value = Object.hasOwn(normalized, field.field_id) ? normalized[field.field_id] : undefined;
     if (field.required && (value == null || !value.trim())) {
-      throw goalErrors["goals.event_report.missing_required_field"](`缺少必填字段: ${field.field_id}`, undefined, { field_id: field.field_id });
+      throw goalErrors["goals.event_report.missing_required_field"]("Required report field is missing", { key: "goals.error.event-report.missing-required-field", args: { field: field.name } }, { field_id: field.field_id });
     }
     if (!Object.hasOwn(normalized, field.field_id)) setOwn(normalized, field.field_id, "");
   }
@@ -210,7 +212,7 @@ export function assertAllowedKeys(
 ): void {
   for (const key of Object.keys(value)) {
     if (!allowed.has(key)) {
-      throw goalErrors["goals.event_config.unsupported_property"](`${label}不支持配置 ${key}；本项只接受已声明的文本字段定义`);
+      throw goalErrors["goals.event_config.unsupported_property"](`Unsupported property on ${label}`, { key: "goals.error.event-config.unsupported-property" });
     }
   }
 }

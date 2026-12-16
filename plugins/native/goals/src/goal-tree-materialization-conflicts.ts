@@ -16,7 +16,7 @@ export class GoalTreeMaterializationConflicts {
   ): Record<string, unknown> | null {
     const onBoard = (goalId: string) => this.goals.query.getGoal(projectId, goalId);
     if (item.kind === "goal") {
-      const payload = this.inputs.goalTreePayloadRecord(item.payload, "Goal 条目");
+      const payload = this.inputs.goalTreePayloadRecord(item.payload, "Goal item");
       const goalId = String(payload.goal_id ?? "").trim();
       if (!goalId) return { code: "goals.goal_tree_proposal.goal_id_required", message: "创建 Goal 需要稳定 goal_id" };
       const existing = onBoard(goalId);
@@ -26,7 +26,7 @@ export class GoalTreeMaterializationConflicts {
       }
       return null;
     }
-    const relation = this.inputs.goalTreePayloadRecord(item.payload, "关系条目");
+    const relation = this.inputs.goalTreePayloadRecord(item.payload, "Relation item");
     const fromId = String(relation.from_goal_id ?? "").trim();
     const toId = String(relation.to_goal_id ?? "").trim();
     for (const goalId of [fromId, toId].filter(Boolean)) {

@@ -5,22 +5,19 @@ import type { GoalTreeQueryApplication } from "./goal-tree-query.js";
 import type { GoalTreeInputReader } from "./goal-tree-inputs.js";
 import type { GoalTreeDecisionNormalizer } from "./goal-tree-decision-inputs.js";
 import type { GoalTreeMaterializationConflicts } from "./goal-tree-materialization-conflicts.js";
-import type { GoalTreeMaterializationApplication } from "./goal-tree-materialization.js";
 
 /** Validate the exact user decision against current owner facts before any materialization. */
 export class GoalTreeDecisionPlan {
   constructor(private readonly ports: {
     goals: { query: Pick<GoalsQueryApi, "getGoal" | "snapshot">; planning: Pick<GoalsPlanningApi, "proposalGraphIssues"> };
     query: GoalTreeQueryApplication; inputs: GoalTreeInputReader; normalizer: GoalTreeDecisionNormalizer;
-    conflicts: GoalTreeMaterializationConflicts; materialization: GoalTreeMaterializationApplication;
+    conflicts: GoalTreeMaterializationConflicts;
   }) {}
   abortWholeConfirmation(
     item: GoalTreeProposalItemRecord,
     conflict: Record<string, unknown>,
   ): never {
-    const detail = String(conflict.message ?? conflict.code ?? "当前事实与提案不一致");
-    const recovery = String(conflict.recovery ?? this.ports.materialization.recovery(conflict));
-    throw treeErrors["goals.goal_tree_proposal.whole_confirmation_conflict"](`整份提案中的条目「${item.item_id}」暂时不能采用：${detail}。本次整份确认没有写入任何变更；${recovery}`, undefined, {
+    throw treeErrors["goals.goal_tree_proposal.whole_confirmation_conflict"](`Cannot apply proposal item ${item.item_id} during whole confirmation`, { key: "goals.error.proposal-conflict" }, {
         item_id: item.item_id,
         original_code: conflict.code ?? null,
         conflict,
@@ -33,10 +30,10 @@ export class GoalTreeDecisionPlan {
     let decisions = this.ports.normalizer.normalizeDecisions(input.decisions, input.reason);
     if (wholeConfirmation) {
       if (decisions.length > 0) {
-        throw treeErrors["goals.goal_tree_proposal.whole_confirmation_mixed"]("整份确认不能同时携带逐项决定；请二选一");
+        throw treeErrors["goals.goal_tree_proposal.whole_confirmation_mixed"]("Whole proposal confirmation includes item decisions", { key: "goals.error.proposal-confirmation-mixed" });
       }
       if (proposal.state !== "pending") {
-        throw treeErrors["goals.goal_tree_proposal.whole_confirmation_requires_pristine_proposal"]("这份提案已经有条目落地，不能再作为一份完整变更原子确认；请基于当前 Goal Tree 生成只包含未落地内容的修订提案", undefined, {
+        throw treeErrors["goals.goal_tree_proposal.whole_confirmation_requires_pristine_proposal"]("Whole confirmation requires a pending proposal", { key: "goals.error.proposal-partly-applied" }, {
             proposal_id: proposal.proposal_id,
             state: proposal.state,
             next_action: "create_revision_from_current_tree",
@@ -47,7 +44,7 @@ export class GoalTreeDecisionPlan {
         (authority.authority_source === "runtime_dialogue" &&
           authority.prompted_proposal_id !== proposal.proposal_id)
       ) {
-        throw treeErrors["goals.goal_tree_proposal.whole_confirmation_ambiguous"]("简短确认只有在上一问明确点名这一整份提案时才能生效；请绑定准确的 Proposal ID，或逐项说明决定", undefined, {
+        throw treeErrors["goals.goal_tree_proposal.whole_confirmation_ambiguous"]("Whole confirmation is not bound to the prompted proposal", { key: "goals.error.proposal-confirmation-ambiguous" }, {
             proposal_id: proposal.proposal_id,
             whole_confirmation_prompted: authority.whole_confirmation_prompted === true,
             prompted_proposal_id: authority.prompted_proposal_id ?? null,
@@ -67,17 +64,17 @@ export class GoalTreeDecisionPlan {
         .map((item) => ({ item_id: item.item_id, decision: "confirm" as const, reason: sharedReason, revised_item: null }));
     }
     if (decisions.length === 0) {
-      throw treeErrors["goals.goal_tree_proposal.decisions_required"]("请至少决定一个 Goal Tree 条目，或在明确上下文中确认整份提案");
+      throw treeErrors["goals.goal_tree_proposal.decisions_required"]("No proposal items selected for decision", { key: "goals.error.proposal-decision-required" });
     }
 
     const itemsById = new Map(proposal.items.map((item) => [item.item_id, item]));
     for (const decision of decisions) {
       const item = itemsById.get(decision.item_id);
       if (!item) {
-        throw treeErrors["goals.goal_tree_proposal.decision_item_not_found"](`提案中不存在条目: ${decision.item_id}`);
+        throw treeErrors["goals.goal_tree_proposal.decision_item_not_found"]("Decision item not found in proposal", { key: "goals.error.proposal-item-missing" });
       }
       if (item.state !== "pending" && item.state !== "conflict") {
-        throw treeErrors["goals.goal_tree_proposal.decision_item_closed"](`条目「${decision.item_id}」已经处理，不能再次决定`);
+        throw treeErrors["goals.goal_tree_proposal.decision_item_closed"]("Proposal item already decided", { key: "goals.error.proposal-item-closed" });
       }
     }
 

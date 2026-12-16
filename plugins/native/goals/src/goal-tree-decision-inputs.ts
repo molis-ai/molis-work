@@ -17,39 +17,39 @@ export class GoalTreeDecisionNormalizer {
   }
   private requiredText(value: string, code: TreeErrorCode, message: string): string {
     const text = value.trim();
-    if (!text) throw treeErrors[code](message);
+    if (!text) throw treeErrors[code](message, { key: "common.error.invalid" });
     return text;
   }
   normalizeAuthority(
     authority: GoalTreeProposalDecisionAuthority,
   ): GoalTreeProposalDecisionAuthority {
     if (!authority || authority.actor_kind !== "user") {
-      throw treeErrors["goals.goal_tree_proposal.user_authority_required"]("只有受信用户决定可以物化 Goal Tree 提案");
+      throw treeErrors["goals.goal_tree_proposal.user_authority_required"]("Decision lacks verified user authority", { key: "goals.error.decision-person-only" });
     }
     if (![
       "runtime_dialogue",
       "web",
       "management",
     ].includes(authority.authority_source)) {
-      throw treeErrors["goals.goal_tree_proposal.authority_source_invalid"]("Goal Tree 决定必须标明可审计的用户确认入口");
+      throw treeErrors["goals.goal_tree_proposal.authority_source_invalid"]("Unrecognized proposal decision source", { key: "common.error.invalid" });
     }
     return {
       actor_id: this.requiredText(
         authority.actor_id,
         "goals.goal_tree_proposal.user_actor_required",
-        "Goal Tree 决定需要用户确认身份",
+        "Missing user ID for proposal decision",
       ),
       actor_kind: "user",
       authority_source: authority.authority_source,
       conversation_ref: this.requiredText(
         authority.conversation_ref,
         "goals.goal_tree_proposal.conversation_ref_required",
-        "Goal Tree 决定需要对话引用",
+        "Missing conversation reference for proposal decision",
       ),
       message_ref: this.requiredText(
         authority.message_ref,
         "goals.goal_tree_proposal.message_ref_required",
-        "Goal Tree 决定需要确认消息引用",
+        "Missing message reference for proposal decision",
       ),
       whole_confirmation_prompted: authority.whole_confirmation_prompted === true,
       prompted_proposal_id: authority.prompted_proposal_id == null
@@ -57,7 +57,7 @@ export class GoalTreeDecisionNormalizer {
         : this.requiredText(
           authority.prompted_proposal_id,
           "goals.goal_tree_proposal.prompted_proposal_id_required",
-          "整份确认需要记录上一问明确指向的 Proposal ID",
+          "Missing prompted proposal ID for whole confirmation",
         ),
     };
   }
@@ -71,10 +71,10 @@ export class GoalTreeDecisionNormalizer {
       const itemId = this.requiredText(
         decision.item_id,
         "goals.goal_tree_proposal.decision_item_required",
-        `第 ${index + 1} 个决定缺少 item_id`,
+        `Decision ${index + 1} lacks an item ID`,
       );
       if (ids.has(itemId)) {
-        throw treeErrors["goals.goal_tree_proposal.decision_item_duplicate"]("同一次用户决定不能重复处理同一个提案条目");
+        throw treeErrors["goals.goal_tree_proposal.decision_item_duplicate"]("Repeated decision on the same proposal item", { key: "goals.error.decision-item-duplicate" });
       }
       ids.add(itemId);
       // A reason is optional on each item decision (BP goals proposal decision reason optional).
@@ -84,10 +84,10 @@ export class GoalTreeDecisionNormalizer {
           .normalizeGoalTreeProposalItems([decision.revised_item])[0] ?? null
         : null;
       if (decision.decision === "revise" && !revisedItem) {
-        throw treeErrors["goals.goal_tree_proposal.revision_item_required"]("修改条目时必须提供完整的新条目内容");
+        throw treeErrors["goals.goal_tree_proposal.revision_item_required"]("Revision lacks the replacement item", { key: "goals.error.revision-item-required" });
       }
       if (decision.decision !== "revise" && revisedItem) {
-        throw treeErrors["goals.goal_tree_proposal.revision_item_unexpected"]("只有 revise 决定可以包含新的条目内容");
+        throw treeErrors["goals.goal_tree_proposal.revision_item_unexpected"]("Only revision decisions accept a replacement item", { key: "goals.error.revision-item-unexpected" });
       }
       return {
         item_id: itemId,

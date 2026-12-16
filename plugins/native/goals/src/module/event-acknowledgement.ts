@@ -59,7 +59,7 @@ export class GoalEventAcknowledgements implements GoalEventAcknowledgementsApi {
       read_cursor: input.read_cursor,
     });
     return mutateGoalEventState(this.writes, input, "acknowledge_goal_event", hash, (goal, actorKind) => {
-      const note = requiredText(input.note, "goals.event_note.body_required", "处理说明需要原文").trim();
+      const note = requiredText(input.note, "goals.event_note.body_required", "Acknowledgement note is empty", { key: "goals.error.event-note.body-required" }).trim();
       const reference = this.reference(goal.goal_id, input.event_id);
       this.assertCursor(goal.project_id, input.read_cursor, reference);
       const event = insertGoalSystemEvent(this.context, this.facts, goal, input.actor_id, actorKind, {
@@ -77,9 +77,9 @@ export class GoalEventAcknowledgements implements GoalEventAcknowledgementsApi {
   /** The record on this Goal the caller named. One refusal covers a record that does not exist, is on another Goal or in another project. */
   private reference(goalId: string, eventId: string): GoalEventAcknowledgementReference {
     const event = this.facts.workEvents.getWorkEvent(goalId, eventId);
-    if (!event) throw goalErrors["goals.event_acknowledgement.reference_missing"]("这个 Goal 上没有这条记录");
+    if (!event) throw goalErrors["goals.event_acknowledgement.reference_missing"]("Referenced record not found on goal", { key: "goals.error.event-acknowledgement.reference-missing" });
     const kind = acknowledgeable(event);
-    if (!kind) throw goalErrors["goals.event_acknowledgement.reference_kind"]("只能对笔记、要求或本人的决定说明处理方式");
+    if (!kind) throw goalErrors["goals.event_acknowledgement.reference_kind"]("Only notes, requirements and user decisions can be acknowledged", { key: "goals.error.event-acknowledgement.reference-kind" });
     // The record's own heading as stored (its author's words), or for a configuration record the one type it added: never Goals' words
     // about an operation, which are put into the reader's language when shown (`acknowledgementReferenceTitle`, plugins-10).
     const types = event.kind === "configuration" && Array.isArray(event.payload.types) ? event.payload.types as { name?: unknown }[] : [];
@@ -90,10 +90,10 @@ export class GoalEventAcknowledgements implements GoalEventAcknowledgementsApi {
   /** The cursor is the session's own word for how far it had read: it only has to exist, and not be before the record it answers. */
   private assertCursor(projectId: string, cursor: number, reference: GoalEventAcknowledgementReference): void {
     if (cursor > this.context.repository.eventCursor(projectId)) {
-      throw goalErrors["goals.event_acknowledgement.cursor_invalid"]("读到的游标必须是项目里已经存在的事件游标");
+      throw goalErrors["goals.event_acknowledgement.cursor_invalid"]("Acknowledgement cursor does not identify a project event", { key: "common.error.invalid" });
     }
     if (cursor < reference.journal_seq) {
-      throw goalErrors["goals.event_acknowledgement.cursor_before_reference"]("读到的游标不能早于被说明的这条记录");
+      throw goalErrors["goals.event_acknowledgement.cursor_before_reference"]("Acknowledgement cursor precedes the referenced event", { key: "goals.error.event-acknowledgement.cursor-before-reference" });
     }
   }
 }

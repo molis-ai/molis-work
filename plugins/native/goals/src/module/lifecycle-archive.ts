@@ -1,6 +1,5 @@
 import type { ArchiveGoalInput, TrashGoalInput } from "../action-schema.js";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { goalErrors } from "./errors.js";
+import { goalErrors, relationGraphError } from "./errors.js";
 import { randomUUID } from "node:crypto";
 
 import type {
@@ -37,10 +36,10 @@ export class GoalArchiveCommands {
       if (replay) return { ...replay, replayed: true };
       const goal = this.context.requireGoal(projectId, input.goal_id);
       if (goal.trashed_at) {
-        throw goalErrors["goals.goal.trashed"]("回收站中的 Goal 需要先恢复，才能变更归档状态");
+        throw goalErrors["goals.goal.trashed"]("Cannot archive a trashed goal", { key: "goals.error.goal.trashed" });
       }
       if (Boolean(goal.archived_at) === input.archived) {
-        throw goalErrors["goals.goal.archive_state_unchanged"](input.archived ? "Goal 已经归档" : "Goal 当前未归档");
+        throw goalErrors["goals.goal.archive_state_unchanged"]("Goal archive state is unchanged", { key: "goals.error.goal.archive-state-unchanged" });
       }
       const now = this.context.now().toISOString();
       this.context.repository.db
@@ -191,7 +190,7 @@ export class GoalArchiveCommands {
         ORDER BY trashed_at DESC, trash_record_id DESC LIMIT 1
       `).get(input.goal_id) as Row | undefined;
       if (!trashRecord) {
-        throw goalErrors["goals.goal.trash_record_missing"]("回收站 Goal 缺少可恢复的删除记录");
+        throw goalErrors["goals.goal.trash_record_missing"]("Trashed goal lacks a deletion record", { key: "common.error.invalid" });
       }
       this.context.repository.db.prepare(`
         UPDATE goals SET trashed_at = NULL, trashed_by = NULL, updated_at = ?
@@ -258,7 +257,7 @@ export class GoalArchiveCommands {
       const original = this.context.repository.getRelation(projectId, relationId)!;
       if (["part_of", "depends_on"].includes(original.type)) {
         const issue = this.hooks.validateRelationGraph?.(projectId, { ...original, state: "active" });
-        if (issue) throw new ActionError(issue.code, issue.message);
+        if (issue) throw relationGraphError(issue);
       }
       this.context.repository.db
         .prepare("UPDATE goal_relations SET state = 'active', deactivated_at = NULL WHERE relation_id = ?")

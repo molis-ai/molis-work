@@ -17,7 +17,7 @@ export function goalLifecycleRoutes(ports: GoalsRoutePorts): PluginRouteBinding[
     }),
     goalsRoute("goals.archive", ports, async (context) => {
       const body = context.body;
-      if (typeof body.archived !== "boolean") return goalsFailure(new ActionError("actions.input_invalid", "archived 必须是 boolean"));
+      if (typeof body.archived !== "boolean") return goalsFailure(new ActionError("actions.input_invalid", "archived must be a boolean", { text_key: "common.error.invalid" }));
       const reason = typeof body.reason === "string" ? body.reason.trim() : "";
       const result = await context.actions.invoke(goalsActions.archive, {
         goal_id: context.params.goalId!,
@@ -29,7 +29,7 @@ export function goalLifecycleRoutes(ports: GoalsRoutePorts): PluginRouteBinding[
     }),
     goalsRoute("goals.trash", ports, async (context) => {
       const body = context.body;
-      if (typeof body.trashed !== "boolean") return goalsFailure(new ActionError("actions.input_invalid", "trashed 必须是 boolean"));
+      if (typeof body.trashed !== "boolean") return goalsFailure(new ActionError("actions.input_invalid", "trashed must be a boolean", { text_key: "common.error.invalid" }));
       const result = await context.actions.invoke(goalsActions.trash, {
         goal_id: context.params.goalId!,
         trashed: body.trashed,

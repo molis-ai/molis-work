@@ -1,3 +1,4 @@
+import { GOALS_PLUGIN_ID } from "./identity.js";
 import { createHash } from "node:crypto";
 import { ActionError, bindActionHandler, type ActionHandlerBinding, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
@@ -11,8 +12,8 @@ type TreeDraft = InferActionInput<typeof treeDecideInputSchema>;
 type Request = InferActionInput<typeof import("@molis-ai/molis-work-contracts/services/project-approvals").TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA>;
 type Owner = ReviewTarget["owner"];
 type Choice = TrustedReviewOffer["request"]["choices"][number];
-const missing = () => new ActionError("actions.missing", "找不到本项目的原目标或待审提案");
-const stale = () => new ActionError("actions.conflict", "目标或提案内容已变化，请刷新后再审");
+const missing = () => new ActionError("actions.missing", "Original goal or pending proposal not found in this project", { text_key: "goals.error.review-missing" });
+const stale = () => new ActionError("actions.conflict", "The goal or proposal changed since review", { text_key: "goals.error.review-stale" });
 const version = (facts: unknown) => createHash("sha256").update(canonicalJsonText(facts, "null")).digest("hex");
 
 export function eventDecisionVersion(state: GoalEventStateView): string {
@@ -28,7 +29,7 @@ export function treeDecisionVersion(proposal: GoalTreeProposalRecord): string {
 
 function option(id: string, label: Choice["label"], available: boolean, accepts: readonly string[] = [], returns: readonly string[] = []): Choice {
   return { id, label, accepts, returns, availability: available ? { available: true }
-    : { available: false, code: "actions.conflict", reason: { literal: "这项决定当前已经不可用" } } };
+    : { available: false, code: "actions.conflict", reason: { owner: GOALS_PLUGIN_ID, key: "goals.error.decision-unavailable" } } };
 }
 
 /**
@@ -56,7 +57,7 @@ function eventOffer(input: Request, readState: (id: string) => GoalEventStateVie
     if (input.request_id !== (draft.request_id ?? draft.idempotency_key)) throw missing();
     const { observed_version: _, ...command } = draft;
     const label = request?.options.find(row => row.option_id === command.selected_option_id)?.label ?? command.conclusion;
-    if (typeof label !== "string" || !label.trim()) throw new ActionError("actions.input_invalid", "请给出本人决定的结论");
+    if (typeof label !== "string" || !label.trim()) throw new ActionError("actions.input_invalid", "Decision conclusion is missing", { text_key: "goals.error.event-decision.conclusion-required" });
     const { requirements, accepts, returns } = draftReview(request, command);
     return { target, request: { summary: request?.question ?? state.intent.title, requirements, approver: { kind: "person" },
       choices: [option("apply", { literal: label }, canDecide && (!!request || !draft.request_id), accepts, returns)], expires_at: null },
@@ -72,7 +73,7 @@ function eventOffer(input: Request, readState: (id: string) => GoalEventStateVie
   const choices = select.map(row => {
     const choice = option(row.id, { literal: row.label }, canDecide && explicitEffects);
     return !canDecide || explicitEffects ? choice : { ...choice, availability: { available: false as const, code: "actions.input_invalid",
-      reason: { literal: "请先选择决定的具体作用范围和效果" } } };
+      reason: { owner: GOALS_PLUGIN_ID, key: "goals.error.decision-scope-and-effect" } } };
   });
   return { target, request: { summary: request.question, requirements: [], approver: { kind: "person" }, choices, expires_at: null },
     commands: explicitEffects ? Object.fromEntries(select.map(row => [row.id, { goal_id: goalId, request_id: request.request_id,

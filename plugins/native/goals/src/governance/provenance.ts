@@ -1,4 +1,4 @@
-import { proposalErrors, decisionErrors } from "./errors.js";
+import { proposalErrors, decisionErrors, proposalIssueText } from "./errors.js";
 import type {
   GovernanceProvenanceApi,
   GoalEventTrustedAuthority,
@@ -28,7 +28,7 @@ export class GovernanceProvenance implements GovernanceProvenanceApi {
     }
     if (issues.length) {
       const first = issues[0]!;
-      throw proposalErrors[first.code](issues.map(issue => issue.message).join("；"), undefined, {
+      throw proposalErrors[first.code](`Invalid proposal provenance at ${first.path}`, proposalIssueText(first.code, index), {
         path: first.path, issues,
         recovery: "修正列出的字段后重试 goals.tree.submit；失败调用不会创建提案，无需切换接口。",
       });
@@ -38,19 +38,19 @@ export class GovernanceProvenance implements GovernanceProvenanceApi {
 
   validateEventDecisionAuthority(authority: GoalEventTrustedAuthority): GoalEventTrustedAuthority {
     if (!authority || typeof authority !== "object") {
-      throw decisionErrors.untrusted_actor("用户决定必须来自 Host 受保护入口，不能由客户端自填身份");
+      throw decisionErrors.untrusted_actor("Decision lacks verified user authority", { key: "goals.error.decision-person-only" });
     }
     if (authority.actor_kind !== "user") {
-      throw decisionErrors.untrusted_actor("用户决定必须来自可信用户入口，Runtime 不能声明自己是用户");
+      throw decisionErrors.untrusted_actor("Decision actor is not a user", { key: "goals.error.decision-person-only" });
     }
     if (authority.authority_source !== "web" && authority.authority_source !== "management") {
-      throw decisionErrors.runtime_dialogue_not_user("Runtime 对话摘要引用不是系统读取到的用户消息，不能当作用户批准");
+      throw decisionErrors.runtime_dialogue_not_user("A runtime transcript cannot authorize a decision", { key: "goals.error.decision-person-only" });
     }
     const actorId = authority.actor_id?.trim();
     const conversationRef = authority.conversation_ref?.trim();
     const messageRef = authority.message_ref?.trim();
     if (!actorId || !conversationRef || !messageRef) {
-      throw decisionErrors.untrusted_actor("可信用户决定需要 Host 注入的 actor、会话与消息来源");
+      throw decisionErrors.untrusted_actor("Decision lacks actor, conversation or message provenance", { key: "goals.error.decision-person-only" });
     }
     return {
       actor_id: actorId,

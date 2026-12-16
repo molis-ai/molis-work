@@ -1,4 +1,7 @@
+import { fileURLToPath } from "node:url";
+import { STYLES as BASE_STYLES } from "@molis-ai/molis-work-app-workbench";
 import { SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
+import { COPY_FEEDBACK_CLIENT_SCRIPT, ROVING_FOCUS_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, MEDIA_ZOOM_STYLES } from "@molis-ai/molis-work-design-system";
 import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT, UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -59,17 +62,17 @@ async function openShelfBrowser(t: TestContext) {
   const escape = (value: unknown) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
   const snapshot = await shelf.snapshot();
   const html = `<!doctype html><html data-resolved-theme="light"><head><meta charset="utf-8"><style>
-    [hidden]{display:none!important}body{margin:0;font-family:system-ui}*{box-sizing:border-box}
+    ${BASE_STYLES}${MEDIA_ZOOM_STYLES}
     :root{--content-side:#f5f5f4;--content-paper:#fff;--content-ink:#242424;--content-muted:#777;--content-line:#ddd}
-    [data-shelf=workbench]{display:grid;grid-template-columns:280px minmax(0,1fr);min-height:900px}
     ${SHELF_STYLES}</style></head><body data-desktop-surface="${SHELF_PLUGIN_ID}">
     ${withPageText("zh", ["shelf"], () => renderShelfWorkbench({ ...snapshot, selected_id: null, primitives: { escape, text: zh } }))}
     <script src="/fixture.js"></script></body></html>`;
   const script = `document.querySelector('[data-shelf=workbench]').hidden=false;
     ${pageTextScript("zh", "shelf")}
     ${UI_REQUEST_CLIENT_SCRIPT}
+    ${COPY_FEEDBACK_CLIENT_SCRIPT}${ROVING_FOCUS_CLIENT_SCRIPT}${MEDIA_ZOOM_CLIENT_SCRIPT}
     window.mountShelf=(${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})();
-    window.bootShelf=()=>(${SHELF_CLIENT_FACTORY_SCRIPT})({root:document.body,mountPluginClient:mountShelf,pluginId:'system.shelf',pluginRoute:path=>'/api/platform/shelf'+path,loadMedia:async()=>null,copyText:text=>navigator.clipboard.writeText(text),translate:globalThis.t.text});bootShelf();`;
+    window.bootShelf=()=>(${SHELF_CLIENT_FACTORY_SCRIPT})({root:document.body,mountPluginClient:mountShelf,pluginId:'system.shelf',pluginRoute:path=>'/api/platform/shelf'+path,loadMedia:async(node,url)=>{node.src=url},translate:globalThis.t.text});bootShelf();`;
   const server = createServer(async (request, response) => {
     const url = new URL(request.url || "/", "http://localhost");
     requests.push(`${request.method} ${url.pathname}`);
@@ -131,10 +134,18 @@ test("Shelf isolated client boundaries use production UI and real file HTTP", { 
       document.querySelector('[data-shelf-file]').addEventListener('click',window.preventPicker);
       document.querySelector('[data-shelf=directory] [data-shelf-pick]').click();`);
     assert.equal(await evaluate("window.pickerClicks"), 1);
-    await evaluate(`document.querySelector('[data-shelf=directory] [data-shelf-pick]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))`);
+    await evaluate("document.querySelector('[data-shelf=directory] [data-shelf-pick]').focus()");
+    for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: type === "keyDown" ? "\r" : "" }, sessionId);
     assert.equal(await evaluate("window.pickerClicks"), 2);
     await evaluate("document.querySelector('[data-shelf-file]').removeEventListener('click',window.preventPicker)");
   });
+
+  async function pickFile(file: string) {
+    const document = await command<{ root: { nodeId: number } }>("DOM.getDocument", {}, sessionId);
+    const input = await command<{ nodeId: number }>("DOM.querySelector", { nodeId: document.root.nodeId, selector: "[data-shelf-file]" }, sessionId);
+    assert.ok(input.nodeId);
+    await command("DOM.setFileInputFiles", { nodeId: input.nodeId, files: [file] }, sessionId);
+  }
 
   const filename = "真实 picker’s.md".replace("’", "'");
   let itemId = "";
@@ -143,11 +154,8 @@ test("Shelf isolated client boundaries use production UI and real file HTTP", { 
     const text = "# 真实文件选择器\n\n" + "本地 FileList 完整读入 Unicode 文本。\n".repeat(1200) + "\nPICKER_END_SENTINEL\n";
     assert.ok(text.length > 20_000);
     await writeFile(file, text);
-    const document = await command<{ root: { nodeId: number } }>("DOM.getDocument", {}, sessionId);
-    const input = await command<{ nodeId: number }>("DOM.querySelector", { nodeId: document.root.nodeId, selector: "[data-shelf-file]" }, sessionId);
-    assert.ok(input.nodeId);
     const before = requests.filter(value => value === "POST /api/platform/shelf/items").length;
-    await command("DOM.setFileInputFiles", { nodeId: input.nodeId, files: [file] }, sessionId);
+    await pickFile(file);
     await waitFor("document.querySelector('[data-shelf-preview]')?.textContent.includes('PICKER_END_SENTINEL') && document.querySelector('[data-shelf-file]').value === ''");
     assert.equal(requests.filter(value => value === "POST /api/platform/shelf/items").length, before + 1);
     const item = (await shelf.snapshot()).materials.find(item => item.name === filename);
@@ -156,19 +164,36 @@ test("Shelf isolated client boundaries use production UI and real file HTTP", { 
     assert.ok(requests.includes(`GET /api/platform/shelf/items/${itemId}/file`), "full preview must read the real copy endpoint");
   });
 
+  await t.test("an image zooms from fit with the keyboard and returns to fit", async () => {
+    const file = fileURLToPath(new URL("./fixtures/shelf-ocr-text.png", import.meta.url));
+    await pickFile(file);
+    await waitFor("document.querySelector('[data-shelf-preview] img')?.naturalWidth > 0");
+    await evaluate("window.picture = document.querySelector('[data-shelf-preview] img'); picture.parentElement.focus()");
+    const width = await evaluate<number>("picture.getBoundingClientRect().width");
+    assert.ok(width > 0);
+    await evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: '+', bubbles: true}))");
+    await waitFor(`picture.getBoundingClientRect().width > ${width}`);
+    await evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: '0', bubbles: true}))");
+    await waitFor(`picture.getBoundingClientRect().width === ${width}`);
+    await evaluate("document.querySelector('[data-shelf-collapse]').click()");
+    await waitFor("document.querySelector('[data-shelf=directory]').checkVisibility()");
+  });
+
   await t.test("a mixed folder and file drop admits both and keeps successes visible when another entry fails", async () => {
     // The directory-entry interface is synthesized; its files and the complete
     // admission/preview HTTP path use the production client and store.
     await evaluate(`(() => {
       const file=(name,text)=>({name,isFile:true,isDirectory:false,file:resolve=>resolve(new File([text],name,{type:'text/plain'}))});
-      const folder={name:'混合目录',isDirectory:true,isFile:false,createReader:()=>{let read=false;return {readEntries:resolve=>{const entries=read?[]:[file('内部.txt','inside folder')];read=true;queueMicrotask(()=>resolve(entries))}}}};
-      const broken={name:'不可读.txt',isFile:true,isDirectory:false,file:(_,reject)=>reject(new Error('fixture unreadable file'))};
+      const folder={name:'混合目录',isDirectory:true,isFile:false,createReader:()=>{let read=false;return {readEntries:resolve=>{const entries=read?[]:[file('内部.txt','inside folder'),file('empty.txt','')];read=true;if(entries.length) window.finishFolder=()=>resolve(entries);else resolve(entries)}}}};
+      const broken={name:'不可读.txt',isFile:true,isDirectory:false,file:(resolve,reject)=>window.canRetry ? resolve(new File(['retry'], '不可读.txt')) : reject(new Error('fixture unreadable file'))};
       const entries=[folder,broken,file('外部.txt','outside folder')];
       const event=new Event('drop',{bubbles:true,cancelable:true});
       Object.defineProperty(event,'dataTransfer',{value:{types:['Files'],items:entries.map(entry=>({webkitGetAsEntry:()=>entry})),files:[]}});
       document.querySelector('[data-shelf=directory]').dispatchEvent(event);
     })()`);
-    await waitFor("document.querySelector('[data-shelf-bar-hint]').textContent.includes('fixture unreadable file')");
+    assert.deepEqual(await evaluate("Array.from(document.querySelector('[data-shelf-admissions]').children, row => row.firstChild.textContent)"), ["混合目录", "不可读.txt", "外部.txt"]);
+    await evaluate("window.finishFolder()");
+    await waitFor("document.querySelector('[data-shelf-admissions]').textContent.includes('fixture unreadable file') && document.querySelector('[data-shelf-name=\"外部.txt\"]')");
     const materials=(await shelf.snapshot()).materials;
     const folder=materials.find(item=>item.name==='混合目录');
     const file=materials.find(item=>item.name==='外部.txt');
@@ -176,7 +201,58 @@ test("Shelf isolated client boundaries use production UI and real file HTTP", { 
     assert.equal(shelf.readChild(folder.item_id,'内部.txt').bytes.toString('utf8'),'inside folder');
     assert.equal(shelf.readFile(file.item_id).bytes.toString('utf8'),'outside folder');
     assert.equal(await evaluate(`Boolean(document.querySelector('[data-shelf-item="${file.item_id}"]'))`),true);
+    await evaluate("window.canRetry=true; document.querySelector('[data-shelf-admissions] button').click()");
+    await waitFor("document.querySelector('[data-shelf-admissions]').childElementCount === 0");
+    const names = (await shelf.snapshot()).materials.map(item => item.name);
+    for (const name of ["混合目录", "外部.txt", "不可读.txt"]) assert.equal(names.filter(n => n === name).length, 1);
+    await evaluate(`document.querySelector('[data-shelf-item="${folder.item_id}"] .shelf-glyph').click()`);
+    await waitFor(`document.querySelector('[data-shelf-child="empty.txt"]')`);
+    await evaluate(`document.querySelector('[data-shelf-child="empty.txt"]').click()`);
+    await waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('这份文件是空的。')");
   });
+});
+
+test("Shelf retries the initial read, then selects a visible range and returns to its focused row", async t => {
+  const b = await openShelfBrowser(t);
+  if (!b) return;
+  const { command, sessionId, shelf, evaluate, waitFor } = b;
+  for (let i = 0; i < 14; i++) await shelf.admit({ filename: "Review " + i + ".txt", bytes: Buffer.from("Contents " + i), mime: "text/plain" });
+  await command("Emulation.setDeviceMetricsOverride", { width: 288, height: 380, deviceScaleFactor: 1, mobile: false }, sessionId);
+  await command("Network.enable", {}, sessionId);
+  await command("Network.setBlockedURLs", { urls: ["*/api/platform/shelf/"] }, sessionId);
+  await command("Page.reload", {}, sessionId);
+  await waitFor("document.querySelector('[data-shelf-read-error]:not([hidden]) button')");
+  await command("Network.setBlockedURLs", { urls: [] }, sessionId);
+  await evaluate("document.querySelector('[data-shelf-read-error] button').click()");
+  await waitFor("document.querySelector('[data-shelf-read-error]').hidden && document.querySelector('[data-shelf-list=materials]').children.length >= 15");
+  await evaluate(`{
+    const search = document.querySelector('[data-shelf-search]');
+    search.value = 'Review'; search.dispatchEvent(new Event('input'));
+    window.list = document.querySelector('[data-shelf-list=materials]');
+    window.rows = () => [...list.querySelectorAll('[role=option]')];
+    window.selected = () => rows().filter(row => row.ariaSelected === 'true').length;
+    window.key = (key, options={}) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key,...options,bubbles:true,cancelable:true}));
+  }`);
+  await waitFor("rows().filter(r=>r.tabIndex===0).length === 1");
+  assert.equal(await evaluate("list.parentElement.scrollWidth <= list.parentElement.clientWidth"), true);
+  await evaluate("rows()[0].focus();key('ArrowDown');key(' ');key('ArrowDown',{shiftKey:true})");
+  assert.equal(await evaluate("selected()"), 2);
+  await evaluate("rows()[4].dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true}))");
+  await waitFor("selected() === 4");
+  await evaluate("rows()[2].dispatchEvent(new MouseEvent('click',{bubbles:true,metaKey:true}))");
+  await waitFor("selected() === 3");
+  await evaluate("key('a',{ctrlKey:true})");
+  assert.equal(await evaluate("selected()"), 14);
+  await evaluate("key('Escape');key('Home');key('End')");
+  assert.equal(await evaluate("selected() === 0 && document.activeElement === rows().at(-1)"), true);
+  const scroll = await evaluate<number>("document.querySelector('.shelf-side-scroll').scrollTop");
+  assert.ok(scroll > 0);
+  await evaluate("key('Enter')");
+  await waitFor("document.querySelector('[data-shelf-collapse]') === document.activeElement");
+  await evaluate("document.querySelector('[data-shelf-collapse]').click()");
+  await waitFor("rows().at(-1) === document.activeElement");
+  assert.equal(await evaluate("document.querySelector('.shelf-side-scroll').scrollTop"), scroll);
+  assert.equal(await evaluate("document.querySelector('[data-shelf-search]').value"), "Review");
 });
 
 test("Decision 91: Shelf pastes a plain-text note that starts with File:", { timeout: 35_000 }, async t => {
@@ -315,8 +391,8 @@ test("Shelf keeps the latest snapshot and releases global handlers across hide, 
 });
 
 // specs/visual-ui-experience VUX-19: copying a clip says how it went. Copied only once the clipboard took it; a refusal is said
-// on the bar instead of swallowed, and the clip is not made current on the Shelf while the clipboard does not hold it.
-test("VUX-19: a clip's copy is said on the bar, a refused clipboard included, and a refusal makes nothing current", { timeout: 35_000 }, async t => {
+// on the button, and the clip is not made current on the Shelf while the clipboard does not hold it.
+test("VUX-19: a clip's copy is said on its button, a refused clipboard included, and a refusal makes nothing current", { timeout: 35_000 }, async t => {
   const browser = await openShelfBrowser(t); if (!browser) return;
   const { shelf, requests, evaluate, waitFor, command, sessionId } = browser;
   const clip = await shelf.addClipboard("复制到剪贴板的一段话 4471"); assert.ok(clip);
@@ -328,12 +404,12 @@ test("VUX-19: a clip's copy is said on the bar, a refused clipboard included, an
   const promoted = () => requests.filter(line => line === "POST /api/platform/shelf/clipboard").length;
   const before = promoted();
   await evaluate(`${row}.querySelector('[data-shelf-row-action=copy]').click()`);
-  await waitFor(`document.querySelector('[data-shelf-bar-hint]')?.textContent.includes('复制失败')`);
+  await waitFor(`${row}.querySelector('[data-shelf-row-action=copy]')?.dataset.copy === 'failed'`);
   assert.equal(promoted(), before, "a refused copy does not make the clip current");
   await evaluate("window.allowCopy = true");
   await evaluate(`document.querySelector('[data-shelf-clip=${JSON.stringify(clip.clip_id)}] [data-shelf-row-action=copy]').click()`);
-  await waitFor(`document.querySelector('[data-shelf-bar-hint]')?.textContent.includes('已复制')`);
+  await waitFor("window.copied.length === 1");
   assert.deepEqual(await evaluate("window.copied"), ["复制到剪贴板的一段话 4471"]);
-  for (let n = 0; n < 50 && promoted() === before; n++) await new Promise(resolve => setTimeout(resolve, 20));
+  await waitFor(`${row}.querySelector('[data-shelf-current]') && ${row}.querySelector('[data-shelf-row-action=copy]').dataset.copy === 'done'`);
   assert.equal(promoted(), before + 1, "a copy the clipboard took makes the clip current once");
 });

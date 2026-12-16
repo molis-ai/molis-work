@@ -33,7 +33,7 @@ export interface ShelfLifetime extends UiRequestScope {
 }
 
 /** What the page hands Shelf's client: the shared host fields it uses, and the root's lifetime. */
-export interface ShelfHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLElement>, "root" | "scope" | "pickMaterialText" | "pluginRoute" | "pluginId" | "copyText" | "nativeFiles" | "loadMedia"> {
+export interface ShelfHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLElement>, "root" | "scope" | "pickMaterialText" | "pluginRoute" | "pluginId" | "confirm" | "nativeFiles" | "loadMedia"> {
   mountPluginClient(root: Element): ShelfLifetime | null;
   readonly onRefresh?: UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLElement>["onRefresh"];
 }
@@ -65,12 +65,11 @@ export type ConfirmRecipe = Pick<Recipe, "recipe" | "short_title" | "label" | "b
 export interface ChildRef { readonly item_id: string; readonly relative: string }
 
 /** A partial add: the files that did not go in, with the words they were reported with. */
-export interface AdmitRetry { readonly files: readonly File[]; readonly hint: string }
 
 export interface MaterialPreview { readonly id: string; readonly fingerprint: string }
 
 /** A request failure the Host or this plugin's routes explained: the code and, for a job, the snapshot taken after it. */
-export interface ShelfFailure extends Error { readonly code: string; readonly status: number; readonly body: unknown; retryFiles?: readonly File[] }
+export interface ShelfFailure extends Error { readonly code: string; readonly status: number; readonly body: unknown; }
 
 export type SettingsPatch = ShelfSettingsPatch;
 
@@ -118,7 +117,7 @@ export interface ShelfPage {
   arranging: boolean;
   lastBarKind: BarKind;
   stickyHint: string;
-  admitRetry: AdmitRetry | null;
+  readonly zooms: Array<{ dispose(): void }>;
   materialPreview: MaterialPreview | null;
   materialTicket: number;
   editWrites: Promise<unknown>;

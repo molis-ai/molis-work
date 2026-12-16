@@ -6,7 +6,8 @@ test("the account menu uses the host receipt and account forms cancel before sav
   const browser = await openGoalBrowser(t, "user");
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, evaluate, waitFor, click, setViewport } = browser;
-  await setViewport(390, 844);
+  await setViewport(390, 844, true);
+  await command("Emulation.setTouchEmulationEnabled", { enabled: true }, sessionId);
   await command("Page.addScriptToEvaluateOnNewDocument", { source: `{
     sessionStorage.setItem("molis-work-account-toast", "workbench.personal-account.signed-in");
     const send = window.fetch.bind(window);
@@ -23,7 +24,7 @@ test("the account menu uses the host receipt and account forms cancel before sav
       window.signedInReceipt = [...document.querySelectorAll("[data-toast], [data-molis-host-toast]")].some(n => n.textContent === t.text("workbench.personal-account.signed-in"));
     });
   }` }, sessionId);
-  await navigate(() => command("Page.navigate", { url: origin + "/projects/" + projectId + "/" }, sessionId));
+  await navigate(() => command("Page.navigate", { url: origin + "/locale?lang=ja&next=" + encodeURIComponent("/projects/" + projectId + "/") }, sessionId));
   await waitFor("document.querySelector('[data-bar-you]') && document.readyState === 'complete'");
   assert.ok(await evaluate("window.signedInReceipt || [...document.querySelectorAll('[data-toast],[data-molis-host-toast]')].some(n => n.textContent === t.text('workbench.personal-account.signed-in'))"));
   await click("[data-bar-you]");
@@ -38,7 +39,9 @@ test("the account menu uses the host receipt and account forms cancel before sav
     await waitFor(`document.querySelector('${row} button[type=submit]')`);
     assert.ok(await evaluate(`(() => {
       const [back, commit] = document.querySelectorAll('${row} button');
-      return back.type === 'button' && commit.type === 'submit' && back.getBoundingClientRect().right <= commit.getBoundingClientRect().left;
+      const left = back.getBoundingClientRect(), right = commit.getBoundingClientRect();
+      return document.documentElement.lang.startsWith('ja') && back.textContent === t.text('common.control.cancel') &&
+        back.type === 'button' && commit.type === 'submit' && left.right <= right.left && left.top < right.bottom && right.top < left.bottom;
     })()`));
     await click(row + " button:first-child");
   };

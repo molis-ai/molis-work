@@ -36,7 +36,7 @@ export function openAccountManagement(ui: AccountUi, user: UserView, back: () =>
     const avatar=field('workbench.account.avatar','avatar','file','off'); avatar.accept='image/png'; avatar.required=false;
     if(user.avatarUrl) button('workbench.account.remove-avatar',()=>perform(async()=>{await request('/profile',{avatarDataUrl:null,expectedVersion:user.version},{'Idempotency-Key':crypto.randomUUID()},'PATCH');await refresh();if(current()){profile();message.textContent=uiText.text("workbench.account-management.profile-saved");}}));
     button('workbench.account.login-security',()=>perform(methods));
-    accountActions(ui, 'workbench.account.save-profile', returnToAccount, { back: 'workbench.account.back-account' });
+    accountActions(ui, 'workbench.account.save-profile', returnToAccount);
     form.onsubmit=e=>{e.preventDefault();void perform(async()=>{
       let data: string|null|undefined; const file=avatar.files?.[0];
       if(file) {

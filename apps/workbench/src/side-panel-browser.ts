@@ -16,7 +16,7 @@ export function renderSideBrowser({ icon }: SidePanelPrimitives): string {
         <label class="side-browser-address" data-browser-address-field>
           <span class="side-browser-identity" data-browser-identity aria-hidden="true">${icon("globe")}</span>
           <span class="side-browser-lock" data-browser-lock hidden aria-hidden="true">${icon("lock")}</span>
-          <input type="text" inputmode="url" data-browser-address placeholder="${uiText("workbench.side-panel-browser.enter-address-search")}" aria-label="${uiText("workbench.side-panel-browser.address")}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
+          <input type="text" inputmode="url" data-mw-plain-input data-browser-address placeholder="${uiText("workbench.side-panel-browser.enter-address-search")}" aria-label="${uiText("workbench.side-panel-browser.address")}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
         </label>
         ${tool("sites", uiText.text("workbench.side-panel-browser.what-assistant-may-do-sites"), "shield", ' aria-haspopup="true" aria-expanded="false"')}${tool("give", uiText.text("workbench.side-panel-browser.hand-page-assistant"), "sparkles")}
       </form>
@@ -93,6 +93,12 @@ export const SIDE_BROWSER_STYLES = String.raw`
 @media(pointer:coarse){
   .side-browser :is(.mw-btn,.side-browser-tool,.side-browser-address,.side-browser-address input){min-width:44px;min-height:44px}
   .side-browser-address{margin:0;padding-inline:6px}
+  @container side-panel (max-width:400px){
+    .side-browser-bar{flex-wrap:wrap}
+    .side-browser-address{order:-1;flex-basis:100%}
+    .side-browser-tool[data-browser-action=sites]{margin-inline-start:auto}
+    .side-browser-approval{flex-shrink:1;min-height:0}
+  }
 }
 .side-browser-approval[hidden],.side-browser-sites[hidden]{display:none}
 .side-browser-approval-note{margin:0;color:var(--muted)}
@@ -106,12 +112,16 @@ export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser-sites li{display:flex;align-items:center;gap:8px;font-size:12px}
 .side-browser-toggle{display:flex;align-items:center;gap:8px;font-size:12px}
 .side-browser-sites li span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-@media(min-width:601px) and (max-width:760px){
+@media(pointer:coarse), (min-width:601px) and (max-width:760px){
   @container side-panel (max-width:420px){
     .side-browser-approval{gap:6px;padding-block:8px}
     .side-browser-approval .side-browser-actions-row{flex-wrap:nowrap;gap:6px}
     .side-browser-approval .mw-btn{flex:1 1 0;min-width:0;padding-inline:6px;white-space:normal;overflow-wrap:anywhere;line-height:1.2;text-align:center}
     .side-browser-approval [data-browser-action=approve-site]{flex-grow:1.6}
+  }
+}
+@media(min-width:601px) and (max-width:760px){
+  @container side-panel (max-width:420px){
     .side-browser-approval-copy{display:block;max-height:clamp(26px,calc(33dvh - 159px),120px);overflow:auto}
     .side-browser-approval-copy:focus-visible{outline:var(--focus-stroke);outline-offset:var(--focus-stroke-inset,-1px)}
     .side-browser-approval-copy dl{margin-block-start:4px}

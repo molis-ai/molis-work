@@ -26,6 +26,10 @@ test("129-2 Git directory locates the only change list and keeps the pinned diff
   await browser.setViewport(1440, 1000);
   await browser.reloadPage();
   await ctx.show();
+  const stage = '[data-coding-companion=workbench][data-companion="' + builtinPluginUuid("git") + '"]';
+  await frame.waitFor(`document.querySelector(${JSON.stringify(stage)})?.textContent.includes("查看工作区的改动")`);
+  assert.equal(await frame.evaluate("!!(document.querySelector('[data-git-browser]') && document.querySelector('[data-git-results]'))"), true);
+  assert.doesNotMatch(await frame.evaluate<string>("document.body.textContent"), /git\.stage\./);
   const locate = async (draft: string) => {
     await directory.click("[data-git-show-changes]");
     await frame.waitFor("document.hasFocus() && document.activeElement.matches('[data-git-path]') && document.activeElement.textContent === 'one.txt'");

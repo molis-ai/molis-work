@@ -1,4 +1,6 @@
 import { transformSync } from "esbuild";
+import { runInNewContext } from "node:vm";
+import { pageClientScript } from "./fixtures/page-client-script.js";
 // Consolidated parameterized client-bundle contract test for all 16 native plugin/module browser bundles
 // (replaces 16 duplicate `tests/*-client-bundle.test.ts` files with a single shared `scanTree` pass; Batch 113.1 P2-14).
 // Spec IDs preserved: RAC-138..147, RAC-150..159, RAC-162..169, RAC-543..548, RAC-916-L4, RAC-1320, PCL-09, F-plugins-rest-w2-10, SLIM-15.
@@ -14,7 +16,6 @@ import { AGENT_QUESTION_UNAVAILABLE_CODES } from "@molis-ai/molis-work-contracts
 import { TOKEN_LABELS } from "../plugins/native/workflows/dist/template-fields.js";
 import { CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
 import { DIFF_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-diff";
-import { GIT_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-git";
 import { workbench as goalsWorkbench } from "@molis-ai/molis-work-plugin-goals/registration";
 import { IMAGES_CLIENT_FACTORY_SCRIPT, renderImagesWorkbench } from "@molis-ai/molis-work-plugin-images";
 import { issuesManifest } from "@molis-ai/molis-work-plugin-issues";
@@ -101,8 +102,8 @@ const BUNDLES: readonly BundleSpec[] = [
     id: "RAC-167 RAC-168",
     owner: "git",
     dir: "plugins/native/git",
-    script: GIT_CLIENT_FACTORY_SCRIPT,
-    scriptHeader: /^\(host, git\) => \{/u,
+    script: readFileSync("plugins/native/git/dist/client.mjs", "utf8"),
+    module: true,
     // SLIM-15 exercises marker widths in the shipped editor in git-edit-staging-reviews.e2e.test.ts.
     marks: ["onRefresh", "/prepare-index", "/pr-support", "data-git-conflict-resolve", "git.outcome.succeeded", "data-git-conflict-picks"],
     forbiddenBundle: /molis-commit-draft:|git\.outcome\.succeeded.*"zh"|"en":/u,
@@ -375,9 +376,8 @@ test("RAC-144 Cognia English parity and retired source-word dictionary", () => {
 });
 
 test("RAC-168 PCL-09 RAC-916-L4 RAC-166 RAC-1320 Git/Goals/Pages/Shelf unique bundle contracts", () => {
-  // Git rootless mount returns null
-  const gitFactory = new Function(`return ${GIT_CLIENT_FACTORY_SCRIPT}`)() as (host: unknown, git?: unknown) => unknown;
-  assert.equal(gitFactory({ root: { querySelector: () => null }, translate: (key: string) => key, route: (p: string) => p, pluginRoute: (p: string) => p, reviews: { show: async () => {} } }), null);
+  const mountGit = runInNewContext(pageClientScript("git"), { HTMLElement: class {} });
+  assert.equal(mountGit({ root: null }), null);
   // Goals has no legacy pageClient
   assert.equal("pageClient" in goalsWorkbench, false);
   // Shelf recipes, hotkeys, settings bridge, and no @xterm deps

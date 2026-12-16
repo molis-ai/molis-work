@@ -29,7 +29,7 @@ import { createFunctionsService } from "@molis-ai/molis-work-module-judgment-rul
 import {
   datasetManifest,
 } from "@molis-ai/molis-work-plugin-dataset";
-import { FORM_CLIENT_FACTORY_SCRIPT, formManifest } from "@molis-ai/molis-work-plugin-form";
+import { formManifest } from "@molis-ai/molis-work-plugin-form";
 import { FUNCTIONS_CLIENT_FACTORY_SCRIPT } from "../apps/workbench/dist/judgment-rules/client.js";
 import { lingguangManifest } from "@molis-ai/molis-work-plugin-lingguang";
 import {
@@ -213,9 +213,8 @@ test("客户端使用当前插件路径", () => {
   assert.match(PAGES_CLIENT_FACTORY_SCRIPT, sharedRoute);
   assert.match(PAGES_CLIENT_FACTORY_SCRIPT, /\w+\(\w+,"\/pages"\+\w+,\w+,\w+\)/);
   assert.ok(pagesManifest.routes?.some(route => route.method === "GET" && route.path === "/pages"), "and the Manifest declares that collection route");
-  // RAC-132: Forms uses the Manifest route supplied by the shared client host (W4-04).
-  assert.match(FORM_CLIENT_FACTORY_SCRIPT, sharedRoute);
-  assert.match(FORM_CLIENT_FACTORY_SCRIPT, /\w+\(\w+,"\/forms"\+\w+,\w+,\w+\)/);
+  // The placement test drives RAC-132 through the actual module with distinct shell and plugin paths.
+  assert.ok(formManifest.routes?.some(route => route.method === "GET" && route.path === "/forms"));
   assert.ok(datasetManifest.routes?.some(route => route.method === "GET" && route.path === "/datasets"), "and the Manifest declares that collection route");
   assert.ok(pptManifest.routes?.some(route => route.method === "GET" && route.path === "/ppt"), "and the Manifest declares that collection route");
   assert.ok(lingguangManifest.routes?.some(route => route.method === "GET" && route.path === "/sparks"), "and the Manifest declares that collection route");

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pagePack } from "./fixtures/page-text.js";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
@@ -15,7 +16,7 @@ import {
 } from "@molis-ai/molis-work-app-workbench";
 import { datasetActions, mergeDatasetDraftRows, parseCsv, toCsv } from "@molis-ai/molis-work-plugin-dataset";
 import { openDatasetStore } from "./fixtures/plugin-home-stores.js";
-import { FORM_CLIENT_FACTORY_SCRIPT, FORM_STYLES, formActions } from "@molis-ai/molis-work-plugin-form";
+import { FORM_STYLES, formActions } from "@molis-ai/molis-work-plugin-form";
 import { openFormStore } from "./fixtures/plugin-home-stores.js";
 import { pptActions } from "@molis-ai/molis-work-plugin-ppt";
 import { openPptStore } from "./fixtures/plugin-home-stores.js";
@@ -100,28 +101,18 @@ test("工作台 HTML 挂上三个创作入口，确认与工具条不在 label �
   assert.match(html, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("form")}"`));
   assert.match(html, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("dataset")}"`));
   assert.match(html, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("ppt")}"`));
-  assert.match(html, /data-form="workbench"/);
   assert.match(html, /data-ppt="workbench"/);
   assert.match(html, /data-ppt-swatch/);
   assert.doesNotMatch(html, /type="color"/);
   assert.match(html, /data-project-id="project-creative-tools"/);
-  assert.match(html, /data-form-confirm/);
   assert.match(html, /data-ppt-confirm/);
-  assert.match(html, /data-form-result-list/);
   assert.match(html, /class="mw-textarea"/);
   assert.match(html, /class="mw-select"/);
   assert.match(html, /placeholder="可选"/);
   assert.match(html, /讲者备注/);
-  assert.match(html, /class="form-prompt"/);
-  assert.match(html, /<div class="form-prompt">[\s\S]*data-form-ai-prompt[\s\S]*<\/label>[\s\S]*data-form-generate/);
-  assert.doesNotMatch(html, /data-form-ai-prompt"[^>]*>\s*<button[^>]*data-form-generate/);
-  assert.match(html, /plugin-stage-list mw-stage-list mw-stage-tree" data-form="directory"/);
   assert.match(html, /plugin-stage-list mw-stage-list mw-stage-tree" data-ppt="directory"/);
-  assert.match(html, /class="mw-btn mw-btn--ghost tree-create"[^>]*data-form-new/);
   assert.match(html, /class="mw-btn mw-btn--ghost tree-create"[^>]*data-ppt-new/);
-  assert.doesNotMatch(html, /mw-btn--secondary"[^>]*data-form-new/);
   assert.doesNotMatch(html, /mw-btn--secondary"[^>]*data-ppt-new/);
-  assert.match(html, /class="form-identity"/);
   assert.match(html, /class="ppt-meta"/);
   assert.match(html, /role="tab"/);
   assert.match(html, /data-ppt-editor-status/);
@@ -136,15 +127,16 @@ test("工作台 HTML 挂上三个创作入口，确认与工具条不在 label �
 test("工作台客户端脚本在挂上三个创作插件后仍能解析", () => {
   const script = renderMolisWorkWorkbenchClientScript();
   assert.doesNotThrow(() => new Function(script));
-  assert.match(FORM_CLIENT_FACTORY_SCRIPT, /data-question-move/);
-  assert.match(FORM_CLIENT_FACTORY_SCRIPT, /mw-check/);
-  assert.match(FORM_CLIENT_FACTORY_SCRIPT, /form-preview-rating/);
-  assert.match(FORM_CLIENT_FACTORY_SCRIPT, /data-option-remove/);
-  assert.match(FORM_CLIENT_FACTORY_SCRIPT, /data-form-result-list/);
-  assert.match(FORM_CLIENT_FACTORY_SCRIPT, /form\.fill\.missing-required/);
-  assert.match(FORM_CLIENT_FACTORY_SCRIPT, /form\.result\.loading/);
-  assert.match(FORM_CLIENT_FACTORY_SCRIPT, /mw-stage-entry directory-list-row/);
-  assert.match(FORM_CLIENT_FACTORY_SCRIPT, /is-arriving/);
+  const bundle = readFileSync("plugins/native/form/dist/client.mjs", "utf8");
+  assert.match(bundle, /data-question-move/);
+  assert.match(bundle, /mw-check/);
+  assert.match(bundle, /form-preview-rating/);
+  assert.match(bundle, /data-option-remove/);
+  assert.match(bundle, /data-form-result-list/);
+  assert.match(bundle, /form\.fill\.missing-required/);
+  assert.match(bundle, /form\.result\.loading/);
+  assert.match(bundle, /mw-stage-entry directory-list-row/);
+  assert.match(bundle, /is-arriving/);
 });
 
 test("Dataset：画出来又删掉的行丢掉，没画出来的行（筛掉的、长表还没画到的）原样留下", () => {

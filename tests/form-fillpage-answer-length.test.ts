@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import vm from "node:vm";
-import { formFillPageHtml, FORM_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-form";
+import { pageClientScript } from "./fixtures/page-client-script.js";
+import { formFillPageHtml } from "@molis-ai/molis-work-plugin-form";
 import type { FormQuestion, FormRecord } from "@molis-ai/molis-work-plugin-form/contract";
 import { openFormStore } from "./fixtures/plugin-home-stores.js";
 import { pageText, pageTextScript, withPageText } from "./fixtures/page-text.js";
@@ -77,7 +78,7 @@ class FakeElement {
   click() {}
   focus() {}
   scrollIntoView() {}
-  /** Only the editor's question rows use innerHTML; parse their tags into stub children so their fields can be found. */
+  /** The module builds its own workbench and question rows. Parse their fields into the test document. */
   set innerHTML(html: string) {
     this.children.length = 0;
     const stack: FakeElement[] = [this];
@@ -165,47 +166,12 @@ const runFillPage = (form: FormRecord) => {
   return { html, input, error: page.byId("e"), form: page.byId("f") };
 };
 
-/**
- * Drive the workbench's own Forms page from the build the package ships: `FORM_CLIENT_FACTORY_SCRIPT` is `dist/form-client.js`,
- * the client bundle the workbench mounts (the same build the other exports above come from). It paints the workbench DOM on a
- * stub document, opens a form from its list and hands back the answer box of the form's fill fields (`src/browser/fill-page.ts`
- * → `fields.ts`, bundled). No source file of the package is executed here.
- */
+/** Mount the same browser module in an empty document and open a form from its list. */
 const runWorkbenchFillPage = async (record: FormRecord) => {
-  const bench = new FakeElement("div");
-  bench.setAttribute("data-form", "workbench");
-  const node = (tag: string, attributes: ReadonlyArray<readonly [string, string?]> = [], parent: FakeElement = bench) => {
-    const element = createFakeElement(tag);
-    for (const [name, value] of attributes) element.setAttribute(name, value ?? "");
-    parent.appendChild(element);
-    return element;
-  };
-  node("div", [["data-form", "directory"]]);
-  const rows = node("div", [["data-form-rows"]]);
-  node("div", [["data-form-empty"]]);
-  node("button", [["data-form-more"]]);
-  const workspace = node("div", [["data-form-stage-workspace"]]);
-  node("h2", [["data-form-editor-title"]], workspace);
-  node("span", [["data-form-editor-status"]], workspace);
-  node("input", [["data-form-title"]], workspace);
-  node("textarea", [["data-form-description"]], workspace);
-  node("div", [["data-form-questions"]], workspace);
-  node("select", [["data-form-question-type"]], workspace);
-  node("textarea", [["data-form-ai-prompt"]], workspace);
-  const note = node("p", [["data-form-note"]], workspace);
-  const previewForm = node("form", [["data-form-pane", "preview"]], workspace);
-  const preview = node("div", [["data-form-preview"]], previewForm);
-  node("div", [["data-form-result-summary"]], workspace);
-  node("div", [["data-form-result-list"]], workspace);
-  node("button", [["data-form-results-more"]], workspace);
-  node("div", [["data-form-result-stats"]], workspace);
-  node("button", [["data-form-generate-ai"]], workspace);
-  node("p", [["data-form-ai-reason"]], workspace);
-  node("div", [["data-form-draft-ask"]], workspace);
-
+  const bench = new FakeElement("section");
   const requests: Array<{ method: string; path: string }> = [];
   const document = {
-    querySelector: (selector: string) => selector === "[data-form=workbench]" ? bench : null,
+    querySelector: (selector: string) => bench.querySelector(selector),
     createElement: (tag: string) => createFakeElement(tag),
     createTextNode: (text: string) => ({ textContent: text }),
     addEventListener() {},
@@ -224,13 +190,16 @@ const runWorkbenchFillPage = async (record: FormRecord) => {
     if (method === "GET") return { items: [record], next_cursor: null, ai_available: false };
     return {};
   };
-  const factory = vm.runInNewContext(`${pageTextScript("zh", "form")}\n(${FORM_CLIENT_FACTORY_SCRIPT})`, {
+  const factory = vm.runInNewContext(`${pageTextScript("zh", "form")}\n(${pageClientScript("form")})`, {
     document, window, molisWorkRequest, setTimeout, clearTimeout, crypto, HTMLElement: FakeElement, HTMLInputElement: FakeInput,
     HTMLLabelElement: FakeLabel, HTMLSelectElement: FakeSelect, requestAnimationFrame: (callback: () => void) => callback(),
   }) as (host: unknown) => void;
-  factory({ scope: { signal: new AbortController().signal }, translate: pageText("zh", "form"), download: async () => {}, pluginId: "320281a5-951e-4d88-8059-982a0578e75e", projectId: () => "p",
+  factory({ root: bench, scope: { signal: new AbortController().signal }, translate: pageText("zh", "form"), download: async () => {}, pluginId: "320281a5-951e-4d88-8059-982a0578e75e", projectId: () => "p",
     route: (path: string) => path, pluginRoute: (path: string) => path, confirmBox: async () => false });
   await settle();
+  const rows = bench.querySelector("[data-form-rows]")!;
+  const preview = bench.querySelector("[data-form-preview]")!;
+  const note = bench.querySelector("[data-form-note]")!;
   const row = rows.querySelectorAll("button").find(candidate => candidate.dataset.formId === record.id);
   assert.ok(row, "the workbench list rendered the form");
   bench.fire("click", row);

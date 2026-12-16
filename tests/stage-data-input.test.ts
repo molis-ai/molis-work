@@ -20,9 +20,9 @@ const routesOf = (page_routes: unknown): Record<string, unknown> => declarationM
 const readAction = () => ({ capability_id: "notes.snapshot", operation: "query", action: {
   title: "读取", description: "读取舞台的数据", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
   input_schema: { type: "object" }, output_schema: { type: "object" } } });
-const stageManifest = (input: unknown, page_routes: unknown = [{ route_id: "note", path: "/notes/:note_id", query: ["tab"] }], readInput?: unknown): Record<string, unknown> =>
+const stageManifest = (input: unknown, page_routes: unknown = [{ route_id: "note", path: "/notes/:note_id", query: ["tab"] }], readInput?: unknown, context?: unknown): Record<string, unknown> =>
   declarationManifest({ actions: [readAction()], ui: { contributions: [`${DECLARATION_PLUGIN_ID}.main`], page_routes,
-    views: [{ view_id: "main", slot: "navigator", title: "Main", icon: "note", stage_data: { action: "notes.snapshot", ...(input === undefined ? {} : { input }), ...(readInput === undefined ? {} : { read_input: readInput }) } }] } });
+    views: [{ view_id: "main", slot: "navigator", title: "Main", icon: "note", stage_data: { action: "notes.snapshot", ...(input === undefined ? {} : { input }), ...(readInput === undefined ? {} : { read_input: readInput }), ...(context === undefined ? {} : { context }) } }] } });
 
 const DECLARATION_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unknown>; expected: string }> = [
   { rule: "routes of literals and parameters, with the query they read", manifest: routesOf([{ route_id: "home", path: "/" },
@@ -44,6 +44,9 @@ const DECLARATION_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, 
   { rule: "more routes than the limit", manifest: routesOf(Array.from({ length: PAGE_ROUTE_LIMITS.routes + 1 }, (_, i) => ({ route_id: `r${i}`, path: `/r${i}` }))),
     expected: `ui.page_routes 最多 ${PAGE_ROUTE_LIMITS.routes} 条` },
   { rule: "page_routes that is not an array", manifest: routesOf("/items"), expected: "ui.page_routes 必须为数组" },
+  { rule: "a frame can request declared project facts", manifest: stageManifest(undefined, [], undefined, ["creatable_kinds", "artifacts"]), expected: "" },
+  { rule: "unknown project facts", manifest: stageManifest(undefined, [], undefined, ["all_files"]), expected: "stage_data.context" },
+  { rule: "asking twice for the same project facts", manifest: stageManifest(undefined, [], undefined, ["artifacts", "artifacts"]), expected: "stage_data.context" },
   { rule: "a frame read can declare pagination without exposing a URL route", manifest: stageManifest(undefined, [], ["cursor"]), expected: "" },
   { rule: "a frame read cannot claim project identity", manifest: stageManifest(undefined, [], ["project_id"]),
     expected: "视图 main 的 stage_data.read_input 不能声明可信字段 project_id" },

@@ -40,13 +40,6 @@
       "reason_text": {
         "key": "notes.permission.artifact-read.reason"
       }
-    },
-    {
-      "permission": "ui:register",
-      "reason": "Show the sample plugin page in the workbench",
-      "reason_text": {
-        "key": "notes.permission.ui-register.reason"
-      }
     }
   ],
   "state_machines": [
@@ -84,7 +77,6 @@
   },
   "ui": {
     "contributions": [
-      "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.main",
       "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.workbench"
     ],
     "views": [

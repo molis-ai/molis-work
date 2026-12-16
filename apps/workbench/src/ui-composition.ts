@@ -1,7 +1,7 @@
 import { ARTIFACTS_PROVIDER_ID } from "@molis-ai/molis-work-module-artifacts";
 import { artifactReferenceUiContribution, artifactBrowserUiContribution } from "./artifacts/index.js";
 import { ownedContribution } from "@molis-ai/molis-work-contracts/platform/ui";
-import { ARTIFACT_REFERENCE_UI_CONTRIBUTION_ID, type ArtifactReferenceUiPrimitives } from "./artifacts/index.js";
+import { ARTIFACT_REFERENCE_UI_CONTRIBUTION_ID } from "./artifacts/index.js";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { BUILTIN_PLUGIN_WORKBENCH, type BuiltinPluginWorkbenchPack } from "./plugin-workbench.js";
 import { createArtifactWorkbenchRenderer } from "./artifact-ui.js";
@@ -30,8 +30,8 @@ const workbenchUiHost = createWorkbenchUiHost();
 
 export const artifactWorkbench = createArtifactWorkbenchRenderer(workbenchUiHost);
 
-export function createArtifactReferenceRenderer(primitives: ArtifactReferenceUiPrimitives) {
-  return (value: string, label = value): string => renderWorkbenchContribution(ARTIFACT_REFERENCE_UI_CONTRIBUTION_ID, "reference", { value, label, primitives });
+export function renderArtifactReference(value: string, label = value): string {
+  return renderWorkbenchContribution(ARTIFACT_REFERENCE_UI_CONTRIBUTION_ID, "reference", { value, label });
 }
 
 /** Mount one surface of a registered contribution in the slot the contribution declares for it. */

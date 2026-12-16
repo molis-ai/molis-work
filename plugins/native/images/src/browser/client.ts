@@ -1,3 +1,4 @@
+import { mountImagesWorkbench } from "./workbench.js";
 import { installCommands } from "./commands.js";
 import { installCompose } from "./compose.js";
 import { installConnections, loadConnections, syncSaving } from "./connections.js";
@@ -24,10 +25,10 @@ async function refreshPage(page: ImagesPage, { target, signal }: RefreshEvent): 
 
 /** The Images page: drafts live in the browser; jobs and credentials belong to the local host. */
 export function mountImages(host: ImagesHost): void {
-  const root = document.querySelector<HTMLElement>("[data-images=workbench]");
-  if (!root) return;
+  const { root } = host;
   const life = host.mountPluginClient(root);
   if (!life) return;
+  mountImagesWorkbench(root);
   const page = createPage(host, life, root);
   installConnections(page);
   installCompose(page);

@@ -3,7 +3,7 @@ import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const uiText = globalThis.t;
 
-/** An element the server drew; the page cannot work without it. */
+/** A required element of the mounted page. */
 export const required = requiredQuery(selector => `Images page is missing ${selector}`);
 
 export function text<K extends keyof HTMLElementTagNameMap>(tag: K, value: unknown, className?: string): HTMLElementTagNameMap[K] {

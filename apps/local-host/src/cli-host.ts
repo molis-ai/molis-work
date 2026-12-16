@@ -1,6 +1,7 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cliText, dispatchCli, type CliCommandPorts, cliFlagValue, resolveEnvCliLocale, withCliText, type CliTextFn } from "@molis-ai/molis-work-app-cli";
 import { UI_LOCALE_FILE, UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-service-appearance";
 import { resolveConfiguredHome } from "./product-home.js";
@@ -39,9 +40,7 @@ function createLocalCliText(locale: WebLocale): CliTextFn {
   const reader = workbenchDisplayReader(locale);
   const { owner } = workbenchPlatformText;
   return (key, values) => {
-    const args = values ? Object.entries(values).map(([name, value]) =>
-      typeof value === "number" ? { name, kind: "number" as const, number: value } : { name, kind: "text" as const, text: value },
-    ) : undefined;
+    const args = values ? textArgs(values) : undefined;
     return reader.text({ owner, key, ...(args?.length ? { args } : {}) });
   };
 }

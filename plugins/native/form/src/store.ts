@@ -153,7 +153,7 @@ export class FormStore {
         return question.id === old.id && question.copy_of === old.copy_of && question.order === old.order && sameQuestion(question, old);
       })) return current;
     const result = this.db.run("UPDATE forms SET title = ?, description = ?, questions_json = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?", [next.title, next.description, JSON.stringify(next.questions), next.updated_at, next.version, id, current.version]);
-    if (result.changes !== 1) throw formErrors.conflict("Form changed before saving", { key: "form.error.changed" });
+    if (result.changes !== 1) throw formErrors.conflict("Form changed before saving", { key: "form.error.conflict" });
     this.changed?.(id);
     return next;
   }

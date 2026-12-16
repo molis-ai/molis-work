@@ -9,7 +9,6 @@ export function formRequest(host: FormClientHost): FormRequest {
   const request = pluginRequest(host, {
     project: { id: () => host.projectId(), missing: () => uiText.text("form.error.no-project"), includeInRequest: true },
     fallback: () => uiText.text("form.error.request"),
-    codes: { "form.conflict": () => uiText.text("form.error.conflict") },
   });
   return async <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal, key?: string) => {
     try {

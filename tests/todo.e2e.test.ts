@@ -60,6 +60,8 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   await browser.waitFor(`document.body.dataset.desktopSurface === '${builtinPluginUuid("todo")}'`);
   await waitFor("document.querySelector('[data-todo-loading]').hidden && !document.querySelector('[data-todo-empty]').hidden");
   assert.equal(await evaluate("document.querySelector('[data-todo-empty-title]').textContent"), "今天没有要处理的事");
+  assert.equal(await evaluate("document.querySelectorAll('[data-todo=workbench]').length"), 1);
+  assert.equal(await evaluate("document.querySelectorAll('[data-todo-calendar] th').length"), 7);
   await noOverflow();
   await screenshot("empty");
 
@@ -67,6 +69,10 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   await type("[data-todo-quick-input]", "明天前给王总回电话");
   await waitFor("document.querySelector('[data-todo-quick-parts]').textContent.includes('截止 明天')");
   assert.equal(await evaluate("document.querySelector('[data-todo-quick-submit]').disabled"), false);
+  assert.equal(await evaluate(`document.querySelector('[data-todo-quick-input]').dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, cancelable: true, bubbles: true })
+  )`), false, "Enter during composition must not submit");
+  assert.equal(await evaluate("document.querySelector('[data-todo-quick-input]').value"), "明天前给王总回电话");
   await screenshot("quick-dates");
   await evaluate(`(() => {
     document.querySelector('[data-todo-quick-submit]').click();
@@ -140,6 +146,7 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   // Detail: waiting on someone, a due date and notes save as the person types; history records it as theirs.
   await click(`${rowOf("明天前给王总回电话")} [data-todo-id]`);
   await waitFor("!document.querySelector('[data-todo-stage-workspace]').hidden && document.querySelector('[data-todo-field=title]').value === '明天前给王总回电话'");
+  assert.equal(await evaluate("JSON.parse(document.querySelector('[data-todo=workbench]').dataset.assistantContext).object.id"), call.id);
   // One filled button on the screen, and it is 完成; the status is a chip whose menu holds the other statuses.
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-todo-stage-workspace] .mw-btn--primary')].filter(node => node.getClientRects().length).map(node => node.textContent.trim())"), ["完成"]);
   assert.equal(await evaluate("document.querySelector('[data-todo-state-name]').textContent"), "待处理");

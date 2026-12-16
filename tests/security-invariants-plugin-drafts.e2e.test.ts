@@ -20,12 +20,9 @@ test("SYS-15-D1 opaque page drafts persist through reload, reject invalid writes
   const cognia = await pluginFrameBrowser(t, browser, builtinPluginUuid("cognia"));
   const todo = await pluginFrameBrowser(t, browser, builtinPluginUuid("todo"));
   // Observe the public host passed to the actual plugin client. Both pages use the real draft broker.
-  browser.observePageClient(builtinPluginUuid("cognia"), "window.testPageDrafts = host.drafts;");
-  await pluginFrameInitScript(t, browser, `
-    window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,factory){
-      target[key]=host=>{window.testPageDrafts=host.drafts;return factory(host)};return true;
-    }});
-  `);
+  for (const plugin of ["cognia", "todo"] as const) {
+    browser.observePageClient(builtinPluginUuid(plugin), "window.testPageDrafts = host.drafts;");
+  }
   const open = async (name: string) => {
     await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + "/projects/" + browser.projectId + "/?openPlugin=" + name }, browser.sessionId));
     await browser.surfaceReady(name);

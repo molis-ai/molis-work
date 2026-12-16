@@ -5,7 +5,6 @@ import { publishingProject } from "./fixtures/published-object.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { assertPageWords, pagePack, pageText, promptPlaceKeys } from "./fixtures/page-text.js";
 import { scanTree, workingTreeSnapshot, isProductSource } from "../scripts/gates/translations.mjs";
-import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,7 +14,6 @@ import test from "node:test";
 import { deferredSurfaceClients, pluginMarketCards, pluginWorkbenchClientAsset, railEntries } from "@molis-ai/molis-work-app-workbench";
 import {
   TODO_ACTION_PERMISSIONS,
-  TODO_CLIENT_FACTORY_SCRIPT,
   createTodoPlugin,
   todoManifest,
   todoActions as actions,
@@ -37,29 +35,21 @@ test("UPP-04 Todo is a plugin of each partition like any other: on the rail afte
   assert.equal(homeStores().get("todo"), undefined, "Todo keeps nothing in the Home");
 }));
 
-test("RAC-131 a project's page mounts the Todo stage once, from the Home runtime, and the client bundle still parses", { timeout: 60_000 }, async t => {
+test("RAC-131 the shell defers Todo to its own browser module", { timeout: 60_000 }, async t => {
   const { request, project } = await serveHomeRuntime(t);
   const here = await project("待办页面", [builtinPluginUuid("todo")]);
   const page = await request(`/projects/${encodeURIComponent(here.project_id)}/`);
   assert.equal(page.status, 200);
-  const html = pluginDocuments(await page.text()).join("\n");
-  assert.equal(html.match(/data-todo="workbench"/g)?.length, 1, "the Home runtime draws Todo's stage, and nothing else draws it again");
-  assert.match(html, /data-todo-quick-input/);
-  assert.match(html, /data-todo-confirm/);
   const script = renderMolisWorkWorkbenchClientScript();
   assert.doesNotThrow(() => new Function(script));
-  assert.doesNotThrow(() => new Function("return " + TODO_CLIENT_FACTORY_SCRIPT));
   // The page's script only knows Todo is there; Todo's own client loads when its surface opens (#150).
   const registration = deferredSurfaceClients().find(row => row.id === todoManifest.plugin_uuid);
   assert.equal(registration?.plugin_id, todoManifest.plugin_uuid);
   assert.equal(registration.bundle, todoManifest.plugin_uuid);
   const client = pluginWorkbenchClientAsset(builtinPluginUuid("todo"));
   assert.ok(client, "Todo's client is served on its own");
-  assert.doesNotThrow(() => new Function(client));
-  assert.match(client, /data-todo=workbench/);
-  assert.doesNotMatch(TODO_CLIENT_FACTORY_SCRIPT, /window\.confirm|window\.alert|window\.prompt/);
-  assert.match(TODO_CLIENT_FACTORY_SCRIPT, /data-assistant-context/);
-  assert.match(TODO_CLIENT_FACTORY_SCRIPT, /isComposing/, "输入法确认候选词时按回车不提交");
+  assert.equal(registration.module, true);
+  assert.doesNotMatch(client, /window\.confirm|window\.alert|window\.prompt/);
 });
 
 test("RAC-130 every word the Todo page says has a stable key with both languages, and none is a Chinese key", () => {

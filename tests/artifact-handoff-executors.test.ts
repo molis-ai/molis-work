@@ -17,8 +17,12 @@ import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-
 import type { AssistantExecutorOffer } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
+import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createLocalArtifactHttp, installHostUiText, readPartitionPrivateValues, runWithLocale } from "@molis-ai/molis-work-app-local-host";
-import { artifactHandoffExecutors, offerExecutors } from "../apps/local-host/dist/assistant/assistant-executor.js";
+import { artifactHandoffExecutors, invalidateExecutorOffers, offerExecutors } from "../apps/local-host/dist/assistant/assistant-executor.js";
+import { consentsChanged } from "../apps/local-host/dist/consent-revision.js";
+import { homePermissionServiceFor } from "../apps/local-host/dist/permission-host.js";
+import { platformChanged } from "../apps/local-host/dist/platform-changes.js";
 import { pluginChanged } from "../apps/local-host/dist/plugin-manifest-changes.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { payloadOf } from "./fixtures/code-package.js";
@@ -278,6 +282,137 @@ test("BL-1034 server handoff alignment handles zero, single external, unavailabl
   pluginChanged(home);
   const recovered = await artifactHandoffExecutors(edge.actions, scope);
   assert.deepEqual(recovered.map(item => item.plugin_id), [BROKEN_EXECUTOR_ID]);
+});
+
+test("BL-1034 observedOffers negative cache invalidates on model, directory, connection, permission, consent, and in-flight changes without eagerly calling state()", async t => {
+  const homeA = await mkdtemp(join(tmpdir(), "molis-bl1034-inv-a-"));
+  const homeB = await mkdtemp(join(tmpdir(), "molis-bl1034-inv-b-"));
+  const workspaceDir = await mkdtemp(join(tmpdir(), "molis-bl1034-ws-"));
+  t.after(() => Promise.all([
+    rm(homeA, { recursive: true, force: true }),
+    rm(homeB, { recursive: true, force: true }),
+    rm(workspaceDir, { recursive: true, force: true }),
+  ]));
+
+  const catalogA = await openMolisWorkProjectCatalog({ homeDirectory: homeA });
+  t.after(() => catalogA.close());
+  const projectA = await catalogA.createProject({ display_name: "Inv A", actor_id: "fixture-user" });
+  const scopeA = { homeDirectory: homeA, projectId: projectA.project_id };
+  const scopeB = { homeDirectory: homeB, projectId: "proj-b" };
+
+  const brokenViews = roleViews(BROKEN_EXECUTOR_ID, "Broken Runner", "broken_session");
+  let stateCalls = 0;
+  let blockState: PromiseWithResolvers<void> | null = null;
+  const actions = fakeBoundActionClient({
+    discover: async () => brokenViews,
+    invoke: async <Input, Output>(definition: ActionDefinition<Input, Output>) => {
+      const providerId = (definition as { provider_id?: string }).provider_id ?? "";
+      if (roleOfCapability(providerId, definition.capability_id) === "state") {
+        stateCalls += 1;
+        if (blockState) await blockState.promise;
+        throw new Error("model provider or workspace missing");
+      }
+      throw new ActionError("actions.missing", `Unexpected action ${definition.capability_id}`);
+    },
+  });
+
+  const seedFailure = async (scope: { homeDirectory: string; projectId: string }) => {
+    const offers = await offerExecutors(actions, scope);
+    assert.ok(offers[0]?.problem);
+    stateCalls = 0;
+    assert.deepEqual(await artifactHandoffExecutors(actions, scope), [], "cached failure hides broken executor");
+    assert.equal(stateCalls, 0, "artifactHandoffExecutors must not eagerly invoke state()");
+  };
+
+  // 1. Model provider update in homeA invalidates homeA's stale negative cache while leaving homeB's intact.
+  await seedFailure(scopeA);
+  await seedFailure(scopeB);
+  catalogA.models.upsert({
+    provider_id: "local-test-provider",
+    display_name: "Local Test Provider",
+    base_url: "http://127.0.0.1:11434/v1",
+    api_format: "anthropic-messages",
+    auth_mode: "none",
+    models: [{ model_id: "test-model", enabled: true }],
+  });
+  stateCalls = 0;
+  assert.deepEqual(
+    (await artifactHandoffExecutors(actions, scopeA)).map(item => item.plugin_id),
+    [BROKEN_EXECUTOR_ID],
+    "adding a model provider invalidates homeA negative cache without pluginChanged",
+  );
+  assert.equal(stateCalls, 0, "recovering after invalidation still does not eagerly invoke state()");
+  assert.deepEqual(await artifactHandoffExecutors(actions, scopeB), [], "homeA change must not evict homeB cache");
+
+  // 2. Project workspace directory change invalidates homeA negative cache without pluginChanged.
+  await seedFailure(scopeA);
+  const dirs = catalogA.projectDirectories(projectA.project_id);
+  catalogA.changeDirectories({
+    project_id: projectA.project_id,
+    actor_id: "fixture-user",
+    change: { kind: "add", workspace_path: workspaceDir },
+    expected_revision: dirs.revision,
+  });
+  stateCalls = 0;
+  assert.deepEqual(
+    (await artifactHandoffExecutors(actions, scopeA)).map(item => item.plugin_id),
+    [BROKEN_EXECUTOR_ID],
+    "adding a workspace directory invalidates stale negative cache",
+  );
+  assert.equal(stateCalls, 0);
+
+  // 3. Unrelated platform topics (appearance / assistant) keep cached observation; connections topic invalidates it.
+  await seedFailure(scopeA);
+  platformChanged(homeA, "appearance");
+  platformChanged(homeA, "assistant");
+  assert.deepEqual(await artifactHandoffExecutors(actions, scopeA), [], "unrelated topics do not prematurely clear cache");
+  platformChanged(homeA, "connections");
+  assert.deepEqual(
+    (await artifactHandoffExecutors(actions, scopeA)).map(item => item.plugin_id),
+    [BROKEN_EXECUTOR_ID],
+    "connections platform change invalidates stale negative cache",
+  );
+
+  // 4. Consent and permission revocation changes invalidate cached negative observation.
+  await seedFailure(scopeA);
+  consentsChanged();
+  assert.deepEqual(
+    (await artifactHandoffExecutors(actions, scopeA)).map(item => item.plugin_id),
+    [BROKEN_EXECUTOR_ID],
+    "consent change invalidates stale negative cache",
+  );
+  await seedFailure(scopeA);
+  const permissionsA = homePermissionServiceFor(homeA);
+  await permissionsA.patchToggle(
+    { principal: { kind: "human", entry: "workbench" }, project_id: projectA.project_id },
+    {
+      scope: { kind: "partition", partitionId: projectA.project_id },
+      subjectKey: `plugin:${BROKEN_EXECUTOR_ID}`,
+      capability: "service:terminal:run",
+      enabled: false,
+    },
+  );
+  assert.deepEqual(
+    (await artifactHandoffExecutors(actions, scopeA)).map(item => item.plugin_id),
+    [BROKEN_EXECUTOR_ID],
+    "permission revocation invalidates stale negative cache",
+  );
+
+  // 5. In-flight invalidation while state() is failing prevents caching the stale pre-change failure.
+  blockState = Promise.withResolvers<void>();
+  const inFlight = offerExecutors(actions, scopeA);
+  await new Promise(resolve => setImmediate(resolve));
+  invalidateExecutorOffers(homeA);
+  blockState.resolve();
+  blockState = null;
+  await inFlight;
+  stateCalls = 0;
+  assert.deepEqual(
+    (await artifactHandoffExecutors(actions, scopeA)).map(item => item.plugin_id),
+    [BROKEN_EXECUTOR_ID],
+    "in-flight state() failure that raced with a settings change must not be negatively cached",
+  );
+  assert.equal(stateCalls, 0);
 });
 
 test("BL-1034 real isolated Home: opening artifact detail does not eagerly start a deferred external executor, excludes broken state readers, and reflects mid-session removal", { timeout: 90_000 }, async t => {

@@ -82,7 +82,7 @@ export const artifactsActions = {
     fileImportInput, imported, write, "concurrent") },
   importExternal: define<ArtifactImportResult>()("import.external", "导入外部文档", "Read a link through a document account connected to this Home and save a personal snapshot. No writeback or automatic sync.", "local_write",
     externalImportInput, imported, [...write, "connectors:document:read"], "concurrent"),
-  importSources: define<{ sources: Record<string, boolean>; offered: ArtifactDocumentSourceOffer[]; connections: ConnectorConnectionView[] }>()("import.sources", "文档来源连接状态", "Check connection status for supported document import sources without returning credentials.", "query", object({}), object({ sources: { type: "object", additionalProperties: { type: "boolean" } }, offered: array(object({ source: text, service_id: text, plugin_id: id, label_ref: OWNED_TEXT_REF_SCHEMA, problem: object({ code: text, reason: text }) }, ["source", "service_id", "plugin_id", "label_ref"])), connections: array({ type: "object", additionalProperties: true }) })),
+  importSources: define<{ sources: Record<string, boolean>; offered: ArtifactDocumentSourceOffer[]; connections: ConnectorConnectionView[] }>()("import.sources", "文档来源连接状态", "Check connection status for supported document import sources without returning credentials.", "query", object({}), object({ sources: { type: "object", additionalProperties: { type: "boolean" } }, offered: array(object({ source: text, service_id: text, plugin_id: id, label_ref: OWNED_TEXT_REF_SCHEMA, problem: object({ code: text, text_key: text, reason: text }) }, ["source", "service_id", "plugin_id", "label_ref"])), connections: array({ type: "object", additionalProperties: true }) })),
   subjectEmbeds: define<{ embeds: SubjectArtifactEmbed[] }>()("subject.embeds", "读取对象的成果引用", "Read explicit artifact ledger links for the plugin object, including input, output and pinned versions. Retain invalid references and never infer links.", "query", object({ subject_id: id, supported_types: consumerTypes }, ["subject_id"]),
     object({ embeds: array(object({ relationship: { enum: ["input", "output"] }, view: browser })) })),
   links: define<ArtifactReferences>()("links", "这一版被谁引用", "Group links by the plugin that declares each link type. List objects using this revision as input or output, including proposals, and count other references. Read only.",
@@ -112,7 +112,7 @@ export interface ArtifactDocumentSourceOffer {
   service_id: string;
   plugin_id: string;
   label_ref: OwnedTextRef;
-  problem?: { code: string; reason: string };
+  problem?: { code: string; text_key: string; reason: string };
 }
 export interface ArtifactActionPorts {
   projectId: string;
@@ -129,7 +129,7 @@ export interface ArtifactActionPorts {
   /** May read a registry that is built asynchronously (the Home's integrations), so the answer may be a promise. */
   importSources(): Record<string, boolean> | Promise<Record<string, boolean>>;
   /** The document sources that can be read from here, in the order they were declared, by the words they were declared with. */
-  importOffered?(): ArtifactDocumentSourceOffer[] | Promise<ArtifactDocumentSourceOffer[]>;
+  importOffered?(caller?: ActionExecutionContext): ArtifactDocumentSourceOffer[] | Promise<ArtifactDocumentSourceOffer[]>;
   importConnections?(): ConnectorConnectionView[] | Promise<ConnectorConnectionView[]>;
   openProjectReference(input: ArtifactProjectReferenceInput, caller?: ActionExecutionContext): Promise<{ filename: string; content_base64: string }>;
   /**
@@ -270,7 +270,7 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
     bindActionHandler(artifactsActions.export, async (input, caller) => ({ filename: `artifact-v${exportedVersionNumber(ports.artifacts.query, ports.projectId, input.reference)}.json`, mime: "application/json", content: exportArtifactVersion(await withKeptContent(ports, ports.artifacts.query.getArtifactVersion(ports.projectId, input.reference), caller)) })),
     bindActionHandler(artifactsActions.importFile, (input, caller) => ports.importDocument(input, caller)),
     bindActionHandler(artifactsActions.importExternal, (input, caller) => ports.importDocument(input, caller)),
-    bindActionHandler(artifactsActions.importSources, async () => ({ sources: await ports.importSources(), offered: (await ports.importOffered?.()) ?? [], connections: (await ports.importConnections?.()) ?? [] })),
+    bindActionHandler(artifactsActions.importSources, async (_input, caller) => ({ sources: await ports.importSources(), offered: (await ports.importOffered?.(caller)) ?? [], connections: (await ports.importConnections?.()) ?? [] })),
     bindActionHandler(artifactsActions.subjectEmbeds, input => ({ embeds: readSubjectArtifactEmbeds({ projectId: ports.projectId, subjectId: input.subject_id, artifacts: ports.artifacts.query, ledger: ports.ledger, linkKinds: ports.linkKinds, supportedTypes: input.supported_types }) })),
     bindActionHandler(artifactsActions.projectReference, (input, caller) => ports.openProjectReference(input, caller)),
     bindActionHandler(artifactsActions.pluginInputs, async input => ({ inputs: await ports.pluginInputs?.(requireUsable(ports, input.reference)) ?? [] })),

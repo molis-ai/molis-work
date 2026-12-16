@@ -140,14 +140,15 @@ test("BL-1003 knowledge import UI surfaces missing-reader and grant-denied probl
         service_id: "missing-svc",
         plugin_id: "00000000-0000-4000-8000-000000000002",
         label_ref: { owner: "workbench", key: "Missing Reader" },
-        problem: { code: "artifacts.document.driver_unavailable", reason: "Driver unavailable right now." },
+        // Provide a non-English reason alongside text_key to verify the workbench UI renders from text_key in its active locale.
+        problem: { code: "artifacts.document.driver_unavailable", text_key: "common.error.unavailable", reason: "当前服务暂不可用" },
       },
       {
         source: "grant-denied",
         service_id: "grant-svc",
         plugin_id: "00000000-0000-4000-8000-000000000003",
         label_ref: { owner: "workbench", key: "Revoked Grant" },
-        problem: { code: "plugin.grant_denied", reason: "Connections grant revoked." },
+        problem: { code: "plugin.grant_denied", text_key: "common.error.forbidden", reason: "当前无权限执行此操作" },
       },
       { source: "feishu", service_id: "feishu", plugin_id: "00000000-0000-4000-8000-000000000004", label_ref: { owner: "workbench", key: "Feishu" } },
       { source: "acme-docs", service_id: "acme-svc", plugin_id: "00000000-0000-4000-8000-000000000005", label_ref: { owner: "workbench", key: "Acme Docs" } },
@@ -221,22 +222,22 @@ test("BL-1003 knowledge import UI surfaces missing-reader and grant-denied probl
   assert.equal(connectionNote.textContent, enText("workbench.import.document-read-account-needs-read-access"));
   assert.equal(submit.disabled, false);
 
-  // 2. Third-party source with connected account but missing reader: surfaces problem.reason and disables connection & submit.
+  // 2. Third-party source with connected account but missing reader: localizes via problem.text_key and disables connection & submit.
   sourcePicker.value = "missing-reader";
   sourcePicker.dispatch("change");
   await flush();
   assert.equal(connectionSelect.disabled, true);
   assert.deepEqual(connectionSelect.children, []);
-  assert.equal(connectionNote.textContent, "Driver unavailable right now.");
+  assert.equal(connectionNote.textContent, enText("common.error.unavailable"));
   assert.equal(submit.disabled, true);
 
-  // 3. Third-party source whose connections:use grant was revoked: surfaces problem.reason and disables connection & submit.
+  // 3. Third-party source whose connections:use grant was revoked: localizes via problem.text_key and disables connection & submit.
   sourcePicker.value = "grant-denied";
   sourcePicker.dispatch("change");
   await flush();
   assert.equal(connectionSelect.disabled, true);
   assert.deepEqual(connectionSelect.children, []);
-  assert.equal(connectionNote.textContent, "Connections grant revoked.");
+  assert.equal(connectionNote.textContent, enText("common.error.forbidden"));
   assert.equal(submit.disabled, true);
 
   // 4. Built-in unconnected source (Feishu): keeps normal "connect in settings" prompt and disables submit.
@@ -262,7 +263,7 @@ test("BL-1003 knowledge import UI surfaces missing-reader and grant-denied probl
     sources: { ...currentSources.sources, "acme-docs": false },
     offered: currentSources.offered.map(offer =>
       offer.source === "acme-docs"
-        ? { ...offer, problem: { code: "artifacts.document.driver_unavailable", reason: "Read implementation removed." } }
+        ? { ...offer, problem: { code: "artifacts.document.driver_unavailable", text_key: "common.error.unavailable", reason: "当前服务暂不可用" } }
         : offer,
     ),
     connections: currentSources.connections.filter(row => row.connection_id !== "conn-acme"),
@@ -275,7 +276,7 @@ test("BL-1003 knowledge import UI surfaces missing-reader and grant-denied probl
   assert.equal(importRequests[0]!.source, "acme-docs");
   assert.equal(status.textContent, "This document source driver is currently unavailable.", "error message stays visible after refusal");
   assert.equal(sourcesFetches, fetchesBeforeSubmit + 1, "import refusal refreshes live source availability");
-  assert.equal(connectionNote.textContent, "Read implementation removed.", "note immediately reflects refreshed unavailability reason");
+  assert.equal(connectionNote.textContent, enText("common.error.unavailable"), "note immediately reflects refreshed unavailability reason in active locale");
   assert.equal(connectionSelect.disabled, true);
   assert.equal(submit.disabled, true, "submit stays disabled after mid-session unavailability");
   assert.equal(refreshedSidePanel, 1);

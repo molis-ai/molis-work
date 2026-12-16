@@ -47,7 +47,6 @@ const partitionPools = new Map<string, LibraryPool<string, PartitionLibrary>>();
 const partitionPoolFiles = new Map<string, Set<string>>();
 const partitionPoolMetas = new Map<string, Map<string, PoolEntryMeta>>();
 const poolEntryMeta = new WeakMap<PartitionLibrary, PoolEntryMeta>();
-let pendingPoolOpen: (() => PartitionLibrary) | undefined;
 
 function spaceFileStamp(home: string): string {
   const stat = statSync(join(home, "storage-space.json"), { throwIfNoEntry: false });
@@ -105,11 +104,6 @@ function partitionPoolOf(realHome: string): LibraryPool<string, PartitionLibrary
     pool = createLibraryPool<string, PartitionLibrary>({
       homeDirectory: realHome,
       idleMs: PARTITION_LIBRARY_IDLE_MS,
-      open: () => {
-        const open = pendingPoolOpen;
-        if (!open) throw new Error("Partition library pool opened outside acquire");
-        return open();
-      },
     });
     partitionPools.set(realHome, pool);
   }
@@ -217,26 +211,24 @@ function openScopedPartitionLibrary(realHome: string | null, scope: PartitionPlu
     trackedMetas = new Map<string, PoolEntryMeta>();
     partitionPoolMetas.set(realHome, trackedMetas);
   }
+  const metas = trackedMetas;
   const acquire = (): { lease: LibraryLease<PartitionLibrary>; fresh: boolean } => {
     let fresh = false;
-    pendingPoolOpen = () => {
+    const lease = pool.acquire(file, () => {
       fresh = true;
       const library = openDirect();
       try {
         const captured = captureEntryMeta(realHome, file, library, declaration.schema);
         poolEntryMeta.set(library, captured);
-        trackedMetas!.set(file, captured);
+        metas.set(file, captured);
         return library;
       } catch (error) {
         try { library.close(); } catch { /* already closed */ }
         throw error;
       }
-    };
-    try {
-      const lease = pool.acquire(file);
-      trackedFiles.add(file);
-      return { lease, fresh };
-    } finally { pendingPoolOpen = undefined; }
+    });
+    trackedFiles.add(file);
+    return { lease, fresh };
   };
   let { lease, fresh } = acquire();
   let meta = poolEntryMeta.get(lease.connection);

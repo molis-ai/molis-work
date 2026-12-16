@@ -178,7 +178,7 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
       const current = await findWorkspace();
       if (!current) return directoryList([], limit);
       const view = await readStatus(current.workspace_id);
-      if (view.phase === "error") throw gitErrors.read_failed(view.message, { text: "git.error.status-unreadable" });
+      if (view.phase === "error") throw gitRefusal("Git status could not be read", { key: "git.error.status-unreadable" }, gitErrors.read_failed);
       return directoryList(gitDirectorySections(view), limit);
     }, browsing),
     bindOwnerPluginAction(context, gitActions.state, async input => {

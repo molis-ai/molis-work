@@ -143,6 +143,7 @@ export const gitManifest: PluginManifest = {
     },
     style_features: ["command-and-review", "companion-panels"],
     contributions: [GIT_UI_CONTRIBUTION_ID],
+    search_row: { selector: "[data-git-reopen][data-git-version]", id_dataset: "gitVersion" },
     views: [
       {
         view_id: "changes",

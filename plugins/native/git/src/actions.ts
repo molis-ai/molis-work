@@ -185,6 +185,7 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
         source: { kind: "comparison", comparison_id: result.revision },
       } } });
       const selected = { workspace_id: current.workspace_id, path, side: result.side, ...(result.previous_path ? { previous_path: result.previous_path } : {}),
+        ...(result.before_mode && result.after_mode && result.before_mode !== result.after_mode ? { changed_mode: result.after_mode } : {}),
         revision: result.revision, version: published.artifact.version, reference: { version_uuid: published.artifact.version_uuid } };
       services.storage?.set("git-selection", JSON.stringify(selected));
       return { result, selected };

@@ -1,12 +1,40 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
-import { readFile, writeFile } from "node:fs/promises";
+import { chmod, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { gitEditor, chooseConflict, edit, decide } from "./fixtures/git-edit-drafts.js";
 import { sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
 const chrome = sharedGoalChrome();
 import test from "node:test";
+
+test("129-2 Git opens a pinned change from its own directory and keeps it usable after collapse", { timeout: 120_000 }, async t => {
+  const ctx = await gitEditor(t, false, chrome); if (!ctx) return;
+  const { browser, root, frame, git } = ctx;
+  await browser.setViewport(1536, 1000);
+  const directory = await pluginFrameBrowser(t, browser, builtinPluginUuid("git") + ":changes");
+  const path = join(root, "one.txt"), line = '<strong>literal</strong><script>window.ran=true</script>';
+  await writeFile(path, line + "\n");
+  await chmod(path, 0o755);
+  await directory.click("[data-git-refresh]");
+  await directory.click("[data-git-path]");
+  await frame.waitFor("document.querySelector('[data-git-diff] .mw-diff-rows') && !document.querySelector('[data-git-index-action]').hidden", 30_000);
+  assert.equal(await frame.evaluate("document.querySelector('[data-git-title]').textContent"), "one.txt");
+  assert.ok(await frame.evaluate(`document.querySelector('[data-git-diff]').textContent.includes(${JSON.stringify(line)})`));
+  assert.equal(await frame.evaluate("!!(window.ran || document.querySelector('[data-git-diff] script'))"), false);
+  await frame.waitFor("document.querySelector('.mw-diff-notices')?.textContent.includes('新增执行权限')");
+  await browser.setViewport(390, 844);
+  await browser.click("[data-directory-show]");
+  await browser.waitFor("document.querySelector('.is-directory-drawer-open #shell-directory-pane')?.checkVisibility()");
+  await browser.click("[data-directory-toggle]");
+  await browser.waitFor("!document.querySelector('#shell-directory-pane').checkVisibility()");
+  await writeFile(path, "changed later\n");
+  await frame.click("[data-git-close]");
+  await frame.click("[data-git-reopen]");
+  await frame.waitFor(`document.querySelector('[data-git-diff]').textContent.includes(${JSON.stringify(line)})`);
+  assert.equal(git("diff", "--cached", "--name-only"), "");
+});
 
 for (const reply of ["success", "failure"] as const) test(`QEA-78 git keeps the later file's diff and action when an earlier staging review ${reply} arrives`,{timeout:120_000},async t=>{
   const ctx=await gitEditor(t,false,chrome);if(!ctx)return;

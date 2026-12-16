@@ -1,3 +1,4 @@
+import type { GitSelected } from "../action-definitions.js";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { OwnedTextRef, UiPluginClientHost, UiClientScope, UiClientTranslate, UiPageDrafts, UiPageReviews, UiPageWorkspaces } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -14,9 +15,9 @@ export interface GitLifetime extends Pick<UiClientScope, "alive" | "visible" | "
 export interface DecisionOutcome { readonly workspaceId?: string | null; readonly sessionId?: string | null; readonly state: string }
 
 /** What the Git bundle's factory gets on its own isolated `srcdoc` page. */
-export interface GitFactoryHost extends Pick<UiPluginClientHost, "onRefresh"> {
+export interface GitFactoryHost extends Pick<UiPluginClientHost<HTMLElement>, "onRefresh" | "mount" | "pluginId" | "openItem" | "invalidate"> {
   readonly drafts: UiPageDrafts;
-  readonly root?: ParentNode;
+  readonly root: HTMLElement;
   mountPluginClient(root: Element): GitLifetime | null;
   /** A platform path in the current project. */
   route(path: string): string;
@@ -39,7 +40,7 @@ export interface GitHost extends Pick<UiPluginClientHost, "onRefresh"> {
   mountPluginClient(root: Element): GitLifetime | null;
   /** One request to Git's routes (a failure is an Error). */
   request(path: string, method?: "GET" | "POST", body?: unknown, signal?: AbortSignal): Promise<unknown>;
-  /** The comparison Diff drew for a diff that was read and kept, by Diff's page action. */
+  /** Diff reads the exact version Git published. The browser draws the structured comparison. */
   diffState(reference: ArtifactReference, signal?: AbortSignal): Promise<unknown>;
   openResult(): void;
   closeResult(): void;
@@ -66,18 +67,9 @@ export interface View {
 }
 
 /** A diff that was read and kept (a fixed version in the diff plugin). */
-export interface Selected {
-  readonly workspace_id: string;
-  readonly path: string[];
-  readonly previous_path?: string[];
-  readonly side: "index" | "worktree";
-  readonly revision: string;
-  readonly version: number;
-  readonly reference: ArtifactReference;
-}
+export type Selected = GitSelected;
 export interface StateAnswer extends Page<ListItem> { readonly workspace: { readonly workspace_id: string }; readonly selected?: Selected | null; readonly view: View }
 export interface DiffAnswer { readonly result: { readonly outcome: string; readonly message?: string }; readonly selected: Selected }
-export interface HtmlAnswer { readonly html?: string }
 
 export interface Reconciliation { readonly actor_id: string; readonly at: string; readonly reason: string }
 export interface ReviewRecord {

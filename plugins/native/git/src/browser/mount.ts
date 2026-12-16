@@ -1,8 +1,8 @@
 import { gitClient } from "./client.js";
 import { gitRequests } from "./request.js";
 import type { GitBrowser, GitFactoryHost, GitHost } from "./types.js";
-
-const uiText = globalThis.t;
+import { renderGitStage } from "./workbench.js";
+import { mountDirectory } from "./directory.js";
 
 /** The ports Git needs on its own isolated `srcdoc` page. */
 function ports(host: GitFactoryHost, openResult: () => void, closeResult: () => void, browser: () => GitBrowser | null): GitHost {
@@ -15,19 +15,19 @@ function ports(host: GitFactoryHost, openResult: () => void, closeResult: () => 
 function onOwnPage(host: GitFactoryHost, root: HTMLElement): GitBrowser | null {
   const lifetime = host.mountPluginClient(root);
   if (!lifetime) return null;
+  renderGitStage(host);
   lifetime.listen(root, "click", event => {
     const button = (event.target as Element).closest<HTMLElement>("[data-companion-open]");
     if (button) host.openPlugin?.(button.dataset.companionOpen ?? "");
   });
   const browser: GitBrowser | null = gitClient({ ...ports(host, () => { root.dataset.companionDetail = "true"; }, () => { root.dataset.companionDetail = "false"; }, () => browser), root });
-  const panel = root.querySelector<HTMLElement>("[data-git-browser]"), back = root.querySelector("[data-git-close]");
-  if (panel) panel.hidden = false;
-  if (back) back.textContent = uiText.text("git.list.back");
   return browser;
 }
 
 /** Mounts Git on its own isolated `srcdoc` page (`C-10`). */
 export function mountGit(host: GitFactoryHost): GitBrowser | null {
   const root = host.root;
-  return typeof HTMLElement === "function" && root instanceof HTMLElement && root.matches("[data-companion]") ? onOwnPage(host, root) : null;
+  if (!(root instanceof HTMLElement)) return null;
+  if (host.mount?.target_slot_id === "workbench.directory") { mountDirectory(host); return null; }
+  return onOwnPage(host, root);
 }

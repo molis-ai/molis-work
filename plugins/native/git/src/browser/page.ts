@@ -135,7 +135,7 @@ export function readHistory<T>(page: GitPage, path: "/operations" | "/results",
   return request(page, path + "?" + params);
 }
 
-/** The comparison Diff drew for a diff that was read and kept, by Diff's page action. */
+/** Read the pinned version through the declared Diff page action. */
 export const diffState = <T>(page: GitPage, reference: ArtifactReference): Promise<T> =>
   whileShown<T>(page, signal => page.host.diffState(reference, signal), false);
 
@@ -174,7 +174,7 @@ export function sayRefusal(page: GitPage, target: HTMLElement, error: unknown, w
 }
 
 /** The refresh button's busy look, and the list's. */
-export function reading(page: GitPage, on: boolean): void {
+export function reading(page: Pick<GitPage, "refreshButton" | "list">, on: boolean): void {
   const { refreshButton, list } = page;
   refreshButton.disabled = on;
   refreshButton.toggleAttribute("data-loading", on);
@@ -183,4 +183,4 @@ export function reading(page: GitPage, on: boolean): void {
   list.setAttribute("aria-busy", String(on));
 }
 
-export const rowOf = (item: ListItem, side: string): string => JSON.stringify([item.path, side]);
+export const rowOf = (item: { readonly path: readonly string[] }, side: string): string => JSON.stringify([item.path, side]);

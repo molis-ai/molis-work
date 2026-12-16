@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { compareChangeSet, compareRunChangeSet, DIFF_UI_CONTRIBUTION_ID, diffUiContribution, type DiffView } from "@molis-ai/molis-work-plugin-diff";
-import { GIT_CLIENT_FACTORY_SCRIPT, headLabel, projectGit, renderGitChanges, sayUpstream } from "@molis-ai/molis-work-plugin-git";
+import { headLabel, projectGit, sayUpstream } from "@molis-ai/molis-work-plugin-git";
 import { parsePorcelainStatus } from "@molis-ai/molis-work-plugin-git";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { fillMessage } from "@molis-ai/molis-work-plugin-sdk";
@@ -76,19 +76,6 @@ test("VUX-40: Git’s fixed sentences keep names, paths and plural counts", () =
   }
 });
 
-test("VUX-40: Git renders original refusals and paths without reading them as keys", () => {
-  const messages = ["! [rejected] main -> main (fetch first)", "冲突路径已变化，原操作未执行", "原操作未完成；具体说明保留在宿主审查记录中。", "刷新.md"];
-  for (const locale of ["zh", "en"] as const) withPageText(locale, ["git"], () => {
-    const p = { ...primitives(locale), text: pageText(locale, "git") };
-    for (const message of messages) {
-      const view = projectGit({ phase: "error", status: null, message });
-      assert.equal(view.message, message);
-      assert.ok(renderGitChanges({ route_prefix: "", view, commit_message: "", primitives: p }).includes(escapeHtml(message)));
-    }
-  });
-  assert.doesNotMatch(GIT_CLIENT_FACTORY_SCRIPT, /sayHostSentence|GIT_SENTENCE_TABLE/);
-});
-
 test("VUX-40: the Git surface's branch, upstream and status lines read in English; the upstream is fields the page says (⑧)", () => {
   const en = pageText("en", "git"), zh = pageText("zh", "git");
   const view = (record: string) => withPageText("en", ["git"], () => projectGit({ phase: "ready", status: parsePorcelainStatus({ stdout: `${record}\0` }) }));
@@ -116,10 +103,6 @@ test("VUX-40: the Git surface's branch, upstream and status lines read in Englis
     assert.doesNotMatch(message, HAN, `the ${phase} sentence has an English one`);
     assert.notEqual(message, "This text cannot be shown right now", phase);
   }
-  // The rendered surface says it in English.
-  const model = { route_prefix: "", view: view("## main...origin/main [ahead 2, behind 1]"), commit_message: "", primitives: { ...primitives("en"), text: en } };
-  const drawn = withPageText("en", ["git"], () => renderGitChanges(model)).replace(/<[^>]*>/g, " ");
-  assert.match(drawn, /origin\/main: 2 ahead · 1 behind/);
 });
 
 test("F-plugins-rest-w2-10: out-of-range changeIndex renders localized file-index notice across zh/en/ja without literal undefined", () => {

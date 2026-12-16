@@ -2,6 +2,7 @@ import { clearResultSelection, shownDiff } from "./result-selection.js";
 import { resetEditors } from "./form-drafts.js";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { open } from "./diff.js";
+import { sayUpstream } from "../say.js";
 import { active, inFolder, reading, request, rowOf, showReviews } from "./page.js";
 import type { GitPage } from "./page.js";
 import { clearResults, loadResults } from "./results.js";
@@ -10,8 +11,19 @@ import type { ListItem, StateAnswer, View } from "./types.js";
 
 const uiText = globalThis.t;
 
+interface ChangeList extends Pick<GitPage, "list" | "lifetime" | "changeRows"> {
+  choose(item: ListItem, side: string, button: HTMLElement): void;
+  selected(item: ListItem, side: string, button: HTMLElement): boolean;
+}
+
+export function gitStatus(view: View): string {
+  return view.phase === "ready" ? [view.head, sayUpstream(uiText.text, view.upstream), view.message].filter(Boolean).join(" · ")
+    : view.phase === "not-a-repository" ? uiText.text(view.reason === "directory_not_created" ? "git.projection.directory-not-created" : "git.projection.not-repository")
+    : view.message;
+}
+
 /** One row of the list: a button for a changed file, made once and kept while the file stays in the list. */
-function rowButton(page: GitPage, item: ListItem, side: string, key: string): HTMLElement {
+function rowButton(page: ChangeList, item: ListItem, side: string, key: string): HTMLElement {
   const button = document.createElement("button"), copy = document.createElement("span"), headline = document.createElement("span");
   button.type = "button";
   button.className = "mw-dir-row mw-dir-row--compact";
@@ -21,13 +33,13 @@ function rowButton(page: GitPage, item: ListItem, side: string, key: string): HT
   headline.append(document.createElement("strong"));
   copy.append(headline);
   button.append(copy);
-  page.lifetime.listen(button, "click", () => void open(page, item.path, side, button));
+  page.lifetime.listen(button, "click", () => page.choose(item, side, button));
   return button;
 }
 
 /** Puts the three groups of changes in the list, keeping the rows and groups that are still there (and their focus). */
-function paint(page: GitPage, view: View): void {
-  const { list, result } = page;
+export function paintChanges(page: ChangeList, view: View): void {
+  const { list } = page;
   const entries: [string, ListItem["kind"], string, string][] = [
     [uiText.text("git.group.conflicts"), "conflicts", "worktree", "conflict"],
     [uiText.text("git.group.staged"), "staged", "index", "staged"],
@@ -56,9 +68,7 @@ function paint(page: GitPage, view: View): void {
       if (name) name.textContent = item.label;
       button.title = `${label} · ${item.label}`;
       button.setAttribute("aria-label", uiText.text("git.group.row-label", { group: label, name: item.label }));
-      const displayed = shownDiff(page);
-      const shown = displayed && displayed.workspace_id === page.workspace && displayed.side === side && JSON.stringify(displayed.path) === JSON.stringify(item.path);
-      button.classList.toggle("is-selected", Boolean(shown || (page.opener === button && result.getAttribute("aria-busy") === "true")));
+      button.classList.toggle("is-selected", page.selected(item, side, button));
       if (previous.nextElementSibling !== button) group.insertBefore(button, previous.nextElementSibling);
       previous = button;
     }
@@ -67,8 +77,17 @@ function paint(page: GitPage, view: View): void {
   ordered.forEach((group, index) => { if (list.children[index] !== group) list.insertBefore(group, list.children[index] || null); });
 }
 
+function paint(page: GitPage, view: View): void {
+  const displayed = shownDiff(page);
+  paintChanges({ list: page.list, lifetime: page.lifetime, changeRows: page.changeRows,
+    choose: (item, side, button) => void open(page, item.path, side, button),
+    selected: (item, side, button) => Boolean(displayed && displayed.workspace_id === page.workspace && displayed.side === side && JSON.stringify(displayed.path) === JSON.stringify(item.path)
+      || page.opener === button && page.result.getAttribute("aria-busy") === "true"),
+  }, view);
+}
+
 /** Files per page; a refresh asks for at least as many as are on show, so reading again never folds the list back. */
-const PAGE_SIZE = 30;
+export const PAGE_SIZE = 30;
 
 function readChanges(page: GitPage, size: number, cursor: string | null) {
   const query = new URLSearchParams({ page_size: String(size) });
@@ -103,6 +122,7 @@ export async function refresh(page: GitPage): Promise<void> {
   reading(page, true);
   notice.textContent = uiText.text("git.list.reading");
   reopen.hidden = true;
+  delete reopen.dataset.gitVersion;
   history.disabled = true;
   try {
     const value = await readChanges(page, Math.max(PAGE_SIZE, page.changeRows.length), null);
@@ -118,14 +138,13 @@ export async function refresh(page: GitPage): Promise<void> {
     page.workspace = value.workspace.workspace_id;
     page.selected = value.selected ?? null;
     reopen.hidden = !page.selected;
+    if (page.selected) reopen.dataset.gitVersion = page.selected.reference.version_uuid;
     await showReviews(page);
     if (!active(page, epoch)) return;
     await loadSource(page);
     if (!active(page, epoch)) return;
     const view = value.view;
-    notice.textContent = view.phase === "ready" ? [view.head, page.U(view.upstream), view.message].filter(Boolean).join(" · ")
-      : view.phase === "not-a-repository" ? uiText.text(view.reason === "directory_not_created" ? "git.projection.directory-not-created" : "git.projection.not-repository")
-      : view.message;
+    notice.textContent = gitStatus(view);
     page.changeRows = [...value.items];
     page.changesCursor = value.next_cursor;
     page.changesMore.hidden = value.next_cursor === null;

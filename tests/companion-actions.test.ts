@@ -12,14 +12,15 @@ import vm from "node:vm";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
-import { GIT_CLIENT_FACTORY_SCRIPT, gitActions, gitManifest, renderGitBrowserDirectory, renderGitBrowserResult } from "@molis-ai/molis-work-plugin-git";
+import { gitActions, gitManifest, projectGit } from "@molis-ai/molis-work-plugin-git";
 import { diffActions } from "@molis-ai/molis-work-plugin-diff";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { installHostUiText, MolisWorkLocalHost, molisWorkHostProjectReference, recordInstallConsent, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import { projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { allowClientActions, clientGrants } from "./fixtures/mcp-client-grants.js";
-import { chinesePagePacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
+import { pageClientScript } from "./fixtures/page-client-script.js";
+import { pageTextScript } from "./fixtures/page-text.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 
 test("headless runtime companions are discovered and called by the official MCP client with live project and client grants", { timeout: 120_000 }, async () => {
@@ -113,7 +114,7 @@ test("headless runtime companions are discovered and called by the official MCP 
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-// --- Non-Chrome state-machine harness for shipped GIT_CLIENT_FACTORY_SCRIPT (T405-GIT-01/02/03) ---
+// --- Non-Chrome state-machine harness for the shipped Git module (T405-GIT-01/02/03) ---
 
 const VOID_TAGS = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
 const toCamel = (name: string) => name.replace(/-([a-z])/gu, (_, c: string) => c.toUpperCase());
@@ -263,6 +264,7 @@ class MiniElement {
     });
   }
 
+  set innerHTML(html: string) { this.replaceChildren(...parseMiniHtml(html, this.onMutate)); }
   get parentElement(): MiniElement | null { return this.parentNode && this.parentNode.tagName !== "#FRAGMENT" ? this.parentNode : null; }
   get children(): MiniElement[] { return this.childNodes.filter(c => !c.tagName.startsWith("#")); }
   get childElementCount(): number { return this.children.length; }
@@ -429,7 +431,7 @@ const gitStateAnswer = (workspace: string, changes: string[] = [], staged: strin
 function mountGitClientHarness(
   t: TestContext,
   reply: (path: string, method: string, body?: Record<string, unknown>) => unknown | Promise<unknown>,
-  options: { holdNextShow?: () => boolean; onShowBlocked?: () => Promise<void> } = {},
+  options: { locale?: "zh" | "en" | "ja"; holdNextShow?: () => boolean; onShowBlocked?: () => Promise<void> } = {},
 ) {
   const observers = new Set<() => void>();
   let mutationQueued = false;
@@ -442,11 +444,6 @@ function mountGitClientHarness(
   const body = new MiniElement("body", notifyMutated);
   const root = new MiniElement("section", notifyMutated);
   root.setAttribute("data-work-surface", gitManifest.plugin_uuid);
-  root.setAttribute("data-companion", gitManifest.plugin_uuid);
-  installHostUiText();
-  const gitWords = registeredBuiltinText(gitManifest)!;
-  const markup = runWithLocale("zh", () => runWithRegisteredText(gitWords, () => renderGitBrowserDirectory() + renderGitBrowserResult()));
-  root.append(...parseMiniHtml(markup, notifyMutated));
   body.append(root);
 
   const requests: string[] = [], aborted: string[] = [];
@@ -543,12 +540,13 @@ function mountGitClientHarness(
   sandbox.window = sandbox;
   sandbox.globalThis = sandbox;
   const ctx = vm.createContext(sandbox);
-  vm.runInContext(pageTextScriptForPacks("zh", chinesePagePacks("git")), ctx);
-  const factory = vm.runInContext(`(${GIT_CLIENT_FACTORY_SCRIPT})`, ctx) as (host: unknown) => unknown;
+  vm.runInContext(pageTextScript(options.locale ?? "zh", "git"), ctx);
+  const factory = vm.runInContext(pageClientScript("git"), ctx) as (host: unknown) => unknown;
 
   const host = {
     root,
     pluginId: gitManifest.plugin_uuid,
+    mount: { surface: "workbench", target_slot_id: "workbench.main" },
     route: (path: string) => path,
     pluginRoute: (path: string) => "/git" + path,
     headers: () => ({}),
@@ -585,6 +583,36 @@ function mountGitClientHarness(
     get shows() { return shows; },
     decide: (state: string) => { assert.ok(decide, "review onDecision registered"); return decide(state); } };
 }
+
+test("VUX-40: Git's browser shows branch counts in the page language and treats original refusals as plain text", async t => {
+  installHostUiText();
+  const gitWords = registeredBuiltinText(gitManifest)!;
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const refusal = (message: string) => runWithLocale(locale, () => runWithRegisteredText(gitWords, () => projectGit({ phase: "error", status: null, message })));
+    let view = refusal("first");
+    const f = mountGitClientHarness(t, path => {
+      if (path.endsWith("/summary")) return { workspace: { workspace_id: "ws" }, summary: {
+        branch: "main", head_commit: "head", remotes: [], branches: ["main"], staged: [], conflicted: [], merging: false, revision: "one",
+      } };
+      if (path.endsWith("/operations")) return { workspace: { workspace_id: "ws" }, next_cursor: null, items: [] };
+      return { ...gitStateAnswer("ws"), view };
+    }, { locale });
+    f.setVisible(true);
+    const status = f.q("[data-git-status]");
+    await waitUntil(() => status.textContent === "first", "Git mounted in " + locale);
+    for (const message of ["! [rejected] main -> main (fetch first)", "冲突路径已变化，原操作未执行", "原操作未完成；具体说明保留在宿主审查记录中。", "刷新.md", "<b>local</b>"]) {
+      view = refusal(message);
+      assert.equal(view.message, message);
+      await f.fireRefresh();
+      assert.equal(status.textContent, message);
+      assert.equal(status.childElementCount, 0);
+    }
+    view = { ...view, phase: "ready", head: "main", upstream: { name: "origin/main", ahead: 2, behind: 1 }, message: "" };
+    await f.fireRefresh();
+    assert.ok(status.textContent.includes("origin/main"));
+    if (locale === "en") assert.equal(status.textContent, "main · origin/main: 2 ahead · 1 behind");
+  }
+});
 
 test("T405-GIT-01: a late index decision cannot consume a preparing or pending commit review", async t => {
   let outcome = "pending", operationId = "";

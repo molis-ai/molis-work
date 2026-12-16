@@ -289,6 +289,8 @@ export function isReviewDocumentReadable(document: AgentReviewDocument, change?:
         && typeof document.plugin_review.title === "string" && Array.isArray(document.plugin_review.fields)
         && document.plugin_review.fields.every(field => field && typeof field.label === "string" && typeof field.value === "string")));
     case "mcp": return typeof document.server === "string" && typeof document.tool === "string" && typeof document.arguments_json === "string";
+    case "step-continuation": return typeof document.next?.title === "string" && typeof document.next.cell_id === "string"
+      && (document.finished === undefined || typeof document.finished.title === "string");
     case "rewind": return typeof document.checkpoint_id === "string" && Array.isArray(document.files) && document.files.length > 0
       && document.files.every(file => typeof file.path === "string" && (file.before_text === null || typeof file.before_text === "string")
         && (file.after_text === null || typeof file.after_text === "string")
@@ -524,7 +526,9 @@ function reviewLabel(row: Pick<AgentReviewRow, "request">): string {
     : document.kind === "command" && isReviewDocumentReadable(document) ? [document.command, ...document.args].map(shellWord).join(" ")
     // A plugin's operation is named by the title its kind declared, in that plugin's words.
     : (document.kind === "file-changes" || document.kind === "operation") && isReviewDocumentReadable(document) ? say.text(document.title_text)
-    : document.kind === "rewind" ? uiText.text("workbench.agent-review.rewind") : row.request.kind === "command" ? uiText.text("workbench.agent-review.execute-command")
+    : document.kind === "rewind" ? uiText.text("workbench.agent-review.rewind")
+    : document.kind === "step-continuation" && isReviewDocumentReadable(document) ? uiText.text("workbench.agent-review.step-next", { title: document.next.title })
+    : row.request.kind === "command" ? uiText.text("workbench.agent-review.execute-command")
     : document.kind === "tool-operation" && document.tool === "dispatch-subagent" ? uiText.text("workbench.agent-review.dispatch")
     : document.kind === "tool-operation" && document.tool === "steer-subagent" ? uiText.text("workbench.agent-review.steer") : uiText.text("workbench.agent-review.tool");
 }
@@ -698,6 +702,9 @@ export function renderAgentReviewDocument(document: AgentReviewDocument, p: Pick
       ${document.files.map(file => `<section><p class="agent-review-target">${p.escape(file.path)} · ${uiText(RESTORE_WORD[file.change])}</p>
         <details data-review-detail="${p.escape("before:" + file.path)}"><summary>${uiText("workbench.agent-review.current-contents")}</summary><pre>${p.escape(file.before_text === null ? uiText.text("workbench.agent-review.file-missing") : file.before_text === "" ? uiText.text("workbench.agent-review.empty-file") : file.before_text)}</pre></details>
         <p>${uiText("workbench.agent-review.after-rewind")}</p><pre>${p.escape(file.after_text === null ? uiText.text("workbench.agent-review.file-will-be-missing") : file.after_text === "" ? uiText.text("workbench.agent-review.empty-file") : file.after_text)}</pre></section>`).join("")}</div>`;
+    case "step-continuation": return `<div class="agent-review-doc" data-agent-review-kind="step-continuation">
+      ${document.finished ? `<p>${p.escape(uiText.text("workbench.agent-review.step-finished", { title: document.finished.title }))}</p>` : ""}
+      <p class="agent-review-target">${p.escape(uiText.text("workbench.agent-review.step-next", { title: document.next.title }))}</p></div>`;
     default:
       // An unknown document kind is shown as its kind, never silently dropped:
       // a user must not approve something the surface refused to describe.

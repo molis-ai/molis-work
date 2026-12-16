@@ -11,7 +11,9 @@ import type { AgentWriteCheckNote } from "./agent-host-write-checkers.js";
  * What a review's document is. A plugin's declared operation (`services.reviews`, batch 109-2) is one of the platform's two shapes,
  * `file-changes` or `operation`, whatever kind the plugin declared; the platform knows no plugin kind by name.
  */
-export type AgentReviewKind = "text-edit" | "command" | "tool-operation" | "mcp" | "rewind" | "file-changes" | "operation" | "step-continuation";
+/** Every kind a review document can be: the one list each reader of a stored review checks against. */
+export const AGENT_REVIEW_KINDS = ["text-edit", "command", "tool-operation", "mcp", "rewind", "file-changes", "operation", "step-continuation"] as const;
+export type AgentReviewKind = typeof AGENT_REVIEW_KINDS[number];
 
 export interface AgentTextReviewDocument {
   kind: "text-edit";

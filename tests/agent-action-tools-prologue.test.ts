@@ -392,6 +392,12 @@ test("an action tool's name is its own: reordering, other providers, labels and 
   const name = agentActionToolName(alpha);
   for (const round of [alone, crowded, relabelled]) assert.ok(round.names.includes(name), "the same action keeps its name in every round");
   assert.notEqual(agentActionToolName(beta), name, "the same capability from another provider is another tool");
+  // Only a label changed: the round sends the same tools byte for byte, so the cached prefix stays.
+  assert.deepEqual(prologueActionTools(actions([['alpha', 'Renamed', 'notes.read']]), 60_000).tools, alone.tools);
+  // A long or non-ASCII capability id still gives a valid name every protocol accepts, and two such ids stay apart.
+  const long = (suffix: string) => agentActionToolName({ provider_id: 'alpha', capability_id: '笔记.' + 'very-long-capability-segment.'.repeat(4) + suffix });
+  for (const tool of [long('a'), long('b')]) assert.ok(tool.length <= 64 && /^act__[A-Za-z0-9_-]+$/.test(tool), tool);
+  assert.notEqual(long('a'), long('b'));
   for (const tool of crowded.names.filter(item => item.startsWith('act__'))) assert.ok(tool.length <= 64 && /^[A-Za-z0-9_-]+$/.test(tool));
   // The one way back from a name is the round's frozen references, and every name reaches the provider it was bound to.
   const refs = actionToolRefs([alpha, beta, { provider_id: 'gamma', capability_id: 'other.read' }]);

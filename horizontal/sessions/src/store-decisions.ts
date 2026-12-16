@@ -168,7 +168,7 @@ export class SessionsDecisionStore {
   private readonly revocations = new Map<string, number>();
 
   constructor(private readonly db: DatabaseSync, permissions: SessionPermissionsPort) {
-    if (!permissions) throw new ActionError("actions.unavailable", "权限服务尚未装配，无法初始化外部会话决策存储", { kind: "unavailable" });
+    if (!permissions) throw new ActionError("actions.unavailable", "Session decision store requires the permissions service", { kind: "unavailable", text_key: "common.error.unavailable" });
     this.permissions = permissions;
   }
 

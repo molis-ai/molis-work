@@ -6,6 +6,8 @@ import test, { type TestContext } from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { prepareProjectOutputDirectory, recordedStagedProjectDirectoryPath } from "@molis-ai/molis-work-module-projects";
 
 // S-102: a project's storage directory is <projects directory>/<project_id>; a project id is one plain directory name, so a catalog row
 // (an edited or restored catalog) can never point a file operation (delete, rename, source-state scan) outside that directory.
@@ -17,6 +19,8 @@ const insertRow = (home: string, projectId: string) => {
   } finally { db.close(); }
 };
 const guarded = { code: "catalog.project_storage_invalid" };
+
+// The deletion receipt has a string field. Verify the guard's specific refusal and the exact diagnostic that reached the receipt.
 
 test("S-102 a catalog row whose project id is not a plain directory name is refused before any file is touched: reading, deleting and removing a demo project", async t => {
   const root = mkdtempSync(join(tmpdir(), "security-project-storage-")), home = join(root, "home");

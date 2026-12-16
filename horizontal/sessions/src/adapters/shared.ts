@@ -5,7 +5,7 @@ import {
   EXTERNAL_SESSION_HISTORY_MAX,
   EXTERNAL_SESSION_PAGE_MAX_BYTES,
   EXTERNAL_SESSION_SCAN_MAX_BYTES,
-  sessionsErrors,
+  sessionsErrors as errors,
   type ExternalSessionActivity,
   type ExternalSessionEntry,
 } from "@molis-ai/molis-work-contracts/services/sessions";
@@ -56,7 +56,8 @@ export function nextDiscoveryCursor(
   const totalUnsupported = previous.seenUnsupported + unsupported;
   if (nextOffset < total) return `${nextOffset}:${totalUnsupported}`;
   if (!totalSessions && totalUnsupported) {
-    throw sessionSourceFailure("version_mismatch", `${source} 会话记录版本暂不支持解析`, false);
+    throw sessionSourceFailure("version_mismatch", "No supported session format found during discovery", false,
+      { key: "workbench.sessions.error.tool-format-unsupported", args: { tool: source } });
   }
   return null;
 }
@@ -169,7 +170,7 @@ export interface ParsedTranscriptResult {
 
 export function sessionFileTooLarge() {
   const limit = EXTERNAL_SESSION_FILE_MAX_BYTES / (1024 * 1024);
-  return sessionsErrors.file_too_large(`外部会话文件太大，超过单个文件的 ${limit} MiB 读取上限`, { key: "workbench.sessions.file-too-large", args: { limit } },
+  return errors.file_too_large(`External session file exceeds the ${limit} MiB read limit`, { key: "workbench.sessions.file-too-large", args: { limit } },
     { max_bytes: EXTERNAL_SESSION_FILE_MAX_BYTES });
 }
 
@@ -294,11 +295,11 @@ export function paginateAndSearchTranscript(
   if (wholeEntries.length === 0) {
     if (parsed.partial_stop) {
       if (parsed.partial_stop.code === "sessions.version_unreadable") {
-        throw sessionsErrors.version_unreadable("当前版本的会话记录格式无法解析");
+        throw errors.version_unreadable("Unsupported session transcript format", { key: "workbench.sessions.reason-version-mismatch" });
       }
-      throw sessionsErrors.read_failed("未能从外部工具读到会话内容");
+      throw errors.read_failed("External tool returned no session content", { key: "workbench.sessions.read-failed" });
     }
-    throw sessionsErrors.read_failed("外部会话暂无可读记录");
+    throw errors.read_failed("No readable session entries", { key: "workbench.sessions.error.no-records" });
   }
 
   const items = pageItems(wholeEntries, !forOthers);
@@ -323,7 +324,7 @@ export function paginateAndSearchTranscript(
     if (idx !== undefined) return idx;
     const span = splitByPosition.get(pos);
     if (span) return span[edge];
-    throw sessionsErrors.cursor_invalid("会话位置无效或已不在记录中");
+    throw errors.cursor_invalid("Invalid or stale transcript position", { key: "common.error.invalid" });
   };
 
   let startIndex = 0;

@@ -8,6 +8,7 @@ import { bindSearchEntriesHandler, defineFragmentOffersAction, defineObjectMoveA
 import { searchActions } from "@molis-ai/molis-work-contracts/services/search";
 import { recordedCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { openTestHome } from "./fixtures/test-home.js";
+import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.js";
 
 const command: ActionDefinition<Record<string, never>, null> = {
   capability_id: "example.platform.save", operation: "command", action: {
@@ -169,7 +170,9 @@ test("W3-02-G1-03 real Home, Placement and Contextual routes preserve owner deta
   const same = await post("/api/placement/move", { object: { kind: "example_note", id: note.id, project_id: project.project_id }, to_project_id: project.project_id });
   assert.equal(same.status, 400, "the existing same_location classification is invalid, including through HTTP");
   const sameBody = await same.json();
-  assert.deepEqual([sameBody.code, sameBody.error], ["placement.same_location", "它已经在这个位置"]);
+  assert.equal(sameBody.code, "placement.same_location");
+  assert.equal(sameBody.text_key, "workbench.index.s-already-here");
+  assert.equal(sameBody.error, pageTextForPacks("zh", chinesePagePacks())(sameBody.text_key));
   assert.deepEqual(writes, [], "a failed prepare or move never executes a write or a prepared action");
   assert.equal(note.body, "原有正文");
   const described = await post("/api/placement/describe", { object: { kind: "example_note", id: note.id, project_id: project.project_id } });

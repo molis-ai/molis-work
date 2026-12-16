@@ -233,6 +233,9 @@ test("describe says where an object is and who can see it; deleted and unreadabl
   f.notes.delete("n1");
   const gone = await f.service.describe({ kind: "note", id: "n1", project_id: "personal" });
   assert.deepEqual([gone.state, gone.reason, gone.title], ["missing", "原对象已删除", "上线前检查清单"]);
+  await assert.rejects(f.service.link({ kind: "note", id: "n1", project_id: "personal" }, "q4"), {
+    code: "placement.missing", text_key: "workbench.subject-reader.the-original-was-deleted",
+  });
   f.removeProject("q4");
   const closed = await f.service.describe({ kind: "note", id: "n2", project_id: "q4" });
   assert.equal(closed.state, "missing");
@@ -248,13 +251,15 @@ test("using a personal object in two projects is a relation, not a copy; removin
   assert.deepEqual((await f.service.related("q4")).map(item => [item.title, item.state, item.location?.title]), [["竞品定价表", "ok", "个人空间"]]);
   const described = await f.service.describe(clip);
   assert.deepEqual(described.associations.filter(link => link.type === "used_in").map(link => link.label).sort(), ["用于 项目「Q4 新版发布」", "用于 项目「客户访谈计划」"]);
-  await assert.rejects(f.service.link(clip, "personal"), /找不到这个项目/);
+  await assert.rejects(f.service.link(clip, "personal"), { code: "placement.project_missing", text_key: "workbench.index.project-not-found" });
   assert.deepEqual(await f.service.unlink(a.key), { removed: true });
   assert.equal((await f.service.related("q4")).length, 0);
   assert.equal((await f.service.related("interview")).length, 1, "the other project still uses it");
   f.deleteClip("clip-1");
   assert.deepEqual((await f.service.related("interview")).map(item => [item.title, item.state, item.reason]), [["竞品定价表", "missing", "原对象已删除"]]);
-  await assert.rejects(f.service.unlink(JSON.stringify(["somebody-elses", "x"])), /插件自己管理/);
+  await assert.rejects(f.service.unlink(JSON.stringify(["somebody-elses", "x"])), {
+    code: "placement.not_removable", text_key: "workbench.index.link-managed-plugin-change-there",
+  });
 });
 
 test("moving keeps the identity: old references find the new place, relations stay, the relation into the new project folds away", async () => {
@@ -273,7 +278,7 @@ test("moving keeps the identity: old references find the new place, relations st
   assert.deepEqual(after.associations.filter(link => link.type === "used_in").map(link => link.label), ["用于 项目「客户访谈计划」"]);
   assert.deepEqual(f.service.locate(old), { object: { kind: "note", id: "n1", project_id: "q4" }, moved: true });
   assert.deepEqual((await f.service.related("interview")).map(item => item.location?.title), ["项目「Q4 新版发布」"]);
-  await assert.rejects(f.service.move(old, "q4"), /已经在这个位置/);
+  await assert.rejects(f.service.move(old, "q4"), { code: "placement.same_location", text_key: "workbench.index.s-already-here" });
   await assert.rejects(f.service.move(CLIP, "q4"), { code: "placement.not_movable" });
 });
 

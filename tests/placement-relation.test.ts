@@ -10,7 +10,8 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createContextLedger, createContextLedgerSchema, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import { PLACEMENT_LEDGER_ACCESS, PlacementService, type PlacementPorts } from "@molis-ai/molis-work-service-placement";
-import { pageText } from "./fixtures/page-text.js";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pagePack, pageText } from "./fixtures/page-text.js";
 
 /**
  * PG-032, batch 44 C1: placement keeps the person's relation between an object and a target its owner keeps (a document's Goal) without
@@ -178,12 +179,18 @@ test("RAC-632 a failing owner does not hide the refusal: the error is the owner'
 });
 
 test("RAC-639 two providers declaring a relation onto the same kind in one directory is refused by every operation, and none of their actions is called", async t => {
+  t.after(installTextForTest({ locale: "zh", packs: [pagePack("workbench", "zh")] }));
   const calls: string[] = [];
-  const both = [...owner("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", FIVE), ...owner("a36a3beb-3382-44f1-ada6-9e3afdbb06ae", "topic", FIVE), reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note")];
+  const providers = ["d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "a36a3beb-3382-44f1-ada6-9e3afdbb06ae"];
+  const titles = ["话题", "主题"];
+  const both = providers.flatMap((id, i) => owner(id, "topic", FIVE).map(part => ({
+    ...part, provider: { ...part.provider, title: titles[i]! },
+  })));
+  both.push(reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note"));
   const partial = [...owner("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", ["list", "bind", "candidates"]), ...owner("a36a3beb-3382-44f1-ada6-9e3afdbb06ae", "topic", ["bind", "release", "create"]), reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note")];
   for (const views of [both, partial]) {
     const service = serviceOver(t, directory(views, calls));
-    const refused = { code: "placement.relation_ambiguous", kind: "conflict" };
+    const refused = { code: "placement.relation_ambiguous", kind: "conflict", text_key: "workbench.index.more-than-one-plugin-keeps-relation-link-providers" };
     await assert.rejects(service.describe(NOTE), refused);
     await assert.rejects(service.attachTargets("q4", NOTE), refused);
     await assert.rejects(service.attach(NOTE, "q4", TOPIC), refused);
@@ -191,8 +198,11 @@ test("RAC-639 two providers declaring a relation onto the same kind in one direc
     await assert.rejects(service.convert(makeTopic("r-ambiguous")), refused);
   }
   assert.deepEqual(calls.filter(id => /^io\.example\.(topics|themes)\./.test(id)), [], "neither provider was asked anything");
-  // The refusal names the two, so the person knows which to turn off.
-  await assert.rejects(serviceOver(t, directory(both, calls)).attachTargets("q4", NOTE), (error: ActionError) => error.message.includes("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87") && error.message.includes("a36a3beb-3382-44f1-ada6-9e3afdbb06ae") && error.details?.relation === "topic");
+  // Both provider ids stay in the details. The person sees their names in a localized list.
+  await assert.rejects(serviceOver(t, directory(both, calls)).attachTargets("q4", NOTE), {
+    code: "placement.relation_ambiguous", details: { relation: "topic", providers },
+    text_args: { providers: new Intl.ListFormat("zh", { style: "narrow", type: "conjunction" }).format(titles) },
+  });
   // A second provider that is not enabled here is not a competitor: the enabled one keeps the relation alone.
   const disabled = [...owner("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", FIVE), ...owner("a36a3beb-3382-44f1-ada6-9e3afdbb06ae", "topic", FIVE, FIVE), reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note"), reader("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", "话题")];
   assert.deepEqual(await serviceOver(t, directory(disabled, calls)).attachTargets("q4", NOTE), [{ kind: "topic", noun: "话题", targets: [{ id: "t1", title: "第一个话题", current: true }] }]);

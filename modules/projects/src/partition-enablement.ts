@@ -27,9 +27,9 @@ export const partitionEnablementKey=(partitionId:string,pluginId:string)=>JSON.s
 /** `[partition_id, plugin_uuid]`, exactly as `partitionEnablementKey` writes it; anything else is refused. */
 export function parsePartitionEnablementKey(key:string,options:Pick<PartitionEnablementOptions,'authorize'>):{partition_id:string;plugin_uuid:string} {
   options.authorize();let parsed:unknown;
-  try{parsed=JSON.parse(key);}catch{throw errors.sync_enablement_scope('启用记录的键无效，原件已保留');}
+  try{parsed=JSON.parse(key);}catch{throw errors.sync_enablement_scope('Invalid partition enablement key', { key: 'common.error.forbidden' });}
   if(!Array.isArray(parsed)||parsed.length!==2||!id(parsed[0])||!isPluginUuid(parsed[1])||partitionEnablementKey(parsed[0],parsed[1])!==key)
-    throw errors.sync_enablement_scope('启用记录的键无效，原件已保留');
+    throw errors.sync_enablement_scope('Invalid partition enablement key', { key: 'common.error.forbidden' });
   return {partition_id:parsed[0],plugin_uuid:parsed[1]};
 }
 
@@ -39,7 +39,7 @@ export function validatePortablePartitionEnablement(key:string,value:unknown,opt
   if(!record(value)||!exact(value,['format','spaceId','entry'])||value.format!==1||value.spaceId!==options.spaceId||!record(value.entry)
     ||!exact(value.entry,['partition_id','plugin_uuid','enabled','changed_at'])||value.entry.partition_id!==partition_id
     ||value.entry.plugin_uuid!==plugin_uuid||typeof value.entry.enabled!=='boolean'||!date(value.entry.changed_at))
-    throw errors.sync_enablement_invalid('启用记录格式无效，原件已保留');
+    throw errors.sync_enablement_invalid('Invalid partition enablement record', { key: 'common.error.invalid' });
   return {format:1,spaceId:options.spaceId,entry:{partition_id,plugin_uuid,enabled:value.entry.enabled,changed_at:value.entry.changed_at}};
 }
 
@@ -49,7 +49,7 @@ export function validatePortablePartitionEnablement(key:string,value:unknown,opt
  */
 export function assertPartitionEnablementReady(db:ProjectsSqliteDatabase,partitionId:string):void {
   if (!db.prepare('SELECT 1 FROM projects WHERE project_id=?').get(partitionId)) {
-    throw errors.sync_enablement_waiting('catalog.sync_enablement_waiting', undefined, { sync_waiting: true });
+    throw errors.sync_enablement_waiting('Partition enablement is waiting for the project catalog', { key: 'workbench.sync-error.enablement-waiting' }, { sync_waiting: true });
   }
 }
 

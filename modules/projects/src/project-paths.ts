@@ -1,6 +1,6 @@
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { projectCatalogErrors as catalogErrors } from "@molis-ai/molis-work-contracts/modules/projects";
+import { projectCatalogErrors as errors } from "@molis-ai/molis-work-contracts/modules/projects";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPrefixedUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 
@@ -25,7 +25,7 @@ export function partitionRoot(homeDirectory: string, partitionId: string): strin
 /** A partition id used as a directory name must be one plain path segment. */
 export function plainSegment(partitionId: string): string {
   if (!partitionId || partitionId === "." || partitionId === ".." || /[\\/\0]/.test(partitionId)) {
-    throw catalogErrors.project_storage_invalid("项目 ID 不是一个普通的目录名，不能用来定位项目数据库");
+    throw errors.project_storage_invalid("Project ID is not a single path segment", { key: "common.error.invalid" });
   }
   return partitionId;
 }
@@ -92,7 +92,7 @@ export function stagedProjectDirectoryPath(projectsDirectory: string, projectId:
 export function recordedStagedProjectDirectoryPath(projectsDirectory: string, projectId: string, recorded: string): string {
   const name = path.basename(recorded), prefix = `.deleting-${projectId}-`;
   if (!isPrefixedUuid(name, prefix)) {
-    throw catalogErrors.project_storage_invalid("这条删除记录写的暂存目录不是这个项目删除时留下的，这次清理什么也没有动。从备份恢复目录库后再重试清理");
+    throw errors.project_storage_invalid("Staged directory does not match the project deletion record", { key: "workbench.projects.error.cleanup-directory-mismatch" });
   }
   return stagedProjectDirectoryPath(projectsDirectory, projectId, name.slice(prefix.length));
 }

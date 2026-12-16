@@ -111,8 +111,8 @@ const refs = (row: Row, table: string): string[] => {
     const value: unknown = JSON.parse(text(row.source_refs_json));
     if (Array.isArray(value) && value.every(item => typeof item === "string")) return value;
   } catch { /* refused below, without the parser's message (it quotes the text) */ }
-  throw errors.record_unreadable("项目长期说明存的一条记录读不出来（JSON 已损坏），读取已停止，没有按空值处理",
-    undefined, { storage: { table, column: "source_refs_json", row_ref: String(row.stored_row) } });
+  throw errors.record_unreadable("Stored project guidance source references are invalid", { key: "common.error.internal" },
+    { storage: { table, column: "source_refs_json", row_ref: String(row.stored_row) } });
 };
 
 function entryOf(row: Row): ProjectGuidanceEntryRecord {
@@ -163,7 +163,7 @@ export function createProjectGuidance(ports: ProjectGuidancePorts) {
   const revisions = (projectId: string) => (db.prepare(`SELECT *, rowid AS stored_row FROM guidance_revisions WHERE project_id = ?
     ORDER BY created_at DESC, guidance_id, revision DESC`).all(projectId) as Row[]).map(revisionOf);
   const requireProject = (projectId: string) => {
-    if (!db.prepare("SELECT 1 FROM project_root WHERE project_id = ?").get(projectId)) throw errors.not_found("找不到这个项目");
+    if (!db.prepare("SELECT 1 FROM project_root WHERE project_id = ?").get(projectId)) throw errors.not_found("Project not found", { key: "workbench.index.project-not-found" });
   };
   const writeRevision = (projectId: string, actorId: string, entry: Omit<ProjectGuidanceRevisionRecord, "revision_id" | "project_id" | "changed_by" | "created_at">,
     at: string, eventType: string, payload: Record<string, unknown>) => {
@@ -185,7 +185,7 @@ export function createProjectGuidance(ports: ProjectGuidancePorts) {
   const remembered = <T>(projectId: string, actorId: string, operation: string, key: string, hash: string): T | null => {
     const existing = journal.getIdempotency(projectId, actorId, operation, key);
     if (!existing) return null;
-    if (existing.request_hash !== hash) throw errors.idempotency_key_reused(`幂等键 ${key} 已被不同请求使用`);
+    if (existing.request_hash !== hash) throw errors.idempotency_key_reused("Project guidance idempotency key reused for a different request", { key: "common.error.invalid" });
     return existing.outcome as T;
   };
 
@@ -200,8 +200,8 @@ export function createProjectGuidance(ports: ProjectGuidancePorts) {
       const { reason, confirmation_summary } = notes(input);
       const kind = String(input.kind).trim(), content = asWritten(input.content);
       const sourceRefs = unique((input.source_refs ?? []).map(item => item.trim()).filter(Boolean));
-      if (!isKind(kind)) throw errors.kind_invalid(`不支持的项目说明分类: ${kind}`);
-      if (!content) throw errors.invalid("项目说明内容不能为空");
+      if (!isKind(kind)) throw errors.kind_invalid("Invalid project guidance kind", { key: "common.error.invalid" });
+      if (!content) throw errors.invalid("Project guidance content is empty", { key: "workbench.project-guidance.error.content-required" });
       const contentHash = projectGuidanceContentHash(content);
       const hash = ports.requestHash({ project_id: projectId, kind, content, source_refs: sourceRefs, reason, confirmation_summary });
       return db.transaction(() => {
@@ -234,12 +234,12 @@ export function createProjectGuidance(ports: ProjectGuidancePorts) {
       const kind = input.kind == null ? null : String(input.kind).trim();
       const content = input.content == null ? null : asWritten(input.content);
       const sourceRefs = input.source_refs == null ? null : unique(input.source_refs.map(item => item.trim()).filter(Boolean));
-      if (!(["edit", "deactivate", "restore"] as const).includes(action)) throw errors.action_invalid(`不支持的项目说明操作: ${action}`);
+      if (!(["edit", "deactivate", "restore"] as const).includes(action)) throw errors.action_invalid("Invalid project guidance action", { key: "common.error.invalid" });
       const guidanceId = input.guidance_id.trim();
-      if (!guidanceId) throw errors.invalid("项目说明 ID 不能为空");
+      if (!guidanceId) throw errors.invalid("Missing project guidance ID", { key: "common.error.invalid" });
       if (action === "edit") {
-        if (kind == null || !isKind(kind)) throw errors.kind_invalid(`不支持的项目说明分类: ${kind ?? ""}`);
-        if (!content) throw errors.invalid("修改后的项目说明内容不能为空");
+        if (kind == null || !isKind(kind)) throw errors.kind_invalid("Invalid project guidance kind", { key: "common.error.invalid" });
+        if (!content) throw errors.invalid("Project guidance content is empty", { key: "workbench.project-guidance.error.content-required" });
       }
       // `null` for what was not given.
       const hash = ports.requestHash({ project_id: projectId, guidance_id: guidanceId, action, kind, content, source_refs: sourceRefs, reason,
@@ -250,18 +250,18 @@ export function createProjectGuidance(ports: ProjectGuidancePorts) {
         if (replay) return { ...replay, replayed: true };
         requireProject(projectId);
         const all = entries(projectId), current = all.find(entry => entry.guidance_id === guidanceId);
-        if (!current) throw errors.not_found(`找不到项目说明: ${guidanceId}`);
-        if (action === "deactivate" && !current.active) throw errors.already_inactive("这条项目说明已经停用");
-        if (action === "restore" && current.active) throw errors.already_active("这条项目说明已经生效");
-        if (action === "edit" && !current.active) throw errors.inactive("请先恢复这条项目说明，再进行修改");
+        if (!current) throw errors.not_found("Project guidance entry not found", { key: "workbench.project-guidance.error.not-found" });
+        if (action === "deactivate" && !current.active) throw errors.already_inactive("Project guidance is already inactive", { key: "workbench.project-guidance.error.already-inactive" });
+        if (action === "restore" && current.active) throw errors.already_active("Project guidance is already active", { key: "workbench.project-guidance.error.already-active" });
+        if (action === "edit" && !current.active) throw errors.inactive("Cannot edit inactive project guidance", { key: "workbench.project-guidance.error.restore-before-edit" });
         const edit = action === "edit", nextContent = edit ? content! : current.content;
         const next = { kind: edit ? kind as ProjectGuidanceKind : current.kind, content: nextContent, content_hash: projectGuidanceContentHash(nextContent),
           source_refs: edit && sourceRefs != null ? sourceRefs : current.source_refs, active: action !== "deactivate" };
         if (edit && next.kind === current.kind && next.content === current.content && JSON.stringify(next.source_refs) === JSON.stringify(current.source_refs)) {
-          throw errors.no_changes("项目说明没有发生变化");
+          throw errors.no_changes("Project guidance is unchanged", { key: "workbench.project-guidance.error.no-changes" });
         }
         if (all.some(entry => entry.guidance_id !== guidanceId && entry.kind === next.kind && entry.content_hash === next.content_hash)) {
-          throw errors.duplicate("相同分类和内容的项目说明已经存在");
+          throw errors.duplicate("Duplicate project guidance in the same category", { key: "workbench.project-guidance.error.duplicate" });
         }
         const revision = current.revision + 1, at = now(), change_kind = CHANGE_KIND[action];
         db.prepare(`UPDATE guidance_entries SET revision = ?, active = ?, kind = ?, content = ?, content_hash = ?, source_refs_json = ?,
@@ -284,16 +284,16 @@ export function createProjectGuidance(ports: ProjectGuidancePorts) {
      */
     propose(projectId: string, actorId: string, input: ProposeProjectGuidanceInput): ProposeProjectGuidanceResult {
       const action = String(input.action).trim() as ProjectGuidanceProposalAction;
-      if (!(["add", "edit", "deactivate", "restore"] as const).includes(action)) throw errors.action_invalid(`不支持的项目说明操作: ${action}`);
+      if (!(["add", "edit", "deactivate", "restore"] as const).includes(action)) throw errors.action_invalid("Invalid project guidance action", { key: "common.error.invalid" });
       const writes = action === "add" || action === "edit";
       const kind = writes ? String(input.kind ?? "").trim() : null;
       const content = writes ? asWritten(String(input.content ?? "")) : null;
       const guidanceId = action === "add" ? null : String(input.guidance_id ?? "").trim();
       const sourceRefs = unique((input.source_refs ?? []).map(item => item.trim()).filter(Boolean));
       const reason = input.reason?.trim() ?? "";
-      if (kind !== null && !isKind(kind)) throw errors.kind_invalid(`不支持的项目说明分类: ${kind}`);
-      if (content !== null && !content) throw errors.invalid("项目说明内容不能为空");
-      if (guidanceId === "") throw errors.invalid("项目说明 ID 不能为空");
+      if (kind !== null && !isKind(kind)) throw errors.kind_invalid("Invalid project guidance kind", { key: "common.error.invalid" });
+      if (content !== null && !content) throw errors.invalid("Project guidance content is empty", { key: "workbench.project-guidance.error.content-required" });
+      if (guidanceId === "") throw errors.invalid("Missing project guidance ID", { key: "common.error.invalid" });
       const hash = ports.requestHash({ project_id: projectId, action, guidance_id: guidanceId, kind, content, source_refs: sourceRefs, reason });
       return db.transaction(() => {
         const replay = remembered<ProjectGuidanceProposalRecord>(projectId, actorId, PROJECT_GUIDANCE_RECEIPTS.propose, input.idempotency_key, hash);
@@ -301,10 +301,10 @@ export function createProjectGuidance(ports: ProjectGuidancePorts) {
         requireProject(projectId);
         if (guidanceId !== null) {
           const current = entries(projectId).find(entry => entry.guidance_id === guidanceId);
-          if (!current) throw errors.not_found(`找不到项目说明: ${guidanceId}`);
-          if (action === "deactivate" && !current.active) throw errors.already_inactive("这条项目说明已经停用");
-          if (action === "restore" && current.active) throw errors.already_active("这条项目说明已经生效");
-          if (action === "edit" && !current.active) throw errors.inactive("这条项目说明已停用，先提议恢复它");
+          if (!current) throw errors.not_found("Project guidance entry not found", { key: "workbench.project-guidance.error.not-found" });
+          if (action === "deactivate" && !current.active) throw errors.already_inactive("Project guidance is already inactive", { key: "workbench.project-guidance.error.already-inactive" });
+          if (action === "restore" && current.active) throw errors.already_active("Project guidance is already active", { key: "workbench.project-guidance.error.already-active" });
+          if (action === "edit" && !current.active) throw errors.inactive("Cannot propose edits to inactive project guidance", { key: "workbench.project-guidance.error.propose-restore" });
         }
         const proposal: ProjectGuidanceProposalRecord = { proposal_id: randomUUID(), project_id: projectId, action, guidance_id: guidanceId,
           kind: kind as ProjectGuidanceKind | null, content, source_refs: sourceRefs, reason, proposed_by: actorId, created_at: now() };
@@ -331,14 +331,14 @@ export function createProjectGuidance(ports: ProjectGuidancePorts) {
     decide(projectId: string, actorId: string, input: DecideProjectGuidanceProposalInput): DecideProjectGuidanceProposalResult {
       const proposalId = String(input.proposal_id ?? "").trim();
       const row = db.prepare(`SELECT *, rowid AS stored_row FROM guidance_proposals WHERE proposal_id = ? AND project_id = ?`).get(proposalId, projectId) as Row | undefined;
-      if (!row) throw errors.proposal_not_found("这条提议已经处理过或不存在");
+      if (!row) throw errors.proposal_not_found("Guidance proposal is missing or already resolved", { key: "workbench.project-guidance.error.proposal-not-found" });
       const proposal = proposalOf(row);
       const drop = () => { db.prepare("DELETE FROM guidance_proposals WHERE proposal_id = ? AND project_id = ?").run(proposalId, projectId); };
       if (input.decision === "dismiss") {
         drop();
         return { decision: "dismiss", entry: null, applied: null };
       }
-      if (input.decision !== "accept") throw errors.action_invalid(`不支持的处理方式: ${String(input.decision)}`);
+      if (input.decision !== "accept") throw errors.action_invalid("Invalid project guidance proposal decision", { key: "common.error.invalid" });
       const key = `guidance-proposal:${proposalId}`, refs = proposal.source_refs, reason = proposal.reason;
       const entry = proposal.action === "add"
         ? guidance.add(projectId, actorId, { kind: proposal.kind!, content: proposal.content!, source_refs: refs, reason, idempotency_key: key }).entry

@@ -1,5 +1,5 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { planPromptMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelClient, PluginModelImage } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -38,8 +38,9 @@ type NamingReply = { status: "named"; title: string; type?: IssueType | null } |
  * Nothing here writes: a caller that saves runs `validate()` (the model service's own recheck) inside its write.
  */
 export async function nameIssue(model: PluginModelClient | undefined, source: "issue-draft" | "issue-edit", input: IssueNamingInput, signal: AbortSignal | undefined): Promise<{ naming: IssueNaming; validate: () => void }> {
-  const state = model?.availability();
-  if (!model || !state?.available) throw new ActionError("actions.connection_required", state && !state.available ? state.reason : uiText.text("issues.naming.connect-text-model"));
+  if (!model) throw new ActionError("actions.model_required", "Issue naming needs a text model", { text_key: "common.error.model-required" });
+  const state = model.availability();
+  if (!state.available) throw actionErrorFromAvailability(state);
   // Screenshots that cannot be handed over and no words to go by: the model is not asked, and the person is told why and what to do.
   if (state.vision === false && input.images?.length && !input.description.trim()) return { naming: { status: "needs_input", question: uiText.text("issues.naming.screenshots-unread") }, validate: () => {} };
   const images = state.vision !== false ? (input.images ?? []).map(bytes) : [];

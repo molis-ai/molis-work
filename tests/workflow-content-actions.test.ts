@@ -191,6 +191,10 @@ test("W4-6-04 a receive pinned at a missing capability stays pinned and reports 
   });
 });
 
+/** The Host refuses a declaration with `actions.definition_invalid`; the problems that name the capability and the protocol it breaks ride in `cause`. */
+const breaksContentProtocol = (phrase: RegExp) => (error: unknown) => error instanceof ActionError && error.code === "actions.definition_invalid" && error.text_key === "common.error.invalid"
+  && Array.isArray(error.cause) && error.cause.some(problem => typeof problem === "string" && phrase.test(problem));
+
 test("W4-6-01 receive has a flat input and a required request id; an old-shape receive is refused", () => {
   assert.deepEqual(WORKFLOW_CONTENT_VERSIONS, { list: 1, read: 1, receive: 1, create: 1 });
   const stations = defineWorkflowContentActions({ id: "unknown-drafts", title: "未知草稿", icon: "note", create: true, subject_kind: "unknown_draft",
@@ -211,11 +215,11 @@ test("W4-6-01 receive has a flat input and a required request id; an old-shape r
     definitions: [definition], handlers: [{ ...definition, handle: () => ({ subject: { kind: "unknown_draft", id: "1" }, title: "x" }) }] });
   const oldShape: ActionDefinition = { ...stations.receive, action: { ...stations.receive.action, input_type: "molis.workflow.content.receive.input.v1",
     input_schema: { type: "object", properties: { payload: WORKFLOW_CONTENT_SCHEMAS.read.output, context: { type: "object" } }, required: ["payload", "context"] } } };
-  assert.throws(register(oldShape), /没有兑现工作流内容协议 receive v1 的输入合同/);
+  assert.throws(register(oldShape), breaksContentProtocol(/没有兑现工作流内容协议 receive v1 的输入合同/));
   // A flat input without the request id is the old shape too: the schema must be the protocol's own.
   const withoutRequestId: ActionDefinition = { ...stations.receive, action: { ...stations.receive.action,
     input_schema: { ...schema, properties: { ...schema.properties, request_id: undefined }, required: ["title", "body"] } as never } };
-  assert.throws(register(withoutRequestId), /没有兑现工作流内容协议 receive v1 的输入合同/);
+  assert.throws(register(withoutRequestId), breaksContentProtocol(/没有兑现工作流内容协议 receive v1 的输入合同/));
   assert.doesNotThrow(register(stations.receive as ActionDefinition));
 });
 
@@ -223,7 +227,7 @@ test("content protocol rejects lying schemas and preserves provider identity at 
   const service = new ActionService();
   const definition: ActionDefinition = { ...declarations.read, action: { ...declarations.read.action, output_schema: { type: "string" } } };
   assert.throws(() => service.registerProvider({ provider: { provider_id: "wrong", title: "wrong", kind: "plugin" },
-    definitions: [definition], handlers: [{ ...definition, handle: () => "not content" }] }), /没有兑现工作流内容协议/);
+    definitions: [definition], handlers: [{ ...definition, handle: () => "not content" }] }), breaksContentProtocol(/没有兑现工作流内容协议/));
   let writes = 0;
   const dispose = service.registerProvider({ provider: { provider_id: "original", title: "original", kind: "plugin" },
     definitions: [declarations.receive], handlers: [{ ...declarations.receive, handle: () => { writes++; return { subject: { kind: "unknown_draft", id: "1" }, title: "x" }; } }] });

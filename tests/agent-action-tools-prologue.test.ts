@@ -185,7 +185,7 @@ test("real SDK actions use original Host grants, write original SQLite, reject r
         // ROLE-08: the role's fixed version is rechecked before every model dispatch: once it is removed, the round stops instead of
         // sending again, and says it was refused rather than blaming the network.
         assert.equal(run.phase, "failed");
-        assert.match(run.stop_reason ?? "", /EFFECT_NOT_AUTHORIZED[\s\S]*已移出或删除/);
+        assert.match(run.stop_reason ?? "", /EFFECT_NOT_AUTHORIZED[\s\S]*Pinned character no longer available/);
         assert.doesNotMatch(run.stop_reason ?? "", /MODEL_NETWORK_FAILED/);
         assert.equal(requests.length, requestsBeforeApproval, "a removed role must not send a subsequent model request");
       } else {

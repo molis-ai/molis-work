@@ -1,4 +1,5 @@
 import { roundMaterial } from "./fixtures/round-parts.js";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
@@ -219,7 +220,7 @@ test("a picture the person brings is kept by the platform's attachments and show
     // Marked as not seeing images: nothing is sent, the person hears why, and what they typed is kept.
     vision = false;
     const before = requests.length;
-    await assert.rejects(service.send({ text: "再看这张", request_id: "image-send-3", work_id: sent.work.work_id, materials: [material] }, {}), { code: "agent.capability_unavailable", text_key: "common.error.invalid", kind: "invalid" });
+    await assert.rejects(service.send({ text: "再看这张", request_id: "image-send-3", work_id: sent.work.work_id, materials: [material] }, {}), { code: "agent.capability_unavailable", text_key: "workbench.prologue.error.vision-unsupported", kind: "invalid" });
     assert.equal(requests.length, before, "no model call ran");
     assert.equal(visionUses().length, 1, "a refused image has no usage receipt");
     assert.equal((await service.read(sent.work.work_id)).work.draft, "再看这张");
@@ -231,7 +232,7 @@ test("a picture the person brings is kept by the platform's attachments and show
       let handed = false; const [runtimeId, request, authority] = args;
       try { return await start(runtimeId, request, { ...authority, handing: () => { handed = true; authority.handing?.(); } }); } finally { handings.push(handed); }
     });
-    await assert.rejects(service.send({ text: "再看这张", request_id: "image-send-3", work_id: sent.work.work_id, materials: [material] }, {}), { code: "agent.capability_unavailable", text_key: "common.error.invalid", kind: "invalid" });
+    await assert.rejects(service.send({ text: "再看这张", request_id: "image-send-3", work_id: sent.work.work_id, materials: [material] }, {}), { code: "agent.capability_unavailable", text_key: "workbench.prologue.error.vision-unsupported", kind: "invalid" });
     configured = false; vision = undefined;
     await assert.rejects(service.send({ text: "没模型时", request_id: "image-send-5", work_id: sent.work.work_id }, {}), (error: unknown) => error instanceof ActionError && error.code === "actions.model_required" && error.text_key === "common.error.model-required");
     assert.deepEqual(handings, [false, false], "neither round was handed to the runtime");
@@ -298,7 +299,8 @@ test("a picture the person brings is kept by the platform's attachments and show
     const blankBlob = join(home, "conversation-attachments", "blobs", createHash("sha256").update(blankDoc).digest("hex"));
     await assert.rejects(
       service.materialAccess.readAttachment({ name: "blank.txt", data: blankDoc.toString("base64") }),
-      { code: "assistant.invalid", text_key: "workbench.assistant.error.file-empty", text_args: { title: "blank.txt" } },
+      // The extraction itself reported "no readable text", so the refusal names the file with that issue (the key without issues is `file-empty`).
+      { code: "assistant.invalid", text_key: "workbench.assistant.error.file-issues", text_args: { title: "blank.txt", issues: listArg(["未提取到可读文字"]) } },
     );
     assert.equal(existsSync(blankBlob), false, "unreferenced rejected empty document leaves no orphan blob on disk");
     // LH4C-3 a document kept but then not read is let go the same way.

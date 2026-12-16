@@ -151,7 +151,7 @@ test("SLIM-05: recovery existingOnly still refuses non-current user_version whil
     const ahead = new DatabaseSync(later); ahead.exec(PROJECT_DATABASE_BASELINE.schema); ahead.exec(`PRAGMA user_version = ${PROJECT_DATABASE_BASELINE.version + 1}`); ahead.close();
     for (const path of [unversioned, later]) {
       // J7A-01/J7A-02: recovery existingOnly refuses non-current user_version before writing.
-      assert.throws(() => new LocalProjectDatabase(path, { existingOnly: true }), { code: "catalog.project_recovery_unsupported_schema", message: "catalog.project_recovery_unsupported_schema", kind: "invalid" });
+      assert.throws(() => new LocalProjectDatabase(path, { existingOnly: true }), { code: "catalog.project_recovery_unsupported_schema", message: "Unsupported project recovery schema", text_key: "common.error.invalid", kind: "invalid" });
       const openedStore = new LocalProjectDatabase(path);
       try {
         assert.ok("project_root" in describeSqliteSchema(openedStore.db as never).tables);

@@ -261,11 +261,13 @@ test("SMP-06 SMP-11 a code package's machines are its Manifest's: one that decla
     const { files, manifest } = packageFiles("example", (_files, manifest) => { (manifest as { state_machines?: unknown }).state_machines = declared; });
     return readCodePackage(payloadOf(manifest, files));
   };
-  const refused = (words: string) => (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && error.message.includes(words);
+  // The package reader reports a declaration the SDK refuses as one developer diagnostic ("Invalid manifest", the cause is not carried), so the
+  // duplicate is told apart from any other fault by the sound read above: the same Manifest without the repeated machine is read.
+  const refused = (words: string) => (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && error.text_key === "common.error.invalid" && error.message === words;
 
   const sound = read(machines);
   assert.deepEqual(sound.manifest.state_machines, machines, "the Manifest's machines, as written");
-  assert.throws(() => read([...machines, machines[0]]), refused("重复声明"), "the Manifest declares one machine twice");
+  assert.throws(() => read([...machines, machines[0]]), refused("Invalid manifest"), "the Manifest declares one machine twice");
 
   const f = registryFixture(t);
   try {

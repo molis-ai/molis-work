@@ -546,7 +546,9 @@ test("Ruling A1 (P1-02): permission refusals during search.open return unavailab
 
 test("a failing source keeps what it had, reports it, and recovers", async t => {
   const pack = shippedPagePack("workbench", "en");
-  t.after(installTextForTest({ locale: "en", packs: [pack] }));
+  // A process holds one text context at a time: the English one is taken back before the Japanese one is installed, and put back after it.
+  let restoreText = installTextForTest({ locale: "en", packs: [pack] });
+  t.after(() => restoreText());
   const f = await fixture(t);
   const notes = source([{ id: "kept", title: "稳定内容", body: "索引里保留的正文", version: 1 }]);
   register(f.actions, notes, { provider_id: "notes-a", project_id: "a" });
@@ -561,11 +563,12 @@ test("a failing source keeps what it had, reports it, and recovers", async t => 
   assert.deepEqual(JSON.parse(f.index.sources()[0]!.error!), { code: "notes.broken", text_key: "common.error.unavailable" });
   assert.equal(failing.sources[0]!.reason, pack.messages["common.error.unavailable"]);
   const ja = shippedPagePack("workbench", "ja");
-  const restore = installTextForTest({ locale: "ja", packs: [ja] });
+  restoreText();
+  restoreText = installTextForTest({ locale: "ja", packs: [ja] });
   try {
     const status = await f.search.status({ client: f.actions, caller: owner("a") }, {});
     assert.equal(status.sources[0]!.reason, ja.messages["common.error.unavailable"]);
-  } finally { restore(); }
+  } finally { restoreText(); restoreText = installTextForTest({ locale: "en", packs: [pack] }); }
   notes.fail = false;
   f.tick(11_000);
   const recovered = await ask(f, owner("a"), "保留");
@@ -879,7 +882,10 @@ test("a declaration of the retired on-demand source protocol is refused, and can
   const f = await fixture(t);
   assert.match(inspectActionDeclarations([retiredQuery], undefined).join(), /搜索来源协议/, "the old declaration no longer passes as a source");
   assert.throws(() => f.actions.registerProvider({ provider: { provider_id: "memos", plugin_id: "memos", title: "备忘插件", kind: "plugin" }, definitions: [retiredQuery],
-    handlers: [{ capability_id: retiredQuery.capability_id, handle: () => ({ hits: [] }) }] }), /搜索来源协议/);
+    handlers: [{ capability_id: retiredQuery.capability_id, handle: () => ({ hits: [] }) }] }),
+    // The Host refuses with `actions.definition_invalid`; the problem naming the search source protocol rides in `cause`.
+    (error: unknown) => error instanceof ActionError && error.code === "actions.definition_invalid" && error.text_key === "common.error.invalid"
+      && Array.isArray(error.cause) && error.cause.some(problem => typeof problem === "string" && /搜索来源协议/u.test(problem)));
 });
 
 test("an action shaped like the retired query source is an ordinary action: the search lists the owner's entries and never calls it", async t => {

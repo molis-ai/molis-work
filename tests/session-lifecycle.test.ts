@@ -167,7 +167,7 @@ test("MEM-V0-A4-L Coding second-side failure retains canonical archive and expli
   const adapter = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue"), lifecycle = adapter.sessionLifecycle!, archive = lifecycle.archive.bind(lifecycle);
   const write = t.mock.method(lifecycle, "archive", async (ref: AgentSessionRef) => { const result = await archive(ref); throw new Error("response lost after canonical archive " + result.state); });
   await assert.rejects(change(true, work.id), (error: Error & { code?: string; details?: Record<string, unknown> }) => {
-    assert.equal(error.code, "coding.lifecycle_incomplete"); assert.match(error.message, /归档还没完成/);
+    assert.equal(error.code, "coding.lifecycle_incomplete"); assert.equal((error as { text_key?: string }).text_key, "coding.session.archive-incomplete");
     assert.deepEqual(error.details?.lifecycle, { business: "active", execution: "archived" }); return true;
   });
   assert.equal((await lifecycle.read(work.ref)).view.state, "archived");

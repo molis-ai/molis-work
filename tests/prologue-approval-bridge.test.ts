@@ -168,7 +168,7 @@ test("a pending the execution owner already closed cannot be approved here", asy
       // I6-01: an expired SDK pending remains refused and no answer is sent.
       assert.ok(error instanceof ActionError);
       assert.equal(error.code, "agent.review_already_decided");
-      assert.match(error.message, /不能接受这项决定.*刷新/u);
+      assert.equal(error.text_key, "workbench.agent-review.cannot-decide");
       assert.equal(error.kind, "invalid");
       assert.equal(actionHttpStatus(error), 400);
       return true;

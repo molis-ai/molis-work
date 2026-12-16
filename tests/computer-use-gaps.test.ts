@@ -472,7 +472,7 @@ test("the desktop driver refuses the same four inputs before it acts", async () 
   assert.equal((clear as DeskContext & { injected(): number }).injected(), 1);
   const menuSteps: { kind?: string }[] = [];
   const menu = desktop(seen("com.molis.work", "Workbench", "Untitled"), {}, { png: "" }, { steps: menuSteps });
-  await assert.rejects(() => perform({ what: "menu", path: ["窗口", "主窗口"] }, menu), refusedBy("workbench.computer.error.blocked"));
+  await assert.rejects(() => perform({ what: "menu", path: ["窗口", "主窗口"] }, menu), refusedBy("workbench.computer.error.self"));
   assert.equal(menuSteps.at(-1)?.kind, "refused");
   assert.equal((menu as DeskContext & { injected(): number }).injected(), 0);
 });

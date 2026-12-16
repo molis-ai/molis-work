@@ -789,13 +789,13 @@ test("a scene keeps its library row but sends the calling installation's own reg
   assert.equal(definitions.prompts.uses(prompt).length, 3);
   const d = install("project-d", "withdraw before dispatch");
   onReady = d.unwatch;
-  await assert.rejects(invoke("project-d"), { code: "functions.provider_failed" });
+  await assert.rejects(invoke("project-d"), { code: "functions.conflict", text_key: "common.error.conflict" });
   assert.equal(asked.length, 3);
   onReady = undefined;
   const e = install("project-e", "withdraw after dispatch");
   onSent = e.unwatch;
   const latest = service.getByKey(key)!.last_preview;
-  await assert.rejects(service.preview(saved.id, "not persisted", undefined, undefined, "project-e"), { code: "functions.provider_failed" });
+  await assert.rejects(service.preview(saved.id, "not persisted", undefined, undefined, "project-e"), { code: "functions.conflict", text_key: "common.error.conflict" });
   assert.deepEqual(service.getByKey(key)!.last_preview, latest);
   assert.equal(asked.length, 4);
   assert.equal(definitions.prompts.uses(prompt).length, 4, "only the request that crossed dispatch is counted");

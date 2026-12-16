@@ -568,7 +568,7 @@ test("QEA-130 a finished onboarding summary cannot become reviewable after its m
   } finally { pendingTodo.resolve(); }
   const failed = await waitForContext(read, contextSettled);
   assert.deepEqual([failed.phase, failed.summary], ["failed", null]);
-  assert.deepEqual(failed.failure, { code: "actions.configuration_changed", text_key: "common.error.conflict" });
+  assert.deepEqual(failed.failure, { code: "actions.configuration_changed", text_key: "workbench.host-complete-text.error.configuration-changed" });
   const keptReference = failed.sources[0]?.references?.[0];
   assert.ok(keptReference);
   const keptText = await served.web.get<{ text: string }>(`${journey}/text/${keptReference.text.sha256}`);
@@ -627,7 +627,7 @@ test("QEA-132 a model change during real onboarding note staging prevents public
   }
   const failed = await waitForContext(read, contextSettled);
   assert.deepEqual([failed.phase, failed.summary, failed.synthesis?.completed, failed.synthesis?.notes], ["failed", null, 0, []]);
-  assert.deepEqual(failed.failure, { code: "actions.configuration_changed", text_key: "common.error.conflict" });
+  assert.deepEqual(failed.failure, { code: "actions.configuration_changed", text_key: "workbench.host-complete-text.error.configuration-changed" });
   assert.deepEqual(await fs.readdir(notesDirectory), [], "the rejected note and temporary file are both gone");
   await served.web.post(`${journey}/start`, {});
   const ready = await waitForContext(read, contextSettled);

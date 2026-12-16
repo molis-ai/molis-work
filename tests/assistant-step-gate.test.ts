@@ -55,7 +55,7 @@ const held = (review: { kind: string }) => review.kind === ASSISTANT_NEXT_STEP_R
 test("PWA-156 每步先问我: a continuation waits for the person's yes, asks once in the conversation and on the task, and a yes starts that one step", { timeout: 30_000 }, async t => {
   const { service, store, work, ask, starts } = await rig(t, "yes");
   // Off (the default), the continuation starts by itself.
-  assert.deepEqual(await ask(), { refused: { code: "fixture.no_round", note: "fixture: no round" } });
+  assert.deepEqual(await ask(), { refused: { code: "fixture.no_round" } });
   assert.equal(starts(), 1, "with the switch off the Host starts the step at once");
 
   const on = await service.continuations.stepGate.set(work.work_id, true);
@@ -285,7 +285,7 @@ test("P2-08 startWork proceeds when ask_each_step is switched off or unrelated u
   await entered.promise;
   await service.continuations.stepGate.set(work.work_id, false);
   release.resolve();
-  assert.deepEqual(await turningOff, { refused: { code: "fixture.no_round", note: "fixture: no round" } },
+  assert.deepEqual(await turningOff, { refused: { code: "fixture.no_round" } },
     "switching ask_each_step off mid-flight lets startWork proceed instead of returning assistant.work_changed");
   assert.equal(starts(), 1);
 

@@ -7,6 +7,12 @@ import { openTestSqlite, type SqliteDatabase } from "@molis-ai/molis-work-test-k
 import { assertCurrentCatalog, initializeCatalog, MolisWorkWebServiceManager, RuntimeIntegrationService } from "@molis-ai/molis-work-app-local-host";
 import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 import { createDesktopUninstallService as createLocalUninstallService } from "@molis-ai/molis-work-app-desktop";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
+
+// The preview's conflicts are dictionary words chosen by key: the Home's own reader gives the words the person should see.
+const foreignCatalogWords = (databasePath: string) => readWorkbenchText("workbench.local.error.foreign-catalog", undefined, textArgs({ path: databasePath }));
+const unreadableCatalogWords = () => readWorkbenchText("workbench.local.error.catalog-unreadable");
 
 for (const owned of [true, false]) {
   test(`uninstall preview ${owned ? "classifies user data without changing the catalog" : "refuses a catalog owned by another application"}`, async () => {
@@ -41,7 +47,7 @@ for (const owned of [true, false]) {
       const plan = await service.prepare();
       assert.equal(plan.status, owned ? "no_change" : "conflict");
       assert.equal(plan.user_project_count, owned ? 2 : 0);
-      if (!owned) assert.match(plan.conflicts.join("\n"), /catalog 不属于 Molis Work/);
+      if (!owned) assert.ok(plan.conflicts.includes(foreignCatalogWords(databasePath)), plan.conflicts.join("\n"));
       assert.deepEqual(await readFile(databasePath), before);
       const after = openTestSqlite(databasePath, { readonly: true });
       try {
@@ -70,14 +76,14 @@ async function previewCatalog(build: (db: SqliteDatabase) => void) {
       webServiceManager: new MolisWorkWebServiceManager({ homeDirectory: home, userHomeDirectory: directory, platform: "linux" }),
     });
     const plan = await service.prepare();
-    return { plan, untouched: Buffer.compare(await readFile(databasePath), before) === 0 };
+    return { plan, databasePath, untouched: Buffer.compare(await readFile(databasePath), before) === 0 };
   } finally { await rm(directory, { recursive: true, force: true }); }
 }
 
 test("uninstall preview refuses a catalog.db that has no catalog_meta table: it is not a Molis Work catalog, and is not read for projects", async () => {
   // The catalog's metadata table belongs to the storage package; a database without it names no owner, so it is refused with
   // the "not Molis Work's" message, not the "cannot be read safely" one, and its (here: existing) project rows are never listed.
-  const { plan, untouched } = await previewCatalog(db => {
+  const { plan, databasePath, untouched } = await previewCatalog(db => {
     db.exec(`
       CREATE TABLE projects (
         project_id TEXT PRIMARY KEY, display_name TEXT,
@@ -88,16 +94,16 @@ test("uninstall preview refuses a catalog.db that has no catalog_meta table: it 
   });
   assert.equal(plan.status, "conflict");
   assert.equal(plan.user_project_count, 0);
-  assert.match(plan.conflicts.join("\n"), /项目 catalog 不属于 Molis Work/);
-  assert.doesNotMatch(plan.conflicts.join("\n"), /无法安全读取项目 catalog/);
+  assert.ok(plan.conflicts.includes(foreignCatalogWords(databasePath)), plan.conflicts.join("\n"));
+  assert.ok(!plan.conflicts.includes(unreadableCatalogWords()), "it is not told as unreadable");
   assert.equal(untouched, true);
 });
 
 test("uninstall preview refuses an empty catalog.db the same way", async () => {
-  const { plan, untouched } = await previewCatalog(db => { db.exec("CREATE TABLE unrelated (x INTEGER);"); });
+  const { plan, databasePath, untouched } = await previewCatalog(db => { db.exec("CREATE TABLE unrelated (x INTEGER);"); });
   assert.equal(plan.status, "conflict");
   assert.equal(plan.user_project_count, 0);
-  assert.match(plan.conflicts.join("\n"), /项目 catalog 不属于 Molis Work/);
+  assert.ok(plan.conflicts.includes(foreignCatalogWords(databasePath)), plan.conflicts.join("\n"));
   assert.equal(untouched, true);
 });
 
@@ -108,7 +114,7 @@ test("uninstall preview refuses a catalog that names Molis Work as its owner but
   });
   assert.equal(plan.status, "conflict");
   assert.equal(plan.user_project_count, 0);
-  assert.match(plan.conflicts.join("\n"), /无法安全读取项目 catalog/);
+  assert.ok(plan.conflicts.includes(unreadableCatalogWords()), plan.conflicts.join("\n"));
   assert.equal(untouched, true);
 });
 

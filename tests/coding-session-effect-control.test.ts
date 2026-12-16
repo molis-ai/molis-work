@@ -95,7 +95,7 @@ test("W5-01-CODING-17 Coding builds its store from the service the platform lend
   const definition = createCodingPlugin();
   // A Host that lends no library: the plugin says so in words and does not start.
   const without = startContext({});
-  await assert.rejects(definition.start(without), /services\.database/);
+  await assert.rejects(definition.start(without), /Coding requires a database to store sessions/);
   // With the real service (the Host lends Coding no port of its own since C2): it starts, and the session a route
   // makes is in Coding's own library in the partition, which a second client of the same file reads back.
   const fixture = await codingSdkRuntime(t);

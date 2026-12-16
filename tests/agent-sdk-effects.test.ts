@@ -82,7 +82,8 @@ test("I6-02: a real Node questionnaire refusal preserves each problem and the pe
   }), (error: unknown) => {
     assert.ok(error instanceof ActionError);
     assert.equal(error.code, "agent.answer_invalid");
-    assert.equal(error.message, "有 2 道题的回答不能提交");
+    assert.equal(error.text_key, "workbench.prologue.error.answers-invalid");
+    assert.deepEqual(error.text_args, { count: 2 });
     assert.equal(actionHttpStatus(error), 400);
     assert.deepEqual((error as ActionError & { problems?: unknown }).problems, expected);
     assert.deepEqual(error.details?.problems, expected);

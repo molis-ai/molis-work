@@ -81,7 +81,7 @@ test("FSS-38 FSS-39 nonempty follow-ups and notices retain stable keys, zoned in
     assert.equal(restarted.db.prepare("PRAGMA user_version").get()?.user_version, 1);
     const [failed, missed] = restarted.followUps.list("w1");
     const detail = failed!.last!.detail;
-    assert.deepEqual(detail, { code: "actions.unavailable", owner: "workbench", key: "workbench.assistant.error.file-unreadable",
+    assert.deepEqual(detail, { owner: "workbench", key: "workbench.assistant.error.file-unreadable",
       args: [{ name: "title", kind: "text", text: original }] });
     const en = savedText(detail, "en")!, zh = savedText(detail, "zh")!;
     assert.ok(en.includes(original) && zh.includes(original), "both readers get the whole argument after restart");

@@ -88,7 +88,8 @@ test("RAC-322 on a project's platform with no Home, a project plugin that declar
     ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }), home: null });
   try {
     const imposter = ownerFilesProbe("noHomeOwner");
-    await assert.rejects(platformWithoutHome().start([{ definition: imposter.definition }]), /不能声明.*主人文件服务/u);
+    await assert.rejects(platformWithoutHome().start([{ definition: imposter.definition }]), (error: unknown) =>
+      error instanceof ActionError && error.code === "plugin.declaration_invalid" && error.text_key === "common.error.invalid" && /cannot declare owner_files/u.test(error.message));
     assert.equal(imposter.contexts.length, 0, "it never ran");
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });

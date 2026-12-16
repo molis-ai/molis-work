@@ -90,6 +90,6 @@ test("Coding state propagates workspace permission and availability failures", a
     const state = (await bare.inspectActions(base, ref)).find(view => view.capability_id === "coding.state");
     assert.ok(state);
     await assert.rejects(bare.actionClient(ref).invoke({ ...base, permissions: state.action.permissions }, state, {}),
-      { code: "actions.service_unavailable", message: "项目目录服务尚未装配" });
+      { code: "actions.service_unavailable", text_key: "common.error.unavailable" });
   } finally { await bare.close(); }
 });

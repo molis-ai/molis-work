@@ -404,8 +404,10 @@ test("英文界面里，检查失败的原因也是英文", async () => {
         body: JSON.stringify(form(standIn.baseUrl, [{ model_id: "m", enabled: true }], { api_key: wrongKey, check_connection: true })),
       });
       assert.equal(response.status, 400);
-      const { error } = await response.json() as { error: string };
-      assert.match(error, /The connection check did not pass, so nothing was saved\. The service rejected this API key \(401\)/);
+      const body = await response.json() as Record<string, unknown>;
+      const [text_key, text_args] = ["workbench.model-provider-setup.error.save-key", { status: 401 }] as const;
+      assert.deepEqual([body.code, body.text_key, body.text_args], ["model_provider.key_rejected", text_key, text_args]);
+      assert.equal(body.error, resolveActionErrorText({ text_key, text_args }, "en"));
     });
   } finally { await standIn.close(); }
 });

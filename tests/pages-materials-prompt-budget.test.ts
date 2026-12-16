@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { hostTextGeneration } from "@molis-ai/molis-work-app-local-host";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { promptCallData, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import type { PagesInputSnapshot } from "@molis-ai/molis-work-plugin-pages/contract";
@@ -48,8 +49,10 @@ test("RAC-2739/RAC-2740 materials, title and requirements far past the old budge
     resolveInference: async () => { inferenceCalls += 1; throw new Error("the stub model was reached"); } });
   assert.ok(port, "the Host offers its text port");
   await assert.rejects(port(message), (error: unknown) => {
-    const message = error instanceof Error ? error.message : String(error);
-    assert.match(message, /模型请求失败|模型请求超时|stub model was reached/u, "the full request reached model resolution");
+    // The stub's failure surfaces as the Host's provider failure (the old copy "模型请求失败" is now this code and dictionary key).
+    assert.ok(error instanceof ActionError, "the full request reached model resolution");
+    assert.equal(error.code, "model_provider.provider_failed", "the full request reached model resolution");
+    assert.equal(error.text_key, "common.error.model-unavailable");
     return true;
   });
   assert.equal(inferenceCalls, 1, "the Host reached the injected resolveInference stub exactly once");

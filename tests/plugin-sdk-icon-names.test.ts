@@ -49,7 +49,9 @@ const outsideTheSet = (error: unknown) => error instanceof ActionError && error.
 
 test("RAC-2625 readCodePackage reads the Manifest itself: given an unverified payload that names an icon outside the set, it refuses it", () => {
   const { files, manifest } = packageFiles("example", stageIcon("not-a-glyph"));
-  assert.throws(() => readCodePackage(payloadOf(manifest, files)), outsideTheSet);
+  // readCodePackage words its refusal as the Host's developer diagnostic ("Invalid manifest"); the SDK's problem that names the icon rides in `details.problems`.
+  assert.throws(() => readCodePackage(payloadOf(manifest, files)), (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && error.message === "Invalid manifest"
+    && (error.details?.problems as readonly { reason: string }[] | undefined)?.some(problem => problem.reason.includes("not-a-glyph") && problem.reason.includes("不在平台图标集里")) === true);
   const set = packageFiles("example", stageIcon("book"));
   assert.equal(readCodePackage(payloadOf(set.manifest, set.files)).manifest.ui.views![0]!.icon, "book", "a name in the set reads back");
 });

@@ -62,8 +62,10 @@ function presentationPackage(publisher = packageAuthor()) {
   return { ...built, publisher, bundle: parsePluginPackage(signed) };
 }
 
+// The refusal's message is one developer diagnostic; which declaration is wrong is data: the bounded `details.problems` list the package preview shows.
 const refusedDeclaration = (pattern: RegExp) => (error: unknown) =>
-  error instanceof ActionError && error.code === "plugin.declaration_invalid" && pattern.test(error.message);
+  error instanceof ActionError && error.code === "plugin.declaration_invalid" && error.message === "Invalid manifest"
+    && (error.details?.problems as Array<{ reason: string }> | undefined)?.some(problem => pattern.test(problem.reason)) === true;
 
 test("SCS-15 a code package action's external flag survives package validation and Host reading, and anything but true is refused", () => {
   const { bundle, manifest, files } = presentationPackage();

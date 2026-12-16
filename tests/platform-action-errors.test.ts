@@ -101,11 +101,11 @@ test("W3-02-G1-03/04 real platform routes reject JSON and UTF-8 byte overflow be
   assert.deepEqual(await accepted.json(), { ok: true });
   const empty = await post("/api/home/dock-judgment", "");
   assert.equal(empty.status, 400);
-  assert.deepEqual(await empty.json(), { error: "请选择已发布函数，或留空", code: "actions.input_invalid" }, "empty input still decodes to an object before owner validation");
+  assert.deepEqual(await empty.json(), { error: pageText("zh")("workbench.home.error.choose-function"), code: "actions.input_invalid", text_key: "workbench.home.error.choose-function" }, "empty input still decodes to an object before owner validation");
   for (const path of ["/api/search/query", "/api/placement/move", "/api/contextual/cancel"]) {
     const method = await fetch(origin + prefix + path);
     assert.equal(method.status, 405);
-    assert.deepEqual(await method.json(), { error: path === "/api/contextual/cancel" ? "请求方法不受支持" : "Method not allowed" });
+    assert.deepEqual(await method.json(), { error: pageText("zh")("common.error.method-not-allowed") });
   }
 });
 
@@ -154,7 +154,7 @@ test("W3-02-G1-03 real Home, Placement and Contextual routes preserve owner deta
   for (const [path, body] of paths) {
     const refused = await post(path, body), answer = await refused.json();
     assert.equal(refused.status, 409, `${path}: ${JSON.stringify(answer)}`);
-    assert.deepEqual({ error: answer.error, code: answer.code, details: answer.details }, { error: "原资料已变化", code: "example.stale", details });
+    assert.deepEqual({ error: answer.error, code: answer.code, details: answer.details }, { error: pageText("zh")("common.error.conflict"), code: "example.stale", details });
     assert.equal(answer.call_id, refused.headers.get("x-molis-work-call-id"));
     assert.notEqual(answer.call_id, details.call_id);
     assert.ok(host.callLog!.find(answer.call_id).some(row => row.code === "example.stale"), "only the Host's recorded number appears at the top");
@@ -203,7 +203,7 @@ test("W3-02-G1-03 Search and Contextual HTTP preserve real Host refusals and unk
   const response = await search();
   assert.equal(response.status, 403);
   const answer = await response.json();
-  assert.deepEqual([answer.error, answer.code], ["搜索缺少当前项目运行环境", "actions.scope_mismatch"]);
+  assert.deepEqual([answer.error, answer.code], [pageText("zh")("common.error.forbidden"), "actions.scope_mismatch"]);
   assert.equal(answer.call_id, response.headers.get("x-molis-work-call-id"));
   assert.ok(host.callLog!.find(answer.call_id).some(row => row.code === "actions.scope_mismatch"));
   directoryFailure = new Error("目录读取失败");

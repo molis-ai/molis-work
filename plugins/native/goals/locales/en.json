@@ -977,13 +977,6 @@
     "goals.tree-ui.column-progress": "Progress",
     "goals.tree-ui.column-relations": "Depends on",
     "goals.tree-ui.count-blocked": "{count} blocked",
-    "goals.tree-ui.count-count": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "{count} Goal",
-        "other": "{count} Goals"
-      }
-    },
     "goals.tree-ui.count-count-2": {
       "plural_arg": "count",
       "forms": {

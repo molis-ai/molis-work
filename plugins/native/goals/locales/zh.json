@@ -929,7 +929,6 @@
     "goals.tree-ui.column-progress": "进度",
     "goals.tree-ui.column-relations": "依赖",
     "goals.tree-ui.count-blocked": "{count} 个阻塞",
-    "goals.tree-ui.count-count": "{count} 个目标",
     "goals.tree-ui.count-count-2": "{count} 个前置",
     "goals.tree-ui.count-incomplete": "{count} 个未完成",
     "goals.tree-ui.count-suffix-goals": "共 {count} 个{suffix}目标",

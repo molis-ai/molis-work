@@ -84,13 +84,6 @@
     "feed.sources.choose-account-connection": "Choose an account connection",
     "feed.sources.choose-account-source-saves-once": "Choose an account for this source. It saves at once.",
     "feed.sources.choose-source-follow": "Choose a source to follow.",
-    "feed.sources.count-count": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "{count} source",
-        "other": "{count} sources"
-      }
-    },
     "feed.sources.source-deleted-history-kept": "Source deleted and no longer pulled. Existing messages and run history are kept; adding the same source again brings them back, and its schedule and account need setting again.",
     "feed.sources.delete-source-together-its-local-messages-materials-inbox": "Delete this source along with its local messages, materials, Inbox references, and run history? Molis Work can’t undo this.",
     "feed.sources.latest-updates-all-sources": "Latest updates from all sources",
@@ -143,7 +136,6 @@
     "feed.stage.read": "Read",
     "feed.ui.account-connection": "Account connection",
     "feed.ui.account-source": "Account / source",
-    "feed.ui.accounts": "Accounts",
     "feed.ui.accounts-connected-sources-pull-schedules": "Accounts, connected sources, and pull schedules",
     "feed.ui.active": "Active",
     "feed.ui.add-inbox": "Add to Inbox",
@@ -196,13 +188,6 @@
         "other": "{count} items"
       }
     },
-    "feed.ui.count-count-3": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "{count} source",
-        "other": "{count} sources"
-      }
-    },
     "feed.ui.count-count-4": {
       "plural_arg": "count",
       "forms": {
@@ -249,7 +234,6 @@
     "feed.ui.full-message-source-existing-materials-remain-linked": "The full message, source, and existing materials remain linked",
     "feed.ui.full-messages-remain-feed-view-only-checking-source": "Full messages remain in Feed. This view is only for checking the source.",
     "feed.ui.git-hub-accounts-managed-settings-connectors-feed-uses": "GitHub accounts are managed in Settings › Service connections. Feed uses the same connection to pull notifications.",
-    "feed.ui.go-up-one-level": "Go up one level",
     "feed.ui.goal-uses-message-traceable-input": "The Goal keeps this message linked as a traceable source",
     "feed.ui.hidden-default-list-restore-status-filter": "Hidden from the default list; restore it with the status filter",
     "feed.ui.hourly": "Hourly",
@@ -266,7 +250,6 @@
     "feed.ui.keyword": "Keyword",
     "feed.ui.kind": "Kind",
     "feed.ui.label": "On",
-    "feed.ui.last": "Last",
     "feed.ui.last-24-hours": "Last 24 hours",
     "feed.ui.last-30-days": "Last 30 days",
     "feed.ui.last-7-days": "Last 7 days",
@@ -294,17 +277,14 @@
     "feed.ui.messages-will-appear-here-after-first-pull": "Messages will appear here after the first pull",
     "feed.ui.mode": "Mode",
     "feed.ui.my-sources": "My sources",
-    "feed.ui.needs-attention": "Needs attention",
     "feed.ui.needs-attention-2": "Needs your attention",
     "feed.ui.new-capture-rule": "New capture rule",
     "feed.ui.newest-first": "Newest first",
-    "feed.ui.next": "Next",
     "feed.ui.next-pull": "Next pull",
     "feed.ui.no-capture-rules-yet-add-one-below-right": "No capture rules yet. Add one below, right here in Feed.",
     "feed.ui.no-manageable-sources-yet": "No manageable sources yet",
     "feed.ui.no-run-history-yet": "No run history yet",
     "feed.ui.no-source-messages-yet": "No source messages yet",
-    "feed.ui.no-sources-match-these-filters": "No sources match these filters",
     "feed.ui.no-sources-yet": "No sources yet",
     "feed.ui.not-ignored": "Not ignored",
     "feed.ui.oldest-first": "Oldest first",
@@ -327,7 +307,6 @@
     "feed.ui.promoted": "Turned into Goal",
     "feed.ui.promoted-goal": "Turned into Goal",
     "feed.ui.provider-manages-addresses-account-identity-only-non-secret": "Addresses and account sign-in are managed in Settings › Service connections; only sync options are saved here",
-    "feed.ui.public-feeds": "Public feeds",
     "feed.ui.public-source": "Public source",
     "feed.ui.pull-completed": "Pull completed",
     "feed.ui.pull-failed": "Pull failed",
@@ -376,8 +355,6 @@
     "feed.ui.source-2": "By source",
     "feed.ui.source-address-account": "Source address or account",
     "feed.ui.source-details": "Source details",
-    "feed.ui.source-filters": "Source filters",
-    "feed.ui.source-list": "Source list",
     "feed.ui.source-messages": "Source messages",
     "feed.ui.source-name": "Source name",
     "feed.ui.source-paused": "Source paused",

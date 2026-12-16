@@ -1,4 +1,8 @@
-import { bindPresentationOverviewHandler } from "@molis-ai/molis-work-plugin-sdk";
+import { defineDirectoryListAction, type DirectoryListRow } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
+import { eventDirectoryPresentation, eventDirectoryPresentationFromBatch, goalWithoutEvents } from "./event-document-model.js";
+import { goalWorkSatisfied } from "./tree-presentation.js";
+import { walkGoalTree } from "./tree-order.js";
+import { bindDirectoryListHandler, bindPresentationOverviewHandler } from "@molis-ai/molis-work-plugin-sdk";
 import { affectsGoalSlices } from "./contract/goal-action-definition.js";
 import { bindActionHandler, defineItemCreateAction, defineItemNextAction, type ActionHandlerBinding, type WorkItemNextStep } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -15,6 +19,7 @@ import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/plat
 import type { AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 
 const values = definePresentationValuesAction("goals.presentation.values", ["goal"], "目标显示字段", ["goals:read"]);
+const directoryList = defineDirectoryListAction("goals.directory.list", ["goals:read"]);
 const overview = definePresentationOverviewAction("goals.presentation.overview", "目标首页概况", ["goals:read"]);
 const { capability_id } = goalEntryActions.create;
 const start = { capability_id };
@@ -26,7 +31,7 @@ const itemCreate = affectsGoalSlices(defineItemCreateAction("goals.items.create"
   description: "Creates a goal from the given title for use as a mainline item. Retrying the same request won’t create duplicates.", permissions: ["goals:write"] }), "home", "search", "mainline");
 const itemNext = defineItemNextAction("goals.items.next", { kind: "goal", title: "目标的下一步",
   description: "Reads the next step for multiple goals at once (pending decisions or latest next step); completed and canceled goals have none. Read-only.", permissions: ["goals:read"] });
-export const goalsPresentationActions = [values, overview, itemCreate, itemNext];
+export const goalsPresentationActions = [values, overview, directoryList, itemCreate, itemNext];
 
 export const goalsPresentation = {
   objects: [{
@@ -93,6 +98,28 @@ export function createGoalsPresentationHandlers(projectId: string, query: Pick<G
   events: Pick<GoalEventApplication, "readState" | "readWorkStatus">, read: <T>(body: () => T) => T, ready: Promise<void>, acceptance: ReadGoalAcceptance,
   batch?: GoalsPresentationBatchReader) {
   return [
+    bindDirectoryListHandler(directoryList, async () => {
+      await ready;
+      return read(() => {
+        const goals = query.listGoals(projectId).filter(currentGoal);
+        const states = batch?.readCollectionStates(projectId, goals.map(goal => goal.goal_id));
+        const items = goals.map(goal => {
+          const state = states?.get(goal.goal_id);
+          const view = state ? eventDirectoryPresentationFromBatch(state, goal) : eventDirectoryPresentation(events.readState(projectId, goal.goal_id), goal);
+          return { goal, ...(view ?? goalWithoutEvents) };
+        });
+        const rows: DirectoryListRow[] = [];
+        walkGoalTree(items, query.listRelations(projectId), item => {
+          // Skip the row, not the subtree: an unfinished child keeps its place.
+          if (goalWorkSatisfied(item)) return;
+          const row: DirectoryListRow = { id: item.goal.goal_id, title: item.goal.title };
+          if (item.display_status === "waiting_user") row.state = "waiting";
+          if (item.display_status === "in_progress") row.state = "running";
+          rows.push(row);
+        });
+        return [{ rows }];
+      });
+    }),
     bindPresentationValuesHandler(values, async (input, caller) => {
       await ready;
       caller.signal?.throwIfAborted();

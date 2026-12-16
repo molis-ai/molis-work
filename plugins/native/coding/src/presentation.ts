@@ -1,8 +1,10 @@
-import { bindPresentationOverviewHandler } from "@molis-ai/molis-work-plugin-sdk";
+import { bindDirectoryListHandler, bindPresentationOverviewHandler } from "@molis-ai/molis-work-plugin-sdk";
+import { defineDirectoryListAction, type DirectoryListRow } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction,
   type PresentationDeclaration, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { codingCreateSessionAction } from "./route-actions.js";
+import { sessionTitleFor } from "./session-title.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { CodingSessionStore } from "./store.js";
 
@@ -10,9 +12,11 @@ const rawValues = definePresentationValuesAction("coding.presentation.values", [
 const values = { ...rawValues, action: { ...rawValues.action, owner_only: true as const, title_text: { key: "coding.action.presentation-values.title" }, description: "Read coding session titles, statuses, and timestamps for cards and lists.", description_text: { key: "coding.action.presentation-values.description" } } };
 const rawOverview = definePresentationOverviewAction("coding.presentation.overview", "编码会话首页概况", ["artifact:read"]);
 const overview = { ...rawOverview, action: { ...rawOverview.action, owner_only: true as const, title_text: { key: "coding.action.presentation-overview.title" }, description: "Read recent coding sessions and quick-start entry for the project overview.", description_text: { key: "coding.action.presentation-overview.description" } } };
+const rawDirectory = defineDirectoryListAction("coding.directory.list", ["artifact:read"]);
+const directoryList = { ...rawDirectory, action: { ...rawDirectory.action, owner_only: true as const } };
 const { capability_id } = codingCreateSessionAction;
 const start = { capability_id };
-export const codingPresentationActions = [values, overview];
+export const codingPresentationActions = [values, overview, directoryList];
 
 export const codingPresentation = {
   objects: [{
@@ -31,7 +35,7 @@ export const codingPresentation = {
   overview: { capability_id: overview.capability_id, start: [start] },
 } as const satisfies PresentationDeclaration;
 
-/** Sessions are the local owner's personal state, like every other Coding read: only that owner reads their displayed values and overview. */
+/** Sessions are personal, so the same owner check applies to all three reads. */
 export function createCodingPresentationHandlers(projectId: string, sessions: Pick<CodingSessionStore, "get" | "list">, ownerActorId: string | undefined) {
   const assertOwner = (caller: ActionCallContext) => {
     if (!ownerActorId || caller.actor_id !== ownerActorId) {
@@ -39,6 +43,15 @@ export function createCodingPresentationHandlers(projectId: string, sessions: Pi
     }
   };
   return [
+    bindDirectoryListHandler(directoryList, caller => {
+      assertOwner(caller);
+      return [{ rows: sessions.list(projectId).map((session): DirectoryListRow => {
+        const row: DirectoryListRow = { id: session.session_id, title: sessionTitleFor(session) };
+        if (session.state === "waiting-approval" || session.state === "waiting-answer") row.state = "waiting";
+        if (session.state === "running") row.state = "running";
+        return row;
+      }) }];
+    }),
     bindPresentationValuesHandler(values, (input, caller) => {
       assertOwner(caller);
       return { items: input.subjects.filter(subject => subject.kind === "coding_session").map((subject): PresentationValueItem => {

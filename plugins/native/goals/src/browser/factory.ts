@@ -442,7 +442,6 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
     visibleGoals: () => visibleGoals(),
     getSurface: () => GOALS_PLUGIN_ID,
     setWorkSurface: () => { /* already inside the Goals frame */ },
-    setDirectory: () => { /* directory stays shell-owned */ },
     setWorkspaceMode,
     setMobileView: () => { /* viewport stays shell-owned */ },
     applySelection: (goalId) => applySelection(goalId, false),

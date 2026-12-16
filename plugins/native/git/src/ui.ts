@@ -13,7 +13,7 @@ import { sayUpstream } from "./say.js";
 
 export const GIT_UI_CONTRIBUTION_ID = "io.molis.work.native.git.ui.v1";
 
-/** Composed beside Files; the existing directory/result shell remains the owner. */
+/** The change browser lives alongside its reader on the Git page. */
 export function renderGitBrowserDirectory(): string {
   return `<section class="git-browser mw-dir" data-git-browser hidden><div class="mw-toolbar git-directory-toolbar"><span class="mw-dir__label">${uiText("git.dir.title")}</span><button class="mw-btn mw-btn--ghost" type="button" data-git-refresh><span class="mw-spinner" hidden></span><span>${uiText("git.dir.refresh")}</span></button></div>
     <section class="git-sc" data-git-sc aria-label="${uiText("git.dir.source-control")}" hidden>
@@ -109,21 +109,16 @@ export const gitUiDescriptor: UiContributionDeclaration = {
   kind: "primary-page",
   label: "Git",
   surfaces: [
-    { surface_id: "changes", target_slot_id: "workbench.directory", format: "declarative-html" },
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
   ],
   slots: [],
 };
 
-export const gitUiContribution: UiContribution<GitUiModel | CompanionStageModel> = {
+export const gitUiContribution: UiContribution<CompanionStageModel> = {
   descriptor: gitUiDescriptor,
-  render(request: UiRenderRequest<GitUiModel | CompanionStageModel>): string {
-    const model = request.model as CompanionStageModel;
-    switch (request.surface) {
-      case "workbench": return renderGitStage(model);
-      case "changes": return "view" in request.model ? renderGitChanges(request.model) : renderGitBrowserDirectory();
-      default: return renderGitChanges(request.model as GitUiModel);
-    }
+  render(request: UiRenderRequest<CompanionStageModel>): string {
+    if (request.surface !== "workbench") throw new Error(`Unknown Git UI surface: ${request.surface}`);
+    return renderGitStage(request.model);
   },
 };
 

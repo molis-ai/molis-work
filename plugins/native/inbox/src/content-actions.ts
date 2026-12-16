@@ -1,3 +1,4 @@
+import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { INBOX_PLUGIN_ID } from "./identity.js";
 import type { ConnectionServiceCategory } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { bindSearchEntriesHandler, workflowStartPage, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
@@ -6,7 +7,7 @@ import { bindActionHandler, defineSubjectContextAction, defineSearchEntriesActio
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { createInboxHomeEventsHandler } from "./work-events.js";
-import { inboxOrigin } from "./projection.js";
+import { inboxOrigin, isActiveInboxStatus } from "./projection.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { FEED_PLUGIN_ID } from "./identity.js";
 import { invalidateAfterCommit } from "./actions.js";
@@ -15,6 +16,7 @@ const workflowActions = defineWorkflowContentActions({ id: "inbox", title: "Inbo
   read_permissions: ["inbox:read", "feed:read"], write_permissions: ["inbox:write", "feed:write", "feed:read"], receive_scheduling: "concurrent" });
 export const inboxContentActions = { ...workflowActions, receive: invalidateAfterCommit(workflowActions.receive) };
 
+export const inboxDirectoryListAction = defineDirectoryListAction("inbox.directory.list", ["inbox:read"]);
 export const inboxSubjectAction = defineSubjectContextAction("inbox.subject.read", "inbox_entry", "Inbox item", ["inbox:read"]);
 /** System search: open entries by title, reason and source. The related material's body stays with its owner (Feed keeps it encrypted). */
 const searchEntries = defineSearchEntriesAction("inbox.search.entries", [{ kind: "inbox_entry", title: "Inbox 事项", surface: INBOX_PLUGIN_ID, glyph: "inbox" }], "Inbox items", ["inbox:read"]);
@@ -35,7 +37,7 @@ export async function briefsOf(ports: InboxContentPorts, caller: ActionCallConte
   const source_ids = [...new Set(entries.filter(entry => entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "source_fault").map(entry => entry.subject_id))];
   return ports.briefs(caller, { item_ids, source_ids });
 }
-const openEntries = (ports: InboxContentPorts) => ports.entries().filter(entry => entry.status === "open" || entry.status === "in_progress");
+const openEntries = (ports: InboxContentPorts) => ports.entries().filter(entry => isActiveInboxStatus(entry.status));
 
 export interface InboxContentPorts {
   entries(): readonly ContentEntry[];

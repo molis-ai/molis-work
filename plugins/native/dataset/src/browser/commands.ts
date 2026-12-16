@@ -64,6 +64,8 @@ async function onClick(page: DatasetPage, event: Event): Promise<void> {
     if (truncated) page.showNote(uiText.text("common.model.answer-truncated"), true, reply);
     // Whether the write was done is not known: reading the table again shows it.
     else page.showFailure(error, undefined, { check_result: () => {
+      // The person looks now: whatever the table shows, the next ask is a new one.
+      s.columnAttempt = null;
       const open = s.selected?.id;
       void page.loadList().then(() => open ? record.openTable(page, open) : undefined).catch((next: unknown) => page.showFailure(next));
     } }, reply);

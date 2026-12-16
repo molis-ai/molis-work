@@ -1,7 +1,7 @@
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageFields } from "./pagination.js";
 import { callerProject, workflowStartPage, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -86,11 +86,11 @@ export interface DatasetActionPorts extends DatasetStores {
   complete?(prompt: PromptCall, request: { signal?: AbortSignal; beforeDispatch?: () => Promise<void>; output: PluginModelSchemaOutput }): Promise<Pick<PluginModelResult, "text" | "value" | "json_invalid" | "truncated">>;
   fixed?: Pick<PluginFixedVersionsClient, "fix" | "readJson" | "latest">;
 }
-/** The list shows the reason to people. Agents and MCP need only the code, even without a UI locale. */
+/** The list shows the reason to people in the words the availability names. Agents and MCP need only the code, even without a UI locale. */
 function columnNamingReason(caller: ActionExecutionContext, access: ActionAvailability) {
-  if (!access.available && !modelReadsAction(caller)) {
-    if (access.text_key === "common.error.forbidden") return t.text("common.error.forbidden");
-    if (access.text_key === "common.error.model-required") return t.text("common.error.model-required");
+  if (!access.available && !modelReadsAction(caller) && access.text_key) {
+    const words = tryUiText(access.text_key, access.text_args);
+    if (words !== null) return words;
   }
   return actionAvailabilityReason(caller, access);
 }

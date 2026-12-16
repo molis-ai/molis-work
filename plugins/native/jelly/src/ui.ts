@@ -13,14 +13,12 @@ export const jellyUiDescriptor: UiContributionDeclaration = {
   contribution_id: JELLY_UI_CONTRIBUTION_ID,
   kind: "primary-page", label: "Jelly",
   surfaces: [
-    { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
   ], slots: [],
 };
 export const jellyUiContribution: UiContribution<JellyUiModel> = {
   descriptor: jellyUiDescriptor,
   render(request: UiRenderRequest<JellyUiModel>): string {
-    if (request.surface === "directory") return "";
     if (request.surface === "workbench") return renderJellyWorkbench(request.model);
     throw new Error(`Unknown Jelly UI surface: ${request.surface}`);
   },

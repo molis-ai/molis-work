@@ -25,6 +25,7 @@ test("the address bar waits for the person's choice, remembers it and follows ch
   };
   const openBrowser = async () => {
     const visible = "document.querySelector('[data-browser-address]')?.getClientRects().length";
+    await ui.waitFor("document.readyState === 'complete' && document.querySelector('.side-tools-menu')");
     await openSideTool(ui, "browser");
     await ui.waitFor(visible);
   };

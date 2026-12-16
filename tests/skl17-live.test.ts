@@ -6,6 +6,8 @@ import test, { type TestContext } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import { assistantRoundActions, assistantServiceFor, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { assistantMethod } from "@molis-ai/molis-work-contracts/services/assistant";
+import { hostMethodInstallId } from "../apps/local-host/dist/agent-definitions/host-methods.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillAutoChars, skillCatalogActions,
   type SkillBodyReadAnswer, type SkillCatalogEntry, type SkillPick } from "@molis-ai/molis-work-contracts/services/skills";
@@ -153,6 +155,39 @@ async function setup(t: TestContext, position: 2 | 30, endpoint: string) {
     expected: auto.map((skill, i) => ({ ...skill, ref: refFor(skill.id), handle: `s${i + 1}` })), targetRef: refFor(target.id) };
 }
 
+// Measure the exact installed Skill independently of how the model addressed it or how the work ended.
+type Read = Pick<SkillPick, "ref" | "handle" | "call_id">;
+function selectionChecks(reads: readonly Read[], targetRef: SkillSelection, position: number, expectRead: boolean) {
+  const target = reads.find(item => isDeepStrictEqual(item.ref, targetRef));
+  return {
+    selection: Boolean(target) === expectRead,
+    short_handle: !expectRead || target?.handle === `s${position}`,
+  };
+}
+
+const materials = assistantMethod("project-materials");
+const isMaterials = (ref: SkillSelection) => isDeepStrictEqual(ref,
+  { ...materials, install_id: hostMethodInstallId(materials.source.plugin_id) });
+const completed = (state: string, phase: AgentRunView["phase"]) => state === "completed" && phase === "completed";
+
+test("SKL-17 scores the target, short handle, other reads and completion independently", () => {
+  const ref = { ...assistantMethod("skill-authoring"), install_id: "fixture" };
+  const full = { ref, call_id: "read" };
+  assert.deepEqual(selectionChecks([full], ref, 2, true), { selection: true, short_handle: false });
+  assert.deepEqual(selectionChecks([{ ...full, handle: "s2" }], ref, 2, true), { selection: true, short_handle: true });
+  assert.deepEqual(selectionChecks([{ ...full, handle: "s30" }], ref, 2, true), { selection: true, short_handle: false });
+  const wrong = { ...full, ref: { ...ref, install_id: "different" }, handle: "s2" };
+  assert.equal(selectionChecks([wrong], ref, 2, true).selection, false);
+  assert.equal(selectionChecks([full], ref, 2, false).selection, false);
+  const platform = { ref: { ...materials, install_id: hostMethodInstallId(materials.source.plugin_id) }, call_id: "other" };
+  assert.ok(isMaterials(platform.ref));
+  assert.ok(!isMaterials({ ...platform.ref, install_id: "different" }));
+  assert.ok(selectionChecks([platform], ref, 2, false).selection);
+  assert.ok(selectionChecks([platform, full], ref, 2, true).selection);
+  assert.equal(completed("failed", "completed"), false);
+  assert.equal(completed("completed", "failed"), false);
+});
+
 function evaluate(f: Awaited<ReturnType<typeof setup>>, position: number, scenario: Scenario, rows: Row[],
   run: AgentRunView, picks: SkillPick[], state: string) {
   const { targetRef, expected, controls, refusals } = f;
@@ -167,17 +202,19 @@ function evaluate(f: Awaited<ReturnType<typeof setup>>, position: number, scenar
   const autoReads = reads.filter(item => !wasNamed(item.ref));
   const automatic = picks.filter(pick => pick.picked === "auto");
   const named = picks.filter(pick => pick.picked === "named").map(pick => pick.ref);
-  const read = autoReads.find(item => isDeepStrictEqual(item.ref, targetRef));
+  const platformReads = autoReads.filter(item => isMaterials(item.ref));
   const receipt = ({ ref, handle, call_id }: Pick<SkillPick, "ref" | "handle" | "call_id">) => ({ ref, handle, call_id });
   const checks = {
-    completed: state === "completed" && run.phase === "completed",
+    completed: completed(state, run.phase),
     catalog: isDeepStrictEqual(rows.map(row => [row.provider_id, row.name, row.description, row.handle]),
       expected.map(skill => [skill.ref.source.plugin_id, skill.name, skill.description, skill.handle])),
     position: locate(targetRef) === position && rows[position - 1]?.handle === `s${position}`,
-    selection: scenario.expectRead ? methods.length > 0 && read?.handle === `s${position}` : !read,
+    ...selectionChecks(autoReads, targetRef, position, scenario.expectRead),
+    methods: !scenario.expectRead || methods.length > 0,
+    allowed_reads: reads.every(item => wasNamed(item.ref) || locate(item.ref) !== null || isMaterials(item.ref)),
     receipts: isDeepStrictEqual(automatic.map(receipt), autoReads.map(receipt)) && reads.every(item => {
       const at = locate(item.ref);
-      const correctHandle = item.handle === undefined ? wasNamed(item.ref) || at !== null : at !== null && item.handle === `s${at}`;
+      const correctHandle = item.handle === undefined || (at !== null && item.handle === `s${at}`);
       return correctHandle && item.call_id && run.activity.some(call =>
         call.call_id === item.call_id && call.name === "read-capability" && call.state === "completed" && !call.error_code);
     }),
@@ -192,7 +229,7 @@ function evaluate(f: Awaited<ReturnType<typeof setup>>, position: number, scenar
     expected_named: scenario.named ? controls.manual : null, controls, refusals, state, run_id: run.ref.run_id,
     methods_offered: rows.length > 0, catalog: rows, target_position: locate(targetRef),
     methods_read: methods.length > 0, methods_call_ids: methods.map(item => item.call_id),
-    skill_reads: reads.map(withPosition), skill_picks: picks.map(withPosition), automatic_count: autoReads.length,
+    skill_reads: reads.map(withPosition), skill_picks: picks.map(withPosition), automatic_count: autoReads.length, platform_reads: platformReads.map(withPosition),
     final_text: Array.from(run.turns.findLast(turn => turn.kind === "assistant")?.text ?? "").slice(0, 300).join(""),
     checks, pass: Object.values(checks).every(Boolean) };
 }

@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { addProjectPlugin, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import test from "node:test";
 import { COGNIA_PLUGIN_ID, type Draft, type Material } from "@molis-ai/molis-work-plugin-cognia";
 import { seedBoard } from "./fixtures/goal-application.js";
@@ -78,4 +82,44 @@ test("Cognia shows the original selection error and marks an unsupported citatio
     await click(`[data-cognia-id="${saved.saved_id}"]`);
     await check("[data-cognia-reading]", translated);
   }
+});
+
+test("RAC-43 and directory_preview@3: the mounted library previews the chosen root, leaves the project and reopens", { timeout: 90_000 }, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "cognia-source-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, "review.md"), "# Review\nA single note in the chosen directory.");
+  let picks = 0;
+  const browser = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, {
+    projectPlugins: ["cognia"],
+    chooseDirectory: async () => { picks++; return { status: "picked", path: root }; },
+  });
+  assert.ok(browser);
+  const { origin, projectId, web, navigate, command, sessionId } = browser;
+  await browser.setViewport(1440, 900);
+  const open = (plugin: boolean) => navigate(() => command("Page.navigate", {
+    url: origin + "/projects/" + projectId + "/" + (plugin ? "?openPlugin=" + COGNIA_PLUGIN_ID : ""),
+  }, sessionId));
+  const library = async () => {
+    await open(true);
+    await browser.surfaceReady(COGNIA_PLUGIN_ID);
+    const frame = await pluginFrameBrowser(t, browser, COGNIA_PLUGIN_ID);
+    await frame.waitFor("document.querySelector('[data-cognia=workbench] [data-cognia-workspace]')");
+    assert.equal(await frame.evaluate("document.querySelectorAll('[data-cognia=workbench]').length"), 1);
+    await frame.click("[data-cognia-action=import]");
+    await frame.waitFor("document.querySelector('[data-cognia-dialog]')?.open");
+    return frame;
+  };
+  const frame = await library();
+  await frame.click("[data-cognia-submit]");
+  await frame.waitFor("document.querySelector('[data-cognia-dialog-content]')?.textContent.includes('review.md')");
+  const content = await frame.evaluate<string>("document.querySelector('[data-cognia-dialog-content]').textContent");
+  assert.ok(content.includes("local:" + root), content);
+  assert.equal(picks, 1);
+  const expected_revision = await projectPluginRevision(web, projectId);
+  await web.delete("/api/settings/projects/" + projectId + "/plugins", { plugin_id: COGNIA_PLUGIN_ID, expected_revision });
+  await open(false);
+  assert.equal(await browser.evaluate(`document.querySelector('[data-plugin-client="${COGNIA_PLUGIN_ID}"]')`), null);
+  await addProjectPlugin(web, projectId, COGNIA_PLUGIN_ID);
+  await library();
+  assert.equal(picks, 1, "reopening does not reuse or request a directory grant");
 });

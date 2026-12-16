@@ -14,11 +14,15 @@ export function setSurfaceState(root: HTMLElement, state: "loading" | "ready" | 
   if (!icon) return;
   // Mount a still ring directly. Changing a live ring's state would animate the transition behind the page.
   const ring = root.ownerDocument.createElement("span");
-  if (loading) ring.className = "mw-spinner";
   ring.dataset.mwState = icon;
   ring.dataset.uiClientRing = "";
   ring.setAttribute("aria-hidden", "true");
   ring.style.cssText = "position:absolute;inset:0;margin:auto;width:24px;height:24px;--ring-size:24px;pointer-events:none";
+  if (loading) {
+    ring.className = "mw-spinner";
+    // Composite just the moving 24px ring. Chromium otherwise allocates a backing store for the whole sheet.
+    ring.style.willChange = "transform";
+  }
   root.prepend(ring);
 }
 

@@ -1,7 +1,7 @@
-import { WORK_BRIEF_PLUGIN_ID } from "../identity.js";
+import { WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_SLOTS } from "../identity.js";
 import type { BriefRefreshed, BriefSaved } from "../actions.js";
 import { renderBrief } from "./brief.js";
-import { briefPage, failureOf } from "./page.js";
+import { briefPage, failureOf, isAbort } from "./page.js";
 import { loadHead, loadVersions, refreshView } from "./reads.js";
 import type { BriefPage, BriefView, NextMark, WorkBriefHost } from "./types.js";
 
@@ -11,20 +11,27 @@ import type { BriefPage, BriefView, NextMark, WorkBriefHost } from "./types.js";
  * Work Brief's own actions and the page reads the brief again from their answer. Objects of other plugins are drawn by the shell.
  */
 
-const SLOTS = { cite: "work-brief.cite", attention: "work-brief.attention", changed: "work-brief.changed", next: "work-brief.next" } as const;
-let placed: { dispose(): void }[] = [];
+type ReferenceSlot = ReturnType<WorkBriefHost["view"]["surfaceSlot"]>;
 
-function draw(page: BriefPage): void {
+function draw(page: BriefPage, placed: ReferenceSlot[]): void {
+  if (page.scope.signal.aborted) return;
   const { state, body } = page;
   const focused = document.activeElement instanceof HTMLElement && body.contains(document.activeElement) ? document.activeElement.dataset.wbFocus ?? null : null;
   const field = body.querySelector<HTMLTextAreaElement>('[data-wb-focus="editor"]');
   const fieldId = field?.form?.dataset.wbValue;
   const scroll = body.scrollTop;
   const historyScroll = body.querySelector(".wb-pop--end")?.scrollTop;
-  for (const held of placed) held.dispose();
+  for (const held of placed.splice(0)) held.dispose();
   body.innerHTML = renderBrief(page);
-  placed = [...body.querySelectorAll<HTMLElement>("[data-wb-slot]")].map(element => page.host.view.surfaceSlot(element, {
-    slot_id: SLOTS[element.dataset.wbSlot as keyof typeof SLOTS], subjects: [{ kind: element.dataset.kind ?? "", id: element.dataset.id ?? "" }] }));
+  for (const element of body.querySelectorAll<HTMLElement>("[data-wb-slot]")) {
+    const slot = page.host.view.surfaceSlot(element, {
+      slot_id: WORK_BRIEF_SLOTS[element.dataset.wbSlot as keyof typeof WORK_BRIEF_SLOTS], subjects: [{ kind: element.dataset.kind ?? "", id: element.dataset.id ?? "" }] });
+    placed.push(slot);
+    // A reread may replace the slot while the shell is still reserving its place.
+    void slot.ready.catch(error => {
+      if (!isAbort(error) && element.isConnected && !page.scope.signal.aborted) element.textContent = globalThis.t.text("work-brief.read.unreadable");
+    });
+  }
   // A repaint (a background refresh, an answer arriving) keeps the place and the field in hand.
   body.scrollTop = scroll;
   const history = body.querySelector(".wb-pop--end");
@@ -193,7 +200,8 @@ async function onAct(page: BriefPage, action: string, value: string): Promise<vo
 }
 
 export function mountWorkBrief(host: WorkBriefHost): void {
-  const page = briefPage(host, draw);
+  const placed: ReferenceSlot[] = [];
+  const page = briefPage(host, view => draw(view, placed));
   if (!page) return;
   const { scope, body, state } = page;
   scope.listen(body, "click", event => {
@@ -223,7 +231,7 @@ export function mountWorkBrief(host: WorkBriefHost): void {
     const value = new FormData(form).get("text");
     page.run(() => saveClaim(page, form.dataset.wbValue ?? "+", typeof value === "string" ? value : ""));
   });
-  scope.own(() => { for (const held of placed) held.dispose(); placed = []; });
+  scope.own(() => { for (const held of placed.splice(0)) held.dispose(); });
   scope.own(host.onRefresh(event => refreshView(page, event)));
   const notifyUnreadable = (itemId: string) => {
     if (typeof page.root.dispatchEvent === "function") {

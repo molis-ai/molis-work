@@ -12,9 +12,9 @@ import type { AgentReviewRequest, ReviewDecisionRecord } from "@molis-ai/molis-w
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const owner = { kind: "agent-review" as const, project_id: "project", plugin_id: "plugin", install_id: "original-install" };
-const request = (id: string, command = "pwd"): AgentReviewRequest => ({
-  review_id: id, reference: { owner, id, version: reviewProposalVersion({ command, args: [], run_id: id }) },
-  project_id: owner.project_id, plugin_id: owner.plugin_id, run: { session_id: "session", run_id: id }, kind: "command",
+const request = (id: string, command = "pwd", runId = id): AgentReviewRequest => ({
+  review_id: id, reference: { owner, id, version: reviewProposalVersion({ command, args: [], run_id: runId }) },
+  project_id: owner.project_id, plugin_id: owner.plugin_id, run: { session_id: "session", run_id: runId }, kind: "command",
   document: { kind: "command", command, args: [], cwd: ".", timeout_ms: 1000, escalate: false },
   requested_at: new Date().toISOString(),
 });
@@ -123,6 +123,19 @@ const choice = (review: AgentReviewRequest, decision: "approve" | "reject" = "ap
   ({ review_id: review.review_id, version: review.reference.version, decision });
 const submission = (...items: ReturnType<typeof choice>[]) => ({ actor_id: "person", submission_id: "one-choice-set", items });
 
+test("one submission cannot mix two runs or two sessions, even for the same person and project", async t => {
+  const f = fixture();
+  t.after(() => f.queue.close());
+  const a = request("A"), b = request("B"), c = request("C", "pwd", "A");
+  c.run = { session_id: "other", run_id: "A" };
+  for (const item of [a,b,c]) f.admit(item);
+  for (const other of [b,c]) {
+    await assert.rejects(f.queue.respondMany(submission(choice(a), choice(other))), { code: "agent.answer_invalid" });
+  }
+  assert.equal(f.values.size, 0);
+  assert.equal(f.answers(), 0);
+});
+
 test("one guarded SDK transaction releases independent answers and never repeats an uncertain delivery", async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-review-decisions-"));
   const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
@@ -183,7 +196,7 @@ test("one guarded SDK transaction releases independent answers and never repeats
 });
 
 test("a stale selection returns only that row and does not strand the other owners at commit", async t => {
-  const f = fixture(), a = request("A"), b = request("B"), c = request("C");
+  const f = fixture(), a = request("A", "pwd", "round"), b = request("B", "pwd", "round"), c = request("C", "pwd", "round");
   t.after(() => f.queue.close());
   for (const review of [a, b, c]) f.admit(review);
   const results = await f.queue.respondMany(submission(choice(a), { ...choice(b), version: "previous" }, choice(c)));
@@ -195,7 +208,7 @@ test("a stale selection returns only that row and does not strand the other owne
 
 test("a single decision racing a batch claims once and only the other keys retry after a CAS conflict", async t => {
   const f = fixture(), other = new AgentReviewQueue({ permissions: testPermissionService(), decisions: f.store });
-  const a = request("A"), b = request("B"), c = request("C"), entered = gate(), resume = gate();
+  const a = request("A", "pwd", "round"), b = request("B", "pwd", "round"), c = request("C", "pwd", "round"), entered = gate(), resume = gate();
   t.after(() => { resume.release(); f.queue.close(); other.close(); });
   for (const review of [a, b, c]) f.admit(review);
   let answers = 0;
@@ -215,7 +228,7 @@ test("a single decision racing a batch claims once and only the other keys retry
 });
 
 test("two queues submitting identical choices with the same key and clock cannot both deliver", async t => {
-  const f = fixture(), a = request("A"), b = request("B"), recorded = gate(), release = gate();
+  const f = fixture(), a = request("A", "pwd", "round"), b = request("B", "pwd", "round"), recorded = gate(), release = gate();
   let deliveries = 0;
   const open = () => {
     const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: f.store, now: () => new Date(0) });
@@ -239,7 +252,7 @@ test("two queues submitting identical choices with the same key and clock cannot
 });
 
 test("a waiter lost after persistence keeps its decision and never blocks the other delivery", async t => {
-  const f = fixture(), a = request("A"), b = request("B");
+  const f = fixture(), a = request("A", "pwd", "round"), b = request("B", "pwd", "round");
   t.after(() => f.queue.close());
   let open = true;
   f.admit(a); f.admit(b, async () => () => open);
@@ -255,7 +268,7 @@ test("a waiter lost after persistence keeps its decision and never blocks the ot
 });
 
 test("owner exit before commit and loss of authority at the storage fence leave independent choices intact", async t => {
-  const f = fixture(), a = request("A"), b = request("B"), c = request("C"), d = request("D");
+  const f = fixture(), a = request("A", "pwd", "round"), b = request("B", "pwd", "round"), c = request("C", "pwd", "round"), d = request("D", "pwd", "round");
   t.after(() => f.queue.close());
   f.admit(a); f.admit(d); f.queue.request(b); f.queue.request(c);
   let current = true, delivered = false;
@@ -274,7 +287,7 @@ test("owner exit before commit and loss of authority at the storage fence leave 
 });
 
 test("a failed batch with absent read-back delivers nothing and leaves both decisions open", async t => {
-  const f = fixture(), a = request("A"), b = request("B");
+  const f = fixture(), a = request("A", "pwd", "round"), b = request("B", "pwd", "round");
   t.after(() => f.queue.close()); f.admit(a); f.admit(b);
   let writes = 0, reads = 0;
   f.hooks.beforeCreate = async () => { writes++; throw new Error("write failed"); };

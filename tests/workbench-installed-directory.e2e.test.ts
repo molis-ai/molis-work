@@ -165,13 +165,15 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
     await page.wait(`!document.querySelector('${group}') && !document.querySelector('[data-work-surface="${source}"] iframe')`);
     await page.evaluate(`document.querySelector('${tile} [data-work-surface-open]').click()`);
     await child.waitFor("!document.body.hidden && document.querySelector('[data-note-source]')?.checkVisibility()");
+    // A new frame holds it, shown with the note it was asked for.
+    const shown = "!document.body.hidden && document.querySelector('[data-source-note=shore]')?.checkVisibility()";
     await child.click("[data-note-source]");
-    await preview.waitFor("!document.body.hidden && document.hasFocus() && document.activeElement?.dataset.sourceNote === 'shore'");
+    await preview.waitFor(shown);
     await page.command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await page.command("Page.navigate", { url: project + "?openPlugin=" + alias });
     await child.waitFor("innerWidth <= 390 && document.querySelector('[data-note-source]') && !document.body.hidden");
     await child.click("[data-note-source]");
-    await preview.waitFor("!document.body.hidden && document.hasFocus() && document.activeElement?.dataset.sourceNote === 'shore'");
+    await preview.waitFor(shown);
 
     await h.control("uninstall", { plugin_id: PACKAGE_PLUGIN_ID, keep_data: true });
     await page.wait("!(" + tileExists + ")");

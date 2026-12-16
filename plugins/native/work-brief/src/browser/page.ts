@@ -83,8 +83,11 @@ export function briefPage(host: WorkBriefHost, render: (page: BriefPage) => void
       toasts.innerHTML = renderToast({ message: "", tone: "danger" });
       const words = toasts.querySelector<HTMLElement>("[data-slot=toast] > span");
       if (words) molisWorkRequest.show(words, error, uiText.text("work-brief.error.failed"), steps);
+      // Held while pointed at or focused, as the platform's toast is, so its step never leaves from under the pointer.
+      const toast = toasts.firstElementChild;
+      const later = () => { timer = setTimeout(() => { if (toast?.matches(":hover, :focus-within")) later(); else toasts.innerHTML = ""; }, 8000); };
       clearTimeout(timer);
-      timer = setTimeout(() => { toasts.innerHTML = ""; }, 8000);
+      later();
     },
     run(work: () => Promise<unknown>) {
       void Promise.resolve().then(work).catch((error: unknown) => {

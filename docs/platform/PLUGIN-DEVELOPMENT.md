@@ -143,6 +143,8 @@ host.openView({ surface: "workbench", id: "drafts", intent: "open" })
 host.openItem(host.pluginId, article.id, article.title)
 ```
 
+`openItem` 和 `openBeside` 的第三个参数是可选的标签页名称，长度上限为 1000 个 UTF-16 码元。原文很长时，可以省略这个参数，或像成果卡片那样用版本标识作标签名。页面和详情仍显示完整原文。
+
 `select` 仅用于当前窗格已打开的本插件页面。让宿主选择窗格和安装实例。可对照 Feed [打开集合](../../plugins/native/feed/src/browser/sources.ts)和[从目录打开文章](../../plugins/native/feed/src/browser/stage.ts)的调用。内置、创作台生成与外装插件共用这条路径。目录只提供导航。插件可以只产生成果。要发布，还须在 `artifacts.produces` 声明要固定的成果类型，并用 `push.kinds` 声明可发布的对象和动作。JSON 对象可以用 [`definePublishedKind`](../../skills/molis-plugin-dev/elements.md#example-a-note-with-an-editable-copy) 一次生成这些声明。
 
 **走一遍。** 关目录，筛选草稿、打开文章再回去，检查筛选词、滚动位置和焦点行。在分屏里再试一次。有目录贡献时，从目录打开同一篇文章，确认定位正确、重复点击不产生重复对象标签。只有主页面的插件跳过目录检查。
@@ -391,6 +393,8 @@ The person’s project page can collect a full `source_context` from each visibl
 插件用同一份 `…_PLUGIN_ID` 常量填写 `manifest.plugin_uuid`、指向自己的 `open.surface`、搜索和文件来源、工作事件与同步位置。打开另一个插件时，从声明或目标对象取其 UUID。插件样式用自己的类或数据属性选择元素。
 
 打开舞台的视图（`stage` 或首个 `navigator`）可在 `stage_data.action` 指定本 Manifest 唯一、面向 `user` 的只读查询。工作台在框打开时以当前用户的身份发起查询，按动作声明核对权限。主区和目录从 `host.view.initial.data` 取得结果。未声明查询时没有 `data`，拒绝或失败会报错。右栏按各自的入口读取所需内容。
+
+在 `stage_data.context` 中声明 `"creatable_kinds"`、`"artifacts"` 后，页面可从 `host.view.initial.context` 和刷新结果的 `context` 读取当前项目支持的创建类型和关联成果。需要成果时，查询返回 `artifact_subject_id`，用 `renderSubjectArtifacts(context.artifacts)` 在框内展示固定版本。卡片显示正文和来源文字，点标题或查看版本进入工作台中的对应版本，文件预览和下载由成果库提供。每次读取都要有插件当前的成果读取授权，拒绝时 `unavailable` 提供提示。文件原件、存储路径和无关版本不随卡片下发。
 
 列表与工作区可以用公开的 `@molis-ai/molis-work-plugin-sdk/ui` 中的 `mountPluginStage(host.root, { label, dataset, body })` 在现有根节点上初始化。模板由插件在框内生成，数据用 `textContent` 写入，插入模板前用 `escapeHtml` 转义。需要同步右栏时，通过 `host.messages` 向同一插件的另一视图传递展示消息。
 

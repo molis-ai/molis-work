@@ -64,7 +64,7 @@ export function createSubtaskQuestions(ports: {
     remember(target: string, binding: string, found: readonly DrawnQuestion[]): MwSubtaskDetail[] {
       const entries = new Map(found.map(question => [`question:${question!.pending_id}:${question!.pending_revision}`, structuredClone(question)]));
       questions.set(key(target, binding), entries);
-      return [...entries].map(([id, question]) => ({ id, title: question!.prompt, content: { text: "" }, expanded: true }));
+      return [...entries].map(([id, question]) => ({ id, content: { text: question.prompt } }));
     },
     async flush() { await Promise.all([...drafts.values()].map(one => one.flush())); },
   };

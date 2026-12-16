@@ -2,6 +2,8 @@
   "owner": "workbench",
   "locale": "ja",
   "messages": {
+    "workbench.catalog-composer.folder-task": "座席表で夜の回の空席を確認して。",
+    "workbench.catalog-composer.folder": "会場資料",
     "workbench.catalog-review-deck.title": "一巡の承認（1件ずつ）",
     "workbench.catalog-review-deck.note": "105-1b 案 D を製品の承認描画で描いています。パスとコマンドはサンプルです。選択・ページ送り・送信はページのスクリプトが担い、ここではその状態を一つずつ並べています。",
     "workbench.catalog-review-deck.first": "一巡に3件：最初のカード",

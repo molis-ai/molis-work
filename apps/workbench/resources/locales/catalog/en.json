@@ -2,6 +2,8 @@
   "owner": "workbench",
   "locale": "en",
   "messages": {
+    "workbench.catalog-composer.folder-task": "Check the seating plan for the evening show.",
+    "workbench.catalog-composer.folder": "Venue",
     "workbench.catalog-review-deck.title": "A round's approvals (one card at a time)",
     "workbench.catalog-review-deck.note": "105-1b scheme D, drawn by the product's approval renderer; the paths and commands are sample data. The page script handles choosing, paging and submitting; its states are laid out here one by one.",
     "workbench.catalog-review-deck.first": "Three items in a round: the first card",

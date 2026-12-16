@@ -2,6 +2,8 @@
   "owner": "workbench",
   "locale": "zh",
   "messages": {
+    "workbench.catalog-composer.folder-task": "按座位图核对夜场余座。",
+    "workbench.catalog-composer.folder": "场地资料",
     "workbench.catalog-review-deck.title": "一轮待批（逐项卡）",
     "workbench.catalog-review-deck.note": "105-1b 方案 D，用产品的审批渲染画出；路径和命令是样例数据。选择、翻页和提交由页面脚本接管，这里把它画出的状态逐个摆出来。",
     "workbench.catalog-review-deck.first": "一轮三项：第一张",

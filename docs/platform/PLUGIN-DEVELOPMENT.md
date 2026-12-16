@@ -392,7 +392,7 @@ The person’s project page can collect a full `source_context` from each visibl
 
 打开舞台的视图（`stage` 或首个 `navigator`）可在 `stage_data.action` 指定本 Manifest 唯一、面向 `user` 的只读查询。工作台在框打开时以当前用户的身份发起查询，按动作声明核对权限。主区和目录从 `host.view.initial.data` 取得结果。未声明查询时没有 `data`，拒绝或失败会报错。右栏按各自的入口读取所需内容。
 
-用 `await host.view.readData({ input, signal })` 刷新，`input` 只传 `stage_data.input` 允许的字符串参数。指定 `stage_data.object_action` 后，还可传 `object: { id, surface }` 读取本贡献声明的主区对象。两种读取都返回 `UiPageData`，由同一个框绘制。通过 `host.onRefresh` 收到通知时，把事件的 `signal` 传给查询并在绘制前调用 `host.scope.assertCurrent(signal)`。详情见 [便笺示例](../../examples/plugin-sample/client.mjs)。
+用 `await host.view.readData({ input, signal })` 刷新，`input` 只传 `stage_data.input` 允许的字符串参数。不传 `input` 时，列表刷新沿用打开页面时的参数。指定 `stage_data.object_action` 后，还可传 `object: { id, surface }` 读取本贡献声明的主区对象。对象读取只带路径中的 `object_id` 和本次显式传入的参数。两种读取都返回 `UiPageData`，由同一个框绘制。通过 `host.onRefresh` 收到通知时，把事件的 `signal` 传给查询并在绘制前调用 `host.scope.assertCurrent(signal)`。详情见 [便笺示例](../../examples/plugin-sample/client.mjs)。
 
 ## 状态与状态机
 

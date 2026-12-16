@@ -87,10 +87,11 @@
       "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.main",
       "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.workbench"
     ],
+    "page_routes": [{ "route_id": "notes", "path": "/sample-notes", "query": ["cursor"] }],
     "views": [
       {
         "view_id": "workbench", "slot": "navigator", "icon": "note",
-        "stage_data": { "action": "com.example.notes.notes.list" },
+        "stage_data": { "action": "com.example.notes.notes.list", "input": ["cursor"] },
         "title": "Local Plugin Sample", "title_text": { "key": "notes.main.title" }
       },
       {

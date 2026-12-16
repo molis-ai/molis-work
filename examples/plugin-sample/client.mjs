@@ -65,9 +65,10 @@ function mountList(host, page, checklist) {
       const notes = [];
       let cursor = null;
       do {
-        const result = cursor !== null || checklist
+        const result = checklist
           ? await host.invokeAction({ capability_id: "com.example.notes.notes.list" }, { cursor })
-          : firstPage ?? (await host.view.readData({ signal })).data;
+          : cursor === null && firstPage ? firstPage
+          : (await host.view.readData({ input: cursor === null ? {} : { cursor }, signal })).data;
         scope.assertCurrent(signal);
         if (request !== current) return;
         notes.push(...result.items);

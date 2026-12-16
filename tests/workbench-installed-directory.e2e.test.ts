@@ -37,11 +37,16 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
       ] };
       files[PLUGIN_PACKAGE_FILES.entry] = files[PLUGIN_PACKAGE_FILES.entry]!
         .replace("views: []", `views: [{ descriptor: ${JSON.stringify(descriptor)} }]`)
-        .replace("handle: () => read()", "handle: (_, input) => input.object_id ? read().filter(note => note.id === input.object_id) : [{ id: 'shore', text: 'Coast </script><em>Bay</em>' }, ...read()]");
-      manifest.actions = manifest.actions!.map(action => action.capability_id === PACKAGE_ACTIONS.list
-        ? { ...action, action: { ...action.action, input_schema: { type: "object", properties: { object_id: { type: "string" } } } } } : action);
+        .replace("handle: () => read() },", `handle: (_, input) => [{ id: input.object_id || 'shore', text: 'Coast </script><em>Bay</em>' }, ...read()] },
+          { capability_id: "fixture.notes.detail", version: 1, handle: (_, input) => read().filter(note => note.id === input.object_id) },`);
+      const list = manifest.actions!.find(action => action.capability_id === PACKAGE_ACTIONS.list)!;
+      manifest.actions = [...manifest.actions!.map(action => action === list
+        ? { ...action, action: { ...action.action, input_schema: { type: "object", properties: { object_id: { type: "string" }, tab: { type: "string" } } } } } : action),
+        { ...list, capability_id: "fixture.notes.detail", action: { ...list.action, local_id: "notes.detail",
+          input_schema: { type: "object", properties: { object_id: { type: "string" } }, required: ["object_id"], additionalProperties: false } } }];
+      manifest.ui.page_routes = [{ route_id: "note", path: "/field-notebook/:object_id", query: ["tab"] }];
       manifest.ui.contributions = [descriptor.contribution_id];
-      manifest.ui.views = [{ slot: "stage", view_id: "notes", title: manifest.name, deep_link_aliases: [alias], stage_data: { action: PACKAGE_ACTIONS.list, object_action: PACKAGE_ACTIONS.list } }];
+      manifest.ui.views = [{ slot: "stage", view_id: "notes", title: manifest.name, deep_link_aliases: [alias], stage_data: { action: PACKAGE_ACTIONS.list, input: ["object_id", "tab"], object_action: "fixture.notes.detail" } }];
       manifest.ui.search_row = { selector: "[data-note-key]", id_dataset: "noteKey" };
       manifest.ui.record_row = { selector: "[data-log-key]", id_dataset: "logKey" };
       manifest.ui.style_features = ["companion-panels"];
@@ -60,6 +65,7 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
         reload.onclick = async () => {
           await host.invokeAction({ capability_id: "fixture.notes.add" }, { text: "Cliff" });
           const { data } = await host.view.readData();
+          if (data[0].id !== note.id) throw new Error("the list lost its opening parameter");
           const created = data.at(-1);
           const detail = await host.view.readData({ object: { surface: "workbench", id: created.id } });
           if (detail.data.length === 1 && detail.object.id === created.id) reload.textContent = detail.data[0].text;
@@ -97,6 +103,12 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
     assert.ok(await child.evaluate("!!document.querySelector('link[href$=\"/feature-companion-panels.css\"]')"));
     await child.evaluate("document.querySelector('[data-log-key]').dispatchEvent(new MouseEvent('click', { bubbles:true, ctrlKey:true }))");
     await page.wait("!!document.querySelector('[data-tab-id][title*=ridge i], [data-tab-id][aria-label*=ridge i]') || [...document.querySelectorAll('[data-tab-id]')].some(el => el.textContent.includes('ridge'))");
+
+    // A detail query takes its object from the chosen row, even after opening a filtered list by a different object id.
+    await page.command("Page.navigate", { url: project + "field-notebook/landing?tab=current" });
+    await child.waitFor("document.querySelector('[data-first-note=landing]')");
+    await child.click("[data-reload-notes]");
+    await child.waitFor("document.querySelector('[data-reload-notes]').textContent === 'Cliff'");
 
     await h.control("uninstall", { plugin_id: PACKAGE_PLUGIN_ID, keep_data: true });
     await page.wait("!(" + tileExists + ")");

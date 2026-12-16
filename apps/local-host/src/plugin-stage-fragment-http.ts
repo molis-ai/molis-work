@@ -72,7 +72,7 @@ export async function handlePluginStageFragmentHttp(request: IncomingMessage, re
     const allowed = new Set(stageDataInput(owner.entry.manifest) ?? []);
     for (const [key, value] of url.searchParams) {
       if (target.object && key === "surface") continue;
-      if (!allowed.has(key) || key === "object_id" || Object.hasOwn(input, key) || value.length > 2000) throw new ActionError("actions.input_invalid", "舞台参数未声明或无效");
+      if (!allowed.has(key) || (target.object && key === "object_id") || Object.hasOwn(input, key) || value.length > 2000) throw new ActionError("actions.input_invalid", "舞台参数未声明或无效");
       input[key] = value;
     }
     signal.throwIfAborted();

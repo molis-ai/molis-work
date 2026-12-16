@@ -216,7 +216,7 @@ export async function readPageDocument(port: MessagePort, id: number, root: HTML
       || typeof object.surface !== "string" || !object.surface || object.surface.length > 200)) throw new Error("View unavailable");
     const content = framePage(root);
     if (content) {
-      const page = await readFrameData(root, route, pageId, scope, { input: input ?? content.request, object, signal });
+      const page = await readFrameData(root, route, pageId, scope, { input: input ?? (object ? undefined : content.request), object, signal });
       port.postMessage({ type: "document", id, page } satisfies FrameDown);
       return;
     }

@@ -751,6 +751,12 @@ export function createOpenings(
         originFrame.focus({ preventScroll: true });
       }
     }
+    // Opening hands focus to the destination. A preview stays in the directory.
+    if (origin.dataset.pluginSlot === "workbench.directory" && selection.intent !== "select") {
+      const frame = origin.querySelector<HTMLIFrameElement>(":scope > iframe[data-plugin-frame]");
+      if (frame === document.activeElement) frame?.blur();
+      workspace.setMobileView("document");
+    }
     return selectPluginView(pane, plugin, selection);
   };
   return {

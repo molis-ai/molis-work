@@ -43,7 +43,7 @@ async function page(prefix, surface, record) {
   assert.equal(shell.status, 200);
   const section = html => html.split('data-work-surface="' + surface + '"')[1]?.split("</section>")[0];
   const label = section(html)?.match(/data-work-surface-label="([^"]+)"/)?.[1];
-  assert.ok(html.includes(`data-side-tab="plugin:${id}/aside"`));
+  assert.ok(html.includes(`data-side-tool="plugin:${id}/aside"`));
   const side = prefix + "/side/" + id + "/aside";
   const aside = await request(side);
   assert.ok(aside.body.includes(`data-work-surface="${id}"`));

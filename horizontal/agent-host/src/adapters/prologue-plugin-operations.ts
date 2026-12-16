@@ -1,7 +1,8 @@
 import { savedRefusal, type SavedRefusal } from "./prologue-refusals.js";
 import { createHash } from "node:crypto";
 import type { Effect, ExactRef, PolicyRule, Runtime } from "@prologue/sdk";
-import { ACTION_ERROR_TEXT_KEYS, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, isSharedRefusalTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentPluginOperation, AgentPluginReviewDocument, AgentReviewReceipt, AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import type { AgentReviewQueue, ReviewAuthority, ReviewDecisionCommit } from "../reviews.js";
@@ -70,13 +71,13 @@ async function savedOf(ports: Ports, effect: Effect): Promise<StoredReview | nul
     || !isPluginOperationReview({ run: null, operation: value.operation, kind: value.document?.kind, document: value.document })) throw agentErrors.review_unreadable("Plugin operation review ownership is unreadable", { key: "common.error.unavailable" });
   return value;
 }
-/** Keep the executor's specific refusal when the person can act on it, even across a restart. */
+/** Keep the executor's specific refusal (every raise names its words), even across a restart; an error without words reads by its kind. */
 function operationFailure(error: Error): SavedRefusal {
   const failure = savedRefusal(error);
-  if (failure.text_key) return failure;
-  if (failure.code === "projects.directory_read_only") return { ...failure, text_key: "workbench.agent-review.error.folder-read-only" };
-  if (failure.code === "vcs.index_locked") return { ...failure, text_key: "workbench.prologue.error.index-busy" };
-  return error instanceof ActionError && error.kind ? { ...failure, text_key: ACTION_ERROR_TEXT_KEYS[error.kind] } : failure;
+  if (!failure.text_key) return { ...failure, text_key: ACTION_ERROR_TEXT_KEYS[failure.kind ?? "internal"] };
+  if (failure.text_key.startsWith("workbench.") || isSharedRefusalTextKey(failure.text_key)) return failure;
+  const words = tryUiText(failure.text_key, failure.text_args);
+  return words ? { ...failure, words } : failure;
 }
 
 /** Carry an effect's settled outcome onto its review; an outcome not yet known stays uncertain and is never retried. */

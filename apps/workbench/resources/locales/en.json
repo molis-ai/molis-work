@@ -1986,7 +1986,13 @@
     "workbench.knowledge.error.source-unavailable": "This material can’t be organized right now. Check that the original opens and AI is allowed to read it.",
     "workbench.knowledge.error.source-changed": "The selected project materials can’t be used this time. Select them again and start a new request.",
     "workbench.knowledge.error.revision-changed": "This material changed during the turn. Read it again in a new turn to avoid mixing versions.",
-    "workbench.knowledge.error.line-missing": "This material has {count} lines. Choose a line within that range.",
+    "workbench.knowledge.error.line-missing": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "This material has {count} line. Choose a line within that range.",
+        "other": "This material has {count} lines. Choose a line within that range."
+      }
+    },
     "workbench.knowledge.error.section-missing": "This section is missing. Check the latest outline and choose a section again.",
     "workbench.knowledge.error.offset-outside": "The reading position is outside this section. Choose a position within it.",
     "workbench.knowledge.error.query-required": "Enter the text to find.",
@@ -9375,6 +9381,7 @@
     "workbench.skill-import.error.symlink": "This skill folder is a link. Import the skill from its actual folder.",
     "workbench.skill-import.error.duplicate": "This package already contains “{skill}”. Rename one of the skills before importing.",
     "workbench.skill-import.error.problem-at": "{file}: {reason}",
+    "workbench.skill-import.error.problems": "This skill has several problems: {problems}",
     "workbench.source-pull.error.evidence-key-missing": "Sync paused because the key for saving text is missing. Existing content is intact. Restore the original key and restart the app before syncing again.",
     "workbench.state-machine.error.transition": "This action isn’t available in the current state. Refresh to see what you can do now.",
     "workbench.storage.error.asset-damaged": "This copy no longer matches the saved version and can’t be opened.",

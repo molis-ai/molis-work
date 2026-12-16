@@ -596,7 +596,7 @@
     "status": 404,
     "type": "application/json",
     "code": "pages.not_found",
-    "error": "找不到这篇文档"
+    "text_key": "pages.error.not-found"
   },
   "GET <project>/api/dataset": {
     "status": 404,

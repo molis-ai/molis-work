@@ -13,6 +13,7 @@ import test from "node:test";
 import {
   ACTION_ERROR_CODE,
   ACTION_ERROR_KINDS,
+  ACTION_ERROR_TEXT_KEYS,
   actionErrorFromAvailability,
   ActionError,
   defineErrorCodes,
@@ -338,11 +339,12 @@ test("a Runtime route answers a failure with the status of its kind: the platfor
   ];
   const id = "e5272148-2238-470f-849b-edffc3bc1e59";
   // Batch 113: the words an in-process plugin's failure names leave its action door only when they are its own or the shared refusal words;
-  // any other key (the Host's `workbench.*`, a Host-only `common.error.*` sentence) is dropped there, so no Host exit can read it out.
+  // any other key (the Host's `workbench.*`, a Host-only `common.error.*` sentence) gives way there to its kind's shared words (decision 97),
+  // so no Host exit can read it out.
   const refused = (text_key: string) => new ActionError("failing.refused", "插件自己的拒绝", { kind: "invalid", text_key, text_args: { n: 1 } });
   const words: Array<[string, ActionError, string | undefined]> = [
-    ["the Host's own words are not the plugin's to name", refused("workbench.mainline.error.item-missing"), undefined],
-    ["nor a Host-only common sentence", refused("common.error.account-session-expired"), undefined],
+    ["the Host's own words are not the plugin's to name", refused("workbench.mainline.error.item-missing"), "common.error.invalid"],
+    ["nor a Host-only common sentence", refused("common.error.account-session-expired"), "common.error.invalid"],
     ["its own words pass", refused(`${id}.refused`), `${id}.refused`],
     ["and so does a shared refusal word", refused("common.error.forbidden"), "common.error.forbidden"],
   ];
@@ -508,7 +510,7 @@ test("a Runtime route and a plugin action refuse in their plugin's own words in 
   rememberUiLocale(home, "ja");
   const missingLocaleFailure = await tool.invoke(mcpCaller, probes[0]!.run, { key: own }).then(() => assert.fail("refuses"), (error: unknown) => error);
   assert.ok(missingLocaleFailure instanceof ActionError);
-  assert.equal(missingLocaleFailure.text_key, undefined, "unresolved plugin key in target locale is stripped at gateway exit");
+  assert.equal(missingLocaleFailure.text_key, ACTION_ERROR_TEXT_KEYS[actionErrorKind(missingLocaleFailure)], "an unresolved plugin key gives way to its kind's shared words at the gateway exit");
   assert.equal(missingLocaleFailure.text_args, undefined);
 
   const spoofDef: ActionDefinition<Record<string, never>, never> = {
@@ -539,7 +541,7 @@ test("a Runtime route and a plugin action refuse in their plugin's own words in 
   await tool.discover(mcpCaller);
   const directGatewayFailure = await tool.invoke(mcpCaller, spoofView, {}).then(() => assert.fail("spoof refuses"), (error: unknown) => error);
   assert.ok(directGatewayFailure instanceof ActionError);
-  assert.equal(directGatewayFailure.text_key, undefined, "gateway strips plugin-forged workbench.* text_key");
+  assert.equal(directGatewayFailure.text_key, ACTION_ERROR_TEXT_KEYS[actionErrorKind(directGatewayFailure)], "a plugin-forged workbench.* key gives way to its kind's shared words");
   assert.equal(directGatewayFailure.text_args, undefined, "gateway strips plugin-forged text_args");
   assert.notEqual(directGatewayFailure.message, enMessages.messages[workbenchKey]);
 });
@@ -595,7 +597,7 @@ test("P1-06 (Decision 97): forwarding LocalMcpServer cannot render plugin-forged
   assert.equal(mcpReply.result.isError, true);
   const mcpErrorBody = JSON.parse(mcpReply.result.content[0]!.text) as { error: string; code: string; text_key?: string; text_args?: unknown };
   assert.equal(mcpErrorBody.code, "spoof.denied", JSON.stringify(mcpErrorBody));
-  assert.equal(mcpErrorBody.text_key, undefined, "forwarding MCP output carries no forged workbench text_key");
+  assert.ok(mcpErrorBody.text_key === undefined || Object.values(ACTION_ERROR_TEXT_KEYS).includes(mcpErrorBody.text_key as never), "forwarding MCP output carries no forged workbench text_key, only its kind's shared one");
   assert.equal(mcpErrorBody.text_args, undefined, "forwarding MCP output carries no forged text_args");
   assert.notEqual(mcpErrorBody.error, enMessages.messages[workbenchKey], "forwarding MCP never renders spoofed workbench.* sentence");
 });

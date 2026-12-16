@@ -172,7 +172,9 @@ test("one guarded SDK transaction releases independent answers and never repeats
   const results = await queue.respondMany(batch);
   assert.deepEqual(results.map(result => "receipt" in result && result.receipt.status), ["approved", "rejected", "approved"]);
   assert.equal(queue.receipt(a.review_id)?.effect_settled, true);
-  assert.equal(queue.receipt(c.review_id)?.delivery_error, "delivery unknown");
+  // The executor's own error is a diagnostic: the receipt reads the platform's words for an unknown delivery.
+  assert.equal(withPagePacks("zh", [shippedPagePack("workbench", "zh")], () => queue.receipt(c.review_id)?.delivery_error),
+    withPagePacks("zh", [shippedPagePack("workbench", "zh")], () => uiText.text("workbench.agent-review.error.delivery-unknown")));
   assert.equal(queue.receipt(later.review_id)?.status, "pending");
   assert.equal(await store.read(later.reference), undefined);
   for (const item of batch.items) {

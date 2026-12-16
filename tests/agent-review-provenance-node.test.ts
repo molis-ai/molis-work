@@ -13,7 +13,7 @@ import { gatedWriter, testWorktreePort } from "./fixtures/test-vcs.js";
 import { gitAuthority, gitIntent } from "./fixtures/plugin-operation-intents.js";
 import { installGitWordsZh } from "./fixtures/git-words.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { commandRounds } from "./fixtures/command-round.js";
@@ -88,9 +88,9 @@ test("APR-08/12: a created worktree whose original authority ends before provena
   assert.ok(refusal instanceof Error);
   assert.partialDeepStrictEqual({ ...refusal }, { code: "EFFECT_RECONCILE_REQUIRED", recovery: "check_result",
     text_key: "git.error.uncertain-worktree", text_args: { directory: "reviewed", branch: proposed.branch } });
-  // The receipt keeps the refusal's dictionary words (the key and arguments it carries), never its developer diagnostic.
-  const { text_key, text_args } = refusal as unknown as { text_key: string; text_args: TextArgs };
-  const words = tryUiText(text_key, text_args);
+  // The receipt keeps the refusal's dictionary words (Git's own key and arguments, read where it arrived), never its developer diagnostic.
+  const { text_key, text_args } = refusal as ActionError;
+  const words = tryUiText(text_key!, text_args);
   assert.ok(words && receipt.effect_uncertain.includes(words));
   // The authority ended before the plugin could read the worktree's real path (every run after it is refused), so the record names the
   // worktree by its id in the installation's derived area, with its branch (batch 109-2: the plugin does not compute absolute paths).

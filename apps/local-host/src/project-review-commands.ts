@@ -1,4 +1,4 @@
-import { platformTextOwner, providerTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { providerTextOwner, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createHash, randomUUID } from "node:crypto";
 import { ActionError, READ_ONLY_EFFECTS, narrowAllowedEffects, type ActionCallContext, type ActionUserAction, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -257,8 +257,9 @@ async function loadOffer(host: MolisWorkLocalHost, project: LocalHostProjectRefe
     { request_id: lookup.request_id, ...(lookup.draft ? { draft: lookup.draft } : {}) });
   held.assertCurrent();
   if (rules.read(false).revision !== rulesRevision) throw stale();
-  // A plugin's review words are bound by the prefix the Plugin Runtime stamped on its provider; a system provider's by its own name.
-  const words = held.targetOwner.kind === "plugin" ? providerTextOwner(held.definition.provider) : platformTextOwner(held.targetOwner.provider_id);
+  // A plugin's review words are bound by the prefix the Plugin Runtime stamped on its provider; a system provider is the Host's own code,
+  // so its words are the workbench's.
+  const words = held.targetOwner.kind === "plugin" ? providerTextOwner(held.definition.provider) : WORKBENCH_TEXT_OWNER;
   if (!words) throw missing();
   const offer = reviewOffer(candidate, held.definition.action.subject_kinds, held.targetOwner, { read: decisions.findCommitted, actorId: held.caller.actor_id, words });
   const { request, target, whole_choices, round_id } = offer;

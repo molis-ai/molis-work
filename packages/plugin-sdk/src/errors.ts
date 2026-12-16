@@ -135,6 +135,14 @@ export function actionErrorResponse(error: unknown, options: ActionErrorBodyOpti
   return { status: actionHttpStatus(error), body: actionErrorBody(error, options) };
 }
 
+const RESPONSE_WORDS = Symbol.for("molis.work.responseWords");
+
+/** The words the answering exit already chose for a failure rebuilt from its response (`actionErrorFromResponse`), for an exit that passes it on. */
+export function responseWords(error: unknown): string | undefined {
+  const words = error && typeof error === "object" ? (error as Record<symbol, unknown>)[RESPONSE_WORDS] : undefined;
+  return typeof words === "string" ? words : undefined;
+}
+
 /** The failure a response stands for, so a caller on the other side of HTTP sees the same code, kind and details. */
 export function actionErrorFromResponse(status: number, body: unknown): ActionError {
   const answer = isRecord(body) ? body : {};
@@ -143,7 +151,9 @@ export function actionErrorFromResponse(status: number, body: unknown): ActionEr
   const raw = typeof answer.error === "string" && answer.error !== "" ? answer.error : "";
   const words = !raw && code === FALLBACK_CODE ? { text_key: FALLBACK_TEXT_KEY } : textOf(answer);
   const message = !raw || isGenericFailure({ code, ...words }) ? fallbackMessage() : raw;
-  return new ActionError(code, message, { kind, ...(isRecord(answer.details) ? { details: answer.details } : {}),
+  const error = new ActionError(code, message, { kind, ...(isRecord(answer.details) ? { details: answer.details } : {}),
     text_key: words.text_key ?? ACTION_ERROR_TEXT_KEYS[kind], ...(words.text_args ? { text_args: words.text_args } : {}),
     ...(isActionRecovery(answer.recovery) ? { recovery: answer.recovery } : {}) });
+  if (raw) Object.defineProperty(error, RESPONSE_WORDS, { value: raw });
+  return error;
 }

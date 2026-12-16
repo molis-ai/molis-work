@@ -2,7 +2,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ReviewDecisionReference, ReviewEvidence, ReviewRequirement, ReviewRequest, ReviewTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ProjectReviewCoverage, ProjectTrustedDecision, ReviewPresentation } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { storedTextRefOf, tryOwnedTextRef, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { PLATFORM_TEXT_OWNER, storedTextRefOf, tryOwnedTextRef, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 
 const invalid = () => new ActionError("actions.input_invalid", "Review evidence or requirements do not match the target revision", { text_key: "common.error.invalid" });
@@ -122,7 +122,7 @@ export function reviewRequirementCoverage(requirements: readonly ReviewRequireme
  * the same owner: its own words, or a shared `common.*` one.
  */
 function choiceText(value: unknown, owner: Owner, words: TextOwner | null): OwnedTextRef | null {
-  return words !== null ? tryOwnedTextRef(value, words) : storedTextRefOf(value, owner.kind === "plugin" ? owner.plugin_id : owner.provider_id);
+  return words !== null ? tryOwnedTextRef(value, words) : storedTextRefOf(value, owner.kind === "plugin" ? owner.plugin_id : PLATFORM_TEXT_OWNER);
 }
 
 function reviewChoice(value: unknown, owner: Owner, words: TextOwner | null): ReviewRequest["choices"][number] {

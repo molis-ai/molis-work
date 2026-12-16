@@ -8,7 +8,6 @@
  * Who a Skill is for (`applies_to`) is its SKILL.md's when it writes one, kept and never overridden; otherwise the person's, chosen at
  * the confirmation, the preview only pre-selecting it from the source (spec §9, 2026-11-08 用户定). The Host never fills it in itself.
  */
-import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { SkillImportDirectories } from "./skill-import-directory.js";
 import { localizeWebErrorMessage, readWorkbenchText } from "./ui-error-words.js";
 import { externalTool } from '@molis-ai/molis-work-contracts/platform/external-tools';
@@ -85,7 +84,7 @@ function folderSkill(skill: CharacterImportSkill, suggested: SkillAppliesTo): He
     const reasons = problems.map(problem => problem.path ? readWorkbenchText("workbench.skill-import.error.problem-at", undefined, [
       { name: "file", kind: "text", text: problem.path }, { name: "reason", kind: "text", text: problem.reason },
     ]) : problem.reason);
-    return reasons.length === 1 ? reasons[0]! : format.list.text(reasons);
+    return reasons.length === 1 ? reasons[0]! : readWorkbenchText("workbench.skill-import.error.problems", undefined, [{ name: "problems", kind: "list", items: reasons }]);
   }
 }
 

@@ -462,7 +462,7 @@ test("W3-02-G1-01 RAC-105-A-GW-01 real context deletion HTTP and its forwarding 
     });
     assert.equal(forwarded.isError, true);
     const text = forwarded.content[0]!.text;
-    assert.deepEqual(JSON.parse(text), { error: conflictWords, code: "example.runtime_busy", details });
+    assert.deepEqual(JSON.parse(text), { error: conflictWords, code: "example.runtime_busy", text_key: "common.error.conflict", details });
     assert.deepEqual((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjectDeletions())), []);
     assert.equal(existsSync(project.database_path), true);
   } finally { localHost.closeProject = original; }
@@ -508,7 +508,7 @@ test("a Host of another Home refuses the MCP tool at the control-token gate with
   assert.equal(refused.isError, true, refused.content[0]?.text);
   // The call meets the gate while the MCP lists its tools (the action gateway's client), so it never reaches the deletion request.
   assert.match(refused.content[0]?.text ?? "", /"code":"host\.request_refused"/, "the gate's 403 carries the one opaque refusal code, which the gateway passes on as it is");
-  assert.match(refused.content[0]?.text ?? "", /本地控制请求校验失败/);
+  assert.equal(JSON.parse(refused.content[0]?.text ?? "{}").error, pageText("zh")("common.error.forbidden"), "the gate's refusal reads as the shared forbidden words");
   assert.doesNotMatch(refused.content[0]?.text ?? "", /home_mismatch/, "that code is only reached by a Host whose token matches");
   assert.equal(existsSync(project.database_path), true);
   assert.equal((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjectDeletions())).length, 0, "the MCP process did not go on to delete in its own process");

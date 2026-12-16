@@ -303,14 +303,15 @@ export function readSyncReason(code: string, options: {
  * plugin's dictionary, or a shared refusal key), its sync or model reason, then its code's sentence, its kind's or its status's.
  * Never its message: that is for developers. Structured fields (`code`, `details`, `call_id`, `recovery`) stay as they are.
  */
-function bodyWords(record: Record<string, unknown>, status: number, locale: string | null | undefined, reader?: PluginTextReader | null): Pick<ActionErrorBody, "error" | "recovery"> {
+/** The words for a body, and whether they are its own key's: a body never names a key whose words it does not show. */
+function bodyWords(record: Record<string, unknown>, status: number, locale: string | null | undefined, reader?: PluginTextReader | null): Pick<ActionErrorBody, "error" | "recovery"> & { keyed: boolean } {
   const own = reader ? pluginRefusalWords(record, reader, locale) : null;
-  if (own !== null) return { error: own };
+  if (own !== null) return { error: own, keyed: true };
   const named = syncRefusalWords(record, locale) ?? sharedRefusalWords(record, locale);
-  if (named !== null) return { error: named };
+  if (named !== null) return { error: named, keyed: true };
   const modelFailure = pluginModelFailure(record, locale);
-  if (modelFailure !== null) return modelFailure;
-  return { error: readErrorWord(keyForError(typeof record.code === "string" ? record.code : undefined, record.details, status), locale) };
+  if (modelFailure !== null) return { ...modelFailure, keyed: false };
+  return { error: readErrorWord(keyForError(typeof record.code === "string" ? record.code : undefined, record.details, status), locale), keyed: false };
 }
 
 /** A `{ error, code?, ... }` HTTP error body in the reader's words; `reader` is the dictionary of the plugin whose route answered, when one did. */
@@ -319,7 +320,10 @@ export function localizeWebErrorBody(status: number, value: unknown, localeOverr
   // A Host refusal's ref (`platform_ref`) is the Host's own; it never leaves (`restoredPlatformRefusal` reads it first).
   const { platform_ref: _ref, ...record } = value as Record<string, unknown>;
   if (typeof record.error !== "string") return value;
-  return { ...record, ...bodyWords(record, status, localeOverride ?? activeLocale() ?? pageLocale(), reader) };
+  const { keyed: _keyed, ...words } = bodyWords(record, status, localeOverride ?? activeLocale() ?? pageLocale(), reader);
+  // A key stays with its body: a plugin's own key is read by its page with its own dictionary; a key it may not name never got this far
+  // (its refusal door gave it way to its kind's shared words).
+  return { ...record, ...words };
 }
 
 
@@ -431,7 +435,8 @@ export function gatewayActionErrorResponse(
   if (own !== null) return { status: response.status, body: { ...response.body, error: own } };
   // No words of its own that this caller may read: the key goes, and the words are its code's (never the message).
   const body = typeof key === "string" ? stripTextKey(response.body) : response.body;
-  return { status: response.status, body: { ...body, ...bodyWords(body as unknown as Record<string, unknown>, response.status, locale) } };
+  const { keyed: _keyed, ...words } = bodyWords(body as unknown as Record<string, unknown>, response.status, locale);
+  return { status: response.status, body: { ...body, ...words } };
 }
 
 /** Only the original refusal carries its trusted owner: its own key reads with that owner's dictionary. A plugin's refusal with no key

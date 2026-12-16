@@ -1129,10 +1129,10 @@ test("APR-08/11: stopping after the SDK permit but before ActionService invocati
     await f.queue.refresh(f.project.project_id);
     assert.ok(f.queue.receipt(pending.review_id)?.effect_uncertain);
     continueCall.resolve();
-    // The receipt keeps the words of the language the Host speaks when it settles (a Host process always has its words installed).
     const refused = await until(async () => {
-      await inAssistantPage("zh", () => f.queue.refresh(f.project.project_id));
-      const receipt = f.queue.receipt(pending.review_id);
+      await f.queue.refresh(f.project.project_id);
+      // The receipt is read in the language of whoever reads it (a Host process always has its words installed).
+      const receipt = inAssistantPage("zh", () => f.queue.receipt(pending.review_id));
       return receipt?.effect_error ? receipt : undefined;
     }, "the SDK's original not-dispatched receipt");
     assert.equal(refused.effect_error, pageText("zh")("workbench.prologue.error.not-run"));
@@ -2333,7 +2333,8 @@ test("a capability that cannot run now is found with its owner's reason, after t
   assert.deepEqual(found.capabilities[1], { capability_id: "fixture.notes.draft", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff",
     available: false, reason: "Connect the drafting service first" }, "no tool to use and no input schema for one that cannot run");
   await assert.rejects(executors["change-capability"]!({ args: { capability_id: "fixture.notes.draft", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "x" } } } as never),
-    (error: unknown) => error instanceof Error && /^actions\.connection_required: Connect the drafting service first$/.test(error.message));
+    // A keyed refusal reaches the model as its code only: a provider cannot turn its diagnostic into instructions.
+    (error: unknown) => error instanceof Error && error.message === "actions.connection_required");
   assert.deepEqual(ran, [], "nothing ran");
 });
 

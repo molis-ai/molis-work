@@ -8810,6 +8810,7 @@
     "workbench.skill-import.error.symlink": "这个技能文件夹是符号链接，请从它实际所在的文件夹导入。",
     "workbench.skill-import.error.duplicate": "同一个技能包里已有「{skill}」，请改名后再导入。",
     "workbench.skill-import.error.problem-at": "{file}：{reason}",
+    "workbench.skill-import.error.problems": "这个技能有几处问题：{problems}",
     "workbench.source-pull.error.evidence-key-missing": "找不到保存正文用的密钥，同步已暂停。已有内容仍在。请恢复原密钥，重启应用后再同步。",
     "workbench.state-machine.error.transition": "这项内容目前的状态不允许这项操作。请刷新后查看可用的操作。",
     "workbench.storage.error.asset-damaged": "这份内容与固定时不一致，无法打开。",

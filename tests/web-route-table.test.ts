@@ -119,7 +119,7 @@ const PROJECT_PROBES: Probe[] = [
   // Pages' positive path is its Runtime route (W5-01-PAGES-02); the short routes above are only the removed aliases.
   { method: "GET", path: "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages" },
   { method: "POST", path: "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/import/preview", body: {} },
-  { method: "GET", path: "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/no-such" },
+  { method: "GET", path: "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/no-such", refusalOwner: "pages" },
   { method: "GET", path: "/api/dataset" },
   { method: "GET", path: "/api/dataset/no-such" },
   // Dataset's positive path is its Runtime route; the short route above is only the removed alias.
@@ -200,7 +200,9 @@ async function fingerprint(response: Response, scrub: (text: string) => string, 
           assert.equal(record.error, pageText("zh", refusalOwner)(record.text_key));
           out.text_key = record.text_key;
         } else if (typeof record.text_key === "string" && !record.text_args) {
-          assert.equal(record.error, pageText("zh")(record.text_key));
+          // A plugin's own key (its prefix is not the platform's) reads with that plugin's words.
+          const owner = /^(workbench|common)\./u.test(record.text_key) ? undefined : record.text_key.split(".")[0];
+          assert.equal(record.error, owner ? pageText("zh", owner)(record.text_key) : pageText("zh")(record.text_key));
           out.text_key = record.text_key;
         } else out.error = scrub(record.error);
       }

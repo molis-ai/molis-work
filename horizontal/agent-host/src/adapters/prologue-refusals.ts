@@ -3,7 +3,11 @@ import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** What survives a restart. Never copy the diagnostic, stack or operation details into a receipt. */
-export type SavedRefusal = Pick<ActionError, "code" | "kind" | "text_key" | "text_args">;
+/**
+ * `words`: a plugin's own key as it read where the refusal arrived. A plugin's words are readable only inside its own live activation, never
+ * by its id, so a later reader (a receipt on a page) keeps these; the platform's keys are always read again in the reader's language.
+ */
+export type SavedRefusal = Pick<ActionError, "code" | "kind" | "text_key" | "text_args"> & { readonly words?: string };
 
 export function savedRefusal(error: unknown): SavedRefusal {
   if (error instanceof ActionError) {

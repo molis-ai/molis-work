@@ -467,13 +467,23 @@ export const assistantPanelActions = {
     })),
   questionDraft: panel("works.question_draft", "local_write", "保存问题的草稿", ofWork, async (entry, { work_id, body }, caller) => {
     const { store, service } = of(entry);
-    // Autosave never consumes the composer's words. A move does, so check its exact destination first.
+    const control = assistantPermissionCaller(caller, entry.page);
+    await control.beforeEffect();
+    const round = await service.reads.composerRun(work_id);
+    control.assertCurrent();
+    // A delayed autosave from another window must never change a closed
+    // question's material. Moving composer words also binds the exact field.
     if (body.draft_revision !== undefined) {
-      const control = assistantPermissionCaller(caller, entry.page);
-      await control.beforeEffect();
-      const round = await service.reads.composerRun(work_id);
-      control.assertCurrent();
       requireComposerQuestion(round, pageBody<NonNullable<AssistantSendInput["answer_to"]>>(body), "draft");
+    } else {
+      const question = round?.awaiting_input.find(item => item.pending_id === body.pending_id);
+      // An answered question leaves the pending list. Its receipt can still
+      // be on the way while the other window saves newer words (D91).
+      if (!round || round.ref.run_id !== body.run_id || !(question
+        ? question.answerable !== false && question.pending_revision === body.pending_revision
+        : store.permissionTransitions.isAnswering(work_id, round.ref.run_id, body.pending_id, body.pending_revision))) {
+        throw assistantErrors.stale("Question is no longer editable", { key: "workbench.assistant-send.draft-closed" });
+      }
     }
     return { ok: true, ...questionDrafts(store).save(work_id, String(body.pending_id ?? ""), body.values, body.draft_revision) };
   }, false, true),

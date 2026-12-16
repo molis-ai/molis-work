@@ -338,8 +338,15 @@ test("An HTTP answer returning late keeps the newer question draft from another 
     const pending_id = q.pending.pending_id;
     const answer = f.request(q.path + "/answer", { run_id: q.run.ref.run_id, pending_id, pending_revision: q.pending.pending_revision, values: { n0: "60" } });
     await Promise.race([entered.promise, answer.then(response => assert.fail(`Unexpected early reply ${response.status}`))]);
+    const original = { run_id: q.run.ref.run_id, pending_id, pending_revision: q.pending.pending_revision };
+    for (const mismatch of [{ pending_id: "closed-in-another-round" }, { pending_revision: original.pending_revision! + 1 }]) {
+      const invalid = await f.request(q.path + "/question-draft", { ...original, ...mismatch, values: { n0: "90" } });
+      assert.equal(invalid.status, 409, "a delayed receipt only covers the same question and revision");
+      assert.equal((await invalid.json()).code, "assistant.stale");
+    }
+    assert.deepEqual(f.store.get(LOCAL_PERSON_ACTOR_ID, q.work.work_id).question_drafts, { [pending_id]: { n0: "60" } });
     const newer = { n0: "75" };
-    const saved = await f.request(q.path + "/question-draft", { pending_id, values: newer });
+    const saved = await f.request(q.path + "/question-draft", { ...original, values: newer });
     assert.equal(saved.status, 200, await saved.clone().text());
     const readDraft = () => f.store.get(LOCAL_PERSON_ACTOR_ID, q.work.work_id).question_drafts?.[pending_id];
     assert.deepEqual(readDraft(), newer);
@@ -347,6 +354,9 @@ test("An HTTP answer returning late keeps the newer question draft from another 
     const accepted = await answer;
     assert.equal(accepted.status, 200, await accepted.clone().text());
     await until(() => q.adapter.read(q.run.ref), value => value.phase === "completed", "the original question completed");
+    const expired = await f.request(q.path + "/question-draft", { ...original, values: { n0: "90" } });
+    assert.equal(expired.status, 409, "a finished submission no longer holds the editor open");
+    assert.equal((await expired.json()).code, "assistant.stale");
     assert.deepEqual(readDraft(), newer);
     assert.equal(q.modelCalls(), 2);
   } finally { finish.resolve(); await q.close(); await f.close(); }

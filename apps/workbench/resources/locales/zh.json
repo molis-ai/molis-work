@@ -5,6 +5,7 @@
     "workbench.assistant-review.child-stopped": "主任务已停止这个子任务。",
     "workbench.assistant-review.parent-stopped": "主任务已停止。",
     "workbench.assistant-review.child-taken-back": "你已收回这个子任务。",
+    "workbench.assistant-send.draft-closed": "问题已结束。此处的改动没有保存，请先核对已保存的回答。",
     "workbench.assistant-send.queue-changed": "工作已交接，这条补充没有撤回。请刷新后查看排队内容。",
     "workbench.assistant-executor.control-refused": "执行方没有接受这次操作。请查看任务当前的状态。",
     "workbench.assistant-notice.subtask-update": "子任务有新进展",

@@ -5,6 +5,7 @@
     "workbench.assistant-review.child-stopped": "The parent task stopped this subtask.",
     "workbench.assistant-review.parent-stopped": "The parent task stopped.",
     "workbench.assistant-review.child-taken-back": "You took this subtask back.",
+    "workbench.assistant-send.draft-closed": "This question has closed. Your changes here were not saved. Check the saved answer.",
     "workbench.assistant-send.queue-changed": "The work changed hands. This input was not withdrawn. Refresh to check the queue.",
     "workbench.assistant-executor.control-refused": "The executor declined this action. Check the task’s current status.",
     "workbench.assistant-notice.subtask-update": "Subtask update",

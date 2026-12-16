@@ -4,7 +4,7 @@ import { assistantWords, savedFailure } from "./assistant-saved-text.js";
 import { isDeepStrictEqual } from "node:util";
 import { type AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { recordAssistantResultCard } from "./assistant-result-card.js";
-import { AGENT_QUESTION_UNAVAILABLE_KEYS } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { AGENT_QUESTION_UNAVAILABLE_KEYS, answerablePhase } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { actionResultSubject, declaredUndo, requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -17,7 +17,7 @@ import { assertPersonDecisionProject, type AssistantPersonDecision, type PersonA
 import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { exactRevision } from "./assistant-inputs.js";
 import { ownerOf } from "./assistant-round-start.js";
-import { afterParkedAnswer, answerablePhase, roundAfterParkedAnswer } from "./assistant-parked-answer.js";
+import { afterParkedAnswer, roundAfterParkedAnswer } from "./assistant-parked-answer.js";
 import { workPartition, RUNTIME, sessionRef, type AssistantServicePorts, type AssistantCaller, type AssistantRoundControl } from "./assistant-service-shared.js";
 import { activityLocale, activityTitles, titleIn, type CapabilityTitles } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
@@ -45,17 +45,17 @@ export class AssistantOutcomes {
     if (input.text !== undefined && typeof input.text !== "string") throw assistantErrors.invalid("Answer must be text", { key: "common.error.invalid" });
     const work = this.store.get(this.actorId, workId);
     const entry = this.store.permissionTransitions.holdWorkInput(workId);
-    try { return await this.answerOriginal(work, input, caller, entry.assertCurrent, execution); }
+    try { return await this.answerOriginal(work, input, caller, entry, execution); }
     finally { entry.release(); }
   }
 
-  private async answerOriginal(work: StoredWork, input: Parameters<AssistantOutcomes["answer"]>[1], caller: AssistantCaller | AssistantRoundControl, assertEntry: () => void, execution?: AssistantAnswerExecution): Promise<AssistantWorkView> {
+  private async answerOriginal(work: StoredWork, input: Parameters<AssistantOutcomes["answer"]>[1], caller: AssistantCaller | AssistantRoundControl, entry: ReturnType<AssistantStore["permissionTransitions"]["holdWorkInput"]>, execution?: AssistantAnswerExecution): Promise<AssistantWorkView> {
     const workId = work.work_id;
     const host = await this.ports.host();
     const assertLifetime = await holdAssistantWorkLifetime(host, work);
     const original = assistantEndControl(this.store, work);
     const assertCurrent = () => {
-      assertEntry(); assertLifetime?.(); original.assertCurrent(); execution?.assertCurrent();
+      entry.assertCurrent(); assertLifetime?.(); original.assertCurrent(); execution?.assertCurrent();
       const current = this.store.get(this.actorId, workId);
       if (current.archived || current.delegated_by?.taken_back_at) throw assistantErrors.state("Work archived or taken back", { key: "workbench.assistant.error.work-closed" });
       requireSynchronous(caller.assertBeforeStart?.(), "Final authority check must be synchronous");
@@ -69,6 +69,7 @@ export class AssistantOutcomes {
       }
       if (question.answerable === false) throw assistantErrors.state("The question cannot take an answer right now.",
         { key: AGENT_QUESTION_UNAVAILABLE_KEYS[question.unavailable_code ?? "unreadable"] });
+      entry.answering(run.ref.run_id, question.pending_id, question.pending_revision);
       return question;
     };
     if (work.executor.kind === "plugin") {

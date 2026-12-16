@@ -19,7 +19,6 @@ import { PENDING, within } from "./fixtures/stopped-calls.js";
 import { partitionInstallation } from "./fixtures/home-runtime.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { serveTestHost } from "./fixtures/test-home.js";
-import { pluginDocuments } from "./fixtures/plugin-documents.js";
 
 // Since batch 108 Issues runs in each partition it is added to (specs/unified-partition-plugins §4.2): its records are that partition's.
 // Since 109-3 the Home's own plugin runtime runs only the platform's parts (Shelf), and a Host takes no Home fixture: its lifecycle is checked
@@ -215,7 +214,8 @@ test("ISSUE-03 ISSUE-06 ISSUE-07 ISSUE-09 real HTTP and an authorized MCP client
     ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   const page = await request(`/projects/${project.project_id}`); assert.equal(page.status, 200);
   const html = await page.text();
-  assert.match(pluginDocuments(html).join(""), /data-issues="workbench"/u, "the Issue content is mounted in the isolated Host frame");
+  assert.ok(html.includes(`data-work-surface="${ISSUES_PLUGIN_ID}"`));
+  assert.ok(!html.includes("data-issue-composer"), "the server never draws the editor");
   assert.equal((await request(`${base}/create`, input, false)).status, 403);
   const image = attachedPng();
   assert.ok(image.data_url.length > 256_000);

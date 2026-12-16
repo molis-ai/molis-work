@@ -24,7 +24,7 @@ test("91-2: the timeline names the child and the execution report distinguishes 
     assert.equal(child.verb, read("coding.field.subtask"));
     assert.equal(child.doing, read("coding.call.subagent.doing"));
     assert.notEqual(child.verb, child.doing);
-    const activity = (["completed", "failed", "failed"] as const).map((state, i) => ({
+    const activity = (["completed", "failed", "failed", "started", "unknown"] as const).map((state, i) => ({
       call_id: String(i), name: "subagent", state, target: "role-" + i, summary: "", at: null, ...(i === 2 ? { error_code: "CANCELLED" } : {}),
     }));
     const report = createCodingExecutionReport({ session_id: "s1", runtime_id: "prologue", title: "Review", commands: [],
@@ -33,8 +33,9 @@ test("91-2: the timeline names the child and the execution report distinguishes 
           mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/work", realpath_verified: true } },
         usage: { tokens: { input: 0, output: 0 }, unavailable_reason: "unreported" },
         started_at: "2026-09-21T00:00:00Z", ended_at: "2026-09-21T00:01:00Z" } });
-    const labels = [read("coding.delegation-state.completed"), read("coding.timeline.failed"), read("coding.state.cancelled")];
-    assert.equal(new Set(labels).size, 3);
+    const labels = [read("coding.delegation-state.completed"), read("coding.timeline.failed"), read("coding.state.cancelled"),
+      read("coding.timeline.no-result"), read("coding.timeline.no-result")];
+    assert.equal(new Set(labels).size, 4);
     for (const [index, word] of labels.entries()) assert.ok(report.body_markdown.includes(child.verb + " · role-" + index + " · " + word));
   });
 });

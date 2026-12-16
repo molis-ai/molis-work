@@ -36,6 +36,11 @@ export function createPrologueCompactor(input: {
  * A snapshot written on its own call is sent with the round's output limit, and a snapshot the model stopped at that limit
  * fails instead of replacing the history: its end (blockers, unknown outcomes, the next action) is what a cut loses.
  * The round then continues on the history it had (`continueWhenCompactionFails`).
+ *
+ * Only this cold call passes through here. The SDK's same-prefix call (`summarizeWithPrefix`) runs inside the runtime with the
+ * round's own parameters, so it has the same limit, but the SDK accepts its text without looking at why it stopped: a prefix
+ * snapshot cut at the limit still replaces the history until the SDK checks the stop reason (62-1A follow-up, an SDK change).
+ * Nothing here sets `maxSummaryBytes`; with one, a run the SDK cancels at that budget could still end as `max-tokens` and fail.
  */
 function boundedSessions(sessions: CompactionModelSessions, maxOutputTokens: number | undefined): CompactionModelSessions {
   return {

@@ -285,7 +285,7 @@ test("a switched round fuses successive snapshots, preserves the task, live stee
       for (const text of [task, correction]) assert.ok(visible.includes(text), "compaction saw the person's complete request");
       if (i) assert.ok(visible.includes(result(i)), "the preceding snapshot reached the next compaction");
       if (i > 1) assert.ok(!visible.includes(result(i - 1)), "older snapshots left the working history");
-      // Both paths are held to the round's own output limit.
+      // Both paths are sent with the round's own output limit. Only the cold path also refuses a snapshot cut at it.
       assert.equal(body.max_tokens, 12_345);
       if (compactionPath(body) === "prefix") {
         assert.deepEqual(body.tools, parent.tools);

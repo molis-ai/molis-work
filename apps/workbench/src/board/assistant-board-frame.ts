@@ -10,7 +10,7 @@ import {
   renderIconSprite,
 } from "@molis-ai/molis-work-design-system";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
-import { ASSISTANT_ISLAND_FACTORY_SCRIPT, ATTENTION_FACTORY_SCRIPT, renderWorkbenchBar, WEB_LOCALES, type WebLocale, appearanceHead, type WorkbenchAppearance, renderInlinePageText, renderLanguageHead } from "@molis-ai/molis-work-app-workbench/board-parts";
+import { renderWorkbenchBar, WEB_LOCALES, type WebLocale, appearanceHead, type WorkbenchAppearance, renderInlinePageText, renderLanguageHead } from "@molis-ai/molis-work-app-workbench/board-parts";
 import { catalogInlinePageText } from "./board-text.js";
 import { CATALOG_FRAME_SCROLL } from "./frame-styles.js";
 import type { BoardSampleText } from "./assistant-board-text.js";
@@ -91,12 +91,7 @@ export function renderMolisWorkAssistantSpecimen(options: AssistantFrameOptions,
   <div hidden>${modeWords}</div>
   <script type="application/json" id="mw-asst-data">${data}</script>
   <script>${UI_REQUEST_CLIENT_SCRIPT}${VISUAL_FOUNDATION_CLIENT_SCRIPT}${DROP_ZONE_CLIENT_SCRIPT}${COMPOSER_LOADER_CLIENT_SCRIPT}</script>
-  <script>${ASSISTANT_FRAME_SCRIPT}</script>
-  <script>(board => board.start((${ASSISTANT_ISLAND_FACTORY_SCRIPT})({ translate: globalThis.t.text, route: board.route, headers: () => ({}), project: board.project,
-    showToast: board.toast, openItem: board.openItem, pluginTitle: (plugin) => plugin, receipts: (${INPUT_RECEIPTS_CLIENT_SCRIPT})(globalThis.t.text),
-    interaction: (client => (root, host) => client(root, { references: () => Promise.resolve({ items: [] }), ...host }))((${INTERACTION_CLIENT_SCRIPT_TYPED_DATES})) })))(globalThis.molisBoardAssistant);
-  (board => (${ATTENTION_FACTORY_SCRIPT})({ translate: globalThis.t.text, projectId: board.project.id, openItem: board.openItem,
-    route: board.route }))(globalThis.molisBoardAssistant);</script>
+  <script>${ASSISTANT_FRAME_SCRIPT}({ interaction: (${INTERACTION_CLIENT_SCRIPT_TYPED_DATES}), receipts: (${INPUT_RECEIPTS_CLIENT_SCRIPT}) });</script>
 </body>
 </html>`;
 }

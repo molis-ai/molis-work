@@ -1,3 +1,6 @@
+import { CONTEXT_TOOLBAR_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
+import { browserExport } from "./fixtures/workbench-browser-module.js";
+
 // RAC-1869–1871 (决定 91): what a "put it in" control (data-context-intake) carries goes on whole, however long: the frame bridge
 // (browser/plugin-frame/intake.ts, bundled here from its source), and the context bus's intake handler and starters (the shipped
 // CONTEXT_ACTIONS_FACTORY_SCRIPT on a small page port). Only the entry's id, an ASCII identifier, is bounded.
@@ -7,8 +10,10 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { buildSync } from "esbuild";
 import { LINGGUANG_PLUGIN_ID } from "@molis-ai/molis-work-plugin-lingguang";
-import { CONTEXT_ACTIONS_FACTORY_SCRIPT, PANE_MESSAGES_SCRIPT } from "@molis-ai/molis-work-app-workbench";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
+
+const PANE_MESSAGES_SCRIPT = browserExport("shell/pane-messages", "paneMessages");
+const CONTEXT_ACTIONS_FACTORY_SCRIPT = `(host) => ${browserExport("contextual/entry", "mount")}(host, (${CONTEXT_TOOLBAR_CLIENT_SCRIPT}), ${browserExport("shell/pane-messages", "sideFrameFrom")})`;
 
 const ORIGIN = "http://127.0.0.1:4173";
 const GREEN = "\u{1F7E2}"; // two UTF-16 units

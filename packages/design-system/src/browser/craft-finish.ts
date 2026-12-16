@@ -21,11 +21,10 @@ function craftFinish(): void {
   const still = navigator.webdriver === true;
   if (still) root.setAttribute("data-craft-still", "");
   const reduced = () => still || matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const embedded = body.hasAttribute("data-pane-embedded");
   const workbench = body.classList.contains("immersive-workbench");
 
   /* Opening a project: the sheet and the bar settle in. Once per page. */
-  if (workbench && !embedded && !reduced()) {
+  if (workbench && !reduced()) {
     body.classList.add("is-craft-opening");
     setTimeout(() => body.classList.remove("is-craft-opening"), 1400);
   }

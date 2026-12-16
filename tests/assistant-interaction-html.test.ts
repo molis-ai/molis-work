@@ -1,14 +1,13 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { runInNewContext } from "node:vm";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AssistantCard, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import {
   agentQuestionHtml, assistantCardHtml, assistantOutcomeSteps, assistantStepRow, drawAssistantReply, questionErrors,
 } from "@molis-ai/molis-work-app-local-host";
 import { assistantReviewHtml } from "@molis-ai/molis-work-app-workbench";
-import { ASSISTANT_STRIP_PART } from "../apps/workbench/dist/scripts/client/assistant-strip.js";
+import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { cardInputValues, instantIn, questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { pageText, withPageText } from "./fixtures/page-text.js";
 
@@ -207,11 +206,12 @@ test("the closed Assistant side pane leaves the single-choice waiting question v
   assert.equal(steps.has_waiting_step, false, "single choices are answer buttons without an individual waiting flag");
   const stage = { dataset: {} }, now = { textContent: "" };
   const strip = { hidden: true, dataset: {}, querySelector: (selector: string) => selector === "[data-assistant-strip-state]" ? stage : now };
-  runInNewContext(`${ASSISTANT_STRIP_PART}\npaintStrip();`, {
-    island: { querySelector: () => strip }, panel: { hidden: false }, sideOpen: () => false, curId: work.work_id,
-    view: { ...shown, ...steps, work }, WAITING: new Set([work.state]), stepRow: undefined, browserHeld: new Set(),
-    clip: (text: string) => text, stateLabel: (state: string) => state, ringState: (state: string) => state,
-  });
+  assistantModule("strip").createStrip({
+    island: { querySelector: () => strip }, panel: { hidden: false }, layout: { sideOpen: () => false },
+    session: { curId: work.work_id, view: { ...shown, ...steps, work } }, WAITING: new Set([work.state]),
+    display: {}, handback: { browserHeld: new Set() },
+    stateLabel: (state: string) => state, ringState: (state: string) => state,
+  }).paintStrip();
   assert.equal(strip.hidden, false);
   assert.equal(now.textContent, prompt);
 });

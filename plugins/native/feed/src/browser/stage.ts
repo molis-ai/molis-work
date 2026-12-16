@@ -44,14 +44,34 @@ export function feedStage(page: FeedPage) {
   let selected = "", quick = "all", detailRequest: AbortController | null = null;
   // An opened item is marked read once its detail is shown. A refresh that takes its reading over keeps that promise.
   let readOwed = "";
-  const query = new URLSearchParams(host.search), preferences = "feed:filters:" + (host.mount?.surface || "workbench") + ":" + (query.get("workbenchPane") || "main") + ":" + (query.get("paneItem") || "default");
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(preferences) || "null") as { quick?: string; fields?: Record<string, string> } | null;
-    if (saved) { quick = ["unread", "saved"].includes(saved.quick || "") ? saved.quick! : "all"; for (const [name, text] of Object.entries(saved.fields || {})) { const field = q<HTMLInputElement | HTMLSelectElement>("[data-feed-" + name + "]"); if (field && typeof text === "string") field.value = text; } }
-  } catch { /* A missing preference never blocks the owner-rendered page. */ }
+  const preferenceKey = () => "feed:filters:" + (host.mount?.surface || "workbench") + ":" + host.placeKey;
+  let preferences = preferenceKey();
+  const defaults = { search: "", "source-filter": "all", "type-filter": "all", "time-filter": "all", "status-filter": "active", sort: "newest" };
+  const setFilters = (saved?: { quick?: string; fields?: Record<string, string> }) => {
+    quick = saved?.quick === "unread" || saved?.quick === "saved" ? saved.quick : "all";
+    for (const [name, initial] of Object.entries(defaults)) {
+      const field = q<HTMLInputElement | HTMLSelectElement>("[data-feed-" + name + "]");
+      const value = saved?.fields?.[name];
+      if (field) field.value = typeof value === "string" ? value : initial;
+    }
+  };
+  const restoreFilters = () => {
+    try { setFilters(JSON.parse(sessionStorage.getItem(preferences) || "null")); }
+    catch { setFilters(); }
+  };
+  restoreFilters();
   const value = (name: string, fallback: string) => q<HTMLInputElement | HTMLSelectElement>("[data-feed-" + name + "]")?.value || fallback;
   const expanded = (open: boolean) => { host.root.dataset.expanded = String(open); const area = q("[data-feed-stage-workspace]"); if (area) area.hidden = !open; };
   const collapse = () => { const focused = Boolean(focusedItem); focusedItem = ""; selected = ""; detailRequest?.abort(); expanded(false); all("[data-feed-entry-detail], [data-feed-detail]").forEach(node => node.hidden = true); all(ENTRY).forEach(node => { node.classList.remove("is-selected", "is-open"); node.setAttribute("aria-selected", "false"); node.setAttribute("aria-expanded", "false"); }); host.root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", surface_title: "Feed" })); return focused; };
+  // A single mounted list can follow the person from one tab to another, even for the same source.
+  const syncPlace = () => {
+    const next = preferenceKey();
+    if (preferences === next) return false;
+    preferences = next;
+    collapse();
+    restoreFilters();
+    return true;
+  };
   const placeholder = (text: string, retry = false) => {
     const empty = q("[data-feed-detail-empty]"); if (!empty) return;
     empty.hidden = false; const title = q("[data-feed-detail-empty-title]", empty); if (title) title.textContent = text;
@@ -186,7 +206,7 @@ export function feedStage(page: FeedPage) {
     const option = target.closest<HTMLElement>("[data-feed-filter-option]");
     if (option) { const control = q<HTMLSelectElement>("[data-feed-" + (option.dataset.feedFilterOption === "sort" ? "sort" : option.dataset.feedFilterOption + "-filter") + "]"); if (control) control.value = option.dataset.feedFilterValue || ""; reload(); return; }
     if (target.closest("[data-feed-filter-trigger]")) { const panel = q("[data-feed-filter-panel]"); if (panel) { panel.hidden = !panel.hidden; target.closest("button")?.setAttribute("aria-expanded", String(!panel.hidden)); } return; }
-    if (target.closest("[data-feed-filter-reset],[data-feed-clear-filters]")) { quick = "all"; for (const kind of ["source", "type", "time", "status", "sort", "search"]) { const control = q<HTMLInputElement | HTMLSelectElement>("[data-feed-" + (["source", "type", "time", "status"].includes(kind) ? kind + "-filter" : kind) + "]"); if (control) control.value = kind === "sort" ? "newest" : kind === "status" ? "active" : kind === "search" ? "" : "all"; } reload(); return; }
+    if (target.closest("[data-feed-filter-reset],[data-feed-clear-filters]")) { setFilters(); reload(); return; }
     const action = target.closest<HTMLButtonElement>("[data-feed-action]");
     if (action) {
       event.preventDefault(); if (action.disabled) return; const check = page.guard(); action.disabled = true; const release = page.pending(() => { if (action.isConnected) action.disabled = false; });
@@ -228,7 +248,7 @@ export function feedStage(page: FeedPage) {
     const source = selected && q('[data-feed-entry-id="' + CSS.escape(selected) + '"]')?.dataset.feedEntrySourceId;
     return subjects.some(row => row.kind === "feed_item" && row.id === selected || row.kind === "source" && row.id === source || row.kind === "feed_rule");
   };
-  return { open, refreshSelectedDetail, detailAffected, clearFocus: () => { focusedItem = ""; }, queryInput,
+  return { open, refreshSelectedDetail, detailAffected, syncPlace, clearFocus: () => { focusedItem = ""; }, queryInput,
     hasPreferences: () => quick !== "all" || queryInput().filter !== JSON.stringify({ status: "active", sort: "newest" }),
     resetPage: () => { depth = FEED_PAGE_SIZE; }, keepDepth: () => { depth += FEED_PAGE_SIZE; },
     select, collapse, filter, click, scroll, restoreScroll: (kept: ReturnType<typeof scroll>, reread: boolean, signal: AbortSignal) => {

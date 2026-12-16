@@ -476,8 +476,9 @@ test("all builtin action declarations feed the Agent palette without maintaining
 
 // D-16 (12 assets): a judgment rule change offers Undo instead of asking first.
 test("D-16 judgment rule settings: the client offers undo", async () => {
-  const fnEvents = await readFile(new URL("../apps/workbench/dist/judgment-rules/client-events.js", import.meta.url), "utf8");
-  const fnRecords = await readFile(new URL("../apps/workbench/dist/judgment-rules/client-records.js", import.meta.url), "utf8");
-  assert.match(fnEvents, /const offerUndoAction/);
+  const fnEvents = await readFile(new URL("../apps/workbench/src/browser/settings/judgment/events.ts", import.meta.url), "utf8");
+  const fnRecords = await readFile(new URL("../apps/workbench/src/browser/settings/judgment/records.ts", import.meta.url), "utf8");
+  assert.match(fnRecords, /const offerUndoAction/);
+  assert.match(fnEvents, /offerUndoAction\(/);
   assert.match(fnRecords, /offerUndoAction\(/);
 });

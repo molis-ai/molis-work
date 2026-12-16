@@ -65,16 +65,32 @@
 
 ### 右栏视图
 
-1. **声明与注册**。插件用 [`ui.views`](../../skills/molis-plugin-dev/elements.md#side-views) 声明 `slot: "side"`，在 `start` 返回对应贡献。[`UiViewRegistry`](../../packages/ui-host/src/view-registry.ts) 按可用插件解析视图。工作台的 [`sideEntries`](../../apps/workbench/src/plugin-catalog.ts) 取出右栏项，[页面渲染器](../../apps/workbench/src/shell-page-renderer.ts) 经 `pluginSideTab` 转成与平台页签共用的 `SideTab`。
-2. **打开**。主区发 `molis:side-open`。[`side-panel.ts`](../../apps/workbench/src/side-panel.ts) 解析目标，调用 [`withSidePane`](../../apps/workbench/src/tab-workspace-ops.ts) 的操作更新 `state.side`。跟随对象的入口由 [`side-panel-context.ts`](../../apps/workbench/src/side-panel-context.ts) 按焦点投递上下文。
-3. **挂载**。项目请求进入 [`sideViewRoute`](../../apps/local-host/src/web-project-platform-routes.ts)。[`renderSideViewDocument`](../../apps/workbench/src/side-view-document.ts) 查找有效视图，通过 [`runtimeSideView`](../../apps/local-host/src/project-plugin-stages.ts) 绑定当前安装的贡献和表面。[父端](../../apps/workbench/src/browser/plugin-frame/parent.ts) 建立隔离框与端口，[子端](../../apps/workbench/src/browser/plugin-frame/child.ts) 将 `host` 交给插件客户端。
-4. **显示与隐藏**。同源文档逐层接收 `molis:frame-visible`，隔离框经端口接收状态。两条路径都驱动[视图生命周期](../platform/UI-PLATFORM.md#原生客户端生命周期)。
-5. **定向刷新**。写动作声明的 `invalidates` 或 `services.ui.invalidate` 经[宿主刷新服务](../../apps/local-host/src/plugin-refresh.ts)进入 `/api/events`。工作台 [`pageRefreshTransport`](../../apps/workbench/src/browser/plugin-frame/view.ts) 核对页面授权并转发匹配通知，插件通过 `host.onRefresh` 重读受影响的内容。
+1. 插件用 [`ui.views`](../../skills/molis-plugin-dev/elements.md#side-views) 声明 `slot: "side"`，在 `start` 返回对应贡献。[`UiViewRegistry`](../../packages/ui-host/src/view-registry.ts) 按可用插件解析视图。工作台的 [`sideEntries`](../../apps/workbench/src/plugin-catalog.ts) 取出右栏项，[页面渲染器](../../apps/workbench/src/shell-page-renderer.ts) 经 [`pluginSideTab`](../../apps/workbench/src/side-panel.ts) 转成与平台页签共用的 `SideTab`。
+2. 主区发 `molis:side-open`。[`createSidePane`](../../apps/workbench/src/browser/shell/side-panel.ts) 解析目标，调用 [`withSidePane`](../../apps/workbench/src/tab-workspace-ops.ts) 的操作更新 `state.side`。移动已有标签走下方的[对象挂载](#对象移位与嵌入)。
+3. 项目请求进入 [`sideViewRoute`](../../apps/local-host/src/web-project-platform-routes.ts)。[`renderSideViewDocument`](../../apps/workbench/src/side-view-document.ts) 查找有效视图，通过 [`runtimeSideView`](../../apps/local-host/src/project-plugin-stages.ts) 绑定当前安装的贡献和表面。[工具页](../../apps/workbench/src/browser/shell/side-view.ts) 每次挂载时向所在右栏问一次当前位置，随即挂插件隔离框。显示与隐藏见[视图生命周期](../platform/UI-PLATFORM.md#原生客户端生命周期)。
+4. 同源工具页的[转发桥](../../apps/workbench/src/browser/shell/side-bridge.ts)只接收直接父页的指令。工作台用 [`sideFrameFrom`](../../apps/workbench/src/browser/shell/pane-messages.ts) 核对源与实际工具窗口，`sideForward` 只转发登记的事件。跟随对象时，[`bindSideContext`](../../apps/workbench/src/browser/shell/side-panel-context.ts) 按工具窗口和 `context_epoch` 把命令交给当前聚焦的根。[插件桥](../../apps/workbench/src/browser/plugin-frame/messages.ts) 经端口投递。回执须匹配请求、对象及仍在原窗格和标签的根，且只回到原工具一次。拒绝用例见 [S-30](security-invariants/S-30.md)。
+5. 写动作声明的 `invalidates` 或 `services.ui.invalidate` 经[宿主刷新服务](../../apps/local-host/src/plugin-refresh.ts)进入 `/api/events`。工作台 [`pageRefreshTransport`](../../apps/workbench/src/browser/plugin-frame/view.ts) 核对页面授权并转发匹配通知，插件通过 `host.onRefresh` 重读受影响的内容。
+
+### 对象移位与嵌入
+
+同一工作台文档内，[`createClones` 的 `mountObject`](../../apps/workbench/src/browser/shell/pane-clones.ts) 接收宿主选定的容器、目标、位置键和打开原因。宿主核对目标所属插件和表面，返回 `root`、`ready`、`setVisible` 与 `dispose`。以下是三个入口。
+
+| 用户操作 | 工作台怎样选定对象 |
+| --- | --- |
+| 在主区打开或分屏 | [窗格布局](../../apps/workbench/src/browser/shell/tab-workspace-panes.ts)在 CSS Grid 中为标签选根。双开可从模板创建独立副本，各有自己的位置、页面授权与端口。 |
+| 移到右栏，再移回 | [`moveToSide`、`showSideObject` 和 `moveToMain`](../../apps/workbench/src/browser/shell/tab-workspace-plugins.ts)沿用原标签 ID。已挂载的同一标签用 `moveBefore` 移动活节点，保留编辑与端口。刷新后按声明和保存的目标重新挂载。对象已删除或插件已移除时显示相应占位。 |
+| 在页内查看另一个对象 | `host.view.embed` → [`childEmbeds` 经调用页端口发给 `pageEmbeds`](../../apps/workbench/src/browser/plugin-frame/embed.ts) → 校验同项目目标和调用页授权 → 为该占位分配独立位置并直接 `mountObject`。目标插件用自己的授权，成果固定版本走自己的片段请求。就绪后复核页面授权、槽位与挂载仍有效再开放交互。失败、关闭或撤权释放对应挂载，旧结果不能关掉新目标。 |
+
+[`prepareSurface`](../../apps/workbench/src/browser/shell/editing-graph.ts) 把选定的根交给 [`createDeferredClients`](../../apps/workbench/src/browser/shell/deferred-plugin-client.ts)。加载器按根暂存选择与记录请求，就绪后核对位置再交付。[父端](../../apps/workbench/src/browser/plugin-frame/parent.ts)在握手时核对实际框窗口、不透明源、本次挂载的随机值和端口。[子端](../../apps/workbench/src/browser/plugin-frame/child.ts)通过本次端口接收选择，先更新 `host.placeKey` 再向根投递 `molis-work:select-item`。启动恢复的空选择不能抹掉已有目标。[`open-record`](../../apps/workbench/src/browser/plugin-frame/open-record.ts) 用请求编号关联回答，取消或释放后旧回执无效。窗口消息不能代替对象端口。
+
+工作台不再通过查询串向插件传递位置和选择。嵌入页的 `host.search` 为空。[Feed](../../plugins/native/feed/src/browser/stage.ts) 按位置保存筛选，[Goals](../../plugins/native/goals/src/browser/factory.ts) 接收对象与视图，[灵光](../../plugins/native/lingguang/src/browser/commands.ts) 接收记录与选择并在[读取完成时](../../plugins/native/lingguang/src/browser/load.ts)核对目标和位置。
+
+两份副本、移动与迟到恢复、嵌入中途关闭或撤权见[位置与嵌入用例](../../tests/plugin-place-key.e2e.test.ts)。[原处卡片与定位](../platform/UI-PLATFORM.md#原处卡片与定位)说明占位如何跟随页面。[工作台构建与调试](../../apps/workbench/README.md#浏览器模块与调试)列出实际交付的入口。
 
 ### 项目的第一页与当前事项（第 37 批）
 
 - **项目首页。** 单一声明式块排法首页由 `horizontal/surfaces` 驱动（`surfaces.home-layout.*`），项目库按人一行保存 `home_layouts`，每个已启用插件自动按 Opt-In `overview` 呈现一块（新装插件默认排到末尾并显示），支持在「调整」中改序、隐藏/显示、切换行/卡与即时撤销；数据刷新走 `invalidate(target)` → 单复用 SSE → `host.onRefresh`。 · [呈现组合](../../horizontal/surfaces/src/home.ts)
-- **事项。** 左上切换器把选择送到项目受保护入口。服务按调用者权限执行主线动作，`horizontal/mainline` 保存事项容器、引用与排列；来源的名称、完成态和呈现由声明该来源的插件读取。工作台按项目与事项保存页签、草稿、焦点和右栏。助理把在这件事项下开的对话记上 `work_item_id`，输入栏清除范围只改变本条发送。已开始的工作沿原会话或任务引用读回。[主线合同](../../specs/work-mainline/spec.md) · [切换器](../../apps/workbench/src/browser/mainline-switcher.ts) · [项目读取入口](../../apps/local-host/src/mainline-view-http.ts) · [助理输入](../../apps/workbench/src/scripts/client/assistant-composer.ts)
+- **事项。** 左上切换器把选择送到项目受保护入口。服务按调用者权限执行主线动作，`horizontal/mainline` 保存事项容器、引用与排列；来源的名称、完成态和呈现由声明该来源的插件读取。工作台按项目与事项保存页签、草稿、焦点和右栏。助理把在这件事项下开的对话记上 `work_item_id`，输入栏清除范围只改变本条发送。已开始的工作沿原会话或任务引用读回。[主线合同](../../specs/work-mainline/spec.md) · [切换器](../../apps/workbench/src/browser/mainline-switcher.ts) · [项目读取入口](../../apps/local-host/src/mainline-view-http.ts) · [助理输入](../../apps/workbench/src/browser/assistant/composer.ts)
 
 ## 3. 链 2：外部 Runtime 经 MCP → 逐客户端授权 → 同一条业务路径
 
@@ -108,7 +124,7 @@
 
 | # | 环节 | 归谁 | 输入 → 输出 | 身份与权限 | 失败时 | 事件与记录 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 页面发送 | `apps/workbench/src/scripts/client/assistant-island.ts` → `apps/local-host/src/assistant/assistant-http.ts`（`/api/assistant/send`） | 文字、材料、`request_id`（页面自己写的话另带 `written_by: "page"`，路由只认这个值）→ 一次 Send | 链 1 的步骤 2 到 4；项目只决定新工作的范围 | 共同 `ActionError` 按 owner kind 给状态；`assistant.not_found` / `assistant.expired` 404、scope 403、冲突类 409，其余助理业务拒绝 400；Memory 拒绝保留 `memory.*` 及其 kind；未知内部异常 500 / `actions.execution_failed`。失败的工作与修复入口在 `details.work` / `details.action` | 无 |
+| 1 | 页面发送 | `apps/workbench/src/browser/assistant/send.ts` → `apps/local-host/src/assistant/assistant-http.ts`（`/api/assistant/send`） | 文字、材料、`request_id`（页面自己写的话另带 `written_by: "page"`，路由只认这个值）→ 一次 Send | 链 1 的步骤 2 到 4；项目只决定新工作的范围 | 共同 `ActionError` 按 owner kind 给状态；`assistant.not_found` / `assistant.expired` 404、scope 403、冲突类 409，其余助理业务拒绝 400；Memory 拒绝保留 `memory.*` 及其 kind；未知内部异常 500 / `actions.execution_failed`。失败的工作与修复入口在 `details.work` / `details.action` | 无 |
 | 2 | 去重与建工作 | `AssistantService.send`（`apps/local-host/src/assistant/assistant-service.ts`） | `request_id` 先认领 → 新建或取回工作 | 同一 `request_id` 只执行一次，重复请求返回第一次的结果。新工作记录交办材料指明的对象（`origin_material_id`）或已加入的页面对象为来源；运行时受理后才记录本次材料关系 | 失败时释放认领，未发出的话留作草稿 | 助理在 [Home 块](HOME-DATA.md) `home/home.db` 中写入工作、材料、关系 |
 | 3 | 派出一轮 | `AssistantDispatch.dispatch`（`apps/local-host/src/assistant/assistant-dispatch.ts`）→ `horizontal/agent-host/src/index.ts`（`AgentHost.start`） | 任务、材料、`action_gateway: true`、预算 → 一个运行句柄 | Host 从插件声明冻结角色；核对工作区方式、会话归属（项目、插件、安装、actor 必须一致）与本轮 SDK 执行预算 | `assistant.needs_check`；`agent.role_not_declared`、`agent.capability_unavailable`、`agent.session_unknown` 等 | 助理记下这一轮（`addRound`）；Prologue 持久保存运行；这一轮的冻结记录带它的调用编号（`frozen.call_id`） |
 | 4 | 授权来源 | `apps/local-host/src/assistant/assistant-round-actions.ts`（经 `UnifiedPermissionService` 收口） | → 每次调用重新计算的上下文 | 本工作范围内对 `agent` 开放的动作，减去人关掉的；`validate_authority` 在每次派发时重读目录 | `assistant.action_revoked` | 无；每次调用的上下文都带这一轮的调用编号 |
@@ -402,7 +418,7 @@ B9 其余三组的写入已接入动作，见 §10.1.1；插件创作台一组�
 
 | # | 环节 | 归谁 | 输入 → 输出 | 身份与权限 | 失败时 | 事件与记录 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 页面发请求 | `apps/workbench/src/scripts/client/assistant-composer.ts`，经 `packages/ui-host/src/request-client.ts` | 输入框的 `+` 菜单打开、按 `query` 变化 → `POST` `/api/composer/sources`、`/api/composer/pick` | 页面会话凭据加一次性键；页面只带自己的请求，不带身份 | 助手把失败变成带 `code` 的 `Error`；页面忽略已过期的选取 | 无 |
+| 1 | 页面发请求 | `apps/workbench/src/browser/assistant/composer.ts`，经 `packages/ui-host/src/request-client.ts` | 输入框的 `+` 菜单打开、按 `query` 变化 → `POST` `/api/composer/sources`、`/api/composer/pick` | 页面会话凭据加一次性键；页面只带自己的请求，不带身份 | 助手把失败变成带 `code` 的 `Error`；页面忽略已过期的选取 | 无 |
 | 2 | 路由与绑定 | `apps/local-host/src/web-catalog-routes.ts`（没有项目时只列 Home 来源）、`apps/local-host/src/web-project-platform-routes.ts`（项目里列本项目来源）→ `apps/local-host/src/composer-sources-http.ts` | 路径加项目 → 绑定的动作客户端 | 项目由 Host 按路径给；`bindLocalWebActions` 按页面内置权限集与 Runtime grant 造调用者；插件页面没有进这个入口的路（页面授权只到它自己的路由） | 405 只收 `POST`；请求关闭时 `actions.cancelled`（`AbortController` 转成 `caller.signal`） | 无 |
 | 3 | 列来源 | `apps/local-host/src/composer-sources-http.ts` 的 `isSource`，按 `view.action.composer_source` 从动作目录挑；声明形状在 `packages/contracts/src/platform/composer.ts`；来源名按声明的 `title_text`、插件名按 Manifest 的 `name_text`，由同文件 `sourceWords` 从此刻运行的发行物取当前语言的词（`apps/local-host/src/running-plugin-text.ts` 的 `runningPluginText`：安装记录正在运行这份 Manifest，读这个运行实例的语言文件，与插件目录同源；内置、装上的和 `molis-work plugin dev` 跑的插件一样；运行的 Manifest 没有声明这个来源、或缺词时用原文 `title` 与插件名） | 目录 → 每个可用来源的 `capability_id`、`provider_id`、标题（按页面语言取插件语言文件里的词） | 只列此刻发现得到、对这个层（`plain`／`ai`）开放且被授权的来源；只按登记与声明取词，不按插件名开分支 | 来源停用、卸载或不再授权就不列，不报错 | 无 |
 | 4 | 选一项 | 同一文件：只调第 3 步列出的那一个精确能力 | 查询词、`limit`、当前对象（只在来源自己的 `subject_kinds` 内）→ 资料引用 | 调用者仍是页面这个人；来源不能借这次调用拿到别的东西 | 来源不在了 → `composer.source_unavailable`；来源返回不属于自己的资料 → 同一个码 | 无（只读；不写业务数据） |
@@ -451,7 +467,7 @@ B9 其余三组的写入已接入动作，见 §10.1.1；插件创作台一组�
 
 | # | 环节 | 归谁 | 输入 → 输出 | 身份与权限 | 失败时 | 事件与记录 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 页面请求 | `apps/workbench/src/side-panel-files.ts`、`materials-reader-client.ts`、`browser/knowledge/picker.ts`、Coding 的 `browser/main/files-face.ts` | 打开来源／条目／正文、按引用读、固定全文或选区、把前后两版交给 Diff → `GET /api/side/files/sources?first_pages=1`、`/api/side/files/entries|content|raw`、`POST /api/materials/open|read|capture|pinned`、`GET /api/materials/content|position` | 页面会话凭据；项目由宿主按路径给，页面不带身份；本人调用的写动作仍走页面自己的权限 | 404 来源不在、400 预览参数缺失、`actions.subject_unavailable|subject_changed|forbidden|input_too_large` 按操作给；一个来源失败不遮住其余来源 | 无（读取）；调用记录按动作规则留行 |
+| 1 | 页面请求 | 工作台 `src/browser/` 下的 `side-tools/files/entry.ts`、`materials/reader.ts`、`knowledge/picker.ts`、Coding 的 `browser/main/files-face.ts` | 打开来源／条目／正文、按引用读、固定全文或选区、把前后两版交给 Diff → `GET /api/side/files/sources?first_pages=1`、`/api/side/files/entries|content|raw`、`POST /api/materials/open|read|capture|pinned`、`GET /api/materials/content|position` | 页面会话凭据；项目由宿主按路径给，页面不带身份；本人调用的写动作仍走页面自己的权限 | 404 来源不在、400 预览参数缺失、`actions.subject_unavailable|subject_changed|forbidden|input_too_large` 按操作给；一个来源失败不遮住其余来源 | 无（读取）；调用记录按动作规则留行 |
 | 2 | Host 资料服务 | `apps/local-host/src/materials-http.ts`、`system-materials-actions.ts`、`materials.files.entries/content` | 上面的请求 → 调 `projects.directories.get`、`projects.workspace.files.read`；打开/固定走同一项目连接的事务 | 调用者由 `localWebActionContext` 造，资料服务只拿 `workspace:read` 加 open/capture 的 `artifact:read|write`、`storage:private`；文件读取按调用者当前可读的文件夹解析，个人固定版本还比 `owner_actor_id` | 文件夹不在、路径越界、指纹不符、选区失效、内容超过内联上限都拒绝；拒绝不写过程项/端口/事件 | 打开写阅读位置和 `files` 输出；固定写过程项、端口和两库复制日志，同事务提交 |
 | 3 | 知识来源 | `horizontal/knowledge` 的 `workspace_file` 来源与 `workspace.ts`；选择器用 `knowledge.glob` 列目录、`materials.read` 读 revision | 项目文件夹的相对路径 → `workspace_file` 引用；只存引用，不存正文 | 由调用者的目录权限决定可见条目；来源不借调用拿到别的目录 | 目录不在、引用脱钩、越权读取按 knowledge 与资料服务的拒绝 | 无第二份正文；`materials.recent`／`origins` 只记引用与现读出处处 |
 | 4 | 消费方 | Diff 的默认来源、Coding 的「打开资料」、Goal 的固定版本 | `{ plugin_id: "system.materials", port }` → 当前输出；或 `MaterialRef` → 固定快照/选区 | 默认绑定按当前完整 subject 的同意；旧 Files 同意撤销后不生效；`resolvePortInput` 核来源、类型/schema、输出引用、producer UUID 与个人 owner | 来源不在、同意撤回、类型不符、版本不可读都拒绝，不交旧内容 | 端口投递与消费沿 Runtime；固定成果版本仍归成果库 |
@@ -487,7 +503,7 @@ B9 其余三组的写入已接入动作，见 §10.1.1；插件创作台一组�
 
 | # | 环节 | 归谁 | 输入 → 输出 | 身份与权限 | 失败时 | 事件与记录 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 页面发送 | `apps/workbench/src/scripts/client/work-records.ts`（唯一发送处；全局搜索、情境条、开场建议、首页建议调它） | 界面阶段 → 队列；每 2 秒至多一次，页面隐藏／离开时循环分批 `keepalive` 立即排空；一批至多 100 条 | 页面不带身份；项目页经 `host.route` 加项目前缀 | 失败不改页面 | `ui.open`、`ui.dwell`、`ui.candidates`、`ui.locate`（含 `loading` 与外壳历史后退的 `returned`） |
+| 1 | 页面发送 | `apps/workbench/src/browser/shell/work-records.ts`（唯一发送处；全局搜索、情境条、开场建议、首页建议调它） | 界面阶段 → 队列；每 2 秒至多一次，页面隐藏／离开时循环分批 `keepalive` 立即排空；一批至多 100 条 | 页面不带身份；项目页经 `host.route` 加项目前缀 | 失败不改页面 | `ui.open`、`ui.dwell`、`ui.candidates`、`ui.locate`（含 `loading` 与外壳历史后退的 `returned`） |
 | 2 | 路由与门 | `apps/local-host/src/observation-shell-entry.ts`、`apps/local-host/src/web-entry-actions.ts` 的 `webEntryDoor.entryOf` | `POST /api/observation/ui` 或 `/projects/<id>/api/observation/ui` → 这次请求的入口凭据 → `observation.report` | 只服务本人、没有 `host_plugin` 与 `delegated_by`、项目与签发时一致；别的路由、插件页面、手写的 `user` 调用一律 `actions.forbidden`；`owner = shell`，只收 `ui.*` | 拒绝，不写记录；`S-observation-records` 有拒绝用例 | `ui.*` |
 | 3 | 插件上报 | `plugins/native/workflows/src/observation.ts`、`plugins/native/workflows/src/plugin.ts`；能不能调问统一权限服务 | 工作流每次交接 → `observation.report`，以自己的安装身份、业务写完之后 await | 插件主人取宿主签发的 `host_plugin.plugin_id`，只收自己前缀；受众只有 `user` 与 `plugin` | 上报被拒或失败不改业务；动作被取消或撤权后不再报失败步骤（S-35） | `io.molis.work.native.workflows.step` |
 | 4 | 上报处理器 | `horizontal/observation/src/report.ts` 的 `handleReport` | 一次上报 → 逐条前缀校验、入队；不限每日累计字节或条数，保留 `L5-15` 64 MiB 磁盘上限与 90 天滚动清理护栏 | 上报方从调用上下文取（插件安装或外壳），不从输入读 | 上报超限、上报方未知、事实不属于自己前缀各自的 `observation.*` 错误码；超限按上报方记一段 `lost` | 合格事实进队列 |

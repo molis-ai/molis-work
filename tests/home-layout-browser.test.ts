@@ -220,7 +220,7 @@ test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into
   };
 
   const loc = { origin: "http://127.0.0.1:4310", pathname: "/projects/proj-1/", search: "", hash: "", href: "http://127.0.0.1:4310/projects/proj-1/" };
-  const win = Object.assign(new EventTarget(), { frameElement: null, location: loc, history: { replaceState() {}, pushState() {} } });
+  const win = Object.assign(new EventTarget(), { location: loc, history: { replaceState() {}, pushState() {} } });
   const doc = Object.assign(new EventTarget(), {
     documentElement: { lang: "en", dataset: { theme: "light", resolvedTheme: "light", uiSkin: "paper" } },
     hidden: false,
@@ -350,6 +350,7 @@ test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into
   };
   homeView.installLanguageText("en", [{ owner: "workbench", locale: "en", messages: {} }]);
   const handle = homeView.mountHome({
+    shown: () => !doc.hidden,
     root,
     read: async () => homeDisplay,
     navigationFrom: () => () => false,

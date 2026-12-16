@@ -1,3 +1,4 @@
+import { CONTEXT_ONBOARDING_CLIENT } from "../apps/workbench/dist/scripts/context-onboarding.js";
 import { writeWebTestInstallation } from "./fixtures/web-test-installation.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { buildMolisWorkWebView, cachedMolisWorkWebView } from "./fixtures/web-view.js";
@@ -443,7 +444,8 @@ test("Web first-run onboarding can be skipped without creating a project or Runt
     assert.match(onboarding, /从你正在做的事/);
     assert.match(onboarding, /workbench\.context-onboarding\.bring-existing-materials/);
     assert.match(onboarding, /workbench\.context-onboarding\.mail-provider-not-set-up/);
-    assert.match(onboarding, /secondary\("workbench\.context-onboarding\.skip",'blank'\)/, "the sources can be skipped: it goes on to a blank start");
+    // The journey browser test presses the secondary Skip button and creates the blank project.
+    assert.ok(onboarding.includes(CONTEXT_ONBOARDING_CLIENT), "the first run carries the complete journey script");
     assert.match(onboarding, /api\/onboarding\/context/);
     // The first run is the arrival frame too: the same titlebar and bar as the chooser, and a way out of the journey.
     assert.match(onboarding, /<body class="arrival-page immersive-workbench" data-arrival="onboard" data-onboarding-mode="first_run"/);

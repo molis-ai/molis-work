@@ -113,13 +113,11 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
   const visibleGoals = (source: GoalsPageData = page.state) => trashView ? source.trashed_goals : archiveView ? source.archived_goals : source.goals;
   const projectId = host.projectId() || page.state.project?.project_id || page.state.snapshot.board.project_id;
   const uiStorageBase = "molis-work-goals-ui:" + (projectId || "board");
-  const currentGoalUiStorageKey = uiStorageBase + ":current";
-  const storageKey = uiStorageBase + ":" + documentCollection;
+  let placeKey = host.placeKey;
+  const storageKey = (collection = documentCollection) => uiStorageBase + ":" + collection + ":" + placeKey;
   const goalMoveReceiptKey = "molis-work-goal-move-receipt:" + projectId;
   const directGoalRequested = root.dataset.directGoal === "true";
-  const paneParams = new URLSearchParams(host.search ?? "");
-  let activeTabItemId: string | null = paneParams.get("paneItem") || (directGoalRequested ? (root.dataset.initialGoalId || page.selected || null) : null);
-  let loadingGoalId: string | null = null;
+  let activeTabItemId: string | null = null;
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
   scope.own(() => { if (saveTimer !== null) clearTimeout(saveTimer); });
 
@@ -224,7 +222,7 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
     disclosures: [...document.querySelectorAll<HTMLDetailsElement>("[data-persist-open][open]")].map((item) => item.dataset.persistOpen),
   });
   const saveUiState = () => {
-    try { sessionStorage.setItem(storageKey, JSON.stringify(readUiState())); }
+    try { sessionStorage.setItem(storageKey(), JSON.stringify(readUiState())); }
     catch { /* unavailable sessionStorage keeps state in memory */ }
   };
   const queueSave = () => {
@@ -298,9 +296,18 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
     getHash: currentHash,
     replaceHash,
   });
+  let listSelectSeq = 0;
+  let listSelectGoal: string | null = null;
+  let loadingGoal: { id: string; read: Promise<boolean | null> } | null = null;
   const { loadGoalDocument: rawLoadGoalDocument } = documentClient({
     documentPane, documentCollection, route, isAbortError,
-    readPageFragment,
+    async readPageFragment(path, options) {
+      const response = await readPageFragment(path, options);
+      scope.assertCurrent(options?.signal);
+      // A board or frame selection supersedes a document without starting a replacement read.
+      if (!loadingGoal) throw new DOMException("Goal view changed", "AbortError");
+      return response;
+    },
     recordGone: (goalId) => host.recordGone?.(goalId),
     showError: (message) => showToast(message, true),
     afterReplace: () => {
@@ -312,13 +319,12 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
       panels.setGoalFactor(panels.goalFactorFromHash() || "relations", false);
     },
   });
-  let listSelectSeq = 0;
-  let listSelectGoal: string | null = null;
   const loadGoalDocument = (goalId: string): Promise<boolean | null> => {
-    loadingGoalId = goalId;
-    return rawLoadGoalDocument(goalId).finally(() => {
-      if (loadingGoalId === goalId) loadingGoalId = null;
+    const read = rawLoadGoalDocument(goalId).finally(() => {
+      if (loadingGoal?.read === read) loadingGoal = null;
     });
+    loadingGoal = { id: goalId, read };
+    return read;
   };
   const navLoadGoalDocument = async (goalId: string): Promise<boolean | null> => {
     const seq = listSelectSeq;
@@ -339,8 +345,8 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
     dialog, form, route,
     refreshBoard: () => refresh.refreshBoard().catch((error) => { if (!isAbortError(error)) showToast(globalThis.t.text("goals.page-refresh.update-failed"), true); }),
     updateRelationPreviews: relation.updateRelationPreviews,
-    clearCollectionUiState: () => { try { sessionStorage.removeItem(storageKey); } catch { /* ignore storage failure */ } },
-    clearCurrentGoalUiState: () => { try { sessionStorage.removeItem(currentGoalUiStorageKey); } catch { /* ignore storage failure */ } },
+    clearCollectionUiState: () => { try { sessionStorage.removeItem(storageKey()); } catch { /* ignore storage failure */ } },
+    clearCurrentGoalUiState: () => { try { sessionStorage.removeItem(storageKey("current")); } catch { /* ignore storage failure */ } },
     navigate,
   });
   const lifecycle = lifecycleClient({ route, showToast, navigate });
@@ -431,7 +437,7 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
     showToast,
     frameAssets: () => Promise.resolve(frameAssetService),
     readBlock: host.frameAssets ? (target) => host.frameAssets!.readBlock(target) : undefined,
-    search: host.search,
+    get placeKey() { return placeKey; },
     visible: () => scope.visible,
     visibleGoals: () => visibleGoals(),
     getSurface: () => GOALS_PLUGIN_ID,
@@ -460,9 +466,9 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
     if (!known) page.selected = goalId;
     if (workSurface) workSurface.hidden = false;
     const shown = documentPane.querySelector<HTMLElement>("[data-goal-view]")?.dataset.goalView;
-    if ((shown !== goalId || loadingGoalId) && loadingGoalId !== goalId) {
+    if ((shown !== goalId || loadingGoal) && loadingGoal?.id !== goalId) {
       void loadGoalDocument(goalId).then((loaded) => {
-        if (loaded) workFrame?.syncGoalMode();
+        if (loaded && page.selected === goalId && root.dataset.workspaceMode === "focus") workFrame?.syncGoalMode();
       });
     } else if (shown === goalId) {
       workFrame?.syncGoalMode();
@@ -477,6 +483,7 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
     if (collectionView) return showGoalWork(goalId, title);
     listSelectSeq += 1;
     listSelectGoal = null;
+    loadingGoal = null;
     activeTabItemId = goalId;
     declareGoal(goalId, title);
     applySelection(goalId, false);
@@ -488,6 +495,7 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
   const showBoard = (boardViewChoice?: string) => {
     listSelectSeq += 1;
     listSelectGoal = null;
+    loadingGoal = null;
     activeTabItemId = null;
     declareGoal(null);
     frameContainer?.releaseFrame();
@@ -679,36 +687,67 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
     dialogs.handleGoalDialogEscape(event);
   }, { signal });
 
+  const restoreUiState = (directId?: string) => {
+    let saved: SavedGoalUi | null;
+    try { saved = JSON.parse(sessionStorage.getItem(storageKey()) || "null") as SavedGoalUi | null; }
+    catch { return false; }
+    if (!saved || typeof saved !== "object") return false;
+    const selected = saved.selected;
+    const focus = saved.workspaceMode === "focus" && typeof selected === "string" && selected !== ""
+      && (!directId || directId === selected) && visibleGoals().some(item => item.goal.goal_id === selected);
+    if (focus) page.selected = selected;
+    applyUiState(saved);
+    return focus;
+  };
   root.addEventListener("molis-work:select-item", (event) => {
     const detail = (event as CustomEvent<{ itemId?: string | null; view?: string; panel?: string; intent?: string } | undefined>).detail;
     if (!detail) return;
     event.preventDefault();
+    const moved = placeKey !== host.placeKey;
+    let restoredFocus = false;
+    if (moved) {
+      if (saveTimer !== null) {
+        clearTimeout(saveTimer);
+        saveTimer = null;
+        saveUiState();
+      }
+      placeKey = host.placeKey;
+      loadingGoal = null;
+      frameContainer?.restore();
+      restoredFocus = restoreUiState(detail.itemId || undefined);
+    }
     if (detail.panel === "create-dialog") {
       showBoard();
       dialogs.openCreate();
       return;
     }
     if (typeof detail.itemId === "string" && detail.itemId) {
-      if (collectionView || detail.view === "work") showGoalWork(detail.itemId);
+      if (detail.view === "work") showGoalWork(detail.itemId);
       else showGoalFrameView(detail.itemId);
       return;
     }
     const explicitBoardView = detail.view === "list" || detail.view === "canvas" || detail.view === "kanban";
-    const keepingExpandedWork = !activeTabItemId && !explicitBoardView && detail.intent !== "reset"
-      && Boolean(workSurface && !workSurface.hidden) && root.dataset.workspaceMode === "focus";
-    if (keepingExpandedWork) return;
+    if (!explicitBoardView && detail.intent !== "reset") {
+      if (restoredFocus) { showGoalWork(page.selected, undefined, false); return; }
+      if (!moved && !activeTabItemId && workSurface && !workSurface.hidden && root.dataset.workspaceMode === "focus") return;
+    }
     showBoard(explicitBoardView ? detail.view : undefined);
+    if (detail.intent === "reset" || explicitBoardView) saveUiState();
     if (detail.intent === "open") maybeOpenEmptyCreate();
   }, { signal });
 
   if (host.onOpenRecord) {
     scope.own(host.onOpenRecord(async (request, recordSignal) => {
       const goalId = request.id;
-      if (!goalId) return false;
+      if (!goalId || (request.kind && request.kind !== "goal")) return false;
       const item = visibleGoals().find((entry) => entry.goal.goal_id === goalId);
       if (!item) return false;
-      if (collectionView) showGoalWork(goalId, item.goal.title);
-      else showGoalFrameView(goalId, item.goal.title);
+      const inWork = root.dataset.workspaceMode === "focus";
+      if (request.reason === "restore" && (activeTabItemId || inWork) && page.selected !== goalId) return false;
+      if (!inWork || page.selected !== goalId) showGoalFrameView(goalId, item.goal.title);
+      let selection = listSelectSeq;
+      const current = () => !recordSignal.aborted && selection === listSelectSeq && page.selected === goalId;
+      if (loadingGoal && (!await loadingGoal.read || !current())) return false;
       const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       const mark = (needle: string): boolean => {
         if (!markRecordText(root, needle, { signal: recordSignal })) return false;
@@ -721,19 +760,17 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
       };
       if (request.text) {
         await nextFrame();
-        if (recordSignal.aborted) return false;
+        if (!current()) return false;
         if (!mark(request.text)) {
           showGoalWork(goalId, item.goal.title);
-          const shown = documentPane.querySelector<HTMLElement>("[data-goal-view]")?.dataset.goalView;
-          if (shown !== goalId) await loadGoalDocument(goalId);
-          if (recordSignal.aborted) return false;
-          workFrame?.syncGoalMode();
+          selection = listSelectSeq;
+          if (loadingGoal && (!await loadingGoal.read || !current())) return false;
           await nextFrame();
-          if (recordSignal.aborted) return false;
+          if (!current()) return false;
           mark(request.text);
         }
       }
-      requestAnimationFrame(() => q('[data-tree-item][data-goal-id="' + CSS.escape(goalId) + '"]')?.scrollIntoView({ block: "nearest" }));
+      requestAnimationFrame(() => { if (current()) q('[data-tree-item][data-goal-id="' + CSS.escape(goalId) + '"]')?.scrollIntoView({ block: "nearest" }); });
       return true;
     }));
   }
@@ -768,33 +805,15 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
   relation.updateAllRelationFormPreviews();
   eventDocument.bindGoalEventDocument();
   const initialGoalId = root.dataset.initialGoalId || page.selected;
-  let restoredFocus = false;
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(storageKey) || "null") as SavedGoalUi | null;
-    if (saved && typeof saved === "object") {
-      if (!paneParams.has("paneClone") && saved.workspaceMode === "focus" && typeof saved.selected === "string" && saved.selected
-        && (!directGoalRequested || saved.selected === initialGoalId)
-        && visibleGoals().some((item) => item.goal.goal_id === saved.selected)) {
-        page.selected = saved.selected;
-        restoredFocus = true;
-      }
-      applyUiState(saved);
-    }
-  } catch { /* unreadable saved state keeps defaults */ }
+  const restoredFocus = restoreUiState(directGoalRequested ? initialGoalId : undefined);
   panels.openEventReaderFromHash();
   const initialFactor = panels.goalFactorFromHash();
   if (initialFactor) panels.setGoalFactor(initialFactor, false);
   const initialHashTarget = decodeURIComponent(currentHash().slice(1));
   if (initialHashTarget) revealDeepLinkFromId(initialHashTarget);
 
-  const paneItem = paneParams.get("paneItem");
-  const paneView = paneParams.get("paneView") || undefined;
-  if (paneItem) {
-    if (collectionView || paneView === "work") showGoalWork(paneItem);
-    else showGoalFrameView(paneItem);
-  } else if (directGoalRequested && page.selected) {
+  if (directGoalRequested && page.selected) {
     if (restoredFocus) showGoalWork(page.selected, undefined, false);
-    else if (collectionView) showGoalWork(page.selected);
     else showGoalFrameView(page.selected);
   } else if (collectionView && page.selected) {
     declareGoal(page.selected);

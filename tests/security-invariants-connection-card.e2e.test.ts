@@ -29,6 +29,10 @@ const OBSERVE = `(() => {
   const post = MessagePort.prototype.postMessage;
   MessagePort.prototype.postMessage = function (message, ...rest) {
     window.cnPort = this;
+    if (message?.type === "connection-need-layout" && message.box && message.box.x === window.holdBoxAt) {
+      window.releaseBox = () => { delete window.holdBoxAt; post.call(this, message, ...rest); };
+      return;
+    }
     if (message && typeof message.type === "string" && message.type.startsWith("connection-need-")) window.cnDown.push(JSON.parse(JSON.stringify(message)));
     return post.call(this, message, ...rest);
   };
@@ -369,6 +373,199 @@ test("DRT-13 S-plugin-connection-card 还不能一键连接 opens the connection
   assert.equal(await reads(), before + 1, "the card reads its target once more");
   assert.deepEqual(await p.writes(), [], "nothing is put on the place for the person");
   assert.equal(await browser.evaluate(`sessionStorage.getItem("molis-work:return-trips")`), null, "the trip is claimed and gone");
+});
+
+test("a connection card keeps a real press across edits, a save notice and a ticking clock, but not a layout shift", async t => {
+  const p = await open(t); if (!p) return;
+  const { browser, child } = p;
+  p.account("Typing");
+  await child.evaluate(`(() => {
+    const form = document.body.appendChild(document.createElement("div"));
+    form.style.cssText = "position:fixed;left:24px;top:24px;width:560px;z-index:2147483647";
+    form.innerHTML = '<div id="row" style="height:44px"><input id="edit"><span id="saved"></span><span id="clock">0</span></div><div id="place"></div>';
+    const edit = form.querySelector("input"), saved = form.querySelector("#saved");
+    edit.oninput = () => { saved.textContent = edit.value; };
+    edit.onblur = () => { saved.textContent = "已保存"; };
+  })()`);
+  await p.ask("place", "position:relative;width:100%");
+  await p.shown("cancel");
+  await p.ready();
+  const use = `${CARD} [data-framed-control^="use:"]`;
+  const mouse = (type: string, point: { x: number; y: number }) =>
+    browser.command("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 }, browser.sessionId);
+  // Growing the preceding row keeps the pointer inside the same button but invalidates the press.
+  const start = await p.centre(use);
+  await mouse("mousePressed", start);
+  await child.evaluate('document.getElementById("row").style.height = "50px"');
+  await browser.waitFor(`(() => {
+    const button = document.querySelector('${use}').getBoundingClientRect();
+    return button.y + button.height / 2 === ${start.y + 6} && document.querySelector('${CARD}').hasAttribute("data-unready");
+  })()`);
+  assert.equal((await p.centre(use)).y, start.y + 6);
+  await mouse("mouseReleased", start);
+  assert.equal(await p.note(), "刚移动过，请再点一次");
+  assert.deepEqual(await p.writes(), []);
+
+  await p.ready();
+  // A real press puts the focus in the frame: a cross-origin frame cannot take it with focus() alone.
+  await child.click("#edit");
+  await child.evaluate("window.cnDown = []");
+  await child.frameCommand("Input.insertText", { text: "草稿" });
+  await child.waitFor('document.getElementById("saved").textContent === "草稿"');
+  await child.evaluate(`window.timer = setInterval(() => {
+    const text = document.getElementById("clock").firstChild;
+    text.data = String(Number(text.data) + 1);
+  }, 100)`);
+  const point = await p.centre(use);
+  await mouse("mousePressed", point);
+  await child.waitFor('document.getElementById("saved").textContent === "已保存"');
+  const ticks = await child.evaluate<number>('Number(document.getElementById("clock").textContent)');
+  await child.waitFor(`Number(document.getElementById("clock").textContent) >= ${ticks + 2}`);
+  const layouts = await child.evaluate('cnDown.filter(message => message.type === "connection-need-layout")');
+  await mouse("mouseReleased", point);
+  await child.evaluate("clearInterval(window.timer)");
+  assert.deepEqual(layouts, []);
+  assert.equal(await p.answer("place"), "connected: Typing");
+  assert.deepEqual((await p.writes()).map(write => write.body?.operation), ["bind"]);
+  assert.ok(await p.bound());
+});
+
+test("framed positioning follows translation, refuses a press during motion and goes idle", { timeout: 120_000 }, async t => {
+  const p = await open(t); if (!p) return;
+  const { browser, child } = p;
+  p.account("Position test");
+  // Count only positioning callbacks, identified by a read of this card or its place. Include the other
+  // getBoundingClientRect calls in those callbacks (frame, clipping ancestors, fixed controls, etc.).
+  const count = `(() => {
+    const frame = window.requestAnimationFrame, rect = Element.prototype.getBoundingClientRect;
+    const counts = window.positionCounts = { frames: 0, reads: 0 }, positioning = new WeakSet();
+    let reads = 0, measured = false;
+    Element.prototype.getBoundingClientRect = function () {
+      ++reads;
+      if (this.id === "place" || this.hasAttribute("data-connection-need-area")) measured = true;
+      return rect.call(this);
+    };
+    window.requestAnimationFrame = callback => frame.call(window, time => {
+      reads = 0; measured = false;
+      callback(time);
+      if (measured) positioning.add(callback);
+      if (positioning.has(callback)) { ++counts.frames; counts.reads += reads; }
+    });
+  })()`;
+  await Promise.all([child.evaluate(count), browser.evaluate(count)]);
+  await p.ask("place", "left:24px;top:24px;width:560px");
+  await p.shown("cancel");
+  await p.ready();
+  const sample = `(() => {
+    const counts = window.positionCounts, before = { ...counts };
+    counts.frames = counts.reads = 0;
+    return before;
+  })()`;
+  type Counts = { frames: number; reads: number };
+  const read = () => Promise.all([child.evaluate<Counts>(sample), browser.evaluate<Counts>(sample)]);
+  for (const initial of await read()) assert.ok(initial.frames > 0 && initial.reads > 0, "saw initial placement");
+  await browser.evaluate("window.idleStart = performance.now()");
+  await browser.waitFor("performance.now() - window.idleStart >= 5000");
+  const idle = await read();
+  t.diagnostic(`5 s positioning [page, shell] ${JSON.stringify(idle)}`);
+  assert.deepEqual(idle, [{ frames: 0, reads: 0 }, { frames: 0, reads: 0 }]);
+
+  const card = `document.querySelector('${CARD}')`, frame = `document.querySelector("iframe[data-plugin-frame='${builtinPluginUuid("feed")}']")`;
+  const at = (x: number) => browser.waitFor(`Math.abs(${card}.getBoundingClientRect().left - ${frame}.getBoundingClientRect().left - ${x}) < .5`);
+  const before = await browser.evaluate<number>(`${card}.getBoundingClientRect().left`);
+  // Neither translation resizes the place. Moving only the parent frame sends no layout from the page.
+  await child.evaluate('document.getElementById("place").style.transform = "translateX(40px)"');
+  await at(64);
+  await browser.evaluate(`${frame}.style.transform = "translateX(18px)"`);
+  await at(64);
+  assert.equal(await browser.evaluate(`${card}.getBoundingClientRect().left`), before + 58);
+  assert.deepEqual(await browser.evaluate(`[${card}.offsetWidth, ${card}.offsetHeight]`), [560, WIDE]);
+  // Scrolling the containing block already moves both siblings. Do not subtract its scroll twice.
+  await browser.evaluate(`(() => {
+    const root = ${frame}.parentElement;
+    root.style.setProperty("overflow", "hidden", "important");
+    root.appendChild(document.createElement("div")).style.cssText = "position:absolute;top:100%;width:20px;height:60px";
+    root.scrollTop = 16;
+  })()`);
+  await p.ready();
+  assert.equal(await browser.evaluate(`${frame}.parentElement.scrollTop`), 16);
+  assert.equal(await browser.evaluate(`${card}.getBoundingClientRect().top - ${frame}.getBoundingClientRect().top`), 24);
+
+  // Keep the travel inside the button so even a late trusted press still reaches the same account.
+  const use = `${CARD} [data-framed-control^="use:"]`;
+  await child.evaluate(`(() => {
+    const style = new CSSStyleSheet();
+    style.replaceSync("@keyframes slidePlace { from { transform:translateX(50px) } to { transform:translateX(70px) } }");
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, style];
+    document.getElementById("place").style.animation = "slidePlace 1s linear infinite alternate";
+  })()`);
+  await browser.waitFor(`${card}.getBoundingClientRect().left > ${before + 68}`);
+  const during = await browser.evaluate<number>(`${card}.getBoundingClientRect().left`);
+  await browser.waitFor(`Math.abs(${card}.getBoundingClientRect().left - ${during}) > 3`);
+  await p.press(use);
+  assert.equal(await p.note(), "刚移动过，请再点一次");
+  assert.deepEqual(await p.writes(), []);
+  assert.equal(await p.bound(), null);
+  await child.evaluate('document.getElementById("place").style.animation = "none"');
+  await at(64);
+  await p.ready();
+  await read();
+  await browser.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+  assert.deepEqual(await read(), idle, "cancelling the animation also stopped both positioning callbacks");
+  await p.press(use);
+  assert.equal(await p.answer("place"), "connected: Position test");
+  assert.equal((await p.writes()).length, 1);
+});
+
+test("framed areas hide on overlap, recover on separation and refuse a covered header", { timeout: 120_000 }, async t => {
+  const p = await open(t); if (!p) return;
+  const { browser, child } = p;
+  p.account("First");
+  const api = `/projects/${browser.projectId}/api/plugins/${builtinPluginUuid("feed")}/sources/accounts`;
+  const second = await p.client.post<{ source: { source_id: string } }>(api, { service: "github", name: "Second" });
+  await p.ask("first", "left:24px;top:24px;width:510px");
+  await p.shown("cancel");
+  await p.ask("second", "left:44px;top:24px;width:480px", { ...p.target, record_key: second.source.source_id });
+  const holders = '[...document.querySelectorAll("[data-framed-area]")]';
+  await browser.waitFor(`${holders}.length === 2 && ${holders}.every(el => el.inert && !el.checkVisibility({ visibilityProperty: true }))`);
+  await child.evaluate('document.getElementById("second").style.top = "380px"');
+  await browser.waitFor(`${holders}.length === 2 && ${holders}.every(el => !el.inert && el.checkVisibility({ visibilityProperty: true }))`);
+  await child.evaluate('document.getElementById("second").remove()');
+  await browser.waitFor(`${holders}.length === 1`);
+  await child.evaluate('document.getElementById("first").hidden = true');
+  await browser.waitFor(`!${holders}.length`);
+  await child.evaluate('document.getElementById("first").hidden = false');
+  await p.shown("cancel");
+  await p.ready();
+
+  // Hold the new box on the real port. The old, still visible position must no longer accept a press.
+  await child.evaluate('window.holdBoxAt = 72; document.getElementById("first").style.left = "72px"');
+  await child.waitFor("window.releaseBox");
+  await browser.waitFor(`document.querySelector('${CARD}').hasAttribute("data-unready")`);
+  await p.press(`${CARD} [data-framed-control^="use:"]`);
+  assert.equal(await p.note(), "刚移动过，请再点一次");
+  assert.deepEqual(await p.writes(), []);
+  await child.evaluate("window.releaseBox()");
+  await p.ready();
+
+  // Pinch zoom changes the visible viewport without changing the width of the page's place.
+  await browser.command("Emulation.setPageScaleFactor", { pageScaleFactor: 3 }, browser.sessionId);
+  await browser.waitFor(`visualViewport.height < ${WIDE} && document.querySelector('${CARD}')?.offsetHeight === Math.floor(visualViewport.height)`);
+  await browser.command("Emulation.setPageScaleFactor", { pageScaleFactor: 1 }, browser.sessionId);
+  await browser.waitFor(`document.querySelector('${CARD}')?.offsetHeight === ${WIDE}`);
+  await p.ready();
+
+  await browser.evaluate(`(() => {
+    const rect = document.querySelector('${CARD} [data-framed-area-head]').getBoundingClientRect();
+    const cover = document.body.appendChild(document.createElement("div"));
+    cover.style.cssText = "position:fixed;z-index:2147483647;background:white";
+    Object.assign(cover.style, { left: rect.left+"px", top: rect.top+"px", width: rect.width+"px", height: rect.height+"px" });
+  })()`);
+  await p.press(`${CARD} [data-framed-control^="use:"]`);
+  assert.equal(await p.note(), "请先让这一块完整显示");
+  assert.deepEqual(await p.writes(), []);
+  assert.equal(await p.bound(), null);
+  assert.equal(await p.bound(second.source.source_id), null);
 });
 
 // Moved here from the task grants area's tests (its area is gone, batch 113 P3a): the shared framed-area registry mounts only the areas

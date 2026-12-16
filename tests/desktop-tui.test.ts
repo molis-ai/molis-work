@@ -23,7 +23,7 @@ import {
   resolveLocalExecutable,
   resolveNvmBinDirectory,
 } from "@molis-ai/molis-work-service-runtime-host";
-import { CLIENT_SCRIPT } from "@molis-ai/molis-work-app-workbench";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import {
   renderMolisWorkWeb,
   renderMolisWorkWorkbenchClientScript,
@@ -592,10 +592,7 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.match(desktop, /data-tauri-drag-region/);
     assert.ok(desktop.includes(NATIVE_DESKTOP_BOOTSTRAP_SCRIPT), "the served page carries the native Desktop bootstrap after the theme bootstrap");
     assert.match(desktop, /\*::-webkit-scrollbar\{display:none/);
-    // #994 gathered the page's lookups behind one `q`; the tree resizer is still found in the page's own document.
-    assert.match(CLIENT_SCRIPT, /const q = \(selector\) => document\.querySelector\(selector\);/);
-    assert.match(CLIENT_SCRIPT, /const treeResizer = q\("\[data-tree-resizer\]"\);/);
-    assert.match(CLIENT_SCRIPT, /treeWidth: parseFloat\(workspace\.style\.getPropertyValue\("--tree-width"\)\)/);
+    assert.match(desktop, /data-tree-resizer/);
     assert.match(desktop, /class="immersive-workspace is-plugin-directory-empty"/);
     assert.match(desktop, /data-desktop-shell="true"/);
     assert.match(desktop, /data-native-desktop="true"/);
@@ -697,20 +694,11 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.doesNotMatch(desktop.slice(0, desktop.indexOf("<style>")), /class="navigator-view-switch"/);
     assert.match(goalsDoc, /data-goal-frame-surface/);
     assert.doesNotMatch(desktop, /data-task-frame-surface|data-plugin-id="task"|openTaskForGoal/);
-    assert.match(CLIENT_SCRIPT, /openWorkbenchSurface/);
     assert.match(desktop, /data-container-tabs/);
     assert.match(desktop, /molis-work-tab-workspace:/);
     assert.doesNotMatch(desktop, /molis-work-work-tabs:|goalboard-work-tabs:/);
     assert.doesNotMatch(desktop, /goalUiStorageKey \+ ":inbox"/, "the Goal-era decisions page, which had its own saved state, is gone");
-    assert.match(CLIENT_SCRIPT, /const desktopNavigationStateVersion = 1/);
-    assert.match(CLIENT_SCRIPT, /navigationVersion: desktopNavigationStateVersion/);
-    assert.match(CLIENT_SCRIPT, /const setDesktopWorkSurface = \(surface, persist = true, restoreScroll = true, intent = "open"\) =>/);
-    assert.match(CLIENT_SCRIPT, /surfaceScroll: \{ \.\.\.desktopSurfaceScroll, \[activeDesktopSurface\]:/);
     assert.doesNotMatch(desktop, /pluginForSurface/, "a surface is its plugin's id; nothing turns one into the other (T-114)");
-    assert.match(CLIENT_SCRIPT, /directoryPanelFor/);
-    assert.match(CLIENT_SCRIPT, /let desktopDirectoryOrigin = null/);
-    assert.match(CLIENT_SCRIPT, /ui\?\.navigationVersion === desktopNavigationStateVersion/);
-    assert.match(CLIENT_SCRIPT, /setDesktopDirectory\(restoredDirectory, false, false\)/);
     assert.match(desktop, /data-directory-back/);
     assert.doesNotMatch(desktop, /class="desktop-project-context"/);
     assert.doesNotMatch(desktop, /class="project-decisions/);
@@ -852,10 +840,66 @@ test("a compound parent Goal offers no terminal, and the work-terminal routes st
   }
 });
 
+function desktopState() {
+  const saved = new Map<string, string>();
+  const widths = new Map<string, string>();
+  const resizer = new Map<string, string>();
+  const calls: unknown[][] = [];
+  const document = { querySelectorAll: () => [], addEventListener() {}, body: { classList: { contains: () => true } } };
+  const { createDocuments } = browserModule("shell/documents-state", {
+    document, innerWidth: 1440, matchMedia: () => ({ matches: false }),
+    sessionStorage: { setItem: (key: string, value: string) => saved.set(key, value) },
+  });
+  const { createNavigation } = browserModule("shell/navigation-surfaces");
+  const page = {
+    treeResizer: { setAttribute: (key: string, value: string) => resizer.set(key, value) },
+    treePane: { dataset: { desktopDirectory: "projects" }, getBoundingClientRect: () => ({ width: 44 }) },
+    workspace: { dataset: {}, classList: { contains: () => false, toggle() {} },
+      style: { getPropertyValue: (key: string) => widths.get(key), setProperty: (key: string, value: string) => widths.set(key, value) } },
+    desktopDirectoryPanels: [{ dataset: { directoryPanel: "projects" } }, { dataset: { directoryPanel: "root" } }],
+    desktopWorkSurfaces: [{ dataset: { workSurface: "goals" }, scrollTop: 93 }],
+    activeDesktopSurface: "goals", desktopSurfaceScroll: { other: 21 }, storageKey: "desktop",
+    editing: { setWorkspaceMode: (...args: unknown[]) => calls.push(["mode", ...args]), setMobileView() {} },
+    queueSave() {},
+  };
+  const navigation = createNavigation(page);
+  assert.equal(typeof navigation.openWorkbenchSurface, "function");
+  assert.equal(typeof navigation.setDesktopWorkSurface, "function");
+  const documents = createDocuments({ ...page, navigation: { ...navigation,
+    canonicalSurface: (surface: string) => surface,
+    setDesktopDirectory: (...args: unknown[]) => calls.push(["directory", ...args]),
+    setDesktopWorkSurface: (...args: unknown[]) => calls.push(["surface", ...args]),
+  } });
+  return { documents, saved, resizer, calls };
+}
+
+test("desktop restores pane width, scroll and only a directory saved by this navigation version", () => {
+  const { documents, saved, resizer, calls } = desktopState();
+  documents.setTreeWidth(280);
+  assert.equal(resizer.get("aria-valuenow"), "280");
+  documents.saveUiState();
+  const current = JSON.parse(saved.get("desktop")!);
+  assert.equal(current.treeWidth, 280);
+  assert.equal(current.navigationVersion, 1);
+  assert.deepEqual(current.surfaceScroll, { other: 21, goals: 93 });
+  documents.setTreeWidth(300);
+  documents.applyUiState(current);
+  assert.equal(resizer.get("aria-valuenow"), "280");
+  assert.deepEqual(calls[0], ["directory", "projects", false, false]);
+  assert.deepEqual(calls.at(-1), ["surface", "goals", false, false, "restore"]);
+  calls.length = 0;
+  documents.applyUiState({ ...current, navigationVersion: 0 });
+  assert.deepEqual(calls[0], ["directory", "root", false, false]);
+});
+
 test("Goals plugin starts on the board instead of opening a Goal", () => {
-  assert.match(CLIENT_SCRIPT, /if \(!restoredUi\) \{\n      setWorkspaceMode\("graph", false\)/);
-  assert.doesNotMatch(CLIENT_SCRIPT, /visibleGoals\(\)\[0\]/);
-  assert.doesNotMatch(CLIENT_SCRIPT, /state\.active_goal_id \|\| visibleGoals/);
+  const { documents, calls } = desktopState();
+  documents.openDefaultView();
+  assert.deepEqual(calls, [
+    ["mode", "graph", false],
+    ["directory", "projects", false, false],
+    ["surface", "goals", false, false],
+  ]);
 });
 
 test("Feed Item actions create one bound Goal and expose its source context to the person's page", async () => {

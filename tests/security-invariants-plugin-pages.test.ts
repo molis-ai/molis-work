@@ -1,3 +1,4 @@
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -776,7 +777,6 @@ import {
   PLATFORM_SETTINGS_HASHES,
   PLATFORM_SETTINGS_QUERY,
   SETTINGS_ADDRESS_DEFAULTS,
-  SETTINGS_DIRECTORY_FACTORY_SCRIPT,
 } from "@molis-ai/molis-work-app-workbench";
 import vm from "node:vm";
 
@@ -908,12 +908,13 @@ test("RAC-2412 S-47 the access declaration lists exactly what the access page re
 });
 
 test("RAC-2412 S-47 both scripts carry the one declaration table", () => {
-  assert.deepEqual(injectedTable(SETTINGS_DIRECTORY_FACTORY_SCRIPT, "GLOBAL_QUERY_EXTRAS"), JSON.parse(JSON.stringify(PLATFORM_SETTINGS_QUERY)));
-  assert.deepEqual(injectedTable(SETTINGS_DIRECTORY_FACTORY_SCRIPT, "PROJECT_QUERY_EXTRAS"), JSON.parse(JSON.stringify(PROJECT_SETTINGS_QUERY_EXTRAS)));
-  assert.deepEqual(injectedTable(SETTINGS_DIRECTORY_FACTORY_SCRIPT, "ADDRESS_HASHES"), JSON.parse(JSON.stringify(PLATFORM_SETTINGS_HASHES)));
-  assert.equal(injectedString(SETTINGS_DIRECTORY_FACTORY_SCRIPT, "GLOBAL_DEFAULTS"), SETTINGS_ADDRESS_DEFAULTS.global);
-  assert.equal(injectedString(SETTINGS_DIRECTORY_FACTORY_SCRIPT, "PROJECT_DEFAULTS"), SETTINGS_ADDRESS_DEFAULTS.project);
-  assert.equal(injectedString(SETTINGS_DIRECTORY_FACTORY_SCRIPT, "PROJECT_ID_HASH_SECTION"), PROJECT_ID_HASH_SECTION);
+  const directory = browserModule("shell/settings-directory");
+  assert.deepEqual(JSON.parse(JSON.stringify(directory.GLOBAL_QUERY_EXTRAS)), JSON.parse(JSON.stringify(PLATFORM_SETTINGS_QUERY)));
+  assert.deepEqual(JSON.parse(JSON.stringify(directory.PROJECT_QUERY_EXTRAS)), JSON.parse(JSON.stringify(PROJECT_SETTINGS_QUERY_EXTRAS)));
+  assert.deepEqual(JSON.parse(JSON.stringify(directory.ADDRESS_HASHES)), JSON.parse(JSON.stringify(PLATFORM_SETTINGS_HASHES)));
+  assert.equal(directory.GLOBAL_DEFAULTS, SETTINGS_ADDRESS_DEFAULTS.global);
+  assert.equal(directory.PROJECT_DEFAULTS, SETTINGS_ADDRESS_DEFAULTS.project);
+  assert.equal(directory.PROJECT_ID_HASH_SECTION, PROJECT_ID_HASH_SECTION);
   assert.deepEqual(injectedTable(HOME_MODEL_SETTINGS_CLIENT_SCRIPT, "HOME_QUERY_EXTRAS"), JSON.parse(JSON.stringify(HOME_SETTINGS_QUERY_EXTRAS)));
   assert.equal(injectedString(HOME_MODEL_SETTINGS_CLIENT_SCRIPT, "DEFAULTS"), SETTINGS_ADDRESS_DEFAULTS.global);
 });

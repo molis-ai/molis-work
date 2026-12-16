@@ -29,7 +29,7 @@ export function arriveAtProjectPage(request: IncomingMessage, response: ServerRe
   project: { project_id: string; routePrefix: string } | null, homeDirectory: string | undefined): boolean {
   if (!project) return false;
   if (request.headers[UI_LANGUAGE_PREVIEW_HEADER] !== undefined) return false;
-  if (request.method === "GET" && url.pathname === "/" && !url.searchParams.has("workbenchPane") && url.searchParams.get("embed") !== "1"
+  if (request.method === "GET" && url.pathname === "/" && url.searchParams.get("embed") !== "1"
     && (request.headers["sec-fetch-dest"] ?? "document") === "document") markProjectOpened(homeDirectory, project.project_id);
   if (!isTopLevelNavigation(request) || !SETTINGS_PATH.test(url.pathname) || url.searchParams.get("embed") === "1") return false;
   sendToWorkbench(response, project.routePrefix, project.routePrefix, new URL(url));

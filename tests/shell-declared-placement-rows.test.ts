@@ -1,6 +1,6 @@
+import { browserExport } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { runInNewContext } from "node:vm";
-import { PLACEMENT_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/placement.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 // W5-06 remainder, slice 1 (BL-387): what a project can make new for a Goal and how its home starts are the enabled plugins' declared
 // `creates` and `start`, written into the page by the Host's render; the page scripts keep no list by plugin.
@@ -16,6 +16,8 @@ import { buildMolisWorkWebView } from "./fixtures/web-view.js";
 import { renderMolisWorkWeb, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
 import { withHostPluginFacts } from "./fixtures/host-plugin-facts.js";
 import { pluginDocument } from "./fixtures/plugin-documents.js";
+
+const PLACEMENT_FACTORY_SCRIPT = browserExport("shell/placement", "createPlacement");
 
 /** The page as the Host draws it: the plugins it shows and the marked directory are the Host's (W5-02 B1). */
 const draw = (view: MolisWorkWebView, goalId?: string) => renderMolisWorkWeb(withHostPluginFacts(view as never) as unknown as MolisWorkWebView, goalId);

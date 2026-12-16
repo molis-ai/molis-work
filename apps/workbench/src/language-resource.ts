@@ -61,20 +61,8 @@ function languagePackScript(pack: UiLocalePack): string {
     catalog: WORKBENCH_LANGUAGES, pack: metadata, strings: [...shared.keys()], fragments,
     groups: rows.map(([prefix, suffixes, values]) => [prefix, suffixes.replace(KEY_FRAGMENT, fragment => markers.get(fragment) ?? fragment), values]),
   });
-  return `
-{
-  const { catalog, pack, strings, fragments, groups } = ${payload};
-  const messages = Object.create(null);
-  for (const [prefix, suffixes, values] of groups) {
-    const keys = suffixes.split("|");
-    for (let index = 0; index < keys.length; index++) {
-      const key = keys[index].replace(/[^a-z0-9_.-]/g, marker => fragments[marker]);
-      const value = values[index];
-      messages[prefix + key] = typeof value === "number" ? strings[value] : value;
-    }
-  }
-  globalThis.molisWorkLanguageAsset({ catalog, pack: { ...pack, messages } });
-}`;
+  const install = readFileSync(new URL("../dist/language-pack-client.js", import.meta.url), "utf8").trim();
+  return `;${install}(${payload});`;
 }
 
 /** The same registered Workbench words the server uses, with only the selected language in a cacheable resource. */

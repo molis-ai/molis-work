@@ -102,9 +102,9 @@ const SECTIONS = [
   { id: "prompts", title: PAGE_TITLE.prompts, query: "role", under: "kit" },
   // library (全部能力): web-capabilities.ts reads project/q/kind/action/version.
   { id: "library", title: PAGE_TITLE.library, help: "capabilities", query: "q kind action version", under: "kit" },
-  // judgment-rules: the rules editor (apps/workbench/src/judgment-rules/client-events.ts) reads rule/key.
+  // judgment-rules: the rules editor (apps/workbench/src/browser/settings/judgment/events.ts) reads rule/key.
   { id: "judgment-rules", title: PAGE_TITLE["judgment-rules"], query: "rule key", under: "kit" },
-  // connections (with 网页搜索 in it): the Host's web-connector-settings.ts reads setup; scripts/connectors-settings.ts reads connector.
+  // connections (with 网页搜索 in it): the Host's web-connector-settings.ts reads setup; browser/settings/connectors/entry.ts reads connector.
   { id: "connections", page: "connectors", title: PAGE_TITLE.connections, query: "setup connector",
     moved: { connectors: {}, functions: { connector: "model-api" } }, row: { label: ROW_LABEL.connections, icon: "link", group: ROW_GROUP.connections, order: 50 } },
   // runtimes: the tools on this machine, then what they may use here (mcp-action-access.ts reads client/client_custom, project and q/filter).

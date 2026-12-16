@@ -69,7 +69,7 @@ export interface UiPageReturns {
   go(need: UiReturnNeed, carry?: UiReturnCarry, options?: { signal?: AbortSignal }): Promise<UiReturnOutcome>;
   /**
    * Once per mount. When a trip opened by `go` (never one the platform opened for its own cards) on an earlier mount of this page, in the same place, was kept because the page
-   * was rebuilt without the person leaving it (a reload, a pane frame the workbench let go of), this waits until that trip
+   * was rebuilt without the person leaving it (a reload), this waits until that trip
    * settles and resolves with its outcome, or resolves `null` when it ends without one or this mount ends first. With no such
    * trip it resolves `null` at once. Show the outcome with the platform's resume prompt; never redo the step unasked.
    */

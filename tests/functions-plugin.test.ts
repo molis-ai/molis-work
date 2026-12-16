@@ -34,7 +34,7 @@ import {
 } from "@molis-ai/molis-work-module-judgment-rules";
 import { FunctionsHttpRouteTable } from "../apps/local-host/dist/judgment-rules-http/routes.js";
 import { createFunctionsRouteHandlers } from "../apps/local-host/dist/judgment-rules-http/route-handlers.js";
-import { FUNCTIONS_CLIENT_FACTORY_SCRIPT } from "../apps/workbench/dist/judgment-rules/client.js";
+import { browserBundle, browserModule } from "./fixtures/workbench-browser-module.js";
 import { renderFunctionsWorkbench } from "../apps/workbench/dist/judgment-rules/ui.js";
 import { renderFunctionsSettings } from "../apps/workbench/dist/judgment-rules/settings-ui.js";
 
@@ -356,18 +356,18 @@ test("choice options follow destination context unless keys are custom", () => {
   assert.equal(choiceCriteriaFollowContext(["inbox.done", "later"], ["inbox.done", "inbox.dismiss"]), false);
 });
 
-// The rule that decides which suggestions the page offers lives in the page script alone (it was once also a function in the contracts
-// that nothing but tests called). This runs the real script text in Node, not a pattern match, and needs no browser.
+const rulesClient = browserBundle("browser/settings/judgment/entry");
+
 test("the rules page suggests options by the real page rule: destination, version and subject kind", () => {
-  const from = "const matchesScene = ", to = "const defaultChoiceRows = ";
-  const script = FUNCTIONS_CLIENT_FACTORY_SCRIPT;
-  assert.equal(script.split(from).length, 2, "start anchor appears exactly once");
-  assert.equal(script.split(to).length, 2, "end anchor appears exactly once");
-  const rule = script.slice(script.indexOf(from), script.indexOf(to));
-  const build = (selected: Record<string, unknown> | undefined, catalog: JudgmentRuleAuthoringCatalog) => new Function("globalThis", "L", "cat", "sel", "destKey",
-    rule + "\nreturn { suggestedOptions: hints, destOf };")({ t: { text: pageText("zh") } }, (value: string) => value, catalog, selected, () => selected?.scene_id ?? "") as {
-    suggestedOptions: (destinationId: string, kinds: string[]) => { option_id: string; title: string; action_ref?: { capability_id: string } }[];
-    destOf: (id: string) => { option_ids: string[] } | null;
+  const { createCatalog }: typeof import("../apps/workbench/src/browser/settings/judgment/catalog.js") =
+    browserModule("settings/judgment/catalog");
+  const build = (selected: { scene_id: string; scene_version: number; scene_provider_id: string } | undefined, cat: JudgmentRuleAuthoringCatalog) => {
+    const { hints, destOf } = createCatalog({ cat, sel: selected ?? null }, () => selected?.scene_id ?? "", pageText("zh"));
+    // Browser exports run in a separate realm. Compare their results as local arrays.
+    return {
+      suggestedOptions: (id: string, kinds: string[]) => Array.from(hints(id, kinds)),
+      destOf: (id: string) => destOf(id),
+    };
   };
   const option = (option_id: string, title: string, extra: Record<string, unknown>) => ({ option_id, title, effect: "read" as const, source: "plugin" as const,
     plugin_id: "884fd18d-8ea6-41e0-a481-49b57b410149", plugin_title: "Review", subject_kinds: [] as string[], clickable: true, ...extra });
@@ -390,7 +390,9 @@ test("the rules page suggests options by the real page rule: destination, versio
   // Chosen by id alone, with two versions registered: the page does not guess, it offers nothing.
   const unpinned = build(undefined, catalog);
   assert.deepEqual(unpinned.suggestedOptions("884fd18d-8ea6-41e0-a481-49b57b410149", ["note"]), []);
-  assert.deepEqual(unpinned.destOf("884fd18d-8ea6-41e0-a481-49b57b410149")?.option_ids, []);
+  const unavailable = unpinned.destOf("884fd18d-8ea6-41e0-a481-49b57b410149");
+  assert.ok(unavailable?.option_ids);
+  assert.deepEqual(Array.from(unavailable.option_ids), []);
   // Pinned to version 2 and its provider: that version's own labels, in the destination's order.
   const pinned = build({ scene_id: "884fd18d-8ea6-41e0-a481-49b57b410149", scene_version: 2, scene_provider_id: "884fd18d-8ea6-41e0-a481-49b57b410149" }, catalog);
   assert.equal(pinned.suggestedOptions("884fd18d-8ea6-41e0-a481-49b57b410149", ["note"])[0]?.title, "Version two approval");
@@ -404,30 +406,30 @@ test("the rules page suggests options by the real page rule: destination, versio
 });
 
 test("Functions client clears leftover preview text when switching records and hides Noul section chrome", () => {
-  assert.match(FUNCTIONS_CLIENT_FACTORY_SCRIPT, /const switching = sel\?\.id !== rec\.id/);
-  assert.match(FUNCTIONS_CLIENT_FACTORY_SCRIPT, /\/api\/functions\/catalog/);
-  assert.match(FUNCTIONS_CLIENT_FACTORY_SCRIPT, /data-functions-destination/);
-  assert.match(FUNCTIONS_CLIENT_FACTORY_SCRIPT, /data-functions-source/);
-  assert.match(FUNCTIONS_CLIENT_FACTORY_SCRIPT, /agent\.mcp/);
+  assert.match(rulesClient, /const switching = editor\.sel\?\.id !== rec\.id/);
+  assert.match(rulesClient, /\/api\/functions\/catalog/);
+  assert.match(rulesClient, /data-functions-destination/);
+  assert.match(rulesClient, /data-functions-source/);
+  assert.match(rulesClient, /agent\.mcp/);
   // The preview box ([data-functions-preview-input]) is sampleText in the client.
-  assert.match(FUNCTIONS_CLIENT_FACTORY_SCRIPT, /if \(switching\) sampleText\.value = rec\.last_preview\?\.input \|\| ""/);
-  assert.match(FUNCTIONS_CLIENT_FACTORY_SCRIPT, /criteriaHead\.hidden = kind === "noul"/);
-  assert.match(FUNCTIONS_CLIENT_FACTORY_SCRIPT, /const addChoice = \(key, description\) =>/); // the choice rows (shortened from addChoiceRow, fa63ade24)
-  assert.match(FUNCTIONS_CLIENT_FACTORY_SCRIPT, /scene_map/);
-  assert.match(FUNCTIONS_CLIENT_FACTORY_SCRIPT, /data-functions-map/);
-  assert.match(FUNCTIONS_CLIENT_FACTORY_SCRIPT, /select\.className = "mw-select"/);
-  assert.doesNotMatch(FUNCTIONS_CLIENT_FACTORY_SCRIPT, /select\.className = "mw-input"/);
-  assert.match(FUNCTIONS_CLIENT_FACTORY_SCRIPT, /const hints =/);
-  assert.match(FUNCTIONS_CLIENT_FACTORY_SCRIPT, /const followContext =/);
-  assert.match(FUNCTIONS_CLIENT_FACTORY_SCRIPT, /const syncPanel = \(\) =>/); // the criteria panel sync (shortened from syncCriteriaPanel, fa63ade24)
-  assert.match(FUNCTIONS_CLIENT_FACTORY_SCRIPT, /matchesSubjects/);
-  assert.match(FUNCTIONS_CLIENT_FACTORY_SCRIPT, /if \(event\.target\.matches\("\[data-functions-source\]"\)\)/);
-  assert.match(FUNCTIONS_CLIENT_FACTORY_SCRIPT, /syncPanel\(\);/);
-  assert.doesNotMatch(FUNCTIONS_CLIENT_FACTORY_SCRIPT, /criteriaForDestination/);
-  assert.doesNotMatch(FUNCTIONS_CLIENT_FACTORY_SCRIPT, /subject_kinds: dest\?\.subject_kinds/);
-  assert.doesNotMatch(FUNCTIONS_CLIENT_FACTORY_SCRIPT, /sel = rec;\s*records = records\.some/);
-  assert.doesNotMatch(FUNCTIONS_CLIENT_FACTORY_SCRIPT, /\/api\/inbox\/judgment|\/api\/home\/dock-judgment/);
-  assert.doesNotMatch(FUNCTIONS_CLIENT_FACTORY_SCRIPT, /row\.project_id \? " · " \+ row\.project_id/);
+  assert.match(rulesClient, /if \(switching\) sampleText\.value = rec\.last_preview\?\.input \|\| ""/);
+  assert.match(rulesClient, /criteriaHead\.hidden = kind === "noul"/);
+  assert.match(rulesClient, /const addChoice = \(key, description\) =>/); // the choice rows (shortened from addChoiceRow, fa63ade24)
+  assert.match(rulesClient, /scene_map/);
+  assert.match(rulesClient, /data-functions-map/);
+  assert.match(rulesClient, /select\.className = "mw-select"/);
+  assert.doesNotMatch(rulesClient, /select\.className = "mw-input"/);
+  assert.match(rulesClient, /const hints =/);
+  assert.match(rulesClient, /const followContext =/);
+  assert.match(rulesClient, /const syncPanel = \(\) =>/); // the criteria panel sync (shortened from syncCriteriaPanel, fa63ade24)
+  assert.match(rulesClient, /matchesSubjects/);
+  assert.match(rulesClient, /if \(event\.target\.matches\("\[data-functions-source\]"\)\)/);
+  assert.match(rulesClient, /syncPanel\(\);/);
+  assert.doesNotMatch(rulesClient, /criteriaForDestination/);
+  assert.doesNotMatch(rulesClient, /subject_kinds: dest\?\.subject_kinds/);
+  assert.doesNotMatch(rulesClient, /editor\.sel = rec;\s*editor\.records = editor\.records\.some/);
+  assert.doesNotMatch(rulesClient, /\/api\/inbox\/judgment|\/api\/home\/dock-judgment/);
+  assert.doesNotMatch(rulesClient, /row\.project_id \? " · " \+ row\.project_id/);
 });
 
 test("system judgment editor and connection settings render without plugin contributions", () => {
@@ -439,12 +441,12 @@ test("system judgment editor and connection settings render without plugin contr
   assert.match(stage, /plugin-stage-list mw-stage-list mw-stage-tree" data-functions="directory"/);
   assert.match(stage, /class="mw-btn mw-btn--ghost tree-create"[^>]*data-functions-new/);
   assert.doesNotMatch(stage, /mw-btn--secondary"[^>]*data-functions-new/);
-  assert.match(FUNCTIONS_CLIENT_FACTORY_SCRIPT, /mw-stage-entry directory-list-row/);
-  assert.match(FUNCTIONS_CLIENT_FACTORY_SCRIPT, /plugin-stage-kind/);
-  assert.match(FUNCTIONS_CLIENT_FACTORY_SCRIPT, /kindChip\(rec\.primitive \|\| "choice"/);
-  assert.doesNotMatch(FUNCTIONS_CLIENT_FACTORY_SCRIPT, /kind \+ " · " \+ rec\.function_key/);
-  assert.doesNotMatch(FUNCTIONS_CLIENT_FACTORY_SCRIPT, /mw-status--plain mw-entry-status/);
-  assert.doesNotMatch(FUNCTIONS_CLIENT_FACTORY_SCRIPT, /className = "functions-row/);
+  assert.match(rulesClient, /mw-stage-entry directory-list-row/);
+  assert.match(rulesClient, /plugin-stage-kind/);
+  assert.match(rulesClient, /kindChip\(rec\.primitive \|\| "choice"/);
+  assert.doesNotMatch(rulesClient, /kind \+ " · " \+ rec\.function_key/);
+  assert.doesNotMatch(rulesClient, /mw-status--plain mw-entry-status/);
+  assert.doesNotMatch(rulesClient, /className = "functions-row/);
   assert.match(stage, /data-functions-destinations/);
   assert.match(stage, /data-functions-subject-list/);
   assert.doesNotMatch(stage, /要不要出现「加入 Inbox」/);

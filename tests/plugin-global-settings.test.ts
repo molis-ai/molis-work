@@ -1,3 +1,4 @@
+import { browserExport } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
@@ -35,15 +36,17 @@ import { feedUiContribution } from "@molis-ai/molis-work-plugin-feed";
 import { inboxUiContribution } from "@molis-ai/molis-work-plugin-inbox";
 
 import {
-  SETTINGS_DIRECTORY_FACTORY_SCRIPT,
   WORKBENCH_UI_SLOTS,
   createWorkbenchUiHost,
   renderPluginSettingsContribution,
 } from "@molis-ai/molis-work-app-workbench";
 import { findPluginSettingsNavItem, isHostGlobalSettingsSection, listPluginSettingsNavItems, pluginSettingsNavItemsFrom } from "@molis-ai/molis-work-app-workbench";
-import { PLUGIN_MEMBERSHIP_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/plugin-membership.js";
 import { renderAppearanceSettingsDocument } from "../apps/workbench/dist/settings-appearance.js";
 import { renderSettingsDirectorySection } from "../apps/workbench/dist/settings-directory.js";
+
+const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = browserExport("shell/plugin-membership", "createMembership");
+const SETTINGS_DIRECTORY_FACTORY_SCRIPT = browserExport("shell/settings-directory", "createSettingsDirectory");
+
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { PACKAGE_CODE, codeBundle, packageAuthor } from "./fixtures/code-package.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";

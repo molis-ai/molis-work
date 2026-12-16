@@ -329,33 +329,74 @@ test("DRT-23 and DRT-03 the person closes the settings themselves: read once, th
   assert.deepEqual(await browser.evaluate("settledSeen"), ["ready"], "settled once");
 });
 
-test("S-return-trip-source ④ a pane naming another pane is put on its own, and a window that is no pane frame opens nothing", { timeout: 150_000 }, async t => {
-  const at = await open(t, "single");
-  if (!at) return;
-  const { browser, settingsShown, trips } = at;
-  // Move the Schedule tab to the right side so the real embedded pane frame (`#side-panel iframe[data-pane-owner="side"]`, 07-S2) opens.
+async function moveSchedule(t: TestContext, browser: Browser) {
+  const own = await browser.evaluate<string>("document.querySelector('[data-titlebar-tabs] .tab-item[aria-current]').dataset.tabId");
   await browser.evaluate(`document.querySelector('[data-titlebar-tabs] .tab-item[aria-current]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 200, clientY: 20 }))`);
   await browser.waitFor("document.querySelector('[data-tab-menu-action=to-side]')?.checkVisibility()", 10_000);
   await browser.click("[data-tab-menu-action=to-side]");
-  await browser.waitFor(`(() => { const frame = document.querySelector('#side-panel iframe[data-pane-owner="side"]'); return frame?.contentDocument?.readyState === 'complete' && frame.contentWindow?.location?.href !== 'about:blank' && frame.contentWindow?.location?.origin === location.origin; })()`, 20_000);
-  /** Runs in the side pane frame's own document (a world of its own there, so the message's source is that pane's window). */
-  const inPane = async (expression: string) => {
-    const object = await browser.command<{ result: { objectId?: string } }>("Runtime.evaluate", { expression: `document.querySelector('#side-panel iframe[data-pane-owner="side"]')` }, browser.sessionId);
-    const { node } = await browser.command<{ node: { frameId?: string } }>("DOM.describeNode", { objectId: object.result.objectId }, browser.sessionId);
-    const world = await browser.command<{ executionContextId: number }>("Page.createIsolatedWorld", { frameId: node.frameId, worldName: "return-trip-test" }, browser.sessionId);
-    await browser.command("Runtime.evaluate", { expression, contextId: world.executionContextId }, browser.sessionId);
-  };
-  const own = await browser.evaluate<string>(`document.querySelector('#side-panel iframe[data-pane-owner="side"]').dataset.paneOwner`);
+  const selector = `#side-panel [data-side-pane-tab="${own}"] > [data-pane-tab="${own}"] > iframe[data-plugin-frame="${SURFACE}"]`;
+  const moved = await pluginFrameBrowser(t, browser, SURFACE, undefined, selector);
+  await moved.waitFor("window.pageHost?.returns && pageHost.scope.visible");
+  assert.equal(await moved.evaluate("pageHost.placeKey"), own);
+  return { own, moved };
+}
+
+test("DRT-25 cancelling a moved tab's return leaves no claim when settings closes", { timeout: 120_000 }, async t => {
+  const at = await open(t, "single");
+  if (!at) return;
+  const { browser, go, went, arrived, trips } = at;
+  const { moved } = await moveSchedule(t, browser);
+  await go(moved, { kind: "model" }, CARRY, true);
+  await browser.waitFor("document.querySelector('[data-settings-return-bar]')");
+  await moved.evaluate("window.stop.abort()");
+  await moved.waitFor("window.went !== undefined");
+  assert.deepEqual(await went(moved), { error: "AbortError" });
+  await browser.waitFor("!document.querySelector('[data-settings-return-bar]')");
+  await browser.evaluate(closeCover);
+  await moved.waitFor("pageHost.scope.visible");
+  assert.equal(await arrived(moved), null);
+  assert.equal(await trips(), "");
+});
+
+test("DRT-25 a moved tab keeps its own return across reload, with another copy in the grid", { timeout: 150_000 }, async t => {
+  const at = await open(t, "split");
+  if (!at) return;
+  const { browser, pane, go, arrived, trips } = at;
+  await browser.click("[data-layout-open]");
+  await browser.click("[data-layout-action=to-side]");
+  const moved = await pluginFrameBrowser(t, browser, SURFACE, undefined, `#side-panel [data-side-pane-tab] iframe[data-plugin-frame="${SURFACE}"]`);
+  await moved.waitFor("window.pageHost?.returns && pageHost.scope.visible");
+  const place = await moved.evaluate("pageHost.placeKey");
+  assert.notEqual(await pane.evaluate("pageHost.placeKey"), place);
+  await go(moved, { kind: "model" }, CARRY);
+  await browser.waitFor("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState === 'waiting'");
+  await browser.reloadPage();
+  await browser.waitFor("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState === 'waiting'");
+  await browser.evaluate(closeCover);
+  await browser.waitFor("document.body.dataset.desktopSurface !== 'settings'");
+  await moved.waitFor("window.pageHost?.returns && pageHost.scope.visible");
+  assert.equal(await moved.evaluate("pageHost.placeKey"), place);
+  assert.equal(await arrived(pane), null);
+  assert.deepEqual(await arrived(moved), { status: "not_ready", carry: CARRY });
+  assert.equal(await arrived(moved), null);
+  assert.equal(await trips(), "");
+});
+
+test("S-return-trip-source ④ a pane naming another pane is put on its own, and a window that is no pane frame opens nothing", { timeout: 150_000 }, async t => {
+  const at = await open(t, "single");
+  if (!at) return;
+  const { browser, settingsShown, trips, go, went, arrived } = at;
+  const { own, moved } = await moveSchedule(t, browser);
   const asked = (paneId: string) => ({ type: "workbench-open-settings", paneId, href: "/settings/models", need: { kind: "setup", authorization_id: "a-1" },
     from: { kind: "page", mount: "m-1", scope: "forged-scope", plugin: SURFACE, surface: SURFACE, place: { pane: "forged-pane", surface: SURFACE } } });
-  // Neither the outer document itself nor a forged iframe[data-pane-owner] outside #side-panel may open settings.
-  // Flush both postMessages behind a FIFO sentinel message + animation frame before removing the forged frame.
+  // No window can act as an object port, even one with the old marker inside the panel.
+  // Flush actual window messages behind a FIFO sentinel before removing the forged frames.
   await browser.evaluate(`new Promise(resolve => {
     const sentinel = 'return-trip-sentinel-' + Math.random();
     const onMessage = event => {
       if (event.data !== sentinel) return;
       window.removeEventListener('message', onMessage);
-      requestAnimationFrame(() => { forged.remove(); requestAnimationFrame(resolve); });
+      requestAnimationFrame(() => { forged.remove(); legacy.remove(); requestAnimationFrame(resolve); });
     };
     window.addEventListener('message', onMessage);
     window.postMessage(${JSON.stringify(asked(own))}, location.origin);
@@ -363,15 +404,36 @@ test("S-return-trip-source ④ a pane naming another pane is put on its own, and
     const script = forged.contentDocument.createElement('script');
     script.textContent = 'parent.postMessage(' + ${JSON.stringify(JSON.stringify(asked("pane-1")))} + ', parent.location.origin)';
     forged.contentDocument.body.append(script);
+    const legacy = document.createElement('iframe'); legacy.dataset.paneOwner = 'side'; document.querySelector('#side-panel').append(legacy);
+    legacy.contentDocument.body.append(script.cloneNode(true));
+    const retired = [${JSON.stringify(asked("forged-pane"))},
+      {type:'workbench-pane-solo'}, {type:'workbench-pane-open', plugin:'home'},
+      {type:'workbench-pane-view', view:'forged'}, {type:'workbench-pane-history', delta:-1},
+      {type:'workbench-pane-record-gone', plugin:'${SURFACE}', itemId:'forged'},
+      {type:'workbench-select-item', plugin:'${SURFACE}', itemId:'forged', quiet:true},
+      {type:'workbench-context-attach-run', token:'forged'}];
+    for (const data of retired) window.dispatchEvent(new MessageEvent('message', { source: legacy.contentWindow, origin: location.origin, data }));
     window.postMessage(sentinel, location.origin);
   })`);
-  assert.equal(await settingsShown(), false, "a message from no trusted side pane frame opens nothing");
-  // The real side pane's document names a forged pane and the platform's setup need: the trip is put on its own pane ("side"), and asks for what the address says.
-  await inPane(`window.parent.postMessage(${JSON.stringify(asked("forged-pane"))}, location.origin)`);
+  assert.equal(await settingsShown(), false, "window messages cannot open settings");
+  assert.equal(await browser.evaluate("document.body.hasAttribute('data-side-solo')"), false);
+  assert.equal(await moved.evaluate("pageHost.placeKey"), own);
+  assert.equal(await trips(), "");
+  await go(moved, { kind: "setup", authorization_id: "a-1" }, CARRY);
+  await moved.waitFor("window.went !== undefined");
+  assert.deepEqual(await went(moved), { error: "Unavailable" });
+  assert.equal(await settingsShown(), false);
+  assert.equal(await trips(), "");
+  await go(moved, { kind: "model" }, CARRY);
   await browser.waitFor("document.body.dataset.desktopSurface === 'settings' && document.querySelector('[data-settings-return-bar]')", 15_000);
   const [trip] = Object.values(JSON.parse(await trips()) as Record<string, Array<{ from: { place: { pane: string } }; need: { kind: string }; claim: boolean }>>)[0]!;
   assert.equal(trip?.from.place.pane, own, "the place is the frame's own pane");
-  assert.deepEqual([trip?.need.kind, trip?.claim], ["model", false], "no setup from a pane, and nothing a page could claim");
+  assert.deepEqual([trip?.need.kind, trip?.claim], ["model", true], "only a model trip over the real page port is claimable");
+  await browser.evaluate(closeCover);
+  await moved.waitFor("window.went !== undefined");
+  assert.deepEqual(await went(moved), { status: "not_ready", carry: CARRY });
+  assert.equal(await arrived(moved), null);
+  assert.equal(await trips(), "");
 });
 
 test("DRT-10 going back from the connections page before connecting: back on the work, nothing redone", { timeout: 150_000 }, async t => {

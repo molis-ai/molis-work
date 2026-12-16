@@ -1,0 +1,146 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
+import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
+import { openTestHome } from "./fixtures/test-home.js";
+
+test("settings modules bind once, retry sync and history reads, and reopen capabilities after a failed download", async (t) => {
+  if (!process.env.MOLIS_WORK_TEST_CHROME) return t.skip("A dedicated test browser is required");
+  const home = await openTestHome(t);
+  const project = await home.createProject("Settings modules");
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page();
+    const go = async (path: string) => {
+      await page.evaluate("window.leavingSettings = true");
+      await page.command("Page.navigate", { url: home.origin + path });
+      await page.wait("!window.leavingSettings && document.readyState === 'complete'");
+    };
+
+    await go("/projects/" + project.project_id + "/");
+    await page.wait("globalThis.molisWorkLoadCapabilities && document.querySelector('[data-automation-dialog]')");
+    await page.evaluate(`(() => {
+      const append = document.head.append.bind(document.head);
+      globalThis.attempts = 0;
+      document.head.append = (...nodes) => {
+        if (nodes[0]?.src?.endsWith("/assets/molis-work-capabilities.js") && ++attempts === 1) {
+          queueMicrotask(() => nodes[0].dispatchEvent(new Event("error")));
+          return;
+        }
+        append(...nodes);
+      };
+      const trigger = document.querySelector("[data-automation-open]");
+      globalThis.suggest = () => trigger.click();
+      suggest();
+      suggest();
+    })()`);
+    await page.wait("!document.querySelector('[data-automation-load-error]').hidden");
+    assert.equal(await page.evaluate("attempts"), 1);
+    await page.evaluate("suggest()");
+    await page.wait(
+      "document.querySelector('[data-automation-dialog]').open && document.querySelector('[data-automation-load-error]').hidden",
+    );
+    assert.equal(await page.evaluate("attempts"), 2);
+    assert.equal(await page.evaluate("typeof molisWorkBindAuthorizationSettings"), "function");
+
+    // The project Kit is a separate download from the capabilities script above.
+    await page.command("Network.enable");
+    await page.command("Network.setBlockedURLs", { urls: ["*/assets/molis-work-kit.js"] });
+    await go("/projects/" + project.project_id + "/settings/kit");
+    const retryKit = "[data-settings-loading][role=alert] button";
+    await page.wait("document.querySelector('[data-settings-loading][role=alert] button')");
+    assert.equal(await page.evaluate("typeof molisWorkBindKit"), "undefined");
+    await page.command("Network.setBlockedURLs", { urls: [] });
+    await page.click(retryKit);
+    await page.wait("document.querySelector('[data-kit-body] .mw-item__pick')");
+    await page.click("[data-kit-act=import-local]");
+    await page.wait(
+      "document.querySelector('[data-kit-local-import]:not([hidden]) select option[value=project_directory]')",
+    );
+
+    await go("/projects/" + project.project_id + "/settings/guidance");
+    await page.wait("document.querySelector('[data-guidance-editor]')?.dataset.bound");
+    const newEntry = "[data-guidance-new][data-guidance-kind]";
+    await page.click(newEntry);
+    await page.wait("document.activeElement?.matches('[data-guidance-form] [name=content]')");
+    await page.command("Input.dispatchKeyEvent", {
+      type: "keyDown",
+      key: "Escape",
+      code: "Escape",
+      windowsVirtualKeyCode: 27,
+    });
+    await page.command("Input.dispatchKeyEvent", {
+      type: "keyUp",
+      key: "Escape",
+      code: "Escape",
+      windowsVirtualKeyCode: 27,
+    });
+    await page.wait("document.querySelector('[data-guidance-editor]').hidden");
+    assert.equal(
+      await page.evaluate(
+        "document.activeElement === document.querySelector('[data-guidance-new][data-guidance-kind]')",
+      ),
+      true,
+    );
+
+    await go("/settings/sync");
+    await page.wait("document.querySelector('[data-sync-settings]') && performance.getEntriesByName(new URL('/assets/molis-work-settings-sync.js', location.href).href).length > 0");
+    // Re-enter the same page with a controlled remote service. Leave the real loader, renderer,
+    // subscription and dialogs in place. A second bind while loading must not start a second read.
+    await page.evaluate(`(() => {
+      const original = document.querySelector("[data-sync-settings]");
+      const root = original.cloneNode(true);
+      original.replaceWith(root);
+      const selection = { plugin_uuid: "notes", collection_id: "items" };
+      const request = globalThis.molisWorkRequest;
+      globalThis.reads = { status: 0, history: 0 };
+      globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+        if (path === "/api/sync") {
+          if (++reads.status === 1) throw Error("status offline");
+          return { available: true, device: { automatic: false }, policy: { spaceId: "s", revision: 1, selections: [selection] },
+            progress: { selected: 1 }, unavailable: [], collections: [{ selection, title: "Notes", group: "plugins",
+              pending: 0, decisionCount: 0, waitingCount: 0, conflicts: [] }] };
+        }
+        if (path.startsWith("/api/sync/history/keys?")) {
+          if (++reads.history === 1) throw Error("history offline");
+          return { items: [{ key: "retained note" }], more: false };
+        }
+        return request(path, options);
+      }, request);
+      for (let i = 0; i < 2; i++) document.dispatchEvent(new CustomEvent("molis-work:settings-embed", {detail: {root}}));
+    })()`);
+    await page.wait("document.querySelector('[data-sync-error]').textContent === 'status offline'");
+    await page.click("[data-sync-retry]");
+    await page.wait(
+      "document.querySelector('[data-sync-history] button') && document.querySelector('[data-sync-retry]').hidden",
+    );
+    await page.click("[data-sync-history] summary");
+    await page.click("[data-sync-history] button");
+    await page.wait("document.querySelector('[data-sync-history-problem]')?.textContent === 'history offline'");
+    await page.click("[data-sync-dialog] .mw-form__body button");
+    await page.wait("document.querySelector('[data-sync-dialog] code')?.textContent === 'retained note'");
+    assert.deepEqual(await page.evaluate("reads"), { status: 2, history: 2 });
+
+    await go("/settings/authorizations");
+    await page.wait(
+      "document.querySelector('[data-authorization-settings]')?.dataset.bound && !document.querySelector('[data-authorization-list]').hasAttribute('aria-busy')",
+    );
+    const loads = await page.evaluate(`(() => {
+      const root = document.querySelector("[data-authorization-settings]");
+      const request = globalThis.molisWorkRequest;
+      let count = 0;
+      globalThis.molisWorkRequest = Object.assign((path, options) => {
+        if (path.startsWith("/api/settings/authorizations")) count++;
+        return request(path, options);
+      }, request);
+      molisWorkBindAuthorizationSettings(root);
+      molisWorkBindAuthorizationSettings(root);
+      window.dispatchEvent(new CustomEvent("molis:authorization-changed"));
+      return count;
+    })()`);
+    assert.equal(loads, 1);
+  } finally {
+    await browser.close();
+  }
+});

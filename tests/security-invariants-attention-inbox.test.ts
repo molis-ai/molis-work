@@ -1,3 +1,4 @@
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
@@ -378,9 +379,9 @@ test("RAC-809 a Manifest's attention.waiting lists some of its attention.subject
   parsePluginManifest(manifest({ subjects, waiting: ["source_fault"] }));
   parsePluginManifest(manifest({ subjects }));
   for (const inbox of [[], ["feed_item"], ["goal_decision", "goal_decision"], "goal_decision", [1]]) {
-    assert.throws(() => parsePluginManifest(manifest({ subjects, waiting: inbox })), /attention\.waiting/u, JSON.stringify(inbox));
+    assert.throws(() => parsePluginManifest(manifest({ subjects, waiting: inbox })), declarationRefusal(/attention\.waiting/u), JSON.stringify(inbox));
   }
-  assert.throws(() => parsePluginManifest(manifest({ subjects, inbox_all: true })), /attention 不认这些字段/u);
+  assert.throws(() => parsePluginManifest(manifest({ subjects, inbox_all: true })), declarationRefusal(/attention 不认这些字段/u));
 });
 
 test("P0-08 local Attention writes and personal sync replication share one validator for all Feed/Gmail structured details", () => {

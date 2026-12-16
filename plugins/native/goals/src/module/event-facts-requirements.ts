@@ -26,7 +26,7 @@ export function readGoalRequirementLinks(records: GoalEventFactsRepository, goal
  * them and was given no reading is refused: it cannot know what it would commit to.
  */
 export function goalRequirementTerms(records: GoalEventFactsRepository, goalId: string, reading: GoalAcceptanceReading | undefined): GoalRequirementTerm[] {
-  if (!reading) throw goalErrors["goals.event_requirement.unread"]("读不到这个 Goal 在平台上的要求，没有记下任何东西");
+  if (!reading) throw goalErrors["goals.event_requirement.unread"]("Goal requirements could not be read", { key: "goals.error.event-requirement.unread" });
   const bindings = records.requirements.listBindings(goalId);
   return reading.requirements.map((item) => ({
     requirement_id: item.id,

@@ -1,6 +1,6 @@
-import { ActionError } from "./action-errors.js";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, platformErrorKind } from "./action-errors.js";
 import { requireSynchronous } from "./action-execution.js";
-import type { ActionCallContext, ActionDefinition, ActionExecutionContext, ActionReference, ActionView, ExactActionReference, RetainedActionAuthority } from "./actions.js";
+import type { ActionAvailability, ActionCallContext, ActionDefinition, ActionExecutionContext, ActionReference, ActionView, ExactActionReference, RetainedActionAuthority } from "./actions.js";
 import { compareCodeUnits } from "./json.js";
 
 export interface ActionClient {
@@ -38,6 +38,23 @@ export function pinProvider<T extends Readonly<Record<string, ActionReference>>>
   return Object.fromEntries(Object.entries(actions).map(([key, action]) => [key, { ...action, provider_id }])) as { readonly [K in keyof T]: T[K] & { readonly provider_id: string } };
 }
 
+/** Single conversion from an unavailable `ActionAvailability` to an `ActionError`, preserving `kind`, `text_key`, and `text_args`. */
+export function actionErrorFromAvailability(
+  availability: Extract<ActionAvailability, { readonly available: false }>,
+  fallback?: { readonly code?: string; readonly reason?: string },
+): ActionError {
+  const code = availability.code || fallback?.code || "actions.unavailable";
+  return new ActionError(
+    code,
+    availability.reason || fallback?.reason || "Action is no longer available",
+    {
+      ...(availability.kind !== undefined ? { kind: availability.kind } : {}),
+      text_key: availability.text_key ?? ACTION_ERROR_TEXT_KEYS[availability.kind ?? platformErrorKind(code) ?? "invalid"],
+      ...(availability.text_args !== undefined ? { text_args: availability.text_args } : {}),
+    },
+  );
+}
+
 const matchesActionReference = (view: ActionView, reference: ActionReference): boolean =>
   view.capability_id === reference.capability_id
   && (!reference.provider_id || view.provider.provider_id === reference.provider_id);
@@ -55,7 +72,7 @@ export function actionViewFor(views: readonly ActionView[], reference: ActionRef
     const candidates = matches.map(view => ({ provider_id: view.provider.provider_id, ...(view.provider.plugin_id ? { plugin_id: view.provider.plugin_id } : {}),
       title: view.provider.title, ...(view.action.description ? { summary: view.action.description } : {}) }))
       .sort((left, right) => compareCodeUnits(left.provider_id, right.provider_id));
-    throw new ActionError("actions.provider_ambiguous", "同名能力有多个提供方，请指明 provider_id", { details: { candidates } });
+    throw new ActionError("actions.provider_ambiguous", "Multiple providers match the action reference", { details: { candidates }, text_key: "common.error.same-name-choice" });
   }
   return matches[0];
 }
@@ -129,7 +146,7 @@ function boundBackgroundAuthority(caller: ActionCallContext, definition: ActionD
   const required = [...new Set([...definition.action.permissions, ...additionalPermissions])];
   if (!required.every(permission => caller.permissions.includes(permission))) {
     parent.dispose?.();
-    throw new ActionError("actions.forbidden", "不能保留调用者没有的权限");
+    throw new ActionError("actions.forbidden", "Cannot retain authority the caller lacks", { text_key: "common.error.forbidden" });
   }
   let own: RetainedActionAuthority | undefined;
   try {
@@ -195,7 +212,7 @@ function pinnedOrigin(context: ActionCallContext, origin: ActionReference): Exac
   if (origin.provider_id) return { capability_id: origin.capability_id, provider_id: origin.provider_id };
   const running = (context as Partial<ActionExecutionContext>).current_action;
   if (running?.capability_id !== origin.capability_id) {
-    throw new ActionError("actions.reference_invalid", "只有正在执行的动作可以省略提供方");
+    throw new ActionError("actions.reference_invalid", "Only an executing action may omit the provider", { text_key: "common.error.invalid" });
   }
   return { capability_id: running.capability_id, provider_id: running.provider_id };
 }

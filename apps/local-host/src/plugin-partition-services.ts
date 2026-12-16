@@ -26,7 +26,7 @@ function settingsCaller(instance: Instance, pluginUuid: string): PersonSettingsC
   const scope = currentPluginInvocation();
   // The plugin's own background is the plugin's call (113 W1-e), never the Host's.
   if (scope === undefined) return { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "plugin", principal: { kind: "plugin", plugin_uuid: pluginUuid }, plugin_install_id: instance.install_id };
-  if (!inPluginInstance(scope, instance)) throw new ActionError("actions.forbidden", "本人的设置只给本人和这个插件自己的后台工作");
+  if (!inPluginInstance(scope, instance)) throw new ActionError("actions.forbidden", "Another plugin instance cannot access personal settings", { text_key: "common.error.forbidden" });
   return scope.caller;
 }
 
@@ -67,7 +67,7 @@ export function pluginPersonSettingsFor(home: string | undefined, manifest: Plug
     list: () => use((store, caller) => store.list(caller, owner.install_id)),
     onChange(listener) {
       assertActive();
-      if (currentPluginInvocation()) throw new ActionError("actions.forbidden", "本人设置的订阅由插件启动时登记");
+      if (currentPluginInvocation()) throw new ActionError("actions.forbidden", "Personal settings subscriptions must be registered at startup", { text_key: "common.error.forbidden" });
       const key = settingsKey(home, owner.install_id), listeners = settingsListeners.get(key) ?? new Set<() => void | Promise<void>>();
       // A remote apply can roll back after writing its business row. Compare committed records once its transaction ends.
       const stamp = () => use((store, caller) => JSON.stringify(store.list(caller, owner.install_id)));
@@ -123,7 +123,7 @@ export function pluginDueFor(home: string | undefined, scope: PartitionPluginSco
   const matchesScope = scope.plugin_id === manifest.plugin_uuid && scope.install_id === instance.install_id;
   if (!matchesScope) {
     if (!manifest.databases?.partition) return undefined;
-    throw new ActionError("actions.forbidden", "到期登记只给这个分区里的这个插件");
+    throw new ActionError("actions.forbidden", "Due registration requires the owning plugin instance", { text_key: "common.error.forbidden" });
   }
   const owner: DueEntryOwner = { install_id: scope.install_id, plugin_id: scope.plugin_id, partition_id: scope.partition_id };
   const withRegistry = <T>(run: (registry: ReturnType<typeof openDueRegistry>) => T): T => {

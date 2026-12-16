@@ -23,7 +23,7 @@ const READ_ARTIFACT = { capability_id: "artifacts.read", provider_id: ARTIFACTS_
  * when the Host bound it to an Agent round, so an outside client's own naming of one backs no evidence.
  */
 function callerOf(caller: ActionCallContext): AcceptanceCaller {
-  if (!caller.project_id) throw acceptanceErrors.scope("要求与认可记在项目里，要在项目里调用");
+  if (!caller.project_id) throw acceptanceErrors.scope("Acceptance requires a project", { key: "workbench.acceptance.error.project-required" });
   return { project_id: caller.project_id, actor_id: caller.actor_id, person: caller.audience === "user" && !caller.host_plugin && !caller.delegated_by && !caller.calling_plugin_uuid,
     session: hostBoundSession(caller) ?? null };
 }
@@ -68,7 +68,7 @@ export function acceptanceProvider(
 ): ActionProviderRegistration {
   const projectOf = async (projectId: string): Promise<LocalHostProjectReference> => {
     const project = await resolveProject(projectId);
-    if (!project) throw acceptanceErrors.scope("要求与认可记在项目里，找不到这个项目");
+    if (!project) throw acceptanceErrors.scope("Acceptance project not found", { key: "workbench.mcp-access.project-gone" });
     return project;
   };
   const run = async <T>(caller: ActionCallContext, work: (service: AcceptanceService) => T | Promise<T>): Promise<T> =>
@@ -81,7 +81,7 @@ export function acceptanceProvider(
         if (person && owners === "or_readers") await assertAcceptanceObjectReadable(caller, clientFor(caller), localHost, await projectOf(caller.project_id!), subject);
         continue;
       }
-      if (owners === "only") throw acceptanceErrors.subject_unknown("这个对象上没有你能写或读的要求");
+      if (owners === "only") throw acceptanceErrors.subject_unknown("No readable or writable requirements for this subject", { key: "workbench.acceptance.error.subject-unavailable" });
       await assertReadsSubject(caller, clientFor(caller), subject);
     }
   };
@@ -116,7 +116,7 @@ export function acceptanceProvider(
       bindActionHandler(A.read, async (input, caller) => { await admit(caller, input.subjects, "or_readers"); return run(caller, service => service.read(callerOf(caller), input)); }),
       bindActionHandler(A.review, async (input, caller) => {
         const person = callerOf(caller);
-        if (!person.person) throw acceptanceErrors.scope("只有用户本人能查看或提交交付要求的认可决定");
+        if (!person.person) throw acceptanceErrors.scope("Only the person may manage acceptance decisions", { key: "workbench.acceptance.error.personal" });
         const subject = acceptanceSubjectFromReview(input);
         const project = await projectOf(person.project_id);
         await assertAcceptanceObjectReadable(caller, clientFor(caller), localHost, project, subject);
@@ -128,7 +128,7 @@ export function acceptanceProvider(
       }),
       bindActionHandler(A.decide, async (input, caller) => {
         const person = callerOf(caller);
-        if (!person.person) throw acceptanceErrors.scope("只有用户本人能认可或退回");
+        if (!person.person) throw acceptanceErrors.scope("Only the person may manage acceptance decisions", { key: "workbench.acceptance.error.personal" });
         await caller.beforeEffect();
         const check = checkAuthority(caller);
         check();

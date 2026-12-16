@@ -414,7 +414,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
         { encoding: "utf8" },
       );
     // 48-1 BL-plugin-cli-dev-uncoded-errors: each refusal that is not the Manifest names its own code, not plugin.manifest_invalid.
-    const refusal = (run: ReturnType<typeof dev>) => JSON.parse(run.stderr) as { developed: boolean; code: string; message: string; details?: Record<string, unknown> };
+    const refusal = (run: ReturnType<typeof dev>) => JSON.parse(run.stderr) as { developed: boolean; code: string; message: string; text_key?: string; details?: Record<string, unknown> };
     const ordinary = join(directory, "ordinary-project");
     mkdirSync(ordinary);
     writeFileSync(join(ordinary, "user-data.txt"), "keep me");
@@ -423,7 +423,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     assert.equal(refusedDirectory.stdout, "");
     assert.equal(refusal(refusedDirectory).code, "host.plugin_development_directory_occupied");
     assert.equal(refusal(refusedDirectory).details?.state_directory, ordinary, "details.state_directory is serialized to stderr JSON");
-    assert.match(refusal(refusedDirectory).message, /非空的普通目录/);
+    assert.equal(refusal(refusedDirectory).text_key, "workbench.local.error.development-occupied");
     assert.deepEqual(readdirSync(ordinary), ["user-data.txt"]);
     assert.equal(readFileSync(join(ordinary, "user-data.txt"), "utf8"), "keep me");
     for (const [label, rawMarker] of [["corrupt-json", "{corrupt"], ["null-marker", "null"], ["array-marker", "[]"]] as const) {
@@ -433,6 +433,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       const badMarker = dev(badMarkerDir);
       assert.equal(badMarker.status, 1, badMarker.stderr);
       assert.equal(refusal(badMarker).code, "host.plugin_development_directory_unsupported", label);
+      assert.equal(refusal(badMarker).text_key, "workbench.local.error.development-unsupported", label);
       assert.equal(refusal(badMarker).details?.state_directory, badMarkerDir, label);
     }
     const devUncodedStderr: string[] = [];
@@ -445,7 +446,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       },
     );
     assert.equal(devUncodedStatus, 1);
-    assert.deepEqual(JSON.parse(devUncodedStderr.join("")), { developed: false, code: "plugin.development_failed", message: "boom in plugin code" });
+    assert.deepEqual(JSON.parse(devUncodedStderr.join("")), { developed: false, code: "plugin.development_failed", message: "boom in plugin code", text_key: "common.error.internal" });
     // Unserializable error.details (circular reference or BigInt) degrades cleanly to valid JSON without details.
     const circularDetails: Record<string, unknown> = { reason: "loop" };
     circularDetails.self = circularDetails;
@@ -513,18 +514,22 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     }
     const undeclared = devIn("fr", "state-fr");
     assert.equal(undeclared.status, 1, undeclared.stderr);
-    assert.equal(JSON.parse(undeclared.stderr).code, "actions.input_invalid");
-    assert.match(undeclared.stderr, /fr/);
-    assert.match(undeclared.stderr, /en、zh、ja/, "the error lists the languages it can draw in");
+    const unsupported = JSON.parse(undeclared.stderr);
+    assert.equal(unsupported.code, "actions.input_invalid");
+    assert.equal(unsupported.text_key, "workbench.plugin-development.error.unsupported-locale");
+    assert.deepEqual(unsupported.text_args, { requested: "fr",
+      available: formatMessage("{languages}", textArgs({ languages: listArg(["en", "zh", "ja"]) }), "en") }, "the error lists the languages it can draw in");
     // BL-plugin-dev-state-dir-before-locale-check: the language is checked before the state directory is made, so a refusal leaves none behind.
     assert.equal(existsSync(join(directory, "state-fr")), false, "a refused --locale makes no state directory");
     // The CLI checks each declared language, even when drawing in a different language.
     writeFileSync(zhPath, zhSource.replace("{names}", "{who}"));
     const differingArgs = devIn("zh", "state-zh-args");
     assert.equal(differingArgs.status, 1, differingArgs.stderr);
-    assert.equal(JSON.parse(differingArgs.stderr).code, "plugin.package_invalid");
-    assert.ok(differingArgs.stderr.includes(`locales/zh.json ${prefix}.main.source`), differingArgs.stderr);
-    assert.match(differingArgs.stderr, /locales\/en\.json/);
+    const mismatch = JSON.parse(differingArgs.stderr);
+    assert.equal(mismatch.code, "plugin.package_invalid");
+    assert.equal(mismatch.text_key, "workbench.plugin-cli.error.translations");
+    assert.ok(mismatch.details.locale_problems.some((issue: { code: string; file: string; key: string; reason: string }) =>
+      issue.code === "ui.locale_args" && issue.file === "locales/zh.json" && issue.key === `${prefix}.main.source` && issue.reason.includes("locales/en.json")), differingArgs.stderr);
     assert.equal(existsSync(join(directory, "state-zh-args")), false, "a broken language file makes no state directory");
     const zhWithoutTitle = JSON.parse(zhSource) as { messages: Record<string, unknown> };
     delete zhWithoutTitle.messages[`${prefix}.main.title`];
@@ -557,8 +562,10 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     rmSync(join(project, "client.mjs"));
     const noLanguages = devIn("en", "state-unlocalized");
     assert.equal(noLanguages.status, 1, noLanguages.stderr);
-    assert.equal(JSON.parse(noLanguages.stderr).code, "actions.input_invalid");
-    assert.match(noLanguages.stderr, /ui\.locales/);
+    const missingLanguages = JSON.parse(noLanguages.stderr);
+    assert.equal(missingLanguages.code, "actions.input_invalid");
+    assert.equal(missingLanguages.text_key, "workbench.plugin-development.error.no-locales");
+    assert.deepEqual(missingLanguages.text_args, { requested: "en" });
     assert.equal(existsSync(join(directory, "state-unlocalized")), false);
     writeFileSync(manifestPath, originalManifest);
     writeFileSync(join(project, "client.mjs"), clientSource);

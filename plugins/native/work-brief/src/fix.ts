@@ -55,7 +55,7 @@ export function createFixHandlers(ports: BriefPorts, versions: PluginFixedVersio
   const read = (id: string, version?: number) => ports.read(store => {
     const brief = store.get(id);
     const stored = store.version(brief, version);
-    if (!stored) throw workBriefErrors.not_found("这一版已不存在", { brief_id: id, version });
+    if (!stored) throw workBriefErrors.not_found("Brief version not found", { key: "work-brief.error.version-not-found" }, { brief_id: id, version });
     return briefReader(ports.directory(), stored).then(visibleToCaller => {
       const shown = visibleToCaller(stored);
       return { brief, shown, json: payloadOf(brief.title || "Work Brief", shown) };
@@ -63,7 +63,7 @@ export function createFixHandlers(ports: BriefPorts, versions: PluginFixedVersio
   });
   return [
     bindActionHandler(workBriefActions.fix, async ({ brief_id, version }, caller) => {
-      if (!isDirectBriefHuman(caller)) throw new ActionError("actions.forbidden", "只有本人可以固定简报版本");
+      if (!isDirectBriefHuman(caller)) throw new ActionError("actions.forbidden", "Pinning a brief version requires a direct human caller", { text_key: "work-brief.error.pin-person-only" });
       const { brief, shown, json } = await read(brief_id, version);
       const { artifact_type_id, schema_version } = briefPublication.produces;
       // The same edition can now show fewer sources. Let the platform compare what this caller can see.

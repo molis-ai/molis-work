@@ -94,7 +94,7 @@ function revokedConsentCoverage(raw: string | null, at: string): Record<string, 
   };
 }
 const view = (row: Row): GrantView => ({ grantId: row.grant_id, origin: row.origin });
-const forbidden = (floor: string, message: string) => new ActionError("actions.forbidden", message, { details: { floor } });
+const forbidden = (floor: string, message: string, text_key: string) => new ActionError("actions.forbidden", message, { text_key, details: { floor } });
 /** Only the person's own act on this very item lifts an explicit deny; an install's consent, a new task or a copied grant never does. */
 const PERSON_SOURCES: ReadonlySet<string> = new Set(["ui_toggle", "approval_card", "os_picker"]);
 /** The runtime's own identity holds no lasting grant (C-11): its key is one string for every call it makes. */
@@ -102,7 +102,7 @@ const SYSTEM_SUBJECT = subjectKeyOf({ kind: "system" });
 
 /** Every write is the person's decision, reached only through their own protected entries (C-05); anyone else is refused before it stores. */
 function requirePerson(caller: PermissionCaller): void {
-  if (!isDirectHuman(caller)) throw forbidden("C-05", "只有本人直接操作才能改授权");
+  if (!isDirectHuman(caller)) throw forbidden("C-05", "Permission changes require the direct user", "workbench.permissions.error.edit-person-only");
 }
 
 const text = (value: unknown): string => {
@@ -221,18 +221,18 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
       revocationSeq += 1;
       for (const row of rows) lastRevokedAt.set(keyOf(row.scope_key, row.subject_key, row.capability), revocationSeq);
     }
-    const failures: unknown[] = [];
+    const listenerFailures: unknown[] = [];
     for (const row of rows) {
       const event: PermissionRevokedEvent = { scopeKey: row.scope_key as PermissionScopeKey, subjectKey: row.subject_key, capability: row.capability, grantId: row.grant_id };
       for (const listener of [...listeners]) {
         try {
           listener(event, pending && (ended => { pending.push(ended); }));
         } catch (error) {
-          failures.push(error);
+          listenerFailures.push(error);
         }
       }
     }
-    for (const error of failures) {
+    for (const error of listenerFailures) {
       process.emitWarning(`a listener of onRevoked failed: ${error instanceof Error ? error.message : String(error)}`,
         { code: REVOKE_LISTENER_FAILED, detail: error instanceof Error ? error.stack : undefined });
     }
@@ -264,7 +264,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     return grant;
   }
   function store(db: DatabaseSync, input: PermissionGrantInput, effect: "allow" | "deny", liftsDeny = PERSON_SOURCES.has(input.source ?? ""), explicitGrantId?: string): Row {
-    if (effect === "allow" && input.subjectKey === SYSTEM_SUBJECT) throw forbidden("C-11", `${input.subjectKey} 不能持有长期授权，只能放行这一次`);
+    if (effect === "allow" && input.subjectKey === SYSTEM_SUBJECT) throw forbidden("C-11", "System subject cannot hold a persistent grant", "workbench.permissions.error.once-only");
     const scopeKey = permissionScopeKey(input.scope), slot = index.get(keyOf(scopeKey, input.subjectKey, input.capability));
     // A lasting deny ends every conversation answer on the same key: the person's "no" outranks what they allowed for one conversation.
     if (effect === "deny") stageConversationRevocations(scopeKey, input.subjectKey, input.capability);
@@ -371,9 +371,9 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
       requireSynchronous(assertBeforeStore(current && record(current)));
     };
     if (input.lifespan === "once") {
-      if (effect === "deny") throw new ActionError("actions.input_invalid", "一次性的只有允许，拒绝要长期记下");
+      if (effect === "deny") throw new ActionError("actions.input_invalid", "One-time grants cannot deny access", { text_key: "workbench.permissions.error.persistent-denial" });
       // The type asks for the call, but the input is built at run time: a one-time grant no call is bound to could never be spent or dropped.
-      if (typeof input.call_id !== "string" || input.call_id === "") throw new ActionError("actions.input_invalid", "仅本次的授权要绑定它答复的那一次调用");
+      if (typeof input.call_id !== "string" || input.call_id === "") throw new ActionError("actions.input_invalid", "One-time grant requires a call ID", { text_key: "common.error.invalid" });
       const grantId = randomUUID();
       if (assertBeforeStore) withDb(check);
       onceGrants.set(grantId, { grantId, scopeKey: permissionScopeKey(input.scope), subjectKey: input.subjectKey, capability: input.capability, callId: input.call_id });
@@ -381,12 +381,12 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     }
     if (input.lifespan === "conversation") {
       // Only the personal-space card's answer for an outside client's switch (S-mcp-personal-binding) lasts a conversation; a "no" is lasting.
-      if (effect === "deny") throw new ActionError("actions.input_invalid", "仅这次对话的只有允许，拒绝要长期记下");
+      if (effect === "deny") throw new ActionError("actions.input_invalid", "Conversation grants cannot deny access", { text_key: "workbench.permissions.error.persistent-denial" });
       if (input.capability !== capabilities.clientUse || !input.subjectKey.startsWith("mcp_client:") || !isExternalRuntimeClient(input.subjectKey.slice("mcp_client:".length))
         || input.scope.kind !== "partition" || input.scope.partitionId !== PERSONAL_SPACE_PROJECT_ID) {
-        throw new ActionError("actions.input_invalid", "只有外部工具在个人空间的开关能按这次对话放行");
+        throw new ActionError("actions.input_invalid", "Conversation grants require an external tool in personal space", { text_key: "workbench.permissions.error.conversation-tools-only" });
       }
-      if (typeof input.conversation_id !== "string" || input.conversation_id === "") throw new ActionError("actions.input_invalid", "仅这次对话的授权要绑定它答复的那次对话");
+      if (typeof input.conversation_id !== "string" || input.conversation_id === "") throw new ActionError("actions.input_invalid", "Conversation grant requires a conversation ID", { text_key: "common.error.invalid" });
       const scopeKey = permissionScopeKey(input.scope), key = conversationKey(keyOf(scopeKey, input.subjectKey, input.capability), input.conversation_id);
       const existing = conversationIndex.get(key);
       if (existing) return { grantId: existing, lifespan };
@@ -536,7 +536,9 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
   /** Asked inside the write, so a withdrawal recorded meanwhile is never followed by a fresh allow. */
   const requireRecorded = (partitionId: string, assetUuid: string, state: "published" | "withdrawn") => {
     if (partitionId === PERSONAL_SPACE_PROJECT_ID || options.host.publishing?.(partitionId, assetUuid) !== state) {
-      throw forbidden("C-11", state === "published" ? "个人空间没有把这一版发布到这个项目的记录" : "个人空间没有从这个项目撤回这一版的记录");
+      throw state === "published"
+        ? forbidden("C-11", "Missing personal publication record", "workbench.permissions.error.publication-missing")
+        : forbidden("C-11", "Missing personal withdrawal record", "workbench.permissions.error.withdrawal-missing");
     }
   };
   const assetPublishing: AssetPublishingGrants = {
@@ -549,7 +551,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
       return Boolean(held.allow && !held.deny) && options.host.publishing?.(partitionId, assetUuid) === "published";
     },
     allow: (partitionId, assetUuid, caller) => {
-      if (caller && !assetPublishing.mayPublish(caller, partitionId)) throw forbidden("C-11", "没有发布到这个项目的权限");
+      if (caller && !assetPublishing.mayPublish(caller, partitionId)) throw forbidden("C-11", "Publishing to project denied", "workbench.permissions.error.publish-denied");
       write(db => {
         requireRecorded(partitionId, assetUuid, "published");
         // Only the person's own publishing lifts a refusal they set for this version there.
@@ -662,7 +664,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
       return rows;
     },
     listGrants: async (caller: ActionCallContext, query: PermissionGrantQuery, page?: PageRequest): Promise<Page<PermissionGrantRecord>> => withDb(db => {
-      if (!isDirectHuman(caller)) throw forbidden("C-11", "只有本人可读取权限清单");
+      if (!isDirectHuman(caller)) throw forbidden("C-11", "Permission listing requires the direct user", "workbench.permissions.error.read-person-only");
       const where: string[] = [], values: string[] = [];
       const filter = (clause: string, ...bound: string[]) => {
         where.push(clause);

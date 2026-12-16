@@ -131,7 +131,7 @@ test("BL404-01 a route's coded failure is answered by its kind, with its code an
   const plugin = await routesPlugin(["foreign", "declared"], () => [
     // A failure of a bundle that holds its own copy of the error class: read by its shape, as the Host's other exits read it.
     { route_id: "foreign", handle() { throw Object.assign(new Error("没有这一项"), { code: "example.thing_missing", kind: "not_found", details: { id: "a1" } }); } },
-    { route_id: "declared", async handle() { await Promise.resolve(); throw exampleErrors.gone("已经删除", { id: "b2" }); } },
+    { route_id: "declared", async handle() { await Promise.resolve(); throw exampleErrors.gone("已经删除", undefined, { id: "b2" }); } },
   ]);
   assert.deepEqual(await plugin.route("foreign").handle(request("foreign")),
     { status: 404, body: { error: "没有这一项", code: "example.thing_missing", details: { id: "a1" } } });

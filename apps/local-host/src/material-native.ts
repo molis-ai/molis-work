@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import type { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import type { MaterialExtraction, MaterialExtractionOptions, MaterialLimits, MaterialSource } from "@molis-ai/molis-work-contracts/services/materials";
 import { activeUiIntlLocale, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -30,7 +29,7 @@ const NATIVE_ERROR_KEYS: Readonly<Record<string, string>> = {
   invalid_pdf: "workbench.material-native.error.invalid-pdf",
   locked_pdf: "workbench.material-native.error.locked-pdf",
   empty_pdf: "workbench.material-native.error.empty-pdf",
-  invalid_arguments: "workbench.material-native.error.invalid-arguments",
+  invalid_arguments: "common.error.invalid",
   extraction_failed: "workbench.material-native.error.extraction-failed",
 };
 
@@ -75,18 +74,18 @@ export interface NativeMaterialOptions {
   locale?: string;
   beforeEffect?: () => void | Promise<void>;
 }
-function fail(condition: unknown, raise: (message: string) => ActionError, message: string): asserts condition {
-  if (!condition) throw raise(message);
+function requireResult(condition: unknown, diagnostic: string): asserts condition {
+  if (!condition) throw materialErrors.invalid_result(diagnostic, { key: "common.error.upstream" });
 }
 function validateNativeResult(raw: unknown, locale?: string): MaterialExtraction {
-  fail(raw && typeof raw === "object" && !Array.isArray(raw), materialErrors.invalid_result, readWorkbenchText("workbench.material-native.error.invalid-result", locale));
+  requireResult(raw && typeof raw === "object" && !Array.isArray(raw), "Expected a native result object");
   const value = raw as MaterialExtraction & { coverage?: MaterialExtraction["coverage"] & { issue_codes?: unknown } };
   const issueCodes = value.coverage?.issue_codes;
   const hasIssueCodes = issueCodes !== undefined;
   const validIssues = Array.isArray(value.coverage?.issues)
     ? value.coverage.issues.every(issue => typeof issue === "string")
     : hasIssueCodes && value.coverage?.issues === undefined;
-  fail(
+  requireResult(
     typeof value.text === "string"
     && value.text.length <= 4_100_000
     && typeof value.extractor === "string"
@@ -100,30 +99,27 @@ function validateNativeResult(raw: unknown, locale?: string): MaterialExtraction
     && value.coverage.total_pages >= value.coverage.processed_pages
     && validIssues
     && (!hasIssueCodes || (Array.isArray(issueCodes) && issueCodes.every(isNativeIssueEntry))),
-    materialErrors.invalid_result,
-    readWorkbenchText("workbench.material-native.error.invalid-result-coverage", locale),
+    "Invalid native extraction coverage",
   );
   for (const page of value.pages) {
-    fail(
+    requireResult(
       page
       && Number.isSafeInteger(page.number)
       && page.number > 0
       && typeof page.text === "string"
       && typeof page.method === "string"
       && (page.confidence == null || (typeof page.confidence === "number" && page.confidence >= 0 && page.confidence <= 1)),
-      materialErrors.invalid_result,
-      readWorkbenchText("workbench.material-native.error.invalid-result-page", locale),
+      "Invalid native page",
     );
   }
   for (const page of value.pages) {
     if (page.lines !== undefined) {
-      fail(
+      requireResult(
         Array.isArray(page.lines)
         && page.lines.length <= 100_000
         && page.lines.every(line => line && typeof line.text === "string" && (line.confidence === null || (Number.isFinite(line.confidence) && line.confidence >= 0 && line.confidence <= 1)))
         && page.lines.map(line => line.text).join("\n") === page.text,
-        materialErrors.invalid_result,
-        readWorkbenchText("workbench.material-native.error.invalid-result-lines", locale),
+        "Invalid native text lines",
       );
     }
   }
@@ -170,7 +166,7 @@ export function materialOcrLanguages(): Promise<readonly string[]> {
   return languageCatalog ??= run(packageHelper(HELPER), ["languages"], { env: hostChildEnvironment(process.env) })
     .then(({ stdout }) => {
       const tags: unknown = JSON.parse(stdout);
-      if (!Array.isArray(tags) || tags.some(tag => typeof tag !== "string")) throw materialErrors.invalid_result(readWorkbenchText("workbench.material-native.error.invalid-result"));
+      if (!Array.isArray(tags) || tags.some(tag => typeof tag !== "string")) throw materialErrors.invalid_result("Invalid OCR language list", { key: "common.error.upstream" });
       return Intl.getCanonicalLocales(tags);
     }).catch(error => {
       hostLog.warn("materials", "ocr_languages_unavailable", error);
@@ -182,13 +178,13 @@ export function materialOcrLanguages(): Promise<readonly string[]> {
 export async function extractNativeMaterial(source: MaterialSource, options: MaterialExtractionOptions, limits: MaterialLimits, native: NativeMaterialOptions): Promise<MaterialExtraction> {
   const locale = native.locale;
   options.signal?.throwIfAborted();
-  fail((native.platform ?? process.platform) === "darwin", materialErrors.native_unavailable, readWorkbenchText("workbench.material-native.error.macos-required", locale));
+  if ((native.platform ?? process.platform) !== "darwin") throw materialErrors.native_unavailable("Native extraction requires macOS", { key: "workbench.material-native.error.macos-required" });
   const extension = path.extname(source.file_name).toLowerCase();
   const helper = native.helperPath ?? packageHelper(HELPER);
   try {
     await access(helper, constants.X_OK);
   } catch {
-    throw materialErrors.native_unavailable(readWorkbenchText("workbench.material-native.error.helper-not-built", locale));
+    throw materialErrors.native_unavailable("Native extractor is not executable", { key: "workbench.material-native.error.helper-not-built" });
   }
   options.signal?.throwIfAborted();
   await native.beforeEffect?.();
@@ -222,11 +218,8 @@ export async function extractNativeMaterial(source: MaterialSource, options: Mat
       const { stdout } = await pending;
       options.signal?.throwIfAborted();
       const result = validateNativeResult(JSON.parse(stdout), locale);
-      fail(
-        result.text.length <= limits.maxCharacters && Buffer.byteLength(result.text) <= limits.maxTextBytes && result.pages.length <= limits.maxPages,
-        materialErrors.output_too_large,
-        readWorkbenchText("workbench.material-native.error.output-too-large", locale),
-      );
+      if (!(result.text.length <= limits.maxCharacters && Buffer.byteLength(result.text) <= limits.maxTextBytes && result.pages.length <= limits.maxPages))
+        throw materialErrors.output_too_large("Native extraction exceeds output limits", { key: "workbench.material-native.error.output-too-large" });
       return result;
     } catch (error) {
       options.signal?.throwIfAborted();
@@ -236,17 +229,16 @@ export async function extractNativeMaterial(source: MaterialSource, options: Mat
         try {
           const detail = JSON.parse(failure.stdout) as { error?: string; message?: string };
           if (typeof detail.error === "string" && typeof detail.message === "string") {
-            const key = Object.hasOwn(NATIVE_ERROR_KEYS, detail.error) ? NATIVE_ERROR_KEYS[detail.error] : undefined;
-            const localized = key ? readWorkbenchText(key, locale) : detail.message;
-            throw materialFailure(detail.error, localized);
+            const key = Object.hasOwn(NATIVE_ERROR_KEYS, detail.error) ? NATIVE_ERROR_KEYS[detail.error]! : "workbench.material-native.error.extraction-failed";
+            throw materialFailure(detail.error, { key });
           }
         } catch (parsed) {
           if (isMaterialFailure(parsed)) throw parsed;
         }
       }
       throw failure.killed
-        ? materialErrors.timeout(readWorkbenchText("workbench.material-native.error.timeout", locale))
-        : materialErrors.extraction_failed(readWorkbenchText("workbench.material-native.error.extraction-failed", locale));
+        ? materialErrors.timeout("Native extractor timed out", { key: "workbench.material-native.error.timeout" })
+        : materialErrors.extraction_failed("Native extraction failed", { key: "workbench.material-native.error.extraction-failed" });
     } finally {
       options.signal?.removeEventListener("abort", abort);
       await closed;

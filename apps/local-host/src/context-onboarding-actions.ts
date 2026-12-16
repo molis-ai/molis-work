@@ -1,10 +1,9 @@
 import type { Readable } from "node:stream";
 import { ActionError, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { secretDecision } from "./context-onboarding-action-schema.js";
-import { withContextJourneys } from "./context-onboarding-store.js";
+import { presentContextJourney, withContextJourneys } from "./context-onboarding-store.js";
 import { adoptContextJourney, decideContextSecret, reopenContextJourney, selectContextSources, stageContextFile, startContextJourney, updateContextDraft,
   type ContextOnboardingPorts } from "./context-onboarding-service.js";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 
 /** What the onboarding page's route hands its actions for one request: the Home, the journey's ports and, for a file, the request body itself. */
@@ -15,7 +14,9 @@ export interface ContextOnboardingEntry {
   readonly body?: Readable;
 }
 
-export const contextOnboardingDoor = webEntryDoor<ContextOnboardingEntry>("onboarding:context", () => uiText.text("workbench.context-onboarding.entry-refused"));
+export const contextOnboardingDoor = webEntryDoor<ContextOnboardingEntry>("onboarding:context", () => {
+  throw new ActionError("actions.forbidden", "Onboarding requires a protected entry", { text_key: "workbench.context-onboarding.entry-refused" });
+});
 
 const journey = { type: "string", minLength: 1, maxLength: 200, pattern: "^[a-z0-9-]+$" } as const;
 // A body's fields and the messages about them stay the journey's own checks (selectContextSources, updateContextDraft, adoptContextJourney).
@@ -24,7 +25,7 @@ const scope = "home", door = contextOnboardingDoor;
 
 /** The call a handler runs for is still the one it began with; asked after a wait, right before a write. */
 const assertCurrent = (caller: ActionExecutionContext) => {
-  if (caller.signal?.aborted) throw new ActionError("actions.cancelled", "请求已取消", { text_key: "common.error.cancelled" });
+  if (caller.signal?.aborted) throw new ActionError("actions.cancelled", "Onboarding request cancelled", { text_key: "common.error.cancelled" });
   requireSynchronous(caller.assert_authority_current?.());
 };
 
@@ -36,13 +37,13 @@ export const contextOnboardingActions = {
     // The project is one the person has: read from the catalog, never made here (batch 35 item 1).
     if (input.project_id) await entry.ports.withCatalog({ homeDirectory: entry.home }, catalog => catalog.getProject(input.project_id!));
     assertCurrent(caller);
-    return withContextJourneys(entry.home, store => store.create(input.id ?? "", input.project_id));
+    return presentContextJourney(withContextJourneys(entry.home, store => store.create(input.id ?? "", input.project_id)));
   }),
   stageFile: door.define({ capability_id: "onboarding.context.stage_file", scope, effect: "local_write",
     title: "暂存一份原文件", description: "首次引导：把本人选的一份文件按内容摘要存进这一轮的暂存，供选择引用。",
     input_schema: { type: "object", properties: { journey, path: { type: ["string", "null"], maxLength: 4096 } }, required: ["journey", "path"] } },
   async (entry, input, caller) => {
-    if (!entry.body) throw new ActionError("actions.input_invalid", "请求里没有文件");
+    if (!entry.body) throw new ActionError("actions.input_invalid", "Upload request contains no file", { text_key: "workbench.context-onboarding.error.choose-files" });
     return stageContextFile(entry.home, input.journey, input.path, entry.body, () => assertCurrent(caller));
   }),
   select: door.define({ capability_id: "onboarding.context.select", scope, effect: "local_write",

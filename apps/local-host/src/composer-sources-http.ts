@@ -2,12 +2,11 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, isSubjectReader, type ActionSubject, type ActionView, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { COMPOSER_PICK_INPUT_TYPE, COMPOSER_PICK_OUTPUT_TYPE, composerErrors, type ComposerPickInput, type ComposerPickOutput } from "@molis-ai/molis-work-contracts/platform/composer";
 import { COMPOSER_SWEEP_LIMIT, composerDraftInner, parseComposerDraftKey } from "@molis-ai/molis-work-design-system";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import type { RunningPluginText, RunningRelease } from "./running-plugin-text.js";
 import { directoryWordResolver } from "./ui-text-provider.js";
-import { readLocalWebBody as readBody, sendLocalWebJson as sendJson } from "./web-http.js";
+import { sendLocalWebRefusal, readLocalWebBody as readBody, sendLocalWebJson as sendJson, writeLocalJson } from "./web-http.js";
 
 /**
  * The unified input's `+` sources (specs/unified-input-voice/implementation-plan.md §3.3, slice K2; S-composer-source-call): the
@@ -24,9 +23,9 @@ import { readLocalWebBody as readBody, sendLocalWebJson as sendJson } from "./we
 export async function handleComposerSourcesHttp(request: IncomingMessage, response: ServerResponse, url: URL, actions: (signal: AbortSignal) => BoundActionClient,
   running: (release: RunningRelease) => Promise<RunningPluginText | null>): Promise<boolean> {
   if (url.pathname !== "/api/composer/sources" && url.pathname !== "/api/composer/pick") return false;
-  if (request.method !== "POST") { sendJson(response, 405, { error: "请求方法不受支持" }); return true; }
+  if (request.method !== "POST") { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }
   const left = new AbortController();
-  const cancel = () => left.abort(new ActionError("actions.cancelled", "这次选取已经结束"));
+  const cancel = () => left.abort(new ActionError("actions.cancelled", "Request cancelled", { text_key: "common.error.cancelled" }));
   const closed = () => { if (!response.writableEnded) cancel(); };
   request.once("aborted", cancel); response.once("close", closed);
   try {
@@ -40,17 +39,16 @@ export async function handleComposerSourcesHttp(request: IncomingMessage, respon
       return true;
     }
     const view = listed.find((one) => one.capability_id === body.capability_id && one.provider.provider_id === body.provider_id);
-    if (!view) throw composerErrors.source_unavailable("这个来源现在用不了：已停用、卸载或不再授权");
+    if (!view) throw composerErrors.source_unavailable("Composer source unavailable", { key: "workbench.composer.error.source-unavailable" });
     const near = sourceNear(view, body.near, directory);
     const input: ComposerPickInput = { query: typeof body.query === "string" ? body.query : "", limit: typeof body.limit === "number" ? body.limit : 20, ...(near ? { near } : {}) };
     const definition = { capability_id: view.capability_id, provider_id: view.provider.provider_id, operation: view.operation, action: view.action };
     const picked = await client.invoke<ComposerPickInput, ComposerPickOutput>(definition, input);
     if (picked.items.some(item => !sourceOwns(view, item.ref.subject.kind, directory)))
-      throw composerErrors.source_unavailable("这个来源返回了不属于自己的资料");
+      throw composerErrors.source_unavailable("Source returned materials owned by another provider", { key: "common.error.unavailable" });
     sendJson(response, 200, picked);
   } catch (error) {
-    const failure = actionErrorResponse(error);
-    if (!response.destroyed) sendJson(response, failure.status, failure.body);
+    if (!response.destroyed) sendLocalWebRefusal(response, error);
   } finally { request.off("aborted", cancel); response.off("close", closed); }
   return true;
 }
@@ -66,7 +64,7 @@ export async function handleComposerSourcesHttp(request: IncomingMessage, respon
 export async function handleComposerDraftsHttp(request: IncomingMessage, response: ServerResponse, url: URL,
   home: { projects: () => readonly string[]; reach: (project: string) => Promise<(plugin: string) => boolean | undefined> }): Promise<boolean> {
   if (url.pathname !== "/api/composer/drafts/sweep") return false;
-  if (request.method !== "POST") { sendJson(response, 405, { error: "请求方法不受支持" }); return true; }
+  if (request.method !== "POST") { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }
   try {
     const body = await readBody(request), listed = new Set(home.projects()), judges = new Map<string, (plugin: string) => boolean | undefined>();
     const remove: string[] = [];
@@ -80,8 +78,7 @@ export async function handleComposerDraftsHttp(request: IncomingMessage, respons
     }
     sendJson(response, 200, { remove });
   } catch (error) {
-    const failure = actionErrorResponse(error);
-    sendJson(response, failure.status, failure.body);
+    sendLocalWebRefusal(response, error);
   }
   return true;
 }

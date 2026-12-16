@@ -434,7 +434,7 @@ test("BLIND-20 AssistantMaterialAccess attaches .xlsx/.pptx, refuses ZIP bombs c
     const bombBlob = join(home, "conversation-attachments", "blobs", createHash("sha256").update(bomb).digest("hex"));
     await assert.rejects(
       access.readAttachment({ name: "bomb.xlsx", data: bomb.toString("base64") }),
-      (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid",
+      (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid" && error.text_key === "workbench.assistant.error.file-large" && error.text_args?.title === "bomb.xlsx",
     );
     assert.equal(existsSync(bombBlob), false, "rejected ZIP bomb writes no orphan blob to disk");
 
@@ -464,7 +464,7 @@ test("BLIND-20 AssistantMaterialAccess attaches .xlsx/.pptx, refuses ZIP bombs c
     assert.equal(lastChunk.total_chars, longText.length);
     await assert.rejects(
       access.readAttachmentChunks(longMat.file_attachment!, { index: longMat.chunks! + 1 }),
-      (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid",
+      (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid" && error.text_key === "workbench.assistant.error.chunk-range" && error.text_args?.count === longMat.chunks,
     );
   } finally {
     await rm(home, { recursive: true, force: true });

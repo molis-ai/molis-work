@@ -37,7 +37,7 @@ export function projectSurfaceContext(host: LocalHost<MolisWorkProjectRuntime>, 
     const slot = retained && "slot" in retained ? retained : undefined;
     if (retained) signal = AbortSignal.any([signal, retained.signal]);
     const transport = pluginRouteControl(signal, () => {
-      if (owner.lifecycle() !== "running") throw new ActionError("actions.host_closed", "宿主已关闭");
+      if (owner.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Host closed", { text_key: "common.error.unavailable" });
     }, assertSource);
     // A project that went to sleep while its page stayed open is woken for the person looking at it; a project closed on
     // purpose or never opened stays as it is, so a display position still never prepares plugins of its own accord.
@@ -50,7 +50,7 @@ export function projectSurfaceContext(host: LocalHost<MolisWorkProjectRuntime>, 
       : undefined;
     return Promise.resolve(wake).then(() => host.withExistingRuntime(reference, async runtime => {
       requireSynchronous(transport.assert_authority_current?.());
-      if (!homeDirectory) throw new ActionError("actions.unavailable", "呈现需要 Home 目录");
+      if (!homeDirectory) throw new ActionError("actions.unavailable", "Presentation requires a Home directory", { text_key: "common.error.unavailable" });
       const original = surfaceHomeDirectory({ store: runtime.store, reference, homeDirectory, readCatalog });
       const catalog = slot ? slotCatalog(original, slot) : original;
       const authority = openProjectPersonContext(owner, reference, runtime.store, retained?.signal ?? signal);
@@ -141,7 +141,7 @@ function positionAccess(sample: HomeReadSample, context: SurfaceProjectContext, 
     },
     assertReadable(subjects: readonly ActionSubject[]) {
       current();
-      if (subjects.some(subject => !sample.currentSubjects?.has(subjectKey(subject)))) throw new ActionError("actions.subject_unavailable", "部分对象目前无法引用");
+      if (subjects.some(subject => !sample.currentSubjects?.has(subjectKey(subject)))) throw new ActionError("actions.subject_unavailable", "Selected subjects unavailable for reference", { text_key: "workbench.surfaces.error.references-unavailable" });
       return current;
     },
     async open(owner: string, target: Record<string, unknown>, groupIndex = 0, offers?: PeekOffers) {
@@ -209,7 +209,7 @@ export function projectSurfaceSearch(project: ReturnType<typeof projectSurfaceCo
         const found = await deadline.wait(read.invoke({ ...searchActions.query, provider_id: SEARCH_PROVIDER_ID },
           { query, limit: 8, scope: "project" }, { ...transport, signal: deadline.signal }));
         current();
-        if (!found) throw new ActionError("actions.timeout", "引用搜索暂时没有完成");
+        if (!found) throw new ActionError("actions.timeout", "Reference search timed out", { text_key: "workbench.surfaces.error.search-timeout" });
         const subjects = found.hits.map(hit => hit.subject);
         const groups = [{ subjects, expanded: true as const }];
         const sample = await composeSurface(context, discussionSurfaceRequest(groups), deadline, groups);

@@ -34,7 +34,7 @@ export function createWorkflowContinuation<Reach>(d: Dependencies<Reach>) {
   return async (input: ContinueInput, content: WorkflowContentPorts, caller: ActionExecutionContext, reach: Reach, original: ActionExecutionContext) => {
     let current = d.read(store => { store.assertExecutableInstance(input.id); return d.live(store, input.id); });
     const readAt = current.updated_at;
-    if (input.updated_at !== undefined && input.updated_at !== current.updated_at) throw workflowsErrors.conflict("这一次刚被推进过，已载入最新进度");
+    if (input.updated_at !== undefined && input.updated_at !== current.updated_at) throw workflowsErrors.conflict("Workflow run changed before continuation", { key: "workflows.error.run-changed" });
     const from = handoffIndex(current, input.from);
     let pending = current.steps[from]!.pending;
     if (!pending) {
@@ -49,7 +49,7 @@ export function createWorkflowContinuation<Reach>(d: Dependencies<Reach>) {
       ({ instance: current, pending } = prepared);
     } else if (current.chain.links[from]!.kind === "manual" && input.body !== undefined
       && ((input.title ?? "").trim() !== pending.output.title || (input.body ?? "").trim() !== pending.output.body)) {
-      throw workflowsErrors.conflict("这一步已经在交接另一份内容，已载入最新进度");
+      throw workflowsErrors.conflict("A different manual handoff is pending", { key: "workflows.error.handoff-pending" });
     }
     await caller.beforeEffect();
     const target = current.chain.stations[from + 1]!;
@@ -112,8 +112,8 @@ export const withPending = (instance: WorkflowInstance, from: number, pending: P
 
 export function handoffIndex(current: WorkflowInstance, raw: ContinueInput["from"]): number {
   const from = Number(raw ?? current.current);
-  if (!Number.isInteger(from) || from < 0 || from >= current.chain.links.length) throw workflowsErrors.invalid("这一步后面没有下一站");
-  if (current.status !== "active") throw workflowsErrors.invalid(current.status === "done" ? "这一次已经走完" : "这一次已经结束");
-  if (from !== current.current) throw workflowsErrors.conflict("这一步已经交过了");
+  if (!Number.isInteger(from) || from < 0 || from >= current.chain.links.length) throw workflowsErrors.invalid("Step has no successor", { key: "workflows.error.no-next-step" });
+  if (current.status !== "active") throw workflowsErrors.invalid("Workflow run is no longer active", { key: current.status === "done" ? "workflows.run.done" : "workflows.error.run-ended" });
+  if (from !== current.current) throw workflowsErrors.conflict("Step already handed off", { key: "workflows.error.already-handed-off" });
   return from;
 }

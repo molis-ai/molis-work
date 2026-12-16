@@ -1,6 +1,5 @@
 import type { UiProjectReviewPort } from "@molis-ai/molis-work-contracts/platform/ui";
 import { GOALS_DECISION_ACTIONS, type RetainedDecision } from "./decision-actions.js";
-import { messageOf } from "./dom.js";
 import type { Route } from "./types.js";
 
 export interface ProposalHost {
@@ -31,7 +30,6 @@ export function proposalClient(host: ProposalHost) {
   };
   if (document.readyState === "complete") queueMicrotask(openProposalAnchor);
   else addEventListener("load", openProposalAnchor, { once: true });
-  const humanDecisionError = (message: string | undefined, fallback: string) => String(message || fallback);
 
   const submitMatchedProposal = async (goalTreeDecisionForm: HTMLFormElement, event: SubmitEvent) => {
     event.preventDefault();
@@ -107,7 +105,7 @@ export function proposalClient(host: ProposalHost) {
       );
       delete goalTreeDecisionForm.dataset.idempotencyKey;
     } catch (error) {
-      errorBox.textContent = humanDecisionError(messageOf(error), globalThis.t.text("goals.proposal-client.could-not-submit-plan-decision-try-again"));
+      molisWorkRequest.show(errorBox, error, globalThis.t.text("goals.proposal-client.could-not-submit-plan-decision-try-again"));
       errorBox.hidden = false;
       buttons.forEach((button, index) => { button.disabled = buttonStates[index]; });
       if (submitter) submitter.textContent = submitLabel;
@@ -117,5 +115,5 @@ export function proposalClient(host: ProposalHost) {
     const form = submittedForm instanceof Element ? submittedForm.closest<HTMLFormElement>("[data-goal-tree-decision-form]") : null;
     return form ? submitMatchedProposal(form, event) : null;
   };
-  return { handleGoalProposalSubmit, humanDecisionError };
+  return { handleGoalProposalSubmit };
 }

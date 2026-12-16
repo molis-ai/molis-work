@@ -109,7 +109,7 @@ export const OMITTED_SCHEMA = { type: "integer", minimum: 1 } as const;
 /** A positive safe integer. The owner supplies the default and can accept a different size on the next page. */
 export function pageSize(value: unknown, defaultSize: number): number {
   const size = value === undefined ? defaultSize : value;
-  if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 1) throw new ActionError("actions.input_invalid", "page_size");
+  if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 1) throw new ActionError("actions.input_invalid", "Invalid page_size", { text_key: "common.error.invalid" });
   return size;
 }
 
@@ -136,7 +136,7 @@ export function collectPagesSync<T>(
     for (const item of page.items) items.push(item);
     if (page.next_cursor === null) return items;
     if (typeof page.next_cursor !== "string" || !page.next_cursor || seen.has(page.next_cursor)) {
-      throw new ActionError("actions.output_invalid", "next_cursor");
+      throw new ActionError("actions.output_invalid", "Invalid next_cursor", { text_key: "common.error.internal" });
     }
     seen.add(page.next_cursor);
     cursor = page.next_cursor;

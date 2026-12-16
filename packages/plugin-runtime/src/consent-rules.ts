@@ -53,6 +53,6 @@ export function assertConsentsDeclared(manifest: PluginManifest, grants: readonl
   for (const grant of grants) {
     const known = declared.some(declaration => declaration.kind === grant.kind
       && grant.subject === declaration.subject);
-    if (!known) throw pluginErrors.declaration_invalid(`同意的声明 ${grant.kind}（${grant.subject}）不在这个插件的 Manifest 里`);
+    if (!known) throw pluginErrors.declaration_invalid(`Consent does not match a declared ${grant.kind} grant`, { key: "common.error.invalid" });
   }
 }

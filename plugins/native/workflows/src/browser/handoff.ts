@@ -99,7 +99,8 @@ function handoffBox(page: WorkflowsPage, run: Run, index: number) {
           ? uiText.text("workflows.handoff.judgment-hold-review")
           : verdict.choice === null ? uiText.text("workflows.handoff.judgment-hold-no-choice")
             : uiText.text("workflows.handoff.judgment-hold-choice", { choice: verdict.choice })) : "";
-        const note = `<p class="wf-handoff__note is-held">${ico("pause")}<span>${verdict ? `<span>${explanation}</span> · ${verdictHtml(verdict)}` : `<span translate="no">${esc(reason)}</span>`}</span></p>`;
+        const stoppedWords = esc(uiText.text(reason === "unconfirmed" ? "workflows.handoff.stopped-unconfirmed" : "workflows.handoff.stopped-returned"));
+        const note = `<p class="wf-handoff__note is-held">${ico("pause")}<span>${verdict ? `<span>${explanation}</span> · ${verdictHtml(verdict)}` : `<span>${stoppedWords}</span>`}</span></p>`;
         // A judgment's own hold: the person may run that station's judgment again (`workflows.instances.retry`).
         if (chain.links[index]?.kind !== "judgment" || step.pending) return note;
         const busy = ui.busy && ui.busy.index === index;
@@ -117,7 +118,7 @@ function handoffBox(page: WorkflowsPage, run: Run, index: number) {
   if (target.action && step.pending?.attempted_at && !busy) {
     // The action was called and never confirmed: nothing repeats it until the person has checked.
     return '<div class="wf-handoff__bar is-blocked wf-uncertain" role="status"><span data-mw-state="verify" aria-hidden="true"></span><span>'
-      + esc(step.pending.attempt_error ? uiText.text("workflows.action.last-failed", { action: target.action.title, error: step.pending.attempt_error }) : uiText.text("workflows.action.last-unconfirmed", { action: target.action.title }))
+      + esc(step.pending.attempt_error ? uiText.text("workflows.action.last-failed", { action: target.action.title }) : uiText.text("workflows.action.last-unconfirmed", { action: target.action.title }))
       + " · " + esc(uiText.text("workflows.action.check-first", { place: target.action.group || uiText.text("workflows.run.the-plugin") })) + "</span>"
       + `<button class="mw-btn mw-btn--secondary" type="button" data-wf-action="stop">${esc(uiText.text("workflows.run.end"))}</button>`
       + `<button class="mw-btn mw-btn--primary" type="button" data-wf-action="retry-action" data-index="${index}">${ico("refresh")}<span>${esc(uiText.text("workflows.action.run-again"))}</span></button></div>`;

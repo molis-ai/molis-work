@@ -28,7 +28,7 @@ export async function withSurfacePlacementCall<Result>(bound: SurfacePlacementCa
     return result;
   } catch (cause) {
     if (!bound.committed || cause instanceof ActionError && cause.code === "actions.outcome_unknown") throw cause;
-    throw new ActionError("actions.outcome_unknown", "接收方已处理，请到原处核对结果", { cause });
+    throw new ActionError("actions.outcome_unknown", "Placement accepted without a verifiable result", { cause, text_key: "common.error.outcome-unknown" });
   }
 }
 

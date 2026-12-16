@@ -52,7 +52,7 @@ export function executorInputActions(host: MolisWorkLocalHost, project: LocalHos
   const installOf = async (definition: ActionDefinition, refusal: string) => {
     const target = definition.provider_id ? await exactActionView(client, await current, definition) : undefined;
     if (target?.provider.plugin_id !== pluginId || workExecutorRoleOf(target.action) !== workExecutorRoleOf(definition.action) || !target.provider.plugin_install_id) {
-      throw new ActionError("actions.forbidden", refusal);
+      throw new ActionError("actions.forbidden", refusal, { text_key: "common.error.forbidden" });
     }
     return target.provider.plugin_install_id;
   };
@@ -63,8 +63,8 @@ export function executorInputActions(host: MolisWorkLocalHost, project: LocalHos
     invoke: async (definition, input, control, transport) => {
       const caller = await current, role = workExecutorRoleOf(definition.action);
       if (role === "run.start" && (skills || handed.scheduled || handed.roles) && !used.start) {
-        const install_id = await installOf(definition, "本轮没有对应的执行方安装");
-        if (used.start) throw new ActionError("actions.forbidden", "本轮已交给执行方");
+        const install_id = await installOf(definition, "Round executor installation mismatch");
+        if (used.start) throw new ActionError("actions.forbidden", "Executor already received this round", { text_key: "common.error.forbidden" });
         used.start = true;
         const named: ActionNamedSkills | undefined = skills && { install_id, action: exact(definition), from: "host", refs: skills };
         const context: ExecutorCaller = { ...caller, ...(named ? { named_skills: named } : {}),
@@ -74,9 +74,9 @@ export function executorInputActions(host: MolisWorkLocalHost, project: LocalHos
       }
       if (role !== "run.control" || (input as { kind?: string })?.kind !== "steer") return bindActionClient(client, () => caller).invoke(definition, input, control, transport);
       if (!original || used.original || original.install_id !== ASSISTANT_INSTALL_ID || original.written_by !== "person"
-        || (input as { key?: string }).key !== `send.${original.input_id}`) throw new ActionError("actions.forbidden", "补充原件不属于这次发送");
-      const install_id = await installOf(definition, "补充原件没有对应的执行方安装");
-      if (used.original) throw new ActionError("actions.forbidden", "补充原件不属于这次发送");
+        || (input as { key?: string }).key !== `send.${original.input_id}`) throw new ActionError("actions.forbidden", "Supplement original does not match this send", { text_key: "common.error.forbidden" });
+      const install_id = await installOf(definition, "Supplement executor installation mismatch");
+      if (used.original) throw new ActionError("actions.forbidden", "Supplement original does not match this send", { text_key: "common.error.forbidden" });
       used.original = true;
       const stamp: HostOfferedOriginalInput = { ...original, use: "supplement", install_id, action: exact(definition) };
       const context: ExecutorCaller = { ...caller, original_input: stamp };

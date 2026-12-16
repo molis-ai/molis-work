@@ -2,7 +2,7 @@ import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { ActionService, SYSTEM_IDENTITY_REASON, attachNonBlockingCall, compileActionSchema, type CapabilityRegistry as KernelCapabilityRegistry, type CallOutcome } from "@molis-ai/molis-work-kernel";
+import { ActionService, SYSTEM_IDENTITY_REASON, SYSTEM_SCENE_REASON, attachNonBlockingCall, compileActionSchema, type CapabilityRegistry as KernelCapabilityRegistry, type CallOutcome } from "@molis-ai/molis-work-kernel";
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import { defineAction, definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
@@ -207,7 +207,7 @@ test("registration fails atomically for unfulfilled handlers or invalid schemas"
   const unmarked = structuredClone(judgment);
   Reflect.deleteProperty(unmarked.action, "effect");
   assert.throws(() => service.registerProvider({ provider, definitions: [unmarked], handlers: [{ ...unmarked, handle: () => ({ follow_up: true }) }] }),
-    (e: ActionError) => e.code === "actions.definition_invalid" && /要写明 effect/u.test(e.message));
+    (e: ActionError) => e.code === "actions.definition_invalid" && e.text_key === "common.error.invalid" && Array.isArray(e.cause) && e.cause.some(problem => /要写明 effect/u.test(problem)));
   assert.deepEqual(service.discover(context), []);
 });
 
@@ -263,7 +263,7 @@ test("invalid provider output does not reach the scene consumer", async () => {
   let consumed = false;
   service.registerProvider({ provider, definitions: [judgment], handlers: [{ ...judgment, handle: () => ({ follow_up: "yes" }) }],
     scenes: [scene], scene_handlers: [consumer(new Map([[binding.binding_id, { ...binding, function: { ...binding.function, provider_id: provider.provider_id } }]]), () => { consumed = true; })] });
-  await assert.rejects(service.runScene(context, scene, binding.binding_id, { text: "broken" }), (e: ActionError) => e.code === "actions.output_invalid");
+  await assert.rejects(service.runScene(context, scene, binding.binding_id, { text: "broken" }), { code: "actions.output_invalid", text_key: "common.error.internal" });
   assert.equal(consumed, false);
 });
 
@@ -567,7 +567,7 @@ test("declared deadlines end the caller wait; the work's late write is kept, and
   } }] });
   try {
     const call = service.invoke(context, definition, { text: "start" });
-    const refused = assert.rejects(call, (e: ActionError) => e.code === "actions.timeout");
+    const refused = assert.rejects(call, { code: "actions.timeout", text_key: "workbench.kernel.error.wait-timeout", recovery: "check_result" });
     await entered; t.mock.timers.tick(40); await refused;
     assert.equal(signal?.aborted, false, "the deadline does not stop the work");
     release(); await done;
@@ -595,7 +595,7 @@ test("declared call budgets are shared across audiences and isolated by trusted 
   service.registerProvider({ provider, definitions: [definition], handlers: [{ ...definition, handle: () => { calls++; return { follow_up: true }; } }] });
   await service.invoke(context, definition, { text: "one" });
   await service.invoke({ ...context, audience: "workflow", principal: { kind: "workflow", workflow_id: "wf-rate" } }, definition, { text: "two" });
-  await assert.rejects(service.invoke({ ...context, audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-rate" } }, definition, { text: "three" }), (e: ActionError) => e.code === "actions.rate_limited");
+  await assert.rejects(service.invoke({ ...context, audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-rate" } }, definition, { text: "three" }), { code: "actions.rate_limited", text_key: "common.error.rate-limited" });
   for (const identity of [{ actor_id: "bob" }, { project_id: "project-two" }, { plugin_install_id: "installed-two" }]) {
     await service.invoke({ ...context, ...identity }, definition, { text: "distinct" });
   }
@@ -609,7 +609,8 @@ test("invalid execution policies cannot enter the action directory", () => {
   for (const execution of [{ timeout_ms: 0 }, { timeout_ms: 2_147_483_648 }, { max_calls_per_minute: 1.5 }, { cost: false }, { timeout_ms: 10, retry: true }]) {
     const service = new ActionService();
     const definition = { ...judgment, action: { ...judgment.action, execution } } as unknown as ActionDefinition;
-    assert.throws(() => service.registerProvider({ provider, definitions: [definition], handlers: [{ ...definition, handle: () => ({ follow_up: false }) }] }), /执行策略无效/);
+    assert.throws(() => service.registerProvider({ provider, definitions: [definition], handlers: [{ ...definition, handle: () => ({ follow_up: false }) }] }),
+      (e: ActionError) => e.code === "actions.definition_invalid" && e.text_key === "common.error.invalid" && Array.isArray(e.cause) && e.cause.some(problem => /执行策略无效/u.test(problem)));
     assert.deepEqual(service.discover(context), []);
   }
 });
@@ -1028,7 +1029,7 @@ test("W1-f a plugin never shares a capability id and version with a system provi
       handlers: [{ ...action, handle: () => { ran.push(provider_id); return {}; } }] });
     return { service, ran, register };
   };
-  const reserved = (error: ActionError) => error.code === "kernel.capability_duplicate" && error.message.includes(SYSTEM_IDENTITY_REASON);
+  const reserved = (error: ActionError) => error.code === "kernel.capability_duplicate" && error.text_key === "common.error.invalid" && error.message.includes(SYSTEM_IDENTITY_REASON);
   const unnamed = { capability_id: action.capability_id };
 
   // Platform first: the plugin's registration is refused, and stays refused while the platform provider is away.
@@ -1051,7 +1052,7 @@ test("W1-f a plugin never shares a capability id and version with a system provi
     await service.invoke(context, unnamed, {});
     assert.equal(service.discoverOne(context, unnamed)?.provider.provider_id, "platform");
     await assert.rejects(service.invoke(context, { ...unnamed, provider_id: "early" }, {}), (error: ActionError) =>
-      error.code === "actions.missing" && error.message === SYSTEM_IDENTITY_REASON);
+      error.code === "actions.missing" && error.text_key === "workbench.scene.owner_disabled" && error.message === SYSTEM_IDENTITY_REASON);
     assert.deepEqual(service.discover(context).filter(view => view.capability_id === action.capability_id).map(view => view.provider.provider_id), ["platform"]);
     assert.deepEqual(ran, ["platform"], "the withdrawn plugin never ran");
     stopEarly();
@@ -1127,7 +1128,7 @@ test("W1-f several providers the caller may see none of give the same code, mess
       handlers: [{ ...base, handle: () => { ran.push(provider_id); return {}; } }] });
   }
   const shared = { capability_id: base.capability_id }, nowhere = { capability_id: "nowhere.at.all" };
-  const answer = (error: ActionError) => ({ code: error.code, message: error.message, details: error.details });
+  const answer = (error: ActionError) => ({ code: error.code, text_key: error.text_key, message: error.message, details: error.details });
   const answers = async (caller: ActionCallContext, reference: typeof shared) => {
     let invoked: unknown, lookedUp: unknown;
     await assert.rejects(service.invoke(caller, reference, {}), (error: ActionError) => { invoked = answer(error); return true; });
@@ -1258,18 +1259,18 @@ test("113 (B) a platform scene is only one the Host reserved: a plugin cannot ta
   reserved.reserveScenes([scene]);
   const plugin = (service: ActionService, provider_id = "plugin-a") => service.registerProvider({ provider: { provider_id, title: provider_id, kind: "plugin" }, definitions: [], handlers: [],
     scenes: [scene], scene_handlers: [consumer(new Map(), () => ({}))] });
-  assert.throws(() => plugin(reserved), (error: ActionError) => error.code === "actions.scene_duplicate" && /属于平台/.test(error.message), "reserved before the platform registers it");
+  assert.throws(() => plugin(reserved), (error: ActionError) => error.code === "actions.scene_duplicate" && error.text_key === "common.error.conflict" && error.message.includes(SYSTEM_SCENE_REASON), "reserved before the platform registers it");
   const platformStore = new Map<string, ActionSceneBinding>();
   const system = (service: ActionService) => service.registerProvider({ provider: { provider_id: "system-scenes", title: "系统", kind: "system" }, definitions: [], handlers: [],
     scenes: [scene], scene_handlers: [consumer(platformStore, () => ({ by: "system" }))] });
   system(reserved);
-  assert.throws(() => plugin(reserved, "plugin-b"), (error: ActionError) => error.code === "actions.scene_duplicate" && /属于平台/.test(error.message), "refused after it registers");
+  assert.throws(() => plugin(reserved, "plugin-b"), (error: ActionError) => error.code === "actions.scene_duplicate" && error.text_key === "common.error.conflict" && error.message.includes(SYSTEM_SCENE_REASON), "refused after it registers");
   // The Host reserves every platform scene before any provider registers (`reservedSystemScenes`), so a platform scene never meets a
   // plugin's of its identity. Without the reservation the kernel does not withdraw what a plugin holds: the platform's registration is
   // refused, as a Host fault, and the plugins' scenes stay theirs.
   const unreserved = new ActionService();
   plugin(unreserved);
-  assert.throws(() => system(unreserved), (error: ActionError) => error.code === "actions.scene_duplicate" && /预置/.test(error.message), "an unreserved platform scene is refused");
+  assert.throws(() => system(unreserved), (error: ActionError) => error.code === "actions.scene_duplicate" && error.text_key === "common.error.conflict" && error.message.includes(`${scene.scene_id}@${scene.version}`) && !error.message.includes(SYSTEM_SCENE_REASON), "an unreserved platform scene is refused");
   assert.deepEqual(unreserved.discoverScenes(context).map(view => view.provider.provider_id), ["plugin-a"], "nothing is withdrawn from the plugin");
 });
 
@@ -1305,8 +1306,9 @@ test("113 P3b C-08 S-irreversible-callers workflowIrreversibleRefusal blocks non
   for (const [label, caller] of blocked) {
     for (const target of [erase, send]) {
       const avail = service.discoverOne(caller, target)?.availability;
-      assert.equal(avail && !avail.available ? avail.code : undefined, "actions.unavailable", `${label} -> ${target.capability_id} discoverOne`);
-      await assert.rejects(service.invoke(caller, target, {}), { code: "actions.unavailable" }, `${label} -> ${target.capability_id} invoke`);
+      const text_key = target === erase ? "workbench.kernel.error.workflow-delete" : "workbench.kernel.error.workflow-send";
+      assert.partialDeepStrictEqual(avail, { available: false, code: "actions.unavailable", text_key }, `${label} -> ${target.capability_id} discoverOne`);
+      await assert.rejects(service.invoke(caller, target, {}), { code: "actions.unavailable", text_key }, `${label} -> ${target.capability_id} invoke`);
     }
   }
   assert.deepEqual(ran, [] as string[], "no blocked non-human or bare workflow caller may invoke irreversible actions");

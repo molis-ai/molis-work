@@ -1,3 +1,4 @@
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { chosen, paintPicked, reportFocus, togglePicked } from "./context.js";
 import { ICON, make } from "./dom.js";
@@ -357,7 +358,7 @@ const paintList = (page: PagesPage) => {
 };
 
 /** The list could not be read: an error box with a retry in its place. */
-export function listFailed(page: PagesPage, error: { message?: string } | null | undefined, loadList: () => Promise<void>): void {
+export function listFailed(page: PagesPage, error: unknown, loadList: () => Promise<void>): void {
   const { empty, rowsEl } = page;
   empty.hidden = true;
   const box = document.createElement("div");
@@ -366,14 +367,18 @@ export function listFailed(page: PagesPage, error: { message?: string } | null |
   box.innerHTML = `<span class="mw-empty__mark">${ICON("circle-alert")}</span><strong></strong><p></p><button class="mw-btn mw-btn--secondary" type="button"></button>`;
   const text = box.querySelector("p")!, retry = box.querySelector("button")!;
   box.querySelector("strong")!.textContent = uiText.text("pages.list.unreadable");
-  text.textContent = error?.message || uiText.text("pages.list.try-later");
-  retry.textContent = uiText.text("pages.action.retry");
-  retry.addEventListener("click", () => {
+  const show = (failure: unknown) => {
+    molisWorkRequest.show(text, failure, uiText.text("pages.list.try-later"), { retry: reload });
+    retry.hidden = Boolean(stepOf(failure));
+    retry.disabled = false;
+  };
+  const reload = async () => {
     retry.disabled = true;
-    void loadList().then(() => box.remove(), (next: { message?: string } | null) => {
-      retry.disabled = false;
-      text.textContent = next?.message || uiText.text("pages.list.try-later");
-    });
-  });
+    try { await loadList(); box.remove(); }
+    catch (next) { show(next); }
+  };
+  retry.textContent = uiText.text("pages.action.retry");
+  retry.addEventListener("click", reload);
+  show(error);
   rowsEl.replaceChildren(box);
 }

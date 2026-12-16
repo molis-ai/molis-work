@@ -127,8 +127,8 @@ export type AssistantRoundControl = Pick<AssistantCaller, "beforeStart" | "asser
 
 export const sessionRef = (work: StoredWork): AgentSessionRef => ({ session_id: work.session_id!, runtime_id: RUNTIME });
 
-export function checkText(value: unknown, field: string): string {
-  if (typeof value !== "string" || !value.trim()) throw assistantErrors.invalid(`${field}不能为空`);
+export function checkText(value: unknown, field: "message" | "title"): string {
+  if (typeof value !== "string" || !value.trim()) throw assistantErrors.invalid("Required work text is empty", { key: field === "message" ? "workbench.assistant.error.message-empty" : "workbench.assistant.error.title-empty" });
   return value;
 }
 
@@ -175,13 +175,13 @@ export function workPartition(work: Pick<StoredWork, "scope">): PartitionId {
 
 /** Resolve actions and files through the reference bound when the Host created the work. */
 export function workReference(work: StoredWork): LocalHostProjectReference {
-  if (!work.project_ref || work.project_ref.project_id !== workPartition(work)) throw assistantErrors.scope("无法确认这项工作的分区");
+  if (!work.project_ref || work.project_ref.project_id !== workPartition(work)) throw assistantErrors.scope("Cannot resolve work partition", { key: "common.error.forbidden" });
   return work.project_ref;
 }
 
 
 export function assertSendCurrent(stillCurrent: (() => boolean) | undefined): void {
-  if (stillCurrent && !stillCurrent()) throw assistantErrors.cancelled("这项工作已变化，这次发送没有继续");
+  if (stillCurrent && !stillCurrent()) throw assistantErrors.cancelled("Work changed before dispatch", { key: "workbench.assistant.error.send-cancelled" });
 }
 
 /**

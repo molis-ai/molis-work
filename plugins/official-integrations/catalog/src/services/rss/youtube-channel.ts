@@ -73,5 +73,5 @@ function channelIdFromPublicFeedUrl(url: URL): string | null {
 }
 
 function invalidYouTubeChannel(): ActionError {
-  return youtubeErrors.channel_invalid("YouTube channel must be a UC… channel id or a /channel/UC… URL");
+  return youtubeErrors.channel_invalid("Invalid YouTube channel ID or URL", { key: "rss.error.channel-invalid" });
 }

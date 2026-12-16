@@ -1,3 +1,5 @@
+import { installTextForTest, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
@@ -112,13 +114,17 @@ test("SKC-07: five Skills the Host's delegation named and five the page chose ar
   assert.deepEqual(run.frozen.skills.map(skill => skill.named), [...delegated.map(() => true), ...chosen.map(() => false)]);
 });
 
-test("SKP-07, SKC-08: a Skill the catalog no longer serves refuses the round before the Runtime is asked, and no other version is read", async () => {
+test("SKP-07, SKC-08: a Skill the catalog no longer serves refuses the round before the Runtime is asked, and no other version is read", async t => {
+  t.after(installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en")] }));
+  const reasons = { not_current: "workbench.agent-host.error.skill-changed", off: "workbench.agent-host.error.skill-off",
+    plugin_disabled: "workbench.agent-host.error.skill-plugin-disabled" };
   for (const refused of ["not_current", "off", "plugin_disabled"] as const) {
     const { adapter, seen } = recordingAdapter();
     const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
     const { catalog, calls } = countingCatalog(undefined, skill => skill.skill_id === "skill-2" ? { ok: false, ref: skill, reason: refused } : body(skill));
     await assert.rejects(host.start("probe", startRequest([ref(1), ref(2)]), { manifest, authorizedDirectories: [DIRECTORY], skillCatalog: catalog }),
-      (error: Error & { code?: string }) => error.code === "agent.capability_unavailable" && error.message.includes(refused));
+      { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.skills-refused",
+        text_args: { skills: { kind: "list", items: [uiText.text(reasons[refused], { name: "skill-2" })] } } });
     assert.equal(seen.length, 0, `${refused}: the Runtime never starts`);
     assert.deepEqual(calls, { list: 1, readBodies: 1, refs: [2] }, `${refused}: nothing is read again`);
   }
@@ -202,21 +208,18 @@ test("a long selected Skill survives the catalog, freeze, registration and scope
 
 // SKL-16 (the basic layer): the round says every Skill it could not read, each with its own reason, that it did not start and that
 // nothing was swapped in — not only the first one it met.
-test("SKL-16: two Skills that cannot be read are both said, each with its reason, and the round does not start", async () => {
+test("SKL-16: two Skills that cannot be read are both said, each with its reason, and the round does not start", async t => {
+  t.after(installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en")] }));
   const { adapter, seen } = recordingAdapter();
   const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
   const { catalog } = countingCatalog(undefined, skill => skill.skill_id === "skill-1" ? { ok: false, ref: skill, reason: "off" }
     : skill.skill_id === "skill-2" ? { ok: false, ref: skill, reason: "connection_missing", detail: "Google Calendar" } : body(skill));
   await assert.rejects(host.start("probe", startRequest([ref(1), ref(2), ref(3)]), { manifest, authorizedDirectories: [DIRECTORY], skillCatalog: catalog }),
-    (error: Error & { code?: string }) => {
-      assert.equal(error.code, "agent.capability_unavailable");
-      assert.match(error.message, /^这一轮没有开始，也没有换成别的技能。/);
-      assert.match(error.message, /现在不能用：它已停用[^；]*（off）；/, "the first one, with its reason");
-      assert.match(error.message, /现在不能用：它需要的服务还没连接，先去连接（Google Calendar，connection_missing）。/, "the second one, with what it needs");
-      assert.doesNotMatch(error.message, /skill-3/, "the one that can be read is not listed");
-      assert.match(error.message, /可以处理好再发，改用另一个技能，或者去掉技能直接发。$/, "and what the person can do");
-      return true;
-    });
+    { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.skills-refused",
+      text_args: { skills: { kind: "list", items: [
+        uiText.text("workbench.agent-host.error.skill-off", { name: "skill-1" }),
+        uiText.text("workbench.agent-host.error.skill-service", { name: "skill-2", service: "Google Calendar" }),
+      ] } } }, "the list gives both reasons and the service, and leaves out the readable skill");
   assert.equal(seen.length, 0, "the Runtime never starts");
 });
 

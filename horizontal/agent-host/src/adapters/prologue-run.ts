@@ -7,7 +7,6 @@ import { BOARD_IDS, CHECKPOINT, CONFIRMED_PLAN, PLAN_OPEN, PLAN_SNAPSHOT, SESSIO
 import { fillPrompt, instructionBudgetText, type InstructionPart } from "@molis-ai/molis-work-service-prompts";
 import { ROLE_POINTER } from "../run-prompts.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { DEFAULT_MODEL_IDLE_MINUTES, isModelIdleMinutes, MILLISECONDS_PER_MINUTE } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { ROUND_TEXT_READER, readTextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { resultSubmissionTool } from "./prologue-result-submission.js";
@@ -39,6 +38,7 @@ import type { createPrologueCheckpoints } from "./prologue-checkpoints.js";
 import { createPrologueCompactor } from "./prologue-compaction.js";
 import type { PrologueCredentialBridge } from "./prologue-credentials.js";
 import type { PrologueEffects } from "./prologue-effects.js";
+import type { PrologueHostStop } from "./prologue-ports.js";
 import { mcpConnectionId, type createPrologueMcpLibrary } from "./prologue-mcp.js";
 import type { createPrologueMemory } from "./prologue-memory.js";
 import type { createSessionMessages } from "./prologue-messages.js";
@@ -126,15 +126,15 @@ type Mode = { readonly none: boolean; readonly business: boolean };
 /** The session's workspace mode fixes what the round may hold: none holds no tools; business holds only root-free ones. */
 function assertWorkspace(input: PrologueStartInput, index: SessionIndex | undefined, state: RoundState, mode: Mode): asserts index is SessionIndex {
   const { none, business } = mode;
-  if (!index || (index.workspace ?? "required") !== (input.workspace ?? "required")) throw new Error("会话工作区模式与原始归属不一致");
+  if (!index || (index.workspace ?? "required") !== (input.workspace ?? "required")) throw new Error("Session workspace mode differs from its original scope");
   if (none && (input.root_path !== undefined || input.provenance.frozen.directory !== undefined
     || input.character.tools.length || input.actions || input.mcp_tools?.length || input.mcp_sources?.length
     || input.subagents?.length || input.subagent_workspaces?.length || input.provenance.frozen.execution_plan
-    || state.actionToolSessions.has(input.session_id))) throw new Error("无目录会话不能获得工具或工作区授权");
+    || state.actionToolSessions.has(input.session_id))) throw new Error("Directory-free session cannot hold tools or workspace access");
   if (business && (input.root_path !== undefined || input.provenance.frozen.directory !== undefined || input.mcp_tools?.length || input.mcp_sources?.length
     || input.subagent_workspaces?.length || input.provenance.frozen.execution_plan
-    || input.character.tools.some(tool => !([...BUSINESS_HOST_TOOLS, ...(input.subagents?.length ? BUSINESS_SUBAGENT_HOST_TOOLS : [])] as readonly string[]).includes(tool)))) throw new Error("业务会话只能使用宿主冻结的动作与不碰目录的工具");
-  if (!none && !business && !input.root_path) throw new Error("执行缺少已授权工作区");
+    || input.character.tools.some(tool => !([...BUSINESS_HOST_TOOLS, ...(input.subagents?.length ? BUSINESS_SUBAGENT_HOST_TOOLS : [])] as readonly string[]).includes(tool)))) throw new Error("Business session requested tools outside its frozen selection");
+  if (!none && !business && !input.root_path) throw new Error("Missing authorized workspace");
 }
 
 /** The action pack and round-local tools register their own implementations. */
@@ -154,7 +154,7 @@ async function roundChecks(deps: RunDeps, input: PrologueStartInput, index: Sess
   const workspaceAt = deps.options.checks?.workspaceAt, projectId = index.owner.project_id, store = createPrologueWriteCheckers(deps.runtime);
   const workspace = mode.none || mode.business || !input.root_path || !workspaceAt ? undefined : await workspaceAt(projectId, input.root_path);
   if (!workspace || !(await store.read(projectId, workspace)).checkers.length) return undefined;
-  return afterWriteResolver({ projectId, rootPath: input.root_path!, workspaceAt: workspaceAt!, store, ...(input.beforeDispatch ? { beforeDispatch: async () => { const fence = await input.beforeDispatch!(); requireSynchronous(fence?.(), "最终派发检查必须同步完成"); } } : {}),
+  return afterWriteResolver({ projectId, rootPath: input.root_path!, workspaceAt: workspaceAt!, store, ...(input.beforeDispatch ? { beforeDispatch: async () => { const fence = await input.beforeDispatch!(); requireSynchronous(fence?.(), "Final dispatch check must be synchronous"); } } : {}),
     selectPrompt: runId => runId ? deps.state.activeRuns.get(runId)?.selectPrompt : input.selectPrompt,
     // A round stopped while the index was being read keeps nothing either: the check is in the change itself, just before the write.
     note: (about, note, signal) => deps.index.update(about.session?.id ?? input.session_id, saved => {
@@ -224,7 +224,7 @@ async function roundMaterials(deps: RunDeps, input: PrologueStartInput, index: S
   } catch (error) {
     await Promise.allSettled(textResources.map(item => runtime.resources.revoke(item.ref)));
     const code = (error as { code?: string })?.code;
-    if (code === "RESOURCE_CAPACITY_FULL") throw markDispatchRefusal(agentErrors.material_capacity_full("正在处理的材料已占满空间，请等其他工作结束后再发"));
+    if (code === "RESOURCE_CAPACITY_FULL") throw markDispatchRefusal(agentErrors.material_capacity_full("Active materials exhausted runtime capacity", { key: "common.error.runtime-room-full" }));
     if (error instanceof Error && (code === "agent.material_too_large" || code === "agent.material_batch_too_large")) throw markDispatchRefusal(error);
     throw error;
   }
@@ -301,7 +301,7 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
     const snapshot = runtime.mcp.snapshotOf(conn.ref);
     const at = snapshot.tools.findIndex(tool => tool.name === selected.tool);
     const adopted = runtime.adoptMcpTools(conn.ref);
-    if (at < 0 || !adopted[at]) throw agentErrors.mcp_refused("MCP 工具不可用，请重新连接");
+    if (at < 0 || !adopted[at]) throw agentErrors.mcp_refused("MCP tool unavailable", { key: "workbench.prologue.error.tool-reconnect" });
     mcpTools.push(adopted[at]!);
   }
   mcpTools.sort(compareCodeUnits);
@@ -338,7 +338,7 @@ async function recordAttempt(deps: RunDeps, input: PrologueStartInput, attempt: 
     ...(input.memory.facts ? { facts: input.memory.facts } : {}),
     ...(input.memory.usage ? { usage: input.memory.usage } : {}),
   } } : {}) });
-  await input.beforeStart?.(); requireSynchronous(input.assertBeforeStart?.(), "最终授权检查必须同步完成");
+  await input.beforeStart?.(); requireSynchronous(input.assertBeforeStart?.(), "Final authorization check must be synchronous");
   let attemptIndex = -1;
   await deps.index.update(input.session_id, index => {
     attemptIndex = index.attempts.length;
@@ -353,7 +353,7 @@ async function recordAttempt(deps: RunDeps, input: PrologueStartInput, attempt: 
   const recordMaterials = async (materials: AgentFrozenStart["text_materials"]) => {
     await deps.index.update(input.session_id, saved => {
       const held = saved.attempts[attemptIndex];
-      if (!held || held.run_id || !isDeepStrictEqual(held, intent)) throw agentErrors.capability_unavailable(uiText.text("common.error.conflict"));
+      if (!held || held.run_id || !isDeepStrictEqual(held, intent)) throw agentErrors.capability_unavailable("Start intent changed before material commit", { key: "common.error.invalid" });
       held.frozen.text_materials = structuredClone(materials);
     });
     intent.frozen.text_materials = structuredClone(materials);
@@ -400,8 +400,8 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
     state.sessionRuns.add(observed.run.ref.id); state.liveSessions.set(observed.childSession.ref.id, observed.run.ref.id);
     const parentWork = children.work;
     const assertAuthority = () => {
-      if (children.isRevoked() || input.revocationSignal?.aborted) throw agentErrors.review_not_permitted("原轮次授权已撤回");
-      requireSynchronous(input.assertBeforeDispatch?.(), "最终授权检查必须同步完成");
+      if (children.isRevoked() || input.revocationSignal?.aborted) throw agentErrors.review_not_permitted("Run authority revoked", { key: "workbench.prologue.error.run-revoked" });
+      requireSynchronous(input.assertBeforeDispatch?.(), "Final authorization check must be synchronous");
     };
     state.activeRuns.set(observed.run.ref.id, { selectPrompt: dispatch?.select, live: () => ["prepared", "running"].includes(observed.run.state), policy: observed.policy,
       ...(parentWork ? { work: parentWork, workSelection: parentWork.permission.mode !== "original" } : {}),
@@ -426,7 +426,7 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
     const stopOpening = observed.run.subscribe(event => { if (prefix && event.type === "prompt") opening.push(event); else prefix = false; });
     stopOpening();
     const caller = canonicalCallerOpening(opening);
-    if (caller === undefined) throw new Error("新子任务没有唯一 caller 开场，未开始子任务模型请求");
+    if (caller === undefined) throw new Error("Subtask has no unique caller opening");
     const childController = state.childActionControllers.get(observed.childSession.ref.id);
     if (childController) {
       state.childActionControllers.delete(observed.childSession.ref.id);
@@ -449,10 +449,10 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
     await deps.index.update(observed.parentSession.id, saved => {
       const attempt = saved.attempts[attemptIndex];
       if (saved.ref.id !== index.ref.id || observed.parentSession.id !== index.ref.id || !attempt || attempt.refused
-        || attempt.task !== input.task || attempt.run_id && attempt.run_id !== observed.parentRun.id) throw new Error("子任务原启动身份不一致");
+        || attempt.task !== input.task || attempt.run_id && attempt.run_id !== observed.parentRun.id) throw new Error("Original subtask start identity mismatch");
       const fact = { parent_run: observed.parentRun.id, session: { ...observed.childSession.ref }, run: { ...observed.run.ref }, format: "caller-only-v2" as const };
       const held = attempt.child_openings ??= [];
-      if (held.some(item => item.session.id === fact.session.id || item.run.id === fact.run.id)) throw new Error("子任务生成事实已存在，不能重标旧记录");
+      if (held.some(item => item.session.id === fact.session.id || item.run.id === fact.run.id)) throw new Error("Subtask creation already recorded");
       held.push(fact);
     });
     // A child with operations to review is tracked by the Host: one in its own directory, or one in the main
@@ -475,7 +475,7 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
     state.runSessions.set(childRun.run_id, childRun.session_id); state.runRefs.set(childRun.run_id, observed.run.ref);
     if (granted) state.runRoots.set(childRun.run_id, granted.rootRef);
     const bridgeFailed = async () => {
-      const reason = "子任务的宿主审查或归属记录失败，已停止执行；请核对原工具结果后继续";
+      const reason = "Host review or ownership record of the subtask failed; it was stopped";
       const errors = state.subagentBridgeErrors.get(observed.parentRun.id) ?? {};
       errors[childRun.run_id] = reason;
       state.subagentBridgeErrors.set(observed.parentRun.id, errors);
@@ -485,7 +485,7 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
           const attempt = saved.attempts.find(attempt => attempt.run_id === observed.parentRun.id)!;
           attempt.subagent_errors = { ...attempt.subagent_errors, [childRun.run_id]: reason };
         });
-      } catch { errors[childRun.run_id] = reason + "；失败原因未能持久保存，请保留当前记录"; }
+      } catch { errors[childRun.run_id] = reason + " (this record could not be saved)"; }
     };
     let bridgeDone = false;
     let unsubBridge: (() => void) | undefined;
@@ -639,15 +639,15 @@ export async function attachStartedRound(deps: RunDeps, input: PrologueStartInpu
   // A round is live until it ends: before its first model event it is still "prepared", and it hears a steer then too.
   state.sessionRuns.add(started.run.ref.id); state.runSessions.set(started.run.ref.id, session.ref.id); state.runRefs.set(started.run.ref.id, started.run.ref); at.surface.noteRun(started.run.ref.id);
   const assertAuthority = () => {
-    if (at.stopping()) throw agentErrors.review_not_permitted("原轮次正在停止");
-    requireSynchronous(input.assertBeforeDispatch?.(), "最终授权检查必须同步完成");
+    if (at.stopping()) throw agentErrors.review_not_permitted("Run is stopping", { key: "workbench.prologue.error.round-stopping" });
+    requireSynchronous(input.assertBeforeDispatch?.(), "Final authorization check must be synchronous");
   };
   state.activeRuns.set(started.run.ref.id, { selectPrompt: input.selectPrompt, live: () => ["prepared", "running"].includes(started.run.state), policy: started.policy,
     stop: () => stopSdkRun(started.run), usePolicy: (id, assert) => { at.appliedPolicies.set(id, assert); },
     ...(at.work ? { work: at.work, workSelection: at.work.permission.mode !== "original",
       useExact: (id: string, control: ReviewDecisionControl) => {
         const ref = state.reviewEffects.get(`prologue:${id}`);
-        if (!ref) throw agentErrors.review_not_permitted("原授权操作不可读");
+        if (!ref) throw agentErrors.review_not_permitted("Original authorized operation unavailable", { key: "workbench.agent-review.owner-unreadable" });
         at.exactPermissions.set(id, { ref, control });
       } } : {}), mcp: at.mcp,
     assertAuthority, steer: steerNotice(deps.index, input.session_id, started.control, assertAuthority) });
@@ -726,24 +726,26 @@ interface RoundLifecycle {
 }
 
 /** Single internal lifecycle observer for one round: repair-limit stop, command receipts, and idempotent terminal cleanup. */
-export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at: RoundLifecycle): { readonly hostStop: () => string | undefined; readonly markReady: () => void; readonly dispose: (type: TerminalRunState) => void; readonly isSettled: () => boolean } {
+export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at: RoundLifecycle): { readonly hostStop: () => PrologueHostStop | undefined; readonly markReady: () => void; readonly dispose: (type: TerminalRunState) => void; readonly isSettled: () => boolean } {
   const { started } = at;
   const control = started.control;
   // The Host stops a round itself (an interaction refused twice) before its next model call, then keeps why it did,
   // so the stop reads back with its reason live and after a restart; a failed save leaves only the live reason.
-  let hostStop: string | undefined;
+  let hostStop: PrologueHostStop | undefined;
   let ready = false;
   let settled = false;
   let pendingTerminal: TerminalRunState | undefined;
   let unsubscribe: (() => void) | undefined;
   const outputs: ExactRef<"resource">[] = [];
-  const stopForHost = (reason: string) => {
+  const stopForHost = (category: PrologueHostStop["category"], reason: string) => {
     if (hostStop || isTerminalAgentPhase(prologuePhaseOf(control.state))) return;
-    hostStop = reason;
+    hostStop = { category, reason };
     at.onAborted();
     void at.surface.release("stopped").catch(() => undefined);
     control.stop("stopped");
-    void deps.index.update(input.session_id, index => { Object.assign(index.attempts[at.attemptIndex]!, { stop_intent: "stopped", stop_reason: reason }); }).catch(() => undefined);
+    void deps.index.update(input.session_id, index => {
+      Object.assign(index.attempts[at.attemptIndex]!, { stop_intent: "stopped", stop_reason: reason, stop_category: category });
+    }).catch(() => undefined);
   };
   const settle = (type: TerminalRunState) => {
     if (settled) return;
@@ -760,7 +762,7 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
     roundEnded(deps, at, type);
   };
   const observeSupplement = appliedSupplements(deps.index, input.session_id, input.selectPrompt,
-    () => stopForHost("这条补充的指令或方法不可用，请重新选择并发送"),
+    () => stopForHost("supplement-unavailable", "An instruction or method the supplement named is unavailable"),
     [input.action_gateway?.client, input.actions?.client], input.materialDispatch?.replay);
   unsubscribe = started.run.subscribe(withInteractionRepairLimit(stopForHost, (event) => {
     // The SDK can skip a candidate that would not save space. Only an applied summary
@@ -801,7 +803,7 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
   readonly stopping: { current: Promise<void> | undefined }; readonly onAborted: () => void;
   readonly actionReviews: ReturnType<typeof roundGateway>["reviews"];
   readonly idleRun: () => string | undefined;
-  readonly hostStop: () => string | undefined;
+  readonly hostStop: () => PrologueHostStop | undefined;
 }): Awaited<ReturnType<PrologueRuntimePort["startAgentRun"]>> {
   const { started, actionController } = at;
   const control = started.control;
@@ -838,7 +840,7 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
           && !deps.runtime.effects.openEffects().some(effect => effect.proposal.origin?.run === started.run.ref.id)) return "failed";
         return state;
       },
-      get stopReason() { return at.hostStop(); },
+      get hostStop() { return at.hostStop(); },
       stop(reason) {
         if (isTerminalAgentPhase(prologuePhaseOf(control.state))) return Promise.resolve();
         // Persist user intent before cancellation; the SDK still owns when
@@ -879,7 +881,7 @@ export async function startPrologueRun(deps: RunDeps, input: PrologueStartInput)
     const assertStart = () => { requireSynchronous(original.assertBeforeStart?.()); work.assertCurrent(); };
     const assertDispatch = () => { requireSynchronous(original.assertBeforeDispatch?.()); work.assertCurrent(); };
     // The caller's own check without the work's: a round whose work the person ended is still its caller's (S-subtask-stop-record).
-    callerOwn = () => { requireSynchronous(original.assertBeforeDispatch?.(), "最终授权检查必须同步完成"); };
+    callerOwn = () => { requireSynchronous(original.assertBeforeDispatch?.(), "Final authorization check must be synchronous"); };
     input = { ...original, assertBeforeStart: assertStart, assertBeforeDispatch: assertDispatch, beforeStart: async () => {
       await original.beforeStart?.(); assertStart();
     } };
@@ -910,7 +912,7 @@ function pluginRevocationSignal(
     if (event.subjectKey !== subjectKey) return;
     if (event.scopeKey !== homeScope && event.scopeKey !== partitionScope) return;
     unsubscribe();
-    controller.abort(agentErrors.review_not_permitted(isAssistant ? "助理授权已撤回" : "插件授权已撤回"));
+    controller.abort(agentErrors.review_not_permitted(isAssistant ? "Assistant grant revoked" : "Plugin grant revoked", { key: "workbench.prologue.error.run-revoked" }));
   });
   done.addEventListener("abort", () => unsubscribe(), { once: true });
   return controller.signal;
@@ -950,8 +952,8 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     else combinedRevocation.addEventListener("abort", onRevocation, { once: true, signal: runDone.signal });
   }
   const assertCallerCurrent = () => {
-    if (revoked) throw agentErrors.review_not_permitted("原轮次授权已撤回");
-    requireSynchronous(input.assertBeforeDispatch?.(), "最终授权检查必须同步完成");
+    if (revoked) throw agentErrors.review_not_permitted("Run authority revoked", { key: "workbench.prologue.error.run-revoked" });
+    requireSynchronous(input.assertBeforeDispatch?.(), "Final authorization check must be synchronous");
   };
   const appliedPolicies = new Map<string, () => void>();
   const exactPermissions = new Map<string, { ref: ExactRef<"effect">; control: ReviewDecisionControl }>();
@@ -976,10 +978,10 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     // Which languages this round can understand (A4), looked up while it starts: a directory listing and PATH, nothing started or fetched.
     const codeReadiness = extensions.codeIntelligenceReadiness?.();
     const assertDispatchCurrent = () => {
-      if (stopping.current !== undefined || aborted) throw new Error("原轮次正在停止");
+      if (stopping.current !== undefined || aborted) throw agentErrors.review_not_permitted("Run is stopping", { key: "workbench.prologue.error.round-stopping" });
       for (const check of appliedPolicies.values()) check();
       for (const { control } of activeExact()) control.assertCurrent();
-      requireSynchronous(input.assertBeforeDispatch?.(), "最终授权检查必须同步完成");
+      requireSynchronous(input.assertBeforeDispatch?.(), "Final authorization check must be synchronous");
     };
     const prepareDispatch = async () => {
       assertDispatchCurrent();
@@ -1004,7 +1006,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const submitResult = input.character.result_schema
       ? resultSubmissionTool(input.character.result_schema, input.session_id, dispatchGuard.beforeEffect, input.selectPrompt) : undefined;
     const surfaceControl = { ...dispatchGuard,
-      assertCurrent: () => { if (!accepted) requireSynchronous(input.assertBeforeStart?.(), "最终授权检查必须同步完成"); assertDispatchCurrent(); },
+      assertCurrent: () => { if (!accepted) requireSynchronous(input.assertBeforeStart?.(), "Final authorization check must be synchronous"); assertDispatchCurrent(); },
       beforeEffect: async () => { if (accepted) return dispatchGuard.beforeEffect(); await input.beforeStart?.(); surfaceControl.assertCurrent(); },
     };
     ensureStopGuard(runtime, state, input.session_id);
@@ -1014,7 +1016,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const dynamicTools = bindActions ? bindRoundTools(actionTools!.tools, actionTools!.executors, parameterBranches) : undefined;
     const session = ref === undefined ? undefined : await runtime.sessions.open(ref, dynamicTools ? { tools: dynamicTools } : undefined);
     if (bindActions && session) state.actionToolSessions.add(input.session_id);
-    if (session === undefined) throw agentErrors.session_unknown("找不到这条会话");
+    if (session === undefined) throw agentErrors.session_unknown("Session not found", { key: "workbench.prologue.error.session-missing" });
     // A read-only round's directory is read-only in the runtime itself: a write, an edit or a command there is refused by the
     // directory, whatever tools the round holds (a coordinator holds the writing tools only to hand them to children in their own trees).
     const root = mode.none || mode.business ? undefined : await runtime.workspace.authorize({ path: input.root_path!,
@@ -1160,19 +1162,19 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       if (!deps.effects.accepted()) {
         const code = (error as { code?: string }).code;
         let current = true;
-        try { requireSynchronous(input.assertBeforeStart?.(), "最终授权检查必须同步完成"); } catch { current = false; }
+        try { requireSynchronous(input.assertBeforeStart?.(), "Final authorization check must be synchronous"); } catch { current = false; }
         if (!current || !code || !REFUSED_BEFORE_RUN.has(code)) await abandon();
         else await deps.index.update(input.session_id, saved => { saved.attempts[attemptIndex]!.refused = { code, at: new Date().toISOString() }; }).catch(() => undefined);
       }
-      if ((error as { code?: string }).code === "SESSION_HISTORY_UNAVAILABLE") throw agentErrors.capability_unavailable("旧会话开场无法可靠核验，不能继续携带历史，没有发给模型。原记录仍可查看，请新建会话并补充必要背景。");
+      if ((error as { code?: string }).code === "SESSION_HISTORY_UNAVAILABLE") throw agentErrors.capability_unavailable("Cannot verify original session opening for history replay", { key: "workbench.prologue.error.history-unverified" });
       throw error;
     });
     accepted = started;
-    if (revoked) throw agentErrors.review_not_permitted("原轮次授权已撤回");
+    if (revoked) throw agentErrors.review_not_permitted("Run authority revoked", { key: "workbench.prologue.error.run-revoked" });
     work?.accept(started.run);
     lifecycle = watchRoundLifecycle(deps, input, { started, session, summaryNotices, projectDirectory: materials.projectDirectory, attemptIndex, actionController, surface, stepBoard: materials.stepBoard, onAborted, actionReviews, work, extensions,
       assertCallerCurrent, ...(work && callerOwn ? { stoppedByPerson: () => {
-        if (revoked || !work.endedByPerson()) throw agentErrors.review_not_permitted("原轮次授权已撤回");
+        if (revoked || !work.endedByPerson()) throw agentErrors.review_not_permitted("Run authority revoked", { key: "workbench.prologue.error.run-revoked" });
         callerOwn();
       } } : {}), onSettled: () => runDone.abort() });
     if (mcp) {
@@ -1190,7 +1192,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     state.dispatchChecks.set(started.run.ref.id, prepareDispatch);
     if (childRoles.size) state.childAdmissions.set(started.run.ref.id, async request => {
       const role = childGrant(childRoles, request.character);
-      if (!role) throw agentErrors.role_not_declared("没有可用的子角色授权");
+      if (!role) throw agentErrors.role_not_declared("No authorized subagent role", { key: "common.error.invalid" });
       attachChildTail(runtime, request.childSessionId, role, runDone.signal, input.selectPrompt, request.character ? undefined : roleless?.instructions);
       const originals = childMaterials.get(role)?.originals;
       const dispatch = state.childPromptDispatch?.(index.owner.plugin_id, role);
@@ -1206,7 +1208,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         if (reader) await runtime.sessions.open(ref, { tools: [reader] });
         return;
       }
-      if (!input.subagentGateway) throw agentErrors.role_not_declared("没有可用的业务子角色授权");
+      if (!input.subagentGateway) throw agentErrors.role_not_declared("No authorized business subagent role", { key: "common.error.invalid" });
       const gateway = await input.subagentGateway(role, { runtime_id: "prologue", session_id: ref.id });
       const effects = await bindBusinessSubagent(deps, ref, role, gateway, request.tools, {
         selectPrompt: dispatch?.select, assertCurrent: assertDispatchCurrent, stopping: () => stopping.current !== undefined || aborted, work, ...(windowTokens ? { windowTokens } : {}),
@@ -1235,7 +1237,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     runDone.abort();
     onAborted();
     actionController?.abort();
-    const failures: unknown[] = [error];
+    const startFailures: unknown[] = [error];
     let lifecycleDisposed = false;
     let cancelFailed = false;
     if (accepted) {
@@ -1249,7 +1251,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       } catch (failure) {
         cancelFailed = true;
         lifecycle?.markReady();
-        failures.push(failure);
+        startFailures.push(failure);
       }
     }
     if (!accepted || lifecycleDisposed) unsubMcp?.();
@@ -1261,13 +1263,13 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         state.gatewayHooks.delete(input.session_id);
       }
       if (surface) {
-        try { await surface.release("failed"); } catch (failure) { failures.push(failure); }
+        try { await surface.release("failed"); } catch (failure) { startFailures.push(failure); }
       }
       if (extensions) {
-        try { await extensions.close(); } catch (failure) { failures.push(failure); }
+        try { await extensions.close(); } catch (failure) { startFailures.push(failure); }
       }
     }
-    if (failures.length > 1) throw new AggregateError(failures, "启动失败，原执行或界面仍需收口");
+    if (startFailures.length > 1) throw new AggregateError(startFailures, "Run start and cleanup failed");
     throw error;
   }
 }

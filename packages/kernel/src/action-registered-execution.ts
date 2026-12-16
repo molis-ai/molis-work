@@ -41,8 +41,8 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
     assertAllowedEffects(context, definition);
     context.signal?.throwIfAborted(); assertCallerProvenance(definition.action, context);
     validateActionValue(validateInput, input, "input");
-    const checkInputAuthority = requireSynchronous(effects.inputAuthority?.(context, definition, provider, input));
-    requireSynchronous(checkInputAuthority?.assertCurrent());
+    const checkInputAuthority = requireSynchronous(effects.inputAuthority?.(context, definition, provider, input), "Input authority lookup must be synchronous");
+    requireSynchronous(checkInputAuthority?.assertCurrent(), "Input authority check must be synchronous");
     const checkDecision = definition.action.requires_trusted_decision ? consumeTrustedDecision(context, reference, input) : undefined;
     const policy = definition.action.execution;
     if (policy?.max_calls_per_minute) {
@@ -54,13 +54,13 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
       }
       const key = JSON.stringify([context.actor_id, context.project_id ?? null, context.plugin_install_id ?? null]);
       const recent = callWindows.get(key) ?? [];
-      if (recent.length >= policy.max_calls_per_minute) throw new ActionError("actions.rate_limited", "这项能力一分钟内调用次数太多，请稍后再试");
+      if (recent.length >= policy.max_calls_per_minute) throw new ActionError("actions.rate_limited", "Action exceeded its per-minute call limit", { text_key: "common.error.rate-limited" });
       recent.push(now); callWindows.set(key, recent);
     }
     // The declared deadline ends only the caller's wait. The work goes on and what it commits after is kept: a result that arrives late is
     // still the work's, maybe paid for (decision 70, D-34). Cancelling, revoking and stopping still end it and fence its writes (C-09).
     const clock = policy?.timeout_ms === undefined ? undefined : createExecutionLifetime({ signal: context.signal,
-      timeout: { milliseconds: policy.timeout_ms, reason: new ActionError("actions.timeout", "这项能力没有在声明的时限内答完，已停止等待；它稍后完成的结果仍会保存，请稍后查看") } });
+      timeout: { milliseconds: policy.timeout_ms, reason: new ActionError("actions.timeout", "Action wait timed out while execution continued", { text_key: "workbench.kernel.error.wait-timeout", recovery: "check_result" }) } });
     // The work's own signal ends when the work settles or is cancelled, never on the clock.
     const run = clock ? createExecutionLifetime({ ...(context.signal ? { signal: context.signal } : {}) }) : undefined;
     const callerSignal = context.signal;
@@ -68,14 +68,14 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
     const registration = registry.registrationToken(registeredDefinition);
     let executing = true;
     const assertCurrent = () => outsideDirectoryPass(() => {
-      if (!executing) throw new ActionError("actions.expired", "原调用已经结束，不能继续产生副作用");
+      if (!executing) throw new ActionError("actions.expired", "Action execution has ended", { text_key: "common.error.conflict" });
       context.signal?.throwIfAborted();
       checkDecision?.check();
-      if (registry.registrationToken(registeredDefinition) !== registration) throw new ActionError("actions.provider_changed", "能力已重新加载，不能继续原副作用");
+      if (registry.registrationToken(registeredDefinition) !== registration) throw new ActionError("actions.provider_changed", "Action registration changed during execution", { text_key: "workbench.kernel.error.action-reloaded" });
       const available = availability(context);
       if (!available.available) throw actionErrorFromAvailability(available);
-      requireSynchronous(effects.assertCurrent?.(context, reference), "最终运行环境检查必须同步完成");
-      requireSynchronous(checkInputAuthority?.assertCurrent());
+      requireSynchronous(effects.assertCurrent?.(context, reference), "Execution environment check must be synchronous");
+      requireSynchronous(checkInputAuthority?.assertCurrent(), "Input authority check must be synchronous");
     });
     // Copy the context so a concurrent/nested invocation cannot replace this call's check.
     try {
@@ -94,7 +94,7 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
       // The call is settled by whoever dispatched it (ActionService.invoke / invokeSync), where refusals before this point are seen too.
       const result = runActionHandler(context, execution, () => executing, () => handler.handle(execution, checkDecision ? checkDecision.input : input));
       if (handler.execution === "sync") {
-        try { return checked(requireSynchronous(result)); }
+        try { return checked(requireSynchronous(result, "Synchronous action returned a promise")); }
         finally { executing = false; checkInputAuthority?.dispose?.(); run?.dispose(); clock?.dispose(); }
       }
       const pending = Promise.resolve(result);

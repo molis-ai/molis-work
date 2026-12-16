@@ -1,7 +1,8 @@
 import { isRecord } from "./json-value.js";
-import { ACTION_ERROR_CODE, ACTION_ERROR_KIND_NAMES, ActionError, isActionErrorKind, platformErrorKind, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_CODE, PLATFORM_REFUSAL_REF, ACTION_ERROR_KIND_NAMES, ACTION_ERROR_TEXT_KEYS, ActionError, isActionErrorKind, isActionRecovery, platformErrorKind, type ActionErrorKind, type ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import { trySharedUiText } from "./ui/text.js";
 import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
+import { readTextArgs, type TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 
 // One error model (specs/archive/repository-anti-corruption W3-02): the transport derives the status from the failure's kind, and every
 // entry writes the same body, { error, code, details? }. Failures are read by shape, never by `instanceof`: a Runtime bundle or the
@@ -15,7 +16,7 @@ const KIND_STATUS: Readonly<Record<ActionErrorKind, number>> = {
 const STATUS_KIND = new Map(ACTION_ERROR_KIND_NAMES.map(kind => [KIND_STATUS[kind], kind] as const));
 /** The code of a failure that has none of ours: it is a bug or an outage, not a mistake of the caller. */
 const FALLBACK_CODE = "actions.execution_failed";
-const FALLBACK_MESSAGE = "能力执行失败";
+const FALLBACK_MESSAGE = "Action execution failed";
 /** The shared words such a failure names, so every exit (the Host's included) tells the generic sentence by its key, never by its words. */
 const FALLBACK_TEXT_KEY = "common.error.internal";
 
@@ -37,9 +38,13 @@ export interface ActionErrorBody {
   /** The shared words the failure names for itself (`ActionError` `text_key`/`text_args`), so an exit on the far side of a process or
    * HTTP boundary can still answer in the page's language. */
   readonly text_key?: string;
-  readonly text_args?: Readonly<Record<string, string | number>>;
+  readonly text_args?: TextArgs;
+  /** The next step the failure offers the person (`ActionError` `recovery`), so a page across a process or HTTP boundary offers the same one. */
+  readonly recovery?: ActionRecovery;
   /** The Host's diagnostic number of the call, stamped by the Host's exits, never by this SDK. */
   readonly call_id?: string;
+  /** A Host refusal this plugin hands back as it was given (`PLATFORM_REFUSAL_REF`): the Host's exit reads it and removes it. */
+  readonly platform_ref?: string;
 }
 
 export interface ActionErrorBodyOptions {
@@ -54,6 +59,7 @@ interface CodedFailure {
   readonly details?: unknown;
   readonly text_key?: unknown;
   readonly text_args?: unknown;
+  readonly recovery?: unknown;
 }
 
 /** A code of ours, including the shared cloud and Home tenant refusal. */
@@ -113,20 +119,28 @@ export function actionErrorBody(error: unknown, options: ActionErrorBodyOptions 
     code,
     ...(isRecord(failure.details) ? { details: { ...failure.details } } : {}),
     ...words,
+    ...(isActionRecovery(failure.recovery) ? { recovery: failure.recovery } : {}),
+    ...(typeof (error as Record<symbol, unknown> | null)?.[PLATFORM_REFUSAL_REF] === "string" ? { platform_ref: (error as Record<symbol, string>)[PLATFORM_REFUSAL_REF] } : {}),
   };
 }
 
-/** The failure's own words, kept only as a key and plain string or number arguments. */
+/** The failure's own words, kept only as a key and the arguments `TextArgs` allows. */
 function textOf(source: { text_key?: unknown; text_args?: unknown } | undefined): Pick<ActionErrorBody, "text_key" | "text_args"> {
   if (typeof source?.text_key !== "string" || source.text_key === "") return {};
-  const args = isRecord(source.text_args)
-    ? Object.fromEntries(Object.entries(source.text_args).filter(([, value]) => typeof value === "string" || typeof value === "number")) as Record<string, string | number>
-    : {};
-  return { text_key: source.text_key, ...(Object.keys(args).length ? { text_args: args } : {}) };
+  const args = readTextArgs(source.text_args);
+  return { text_key: source.text_key, ...(args ? { text_args: args } : {}) };
 }
 
 export function actionErrorResponse(error: unknown, options: ActionErrorBodyOptions = {}): { status: number; body: ActionErrorBody } {
   return { status: actionHttpStatus(error), body: actionErrorBody(error, options) };
+}
+
+const RESPONSE_WORDS = Symbol.for("molis.work.responseWords");
+
+/** The words the answering exit already chose for a failure rebuilt from its response (`actionErrorFromResponse`), for an exit that passes it on. */
+export function responseWords(error: unknown): string | undefined {
+  const words = error && typeof error === "object" ? (error as Record<symbol, unknown>)[RESPONSE_WORDS] : undefined;
+  return typeof words === "string" ? words : undefined;
 }
 
 /** The failure a response stands for, so a caller on the other side of HTTP sees the same code, kind and details. */
@@ -137,5 +151,9 @@ export function actionErrorFromResponse(status: number, body: unknown): ActionEr
   const raw = typeof answer.error === "string" && answer.error !== "" ? answer.error : "";
   const words = !raw && code === FALLBACK_CODE ? { text_key: FALLBACK_TEXT_KEY } : textOf(answer);
   const message = !raw || isGenericFailure({ code, ...words }) ? fallbackMessage() : raw;
-  return new ActionError(code, message, { kind, ...(isRecord(answer.details) ? { details: answer.details } : {}), ...words });
+  const error = new ActionError(code, message, { kind, ...(isRecord(answer.details) ? { details: answer.details } : {}),
+    text_key: words.text_key ?? ACTION_ERROR_TEXT_KEYS[kind], ...(words.text_args ? { text_args: words.text_args } : {}),
+    ...(isActionRecovery(answer.recovery) ? { recovery: answer.recovery } : {}) });
+  if (raw) Object.defineProperty(error, RESPONSE_WORDS, { value: raw });
+  return error;
 }

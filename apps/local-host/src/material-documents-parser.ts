@@ -1,11 +1,12 @@
+import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import { checkOfficeXml } from "./assistant/ooxml-extract.js";
 import { DOCUMENT_IMPORT_BYTES, OFFICE_ARCHIVE_LIMITS } from "./office-archive-limits.js";
-import { documentExtensions, materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
+import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { inflateRawSync } from "node:zlib";
 import { unzipSync, zipSync } from "fflate";
 import mammoth from "mammoth";
 import type { MaterialDocument, MaterialDocumentBatch, MaterialSource } from "@molis-ai/molis-work-contracts/services/materials";
-import { decodeMaterialText, isMaterialFailure, materialErrors, materialFailure } from "./material-text.js";
+import { decodeMaterialText, isMaterialFailure, materialErrors } from "./material-text.js";
 
 interface ArchiveEntry {
   name: string;
@@ -17,16 +18,14 @@ interface ArchiveEntry {
 }
 interface ImportBudget { expandedBytes: number; entries: number }
 
-function invalid(message: string): never {
-  throw materialErrors.invalid_document(message);
-}
+function invalid(message: string, text: ActionErrorText): never { throw materialErrors.invalid_document(message, text); }
 
 function archivePath(name: string, source: string): string {
   const normalized = name.replaceAll("\\", "/");
   if (!normalized || normalized.length > 1024 || /[\u0000-\u001f]/.test(normalized)
     || normalized.startsWith("/") || /^[a-z]:/i.test(normalized)
     || normalized.split("/").includes("..")) {
-    invalid(`${source}：压缩包包含不安全的文件路径`);
+    invalid("Unsafe archive path", { key: "workbench.material.error.archive-path", args: { name: source } });
   }
   return normalized;
 }
@@ -40,24 +39,24 @@ function inspectArchive(data: Buffer, source: string, budget: ImportBudget): Arc
       break;
     }
   }
-  if (end < 0) invalid(`${source}：压缩包已损坏或格式不受支持`);
+  if (end < 0) invalid("Missing archive directory record", { key: "workbench.material.error.archive-invalid", args: { name: source } });
   const count = data.readUInt16LE(end + 10);
   const directorySize = data.readUInt32LE(end + 12);
   const directoryOffset = data.readUInt32LE(end + 16);
   if (data.readUInt16LE(end + 4) || data.readUInt16LE(end + 6)
     || data.readUInt16LE(end + 8) !== count || count === 0xffff
     || directorySize === 0xffffffff || directoryOffset === 0xffffffff) {
-    invalid(`${source}：不支持分卷或 ZIP64 压缩包`);
+    invalid("Split or ZIP64 archive not supported", { key: "workbench.material.error.archive-format", args: { name: source } });
   }
-  if (count + budget.entries > OFFICE_ARCHIVE_LIMITS.maxEntries) invalid(`压缩包文件条目合计不能超过 ${OFFICE_ARCHIVE_LIMITS.maxEntries} 个`);
-  if (directoryOffset + directorySize > end) invalid(`${source}：压缩包目录已损坏`);
+  if (count + budget.entries > OFFICE_ARCHIVE_LIMITS.maxEntries) invalid("Archive entry count exceeds import limit", { key: "workbench.material.error.archive-count", args: { limit: OFFICE_ARCHIVE_LIMITS.maxEntries } });
+  if (directoryOffset + directorySize > end) invalid("Corrupt archive directory", { key: "workbench.material.error.archive-invalid", args: { name: source } });
   let cursor = directoryOffset;
   let expanded = 0;
   const entries: ArchiveEntry[] = [];
   const names = new Set<string>();
   for (let index = 0; index < count; index++) {
     if (cursor + 46 > directoryOffset + directorySize || data.readUInt32LE(cursor) !== 0x02014b50) {
-      invalid(`${source}：压缩包目录已损坏`);
+      invalid("Corrupt archive directory", { key: "workbench.material.error.archive-invalid", args: { name: source } });
     }
     const flags = data.readUInt16LE(cursor + 8);
     const compression = data.readUInt16LE(cursor + 10);
@@ -71,32 +70,32 @@ function inspectArchive(data: Buffer, source: string, budget: ImportBudget): Arc
     const next = cursor + 46 + nameLength + extraLength + commentLength;
     if (next > directoryOffset + directorySize || localOffset + 30 > directoryOffset
       || compressedSize === 0xffffffff || originalSize === 0xffffffff) {
-      invalid(`${source}：压缩包目录已损坏或使用了 ZIP64`);
+      invalid("Invalid or ZIP64 directory", { key: "workbench.material.error.archive-format", args: { name: source } });
     }
-    if (flags & (1 | 64 | 8192)) invalid(`${source}：不支持加密压缩包`);
-    if (compression !== 0 && compression !== 8) invalid(`${source}：不支持该压缩方式，请重新导出为普通 ZIP`);
-    if (data.readUInt16LE(cursor + 34)) invalid(`${source}：不支持分卷压缩包`);
+    if (flags & (1 | 64 | 8192)) invalid("Encrypted archive not supported", { key: "workbench.material.error.archive-locked", args: { name: source } });
+    if (compression !== 0 && compression !== 8) invalid("Unsupported compression method", { key: "workbench.material.error.archive-format", args: { name: source } });
+    if (data.readUInt16LE(cursor + 34)) invalid("Split archive not supported", { key: "workbench.material.error.archive-format", args: { name: source } });
     const rawName = data.subarray(cursor + 46, cursor + 46 + nameLength);
     if (!(flags & 2048) && rawName.some((byte) => byte >= 128)) {
-      invalid(`${source}：压缩包文件名不是 UTF-8 编码，请重新导出为 UTF-8 ZIP 后导入`);
+      invalid("Archive filename is not UTF-8", { key: "workbench.material.error.archive-encoding", args: { name: source } });
     }
     let name: string;
     try {
       name = flags & 2048 ? new TextDecoder("utf-8", { fatal: true }).decode(rawName) : rawName.toString("latin1");
-    } catch { invalid(`${source}：压缩包文件名编码无效`); }
+    } catch { invalid("Invalid archive filename encoding", { key: "workbench.material.error.archive-encoding", args: { name: source } }); }
     name = archivePath(name, source);
-    if (names.has(name)) invalid(`${source}：压缩包包含重复路径 ${name}`);
+    if (names.has(name)) invalid("Duplicate archive path", { key: "workbench.material.error.archive-duplicate", args: { archive: source, name } });
     names.add(name);
-    if (originalSize > OFFICE_ARCHIVE_LIMITS.maxExpandedBytes) invalid(`${source} / ${name}：解压后的单个文件超过 Office 解压安全上限`);
+    if (originalSize > OFFICE_ARCHIVE_LIMITS.maxExpandedBytes) invalid("Expanded archive entry exceeds size limit", { key: "workbench.material.error.archive-entry-large", args: { archive: source, name } });
     if (originalSize > Math.max(1, compressedSize) * OFFICE_ARCHIVE_LIMITS.maxCompressionRatio) {
-      invalid(`${source} / ${name}：压缩比异常，无法安全导入`);
+      invalid("Unsafe archive compression ratio", { key: "workbench.material.error.archive-ratio", args: { archive: source, name } });
     }
     expanded += originalSize;
-    if (expanded + budget.expandedBytes > DOCUMENT_IMPORT_BYTES) invalid("所有文件解压后的大小合计不能超过 20 MiB");
+    if (expanded + budget.expandedBytes > DOCUMENT_IMPORT_BYTES) invalid("Expanded files exceed 20 MiB", { key: "workbench.material.error.archive-size" });
     if (data.readUInt32LE(localOffset) !== 0x04034b50
       || data.readUInt16LE(localOffset + 6) !== flags
       || data.readUInt16LE(localOffset + 8) !== compression) {
-      invalid(`${source} / ${name}：压缩包文件头已损坏`);
+      invalid("Corrupt archive entry header", { key: "workbench.material.error.archive-entry", args: { archive: source, name } });
     }
     const localNameLength = data.readUInt16LE(localOffset + 26);
     const localExtraLength = data.readUInt16LE(localOffset + 28);
@@ -106,12 +105,12 @@ function inspectArchive(data: Buffer, source: string, budget: ImportBudget): Arc
       || (!(flags & 8) && (data.readUInt32LE(localOffset + 14) !== crc
         || data.readUInt32LE(localOffset + 18) !== compressedSize
         || data.readUInt32LE(localOffset + 22) !== originalSize))) {
-      invalid(`${source} / ${name}：压缩包文件数据已损坏`);
+      invalid("Corrupt archive entry data", { key: "workbench.material.error.archive-entry", args: { archive: source, name } });
     }
     entries.push({ name, originalSize, compressedSize, compression, crc, dataOffset });
     cursor = next;
   }
-  if (cursor !== directoryOffset + directorySize) invalid(`${source}：压缩包目录长度无效`);
+  if (cursor !== directoryOffset + directorySize) invalid("Invalid archive directory length", { key: "workbench.material.error.archive-invalid", args: { name: source } });
 
   // fflate's filter is deliberately metadata-only. Node's bounded inflater below also
   // protects against forged originalSize values, before any unbounded allocation.
@@ -120,10 +119,10 @@ function inspectArchive(data: Buffer, source: string, budget: ImportBudget): Arc
     const expected = entries[inspected++];
     if (!expected || archivePath(entry.name, source) !== expected.name
       || entry.originalSize !== expected.originalSize || entry.size !== expected.compressedSize
-      || entry.originalSize > OFFICE_ARCHIVE_LIMITS.maxExpandedBytes) invalid(`${source}：压缩包元数据不一致`);
+      || entry.originalSize > OFFICE_ARCHIVE_LIMITS.maxExpandedBytes) invalid("Inconsistent archive metadata", { key: "workbench.material.error.archive-invalid", args: { name: source } });
     return false;
   } });
-  if (inspected !== entries.length) invalid(`${source}：压缩包条目不完整`);
+  if (inspected !== entries.length) invalid("Incomplete archive entries", { key: "workbench.material.error.archive-invalid", args: { name: source } });
   budget.entries += count;
   budget.expandedBytes += expanded;
   return entries;
@@ -149,13 +148,13 @@ function unpackArchive(data: Buffer, source: string, budget: ImportBudget): Arra
         maxOutputLength: Math.max(1, entry.originalSize),
       });
       if (content.length !== entry.originalSize || crc32(content) !== entry.crc) {
-        invalid(`${source} / ${entry.name}：文件长度或校验码不正确，压缩包可能已损坏`);
+        invalid("Archive entry length or checksum mismatch", { key: "workbench.material.error.archive-entry", args: { archive: source, name: entry.name } });
       }
       return { name: entry.name, data: content };
     });
   } catch (error) {
     if (isMaterialFailure(error)) throw error;
-    invalid(`${source}：压缩包无法解压，文件可能已损坏或超过安全限制`);
+    invalid("Archive decompression failed", { key: "workbench.material.error.archive-invalid", args: { name: source } });
   }
 }
 
@@ -176,7 +175,7 @@ export async function parseMaterialDocuments(sources: readonly MaterialSource[])
       if (format === "word") {
         const entries = unpackArchive(data, name, budget);
         if (!entries.some((entry) => entry.name === "[Content_Types].xml")
-          || !entries.some((entry) => entry.name === "word/document.xml")) invalid(`${name}：不是有效的 Word DOCX 文档`);
+          || !entries.some((entry) => entry.name === "word/document.xml")) invalid("Missing DOCX parts", { key: "workbench.material.error.docx", args: { name } });
         // Repackage verified bytes so Mammoth never inflates unchecked, forged entries.
         const safeEntries: Record<string, Uint8Array> = Object.create(null) as Record<string, Uint8Array>;
         for (const entry of entries) {
@@ -200,16 +199,14 @@ export async function parseMaterialDocuments(sources: readonly MaterialSource[])
       }
       if (fromArchive || format === "word") {
         archiveOutputBytes += Buffer.byteLength(content);
-        if (archiveOutputBytes > DOCUMENT_IMPORT_BYTES) invalid("解析后的文档正文合计不能超过 20 MiB");
+        if (archiveOutputBytes > DOCUMENT_IMPORT_BYTES) invalid("Extracted text exceeds 20 MiB", { key: "workbench.material.error.text-size" });
       }
       if (!content.trim()) warnings.push("未提取到可读正文");
       result.documents.push({ name, format: documentFormat, content,
         coverage: { status: !content.trim() ? "insufficient" : warnings.length ? "partial" : "sufficient", issues: [...new Set(warnings)], truncated: false } });
     } catch (error) {
-      if (isMaterialFailure(error)) {
-        throw materialFailure(error.code.slice("material.".length), error.message.startsWith(`${name}：`) ? error.message : `${name}：${error.message}`, error.details);
-      }
-      invalid(`${name}：文档转换失败，文件可能已损坏`);
+      if (isMaterialFailure(error)) throw error;
+      invalid("Document conversion failed", { key: "workbench.material.error.conversion", args: { name } });
     }
   }
 
@@ -230,6 +227,5 @@ export async function parseMaterialDocuments(sources: readonly MaterialSource[])
     }
     if (metadataCount) result.warnings.push(`${upload.file_name}：已忽略 ${metadataCount} 个系统元数据文件。`);
   }
-  if (!result.documents.length) invalid(`没有可导入的文档。可导入的文件类型为 ${documentExtensions.join("、")}`);
   return result;
 }

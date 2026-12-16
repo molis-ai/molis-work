@@ -37,14 +37,14 @@ export function accountActionProvider(session: () => AccountSessionManager): Act
   return { provider: { provider_id: ACCOUNT_PROVIDER_ID, kind: "system", title: "Molis 账号", title_text: { owner: "workbench", key: "workbench.provider.account" } }, definitions: [...Object.values(accountActions), ...accountManagementActions.map(item => item.definition)],
     handlers: [...Object.entries(accountActions).map(([name, definition]) => ({ capability_id: definition.capability_id, 
       handle: async (caller: ActionExecutionContext, input: unknown) => {
-        if (!isRecord(input)) throw accountErrors.invalid_request("Invalid account action input");
+        if (!isRecord(input)) throw accountErrors.invalid_request("Invalid account action input", { key: "common.error.invalid" });
         const { idempotencyKey, ...body } = input;
         return (await session().invoke(name === "profile" ? "updateProfile" : "listLoginMethods", name === "profile" ? { body, idempotencyKey: String(idempotencyKey) } : {}, {
         signal: caller.signal, assertCurrent: () => { caller.signal?.throwIfAborted(); caller.assert_authority_current?.(); }, beforeEffect: caller.beforeEffect,
       })).data; },
     })), ...accountManagementActions.map(({ operation, definition }) => ({ capability_id: definition.capability_id, 
       handle: async (caller: ActionExecutionContext, input: unknown) => {
-        if (!isOperationInput(input)) throw accountErrors.invalid_request("Invalid account operation input");
+        if (!isOperationInput(input)) throw accountErrors.invalid_request("Invalid account operation input", { key: "common.error.invalid" });
         return (await session().invoke(operation, input, {
           signal: caller.signal, assertCurrent: () => { caller.signal?.throwIfAborted(); caller.assert_authority_current?.(); }, beforeEffect: caller.beforeEffect,
         })).data;

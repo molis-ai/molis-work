@@ -330,7 +330,7 @@ test("PWA-148 the reminders query returns this project's reminders only, never a
   assert.deepEqual(output, { reminders: [{ job_id: "j-reminder", text: "交周报", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", plugin_title: "待办",
     next_due_at: "2026-11-06T09:00:00.000Z", enabled: true, skipped: false }], next_cursor: null });
   for (const leak of ["operation-input-secret", "secret-ref", "inst-secret", "j-wakeup", "todo.reminders.wake"]) assert.ok(!JSON.stringify(output).includes(leak), `${leak} stays out`);
-  await assert.rejects(Promise.resolve().then(() => call("p2")), { code: "actions.scope_mismatch" }, "another project's reminders are not read");
+  await assert.rejects(Promise.resolve().then(() => call("p2")), { code: "actions.scope_mismatch", text_key: "common.error.forbidden" }, "another project's reminders are not read");
 });
 
 test("PWA-149 every round runs the one read-only reader role: project files and the project's reads; its prompts name no action id or version", () => {
@@ -356,7 +356,10 @@ test("PWA-149 a due round starts the reader role with the task's title, and a fa
       runs.push(input as Record<string, unknown>);
       return { phase: "completed", report: { important: true }, text: "IMPORTANT: no\n今天没有到期的待办。", session: { session_id: "s", runtime_id: "r" }, run: { run_id: "r1", session_id: "s" } } as const;
     } };
-    const brief = createScheduleConversationTask(db, { title: "晨报", instructions: "列出到期待办", hour: 8, minute: 0, notify_important: true });
+    const fields = { title: "晨报", instructions: "列出到期待办", hour: 8, minute: 0, notify_important: true };
+    assert.throws(() => createScheduleConversationTask(db, { ...fields, title: " " }), { code: "schedule.task_invalid", text_key: "schedule.error.title-missing" });
+    assert.throws(() => createScheduleConversationTask(db, { ...fields, instructions: " " }), { code: "schedule.task_invalid", text_key: "schedule.error.instructions-missing" });
+    const brief = createScheduleConversationTask(db, fields);
     await handleScheduleTaskWakeup(db, brief.task_id, scheduledTaskRunner(agents));
     assert.deepEqual(runs.map(({ role_id, title, report_action }) => ({ role_id, title, report_action })), [{ role_id: "reader", title: "晨报", report_action: "schedule.round.report" }]);
     const turnsOf = (kind: string) => getScheduleConversationTask(db, brief.task_id)!.turns.filter(turn => turn.kind === kind).map(turn => turn.text);

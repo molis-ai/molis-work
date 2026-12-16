@@ -55,7 +55,7 @@ export function installLoad(page: LingguangPage): void {
         try { await page.save(); }
         catch (error) {
           // A failed draft save says nothing about access to the requested spark.
-          if (current()) page.showNote(messageOf(error), true);
+          if (current()) page.showFailure(error);
           return false;
         }
       }
@@ -71,7 +71,7 @@ export function installLoad(page: LingguangPage): void {
     }).catch((error: Failure) => {
       if (!current() || error.name === "AbortError") return false;
       if (error.status === 403 || error.status === 404) unreadable();
-      if (s.wantedByLink !== "quiet") page.showNote(messageOf(error), true);
+      if (s.wantedByLink !== "quiet") page.showFailure(error);
       return false;
     }).finally(() => {
       if (opening?.shown !== shown) return;
@@ -86,7 +86,7 @@ export function installLoad(page: LingguangPage): void {
   const moreButton = el.list.querySelector<HTMLButtonElement>("[data-lingguang-more]");
   moreButton?.addEventListener("click", () => {
     moreButton.disabled = true;
-    void page.loadList(undefined, true).catch(error => page.showNote(messageOf(error), true)).finally(() => { moreButton.disabled = false; });
+    void page.loadList(undefined, true).catch(error => page.showFailure(error)).finally(() => { moreButton.disabled = false; });
   }, { signal: page.life.signal });
 
   const readList = async (signal?: AbortSignal, more = false): Promise<void> => {

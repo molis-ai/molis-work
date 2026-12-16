@@ -3,7 +3,7 @@ import { TODO_SUBJECT_KIND, type TodoItem, type TodoLink, type TodoSourceInput, 
 import { todoErrors } from "./error.js";
 import { TodoStoreBase } from "./store-base.js";
 import { EDITABLE, normalizeFields, normalizeOpen, normalizeSources } from "./store-normalize.js";
-import { conflict, invalid, text } from "./store-support.js";
+import { text } from "./store-support.js";
 import { todoRequestKey, type TodoAccess, type TodoRead } from "./store-types.js";
 import type { TodoCreateInput, TodoFields, TodoLinkChange, TodoLinkInput } from "./action-schema.js";
 
@@ -45,8 +45,8 @@ export abstract class TodoStoreWrites extends TodoStoreBase {
       updated_at: at,
       revision: 1,
     };
-    if (!item.title) throw invalid("请写下要做什么");
-    if (item.due_time && !item.due_date) throw invalid("有截止时间时要同时有截止日期");
+    if (!item.title) throw todoErrors.invalid("A to-do needs a title", { key: "todo.error.title-empty" });
+    if (item.due_time && !item.due_date) throw todoErrors.invalid("A due time requires a due date", { key: "todo.error.due-date-required" });
     const changeId = crypto.randomUUID();
     this.transaction(() => {
       this.insert(item);
@@ -86,7 +86,7 @@ export abstract class TodoStoreWrites extends TodoStoreBase {
       this.db.run("DELETE FROM todo_changes WHERE item_id = ?", [id]);
       this.db.run("DELETE FROM todo_requests WHERE item_id = ?", [id]);
       const removed = this.db.run("DELETE FROM todo_items WHERE id = ? AND revision = ?", [id, current.revision]);
-      if (removed.changes !== 1) throw conflict();
+      if (removed.changes !== 1) throw todoErrors.conflict("To-do revision changed before deletion", { key: "todo.error.changed" });
       this.overviewGone(current);
     });
   }
@@ -99,13 +99,13 @@ export abstract class TodoStoreWrites extends TodoStoreBase {
     if (change.add) {
       const link = this.normalizeLink(change.add, id, access);
       const duplicate = links.find(existing => existing.kind === link.kind && existing.subject.kind === link.subject.kind && existing.subject.id === link.subject.id);
-      if (duplicate) throw todoErrors.invalid("已经关联过了");
+      if (duplicate) throw todoErrors.invalid("Duplicate to-do link", { key: "todo.error.link-duplicate" });
       links.push(link);
       before = { link_removed: null };
       after = { link_added: link };
     } else {
       const link = links.find(existing => existing.link_id === change.remove_link_id);
-      if (!link) throw todoErrors.not_found("这项关联已经不在了");
+      if (!link) throw todoErrors.not_found("To-do link not found", { key: "todo.error.link-not-found" });
       links = links.filter(existing => existing.link_id !== change.remove_link_id);
       before = { link_added: link };
       after = { link_removed: link.link_id };
@@ -144,8 +144,8 @@ export abstract class TodoStoreWrites extends TodoStoreBase {
     const notes = typeof patch.notes === "string" && stale ? mergeLines({ base: read.notes, mine: patch.notes, theirs: current.notes }) : null;
     const merged: TodoFields = { ...patch, ...(typeof patch.title === "string" ? { title: title.text } : {}), ...(notes ? { notes: notes.text } : {}) };
     let next: TodoItem = { ...current, ...normalizeFields(merged, current, access) };
-    if (!next.title) throw invalid("请写下要做什么");
-    if (next.due_time && !next.due_date) throw invalid("有截止时间时要同时有截止日期");
+    if (!next.title) throw todoErrors.invalid("A to-do needs a title", { key: "todo.error.title-empty" });
+    if (next.due_time && !next.due_date) throw todoErrors.invalid("A due time requires a due date", { key: "todo.error.due-date-required" });
     next = { ...next, other_title: title.other, notes_marks: liveMarks(next.notes, [...current.notes_marks, ...(notes?.marks ?? [])]) };
     const before: Record<string, unknown> = {}, after: Record<string, unknown> = {};
     for (const field of [...EDITABLE, "other_title", "notes_marks"] as const) {
@@ -183,7 +183,8 @@ export abstract class TodoStoreWrites extends TodoStoreBase {
   protected applyArchive(id: string, archived: boolean, access: TodoAccess, batchId: string | null): { item: TodoItem; change_id: string | null } {
     const current = this.get(id, access);
     if ((current.archived_at !== null) === archived) return { item: current, change_id: null };
-    if (archived && current.status !== "done" && current.status !== "cancelled") throw todoErrors.invalid(`「${current.title}」还没完成或取消，不能归档`);
+    if (archived && current.status !== "done" && current.status !== "cancelled") throw todoErrors.invalid("Cannot archive an active to-do",
+      { key: "todo.error.archive-active", args: { title: current.title } });
     const at = this.now().toISOString();
     const next: TodoItem = { ...current, archived_at: archived ? at : null, updated_at: at, revision: current.revision + 1 };
     const changeId = crypto.randomUUID();
@@ -195,12 +196,12 @@ export abstract class TodoStoreWrites extends TodoStoreBase {
 
   protected normalizeLink(input: TodoLinkInput, ownerId: string, access: TodoAccess): TodoLink {
     const subject = input.subject;
-    if (!text(subject.kind, 80) || !text(subject.id, 200)) throw invalid("关联对象无效");
+    if (!text(subject.kind, 80) || !text(subject.id, 200)) throw todoErrors.invalid("Invalid link subject", { key: "common.error.invalid" });
     const title = String(input.title ?? "").trim();
-    if (!title) throw invalid("关联要有名称");
+    if (!title) throw todoErrors.invalid("A link needs a title", { key: "todo.error.link-title-required" });
     if (input.kind === "todo") {
-      if (subject.kind !== TODO_SUBJECT_KIND) throw invalid("关联待办时对象种类要是待办");
-      if (subject.id === ownerId) throw invalid("不能关联自己");
+      if (subject.kind !== TODO_SUBJECT_KIND) throw todoErrors.invalid("A to-do link requires a to-do subject", { key: "todo.error.link-todo-required" });
+      if (subject.id === ownerId) throw todoErrors.invalid("A to-do cannot link to itself", { key: "todo.error.link-self" });
       this.get(subject.id, access);
     }
     const relation = input.kind === "todo" ? input.relation ?? "related" : null;

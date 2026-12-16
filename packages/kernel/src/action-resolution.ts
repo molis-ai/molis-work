@@ -1,6 +1,7 @@
-import { platformActionUnavailable, ActionError, actionErrorFromAvailability, type ActionAvailability, type ActionErrorKind, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, type ActionAvailability, type ActionErrorKind, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
+import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 
 /**
  * The one answer to "which registration does this reference mean" (batch 113 W1-f). Several providers may register the same
@@ -18,7 +19,7 @@ export interface ActionCandidate {
 export type ActionResolution =
   | { readonly kind: "found"; readonly descriptor: HostCapabilityDescriptor }
   | { readonly kind: "ambiguous"; readonly candidates: readonly ActionCandidate[] }
-  | { readonly kind: "refused"; readonly code: string; readonly reason: string; readonly error_kind?: ActionErrorKind; readonly text_key?: string; readonly text_args?: Readonly<Record<string, string | number>> };
+  | { readonly kind: "refused"; readonly code: string; readonly reason: string; readonly error_kind?: ActionErrorKind; readonly text_key?: string; readonly text_args?: TextArgs };
 
 export interface ActionResolutionSource {
   /** Every registration with this exact identity and version, in any project. */
@@ -28,7 +29,7 @@ export interface ActionResolutionSource {
 }
 
 /** Why a registration a caller named is gone when a system provider took its identity: the platform's actions are never shared. */
-export const SYSTEM_IDENTITY_REASON = "这个能力的名称属于平台，插件登记的同名能力已停用";
+export const SYSTEM_IDENTITY_REASON = "The platform reserves this action identity";
 
 export interface ActionResolutionReference {
   readonly capability_id: string;
@@ -84,7 +85,7 @@ export function resolveAction(registry: ActionResolutionSource, context: { reado
   return { kind: "ambiguous", candidates: sortedCandidates(shown.map(descriptor => actionCandidate(descriptor.action_provider, descriptor.action?.description))) };
 }
 
-const MISSING = Object.freeze({ kind: "refused" as const, code: "actions.missing" as const, reason: "能力未注册或已失效" });
+const MISSING = Object.freeze({ kind: "refused" as const, code: "actions.missing" as const, reason: "Action not registered", text_key: "common.error.not-found" });
 
 /** One provider as a candidate: its identity, plugin and name, optional display-only official badge, and summary. */
 export function actionCandidate(provider: Pick<ActionProvider, "provider_id" | "plugin_id" | "title" | "official" | "summary"> | undefined, summary?: string): ActionCandidate {
@@ -104,7 +105,7 @@ export function sortedCandidates(candidates: readonly ActionCandidate[]): Action
 }
 
 export function ambiguityError(candidates: readonly ActionCandidate[]): ActionError {
-  return new ActionError("actions.provider_ambiguous", "同名能力有多个提供方，请指明 provider_id", { details: { candidates } });
+  return new ActionError("actions.provider_ambiguous", "Multiple providers match the reference", { text_key: "common.error.same-name-choice", details: { candidates } });
 }
 
 /** The found registration, or the visible error: a reference with several providers names none of them (`actions.provider_ambiguous`). */
@@ -141,16 +142,16 @@ export function referenceError(registry: ActionResolutionSource, context: { read
   const providerId = referencedProviderId(reference);
   if (resolution.kind === "refused" && providerId !== undefined && registry.withdrawn?.(reference)
     .some(descriptor => descriptor.action_provider?.provider_id === providerId && visibleIn(descriptor, context.project_id))) {
-    return new ActionError("actions.missing", SYSTEM_IDENTITY_REASON);
+    return new ActionError("actions.missing", SYSTEM_IDENTITY_REASON, { text_key: "workbench.scene.owner_disabled" });
   }
   return providerReplaced(registry, context, reference, resolution)
-    ? new ActionError("actions.provider_changed", "能力提供方已变化，原引用不能自动替换") : resolutionError(resolution);
+    ? new ActionError("actions.provider_changed", "Referenced action provider changed", { text_key: "workbench.kernel.error.provider-changed" }) : resolutionError(resolution);
 }
 
 /** The same answer as an availability, for a check that reports instead of throwing (a dependency, a directory row). */
 export function resolutionAvailability(resolution: Exclude<ActionResolution, { kind: "found" }>): ActionAvailability & { available: false } {
   return resolution.kind === "ambiguous"
-    ? platformActionUnavailable("actions.provider_ambiguous", "同名能力有多个提供方，请指明 provider_id")
+    ? { available: false, code: "actions.provider_ambiguous", reason: "Multiple providers match the reference", text_key: "common.error.same-name-choice" }
     : { available: false, code: resolution.code, reason: resolution.reason,
       ...(resolution.error_kind && { kind: resolution.error_kind }), ...(resolution.text_key && { text_key: resolution.text_key }),
       ...(resolution.text_args && { text_args: resolution.text_args }) };

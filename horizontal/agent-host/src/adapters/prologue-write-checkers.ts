@@ -32,7 +32,7 @@ export function createPrologueWriteCheckers(runtime: Pick<Runtime, "collections"
     if (!record) return { workspace_id: workspaceId, version: 0, checkers: [] };
     const { project_id, workspace_id, checkers } = record.header;
     if (project_id !== projectId || workspace_id !== workspaceId || !Array.isArray(checkers) || !checkers.every(keptChecker)) {
-      throw agentErrors.write_checker_unreadable("写后检查器的记录不是现行形状，读不了");
+      throw agentErrors.write_checker_unreadable("Unsupported stored write-checker record", { key: "common.error.internal" });
     }
     return { workspace_id: workspaceId, version: record.version, checkers: structuredClone(checkers) };
   };

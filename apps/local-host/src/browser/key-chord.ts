@@ -50,7 +50,7 @@ const PRINTABLE: Map<string, { readonly code: string; readonly keyCode: number; 
   return table;
 })();
 
-const unknown = (name: string) => browserErrors.load_failed(`认不出按键「${name}」`);
+const unknown = (name: string) => browserErrors.load_failed("Unrecognized browser key", { key: "workbench.browser.error.unknown-key", args: { name } });
 
 /** "Ctrl++" is Control and the plus key; a separator with nothing after it is not a key. */
 function partsOf(entry: string): string[] {
@@ -95,7 +95,7 @@ export function parseKeyChord(entries: readonly string[]): KeyChord {
     const modifier = MODIFIERS.get(part.toLowerCase());
     if (modifier) held |= modifier.bit; else main.push(part);
   }
-  if (main.length > 1) throw browserErrors.load_failed("一次只能按一个键（可以加 Ctrl、Shift 等修饰键）；按顺序按几个键请分几次做。");
+  if (main.length > 1) throw browserErrors.load_failed("Key chord has multiple non-modifier keys", { key: "workbench.browser.error.one-key" });
   const { stroke, modifiers } = strokeOf(main[0] ?? parts.at(-1)!, held);
   return { stroke, modifiers, label: parts.join(" + ") };
 }

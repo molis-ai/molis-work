@@ -36,9 +36,10 @@ export class MemoryMoves {
 
   async change(caller: MemoryCaller, request: MemoryChangeRequest): Promise<MemoryChangeResult> {
     const to = request.to;
-    if (to !== "personal" && to !== "project") throw memoryErrors.invalid("只能改为个人记忆或项目记忆");
+    if (to !== "personal" && to !== "project") throw memoryErrors.invalid("Invalid destination for memory move", { key: "workbench.memory.error.move-scope" });
     return this.replace(caller, request, "move", source => {
-      if (source.scope === to) throw memoryErrors.invalid(to === "project" ? "它已经是项目记忆" : "它已经是个人记忆");
+      if (source.scope === to) throw memoryErrors.invalid("Memory is already in the target scope",
+        { key: to === "project" ? "workbench.memory.error.already-project" : "workbench.memory.error.already-personal" });
       return { ...placeOf(caller, to), moved: true };
     });
   }
@@ -46,9 +47,9 @@ export class MemoryMoves {
   /** Takes `passage` out of one memory, its evidence and its origin; nothing else about it changes. */
   async erase(caller: MemoryCaller, request: MemoryChangeRequest): Promise<MemoryChangeResult> {
     const passage = request.passage?.trim() ?? "";
-    if (!passage || passage === ERASED_MARK) throw memoryErrors.invalid("要抹掉哪段内容？请给出记忆里的原文");
+    if (!passage || passage === ERASED_MARK) throw memoryErrors.invalid("Missing original passage for erasure", { key: "workbench.memory.error.passage-required" });
     return this.replace(caller, request, "erase", source => {
-      if ("meta" in source && !source.entry.text.includes(passage)) throw memoryErrors.invalid("这条记忆里没有这段内容，什么也没抹掉");
+      if ("meta" in source && !source.entry.text.includes(passage)) throw memoryErrors.invalid("Passage not found in memory", { key: "workbench.memory.error.passage-missing" });
       return { scope: source.scope, owner: source.owner, project: "meta" in source ? source.project ?? null : source.scope === "project" ? source.owner : null, moved: false };
     }, text => text.split(passage).join(ERASED_MARK));
   }
@@ -60,7 +61,7 @@ export class MemoryMoves {
     // Found under the caller's own read rules: what it may not read, it does not erase (for it, there is no such memory).
     const located = await scopes.find(caller, request.memory_id).catch(error => {
       const code = (error as { code?: string }).code;
-      if (kind === "erase" && code === "MEMORY_SCOPE_DENIED") throw memoryErrors.not_found("没有找到这条记忆（可能已删除，或你没有读它的权限）");
+      if (kind === "erase" && code === "MEMORY_SCOPE_DENIED") throw memoryErrors.not_found("Memory missing or unreadable", { key: "workbench.memory.error.not-readable" });
       if (code !== "memory.not_found") throw error;
       return undefined;
     });
@@ -74,7 +75,7 @@ export class MemoryMoves {
       source = located;
     } else if (kind === "erase" && !operations.find(caller, `change:${request.memory_id}`)) {
       // Not one this caller can see, and no earlier try of this erase to finish: nothing to erase, nothing written.
-      throw memoryErrors.not_found("没有找到这条记忆（可能已删除，或你没有读它的权限）");
+      throw memoryErrors.not_found("Memory missing or unreadable", { key: "workbench.memory.error.not-readable" });
     } else source = operations.purgeRecovery(caller, request.memory_id, `change:${request.memory_id}`, kind,
       scopes.scopesFor(caller, undefined, true));
     const target = destinationOf(located ?? source), to = target.scope;
@@ -83,12 +84,12 @@ export class MemoryMoves {
       memory_id: request.memory_id, expected_version: located.entry.version, original_state: located.meta.state })
       : operations.find(caller, `change:${request.memory_id}`)!;
     if (located && located.entry.version !== stamp.expected_version)
-      throw memoryErrors.conflict("重试不能改变原先确认的记忆版本");
+      throw memoryErrors.conflict("Retry does not match the confirmed memory version", { key: "workbench.memory.error.retry-version" });
     const previous = operations.find(caller, `${kind}-create`);
-    if (!located && !previous) throw memoryErrors.conflict("原操作缺少新记忆的创建身份，不能重建");
+    if (!located && !previous) throw memoryErrors.conflict("Missing creation identity for the destination memory", { key: "common.error.conflict" });
     const move = previous ?? operations.begin(caller, `${kind}-create`, { kind: "append", scope: to, owner: target.owner });
     if (move.kind !== "append" || move.scope !== to || move.owner !== target.owner || move.phase === "closed")
-      throw memoryErrors.conflict("原操作的新记忆已关闭或与本次不一致");
+      throw memoryErrors.conflict("Destination operation is closed or inconsistent", { key: "workbench.memory.error.check-result" });
     let destination: Located | undefined;
     // Once an erase has its cleaned copy, the original, passage and all, is still there until the purge below finishes: a stop or failure in
     // between is said as exactly that. Before the copy exists nothing was written, and an error keeps its own code.
@@ -96,18 +97,18 @@ export class MemoryMoves {
       if (kind !== "erase" || !destination) throw error;
       // The original was already taken out of use (its forgetting accepted) and only the storage cleanup is left: said as that, not as "still there".
       if ((error as { details?: { forgetting?: unknown } } | null)?.details?.forgetting === "accepted")
-        throw memoryErrors.unavailable("抹掉还差最后一步：原来那条已经不会再被用到，抹掉后的新一条已经存好，但原来那条在存储里的清理还没做完。请再让助理抹一次，或到记忆设置里把它清掉",
-          { operation_id: caller.operation_id, erase: "cleanup-pending", original_memory_id: request.memory_id, memory_id: destination.entry.memory_id });
-      throw memoryErrors.unavailable("抹掉没有做完：原来那条记忆（还带着这段内容）还在，抹掉后的新一条已经存好。请再让助理抹一次把它做完，或到记忆设置里删掉原来那条",
-        { operation_id: caller.operation_id, erase: "incomplete", original_memory_id: request.memory_id, memory_id: destination.entry.memory_id,
+        throw memoryErrors.unavailable("Erased copy saved, original out of use but cleanup pending",
+          { key: "workbench.memory.error.erase-cleanup" }, { operation_id: caller.operation_id, erase: "cleanup-pending", original_memory_id: request.memory_id, memory_id: destination.entry.memory_id });
+      throw memoryErrors.unavailable("Erased copy saved, original still present",
+        { key: "workbench.memory.error.erase-incomplete" }, { operation_id: caller.operation_id, erase: "incomplete", original_memory_id: request.memory_id, memory_id: destination.entry.memory_id,
           cause: (error as { code?: unknown } | null)?.code ?? null });
     };
     if (move.result?.memory_id) {
       const found = (await scopes.located(caller, to, target.owner)).find(item => item.entry.memory_id === move.result!.memory_id);
-      if (!found || found.entry.version !== move.result.version) throw memoryErrors.conflict("移动目标已有变化，不能把后来版本当成原移动结果");
+      if (!found || found.entry.version !== move.result.version) throw memoryErrors.conflict("Destination memory changed after the move", { key: "workbench.memory.error.move-changed" });
       destination = found;
     } else {
-      if (!located) throw memoryErrors.conflict("原移动缺少目标创建回执，源记忆已不可用；请核对现有目标，本操作不能自动继续");
+      if (!located) throw memoryErrors.conflict("Move has no creation receipt and the source is unavailable", { key: "workbench.memory.error.move-unconfirmed" });
       preferences.assertEnabled(caller.actor_id, { ...source, project: located.project ?? caller.project_id });
       preferences.assertEnabled(caller.actor_id, target);
       // A cleaned copy an earlier erase of this memory already left (stopped before the original went, under this operation or another) is the
@@ -133,8 +134,8 @@ export class MemoryMoves {
     catch (error) {
       if (kind !== "erase") throw error;
       // The original is gone, so the erase is done; a call stopped or revoked meanwhile writes nothing more (C-09), its change included.
-      throw memoryErrors.unavailable("已经抹掉了：原来那条和它的历史版本已清除，抹掉后的新一条在；只是这次变动没来得及记进最近变动",
-        { operation_id: caller.operation_id, erase: "done-unrecorded", memory_id: destination.entry.memory_id, cause: (error as { code?: unknown } | null)?.code ?? null });
+      throw memoryErrors.unavailable("Erasure completed without a change record",
+        { key: "workbench.memory.error.erase-unrecorded" }, { operation_id: caller.operation_id, erase: "done-unrecorded", memory_id: destination.entry.memory_id, cause: (error as { code?: unknown } | null)?.code ?? null });
     }
     return { memory: scopes.item(destination), change: changeView(change) };
   }
@@ -149,14 +150,14 @@ export class MemoryMoves {
       meta: toEntryMeta(moved, original.entry.meta), operation_id, ...(caller.signal ? { signal: caller.signal } : {}) });
     // An append replay can return a later edit. It must never be recorded as the original creation.
     if (entry.version !== 1 && !this.ports.operations.find(caller, `${kind}-${moved.state}:${entry.memory_id}`))
-      throw memoryErrors.conflict("新记忆已有后来版本，不能补造创建历史");
+      throw memoryErrors.conflict("New memory has a later revision", { key: "workbench.memory.error.memory-changed" });
     if (moved.state !== "active") {
       const input = { scope, owner, memory_id: entry.memory_id,
         ...this.ports.operations.formal(caller, { scope, owner, entry }, `${kind}-${moved.state}`), reason: moved.state_reason ?? "person" };
       entry = await backend.disable(input);
     }
     const meta = fromEntryMeta({ ...entry, scope, owner });
-    if (!meta || meta.state !== moved.state) throw memoryErrors.conflict("新记忆的状态与原决定不一致");
+    if (!meta || meta.state !== moved.state) throw memoryErrors.conflict("New memory state differs from the original decision", { key: "workbench.memory.error.check-result" });
     return { scope, owner, entry, meta, project: target.project };
   }
 }

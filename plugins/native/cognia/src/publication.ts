@@ -20,7 +20,7 @@ export function publicationHandlers(fixed: PluginFixedVersionsClient, stores: Co
     ...domain.bind(fixed, {
       snapshot: id => stores.read(store => {
         const record = store.domains().find(item => item.id === id);
-        requireCognia(record, "领域不存在", cogniaErrors.not_found);
+        requireCognia(record, "Domain not found", { key: "cognia.error.domain-not-found" }, cogniaErrors.not_found);
         return { title: record.name };
       }),
       preview: value => ({ media_type: "text/plain", text: value.title }),

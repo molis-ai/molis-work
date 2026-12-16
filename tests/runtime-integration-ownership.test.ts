@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { pageText } from "./fixtures/page-text.js";
 import { promises as filesystem, readdirSync, readFileSync, statSync } from "node:fs";
 import { mkdtemp, mkdir, readFile, readdir, readlink, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -62,7 +63,11 @@ test("W2-18-RUNTIME-ROLLBACK-01 preserves later config edits after failed valida
   release.resolve();
   const result = await pending;
   assert.equal(result.status, "conflict");
-  assert.match(result.message, /保留|未完整回滚/);
+  assert.ok(plan.backup_path);
+  const zh = pageText("zh");
+  assert.equal(result.message, zh("workbench.installer.error.rollback-backup", {
+    reason: zh("workbench.installer.error.validation-failed"), path: plan.backup_path,
+  }));
   assert.equal(await readFile(f.config, "utf8"), laterConfig);
   assert.equal((await readRuntimeConfigBackup(f.home, "codex", plan.plan_id)).contents, f.before);
   await assert.rejects(readFile(join(f.home, "runtime-integrations", "codex.json")), { code: "ENOENT" });

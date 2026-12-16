@@ -8,7 +8,7 @@ import { whenThere } from "./assistant-errors.js";
 import { inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import { agentContinuationStarts } from "../agent-continuation-starts.js";
 import { roundsOnItsOwn } from "./assistant-delegation.js";
-import { assistantWords } from "./assistant-saved-text.js";
+import { handoffBlocked, roundLimit } from "./assistant-saved-text.js";
 import { repeatingFailure } from "../host-log.js";
 import { AssistantStepGate } from "./assistant-step-gate.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -24,7 +24,7 @@ type Ports = {
   /** A live run, subagent, or board changed: signal the Home's `/api/events` SSE stream. */
   onProgress?(): void;
   /** A notice for the person (the work stopped going on by itself), raised once per key. */
-  notify?(work: StoredWork, text: { label: ReturnType<typeof assistantWords>; original: string }, key: string): void;
+  notify?(work: StoredWork, text: ReturnType<typeof handoffBlocked>, key: string): void;
 };
 
 /**
@@ -248,9 +248,8 @@ export class AssistantContinuations {
     const auto = roundsOnItsOwn(this.ports.store.rounds(work.work_id));
     const { autoRounds } = this.ports.store.preferences.budgets(this.ports.actorId);
     if (auto >= autoRounds) {
-      this.ports.notify?.(work, { label: assistantWords("workbench.assistant-notice.handoff-blocked", { title: work.title }),
-        original: `已经连续自己接着做了 ${autoRounds} 轮，先停下来等你看一眼；你再说一句，它就接着做` }, `auto-cap-${request.request_key}`.slice(0, 80));
-      return { refused: { code: "assistant.auto_round_cap", note: "连续自己接着做的轮数到了上限，等用户看一眼" } };
+      this.ports.notify?.(work, handoffBlocked(work.title, roundLimit(autoRounds)), `auto-cap-${request.request_key}`.slice(0, 80));
+      return { refused: { code: "assistant.auto_round_cap" } };
     }
     if (!this.stepGate.pass(work, "continuation", request.request_key, session.latest_run?.ref.run_id ?? null)) {
       const asked = whenThere(() => this.ports.store.get(this.ports.actorId, work.work_id));
@@ -282,7 +281,7 @@ export class AssistantContinuations {
       // A revoked or stale start changes no wait and writes no business record: it stays eligible for the next round.
       if (!current()) return later("assistant.work_changed");
       const code = (error as { code?: unknown } | undefined)?.code;
-      return { refused: { code: typeof code === "string" ? cutHead(code, 64) : "assistant.start_failed", note: cutHead((error instanceof Error ? error.message : String(error)), 200) } };
+      return { refused: { code: typeof code === "string" ? cutHead(code, 64) : "assistant.start_failed" } };
     } finally { this.end(work.work_id); }
   }
 }

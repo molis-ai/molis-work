@@ -21,6 +21,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { inspectMemoryForgetting, openMemoryForgetting } from "./memory-forgetting.js";
 import { isDeepStrictEqual } from "node:util";
 import { createMemoryLedgerRetention } from "./memory-ledger-retention.js";
+import { memoryErrors } from "../errors.js";
 
 /**
  * The Host's memory ledger (specs/archive/memory-system §5.1): what the platform knows around Prologue memory entries —
@@ -95,7 +96,7 @@ function parseRevisionBody(body: string): MemoryRevision {
     || typeof raw.change !== "string" || !REVISION_CHANGES.has(raw.change)
     || !isMemoryActor(raw.by)
     || typeof raw.at !== "string" || !raw.at) {
-    throw inspectionErrors.invalid("记忆版本账本不是完整的现行结构");
+    throw inspectionErrors.invalid("Memory ledger schema is incomplete", { key: "common.error.invalid" });
   }
   return { version: raw.version, change: raw.change as MemoryRevision["change"], by: raw.by, at: raw.at };
 }
@@ -103,7 +104,7 @@ function parseRevisionBody(body: string): MemoryRevision {
 function inspectionTemporaryParent(source: string): string {
   const parent = realpathSync(tmpdir()), distance = relative(realpathSync(source), parent);
   if (!lstatSync(parent).isDirectory() || !distance || distance !== ".." && !distance.startsWith(".." + sep) && !isAbsolute(distance))
-    throw inspectionErrors.invalid("记忆只读检查的暂存父目录必须在源目录之外");
+    throw inspectionErrors.invalid("Memory inspection staging directory is inside the source", { key: "common.error.invalid" });
   return parent;
 }
 
@@ -128,15 +129,15 @@ export function inspectMemoryLedgerSnapshot<T>(homeDirectory: string, read: (db:
       return original ? current && ["dev", "ino", "mode", "size", "mtimeMs", "ctimeMs", "nlink"].every(key =>
         Reflect.get(current, key) === Reflect.get(original, key)) : !current;
     });
-    if (!unchanged()) throw inspectionErrors.changed("只读检查期间记忆账本已变化");
+    if (!unchanged()) throw inspectionErrors.changed("Memory ledger changed during inspection", { key: "common.error.conflict" });
     db = openHomeSqliteFile(join(stage, "memory.db"), { readOnly: true });
     const databaseSpace = readDatabaseSpace(db), homeSpace = readStorageSpace(homeDirectory);
-    if (homeSpace && !isDeepStrictEqual(databaseSpace, homeSpace)) throw inspectionErrors.invalid("记忆账本的空间归属与 Home 不同");
+    if (homeSpace && !isDeepStrictEqual(databaseSpace, homeSpace)) throw inspectionErrors.invalid("Memory ledger space differs from the Home", { key: "common.error.invalid" });
     if (db.prepare("PRAGMA integrity_check").all().some(row => Object.values(row).some(value => value !== "ok"))
-      || db.prepare("PRAGMA foreign_key_check").all().length) throw inspectionErrors.invalid("记忆账本已损坏");
+      || db.prepare("PRAGMA foreign_key_check").all().length) throw inspectionErrors.invalid("Memory ledger integrity check failed", { key: "common.error.invalid" });
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'memory_prefs'").get()) return undefined;
     const result = read(db);
-    if (!unchanged()) throw inspectionErrors.changed("只读检查期间记忆账本已变化");
+    if (!unchanged()) throw inspectionErrors.changed("Memory ledger changed during inspection", { key: "common.error.conflict" });
     return result;
   } finally { try { db?.close(); } finally { rmSync(stage, { recursive: true, force: true }); } }
 }
@@ -167,13 +168,13 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
   let receiptFailure: { error: unknown } | undefined;
   let receiptPhase = 0;
   const assertReceiptFacts = (before: MemoryForgettingFacts, current: MemoryForgettingFacts) => {
-    if (!isDeepStrictEqual(before, current)) throw Object.assign(new Error("记忆回执提交前遗忘事实已变化"), { code: "memory.conflict" });
+    if (!isDeepStrictEqual(before, current)) throw memoryErrors.conflict("Forgetting facts changed before receipt commit", { key: "common.error.conflict" });
   };
   let forgetting: ReturnType<typeof openMemoryForgetting> | undefined;
   try {
     db.exec(`PRAGMA busy_timeout=${SQLITE_BUSY_TIMEOUT_MS}; PRAGMA journal_mode=WAL;`);
     forgetting = options.storageOwner ? openMemoryForgetting({ homeDirectory: options.homeDirectory, storageOwner: options.storageOwner,
-      assertCurrent: () => { if (closed) throw new Error("记忆账本已经关闭"); } }) : undefined;
+      assertCurrent: () => { if (closed) throw new Error("Memory ledger is closed"); } }) : undefined;
   } catch (error) { db.close(); throw error; }
   const retention = createMemoryLedgerRetention(db, work => ledger.transaction(work), () => ledger.forgetting.read());
   const visibleChange = ({ trigger_evidence, ...record }: MemoryChangeRecord, facts?: MemoryForgettingFacts): MemoryChangeRecord =>
@@ -196,9 +197,9 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
       }
     },
     forgetting: {
-      read: () => { if (closed) throw new Error("记忆账本已经关闭"); return forgetting?.read() ?? inspectMemoryForgetting(options.homeDirectory); },
+      read: () => { if (closed) throw new Error("Memory ledger is closed"); return forgetting?.read() ?? inspectMemoryForgetting(options.homeDirectory); },
       accept: selection => {
-        if (!forgetting) throw Object.assign(new Error("接受遗忘决定需要当前 Home 的原存储主人"), { code: "memory.unavailable" });
+        if (!forgetting) throw memoryErrors.unavailable("Accepting a forgetting decision requires the storage owner", { key: "common.error.unavailable" });
         return forgetting.accept(selection);
       },
     },
@@ -307,7 +308,7 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
             if (before?.source === "run-context") {
               if (use.source !== "run-context" || !isDeepStrictEqual([before.run, before.memory_version, before.at, before.consumer, before.work_id],
                 [use.run, use.memory_version, use.at, use.consumer, use.work_id])) {
-                throw Object.assign(new Error("同一记忆回执的执行与版本不能被替换"), { code: "memory.conflict" });
+                throw memoryErrors.conflict("Memory receipt execution or version mismatch", { key: "common.error.conflict" });
               }
               const rank = (state: MemoryUseRecord["state"]) => state === "response-observed" ? 3 : state === "dispatched-or-unknown" ? 2 : 1;
               if (rank(before.state) >= rank(use.state)) continue;
@@ -327,12 +328,12 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
           }
           // Serialization or SQL hooks can reenter forgetting after the initial set query.
           if ([...retention.forgottenIds(memoryIds, facts)].some(memoryId => !forgotten.has(memoryId)))
-            throw Object.assign(new Error("记忆回执提交前遗忘标记已变化"), { code: "memory.conflict" });
+            throw memoryErrors.conflict("Forgetting marker changed before receipt commit", { key: "common.error.conflict" });
           // An outer caller may do more work after this phase; also recheck immediately before its COMMIT.
           if (nested) assertReceiptFacts(facts, ledger.forgetting.read());
           // A reentrant receipt writer invalidates prefetched rows, even if it touched no forgetting markers.
           if (phase !== receiptPhase)
-            throw Object.assign(new Error("记忆回执批次期间有重入写入，原回执状态需要重新核验"), { code: "memory.conflict" });
+            throw memoryErrors.conflict("Reentrant write during memory receipt batch", { key: "common.error.conflict" });
         } catch (error) {
           receiptFailure ??= { error };
           throw error;

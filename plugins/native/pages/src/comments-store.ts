@@ -40,7 +40,7 @@ export class PagesComments {
   get(pageId: string, threadId: string): PagesCommentThread {
     const page = this.page(pageId);
     const row = this.db.get("SELECT body FROM page_comments WHERE page_id=? AND thread_id=?", [pageId, threadId]);
-    if (!row) throw pagesErrors.not_found("找不到这条评论");
+    if (!row) throw pagesErrors.not_found("Comment thread not found", { key: "pages.error.comment-not-found" });
     return this.present(JSON.parse(String(row.body)) as StoredThread, pageAnnotations(page.body));
   }
 
@@ -49,10 +49,10 @@ export class PagesComments {
       const page = this.page(input.page_id);
       let thread = this.read(input.page_id, input.thread_id);
       const body = input.body.trim();
-      if (!body) throw pagesErrors.invalid("评论不能是空的");
+      if (!body) throw pagesErrors.invalid("Empty comment body", { key: "pages.error.comment-empty" });
       const prior = thread?.messages.find(message => message.author === "user" && message.request_id === input.request_id);
       if (prior) {
-        if (prior.body !== body || prior.reply_to !== input.reply_to) throw pagesErrors.invalid("这次发送的内容已改变，请重新发送");
+        if (prior.body !== body || prior.reply_to !== input.reply_to) throw pagesErrors.invalid("Comment or reply target changed on replay", { key: "pages.error.comment-changed" });
         return this.present(thread!, pageAnnotations(page.body));
       }
       if (!thread) {
@@ -67,7 +67,7 @@ export class PagesComments {
         if (mark?.text) thread = { ...thread, messages: [{ message_id: `annotation-${asked.mark_id}`, author: "annotation",
           body: mark.text, created_at: page.updated_at, request_id: `annotation-${asked.mark_id}` }] };
       }
-      if (input.reply_to && !thread.messages.some(message => message.message_id === input.reply_to)) throw pagesErrors.invalid("被回复的消息不在这条评论里");
+      if (input.reply_to && !thread.messages.some(message => message.message_id === input.reply_to)) throw pagesErrors.invalid("Reply target is missing from this thread", { key: "pages.error.reply-target-missing" });
       const next: StoredThread = { ...thread, revision: thread.revision + 1, messages: [...thread.messages, {
         message_id: randomUUID(), author: "user", body, request_id: input.request_id, created_at: new Date().toISOString(),
         ...(input.reply_to ? { reply_to: input.reply_to } : {}),
@@ -81,10 +81,10 @@ export class PagesComments {
     return this.atomically(() => {
       const page = this.page(pageId);
       const thread = this.read(pageId, threadId);
-      if (!thread) throw pagesErrors.not_found("原评论已不存在");
+      if (!thread) throw pagesErrors.not_found("Original comment thread not found", { key: "pages.error.comment-not-found" });
       const prior = thread.messages.find(item => item.author === "assistant" && item.request_id === message.request_id && item.run_id === message.run_id);
       if (prior) return this.present(thread, pageAnnotations(page.body));
-      if (!message.body.trim() || !message.run_id || !message.work_id || !thread.messages.some(item => item.message_id === message.reply_to)) throw pagesErrors.invalid("助理回复缺少有效的原消息或运行来源");
+      if (!message.body.trim() || !message.run_id || !message.work_id || !thread.messages.some(item => item.message_id === message.reply_to)) throw pagesErrors.invalid("Invalid assistant reply, source run or target message", { key: "common.error.invalid" });
       const next = { ...thread, revision: thread.revision + 1, messages: [...thread.messages, message] };
       this.save(next);
       return this.present(next, pageAnnotations(page.body));

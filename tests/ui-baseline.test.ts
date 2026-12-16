@@ -159,6 +159,7 @@ test("FSS-54 a broken baseline stops the Host at import with ui.baseline_invalid
     writeFileSync(skinPath, readFileSync(skinPath, "utf8").replace('"page": "#ffffff"', '"page": "url(evil)"'));
     await assert.rejects(exec(process.execPath, [path.join(directory, "dist", "baseline.js")]), (error: { stderr?: string }) => {
       assert.match(error.stderr ?? "", /ui\.baseline_invalid/u);
+      assert.match(error.stderr ?? "", /text_key: ['"]common\.error\.internal['"]/u);
       assert.match(error.stderr ?? "", /resources\/skins\/pure-studio\.json \$\.light\.page/u);
       return true;
     });

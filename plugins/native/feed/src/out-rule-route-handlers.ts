@@ -6,7 +6,7 @@ import { parseFeedOutRulePatch, parseFeedOutRuleWrite } from "./out-rules.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 
 function requireRuleId(value: string | undefined): string {
-  if (!value) throw feedErrors.out_rule_not_found("找不到这条捕捉规则");
+  if (!value) throw feedErrors.out_rule_not_found("Missing capture rule ID", { key: "common.error.not-found" });
   return value;
 }
 
@@ -36,7 +36,7 @@ export function createFeedOutRuleRouteHandlers(options: FeedRouteHandlerPorts): 
     }) }),
     "feed.out-rules.evaluate": async ({ request }) => {
       const ids = request.body.item_ids;
-      if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string")) throw feedErrors.invalid_transition("请选择消息试跑规则");
+      if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string")) throw feedErrors.invalid_transition("Rule evaluation needs a list of item IDs", { key: "feed.error.rule-items-required" });
       const result = await options.actions.invoke(feedRuleActions.evaluate, { item_ids: ids });
       return { status: 200, body: result };
     },

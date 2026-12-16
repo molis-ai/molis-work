@@ -136,7 +136,7 @@ test("PG035-05 S-15 S-35 a draft whose call is cancelled or whose plugin is stop
   const reached = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   seen.hold = { reached: reached.resolve, release: release.promise };
   const pending = actions.invoke(draft, INPUT);
-  const refused = assert.rejects(pending, { code: "actions.forbidden", message: /已停止/u });
+  const refused = assert.rejects(pending, { code: "actions.forbidden", text_key: "common.error.plugin-unavailable" });
   try {
     await Promise.race([reached.promise, pending]);
     await started.drafter.runtime.stop(started.drafter.install_id);

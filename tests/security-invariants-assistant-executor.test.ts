@@ -1,3 +1,4 @@
+import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
 import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
@@ -65,12 +66,12 @@ test("RAC-440 S-62 a look-alike is not an executor: a provider short of a role, 
 
 test("RAC-441 S-62 an executor whose actions are unavailable is shown with its reason and refused: none of its roles runs and no work is left", async () => {
   const views = roleViews(PLUGIN, "样例 Agent", KIND).map(view => view.capability_id.endsWith(".run.start")
-    ? { ...view, availability: { available: false as const, code: "actions.not_granted", reason: "插件的授权已被撤回" } } : view);
+    ? { ...view, availability: { available: false as const, code: "actions.not_granted", reason: "Executor grant revoked" } } : view);
   const { service, store, caller, reached } = directory([{ plugin: PLUGIN, views }]);
   const [offer] = await service.dispatcher.executors(caller.project_ref);
-  assert.equal(offer!.problem, "插件的授权已被撤回");
+  assert.equal(offer!.problem, readWorkbenchText("workbench.assistant.error.executor-revoked"));
   assert.deepEqual(offer!.modes, []);
-  await assert.rejects(inAssistantPage("zh", () => service.send(send(), caller)), (error: unknown) => (error as { code?: string; message?: string }).code === "assistant.executor_unavailable" && /插件的授权已被撤回/.test((error as Error).message));
+  await assert.rejects(inAssistantPage("zh", () => service.send(send(), caller)), { code: "assistant.executor_unavailable", kind: "invalid", text_key: "workbench.assistant.error.executor-revoked" });
   assert.equal(reached.get(PLUGIN)?.filter(role => role !== "state").length ?? 0, 0, "only the offer's read of state was made");
   assert.equal(store.list("web-user").length, 0, "no work was left behind");
 });

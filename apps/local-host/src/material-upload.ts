@@ -16,7 +16,7 @@ export async function extractUploadedMaterial(upload: MaterialUpload, options: M
     const { truncated: _truncated, ...coverage } = result.coverage;
     return { ...material, coverage, file_name: source.file_name };
   } catch (error) {
-    if (options.signal?.aborted) throw materialErrors.cancelled("素材提取已取消");
+    if (options.signal?.aborted) throw materialErrors.cancelled("Material extraction cancelled", { key: "common.error.cancelled" });
     throw error;
   }
 }

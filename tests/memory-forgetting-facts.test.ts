@@ -22,7 +22,7 @@ test("Independent forgetting facts preserve fixed identities and explicitly empt
   assert.deepEqual(parseMemoryForgetting('{"format_version":2,"decisions":[]}'), file(), "Decision 70 SLIM-08: tolerate non-1 format_version on read");
   assert.deepEqual(parseMemoryForgetting('{"decisions":[]}'), file(), "Decision 70 SLIM-08: tolerate omitted format_version on read");
   for (const body of ["", "{}", "null", '{"format_version":1}'])
-    assert.throws(() => parseMemoryForgetting(body), { code: "memory.forgetting_invalid" });
+    assert.throws(() => parseMemoryForgetting(body), { code: "memory.forgetting_invalid", kind: "invalid", text_key: "common.error.invalid" });
 });
 
 test("The initial strict format requires an explicit mode and exact identities never carry sources", () => {
@@ -181,7 +181,7 @@ test("Ledger marker statement reuse still reads each identity and current forget
   f.close();
   assert.throws(() => ledger.revisions("other"), { code: "storage.owner.closed" });
   ledger.close();
-  assert.throws(() => ledger.revisions("other"), /记忆账本已经关闭/);
+  assert.throws(() => ledger.revisions("other"), { name: "Error", message: /memory ledger .*closed/i });
   f.reopen(); ledger = openMemoryLedger(f.input());
   assert.deepEqual(ledger.revisions("marker"), []);
   assert.deepEqual(ledger.revisions("canonical"), []);

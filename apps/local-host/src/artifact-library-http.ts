@@ -65,7 +65,7 @@ function continuersFor(version: ArtifactVersionRecord | null, projectId: string,
 
 function assertSupportedImportVersion(version: ArtifactVersionRecord | null): void {
   if (version?.artifact_type_id === IMPORTED_DOCUMENT_TYPE && !isImportedDocumentVersion(version)) {
-    throw documentErrors.unsupported_version(uiText.text("workbench.browser-ui.import-version-unsupported"));
+    throw documentErrors.unsupported_version("Unsupported import version", { key: "workbench.browser-ui.import-version-unsupported" });
   }
 }
 
@@ -174,7 +174,7 @@ export async function renderProjectArtifactContext(embeds: SubjectArtifactEmbed[
 function offeredFilename(raw: string | undefined): string {
   let name = "";
   try { name = decodeURIComponent(raw ?? "").trim(); } catch { name = ""; }
-  if (!name || name.length > 255 || /[\\/\u0000-\u001f]/u.test(name)) throw documentErrors.filename_invalid("文件名无效");
+  if (!name || name.length > 255 || /[\\/\u0000-\u001f]/u.test(name)) throw documentErrors.filename_invalid("Invalid import filename", { key: "workbench.artifacts.error.filename-invalid" });
   return name;
 }
 
@@ -211,10 +211,10 @@ async function importArtifactJson(request: IncomingMessage, response: ServerResp
   // still validates the complete input before any business operation.
   const localFile = input.source === "file" && !Object.hasOwn(input, "url");
   if (!localFile && (typeof input.source !== "string" || !Object.hasOwn(await documentImports(context.homeDirectory, context.projectId), input.source))) {
-    throw documentErrors.source_invalid("请选择支持的文档来源");
+    throw documentErrors.source_invalid("Unsupported document source", { key: "workbench.artifacts.error.source-required" });
   }
   if (localFile && typeof input.content !== "string" && input.original_file === undefined) {
-    throw documentErrors.content_invalid("请选择要导入的文件");
+    throw documentErrors.content_invalid("No file selected for import", { key: "workbench.plugin-frame.choose-one-file" });
   }
   const answer = async (on_progress?: (event: ActionProgressEvent) => void) => {
     const transport = on_progress ? { on_progress } : undefined;
@@ -251,7 +251,7 @@ export function createLocalArtifactHttp() {
         const view = await context.actions.invoke(artifactsActions.read, { reference });
         assertSupportedImportVersion(view.selected);
         const continuer = continuersFor(view.selected, context.projectId, context.homeDirectory).find(item => item.plugin_id === body.plugin_id);
-        if (!view.selected || !continuer || !context.ownerActions) throw artifactsErrors.continue_unavailable("这一版不能在这个插件里继续");
+        if (!view.selected || !continuer || !context.ownerActions) throw artifactsErrors.continue_unavailable("Plugin cannot continue this version", { key: "workbench.artifacts.error.continue-unavailable" });
         const result = await context.ownerActions(continuer.action.action.permissions).invoke({ ...continuer.action, provider_id: continuer.plugin_id }, { artifact: view.selected }) as ArtifactContinueResult;
         sendLocalWebJson(response, 201, result);
         return true;
@@ -286,7 +286,7 @@ export function createLocalArtifactHttp() {
       if (!route) return false;
       const page = pluginPageRequest(request);
       if (page && (route.kind !== "detail" || requestHeader(request, "x-molis-work-fragment") !== "frame-block")) {
-        throw new ActionError("actions.forbidden", "插件页面无权读取此成果视图");
+        throw new ActionError("actions.forbidden", "Plugin page cannot read this artifact view", { text_key: "common.error.forbidden" });
       }
       page?.assertCurrent();
       if (route.kind === "file") {
@@ -296,7 +296,7 @@ export function createLocalArtifactHttp() {
         assertSupportedImportVersion(view.selected);
         const file = importedFileOf(view.selected);
         const stream = file?.stored ? await openArtifactOriginal(context.homeDirectory, context.projectId, file.stored) : null;
-        if (!file || (file.stored && !stream)) throw artifactsErrors.file_missing(uiText.text("workbench.artifact-library-http.no-file"));
+        if (!file || (file.stored && !stream)) throw artifactsErrors.file_missing("Artifact file missing", { key: "workbench.artifact-library-http.no-file" });
         response.writeHead(200, { "content-type": file.mime, "cache-control": "no-store", "x-content-type-options": "nosniff",
           "content-security-policy": "default-src 'none'; sandbox",
           "content-disposition": `${file.inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(file.filename)}` });

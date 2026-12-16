@@ -121,7 +121,7 @@ export function pluginHomeFor(homeDirectory: string): PluginPlatformHome {
 function homeStorageAssertion(directory: string, key: string): () => StorageOwner {
   const host = sides.get(key)?.host;
   return () => {
-    if (!host || sides.get(key)?.host !== host) throw pluginErrors.grant_denied("插件原 Home 的存储所有权已失效");
+    if (!host || sides.get(key)?.host !== host) throw pluginErrors.grant_denied("Original plugin Home storage lease expired", { key: "common.error.invalid" });
     return assertCurrentHomeStorageOwner(host, directory);
   };
 }
@@ -181,7 +181,7 @@ export function fixtureDeclarationsFor(homeDirectory: string | undefined, scope:
 export function pluginFixtureEntries(fixtures: readonly PluginFixture[]): PartitionPluginEntry[] {
   return pluginFixtureDeclarations(fixtures).map(entry => {
     const { definition } = entry;
-    if (definition.execution === "sandbox") throw new Error(`夹具插件 ${definition.manifest.plugin_uuid} 是装进来的代码包；夹具是宿主自己运行的测试插件`);
+    if (definition.execution === "sandbox") throw new Error(`Fixture plugin ${definition.manifest.plugin_uuid} cannot use sandbox execution`);
     return { ...entry };
   });
 }

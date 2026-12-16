@@ -84,7 +84,7 @@ export class MemoryScopeCommands {
       },
       assertCurrent: (): void => {
         for (const profile of profiles.values()) if (!isDeepStrictEqual(profile.prefs, this.prefsAt(profile.actorId, profile)))
-          throw memoryErrors.off("同步读取期间记忆设置已变化，请按当前设置重试");
+          throw memoryErrors.off("Memory settings changed during read", { key: "workbench.memory.error.settings-changed" });
       },
     };
   }
@@ -94,12 +94,12 @@ export class MemoryScopeCommands {
     const wanted = requested?.length ? requested : (["personal", "project", "character"] as MemoryScope[]);
     const out: Array<{ scope: MemoryScope; owner: string; project: string | null }> = [];
     for (const scope of new Set(wanted)) {
-      if (scope === "project" && !caller.project_id) { if (lenient || !requested?.length) continue; throw memoryErrors.scope("这里没有项目，只能用个人记忆"); }
+      if (scope === "project" && !caller.project_id) { if (lenient || !requested?.length) continue; throw memoryErrors.scope("Project memory requires a project", { key: "workbench.memory.error.no-project" }); }
       if (scope === "character" && !caller.character) {
         // The person in a project's settings sees every Character's memories there; a work sees only its own Character's.
         if (caller.person && caller.project_id) { for (const owner of this.ports.ledger.owners(caller.project_id).filter(item => item.scope === "character")) out.push({ scope: "character", owner: owner.owner, project: caller.project_id }); continue; }
         if (lenient || !requested?.length) continue;
-        throw memoryErrors.scope("这一轮不是由某个角色承担的，没有角色记忆");
+        throw memoryErrors.scope("Character memory requires a character in this run", { key: "workbench.memory.error.no-character" });
       }
       out.push(placeOf(caller, scope));
     }
@@ -130,7 +130,7 @@ export class MemoryScopeCommands {
       const found = (await (caller.person ? reading : refusedAsNothing(reading))).find(located => located.entry.memory_id === memoryId);
       if (found && visibleTo(caller, found.meta)) return found;
     }
-    throw memoryErrors.not_found("这条记忆不在这里（可能已删除，或属于别的项目）");
+    throw memoryErrors.not_found("Memory not found in the current scope", { key: "workbench.memory.error.not-found" });
   }
 
   characterEntry(located: Located): { title: string; subject: string | null } | undefined {
@@ -154,7 +154,7 @@ export class MemoryScopeCommands {
   /** Select the current entries once. A retry continues only that operation's original SDK mutations. */
   async clearScope(caller: MemoryCaller, scope: MemoryScope): Promise<MemoryClearResult> {
     caller = this.ports.operations.caller(caller);
-    personOnly(caller, "只有本人能清空记忆");
+    personOnly(caller, "Only the person can clear memories");
     const where = placeOf(caller, scope), key = `memory-clear:${caller.operation_id}`;
     let marker = this.ports.ledger.marker(caller.actor_id, key);
     if (!marker) {
@@ -170,7 +170,7 @@ export class MemoryScopeCommands {
     }
     const preview = marker.body, scopes = this.scopesFor(caller, scope === "project" ? ["project", "character"] : [scope]);
     if (!isMemoryClearPlan(preview, scopes) || preview.scope !== scope || preview.owner !== where.owner)
-      throw memoryErrors.conflict("清空操作与原来的范围不一致");
+      throw memoryErrors.conflict("Clear request does not match the original scope", { key: "workbench.memory.error.operation-scope" });
     const backend = this.ports.backend.withCaller(caller);
     const items: MemoryClearResult["items"] = [];
     for (const part of preview.parts) {
@@ -224,11 +224,11 @@ export class MemoryScopeCommands {
    * taken out by kind and count. The person's quoted words (evidence) stay behind.
    */
   async exportScope(caller: MemoryCaller, scope: MemoryScope): Promise<MemoryExportPackage> {
-    personOnly(caller, "只有本人能导出记忆");
+    personOnly(caller, "Only the person can export memories");
     const where = placeOf(caller, scope);
     const redactions = new Map<string, number>();
     const clean = async (text: string) => {
-      const redacted = (await (this.ports.backend.withCaller(caller).screen?.(text) ?? Promise.reject(new Error("no screen"))).catch(() => { throw memoryErrors.unavailable("去掉密钥与本机路径这一步没有完成，所以没有导出；请稍后再试"); })).redacted;
+      const redacted = (await (this.ports.backend.withCaller(caller).screen?.(text) ?? Promise.reject(new Error("no screen"))).catch(() => { throw memoryErrors.unavailable("Memory export screening failed", { key: "workbench.memory.error.export-screening" }); })).redacted;
       for (const [kind, token] of [["credential", "[redacted]"], ["absolute-path", "[path]"]] as const) {
         const hits = redacted.split(token).length - 1 - (text.split(token).length - 1);
         if (hits > 0) redactions.set(kind, (redactions.get(kind) ?? 0) + hits);
@@ -246,14 +246,14 @@ export class MemoryScopeCommands {
       };
       // Redacting an identifier would change its meaning; an unsafe constraint makes this export unavailable.
       const encoded = JSON.stringify(constraints);
-      if (await clean(encoded) !== encoded) throw memoryErrors.unavailable("分类或会话约束包含不能导出的内容，没有生成记忆包");
+      if (await clean(encoded) !== encoded) throw memoryErrors.unavailable("Memory classification or session constraints cannot be exported", { key: "workbench.memory.error.export-restricted" });
       const state = located.entry.disabled
         ? { state: { disabled: { reason: located.meta.state_reason ?? "person", at: located.entry.disabled.at_ms > 0 ? new Date(located.entry.disabled.at_ms).toISOString() : null } } }
         : {};
       entries.push({ text: await clean(located.entry.text), kind: located.meta.kind, source: located.meta.source, basis: located.meta.basis, applies: { ...applies, ...task }, origin: await clean(located.entry.origin), expires_at: located.meta.expires_at, ...constraints, ...state });
     }
     if (selected.some(one => this.ports.hidden(one.scope, one.owner, one.entry.memory_id)))
-      throw memoryErrors.conflict("导出期间记忆已被遗忘，没有生成记忆包");
+      throw memoryErrors.conflict("Memory forgotten during export", { key: "workbench.memory.error.export-changed" });
     return { format: "molis.memory", version: MEMORY_PACKAGE_VERSION, exported_at: this.ports.now().toISOString(), scope, entries, redactions: [...redactions].map(([kind, count]) => ({ kind, count })) };
   }
 
@@ -264,7 +264,7 @@ export class MemoryScopeCommands {
   async importScope(caller: MemoryCaller, scope: MemoryScope, pack: unknown): Promise<{ written: number; skipped: number; refused: number }> {
     const { signal, ...identity } = this.ports.operations.caller(caller);
     caller = Object.freeze({ ...structuredClone(identity), ...(signal ? { signal } : {}) });
-    personOnly(caller, "只有本人能导入记忆");
+    personOnly(caller, "Only the person can import memories");
     const where = placeOf(caller, scope);
     this.ports.preferences.assertEnabled(caller.actor_id, where);
     const entries = readPackage(pack);
@@ -291,7 +291,7 @@ export class MemoryScopeCommands {
         }
         return res;
       })().catch(() => {
-          throw memoryErrors.conflict("导入没有全部完成；已提交条目保留，请携原操作号和原文件重试或核对", {
+          throw memoryErrors.conflict("Memory import only partially completed", { key: "workbench.memory.error.import-incomplete" }, {
             operation_id: caller.operation_id, completed_memory_ids: [...written], skipped, refused, failed_index: index,
             failed_operation_id: child.operation_id, failed_outcome: "unknown", not_started: entries.length - index - 1,
           });

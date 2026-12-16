@@ -4,7 +4,7 @@ import type { AccountEnvelope } from "@molis-ai/molis-work-contracts/services/ac
 
 const MAX_BYTES = 4 * 1024 * 1024;
 async function readBody(response: Response): Promise<unknown> {
-  if (response.headers.get("content-type")?.split(";")[0].trim() !== "application/json" || !response.body) throw accountErrors.upstream_invalid("Invalid account service response");
+  if (response.headers.get("content-type")?.split(";")[0].trim() !== "application/json" || !response.body) throw accountErrors.upstream_invalid("Invalid account service response", { key: "common.error.upstream" });
   const reader = response.body.getReader(), chunks: Uint8Array[] = [];
   let size = 0;
   try {
@@ -12,7 +12,7 @@ async function readBody(response: Response): Promise<unknown> {
       const { value, done } = await reader.read();
       if (done) break;
       size += value.length;
-      if (size > MAX_BYTES) throw accountErrors.upstream_invalid("Account service response exceeds its limit");
+      if (size > MAX_BYTES) throw accountErrors.upstream_invalid("Account service response exceeds its limit", { key: "common.error.upstream" });
       chunks.push(value);
     }
   } finally { await reader.cancel().catch(() => undefined); }
@@ -20,18 +20,37 @@ async function readBody(response: Response): Promise<unknown> {
   let offset = 0;
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
   try { return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
-  catch { throw accountErrors.upstream_invalid("Invalid account service response"); }
+  catch { throw accountErrors.upstream_invalid("Invalid account service response", { key: "common.error.upstream" }); }
 }
+
+// The status determines the local code. The validated Auth reason can be more specific about what to do.
+const authWords: Readonly<Record<string, string>> = {
+  SESSION_EXPIRED: "common.error.account-session-expired",
+  INVALID_CREDENTIALS: "workbench.account.email-password-code-incorrect-please-try-again",
+  FORBIDDEN: "workbench.account.do-not-have-permission-refresh-account-status",
+  TENANT_DISABLED: "workbench.account.tenant-disabled-contact-platform-administrator",
+  REAUTH_REQUIRED: "workbench.account.verify-current-account-again",
+  VERSION_CONFLICT: "workbench.account.account-state-changed-go-back-reload-before-continuing",
+  IDENTITY_IN_USE: "workbench.account.sign-method-belongs-another-account",
+  LAST_LOGIN_METHOD: "workbench.account.keep-least-one-usable-sign-method-link-another",
+  OWNER_TRANSFER_REQUIRED: "workbench.account.complete-ownership-transfer-before-leaving",
+  PROOF_CONSUMED: "workbench.account.error.restart-verification",
+  TRANSACTION_EXPIRED: "workbench.account.verification-expired-please-start-again",
+};
 
 function upstreamFailure(status: number, body: Record<string, unknown>): Error {
   const error = body.error as Record<string, unknown>;
   const details = { authCode: error.code, requestId: body.requestId,
     ...(error.fields === undefined ? {} : { fields: error.fields }),
     ...(error.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: error.retryAfterSeconds }) };
-  const raiser = status === 400 ? accountErrors.invalid_request : status === 401 ? accountErrors.login_required
-    : status === 403 ? accountErrors.forbidden : status === 404 ? accountErrors.not_found
-    : status === 409 ? accountErrors.conflict : status === 429 ? accountErrors.rate_limited : accountErrors.unavailable;
-  return raiser("Account service rejected the operation", details);
+  const refusal = status === 400 ? { raise: accountErrors.invalid_request, key: "common.error.invalid" }
+    : status === 401 ? { raise: accountErrors.login_required, key: "workbench.account.error.sign-in-required" }
+    : status === 403 ? { raise: accountErrors.forbidden, key: "common.error.forbidden" }
+    : status === 404 ? { raise: accountErrors.not_found, key: "workbench.account.record-unavailable-refresh-try-again" }
+    : status === 409 ? { raise: accountErrors.conflict, key: "common.error.conflict" }
+    : status === 429 ? { raise: accountErrors.rate_limited, key: "common.error.rate-limited" }
+    : { raise: accountErrors.unavailable, key: "common.error.unavailable" };
+  return refusal.raise("Account service rejected the operation", { key: authWords[String(error.code)] ?? refusal.key }, details);
 }
 
 /** One wait for every account call, reading the answer included: an Auth service that hangs reads as unreachable (offline), not as forever. */
@@ -39,23 +58,25 @@ export const ACCOUNT_REQUEST_TIMEOUT_MS = 15_000;
 
 export async function sendOperation(fetcher: typeof fetch, url: URL, operation: AccountOperation, request: RequestInit, timeoutMs = ACCOUNT_REQUEST_TIMEOUT_MS): Promise<AccountEnvelope> {
   const encoded = request.body;
-  if (typeof encoded === "string" && new TextEncoder().encode(encoded).length > MAX_BYTES) throw accountErrors.invalid_request("Account request exceeds its limit");
+  if (typeof encoded === "string" && new TextEncoder().encode(encoded).length > MAX_BYTES) throw accountErrors.invalid_request("Account request exceeds its limit", { key: "common.error.too-large" });
   const timeout = AbortSignal.timeout(timeoutMs), caller = request.signal ?? undefined;
   const signal = caller ? AbortSignal.any([caller, timeout]) : timeout;
-  const failed = (unavailable: string) => timeout.aborted && !caller?.aborted ? accountErrors.timeout("Account service timed out") : accountErrors.unavailable(unavailable);
+  const failed = (unavailable: string) => timeout.aborted && !caller?.aborted
+    ? accountErrors.timeout("Account service timed out", { key: "common.error.timeout" })
+    : accountErrors.unavailable(unavailable, { key: "common.error.account-service-unavailable" });
   let response: Response;
   const headers = new Headers(request.headers);
   headers.set("Cache-Control", "no-store");
   try { response = await fetcher(url, { ...request, headers, signal, redirect: "manual", credentials: "omit" }); }
   catch { throw failed("Account service is unavailable"); }
-  if (response.redirected || (response.url && response.url !== url.href) || (response.status >= 300 && response.status < 400)) throw accountErrors.upstream_invalid("Account service redirect rejected");
+  if (response.redirected || (response.url && response.url !== url.href) || (response.status >= 300 && response.status < 400)) throw accountErrors.upstream_invalid("Account service redirect rejected", { key: "common.error.upstream" });
   let body: unknown;
   try { body = await readBody(response); }
   catch (error) {
     if (isRecord(error) && error.code === "account.upstream_invalid") throw error;
     throw failed("Account service response could not be read");
   }
-  if (!validateOperationResponse(operation, response.status, body) || !isRecord(body)) throw accountErrors.upstream_invalid("Account response does not match the contract");
+  if (!validateOperationResponse(operation, response.status, body) || !isRecord(body)) throw accountErrors.upstream_invalid("Account response does not match the contract", { key: "common.error.upstream" });
   if (response.status !== 200) throw upstreamFailure(response.status, body);
   return { requestId: String(body.requestId), data: body.data };
 }

@@ -1,4 +1,4 @@
-import { ActionError, bindActionHandler, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, bindActionHandler, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, permissionScopeKey, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { OVERVIEW_KINDS, OVERVIEW_PROVIDER_ID, OVERVIEW_SUMMARY_FIELDS, overviewReadAction, type OverviewKind, type OverviewReadResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { overviewReaderKind, type OverviewGrant } from "@molis-ai/molis-work-service-search";
@@ -13,15 +13,17 @@ export interface OverviewReadPorts {
   grants?(): readonly OverviewGrant[];
 }
 
-const refusal = () => new ActionError("actions.forbidden", "只有本人和本人授权的个人助理能读跨项目总览");
+const privateOverview = {
+  available: false, code: "actions.forbidden", reason: "Overview requires the person or their authorized assistant",
+  text_key: "workbench.overview.error.private",
+} as const;
 const PERSONAL_SCOPE_KEY = permissionScopeKey({ kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID });
 const PERSONAL_SUBJECT_KEY = `space:${PERSONAL_SPACE_PROJECT_ID}`;
 
 /** Who may read: the person, or the assistant acting for them; a project Agent, MCP client, workflow, plugin or delegated call may not. */
 function availability(caller: ActionCallContext) {
   if (overviewReaderKind(caller) !== null) return { available: true } as const;
-  const refused = refusal();
-  return { available: false, code: refused.code, kind: refused.kind, reason: refused.message } as const;
+  return privateOverview;
 }
 
 /**
@@ -61,7 +63,7 @@ export function overviewReadProvider(ports: OverviewReadPorts): ActionProviderRe
     definitions: [overviewReadAction],
     handlers: [{ ...bindActionHandler(overviewReadAction, async (input, caller): Promise<OverviewReadResult> => {
       const reader = overviewReaderKind(caller);
-      if (reader === null) throw refusal();
+      if (reader === null) throw actionErrorFromAvailability(privateOverview);
       const source = ports.source();
       if (!source) return { items: [], next_cursor: null };
       const kinds = (input.kinds?.length ? input.kinds : [...OVERVIEW_KINDS]).filter((kind): kind is OverviewKind => (OVERVIEW_KINDS as readonly string[]).includes(kind));
@@ -70,7 +72,7 @@ export function overviewReadProvider(ports: OverviewReadPorts): ActionProviderRe
       const stopRevoked = reader === "assistant" && permissions
         ? permissions.onRevoked(event => {
           if (event.scopeKey === PERSONAL_SCOPE_KEY && event.subjectKey === PERSONAL_SUBJECT_KEY && event.capability === capability.spaceCross) {
-            revocation?.abort(new ActionError("actions.forbidden", "个人空间跨空间使用已关闭"));
+            revocation?.abort(new ActionError("actions.forbidden", "Personal cross-space access disabled", { text_key: "workbench.overview.error.cross-space" }));
           }
         })
         : undefined;

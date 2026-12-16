@@ -36,7 +36,7 @@ function messageScope(adapter: AgentRuntimeAdapter, runtimeId: string, caller: M
   return {
     owns,
     async require(session_id: string): Promise<void> {
-      if (!(await owns(session_id))) throw agentErrors.session_unknown("当前项目找不到这条会话");
+      if (!(await owns(session_id))) throw agentErrors.session_unknown("Session not found in this project", { key: "workbench.agent-host.error.session-missing" });
     },
     async ownsLetter(letter: { from_session: string; to_session: string }): Promise<boolean> {
       return (await owns(letter.from_session)) && (await owns(letter.to_session));
@@ -69,7 +69,7 @@ export function registerMessageActions<C extends Call>(register: Register<C>, po
       const caller = callerOf(context);
       const adapter = ports.agentHost(context).adapter(runtimeId);
       await messageScope(adapter, runtimeId, caller).require(sessionId);
-      if (!adapter.messages?.prioritize) throw agentErrors.capability_unavailable("当前运行时不能标记优先");
+      if (!adapter.messages?.prioritize) throw agentErrors.capability_unavailable("Runtime does not support session priority", { key: "common.error.invalid" });
       await fresh(context);
       return adapter.messages.prioritize(caller.project_id, sessionId, caller.actor_id);
     }),
@@ -79,10 +79,10 @@ export function registerMessageActions<C extends Call>(register: Register<C>, po
       const scope = messageScope(adapter, runtimeId, caller);
       await scope.require(input.from_session);
       await scope.require(input.to_session);
-      if (!adapter.messages?.sendForPeople) throw agentErrors.capability_unavailable("当前运行时不能发会话间的信");
+      if (!adapter.messages?.sendForPeople) throw agentErrors.capability_unavailable("Runtime cannot send session messages", { key: "common.error.invalid" });
       if (input.in_reply_to !== undefined) {
         const parent = (await adapter.messages.read(caller.project_id)).find(letter => letter.message_id === input.in_reply_to);
-        if (!parent || !(await scope.ownsLetter(parent))) throw agentErrors.session_unknown("当前项目找不到这封信");
+        if (!parent || !(await scope.ownsLetter(parent))) throw agentErrors.session_unknown("Session message not found in this project", { key: "workbench.agent-host.error.message-missing" });
       }
       await fresh(context);
       return adapter.messages.sendForPeople(caller.project_id, input, caller.actor_id);
@@ -90,20 +90,20 @@ export function registerMessageActions<C extends Call>(register: Register<C>, po
     register(agentHostCapabilities.actOnPeopleMessage, async (context, [runtimeId, messageId, action, detail]) => {
       const caller = callerOf(context);
       const adapter = ports.agentHost(context).adapter(runtimeId);
-      if (!adapter.messages?.act) throw agentErrors.capability_unavailable("当前运行时不能处理会话间的信");
+      if (!adapter.messages?.act) throw agentErrors.capability_unavailable("Runtime cannot act on session messages", { key: "common.error.invalid" });
       const scope = messageScope(adapter, runtimeId, caller);
       const letter = (await adapter.messages.read(caller.project_id)).find(entry => entry.message_id === messageId);
-      if (!letter || !(await scope.ownsLetter(letter))) throw agentErrors.session_unknown("当前项目找不到这封信");
+      if (!letter || !(await scope.ownsLetter(letter))) throw agentErrors.session_unknown("Session message not found in this project", { key: "workbench.agent-host.error.message-missing" });
       await fresh(context);
       return adapter.messages.act(caller.project_id, messageId, action, detail ?? {}, caller.actor_id);
     }),
     register(agentHostCapabilities.cancelMessage, async (context, [runtimeId, messageId]) => {
       const caller = callerOf(context);
       const adapter = ports.agentHost(context).adapter(runtimeId);
-      if (!adapter.messages) throw agentErrors.capability_unavailable("当前运行时没有会话间的信");
+      if (!adapter.messages) throw agentErrors.capability_unavailable("Runtime does not support session messages", { key: "common.error.invalid" });
       const scope = messageScope(adapter, runtimeId, caller);
       const letter = (await adapter.messages.read(caller.project_id)).find(entry => entry.message_id === messageId);
-      if (!letter || !(await scope.ownsLetter(letter))) throw agentErrors.session_unknown("当前项目找不到这封信");
+      if (!letter || !(await scope.ownsLetter(letter))) throw agentErrors.session_unknown("Session message not found in this project", { key: "workbench.agent-host.error.message-missing" });
       await fresh(context);
       await adapter.messages.cancel(caller.project_id, messageId);
     }),
@@ -121,10 +121,10 @@ export function registerMessageActions<C extends Call>(register: Register<C>, po
     register(agentHostCapabilities.stopBackground, async (context, [runtimeId, taskId]) => {
       const caller = callerOf(context);
       const adapter = ports.agentHost(context).adapter(runtimeId);
-      if (!adapter.background) throw agentErrors.capability_unavailable("当前运行时没有后台命令");
+      if (!adapter.background) throw agentErrors.capability_unavailable("Runtime has no background commands", { key: "common.error.invalid" });
       const scope = messageScope(adapter, runtimeId, caller);
       const task = (await adapter.background.read(caller.project_id)).find(entry => entry.task_id === taskId);
-      if (!task || !(await scope.owns(task.session_id))) throw agentErrors.session_unknown("当前项目找不到这条后台命令");
+      if (!task || !(await scope.owns(task.session_id))) throw agentErrors.session_unknown("Background command not found in this project", { key: "workbench.agent-host.error.command-missing" });
       await fresh(context);
       return adapter.background.stop(caller.project_id, taskId);
     }),

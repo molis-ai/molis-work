@@ -25,7 +25,7 @@ export function createJellyContentHandlers(stores: JellyStores, ui: JellyRefresh
     }),
     read: ({ item_id }) => stores.read(store => {
       const note = store.get("note", item_id);
-      if (!note) throw jellyErrors.not_found("jelly.error.note-deleted", undefined, { key: "jelly.error.note-deleted" });
+      if (!note) throw jellyErrors.not_found("jelly.error.note-deleted", { key: "jelly.error.note-deleted" });
       return { title: jellyNoteTitle(note), body: note.body, source: "Jelly" };
     }),
     // One delivery is one note: a retried handoff finds the note it made the first time.

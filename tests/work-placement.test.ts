@@ -43,7 +43,7 @@ function goalsAttachHandlers(inputs: ReturnType<typeof createGoalsInputActionHan
 import { SearchService, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
 import { defineSearchEntriesAction, isObjectCopier, isObjectExporter, isObjectMover, isObjectPutter, isObjectRemover, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.js";
-import { withPageText } from "./fixtures/page-text.js";
+import { pageText, withPageText } from "./fixtures/page-text.js";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 
 const placementText = pageTextForPacks("zh", chinesePagePacks());
@@ -233,6 +233,9 @@ test("describe says where an object is and who can see it; deleted and unreadabl
   f.notes.delete("n1");
   const gone = await f.service.describe({ kind: "note", id: "n1", project_id: "personal" });
   assert.deepEqual([gone.state, gone.reason, gone.title], ["missing", "原对象已删除", "上线前检查清单"]);
+  await assert.rejects(f.service.link({ kind: "note", id: "n1", project_id: "personal" }, "q4"), {
+    code: "placement.missing", text_key: "workbench.subject-reader.the-original-was-deleted",
+  });
   f.removeProject("q4");
   const closed = await f.service.describe({ kind: "note", id: "n2", project_id: "q4" });
   assert.equal(closed.state, "missing");
@@ -248,13 +251,15 @@ test("using a personal object in two projects is a relation, not a copy; removin
   assert.deepEqual((await f.service.related("q4")).map(item => [item.title, item.state, item.location?.title]), [["竞品定价表", "ok", "个人空间"]]);
   const described = await f.service.describe(clip);
   assert.deepEqual(described.associations.filter(link => link.type === "used_in").map(link => link.label).sort(), ["用于 项目「Q4 新版发布」", "用于 项目「客户访谈计划」"]);
-  await assert.rejects(f.service.link(clip, "personal"), /找不到这个项目/);
+  await assert.rejects(f.service.link(clip, "personal"), { code: "placement.project_missing", text_key: "workbench.index.project-not-found" });
   assert.deepEqual(await f.service.unlink(a.key), { removed: true });
   assert.equal((await f.service.related("q4")).length, 0);
   assert.equal((await f.service.related("interview")).length, 1, "the other project still uses it");
   f.deleteClip("clip-1");
   assert.deepEqual((await f.service.related("interview")).map(item => [item.title, item.state, item.reason]), [["竞品定价表", "missing", "原对象已删除"]]);
-  await assert.rejects(f.service.unlink(JSON.stringify(["somebody-elses", "x"])), /插件自己管理/);
+  await assert.rejects(f.service.unlink(JSON.stringify(["somebody-elses", "x"])), {
+    code: "placement.not_removable", text_key: "workbench.index.link-managed-plugin-change-there",
+  });
 });
 
 test("moving keeps the identity: old references find the new place, relations stay, the relation into the new project folds away", async () => {
@@ -273,7 +278,7 @@ test("moving keeps the identity: old references find the new place, relations st
   assert.deepEqual(after.associations.filter(link => link.type === "used_in").map(link => link.label), ["用于 项目「客户访谈计划」"]);
   assert.deepEqual(f.service.locate(old), { object: { kind: "note", id: "n1", project_id: "q4" }, moved: true });
   assert.deepEqual((await f.service.related("interview")).map(item => item.location?.title), ["项目「Q4 新版发布」"]);
-  await assert.rejects(f.service.move(old, "q4"), /已经在这个位置/);
+  await assert.rejects(f.service.move(old, "q4"), { code: "placement.same_location", text_key: "workbench.index.s-already-here" });
   await assert.rejects(f.service.move(CLIP, "q4"), { code: "placement.not_movable" });
 });
 
@@ -381,7 +386,8 @@ test("Goals keeps a Goal's materials: bind once, list both ways, release keeps h
   assert.equal(bound.replayed, false);
   const repeat = await handlers.get(goalsInputActions.bind.capability_id)!.handle(caller, { goal_id: "g1", subject: { kind: "presentation", id: "d1" }, title: "Q4 发布评审" }) as { replayed: boolean };
   assert.equal(repeat.replayed, true);
-  await assert.rejects(async () => handlers.get(goalsInputActions.bind.capability_id)!.handle(caller, { goal_id: "missing", subject: { kind: "presentation", id: "d1" }, title: "x" }), /找不到这个目标/);
+  await assert.rejects(async () => handlers.get(goalsInputActions.bind.capability_id)!.handle(caller, { goal_id: "missing", subject: { kind: "presentation", id: "d1" }, title: "x" }),
+    { code: "goals.not_found", text_key: "goals.error.not-found" });
   const listed = await handlers.get(goalsInputActions.list.capability_id)!.handle(caller, { subject: { kind: "presentation", id: "d1" } }) as { items: unknown[] };
   assert.equal(listed.items.length, 1);
   assert.deepEqual(handlers.get(goalsInputActions.release.capability_id)!.handle(caller, { goal_id: "g1", binding_id: bound.binding.binding_id }), { released: true });
@@ -445,7 +451,7 @@ test("plugin stores move with the same id, copy independently and receive handed
   const moved = carry(pages, pagesQ4, page.id);
   // A move is not an edit: same id, same version and time, so work that recorded this version still matches.
   assert.deepEqual([moved.id, moved.version, moved.updated_at], [page.id, page.version, page.updated_at]);
-  assert.throws(() => pages.get(page.id), /找不到/);
+  assert.throws(() => pages.get(page.id), { code: "pages.not_found", text_key: "pages.error.not-found" });
   const pageCopy = pages.putRecord(pagesQ4.exportRecord(page.id).record, "r1");
   assert.equal(pages.putRecord(pagesQ4.exportRecord(page.id).record, "r1").id, pageCopy.id);
   assert.notEqual(pageCopy.id, page.id);
@@ -478,9 +484,10 @@ test("plugin stores move with the same id, copy independently and receive handed
   const shared = sparks.create({ title: "另一个想法" });
   sparks.openConversation([alone.id, shared.id]);
   // A spark in a brainstorm with others is refused at the target before anything is written, and the source keeps it.
-  assert.throws(() => carry(sparks, sparksPersonal, alone.id), /同一场头脑风暴/);
+  const sharedMove = { code: "lingguang.invalid", text_key: "lingguang.error.shared-move" };
+  assert.throws(() => carry(sparks, sparksPersonal, alone.id), sharedMove);
   assert.deepEqual(sparksPersonal.list(), []);
-  assert.throws(() => sparks.removeCarried(alone.id, sparks.exportRecord(alone.id).revision), /同一场头脑风暴/);
+  assert.throws(() => sparks.removeCarried(alone.id, sparks.exportRecord(alone.id).revision), sharedMove);
   assert.equal(sparks.get(alone.id).id, alone.id);
   const single = sparks.create({ title: "独自一条" });
   sparks.openConversation([single.id]);
@@ -550,20 +557,21 @@ test("a form collects on this computer and through answer files, honestly", asyn
   form = forms.update(form.id, { questions: ["最常用的功能", "最希望改进的地方"].map(title => ({ title })), read_version: form.version });
   assert.deepEqual(form.questions.map(question => question.title), ["最常用的功能", "最希望改进的地方"]);
   const [q1, q2] = form.questions;
-  assert.throws(() => forms.submit(form.id, { [q1!.id]: "团队空间" }, { source: "fill" }), /还没有开始收集/);
+  assert.throws(() => forms.submit(form.id, { [q1!.id]: "团队空间" }, { source: "fill" }), { code: "form.closed", text_key: "form.error.fill-not-started" });
   form = forms.publish(form.id);
   forms.submit(form.id, { [q1!.id]: "团队空间", [q2!.id]: "权限分级" }, { source: "fill", requestId: "fill-1" });
   const answer = (answerId: string, value: string) => JSON.stringify({ format: FORM_ANSWER_FORMAT, form_id: form.id, form_version: form.version, answer_id: answerId,
     submitted_at: "2026-09-29T05:01:13.389Z", questions: form.questions, answers: { [q1!.id]: value, [q2!.id]: "" } });
-  const result = forms.importAnswers(form.id, [{ name: "王敏.json", content: answer("80286b63-0b52-4a4b-94c6-3f36410fbdbb", "移动端") },
+  const result = withPageText("zh", ["form"], () => forms.importAnswers(form.id, [{ name: "王敏.json", content: answer("80286b63-0b52-4a4b-94c6-3f36410fbdbb", "移动端") },
     { name: "王敏(1).json", content: answer("80286b63-0b52-4a4b-94c6-3f36410fbdbb", "移动端") },
     { name: "别的问卷.json", content: answer("11111111-2222-3333-4444-555555555555", "x").replace(form.id, "another-form") },
-    { name: "坏文件.json", content: "not json" }]);
+    { name: "坏文件.json", content: "not json" }]));
   assert.deepEqual([result.imported, result.skipped], [1, 1]);
-  assert.deepEqual(result.rejected.map(item => item.reason), ["这份答卷属于另一份问卷", "文件内容无法读取"]);
+  const words = pageText("zh", "form");
+  assert.deepEqual(result.rejected.map(item => item.reason), [words("form.error.file-wrong-form"), words("form.error.file-unreadable")]);
   form = forms.closeCollection(form.id);
   assert.equal(form.status, "closed");
-  assert.throws(() => forms.submit(form.id, { [q1!.id]: "团队空间" }, { source: "fill" }), /已停止收集/);
+  assert.throws(() => forms.submit(form.id, { [q1!.id]: "团队空间" }, { source: "fill" }), { code: "form.closed", text_key: "form.error.fill-stopped" });
   const submissions = forms.listSubmissions(form.id);
   assert.deepEqual(submissions.map(item => item.source).sort(), ["file", "fill"]);
   const csv = formResultsCsv(form, submissions);

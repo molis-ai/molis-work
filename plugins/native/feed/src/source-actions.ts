@@ -98,7 +98,7 @@ export function createFeedSourceHandlers(board: string, ports: FeedSourceActionP
       return await ports.connectorSync(caller).sync(input.source_id, { idempotencyKey, beforeEffect: caller.beforeEffect, signal: caller.signal,
         mode: input.mode === "rebuild_cursor" ? "rebuild_cursor" : "normal" });
     }
-    throw feedErrors.source_not_syncable("这个来源没有同步能力");
+    throw feedErrors.source_not_syncable("Source does not support pulling", { key: "feed.error.source-not-syncable" });
   };
   const tick = (caller: ActionExecutionContext, at: Date = new Date()) => new FeedSourceScheduler(board, () => ports.sources(caller),
     (source, key, authority) => sync({ source_id: source.source_id }, { ...caller, beforeEffect: authority.beforeEffect }, key), undefined, scheduledSources)
@@ -109,7 +109,7 @@ export function createFeedSourceHandlers(board: string, ports: FeedSourceActionP
       const sources = (await ports.accountSources?.catalog())?.filter(entry => !entry.setup && entry.service_id === input.service);
       const entry = input.integration_id === undefined && sources?.length === 1 ? sources[0]
         : sources?.find(entry => entry.integration_id === (input.integration_id ?? input.service));
-      if (!entry) throw feedErrors.source_invalid_configuration("请选择该服务在目录中登记的账号来源");
+      if (!entry) throw feedErrors.source_invalid_configuration("Account source not found in the service catalog", { key: "feed.error.account-source-required" });
       return ports.sources(caller).addAccount({ ...input, integration_id: entry.integration_id });
     }),
     bindWaiting(a.update, async (input, caller) => {
@@ -121,7 +121,7 @@ export function createFeedSourceHandlers(board: string, ports: FeedSourceActionP
     bindSource(a.enabled, (input, caller) => ({ source: ports.sources(caller).setEnabled(input.source_id, input.enabled) })),
     bindSource(a.disconnect, (input, caller) => {
       if (!isAccountConnectorSyncKind(ports.feed().sources.get(board, input.source_id).sync_kind)) {
-        throw feedErrors.source_invalid_state("公开来源不需要断开账号；可以暂停或删除");
+        throw feedErrors.source_invalid_state("Cannot disconnect a public source", { key: "feed.error.public-source-disconnect" });
       }
       return { source: ports.sources(caller).disconnect(input.source_id) };
     }),
@@ -131,7 +131,7 @@ export function createFeedSourceHandlers(board: string, ports: FeedSourceActionP
     ...(ports.wake ? [bindWaiting(ports.wake, async (input, caller) => {
       // Only the platform's clock, which wakes Feed as Feed itself, or Feed itself wakes its sources (12-05 review): another plugin is refused
       // before anything is pulled.
-      if (caller.principal?.kind !== "plugin" || caller.principal.plugin_uuid !== FEED_PLUGIN_ID) throw new ActionError("actions.forbidden", "只有平台的定时器或 Feed 自己能叫醒 Feed 拉取来源");
+      if (caller.principal?.kind !== "plugin" || caller.principal.plugin_uuid !== FEED_PLUGIN_ID) throw new ActionError("actions.forbidden", "Only Feed can wake its source pulls", { text_key: "common.error.forbidden" });
       const at = ports.wakeAt ? ports.wakeAt(input) : new Date();
       try {
         const result = await tick(caller, at);

@@ -4,7 +4,7 @@ import type {
 import { escapeHtml as esc, icon, renderAvatar, renderButton, type MwButtonOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ActionClient } from "./action-client.js";
 import type { SkillClient } from "./skill-client.js";
-import { messageOf, type ActionRef, type CharacterRecord, type CharacterRequest, type Part } from "./common.js";
+import { type ActionRef, type CharacterRecord, type CharacterRequest, type Part } from "./common.js";
 import { WindowDrafts } from "./drafts.js";
 import { memberKey, originalOf, sameRoleCapabilities } from "./view.js";
 
@@ -31,6 +31,7 @@ export interface DrawerHost {
   /** Reads the catalog again and redraws the page under the drawer. */
   reload(): Promise<void>;
   note(text: string): void;
+  failure(error: unknown): void;
   /** The row a newly written role landed on, to flash and to take focus when the drawer closes. */
   landed(rowKey: string): void;
   /** What an imported original shows: its source files, trying it now and its native runs. */
@@ -254,7 +255,7 @@ export class RoleDrawer extends RoleDrawerView {
     this.controls();
     try { await this.read(true, true, seq); }
     catch (error) {
-      if (seq === this.readSeq) this.host.note(messageOf(error) || say("workbench.characters.failure-kept"));
+      if (seq === this.readSeq) this.host.failure(error);
     } finally {
       if (this.loadingSeq === seq) {
         this.loadingSeq = 0;
@@ -288,7 +289,7 @@ export class RoleDrawer extends RoleDrawerView {
     this.busy = true; this.controls();
     try { await action(); }
     catch (error) {
-      this.host.note(messageOf(error) || say("workbench.characters.failure-kept"));
+      this.host.failure(error);
     } finally { this.busy = false; this.controls(); }
   }
 
@@ -436,7 +437,7 @@ export class RoleDrawer extends RoleDrawerView {
         if (target === this.target) {
           if (created) this.close(); else await this.read(true);
         }
-      } catch (error) { this.host.note(messageOf(error)); }
+      } catch (error) { this.host.failure(error); }
     } });
   }
 

@@ -151,7 +151,7 @@ test("W2-18-HANDBACK-ONE-CONTINUATION-01: while the root waits on a wait its rou
   // ASC-19 ASC-34: only Host-owned waits reach the hand-back listener; Agent waits have their own continuation owner.
   const handbacks: string[] = [];
   t.after(w.works.onReady(ready => { handbacks.push(ready.request_key); }));
-  const refused = (error: unknown) => (error as { code?: string }).code === "agent.collaboration_conflict" && /自己登记的事/.test(String((error as Error).message));
+  const refused = { code: "agent.collaboration_conflict", text_key: "workbench.prologue.error.work-waiting" };
   await w.works.add({ taskboard_id: w.taskboard_id, node_id: "p-1", session_id: w.part.session_id, title: "p-1" });
   const first = await w.start("等 p-1 做完再接着做。");
   // The round armed its own wait and is still saying what it waits for: the root runs, with the round's wait on it.

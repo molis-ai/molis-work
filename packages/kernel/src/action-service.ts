@@ -30,8 +30,8 @@ import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 type SceneReference = Pick<ActionSceneDefinition, "scene_id" | "version"> & { readonly provider_id?: string };
 
 /** Why a scene a caller named is gone, or a plugin is refused an id: a platform scene's id is the platform's alone. */
-export const SYSTEM_SCENE_REASON = "这个场景的名称与版本属于平台，插件不能登记同名场景";
-const UNRESERVED_SYSTEM_SCENE_REASON = "平台场景须在宿主启动时预置，插件已登记同名场景";
+export const SYSTEM_SCENE_REASON = "The platform reserves this scene identity";
+const UNRESERVED_SYSTEM_SCENE_REASON = "Platform scene was not reserved before plugin registration";
 
 type SceneResolution =
   | { readonly kind: "found"; readonly scene: RegisteredScene }
@@ -122,10 +122,14 @@ function humanInitiatedDelegatedCall(context: ActionCallContext): boolean {
  * Why a workflow cannot run this action yet, or undefined when it can. Non-human and bare workflow-audience calls cannot invoke
  * `destructive` or `external_send` actions without explicit per-step approval (`C-08`, `S-irreversible-callers`).
  */
-function workflowIrreversibleRefusal(effect: EffectClass): string | undefined {
-  return effect === "destructive" ? "这一步是删除类操作，现在不能在流程里自动执行。请把这一步从流程里去掉，需要时自己动手删除。"
-    : effect === "external_send" ? "这一步会把内容发到本机以外，现在不能在流程里自动执行。请把这一步从流程里去掉，需要时自己动手发送。" : undefined;
+function workflowIrreversibleRefusal(effect: EffectClass): ActionAvailability | undefined {
+  if (effect === "destructive") return { available: false, code: "actions.unavailable", reason: "Workflow cannot automate deletion", text_key: "workbench.kernel.error.workflow-delete" };
+  if (effect === "external_send") return { available: false, code: "actions.unavailable", reason: "Workflow cannot automate an external send", text_key: "workbench.kernel.error.workflow-send" };
+  return undefined;
 }
+
+const projectRequired = () => ({ available: false, code: "actions.project_required", reason: "Project scope required", text_key: "workbench.project-navigation.choose-molis-work-project-first" } as const);
+const bindingDisabled = () => ({ available: false, code: "actions.binding_disabled", reason: "Scene binding disabled", text_key: "workbench.kernel.error.binding-disabled" } as const);
 
 export class ActionService implements ActionClient, ActionRegistryPort {
   /** Every registered scene, by identity and scope (`scopedSceneKey`): one per provider, so plugins' same-named scenes coexist. */
@@ -211,7 +215,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
 
   registerProvider(registration: ActionProviderRegistration): () => void {
     if (registration.home_only && (registration.provider.kind !== "system" || registration.provider.project_id || registration.scenes?.length)) {
-      throw new ActionError("actions.provider_invalid", "仅 Home 的系统动作可按 Home 单独登记");
+      throw new ActionError("actions.provider_invalid", "Only system actions outside a project can be Home-only", { text_key: "common.error.invalid" });
     }
     const { definitions, scenes } = registration;
     const checked = checkedDefinitions.has(definitions);
@@ -228,28 +232,28 @@ export class ActionService implements ActionClient, ActionRegistryPort {
       return target?.action ? [{ ...target, action: target.action }] : [];
     }));
     if (!checked) problems.push(...inspectActionCrossReferences(readers.length ? [...definitions, ...readers] : definitions));
-    if (problems.length) throw new ActionError("actions.definition_invalid", problems.join("；"));
+    if (problems.length) throw new ActionError("actions.definition_invalid", "Invalid action or scene declarations", { text_key: "common.error.invalid", cause: problems });
     // References resolved against other registrations have to be looked up again at each registration.
     if (!readers.length && isActionSnapshot(definitions)) checkedDefinitions.add(definitions);
     const { adopts, ...provider } = structuredClone(registration.provider);
-    if (!provider.provider_id || !provider.title) throw new ActionError("actions.provider_invalid", "能力来源缺少身份或名称");
-    const handlers = exactBindings(registration.definitions, registration.handlers, actionKey, "能力");
-    const sceneHandlers = exactBindings(registration.scenes ?? [], registration.scene_handlers ?? [], sceneKey, "消费场景");
+    if (!provider.provider_id || !provider.title) throw new ActionError("actions.provider_invalid", "Action provider lacks an ID or title", { text_key: "common.error.invalid" });
+    const handlers = exactBindings(registration.definitions, registration.handlers, actionKey, "Action");
+    const sceneHandlers = exactBindings(registration.scenes ?? [], registration.scene_handlers ?? [], sceneKey, "Scene");
     const compile = providerSchemaCompiler();
     const disposers: Array<() => void> = [];
     let active = true;
     const providerLifetime = new AbortController();
     const sourceAvailability = (context: ActionCallContext): ActionAvailability => {
-      if (!active) return unavailable("actions.stopped", "能力来源已停止");
-      if (!context.actor_id) return unavailable("actions.unauthenticated", "缺少可信调用身份");
-      if ((registration.home_only && context.project_id) || (provider.project_id && context.project_id !== provider.project_id)) return unavailable("actions.scope_mismatch", "能力属于其他项目");
+      if (!active) return { available: false, code: "actions.stopped", reason: "Action provider stopped", text_key: "workbench.scene.owner_disabled" };
+      if (!context.actor_id) return unavailable("actions.unauthenticated", "Missing trusted caller identity");
+      if ((registration.home_only && context.project_id) || (provider.project_id && context.project_id !== provider.project_id)) return unavailable("actions.scope_mismatch", "Action outside the current project scope");
       const source: ActionAvailability = rememberInDirectoryPass(context, registration, () => registration.availability?.(context) ?? { available: true });
       return source.available ? provider.call_refusal ?? source : source;
     };
     const dispose = () => {
       if (!active) return;
       active = false;
-      providerLifetime.abort(new ActionError("actions.provider_changed", "能力来源已停止"));
+      providerLifetime.abort(new ActionError("actions.provider_changed", "Action provider stopped", { text_key: "workbench.kernel.error.action-reloaded" }));
       for (let i = disposers.length - 1; i >= 0; i--) disposers[i]!();
     };
     try {
@@ -264,8 +268,8 @@ export class ActionService implements ActionClient, ActionRegistryPort {
         const definition = { ...identity, action: snapshotActionDeclaration(action) };
         const handler = handlers.get(actionKey(definition))!;
         if ("owner_only" in handler && !definition.action.owner_only)
-          throw new ActionError("actions.unredeemed", `能力 ${actionKey(definition)} 的 owner_only 必须在声明中指定`);
-        if (typeof handler.handle !== "function") throw new ActionError("actions.unredeemed", `能力 ${actionKey(definition)} 缺少执行处理器`);
+          throw new ActionError("actions.unredeemed", `Action ${actionKey(definition)} must declare owner_only`, { text_key: "common.error.unavailable" });
+        if (typeof handler.handle !== "function") throw new ActionError("actions.unredeemed", `Action ${actionKey(definition)} lacks a handler`, { text_key: "common.error.unavailable" });
         const validateInput = compile(original.action.input_schema, definition.action.input_schema);
         const validateOutput = definition.action.output_schema ? compile(original.action.output_schema!, definition.action.output_schema) : undefined;
         const accepts = provider.kind === "system" && adopts?.filter(({ adopt }) =>
@@ -275,14 +279,14 @@ export class ActionService implements ActionClient, ActionRegistryPort {
         // A refused registration owns its name and its refusal, never an executable action.
         const refusal = provider.call_refusal;
         if (refusal?.available === false) {
-          disposers.push(this.registry.register(registeredDefinition, () => { throw new ActionError(refusal.code, refusal.reason); },
+          disposers.push(this.registry.register(registeredDefinition, () => { throw actionErrorFromAvailability(refusal); },
             { availability: sourceAvailability, homeOnly: registration.home_only, synchronous: handler.execution === "sync" }));
           continue;
         }
         const precheck = (context: ActionCallContext, metadata: boolean): ActionAvailability | null => {
           const source = sourceAvailability(context);
           if (!source.available) return source;
-          if (!(metadata ? metadataVisible(definition, provider, context) : visibleAction(definition, provider, context))) return unavailable("actions.forbidden", "当前调用者不可使用此能力");
+          if (!(metadata ? metadataVisible(definition, provider, context) : visibleAction(definition, provider, context))) return unavailable("actions.forbidden", "Action not visible to caller");
           // The originating plugin still answers for an Agent-audience call. The Host also checks every plugin in a delegated chain (C-11).
           const asks = context.principal?.kind === "plugin" || context.delegated_by !== undefined || (context.enclosing_plugins?.length ?? 0) > 0;
           if (!metadata && asks && !this.pluginPermits(context, definition, provider)) {
@@ -290,14 +294,14 @@ export class ActionService implements ActionClient, ActionRegistryPort {
             // workflow's call passed through, so it refuses that call outright, as forbidden: no plugin's grant was asked (S-home-page-approval:
             // such a call is refused either way). Where the Host gave the port, every refusal is the port's answer, `actions.plugin_permission`,
             // a Host whose permission service is not there among them.
-            if (!this.effects.pluginPermits && !pluginPrincipalCall(context)) return unavailable("actions.forbidden", "没有权限服务，经插件转交的调用不能放行");
-            return unavailable("actions.plugin_permission", "插件没有获得调用这项动作的授权");
+            if (!this.effects.pluginPermits && !pluginPrincipalCall(context)) return unavailable("actions.forbidden", "No permission service for the delegated action");
+            return { available: false, code: "actions.plugin_permission", reason: "Plugin lacks an action grant", text_key: "workbench.kernel.error.plugin-permission" };
           }
           const waits = context.audience === "workflow" && !humanInitiatedDelegatedCall(context)
             ? workflowIrreversibleRefusal(definition.action.effect) : undefined;
           // The workflow editor needs the specific manual step, not the generic unavailable message.
-          if (waits) return { available: false, code: "actions.unavailable", reason: waits };
-          if (definition.action.scope === "project" && !context.project_id) return unavailable("actions.project_required", "请选择项目");
+          if (waits) return waits;
+          if (definition.action.scope === "project" && !context.project_id) return projectRequired();
           return null;
         };
         const availability = (context: ActionCallContext, metadata = false): ActionAvailability => {
@@ -339,32 +343,32 @@ export class ActionService implements ActionClient, ActionRegistryPort {
         const definition = freezeActionDeclaration(structuredClone(original));
         const key = scopedSceneKey(definition, provider.project_id), identity = sceneKey(definition), system = provider.kind === "system";
         const handler = protectSceneReads(sceneHandlers.get(identity)!, () => {
-          if (!this.sceneCurrent(scene)) throw new ActionError("actions.provider_changed", "原消费场景已停止或重新加载");
+          if (!this.sceneCurrent(scene)) throw new ActionError("actions.provider_changed", "Scene stopped or reloaded", { text_key: "workbench.kernel.error.scene-changed" });
         });
         // Plugins may register the same scene id, each under its own provider (decision 94). The same provider twice, or two system
         // providers, in scopes that meet are refused; a Home registration covers every project, so it meets each of them.
         const meeting = this.allScenes().filter(s => sceneKey(s.definition) === identity
           && (!s.provider.project_id || !provider.project_id || s.provider.project_id === provider.project_id));
         if (meeting.some(s => s.provider.provider_id === provider.provider_id || (system && s.provider.kind === "system"))) {
-          throw new ActionError("actions.scene_duplicate", `消费场景重复：${identity}`);
+          throw new ActionError("actions.scene_duplicate", `Duplicate scene: ${identity}`, { text_key: "common.error.conflict" });
         }
-        if (!system && this.systemScenes.has(identity)) throw new ActionError("actions.scene_duplicate", `${SYSTEM_SCENE_REASON}：${identity}`);
+        if (!system && this.systemScenes.has(identity)) throw new ActionError("actions.scene_duplicate", `${SYSTEM_SCENE_REASON}: ${identity}`, { text_key: "common.error.conflict" });
         // A platform scene the Host did not reserve, arriving after a plugin's of its identity: a Host fault, refused rather than taken over.
-        if (system && meeting.length) throw new ActionError("actions.scene_duplicate", `${UNRESERVED_SYSTEM_SCENE_REASON}：${identity}`);
+        if (system && meeting.length) throw new ActionError("actions.scene_duplicate", `${UNRESERVED_SYSTEM_SCENE_REASON}: ${identity}`, { text_key: "common.error.conflict" });
         assertSceneHandler(definition, sceneHandlers.get(identity)!);
         const sceneConfigPrecheck = (context: ActionCallContext): ActionAvailability | null => {
           const source = sourceAvailability(context);
           if (!source.available) return source;
-          if (!handler.targets || !definition.configuration_permissions) return unavailable("actions.configuration_unavailable", "此场景未提供配置入口");
-          if (!this.scenePermitted(context, definition, frozenProvider, definition.configuration_permissions, "local_write")) return unavailable("actions.forbidden", "缺少场景配置权限");
-          if (definition.scope === "project" && !context.project_id) return unavailable("actions.project_required", "请选择项目");
+          if (!handler.targets || !definition.configuration_permissions) return { available: false, code: "actions.configuration_unavailable", reason: "Scene configuration unavailable", text_key: "workbench.scene.undeclared" };
+          if (!this.scenePermitted(context, definition, frozenProvider, definition.configuration_permissions, "local_write")) return unavailable("actions.forbidden", "Scene configuration permission required");
+          if (definition.scope === "project" && !context.project_id) return projectRequired();
           return null;
         };
         const sceneAvailabilityPrecheck = (context: ActionCallContext): ActionAvailability | null => {
           const source = sourceAvailability(context);
           if (!source.available) return source;
-          if (!this.scenePermitted(context, definition, frozenProvider, definition.permissions, "read")) return unavailable("actions.forbidden", "缺少场景权限");
-          if (definition.scope === "project" && !context.project_id) return unavailable("actions.project_required", "请选择项目");
+          if (!this.scenePermitted(context, definition, frozenProvider, definition.permissions, "read")) return unavailable("actions.forbidden", "Scene read permission required");
+          if (definition.scope === "project" && !context.project_id) return projectRequired();
           return null;
         };
         const configurationAvailability = (context: ActionCallContext): ActionAvailability =>
@@ -446,7 +450,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
   prepareReview(context: ActionCallContext, offered: ActionView, input: unknown) {
     const saved = captureActionRegistration(this.registry, ref => this.registry.descriptor(ref, context.project_id, callerSees(context)),
       { capability_id: offered.capability_id, provider_id: offered.provider.provider_id }, context);
-    if (saved.definition.operation !== offered.operation || !isDeepStrictEqual(saved.definition.action, offered.action)) throw new ActionError("actions.definition_changed", "审查的能力合同已经变化");
+    if (saved.definition.operation !== offered.operation || !isDeepStrictEqual(saved.definition.action, offered.action)) throw new ActionError("actions.definition_changed", "Reviewed action definition changed", { text_key: "workbench.kernel.error.review-changed" });
     assertAllowedEffects(context, offered); assertCallerProvenance(offered.action, context);
     validateActionValue(createActionSchemaCompiler()(offered.action.input_schema), input, "input");
     const held = this.registrationReviewControl(context, saved);
@@ -513,13 +517,13 @@ export class ActionService implements ActionClient, ActionRegistryPort {
       if (call.validate_authority) {
         const registration = this.registry.registrationToken(definition);
         await call.validate_authority({ ...reference, provider_id: definition.action_provider?.provider_id });
-        if (registration !== this.registry.registrationToken(definition)) throw new ActionError("actions.provider_changed", "授权检查期间能力已重新加载，请重新执行");
+        if (registration !== this.registry.registrationToken(definition)) throw new ActionError("actions.provider_changed", "Action reloaded during authorization", { text_key: "workbench.kernel.error.action-reloaded" });
       }
       const target = { ...reference, provider_id: definition.action_provider?.provider_id };
       assertCurrentAuthority(call, target, definition.action?.permissions);
       return this.registry.invoke(call, definition, kept, () => outsideDirectoryPass(() => {
         assertCurrentAuthority(call, target, definition.action?.permissions);
-        requireSynchronous(this.effects.assertCurrent?.(call, target), "最终运行环境检查必须同步完成");
+        requireSynchronous(this.effects.assertCurrent?.(call, target), "Execution environment check must be synchronous");
       }));
     }, given);
   }
@@ -533,8 +537,8 @@ export class ActionService implements ActionClient, ActionRegistryPort {
       const definition = resolved = this.actionDefinition(call, reference);
       const kept = declaredOnly(definition, given);
       const registration = this.registry.registrationToken(definition);
-      requireSynchronous(call.validate_authority?.({ ...reference, provider_id: definition.action_provider?.provider_id }), "授权检查需要异步调用");
-      if (registration !== this.registry.registrationToken(definition)) throw new ActionError("actions.provider_changed", "授权检查期间能力已重新加载，请重新执行");
+      requireSynchronous(call.validate_authority?.({ ...reference, provider_id: definition.action_provider?.provider_id }), "Authority check requires an asynchronous call");
+      if (registration !== this.registry.registrationToken(definition)) throw new ActionError("actions.provider_changed", "Action reloaded during authorization", { text_key: "workbench.kernel.error.action-reloaded" });
       assertCurrentAuthority(call, { ...reference, provider_id: definition.action_provider?.provider_id }, definition.action?.permissions);
       return this.registry.invokeSync(call, definition, kept);
     }, given);
@@ -640,14 +644,14 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     const reference = { scene_id: required.scene_id, scene_version: required.version, provider_id: required.provider_id };
     const original = this.requireScene(context, reference);
     const bindings = () => {
-      if (this.requireScene(context, reference) !== original) throw new ActionError("actions.provider_changed", "原消费场景已变化");
-      const rows = requireSynchronous(original.handler.bindings(context), "此场景未提供可在保存时核对的绑定");
+      if (this.requireScene(context, reference) !== original) throw new ActionError("actions.provider_changed", "Required scene changed", { text_key: "workbench.kernel.error.scene-changed" });
+      const rows = requireSynchronous(original.handler.bindings(context), "Scene bindings must be readable synchronously when saving");
       return rows.filter(row => row.enabled && bindingBelongsTo(row, original, context));
     };
     const seen = structuredClone(bindings());
-    if (!seen.length) throw new ActionError("actions.binding_required", "请先为此场景选择并启用判断规则");
+    if (!seen.length) throw new ActionError("actions.binding_required", "Scene requires an enabled judgment binding", { text_key: "workbench.kernel.error.rule-required" });
     return { definition: original.definition, provider: original.provider, bindings: seen, assertCurrent: () => {
-      if (!isDeepStrictEqual(bindings(), seen)) throw new ActionError("actions.conflict", "消费场景的原绑定已变化，请重新查看授权");
+      if (!isDeepStrictEqual(bindings(), seen)) throw new ActionError("actions.conflict", "Scene bindings changed during authorization", { text_key: "workbench.kernel.error.grant-changed" });
     } };
   }
 
@@ -716,7 +720,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
         // A switched-off binding says only that; its judgment is judged again when it is switched back on.
         const mismatch = binding.enabled ? this.storedBindingMismatch(context, scene, fn, binding.function, directory) : undefined;
         const state = await (tryNonBlockingCall(scene.availability, [context], { requireSynchronous: true }) ?? scene.availability(context));
-        const availability = !binding.enabled ? unavailable("actions.binding_disabled", "此使用位置已停用")
+        const availability = !binding.enabled ? bindingDisabled()
           : !state.available ? state : mismatch ? storedBindingUnavailable(mismatch) : fn!.availability;
         result.push({ ...structuredClone(binding), scene_provider_id: scene.provider.provider_id,
           availability: actionAvailabilityForCaller(context, availability, fn && availability === fn.availability ? fn.provider : scene.provider) });
@@ -736,9 +740,9 @@ export class ActionService implements ActionClient, ActionRegistryPort {
       context.signal?.throwIfAborted();
       if (!this.sceneCurrent(scene)
         || !entryToken || this.registry.registrationToken(entry) !== entryToken
-        || !targetToken || this.registry.registrationToken(target) !== targetToken) throw new ActionError("actions.provider_changed", "原舞台、场景或判断能力已停止或重新加载");
-      requireSynchronous(context.assert_authority_current?.(authority.entry, entry.action?.permissions));
-      requireSynchronous(context.assert_authority_current?.(reference));
+        || !targetToken || this.registry.registrationToken(target) !== targetToken) throw new ActionError("actions.provider_changed", "Entry, scene or judgment registration changed", { text_key: "workbench.kernel.error.scene-changed" });
+      requireSynchronous(context.assert_authority_current?.(authority.entry, entry.action?.permissions), "Entry authority check must be synchronous");
+      requireSynchronous(context.assert_authority_current?.(reference), "Action authority check must be synchronous");
       context.signal?.throwIfAborted();
     };
     check();
@@ -748,7 +752,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     const current = bindings.find(value => value.binding_id === binding.binding_id && bindingBelongsTo(value, scene, context));
     if (!current || current.revision !== binding.revision || current.enabled !== binding.enabled
       || current.function.capability_id !== binding.function.capability_id
-      || current.function.provider_id !== binding.function.provider_id) throw new ActionError("actions.provider_changed", "原场景绑定已变化，请重新读取");
+      || current.function.provider_id !== binding.function.provider_id) throw new ActionError("actions.provider_changed", "Scene binding changed", { text_key: "workbench.kernel.error.binding-changed" });
     const directory = scene.definition.recommendation_source === "subject-offers"
       ? await inDirectoryPassAsync(() => Promise.all(registeredActionMetadata(this.registry, context, (definition, provider) => metadataVisible(definition, provider, context))
           .map(async metadata => ({ ...metadata, availability: await this.registry.metadataAvailabilityAsync(context, { ...metadata, action_provider: metadata.provider }) }))))
@@ -759,7 +763,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
       : directory?.find(value => value.capability_id === reference.capability_id && value.provider.provider_id === reference.provider_id);
     const mismatch = binding.enabled ? this.storedBindingMismatch(context, scene, fn, reference, directory) : undefined;
     const state = await (tryNonBlockingCall(scene.availability, [context], { requireSynchronous: true }) ?? scene.availability(context));
-    const availability = !binding.enabled ? unavailable("actions.binding_disabled", "此使用位置已停用")
+    const availability = !binding.enabled ? bindingDisabled()
       : !state.available ? state : mismatch ? storedBindingUnavailable(mismatch) : fn!.availability;
     check();
     return { ...binding, scene_provider_id: scene.provider.provider_id, ...(fn ? { function_title: fn.action.title } : {}), availability };
@@ -770,11 +774,11 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     for (const view of await this.discoverScenesAsync(context, judgment)) {
       if (selection && (view.definition.scene_id !== selection.scene_id || view.definition.version !== selection.scene_version || view.provider.provider_id !== selection.provider_id)) continue;
       const scene = this.sceneOf(view);
-      if (!scene) throw new ActionError("actions.provider_changed", "读取配置位置时场景已重新加载");
+      if (!scene) throw new ActionError("actions.provider_changed", "Scene reloaded while reading targets", { text_key: "workbench.kernel.error.scene-changed" });
       if (!scene.handler.targets) continue;
       const targets = await scene.handler.targets(context);
       const bindings = await (tryNonBlockingCall(scene.handler.bindings, [context]) ?? scene.handler.bindings(context));
-      if (!this.sceneCurrent(scene)) throw new ActionError("actions.provider_changed", "读取配置位置时场景已重新加载");
+      if (!this.sceneCurrent(scene)) throw new ActionError("actions.provider_changed", "Scene reloaded while reading targets", { text_key: "workbench.kernel.error.scene-changed" });
       const fn = judgment ? (fnLoaded ? knownFn : await (async () => {
         fnLoaded = true;
         const matched = await this.discoverOneAsync(context, judgment);
@@ -783,16 +787,16 @@ export class ActionService implements ActionClient, ActionRegistryPort {
       const ids = new Set<string>();
       for (const target of targets) {
         if (!target.binding_id || !target.title || (target.revision !== null && (typeof target.revision !== "string" || !target.revision)) || ids.has(target.binding_id)) {
-          throw new ActionError("actions.target_invalid", "消费场景返回了不完整或重复的配置位置");
+          throw new ActionError("actions.target_invalid", "Scene returned an incomplete or duplicate target", { text_key: "common.error.invalid" });
         }
         ids.add(target.binding_id);
         const configurationAvailability = !view.configuration_availability.available ? view.configuration_availability
           : target.availability && !target.availability.available ? target.availability
             : !this.scenePermitted(context, view.definition, view.provider, view.definition.configuration_permissions!, "local_write")
-              ? unavailable("actions.forbidden", "缺少场景配置权限") : { available: true as const };
+              ? unavailable("actions.forbidden", "Scene configuration permission required") : { available: true as const };
         const availability: ActionAvailability = !configurationAvailability.available ? configurationAvailability : !view.availability.available ? view.availability
           : target.activation_availability && !target.activation_availability.available ? target.activation_availability
-            : !this.scenePermitted(context, view.definition, view.provider, target.activation_permissions ?? [], "local_write") ? unavailable("actions.forbidden", "缺少启用此位置所需的权限")
+            : !this.scenePermitted(context, view.definition, view.provider, target.activation_permissions ?? [], "local_write") ? unavailable("actions.forbidden", "Target activation permission required")
             : view.mismatch ? sceneMismatchUnavailable("actions.scene_incompatible", view.mismatch)
             : fn && !fn.availability.available ? fn.availability : { available: true };
         const binding = bindings.find(b => b.binding_id === target.binding_id && bindingBelongsTo(b, scene, context));
@@ -814,32 +818,32 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     // The scene this binding is for, named once: the binding read back from its owner below names no provider.
     const named = { scene_id: binding.scene_id, scene_version: binding.scene_version, provider_id: binding.scene_provider_id ?? options?.provider_id };
     const scene = await this.requireSceneAsync(context, named, purpose);
-    if (!bindingBelongsTo(binding, scene, context)) throw new ActionError("actions.scope_mismatch", "绑定作用域与当前场景不符");
+    if (!bindingBelongsTo(binding, scene, context)) throw new ActionError("actions.scope_mismatch", "Binding does not belong to this scene", { text_key: "common.error.forbidden" });
     const requiredPermissions = [...(purpose === "execute" ? scene.definition.permissions : []), ...(options ? scene.definition.configuration_permissions ?? [] : [])];
     let targetRevision: string | null | undefined;
     if (options) {
       assertAvailable(await (tryNonBlockingCall(scene.configurationAvailability, [context], { requireSynchronous: true }) ?? scene.configurationAvailability(context)));
-      if (scene.provider.provider_id !== options.provider_id) throw new ActionError("actions.provider_changed", "消费场景的提供方已变化");
-      if (!scene.handler.targets) throw new ActionError("actions.configuration_unavailable", "此场景尚未提供配置位置");
-      if (!this.scenePermitted(context, scene.definition, scene.provider, scene.definition.configuration_permissions!, "local_write")) throw new ActionError("actions.forbidden", "缺少场景配置权限");
+      if (scene.provider.provider_id !== options.provider_id) throw new ActionError("actions.provider_changed", "Scene provider changed", { text_key: "workbench.kernel.error.provider-changed" });
+      if (!scene.handler.targets) throw new ActionError("actions.configuration_unavailable", "Scene has no configuration targets", { text_key: "workbench.scene.undeclared" });
+      if (!this.scenePermitted(context, scene.definition, scene.provider, scene.definition.configuration_permissions!, "local_write")) throw new ActionError("actions.forbidden", "Scene configuration permission required", { text_key: "common.error.forbidden" });
       const target = (await scene.handler.targets(context)).find(target => target.binding_id === binding.binding_id);
-      if (!target) throw new ActionError("actions.binding_missing", "原配置位置已不存在");
+      if (!target) throw new ActionError("actions.binding_missing", "Scene configuration target no longer exists", { text_key: "workbench.kernel.error.target-missing" });
       if (target.availability) assertAvailable(target.availability);
       if (binding.enabled && target.activation_availability) assertAvailable(target.activation_availability);
       if (binding.enabled) {
         requiredPermissions.push(...target.activation_permissions ?? []);
-        if (!this.scenePermitted(context, scene.definition, scene.provider, requiredPermissions, "local_write")) throw new ActionError("actions.forbidden", "缺少启用此位置所需的权限");
+        if (!this.scenePermitted(context, scene.definition, scene.provider, requiredPermissions, "local_write")) throw new ActionError("actions.forbidden", "Target activation permission required", { text_key: "common.error.forbidden" });
       }
       // D6: local scene-binding saves use last-write-wins instead of rejecting a stale caller expected_revision;
       // pass the live target revision into the owner write so edits racing across awaits inside this request are still caught.
       targetRevision = target.revision;
-      if (await this.requireSceneAsync(context, named, purpose) !== scene) throw new ActionError("actions.provider_changed", "消费场景已重新加载");
+      if (await this.requireSceneAsync(context, named, purpose) !== scene) throw new ActionError("actions.provider_changed", "Scene reloaded", { text_key: "workbench.kernel.error.scene-changed" });
       binding = { ...binding, title: target.title, ...(target.href ? { href: target.href } : { href: undefined }) };
     }
     if (options && !binding.enabled) {
       const current = (await (tryNonBlockingCall(scene.handler.bindings, [context]) ?? scene.handler.bindings(context))).find(value => value.binding_id === binding.binding_id && bindingBelongsTo(value, scene, context));
-      if (!current) throw new ActionError("actions.binding_missing", "此位置尚未绑定判断");
-      if (actionKey(current.function) !== actionKey(binding.function) || current.function.provider_id !== binding.function.provider_id) throw new ActionError("actions.binding_changed", "原绑定已变化，不能停用其他判断");
+      if (!current) throw new ActionError("actions.binding_missing", "Target has no judgment binding", { text_key: "workbench.kernel.error.rule-missing" });
+      if (actionKey(current.function) !== actionKey(binding.function) || current.function.provider_id !== binding.function.provider_id) throw new ActionError("actions.binding_changed", "Binding changed before deactivation", { text_key: "workbench.kernel.error.binding-changed" });
       binding = { ...current, enabled: false };
     }
     // The owner keeps its own bindings: which provider's scene one is for is the owner itself, never stored in its record.
@@ -853,19 +857,19 @@ export class ActionService implements ActionClient, ActionRegistryPort {
       await options.before_write?.();
       await context.validate_authority?.(saved.function);
       await context.validate_permissions?.(requiredPermissions);
-      if (registration !== this.registry.registrationToken(definition) || await this.requireSceneAsync(context, named, purpose) !== scene) throw new ActionError("actions.provider_changed", "配置期间来源已变化");
+      if (registration !== this.registry.registrationToken(definition) || await this.requireSceneAsync(context, named, purpose) !== scene) throw new ActionError("actions.provider_changed", "Provider changed during configuration", { text_key: "workbench.kernel.error.scene-changed" });
       await this.requireCompatibleAsync(context, scene, saved.function);
     }
     if (options && !binding.enabled) {
       await options.before_write?.();
       await context.validate_permissions?.(requiredPermissions);
     }
-    if (await this.requireSceneAsync(context, named, purpose) !== scene) throw new ActionError("actions.provider_changed", "配置期间消费场景已重新加载");
+    if (await this.requireSceneAsync(context, named, purpose) !== scene) throw new ActionError("actions.provider_changed", "Scene reloaded during configuration", { text_key: "workbench.kernel.error.scene-changed" });
     context.signal?.throwIfAborted();
     assertCurrentAuthority(context, binding.enabled ? saved.function : undefined, requiredPermissions);
     await runSceneEffect(context, { reference: binding.enabled ? saved.function : undefined, permissions: requiredPermissions,
       assertCurrent: () => {
-        if (this.requireScene(context, named, purpose) !== scene || (judgment && this.registry.registrationToken(judgment) !== judgmentRegistration)) throw new ActionError("actions.provider_changed", "配置期间场景或判断已重新加载");
+        if (this.requireScene(context, named, purpose) !== scene || (judgment && this.registry.registrationToken(judgment) !== judgmentRegistration)) throw new ActionError("actions.provider_changed", "Scene or judgment reloaded during configuration", { text_key: "workbench.kernel.error.scene-changed" });
       },
       recheck: async () => {
         await options?.before_write?.();
@@ -885,7 +889,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     const named = { scene_id: reference.scene_id, scene_version: reference.version, provider_id: reference.provider_id };
     const scene = await this.requireSceneAsync(context, named);
     const storedBinding = (await (tryNonBlockingCall(scene.handler.bindings, [context]) ?? scene.handler.bindings(context))).find(b => b.binding_id === bindingId && bindingBelongsTo(b, scene, context));
-    if (!storedBinding || !storedBinding.enabled) throw new ActionError("actions.binding_missing", "未找到启用的场景绑定");
+    if (!storedBinding || !storedBinding.enabled) throw new ActionError("actions.binding_missing", "No enabled scene binding found", { text_key: "workbench.kernel.error.rule-required" });
     const binding = structuredClone(storedBinding);
     await this.requireCompatibleAsync(context, scene, binding.function, true);
     const functionDefinition = this.actionDefinition(context, binding.function);
@@ -895,7 +899,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     const prepared = scene.handler.prepare ? await scene.handler.prepare(context, event) : { input: event };
     const assertSceneCurrent = () => {
       if (this.requireScene(context, named) !== scene || this.registry.registrationToken(functionDefinition) !== functionRegistration) {
-        throw new ActionError("actions.provider_changed", "判断期间能力或消费场景已重新加载，请重新执行");
+        throw new ActionError("actions.provider_changed", "Action or scene reloaded during judgment", { text_key: "workbench.kernel.error.scene-changed" });
       }
       context.signal?.throwIfAborted();
     };
@@ -907,7 +911,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
       // the binding on and its judgment the same leaves it the binding's answer, paid for, consumed with the binding it was made under
       // (decision 70, D-34).
       if (!current?.enabled || actionKey(current.function) !== actionKey(binding.function) || current.function.provider_id !== binding.function.provider_id) {
-        throw new ActionError("actions.binding_changed", "判断期间场景绑定已停用或改指向别的判断");
+        throw new ActionError("actions.binding_changed", "Binding disabled or redirected during judgment", { text_key: "workbench.kernel.error.binding-changed" });
       }
       await this.requireCompatibleAsync(context, scene, current.function, true);
       assertSceneCurrent();
@@ -925,9 +929,9 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     if (!scene || !this.sceneVisible(scene, context)) {
       // A named provider that is gone while another provider's scene of this identity is there: a different scene, never substituted, and said so.
       if (ref.provider_id !== undefined && this.scenesInScope(context, ref).some(value => this.sceneVisible(value, context))) {
-        throw new ActionError("actions.provider_changed", "消费场景的提供方已变化");
+        throw new ActionError("actions.provider_changed", "Scene provider changed", { text_key: "workbench.kernel.error.provider-changed" });
       }
-      throw new ActionError("actions.scene_missing", "场景不存在或不可访问");
+      throw new ActionError("actions.scene_missing", "Scene missing or inaccessible", { text_key: "workbench.kernel.error.scene-missing" });
     }
     return scene;
   }
@@ -1040,14 +1044,14 @@ export class ActionService implements ActionClient, ActionRegistryPort {
   private dependencyAvailability(context: ActionCallContext, definition: ActionDefinition, metadata = false): ActionAvailability {
     const key = JSON.stringify([context.project_id, (definition as HostCapabilityDescriptor).action_provider?.provider_id ?? null, definition.capability_id]);
     const checking = this.checkingDependencies.get(context) ?? this.checkingDependencies.set(context, new Set<string>()).get(context)!;
-    if (checking.has(key)) return unavailable("actions.dependency_cycle", "能力之间存在循环依赖，请修正插件声明"); checking.add(key);
+    if (checking.has(key)) return unavailable("actions.dependency_cycle", "Action dependency cycle"); checking.add(key);
     try {
       for (const reference of definition.action.required_actions ?? []) {
         const resolution = this.resolve(context, reference);
         if (resolution.kind !== "found") {
           if (resolution.kind === "ambiguous") return resolutionAvailability(resolution);
-          if (providerReplaced(this.registry, context, reference, resolution)) return unavailable("actions.provider_changed", "所需能力的提供方已变化，原引用不能自动替换");
-          return resolution.code === "actions.missing" ? unavailable("actions.dependency_missing", "所需能力未注册或版本已失效") : resolutionAvailability(resolution);
+          if (providerReplaced(this.registry, context, reference, resolution)) return { available: false, code: "actions.provider_changed", reason: "Required action provider changed", text_key: "workbench.kernel.error.provider-changed" };
+          return resolution.code === "actions.missing" ? unavailable("actions.dependency_missing", "Required action not registered") : resolutionAvailability(resolution);
         }
         const dependency = resolution.descriptor;
         const state = metadata ? this.registry.metadataAvailability(context, dependency) : this.registry.availability(context, dependency);
@@ -1065,14 +1069,14 @@ export class ActionService implements ActionClient, ActionRegistryPort {
   ): Promise<ActionAvailability> {
     if (!definition.action.required_actions?.length && !definition.action.required_roles?.length) return { available: true };
     const key = JSON.stringify([context.project_id, (definition as HostCapabilityDescriptor).action_provider?.provider_id ?? null, definition.capability_id]);
-    if (ancestors.has(key)) return unavailable("actions.dependency_cycle", "能力之间存在循环依赖，请修正插件声明");
+    if (ancestors.has(key)) return unavailable("actions.dependency_cycle", "Action dependency cycle");
     const nextAncestors = new Set(ancestors).add(key);
     for (const reference of definition.action.required_actions ?? []) {
       const resolution = this.resolve(context, reference);
       if (resolution.kind !== "found") {
         if (resolution.kind === "ambiguous") return resolutionAvailability(resolution);
-        if (providerReplaced(this.registry, context, reference, resolution)) return unavailable("actions.provider_changed", "所需能力的提供方已变化，原引用不能自动替换");
-        return resolution.code === "actions.missing" ? unavailable("actions.dependency_missing", "所需能力未注册或版本已失效") : resolutionAvailability(resolution);
+        if (providerReplaced(this.registry, context, reference, resolution)) return { available: false, code: "actions.provider_changed", reason: "Required action provider changed", text_key: "workbench.kernel.error.provider-changed" };
+        return resolution.code === "actions.missing" ? unavailable("actions.dependency_missing", "Required action not registered") : resolutionAvailability(resolution);
       }
       const dependency = resolution.descriptor;
       const state = await (metadata
@@ -1102,7 +1106,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
       if (provider.provider_id !== reference.provider_id || (provider.project_id && provider.project_id !== context.project_id)) continue;
       // A read-only question about one binding: an owner that throws or answers late counts as not deleted, so the binding stays
       // `judgment_missing` and the other bindings in the same list or run are unaffected.
-      try { if (requireSynchronous(deleted(structuredClone(reference), context), "删除查询必须同步完成") === true) return true; } catch { /* not deleted */ }
+      try { if (requireSynchronous(deleted(structuredClone(reference), context), "Deletion lookup must be synchronous") === true) return true; } catch { /* not deleted */ }
     }
     return false;
   }
@@ -1179,7 +1183,7 @@ function roleDependencyAvailability(
     if (!providerFailure) return { available: true };
     firstFailure ??= providerFailure;
   }
-  return firstFailure ?? unavailable("actions.dependency_missing", "所需能力协议未注册");
+  return firstFailure ?? unavailable("actions.dependency_missing", "Required action protocol not registered");
 }
 
 async function roleDependencyAvailabilityAsync(
@@ -1220,7 +1224,7 @@ async function roleDependencyAvailabilityAsync(
     if (!providerFailure) return { available: true };
     firstFailure ??= providerFailure;
   }
-  return firstFailure ?? unavailable("actions.dependency_missing", "所需能力协议未注册");
+  return firstFailure ?? unavailable("actions.dependency_missing", "Required action protocol not registered");
 }
 
 function projectScenes(context: ActionCallContext, declared: readonly { scene: RegisteredScene; metadata: Pick<ActionSceneView, "definition" | "provider"> }[], directory: readonly ActionView[] = []) {
@@ -1331,9 +1335,9 @@ function exactBindings<D, H>(definitions: readonly D[], handlers: readonly H[], 
   const expected = new Set(definitions.map(key)), result = new Map<string, H>();
   for (const handler of handlers) {
     const id = key(handler);
-    if (!expected.has(id) || result.has(id)) throw new ActionError("actions.unredeemed", `${label}处理器未声明或重复：${id}`);
+    if (!expected.has(id) || result.has(id)) throw new ActionError("actions.unredeemed", `${label} handler undeclared or duplicated: ${id}`, { text_key: "common.error.unavailable" });
     result.set(id, handler);
   }
-  for (const id of expected) if (!result.has(id)) throw new ActionError("actions.unredeemed", `${label}未兑现：${id}`);
+  for (const id of expected) if (!result.has(id)) throw new ActionError("actions.unredeemed", `${label} handler missing: ${id}`, { text_key: "common.error.unavailable" });
   return result;
 }

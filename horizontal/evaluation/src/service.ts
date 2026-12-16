@@ -58,7 +58,7 @@ export interface EvaluationServiceOptions {
 
 function assertPersonCaller(caller: ActionCallContext): void {
   if (caller.audience !== "user" || caller.actor_id !== LOCAL_PERSON_ACTOR_ID || Boolean(caller.delegated_by)) {
-    throw evaluationErrors.forbidden("只有本人能管理评测样本、运行端到端评测或记录人工复查");
+    throw evaluationErrors.forbidden("Evaluation requires the direct user", { key: "workbench.evaluation.error.person-only" });
   }
 }
 
@@ -72,11 +72,16 @@ function validateWindow(window: EvaluationSampleInput["window"]): void {
   if (!window) return;
   for (const [label, raw] of [["since", window.since], ["until", window.until], ["observation_cutoff_at", window.observation_cutoff_at]] as const) {
     if (raw !== undefined && Number.isNaN(Date.parse(raw))) {
-      throw evaluationErrors.invalid(`样本时间窗口字段 ${label} 不是合法 ISO 时间：${raw}`);
+      const keys = {
+        since: "workbench.evaluation.error.start-invalid",
+        until: "workbench.evaluation.error.end-invalid",
+        observation_cutoff_at: "workbench.evaluation.error.cutoff-invalid",
+      } as const;
+      throw evaluationErrors.invalid(`Invalid sample timestamp: ${label}`, { key: keys[label], args: { value: raw } });
     }
   }
   if (window.since && window.until && Date.parse(window.since) > Date.parse(window.until)) {
-    throw evaluationErrors.invalid("样本时间窗口 since 不能晚于 until");
+    throw evaluationErrors.invalid("Sample window starts after its end", { key: "workbench.observation.error.time-order" });
   }
 }
 
@@ -84,7 +89,7 @@ function validateDeliverySources(input: EvaluationSampleInput): void {
   const platformPrefixes = Object.values(OBSERVATION_SERVICE_PREFIXES);
   const ids = new Set<string>();
   for (const exp of input.expectations) {
-    if (ids.has(exp.expectation_id)) throw evaluationErrors.invalid("同一样本的预期编号不能重复");
+    if (ids.has(exp.expectation_id)) throw evaluationErrors.invalid("Duplicate expectation ID in sample", { key: "workbench.evaluation.error.duplicate-expectation" });
     ids.add(exp.expectation_id);
     if (exp.stage !== "delivery") continue;
     let facts: readonly string[];
@@ -102,10 +107,10 @@ function validateDeliverySources(input: EvaluationSampleInput): void {
     if (!facts.length && input.query.fact) facts = [input.query.fact];
     const judgesReply = requiresReply || facts.some(fact => platformPrefixes.some(prefix => fact.startsWith(prefix + ".")));
     if (judgesReply && ((role !== undefined && role !== "reply") || facts.some(fact => fact !== "agent.reply"))) {
-      throw evaluationErrors.invalid("评判模型交付须使用 agent.reply 的 reply 正文。已冻结的样本请用新版本登记正确来源。");
+      throw evaluationErrors.invalid("Model delivery requires agent.reply evidence with the reply role", { key: "workbench.evaluation.error.reply-required" });
     }
     if (!judgesReply && role !== undefined && !isPluginDeliveryRole(role) && !(facts.length === 0 && input.work_mode === "mixed" && role === "reply")) {
-      throw evaluationErrors.invalid("评判业务插件交付须使用 output 产出或 body 正文。已冻结的样本请用新版本登记正确来源。");
+      throw evaluationErrors.invalid("Plugin delivery requires output or body evidence", { key: "workbench.evaluation.error.output-required" });
     }
   }
 }
@@ -252,11 +257,9 @@ export class EvaluationService {
     caller.signal?.throwIfAborted();
     const sample = this.store.getSample(input.sample_id, input.sample_version);
     if (!sample) {
-      throw evaluationErrors.not_found(
-        input.sample_version !== undefined
-          ? `评测样本 ${input.sample_id}@${input.sample_version} 不存在`
-          : `评测样本 ${input.sample_id} 不存在`,
-      );
+      throw evaluationErrors.not_found("Evaluation sample not found", input.sample_version !== undefined
+        ? { key: "workbench.evaluation.error.version-missing", args: { version: input.sample_version } }
+        : { key: "workbench.evaluation.error.sample-missing" });
     }
     validateDeliverySources(sample);
     this.collectingRuns.add(sample);
@@ -274,7 +277,7 @@ export class EvaluationService {
       const checkSample = () => {
         const current = this.store.getSample(sample.sample_id, sample.version);
         if (!this.collectingRuns.has(sample) || current?.frozen_digest !== sample.frozen_digest || current.created_at !== sample.created_at) {
-          throw evaluationErrors.not_found("评测期间样本已移除或替换，请重新选择样本");
+          throw evaluationErrors.not_found("Sample removed or replaced during evaluation", { key: "workbench.evaluation.error.sample-changed" });
         }
       };
       checkSample();
@@ -321,7 +324,7 @@ export class EvaluationService {
       defineAction(evaluationActions.runsGet, (caller, input): EvaluationRunView => {
         assertPersonCaller(caller);
         const run = this.store.getRun(input.run_id);
-        if (!run) throw evaluationErrors.not_found(`评测运行 ${input.run_id} 不存在`);
+        if (!run) throw evaluationErrors.not_found(`Evaluation run not found: ${input.run_id}`, { key: "workbench.evaluation.error.run-missing" });
         return run;
       }),
       defineAction(evaluationActions.runsList, (caller, input): EvaluationRunListOutput => {
@@ -332,9 +335,9 @@ export class EvaluationService {
       defineAction(evaluationActions.runsCompare, (caller, input): EvaluationRunComparison => {
         assertPersonCaller(caller);
         const baseline = this.store.getRun(input.baseline_run_id);
-        if (!baseline) throw evaluationErrors.not_found(`基线评测运行 ${input.baseline_run_id} 不存在`);
+        if (!baseline) throw evaluationErrors.not_found(`Baseline run not found: ${input.baseline_run_id}`, { key: "workbench.evaluation.error.baseline-missing" });
         const candidate = this.store.getRun(input.candidate_run_id);
-        if (!candidate) throw evaluationErrors.not_found(`候选评测运行 ${input.candidate_run_id} 不存在`);
+        if (!candidate) throw evaluationErrors.not_found(`Candidate run not found: ${input.candidate_run_id}`, { key: "workbench.evaluation.error.candidate-missing" });
         return compareEvaluationRuns(baseline, candidate);
       }),
       defineAction(evaluationActions.reviewsRecord, (caller, input) => this.recordReview(caller, input)),

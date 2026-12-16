@@ -75,7 +75,8 @@ test("RAC-634-MIG-01 a provider whose relation has no list part is rejected befo
   let calls = 0;
   const bind = goalsActions.attachBind;
   assert.throws(() => service.registerProvider({ provider, definitions: [bind], handlers: [{ ...bind, handle() { calls++; return {}; } }] }),
-    (error: unknown) => error instanceof ActionError && error.code === "actions.definition_invalid" && /放置关联 goal 缺少 list 角色/u.test(error.message));
+    (error: unknown) => error instanceof ActionError && error.code === "actions.definition_invalid" && error.text_key === "common.error.invalid"
+      && Array.isArray(error.cause) && error.cause.some(problem => /放置关联 goal 缺少 list 角色/u.test(problem)));
   assert.deepEqual(service.inspect(caller), []);
   assert.equal(calls, 0);
 });

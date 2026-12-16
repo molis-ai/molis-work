@@ -1,5 +1,5 @@
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   PermissionCaller,
   PermissionGrantInput,
@@ -11,7 +11,7 @@ import type { ProjectSelection, ProjectWorkspaceDirectoryRecord } from "@molis-a
 import type { RuntimeContextBindingRecord } from "@molis-ai/molis-work-contracts/modules/private-work-context";
 import type { ExternalToolEntry, ExternalToolId, ExternalToolPath } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import {
-  sessionsErrors,
+  sessionsErrors as errors,
   type ExternalSessionActivity,
   type ExternalSessionConnectionChoice,
   type ExternalSessionEntry,
@@ -45,19 +45,31 @@ export interface SessionSourceFailureInfo {
   readonly retryable: boolean;
 }
 
+const sourceFailureWords = {
+  tool_missing: "workbench.sessions.reason-tool-missing",
+  version_mismatch: "workbench.sessions.reason-version-mismatch",
+  timed_out: "workbench.sessions.reason-timed-out",
+  read_error: "workbench.sessions.read-failed",
+  parse_error: "workbench.sessions.reason-parse-error",
+  login_expired: "workbench.sessions.reason-login-expired",
+  connection_removed: "workbench.sessions.reason-connection-removed",
+  account_changed: "workbench.sessions.reason-account-changed",
+} as const satisfies Record<SessionPortFailureKind, string>;
+
 export function sessionSourceFailure(
   kind: SessionPortFailureKind,
   message: string,
   retryable = kind === "timed_out" || kind === "read_error",
+  text: ActionErrorText = { key: sourceFailureWords[kind] },
 ): ActionError {
   const details = { failure_kind: kind, retryable };
   if (kind === "login_expired" || kind === "connection_removed" || kind === "account_changed") {
-    return sessionsErrors.needs_login(message, details);
+    return errors.needs_login(message, text, details);
   }
   if (kind === "version_mismatch" || kind === "parse_error") {
-    return sessionsErrors.version_unreadable(message, details);
+    return errors.version_unreadable(message, text, details);
   }
-  return sessionsErrors.read_failed(message, details);
+  return errors.read_failed(message, text, details);
 }
 
 export function readSessionSourceFailure(error: unknown): SessionSourceFailureInfo | null {

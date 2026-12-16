@@ -414,7 +414,7 @@ test("B-12 gatherKit lists only the reporters, each read anew: a grant taken bac
       ? { provider_id, title: provider_id, kind: "plugin", plugin_id: PLUGIN_ID, plugin_install_id: "i-notes" }
       : { provider_id, title: provider_id, kind: "system" },
     action: { input_type: KIT_REPORT_INPUT_TYPE, output_type: KIT_REPORT_OUTPUT_TYPE },
-    availability: available ? { available: true } : { available: false, reason: "授权已收回" },
+    availability: available ? { available: true } : { available: false, code: "actions.forbidden", text_key: "common.error.forbidden", reason: "Grant revoked" },
   }) as never;
   const prompt = {
     kind: "prompt", entry_id: "brief", name: "brief", description: "", version: { label: "1" },
@@ -446,7 +446,7 @@ test("B-12 gatherKit lists only the reporters, each read anew: a grant taken bac
   const revoked = await gatherKit(caller, client as never, WORDS);
   assert.deepEqual(names(revoked), [], "a grant taken back shows at the next gather");
   assert.deepEqual(asked, ["plugin-install"], "the reporter whose grant was taken back is not called");
-  assert.deepEqual(revoked.issues.map(issue => [issue.provider_id, issue.message]), [["notes.reporter", "授权已收回"]]);
+  assert.deepEqual(revoked.issues.map(issue => [issue.provider_id, issue.message]), [["notes.reporter", "actions.forbidden"]]);
 
   now.granted = true; now.enabled = false;
   const disabled = await gatherKit(caller, client as never, WORDS);

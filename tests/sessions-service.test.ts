@@ -1,4 +1,4 @@
-import { paginateAndSearchTranscript, parseMessageJsonlLines, readJsonlLines } from "../horizontal/sessions/dist/adapters/shared.js";
+import { discoveryCursor, nextDiscoveryCursor, paginateAndSearchTranscript, parseMessageJsonlLines, readJsonlLines } from "../horizontal/sessions/dist/adapters/shared.js";
 import { createHostCodexProtocolsPort } from "../apps/local-host/dist/sessions-codex-rpc.js";
 import { RUN_MATERIAL_BYTES, type AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.ts";
@@ -10,7 +10,7 @@ import path from "node:path";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { EXTERNAL_SESSION_LIST_MAX, sessionsActions, type ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
+import { EXTERNAL_SESSION_FILE_MAX_BYTES, EXTERNAL_SESSION_LIST_MAX, EXTERNAL_SESSION_SUGGEST_MAX_GROUPS, sessionsActions, type ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
 import { MolisWorkLocalHost, createHostPermissions, createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import {
@@ -404,8 +404,9 @@ test("SRB-12 SRB-15 SRB-16 scope counts, project AI read CAS, suggestion caching
       const following = await svc.list(resume, PERSON_CALLER);
       assert.equal(following.sessions.length, 1);
       assert.notEqual(following.sessions[0]!.session_key, first.sessions[0]!.session_key);
-      await assert.rejects(svc.list({ ...resume, view: "unfiled" }, PERSON_CALLER), { code: "sessions.cursor_invalid" });
-      await assert.rejects(svc.list(resume, { ...PERSON_CALLER, audit_actor_id: "other-reader" }), { code: "sessions.cursor_invalid" });
+      const invalidCursor = { code: "sessions.cursor_invalid", text_key: "common.error.invalid" };
+      await assert.rejects(svc.list({ ...resume, view: "unfiled" }, PERSON_CALLER), invalidCursor);
+      await assert.rejects(svc.list(resume, { ...PERSON_CALLER, audit_actor_id: "other-reader" }), invalidCursor);
 
       const countsOpen = (await svc.scopeRead({ include_counts: true }, personInProject("proj-1"))).project_ai_reads[0]!;
       assert.equal(countsOpen.current, true);
@@ -435,7 +436,8 @@ test("SRB-12 SRB-15 SRB-16 scope counts, project AI read CAS, suggestion caching
 
       await assert.rejects(
         () => svc.attributionSuggest({ session_keys: unfiled.sessions.map(s => s.session_key) }, PERSON_CALLER),
-        (err: unknown) => err instanceof ActionError && err.code === "sessions.too_many_groups",
+        (err: unknown) => err instanceof ActionError && err.code === "sessions.too_many_groups"
+          && err.text_key === "workbench.sessions.error.too-many-groups" && err.text_args?.limit === EXTERNAL_SESSION_SUGGEST_MAX_GROUPS,
       );
 
       const twoKeys = unfiled.sessions.slice(0, 2).map(s => s.session_key);
@@ -767,14 +769,16 @@ test("P1-05 C-09: external session scopes and project AI read permits live in Un
 
       // Revoking `sessions:read` directly via UnifiedPermissionService immediately blocks AI session queries (`C-09`).
       await hostPerms.service.revoke({ principal: { kind: "human", entry: "workbench" }, project_id: "proj-ups" }, aiGrant.grantId);
+      const readOff = (err: unknown) => err instanceof ActionError && err.code === "sessions.project_ai_read_off"
+        && err.text_key === "workbench.sessions.error.ai-read-off" && err.details?.next_step === "open_project_ai_read";
       await assert.rejects(
         () => svc.historyRead({ session_key: sessionKey, limit: 50 }, agentCaller),
-        (err: unknown) => err instanceof ActionError && err.code === "sessions.project_ai_read_off",
+        readOff,
         "revoking sessions:read directly in UPS immediately blocks history reads",
       );
       await assert.rejects(
         () => svc.list({ view: "project" }, agentCaller),
-        (err: unknown) => err instanceof ActionError && err.code === "sessions.project_ai_read_off",
+        readOff,
         "revoking sessions:read directly in UPS immediately blocks session list",
       );
     } finally {
@@ -879,12 +883,24 @@ test("decision 91: complete groups retain exact opening messages inline or by a 
   });
 });
 
+test("discovery names the tool when every session uses an unsupported format", () => {
+  const first = nextDiscoveryCursor(discoveryCursor(null, 0), 1, 2, 0, 1, "Example CLI");
+  assert.ok(first);
+  assert.throws(() => nextDiscoveryCursor(discoveryCursor(first, 0), 1, 2, 0, 1, "Example CLI"), {
+    code: "sessions.version_unreadable", text_key: "workbench.sessions.error.tool-format-unsupported",
+    text_args: { tool: "Example CLI" }, details: { failure_kind: "version_mismatch", retryable: false },
+  });
+});
+
 test("a source buffer that stops inside a person message cannot supply a partial opening", async () => {
   const records = ["Start here", "This message crosses the read buffer"].map(text => JSON.stringify({ type: "user", message: { role: "user", content: text } }));
   const stream = new Blob([records.join("\n")]).stream();
   const { lines, stopped } = await readJsonlLines(stream, new AbortController().signal, records[0]!.length + 2);
   const parsed = parseMessageJsonlLines(lines, stopped);
-  assert.throws(() => paginateAndSearchTranscript(parsed, { opening: true, limit: 2 }), { code: "sessions.file_too_large" });
+  assert.throws(() => paginateAndSearchTranscript(parsed, { opening: true, limit: 2 }), {
+    code: "sessions.file_too_large", text_key: "workbench.sessions.file-too-large",
+    text_args: { limit: EXTERNAL_SESSION_FILE_MAX_BYTES / (1024 * 1024) }, details: { max_bytes: EXTERNAL_SESSION_FILE_MAX_BYTES },
+  });
   assert.deepEqual(paginateAndSearchTranscript(parsed, { opening: true, limit: 1 }).entries.map(entry => entry.text), ["Start here"]);
 });
 

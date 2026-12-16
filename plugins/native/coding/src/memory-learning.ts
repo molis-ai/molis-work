@@ -12,7 +12,7 @@ export function codingMemorySources(execution: CodingExecution, projectId: strin
     for (const sessionId of new Set(sources.map(source => source.session_id))) {
       const record = execution.sessions.byRuntimeSession(projectId, sessionId);
       if (!record || record.archived || record.project_id !== projectId || record.runtime_session_id !== sessionId)
-        throw new ActionError("actions.forbidden", "记忆来源会话已归档或不再属于当前项目");
+        throw new ActionError("actions.forbidden", "Memory source session is archived or outside this project", { text_key: "coding.error.memory-source-gone" });
     }
     beforeWrite.assert_current();
   };

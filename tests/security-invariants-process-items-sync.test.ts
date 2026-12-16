@@ -85,9 +85,10 @@ test('S-140 PCSYNC-01 tampered, foreign, library-shaped and incomplete process b
   b.replication.apply(snapshot);
   const before = b.replication.read('coding-plan:session:1');
   const short = structuredClone(snapshot); short.versions.pop();
-  assert.throws(() => b.replication.apply(short), /缺少本机已有版本/); assert.deepEqual(b.replication.read('coding-plan:session:1'), before);
+  assert.deepEqual(validateProcessItemReplication(short, b.context), short);
+  assert.throws(() => b.replication.apply(short), { code: "artifacts.sync_invalid", kind: "invalid", text_key: "workbench.artifacts.error.history-incomplete" }); assert.deepEqual(b.replication.read('coding-plan:session:1'), before);
   const other = fixture(t); other.publish(1, 'different');
-  assert.throws(() => other.replication.apply(snapshot), /不同内容/);
+  assert.throws(() => other.replication.apply(snapshot), { code: "artifacts.artifact.version_conflict", kind: "invalid", text_key: "workbench.artifacts.error.version-conflict", details: { artifact_id: "coding-plan:session:1", version: 1 } });
   assert.deepEqual(other.replication.read('coding-plan:session:1')!.versions[0]!.payload, { text: 'different' });
 });
 
@@ -131,7 +132,9 @@ test('S-140 PCSYNC-01 a process id owned by another project cannot be rebound', 
     producer: { plugin_id: '4195638c-0ef3-4d89-9f95-e97baad5e8c8', binding_signature: '4195638c-0ef3-4d89-9f95-e97baad5e8c8' },
     content: { kind: 'inline', payload: { text: 'belongs to another project' } } });
   const before = b.owner.query.getArtifactVersion('another-project', { version_uuid: foreign.artifact.version_uuid });
-  assert.throws(() => b.replication.apply(a.replication.read('coding-plan:session:1')), /身份冲突/);
+  const incoming = a.replication.read('coding-plan:session:1')!;
+  assert.deepEqual(validateProcessItemReplication(incoming, b.context), incoming);
+  assert.throws(() => b.replication.apply(incoming), { code: "artifacts.sync_invalid", kind: "invalid", text_key: "common.error.invalid" });
   assert.equal(b.replication.read('coding-plan:session:1'), null);
   assert.deepEqual(b.owner.query.getArtifactVersion('another-project', { version_uuid: foreign.artifact.version_uuid }), before);
 });
@@ -140,6 +143,6 @@ test('S-140 PCSYNC-14 pure validation rejects incomplete bodies before any targe
   const source = fixture(t); source.publish(); const snapshot = source.replication.read('coding-plan:session:1')!;
   assert.deepEqual(validateProcessItemReplication(snapshot, source.context), snapshot);
   const bad = structuredClone(snapshot); bad.versions[0]!.payload = { tampered: true };
-  assert.throws(() => validateProcessItemReplication(bad, source.context), /校验失败/);
+  assert.throws(() => validateProcessItemReplication(bad, source.context), { code: "artifacts.sync_invalid", kind: "invalid", text_key: "common.error.invalid" });
   source.revoke(); assert.throws(() => validateProcessItemReplication(snapshot, source.context), /REVOKED/);
 });

@@ -9,7 +9,7 @@ import type { MaterialSourceContent } from "@molis-ai/molis-work-contracts/platf
 import { materialSourceErrors, isMaterialProxyConfigurationError, type MaterialUpload } from "@molis-ai/molis-work-contracts/services/materials";
 import { activeLocale, DEFAULT_WEB_LOCALE, pageLocale, webLanguage } from "./web-locale.js";
 
-import { localizeWebErrorMessage, readWorkbenchText } from "./ui-error-words.js";
+import { readWorkbenchText } from "./ui-error-words.js";
 
 export interface MaterialSourceOptions extends MaterialUploadOptions {
   /** Exact host names the whole read may contact (the page, its redirects, the API and images it follows to); unset, every public host. */
@@ -33,7 +33,7 @@ function acceptLanguageHeader(tag: string): string {
 function pageHeaders(locale: string): Record<string, string> {
   return { "accept-language": acceptLanguageHeader(locale), accept: "text/html,application/xhtml+xml,text/markdown,text/plain,application/json,application/pdf,*/*;q=0.8" };
 }
-function checkAborted(options: MaterialSourceOptions): void { if (options.signal?.aborted) throw materialSourceErrors.cancelled("来源提取已取消"); }
+function checkAborted(options: MaterialSourceOptions): void { if (options.signal?.aborted) throw materialSourceErrors.cancelled("Source extraction cancelled", { key: "common.error.cancelled" }); }
 function isSourceControlFailure(error: unknown): boolean {
   if (isMaterialProxyConfigurationError(error)) return true;
   if (error instanceof Error && error.name === "AbortError") return true;
@@ -84,9 +84,8 @@ export async function readMaterialSource(source: string, options: MaterialSource
       catch (error) {
         if (isSourceControlFailure(error)) stop.abort(error);
         current();
-        const message = localizeWebErrorMessage(error, "common.error.internal", locale);
-        if (error instanceof ActionError) throw new ActionError(error.code, message, { kind: error.kind, details: error.details });
-        throw materialSourceErrors.unavailable(message);
+        if (error instanceof ActionError) throw error;
+        throw materialSourceErrors.unavailable("Source reader operation failed", { key: "workbench.material.error.unreadable-page" });
       }
     }
     try {
@@ -131,5 +130,5 @@ export async function readMaterialSource(source: string, options: MaterialSource
     const text = response.data.toString("utf8");
     return { ...material, text, extractor: "public-text", coverage: coverage([], !!text.trim()) };
   }
-  throw materialSourceErrors.unsupported("来源不属于可读网页；可以上传文件继续");
+  throw materialSourceErrors.unsupported("Unsupported source content type", { key: "workbench.material.error.page-format" });
 }

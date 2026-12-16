@@ -27,7 +27,7 @@ export async function runLocalPluginInstall(input: LocalPluginInstallInput): Pro
     controlToken: connection.controlToken, homeId, path: ACTION_GATEWAY_PATH,
     uncertain: stage => cliText(stage === "interrupted" ? "workbench.cli.plugin-install-interrupted" : "workbench.cli.plugin-install-incomplete"),
     body: { operation: "plugin.install", home_id: homeId, project_id: input.project_id, bundle: input.bundle } });
-  if (!answer) throw new ActionError("actions.service_unavailable", `这个 Home 的常驻服务没有响应（${address}）；安装只交给它来做。先打开 Molis Work；它不在这个地址时用环境变量 ${RESIDENT_HOST_URL_ENV} 指定`);
+  if (!answer) throw new ActionError("actions.service_unavailable", "Resident service did not answer the plugin install request", { text_key: "workbench.plugin-install.error.service-unavailable", text_args: { address, variable: RESIDENT_HOST_URL_ENV } });
   if (!answer.ok) throw actionErrorFromResponse(answer.status, answer.body);
   return answer.body;
 }

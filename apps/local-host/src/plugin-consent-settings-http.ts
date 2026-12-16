@@ -14,12 +14,12 @@ export async function handlePluginConsentSettingsHttp({ request, response, url, 
     : url.pathname === "/api/settings/plugin-consents/grant-default-source" ? pluginConsentActions.grantDefaultSource : undefined);
   if (request.method !== "POST" || !definition) return false;
   const controller = new AbortController();
-  const cancel = () => controller.abort(new ActionError("actions.cancelled", "这次设置操作已经结束"));
+  const cancel = () => controller.abort(new ActionError("actions.cancelled", "Settings request ended", { text_key: "common.error.cancelled" }));
   const disconnected = () => { if (!response.writableEnded) cancel(); };
   request.once("aborted", cancel); response.once("close", disconnected);
   try {
-    if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "插件页面不能代本人管理同意");
-    if (project) throw new ActionError("actions.forbidden", "这项同意的设置入口与项目不一致");
+    if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot manage personal consent", { text_key: "common.error.forbidden" });
+    if (project) throw new ActionError("actions.forbidden", "Plugin consent settings cannot be scoped to a project", { text_key: "common.error.forbidden" });
     const input = await readLocalWebBody(request);
     const caller = await localWebActionContext(localHost, project, PLUGIN_CONSENT_PERMISSIONS, controller.signal);
     const result = await pluginConsentSettingsDoor.enter(caller, null, entry => localHost.homeActionClient().invoke(entry, definition, input));

@@ -43,7 +43,7 @@ export function roundMcp(runtime: Runtime, library: ReturnType<typeof createProl
       if (name === "read-mcp-resource") {
         const connection = args && typeof args === "object" && "connection" in args ? args.connection : undefined;
         const source = typeof connection === "string" ? sources.get(connection) : undefined;
-        if (!source) throw new Error("原轮没有选用这条 MCP 资料来源");
+        if (!source) throw new Error("MCP source not selected for this run");
         const transport = await library.holdTransport(owner, source);
         await transport.control.beforeEffect(); transport.control.assertCurrent();
         readers.set(transport.connection, transport);
@@ -52,9 +52,9 @@ export function roundMcp(runtime: Runtime, library: ReturnType<typeof createProl
       if (!name.startsWith("mcp:")) return;
       const ref = refs.get(name), key = origin?.toolCall;
       if (!ref || !key || !origin?.run || origin.session !== input.session_id || !args || typeof args !== "object" || Array.isArray(args)) {
-        throw new Error("原轮没有选用这条 MCP 工具或原调用不可读");
+        throw new Error("MCP tool not selected or call unavailable");
       }
-      if (calls.has(key)) throw new Error("原 MCP 调用编号正在使用");
+      if (calls.has(key)) throw new Error("MCP call ID already in use");
       const held = await library.holdTool(owner, ref, args as Record<string, unknown>);
       await held.beforeEffect(); held.assertCurrent();
       calls.set(key, { name, origin, held, used: false });
@@ -65,7 +65,7 @@ export function roundMcp(runtime: Runtime, library: ReturnType<typeof createProl
         || !isDeepStrictEqual(args, call.held.args) || call.effect && call.effect.id !== effect.id) return undefined;
       call.effect = effect;
       const activate = (permission: ReviewDecisionControl) => {
-        if (call.used || calls.get(origin!.toolCall!) !== call) throw new Error("原 MCP 操作已结束");
+        if (call.used || calls.get(origin!.toolCall!) !== call) throw new Error("MCP call has ended");
         call.permission = permission;
       };
       return { ...call.held, activate };

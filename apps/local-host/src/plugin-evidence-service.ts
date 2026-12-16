@@ -6,7 +6,7 @@ import { createEvidenceContentStore, openEvidenceLedger, runWithMolisWorkHome, t
 
 const refsOf = (value: readonly string[], what: string): string[] => {
   if (!Array.isArray(value) || !value.every(ref => typeof ref === "string")) {
-    throw new ActionError("actions.input_invalid", `${what}要给正文引用的列表`);
+    throw new ActionError("actions.input_invalid", `Evidence ${what} requires an array of content references`, { text_key: "common.error.invalid" });
   }
   return value;
 };
@@ -29,7 +29,7 @@ export function pluginEvidenceFor(context: PluginStartContext, partitionId: stri
   assertActive: () => void, store?: EvidenceContentStore): PluginEvidenceClient | undefined {
   if (home === undefined || !partitionId) return undefined;
   const holder = (holderKey: string): EvidenceHolder => {
-    if (typeof holderKey !== "string" || holderKey.length < 1 || holderKey.length > 200) throw new ActionError("actions.input_invalid", "持有键是 1 到 200 个字的文本");
+    if (typeof holderKey !== "string" || holderKey.length < 1 || holderKey.length > 200) throw new ActionError("actions.input_invalid", "Evidence holder key must be 1 to 200 characters", { text_key: "common.error.invalid" });
     return { partition_id: partitionId, owner_install: context.install_id, holder_key: holderKey };
   };
   // Opened on each call, in this Home: the ledger and the store's folder and keys are the Home's, whichever Home the process is in.
@@ -44,9 +44,9 @@ export function pluginEvidenceFor(context: PluginStartContext, partitionId: stri
     context.requireGrant(PLUGIN_EVIDENCE_COLLECT_PERMISSION);
     const scope = currentPluginInvocation();
     if (scope) assertCapturedPluginActionCurrent(scope, context);
-    if (!scope || !("definition" in scope)) throw new ActionError("actions.forbidden", "回收证据正文只能在本插件自己的动作里使用");
-    if (!scope.definition.action.permissions.includes(PLUGIN_EVIDENCE_COLLECT_PERMISSION)) throw new ActionError("actions.forbidden", "这个动作没有声明 evidence:collect");
-    if (pluginInvocationReadOnly(scope)) throw new ActionError("actions.forbidden", "只读调用里不能回收证据正文");
+    if (!scope || !("definition" in scope)) throw new ActionError("actions.forbidden", "Evidence collection requires the owning plugin action", { text_key: "common.error.forbidden" });
+    if (!scope.definition.action.permissions.includes(PLUGIN_EVIDENCE_COLLECT_PERMISSION)) throw new ActionError("actions.forbidden", "Action did not declare evidence:collect", { text_key: "common.error.forbidden" });
+    if (pluginInvocationReadOnly(scope)) throw new ActionError("actions.forbidden", "Read-only call cannot collect evidence", { text_key: "common.error.forbidden" });
     scope.signal?.throwIfAborted();
     return { permissions: [PLUGIN_EVIDENCE_COLLECT_PERMISSION] };
   };
@@ -54,9 +54,9 @@ export function pluginEvidenceFor(context: PluginStartContext, partitionId: stri
   const beforeWrite = async (): Promise<void> => {
     const scope = currentPluginInvocation();
     if (!scope) return;
-    if (pluginInvocationReadOnly(scope)) throw new ActionError("actions.forbidden", "只读调用里不能登记或回收证据正文");
+    if (pluginInvocationReadOnly(scope)) throw new ActionError("actions.forbidden", "Read-only call cannot hold or collect evidence", { text_key: "common.error.forbidden" });
     if ("definition" in scope) await scope.caller.beforeEffect();
-    else if ("scene" in scope && !pluginSceneEffectPassed(scope)) throw new ActionError("actions.forbidden", "场景回调写入前要先等 beforeEffect 通过");
+    else if ("scene" in scope && !pluginSceneEffectPassed(scope)) throw new ActionError("actions.forbidden", "Scene write preceded beforeEffect", { text_key: "common.error.forbidden" });
     assertActive();
     context.requireGrant(PLUGIN_EVIDENCE_COLLECT_PERMISSION);
     assertCapturedPluginActionCurrent(scope, context);
@@ -70,7 +70,7 @@ export function pluginEvidenceFor(context: PluginStartContext, partitionId: stri
   // Answered as promises: the ledger is this process's SQLite today, but a holder may not assume it always will be.
   return Object.freeze<PluginEvidenceClient>({
     async hold(holderKey, contentRefs) {
-      const who = holder(holderKey), refs = refsOf(contentRefs, "登记");
+      const who = holder(holderKey), refs = refsOf(contentRefs, "registration");
       assertActive();
       context.requireGrant(PLUGIN_EVIDENCE_COLLECT_PERMISSION);
       const scope = currentPluginInvocation();
@@ -81,7 +81,7 @@ export function pluginEvidenceFor(context: PluginStartContext, partitionId: stri
       await beforeWrite();
       return { held: withLedger(ledger => ledger.hold(who, refs)) };
     },
-    reclaim: (holderKey, contentRefs) => giveBack(holderKey, refsOf(contentRefs, "收回"), contentRefs),
-    release: (holderKey, candidates) => giveBack(holderKey, "all", refsOf(candidates, "释放")),
+    reclaim: (holderKey, contentRefs) => giveBack(holderKey, refsOf(contentRefs, "reclamation"), contentRefs),
+    release: (holderKey, candidates) => giveBack(holderKey, "all", refsOf(candidates, "release")),
   });
 }

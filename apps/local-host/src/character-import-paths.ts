@@ -16,8 +16,10 @@ export const sensitive = (name: string) => isCredentialPath(name)
   || /^(?:\.git|node_modules|outputs?|\.cache|__pycache__|\.pytest_cache|\.DS_Store|\.gnupg|auth(?:\.(?!md$).*)?|credentials?(?:\.(?!md$).*)?|secrets?(?:\.(?!md$).*)?|tokens?(?:\.(?!md$).*)?|sessions?|history|logs?)$/i.test(name)
   || /\.(?:key|sqlite|sqlite3|db|log)$/i.test(name);
 export const directory = (path: string) => { try { return statSync(path).isDirectory(); } catch { return false; } };
-export function confirmedDirectory(path: string, label: string): string {
-  if (typeof path !== "string" || !isAbsolute(path) || /[\0\r\n]/.test(path) || !directory(path)) throw characterErrors.invalid(`${label}必须是存在的绝对目录`);
+export function confirmedDirectory(path: string, field: "home" | "config" | "project"): string {
+  if (typeof path !== "string" || !isAbsolute(path) || /[\0\r\n]/.test(path) || !directory(path)) throw characterErrors.invalid("Expected an existing absolute directory", {
+    key: field === "config" ? "workbench.characters.error.config-folder" : field === "project" ? "workbench.characters.error.project-folder" : "common.error.invalid",
+  });
   return realpathSync(path);
 }
 
@@ -31,10 +33,10 @@ export interface DiscoveryRoots {
 }
 
 export function discoveryRoots(home: string, env: NodeJS.ProcessEnv, input: CharacterDiscoveryInput): DiscoveryRoots {
-  if (input.runtime_id !== undefined && !CHARACTER_IMPORT_RUNTIMES.includes(input.runtime_id)) throw characterErrors.invalid("不支持的外部 AI 工具来源");
-  if (input.config_root !== undefined && !input.runtime_id) throw characterErrors.invalid("指定设置文件夹时请先选择对应的 AI 工具");
-  const manualRoot = input.config_root === undefined ? undefined : confirmedDirectory(input.config_root, "配置目录");
-  const projectRoot = input.project_root === undefined ? undefined : confirmedDirectory(input.project_root, "项目目录");
+  if (input.runtime_id !== undefined && !CHARACTER_IMPORT_RUNTIMES.includes(input.runtime_id)) throw characterErrors.invalid("Unsupported external tool", { key: "workbench.characters.error.tool-unsupported" });
+  if (input.config_root !== undefined && !input.runtime_id) throw characterErrors.invalid("Configuration path requires a runtime", { key: "workbench.characters.choose-before-config" });
+  const manualRoot = input.config_root === undefined ? undefined : confirmedDirectory(input.config_root, "config");
+  const projectRoot = input.project_root === undefined ? undefined : confirmedDirectory(input.project_root, "project");
   const roots = Object.fromEntries(CHARACTER_IMPORT_RUNTIMES.map(id => [id, externalToolPath(externalTool(id).character_import.config_root, home, env)])) as Record<CharacterImportRuntimeId, string>;
   return { manualRoot, projectRoot, runtimes: input.runtime_id ? [input.runtime_id] : CHARACTER_IMPORT_RUNTIMES, roots };
 }

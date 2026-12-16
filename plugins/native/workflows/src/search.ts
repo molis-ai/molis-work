@@ -22,7 +22,7 @@ function workflowSearchContent(workflow: Workflow): string {
 }
 
 export function createWorkflowsSearchHandlers(projectId: string, read: WorkflowsStores["read"]): ActionHandlerBinding[] {
-  const scoped = (caller: ActionCallContext) => { if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "请求项目与流程所在项目不一致"); };
+  const scoped = (caller: ActionCallContext) => { if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Workflow search requested for another project", { text_key: "common.error.forbidden" }); };
   return [
     bindSearchEntriesHandler(workflowsSearchActions.entries, caller => {
       scoped(caller);
@@ -37,7 +37,7 @@ export function createWorkflowsSearchHandlers(projectId: string, read: Workflows
         scoped(caller);
         workflow = read(store => store.get(id));
       } catch (error) {
-        if ((error as { code?: string })?.code === "workflows.not_found") throw workflowsErrors.not_found("流程已删除");
+        if ((error as { code?: string })?.code === "workflows.not_found") throw workflowsErrors.not_found("Workflow no longer exists", { key: "workflows.error.not-found" });
         throw error;
       }
       return subjectContextPage({ subject: { kind: "workflow", id: workflow.workflow_id }, revision: String(workflow.revision), title: workflow.title,

@@ -87,7 +87,8 @@ export function mountMaterialsStage(host: { route(path: string): string; kit: Ma
         if (disposed || current !== request || !root.isConnected) return;
         current = "";
         delete root.dataset.assistantContext;
-        body.innerHTML = '<p class="side-files-problem">' + esc((error as Error).message) + "</p>";
+        body.innerHTML = '<p class="side-files-problem"></p>';
+        molisWorkRequest.show(body.querySelector("p")!, error, globalThis.t.text("workbench.side-panel-files.file-could-not-be-read"));
         root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
       }
     };

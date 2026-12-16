@@ -1,11 +1,10 @@
 import { redrawKeepingFocus } from "./editor.js";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Dataset, DatasetPage, Failure } from "./types.js";
 
 export function installEvents(page: DatasetPage): void {
   const { s, scope } = page;
   const options = { signal: scope.signal };
-  const reload = () => void page.loadList().catch((error: unknown) => page.showNote(messageOf(error), true));
+  const reload = () => void page.loadList().catch((error: unknown) => page.showFailure(error));
   if (page.host.onRefresh) scope.own(page.host.onRefresh(async ({ target, signal }) => {
     const selected = s.selected, epoch = s.editorSeq, edits = s.editRev;
     await page.loadList(signal);

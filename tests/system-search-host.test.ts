@@ -22,6 +22,7 @@ import { encodeSearchHitId } from "@molis-ai/molis-work-service-search";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindSearchEntriesHandler, defineSearchEntriesAction, definePlugin, defineSubjectContextAction, subjectContext } from "@molis-ai/molis-work-plugin-sdk";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
+import { pageText } from "./fixtures/page-text.js";
 
 // W1-f: a grant without a provider admits only platform providers, so the Form grants below name Form.
 const formActions = pinProvider(formPluginActions, FORM_PLUGIN_ID);
@@ -199,9 +200,9 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     assert.deepEqual(ids(await personal.json() as SearchQueryResponse), [], "the project list page searches personal content only");
     // W3-02-G1-03: actual HTTP input refusals keep their current codes; a formerly live, deleted result remains a normal business answer.
     for (const [path, input, code, message] of [
-      [`/projects/${a.project_id}/api/search/open`, { hit_id: "not a hit" }, "actions.input_invalid", "搜索结果标识无效，请重新搜索"],
-      [`/projects/${a.project_id}/api/search/query`, { query: "OKR", cursor: "not a cursor" }, "actions.input_invalid", "翻页位置已失效，请从第一页重新搜索"],
-      ["/api/search/query", { query: "OKR", scope: "project" }, "actions.project_required", "当前没有打开项目，只能搜索个人内容"],
+      [`/projects/${a.project_id}/api/search/open`, { hit_id: "not a hit" }, "actions.input_invalid", pageText("zh")("workbench.search.error.hit-stale")],
+      [`/projects/${a.project_id}/api/search/query`, { query: "OKR", cursor: "not a cursor" }, "actions.input_invalid", pageText("zh")("workbench.search.error.cursor-stale")],
+      ["/api/search/query", { query: "OKR", scope: "project" }, "actions.project_required", pageText("zh")("workbench.search.error.project-required")],
     ] as const) {
       const refused = await post(path, input), answer = await refused.json();
       assert.equal(refused.status, 400);

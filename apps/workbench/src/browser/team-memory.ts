@@ -28,8 +28,9 @@ export function teamMemoryPanel(teamId: string, name: string, readOnly: boolean,
     generation++; cursor = 0; entries.clear(); list.replaceChildren(); edit?.controller.abort();
   };
   const report = (error: unknown) => {
-    feedback.textContent = error && typeof error === 'object' && 'code' in error && error.code === 'TEAM_PUBLICATION_CHANGED'
-      ? t('workbench.team-memory.changed') : molisWorkRequest.text(error, t('workbench.spaces.unavailable'));
+    const fallback = error && typeof error === 'object' && 'code' in error && error.code === 'TEAM_PUBLICATION_CHANGED'
+      ? t('workbench.team-memory.changed') : t('workbench.spaces.unavailable');
+    molisWorkRequest.show(feedback, error, fallback);
   };
   const write = async (action: string, data: object) => {
     try {

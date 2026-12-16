@@ -52,9 +52,10 @@ for (const next of ["document", "popup"] as const) test(`APR-11/13: the browser 
   for (let n = 0; n < 100 && (await f.surface.identity(control)) === original.identity; n++) await setImmediate();
   assert.notEqual(await f.surface.identity(control), original.identity);
   const before = f.frames.length;
-  await assert.rejects(f.surface.observe("dom", control, original), /原观察的页面或来源已变化/u);
-  await assert.rejects(f.surface.focusedField!(control, original), /原观察的页面或来源已变化/u);
-  await assert.rejects(f.surface.perform({ what: "text", text: "never send to replacement" }, control, original), /原观察的页面或来源已变化/u);
+  const changed = { code: "browser.load_failed", text_key: "workbench.prologue.error.surface-changed" };
+  await assert.rejects(f.surface.observe("dom", control, original), changed);
+  await assert.rejects(f.surface.focusedField!(control, original), changed);
+  await assert.rejects(f.surface.perform({ what: "text", text: "never send to replacement" }, control, original), changed);
   assert.equal(f.frames.slice(before).some(frame => frame.method.startsWith("Input.") || frame.method.startsWith("Runtime.")), false);
   assert.match(new TextDecoder().decode(await f.surface.observe("dom", control, await surfaceTarget(f.surface, control))), /original content/u);
 });
@@ -75,7 +76,9 @@ test("APR-11: browser text dispatches after the final focus read and before wait
 for (const change of ["sensitive", "hidden"] as const) test(`APR-11: the final browser focus read refuses a field that became ${change}`, { timeout: 15_000 }, async t => {
   const f = await browser(t), control = surfaceContext("original");
   const original = await surfaceTarget(f.surface, control), early = f.holdNext("Page.createIsolatedWorld");
-  const refused = assert.rejects(f.surface.perform({ what: "text", text: "focus refusal" }, control, { ...original, approved_focus: "7" }), /密码类输入框|无法核对原输入框/u);
+  const refused = assert.rejects(f.surface.perform({ what: "text", text: "focus refusal" }, control, { ...original, approved_focus: "7" }), {
+    code: "browser.load_failed", text_key: change === "sensitive" ? "workbench.browser.error.sensitive-field" : "workbench.computer.error.field",
+  });
   await early.reached;
   if (change === "sensitive") f.makeSensitive(); else f.hideFocus();
   early.release();
@@ -213,7 +216,7 @@ test("APR-11: a selected app losing its last window can return to the list and s
   assert.notEqual(listTarget.identity, before.identity);
   assert.equal(listTarget.scope, "desktop:no-app");
   assert.match(new TextDecoder().decode(await f.surface.observe("accessibility-tree", f.control, listTarget)), /Notes/u);
-  await assert.rejects(f.surface.perform({ what: "key", keys: ["Enter"] }, f.control, before), /原应用已变化/u);
+  await assert.rejects(f.surface.perform({ what: "key", keys: ["Enter"] }, f.control, before), { code: "computer.outside_target", text_key: "workbench.computer.error.app-changed" });
   await f.surface.perform({ what: "app", app: f.other.bundle_id }, f.control, listTarget);
   const opened = f.frames.filter(frame => frame.op === "app.open").at(-1)?.params;
   assert.deepEqual({ bundle_id: opened?.bundle_id, expected_window: opened?.expected_window }, { bundle_id: f.other.bundle_id, expected_window: null });
@@ -421,7 +424,7 @@ test("APR-13: an original browser approval rejects a same-address replacement be
   f.event("Page.frameNavigated", { frame: { id: "frame", loaderId: "replaced-before-approval", url: "https://original.example/" } });
   await setImmediate(); await setImmediate();
   const decision = { review_id: review.review_id, version: review.reference.version, actor_id: "person" };
-  await assert.rejects(real.queue.respond({ ...decision, decision: "approve" }), /原观察的页面或窗口已变化/u);
+  await assert.rejects(real.queue.respond({ ...decision, decision: "approve" }), { code: "agent.review_not_permitted", text_key: "workbench.prologue.error.surface-changed" });
   assert.equal(real.queue.receipt(review.review_id)?.status, "pending");
   assert.equal(real.queue.receipt(review.review_id)?.decided_at, null);
   assert.equal(f.frames.some(frame => frame.method === "Input.insertText"), false);

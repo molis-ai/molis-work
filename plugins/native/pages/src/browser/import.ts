@@ -1,8 +1,8 @@
 import type { PagesImportFile } from "../action-schema.js";
 import { readDocuments } from "./library.js";
-import type {} from "@molis-ai/molis-work-plugin-sdk";
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { openDocument, save } from "./document.js";
-import { firstCharacters, required, said, statusOf } from "./dom.js";
+import { firstCharacters, required, statusOf } from "./dom.js";
 import { closeCreate, closeMore, closeMove } from "./menus.js";
 import { noteFailure } from "./notes.js";
 import type { PagesPage } from "./page.js";
@@ -48,6 +48,10 @@ export function bindImport(page: PagesPage) {
     status.textContent = text;
     status.classList.toggle("is-error", error);
   };
+  const showFailure = (error: unknown, fallback = uiText.text("pages.import.failed")) => {
+    status.classList.add("is-error");
+    molisWorkRequest.show(status, error, fallback);
+  };
   const help = () => {
     part("help").textContent = source.value === "notion" ? uiText.text("pages.import.help-notion") : source.value === "feishu" ? uiText.text("pages.import.help-feishu") : uiText.text("pages.import.help-other");
   };
@@ -69,7 +73,7 @@ export function bindImport(page: PagesPage) {
   };
   const request = async <T>(path: string, body: Record<string, unknown>) => {
     if (!sameProject()) throw new Error(uiText.text("pages.import.project-changed"));
-    return molisWorkRequest<T>(state.base + path, { method: "POST", body, fallback: uiText.text("pages.import.failed") });
+    return molisWorkRequest<T>(state.base + path, { method: "POST", body, key: typeof body.request_id === "string" ? body.request_id : undefined, fallback: uiText.text("pages.import.failed") });
   };
   const showPreview = (payload: ImportPreview) => {
     documents.replaceChildren();
@@ -106,7 +110,7 @@ export function bindImport(page: PagesPage) {
       const payload = await request<ImportPreview>("/preview", { files: parsed });
       state.files = parsed;
       showPreview(payload);
-    } catch (error) { message(said(error, uiText.text("pages.import.failed")), true); }
+    } catch (error) { showFailure(error); }
     finally { state.busy = false; filesInput.value = ""; sync(); }
   };
   const openDialog = async () => {
@@ -161,7 +165,8 @@ export function bindImport(page: PagesPage) {
       const code = statusOf(error);
       if (code !== undefined && [400, 404, 413].includes(code)) state.submission = null;
       state.blocked = code === 409;
-      message(said(error, uiText.text("pages.import.failed")) + (state.blocked ? "" : " " + uiText.text("pages.import.retry-hint")), true);
+      showFailure(error);
+      if (!state.blocked && !stepOf(error)) status.append(" " + uiText.text("pages.import.retry-hint"));
     } finally { state.busy = false; sync(); }
   });
   open.addEventListener("click", async () => {
@@ -169,6 +174,6 @@ export function bindImport(page: PagesPage) {
       message(uiText.text("pages.import.project-changed"), true); return;
     }
     const imported = state.finished[0];
-    if (imported) { try { await openDocument(page, imported); dialog.close(); } catch (error) { message(said(error, uiText.text("pages.error.save")), true); } }
+    if (imported) { try { await openDocument(page, imported); dialog.close(); } catch (error) { showFailure(error, uiText.text("pages.error.save")); } }
   });
 }

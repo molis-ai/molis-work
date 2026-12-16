@@ -1,3 +1,4 @@
+import { declarationIssues, declarationRefusal } from "./fixtures/declaration-manifest.js";
 import { startFixture } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -31,14 +32,14 @@ function manifest(extra: Partial<PluginManifest> = {}): PluginManifest {
     ...extra,
   };
 }
-const refusedWith = (pattern: RegExp) => (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && pattern.test(error.message);
+const refusedWith = (pattern: RegExp) => (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && pattern.test(declarationIssues(error));
 
 test("RAC-899: a service's own origins are only exact public https origins, each written once", () => {
   for (const origin of ["http://api.example-feed.com", "https://api.example-feed.com/", "https://api.example-feed.com/v1", "https://user@api.example-feed.com",
     "https://93.184.216.34", "https://[2606:2800::1]", "https://localhost", "https://feed.localhost", "https://printer.local", "https://intranet", "https://*.example-feed.com"]) {
-    assert.throws(() => parsePluginManifest(manifest({ connection_services: [service("example-feed", { origins: [origin] })] })), (error: unknown) => error instanceof ActionError && /origins|来源/u.test(error.message), origin);
+    assert.throws(() => parsePluginManifest(manifest({ connection_services: [service("example-feed", { origins: [origin] })] })), (error: unknown) => error instanceof ActionError && /origins|来源/u.test(declarationIssues(error)), origin);
   }
-  assert.throws(() => parsePluginManifest(manifest({ connection_services: [service("example-feed", { origins: ["https://api.example-feed.com", "https://api.example-feed.com"] })] })), /重复/u);
+  assert.throws(() => parsePluginManifest(manifest({ connection_services: [service("example-feed", { origins: ["https://api.example-feed.com", "https://api.example-feed.com"] })] })), declarationRefusal(/重复/u));
   assert.doesNotThrow(() => parsePluginManifest(manifest({ connection_services: [service("example-feed", { origins: ["https://api.example-feed.com", "https://api.example-feed.com:8443"] })] })));
 });
 

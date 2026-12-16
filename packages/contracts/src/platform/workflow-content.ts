@@ -150,7 +150,7 @@ export interface WorkflowContentHandlers {
   create?(input: WorkflowCreateInput, caller: ActionExecutionContext): WorkflowItemRef | Promise<WorkflowItemRef>;
 }
 function bindRole<I, O>(definition: ActionDefinition<I, O>, handler: ((input: I, caller: ActionExecutionContext) => O | Promise<O>) | undefined): ActionHandlerBinding {
-  if (!handler) throw new Error(`工作流内容能力缺少实现：${definition.capability_id}`);
+  if (!handler) throw new Error(`Missing workflow content handler for ${definition.capability_id}`);
   return bindActionHandler(definition, handler);
 }
 export function bindWorkflowContentHandlers(definitions: WorkflowContentActions | WorkflowSourceContentActions, handlers: WorkflowContentHandlers): ActionHandlerBinding[] {

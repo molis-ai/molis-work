@@ -41,7 +41,7 @@ const PROLOGUE_PROTOCOL: Partial<Record<ModelApiFormat, string>> = {
 
 export function prologueProtocolFor(format: ModelApiFormat): string {
   const protocol = PROLOGUE_PROTOCOL[format];
-  if (!protocol) throw new Error(`模型协议 ${format} 不是文本补全协议`);
+  if (!protocol) throw new Error(`Protocol ${format} does not support text completion`);
   return protocol;
 }
 

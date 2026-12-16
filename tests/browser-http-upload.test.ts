@@ -43,6 +43,9 @@ test("C-03/L5: a separator never becomes a path, and a name longer than a file s
   assert.deepEqual((await separated.json() as { chosen: string[] }).chosen, [".._escape.txt"], "the separator is replaced, nothing is cut");
   const refused = await upload([{ name: `${"名".repeat(100)}.txt`, text: "x" }]);
   assert.equal(refused.status, 400, "304 bytes is past what a file system names");
+  const body = await refused.json() as { code: string; text_key: string };
+  assert.equal(body.code, "browser.invalid");
+  assert.equal(body.text_key, "workbench.desktop-shelf.invalid-filename");
   assert.equal(chosen.length, 1, "nothing reaches the page for the refused upload");
 });
 
@@ -86,10 +89,12 @@ test("P2-02: /api/browser/sites and /api/browser/assistant preserve 413/400/500 
   const badDecision = await post("/api/browser/sites", { scope: "https://example.com", decision: "maybe" });
   assert.equal(badDecision.status, 400);
   assert.equal(badDecision.body.code, "actions.input_invalid");
+  assert.equal(badDecision.body.text_key, "common.error.invalid");
 
   const badScope = await post("/api/browser/sites", { scope: "https://example.com/with/path", decision: "allow" });
   assert.equal(badScope.status, 400);
   assert.equal(badScope.body.code, "actions.input_invalid");
+  assert.equal(badScope.body.text_key, "workbench.browser.error.site-address");
 
   // Unexpected internal failure stays 500 with actions.execution_failed and never leaks raw paths.
   failSet = new Error("SQLITE_BUSY: /Users/secret/home.db");

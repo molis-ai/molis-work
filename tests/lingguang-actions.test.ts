@@ -94,7 +94,7 @@ test("RAC-32 all Lingguang business actions register before UI, enforce identity
     const store = openLingguangStore(home, "b");
     let foreign: string;
     try { foreign = store.create({ body: "Another project" }).id; } finally { store.close(); }
-    await assert.rejects(bound.invoke(actions.discard, { ids: [spark.id, foreign] }), { code: "lingguang.not_found" });
+    await assert.rejects(bound.invoke(actions.discard, { ids: [spark.id, foreign] }), { code: "lingguang.not_found", text_key: "lingguang.error.gone" });
     assert.equal((await bound.invoke(actions.get, { id: spark.id })).spark.status, "inbox", "batch failure is atomic");
     await bound.invoke(actions.discard, { ids: [received.subject.id] });
     assert.deepEqual((await bound.invoke(actions.list, {})).items.map(row => row.id), [spark.id]);
@@ -115,7 +115,7 @@ test("BCDR-02 Lingguang pages past a discarded anchor without repeating a newer 
     const remaining = await bound.invoke(actions.list, { page_size: 2, cursor: first.next_cursor });
     assert.deepEqual(remaining.items.map(row => row.id), ids.slice(0, 2).reverse());
     assert.equal(remaining.next_cursor, null);
-    await assert.rejects(bound.invoke(actions.list, { cursor: "bad" }), { code: "lingguang.invalid" });
+    await assert.rejects(bound.invoke(actions.list, { cursor: "bad" }), { code: "lingguang.invalid", text_key: "common.error.invalid" });
   });
 });
 
@@ -123,7 +123,8 @@ test("lingguang.discard with the updated_at of the copy that was read keeps a sp
   await fixture(async ({ bound, client, caller }) => {
     const { spark } = await bound.invoke(actions.create, {});
     await bound.invoke(actions.update, { id: spark.id, body: "The Assistant noted this meanwhile" });
-    await assert.rejects(bound.invoke(actions.discard, { ids: [spark.id], expected_updated_at: { [spark.id]: spark.updated_at } }), { code: "lingguang.conflict" });
+    await assert.rejects(bound.invoke(actions.discard, { ids: [spark.id], expected_updated_at: { [spark.id]: spark.updated_at } }),
+      { code: "lingguang.conflict", text_key: "lingguang.error.changed-before-discard" });
     assert.equal((await bound.invoke(actions.get, { id: spark.id })).spark.status, "inbox", "refused: the spark and its words stay");
     const current = (await bound.invoke(actions.get, { id: spark.id })).spark;
     await bound.invoke(actions.discard, { ids: [spark.id], expected_updated_at: { [spark.id]: current.updated_at } });
@@ -472,8 +473,9 @@ for (const mode of ["missing", "failure", "empty", "cancel"] as const) {
     let enter!: () => void, release!: () => void;
     const entered = new Promise<void>(resolve => { enter = resolve; });
     const released = new Promise<void>(resolve => { release = resolve; });
+    const providerFailure = new Error("Fixture model failure");
     const provider: HostCompleteText = async () => {
-      if (mode === "failure") throw new Error("Fixture model failure");
+      if (mode === "failure") throw providerFailure;
       if (mode === "empty") return " ";
       enter(); await released; return "Late reply";
     };
@@ -482,8 +484,9 @@ for (const mode of ["missing", "failure", "empty", "cancel"] as const) {
       const { conversation } = await bound.invoke(actions.openConversation, { spark_ids: [spark.id] });
       const controller = new AbortController();
       const pending = client.invoke({ ...caller, signal: controller.signal }, actions.message, { id: conversation.id, body: "Question" });
-      const rejection = assert.rejects(pending, mode === "missing" ? { code: "actions.connection_required" }
-        : mode === "failure" ? { code: "plugin.model_failed", message: "模型请求失败，请重试" } : mode === "empty" ? { code: "lingguang.empty_reply" }
+      const rejection = assert.rejects(pending, mode === "missing" ? { code: "actions.model_required", recovery: "open_model_settings" }
+        : mode === "failure" ? (error: unknown) => error instanceof ActionError && error.code === "plugin.model_failed" && error.kind === "upstream" && !error.message.includes(providerFailure.message)
+        : mode === "empty" ? { code: "lingguang.empty_reply", text_key: "lingguang.error.empty-reply", recovery: "retry" }
         : { name: "AbortError" });
       if (mode === "cancel") { await entered; controller.abort(); release(); }
       await rejection;
@@ -518,7 +521,7 @@ for (const mode of ["edit", "discard", "other-message", "deleted"] as const) {
       released.resolve();
       if (mode === "deleted") {
         // The conversation is gone: there is nothing to write the turn to.
-        await assert.rejects(pending, { code: "lingguang.not_found" });
+        await assert.rejects(pending, { code: "lingguang.not_found", text_key: "lingguang.error.conversation-not-found" });
         return;
       }
       const saved = await pending;
@@ -558,11 +561,11 @@ test("RAC-31 real Runtime HTTP shares Host actions, rejects project tampering an
     // Only the project's own URL reaches 灵光; there is no unscoped one that picks a project from the request.
     assert.notEqual((await fetch(origin + `/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks?project_id=${project.project_id}`)).status, 200);
     const state = await http(`${path}/conversations`, { spark_ids: [spark.id] });
-    // W3-02-D: no model is `actions.connection_required`, whose kind (unavailable) is 503 at every plugin; 灵光 answered 400 through its own mapper.
+    // No model is the platform's `actions.model_required`, whose kind (unavailable) is 503 at every plugin; 灵光 answered 400 through its own mapper.
     const stream = await fetch(origin + `${path}/conversations/${state.conversation.id}/messages`, { method: "POST", body: JSON.stringify({ body: "No model" }),
       headers: { origin, "content-type": "application/json", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": crypto.randomUUID() } });
     const refusedReply = (await stream.text()).trim().split("\n").map(line => JSON.parse(line)).at(-1);
-    assert.deepEqual([refusedReply.type, refusedReply.status, refusedReply.code], ["error", 503, "actions.connection_required"]);
+    assert.deepEqual([refusedReply.type, refusedReply.status, refusedReply.code], ["error", 503, "actions.model_required"]);
     for (const old of ["/api/lingguang", "/api/plugins/lingguang"]) assert.equal((await fetch(origin + `/projects/${project.project_id}` + old)).status, 404);
     assert.equal((await bound.invoke(actions.getConversation, { id: state.conversation.id })).messages.length, 0);
     assert.equal((await bound.invoke(actions.list, {})).items.length, 1);
@@ -570,7 +573,7 @@ test("RAC-31 real Runtime HTTP shares Host actions, rejects project tampering an
     const blank = (await http(path, {})).spark;
     await bound.invoke(actions.update, { id: blank.id, body: "Written elsewhere" });
     const refused = await http(`${path}/discard`, { ids: [blank.id], expected_updated_at: { [blank.id]: blank.updated_at } }, 409);
-    assert.equal(refused.code, "lingguang.conflict");
+    assert.deepEqual([refused.code, refused.text_key], ["lingguang.conflict", "lingguang.error.changed-before-discard"]);
     assert.equal((await bound.invoke(actions.get, { id: blank.id })).spark.status, "inbox");
   } finally {
     if (server.listening) await new Promise<void>(resolve => server.close(() => resolve()));

@@ -81,7 +81,7 @@ export function projectPluginJudge(catalog: ReachCatalog, projectId: string, hom
   };
 }
 
-const DISABLED_IN_PROJECT: ActionAvailability = { available: false, code: "actions.plugin_disabled", reason: "此项目未启用该插件" };
+const DISABLED_IN_PROJECT: ActionAvailability = { available: false, code: "actions.plugin_disabled", reason: "Plugin disabled in this project", text_key: "common.error.plugin-disabled" };
 
 /** Installation failures belong to the runtime. Only a project membership refusal is reported as a project switch. */
 export function projectActionAvailability(withCatalog: LocalWebCatalogRunner, homeDirectory: string) {

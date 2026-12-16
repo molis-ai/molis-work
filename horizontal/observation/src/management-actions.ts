@@ -45,7 +45,7 @@ export async function handleSettingsSet(
 ): Promise<ObservationSettingsView> {
   assertPersonCaller(caller);
   if (Object.hasOwn(input, "retention_mode") || Object.hasOwn(input, "space_reminder_bytes"))
-    throw observationErrors.setting_invalid("清理期限和提醒线请通过 observation.preferences.write 按所见版本保存");
+    throw observationErrors.setting_invalid("Retention and alerts require a versioned preferences write", { key: "workbench.observation.error.save-preferences" });
   const readable = await resolveLiveReadableProjects(deps.env);
   await caller.beforeEffect();
   caller.assert_authority_current?.();
@@ -104,7 +104,7 @@ export async function handleCleanupPreview(
   if (typeof input.project_id === "string") {
     const readable = await resolveLiveReadableProjects(deps.env);
     if (readable && !readable.has(input.project_id)) {
-      throw observationErrors.forbidden("所选项目不存在、已删除或正在关闭");
+      throw observationErrors.forbidden("Selected project missing or closing", { key: "workbench.observation.error.project-unavailable" });
     }
   }
   const flowOwners = resolveFlowOwners(deps.flowOwners);
@@ -120,7 +120,7 @@ export async function handleCleanupApply(
   if (typeof input.project_id === "string") {
     const readable = await resolveLiveReadableProjects(deps.env);
     if (readable && !readable.has(input.project_id)) {
-      throw observationErrors.forbidden("所选项目不存在、已删除或正在关闭");
+      throw observationErrors.forbidden("Selected project missing or closing", { key: "workbench.observation.error.project-unavailable" });
     }
   }
   await caller.beforeEffect?.();

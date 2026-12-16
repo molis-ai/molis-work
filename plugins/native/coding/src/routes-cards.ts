@@ -26,7 +26,7 @@ export function cardsRoutes(a: CodingActivation): PluginRouteBinding[] {
       const runs = await Promise.all(snapshot.runs.map(run => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, run])));
       cards = await landRoundOffers(a.context, record, runs, beforeWrite, true);
     }
-    return cards.find(entry => entry.card_id === request.params.cardId) ?? (() => { throw codingCardErrors.card_unknown("这个会话没有这张建议卡"); })();
+    return cards.find(entry => entry.card_id === request.params.cardId) ?? (() => { throw codingCardErrors.card_unknown("Suggestion not found in the session", { key: "coding.error.card-missing" }); })();
   };
   return [
     a.route("coding.card-run", async (request, _api, execution, beforeWrite) => {

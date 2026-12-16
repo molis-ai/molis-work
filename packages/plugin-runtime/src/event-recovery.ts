@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import {
-  PluginEventError,
   type PluginEventCursorRecord,
   type PluginEventRecoveryInput,
   type PluginEventRecoveryView,
   type PluginEventResolutionRecord,
   type PluginEventsRepository,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { eventRefusal } from "./event-contract.js";
 import type { PluginHostLifecycle } from "./lifecycle.js";
 
 interface RecoveryPorts {
@@ -16,7 +17,7 @@ interface RecoveryPorts {
   closed: boolean;
 }
 
-function recoveryView(ports: RecoveryPorts, cursor: PluginEventCursorRecord): PluginEventRecoveryView {
+function recoveryView(ports: RecoveryPorts, cursor: PluginEventCursorRecord) {
   const event = ports.repository.list(ports.projectId, {
     source_plugin_id: cursor.source_plugin_id, event_type_id: cursor.event_type_id,
     type_version: cursor.type_version, since_sequence: cursor.delivered_sequence, limit: 1,
@@ -25,22 +26,25 @@ function recoveryView(ports: RecoveryPorts, cursor: PluginEventCursorRecord): Pl
   const subscribed = ports.lifecycle.contract(cursor.subscriber_plugin_id)?.subscribes.some(subscription =>
     subscription.event_type_id === cursor.event_type_id && subscription.type_version === cursor.type_version
       && subscription.from_plugin_ids.has(cursor.source_plugin_id));
-  const reason = ports.closed ? "插件运行平台已关闭"
-    : !current?.running ? "原订阅插件尚未运行，请先恢复插件"
+  const refusal = ports.closed ? { text_key: "common.error.service-stopping" }
+    : !current?.running ? { text_key: "common.error.plugin-unavailable" }
     : current.install_id !== cursor.subscriber_install_id || current.installation_generation !== cursor.subscriber_generation
-      ? "插件已重新安装，不能接管旧安装的事件"
-    : !subscribed ? "当前插件已不再订阅此事件"
-    : !event ? "原事件记录不可读取，不能猜测处理进度" : null;
+      ? { text_key: "workbench.plugin-runtime.error.notification-reinstalled" }
+    : !subscribed ? { text_key: "workbench.plugin-runtime.error.notification-unsubscribed" }
+    : !event ? { text_key: "workbench.plugin-runtime.error.notification-missing" } : null;
   return {
     cursor, event, subscriber_name: ports.lifecycle.manifest(cursor.subscriber_plugin_id)?.name ?? cursor.subscriber_plugin_id,
     source_name: ports.lifecycle.manifest(cursor.source_plugin_id)?.name ?? cursor.source_plugin_id,
-    subscriber_manifest_digest: current?.manifest_digest ?? null, can_recover: reason === null, unavailable_reason: reason,
+    subscriber_manifest_digest: current?.manifest_digest ?? null, can_recover: refusal === null, ...refusal,
   };
 }
 
 export function readEventRecoveries(ports: RecoveryPorts): PluginEventRecoveryView[] {
   return ports.repository.listCursors(ports.projectId).filter(cursor => cursor.state === "quarantined")
-    .map(cursor => recoveryView(ports, cursor));
+    .map(cursor => {
+      const view = recoveryView(ports, cursor);
+      return { ...view, unavailable_reason: view.text_key ? tryUiText(view.text_key) ?? null : null };
+    });
 }
 
 /**
@@ -55,17 +59,18 @@ export function resolveEventRecovery(ports: RecoveryPorts & { now(): Date; busy(
     || !Number.isSafeInteger(input.type_version) || input.type_version < 1
     || [input.subscriber_plugin_id, input.source_plugin_id, input.event_type_id, input.event_id,
       input.expected_install_id, input.expected_generation, input.expected_manifest_digest].some(value => typeof value !== "string" || !value)) {
-    throw new PluginEventError("plugin.event_recovery_invalid", "请重新读取待核对事件后再确认");
+    throw eventRefusal("plugin.event_recovery_invalid", "Invalid event recovery decision", { text_key: "workbench.plugin-runtime.error.review-notification" });
   }
   const previous = ports.repository.cursor(ports.projectId, input.subscriber_plugin_id, input,
     { install_id: input.expected_install_id, installation_generation: input.expected_generation });
   if (!previous || previous.state !== "quarantined") {
-    throw new PluginEventError("plugin.event_recovery_changed", "待核对事件已变化，请重新读取后确认");
+    throw eventRefusal("plugin.event_recovery_changed", "Event is no longer pending review", { text_key: "workbench.plugin-event-recovery.notification-has-been-handled-no-longer-available-close" });
   }
   const view = recoveryView(ports, previous);
   if (!view.can_recover || view.subscriber_manifest_digest !== input.expected_manifest_digest || view.event?.event_id !== input.event_id
     || ports.busy(input.subscriber_plugin_id, input.source_plugin_id)) {
-    throw new PluginEventError("plugin.event_recovery_changed", view.unavailable_reason ?? "插件或原处理已变化，请重新读取后确认");
+    throw eventRefusal("plugin.event_recovery_changed", "Event or subscriber changed during review",
+      { text_key: view.text_key ?? "workbench.plugin-runtime.error.review-notification" });
   }
   const at = ports.now().toISOString();
   const resolution: PluginEventResolutionRecord = {
@@ -80,7 +85,7 @@ export function resolveEventRecovery(ports: RecoveryPorts & { now(): Date; busy(
     delivered_sequence: input.decision === "skip" ? view.event!.sequence : previous.delivered_sequence,
   };
   if (!ports.repository.resolveCursor(previous, next, resolution)) {
-    throw new PluginEventError("plugin.event_recovery_changed", "待核对事件已被其他操作处理，请重新读取");
+    throw eventRefusal("plugin.event_recovery_changed", "Event recovery was already resolved", { text_key: "workbench.plugin-event-recovery.notification-has-been-handled-no-longer-available-close" });
   }
   return resolution;
 }

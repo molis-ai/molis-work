@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { BUILTIN_PLUGIN_CATALOG, pluginMarketCards } from "@molis-ai/molis-work-app-workbench";
 import { pluginRegistryProblems } from "../scripts/generate-plugin-registry.mjs";
 import { WORKSPACE_PACKAGES } from "../scripts/workspace-packages.mjs";
+import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 
 // RAC-568 (specs/archive/repository-anti-corruption/slices/w5-02-registry.md §B2, PG-065): what the market and the page heading show is the
@@ -29,7 +30,7 @@ test("RAC-568 the SDK preserves the owner’s trimmed summary and rejects empty 
     assert.equal(manifestProblems(declarationManifest(parts)), "", JSON.stringify(parts));
   }
   for (const summary of ["", "   ", 42, null, ["一句话"]]) {
-    assert.match(manifestProblems(declarationManifest({ summary })), /summary 必须是非空文字/, JSON.stringify(summary));
+    assert.throws(() => parsePluginManifest(declarationManifest({ summary })), { code: "plugin.manifest_invalid", text_key: "common.error.invalid", message: /summary.*nonempty text/ }, JSON.stringify(summary));
   }
 });
 

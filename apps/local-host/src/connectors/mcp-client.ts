@@ -56,7 +56,7 @@ export class ConnectorMcpClient extends Client {
         answer: message => {
           clear();
           if (isJSONRPCErrorResponse(message)) {
-            reject(McpError.fromError(message.error.code, message.error.message, message.error.data));
+            reject(McpError.fromError(message.error.code, "MCP request failed", message.error.data));
           } else if (isJSONRPCResultResponse(message)) {
             try {
               const result = safeParse(schema, message.result);

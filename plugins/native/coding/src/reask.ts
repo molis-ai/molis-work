@@ -31,16 +31,16 @@ export async function reaskMaterial(drafts: Readonly<Record<string, unknown>>, r
   const { run_id: runId, pending_id: pendingId, pending_revision } =
     (reask && typeof reask === "object" && !Array.isArray(reask) ? reask : {}) as Partial<ReaskRef>;
   if (typeof runId !== "string" || !runId || runId.length > 200 || typeof pendingId !== "string" || !pendingId || pendingId.length > 200) {
-    throw codingReaskErrors.reask_invalid("重新问需要原问题所在的轮次与问题");
+    throw codingReaskErrors.reask_invalid("Missing or invalid reask reference", { key: "common.error.invalid" });
   }
-  if (!record.runtime_session_id) throw codingReaskErrors.reask_not_this_session("这个问题不属于这个会话");
+  if (!record.runtime_session_id) throw codingReaskErrors.reask_not_this_session("Question does not belong to the session", { key: "coding.error.question-elsewhere" });
   const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
   const runs = (await actions.invoke(agent.readSession, [session])).runs;
-  if (!runs.some(ref => ref.run_id === runId)) throw codingReaskErrors.reask_not_this_session("这个问题不属于这个会话");
+  if (!runs.some(ref => ref.run_id === runId)) throw codingReaskErrors.reask_not_this_session("Question does not belong to the session", { key: "coding.error.question-elsewhere" });
   const run: AgentRunView = await actions.invoke(agent.readRun, [session, { session_id: session.session_id, run_id: runId }]);
   const question = run.awaiting_input.find(item => item.pending_id === pendingId);
-  if (!question || pending_revision !== undefined && pending_revision !== (question.pending_revision ?? null)) throw codingReaskErrors.reask_question_gone("这个问题已经不在了，不能重新问");
-  if (question.answerable !== false) throw codingReaskErrors.reask_question_open("这个问题还能回答，请直接回答");
+  if (!question || pending_revision !== undefined && pending_revision !== (question.pending_revision ?? null)) throw codingReaskErrors.reask_question_gone("Question is missing or its revision has changed", { key: "coding.error.question-gone" });
+  if (question.answerable !== false) throw codingReaskErrors.reask_question_open("Question still accepts answers", { key: "coding.error.question-open" });
   const reference = { run_id: runId, pending_id: pendingId, pending_revision: question.pending_revision ?? null };
   const { title, text } = questionDraftMaterial(question, drafts[JSON.stringify([runId, pendingId, question.pending_revision])]);
   return { reference, material: planTextMaterial({ material_id: `reask-${pendingId}`, title, text }) };

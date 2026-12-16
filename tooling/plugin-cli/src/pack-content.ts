@@ -26,7 +26,7 @@ export interface PackContentOptions {
   localeSource?: { directory: string; declaration: PluginLocalesDeclaration };
 }
 
-const invalid = (message: string): never => { throw pluginErrors.package_invalid(message); };
+const symlink = (file: string) => pluginErrors.package_invalid('Skill pack contains a symlink', { key: 'workbench.plugin-cli.error.symlink', args: { file } });
 
 /** Every regular file under one Skill folder, by its path there; a link, or anything that is neither file nor folder, is refused. */
 async function folderFiles(root: string, budget: { files: number; bytes: number }): Promise<Map<string, Uint8Array>> {
@@ -34,14 +34,14 @@ async function folderFiles(root: string, budget: { files: number; bytes: number 
   const walk = async (directory: string, prefix: string): Promise<void> => {
     for (const name of (await readdir(directory)).sort()) {
       const path = join(directory, name), relative = prefix + name, stat = await lstat(path);
-      if (stat.isSymbolicLink()) invalid(`打包不接受符号链接：${relative}`);
+      if (stat.isSymbolicLink()) throw symlink(relative);
       if (stat.isDirectory()) { await walk(path, `${relative}/`); continue; }
-      if (!stat.isFile()) invalid(`不是普通文件：${relative}`);
-      if (++budget.files > SKILL_LIMITS.filesPerPackage) invalid(`内容包至多 ${SKILL_LIMITS.filesPerPackage} 个文件`);
+      if (!stat.isFile()) throw pluginErrors.package_invalid('Skill pack entry is not a regular file', { key: 'workbench.plugin-cli.error.regular-file', args: { file: relative } });
+      if (++budget.files > SKILL_LIMITS.filesPerPackage) throw pluginErrors.package_invalid('Skill pack file count exceeds the limit', { key: 'workbench.plugin-cli.error.file-count', args: { limit: SKILL_LIMITS.filesPerPackage } });
       const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
       try {
         const size = (await handle.stat()).size;
-        if (size > SKILL_LIMITS.fileBytes || (budget.bytes += size) > SKILL_LIMITS.packageBytes) invalid(`文件或总量超过大小限制：${relative}`);
+        if (size > SKILL_LIMITS.fileBytes || (budget.bytes += size) > SKILL_LIMITS.packageBytes) throw pluginErrors.package_invalid('Skill file or package exceeds the size limit', { key: 'workbench.plugin-cli.error.file-limit', args: { file: relative } });
         files.set(relative, await handle.readFile());
       } finally { await handle.close(); }
     }
@@ -68,11 +68,11 @@ export async function prepareContentDraft(directory: string, options: PackConten
   const root = await realpath(directory), budget = { files: 0, bytes: 0 }, skills = [];
   for (const name of (await readdir(root)).sort()) {
     const path = join(root, name), stat = await lstat(path);
-    if (stat.isSymbolicLink()) invalid(`打包不接受符号链接：${name}`);
+    if (stat.isSymbolicLink()) throw symlink(name);
     if (!stat.isDirectory()) continue;
     skills.push(skillFromFolder(await folderFiles(path, budget)));
   }
-  if (!skills.length) invalid('目录里没有技能：每个技能是一个带 SKILL.md 的子目录');
+  if (!skills.length) throw pluginErrors.package_invalid('No skill folders found', { key: 'workbench.plugin-cli.error.no-skills' });
   // Only read to check the locale declaration: a draft carries no publisher, so any well-formed one does.
   const publisher = { publisher_id: options.publisherId };
   const localeSource = options.localeSource;

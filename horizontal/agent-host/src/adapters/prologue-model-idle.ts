@@ -107,7 +107,7 @@ export function withModelIdleWatchdog(host: NodeHost, guards: DispatchGuards): N
         });
         const outcome = await writing.run(writer, execute);
         if (!expired) return outcome;
-        throw Object.assign(createPrologueError("MODEL_NETWORK_FAILED", modelIdleReason()), { stop_category: "model-idle" });
+        throw Object.assign(createPrologueError("MODEL_NETWORK_FAILED", "Model stream went idle"), { stop_category: "model-idle", text_key: "workbench.assistant-stop.model-idle" });
       } finally {
         if (tracking && --active === 0) httpRequests.unsubscribe(observeWrite);
         writer.afterFence = undefined;

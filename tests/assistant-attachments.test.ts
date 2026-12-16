@@ -1,4 +1,5 @@
 import { roundMaterial } from "./fixtures/round-parts.js";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
@@ -146,11 +147,17 @@ test("B35-R5 a PDF the person brings is kept as a conversation attachment and re
     assert.equal(sent.title, "brief.pdf");
     assert.equal(JSON.parse(sent.text.split("\n\n")[0]!).pages, 1);
     assert.match(material.text ?? "", /Q4 plan brief[\s\S]*Weekly sync moves to Wednesday/);
-    await assert.rejects(access.readAttachment({ name: "broken.pdf", data: Buffer.from("%PDF-1.4\nnot really a pdf").toString("base64") }), (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid" && /PDF/i.test(error.message), "a damaged PDF says why");
-    await assert.rejects(access.readAttachment({ name: "archive.zip", data: Buffer.from([0x50, 0x4b, 0x03, 0x04, 1, 2, 3, 4]).toString("base64") }), (error: unknown) => error instanceof ActionError && error.code === "assistant.unsupported" && /这种文件还读不了/.test(error.message));
-    // Batch 112: audio and video are not transcribed, and the refusal says so.
-    await assert.rejects(access.readAttachment({ name: "clip.mp3", data: Buffer.from([0x49, 0x44, 0x33, 4, 0, 0]).toString("base64") }), (error: unknown) => error instanceof ActionError && error.code === "assistant.unsupported" && /音视频不转写/.test(error.message));
-    await assert.rejects(access.readAttachment({ name: "empty.pdf", data: "" }), /没有收到文件/);
+    // The Assistant wraps the material refusal. Verify both the public code and the reason the reader supplied.
+    for (const [name, bytes, outer, code, text_key] of [
+      ["broken.pdf", Buffer.from("%PDF-1.4\nnot really a pdf"), "assistant.invalid", "material.extraction_failed", "workbench.material-native.error.invalid-pdf"],
+      ["archive.zip", Buffer.from([0x50, 0x4b, 0x03, 0x04, 1, 2, 3, 4]), "assistant.unsupported", "material.attachment.unsupported", "workbench.material.error.attachment-format"],
+      ["clip.mp3", Buffer.from([0x49, 0x44, 0x33, 4, 0, 0]), "assistant.unsupported", "material.attachment.unsupported", "workbench.material.error.attachment-format"],
+    ] as const) {
+      const data = bytes.toString("base64");
+      await assert.rejects(access.readAttachment({ name, data }), (error: unknown) => error instanceof ActionError && error.code === outer);
+      await assert.rejects(attachments.attach({ file_name: name, data_base64: data }), { code, text_key });
+    }
+    await assert.rejects(access.readAttachment({ name: "empty.pdf", data: "" }), { code: "assistant.invalid", text_key: "workbench.assistant.error.file-missing" });
   } finally { store.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -213,7 +220,7 @@ test("a picture the person brings is kept by the platform's attachments and show
     // Marked as not seeing images: nothing is sent, the person hears why, and what they typed is kept.
     vision = false;
     const before = requests.length;
-    await assert.rejects(service.send({ text: "再看这张", request_id: "image-send-3", work_id: sent.work.work_id, materials: [material] }, {}), /不支持看图/);
+    await assert.rejects(service.send({ text: "再看这张", request_id: "image-send-3", work_id: sent.work.work_id, materials: [material] }, {}), { code: "agent.capability_unavailable", text_key: "workbench.prologue.error.vision-unsupported", kind: "invalid" });
     assert.equal(requests.length, before, "no model call ran");
     assert.equal(visionUses().length, 1, "a refused image has no usage receipt");
     assert.equal((await service.read(sent.work.work_id)).work.draft, "再看这张");
@@ -225,9 +232,9 @@ test("a picture the person brings is kept by the platform's attachments and show
       let handed = false; const [runtimeId, request, authority] = args;
       try { return await start(runtimeId, request, { ...authority, handing: () => { handed = true; authority.handing?.(); } }); } finally { handings.push(handed); }
     });
-    await assert.rejects(service.send({ text: "再看这张", request_id: "image-send-3", work_id: sent.work.work_id, materials: [material] }, {}), /不支持看图/);
+    await assert.rejects(service.send({ text: "再看这张", request_id: "image-send-3", work_id: sent.work.work_id, materials: [material] }, {}), { code: "agent.capability_unavailable", text_key: "workbench.prologue.error.vision-unsupported", kind: "invalid" });
     configured = false; vision = undefined;
-    await assert.rejects(service.send({ text: "没模型时", request_id: "image-send-5", work_id: sent.work.work_id }, {}), (error: unknown) => error instanceof ActionError && error.code !== "assistant.pending_request");
+    await assert.rejects(service.send({ text: "没模型时", request_id: "image-send-5", work_id: sent.work.work_id }, {}), (error: unknown) => error instanceof ActionError && error.code === "actions.model_required" && error.text_key === "common.error.model-required");
     assert.deepEqual(handings, [false, false], "neither round was handed to the runtime");
     assert.equal(store.requests.workOf("web-user", "image-send-3"), undefined);
     assert.equal(store.requests.workOf("web-user", "image-send-5"), undefined, "a missing model lets the request go too");
@@ -236,9 +243,9 @@ test("a picture the person brings is kept by the platform's attachments and show
     // LH4C-1 once the round is handed over, whatever the runtime throws leaves the outcome unknown: the request stays pending and is
     // never replayed, its repeat answering that the original is unconfirmed.
     const lost = t.mock.method(host, "start", async (...args: Parameters<typeof start>) => { args[2].handing?.(); throw new Error("the runtime's answer was lost"); });
-    await assert.rejects(service.send({ text: "交出去后没回音", request_id: "image-send-6", work_id: sent.work.work_id }, {}), (error: unknown) => error instanceof ActionError && error.code === "assistant.pending_request");
+    await assert.rejects(service.send({ text: "交出去后没回音", request_id: "image-send-6", work_id: sent.work.work_id }, {}), (error: unknown) => error instanceof ActionError && error.code === "assistant.pending_request" && error.text_key === "workbench.assistant.error.pending-request" && error.recovery === "check_result");
     assert.equal(store.requests.workOf("web-user", "image-send-6"), sent.work.work_id, "still pending");
-    await assert.rejects(service.send({ text: "交出去后没回音", request_id: "image-send-6", work_id: sent.work.work_id }, {}), (error: unknown) => error instanceof ActionError && error.code === "assistant.pending_request");
+    await assert.rejects(service.send({ text: "交出去后没回音", request_id: "image-send-6", work_id: sent.work.work_id }, {}), (error: unknown) => error instanceof ActionError && error.code === "assistant.pending_request" && error.text_key === "workbench.assistant.error.pending-request" && error.recovery === "check_result");
     assert.equal(lost.mock.callCount(), 1, "the repeat is not handed over again");
     lost.mock.restore();
     // LH4C-2 a send refused while its new work's session was being made leaves that session with the work, and the next send uses it:
@@ -246,9 +253,10 @@ test("a picture the person brings is kept by the platform's attachments and show
     let revoked = false;
     const createSession = host.createSession.bind(host);
     const creating = t.mock.method(host, "createSession", async (...args: Parameters<typeof createSession>) => { const made = await createSession(...args); revoked = true; return made; });
-    const fence = { assertBeforeStart: () => { if (revoked) throw new ActionError("actions.forbidden", "revoked while the session was made", { kind: "forbidden" }); } };
+    const revokedGrant = new ActionError("actions.forbidden", "Revoked while creating the session", { kind: "forbidden", text_key: "common.error.forbidden" });
+    const fence = { assertBeforeStart: () => { if (revoked) throw revokedGrant; } };
     const known = new Set((await service.list()).map(item => item.work_id));
-    await assert.rejects(service.send({ text: "新的一件事", request_id: "session-made-1", scope: personalPartition.project_id }, fence), /revoked/);
+    await assert.rejects(service.send({ text: "新的一件事", request_id: "session-made-1", scope: personalPartition.project_id }, fence), (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden" && error.text_key === "common.error.forbidden" && error.cause === revokedGrant);
     const made = (await service.list()).find(item => !known.has(item.work_id))?.work_id;
     assert.ok(made, "the refused send's work is there");
     const held = store.get("web-user", made).session_id;
@@ -280,18 +288,19 @@ test("a picture the person brings is kept by the platform's attachments and show
     vision = undefined;
     const forged = "0".repeat(64);
     await assert.rejects(service.send({ text: "看这个", request_id: "image-send-4", scope: personalPartition.project_id, materials: [{ ...material,
-      image: { ...material.image!, attachment: { subject: { kind: "conversation_attachment", id: `ca_${forged}` }, pin: { mode: "current", read_revision: forged } } } }] }, {}), /已不在了/);
+      image: { ...material.image!, attachment: { subject: { kind: "conversation_attachment", id: `ca_${forged}` }, pin: { mode: "current", read_revision: forged } } } }] }, {}), { code: "assistant.invalid", text_key: "workbench.assistant.error.image-gone", text_args: { title: material.title } });
     // Bytes gone from the store: the work says so, and asking for it gives the way out instead of a picture.
     await rm(join(home, "conversation-attachments", "blobs", createHash("sha256").update(image).digest("hex")));
     assert.equal(((await service.read(sent.work.work_id)).rounds[0]!.materials[0]! as Record<string, unknown>).expired, true);
-    await assert.rejects(service.materialAccess.materialImage(sent.work.work_id, material.material_id), (error: unknown) => error instanceof ActionError && error.code === "assistant.expired" && error.kind === "not_found" && /重新添加/.test(error.message));
+    await assert.rejects(service.materialAccess.materialImage(sent.work.work_id, material.material_id), (error: unknown) => error instanceof ActionError && error.code === "assistant.expired" && error.kind === "not_found" && error.text_key === "workbench.assistant-conversation.image-no-longer-kept-add-again");
 
     // P2: a blank document rejected for empty text cleans up its unreferenced orphan blob immediately.
     const blankDoc = Buffer.from("   \n\t  ", "utf8");
     const blankBlob = join(home, "conversation-attachments", "blobs", createHash("sha256").update(blankDoc).digest("hex"));
     await assert.rejects(
       service.materialAccess.readAttachment({ name: "blank.txt", data: blankDoc.toString("base64") }),
-      /没有读到文字/u,
+      // The extraction itself reported "no readable text", so the refusal names the file with that issue (the key without issues is `file-empty`).
+      { code: "assistant.invalid", text_key: "workbench.assistant.error.file-issues", text_args: { title: "blank.txt", issues: listArg(["未提取到可读文字"]) } },
     );
     assert.equal(existsSync(blankBlob), false, "unreferenced rejected empty document leaves no orphan blob on disk");
     // LH4C-3 a document kept but then not read is let go the same way.

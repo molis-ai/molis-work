@@ -9,15 +9,15 @@ import { reaskMaterial } from "./reask.js";
 import { type CodingRound, lastSuccessfulCheck, readRound, roundTaskText } from "./rounds.js";
 import { filled, roundImages, text } from "./run-inputs.js";
 import type { CodingSessionRecord } from "./store.js";
-import { codingFailure, codingText } from "./words.js";
+import { codingErrors, codingText } from "./words.js";
 
 function continuedOriginal(body: Record<string, unknown>, sessionId: string | null) {
   if (body.continued_from === undefined) return undefined;
   const value = body.continued_from;
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw codingFailure("coding.server.no-run-record");
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
   const ref = value as Record<string, unknown>;
   if (Object.keys(ref).some(key => key !== "session_id" && key !== "run_id") || ref.session_id !== sessionId
-    || typeof ref.run_id !== "string" || !ref.run_id || ref.run_id.length > 200) throw codingFailure("coding.server.no-run-record");
+    || typeof ref.run_id !== "string" || !ref.run_id || ref.run_id.length > 200) throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
   return { session_id: sessionId!, run_id: ref.run_id };
 }
 
@@ -38,25 +38,25 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
   const source = prior && !body.resumes && (repeat || check || !stored)
     ? await actions.invoke(agent.readRun, [{ runtime_id: record.runtime_id, session_id: prior.session_id }, prior]) : undefined;
   if ((repeat || check) && (!prior || source?.ref.session_id !== prior.session_id || source.ref.run_id !== prior.run_id))
-    throw codingFailure("coding.turn.request-unavailable");
+    throw codingErrors.invalid("Original round request is missing", { key: "coding.turn.request-unavailable" });
   // The Host original on a continuation belongs to its parent. Without our receipt it cannot recreate the operation.
   if (repeat && (stored?.replay?.unavailable || !stored && (source?.frozen.continued_from || source?.frozen.execution_plan
     || source?.frozen.image_materials?.length || source?.frozen.text_materials.length || source?.frozen.role_id === "writers")))
-    throw codingFailure("coding.turn.redo-unavailable");
+    throw codingErrors.invalid("Cannot replay the original round", { key: "coding.turn.redo-unavailable" });
   const previous = stored ? roundTaskText({ round: stored }) : source ? roundTaskText(source) : undefined;
-  if (repeat && !previous?.text) throw codingFailure("coding.turn.request-unavailable");
+  if (repeat && !previous?.text) throw codingErrors.invalid("Original round request is missing", { key: "coding.turn.request-unavailable" });
 
   // Session selections are current. A one-time pick cannot be re-granted by a run id, or silently omitted.
   const saved = savedMaterials(context, record.session_id);
   const selectedMaterials = body.materials === undefined ? saved : materialSelection(body.materials);
   const held = new Set(saved.map(codingMaterialKey)), selected = new Set(selectedMaterials.map(codingMaterialKey));
-  if (repeat && stored?.replay?.required_materials?.some(key => !selected.has(key))) throw codingFailure("coding.turn.redo-unavailable");
+  if (repeat && stored?.replay?.required_materials?.some(key => !selected.has(key))) throw codingErrors.invalid("Cannot replay the original round", { key: "coding.turn.redo-unavailable" });
   const temporary = [...selected].filter(key => !held.has(key));
 
   const planned = plan && planExecutionTask(context, record.runtime_session_id, plan.source);
   // A check comes from the source run's Host activity. The page supplies the reference only.
   const activity = check && source ? lastSuccessfulCheck(source.activity)?.receipt : undefined;
-  if (check && (!activity || activity.call_id !== body.rerun_check)) throw codingFailure("coding.turn.redo-unavailable");
+  if (check && (!activity || activity.call_id !== body.rerun_check)) throw codingErrors.invalid("Cannot replay the original round", { key: "coding.turn.redo-unavailable" });
   const rerun = check || !planned && stored?.replay?.rerun_check;
   const question = check || planned ? undefined : repeat ? stored?.replay?.reask : body.reask;
   const reask = question === undefined ? undefined : await reaskMaterial(drafts, record, question, actions);

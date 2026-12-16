@@ -4,11 +4,11 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { renderHomePluginPage, type WorkbenchAppearancePorts } from "@molis-ai/molis-work-app-workbench";
 import { pluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { localizeActionErrorResponse, localizeWebErrorMessage, readErrorWord } from "./ui-error-words.js";
+import { localizeActionErrorResponse, localizeWebErrorMessage } from "./ui-error-words.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { localOwnerContext } from "./local-web-actions.js";
-import { readLocalWebJson, sendLocalWebJson, writeLocalJson } from "./web-http.js";
+import { readLocalWebJson, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { answerPluginRoute, PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-operations.js";
 import { projectRouteControl } from "./plugin-actions-client.js";
 import { clientPageContext, pluginRouteControl } from "./plugin-route-control.js";
@@ -23,7 +23,7 @@ export type ShelfRouteProjectPlugins = (projectId: string) => Promise<{ readonly
 /** A tagged lazy frame must not fall through to a different scope or an unbound page. */
 function unavailableStage(response: ServerResponse, expected?: SurfaceInstallationRef): boolean {
   if (!expected) return false;
-  const refused = localizeActionErrorResponse(new ActionError("actions.provider_changed", readErrorWord("common.error.conflict")));
+  const refused = localizeActionErrorResponse(new ActionError("actions.provider_changed", "Shelf provider changed", { text_key: "common.error.conflict" }));
   writeLocalJson(response, refused.status, refused.body);
   return true;
 }
@@ -58,21 +58,24 @@ export async function handleShelfHttp(request: IncomingMessage, response: Server
   if (expected || (page ? page[1] !== pluginId : route![1] !== pluginId)) return unavailableStage(response, expected);
   const side = sidePage?.[2] ?? (page ? url.searchParams.get("side") : null);
   const sideView = side ? shelf.manifest.ui?.views?.find(view => view.slot === "side" && view.view_id === side) : undefined;
-  if (side !== null && !sideView) { sendLocalWebJson(response, 404, { error: readErrorWord("common.error.endpoint-not-found") }); return true; }
+  if (side !== null && !sideView) { sendLocalWebRefusal(response, new ActionError("actions.missing", "Shelf endpoint missing", { text_key: "common.error.endpoint-not-found" })); return true; }
   const operation = route ? url.pathname.slice(`/api/plugins/${pluginId}/`.length) : "";
   if (PLUGIN_MANAGEMENT_OPERATIONS.has(operation)) {
-    const missing = localizeActionErrorResponse(new ActionError("actions.missing", readErrorWord("common.error.endpoint-not-found")));
+    const missing = localizeActionErrorResponse(new ActionError("actions.missing", "Shelf endpoint missing", { text_key: "common.error.endpoint-not-found" }));
     writeLocalJson(response, missing.status, missing.body); return true;
   }
   const entry = { manifest: shelf.manifest };
   const pageLocale = () => ({ readText, htmlLang, accountRegistration, appearance: appearance?.current() });
   try { await shelf.ready(); }
   catch (error) {
-    const message = localizeWebErrorMessage(error, "common.error.plugin-unavailable");
     if (page) {
+      const message = localizeWebErrorMessage(error, "common.error.plugin-unavailable");
       response.writeHead(503, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": csp });
       response.end(renderHomePluginPage(entry, null, message, controlToken, pageLocale(), true, sideView?.view_id));
-    } else sendLocalWebJson(response, 503, { error: message });
+    } else {
+      const failure = error instanceof ActionError ? error : new ActionError("actions.plugin_unavailable", "Shelf startup failed", { text_key: "common.error.plugin-unavailable" });
+      writeLocalJson(response, 503, localizeActionErrorResponse(failure).body);
+    }
     return true;
   }
   if (bound && !sameInstalledRelease(bound.release, shelf.record)) return unavailableStage(response, { scope: "home", ...bound.release });
@@ -84,7 +87,7 @@ export async function handleShelfHttp(request: IncomingMessage, response: Server
   }
   const contribution = shelf.contribution();
   if (page) {
-    if (request.method !== "GET") { sendLocalWebJson(response, 405, { error: readErrorWord("common.error.method-not-allowed") }); return true; }
+    if (request.method !== "GET") { sendLocalWebJson(response, 405, { error: "Method not allowed" }); return true; }
     const slot = sideView ? "workbench.side" : "workbench.main";
     const view = contribution?.views?.find(view => (!sideView || view.descriptor.contribution_id === sideView.contribution_id)
       && view.descriptor.surfaces?.some(surface => surface.target_slot_id === slot));
@@ -95,15 +98,15 @@ export async function handleShelfHttp(request: IncomingMessage, response: Server
     return true;
   }
   if (!contribution) {
-    const missing = localizeActionErrorResponse(new ActionError("actions.missing", readErrorWord("common.error.plugin-unavailable")));
+    const missing = localizeActionErrorResponse(new ActionError("actions.missing", "Shelf plugin unavailable", { text_key: "common.error.plugin-unavailable" }));
     writeLocalJson(response, missing.status, missing.body); return true;
   }
   const abort = new AbortController();
-  const stop = () => abort.abort(new ActionError("actions.cancelled", readErrorWord("common.error.cancelled")));
+  const stop = () => abort.abort(new ActionError("actions.cancelled", "Shelf request cancelled", { text_key: "common.error.cancelled" }));
   const disconnected = () => { if (!response.writableEnded) stop(); };
   request.once("aborted", disconnected); response.once("close", disconnected);
   const plain = { ...pluginRouteControl(pageAuthority ? AbortSignal.any([abort.signal, pageAuthority.signal]) : abort.signal, () => {
-    if (host.lifecycle() !== "running" || !shelf.installation(shelf.record.install_id)) throw new ActionError("actions.plugin_unavailable", readErrorWord("common.error.plugin-unavailable"));
+    if (host.lifecycle() !== "running" || !shelf.installation(shelf.record.install_id)) throw new ActionError("actions.plugin_unavailable", "Shelf installation unavailable", { text_key: "common.error.plugin-unavailable" });
   }, pageAuthority?.assertCurrent), page_context: clientPageContext(request, url, page => page.pathname === `/plugins/${pluginId}` || page.searchParams.get("openPlugin") === pluginId ? shelf.manifest.name : null), project_title: project?.display_name };
   let routed: ReturnType<typeof projectRouteControl> | undefined;
   try {
@@ -120,16 +123,17 @@ export async function handleShelfHttp(request: IncomingMessage, response: Server
       // Shelf refuses in its own words: the reader is its running activation, never what the answer says (`withPluginRefusalWords`).
       words: () => { const source = shelf.lifecycle.activeInstance?.(pluginId)?.source?.(); return source ? pluginTextReader(source.activation) : null; } },
     pluginId, request, response, url, LOCAL_PERSON_ACTOR_ID, {}, {
+      platformWords: true,
       execution: routed?.control ?? plain,
       stop,
       readBody: async (request, maxBytes) => {
         // The route's own limit, or every plugin route's default (`PLUGIN_ROUTE_DEFAULT_BODY_BYTES`). Shelf also validates its input.
         try { return await readLocalWebJson(request, maxBytes); }
         catch (error) { if (error instanceof ActionError) throw error; throw new ActionError(error instanceof RangeError ? "actions.input_too_large" : "actions.input_invalid",
-          localizeWebErrorMessage(error, "common.error.invalid")); }
+          "Invalid shelf request body", { text_key: error instanceof RangeError ? "common.error.too-large" : "common.error.invalid" }); }
       },
     });
-    if (!handled) sendLocalWebJson(response, 404, { error: readErrorWord("common.error.endpoint-not-found") });
+    if (!handled) sendLocalWebRefusal(response, new ActionError("actions.missing", "Shelf endpoint missing", { text_key: "common.error.endpoint-not-found" }));
   } finally { stop(); routed?.end(); request.off("aborted", disconnected); response.off("close", disconnected); }
   return true;
 }
@@ -140,10 +144,10 @@ export async function handleShelfHttp(request: IncomingMessage, response: Server
 async function routeProject(segment: string, pluginId: string, projectPlugins: ShelfRouteProjectPlugins | undefined)
   : Promise<(LocalHostProjectReference & { display_name?: string }) | ActionError> {
   let projectId: string;
-  try { projectId = decodeURIComponent(segment); } catch { return new ActionError("actions.missing", readErrorWord("common.error.not-found")); }
+  try { projectId = decodeURIComponent(segment); } catch { return new ActionError("actions.missing", "Shelf project not found", { text_key: "common.error.not-found" }); }
   const found = projectPlugins ? await projectPlugins(projectId) : null;
-  if (!found) return new ActionError("actions.missing", readErrorWord("common.error.not-found"));
-  if (!found.reaches(pluginId)) return new ActionError("actions.plugin_disabled", readErrorWord("common.error.plugin-disabled"));
+  if (!found) return new ActionError("actions.missing", "Shelf project not found", { text_key: "common.error.not-found" });
+  if (!found.reaches(pluginId)) return new ActionError("actions.plugin_disabled", "Shelf plugin disabled in project", { text_key: "common.error.plugin-disabled" });
   return { ...molisWorkHostProjectReference({ databasePath: found.database_path, projectId }), display_name: found.display_name };
 }
 

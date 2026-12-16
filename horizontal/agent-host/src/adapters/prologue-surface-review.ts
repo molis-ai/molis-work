@@ -43,12 +43,12 @@ export async function createSurfaceReview(runtime: Runtime, state: RoundState, s
       || question?.state !== "open" || question.origin?.run !== runId || question.origin.session !== sessionId
       || question.effectRef?.kind !== effect.ref.kind || question.effectRef.id !== effect.ref.id || question.effectRef.revision !== effect.ref.revision
       || latest?.state !== "awaiting-approval" || latest.pending?.ref.id !== pending.ref.id || latest.pending.ref.revision !== pending.ref.revision
-      || !isDeepStrictEqual(latest.proposal, effect.proposal)) throw agentErrors.pending_not_open("原界面操作已不再等待这项决定");
+      || !isDeepStrictEqual(latest.proposal, effect.proposal)) throw agentErrors.pending_not_open("Surface action no longer awaits this decision", { key: "workbench.agent-review.no-waiter" });
   };
   let binding: SurfaceReviewTarget | undefined, readable = false;
   try { binding = surfaces?.review(runId, sessionId, effect.ref, subject); } catch { /* A saved summary can still be refused by the original waiter. */ }
   const assertAuthority = () => {
-    if (!run?.live() || state.activeRuns.get(runId) !== run || !binding) throw agentErrors.review_not_permitted("原轮次的界面已不可用");
+    if (!run?.live() || state.activeRuns.get(runId) !== run || !binding) throw agentErrors.review_not_permitted("Original round surface unavailable", { key: "workbench.prologue.error.surface-released" });
     run.assertAuthority(); binding.assertCurrent();
   };
   const current = () => { try { assertPending(); assertAuthority(); return true; } catch { return false; } };
@@ -77,7 +77,7 @@ export async function createSurfaceReview(runtime: Runtime, state: RoundState, s
     } catch { /* Incomplete content or focus may be shown only as a refusal-only original summary. */ }
   }
   const assertApproval = () => {
-    if (!readable) throw agentErrors.review_not_permitted("这张审查卡未能核对完整内容，请拒绝后重新提案");
+    if (!readable) throw agentErrors.review_not_permitted("Incomplete surface review", { key: "workbench.prologue.error.review-incomplete" });
     assertAuthority();
   };
   const beforeApproval = async () => {
@@ -89,7 +89,7 @@ export async function createSurfaceReview(runtime: Runtime, state: RoundState, s
           ? await desktopActionCard(binding, subject.action, subject.scope, label, typed, effect.proposal.kind)
           : await binding!.describe(subject.action, label, typed).then(detail => ({ reviewable: detail.reviewable, focus: detail.focus, document: browserCard(subject, detail) }));
         if (!latest.reviewable || latest.focus !== focus || !isDeepStrictEqual(latest.document, document)) {
-          throw agentErrors.review_not_permitted("原审查的目标或输入焦点已变化，请重新观察");
+          throw agentErrors.review_not_permitted("Review target or input focus changed", { key: "workbench.prologue.error.focus-changed" });
         }
       }
       assertApproval();

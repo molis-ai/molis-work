@@ -62,12 +62,8 @@ export const inboxUiContribution: UiContribution<InboxUiModel | StagePageModel<I
   },
 };
 
-const msg = (key: string, fallback: string) => {
-  try { return uiText.text(key); } catch { return fallback; }
-};
-
 function inboxStageModel(model: StagePageModel<InboxStageData>): InboxUiModel {
-  if (!model.data) throw new ActionError("actions.dependency_missing", msg("inbox.ui.stage-data-unavailable", "Inbox 舞台数据不可用"));
+  if (!model.data) throw new ActionError("actions.dependency_missing", "Inbox stage data is missing", { text_key: "inbox.ui.stage-data-unavailable" });
   return { route_prefix: model.route_prefix, filter: "active", partial: model.data.partial, judgment: model.data.judgment, primitives: model.primitives, locale: model.drawing?.currentLocale(),
     entries: inboxStageEntries(model.data, model.route_prefix, model.primitives.text) };
 }

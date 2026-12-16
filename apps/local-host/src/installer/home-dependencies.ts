@@ -66,9 +66,9 @@ export async function collectRuntimeDependencies(
       // ESM-only package metadata may be found through a workspace symlink.
       // Resolve it before traversing children so pnpm's sibling dependencies remain reachable.
       resolvedPackageJson = await fs.realpath(await resolveDependencyPackageJson(candidate.name, candidate.fromPackageJson));
-    } catch (error) {
+    } catch {
       if (candidate.optional) continue;
-      throw installerErrors["installer.source.asset_missing"](`Molis Work 安装源缺少运行时依赖 ${candidate.name}: ${error instanceof Error ? error.message : String(error)}`);
+      throw installerErrors["installer.source.asset_missing"](`Missing runtime dependency ${candidate.name}`, { key: "workbench.installer.error.source-incomplete" });
     }
     let metadata: {
       name?: unknown;
@@ -79,12 +79,12 @@ export async function collectRuntimeDependencies(
     try {
       metadata = JSON.parse(await fs.readFile(resolvedPackageJson, "utf8")) as typeof metadata;
     } catch {
-      throw installerErrors["installer.source.invalid"](`运行时依赖 package.json 无法解析: ${resolvedPackageJson}`);
+      throw installerErrors["installer.source.invalid"](`Cannot parse package metadata for ${candidate.name}`, { key: "common.error.invalid" });
     }
     const name = String(metadata.name ?? candidate.name);
     const version = String(metadata.version ?? "").trim();
     if (name !== candidate.name || !version) {
-      throw installerErrors["installer.source.invalid"](`运行时依赖身份无效: ${candidate.name} (${resolvedPackageJson})`);
+      throw installerErrors["installer.source.invalid"](`Invalid runtime package identity for ${candidate.name}`, { key: "common.error.invalid" });
     }
     const directory = path.dirname(resolvedPackageJson);
     const existing = packages.get(name);
@@ -92,7 +92,7 @@ export async function collectRuntimeDependencies(
       if (existing.version !== version) {
         const parent = byDirectory.get(path.dirname(candidate.fromPackageJson));
         if (!parent) {
-          throw installerErrors["installer.source.invalid"](`运行时依赖存在无法平铺的版本冲突: ${name}@${existing.version} / ${name}@${version}`);
+          throw installerErrors["installer.source.invalid"](`Cannot flatten ${name} versions ${existing.version} and ${version}`, { key: "common.error.invalid" });
         }
         const nests = parent.nests ?? [];
         if (!nests.some((item) => item.name === name && item.version === version)) {

@@ -14,8 +14,8 @@ export interface CanonicalAgreementChange {
 
 export function normalizeAgreementChange(raw: GoalEventAgreementChange | undefined): CanonicalAgreementChange {
   const input = raw ?? {};
-  assertAllowedKeys(input, CHANGE_KEYS, "约定变更");
-  return { outcome: input.outcome == null ? null : requiredText(input.outcome, "goals.event_agreement.outcome_required", "结果说明不能是空文本").trim() };
+  assertAllowedKeys(input, CHANGE_KEYS, "agreement change");
+  return { outcome: input.outcome == null ? null : requiredText(input.outcome, "goals.event_agreement.outcome_required", "Agreement outcome is empty", { key: "goals.error.event-agreement.outcome-required" }).trim() };
 }
 
 export function toWireChange(change: CanonicalAgreementChange): GoalEventAgreementChange {

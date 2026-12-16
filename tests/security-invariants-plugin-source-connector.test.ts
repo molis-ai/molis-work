@@ -413,10 +413,10 @@ test("S-97 RAC-1022: an account changed in the middle of a pull is refused, and 
   swap = () => f.switchAccount(first.connection_id, first.connection_id);
   await f.port.pull(f.target, f.request, f.run);
   swap = () => f.switchAccount(first.connection_id, second.connection_id);
-  await assert.rejects(f.port.pull(f.target, f.request, f.run), /账号连接槽已改变/u);
+  await assert.rejects(f.port.pull(f.target, f.request, f.run), { code: "connector.request.changed", text_key: "workbench.connectors.error.request-binding-changed" });
   // A disconnect aborts the requests in flight on that account itself, before the platform's own recheck.
   swap = () => withConnectorConnections(f.home, store => store.disconnect(second.connection_id));
-  await assert.rejects(f.port.pull(f.target, f.request, f.run), /连接已改变/u);
+  await assert.rejects(f.port.pull(f.target, f.request, f.run), { code: "connector.request.changed", text_key: "workbench.connectors.error.request-changed" });
   assert.equal(f.syncs.length, 3);
 });
 
@@ -437,7 +437,7 @@ test("S-97 FI-C-01: binding changes during registry bind or the final authorizat
         f.registry.bind = async (...args) => { const bound = await bind(...args); await gate.hold(); return bound; };
       } else f.run.beforeEffect = gate.hold;
       const pending = f.port.pull(f.target, f.request, f.run);
-      const rejected = assert.rejects(pending, /账号连接槽已改变/u);
+      const rejected = assert.rejects(pending, { code: "connector.request.changed", text_key: "workbench.connectors.error.request-binding-changed" });
       try {
         await gate.reached;
         withConnectorConnections(f.home, store => {
@@ -506,7 +506,7 @@ test("S-97 FI-C-01: ABA never revives an old pull and does not cancel another re
     const a = f.connect(), b = f.connect(), other = { ...f.target, record_key: "src-other" };
     f.bind(a.connection_id); f.bind(a.connection_id, other);
     const old = f.port.pull(f.target, f.request, f.run);
-    const rejected = assert.rejects(old, /账号连接槽已改变/u);
+    const rejected = assert.rejects(old, { code: "connector.request.changed", text_key: "workbench.connectors.error.request-binding-changed" });
     try {
       await gate.reached;
       if (via === "unbind") {

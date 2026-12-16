@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   PtyHostHandlers,
   PtySpawnRequest,
@@ -68,19 +68,20 @@ export function loadNodePty(): NodePty {
   } catch (cause) {
     cachedNodePty = new ActionError(
       "actions.unavailable",
-      "当前环境缺少终端原生组件，工作台的其他功能仍可使用。如需打开终端，请安装编译工具后重新构建，或使用预构建安装包。",
-      { cause },
+      "Failed to load node-pty",
+      { text_key: "workbench.runtime-host.error.terminal-unavailable", cause },
     );
     throw cachedNodePty;
   }
 }
 
-export function isPtyNativeAvailable(): { available: boolean; reason?: string } {
+export function isPtyNativeAvailable(): ActionAvailability {
   try {
     loadNodePty();
     return { available: true };
   } catch (error) {
-    return { available: false, reason: error instanceof Error ? error.message : String(error) };
+    if (!(error instanceof ActionError)) throw error;
+    return { available: false, code: error.code, reason: error.message, text_key: error.text_key };
   }
 }
 
@@ -212,16 +213,16 @@ export class MolisWorkPtyHost {
     }
     if (request.attachOnly) return { attached: false, started: false, replay: "" };
     const commandName = request.command?.trim();
-    if (!commandName) throw new ActionError("actions.input_invalid", "缺少启动命令");
+    if (!commandName) throw new ActionError("actions.input_invalid", "Terminal launch command is missing", { text_key: "workbench.runtime-host.error.command-required" });
     const cwd = request.cwd?.trim() ?? "";
-    if (!cwd) throw new ActionError("actions.unavailable", "打开终端需要先把这个项目关联到一个工作目录");
+    if (!cwd) throw new ActionError("actions.unavailable", "Terminal requires a project working directory", { text_key: "workbench.runtime-host.error.directory-required" });
     const env = buildPtyEnvironment(request.env ?? {});
     env.PWD = cwd;
     delete env.OLDPWD;
     const command = resolveLocalExecutable(commandName, env.PATH);
-    if (!command) throw new ActionError("actions.unavailable", `找不到命令：${commandName}，请先安装，或确认它在 PATH 中。`);
+    if (!command) throw new ActionError("actions.unavailable", "Terminal command not found", { text_key: "workbench.runtime-host.error.command-missing", text_args: { command: commandName } });
     if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) {
-      throw new ActionError("actions.missing", `工作目录不存在：${cwd}，请检查项目绑定的目录。`);
+      throw new ActionError("actions.missing", "Terminal working directory does not exist", { text_key: "workbench.runtime-host.error.directory-missing", text_args: { folder: cwd } });
     }
     const proc = loadNodePty().spawn(command, request.args ?? [], {
       name: "xterm-256color",
@@ -254,7 +255,7 @@ export class MolisWorkPtyHost {
 
   write(panelId: string, data: string): void {
     const session = this.sessions.get(panelId);
-    if (!session) throw new ActionError("actions.missing", "终端进程不存在");
+    if (!session) throw new ActionError("actions.missing", "Terminal process not found", { text_key: "workbench.runtime-host.error.terminal-gone" });
     session.write(data);
   }
 

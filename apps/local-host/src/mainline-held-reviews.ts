@@ -1,7 +1,6 @@
 import { ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionCallContext, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { mainlineErrors, type BackgroundTaskHeldReview } from "@molis-ai/molis-work-contracts/services/mainline";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import type { TaskReviewPorts } from "@molis-ai/molis-work-service-mainline";
 import { isReviewDocumentReadable, projectReviewForTask } from "./agent-review-http.js";
@@ -48,11 +47,11 @@ export function mainlineHeldReviews(queueFor: () => Promise<AgentReviewQueue | u
     },
     async decide(caller, provider, review, source) {
       const assertPerson = () => {
-        if (!isPerson(caller) || !hasProtectedWebAction(caller.user_action)) throw new ActionError("actions.forbidden", uiText.text("workbench.agent-review.entry-refused"));
+        if (!isPerson(caller) || !hasProtectedWebAction(caller.user_action)) throw new ActionError("actions.forbidden", "Review decision requires the person's approval entry", { text_key: "workbench.agent-review.entry-refused" });
       };
       assertPerson();
       const owner = ownerOf(caller, provider), queue = await queueFor();
-      const changed = () => mainlineErrors.decision_changed(uiText.text("workbench.agent-review.cannot-decide"));
+      const changed = () => mainlineErrors.decision_changed("Review is no longer open for a decision", { key: "workbench.agent-review.cannot-decide" });
       if (!owner || !queue) throw changed();
       const assertCurrent = (request: AgentReviewRequest | null) => {
         assertPerson();

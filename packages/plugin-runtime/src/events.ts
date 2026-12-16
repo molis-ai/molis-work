@@ -1,3 +1,4 @@
+import { eventRefusal } from "./event-contract.js";
 import { randomUUID } from "node:crypto";
 
 import {
@@ -42,7 +43,7 @@ export function eventDeliveryFailure(input: {
   readonly record: PluginEventRecord;
   readonly message: string;
   readonly occurredAt: string;
-}): PluginEventDeliveryFailure {
+}): PluginEventDeliveryFailure & { text_key: string } {
   return {
     code: input.code,
     project_id: input.projectId,
@@ -52,6 +53,7 @@ export function eventDeliveryFailure(input: {
     event_type_id: input.record.event_type_id,
     type_version: input.record.type_version,
     message: input.message,
+    text_key: input.code === "plugin.subscriber_start_failed" ? "common.error.plugin-unavailable" : "common.error.internal",
     occurred_at: input.occurredAt,
   };
 }
@@ -59,7 +61,7 @@ export function eventDeliveryFailure(input: {
 function isolatePayload(payload: unknown): unknown {
   const json = JSON.stringify(payload ?? null);
   if (json === undefined) {
-    throw new PluginEventError("plugin.event_payload_invalid", "事件内容必须能序列化为 JSON");
+    throw eventRefusal("plugin.event_payload_invalid", "Event payload is not JSON serializable", { text_key: "common.error.invalid" });
   }
   return JSON.parse(json) as unknown;
 }
@@ -122,26 +124,28 @@ export class PluginEventBus implements PluginEventBusApi {
   ): PluginEventPublishResult {
     const installation = this.#lifecycle.installation(identity.plugin_id);
     if (this.#closed || identity.project_id !== this.#projectId || !installation?.running || installation.install_id !== identity.install_id) {
-      throw new PluginEventError("plugin.event_identity_invalid", "事件发布者的项目或安装身份已失效");
+      throw eventRefusal("plugin.event_identity_invalid", "Publisher project or installation is no longer current", { text_key: "common.error.invalid" });
     }
     const contract = this.#lifecycle.contract(identity.plugin_id);
     if (!contract) {
-      throw new PluginEventError("plugin.event_not_declared", `插件 ${identity.plugin_id} 没有登记`);
+      throw eventRefusal("plugin.event_not_declared", `Publisher ${identity.plugin_id} is not registered`, { text_key: "common.error.invalid" });
     }
     if (isReservedEventType(input.event_type_id)) {
-      throw new PluginEventError("plugin.event_type_reserved", "不能发布宿主保留事件");
+      throw eventRefusal("plugin.event_type_reserved", "Plugin cannot publish reserved events", { text_key: "common.error.invalid" });
     }
     if (!ownsEventType(identity.plugin_id, input.event_type_id)) {
-      throw new PluginEventError(
+      throw eventRefusal(
         "plugin.event_type_not_owned",
-        `事件 ${input.event_type_id} 不属于 ${identity.plugin_id} 的命名空间`,
+        `Event type is outside publisher ${identity.plugin_id}'s namespace`,
+        { text_key: "common.error.invalid" },
       );
     }
     const type = contract.publishes.get(eventTypeKey(input.event_type_id, input.type_version));
     if (!type) {
-      throw new PluginEventError(
+      throw eventRefusal(
         "plugin.event_not_declared",
-        `没有声明过事件 ${eventTypeKey(input.event_type_id, input.type_version)}`,
+        `Undeclared event ${eventTypeKey(input.event_type_id, input.type_version)}`,
+        { text_key: "common.error.invalid" },
       );
     }
 
@@ -150,7 +154,7 @@ export class PluginEventBus implements PluginEventBusApi {
       validated = type.validate(input.payload, this.#projectId);
     } catch (error) {
       if (error instanceof PluginEventError) throw error;
-      throw new PluginEventError("plugin.event_payload_invalid", "事件内容没有通过类型校验");
+      throw eventRefusal("plugin.event_payload_invalid", "Event payload failed validation", { text_key: "common.error.invalid" });
     }
     assertPluginActionCurrent(installation); // Inside an action the event is that action's write, the running instance's: its caller is checked in the append's turn.
     const record = this.#repository.append({
@@ -247,7 +251,7 @@ export class PluginEventBus implements PluginEventBusApi {
   }
 
   recover(projectId: string, actorId: string, input: PluginEventRecoveryInput) {
-    if (projectId !== this.#projectId) throw new PluginEventError("plugin.event_identity_invalid", "事件不属于当前项目");
+    if (projectId !== this.#projectId) throw eventRefusal("plugin.event_identity_invalid", "Event belongs to another project", { text_key: "common.error.invalid" });
     const result = resolveEventRecovery({ projectId, lifecycle: this.#lifecycle, repository: this.#repository,
       closed: this.#closed, now: this.#now, busy: (plugin, source) => this.#tails.has(`${plugin}\u0000${source}`) }, actorId, input);
     this.#resume(projectId);
@@ -391,7 +395,7 @@ export class PluginEventBus implements PluginEventBusApi {
         state: "retry_wait",
         code: readyError === undefined ? "plugin.subscriber_start_failed" : safeErrorCode(readyError),
       });
-      this.#fail("plugin.subscriber_start_failed", pluginId, record, "订阅者未能就绪，事件保留在游标上等待重投");
+      this.#fail("plugin.subscriber_start_failed", pluginId, record, "Subscriber not ready, event retained for redelivery");
       return;
     }
     if (!subscriber.active()) {
@@ -400,7 +404,7 @@ export class PluginEventBus implements PluginEventBusApi {
         state: "retry_wait",
         code: "plugin.subscriber_revoked",
       });
-      this.#fail("plugin.subscriber_revoked", pluginId, record, "订阅者已被撤权，事件保留在游标上等待重投");
+      this.#fail("plugin.subscriber_revoked", pluginId, record, "Subscriber revoked before dispatch, event retained for redelivery");
       return;
     }
 
@@ -413,14 +417,14 @@ export class PluginEventBus implements PluginEventBusApi {
         state: "retry_wait",
         code: "plugin.subscriber_start_failed",
       });
-      this.#fail("plugin.subscriber_start_failed", pluginId, record, "订阅者没有事件处理入口");
+      this.#fail("plugin.subscriber_start_failed", pluginId, record, "Subscriber has no event handler");
       return;
     }
 
     const controller = new AbortController();
     this.#track(pluginId, controller);
     const beforeEffect = () => {
-      if (controller.signal.aborted || !this.#current(envelope) || !subscriber!.active()) throw new PluginEventError("plugin.event_delivery_revoked", "事件订阅的安装或执行身份已失效");
+      if (controller.signal.aborted || !this.#current(envelope) || !subscriber!.active()) throw eventRefusal("plugin.event_delivery_revoked", "Subscription installation or execution identity expired", { text_key: "common.error.invalid" });
     };
     const context: PluginEventDeliveryContext = {
       project_id: this.#projectId,
@@ -436,7 +440,7 @@ export class PluginEventBus implements PluginEventBusApi {
     try {
       beforeEffect();
       this.#saveCursor(envelope, { advance: false, state: "delivering", code: null });
-      const aborted = new Promise<never>((_, reject) => { abort = () => reject(new PluginEventError("plugin.event_delivery_revoked", "事件投递已停止，处理结果可能尚未确认")); controller.signal.addEventListener("abort", abort, { once: true }); });
+      const aborted = new Promise<never>((_, reject) => { abort = () => reject(eventRefusal("plugin.event_delivery_revoked", "Delivery stopped before the outcome was confirmed", { text_key: "workbench.plugin-event-recovery.outcome-could-not-be-confirmed-refresh-review-before" })); controller.signal.addEventListener("abort", abort, { once: true }); });
       await Promise.race([Promise.resolve().then(() => { beforeEffect(); dispatched = true; return onEvent.call(subscriber.contribution, structuredClone(record), context); }), aborted]);
       beforeEffect();
       this.#saveCursor(envelope, { advance: true, state: "idle", code: null });
@@ -448,7 +452,7 @@ export class PluginEventBus implements PluginEventBusApi {
         code: safeErrorCode(error),
       });
       this.#fail(!dispatched ? "plugin.subscriber_start_failed" : revoked ? "plugin.subscriber_revoked" : "plugin.subscriber_handler_failed", pluginId, record,
-        !dispatched ? "事件尚未派出，保留等待恢复" : revoked ? "订阅者已撤销，未确认的处理保留隔离且不自动重投" : "订阅者处理事件时失败；该事件不再重投");
+        !dispatched ? "Event retained before dispatch" : revoked ? "Subscriber revoked during handling, unconfirmed event quarantined" : "Event handler failed, no redelivery");
     } finally {
       controller.signal.removeEventListener("abort", abort);
       this.#untrack(pluginId, controller);

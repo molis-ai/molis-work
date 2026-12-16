@@ -62,9 +62,9 @@ export function createFeedItemHandlers(feed: FeedApplication, board: string, por
   return [
     bindActionHandler(feedItemActions.offers, async (input, caller) => {
       const model = modelReadsAction(caller);
-      if (input.subject.kind !== "feed_item") throw new ActionError("actions.subject_mismatch", "此查询只接受 Feed 消息", { text_key: "common.error.invalid" });
+      if (input.subject.kind !== "feed_item") throw new ActionError("actions.subject_mismatch", "Feed offers require a feed_item subject", { text_key: "common.error.invalid" });
       let current: FeedItemRecord;
-      try { current = feed.getFeedItem(board, input.subject.id); } catch { throw new ActionError("actions.subject_unavailable", "Feed 消息已不存在", { text_key: "common.error.not-found" }); }
+      try { current = feed.getFeedItem(board, input.subject.id); } catch { throw new ActionError("actions.subject_unavailable", "Feed item not found", { text_key: "feed.error.item-not-found" }); }
       const at = { item_id: current.item_id };
       if (current.disposition === "archived") return { offers: [{ offer_id: "feed.restore", title: model ? "Restore to Feed" : "恢复到 Feed", action: ref(feedItemActions.restore), input: at }] };
       const offers: SubjectActionOffer[] = [];
@@ -90,6 +90,6 @@ export function createFeedItemHandlers(feed: FeedApplication, board: string, por
     bindActionHandler(feedItemActions.promote, async (input, caller) => {
       const { item, goal_id, created } = await ports.promote!({ projectId: board, routePrefix: "", itemId: input.item_id }, caller);
       return { item, goal_id, created };
-    }, ports.promote ? undefined : { availability: () => ({ available: false, code: "actions.connection_required", reason: "此项目尚未接通 Goal 服务" }) }),
+    }, ports.promote ? undefined : { availability: () => ({ available: false, code: "actions.connection_required", reason: "Goal promotion is unavailable in the project", text_key: "feed.error.goals-unavailable" }) }),
   ];
 }

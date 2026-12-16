@@ -3,7 +3,6 @@ import { HANDBACK, ROUND_CONTEXT, ROUND_KNOWLEDGE, ROUND_METHODS } from "./assis
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { choosableRoles, roleKey } from "./assistant-characters.js";
 import { zonedTimestamp } from "@molis-ai/molis-work-plugin-sdk";
-import { contextWords } from "./assistant-context-words.js";
 import { methodKey, roundMaterialId, type MethodHandoff } from "./assistant-method-materials.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { agentTextMaterialContent, onDemandTextMaterial, planTextMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -52,7 +51,7 @@ export function assertRoleMaterials(materials: readonly AssistantMaterial[], max
 /** A role is a scoped material. Keep its original intact even when it needs the range reader. */
 function rolePart(material: AssistantMaterial, maxChars: number): AgentTextMaterial {
   const part = { material_id: roundMaterialId("role", material.material_id), title: material.title, text: material.text ?? "" };
-  if (!part.text) throw assistantErrors.invalid("Selected role has no instructions", undefined, { key: "workbench.brought-text.empty-role" });
+  if (!part.text) throw assistantErrors.invalid("Selected role has no instructions", { key: "workbench.brought-text.empty-role" });
   return planTextMaterial(part, maxChars);
 }
 
@@ -96,7 +95,7 @@ async function chooseAssistantMethods(reads: Pick<AssistantWorkReads, "readRole"
   // A work an executor carries hands its Skills over by reference (§2.3): the executor's round reads them, as itself, not this one.
   const handedOver = work.executor.kind === "plugin";
   const refs = handedOver ? [] : [...new Map(materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill" ? [[methodKey(item.method), item.method.ref] as const] : [])).values()];
-  const names = new Map(materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill" && item.method.name ? [[skillSelectionKey(item.method.ref), item.method.name] as const] : []));
+  const names = new Map(materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill" ? [[skillSelectionKey(item.method.ref), item.method.name ?? item.title] as const] : []));
   const read = refs.length ? await reads.readSkills(work, refs, names, categories) : undefined;
   if (read) checks.push(read.handoff.assertCurrent);
   const out: AssistantMaterial[] = [];
@@ -215,7 +214,7 @@ export class AssistantRoundMaterials {
     const unsettled = this.store.unsettled(this.actorId, work.work_id, true);
     if (unsettled.length) {
       dynamic.push(...chunked({ title: "Changes in progress when the round stopped" }, "unsettled",
-        JSON.stringify(unsettled.map(({ action, state, detail }) => ({ action, state, detail })))));
+        JSON.stringify(unsettled.map(({ action, state, failure_code }) => ({ action, state, error_code: failure_code })))));
       told.unsettled = unsettled.filter(change => change.state !== "pending").map(change => change.change_id);
     }
     const objects = await this.link.workObjects(work);
@@ -335,39 +334,34 @@ export class AssistantRoundMaterials {
    * title and the search snippet go, said as such. The person's explicit pick is what lets it in: a source the
    * Assistant's own search could not reach (the local person's clipboard) is carried only this way.
    */
-  async readReferences(work: StoredWork, materials: AssistantMaterial[], locale?: string): Promise<AssistantMaterial[]> {
-    const words = contextWords(locale);
+  async readReferences(work: StoredWork, materials: AssistantMaterial[]): Promise<AssistantMaterial[]> {
     let actions: PersonActions | null = null;
     try { actions = await this.ports.scopeActions?.(work) ?? null; } catch { actions = null; }
-    if (!actions) throw assistantErrors.unsupported(words.text("referencesUnavailable"), undefined, { key: "workbench.assistant-reference.unavailable" });
+    if (!actions) throw assistantErrors.unsupported("No reference reader available", { key: "workbench.assistant-reference.unavailable" });
     const views = await actions.discover().catch(() => [] as ActionView[]);
     const opener = views.find(view => view.capability_id === "search.open" && view.availability.available);
     const out: ReadMaterial[] = [];
     for (const material of materials) {
       if (!material.reference || !material.object || "material" in material.reference || "subject" in material.reference) { out.push(material.reference && "subject" in material.reference ? await readPickedPiece(actions, views, { ...material, reference: material.reference }) : material); continue; }
       const title = material.title;
-      if (!opener) throw assistantErrors.unsupported(words.text("referenceCannotCheck", { title }), undefined,
-        { key: "workbench.assistant-reference.cannot-check", args: { title } });
+      if (!opener) throw assistantErrors.unsupported("Cannot verify reference", { key: "workbench.assistant-reference.cannot-check", args: { title } });
       const opened = await actions.invoke({ capability_id: opener.capability_id, provider_id: opener.provider.provider_id }, { hit_id: material.reference.hit_id })
-        .catch((error: unknown) => ({ state: "unavailable" as const, reason: error instanceof Error ? error.message : String(error) })) as
-        { state: "ok"; subject: { kind: string; id: string }; title: string; revision: string } | { state: "missing" | "unavailable"; reason: string };
+        .catch(() => ({ state: "unavailable" as const })) as
+        { state: "ok"; subject: { kind: string; id: string }; title: string; revision: string } | { state: "missing" | "unavailable" };
       if (opened.state !== "ok") {
         const moved = opened.state === "missing" ? await whereNow(work, actions, material.object) : null;
         if (moved) {
-          throw assistantErrors.invalid(words.text("movedReference", { title, place: words.destination(moved.to) }), undefined,
-            moved.to.kind === "personal" ? { key: "workbench.assistant-reference.moved-personal", args: { title } }
+          throw assistantErrors.invalid("Referenced object moved", moved.to.kind === "personal" ? { key: "workbench.assistant-reference.moved-personal", args: { title } }
               : { key: "workbench.assistant-reference.moved-project", args: { title, project: moved.to.title } });
         }
         const missing = opened.state === "missing";
-        throw assistantErrors.invalid(words.text(missing ? "referenceMissing" : "referenceUnavailable", { title, reason: opened.reason }), undefined,
-          { key: missing ? "workbench.assistant-reference.missing" : "workbench.assistant-reference.unreadable", args: { title } });
+        throw assistantErrors.invalid("Referenced object missing or unreadable", { key: missing ? "workbench.assistant-reference.missing" : "workbench.assistant-reference.unreadable", args: { title } });
       }
       const subject = opened.subject;
       const owner = material.source?.plugin_id ? { plugin_id: material.source.plugin_id } : undefined;
       const readOutcome = await readWorkSubject(workPartition(work), actions, views, subject.kind, subject.id, owner);
       if (readOutcome === "moved") {
-        throw assistantErrors.invalid(words.text("referenceCannotCheck", { title }), undefined,
-          { key: "workbench.assistant-reference.cannot-check", args: { title } });
+        throw assistantErrors.invalid("Cannot verify reference", { key: "workbench.assistant-reference.cannot-check", args: { title } });
       }
       const context: ActionSubjectContext | null = readOutcome === "missing" ? null : readOutcome;
       out.push({ ...material, title: opened.title || material.title,

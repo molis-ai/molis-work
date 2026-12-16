@@ -54,7 +54,7 @@ export class AssistantSubtaskReports {
       if (!work.delegated_by || work.archived || work.delegated_by.taken_back_at || root.archived || root.executor.kind !== "assistant"
         || !root.taskboard_id || root.taskboard_id !== work.delegated_by.taskboard_id || root.session_id !== parent.session_id
         || work.session_id !== child.session_id || work.revision !== child.revision || store.requests.workOf(actorId, request) !== workId)
-        throw delegationError("scope", "delegateScope", "该汇报不属于当前工作的子任务");
+        throw delegationError("scope", "delegateScope", "Report belongs to another subtask", { key: "common.error.forbidden" });
     };
     current();
     const adapter = (await this.ports.host()).adapter("prologue"), authority = await this.ports.authority(child);
@@ -65,31 +65,31 @@ export class AssistantSubtaskReports {
       if (!isTerminalAgentPhase(view.phase)) break;
       await assertSubtaskGraph(adapter, child, parent);
       await authority.beforeStart?.();
-      requireSynchronous(authority.assertBeforeStart?.(), "最终授权检查必须同步完成");
+      requireSynchronous(authority.assertBeforeStart?.(), "Final authority check must be synchronous");
       current();
       const report = lastReport(view);
       try { return readTextRange(report, offset, length); }
       catch (error) {
-        if (error instanceof RangeError) throw delegationError("invalid", "reportRange", error.message);
+        if (error instanceof RangeError) throw delegationError("invalid", "reportRange", "Report range invalid", { key: "common.error.invalid" });
         throw error;
       }
     }
-    throw delegationError("not_found", "noReport", "这次请求没有已完成的子任务汇报");
+    throw delegationError("not_found", "noReport", "No completed subtask report", { key: "workbench.assistant.error.no-report" });
   }
 
   private async reconcile(workId: string): Promise<void> {
     const { store, actorId } = this.ports, work = store.get(actorId, workId), parent = this.ports.parent(work);
     if (!work.delegated_by || work.delegated_by.taken_back_at || work.archived || !work.session_id || !parent?.session_id || parent.archived) return;
     const adapter = (await this.ports.host()).adapter("prologue"), notify = adapter.inputs?.notify;
-    if (!notify) throw assistantErrors.unsupported("当前运行时不能向父任务保存子任务通知");
+    if (!notify) throw assistantErrors.unsupported("Subtask notification storage missing", { key: "common.error.invalid" });
     const authority = await this.ports.authority(work);
     const current = () => {
       this.ports.signal.throwIfAborted();
       const child = store.get(actorId, workId), root = store.get(actorId, parent.work_id);
       if (child.archived || root.archived || child.delegated_by?.taken_back_at || child.session_id !== work.session_id || root.session_id !== parent.session_id
         || child.delegated_by?.taskboard_id !== work.delegated_by!.taskboard_id || child.delegated_by.node_id !== work.delegated_by!.node_id
-        || root.taskboard_id !== work.delegated_by!.taskboard_id) throw assistantErrors.stale("原子任务通知的归属已改变");
-      requireSynchronous(authority.assertBeforeStart?.(), "最终授权检查必须同步完成");
+        || root.taskboard_id !== work.delegated_by!.taskboard_id) throw assistantErrors.stale("Subtask notification owner changed", { key: "common.error.conflict" });
+      requireSynchronous(authority.assertBeforeStart?.(), "Final authority check must be synchronous");
     };
     const publish = async (key: string, text: string) => {
       await notify({ from_session_id: work.session_id!, to_session_id: parent.session_id!, key, text }, {

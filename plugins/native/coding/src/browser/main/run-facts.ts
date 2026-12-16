@@ -81,9 +81,11 @@ export function renderFacts(page: Page, all: readonly RunView[]) {
     result.dataset.content = key;
   }
   const next = run.ref.run_id + ":" + run.phase + ":" + run.stop_reason;
-  // The round's own footer shows its live state and outcome; this line only carries a failure worth reading twice.
+  // The round's own footer shows its live state and outcome; this line only carries a failure worth reading twice, in words read from
+  // the run's structured facts (its `stop_reason` is for developers).
   if (s.statusKey !== next) {
     s.statusKey = next;
-    status(page, run.phase === "failed" ? run.stop_reason || s.phases.failed || "" : "", run.phase === "failed");
+    const explained = run.phase === "failed" ? page.refs.timeline.explainFailure(run) : null;
+    status(page, run.phase === "failed" ? explained?.title || s.phases.failed || "" : "", run.phase === "failed");
   }
 }

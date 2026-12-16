@@ -1,9 +1,8 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
-import { createUiRequest } from "@molis-ai/molis-work-ui-host";
+import { pageRequest as pageRequestWithView } from "./fixtures/page-request.js";
 import { workbench as codingWorkbench } from "@molis-ai/molis-work-plugin-coding/registration";
 import { SETTINGS_CLIENT_SCRIPT } from "../apps/workbench/dist/browser-assets.js";
 import { pageTextScript } from "./fixtures/page-text.js";
@@ -49,15 +48,16 @@ interface Answer { readonly ok: boolean; readonly status: number; readonly body:
 const answer = (status: number, body: unknown): Answer => ({ ok: status < 400, status, body });
 type RequestLog = { url: string; method: string; body?: unknown };
 
+/** The page's `molisWorkRequest`: the request call with the shared failure view on it, its controls made as fake elements. */
 function pageRequest(answers: (url: string, method: string) => Answer, requests: RequestLog[] = []) {
-  return createUiRequest({
+  return pageRequestWithView({
     fetch: async (input, init) => {
       const url = new URL(input, "http://127.0.0.1:1").pathname, found = answers(url, init.method);
       requests.push({ url, method: init.method, ...(typeof init.body === "string" ? { body: JSON.parse(init.body) } : {}) });
       return new Response(JSON.stringify(found.body), { status: found.status });
     },
     origin: "http://127.0.0.1:1", token: () => "token", newKey: () => "key", readText: text => text,
-  }, UI_HOST_CLIENT_CODES);
+  }, () => new FakeElement());
 }
 
 const STATE = "/projects/project-1/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state";

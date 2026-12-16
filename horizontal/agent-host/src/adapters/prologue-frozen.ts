@@ -68,9 +68,9 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
   textMaterials: readonly AgentTextMaterial[]; imageMaterials: readonly AgentImageMaterial[]; defaultWindow: number | undefined; callId?: string; budgets?: AssistantBudgets }): AgentRunView["frozen"] {
   const { budgets = DEFAULT_ASSISTANT_BUDGETS, request, role, model, textMaterials, imageMaterials, defaultWindow, callId } = input;
   // An effort goes out only to a model the person marked as taking one: otherwise the request is refused before it is sent.
-  if (request.reasoning_effort !== undefined && !AGENT_REASONING_EFFORTS.includes(request.reasoning_effort)) throw new ActionError("actions.input_invalid", "思考力度只能是快速、平衡或深入");
+  if (request.reasoning_effort !== undefined && !AGENT_REASONING_EFFORTS.includes(request.reasoning_effort)) throw new ActionError("actions.input_invalid", "Unknown reasoning effort", { text_key: "workbench.agent-host.error.effort-invalid" });
   if (request.reasoning_effort !== undefined && model.reasoning_effort !== true) {
-    throw agentErrors.capability_unavailable(`模型设置里没有标注「${model.model}」可调思考力度；没有发出。可以在模型设置里确认后再选，或不选力度直接发送`);
+    throw agentErrors.capability_unavailable("Selected model is not configured for reasoning effort", { key: "workbench.agent-host.error.effort-unsupported", args: { model: model.model } });
   }
   const resolvedWindow = defaultWindow !== undefined || model.context_tokens !== undefined || request.budget?.context_window_tokens !== undefined
     ? effectiveContextWindow(model.context_tokens, defaultWindow, request.budget?.context_window_tokens)
@@ -139,9 +139,9 @@ export { RUN_MATERIAL_BYTES };
 /** L5-16: UTF-8 includes the source header. Each staged resource and record consume at least one 4 KiB allocation. */
 export function addMaterialBytes(total: number, text: string): number {
   const size = Buffer.byteLength(text);
-  if (size > RUN_MATERIAL_BYTES.item) throw agentErrors.material_too_large(`单份材料超过运行时 ${RUN_MATERIAL_BYTES.item} 字节的缓冲容量`);
+  if (size > RUN_MATERIAL_BYTES.item) throw agentErrors.material_too_large("Material exceeds the per-item byte limit", { key: "common.error.agent-material-too-large" });
   const next = total + Math.max(size, RUN_MATERIAL_BYTES.minimumPerResource);
-  if (next > RUN_MATERIAL_BYTES.batch) throw agentErrors.material_batch_too_large(`本次材料合计超过运行时 ${RUN_MATERIAL_BYTES.batch} 字节的批次缓冲容量，请分几次发送`);
+  if (next > RUN_MATERIAL_BYTES.batch) throw agentErrors.material_batch_too_large("Materials exceed the batch byte limit", { key: "common.error.agent-materials-too-large" });
   return next;
 }
 
@@ -164,24 +164,24 @@ export function validateRunAttachments(request: AgentStartRequest, supportsImage
   for (const item of textMaterials) {
     bytes = addMaterialBytes(bytes, agentTextMaterialContent(item, budgets.untrustedChars));
     if (item.read_by_range) {
-      if (request.workspace === "none" && item.material_id !== taskMaterialId) throw new ActionError("actions.input_invalid", "无工具会话不能按需读取原文");
+      if (request.workspace === "none" && item.material_id !== taskMaterialId) throw new ActionError("actions.input_invalid", "A tool-free session cannot page this material", { text_key: "workbench.agent-host.error.material-on-demand" });
       bytes = addMaterialBytes(bytes, item.title + "\n\n" + item.text);
     }
-    if (ids.has(item.material_id)) throw new ActionError("actions.input_invalid", "文本材料选择重复");
+    if (ids.has(item.material_id)) throw new ActionError("actions.input_invalid", "Duplicate text material selection", { text_key: "workbench.agent-host.error.material-duplicate" });
     ids.add(item.material_id);
   }
   const imageMaterials = request.image_materials ?? [];
   if (new Set(imageMaterials.map(item => item.material_id)).size !== imageMaterials.length
-    || imageMaterials.some(item => !item || item.attachment?.subject?.kind !== CONVERSATION_ATTACHMENT_SUBJECT_KIND || !/^image\//.test(String(item.media_type)))) throw new ActionError("actions.input_invalid", "图片重复或格式无效");
-  if (imageMaterials.length && !supportsImages) throw agentErrors.capability_unavailable("这个运行方式还不能把图片交给模型");
+    || imageMaterials.some(item => !item || item.attachment?.subject?.kind !== CONVERSATION_ATTACHMENT_SUBJECT_KIND || !/^image\//.test(String(item.media_type)))) throw new ActionError("actions.input_invalid", "Duplicate or invalid image attachment", { text_key: "workbench.agent-host.error.images-invalid" });
+  if (imageMaterials.length && !supportsImages) throw agentErrors.capability_unavailable("Image delivery is unavailable for this run", { key: "workbench.agent-host.error.images-unsupported" });
   return { textMaterials, imageMaterials, taskMaterialId };
 }
 
 export function assertSessionCreation(input: AgentCreateSessionRequest, workspaceNone: boolean | undefined, workspaceBusiness: boolean | undefined): void {
   if (input.workspace === "none" && (!workspaceNone || input.directory !== undefined || !input.actor_id?.trim())) {
-    throw agentErrors.capability_unavailable("当前运行时不能创建此无工作区会话");
+    throw agentErrors.capability_unavailable("Cannot create the requested workspace-free session", { key: "common.error.invalid" });
   }
   if (input.workspace === "business" && (!workspaceBusiness || input.directory !== undefined || !input.actor_id?.trim())) {
-    throw agentErrors.capability_unavailable("当前运行时不能创建此业务会话");
+    throw agentErrors.capability_unavailable("Cannot create the requested business session", { key: "common.error.invalid" });
   }
 }

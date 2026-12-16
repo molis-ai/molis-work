@@ -4,7 +4,7 @@ import type { PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-wor
 import type { AgentMcpToolRef, AgentMcpSourceRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
-import { codingFailure } from "./words.js";
+import { codingErrors } from "./words.js";
 
 /** What Coding's routes read from a request and from the session's saved choices, checked before it reaches the Host. */
 export function bodyOf(request: PluginRouteRequest): Record<string, unknown> {
@@ -20,14 +20,14 @@ const token = (value: unknown): value is string => typeof value === "string" && 
 function skillRef(item: unknown): SkillSelection {
   const { source, skill_id, install_id } = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
   const { kind, plugin_id } = (source && typeof source === "object" ? source : {}) as Record<string, unknown>;
-  if (kind !== "plugin" || !token(plugin_id) || !token(skill_id) || !token(install_id)) throw codingFailure("coding.server.skill-ref");
+  if (kind !== "plugin" || !token(plugin_id) || !token(skill_id) || !token(install_id)) throw codingErrors.invalid("Invalid skill reference", { key: "common.error.invalid" });
   return { source: { kind, plugin_id }, skill_id, install_id };
 }
 /** The Skills a round or a session names: each exact selection once. */
 export function skillSelection(value: unknown): SkillSelection[] {
-  if (!Array.isArray(value)) throw codingFailure("coding.server.skill-shape");
+  if (!Array.isArray(value)) throw codingErrors.invalid("Invalid skill selection list", { key: "common.error.invalid" });
   const refs = value.map(skillRef);
-  if (new Set(refs.map(skillSelectionKey)).size !== refs.length) throw codingFailure("coding.server.skill-repeat");
+  if (new Set(refs.map(skillSelectionKey)).size !== refs.length) throw codingErrors.invalid("Duplicate skill selection", { key: "coding.server.skill-repeat" });
   return refs;
 }
 /** The session's own choice of Skills (`skills:<session>`), none when it has made none. */
@@ -49,23 +49,23 @@ export function mergedSkills(delegated: readonly SkillSelection[], saved: readon
   return merged;
 }
 export function mcpSelection(value: unknown): AgentMcpToolRef[] {
-  if (!Array.isArray(value) || value.length > 100) throw codingFailure("coding.server.mcp-shape");
+  if (!Array.isArray(value) || value.length > 100) throw codingErrors.invalid("Invalid MCP tool list", { key: "common.error.invalid" });
   const refs = value.map(item => {
-    if (!item || typeof item !== "object") throw codingFailure("coding.server.mcp-tool-ref");
+    if (!item || typeof item !== "object") throw codingErrors.invalid("Invalid MCP tool reference", { key: "common.error.invalid" });
     const entry = item as Record<string, unknown>;
-    if (!Number.isInteger(entry.configuration_version) || Number(entry.configuration_version) < 1) throw codingFailure("coding.server.mcp-config-version");
+    if (!Number.isInteger(entry.configuration_version) || Number(entry.configuration_version) < 1) throw codingErrors.invalid("Invalid MCP configuration version", { key: "common.error.invalid" });
     return { configuration_version: entry.configuration_version as number, server: text(entry.server, "coding.field.mcp-server"), tool: text(entry.tool, "coding.field.mcp-tool"), version: text(entry.version, "coding.field.mcp-version") };
   });
-  if (new Set(refs.map(ref=>JSON.stringify([ref.server,ref.tool]))).size !== refs.length) throw codingFailure("coding.server.mcp-tool-repeat");
+  if (new Set(refs.map(ref=>JSON.stringify([ref.server,ref.tool]))).size !== refs.length) throw codingErrors.invalid("Duplicate MCP tool", { key: "coding.server.mcp-tool-repeat" });
   return refs;
 }
 export function mcpSources(value: unknown): AgentMcpSourceRef[] {
-  if(!Array.isArray(value) || value.length>100) throw codingFailure("coding.server.mcp-source-shape");
+  if(!Array.isArray(value) || value.length>100) throw codingErrors.invalid("Invalid MCP source list", { key: "common.error.invalid" });
   const refs=value.map(item=>{
-    if(!item || typeof item!=="object" || !Number.isInteger(item.configuration_version) || item.configuration_version<1) throw codingFailure("coding.server.mcp-source-version");
+    if(!item || typeof item!=="object" || !Number.isInteger(item.configuration_version) || item.configuration_version<1) throw codingErrors.invalid("Invalid MCP source version", { key: "common.error.invalid" });
     return {server:text(item.server,"coding.field.mcp-source"),configuration_version:item.configuration_version as number};
   });
-  if(new Set(refs.map(ref=>ref.server)).size!==refs.length) throw codingFailure("coding.server.mcp-source-repeat");
+  if(new Set(refs.map(ref=>ref.server)).size!==refs.length) throw codingErrors.invalid("Duplicate MCP source", { key: "coding.server.mcp-source-repeat" });
   return refs;
 }
 /** A capability this host does not offer reads as nothing chosen; any other failure is still a failure. */

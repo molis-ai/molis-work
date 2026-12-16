@@ -26,7 +26,7 @@ const sha256 = (text: string) => createHash("sha256").update(text).digest("hex")
 
 /** The provider receives the query exactly as the person wrote it. */
 export function webQuery(value: string): string {
-  if (!value.trim()) throw new ActionError("actions.input_invalid", "请输入网页查询的搜索词");
+  if (!value.trim()) throw new ActionError("actions.input_invalid", "Web query is empty", { text_key: "workbench.web.error.search-query" });
   return value;
 }
 

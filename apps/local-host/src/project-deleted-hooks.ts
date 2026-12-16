@@ -157,11 +157,11 @@ export class ProjectDeletedHooks implements ProjectDeletedPort {
       catch (error) {
         if (!(error instanceof ProjectDeletedDeferred)) throw error;
         if (options.leaveElsewhere && error.elsewhere) continue;
-        waiting.push(`${owner.id}：${error.message}`);
+        waiting.push(owner.id);
         elsewhere = elsewhere && error.elsewhere;
       }
     }
-    if (waiting.length) throw new ProjectDeletedDeferred(waiting.join("；"), elsewhere);
+    if (waiting.length) throw new ProjectDeletedDeferred(`Project cleanup pending for ${waiting.join(", ")}`, elsewhere);
   }
 
   async clearAll(projectId: string, options: { skipDeferred?: boolean; leaveElsewhere?: boolean; rebuild?: boolean } = {}): Promise<string[]> {
@@ -173,10 +173,10 @@ export class ProjectDeletedHooks implements ProjectDeletedPort {
         await owner.clear(projectId);
       } catch (error) {
         if (error instanceof ProjectDeletedDeferred && (options.skipDeferred || (options.leaveElsewhere && error.elsewhere))) { left.push(owner.id); continue; }
-        failures.push(new Error(`${owner.id}: ${error instanceof Error ? error.message : String(error)}`, { cause: error }));
+        failures.push(new Error(`Project cleanup failed for ${owner.id}`, { cause: error }));
       }
     }
-    if (failures.length) throw new AggregateError(failures, failures.map(error => error.message).join("；"));
+    if (failures.length) throw new AggregateError(failures, "Project cleanup failed");
     return left;
   }
 }

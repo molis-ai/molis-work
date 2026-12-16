@@ -61,7 +61,7 @@ function question(value: unknown): AgentPendingQuestion {
     || (given.parked !== undefined && given.parked !== true) || !optionalText(given, ["unavailable_reason"])
     || (given.unavailable_code !== undefined && !AGENT_QUESTION_UNAVAILABLE_CODES.some(code => code === given.unavailable_code))
     || (given.questions !== undefined && !(Array.isArray(given.questions) && given.questions.every(agentQuestionOf))))
-    throw interactionErrors.plugin_interaction_invalid("问题卡需要 pending_id、kind、prompt、options 与 allows_free_text，questions 的每一项要是一个完整的问题");
+    throw interactionErrors.plugin_interaction_invalid("Invalid plugin question card or nested question", { key: "common.error.invalid" });
   return value as AgentPendingQuestion;
 }
 function card(value: unknown): AssistantCard {
@@ -70,14 +70,14 @@ function card(value: unknown): AssistantCard {
     || !CARD_STATUSES.has(given.status) || !EFFECTS.has(given.effect) || !Array.isArray(given.fields) || !given.fields.every(cardFieldOf)
     || !Array.isArray(given.missing) || !given.missing.every(missingOf) || (given.presentation !== undefined && !presentationOf(given.presentation))
     || !originOf(given.from) || !sourceObjectOf(given.source_object) || !outcomeOf(given.outcome))
-    throw interactionErrors.plugin_interaction_invalid("操作卡需要 card_id、title、summary、provider、capability_title、声明过的 status 与 effect、fields、missing，嵌套字段也要是对的形状");
+    throw interactionErrors.plugin_interaction_invalid("Invalid plugin action card or nested field", { key: "common.error.invalid" });
   return value as AssistantCard;
 }
 function steps(value: unknown): PluginInteractionNextSteps {
   const given = fieldsOf(value), followUps = given?.follow_ups;
   if (!given || !Array.isArray(given.questions) || !Array.isArray(given.cards) || (given.finished !== undefined && typeof given.finished !== "boolean")
     || (followUps !== undefined && !(Array.isArray(followUps) && followUps.every(step => { const item = fieldsOf(step); return item && text(item.id) && text(item.label) && text(item.source); }))))
-    throw interactionErrors.plugin_interaction_invalid("下一步行需要 questions、cards，finished 若是给出则要 boolean，follow_ups 每项要有 id、label 和 source");
+    throw interactionErrors.plugin_interaction_invalid("Invalid plugin next steps or follow-up", { key: "common.error.invalid" });
   return { questions: given.questions.map(question), cards: given.cards.map(card), finished: given.finished === true,
     ...(Array.isArray(followUps) ? { follow_ups: followUps as PluginInteractionStep[] } : {}) };
 }

@@ -19,12 +19,12 @@ export function isJellyFailure(error: unknown): error is ActionError {
   return typeof code === "string" && code.startsWith("jelly.");
 }
 
-type JellyRaiser = (message: string, details?: Record<string, unknown>, text?: { key: string; args?: Record<string, string | number> }) => ActionError;
+type JellyRaiser = (message: string, text: { key: string; args?: Record<string, string | number> }, details?: Record<string, unknown>) => ActionError;
 
 /**
  * A check on a request or on stored data: when it fails, the failure is the raiser's (a request that cannot be done, unless the caller says otherwise).
  * `key` is a `jelly.error.*` locale key: the person reads it in their language, and the developer-facing `message` is the key itself.
  */
 export function jellyAssert(condition: unknown, key: string, raise: JellyRaiser = jellyErrors.invalid, args?: Record<string, string | number>): asserts condition {
-  if (!condition) throw raise(key, undefined, { key, ...(args ? { args } : {}) });
+  if (!condition) throw raise(key, { key, ...(args ? { args } : {}) });
 }

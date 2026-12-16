@@ -12,7 +12,7 @@ export function ensureProjectRoom(db: ImDatabase, reads: ImReads, projectId: str
       owner_id: string;
     } | undefined;
     if (!project)
-      throw new ImError('im.project_forbidden', '请先连接此项目的成员身份', 403);
+      throw new ImError('im.project_forbidden', "Missing project member identity", 403, { text_key: "workbench.local-collab.error.membership-required" });
     let room = db.prepare('SELECT id FROM im_rooms WHERE project_id=?').get(projectId) as {
       id: string;
     } | undefined;

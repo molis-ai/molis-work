@@ -95,7 +95,7 @@ export class ShelfPart {
 
   /** Starts Shelf once; concurrent callers share the start. A failed start is reported to its callers and tried again on the next call. */
   async ready(): Promise<void> {
-    if (this.closed) throw new ActionError("actions.plugin_unavailable", "置物架已关闭");
+    if (this.closed) throw new ActionError("actions.plugin_unavailable", "Shelf closed", { text_key: "common.error.unavailable" });
     if (this.run) return;
     if (inLanguagePreview() && !this.opening) throw languagePreviewUnavailable();
     this.opening ??= this.start().then(run => {
@@ -159,14 +159,14 @@ export class ShelfPart {
       activation.revoke();
       const failures: unknown[] = [];
       for (const step of releases.reverse()) { try { step(); } catch (error) { failures.push(error); } }
-      if (failures.length) throw new AggregateError(failures, "置物架服务释放失败");
+      if (failures.length) throw new AggregateError(failures, "Shelf service cleanup failed");
     };
     try {
-      const assertActive = () => { if (!active || this.closed || this.options.ownerClosing?.()) throw new ActionError("actions.forbidden", "置物架已停止"); };
+      const assertActive = () => { if (!active || this.closed || this.options.ownerClosing?.()) throw new ActionError("actions.forbidden", "Shelf stopped", { text_key: "common.error.forbidden" }); };
       const authorize = (permission: string) => {
         assertActive();
         try { context.requireGrant(permission); } catch (error) {
-          throw (error as { code?: unknown }).code === "plugin.grant_denied" ? new ActionError("actions.forbidden", "置物架授权已撤销") : error;
+          throw (error as { code?: unknown }).code === "plugin.grant_denied" ? new ActionError("actions.forbidden", "Shelf grant revoked", { text_key: "workbench.mcp-access.access-revoked" }) : error;
         }
       };
       const authorized = { ...context, requireGrant: authorize };
@@ -225,7 +225,7 @@ export class ShelfPart {
       const instance: PluginActiveInstance = { install_id: record.install_id, active: instanceActive, watch, contribution, source: () => active ? source : undefined };
       return { context, contribution, instance, release };
     } catch (error) {
-      try { release(); } catch (cleanup) { throw new AggregateError([error, cleanup], "置物架启动与服务释放失败"); }
+      try { release(); } catch (cleanup) { throw new AggregateError([error, cleanup], "Shelf startup and cleanup failed"); }
       throw error;
     }
   }

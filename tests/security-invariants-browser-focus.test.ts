@@ -57,11 +57,14 @@ test("APR-13: production browser focus reads the open shadow chain and refuses u
       field.autocomplete = ${JSON.stringify(mode === "open-otp" ? "one-time-code" : "current-password")};
       root.append(field); field.focus(); window.fixtureField = field;
     })()`);
-    if (mode.startsWith("open") || mode === "tampered" || mode === "card-div") assert.equal((await surface.focusedField!(context, original)).sensitive, true);
-    else await assert.rejects(surface.focusedField!(context, original), /无法核对/u);
+    const sensitive = mode.startsWith("open") || mode === "tampered" || mode === "card-div";
+    if (sensitive) assert.equal((await surface.focusedField!(context, original)).sensitive, true);
+    else await assert.rejects(surface.focusedField!(context, original), { code: "browser.load_failed", text_key: "workbench.computer.error.field" });
     for (const action of [{ what: "text", text: "must not type" }, { what: "key", keys: ["x"] }, { what: "key", keys: ["Enter"] }, { what: "key", keys: ["Space"] },
       { what: "key", keys: ["Control", "v"] }, { what: "key", keys: ["Shift+Insert"] }] as const) {
-      await assert.rejects(surface.perform(action, context, original), /输入框|无法核对/u, `${mode} ${JSON.stringify(action)}`);
+      await assert.rejects(surface.perform(action, context, original), {
+        code: "browser.load_failed", text_key: sensitive ? "workbench.browser.error.sensitive-field" : "workbench.computer.error.field",
+      }, `${mode} ${JSON.stringify(action)}`);
     }
     assert.equal(await page.evaluate(mode === "frame" ? "document.querySelector('iframe').contentDocument.querySelector('input').value" : "window.fixtureField.value ?? window.fixtureField.textContent"), "");
   }
@@ -100,7 +103,8 @@ test("APR-13: production browser focus reads the open shadow chain and refuses u
     await page.evaluate(`(() => { const host = document.getElementById('editor'); const root = host.attachShadow({ mode: 'closed' });
       const input = document.createElement('input'); input.type = 'password'; root.append(input); window.closedFixture = input; input.focus(); })()`);
     assert.equal(await page.evaluate("document.activeElement.id"), "editor");
-    await assert.rejects(surface.perform({ what: "text", text: "must not type" }, context, { ...original, approved_focus: editor.focus }), /无法核对原输入框/u);
+    await assert.rejects(surface.perform({ what: "text", text: "must not type" }, context, { ...original, approved_focus: editor.focus }),
+      { code: "browser.load_failed", text_key: "workbench.computer.error.field" });
     assert.equal(await page.evaluate("window.closedFixture.value"), "");
   });
 });

@@ -5,6 +5,9 @@
   "messages": {
     "github.pull.search": "GitHub · 搜索拉取请求",
     "github.pull.search.help": "搜索此账号可见的 GitHub 拉取请求。",
+    "github.error.notifications": "无法读取通知。请重新授权，或使用有权读取通知的经典个人访问令牌。",
+    "github.error.auto-retry": "请求过于频繁，稍后会自动重试。",
+    "github.error.auto-retry-at": "请求过于频繁，{at} 后会自动重试。",
     "github.issue.read": "GitHub · 读取议题或拉取请求",
     "github.issue.read.help": "读取 GitHub 议题或拉取请求的说明和讨论评论。",
     "github.file.read": "GitHub · 读取仓库文件",

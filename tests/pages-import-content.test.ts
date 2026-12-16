@@ -185,8 +185,9 @@ test("CSV preserves quoted commas, newlines, quotes, BOM and uneven rows", () =>
   assert.ok(doc.textContent.includes('他说"你好"'));
   assert.equal(nodesOfType(doc, "hard_break").length, 1);
   assert.ok(warnings.some((warning) => warning.includes("列数不一致")));
-  assert.throws(() => convert('列\n"未闭合', "csv"), /未闭合/u);
-  assert.throws(() => convert('列\n"值"非法', "csv"), /引号后的内容/u);
+  const name = "数据  {name}.csv";
+  assert.throws(() => convert('列\n"未闭合', "csv", name), { code: "pages.invalid", text_key: "pages.error.csv-open-quote", text_args: { name } });
+  assert.throws(() => convert('列\n"值"非法', "csv"), { code: "pages.invalid", text_key: "pages.error.csv-after-quote" });
 });
 
 test("plain text preserves line breaks and literal markup without interpreting HTML", () => {
@@ -197,11 +198,11 @@ test("plain text preserves line breaks and literal markup without interpreting H
 });
 
 test("empty, oversized, excessively nested and expansion-heavy imports are rejected", () => {
-  assert.throws(() => convert(" \n\t"), /为空/u);
-  assert.throws(() => convert("<script>1</script><p> </p>", "html"), /没有可导入/u);
-  assert.throws(() => convert("a".repeat(MAX_IMPORT_CONTENT_BYTES + 1), "text"), /不能超过/u);
-  assert.throws(() => convert("<div>".repeat(90) + "正文" + "</div>".repeat(90), "html"), /嵌套过深/u);
-  assert.throws(() => convert("a,".repeat(200) + "a\n" + "a\n".repeat(200), "csv"), /单元格过多/u);
+  assert.throws(() => convert(" \n\t"), { code: "pages.invalid", text_key: "pages.error.import-empty" });
+  assert.throws(() => convert("<script>1</script><p> </p>", "html"), { code: "pages.invalid", text_key: "pages.error.import-no-content" });
+  assert.throws(() => convert("a".repeat(MAX_IMPORT_CONTENT_BYTES + 1), "text"), { code: "pages.invalid", text_key: "pages.error.import-too-large", text_args: { name: "导入文档.md", limit: 1 } });
+  assert.throws(() => convert("<div>".repeat(90) + "正文" + "</div>".repeat(90), "html"), { code: "pages.invalid", text_key: "pages.error.import-depth" });
+  assert.throws(() => convert("a,".repeat(200) + "a\n" + "a\n".repeat(200), "csv"), { code: "pages.invalid", text_key: "pages.error.import-table-size", text_args: { name: "导入文档.md", limit: 10_000 } });
 });
 
 test("RAC-1687: a long imported title is kept whole, and the leading heading it matches is dropped from the body", () => {

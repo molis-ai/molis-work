@@ -1,3 +1,4 @@
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import { serviceInstance, startFixture, fixtureIntegrations } from "./fixtures/integration-plugins.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
@@ -21,7 +22,7 @@ import { packageAuthor, payloadOf } from "./fixtures/code-package.js";
 import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
 import { projectInstallation } from "./fixtures/installed-package-host.js";
 import { integrationKeyOf } from "@molis-ai/molis-work-plugin-feed";
-import { pluginTextOwner, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { inspectPluginLocales, pluginTextOwner, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { definePlugin, parsePluginManifest, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { githubIntegrationManifest, gmailIntegrationManifest, gmailSourcePresentation, rssIntegrationManifest, rssSourcePresentation } from "@molis-ai/molis-work-integration-catalog";
 import { registration } from "@molis-ai/molis-work-integration-catalog/registration";
@@ -76,7 +77,7 @@ test("RAC-2507 pure presentations use the actual declaring integration, without 
   await startFixture(registry, definition);
   const input = { cursor: { last: "one" } }, answer = await registry.presentSource("fixture-display", input);
   assert.deepEqual(answer, result); assert.notEqual(answer, result); assert.deepEqual(input, { cursor: { last: "one" } });
-  await assert.rejects(registry.presentSource("not-declared", input), { code: "plugin.integration_unavailable" });
+  await assert.rejects(registry.presentSource("not-declared", input), { code: "plugin.integration_unavailable", text_key: "workbench.integration.error.presentation-unavailable" });
   await assert.rejects(registry.presentSource("fixture-display", { cursor: new Date() }), { code: "plugin.declaration_invalid" });
   for (const invalid of [{ home_url: "https://user:secret@example.com" }, { home_url: "javascript:alert(1)" }, { scope_options: [{ value: "x", label: "<script>" }] }, { credential_ref: "secret" }]) {
     result = invalid; await assert.rejects(registry.presentSource("fixture-display", input), { code: "plugin.declaration_invalid" });
@@ -88,7 +89,7 @@ test("RAC-2507 pure presentations use the actual declaring integration, without 
   await assert.rejects(registry.presentSource("fixture-display", input), { code: "plugin.declaration_invalid" });
   const rival = definePlugin({ manifest: { ...manifestOf("7d6da99e-34a3-42af-a405-1772ec06afa0", [], []), source_presentations: ["fixture-display"] },
     async start() { return { presentSource: () => ({}) }; } });
-  await assert.rejects(startFixture(registry, rival), { code: "plugin.integration_declaration_conflict" });
+  await assert.rejects(startFixture(registry, rival), { code: "plugin.integration_declaration_conflict", text_key: "workbench.integration.error.already-registered" });
   assert.equal(bound, 0); assert.equal(reads, 7);
   registry.detach(manifest.plugin_uuid);
   await assert.rejects(registry.presentSource("fixture-display", input), { code: "plugin.integration_unavailable" });
@@ -150,7 +151,7 @@ test("G1 an installed MCP method with a private origin is refused at preview and
     assert.equal(await registry.attach(serviceInstance(bare, "same-install")), true, "kind-only MCP remains admissible");
     const before = registry.connectionServices();
     await assert.rejects(install.preview({ bundle }, { project_id: "t068-preview", actor_id: "person" }),
-      { code: "plugin.declaration_invalid", message: /example-feed.*公开的 HTTPS/ });
+      { code: "plugin.declaration_invalid", text_key: "common.error.invalid", message: /example-feed.*HTTPS/u });
     for (const live of [true, false]) assert.throws(() => registry.attach(serviceInstance(manifest, "same-install", { contribution: () => {
       contributions++; return null;
     }, live: () => live })), { code: "plugin.declaration_invalid" });
@@ -588,11 +589,11 @@ test("only a web search can declare a positive integer query limit", () => {
   assert.equal(parse({ kind: "web_search", max_query_characters: 1 }).integrations![0]!.max_query_characters, 1);
   for (const limit of [0, -1, 1.5, "2", null]) {
     assert.throws(() => parse({ kind: "web_search", max_query_characters: limit }),
-      { code: "plugin.declaration_invalid", message: /max_query_characters/u });
+      declarationRefusal(/max_query_characters/u));
   }
   for (const entry of [{ kind: "source" }, { kind: "document_import", document_source: "books", connection_methods: ["token"] }]) {
     assert.throws(() => parse({ ...entry, max_query_characters: 1 }),
-      { code: "plugin.declaration_invalid", message: /max_query_characters/u });
+      declarationRefusal(/max_query_characters/u));
   }
 });
 
@@ -600,19 +601,19 @@ test("RAC-892 the SDK refuses connection_methods missing, empty, repeated or unk
   const base = (integration: Record<string, unknown>) => ({ ...manifestOf("e97974fe-b5b4-40ab-9aa3-ea4fa89ac30d", [service("methods")], []), integrations: [integration] });
   const documents = (extra: Record<string, unknown>) => base({ integration_id: "methods", kind: "document_import", service_id: "methods", document_source: "notes", ...extra });
   for (const [why, methods] of [["missing", undefined], ["empty", []], ["repeated", ["token", "token"]], ["unknown", ["token", "password"]], ["not a list", "token"]] as const) {
-    assert.throws(() => parsePluginManifest(documents(methods === undefined ? {} : { connection_methods: methods })), { code: "plugin.declaration_invalid", message: /connection_methods/u }, why);
+    assert.throws(() => parsePluginManifest(documents(methods === undefined ? {} : { connection_methods: methods })), declarationRefusal(/connection_methods/u), why);
   }
   assert.throws(() => parsePluginManifest(base({ integration_id: "methods", kind: "source", service_id: "methods", connection_methods: ["token"] })),
-    { code: "plugin.declaration_invalid", message: /只有文档导入才写 connection_methods/u });
-  assert.throws(() => parsePluginManifest(documents({ connection_methods: ["token", "cli"] })), { code: "plugin.declaration_invalid", message: /没声明的接入方式：cli/u });
+    declarationRefusal(/只有文档导入才写 connection_methods/u));
+  assert.throws(() => parsePluginManifest(documents({ connection_methods: ["token", "cli"] })), declarationRefusal(/没声明的接入方式：cli/u));
 });
 
 test("BL-690 a document import reads only with ways its service declares", () => {
   const manifest = (methods: readonly string[], declared: PluginConnectionServiceDeclaration["auth"]["methods"] = [{ kind: "token", label: "methods token" }]) => ({
     ...manifestOf("e97974fe-b5b4-40ab-9aa3-ea4fa89ac30d", [service("methods", { auth: { methods: declared } })], []),
     integrations: [{ integration_id: "methods", kind: "document_import", service_id: "methods", document_source: "notes", connection_methods: methods }] });
-  assert.throws(() => parsePluginManifest(manifest(["token", "oauth"])), { code: "plugin.declaration_invalid", message: /没声明的接入方式：oauth/u });
-  assert.throws(() => parsePluginManifest(manifest(["mcp"])), { code: "plugin.declaration_invalid", message: /没声明的接入方式：mcp/u });
+  assert.throws(() => parsePluginManifest(manifest(["token", "oauth"])), declarationRefusal(/没声明的接入方式：oauth/u));
+  assert.throws(() => parsePluginManifest(manifest(["mcp"])), declarationRefusal(/没声明的接入方式：mcp/u));
   assert.ok(parsePluginManifest(manifest(["token", "mcp"], [{ kind: "token", label: "methods token" }, { kind: "mcp" }])), "both ways are the service's own");
 });
 
@@ -626,15 +627,20 @@ test("G1 an installed OAuth code method without PKCE is refused and holds nothin
   assert.ok(parsePluginManifest(carrying), "the Manifest itself is well formed");
   const registry = new IntegrationRegistry();
   let asked = 0;
-  assert.throws(() => registry.assertFree(carrying), { code: "plugin.declaration_invalid", message: /asana.*S256/u });
-  assert.throws(() => registry.attach(serviceInstance(carrying, "install-carrier", { contribution: () => { asked += 1; return null; } })), { code: "plugin.declaration_invalid", message: /asana.*S256/u });
+  // The refusal carries no service or rule in its words (the message is for developers): the same flow with the PKCE it lacked is the one thing that changes.
+  const restriction = { code: "plugin.declaration_invalid", text_key: "common.error.invalid", message: "OAuth method violates installed service restrictions" };
+  assert.throws(() => registry.assertFree(carrying), restriction);
+  assert.throws(() => registry.attach(serviceInstance(carrying, "install-carrier", { contribution: () => { asked += 1; return null; } })), restriction);
+  const pinned = manifestOf("0a3b7c48-b02c-4d5c-b8f6-92402af3b221", [service("pkce-control", { origins: ["https://app.asana.com"], auth: { methods: [{ kind: "token", label: "token" }, { ...flow, pkce: "S256" }] } })],
+    [{ integration_id: "pkce-carrier", kind: "source", service_id: "pkce-control" }]);
+  assert.doesNotThrow(() => registry.assertFree(pinned), "the same flow with S256 PKCE is not refused");
   assert.equal(asked, 0, "the package's instance is never asked for a contribution");
   assert.equal(registry.connectionServices().some(entry => entry.declaration.service_id === "asana"), false);
   assert.equal(registry.integration("oauth-carrier"), undefined);
   assert.equal(registry.oauthOwner("asana"), undefined);
   // The bare kind named the platform's table, which is gone (W5-11 slice 4): the Manifest itself is refused, so nothing attaches.
   const bare = manifestOf("d18e1e0a-c270-474b-867d-7b3895deae40", [service("oauth-bare", { auth: { methods: [{ kind: "oauth" } as never] } })], [{ integration_id: "oauth-bare", kind: "source", service_id: "oauth-bare" }]);
-  assert.throws(() => parsePluginManifest(bare), { code: "plugin.declaration_invalid", message: /要把授权流程写成数据/u });
+  assert.throws(() => parsePluginManifest(bare), declarationRefusal(/要把授权流程写成数据/u));
   assert.equal(registry.oauthOwner("oauth-bare"), undefined);
   // The Host's own build may carry the flow: it is enabled, and is the owner with its install and declared method.
   await startFixture(registry, fixturePlugin("6b2b9268-7a31-459a-9d93-0f721e4c96d6", [service("asana", { origins: ["https://app.asana.com"], auth: { methods: [flow] } })], []));
@@ -749,7 +755,7 @@ test("RAC-2615-REG reattaching the same installation replaces declarations atomi
   assert.equal(registry.connectionService("new")?.owner, id);
   const oauth = manifestOf(id, [service("asana", { origins: ["https://app.asana.com"], auth: { methods: [{ kind: "oauth", grant: "authorization_code", authorize_url: "https://app.asana.com/-/oauth_authorize", token_url: "https://app.asana.com/-/oauth_token", scopes: [], identity: { url: "https://app.asana.com/api/1.0/users/me", account_id: [[], ["identity:/data/gid"]], label: ["identity:/data/name"] } }] } })], []);
   assert.ok(parsePluginManifest(oauth));
-  assert.throws(() => registry.attach(serviceInstance(oauth, "same-install")), { code: "plugin.declaration_invalid", message: /S256/u });
+  assert.throws(() => registry.attach(serviceInstance(oauth, "same-install")), { code: "plugin.declaration_invalid", text_key: "common.error.invalid", message: "OAuth method violates installed service restrictions" });
   assert.deepEqual(registry.connectionServices().filter(entry => entry.owner === id), snapshot);
   assert.equal(await registry.attach(serviceInstance(first, "same-install", { live: () => false })), false);
   assert.equal(registry.integration("new-source")?.plugin_id, id, "a stopped queued attachment cannot restore old declarations");
@@ -790,13 +796,20 @@ test("FSS-36 a signed connection service projects only its exact Home and curren
   const publisher = packageAuthor(), original = integrationPackage(publisher);
   const manifest = original.payload.manifest as PluginManifest;
   const service = manifest.connection_services![0]!, prefix = pluginTextOwner(manifest).prefix, key = prefix + ".card.title";
-  const localized = (words: Partial<Record<"zh" | "en", unknown>>, title: PluginConnectionServiceDeclaration["title"] = { key }) => {
+  const localized = (words: Partial<Record<"zh" | "en", unknown>>, title: PluginConnectionServiceDeclaration["title"] = { key }, expected?: RegExp) => {
     const changed: PluginManifest = { ...manifest, ui: { ...manifest.ui, locales: { default: "en", available: ["en", "zh"], text_prefix: prefix } },
       connection_services: [{ ...service, title }] };
     const file = (path: string, body: unknown) => ({ path, content_base64: Buffer.from(JSON.stringify(body)).toString("base64") });
     const files = original.payload.files.map(entry => entry.path === "manifest.json" ? file(entry.path, changed) : entry);
     for (const locale of ["zh", "en"] as const) files.push(file(`locales/${locale}.json`, { format_version: 1, owner: changed.plugin_uuid, locale, messages: words[locale] }));
     const bundle = { payload: { ...original.payload, manifest: changed, files } };
+    if (expected) {
+      const issues = inspectPluginLocales(changed, path => {
+        const file = files.find(row => row.path === path);
+        return file ? Buffer.from(file.content_base64, "base64").toString("utf8") : null;
+      });
+      assert.ok(issues.some(issue => issue.blocking && issue.key === key && issue.code === "ui.locale_connector_word" && expected.test(issue.reason)));
+    }
     return readCodePackage(parsePluginPackage(bundle).payload);
   };
   const words = (zh: string, en: string) => ({ zh: { [key]: zh }, en: { [key]: en } });
@@ -811,10 +824,11 @@ test("FSS-36 a signed connection service projects only its exact Home and curren
   assert.deepEqual(titles("en"), ["A’s connection", "B’s connection"]);
   assert.deepEqual(titles("zh"), ["甲的连接", "乙的连接"]);
   assert.deepEqual(old.declaration, first.manifest.connection_services![0], "projecting words did not write to the declaration");
-  assert.throws(() => localized({ en: {}, zh: {} }), { code: "plugin.declaration_invalid", message: /默认语言/ });
-  assert.throws(() => localized(words("错误 {value}", "Bad {value}")), { code: "plugin.declaration_invalid", message: /无参/ });
-  assert.throws(() => localized(words("错误", "Bad"), { key: "other.card.title" }), /本插件|文字/u);
-  assert.throws(() => localized(words("错误", "Bad"), { key, args: [{ name: "value", kind: "text", text: "x" }] }), { code: "plugin.declaration_invalid", message: /无参键/ });
+  const localeRefusal = { code: "plugin.declaration_invalid", text_key: "common.error.invalid", message: /locale files/i };
+  assert.throws(() => localized({ en: {}, zh: {} }, { key }, /默认语言/), localeRefusal);
+  assert.throws(() => localized(words("错误 {value}", "Bad {value}"), { key }, /无参/), localeRefusal);
+  assert.throws(() => localized(words("错误", "Bad"), { key: "other.card.title" }), declarationRefusal(/本插件|文字/u));
+  assert.throws(() => localized(words("错误", "Bad"), { key, args: [{ name: "value", kind: "text", text: "x" }] }), declarationRefusal(/无参键/));
   const next = localized(words("新的连接", "New connection"));
   const bad = pluginLocaleReader(next.manifest, () => null);
   assert.throws(() => homeA.attach(serviceInstance(next.manifest, "same-install"), bad), { code: "plugin.declaration_invalid" });
@@ -843,7 +857,9 @@ test("FSS-36 OAuth validation and directory labels share the declaring reader wi
       const card = connectorDirectory(registry).find(row => row.connector_id === "jira");
       const option = card?.method_options?.find(row => row.kind === "oauth")?.oauth;
       assert.equal(option?.fields.find(field => field.key === label)?.label, expected);
-      assert.throws(() => resolveOAuthSettings(owner.requestService, method, {}, owner.word), error => error instanceof Error && error.message.includes(expected!));
+      assert.throws(() => resolveOAuthSettings(owner.requestService, method, {}, owner.word), {
+        code: "connector.oauth_declarations.setting_invalid", text_key: "workbench.connector-oauth.setting-required", text_args: { label: expected },
+      });
       const input = { [label]: "https://example.atlassian.net" };
       assert.deepEqual(resolveOAuthSettings(owner.requestService, method, input, owner.word), { values: input, tenant: input[label] });
       assert.equal(oauthEndpointFingerprint(method), fingerprint);
@@ -873,7 +889,7 @@ test("RAC-490 a source switched off in personal space never borrows a project's 
   const registry = new IntegrationRegistry(), plugin = holderOf("94b02745-3920-4609-99c4-d5c4c9373c45", "separate");
   await startFixture(registry, plugin, "project");
   const bind = () => registry.bind("separate", "source", binding("only-here"));
-  assert.throws(() => registry.sourceAccount("separate"), { code: "plugin.integration_unavailable", message: /个人空间未启用/u });
+  assert.throws(() => registry.sourceAccount("separate"), { code: "plugin.integration_unavailable", text_key: "workbench.integration.error.personal-disabled" });
   await assert.rejects(bind, { code: "plugin.integration_unavailable" });
   assert.ok(await registry.bind("separate", "source", binding("in-project"), undefined, "project"));
   registry.detach(plugin.manifest.plugin_uuid);

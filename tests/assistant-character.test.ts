@@ -125,7 +125,7 @@ test("B36F-02 a persisted artifact selection refuses sending and keeps the draft
     assert.equal(receipt.result.work.character_selection_required, true);
     const calls = f.requests.length;
     await assert.rejects(f.service.send({ work_id: id, request_id: "legacy-refused", text: "下一轮原话" }, {}),
-      (error: unknown) => error instanceof ActionError && error.code === "assistant.character_unavailable" && /重新选择角色/.test(error.message));
+      (error: unknown) => error instanceof ActionError && error.code === "assistant.character_unavailable" && error.text_key === "workbench.assistant.error.character-unavailable");
     assert.equal(f.requests.length, calls);
     assert.equal((await f.service.read(id)).work.draft, "下一轮原话");
     const resumed = await f.service.send({ work_id: id, request_id: "legacy-cleared", text: "下一轮原话", character: null }, {});
@@ -171,7 +171,7 @@ test("ROLE-08 ROLE-11 an unavailable role is refused with why, never swapped for
   const f = await fixture(t);
   try {
     await assert.rejects(f.service.send({ text: "用旧编辑", request_id: "req-character-3", character: oldRef }, { project_ref: f.project }),
-      (error: unknown) => error instanceof ActionError && error.code === "assistant.character_unavailable" && error.kind === "invalid" && /已停用/.test(error.message));
+      (error: unknown) => error instanceof ActionError && error.code === "assistant.character_unavailable" && error.kind === "invalid" && error.text_key === "common.error.character-disabled");
     // Plan C: personal work takes the person's own roles.
     const personal = await f.service.send({ text: "个人事", request_id: "req-character-4", scope: PERSONAL_SPACE_PROJECT_ID, character: { kind: "personal", character_id: "editor" } }, {});
     assert.deepEqual(personal.work.character, { ref: { kind: "personal", character_id: "editor" }, title: "严格的编辑", character_id: "editor" });
@@ -186,7 +186,7 @@ test("ROLE-08 ROLE-11 an unavailable role is refused with why, never swapped for
     // Removing the member prevents the next round from starting under it.
     f.set("removed");
     const before = f.requests.length;
-    await assert.rejects(f.service.send({ text: "第三轮", request_id: "req-character-7", work_id: sent.work.work_id }, {}), /已移出/);
+    await assert.rejects(f.service.send({ text: "第三轮", request_id: "req-character-7", work_id: sent.work.work_id }, {}), { code: "characters.disabled", text_key: "common.error.invalid" });
     assert.equal(f.requests.length, before, "no model call ran under the removed role");
     assert.equal((await f.service.read(sent.work.work_id)).work.draft, "第三轮", "what the person typed is kept");
   } finally { await f.close(); }
@@ -202,8 +202,8 @@ test("a plugin handing a result back links it to the work as a result; a reply w
     const relations = f.store.relations.forWork({ work_id: sent.work.work_id, project_id: "project" });
     const result = relations.find(row => row.relation === "result");
     assert.deepEqual([result?.object.kind, result?.object.id, result?.object.revision, result?.cause], ["pages_document", "doc-7", "3", "Pages 交回"]);
-    await assert.rejects(f.service.outcomes.receiveResult(sent.work.work_id, { object: { kind: "pages_document" }, source: { surface: builtinPluginUuid("pages") } }), /对象种类、标识和来自哪里/);
-    await assert.rejects(f.service.outcomes.receiveResult(sent.work.work_id, { object: { kind: "pages_document", id: "x" } }), /对象种类、标识和来自哪里/);
+    await assert.rejects(f.service.outcomes.receiveResult(sent.work.work_id, { object: { kind: "pages_document" }, source: { surface: builtinPluginUuid("pages") } }), { code: "assistant.invalid", text_key: "common.error.invalid" });
+    await assert.rejects(f.service.outcomes.receiveResult(sent.work.work_id, { object: { kind: "pages_document", id: "x" } }), { code: "assistant.invalid", text_key: "common.error.invalid" });
     assert.equal((await f.service.read(sent.work.work_id)).work.state, "completed", "receiving a result does not reopen or finish the work by itself");
   } finally { await f.close(); }
 });

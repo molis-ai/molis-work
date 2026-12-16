@@ -70,7 +70,7 @@ export function createCollaborationHost(checks: DispatchChecks, starts: Continua
       let owner;
       try { owner = await starts.ownerOf(sessionId); }
       catch { return { later: { code: "agent.storage_busy" } }; }
-      if (!owner) return { refused: { code: "agent.continuation_unknown", note: "接着做的会话已经不在了" } };
+      if (!owner) return { refused: { code: "agent.continuation_unknown" } };
       const done = starts.mark(continuation.requestKey);
       try {
         const answer = await starter({ runtime_id: PROLOGUE_RUNTIME_ID, project_id: owner.project_id, session_id: sessionId, owner: { plugin_id: owner.plugin_id, install_id: owner.install_id },
@@ -86,7 +86,7 @@ export function createCollaborationHost(checks: DispatchChecks, starts: Continua
       if (!check) return { admit: false, code: "agent.collaboration_not_bound", note: toolReply(TOOL_PROMPTS.childDispatch, checks.selectPrompt(run)) };
       try {
         const fence = await check();
-        requireSynchronous(fence?.(), "最终派发检查必须同步完成");
+        requireSynchronous(fence?.(), "The final dispatch check must be synchronous");
       } catch {
         return { admit: false, code: "agent.dispatch_refused", note: toolReply(TOOL_PROMPTS.childDispatch, checks.selectPrompt(run)) };
       }

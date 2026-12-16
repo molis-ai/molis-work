@@ -30,7 +30,7 @@ import {
   createGithubIntegrationPlugin,
   githubIntegrationManifest,
 } from "@molis-ai/molis-work-integration-catalog";
-import { advanceReadCheckGeneration, currentReadCheckGeneration, MemoryPluginEventsRepository, MemoryPluginRuntimeRepository, MemoryPluginWiringRepository, PluginEventBus, PluginInputGraph, PluginRouteRouter, PluginRuntime, PluginSupervisor, SqlitePluginRuntimeRepository, readPluginRuntimeRecords, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL } from "@molis-ai/molis-work-plugin-runtime";
+import { advanceReadCheckGeneration, currentReadCheckGeneration, MemoryPluginEventsRepository, MemoryPluginRuntimeRepository, MemoryPluginWiringRepository, PluginEventBus, PluginInputGraph, PluginRouteRouter, PluginRuntime, PluginSupervisor, SqlitePluginRuntimeRepository, readInstalledManifest, readPluginRuntimeRecords, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL } from "@molis-ai/molis-work-plugin-runtime";
 
 import { DEMO_PROJECT_ID, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
@@ -45,6 +45,7 @@ test("PCSYNC-20 passive installation inspection works query-only and never repai
   const db = openTestSqlite(":memory:");
   try {
     assert.throws(() => readPluginRuntimeRecords(db), /no such table/);
+    assert.equal(readInstalledManifest(db, { plugin_id: githubIntegrationManifest.plugin_uuid, manifest_digest: "absent" }), null);
     assert.deepEqual(db.prepare("SELECT name FROM sqlite_master").all(), []);
     db.exec(PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL);
     const repository = new SqlitePluginRuntimeRepository(db);
@@ -53,6 +54,15 @@ test("PCSYNC-20 passive installation inspection works query-only and never repai
       grants: [], deployment: "local" }).install;
     repository.save({ ...record, state: "disabled" });db.pragma("query_only = ON");
     assert.deepEqual(readPluginRuntimeRecords(db), [{ ...record, state: "disabled" }]);
+  } finally { db.close(); }
+});
+
+test("a present installation table with missing columns reports the database failure", () => {
+  const db = openTestSqlite(":memory:");
+  try {
+    db.exec("CREATE TABLE plugin_runtime_installs (install_id TEXT PRIMARY KEY)");
+    assert.throws(() => readInstalledManifest(db, { plugin_id: githubIntegrationManifest.plugin_uuid, manifest_digest: "unused" }),
+      { code: "ERR_SQLITE_ERROR", errcode: 1 });
   } finally { db.close(); }
 });
 
@@ -145,7 +155,7 @@ test("official GitHub Plugin installs, grants, produces Signal, recovers, and un
       assert.throws(
         () => runtime.install({ definition, deployment: "local", grants: ["filesystem:all"] }),
         (error: unknown) => (error instanceof ActionError && error.kind === "invalid")
-          && error.code === "plugin.grant_denied",
+          && error.code === "plugin.grant_denied" && error.text_key === "common.error.invalid",
       );
       await runtime.start(installId);
 
@@ -235,7 +245,8 @@ test("A native definition keeps a single installation under its UUID", () => {
   // Decision 70: other content under the same UUID is a replacement the person confirms, never a silent install.
   assert.throws(
     () => new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS }).install({ definition: silentlyChanged, deployment: "local" }),
-    (error: unknown) => error instanceof ActionError && error.code === "plugin.upgrade_required",
+    (error: unknown) => error instanceof ActionError && error.code === "plugin.upgrade_required"
+      && error.text_key === "workbench.plugin-runtime.error.confirm-replacement",
   );
 });
 
@@ -316,7 +327,7 @@ test("J1A-01/02: a current owner crash code persists, revokes the live instance 
   const previous = live!;
   await runtime.reportCrash(id, "plugin.executor_failed");
   assert.deepEqual([runtime.get(id).state, runtime.get(id).last_error_code, runtime.contribution(id)], ["crashed", "plugin.executor_failed", null]);
-  assert.throws(() => previous.requireGrant(PROBE_PERMISSION), { code: "plugin.grant_denied" });
+  assert.throws(() => previous.requireGrant(PROBE_PERMISSION), { code: "plugin.grant_denied", text_key: "workbench.plugin-runtime.error.permission-required" });
   await runtime.recover(id);
   assert.equal(runtime.get(id).state, "running");
   assert.equal(runtime.get(id).last_error_code, null);
@@ -785,7 +796,9 @@ test("revoke withdraws enablement until enable, including delivery, routes, and 
   assert.deepEqual(received, [{ path: "src/a.ts" }], "撤销后的新投递不能拿到活动实例");
   assert.equal(delivered.length, 1, "撤销后的输入不能拿到活动实例");
   assert.equal(denied?.status, 403);
-  assert.deepEqual(denied?.body, { error: "此项目未启用该插件", code: "actions.plugin_disabled" });
+  const { error, ...refusal } = denied!.body as Record<string, unknown>;
+  assert.ok(typeof error === "string" && error.length > 0);
+  assert.deepEqual(refusal, { code: "actions.plugin_disabled", text_key: "common.error.plugin-disabled" });
   assert.equal(routes, 1);
 
   await supervisor.start(entries);
@@ -939,7 +952,8 @@ test("PRERR-02: Runtime distinguishes its current refusals from foreign common e
     const definition: PluginDefinition = { manifest: probeManifest(pluginId), async start() { throw failure; } };
     const { install } = runtime.install({ definition, deployment: "local", grants: ["network:probe"] });
     await assert.rejects(runtime.start(install.install_id), (error: unknown) => index === 0 ? error === failure : error instanceof ActionError
-      && error.code === "plugin.executor_failed" && error.message === "Plugin entrypoint 启动失败，已记录为 crashed" && error.kind === "invalid");
+      && error.code === "plugin.executor_failed" && error.kind === "invalid"
+      && error.text_key === "workbench.project-plugin-stages.start-failed" && error.message !== failure.message);
     assert.equal(runtime.get(install.install_id).state, "crashed");
     assert.equal(runtime.get(install.install_id).last_error_code, failure.code);
     assert.equal(runtime.contribution(install.install_id), null);

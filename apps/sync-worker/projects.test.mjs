@@ -126,10 +126,10 @@ test('PCSYNC-OPT-16 expired project cascades cloud child heads and R2 attachment
   let busy=false,unsettled=true;
   const deletion=new ProjectDeletionService(withMolisWorkProjectCatalog,{isPanelAlive:()=>false,isProjectBusy:()=>busy,async releaseProject(){}});
   await deletion.changeRecycled(root,{project_id:project.project_id,recycled:true,actor_id:'alice',operation_id:'opt16-rec'},()=>{});
-  await assert.rejects(()=>deletion.finalizeExpiredPersonalProject(root,{project_id:project.project_id,actor_id:'alice',idempotency_key:'opt16-fin',server_purged_at:0},{authorize(){},assertChildrenSettled(){}}),/凭据/);
+  await assert.rejects(()=>deletion.finalizeExpiredPersonalProject(root,{project_id:project.project_id,actor_id:'alice',idempotency_key:'opt16-fin',server_purged_at:0},{authorize(){},assertChildrenSettled(){}}),{code:'catalog.project_storage_invalid',text_key:'common.error.invalid'});
   await assert.rejects(()=>deletion.finalizeExpiredPersonalProject(root,{project_id:project.project_id,actor_id:'alice',idempotency_key:'opt16-fin',server_purged_at:Date.now()},{authorize(){},assertChildrenSettled(){if(unsettled)throw new Error('UNSETTLED_CHILD');}}),/UNSETTLED_CHILD/);
   unsettled=false;busy=true;
-  await assert.rejects(()=>deletion.finalizeExpiredPersonalProject(root,{project_id:project.project_id,actor_id:'alice',idempotency_key:'opt16-fin',server_purged_at:Date.now()},{authorize(){},assertChildrenSettled(){}}),/运行或排队/);
+  await assert.rejects(()=>deletion.finalizeExpiredPersonalProject(root,{project_id:project.project_id,actor_id:'alice',idempotency_key:'opt16-fin',server_purged_at:Date.now()},{authorize(){},assertChildrenSettled(){}}),{code:'catalog.project_task_live'});
   busy=false;
   // Late child-settlement failure inside transaction must leave the project recycled without restoring it.
   let failOnSecondCheck=0;

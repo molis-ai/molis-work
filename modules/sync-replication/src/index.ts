@@ -366,7 +366,7 @@ export class PersonalSync {
     let pulled=false,received=this.localChangePending;
     this.localChangePending=false;
     const registrations=this.registry.current();
-    const errors=unavailableSyncSelections(registrations,this.shown(policy,new Set(registrations.map(r=>syncNamespace(r.selection)))));
+    const problems=unavailableSyncSelections(registrations,this.shown(policy,new Set(registrations.map(r=>syncNamespace(r.selection)))));
     const budget={remaining:32};
     const selectedRegistrations=registrations.filter(r=>summary.heads.has(syncNamespace(r.selection)));
     const layers=partitionSyncLayers(selectedRegistrations);
@@ -382,7 +382,7 @@ export class PersonalSync {
       const namespace=syncNamespace(registration.selection);
       const check=()=>assertSyncRegistration(registration,()=>this.assert());
       const blobs=blobTransfer(this.options.home,this.createBlobChannel(check,onProgress),budget);
-      const failures=syncItemFailures(this.options.home,check,registration.protection);
+      const itemFailures=syncItemFailures(this.options.home,check,registration.protection);
       try {
       assertSyncDependencies(registration,this.registry.current(),policy);
       pinSyncProtection(this.options.home,namespace,check,registration.protection);
@@ -414,7 +414,7 @@ export class PersonalSync {
           if(serverPurgedAt!==undefined&&registration.finalizePurged){
             recordPurgedCandidate(namespace,pureEvent,serverPurgedAt);
           }
-          failures.acknowledge(namespace,pureEvent);
+          itemFailures.acknowledge(namespace,pureEvent);
           attachmentReceipts.delete(wire.revision);
           if(retry)blobs.release(namespace,wire.attachments??[]);
           return;
@@ -424,10 +424,10 @@ export class PersonalSync {
         if(serverPurgedAt!==undefined&&registration.finalizePurged){
           recordPurgedCandidate(namespace,event,serverPurgedAt);
         }
-        failures.acknowledge(namespace,event);blobs.forget(namespace,event.operationId);blobs.release(namespace,wire.attachments??[]);received=true;
+        itemFailures.acknowledge(namespace,event);blobs.forget(namespace,event.operationId);blobs.release(namespace,wire.attachments??[]);received=true;
       };
-      await replayDeferred(namespace,failures,wire=>incoming(wire,true),check,received);
-      const preparation=summary.readOnly?[]:await registration.prepareUploads?.()??[];check();for(const failed of preparation){transientKeys.add(failed.key);errors.push(syncProblem(failed.error,'sync.export_unavailable',registration.title,namespace));}
+      await replayDeferred(namespace,itemFailures,wire=>incoming(wire,true),check,received);
+      const preparation=summary.readOnly?[]:await registration.prepareUploads?.()??[];check();for(const failed of preparation){transientKeys.add(failed.key);problems.push(syncProblem(failed.error,'sync.export_unavailable',registration.title,namespace));}
       let drained=false,awaited=false;
       let prefetched:WriteReceipt['followup'];
       let pulls=40,pushes=summary.readOnly?0:40,first=true,more=false;
@@ -444,20 +444,20 @@ export class PersonalSync {
           check();
           if(isTransportBackoff(error))throw error;
           transientKeys.add(key);
-          errors.push(syncProblem(error,'sync.asset_unavailable',registration.title,namespace));
+          problems.push(syncProblem(error,'sync.asset_unavailable',registration.title,namespace));
         }
       });
       const handleUploadError=(key:string,error:unknown)=>{
         check();
         if(isTransportBackoff(error))throw error;
         if(isSyncQuotaError(error)){quotaFull=true;return;}
-        if(isPermanentItemFailure(error)){failures.save(namespace,key,'upload',error);return;}
+        if(isPermanentItemFailure(error)){itemFailures.save(namespace,key,'upload',error);return;}
         if(itemFailureKey(error)!==key && !isTemporaryOwnerFailure(error))throw error;
         transientKeys.add(key);
-        errors.push(syncProblem(error,'sync.asset_unavailable',registration.title,namespace));
+        problems.push(syncProblem(error,'sync.asset_unavailable',registration.title,namespace));
       };
       while(pulls>0||pushes>0){
-        const after=Math.max(registration.withReplica(r=>r.cursor()),failures.cursor(namespace));
+        const after=Math.max(registration.withReplica(r=>r.cursor()),itemFailures.cursor(namespace));
         if(first&&summary.heads.get(namespace)!<after)throw syncError('conflict','sync.remote_rollback');
         const pull=pulls>0&&(!first||summary.heads.get(namespace)!>after);
         first=false;
@@ -469,27 +469,27 @@ export class PersonalSync {
         prefetched=undefined;
         if(pull)pulls--;
         more=result.more;
-        if(typeof result.more!=='boolean'||!Array.isArray(result.events)||result.events.length>20)throw new ActionError('sync.invalid_batch', 'SYNC_INVALID_BATCH', {kind: 'internal'});
+        if(typeof result.more!=='boolean'||!Array.isArray(result.events)||result.events.length>20)throw new ActionError('sync.invalid_batch', 'Invalid sync change batch', { kind: 'internal', text_key: 'common.error.internal' });
         pulled ||= result.events.length>0;
         let previous=after;
         for(const wire of result.events as (SyncEvent&{attachments?:SyncBlobReference[]})[]){
-          if(!Number.isSafeInteger(wire.revision)||wire.revision<=previous||typeof wire.key!=='string'||!wire.key||wire.key.length>500)throw new ActionError('sync.invalid_cursor', 'SYNC_INVALID_CURSOR', {kind: 'internal'});
+          if(!Number.isSafeInteger(wire.revision)||wire.revision<=previous||typeof wire.key!=='string'||!wire.key||wire.key.length>500)throw new ActionError('sync.invalid_cursor', 'Invalid key or revision in sync change batch', { kind: 'internal', text_key: 'common.error.internal' });
           try{
             await incoming(wire);
-          }catch(error){check();if(isTransportBackoff(error))throw error;failures.save(namespace,wire.key,'download',error,wire,!isPermanentItemFailure(error)||isSyncQuotaError(error));
+          }catch(error){check();if(isTransportBackoff(error))throw error;itemFailures.save(namespace,wire.key,'download',error,wire,!isPermanentItemFailure(error)||isSyncQuotaError(error));
             awaited||=syncFailureCode(error,'')==='sync.dependency_pending';}
           previous=wire.revision;
         }
         // What an item waited for may have come after it: look once more now instead of at its next retry.
-        if(awaited&&!more){awaited=false;await replayDeferred(namespace,failures,wire=>incoming(wire,true),check,true);}
-        if(pull&&more&&!result.events.length)throw new ActionError('sync.empty_page', 'SYNC_EMPTY_PAGE', {kind: 'internal'});
+        if(awaited&&!more){awaited=false;await replayDeferred(namespace,itemFailures,wire=>incoming(wire,true),check,true);}
+        if(pull&&more&&!result.events.length)throw new ActionError('sync.empty_page', 'Sync service returned an empty nonfinal page', { kind: 'internal', text_key: 'common.error.internal' });
         if(pushes===0){
           if(!more||pulls===0){drained=summary.readOnly===true&&!more;break;}
           continue;
         }
         await registration.refresh();check();await withSyncMutation(registration,{kind:'retry-waiting'},check,r=>r.retryWaiting?.());
         const batch:PreparedChange[]=[];
-        const exclude=new Set([...failures.keys(namespace),...transientKeys]);
+        const exclude=new Set([...itemFailures.keys(namespace),...transientKeys]);
         let bytes=batchPrefix.length+batchSuffix.length;
         let exhausted=false;
         while(pushes>0 && batch.length<(singleWrites?1:20)){
@@ -588,7 +588,7 @@ export class PersonalSync {
         // Receipts settle frozen prefixes, but every remote event is still consumed in log order.
       }
       if(reconcileDenied&&nextConflictedUpload){
-        const checked=new Set([...transientKeys,...failures.keys(namespace)]);
+        const checked=new Set([...transientKeys,...itemFailures.keys(namespace)]);
         while(pushes>0){
           check();
           const mutation=nextConflictedUpload([...checked]);
@@ -602,19 +602,19 @@ export class PersonalSync {
             if(isTransportBackoff(error))throw error;
             if(error instanceof TeamPolicyDenied)await reconcileDenied(mutation.key,mutation.operationId);
             else if(!(error instanceof ActionError&&error.details?.status===409&&error.details?.server_code==='SYNC_CONFLICT'))
-              errors.push(syncProblem(error,'sync.asset_unavailable',registration.title,namespace));
+              problems.push(syncProblem(error,'sync.asset_unavailable',registration.title,namespace));
           }
         }
       }
       check();registration.withReplica(r=>r.maintain?.());check();
-      if(!drained)errors.push({collection:registration.title,namespace,code:'sync.round_incomplete'});
-      if(quotaFull&&!summary.readOnly&&registration.withReplica(r=>r.counts().pending)>0)errors.push({collection:registration.title,namespace,code:'sync.quota_full'});
-      const failed=failures.summary(namespace);
-      if(failed.count)errors.push({collection:registration.title,namespace,code:'sync.items_need_attention',details:failed});
+      if(!drained)problems.push({collection:registration.title,namespace,code:'sync.round_incomplete'});
+      if(quotaFull&&!summary.readOnly&&registration.withReplica(r=>r.counts().pending)>0)problems.push({collection:registration.title,namespace,code:'sync.quota_full'});
+      const failed=itemFailures.summary(namespace);
+      if(failed.count)problems.push({collection:registration.title,namespace,code:'sync.items_need_attention',details:failed});
       } catch(error) {
         this.assert(); // Revocation aborts the whole cycle; an owner format error does not block unrelated collections.
         if(isTransportBackoff(error))throw error;
-        errors.push(syncProblem(error,'sync.unavailable',registration.title,namespace));
+        problems.push(syncProblem(error,'sync.unavailable',registration.title,namespace));
       }
     };
     const cycleAbort = new AbortController();
@@ -665,7 +665,7 @@ export class PersonalSync {
                   check();
                   if (isTransportBackoff(error)) throw error;
                   lookupFailed = true;
-                  errors.push(syncProblem(error, 'sync.asset_unavailable', registration.title, namespace));
+                  problems.push(syncProblem(error, 'sync.asset_unavailable', registration.title, namespace));
                 }
               }
             }
@@ -685,7 +685,7 @@ export class PersonalSync {
               if (isTransportBackoff(error)) throw error;
               finalizedFailed = true;
               if (!isPermanentItemFailure(error)) nextDeferred.set(key, item);
-              errors.push(syncProblem(error, 'sync.asset_unavailable', registration.title, namespace));
+              problems.push(syncProblem(error, 'sync.asset_unavailable', registration.title, namespace));
             }
           }
           if (nextDeferred.size) this.deferredPurges.set(namespace, nextDeferred);
@@ -696,7 +696,7 @@ export class PersonalSync {
         } catch (error) {
           this.assert();
           if (isTransportBackoff(error)) throw error;
-          errors.push(syncProblem(error, 'sync.unavailable', registration.title, namespace));
+          problems.push(syncProblem(error, 'sync.unavailable', registration.title, namespace));
         }
       }
     } finally {
@@ -706,17 +706,17 @@ export class PersonalSync {
       finish();
     }
     if(this.writes!==quotaAtWrite)this.quota=parseSyncQuota(await this.request('/v1/quota'));
-    return {errors,active:pulled||this.writes!==startedWrites};
+    return {errors:problems,active:pulled||this.writes!==startedWrites};
   }
   status(){
     this.assert();
     const registrations=this.registry.current();
     const available=new Set(registrations.map(r=>syncNamespace(r.selection)));
-    const {policy,selected,failures}=this.db(db=>{
+    const {policy,selected,failuresByNamespace}=this.db(db=>{
       const policy=this.readPolicy(db);
       const selected=new Set(policy.selections.map(syncNamespace));
       const namespaces=[...selected].filter(namespace=>available.has(namespace));
-      return {policy,selected,failures:readSyncFailures(db,namespaces)};
+      return {policy,selected,failuresByNamespace:readSyncFailures(db,namespaces)};
     });
     const followed=(selection:SyncSelection)=>{const follows=this.options.follows?.(selection);return follows?{follows}:{};};
     const collections = registrations.map(r => {
@@ -725,7 +725,7 @@ export class PersonalSync {
       return selected.has(namespace)
         ? { selection: r.selection, title: r.title, group, ...followed(r.selection), ...r.withReplica(a => ({
           pending: a.counts().pending, ...(readOwnerConflictPage(a) ?? conflictPage(a.conflicts())),
-        })), failures: failures.get(namespace)??[] }
+        })), failures: failuresByNamespace.get(namespace)??[] }
         : { selection: r.selection, title: r.title, group, ...followed(r.selection), pending: 0, ...conflictPage([]), failures: [] };
     });
     const running=this.isRunning,progress=syncProgress({policy:this.shown(policy,available),collections,running,error:this.error,lastSuccess:this.lastSuccess});

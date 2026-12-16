@@ -59,20 +59,20 @@ export async function readWorkAuthorization(store: WorkDelegationStore, host: Mo
   change?: Extract<AuthorizationChange, { owner: "work-delegation" }>,
   resolveNames?: (projectId: string | null) => Promise<{ owners: ReadonlyMap<string, string>; actions: ActionNames }>): Promise<AuthorizationDetail> {
   let state = await store.readByKey(id), row = state && selected(state);
-  if (!state || !row || state.subject.actor_id !== actor || !visible(state.subject.project_id)) throw new ActionError("actions.missing", "找不到这份工作权限");
+  if (!state || !row || state.subject.actor_id !== actor || !visible(state.subject.project_id)) throw new ActionError("actions.missing", "Work delegation not found", { text_key: "workbench.authorization.error.work-missing" });
   const subject = state.subject;
   const [uses, resolvedNames] = await Promise.all([recent(subject.project_id), resolveNames ? resolveNames(subject.project_id) : Promise.resolve(undefined)]);
   const work = subject.kind === "work" && subject.work.owner_id === ASSISTANT_PLUGIN_ID ? whenThere(() => assistant.get(actor, subject.work.id)) : null;
   if (change) {
     const current = entry(store, state, uses, work ?? undefined, resolvedNames?.owners, resolvedNames?.actions)!;
-    if (change.expected !== current.expected || !current.changes.includes(change.kind)) throw new ActionError("actions.conflict", "权限或工作已变化，请重新查看", { details: { current } });
+    if (change.expected !== current.expected || !current.changes.includes(change.kind)) throw new ActionError("actions.conflict", "Work or permissions changed", { text_key: "workbench.authorization.error.work-changed", details: { current } });
     const token = { expected_version: state.storage_version, id: row.id, revision: row.revision };
     const control = { beforeEffect: caller.beforeEffect, assertCurrent: () => {
       caller.signal?.throwIfAborted(); caller.assert_authority_current?.();
       if (work) {
         assistant.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);
         const latest = assistantWorkPermission(assistant.get(actor, work.work_id))?.subject;
-        if (!latest || workDelegationKey(latest) !== id) throw new ActionError("actions.conflict", "原工作的执行方已变化");
+        if (!latest || workDelegationKey(latest) !== id) throw new ActionError("actions.conflict", "Work executor changed", { text_key: "workbench.authorization.error.worker-changed" });
       }
     } };
     state = change.kind === "revoke" ? await store.revoke(subject, token, control)

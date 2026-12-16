@@ -12,15 +12,11 @@ export const targetOf = (event: Event): HTMLElement | null => (event.target inst
 /** The element an event landed on, any element kind. */
 export const elementOf = (event: Event): Element | null => (event.target instanceof Element ? event.target : null);
 
-/** A thrown value's message, or "" when it carries none. */
-export const messageOf = (error: unknown): string => (error instanceof Error ? error.message : "");
-
 /** The HTTP status and code of a failed request (packages/ui-host), when the thrown value is one. */
-export const failureOf = (error: unknown): { status?: number; code?: string; message: string } => {
-  if (!(error instanceof Error)) return { message: "" };
+export const failureOf = (error: unknown): { status?: number; code?: string } => {
+  if (!(error instanceof Error)) return {};
   const fields = error as Error & { status?: unknown; code?: unknown };
   return {
-    message: error.message,
     ...(typeof fields.status === "number" ? { status: fields.status } : {}),
     ...(typeof fields.code === "string" ? { code: fields.code } : {}),
   };

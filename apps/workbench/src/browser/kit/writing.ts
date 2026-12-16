@@ -2,7 +2,7 @@ import type { SkillScope } from "@molis-ai/molis-work-contracts/services/skills"
 import { askingMarkup, draftFromSentence } from "./authoring.js";
 import { editorTyping, type EditorTyping } from "./editor-typing.js";
 import { editorTurns, type EditorTurns } from "./editor-turns.js";
-import { blank, messageOf } from "./editor.js";
+import { blank, type KitFailure } from "./editor.js";
 import { skillScenes } from "./scenes.js";
 import { skillActions } from "./skill-actions.js";
 import { writingContext, type WritingContext, type WritingPage } from "./writing-context.js";
@@ -30,7 +30,7 @@ function focusIn(body: HTMLElement, where?: string): void {
 
 /** Typing, choices and forms inside the sentence before a new Skill and inside the open form. */
 function listen(c: WritingContext, edit: EditorTyping, turns: EditorTurns): void {
-  const { root, view, say } = c;
+  const { root, view, fail } = c;
   root.addEventListener("input", event => {
     const target = event.target as HTMLInputElement | HTMLTextAreaElement, w = view.workshop;
     if (view.asking && target.dataset?.auField === "intent") {
@@ -67,8 +67,8 @@ function listen(c: WritingContext, edit: EditorTyping, turns: EditorTurns): void
     event.preventDefault();
     const w = view.workshop;
     if (!w) return;
-    if (form.matches("[data-sk-ask]") && !form.hasAttribute("data-busy")) { root.querySelector<HTMLElement>("[data-sk-ask-input]")?.focus(); void turns.ask(w).catch(cause => say(messageOf(cause), "danger")); }
-    if (form.matches("[data-sk-case-form]")) void turns.saveCase(w).catch(cause => say(messageOf(cause), "danger"));
+    if (form.matches("[data-sk-ask]") && !form.hasAttribute("data-busy")) { root.querySelector<HTMLElement>("[data-sk-ask-input]")?.focus(); void turns.ask(w).catch(cause => fail(cause)); }
+    if (form.matches("[data-sk-case-form]")) void turns.saveCase(w).catch(cause => fail(cause));
   });
 }
 
@@ -93,7 +93,7 @@ export function skillWriting(page: WritingPage) {
       }
       if (view.asking === asking) edit.opened({ scope: asking.scope, kind: "new", fields, truncated: fields.truncated, name: "" });
     }
-    catch (cause) { asking.busy = false; asking.failure = messageOf(cause); if (view.asking === asking) draw("au-failure"); }
+    catch (cause) { asking.busy = false; asking.failure = { cause }; if (view.asking === asking) draw("au-failure"); }
   }
 
   /** One of the page's actions that is the editor's; others are left to the page. */
@@ -111,7 +111,32 @@ export function skillWriting(page: WritingPage) {
   }
 
   return {
-    run, leaving, focus: focusIn, decorate: skill.decorate,
+    run, leaving, decorate: skill.decorate,
+    focus(body: HTMLElement, where?: string) {
+      // The form is redrawn from the draft. Mount the diagnostic and its action before restoring focus.
+      const alert = (selector: string, failure?: KitFailure) => {
+        const box = failure && body.querySelector(selector);
+        if (!box) return;
+        const words = document.createElement("p");
+        box.append(words);
+        molisWorkRequest.show(words, failure.cause, globalThis.t.text("workbench.kit.host-did-not-respond"));
+      };
+      const w = view.workshop;
+      alert(".au-failure", w ? w.saveFailure : view.asking?.failure);
+      if (w) {
+        alert(".sk-ask-failure", w.askFailure);
+        alert(".sk-run-failure", w.runFailure);
+        for (const [field, problem] of Object.entries(w.errors)) {
+          if (typeof problem !== "object") continue;
+          const line = body.querySelector('[data-au-error="' + field + '"]');
+          if (line) molisWorkRequest.show(line, problem.cause, globalThis.t.text("workbench.skill-improve.save-failed"));
+        }
+        const title = w.caseErrors.title;
+        const line = body.querySelector("#sk-case-title-error");
+        if (line && typeof title === "object") molisWorkRequest.show(line, title.cause, globalThis.t.text("workbench.skill-improve.save-failed"));
+      }
+      focusIn(body, where);
+    },
     asking: () => view.asking && askingMarkup(view.asking, Boolean(project)),
     workshop: () => view.workshop && workshopMarkup(view.workshop),
   };

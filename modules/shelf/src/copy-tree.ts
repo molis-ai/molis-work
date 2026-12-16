@@ -5,7 +5,7 @@ import { shelfErrors } from "./errors.js";
 export function safeInside(top: "files" | "jobs", relative: string): string {
   const parts = relative.split("/");
   if (parts[0] !== top || parts.length < 2 || parts.some((part) => !part || part === "." || part === "..")) {
-    throw shelfErrors.path_invalid("删除路径不在架子内");
+    throw shelfErrors.path_invalid("Deletion path is outside Shelf", { key: "common.error.invalid" });
   }
   return relative;
 }
@@ -13,7 +13,7 @@ export function safeInside(top: "files" | "jobs", relative: string): string {
 /** A direct child directory (`files/<id>` or `jobs/<id>`), refusing nested paths or traversal segments. */
 export function safeShelfChild(top: "files" | "jobs", id: string): string {
   if (!id || id.includes("/") || id.includes("\\") || id.includes("\0") || id === "." || id === "..") {
-    throw shelfErrors.path_invalid("删除路径不在架子内");
+    throw shelfErrors.path_invalid("Deletion path is outside Shelf", { key: "common.error.invalid" });
   }
   return safeInside(top, `${top}/${id}`);
 }
@@ -28,7 +28,7 @@ export function removeShelfTree(writer: PluginOwnerFilesWriter, target: string):
 
 /** `base/relative` for a relative path kept in the catalog, refusing any segment that could leave `base`. */
 export function within(base: string, relative: string): string {
-  if (relative.split("/").some((part) => !part || part === "." || part === "..")) throw shelfErrors.path_invalid("路径不在架子内");
+  if (relative.split("/").some((part) => !part || part === "." || part === "..")) throw shelfErrors.path_invalid("Invalid relative path in Shelf", { key: "common.error.invalid" });
   return `${base}/${relative}`;
 }
 
@@ -54,7 +54,7 @@ export function thawTree(writer: PluginOwnerFilesWriter, target: string): void {
 
 export function copyTree(writer: PluginOwnerFilesWriter, source: string, target: string): void {
   const stat = writer.stat(source);
-  if (!stat) throw shelfErrors.missing_output("这份副本的文件已不在架子上，请重新放入");
+  if (!stat) throw shelfErrors.missing_output("Shelf copy is missing", { key: "workbench.shelf.error.copy-missing" });
   if (stat.kind === "file") {
     writer.copyFile(source, target);
     return;

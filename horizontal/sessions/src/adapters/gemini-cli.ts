@@ -1,5 +1,5 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { EXTERNAL_SESSION_FILE_MAX_BYTES, sessionsErrors, type ExternalSessionEntry } from "@molis-ai/molis-work-contracts/services/sessions";
+import { EXTERNAL_SESSION_FILE_MAX_BYTES, sessionsErrors as errors, type ExternalSessionEntry } from "@molis-ai/molis-work-contracts/services/sessions";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { AdapterDiscoveryBatch, AdapterReadOutput, AdapterSourceContext, ExternalSessionSourceAdapter, SessionsPorts } from "../ports.js";
 import {
@@ -211,7 +211,7 @@ export const geminiCliAdapter: ExternalSessionSourceAdapter = {
 
   async readHistory(context, nativeId, input, signal): Promise<AdapterReadOutput> {
     if (!context.root || !isValidNativeId(nativeId)) {
-      throw sessionsErrors.not_found("外部会话不存在或已被移除");
+      throw errors.not_found("Missing session root or invalid native session ID", { key: "common.error.not-found" });
     }
     const walked = await walkFilesUnderRoot(context.ports, context.root, signal, 4);
     const root = context.root;
@@ -237,7 +237,7 @@ export const geminiCliAdapter: ExternalSessionSourceAdapter = {
 
     if (!matched) {
       if (skippedForSize) throw sessionFileTooLarge();
-      throw sessionsErrors.not_found("外部会话不存在或已被移除");
+      throw errors.not_found("External session not found", { key: "workbench.sessions.error.not-found" });
     }
     if (matched.entry.size > EXTERNAL_SESSION_FILE_MAX_BYTES) throw sessionFileTooLarge();
 

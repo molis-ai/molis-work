@@ -1,4 +1,4 @@
-import { sessionsErrors } from "@molis-ai/molis-work-contracts/services/sessions";
+import { sessionsErrors as errors } from "@molis-ai/molis-work-contracts/services/sessions";
 import type { AdapterDiscoveryBatch, AdapterReadOutput, AdapterSourceContext, ExternalSessionSourceAdapter } from "../ports.js";
 import {
   buildCliResumeTarget,
@@ -86,7 +86,7 @@ export const minimaxCodeAdapter: ExternalSessionSourceAdapter = {
 
   async readHistory(context, nativeId, input, signal): Promise<AdapterReadOutput> {
     if (!context.root || !isValidNativeId(nativeId)) {
-      throw sessionsErrors.not_found("外部会话不存在或已被移除");
+      throw errors.not_found("Missing session root or invalid native session ID", { key: "common.error.not-found" });
     }
     const matched = await findJsonlSessionFile(
       context.ports,
@@ -97,7 +97,7 @@ export const minimaxCodeAdapter: ExternalSessionSourceAdapter = {
       4,
     );
     if (!matched) {
-      throw sessionsErrors.not_found("外部会话不存在或已被移除");
+      throw errors.not_found("External session not found", { key: "workbench.sessions.error.not-found" });
     }
     const root = context.root;
     const relative = matched.relative;

@@ -262,12 +262,12 @@ test("a fixture that cannot run the way the Host runs a plugin stops the project
       assert.ok(!declared.includes(SECOND));
       // A definition marked `execution: "sandbox"` is an installed code package, not a plugin the Host runs itself: assembling the
       // project's plugins refuses it with its reason (W3-06-F-01).
-      await assert.rejects(pluginsSeen(sandbox, sandboxed!, PROBE, SECOND, SHIPPED), /是装进来的代码包；夹具是宿主自己运行的测试插件/u);
+      await assert.rejects(pluginsSeen(sandbox, sandboxed!, PROBE, SECOND, SHIPPED), new RegExp(PROBE + ".*sandbox", "u"));
     } finally {
       // The Host cannot assemble that project's plugins to release them either; it says so, with the same reason.
       await assert.rejects(sandbox.close(), (error: unknown) => {
         const said = [error, ...(error instanceof AggregateError ? error.errors : [])].map(item => item instanceof Error ? item.message : String(item)).join(" ");
-        assert.match(said, /是装进来的代码包；夹具是宿主自己运行的测试插件/u);
+        assert.match(said, new RegExp(PROBE + ".*sandbox", "u"));
         return true;
       });
     }

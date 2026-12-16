@@ -43,14 +43,14 @@ export class GoalTreeDecisionFollowup {
     const itemIds = new Set<string>();
     for (const revision of revisions) {
       if (itemIds.has(revision.revised_item.item_id)) {
-        throw treeErrors["goals.goal_tree_proposal.revision_item_id_duplicate"]("同一份修订提案中的新 item_id 不能重复");
+        throw treeErrors["goals.goal_tree_proposal.revision_item_id_duplicate"]("Duplicate item ID in proposed revision", { key: "common.error.invalid" });
       }
       itemIds.add(revision.revised_item.item_id);
       const existing = this.ports.governance.records.findGoalTreeItemOwner(
         revision.revised_item.item_id,
       );
       if (existing) {
-        throw treeErrors["goals.goal_tree_proposal.revision_item_id_exists"]("修订条目必须使用新的稳定 item_id");
+        throw treeErrors["goals.goal_tree_proposal.revision_item_id_exists"]("Revised item ID already in use", { key: "common.error.invalid" });
       }
     }
     const version = proposal.version + 1;

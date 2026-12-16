@@ -35,4 +35,7 @@ async function extract(bytes: Uint8Array, limits: MaterialLimits, startPage = 1)
 }
 
 try { parentPort!.postMessage({ result: await extract(workerData.bytes, workerData.limits, workerData.startPage) }); }
-catch (error) { parentPort!.postMessage({ error: error instanceof Error ? error.message : "PDF 提取失败", passwordRequired: error instanceof Error && error.name === "PasswordException" }); }
+catch (error) {
+  parentPort!.postMessage(error instanceof Error && error.name === "PasswordException"
+    ? { passwordRequired: true } : { text: { key: "workbench.material-native.error.invalid-pdf" } });
+}

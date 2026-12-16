@@ -355,6 +355,12 @@ export function mountHome(host: HomeHost) {
     reconcileSurfaceRows(groups, page.column, rowMarkup);
     syncCustomBlocks(result);
     margin.innerHTML = page.margin;
+    for (const area of [groups, margin]) {
+      for (const line of area.querySelectorAll<HTMLElement>("[data-home-recent-issue]")) {
+        const issue = result.recent?.issues[Number(line.dataset.homeRecentIssue)];
+        if (issue) molisWorkRequest.show(line, issue, globalThis.t.text("workbench.home-event-actions.source-unavailable"));
+      }
+    }
     if (version) version.innerHTML = page.version;
   }
 

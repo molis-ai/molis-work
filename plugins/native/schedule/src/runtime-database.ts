@@ -45,17 +45,17 @@ export function scheduleRuntimeDatabase(
   } | undefined;
 
   const current = () => {
-    if (!active) throw new ActionError("actions.forbidden", "定时任务写入需要当前插件事务");
+    if (!active) throw new ActionError("actions.forbidden", "Schedule write requires an active transaction", { text_key: "common.error.forbidden" });
     return active;
   };
 
   const values = (parameters: readonly unknown[]): PluginSqlValue[] => parameters.map(value => {
     if (value === null || typeof value === "string" || typeof value === "number" || typeof value === "bigint" || value instanceof Uint8Array) return value;
-    throw new ActionError("actions.input_invalid", "定时任务 SQL 参数无效");
+    throw new ActionError("actions.input_invalid", "Invalid Schedule SQL parameter", { text_key: "common.error.invalid" });
   });
 
   const db: ScheduleTaskDatabase = {
-    exec: () => { throw new ActionError("actions.forbidden", "定时任务结构只由 Manifest 声明"); },
+    exec: () => { throw new ActionError("actions.forbidden", "Only the manifest may define the Schedule schema", { text_key: "common.error.forbidden" }); },
     prepare: sql => ({
       get: (...parameters) => (active?.transaction ?? database).get(sql, values(parameters)),
       all: (...parameters) => (active?.transaction ?? database).all(sql, values(parameters)),
@@ -122,7 +122,7 @@ export function scheduleRuntimeDatabase(
     },
     async write<T>(beforeEffect: () => Promise<void>, operation: () => T): Promise<T> {
       const committed = await database.transaction(beforeEffect, transaction => {
-        if (active) throw new ActionError("actions.forbidden", "定时任务事务不能重入");
+        if (active) throw new ActionError("actions.forbidden", "Schedule transaction cannot be reentered", { text_key: "common.error.forbidden" });
         const state = {
           transaction,
           dueChanges: [] as ScheduleDueChange[],

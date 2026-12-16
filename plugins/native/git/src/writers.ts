@@ -1,6 +1,6 @@
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginVcsClient, PluginVcsSourceRun } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
-import { gitPlatformRefusal, gitRefusal, gitWriterErrors, writerSourceRefusal } from "./errors.js";
+import { gitRefusal, gitWriterErrors, vcsUnavailable, writerSourceRefusal } from "./errors.js";
 import { prepareWriterIntegration, readWriterIntegration } from "./integration.js";
 import { gitText } from "./review-text.js";
 import { GIT_OPERATION_META_KEY, operationMetaKey, proposalFingerprint, type GitPlatform, type OperationMeta } from "./reviewed-actions.js";
@@ -19,7 +19,7 @@ import { createGitWorktreePort, writerId } from "./worktrees.js";
 /** The project's default working directory: the only folder a worktree is made beside or a child's result comes back to (SSC-15). */
 async function outputFolder(platform: GitPlatform) {
   const chosen = (await platform.directories()).directories.find(item => item.default);
-  if (!chosen) throw gitRefusal("git.error.no-default-folder", undefined, gitWriterErrors.workspace_unavailable);
+  if (!chosen) throw gitRefusal("Project has no default folder", { key: "git.error.no-default-folder" }, gitWriterErrors.workspace_unavailable);
   return chosen;
 }
 
@@ -33,7 +33,7 @@ async function fromSource<T>(source: WriterIntegrationSource, step: () => Promis
 /** The writers' directories of a folder; a folder that is not made yet or not a repository has none. */
 export async function listWriters(platform: GitPlatform, workspaceId: string): Promise<PreparedWriterDirectory[]> {
   const row = await platform.folderOf(workspaceId);
-  if (!row) throw gitRefusal("git.error.writer.output-revoked", undefined, gitWriterErrors.workspace_unavailable);
+  if (!row) throw gitRefusal("Writer output folder is no longer authorized", { key: "git.error.writer.output-revoked" }, gitWriterErrors.workspace_unavailable);
   const vcs = platform.vcs();
   if (row.state !== "ok" || !vcs || !await vcs.available("git")) return [];
   const port = createGitWorktreePort(vcs, workspaceId);
@@ -50,7 +50,7 @@ export async function prepareWriter(platform: GitPlatform, input: WriterPrepareI
   const preview = await port.preview(id);
   const check = async (given?: PluginVcsClient) => {
     const current = await platform.writableFolder(input.workspace_id, given);
-    if (JSON.stringify(await createGitWorktreePort(current.client, input.workspace_id).preview(id)) !== JSON.stringify(preview)) throw gitRefusal("git.error.worktree-changed", undefined, gitWriterErrors.changed);
+    if (JSON.stringify(await createGitWorktreePort(current.client, input.workspace_id).preview(id)) !== JSON.stringify(preview)) throw gitRefusal("Worktree preview changed after review", { key: "git.error.worktree-changed" }, gitWriterErrors.changed);
   };
   await beforeWrite();
   const ticket = await platform.reviews().prepare({ kind: "git-worktree", operation_id: input.operation_id, workspace_id: input.workspace_id,
@@ -60,7 +60,7 @@ export async function prepareWriter(platform: GitPlatform, input: WriterPrepareI
         { label_text: gitText("git.review.field.base-commit"), value: preview.base_commit }] } }, {
     check: ({ vcs }) => check(vcs),
     async execute({ vcs }) {
-      if (!vcs) throw gitPlatformRefusal("actions.connection_required", "git.error.vcs-unconnected");
+      if (!vcs) throw vcsUnavailable();
       await check(vcs);
       await createGitWorktreePort(vcs, input.workspace_id).create(vcs, id, preview.base_commit);
     },
@@ -73,12 +73,12 @@ export async function prepareWriterRemoval(platform: GitPlatform, input: WriterR
   const { client } = await platform.writableFolder(input.workspace_id);
   const port = createGitWorktreePort(client, input.workspace_id);
   const tree = (await port.list()).find(row => row.worktree_id === input.worktree_id);
-  if (!tree) throw gitRefusal("git.error.worktree-gone", undefined, gitWriterErrors.workspace_unavailable);
+  if (!tree) throw gitRefusal("No owned worktree matches the removal request", { key: "git.error.worktree-gone" }, gitWriterErrors.workspace_unavailable);
   const status = await port.removalStatus(tree);
   const check = async (given?: PluginVcsClient) => {
     const current = await platform.writableFolder(input.workspace_id, given);
     const now = createGitWorktreePort(current.client, input.workspace_id);
-    if (await now.removalStatus(tree) !== status) throw gitRefusal("git.error.worktree-remove-changed", undefined, gitWriterErrors.changed);
+    if (await now.removalStatus(tree) !== status) throw gitRefusal("Worktree contents changed after removal review", { key: "git.error.worktree-remove-changed" }, gitWriterErrors.changed);
   };
   await beforeWrite();
   const ticket = await platform.reviews().prepare({ kind: "git-worktree-remove", operation_id: input.operation_id, workspace_id: input.workspace_id,
@@ -89,7 +89,7 @@ export async function prepareWriterRemoval(platform: GitPlatform, input: WriterR
         ...(status ? [{ label_text: gitText("git.review.field.uncommitted"), value: status.replaceAll("\0", "\n") }] : [])] } }, {
     check: ({ vcs }) => check(vcs),
     async execute({ vcs }) {
-      if (!vcs) throw gitPlatformRefusal("actions.connection_required", "git.error.vcs-unconnected");
+      if (!vcs) throw vcsUnavailable();
       await check(vcs);
       await createGitWorktreePort(vcs, input.workspace_id).remove(vcs, tree, Boolean(status));
     },
@@ -102,7 +102,7 @@ export async function prepareWriterRemoval(platform: GitPlatform, input: WriterR
 /** What a finished run's worktree would bring back to the output, read as it is now. */
 export async function readIntegration(platform: GitPlatform, source: WriterIntegrationSource) {
   const output = await outputFolder(platform), vcs = platform.vcs();
-  if (!vcs) throw gitPlatformRefusal("actions.connection_required", "git.error.vcs-unconnected");
+  if (!vcs) throw vcsUnavailable();
   return fromSource(source, () => readWriterIntegration(platform.readContext(vcs), { workspace_id: output.workspace_id, source_run: sourceRun(source) }));
 }
 
@@ -124,7 +124,7 @@ export async function prepareIntegration(platform: GitPlatform, input: Integrati
       await prepared.check(client);
     },
     async execute({ vcs }) {
-      if (!vcs) throw gitPlatformRefusal("actions.connection_required", "git.error.vcs-unconnected");
+      if (!vcs) throw vcsUnavailable();
       await platform.writableFolder(output.workspace_id);
       await prepared.execute(vcs);
     },

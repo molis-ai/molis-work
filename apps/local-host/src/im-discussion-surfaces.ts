@@ -1,10 +1,10 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { actionErrorResponse, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { ContinuityService, Identity, ImRequest, ImSession, createImDomain } from "@molis-ai/molis-work-module-local-collab";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { discussionSurfaceRequest } from "./surface-project-read.js";
-import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
 import { captureWebSessionAuthority } from "./web-sessions.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { confirmPositionOffer, positionOfferScope } from "./surface-position-http.js";
@@ -17,8 +17,8 @@ type Parts = { message_id: string; part: "message" | "quote" | "share"; expanded
 type Intent = { views: Parts[]; click?: { owner_plugin_id: string; target: Record<string, unknown> };
   offer?: NonNullable<ReturnType<typeof positionOfferIntent>>; correction?: NonNullable<ReturnType<typeof positionCorrection>>; recovery?: ReturnType<typeof positionRecovery> };
 type Domain = ReturnType<typeof createImDomain>;
-const denied = () => new ActionError("actions.forbidden", "项目对象只向本机工作台里的讨论主人开放");
-const invalid = () => new ActionError("actions.input_invalid", "讨论对象请求无效");
+const denied = () => new ActionError("actions.forbidden", "Discussion subjects require the local project owner", { text_key: "workbench.im.error.owner-required" });
+const invalid = () => new ActionError("actions.input_invalid", "Invalid discussion subject request", { text_key: "common.error.invalid" });
 const ID = /^[A-Za-z0-9_-]{1,128}$/u;
 
 function inputOf(body: Record<string, unknown>): Intent {
@@ -64,7 +64,7 @@ export function discussionSurfaces(host: MolisWorkLocalHost, projectFor: Discuss
   };
   const waited = async <Result>(use: (signal: AbortSignal) => Promise<Result>) => {
     const controller = new AbortController();
-    const stop = () => { if (!response.writableEnded) controller.abort(new ActionError("actions.cancelled", "讨论请求已结束")); };
+    const stop = () => { if (!response.writableEnded) controller.abort(new ActionError("actions.cancelled", "Discussion request ended", { text_key: "common.error.cancelled" })); };
     response.once("close", stop);
     try { stopIfGone(); return await use(controller.signal); }
     finally { response.off("close", stop); }
@@ -75,7 +75,7 @@ export function discussionSurfaces(host: MolisWorkLocalHost, projectFor: Discuss
     const authorizeSubjects: ImRequest["authorizeSubjects"] = (projectId, session, subjects, assertRoom) => waited(async signal => {
       const current = () => {
         signal.throwIfAborted();
-        if (request.aborted || response.destroyed) throw new ActionError("actions.cancelled", "讨论请求已结束");
+        if (request.aborted || response.destroyed) throw new ActionError("actions.cancelled", "Discussion request ended", { text_key: "common.error.cancelled" });
         ownerCurrent(projectId, session); assertRoom();
       };
       const reference = await referenceFor(projectId, current);
@@ -137,7 +137,7 @@ export function discussionSurfaces(host: MolisWorkLocalHost, projectFor: Discuss
       if (!sent) throw denied();
     } catch (error) {
       if (!(error instanceof ActionError)) throw error;
-      if (!response.destroyed) { const failure = actionErrorResponse(error); sendLocalWebJson(response, failure.status, failure.body); }
+      if (!response.destroyed) sendLocalWebRefusal(response, error);
     }
     return true;
   });

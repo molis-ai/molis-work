@@ -21,7 +21,7 @@ const prefixes = new Map<string, { readonly owner: string; readonly platform: bo
 function reservePrefix(owner: TextOwner, isPlatform: boolean): () => void {
   const { prefix } = owner, prior = prefixes.get(prefix);
   if (prior && (prior.platform || isPlatform) && prior.owner !== owner.owner) {
-    throw new ActionError("ui.text_owner_conflict", `${prior.owner} 和 ${owner.owner} 的键都以平台前缀 ${prefix} 开头，不能占用平台前缀`, { kind: "conflict" });
+    throw new ActionError("ui.text_owner_conflict", `Owners ${prior.owner} and ${owner.owner} both claim platform prefix ${prefix}`, { kind: "conflict", text_key: "common.error.conflict" });
   }
   const entry = prior && prior.owner === owner.owner ? prior : { owner: owner.owner, platform: isPlatform, count: 0 };
   entry.count += 1;
@@ -37,7 +37,7 @@ export function registerPlatformText(reader: PluginTextReader): void {
 
 /** Keep one reader per live activation, selected by object identity rather than by a plugin or install id. */
 export function registerPluginText(reader: PluginTextReader, options: { readonly activation: object; readonly t: boolean }): () => void {
-  if (activated.has(options.activation)) throw new Error("这个插件实例已经登记语言文件");
+  if (activated.has(options.activation)) throw new Error("Plugin activation already registered its locale files");
   const release = options.t ? reservePrefix(reader.textOwner, false) : undefined;
   const entry = { reader, t: options.t };
   activated.set(options.activation, entry);

@@ -67,7 +67,7 @@ test("B35-R8 a directory and a non-executable file are missing; an executable th
   assert.equal(checked.checks.diagnostics.state, "unchecked");
   if (checked.checks.diagnostics.state === "unchecked") {
     assert.equal(checked.checks.diagnostics.cause, "failed");
-    assert.match(checked.checks.diagnostics.reason, /failed to start/);
+    assert.equal(checked.checks.diagnostics.reason, `${path.basename(command)}: initialize`);
   }
 });
 

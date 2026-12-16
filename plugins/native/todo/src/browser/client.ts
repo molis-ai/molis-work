@@ -30,5 +30,9 @@ export function todoClient(host: TodoClientHost): void {
   listen(page);
 
   page.publishContext();
-  void page.load().catch((error: Error) => { page.el.loading.hidden = true; page.showNote(error.message || uiText.text("todo.error.not-open"), { error: true }); });
+  const load = () => void page.load().catch(error => {
+    page.el.loading.hidden = true;
+    page.showFailure(error, uiText.text("todo.error.not-open"), { retry: () => { page.showNote(""); load(); } });
+  });
+  load();
 }

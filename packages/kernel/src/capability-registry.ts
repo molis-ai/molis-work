@@ -1,5 +1,5 @@
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { ActionError, actionErrorFromAvailability, defineErrorCodes, requireSynchronous, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, defineErrorCodes, platformActionUnavailable, requireSynchronous, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inCheckPass, inCheckPassAsync, inDirectoryPass, inDirectoryPassAsync } from "./directory-pass.js";
 import { freezeActionDeclaration, snapshotActionDeclaration } from "./action-schema.js";
 import { requireResolvedAction, resolveAction, SYSTEM_IDENTITY_REASON, type ActionCandidateFilter, type ActionResolutionReference } from "./action-resolution.js";
@@ -30,10 +30,10 @@ interface RegisteredCapability<Context> {
 function normalizedDescriptor(definition: HostCapabilityDescriptor): HostCapabilityDescriptor {
   const capabilityId = definition.capability_id.trim();
   if (!capabilityId) {
-    throw kernelErrors.capability_invalid("Capability 必须有非空 ID");
+    throw kernelErrors.capability_invalid("Capability ID is empty", { key: "common.error.invalid" });
   }
   if (definition.operation !== "query" && definition.operation !== "command") {
-    throw kernelErrors.capability_invalid("Capability operation 必须是 query 或 command");
+    throw kernelErrors.capability_invalid("Capability operation must be query or command", { key: "common.error.invalid" });
   }
   return {
     capability_id: capabilityId,
@@ -113,10 +113,10 @@ export class CapabilityRegistry<Context> {
     };
     // The same provider twice, or two system providers, in scopes that meet: refused, as before W1-f.
     if (siblings.some(current => overlaps(current) && (current.action_provider?.provider_id === providerId || (system && current.action_provider?.kind === "system")))) {
-      throw kernelErrors.capability_duplicate(`Capability 已注册: ${key}`);
+      throw kernelErrors.capability_duplicate(`Capability already registered: ${key}`, { key: "common.error.invalid" });
     }
     if (!system && this.systemIdentities.has(identity)) {
-      throw kernelErrors.capability_duplicate(`${SYSTEM_IDENTITY_REASON}: ${descriptor.capability_id}`);
+      throw kernelErrors.capability_duplicate(`${SYSTEM_IDENTITY_REASON}: ${descriptor.capability_id}`, { key: "common.error.invalid" });
     }
     if (system) {
       for (const taken of siblings) if (taken.action_provider?.kind !== "system") this.withdraw(taken);
@@ -195,13 +195,13 @@ export class CapabilityRegistry<Context> {
   availability(context: Context, reference: RegistryReference): ActionAvailability {
     const entry = this.entries.get(capabilityKey(reference));
     return entry ? inDirectoryPass(() => entry.availability?.(context) ?? { available: true })
-      : { available: false, code: "actions.missing", reason: "能力未注册或已停用" };
+      : platformActionUnavailable("actions.missing", "Action not registered");
   }
 
   /** Non-blocking counterpart to `availability`: returns synchronously for pure in-process entries and awaits non-blocking IPC stubs without blocking the event loop. */
   availabilityAsync(context: Context, reference: RegistryReference, ancestors?: ReadonlySet<string>): ActionAvailability | Promise<ActionAvailability> {
     const entry = this.entries.get(capabilityKey(reference));
-    if (!entry) return { available: false, code: "actions.missing", reason: "能力未注册或已停用" };
+    if (!entry) return platformActionUnavailable("actions.missing", "Action not registered");
     if (!entry.availabilityAsync) {
       return inDirectoryPass<ActionAvailability>(() => entry.availability?.(context) ?? { available: true });
     }
@@ -212,13 +212,13 @@ export class CapabilityRegistry<Context> {
   metadataAvailability(context: Context, reference: RegistryReference): ActionAvailability {
     const entry = this.entries.get(capabilityKey(reference));
     return entry ? inDirectoryPass(() => (entry.metadataAvailability ?? entry.availability)?.(context) ?? { available: true })
-      : { available: false, code: "actions.missing", reason: "能力未注册或已停用" };
+      : platformActionUnavailable("actions.missing", "Action not registered");
   }
 
   /** Non-blocking counterpart to `metadataAvailability`. */
   metadataAvailabilityAsync(context: Context, reference: RegistryReference, ancestors?: ReadonlySet<string>): ActionAvailability | Promise<ActionAvailability> {
     const entry = this.entries.get(capabilityKey(reference));
-    if (!entry) return { available: false, code: "actions.missing", reason: "能力未注册或已停用" };
+    if (!entry) return platformActionUnavailable("actions.missing", "Action not registered");
     const asyncFn = entry.metadataAvailabilityAsync ?? entry.availabilityAsync;
     if (!asyncFn) {
       return inDirectoryPass<ActionAvailability>(() => (entry.metadataAvailability ?? entry.availability)?.(context) ?? { available: true });
@@ -241,10 +241,10 @@ export class CapabilityRegistry<Context> {
     const key = capabilityKey({ capability_id: definition.capability_id.trim(), action_provider: definition.action_provider });
     const registered = this.entries.get(key);
     if (!registered || registered.descriptor.operation !== definition.operation) {
-      throw kernelErrors.capability_missing(`Capability 未注册: ${key}`);
+      throw kernelErrors.capability_missing(`Capability not registered: ${key}`, { key: "common.error.invalid" });
     }
     if (!registered.availabilityAsync) {
-      const availability = requireSynchronous(inCheckPass(() => registered.availability?.(context)));
+      const availability = requireSynchronous(inCheckPass(() => registered.availability?.(context)), "Action availability must be synchronous");
       if (availability && !availability.available) throw actionErrorFromAvailability(availability);
       return await registered.handler(context, input) as Output;
     }
@@ -253,7 +253,7 @@ export class CapabilityRegistry<Context> {
     const signal = (context as { readonly signal?: AbortSignal } | null | undefined)?.signal;
     signal?.throwIfAborted();
     if (this.entries.get(key) !== registered) {
-      throw new ActionError("actions.provider_changed", "授权检查期间能力已重新加载，请重新执行");
+      throw new ActionError("actions.provider_changed", "Action reloaded during authorization", { text_key: "workbench.kernel.error.action-reloaded" });
     }
     const refused = registered.recheckSync?.(context);
     if (refused && !refused.available) throw actionErrorFromAvailability(refused);
@@ -264,8 +264,8 @@ export class CapabilityRegistry<Context> {
 
   invokeSync<Input, Output>(context: Context, definition: HostCapabilityDescriptor, input: Input): Output {
     const registered = this.requireCapability(context, definition);
-    if (!registered.synchronous) throw new ActionError("actions.async_required", "此能力未声明同步执行，不能在同步事务中调用");
-    return requireSynchronous(registered.handler(context, input)) as Output;
+    if (!registered.synchronous) throw new ActionError("actions.async_required", "Action does not support synchronous execution", { text_key: "common.error.internal" });
+    return requireSynchronous(registered.handler(context, input), "Synchronous handler returned a promise") as Output;
   }
 
   private requireCapability(context: Context, definition: HostCapabilityDescriptor): RegisteredCapability<Context> {
@@ -274,9 +274,9 @@ export class CapabilityRegistry<Context> {
     const key = capabilityKey({ capability_id: definition.capability_id.trim(), action_provider: definition.action_provider });
     const registered = this.entries.get(key);
     if (!registered || registered.descriptor.operation !== definition.operation) {
-      throw kernelErrors.capability_missing(`Capability 未注册: ${key}`);
+      throw kernelErrors.capability_missing(`Capability not registered: ${key}`, { key: "common.error.invalid" });
     }
-    const availability = requireSynchronous(inCheckPass(() => registered.availability?.(context)));
+    const availability = requireSynchronous(inCheckPass(() => registered.availability?.(context)), "Action availability must be synchronous");
     if (availability && !availability.available) throw actionErrorFromAvailability(availability);
     return registered;
   }

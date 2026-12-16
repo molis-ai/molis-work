@@ -23,7 +23,7 @@ export interface RuntimeConfigBackupReference {
 export function runtimeConfigBackupPath(homeDirectory: string, runtimeId: SupportedRuntimeId, planId: string): string {
   if (typeof homeDirectory !== "string" || !path.isAbsolute(homeDirectory) || !SUPPORTED_RUNTIME_IDS.includes(runtimeId)
     || typeof planId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/u.test(planId)) {
-    throw errors.invalid("配置备份需要明确 Home、受支持的 Runtime 和有效的计划编号");
+    throw errors.invalid("Invalid configuration backup location or plan", { key: "common.error.invalid" });
   }
   return path.join(homeDirectory, "runtime-config-backups", runtimeId, planId + ".bak");
 }
@@ -42,13 +42,13 @@ async function directory(home: string, runtimeId: SupportedRuntimeId, create: bo
       catch (failure) { if (!(failure instanceof Error && "code" in failure && failure.code === "EEXIST")) throw failure; }
       stat = await fs.lstat(root);
     }
-    if (!stat.isDirectory() || stat.isSymbolicLink()) throw errors.invalid("配置备份目录不能是链接或其他文件");
+    if (!stat.isDirectory() || stat.isSymbolicLink()) throw errors.invalid("Configuration backup location is not a regular directory", { key: "workbench.installer.error.backup-directory" });
   }
   return root;
 }
 
 function reference(runtimeId: SupportedRuntimeId, planId: string, mode: number): RuntimeConfigBackupReference {
-  if (!Number.isInteger(mode) || mode < 0 || mode > 0o777) throw errors.invalid("配置备份的原权限无效");
+  if (!Number.isInteger(mode) || mode < 0 || mode > 0o777) throw errors.invalid("Invalid configuration backup mode", { key: "common.error.invalid" });
   return { schema_version: 1, owner: RUNTIME_CONFIG_BACKUP_OWNER, runtime_id: runtimeId, plan_id: planId,
     auth_ref: "runtime-config-backup:" + runtimeId + ":" + planId, mode };
 }
@@ -58,18 +58,18 @@ async function readReference(home: string, runtimeId: SupportedRuntimeId, planId
   const parent = await directory(home, runtimeId, false); if (!parent) return null;
   let handle;
   try { handle = await fs.open(path.join(parent, planId + ".bak"), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
-  catch (error) { if (absent(error)) return null; throw errors.invalid("配置备份必须是普通文件，不能是链接"); }
+  catch (error) { if (absent(error)) return null; throw errors.invalid("Cannot open configuration backup without following links", { key: "workbench.installer.error.backup-file" }); }
   try {
     const stat = await handle.stat();
-    if (!stat.isFile() || stat.nlink !== 1) throw errors.invalid("配置备份必须是只有一个链接的普通文件");
+    if (!stat.isFile() || stat.nlink !== 1) throw errors.invalid("Configuration backup is not a single-link regular file", { key: "workbench.installer.error.backup-file" });
     let parsed: unknown;
-    try { parsed = JSON.parse(await handle.readFile("utf8")); } catch { throw errors.invalid("配置备份不是现行密封引用，请先在维护窗口处理原文备份"); }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw errors.invalid("配置备份的引用无效");
+    try { parsed = JSON.parse(await handle.readFile("utf8")); } catch { throw errors.invalid("Configuration backup has no readable sealed reference", { key: "workbench.installer.error.backup-unreadable" }); }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw errors.invalid("Invalid configuration backup reference", { key: "common.error.invalid" });
     const item = parsed as Record<string, unknown>;
     if (Object.keys(item).sort().join(",") !== "auth_ref,mode,owner,plan_id,runtime_id,schema_version" || item.schema_version !== 1
       || item.owner !== RUNTIME_CONFIG_BACKUP_OWNER || item.runtime_id !== runtimeId || item.plan_id !== planId || typeof item.mode !== "number"
       || !Number.isInteger(item.mode) || item.mode < 0 || item.mode > 0o777 || item.auth_ref !== reference(runtimeId, planId, item.mode).auth_ref) {
-      throw errors.invalid("配置备份的引用或归属不匹配");
+      throw errors.invalid("Configuration backup reference or owner mismatch", { key: "common.error.invalid" });
     }
     return parsed as RuntimeConfigBackupReference;
   } finally { await handle.close(); }
@@ -77,19 +77,19 @@ async function readReference(home: string, runtimeId: SupportedRuntimeId, planId
 
 async function original(home: string, authRef: string): Promise<string | null> {
   try { return readExistingSecret(home, authRef); }
-  catch { throw errors.key_unavailable("原配置的密文或原主密钥不可用，不会创建替代密钥"); }
+  catch { throw errors.key_unavailable("Encrypted configuration or original key unavailable", { key: "workbench.installer.error.backup-key-unavailable" }); }
 }
 
 /** The owner seals the current backup descriptor; no master material is returned. */
 export async function sealRuntimeConfigBackup(home: string, runtimeId: SupportedRuntimeId, planId: string, contents: string, mode: number, assertCurrent: () => void = () => {}): Promise<RuntimeConfigBackupReference> {
   runtimeConfigBackupPath(home, runtimeId, planId);
-  if (typeof contents !== "string") throw errors.invalid("原配置正文必须是文字");
+  if (typeof contents !== "string") throw errors.invalid("Expected configuration text", { key: "common.error.invalid" });
   const item = reference(runtimeId, planId, mode), before = await original(home, item.auth_ref);
-  if (before !== null && before !== contents) throw errors.conflict("这份配置备份已绑定另一份原文");
+  if (before !== null && before !== contents) throw errors.conflict("Configuration backup references different content", { key: "workbench.installer.error.backup-conflict" });
   assertCurrent();
   if (before === null) {
     const store = createLazyFileSecretStore(home);
-    if (!store.createIfAbsent(item.auth_ref, contents) && await original(home, item.auth_ref) !== contents) throw errors.conflict("配置备份在保存期间发生冲突");
+    if (!store.createIfAbsent(item.auth_ref, contents) && await original(home, item.auth_ref) !== contents) throw errors.conflict("Concurrent configuration backup conflict", { key: "workbench.installer.error.backup-conflict" });
   }
   return item;
 }
@@ -99,7 +99,7 @@ export async function captureRuntimeConfigBackup(home: string, runtimeId: Suppor
   assertCurrent();
   const prior = await readReference(home, runtimeId, planId); assertCurrent();
   if (prior) {
-    if (prior.mode !== mode || await original(home, prior.auth_ref) !== contents) throw errors.conflict("这份配置备份已存在，内容或权限不一致");
+    if (prior.mode !== mode || await original(home, prior.auth_ref) !== contents) throw errors.conflict("Configuration backup contents or mode differ", { key: "workbench.installer.error.backup-conflict" });
     return;
   }
   const item = await sealRuntimeConfigBackup(home, runtimeId, planId, contents, mode, assertCurrent); assertCurrent();
@@ -111,8 +111,8 @@ export async function captureRuntimeConfigBackup(home: string, runtimeId: Suppor
 export async function readRuntimeConfigBackup(home: string, runtimeId: SupportedRuntimeId, planId: string): Promise<{ contents: string; mode: number }> {
   runtimeConfigBackupPath(home, runtimeId, planId);
   const item = await readReference(home, runtimeId, planId);
-  if (!item) throw errors.missing("找不到这份配置备份");
+  if (!item) throw errors.missing("Configuration backup not found", { key: "workbench.installer.error.backup-missing" });
   const contents = await original(home, item.auth_ref);
-  if (contents === null) throw errors.key_unavailable("找不到这份原配置的密封正文，请恢复同 Home 的原存储与原密钥");
+  if (contents === null) throw errors.key_unavailable("Sealed configuration not found", { key: "workbench.installer.error.backup-key-unavailable" });
   return { contents, mode: item.mode };
 }

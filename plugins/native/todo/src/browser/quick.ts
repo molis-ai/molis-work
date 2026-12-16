@@ -123,7 +123,7 @@ export function installQuick(page: TodoPage): void {
       page.showNote(message, { undo: undoOf(payload), ...(shown ? {} : { view: { key: viewKeyFor(page, payload.item), id: payload.item.id } }) });
       arrive(el.rowsEl.querySelector<HTMLElement>(`[data-todo-row="${payload.item.id}"]`));
     } catch (error) {
-      page.showNote((error as Error).message || uiText.text("todo.note.not-added"), { error: true });
+      page.showFailure(error, uiText.text("todo.note.not-added"));
     } finally { page.setBusy(false); el.quickInput.focus(); }
   };
 

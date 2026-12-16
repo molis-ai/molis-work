@@ -21,6 +21,8 @@ const verifyTask = JSON.stringify({ mode: "verify" });
 const zh = pageText("zh", "inbox", "pages");
 const en = pageText("en", "inbox", "pages");
 const ja = pageText("ja", "inbox", "pages");
+/** What Pages stores for a blank draft: a diagnostic for developers, never the words a person reads. */
+const EMPTY_DRAFT_DIAGNOSTIC = "Writing model returned an empty draft";
 const field = `document.querySelector('[data-inbox-compose][open] textarea[name="instructions"]')`;
 
 async function prepareInbox(t: TestContext) {
@@ -96,9 +98,16 @@ async function prepareInbox(t: TestContext) {
     assert.ok(saved.every(row => row.status === "failed" && row.document_id === null));
     return saved[0]!;
   };
-  const submitOriginal = async (expectedError: string) => {
+  /** The words the Inbox shows for a request's failure, in the page's current language: in the open dialog's list, or the entry's own. */
+  const resultText = (id: string, area = "[data-inbox-entry-results]") => inbox.evaluate<string>(`document.querySelector('${area} [data-inbox-compose-request="${id}"] span').textContent`);
+  /** The stored row keeps the developer diagnostic only; the person reads the dictionary words, so those are checked where they are shown. */
+  const checkFailure = async (record: { request_id: string; error?: string | null }, words: string) => {
+    assert.equal(record.error, EMPTY_DRAFT_DIAGNOSTIC);
+    assert.ok((await resultText(record.request_id, "[data-inbox-compose-results]")).includes(words), words);
+  };
+  const submitOriginal = async (words: string) => {
     const original = await submit(1);
-    assert.equal(original.error, expectedError);
+    await checkFailure(original, words);
     assert.equal(original.mode, "verify");
     assert.equal(original.instructions, "");
     assert.equal(original.inputs[0]?.title, title);
@@ -146,11 +155,11 @@ async function prepareInbox(t: TestContext) {
       }
     }
   };
-  return { b, inbox, sent, uses, open, checkEditor, submit, submitOriginal, saveToPages, later, restore, capture, checkCalls };
+  return { b, inbox, sent, uses, open, checkEditor, submit, submitOriginal, resultText, checkFailure, saveToPages, later, restore, capture, checkCalls };
 }
 
 test("Inbox restores an unedited preset in the current language and retries the same Pages request", { timeout: 140_000 }, async t => {
-  const { inbox, sent, uses, open, checkEditor, submitOriginal, submit, later, restore, checkCalls } = await prepareInbox(t);
+  const { inbox, sent, uses, open, checkEditor, submitOriginal, submit, checkFailure, later, restore, checkCalls } = await prepareInbox(t);
   const compose = "inbox.client.write-concise-synthesis-selected-materials-separate-facts-author";
   await open("zh", 1440);
   await inbox.click('[data-inbox-compose-mode="compose"]');
@@ -172,7 +181,7 @@ test("Inbox restores an unedited preset in the current language and retries the 
   await restore(original.request_id);
   await checkEditor(ja(verify), "verify-ja");
   const retry = await submit(1);
-  assert.equal(retry.error, ja("pages.generate.empty-result"));
+  await checkFailure(retry, ja("pages.generate.empty-result"));
   assert.equal(retry.request_id, original.request_id);
   assert.equal(retry.request_hash, original.request_hash);
   assert.deepEqual(retry.inputs, original.inputs);
@@ -183,7 +192,7 @@ test("Inbox restores an unedited preset in the current language and retries the 
 });
 
 test("Inbox preserves a manual edit identical to the preset when retrying and saving to Pages", { timeout: 140_000 }, async t => {
-  const { b, inbox, sent, open, checkEditor, submitOriginal, submit, saveToPages, later, restore, capture, checkCalls } = await prepareInbox(t);
+  const { b, inbox, sent, open, checkEditor, submitOriginal, submit, resultText, saveToPages, later, restore, capture, checkCalls } = await prepareInbox(t);
   await open("ja", 1280);
   await inbox.click('[data-inbox-compose-mode="verify"]');
   await inbox.waitFor(field);
@@ -204,7 +213,6 @@ test("Inbox preserves a manual edit identical to the preset when retrying and sa
   assert.ok(wireText(sent[1]!).includes(ja(verify)));
   await later();
   await open("zh", 1280);
-  const resultText = (id: string) => inbox.evaluate<string>(`document.querySelector('[data-inbox-entry-results] [data-inbox-compose-request="${id}"] span').textContent`);
   await restore(manual.request_id);
   const manualLabel = await resultText(manual.request_id), verifyLabel = await resultText(original.request_id);
   assert.ok(manualLabel.includes(zh("inbox.client.custom-instructions")));

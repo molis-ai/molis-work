@@ -32,13 +32,13 @@ export class SqlitePluginPrivateStorage {
 
   forPlugin(context: Omit<PluginStartContext, "services">, manifest: PluginManifest): PluginPrivateStorage {
     if (manifest.plugin_uuid !== context.plugin_id) {
-      throw pluginErrors.storage_denied("私有存储只给当前 Plugin 自己");
+      throw pluginErrors.storage_denied("Private storage is restricted to its owning plugin", { key: "common.error.invalid" });
     }
     const installId = context.install_id;
     const authorize = (key: string) => {
       context.requireGrant("storage:private");
       if (typeof key !== "string" || key.length === 0) {
-        throw pluginErrors.storage_input_invalid("私有存储 key 必须为非空字符串");
+        throw pluginErrors.storage_input_invalid("Private storage key must be a nonempty string", { key: "common.error.invalid" });
       }
     };
     // A write inside an action also asks that action's original caller, in the same turn as the statement.
@@ -53,7 +53,7 @@ export class SqlitePluginPrivateStorage {
       set: (key, value) => {
         authorizeWrite(key);
         if (typeof value !== "string") {
-          throw pluginErrors.storage_input_invalid("私有存储值必须由 Plugin 编码为字符串");
+          throw pluginErrors.storage_input_invalid("Private storage value must be a string", { key: "common.error.invalid" });
         }
         this.saveValue(installId, key, value);
       },
@@ -65,7 +65,7 @@ export class SqlitePluginPrivateStorage {
       compareAndSet: (key, expected, value) => {
         authorizeWrite(key);
         if ((expected !== null && typeof expected !== "string") || typeof value !== "string") {
-          throw pluginErrors.storage_input_invalid("比较值必须为字符串或 null，新值必须为字符串");
+          throw pluginErrors.storage_input_invalid("Private storage requires a string or null comparison and a string replacement", { key: "common.error.invalid" });
         }
         // One conditional statement, including across separate DB connections.
         // Never emulate compare-and-set with a read followed by an unconditional write.
@@ -85,12 +85,12 @@ export class SqlitePluginPrivateStorage {
    * the id must be a platform one (`system.<name>`), which no installation can have, and the caller has already settled who may write.
    */
   forSystem(systemId: string): { get(key: string): string | null; set(key: string, value: string): void; delete(key: string): boolean } {
-    if (!/^system\.[a-z][a-z0-9_.-]*$/u.test(systemId)) throw pluginErrors.storage_denied("只有平台自己的提供方可以这样存值");
-    const key = (value: string) => { if (typeof value !== "string" || value.length === 0) throw pluginErrors.storage_input_invalid("私有存储 key 必须为非空字符串"); return value; };
+    if (!/^system\.[a-z][a-z0-9_.-]*$/u.test(systemId)) throw pluginErrors.storage_denied("Only system providers can use this private store", { key: "common.error.invalid" });
+    const key = (value: string) => { if (typeof value !== "string" || value.length === 0) throw pluginErrors.storage_input_invalid("Private storage key must be a nonempty string", { key: "common.error.invalid" }); return value; };
     return {
       get: item => (this.db.prepare(`SELECT item_value FROM ${this.table} WHERE install_id = ? AND item_key = ?`).get(systemId, key(item)) as { item_value: string } | undefined)?.item_value ?? null,
       set: (item, value) => {
-        if (typeof value !== "string") throw pluginErrors.storage_input_invalid("私有存储值必须编码为字符串");
+        if (typeof value !== "string") throw pluginErrors.storage_input_invalid("Private storage value must be a string", { key: "common.error.invalid" });
         this.db.prepare(`INSERT INTO ${this.table} (install_id, item_key, item_value) VALUES (?, ?, ?)
           ON CONFLICT (install_id, item_key) DO UPDATE SET item_value = excluded.item_value`).run(systemId, key(item), value);
       },

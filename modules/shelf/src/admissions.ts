@@ -42,8 +42,8 @@ export class ShelfAdmissions {
       return this.admit(input, null);
     }
     const raw = input.bytes;
-    if (!raw?.byteLength) throw shelfErrors.empty_file("没有可加入的文件内容");
-    if (raw.byteLength > 32 * 1024 * 1024) throw shelfErrors.too_large("文件超过 32 MB");
+    if (!raw?.byteLength) throw shelfErrors.empty_file("File has no content", { key: "shelf.preview.empty-file" });
+    if (raw.byteLength > 32 * 1024 * 1024) throw shelfErrors.too_large("File exceeds the 32 MB limit", { key: "workbench.shelf.error.file-too-large", args: { limit: 32 } });
     await beforeShelfEffect(control);
     const sensitive = input.sensitive === true || isCredentialPath(input.filename);
     let preview: string | undefined;
@@ -69,13 +69,13 @@ export class ShelfAdmissions {
       // can be explicitly received again; deleted copies are new admissions.
       if (input.artifact_source) {
         const source = input.artifact_source;
-        if (!isUuid(source.reference?.version_uuid)) throw shelfErrors.invalid("成果来源缺少有效的版本编号");
+        if (!isUuid(source.reference?.version_uuid)) throw shelfErrors.invalid("Artifact source has no valid version UUID", { key: "common.error.invalid" });
         const originalIndex = catalog.items.findIndex(item => item.artifact_source?.project_id === source.project_id
           && item.artifact_source.reference.version_uuid === source.reference.version_uuid);
         const original = originalIndex >= 0 ? catalog.items[originalIndex] : undefined;
         if (original) {
-          if (original.artifact_source!.content_hash !== source.content_hash) throw shelfErrors.source_conflict("同一成果版本的内容不一致，未覆盖已有副本");
-          if (!writer.stat(original.relative_path)) throw shelfErrors.missing_output("原接收副本已不可读，请先在 Shelf 核对处理");
+          if (original.artifact_source!.content_hash !== source.content_hash) throw shelfErrors.source_conflict("Artifact content differs for the same version", { key: "workbench.shelf.error.artifact-conflict" });
+          if (!writer.stat(original.relative_path)) throw shelfErrors.missing_output("Previously received copy is missing", { key: "workbench.shelf.error.received-copy-missing" });
           let updated = original;
           let changed = false;
           if (original.hidden) {
@@ -96,10 +96,10 @@ export class ShelfAdmissions {
       if (input.reference_only === true) {
         return publicItem(shelveItem(writer, catalog, input, name, Buffer.alloc(0), null));
       }
-      if (!input.bytes) throw shelfErrors.empty_file("没有可加入的文件内容");
+      if (!input.bytes) throw shelfErrors.empty_file("File has no content", { key: "shelf.preview.empty-file" });
       const bytes = Buffer.from(input.bytes);
-      if (!bytes.byteLength) throw shelfErrors.empty_file("没有可加入的文件内容");
-      if (bytes.byteLength > 32 * 1024 * 1024) throw shelfErrors.too_large("文件超过 32 MB");
+      if (!bytes.byteLength) throw shelfErrors.empty_file("File has no content", { key: "shelf.preview.empty-file" });
+      if (bytes.byteLength > 32 * 1024 * 1024) throw shelfErrors.too_large("File exceeds the 32 MB limit", { key: "workbench.shelf.error.file-too-large", args: { limit: 32 } });
       return publicItem(shelveItem(writer, catalog, input, name, bytes, preparedPreview));
     });
   }
@@ -110,23 +110,23 @@ export class ShelfAdmissions {
    */
   async admitFolder(input: ShelfAdmitFolderInput): Promise<ShelfItemRecord> {
     if (input.entries.length > SHELF_FOLDER_MAX_ENTRIES) {
-      throw shelfErrors.invalid("文件夹内文件数量超过上限");
+      throw shelfErrors.invalid("Folder exceeds the file count limit", { key: "workbench.shelf.error.folder-file-count", args: { limit: SHELF_FOLDER_MAX_ENTRIES } });
     }
     const folderName = itemName(input.name);
     const entries = input.entries
       .map((entry) => ({ ...entry, relative: safeRelative(entry.relative) }))
       .filter((entry) => entry.relative);
-    if (!entries.length) throw shelfErrors.empty_file("这个文件夹里没有可以加入的文件");
+    if (!entries.length) throw shelfErrors.empty_file("Folder has no eligible files", { key: "workbench.shelf.error.folder-empty" });
     const seen = new Set<string>();
     const dirs = new Set<string>();
     for (const entry of entries) {
       if (entry.relative.length > 1000 || seen.has(entry.relative)) {
-        throw shelfErrors.invalid("文件夹内存在重复或冲突的路径");
+        throw shelfErrors.invalid("Folder path is too long or conflicts with another entry", { key: "workbench.shelf.error.folder-conflict" });
       }
       seen.add(entry.relative);
       const parts = entry.relative.split("/");
       if (parts.some((part) => part.length > 255)) {
-        throw shelfErrors.invalid("文件夹内存在重复或冲突的路径");
+        throw shelfErrors.invalid("Folder path is too long or conflicts with another entry", { key: "workbench.shelf.error.folder-conflict" });
       }
       for (let i = 1; i < parts.length; i += 1) {
         dirs.add(parts.slice(0, i).join("/"));
@@ -134,11 +134,11 @@ export class ShelfAdmissions {
     }
     for (const rel of seen) {
       if (dirs.has(rel)) {
-        throw shelfErrors.invalid("文件夹内存在重复或冲突的路径");
+        throw shelfErrors.invalid("Folder path is too long or conflicts with another entry", { key: "workbench.shelf.error.folder-conflict" });
       }
     }
     const total = entries.reduce((sum, entry) => sum + entry.bytes.byteLength, 0);
-    if (total > SHELF_FOLDER_MAX_BYTES) throw shelfErrors.too_large("这个文件夹超过 32 MB，请把它拆成几个小一点的文件夹再放进来");
+    if (total > SHELF_FOLDER_MAX_BYTES) throw shelfErrors.too_large("Folder exceeds the 32 MB limit", { key: "workbench.desktop-shelf.folder-too-large" });
     const itemId = newId("item");
     const relative = `files/${itemId}/${diskName(folderName)}`;
     return this.files.write((writer) => {
@@ -197,7 +197,7 @@ export class ShelfAdmissions {
 
   private async admitCapturedText(body: string, title: string, capture: boolean, control?: ShelfExecutionControl, assertCurrent?: () => void): Promise<ShelfItemRecord> {
     const text = body.trim();
-    if (!text) throw shelfErrors.empty_file("剪贴板是空的");
+    if (!text) throw shelfErrors.empty_file("Clipboard is empty", { key: "shelf.rows.clipboard-is-empty" });
     assertShelfTextBuffer(text);
     if (isHttpUrl(text) && capture) return (await this.captureUrl(text, control, assertCurrent)).item;
     await beforeShelfEffect(control);
@@ -241,8 +241,8 @@ export class ShelfAdmissions {
 
   async useAsMaterial(itemId: string): Promise<ShelfItemRecord> {
     const item = requireItem(this.access.read(), itemId);
-    if (item.group !== "result") throw shelfErrors.not_result("只有生成结果可以再用作材料");
-    if (!item.relative_path) throw shelfErrors.missing_output("这次没有生成文件");
+    if (item.group !== "result") throw shelfErrors.not_result("Only results can be reused as materials", { key: "workbench.shelf.error.result-required" });
+    if (!item.relative_path) throw shelfErrors.missing_output("Shelf item has no output file", { key: "workbench.shelf.error.no-output" });
     const bytes = readShelfCopy(this.files, item.relative_path);
     return this.admit(
       { filename: item.name, bytes, mime: item.mime, ...(item.sensitive ? { sensitive: true } : {}) },

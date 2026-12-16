@@ -96,7 +96,7 @@ export function assistantTaskTable(table: BackgroundTasksReadResult): AssistantT
 /** How the Assistant service reads that table: as the person, in that project, through the mainline service — the providers answer nobody else (S-49). */
 export const personTaskTable = <Reference>(reference: ((projectId: string) => Promise<Reference>) | undefined,
   client: (reference: Reference) => { invoke(action: { capability_id: string; provider_id: string }, input: unknown): Promise<unknown> }): AssistantLineSource["table"] => async projectId => {
-  if (!reference) throw assistantErrors.scope("当前宿主未提供项目上下文");
+  if (!reference) throw assistantErrors.scope("Project context missing", { key: "common.error.forbidden" });
   return await client(await reference(projectId)).invoke({ capability_id: mainlineActions.tasks.capability_id, provider_id: MAINLINE_PROVIDER_ID }, {}) as BackgroundTasksReadResult;
 };
 
@@ -199,18 +199,18 @@ export function assistantBackgroundTasks(works: ReadonlyArray<{ work: StoredWork
 
 export function assistantLineRegistration(source: () => AssistantLineSource): { definitions: ActionDefinition[]; handlers: ActionHandlerBinding[] } {
   const project = (caller: { project_id: string | null }) => {
-    if (!caller.project_id) throw assistantErrors.scope("事项线在项目里读取");
+    if (!caller.project_id) throw assistantErrors.scope("Timeline requires a project", { key: "workbench.assistant.error.timeline-project" });
     return caller.project_id;
   };
   /** The caller's own task in the caller's project; anything else is not found, whatever it is. */
   const task = async (caller: { project_id: string | null; user_action?: import("@molis-ai/molis-work-contracts/platform/actions").ActionUserAction; signal?: AbortSignal }, subject: ActionSubject) => {
     const found = subject.kind === ASSISTANT_WORK_KIND ? (await source().works(project(caller), caller)).find(({ work }) => work.work_id === subject.id && isTask(work)) : undefined;
-    if (!found) throw assistantErrors.not_found("没有这项助理任务，或你读不到它");
+    if (!found) throw assistantErrors.not_found("Work missing or inaccessible", { key: "workbench.assistant.error.work-inaccessible" });
     return found.work;
   };
   /** A work the person started for nothing else is the event itself: there is nothing to take it off, or to register. Hung on another event it is a task behind that one. */
   const movable = (work: StoredWork) => {
-    if (!work.delegated_by && !work.serves?.length) throw assistantErrors.invalid("这项工作本身就是线上的事件");
+    if (!work.delegated_by && !work.serves?.length) throw assistantErrors.invalid("Work already represents a timeline event", { key: "workbench.assistant.error.already-event" });
     return work;
   };
   const answer = (work: StoredWork): TaskServesResult => ({ serves: servesOf(work) });
@@ -230,7 +230,7 @@ export function assistantLineRegistration(source: () => AssistantLineSource): { 
     }),
     // Only the Assistant's own round (the Host writes `skill_round`; no input can), in its project. What it gets is a copy to read.
     bindActionHandler(ASSISTANT_TASK_TABLE_ACTION, async (_input, caller): Promise<AssistantTaskTable> => {
-      if (caller.audience !== "agent" || caller.skill_round?.consumer !== "assistant" || caller.host_plugin || caller.delegated_by) throw assistantErrors.scope("后台任务总表只给助理自己的这一轮读");
+      if (caller.audience !== "agent" || caller.skill_round?.consumer !== "assistant" || caller.host_plugin || caller.delegated_by) throw assistantErrors.scope("Job overview requires an assistant round", { key: "common.error.forbidden" });
       return assistantTaskTable(await source().table(project(caller)));
     }),
     // The answer is for one held effect of the caller's own work; whether that effect is still held is the review queue's to say.
@@ -238,7 +238,7 @@ export function assistantLineRegistration(source: () => AssistantLineSource): { 
       const work = await task(caller, { kind: ASSISTANT_WORK_KIND, id: input.work_id });
       const boundary = {
         beforeEffect: () => caller.beforeEffect(),
-        assertCurrent: () => { caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.()); },
+        assertCurrent: () => { caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.(), "Final authority check must be synchronous"); },
       };
       await boundary.beforeEffect(); boundary.assertCurrent();
       await source().decide(work.work_id, { review_id: input.review_id, version: input.version, decision: input.decision, ...(input.note ? { note: input.note } : {}) }, boundary,
@@ -248,14 +248,14 @@ export function assistantLineRegistration(source: () => AssistantLineSource): { 
     bindActionHandler(A.servesList, async (input, caller) => answer(await task(caller, input.task))),
     bindActionHandler(A.servesBind, async (input, caller) => {
       const work = await task(caller, input.task);
-      if (input.event.kind === ASSISTANT_WORK_KIND && input.event.id === work.work_id) throw assistantErrors.invalid("任务不能挂到它自己上");
+      if (input.event.kind === ASSISTANT_WORK_KIND && input.event.id === work.work_id) throw assistantErrors.invalid("Work cannot link to itself", { key: "workbench.assistant.error.link-self" });
       await caller.beforeEffect(); caller.signal?.throwIfAborted();
       return answer(source().place(work.work_id, { serves: [{ kind: input.event.kind, id: input.event.id }], line_event: false }));
     }),
     bindActionHandler(A.servesRelease, async (input, caller) => {
       const work = movable(await task(caller, input.task));
       // Only a task the Assistant sent out can belong to no event: a work the person started, off its event, is an event itself.
-      if (!work.delegated_by) throw assistantErrors.invalid("这项工作是你单独交办的，不挂在别的事件上时它自己就是线上的事件：请改选「登记成新事件」");
+      if (!work.delegated_by) throw assistantErrors.invalid("Independent work must become an event", { key: "workbench.assistant.error.new-event" });
       await caller.beforeEffect(); caller.signal?.throwIfAborted();
       return answer(source().place(work.work_id, { serves: [], line_event: false }));
     }),
@@ -316,14 +316,14 @@ export function assistantLineSource(store: Pick<AssistantStore, "list" | "observ
 export function workItemIdOf(raw: unknown): string | undefined {
   if (raw === undefined) return undefined;
   if (typeof raw !== "string" || !raw.trim() || raw.length > 200) {
-    throw assistantErrors.invalid("事项标识无效");
+    throw assistantErrors.invalid("Invalid work item ID", { key: "common.error.invalid" });
   }
   return raw;
 }
 
 /** `work_item_id` on an existing work is immutable (MLN-16): a send that names another one is refused. */
 export function assertSameWorkItem(work: Pick<StoredWork, "work_item_id">, requested: string | undefined): void {
-  if (requested !== undefined && (work.work_item_id ?? null) !== requested) throw assistantErrors.invalid("不能修改已有工作所属的事项");
+  if (requested !== undefined && (work.work_item_id ?? null) !== requested) throw assistantErrors.invalid("Cannot change work item affiliation", { key: "workbench.assistant.error.item-fixed" });
 }
 
 /**
@@ -337,13 +337,13 @@ export async function verifyWorkItem(
   const checked = workItemIdOf(workItemId);
   if (checked === undefined) return undefined;
   const client = await actions?.();
-  if (!client) throw assistantErrors.unsupported("这项工作现在读不到项目主线");
+  if (!client) throw assistantErrors.unsupported("Project mainline unavailable", { key: "workbench.assistant.error.mainline-unavailable" });
   const read = await client.invoke(
     { capability_id: mainlineItemActions.read.capability_id, provider_id: MAINLINE_PROVIDER_ID },
     {},
   ) as MainlineReadResult;
   if (!read.mainline.items.some(item => item.item_id === checked)) {
-    throw assistantErrors.not_found("当前项目主线上没有这件事项，或你读不到它");
+    throw assistantErrors.not_found("Project item missing or inaccessible", { key: "workbench.assistant.error.item-missing" });
   }
   return checked;
 }
@@ -355,15 +355,15 @@ export async function eventServes(input: AssistantSendInput, actions: (() => Pro
   const wanted = input.for_event;
   if (wanted === undefined || input.work_id) return undefined;
   if (typeof wanted !== "object" || wanted === null || typeof wanted.kind !== "string" || typeof wanted.id !== "string" || !wanted.kind || !wanted.id)
-    throw assistantErrors.invalid("for_event 要写事件的 kind 与 id");
+    throw assistantErrors.invalid("Missing event kind or ID", { key: "common.error.invalid" });
   const events = await lineEventsFor(await actions?.());
-  if (!events.some(event => event.kind === wanted.kind && event.id === wanted.id)) throw assistantErrors.not_found("事项线上没有这个事件，或你读不到它");
+  if (!events.some(event => event.kind === wanted.kind && event.id === wanted.id)) throw assistantErrors.not_found("Timeline event not found or inaccessible", { key: "workbench.assistant.error.event-missing" });
   return [{ kind: wanted.kind, id: wanted.id }];
 }
 
 /** The events the work line shows to a work, read with the work's own authority (a sub-task is hung only on one of these). */
 export async function lineEventsFor(actions: Pick<AgentActionClient, "invoke"> | undefined): Promise<ActionSubject[]> {
-  if (!actions) throw assistantErrors.unsupported("这项工作现在读不到事项线");
+  if (!actions) throw assistantErrors.unsupported("Work timeline unavailable", { key: "workbench.assistant.error.timeline-unavailable" });
   const at = Date.now(), day = 86_400_000;
   const line = await actions.invoke({ capability_id: mainlineActions.line.capability_id, provider_id: MAINLINE_PROVIDER_ID },
     { from: new Date(at - 30 * day).toISOString(), to: new Date(at + 2 * day).toISOString(), now: new Date(at).toISOString() }) as WorkLineReadResult;

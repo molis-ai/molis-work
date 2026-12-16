@@ -1,10 +1,11 @@
 import { readTextOrNull } from "../file-reads.js";
 import { unboundConfirmation, type ConfirmationAuthority } from "./confirmation-authority.js";
 import { installerErrors } from "./errors.js";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { readWorkbenchText } from "../ui-error-words.js";
+import { type ActionErrorText, type ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { DEFAULT_HOST_PORT, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promises as fs } from "node:fs";
@@ -103,9 +104,9 @@ ${args}
     owned: boolean,
     running: boolean,
     command: string[],
-    message: string,
-  ): MolisWorkWebServiceDetection {
-    return {
+    words: ActionErrorText,
+  ): { detection: MolisWorkWebServiceDetection; words: ActionErrorText } {
+    const detection = {
       provider: supported ? "macos-launchagent" : "unsupported",
       state,
       supported,
@@ -116,8 +117,9 @@ ${args}
       command,
       stdout_log: this.stdoutLog,
       stderr_log: this.stderrLog,
-      message,
-    };
+      message: readWorkbenchText(words.key, undefined, words.args && textArgs(words.args)),
+    } satisfies MolisWorkWebServiceDetection;
+    return { detection, words };
   }
 }
 
@@ -127,7 +129,7 @@ async function runCommand(file: string, args: string[]): Promise<{ code: number;
     return { code: 0, stdout: result.stdout, stderr: result.stderr };
   } catch (error) {
     const failure = error as Error & { code?: number | string; stdout?: string; stderr?: string };
-    return { code: typeof failure.code === "number" ? failure.code : 1, stdout: failure.stdout ?? "", stderr: failure.stderr ?? failure.message };
+    return { code: typeof failure.code === "number" ? failure.code : 1, stdout: failure.stdout ?? "", stderr: failure.stderr ?? "" };
   }
 }
 
@@ -168,12 +170,15 @@ async function molisWorkWebPortCheck(): Promise<boolean> {
   return (await selectAvailableHostPort()) === null;
 }
 
-export function commandError(action: string, result: { code: number; stderr: string }): ActionError {
-  return installerErrors["installer.service.command_failed"](`launchctl ${action}失败（${result.code}）：${result.stderr.trim() || "未知错误"}`);
-}
+const commandWords = {
+  start: "workbench.installer.error.service-start-failed",
+  stop: "workbench.installer.error.service-stop-failed",
+  restart: "workbench.installer.error.service-restart-failed",
+} as const;
 
-export function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+export function commandError(action: keyof typeof commandWords, result: { code: number }): ActionError {
+  return installerErrors["installer.service.command_failed"](`launchctl ${action} failed with exit code ${result.code}`,
+    { key: commandWords[action], args: { code: result.code } });
 }
 
 export function launchAgentProcessId(result: { code: number; stdout: string }): number | null {

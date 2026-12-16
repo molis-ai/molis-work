@@ -340,7 +340,7 @@ test("HTTP 能创建对话任务并返回 tasks", async () => {
   } catch (error) {
     const response = actionErrorResponse(error);
     assert.deepEqual([response.status, response.body.code], [400, "schedule.task_invalid"]);
-    assert.match(String((response.body as { error: string }).error), /任务自己的开关/);
+    assert.equal(response.body.text_key, "schedule.error.conversation-task-switch");
   }
 });
 
@@ -584,9 +584,9 @@ test("the stage list reads by cursor: tasks, then other plugins' alarms, then op
   assert.deepEqual(rowsOf(all), ["新", "三", "二", "一", "停", "j-soon", "j-late", "j-off", "op-a", "op-b"]);
   assert.equal(all.next_cursor, null);
   for (const cursor of ["not json", "[]", JSON.stringify(["elsewhere", "x"]), JSON.stringify(["task", "2", "x", "y"])]) {
-    await assert.rejects(read(cursor), { code: "schedule.task_invalid" }, cursor);
+    await assert.rejects(read(cursor), { code: "schedule.task_invalid", text_key: "common.error.invalid" }, cursor);
   }
-  await assert.rejects(read(null, 0), { code: "schedule.task_invalid" });
+  await assert.rejects(read(null, 0), { code: "schedule.task_invalid", text_key: "common.error.invalid" });
   // The reminders query pages the same way, over reminders alone.
   const reminders = await actions.invoke(scheduleActions.reminders, { page_size: 3 });
   assert.deepEqual(reminders.reminders.map(item => item.job_id), ["j-soon", "j-late", "j-operation"]);

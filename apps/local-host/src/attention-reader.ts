@@ -193,12 +193,12 @@ export function attentionReader(main: AttentionMainDatabase, home: string | unde
   };
   const ownerOf = (uuid: string) => {
     const owner = byUuid.get(uuid);
-    if (!owner) throw attentionErrors.entry_not_found("条目不存在", undefined, { key: "common.error.not-found" });
+    if (!owner) throw attentionErrors.entry_not_found("Attention entry not found", { key: "workbench.attention.error.entry-missing" });
     return owner;
   };
   const records = (owner: AttentionOwnerSource, read: (rows: AttentionOwnerRows) => unknown[]): PluginAttentionEntryRecord[] => {
     const rows = withOwnerRows(owner, read, []);
-    if (rows === null) throw new ActionError("actions.service_unavailable", "这时读不到这个插件的条目");
+    if (rows === null) throw new ActionError("actions.service_unavailable", "Plugin attention reader unavailable", { text_key: "workbench.attention.error.entry-unavailable" });
     return rows.flatMap(row => recordOf(owner, row) ?? []);
   };
   const waiting = (entry: PluginAttentionEntryRecord, owner: AttentionOwnerSource) => owner.declaration.waiting?.includes(entry.subject_type) === true;
@@ -245,7 +245,7 @@ export function attentionReader(main: AttentionMainDatabase, home: string | unde
     get(reference) {
       const owner = ownerOf(reference.owner_plugin_uuid);
       const [found] = records(owner, rows => [rows.entry(reference.entry_id)].filter(row => row !== undefined));
-      if (!found) throw attentionErrors.entry_not_found("条目不存在", undefined, { key: "common.error.not-found" });
+      if (!found) throw attentionErrors.entry_not_found("Attention entry not found", { key: "workbench.attention.error.entry-missing" });
       return found;
     },
     findForSubject(subject) {
@@ -259,7 +259,7 @@ export function attentionReader(main: AttentionMainDatabase, home: string | unde
     getWaiting(reference) {
       const owner = ownerOf(reference.owner_plugin_uuid);
       const found = reader.get(reference);
-      if (!waiting(found, owner)) throw attentionErrors.entry_not_found("条目不存在", undefined, { key: "common.error.not-found" });
+      if (!waiting(found, owner)) throw attentionErrors.entry_not_found("Attention entry not found", { key: "workbench.attention.error.entry-missing" });
       return found;
     },
   };

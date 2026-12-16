@@ -10,8 +10,8 @@ import { gitSnapshot, type SnapshotGit } from "./source-git-snapshot.js";
 import { readSource, sourceUrl } from "./source-https.js";
 
 const errors = defineErrorCodes("host.source", { configuration: "invalid", unavailable: "unavailable", provider_failed: "unavailable" });
-const invalid = () => errors.configuration("Invalid source configuration");
-const unavailable = () => errors.unavailable("Source provider unavailable");
+const invalid = () => errors.configuration("Invalid source configuration", { key: "common.error.invalid" });
+const unavailable = () => errors.unavailable("Source provider unavailable", { key: "common.error.unavailable" });
 
 export function configuredSources(options: {
   home: string;
@@ -119,7 +119,7 @@ export function configuredSources(options: {
         } catch (error) {
           current();
           requireKey();
-          throw errors.provider_failed("Source poll failed", error instanceof ActionError ? { reason: error.code } : undefined, { key: "common.error.unavailable" });
+          throw errors.provider_failed("Source poll failed", { key: "common.error.unavailable" }, error instanceof ActionError ? { reason: error.code } : undefined);
         }
         await beforeEffect();
         requireKey();

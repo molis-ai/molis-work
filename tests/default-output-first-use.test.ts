@@ -125,7 +125,7 @@ test("SSC-24 Git in a default output directory not made yet: staging and committ
   const plugin = callerPlugin("first-use-git", Object.fromEntries(grants.map(grant => [grant, false])));
   await startPlugin(host, f.reference, store, plugin, { grants, dependencies: host.client(f.reference) });
   const actions = plugin.actions(f.projectId), output = f.workspaceId;
-  const NOT_A_REPOSITORY = { code: "git.not_a_repository", message: /不是 Git 仓库/u };
+  const NOT_A_REPOSITORY = { code: "git.not_a_repository", text_key: "git.error.not-made" };
   const raw = { outcome: "not-a-repository", message: "这个文件夹还没有建立，不是 Git 仓库" };
   // Git answers in the asking page's language (batch 109-2); these reads ask in Chinese.
   await runWithLocale("zh", async () => {
@@ -138,8 +138,7 @@ test("SSC-24 Git in a default output directory not made yet: staging and committ
     assert.deepEqual((await actions.invoke(gitActions.operations, { workspace_id: output })).items, [], "no operation was asked for in a folder not made yet");
     assert.deepEqual((await actions.invoke(gitActions.results, { workspace_id: output })).items, [], "no staging was asked for in a folder not made yet");
     assert.deepEqual(await actions.invoke(gitActions.writersList, { workspace_id: output }), [], "a folder not made yet has no worktree");
-    await assert.rejects(actions.invoke(gitActions.writersPrepare, { workspace_id: output, operation_id: "writer-before-made" }),
-      { code: "git.not_a_repository", message: /还没有建立/u });
+    await assert.rejects(actions.invoke(gitActions.writersPrepare, { workspace_id: output, operation_id: "writer-before-made" }), NOT_A_REPOSITORY);
     assert.deepEqual(composition.agentHost.reviews.list(f.projectId), [], "no review was prepared");
     assert.equal(made(), false, "nothing made the folder");
     assert.deepEqual(f.prepared, [], "Git reads the folder's state from the directory library (not_created) and asks no one to make it");

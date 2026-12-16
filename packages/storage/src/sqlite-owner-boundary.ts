@@ -7,7 +7,7 @@ type Authorizer = (action: number, first: string | null, second: string | null, 
 type SchemaRow = {name: string; type: string; sql: string | null};
 type AuthorizedConnection = SqliteBaselineDatabase & {setAuthorizer(callback: Authorizer | null): void};
 export type PluginSqlExecution = <T>(sql: string, parameters: readonly PluginSqlValue[], mode: 'read' | 'write', execute: () => T) => T;
-const forbidden = () => new ActionError('actions.forbidden', '插件数据库语句越过当前业务库的权限边界');
+const forbidden = () => new ActionError('actions.forbidden', 'Statement exceeds plugin database permissions', { text_key: 'common.error.forbidden' });
 // node:sqlite.setAuthorizer is the SQLite authorizer API (Node >=24.10). No unprotected fallback on earlier hosts.
 const codes: Readonly<Record<string, number>> = Object.fromEntries(Object.entries(constants).filter((entry): entry is [string, number] => typeof entry[1] === 'number'));
 const fold = (value: string) => value.replace(/[A-Z]/gu, letter => letter.toLowerCase());
@@ -17,7 +17,7 @@ const safeFunctions = new Set(('abs changes char coalesce concat concat_ws count
 /** SQLite itself authorizes the actual prepare and step; a preflight-only parse cannot race a different executed statement. */
 export function nativeSqliteOwnerBoundary(connection: SqliteBaselineDatabase, tables: ReadonlySet<string>, expectedTriggers: ReadonlyMap<string, string>, businessTriggers: ReadonlyMap<string, string> = new Map()): PluginSqlExecution {
   if (!('setAuthorizer' in connection) || typeof connection.setAuthorizer !== 'function' || codes.SQLITE_DENY === undefined) {
-    throw new ActionError('actions.service_unavailable', '此宿主缺少 SQLite 原生语句授权，需要 Node 24.10 或更新版本');
+    throw new ActionError('actions.service_unavailable', 'SQLite statement authorization requires Node 24.10 or later', { text_key: 'common.error.unavailable' });
   }
   const db = connection as AuthorizedConnection, own = new Set([...tables].map(fold));
   let active = false;

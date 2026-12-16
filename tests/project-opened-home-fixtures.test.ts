@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -153,7 +154,7 @@ for (const fixture of ["serveHomeRuntime", "openTestHome"] as const) {
       { workspace_id: supplied.workspace_id, path: ["note.txt"], kind: "text" }) as { outcome: string; text: string };
     assert.deepEqual([read.outcome, read.text], ["text", "multi-port"], "the explicit list answers the read; the single-folder port is never asked");
     const response = await post(f, pagesPath(project.project_id), "{not json");
-    assert.deepEqual([response.status, await response.json()], [400, { error: "请求不是有效 JSON", code: "actions.input_invalid" }]);
+    assert.deepEqual([response.status, await response.json()], [400, { error: pageText("zh")("common.error.invalid"), code: "actions.input_invalid", text_key: "common.error.invalid" }]);
   });
 
   // The opening reads the project's folders from the Home catalog (`projects.directories.get@1`): there is no folder port it can go

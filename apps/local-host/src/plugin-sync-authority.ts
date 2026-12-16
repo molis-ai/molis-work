@@ -48,13 +48,13 @@ function sameHome(held: string, used: string): boolean {
 export function pluginSyncAuthority(home: string, identity: PluginSyncCollectionIdentity): AggregateReplicaContext {
   const scope = current.getStore();
   if (!scope?.live || !sameHome(scope.authority.home, home)) {
-    throw new ActionError('actions.forbidden', '同步内容只能在当前已授权的同步或复制操作中访问');
+    throw new ActionError('actions.forbidden', 'Plugin sync access requires an active sync or copy operation for this Home', { text_key: 'common.error.forbidden' });
   }
   const { authority } = scope;
   authority.context.authorize();
   authority.assertCollection(identity);
   const authorize = () => {
-    if (!scope.live || current.getStore() !== scope) throw new ActionError('actions.forbidden', '同步授权作用域已结束');
+    if (!scope.live || current.getStore() !== scope) throw new ActionError('actions.forbidden', 'Plugin sync authority expired', { text_key: 'common.error.forbidden' });
     authority.context.authorize();
     authority.assertCollection(identity);
   };

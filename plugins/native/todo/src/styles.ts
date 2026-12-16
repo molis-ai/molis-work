@@ -279,7 +279,7 @@ export const TODO_STYLES = `
   .todo-link-list > .mw-menu__item > [data-slot="menu-item-label"] { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .todo-link-list > .todo-none { padding: 8px 12px; }
   .todo-toast { position: absolute; left: 0; right: 0; bottom: 16px; z-index: 22; display: flex; justify-content: center; pointer-events: none; }
-  .todo-toast[hidden], .todo-toast [hidden] { display: none; }
+  .todo-toast[hidden], .todo-toast [hidden], .todo-toast > .is-error:has([data-todo-toast-text]:not(.is-visible)) { display: none; }
   .todo-toast > .mw-toast { pointer-events: auto; max-width: calc(100% - 32px); }
 
   @container todo-detail (max-width: 1020px) {

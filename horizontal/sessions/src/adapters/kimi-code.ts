@@ -1,4 +1,4 @@
-import { sessionsErrors } from "@molis-ai/molis-work-contracts/services/sessions";
+import { sessionsErrors as errors } from "@molis-ai/molis-work-contracts/services/sessions";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import {
   type AdapterDiscoveryBatch,
@@ -85,7 +85,7 @@ async function readKimiJsonl(
   signal: AbortSignal,
   maxBytes?: number,
 ): Promise<{ lines: Awaited<ReturnType<typeof readJsonlLines>>["lines"]; stopped: Awaited<ReturnType<typeof readJsonlLines>>["stopped"] }> {
-  if (!context.root) throw sessionsErrors.not_found("外部会话不存在或已被移除");
+  if (!context.root) throw errors.not_found("Missing session root", { key: "common.error.not-found" });
   const stream = await context.ports.files.open(context.root, relative, signal);
   return readJsonlLines(stream, signal, maxBytes);
 }
@@ -189,7 +189,7 @@ export const kimiCodeAdapter: ExternalSessionSourceAdapter = {
 
   async readHistory(context, nativeId, input, signal): Promise<AdapterReadOutput> {
     if (!context.root || !isValidNativeId(nativeId)) {
-      throw sessionsErrors.not_found("外部会话不存在或已被移除");
+      throw errors.not_found("Missing session root or invalid native session ID", { key: "common.error.not-found" });
     }
     const walked = await walkFilesUnderRoot(context.ports, context.root, signal, 4);
     const candidates = collectKimiSessions(walked.files);
@@ -201,7 +201,7 @@ export const kimiCodeAdapter: ExternalSessionSourceAdapter = {
       const parsed = await parseKimiTranscript(context, candidate.context ?? candidate.wire!, signal, true);
       if (parsed.meta.sessionId === nativeId) { matched = candidate; break; }
     }
-    if (!matched) throw sessionsErrors.not_found("外部会话不存在或已被移除");
+    if (!matched) throw errors.not_found("External session not found", { key: "workbench.sessions.error.not-found" });
 
     const root = context.root;
     const read = (relative: string) => withFileTranscriptCache(context.ports, root, relative, signal, async () => {

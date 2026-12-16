@@ -1,3 +1,4 @@
+import { toastFailure } from "../failure-toast.js";
 import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { PLUGIN_ROUTE_OWNER_HEADER, UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pageDialogs } from "./dialogs.js";
@@ -577,7 +578,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const terminal = frameTerminal(port, scope, grant.page_id);
   const contextMessage = frameContext(port, scope, root, frame, pack.plugin_id, grant.page_id);
   let childReady = false;
-  const toolbar = pageToolbarActions({ root, port, scope, pack: effectivePack, pageId: grant.page_id, route, ready: () => childReady, showToast: host.showToast });
+  const toolbar = pageToolbarActions({ root, port, scope, pack: effectivePack, pageId: grant.page_id, route, ready: () => childReady });
   const drafts = pageDrafts(port, scope, storagePrefix, grant.team_drafts ? body =>
     molisWorkRequest(route('/api/host/plugin-page-drafts'), {body, scope, headers: {'x-molis-context-page': grant.page_id}}) : undefined), navigation = pageNavigation(scope, port, Boolean(host.side), frame, () => childReady);
   const receiveMessage = pageMessages(port, scope, pack.plugin_id, Boolean(host.side), root);
@@ -625,7 +626,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     : pageRefreshTransport(root, scope, pack.plugin_id, grant, route, visible,
       event => port.postMessage({ type: "refresh", ...event } satisfies FrameDown),
       () => { port.postMessage({ type: "refresh-revoke" } satisfies FrameDown); embed.revoke(); }, error => {
-      if (scope.alive) host.showToast?.(error instanceof Error ? error.message : String(error), true);
+      if (scope.alive) toastFailure(error);
     });
   const reviews = pageReviews(port, scope, root, frame, grant.page_id, route, host, visible);
   // The page's framed areas share one trusted layer and the same visibility and press checks.
@@ -931,7 +932,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       else if (message.type === "ui") {
         frameUi(host, pack, message, route(""), ownItemTab(root, pack)?.tabId, root, claimReload, port, scope, interactionGate.consume);
       } else if (message.type === "link") {
-        if (message.download) void downloadFrameFile(new URL(message.url), grant.page_id, scope).catch(error => host.showToast?.(String(error.message), true));
+        if (message.download) void downloadFrameFile(new URL(message.url), grant.page_id, scope).catch(error => toastFailure(error));
         else navigate(root, message, route(""), returns.link, text => host.showToast?.(text), interactionGate.consume, pageRoutes);
       }
       else if (message.type === "context") {
@@ -951,7 +952,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
           }
         }
       }
-    } catch (error) { host.showToast?.(error instanceof Error ? error.message : String(error), true); }
+    } catch (error) { toastFailure(error); }
   };
   if (!staticFrame) {
     const peer = { port };

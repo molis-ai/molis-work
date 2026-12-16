@@ -26,7 +26,7 @@ export function liveHostJudgmentRuleAuthoringCatalog(directory: readonly ActionV
     const values = properties?.suggested_behavior_ids?.items?.enum;
     const supported = definition.result_type === "molis.behavior-recommendation.v1"
       && (definition.recommendation_source === "subject-offers" || Array.isArray(values) && values.every(value => typeof value === "string"));
-    const available = !supported ? { available: false as const, code: "actions.scene_incompatible", reason: readWorkbenchText("workbench.capabilities.input-output-incompatible") } : availability;
+    const available = !supported ? { available: false as const, code: "actions.scene_incompatible", reason: "Incompatible recommendation scene", text_key: "workbench.capabilities.input-output-incompatible" } : availability;
     const offered = definition.recommendation_source === "subject-offers"
       ? choices.filter(choice => !definition.subject_kinds.length || choice.subject_kinds.some(kind => definition.subject_kinds.includes(kind))) : [];
     const ids = definition.recommendation_source === "subject-offers" ? offered.map(choice => choice.key) : supported ? values as string[] : [];

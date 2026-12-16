@@ -93,7 +93,7 @@ function ensurePublishedChildRole(runtime: Runtime, id: string, role: ChildRole,
 
 async function publishChildRole(runtime: Runtime, id: string, role: ChildRole, tools: readonly string[], delivery: ReturnType<typeof childPromptDelivery>, budgets: typeof DEFAULT_ASSISTANT_BUDGETS) {
   if (delivery.instructions.length > budgets.instructionChars) {
-    throw agentErrors.capability_unavailable(`本轮指令超过设置的 ${budgets.instructionChars} 字符预算，未启动执行。`);
+    throw agentErrors.capability_unavailable("Round instructions exceed the configured character limit", { key: "workbench.agent-host.error.instruction-limit", args: { limit: budgets.instructionChars } });
   }
   const expected = modelPersona(role.execution);
   try {
@@ -115,18 +115,18 @@ async function publishChildRole(runtime: Runtime, id: string, role: ChildRole, t
 /** The Host can re-register only the frozen role it originally registered for this exact child. */
 export function childRoleRestorer(runtime: Runtime, budgets = DEFAULT_ASSISTANT_BUDGETS) {
   return async (ref: ExactRef<"character">, role: ChildRole, child: SubagentHandle, business: boolean, delivery: ReturnType<typeof childPromptDelivery>): Promise<void> => {
-    if (ref.revision !== 1 || !ref.id.startsWith("molis-child-")) throw agentErrors.role_not_declared("原子角色不可核验");
+    if (ref.revision !== 1 || !ref.id.startsWith("molis-child-")) throw agentErrors.role_not_declared("Cannot verify the original child role", { key: "common.error.invalid" });
     try {
       const one = runtime.characters.resolve(ref);
       const expected = modelPersona(role.execution);
-      if (!sameRef(one.ref, ref) || one.input.name !== expected.name || one.input.role !== expected.role) throw agentErrors.role_not_declared("原子角色登记不可用");
+      if (!sameRef(one.ref, ref) || one.input.name !== expected.name || one.input.role !== expected.role) throw agentErrors.role_not_declared("Child role registration does not match the original", { key: "common.error.invalid" });
       if (one.input.instructionsRef && runtime.resources.inspect(one.input.instructionsRef)) return;
     } catch (error) {
       if (!(error instanceof Error && "code" in error && error.code === "CHARACTER_NOT_FOUND")) throw error;
     }
     const tools = [...role.host_tools.map(prologueToolName), ...(business ? businessChildTools(child.tools ?? [], role.execution) : [])];
     const one = await ensurePublishedChildRole(runtime, ref.id, role, tools, delivery, budgets);
-    if (!sameRef(one.ref, ref)) throw agentErrors.role_not_declared("原子角色引用不一致");
+    if (!sameRef(one.ref, ref)) throw agentErrors.role_not_declared("Unexpected child role reference", { key: "common.error.invalid" });
   };
 }
 
@@ -134,14 +134,14 @@ export function childRoleRestorer(runtime: Runtime, budgets = DEFAULT_ASSISTANT_
 export async function childSetup(deps: RunDeps, input: PrologueStartInput, actionNames: readonly string[], work?: PrologueWorkDelegation) {
   const { runtime } = deps;
   const childRoots: PrologueSubagentRoot[] = [];
-  if (input.subagent_workspaces?.length && input.character.tools.some(tool => !WORKSPACE_PARENT_TOOLS.includes(tool))) throw agentErrors.role_execution_exceeded("独立目录协调者只能读取和分派，不能持有其他执行工具");
+  if (input.subagent_workspaces?.length && input.character.tools.some(tool => !WORKSPACE_PARENT_TOOLS.includes(tool))) throw agentErrors.role_execution_exceeded("Workspace coordinator has execution tools", { key: "workbench.agent-host.error.coordinator-tools" });
   for (const grant of input.subagent_workspaces ?? []) {
     const overlaps = (a: string, b: string) => { const relative = path.relative(a, b); return !relative || !relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative); };
     // Allow isolated worktrees nested inside the main workspace (e.g. `.worktrees/`, `.claude/worktrees/`), while still
     // forbidding a child root that equals or contains the main workspace or overlaps another sibling child root.
     const sameOrContainsMain = grant.directory.canonical_path === input.root_path || overlaps(grant.directory.canonical_path, input.root_path!);
     const overlapsSibling = childRoots.some(other => overlaps(other.path, grant.directory.canonical_path) || overlaps(grant.directory.canonical_path, other.path));
-    if (sameOrContainsMain || overlapsSibling) throw agentErrors.directory_unauthorized("子任务目录必须与主目录及其他子目录互不包含");
+    if (sameOrContainsMain || overlapsSibling) throw agentErrors.directory_unauthorized("Subtask workspace overlaps a parent or sibling workspace", { key: "workbench.agent-host.error.folders-overlap" });
     const authorized = await runtime.workspace.authorize({ path: grant.directory.canonical_path });
     childRoots.push({ id: grant.worktree_id, rootRef: authorized.ref, path: grant.directory.canonical_path });
   }

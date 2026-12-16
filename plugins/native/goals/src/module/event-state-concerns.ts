@@ -57,11 +57,11 @@ export class GoalEventConcerns {
     input: ApplyGoalConcernInput,
     actorKind: "user" | "runtime" | null,
   ): Omit<GoalEventConcernResult, "replayed"> {
-    const title = requiredText(input.title, "goals.event_concern.title_required", "Concern 需要标题");
-    const statement = requiredText(input.statement, "goals.event_concern.statement_required", "Concern 需要说明");
+    const title = requiredText(input.title, "goals.event_concern.title_required", "Missing concern title", { key: "goals.error.event-concern.title-required" });
+    const statement = requiredText(input.statement, "goals.event_concern.statement_required", "Missing concern statement", { key: "goals.error.event-concern.statement-required" });
     const scope = this.core.requireLocalScope(goal, input.scope, input.acceptance);
     if (emptyScope(scope)) {
-      throw goalErrors["goals.event_concern.scope_required"]("Concern 必须明确影响的要求、事件或动作，不能变成全局阻塞");
+      throw goalErrors["goals.event_concern.scope_required"]("Concern has no affected requirements, events or action", { key: "goals.error.event-concern.scope-required" });
     }
     const citedSubjects = citedSubjectsOf(input.cited_subjects);
     const concernId = `gcon-${randomUUID()}`;
@@ -99,9 +99,9 @@ export class GoalEventConcerns {
     input: ApplyGoalConcernInput,
     actorKind: "user" | "runtime" | null,
   ): Omit<GoalEventConcernResult, "replayed"> {
-    const concernId = requiredText(input.concern_id, "goals.event_concern.id_required", "处理 Concern 需要 concern_id");
+    const concernId = requiredText(input.concern_id, "goals.event_concern.id_required", "Missing concern ID", { key: "goals.error.event-concern.id-required" });
     const concern = this.records.concerns.getConcern(goal.goal_id, concernId);
-    if (!concern) throw goalErrors["goals.event_concern.not_found"]("Concern 不存在或不属于当前 Goal");
+    if (!concern) throw goalErrors["goals.event_concern.not_found"]("Concern not found on goal", { key: "goals.error.event-concern.not-found" });
     // The reason is optional (BP goals concern reason optional); the cited sources below are still checked.
     const reason = input.reason?.trim() ?? "";
     const status: GoalEventConcernStatus = input.action === "resolve"
@@ -153,17 +153,17 @@ export class GoalEventConcerns {
         ?? this.records.decisions.getAppliedDecisionByGovernanceId(goal.goal_id, citedDecisionId)
       : null;
     if (citedDecisionId && !cited) {
-      throw goalErrors["goals.event_decision.not_found"]("引用的决定不属于当前 Goal");
+      throw goalErrors["goals.event_decision.not_found"]("Decision not found on goal", { key: "goals.error.event-decision.not-found" });
     }
     if (cited && emptyScope(cited.scope)) {
-      throw goalErrors["goals.event_decision.scope_expanded"]("空范围的决定不能作为授权");
+      throw goalErrors["goals.event_decision.scope_expanded"]("An unscoped decision cannot grant authority", { key: "goals.error.event-decision.scope-expanded" });
     }
     if (status === "accepted") {
       if (!cited) {
-        throw goalErrors["goals.event_concern.accept_requires_user_decision"]("接受风险需要适用的可信用户授权，不能由 Runtime 自行接受");
+        throw goalErrors["goals.event_concern.accept_requires_user_decision"]("Risk acceptance requires a user decision", { key: "goals.error.event-concern.accept-requires-user-decision" });
       }
       if (!decisionHasEffect(cited, "accept_concerns") || !decisionCoversConcern(cited, concern)) {
-        throw goalErrors["goals.event_concern.accept_requires_user_decision"]("接受风险必须引用明确接受该 Concern 的可信决定，拒绝不是授权");
+        throw goalErrors["goals.event_concern.accept_requires_user_decision"]("Decision does not accept this concern", { key: "goals.error.event-concern.accept-requires-user-decision" });
       }
       this.reuseDecision(goal, cited, reading);
       return;
@@ -171,28 +171,28 @@ export class GoalEventConcerns {
     const opened = this.facts.workEvents.getWorkEvent(goal.goal_id, concern.event_id);
     if (cited) {
       if (!decisionCoversConcern(cited, concern) && !scopeIsSubset(concern.scope, cited.scope)) {
-        throw goalErrors["goals.event_decision.scope_expanded"]("引用的决定没有覆盖这个 Concern 的作用范围");
+        throw goalErrors["goals.event_decision.scope_expanded"]("Concern is outside the decision scope", { key: "goals.error.event-decision.scope-expanded" });
       }
       if (
         decisionHasEffect(cited, "reject_concerns")
         || decisionHasEffect(cited, "deny_action")
       ) {
-        throw goalErrors["goals.event_decision.invalid_effect"]("拒绝或驳回性质的决定不能用于解决或推翻 Concern");
+        throw goalErrors["goals.event_decision.invalid_effect"]("A rejection cannot resolve or overturn a concern", { key: "goals.error.event-decision.invalid-effect" });
       }
       this.reuseDecision(goal, cited, reading);
       const citedEventId = this.records.decisions.getAppliedDecisionEventId(goal.goal_id, cited.decision_id);
       const citedEvent = citedEventId ? this.facts.workEvents.getWorkEvent(goal.goal_id, citedEventId) : null;
       if (opened && (!citedEvent || citedEvent.journal_seq <= opened.journal_seq)) {
-        throw goalErrors["goals.event_concern.evidence_not_subsequent"]("解决或推翻 Concern 必须引用打开之后的用户决定");
+        throw goalErrors["goals.event_concern.evidence_not_subsequent"]("Decision must follow the concern", { key: "goals.error.event-concern.evidence-not-subsequent" });
       }
     } else if (supporting.length === 0 && actorKind !== "user") {
-      throw goalErrors["goals.event_concern.evidence_required"]("处理 Concern 需要关联后续实际事件或已有用户决定");
+      throw goalErrors["goals.event_concern.evidence_required"]("Concern resolution lacks evidence or a decision", { key: "goals.error.event-concern.evidence-required" });
     }
     for (const eventId of supporting) {
       const event = this.facts.workEvents.getWorkEvent(goal.goal_id, eventId);
-      if (!event) throw goalErrors["goals.event_concern.cross_goal_reference"](`事件 ${eventId} 不属于当前 Goal`);
+      if (!event) throw goalErrors["goals.event_concern.cross_goal_reference"]("Referenced event does not belong to goal", { key: "goals.error.event-concern.cross-goal-reference" });
       if (opened && event.journal_seq <= opened.journal_seq) {
-        throw goalErrors["goals.event_concern.evidence_not_subsequent"]("解决或推翻 Concern 必须关联打开之后的实际事件");
+        throw goalErrors["goals.event_concern.evidence_not_subsequent"]("Evidence must follow the concern", { key: "goals.error.event-concern.evidence-not-subsequent" });
       }
     }
   }
@@ -210,11 +210,11 @@ function citedSubjectsOf(subjects: readonly GoalCitedSubject[] | undefined): Goa
   const cited: GoalCitedSubject[] = [];
   for (const subject of subjects ?? []) {
     const kind = subject.kind?.trim(), id = subject.id?.trim();
-    if (!kind || !id) throw goalErrors["goals.event_concern.cited_subject_invalid"]("引用的对象要有种类和 id");
+    if (!kind || !id) throw goalErrors["goals.event_concern.cited_subject_invalid"]("Cited subject lacks a kind or ID", { key: "common.error.invalid" });
     if (!cited.some((other) => other.kind === kind && other.id === id)) cited.push({ kind, id });
   }
   if (cited.length > GOAL_CONCERN_CITED_SUBJECT_LIMIT) {
-    throw goalErrors["goals.event_concern.cited_subject_invalid"](`一个问题最多引用 ${GOAL_CONCERN_CITED_SUBJECT_LIMIT} 个对象`);
+    throw goalErrors["goals.event_concern.cited_subject_invalid"]("Too many subjects cited for a concern", { key: "goals.error.event-concern.cited-subject-invalid", args: { limit: GOAL_CONCERN_CITED_SUBJECT_LIMIT } });
   }
   return cited;
 }

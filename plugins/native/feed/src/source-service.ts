@@ -77,7 +77,7 @@ export class FeedSourceService {
 
   private registerAccount(input: Required<AddFeedAccountSourceInput>): { source: FeedSourceRecord; registered: boolean } {
     const name = input.name.trim();
-    if (!name) throw feedErrors.source_invalid_configuration("来源名称不能为空");
+    if (!name) throw feedErrors.source_invalid_configuration("Source name is empty", { key: "feed.error.source-name-required" });
     const existing = this.feed.sources.registration(this.projectId, source =>
       source.kind === input.service && source.definition_id === input.integration_id && source.name === name);
     if (existing) return sourceDeletedAt(existing) ? this.revive(existing) : { source: existing, registered: false };
@@ -114,18 +114,16 @@ export class FeedSourceService {
     if (input.values) {
       const original = current.config.input as Record<string, string>;
       if (!entry?.setup || current.config.preset_id || Object.keys(input.values).some(key => !entry.setup!.fields.some(field => field.key === key && field.editable))) {
-        throw feedErrors.source_invalid_configuration("来源字段不可修改");
+        throw feedErrors.source_invalid_configuration("Source fields are not editable", { key: "feed.error.source-fields-read-only" });
       }
       changed = await normalizeRegistration({ kind: "configured", integration_id: entry.integration_id, values: { ...original, ...input.values } }, connector);
     }
     if (checkScope) {
       const vocabulary = this.ports.sourcePull?.vocabulary;
       const options = entry?.presentation ? (await vocabulary?.presentation(entry.presentation, {}))?.scope_options : undefined;
-      if (!options?.length) throw feedErrors.source_definition_unavailable("Source scopes are unavailable", undefined,
-        { key: "feed.stage-ui.source-presentation-unavailable" });
+      if (!options?.length) throw feedErrors.source_definition_unavailable("Source scopes are unavailable", { key: "feed.stage-ui.source-presentation-unavailable" });
       scope = scope?.replace(/\s+/gu, " ").toLowerCase() || options[0]!.value;
-      if (!options.some(option => option.value === scope)) throw feedErrors.source_invalid_configuration("Unsupported source scope", undefined,
-        { key: "feed.sources.choose-scope" });
+      if (!options.some(option => option.value === scope)) throw feedErrors.source_invalid_configuration("Unsupported source scope", { key: "feed.sources.choose-scope" });
     }
     const write = () => this.updateSource(current, { ...input, scope }, changed);
     return this.ports.commit ? this.ports.commit(write) : this.ports.transaction(write);
@@ -133,10 +131,10 @@ export class FeedSourceService {
 
   private updateSource(current: FeedSourceRecord, input: UpdateFeedSourceInput, changed?: Awaited<ReturnType<typeof normalizeRegistration>>) {
     const sourceId = current.source_id, source = this.activeSource(sourceId);
-    if (source.updated_at !== current.updated_at) throw feedErrors.source_idempotency_conflict("来源已变化");
+    if (source.updated_at !== current.updated_at) throw feedErrors.source_idempotency_conflict("Source changed before save", { key: "feed.error.source-changed" });
     const now = this.now().toISOString();
     const name = input.name == null ? source.name : input.name.trim();
-    if (!name) throw feedErrors.source_invalid_configuration("来源名称不能为空");
+    if (!name) throw feedErrors.source_invalid_configuration("Source name is empty", { key: "feed.error.source-name-required" });
     const description = input.description == null
       ? source.description
       : input.description.trim();
@@ -145,7 +143,7 @@ export class FeedSourceService {
     let cursor = source.cursor;
     if (changed) {
       if (this.feed.sources.stored(this.projectId).some(row => row.definition_id === source.definition_id && row.source_id !== sourceId && changed.matches(row.config))) {
-        throw feedErrors.source_idempotency_conflict("这个来源已经存在");
+        throw feedErrors.source_idempotency_conflict("Source already exists", { key: "feed.error.source-exists" });
       }
       config = changed.config;
       cursor = {};
@@ -176,12 +174,12 @@ export class FeedSourceService {
       schedule = { mode: "manual" };
     } else {
       if (!Number.isSafeInteger(input.interval_minutes) || input.interval_minutes < 1 || input.interval_minutes > MAX_FEED_INTERVAL_MINUTES) {
-        throw feedErrors.source_invalid_configuration("定时拉取间隔超出允许的合法日期范围");
+        throw feedErrors.source_invalid_configuration("Pull interval is outside the supported range", { key: "feed.error.pull-interval", args: { min: 1, max: MAX_FEED_INTERVAL_MINUTES } });
       }
       const nextMs = now.getTime() + input.interval_minutes * 60_000;
       // JS Date physical range is ±8.64e15 ms (L5/R8).
       if (!Number.isFinite(nextMs) || Math.abs(nextMs) > 8_640_000_000_000_000) {
-        throw feedErrors.source_invalid_configuration("定时拉取的下一次时间超出有效日期范围");
+        throw feedErrors.source_invalid_configuration("Next pull exceeds the date range", { key: "feed.error.next-pull" });
       }
       schedule = {
         mode: "interval",
@@ -278,7 +276,7 @@ export class FeedSourceService {
 
   private activeSource(sourceId: string): FeedSourceRecord {
     const source = this.feed.sources.get(this.projectId, sourceId);
-    if (sourceDeletedAt(source)) throw feedErrors.source_not_found("找不到这个来源");
+    if (sourceDeletedAt(source)) throw feedErrors.source_not_found("Source was deleted", { key: "feed.error.source-not-found" });
     return source;
   }
 

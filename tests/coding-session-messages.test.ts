@@ -173,7 +173,8 @@ test("sessions of one project write to each other: a request reaches a running r
     assert.match(seen.B2[0]!, /formatLabel 已加 options 参数/);
     assert.equal((await adapter.messages!.read("b", sessionB.session_id))[1]!.state, "delivered");
     // The person withdraws an open message; a finished one cannot be withdrawn.
-    await assert.rejects(adapter.messages!.cancel("b", mail[0]!.message_id), /已经结束/);
+    await assert.rejects(adapter.messages!.cancel("b", mail[0]!.message_id),
+      { code: "agent.message_closed", kind: "conflict", text_key: "workbench.agent-host.error.message-closed" });
   } finally { releaseA(); releaseA2(); await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
 

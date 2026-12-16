@@ -1,3 +1,4 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
@@ -13,6 +14,8 @@ import { OBSERVATION_HOME_TABLES, ObservationLayer, observationKeys } from "@mol
 import { releaseHeldHomeSqlite, withHomeDatabase, withHomeTransaction, type HomeTables } from "@molis-ai/molis-work-storage";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+
+const ownerFailure = { code: "test.cleanup_pending", text_key: "workbench.project-settings.unavailable", text_args: { name: "草稿" } };
 
 type Catalog = Awaited<ReturnType<typeof openMolisWorkProjectCatalog>>;
 
@@ -35,7 +38,7 @@ const deletion = (id: string) => ({ project_id: id, actor_id: "test-user", delet
 function recorder(id: string, label: string | null = null) {
   const calls: string[] = [];
   const state = { broken: false };
-  const owner: ProjectDeletedOwner = { id, label, clear(projectId) { calls.push(projectId); if (state.broken) throw new Error("暂时清不掉"); } };
+  const owner: ProjectDeletedOwner = { id, label, clear(projectId) { calls.push(projectId); if (state.broken) throw new ActionError(ownerFailure.code, "Test owner cleanup failed", { text_key: ownerFailure.text_key, text_args: ownerFailure.text_args }); } };
   return { owner, calls, state };
 }
 
@@ -64,8 +67,8 @@ test("a failed owner step stays pending in the receipt and a replay of the same 
     try {
       const first = await catalog.deleteProject(deletion(gone));
       assert.equal(first.deletion.cleanup_state, "pending");
-      assert.match(first.deletion.cleanup_error ?? "", /test-flaky/);
-      assert.deepEqual(first.deletion.owner_steps.filter(step => step.state === "pending").map(step => [step.owner_id, step.error]), [["test-flaky", "暂时清不掉"]]);
+      assert.deepEqual(JSON.parse(first.deletion.cleanup_error!), [{ owner_id: "test-flaky", ...ownerFailure }]);
+      assert.deepEqual(first.deletion.owner_steps.filter(step => step.state === "pending").map(step => [step.owner_id, JSON.parse(step.error!)]), [["test-flaky", ownerFailure]]);
       assert.equal(first.deletion.owner_steps.find(step => step.owner_id === "test-steady")?.state, "complete", "one owner failing does not stop the others");
       assert.equal(catalog.listProjects().some(project => project.project_id === gone), false, "the project is already gone from the catalog");
 
@@ -93,8 +96,8 @@ test("an owner that is not registered where a receipt is finished keeps its step
     // Another process finishes the receipt without that owner: it neither skips the step nor erases why it is pending.
     const elsewhere = await catalog.deleteProject(deletion(gone));
     assert.equal(elsewhere.deletion.cleanup_state, "pending", "the receipt is not complete while an owner's step is");
-    assert.match(elsewhere.deletion.cleanup_error ?? "", /test-away/);
-    assert.deepEqual(elsewhere.deletion.owner_steps.filter(step => step.state !== "complete").map(step => [step.owner_id, step.state, step.error]), [["test-away", "pending", "暂时清不掉"]]);
+    assert.deepEqual(JSON.parse(elsewhere.deletion.cleanup_error!), [{ owner_id: "test-away", code: "actions.service_unavailable", text_key: "workbench.project-settings.removed-project-data-pending" }]);
+    assert.deepEqual(elsewhere.deletion.owner_steps.filter(step => step.state !== "complete").map(step => [step.owner_id, step.state, JSON.parse(step.error!)]), [["test-away", "pending", ownerFailure]]);
 
     // A process that has the owner runs it, and only then the receipt is complete.
     away.state.broken = false;

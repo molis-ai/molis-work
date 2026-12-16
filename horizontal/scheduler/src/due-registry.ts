@@ -58,7 +58,7 @@ export function openDueRegistry(home: string, options: { now?: () => Date } = {}
 
 const iso = (value: string): string => {
   const at = Date.parse(value);
-  if (!/^\d{4}-\d{2}-\d{2}T.+(?:Z|[+-]\d{2}:?\d{2})$/u.test(value) || Number.isNaN(at)) throw new ActionError("actions.input_invalid", "到期时间要是带时区的时刻");
+  if (!/^\d{4}-\d{2}-\d{2}T.+(?:Z|[+-]\d{2}:?\d{2})$/u.test(value) || Number.isNaN(at)) throw new ActionError("actions.input_invalid", "Due time must include a time zone", { text_key: "common.error.invalid" });
   return new Date(at).toISOString();
 };
 const rowOf = (row: Record<string, unknown>): DueEntryRecord => ({ install_id: String(row.install_id), plugin_id: String(row.plugin_id),
@@ -70,7 +70,7 @@ export class DueRegistry {
   /** Registers (or moves) one entry of the owner; the owner is the Host's stamp from the trusted context, never the plugin's word. */
   register(owner: DueEntryOwner, entry: { readonly entry_key: string; readonly due_at: string }, source: DueEntrySource = "plugin"): DueEntryRecord {
     checkOwner(owner);
-    if (typeof entry.entry_key !== "string" || entry.entry_key.length < 1) throw new ActionError("actions.input_invalid", "到期登记的键不能为空");
+    if (typeof entry.entry_key !== "string" || entry.entry_key.length < 1) throw new ActionError("actions.input_invalid", "Due entry key is required", { text_key: "common.error.invalid" });
     const dueAt = iso(entry.due_at);
     return this.write(() => {
       this.db.prepare(`INSERT INTO due_entries VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -92,7 +92,7 @@ export class DueRegistry {
    */
   replaceOverview(owner: DueEntryOwner, entries: readonly { readonly entry_key: string; readonly due_at: string }[]): void {
     const times = new Map(entries.map(entry => [entry.entry_key, iso(entry.due_at)]));
-    for (const entry of entries) if (!entry.entry_key) throw new ActionError("actions.input_invalid", "到期登记的键不能为空");
+    for (const entry of entries) if (!entry.entry_key) throw new ActionError("actions.input_invalid", "Due entry key is required", { text_key: "common.error.invalid" });
     const pages = function* () { yield entries; };
     for (const _ of this.reconcileOverview(owner, { reminders: pages, reminder: key => times.get(key) ?? null })) { /* synchronous registry API */ }
   }
@@ -255,7 +255,7 @@ export class DueRegistry {
 }
 
 function checkOwner(owner: DueEntryOwner): void {
-  if (!owner.install_id || !owner.plugin_id || !owner.partition_id) throw new ActionError("actions.input_invalid", "到期登记的插件、安装与分区都要有");
+  if (!owner.install_id || !owner.plugin_id || !owner.partition_id) throw new ActionError("actions.input_invalid", "Due entry owner lacks an installation, plugin or partition", { text_key: "common.error.invalid" });
 }
 
 /** The longest a timer is set for; a later time is reached by setting it again. */

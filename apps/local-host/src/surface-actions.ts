@@ -68,11 +68,11 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
     const sample = slot && caller.audience === "user" ? surfaceSampleFor(store, slot) : undefined;
     const current = () => {
       sample?.request?.assertCurrent();
-      if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "调用上下文与项目不一致");
-      if (!store.db.open) throw new ActionError("actions.host_closed", "项目运行环境已关闭");
+      if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Caller project mismatch", { text_key: "common.error.forbidden" });
+      if (!store.db.open) throw new ActionError("actions.host_closed", "Project runtime closed", { text_key: "workbench.local.error.project-closed" });
       caller.signal?.throwIfAborted();
       if (needsAttention && !caller.permissions.includes(PLUGIN_ATTENTION_READ_PERMISSION)) {
-        throw new ActionError("actions.forbidden", "插件没有读取等你条目的权限");
+        throw new ActionError("actions.forbidden", "Plugin lacks attention read permission", { text_key: "workbench.surfaces.error.attention-permission" });
       }
       requireSynchronous(caller.assert_authority_current?.(undefined, needsAttention ? [PLUGIN_ATTENTION_READ_PERMISSION] : undefined));
     };
@@ -101,7 +101,7 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
         } } : {}),
         keepFallback: proof => {
           const entry = sample.catalog.entries.find(item => item.plugin === proof.plugin);
-          if (!entry) throw new ActionError("actions.provider_changed", "原对象的安装已变化");
+          if (!entry) throw new ActionError("actions.provider_changed", "Subject installation changed", { text_key: "workbench.installed.error.changed" });
           sample.fallbacks.set(JSON.stringify([proof.subject.kind, proof.subject.id]), proof);
           return Boolean(objectStageLocation(entry, proof.open));
         },
@@ -129,8 +129,8 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
   // The person's home layout: theirs in this project, read and changed by them or the assistant working for them.
   const layout = (caller: ActionExecutionContext) => {
     const current = () => {
-      if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "调用上下文与项目不一致");
-      if (!store.db.open) throw new ActionError("actions.host_closed", "项目运行环境已关闭");
+      if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Caller project mismatch", { text_key: "common.error.forbidden" });
+      if (!store.db.open) throw new ActionError("actions.host_closed", "Project runtime closed", { text_key: "workbench.local.error.project-closed" });
       caller.signal?.throwIfAborted();
       requireSynchronous(caller.assert_authority_current?.());
     };
@@ -153,7 +153,7 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
 
 function retainCatalog(original: ReturnType<typeof surfaceHomeDirectory> | undefined, plugins: readonly SurfacePlugin[], sample: ReturnType<typeof surfaceSampleFor>) {
   if (!original || original.plugins.length !== plugins.length || !plugins.every((plugin, index) => original.plugins[index] === plugin))
-    throw new ActionError("actions.provider_changed", "没有本次呈现的插件目录");
+    throw new ActionError("actions.provider_changed", "Presentation plugin directory missing", { text_key: "common.error.conflict" });
   if (sample) sample.catalogRetained = true;
   return original.assertCurrent;
 }

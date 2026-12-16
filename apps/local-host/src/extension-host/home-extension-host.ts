@@ -21,7 +21,7 @@ interface HomeHosts {
 const hosts = new Map<string, HomeHosts>();
 const standaloneHosts = new Map<string, { started: Promise<ExtensionHost>; closing?: Promise<void> }>();
 const networkTiers = ["network", "files+network"];
-const stopped = () => new ActionError("extension_host.runtime_unavailable", "The ExtensionHost stopped", { kind: "unavailable" });
+const stopped = () => new ActionError("extension_host.runtime_unavailable", "The ExtensionHost stopped", { text_key: "common.error.unavailable", kind: "unavailable" });
 
 function accessTierKey(localAccess?: LocalAccessPolicy): string {
   const files = localAccess?.files === true;
@@ -73,7 +73,7 @@ export function homeExtensionHost(homeDirectory: string, localAccess?: LocalAcce
         },
       }).catch(() => {
         if (pool.forwarder === listener) pool.forwarder = undefined;
-        throw new ActionError("extension_host.runtime_unavailable", "The Home's network forwarder could not start", { kind: "unavailable" });
+        throw new ActionError("extension_host.runtime_unavailable", "The Home's network forwarder could not start", { text_key: "common.error.unavailable", kind: "unavailable" });
       });
     }
     const forwarder = listener && await listener;

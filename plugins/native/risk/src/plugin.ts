@@ -22,8 +22,8 @@ export function createRiskPlugin(): PluginDefinition {
     methods: riskMethods, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const projectId = context.project_id, database = context.services?.database, directory = context.services?.actions?.directory;
-    if (!projectId) throw new ActionError("actions.scope_mismatch", "风险只属于一个项目");
-    if (!database || !directory) throw new ActionError("actions.unredeemed", "风险需要插件库与动作目录服务");
+    if (!projectId) throw new ActionError("actions.scope_mismatch", "Risk runs only inside a project", { text_key: "common.error.forbidden" });
+    if (!database || !directory) throw new ActionError("actions.unredeemed", "Risk needs its plugin database and the action directory", { text_key: "common.error.unavailable" });
     const reader = new RiskStore({ get: (sql, parameters) => database.get(sql, parameters), all: (sql, parameters) => database.all(sql, parameters) });
     const subjects: ActionClient = { discover: () => directory.discover(), discoverOne: (_caller, reference) => directory.discoverOne(reference), invoke: (_caller, reference, input) => directory.invoke(reference, input) };
     const read: RiskActionPorts["read"] = run => run(reader);

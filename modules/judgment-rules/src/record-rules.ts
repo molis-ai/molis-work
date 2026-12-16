@@ -41,23 +41,23 @@ export function defaultCriteria(primitive: JudgmentRulePrimitive): JudgmentRuleC
 
 export function assertPrimitive(value: string): JudgmentRulePrimitive {
   if (value === "noul" || value === "choice" || value === "score") return value;
-  throw functionsErrors.invalid("判断类型须为 Noul、Choice 或 Score");
+  throw functionsErrors.invalid("Unknown judgment kind", { key: "common.error.invalid" });
 }
 
 export function assertSceneReference(sceneId: string | null, version: number | null, providerId: string | null): void {
   if (version === null && providerId === null) return;
   if (!sceneId || sceneId === AGENT_MCP_DESTINATION_ID || !Number.isSafeInteger(version) || (version ?? 0) < 1 || typeof providerId !== "string" || !providerId.trim() || providerId !== providerId.trim()) {
-    throw functionsErrors.invalid("用途必须同时指定有效场景版本和提供方");
+    throw functionsErrors.invalid("Scene binding lacks a valid version or provider", { key: "common.error.invalid" });
   }
 }
 
 export function normalizeSceneId(value: string | null, primitive: JudgmentRulePrimitive): string | null {
   if (value == null || value === "") return null;
   if (!isJudgmentRuleDestinationId(value)) {
-    throw functionsErrors.invalid("这个用法不在可选范围里");
+    throw functionsErrors.invalid("Unsupported rule usage", { key: "common.error.invalid" });
   }
   if (primitive === "score" && value !== AGENT_MCP_DESTINATION_ID) {
-    throw functionsErrors.invalid("Score 只能给 Agent 用，不能绑到页面上的用途。");
+    throw functionsErrors.invalid("Score cannot be bound to a page", { key: "common.error.invalid" });
   }
   return value;
 }
@@ -78,14 +78,14 @@ export function normalizeSubjectKinds(value: unknown): string[] {
 
 export function normalizeActionMap(value: JudgmentRuleActionMap, sceneId: string | null, primitive: JudgmentRulePrimitive, criteria: JudgmentRuleCriteria): JudgmentRuleActionMap {
   if (sceneId !== AGENT_MCP_DESTINATION_ID) return {};
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw functionsErrors.invalid("推荐能力映射格式无效");
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw functionsErrors.invalid("Invalid recommendation map", { key: "common.error.invalid" });
   const keys = new Set(functionOutputKeys({ primitive, criteria }));
   const result: Record<string, JudgmentRuleActionMap[string]> = {};
   for (const [key, reference] of Object.entries(value)) {
     if (!keys.has(key)) continue;
     if (!reference || typeof reference !== "object" || typeof reference.capability_id !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/u.test(reference.capability_id)
       || typeof reference.provider_id !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/u.test(reference.provider_id)) {
-      throw functionsErrors.invalid("推荐能力必须包含准确身份和提供方");
+      throw functionsErrors.invalid("Recommendation lacks an exact action or provider", { key: "common.error.invalid" });
     }
     result[key] = { capability_id: reference.capability_id, provider_id: reference.provider_id };
   }
@@ -100,7 +100,7 @@ export function normalizeSceneMap(
 ): JudgmentRuleSceneMap {
   if (value == null) return {};
   if (!isRecord(value) || Array.isArray(value)) {
-    throw functionsErrors.invalid("映射格式不对");
+    throw functionsErrors.invalid("Invalid rule mapping", { key: "common.error.invalid" });
   }
   const allowed = primitive && criteria
     ? new Set(functionOutputKeys({ primitive, criteria }))
@@ -141,7 +141,7 @@ export function normalizeDraftInstructions(value: string): string {
 
 function normalizeInstructions(value: string): string {
   const instructions = normalizeDraftInstructions(value);
-  if (!instructions) throw functionsErrors.invalid("说明不能为空");
+  if (!instructions) throw functionsErrors.invalid("Rule instructions are empty", { key: "common.error.invalid" });
   return instructions;
 }
 
@@ -151,7 +151,7 @@ export function normalizeSampleLabel(value: string | undefined, index: number): 
 
 export function normalizeSampleInput(value: string): string {
   const input = value.trim();
-  if (!input) throw functionsErrors.invalid("样例输入不能为空");
+  if (!input) throw functionsErrors.invalid("Sample input is empty", { key: "common.error.invalid" });
   return input;
 }
 
@@ -163,20 +163,20 @@ export function normalizeCriteria(primitive: JudgmentRulePrimitive, value: Judgm
 
 function normalizeChoice(value: JudgmentRuleCriteria, requireDescriptions: boolean): ChoiceCriterion[] {
   if (!Array.isArray(value) || value.some((item) => !item || typeof item !== "object" || Array.isArray(item) || !("key" in item))) {
-    throw functionsErrors.invalid("选项须是列表");
+    throw functionsErrors.invalid("Choice options must be an array", { key: "common.error.invalid" });
   }
   const seen = new Set<string>();
   const criteria = (value as readonly ChoiceCriterion[]).map((item) => {
     const key = assertOptionKey(String(item.key ?? "").trim());
-    if (seen.has(key)) throw functionsErrors.invalid(`选项 key 重复：${key}`);
+    if (seen.has(key)) throw functionsErrors.invalid("Duplicate choice key", { key: "common.error.invalid" });
     seen.add(key);
     const description = String(item.description ?? "").trim();
     if (requireDescriptions && !description) {
-      throw functionsErrors.invalid("每个选项需要填写说明");
+      throw functionsErrors.invalid("Missing choice description", { key: "common.error.invalid" });
     }
     return { key, description };
   });
-  if (criteria.length < 2) throw functionsErrors.invalid("Choice 至少需要两个选项");
+  if (criteria.length < 2) throw functionsErrors.invalid("Choice requires at least two options", { key: "common.error.invalid" });
   return criteria;
 }
 
@@ -193,17 +193,17 @@ function normalizeNoul(value: JudgmentRuleCriteria, requireComplete: boolean): N
 }
 
 function normalizeScore(value: JudgmentRuleCriteria, requireComplete: boolean): ScoreCriteria {
-  if (!Array.isArray(value)) throw functionsErrors.invalid("Score 档位须是列表");
+  if (!Array.isArray(value)) throw functionsErrors.invalid("Score levels must be an array", { key: "common.error.invalid" });
   const levels = value.map(item => {
     if (typeof item === "string") return item.trim();
     if (isScoreEndpoint(item)) return { endpoint: item.endpoint };
-    throw functionsErrors.invalid("Score 档位需要说明或默认端点");
+    throw functionsErrors.invalid("Score requires descriptions or default endpoints", { key: "common.error.invalid" });
   });
   if (requireComplete && (levels.length < 2 || levels.some(item => item === ""))) {
-    throw functionsErrors.invalid("Score 至少需要两个写了说明的档位");
+    throw functionsErrors.invalid("Score requires at least two described levels", { key: "common.error.invalid" });
   }
   if (!requireComplete && levels.length < 2) {
-    throw functionsErrors.invalid("Score 至少需要两个档位");
+    throw functionsErrors.invalid("Score requires at least two levels", { key: "common.error.invalid" });
   }
   return levels;
 }
@@ -216,13 +216,13 @@ export function uniqueKey(lookup: (key: string) => { id: string } | null, key: s
     const suffix = `_${n}`;
     candidate = `${key.slice(0, Math.max(2, 64 - suffix.length))}${suffix}`;
     n += 1;
-    if (n > 99) throw functionsErrors.key_conflict("函数 key 已被占用");
+    if (n > 99) throw functionsErrors.key_conflict("Function key already in use", { key: "common.error.invalid" });
   }
   return candidate;
 }
 
 export function assertAvailableKey(lookup: (key: string) => { id: string } | null, key: string, exceptId?: string): string {
-  if (keyTaken(lookup, key, exceptId)) throw functionsErrors.key_conflict("函数 key 已被占用");
+  if (keyTaken(lookup, key, exceptId)) throw functionsErrors.key_conflict("Function key already in use", { key: "common.error.invalid" });
   return key;
 }
 

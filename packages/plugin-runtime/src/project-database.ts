@@ -34,14 +34,14 @@ export interface PluginProjectDatabaseRecord {
 /** What a declaration makes, tried on an empty database: its tables, its objects by name, and their shape. */
 interface DeclaredSchema { readonly tables: readonly string[]; readonly objects: readonly string[]; readonly shape: PluginSchemaShape["tables"] }
 
-const invalid = (message: string) => pluginProjectDatabaseErrors.declaration_invalid(message);
+const invalid = (message: string) => pluginProjectDatabaseErrors.declaration_invalid(message, { key: "common.error.invalid" });
 /** SQLite folds only ASCII letters when it compares names. */
 const fold = (name: string) => name.replace(/[A-Z]/gu, letter => letter.toLowerCase());
 
 /** Pure, bounded lexical validation via shared SDK SSOT. The package reader uses this without executing any SQLite. */
 export function assertPluginHomeSchema(schema: string): void {
   const problems = partitionSchemaProblems("databases.partition", schema);
-  if (problems.length > 0) throw invalid(problems[0]!);
+  if (problems.length > 0) throw invalid("Partition schema failed declaration checks");
 }
 
 /** Validates a plugin library schema on an empty scratch database. */
@@ -54,21 +54,21 @@ function inspectSchema(schema: string, inspector: PluginProjectSchemaInspector):
   const scratch = inspector.scratch();
   let objects: readonly PluginSchemaObject[], shape: PluginSchemaShape;
   try {
-    try { scratch.exec(schema); } catch (error) { throw invalid(`建表语句在空库里执行失败：${error instanceof Error ? error.message : String(error)}`); }
+    try { scratch.exec(schema); } catch { throw invalid("Plugin schema failed on an empty database"); }
     objects = inspector.objects(scratch);
     shape = inspector.shape(scratch);
   } finally { scratch.close(); }
   for (const object of objects) {
-    if (object.type !== "table" && object.type !== "index") throw invalid(`插件库声明只能建表和索引，不能建 ${object.type} ${object.name}`);
-    if (fold(object.name) === "sqlite_sequence") throw invalid("插件库声明不能用 AUTOINCREMENT：它用的 sqlite_sequence 是全库共用的");
-    if (!object.automatic && fold(object.name).startsWith("sqlite_")) throw invalid(`插件库声明不能用 sqlite_ 开头的名字：${object.name}`);
+    if (object.type !== "table" && object.type !== "index") throw invalid(`Plugin schema contains unsupported object type ${object.type}`);
+    if (fold(object.name) === "sqlite_sequence") throw invalid("Plugin schema must not use AUTOINCREMENT");
+    if (!object.automatic && fold(object.name).startsWith("sqlite_")) throw invalid("Plugin schema uses a reserved sqlite_ name");
   }
   const tables = objects.filter(object => object.type === "table").map(object => object.name);
   const own = new Set(tables.map(fold));
-  for (const [table, described] of Object.entries(shape.tables)) {
+  for (const described of Object.values(shape.tables)) {
     for (const key of described.foreign_keys) {
       if (!own.has(fold(key.table))) {
-        throw invalid(`表 ${table} 的外键只能指向本插件自己的表，不能指向 ${key.table}`);
+        throw invalid("Foreign key references a table outside the plugin schema");
       }
     }
   }

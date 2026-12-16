@@ -1,3 +1,6 @@
+import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
+import { readWorkbenchText } from "../ui-error-words.js";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { INTEGRATION_OWNER } from "./runtime-integration-contract.js";
 import type { RuntimeAdapter, SupportedRuntimeId, RuntimeSnapshot, IntegrationReceipt, PreparedPlan, RuntimeIntegrationPlan, RuntimeIntegrationChange, RuntimeIntegrationAction } from "./runtime-integration-contract.js";
 import { digest } from "./runtime-config-text.js";
@@ -23,13 +26,13 @@ export class RuntimeIntegrationPlanner {
     const { adapter } = snapshot;
     const common = this.planCommon(snapshot, "connect", receipt);
     if (!snapshot.runtimeDetected) {
-      return preparedWithStatus(common, snapshot, receipt, "unavailable", `没有检测到 ${adapter.displayName}，不会修改配置。`);
+      return preparedWithStatus(common, snapshot, receipt, "unavailable", { key: "workbench.installer.error.tool-missing", args: { tool: adapter.displayName } });
     }
     if (!snapshot.artifacts) {
-      return preparedWithStatus(common, snapshot, receipt, "unavailable", "Molis Work 本体安装不完整，请先修复安装。" );
+      return preparedWithStatus(common, snapshot, receipt, "unavailable", { key: "workbench.installer.error.repair-installation" });
     }
     if (snapshot.configInspection.state === "conflict") {
-      return preparedWithStatus(common, snapshot, receipt, "conflict", "发现同名但不属于 Molis Work 的配置。为避免覆盖用户内容，本次不会写入。");
+      return preparedWithStatus(common, snapshot, receipt, "conflict", { key: "workbench.installer.error.config-conflict" });
     }
 
     const desired = adapter.desiredConnection(snapshot.artifacts, this.paths.homeDirectory);
@@ -81,12 +84,12 @@ export class RuntimeIntegrationPlanner {
     if (!receipt) {
       const status = hasMolisWorkState ? "conflict" : "no_change";
       const message = hasMolisWorkState
-        ? "现有 Molis Work 配置没有统一接入服务的所有权收据，不能自动删除。可先完成一次接入修复，再从同一入口移除。"
+        ? { key: "workbench.installer.error.config-unowned" }
         : `${adapter.displayName} 没有由 Molis Work 管理的接入。`;
       return preparedWithStatus(common, snapshot, receipt, status, message);
     }
     if (!ownsRuntimeEntry(snapshot, receipt)) {
-      return preparedWithStatus(common, snapshot, receipt, "conflict", "Molis Work 接入后相关配置已被改动。为避免删除用户修改，本次不会移除。");
+      return preparedWithStatus(common, snapshot, receipt, "conflict", { key: "workbench.installer.error.removal-conflict" });
     }
 
     const nextConfig = adapter.removeConfig(snapshot.configText);
@@ -176,7 +179,7 @@ function preparedWithStatus(
   snapshot: RuntimeSnapshot,
   receipt: IntegrationReceipt | null,
   status: RuntimeIntegrationPlan["status"],
-  message: string,
+  words: string | ActionErrorText,
 ): PreparedPlan {
   const verb = common.action === "connect" ? "接入" : "移除接入";
   return {
@@ -193,7 +196,8 @@ function preparedWithStatus(
       confirmation: `确认${verb} ${common.adapter.displayName}`,
       alternative: "可以保持当前状态，稍后再从设置页操作；Molis Work 本体和已有项目不会受影响。",
       restart_instructions: [...common.adapter.restartInstructions],
-      message,
+      // The preview and its later confirmation can be read in different languages.
+      get message() { return typeof words === "string" ? words : readWorkbenchText(words.key, undefined, words.args && textArgs(words.args)); },
     },
     adapter: common.adapter,
     beforeConfigText: snapshot.configText,

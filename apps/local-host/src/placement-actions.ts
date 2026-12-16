@@ -64,13 +64,13 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
   let closed = false;
   let closing: Promise<void> | undefined;
   const assertOpen = () => {
-    if (closed || !db.isOpen) throw new ActionError("actions.expired", "原放置服务已关闭");
+    if (closed || !db.isOpen) throw new ActionError("actions.expired", "Placement service closed", { text_key: "common.error.conflict" });
   };
   const record = async (projectId: string): Promise<PlacementProjectRecord> => {
     assertOpen();
     const found = (await ports.projects())?.find(project => project.project_id === projectId);
     assertOpen();
-    if (!found) throw new ActionError("placement.project_missing", uiText.text("workbench.placement-actions.project-not-found"));
+    if (!found) throw new ActionError("placement.project_missing", "Placement project not found", { text_key: "workbench.placement-actions.project-not-found" });
     return found;
   };
   const servicePorts: PlacementPorts = {

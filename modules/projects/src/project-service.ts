@@ -1,4 +1,4 @@
-import { projectCatalogErrors as catalogErrors } from "@molis-ai/molis-work-contracts/modules/projects";
+import { projectCatalogErrors as errors } from "@molis-ai/molis-work-contracts/modules/projects";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 
@@ -62,12 +62,12 @@ export class ProjectService {
   get(projectId: string): ProjectRecord {
     const normalized = this.requiredProjectId(projectId);
     const project = this.repository.projects.getProject(normalized);
-    if (!project) throw catalogErrors.project_not_found(`找不到 Molis Work 项目: ${normalized}`);
+    if (!project) throw errors.project_not_found(`Project not found: ${normalized}`, { key: "workbench.index.project-not-found" });
     return project;
   }
 
   prepareRecord(input: ProjectRecordDraftInput): ProjectRecord {
-    if (!input.reserved_partition) assertOrdinaryPartition(input.project_id, "不能新建、导入、复制或同步出同名的项目");
+    if (!input.reserved_partition) assertOrdinaryPartition(input.project_id, "create");
     const projectId = input.project_id?.trim() || this.id("project");
     const displayName = this.requiredName(input.display_name);
     const at = this.now();
@@ -88,7 +88,7 @@ export class ProjectService {
       const recoverTitle = eventType === "project.created" && author?.project_id === null && this.recoverableTitle(record, actorId, author);
       this.repository.projects.insertProject(record);
       for (const pluginId of new Set(this.plugins.initial?.(record.project_id) ?? [])) {
-        if (!isPluginUuid(pluginId) || !this.plugins.has(pluginId)) throw catalogErrors.plugin_not_found("新项目的默认插件未在目录登记");
+        if (!isPluginUuid(pluginId) || !this.plugins.has(pluginId)) throw errors.plugin_not_found("Default project plugin is not registered", { key: "common.error.invalid" });
         this.repository.projects.addProjectPlugin(record.project_id, pluginId, record.created_at, this.requiredActorId(actorId));
       }
       const eventId = this.appendEvent(record.project_id, eventType, this.requiredActorId(actorId), {
@@ -122,7 +122,7 @@ export class ProjectService {
   /** Records or clears the person's 「停用」 of one member here; membership is unchanged, so its revision is too. */
   setPluginDisabled(partitionId: string, pluginId: ProjectPluginId, actorId: string, disabled: boolean): boolean {
     const partition = this.get(partitionId), actor = this.requiredActorId(actorId);
-    if (!isPluginUuid(pluginId)) throw catalogErrors.plugin_not_found("找不到这个插件");
+    if (!isPluginUuid(pluginId)) throw errors.plugin_not_found("Invalid project plugin UUID", { key: "common.error.invalid" });
     return this.repository.projects.setPartitionPluginDisabled(partition.project_id, pluginId, { disabled, at: this.now(), by: actor });
   }
 
@@ -137,7 +137,7 @@ export class ProjectService {
   pluginMembershipWithLatestEvent(projectId: string): { membership: ProjectPluginMembership; latest_event_id: string | null } {
     const normalized = this.requiredProjectId(projectId);
     const facts = this.repository.projects.pluginMembershipFacts(normalized);
-    if (!facts) throw catalogErrors.project_not_found(`找不到 Molis Work 项目: ${normalized}`);
+    if (!facts) throw errors.project_not_found(`Project not found: ${normalized}`, { key: "workbench.index.project-not-found" });
     const membership = { plugins: facts.plugins };
     return { membership, latest_event_id: facts.latest_event_id };
   }
@@ -146,7 +146,7 @@ export class ProjectService {
     const project = this.get(input.project_id);
     const actor = this.requiredActorId(input.actor_id);
     if (!isPluginUuid(input.plugin_id) || !this.plugins.has(input.plugin_id)) {
-      throw catalogErrors.plugin_not_found("找不到这个插件");
+      throw errors.plugin_not_found("Project plugin not found", { key: "workbench.projects.error.plugin-not-found" });
     }
     return this.repository.transaction(() => {
       const at = this.now();
@@ -163,7 +163,7 @@ export class ProjectService {
     const project = this.get(input.project_id);
     const actor = this.requiredActorId(input.actor_id);
     if (!isPluginUuid(input.plugin_id) || !this.plugins.has(input.plugin_id)) {
-      throw catalogErrors.plugin_not_found("找不到这个插件");
+      throw errors.plugin_not_found("Project plugin not found", { key: "workbench.projects.error.plugin-not-found" });
     }
     return this.repository.transaction(() => {
       const stored = this.listPlugins(project.project_id);
@@ -192,7 +192,7 @@ export class ProjectService {
   }
 
   rename(projectId: string, displayName: string, actorId: string, _expectedDisplayName?: string, author?: PermissionCaller): ProjectRecord {
-    assertOrdinaryPartition(projectId, "不能改名");
+    assertOrdinaryPartition(projectId, "rename");
     const nextName = this.requiredName(displayName);
     const actor = this.requiredActorId(actorId);
     return this.repository.transaction(() => {
@@ -237,14 +237,14 @@ export class ProjectService {
   }
 
   removeFacts(projectId: string): number {
-    assertOrdinaryPartition(projectId, "不能删除");
+    assertOrdinaryPartition(projectId, "delete");
     return this.repository.projects.removeProject(this.requiredProjectId(projectId));
   }
 
   /** Synchronize a staged (hidden) project's stored plugin membership to match its source project exactly. */
   syncStagedPlugins(projectId: string, desiredPlugins: readonly ProjectPluginId[], actorId: string): void {
     const id = this.requiredProjectId(projectId);
-    if (!desiredPlugins.every(isPluginUuid)) throw catalogErrors.plugin_not_found("找不到这个插件");
+    if (!desiredPlugins.every(isPluginUuid)) throw errors.plugin_not_found("Invalid staged plugin UUID", { key: "common.error.invalid" });
     const desired = new Set(desiredPlugins);
     this.repository.transaction(() => {
       const at = this.now();
@@ -269,13 +269,13 @@ export class ProjectService {
   }
 
   insertDeletion(record: StoredProjectDeletion): void {
-    assertOrdinaryPartition(record.project_id, "不能删除");
+    assertOrdinaryPartition(record.project_id, "delete");
     this.repository.deletions.insertDeletion(record);
   }
 
   getDeletion(deletionId: string): StoredProjectDeletion {
     const record = this.repository.deletions.getDeletion(deletionId);
-    if (!record) throw catalogErrors.project_storage_invalid("项目删除记录意外丢失");
+    if (!record) throw errors.project_storage_invalid("Project deletion record is missing", { key: "common.error.invalid" });
     return record;
   }
 
@@ -291,19 +291,19 @@ export class ProjectService {
 
   requiredName(value: string): string {
     const name = value.trim();
-    if (!name) throw catalogErrors.invalid_name("项目显示名称不能为空");
+    if (!name) throw errors.invalid_name("Project display name is empty", { key: "workbench.project-settings.project-name-cannot-be-empty" });
     return name;
   }
 
   private requiredProjectId(value: string): string {
     const projectId = value.trim();
-    if (!projectId) throw catalogErrors.project_not_found("项目 ID 不能为空");
+    if (!projectId) throw errors.project_not_found("Missing project ID", { key: "common.error.not-found" });
     return projectId;
   }
 
   private requiredActorId(value: string): string {
     const actorId = value.trim();
-    if (!actorId) throw catalogErrors.user_confirmation_required("项目操作必须记录执行者");
+    if (!actorId) throw errors.user_confirmation_required("Missing actor for project operation", { key: "common.error.invalid" });
     return actorId;
   }
 }

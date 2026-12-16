@@ -28,7 +28,7 @@ export function createSyncConsent() {
         try{
           await molisWorkRequest('/api/sync/device',{method:'PUT',body:{automatic}});
           if(generation===epoch){sheet.close();sheet.remove();dialog=null;}
-        }catch(failure){if(sheet.isConnected){error.textContent=failure instanceof Error?failure.message:uiText.text("workbench.sync-consent.sync-temporarily-unavailable");error.hidden=false;}}
+        }catch(failure){if(sheet.isConnected){molisWorkRequest.show(error,failure,uiText.text("workbench.sync-consent.sync-temporarily-unavailable"));error.hidden=false;}}
         finally{buttons.forEach(button=>button.disabled=false);}
       };
       const buttonText = (automatic: boolean) => automatic

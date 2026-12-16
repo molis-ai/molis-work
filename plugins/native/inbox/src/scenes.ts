@@ -56,13 +56,13 @@ export function createInboxSceneHandler(ports: InboxScenePorts): ActionSceneHand
     targets: caller => { const binding = ports.binding(); return [{ binding_id: inboxSceneBindingId(ports.projectId), title: modelReadsAction(caller) ? inboxNextModelTitle : inboxNextScene.title,
       href: objectLink(ports.projectId, { surface: INBOX_PLUGIN_ID }), revision: binding?.revision ?? null }]; },
     bind: (caller, binding, options) => {
-      if (!caller.permissions.includes("inbox:write")) throw new ActionError("actions.forbidden", "缺少 Inbox 配置权限");
-      if (binding.binding_id !== inboxSceneBindingId(ports.projectId)) throw new ActionError("actions.binding_invalid", "Inbox 只接受当前项目的下一步绑定");
+      if (!caller.permissions.includes("inbox:write")) throw new ActionError("actions.forbidden", "Inbox scene binding requires inbox:write", { text_key: "inbox.error.rule-permission" });
+      if (binding.binding_id !== inboxSceneBindingId(ports.projectId)) throw new ActionError("actions.binding_invalid", "Unexpected Inbox binding ID for this project", { text_key: "common.error.invalid" });
       return ports.save(caller, binding, options);
     },
     prepare: (_caller, event) => {
       const subject = ports.resolve((event as { entry_key: string }).entry_key);
-      if (subject.status !== "open" && subject.status !== "in_progress") throw new ActionError("actions.subject_unavailable", "已完成或已忽略的事项请先重新打开");
+      if (subject.status !== "open" && subject.status !== "in_progress") throw new ActionError("actions.subject_unavailable", "Cannot prepare a judgment for a closed Inbox entry", { text_key: "inbox.error.reopen-required" });
       return { input: { content: subject.content }, state: subject };
     },
     consume: (caller, _input, result, execution) => {
@@ -95,7 +95,7 @@ const TOLERATED_CODES: readonly string[] = ["actions.binding_changed", "actions.
 /** An automatic trigger has the same caller and scope as its event source, and asks the Inbox's own action to judge. */
 export function createInboxJudgmentTrigger(options: InboxJudgmentTriggerOptions) {
   return async (entry: { project_id: string; owner_plugin_uuid: string; entry_id: string }, explicitCaller?: ActionCallContext): Promise<void> => {
-    if (entry.project_id !== options.projectId) throw new ActionError("actions.scope_mismatch", "入箱事件不属于当前项目");
+    if (entry.project_id !== options.projectId) throw new ActionError("actions.scope_mismatch", "Inbox event belongs to another project", { text_key: "common.error.forbidden" });
     const caller = explicitCaller ?? options.context();
     if (!await options.available(caller)) return;
     try {

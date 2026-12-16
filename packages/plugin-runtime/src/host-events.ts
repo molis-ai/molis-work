@@ -7,7 +7,6 @@ import {
   HOST_EVENT_SOURCE,
   hostEventType,
   type HostEventType,
-  PluginEventError,
   type PluginContribution,
   type PluginEventDeliveryContext,
   type PluginEventDeliveryFailure,
@@ -15,6 +14,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 import type { PluginHostLifecycle } from "./lifecycle.js";
+import { eventRefusal } from "./event-contract.js";
 import { eventDeliveryFailure } from "./events.js";
 import { outsidePluginAction } from "./action-scope.js";
 
@@ -163,9 +163,9 @@ export class PluginHostEvents {
   /** The type as the Host declares it, sent the way the type table says; a type sent the other way is refused, not converted. */
   #type(input: Pick<HostEventInput, "event_type_id" | "type_version">, delivery: HostEventType["delivery"]): HostEventType {
     const key = eventTypeKey(input.event_type_id, input.type_version), type = hostEventType(input.event_type_id, input.type_version);
-    if (!type) throw new PluginEventError("plugin.event_type_invalid", `宿主没有事件 ${key}`);
+    if (!type) throw eventRefusal("plugin.event_type_invalid", `Unknown host event ${key}`, { text_key: "common.error.invalid" });
     if (type.delivery !== delivery) {
-      throw new PluginEventError("plugin.event_type_invalid", type.delivery === "broadcast" ? `宿主事件 ${key} 是广播，不能定向发给一个安装` : `宿主事件 ${key} 只发给指定的安装，不能广播`);
+      throw eventRefusal("plugin.event_type_invalid", `Host event ${key} requires ${type.delivery} delivery`, { text_key: "common.error.invalid" });
     }
     return type;
   }
@@ -236,7 +236,7 @@ export class PluginHostEvents {
     owned.add(controller);
     this.#controllers.set(recipient.plugin_id, owned);
     const beforeEffect = () => {
-      if (controller.signal.aborted || !this.#current(delivery)) throw new PluginEventError("plugin.event_delivery_revoked", "宿主事件的收件安装已失效");
+      if (controller.signal.aborted || !this.#current(delivery)) throw eventRefusal("plugin.event_delivery_revoked", "Host event recipient is no longer current", { text_key: "common.error.invalid" });
     };
     const context: PluginEventDeliveryContext = {
       project_id: this.#projectId,
@@ -250,7 +250,7 @@ export class PluginHostEvents {
     let abort = () => {};
     let dispatched = false;
     try {
-      const aborted = new Promise<never>((_, reject) => { abort = () => reject(new PluginEventError("plugin.event_delivery_revoked", "宿主事件投递已停止")); controller.signal.addEventListener("abort", abort, { once: true }); });
+      const aborted = new Promise<never>((_, reject) => { abort = () => reject(eventRefusal("plugin.event_delivery_revoked", "Host event delivery stopped", { text_key: "common.error.invalid" })); controller.signal.addEventListener("abort", abort, { once: true }); });
       // Checked again at the moment of dispatch, not only when queued (S-54): a recipient stopped since then gets nothing.
       await Promise.race([Promise.resolve().then(() => { beforeEffect(); dispatched = true; return onEvent.call(contribution, structuredClone(record), context); }), aborted]);
     } catch {
@@ -258,7 +258,7 @@ export class PluginHostEvents {
       if (dispatched) {
         const revoked = controller.signal.aborted || !this.#current(delivery);
         this.#fail(revoked ? "plugin.subscriber_revoked" : "plugin.subscriber_handler_failed", recipient.plugin_id, record,
-          revoked ? "收件插件已停止，宿主事件的处理结果未确认" : "收件插件处理宿主事件时失败；宿主事件不重投");
+          revoked ? "Recipient stopped before the host event outcome was confirmed" : "Host event handler failed, no redelivery");
       }
     } finally {
       controller.signal.removeEventListener("abort", abort);

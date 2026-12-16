@@ -61,7 +61,7 @@ export interface CallReports {
 
 /** No asynchronous policy may run after this check and before the owner's synchronous effect. */
 export function assertCurrentAuthority(context: ActionCallContext, reference?: ActionReference, requiredPermissions?: readonly string[]): void {
-  requireSynchronous(context.assert_authority_current?.(reference, requiredPermissions), "最终授权检查必须同步完成");
+  requireSynchronous(context.assert_authority_current?.(reference, requiredPermissions), "Final authority check must be synchronous");
 }
 
 /** Preserve the dispatcher's own registration/lifetime when this context reaches a nested call. */

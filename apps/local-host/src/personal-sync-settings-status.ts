@@ -139,7 +139,7 @@ export class LocalPersonalSync extends PersonalSync {
           && !status.collections.some(row => row.failures.length)) this.cached = { status, stamp: after };
         return status;
       }
-      if (attempt >= 3) throw new ActionError('actions.conflict', '读取期间同步数据或权限发生变化，请重试');
+      if (attempt >= 3) throw new ActionError('actions.conflict', 'Sync state or permissions changed during read', { text_key: 'workbench.personal.error.sync-changed' });
       before = after;
     }
   }

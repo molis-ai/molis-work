@@ -35,7 +35,7 @@ export function createPptSearchHandlers(withStore: <T>(run: (store: PptStore) =>
       let presentation: PptRecord;
       try { presentation = store.get(input.subject_id); }
       catch (error) {
-        if ((error as { code?: string })?.code === "ppt.not_found") throw pptErrors.not_found("演示稿已删除");
+        if ((error as { code?: string })?.code === "ppt.not_found") throw pptErrors.not_found("Presentation subject not found", { key: "ppt.error.not-found" });
         throw error;
       }
       return subjectContextPage({ subject: { kind: PPT_SUBJECT_KIND, id: presentation.id }, revision: String(presentation.version), title: presentation.title || t.text("ppt.deck.untitled"),

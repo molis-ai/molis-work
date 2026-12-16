@@ -22,7 +22,7 @@ test("ASC-05 ASC-14 ASC-22: prepare does not execute, execution joins the actual
   assert.equal(result.status, "connected"); assert.equal(existsSync(join(home.home, "mcp-notes.jsonl")), false);
   await actions.invoke(caller, { capability_id: `mcp.connector.${result.connectionId}.record_review_note`, provider_id: `system.connectors#mcp:${result.connectionId}` }, { note: "through the common directory" });
   assert.deepEqual(JSON.parse(readFileSync(join(home.home, "mcp-notes.jsonl"), "utf8")), { note: "through the common directory" });
-  await assert.rejects(actions.invoke(caller, connectorLocalActions.execute, { authorization_id: prepared.authorization_id }), /已开始|已结束/);
+  await assert.rejects(actions.invoke(caller, connectorLocalActions.execute, { authorization_id: prepared.authorization_id }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.setup-state" });
   assert.equal(withConnectorConnections(home.home, store => store.list().length), 1);
   // ASC-20 ASC-23: the settings HTTP path must control Home connections without a selected project.
   const manage = `/api/settings/connectors/connections/${result.connectionId}/manage`;

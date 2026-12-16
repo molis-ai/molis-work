@@ -45,9 +45,9 @@ function systemProxy(url: URL, address: string): string | undefined {
   // Node ignores unsupported schemes. Report the setting before creating a request.
   const reason = { reason: "proxy_configuration" };
   if (choice.kind === "socks") {
-    throw materialSourceErrors.unavailable("Only a SOCKS proxy is configured", reason, { key: "common.error.socks-proxy" });
+    throw materialSourceErrors.unavailable("Only a SOCKS proxy is configured", { key: "common.error.socks-proxy" }, reason);
   }
-  throw materialSourceErrors.unavailable("The HTTP proxy setting is invalid", reason, { key: "common.error.http-proxy-configuration" });
+  throw materialSourceErrors.unavailable("The HTTP proxy setting is invalid", { key: "common.error.http-proxy-configuration" }, reason);
 }
 
 /** Select the system route for the original name. A proxy receives the checked IP as its destination, while Host and TLS identify the original site. */

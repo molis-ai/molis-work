@@ -40,7 +40,7 @@ export function guarded(provider: UiTextProvider, work: () => string, last: stri
 export function languageFor(provider: UiTextProvider, owner: string | null, what: string): string | null {
   const locale = provider.locale();
   if (locale !== null) return locale;
-  if (provider.noContext() === "throw") throw uiTextErrors.text_no_context(`没有语言时调了 ${what}。它在没有页面的地方运行：要存下来以后才显示的句子，存 TextRef，显示时才查`);
+  if (provider.noContext() === "throw") throw uiTextErrors.text_no_context(`${what} requires a locale outside a page. Store a TextRef for later display`, { key: "common.error.internal" });
   report(provider, { code: "ui.text_no_context", ...(owner === null ? {} : { owner }), key: what });
   return provider.defaultLocale(owner ?? PLATFORM_TEXT_OWNER);
 }

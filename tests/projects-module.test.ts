@@ -60,7 +60,9 @@ test("Projects Module owns canonical project identity and workspace membership",
     assert.throws(() => projects.query.getProject("absent-project"), (error: unknown) => {
       assert.ok(error instanceof ActionError);
       assert.equal(error.code, "catalog.project_not_found");
-      assert.equal(error.message, "找不到 Molis Work 项目: absent-project");
+      assert.equal(error.text_key, "workbench.index.project-not-found");
+      assert.match(error.message, /\babsent-project$/u, "the diagnostic identifies the missing project");
+      assert.equal(error.text_args, undefined);
       assert.equal(error.kind, "not_found");
       assert.equal(actionHttpStatus(error), 404);
       return true;
@@ -94,7 +96,7 @@ test("Projects Module owns canonical project identity and workspace membership",
       (error: unknown) => {
         assert.ok(error instanceof ActionError);
         assert.equal(error.code, "catalog.invalid_name");
-        assert.equal(error.message, "项目显示名称不能为空");
+        assert.equal(error.text_key, "workbench.project-settings.project-name-cannot-be-empty");
         assert.equal(actionHttpStatus(error), 400);
         return true;
       },

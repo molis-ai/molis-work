@@ -59,4 +59,4 @@ function validate(rows:ProjectReplicaRows):void{
  }
 }
 function object(value:unknown):Record<string,unknown>{if(!value||typeof value!=='object'||Array.isArray(value))invalid();return value as Record<string,unknown>;}
-function invalid():never{throw errors.source_replica_invalid('来源同步描述、归属或历史格式无效');}
+function invalid():never{throw errors.source_replica_invalid('Invalid replicated source, ownership or history', { key: 'common.error.invalid' });}

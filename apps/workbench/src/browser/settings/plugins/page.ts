@@ -23,22 +23,19 @@ export function pluginPage(root: HTMLElement) {
   const error = $("error");
   const board = () => document.querySelector<HTMLElement>("[data-settings-toast], [data-toast]");
   const showFailure = (failure: unknown, nothingInstalled = false) => {
-    const shown =
-      nothingInstalled && (failure as Error)?.message
-        ? new Error(
-            readText("workbench.settings-plugins.nothing-was-installed-the-previous-installation-is-unchanged") +
-              " " +
-              (failure as Error).message,
-          )
-        : failure;
-    molisWorkRequest.show(error, shown);
+    const fallback = readText("common.request-client.can-t-do-that-right-now-try-again");
+    molisWorkRequest.show(error, failure, fallback);
+    const notice = nothingInstalled ? readText("workbench.settings-plugins.nothing-was-installed-the-previous-installation-is-unchanged") : "";
+    if (notice) error.prepend(notice + " ");
     error.hidden = false;
-    return shown;
+    return notice;
   };
   const fail = (failure: unknown, nothingInstalled?: boolean) => {
-    const shown = showFailure(failure, nothingInstalled),
-      target = board();
-    if (target) molisWorkRequest.toast(target, shown, undefined, { ms: 5000 });
+    const notice = showFailure(failure, nothingInstalled), target = board();
+    if (target) {
+      molisWorkRequest.toast(target, failure, readText("common.request-client.can-t-do-that-right-now-try-again"), { ms: 5000 });
+      if (notice) target.prepend(notice + " ");
+    }
   };
   // A package the Host read and refused: nothing was kept or installed (SKP-08). Say so next to its problems.
   const badPackage = (cause: unknown) => {

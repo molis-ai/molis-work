@@ -1,3 +1,4 @@
+import { assistantErrors } from "./assistant-errors.js";
 import type { InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { AssistantStore } from "./assistant-store.js";
 import { isDeepStrictEqual } from "node:util";
@@ -7,7 +8,7 @@ import { isDeepStrictEqual } from "node:util";
  * with it, and a question's draft ends with its work). Every one is kept (decision 91); an answered question's goes.
  */
 export class AssistantQuestionDrafts {
-  constructor(private readonly ports: { store: AssistantStore; actorId: string; fail(code: string, message: string): Error }) {}
+  constructor(private readonly ports: { store: AssistantStore; actorId: string }) {}
 
   read(workId: string): Record<string, InteractionValues> {
     return (this.ports.store.get(this.ports.actorId, workId).question_drafts ?? {}) as Record<string, InteractionValues>;
@@ -15,9 +16,9 @@ export class AssistantQuestionDrafts {
 
   save(workId: string, pendingId: string, values: unknown, draftRevision?: unknown): { draft: string; draft_revision: number } {
     if (!/^[\w:.-]{1,200}$/.test(pendingId) || !values || typeof values !== "object" || Array.isArray(values)) {
-      throw this.ports.fail("assistant.invalid", "草稿写法不对");
+      throw assistantErrors.invalid("Invalid question draft", { key: "common.error.invalid" });
     }
-    if (draftRevision !== undefined && (!Number.isSafeInteger(draftRevision) || Number(draftRevision) < 1)) throw this.ports.fail("assistant.invalid", "草稿版本无效");
+    if (draftRevision !== undefined && (!Number.isSafeInteger(draftRevision) || Number(draftRevision) < 1)) throw assistantErrors.invalid("Invalid draft revision", { key: "common.error.invalid" });
     const work = this.ports.store.get(this.ports.actorId, workId);
     const kept = Object.entries(work.question_drafts ?? {}).filter(([id]) => id !== pendingId);
     const saved = this.ports.store.update(this.ports.actorId, workId, work.revision, { ...(draftRevision === work.draft_revision ? { draft: "" } : {}), question_drafts: Object.fromEntries([...kept, [pendingId, values as InteractionValues]]) }, false);

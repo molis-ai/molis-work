@@ -32,6 +32,8 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 
 const ref = (definition: { capability_id: string }) => ({ capability_id: definition.capability_id });
 const code = async (operation: Promise<unknown>) => { try { await operation; return "accepted"; } catch (error) { return error instanceof ActionError ? error.code : String(error); } };
+/** Check the refusal and the sentence it names without depending on the reader's language. */
+const refusal = async (operation: Promise<unknown>) => { try { await operation; return ["accepted"]; } catch (error) { return error instanceof ActionError ? [error.code, error.text_key] : [String(error)]; } };
 const RISK_ID = "a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe";
 
 function mountBriefModule(context: vm.Context, host: unknown) {
@@ -306,8 +308,10 @@ test("WBR-03 WBR-07 a saved brief freezes what each sentence stood on; BP work-b
   assert.equal(version.sources.find(row => row.plugin_id === RISK_ID)!.turn, "waiting", "something of this source waits for the person");
   assert.deepEqual(await call<BriefSaved>(workBriefActions.save, { request_id: "r-1", draft }), saved, "the same request returns the same result");
   assert.deepEqual((await allVersions(page => call(workBriefActions.versions, page))).map(head => head.version), [1]);
-  assert.equal(await code(call(workBriefActions.save, { request_id: "r-1", draft: { claims: [{ text: "另一份", supplied_by: "owner" }] } })), "work_brief.conflict");
-  assert.equal(await code(call(workBriefActions.save, { request_id: once(), draft: { claims: [{ text: "口述却带依据。", supplied_by: "owner", cites: [cite] }] } })), "work_brief.invalid");
+  assert.deepEqual(await refusal(call(workBriefActions.save, { request_id: "r-1", draft: { claims: [{ text: "另一份", supplied_by: "owner" }] } })),
+    ["work_brief.conflict", "common.error.conflict"]);
+  assert.deepEqual(await refusal(call(workBriefActions.save, { request_id: once(), draft: { claims: [{ text: "口述却带依据。", supplied_by: "owner", cites: [cite] }] } })),
+    ["work_brief.invalid", "work-brief.error.owner-citations"]);
   assert.deepEqual((await allVersions(page => call(workBriefActions.versions, page))).map(head => head.version), [1], "a told sentence that carries cites saves nothing");
   // BP work-brief saves and marks (decision 70, no refusing a draft): the draft is saved; each sentence carries its own mark, stored with the version.
   const gone = { kind: "risk", id: "risk-gone" }, nobody = { kind: "nobody", id: "x" };
@@ -344,9 +348,10 @@ test("WBR-05 a draft that disagrees with the person's own change waits as a prop
   assert.equal(replaced.brief.current_version, 2);
   assert.notEqual(replaced.proposal!.proposal_id, waiting.proposal!.proposal_id);
   assert.deepEqual(replaced.proposal!.conflicts, waiting.proposal!.conflicts);
-  assert.equal(await code(call(workBriefActions.resolve, { brief_id: first.brief.brief_id, proposal_id: waiting.proposal!.proposal_id, discard: true })), "work_brief.not_found", "the replaced proposal is gone");
+  assert.deepEqual(await refusal(call(workBriefActions.resolve, { brief_id: first.brief.brief_id, proposal_id: waiting.proposal!.proposal_id, discard: true })),
+    ["work_brief.not_found", "work-brief.error.proposal-not-found"], "the replaced proposal is gone");
   const resolve = (input: Record<string, unknown>) => call<BriefSaved>(workBriefActions.resolve, { brief_id: first.brief.brief_id, proposal_id: replaced.proposal!.proposal_id, ...input });
-  assert.equal(await code(resolve({ choices: [] })), "work_brief.invalid", "every conflict needs a choice");
+  assert.deepEqual(await refusal(resolve({ choices: [] })), ["work_brief.invalid", "work-brief.proposal.pick-all"], "every conflict needs a choice");
   const merged = await resolve({ choices: [{ claim_id: a, take: "mine" }] });
   assert.equal(merged.proposal, null);
   assert.deepEqual(merged.version!.claims.map(claim => claim.text), ["交付会晚两周。", "预算还有余量。"], "the person's sentence stays, the rest of the draft is taken");
@@ -498,7 +503,8 @@ test("WBR-06 WBR-07 a next step runs the prepared action once as the person; a c
     { text: "坏输入", why: "x", act: { kind: "action", reference: reference(riskActions.addNote), input: { risk_id: made.risk_id } } },
     { text: "没人提供", why: "y", act: { kind: "action", reference: { capability_id: "nobody.step.run", provider_id: "nobody" }, input: {} } }] } });
   assert.deepEqual(unfit.version!.next.map(option => [option.text, option.act]), [["坏输入", { kind: "unavailable" }], ["没人提供", { kind: "unavailable" }]]);
-  for (const option of unfit.version!.next) assert.equal(await code(call(workBriefActions.runNext, { brief_id: unfit.brief.brief_id, option_id: option.option_id })), "work_brief.option_stale");
+  for (const option of unfit.version!.next) assert.deepEqual(await refusal(call(workBriefActions.runNext, { brief_id: unfit.brief.brief_id, option_id: option.option_id })),
+    ["work_brief.option_stale", "work-brief.next.unavailable-note"]);
   const saved = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft: { claims: [{ text: "交付有延期风险。", cites: [cite] }], next: [
     { text: "记一笔进展", why: "已联系备选", subject: cite, act: { kind: "action", reference: reference(riskActions.addNote), input: { risk_id: made.risk_id, text: "已联系备选供应商" } } },
     { text: "关闭汇率风险", why: "已对冲", act: { kind: "action", reference: reference(riskActions.setStatus), input: { risk_id: other.risk_id, expected_revision: 1, status: "closed", note: "已对冲" } } },
@@ -510,11 +516,11 @@ test("WBR-06 WBR-07 a next step runs the prepared action once as the person; a c
   assert.equal(ran.mark.state, "done");
   const events = await call<{ events: Array<{ text?: string | null }> }>(riskActions.get, { risk_id: made.risk_id });
   assert.equal(JSON.stringify(events).split("已联系备选供应商").length - 1, 1, "the action ran once, in the owner's own record");
-  assert.equal(await code(call(workBriefActions.runNext, { brief_id: id, option_id: note })), "work_brief.option_stale");
+  assert.deepEqual(await refusal(call(workBriefActions.runNext, { brief_id: id, option_id: note })), ["work_brief.option_stale", "work-brief.error.step-handled"]);
   assert.equal(JSON.stringify(await call(riskActions.get, { risk_id: made.risk_id })).split("已联系备选供应商").length - 1, 1);
   // The object the second option would change has moved since the brief was saved: nothing runs.
   await call(riskActions.update, { risk_id: other.risk_id, expected_revision: 1, title: "汇率波动加大" });
-  assert.equal(await code(call(workBriefActions.runNext, { brief_id: id, option_id: close })), "work_brief.option_stale");
+  assert.deepEqual(await refusal(call(workBriefActions.runNext, { brief_id: id, option_id: close })), ["work_brief.option_stale", "work-brief.next.stale-note"]);
   assert.equal((await riskNow(other.risk_id)).status, "open");
   assert.equal(await code(call(workBriefActions.runNext, { brief_id: id, option_id: hand })), "work_brief.invalid");
   const marks = async (state: string | null, option = hand) => (await call<{ marks: Array<{ option_id: string; state: string }> }>(workBriefActions.setNext, { brief_id: id, option_id: option, state })).marks.find(mark => mark.option_id === option)?.state;
@@ -525,6 +531,20 @@ test("WBR-06 WBR-07 a next step runs the prepared action once as the person; a c
   assert.equal(await code(call(workBriefActions.setNext, { brief_id: id, option_id: "gone", state: "later" })), "work_brief.option_stale");
   // Only the person runs a next step: the assistant cannot click for them.
   assert.notEqual(await code(call(workBriefActions.runNext, { brief_id: id, option_id: close }, { ...caller, audience: "agent" })), "accepted");
+
+  // A blank note passes the input schema but the owner refuses it when called. The page can read only its own and shared words.
+  const blank = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft: { claims: [], next: [
+    { text: "记进展", why: "跟进", act: { kind: "action", reference: reference(riskActions.addNote), input: { risk_id: made.risk_id, text: "  " } } },
+  ] } });
+  const step = { brief_id: blank.brief.brief_id, option_id: blank.version!.next[0]!.option_id };
+  const failed = await call<{ mark: BriefView["marks"][number] }>(workBriefActions.runNext, step);
+  assert.equal(failed.mark.state, "failed");
+  assert.ok(failed.mark.card);
+  assert.deepEqual(failed.mark.card.failure, { code: "risk.invalid", text_key: "risk.error.note-empty" });
+  assert.deepEqual(failed.mark.card.outcome, { owner: "workbench", key: "common.error.invalid" });
+  const reread = (await call<BriefView>(workBriefActions.get, { brief_id: step.brief_id })).marks.find(mark => mark.option_id === step.option_id);
+  assert.deepEqual(reread?.card?.failure, failed.mark.card.failure);
+  assert.deepEqual(reread?.card?.outcome, failed.mark.card.outcome);
 });
 
 test("WBR-22 POLISH-82 with Work Brief in the project its card carries the opening sentences for the one home, beside every plugin's own card; taken out, the same home is what is left", { timeout: 90_000 }, async t => {
@@ -633,7 +653,7 @@ test("WBR-03 a basis that is gone keeps the gone gap and withholds its title, th
   let gone = false;
   const remove = host.actionRegistry(here.reference).registerProvider({ provider: { provider_id: "probe", title: "Probe", kind: "system", project_id: here.project_id },
     definitions: [reader], handlers: [{ ...reader, handle: () => {
-      if (gone) throw new ActionError("probe.not_found", "探针已不在", { kind: "not_found" });
+      if (gone) throw new ActionError("probe.not_found", "Probe not found", { kind: "not_found", text_key: "common.error.not-found" });
       return subjectContext({ subject: { kind: "probe", id: "p1" }, revision: "1", title: "探针", content: "探针的正文" });
     } }] });
   t.after(remove);
@@ -677,7 +697,7 @@ test("WBR-07 clear an interrupted step after replacement and reopen, then retry 
   const run = code(call(workBriefActions.runNext, step, { ...caller, signal: abort.signal }));
   await entered.promise;
   try {
-    assert.equal(await code(call(workBriefActions.runNext, step)), "work_brief.option_stale");
+    assert.deepEqual(await refusal(call(workBriefActions.runNext, step)), ["work_brief.option_stale", "work-brief.next.state.running"]);
     assert.equal(await code(call(workBriefActions.setNext, { ...step, state: null })), "work_brief.conflict");
   } finally { abort.abort(); release.resolve(); }
   await run;
@@ -1064,7 +1084,6 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
   class FakeObserver { observe() {} disconnect() {} unobserve() {} takeRecords() { return []; } }
   const homeCtx = vm.createContext({
     window: homeWin,
-    crypto,
     document: homeDoc,
     location: homeLocation,
     history: homeWin.history,
@@ -1334,7 +1353,7 @@ test("C-09: work-brief.next.run keeps the running claim as unknown without clear
     definitions: [probe],
     handlers: [{ ...probe, handle: async () => {
       invocations += 1;
-      throw new ActionError("actions.forbidden", "revoked after external effect dispatched");
+      throw new ActionError("actions.forbidden", "Revoked after external effect dispatch", { text_key: "common.error.forbidden" });
     } }],
   }));
   const saved = await call<BriefSaved>(workBriefActions.save, {
@@ -1357,7 +1376,7 @@ test("C-09: work-brief.next.run keeps the running claim as unknown without clear
 
   const view = await call<BriefView>(workBriefActions.get, { brief_id: briefId });
   assert.deepEqual(view.marks.map(mark => [mark.option_id, mark.state]), [[optionId, "unknown"]]);
-  assert.equal(await code(call(workBriefActions.runNext, { brief_id: briefId, option_id: optionId }, caller)), "work_brief.option_stale");
+  assert.deepEqual(await refusal(call(workBriefActions.runNext, { brief_id: briefId, option_id: optionId }, caller)), ["work_brief.option_stale", "work-brief.next.unknown-note"]);
   await call(workBriefActions.setNext, { brief_id: briefId, option_id: optionId, state: null });
   assert.deepEqual((await call<BriefView>(workBriefActions.get, { brief_id: briefId })).marks, []);
 });

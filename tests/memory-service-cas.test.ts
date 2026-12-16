@@ -483,7 +483,7 @@ for (const kind of ["undo", "move"] as const) for (const originalTargetReceipt o
     if (kind === "move" && !originalTargetReceipt) {
       let writes = 0; setup.afterWrite(async () => { writes++; });
       const markers = env.ledger.listMarkers(who.actor_id, { prefix: `memory-operation:${who.operation_id}:`, limit: 100 });
-      await assert.rejects(invoke(), { code: "memory.conflict", message: "原移动缺少目标创建回执，源记忆已不可用；请核对现有目标，本操作不能自动继续" });
+      await assert.rejects(invoke(), { code: "memory.conflict", text_key: "workbench.memory.error.move-unconfirmed" });
       assert.equal(writes, 0); assert.equal(setup.removeCalls(), removalsBefore); assert.equal(forget.mock.callCount(), 0);
       assert.deepEqual(env.ledger.forgetting.read().decisions, decisions);
       assert.deepEqual(env.ledger.listMarkers(who.actor_id, { prefix: `memory-operation:${who.operation_id}:`, limit: 100 }), markers);
@@ -735,7 +735,7 @@ test("undo refuses a newer formal version instead of rebasing an old assistant d
     const held = (await env.raw.list("personal", LOCAL_PERSON_ACTOR_ID))[0]!;
     await env.raw.update({ scope: "personal", owner: LOCAL_PERSON_ACTOR_ID, memory_id: held.memory_id, expected_version: held.version,
       operation_id: "outside-editor", change: { text: "Newer heading instruction", meta: held.meta } });
-    await assert.rejects(env.service.undo(env.person("undo"), disabled.change.change_id), /变化|版本|冲突/);
+    await assert.rejects(env.service.undo(env.person("undo"), disabled.change.change_id), { code: "memory.conflict", text_key: "workbench.memory.error.undo-newer" });
     const latest = (await env.raw.list("personal", LOCAL_PERSON_ACTOR_ID))[0]!;
     assert.equal(latest.version, held.version + 1); assert.ok(latest.disabled);
   } finally { await env.close(); }
@@ -1088,13 +1088,13 @@ test("a source forgotten while the SDK candidate list waits cannot settle its he
     const controlled = new MemoryService({ backend: env.backend, ledger: env.ledger, beforeEffect: async () => {
       sourceChecks++;
       const allowed = await Promise.resolve(env.service.sourceAllowed(who.actor_id, "personal", who.actor_id, [source]));
-      if (!allowed) throw memoryErrors.forbidden("原来源已遗忘，停止候选记账");
+      if (!allowed) throw memoryErrors.forbidden("Candidate source was forgotten", { key: "workbench.memory.error.source-forgotten" });
     } });
     assert.equal(env.service.sourceAllowed(who.actor_id, "personal", who.actor_id, [source]), true);
     let firstList = true;
     setup.afterCandidateList(async () => { if (firstList) { firstList = false; entered(); await barrier; } });
     const pending = controlled.offer(who, { ...draft, candidate_id: candidate.candidate_id, candidate_version: candidate.version });
-    const rejected = assert.rejects(pending, { code: "memory.forbidden" });
+    const rejected = assert.rejects(pending, { code: "memory.forbidden", text_key: "workbench.memory.error.source-forgotten" });
     await reached;
     const before = env.ledger.candidates(who.actor_id), commit = env.ledger.marker(who.actor_id, "memory-operation:source-held-offer:commit");
     await env.service.change(caller("forget-source-during-candidate-read"), { action: "remove", memory_id: sourceEntry.memory!.memory_id, expected_version: sourceEntry.memory!.version });
@@ -1312,7 +1312,7 @@ test("an append receipt arriving after an observed deletion cannot restore histo
     await assert.rejects(env.service.write(caller("late-create"), { scope: "personal", text: "A later-forgotten preference", kind: "preference" }), { code: "memory.conflict" });
     assert.deepEqual(await env.raw.list("personal", "memory-owner"), []);
     assert.deepEqual(env.ledger.forgetting.read().decisions, decisions);
-    assert.throws(() => env.ledger.addRevision(held.memory_id, { version: 1, change: "created", by: "person", at: "2026-10-23T00:00:00Z" }), /已经删除/);
+    assert.throws(() => env.ledger.addRevision(held.memory_id, { version: 1, change: "created", by: "person", at: "2026-10-23T00:00:00Z" }), { code: "memory.conflict", text_key: "workbench.memory.error.forgotten" });
     assert.deepEqual(env.ledger.revisions(held.memory_id), []);
   } finally { release(); await env.close(); }
 });

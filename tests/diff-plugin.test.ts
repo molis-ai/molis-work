@@ -23,6 +23,7 @@ import {
   splitLines,
   textDiffRow,
 } from "@molis-ai/molis-work-plugin-sdk";
+import { person } from "./fixtures/home-runtime.js";
 import { diffPageText } from "./fixtures/diff-page-text.js";
 
 const WS = { workspace_id: "ws-1", name: "项目" };
@@ -33,6 +34,9 @@ test("Diff refreshes its two comparison views when the bound input changes", asy
     deployment: "local", grants: diffManifest.permissions.map(item => item.permission), project_id: "project", actor_id: "web-user", requireGrant() {},
     services: { ui: { register() {}, unregister() {}, invalidate(target) { notices.push(target); } } } };
   const app = await createDiffPlugin().start(context), signal = new AbortController().signal;
+  const state = app.actions!.find(action => action.capability_id === "diff.state")!;
+  await assert.rejects(async () => state.handle({ ...person(["artifact:read"], "project"), async beforeEffect() {} },
+    { reference: { version_uuid: "a00f7285-2514-4321-ae88-e9e5647a0912" } }), { code: "diff.invalid", text_key: "diff.error.choose-change" });
   const revoked = new Error("input was revoked");
   await assert.rejects(async () => app.onUpstreamReady!({}, { signal, beforeEffect() { throw revoked; } }), error => error === revoked);
   assert.deepEqual(notices, []);
@@ -223,7 +227,8 @@ test("hunk 头声明的行数必须和实际行数对得上", () => {
       // DIFF-01: malformed hunks retain the precise reason and cannot be rendered as valid rows.
       assert.ok(error instanceof ActionError);
       assert.equal(error.code, "diff.unified.count_mismatch");
-      assert.equal(error.message, "hunk 行数与 @@ 头不一致：声明 5/5，实际 1/1");
+      assert.equal(error.text_key, "workbench.diff.error.incomplete");
+      assert.deepEqual(error.text_args, { expectedBefore: 5, expectedAfter: 5, sawBefore: 1, sawAfter: 1 });
       assert.equal(error.kind, "invalid");
       assert.equal(actionHttpStatus(error), 400);
       return true;
@@ -231,7 +236,7 @@ test("hunk 头声明的行数必须和实际行数对得上", () => {
   );
   assert.throws(
     () => parseUnifiedDiff("not a diff"),
-    (error: unknown) => error instanceof ActionError && error.code === "diff.unified.no_hunks",
+    (error: unknown) => error instanceof ActionError && error.code === "diff.unified.no_hunks" && error.text_key === "workbench.diff.error.unreadable",
   );
 });
 

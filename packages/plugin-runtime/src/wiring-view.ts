@@ -10,6 +10,7 @@ import {
 import type { SystemOutputSource } from "@molis-ai/molis-work-contracts/platform/plugin-wiring";
 import type { PluginHostLifecycle } from "./lifecycle.js";
 import type { PluginArtifactReaderPort, PluginWiringPeers } from "./wiring.js";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { resolvePortInput } from "./wiring-input.js";
 
 /** Every enabled plugin's output port that offers this type, except the consumer's own. */
@@ -75,13 +76,14 @@ export function buildWiringView(input: {
         const optional = port.optional === true || !required.has(port.port);
         const fixed = repository.getArtifactBinding(projectId, pluginId, port.port);
         const resolved = resolvePortInput({ projectId, manifest, port: port.port, repository, artifacts: input.artifacts, systemSources: input.systemSources });
+        const reason = resolved.reason?.text_key ? tryUiText(resolved.reason.text_key) : resolved.reason?.message;
         if (fixed) {
           const readable = resolved.record !== null;
           return {
             port: port.port, artifact_type_id: port.artifact_type_id, schema_version: port.schema_version, optional,
             state: readable ? "selected" : "unavailable", origin: "user",
             artifact: { version_uuid: fixed.version_uuid },
-            ...(readable ? {} : { reason: "固定的那一版已不可读取" }), candidates,
+            ...(reason !== undefined ? { reason } : {}), candidates,
           };
         }
         const binding = repository.getBinding(projectId, pluginId, port.port);
@@ -110,7 +112,7 @@ export function buildWiringView(input: {
               },
             }
             : {}),
-          ...(resolved.reason ? { reason: resolved.reason.message } : {}),
+          ...(reason !== undefined ? { reason } : {}),
           candidates,
         };
       });

@@ -79,10 +79,15 @@ test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool
     const stops = "这一步是删除类操作，现在不能在流程里自动执行。请把这一步从流程里去掉，需要时自己动手删除。";
     await assert.rejects(actions.invoke(w.create, { title: "消息记成外部笔记", chain: { stations: [{ plugin: "feed" },
       { plugin: "action", action: { ref, title: view.action.title, group: view.provider.title, mapping: { note: { from: "title" } } } }],
-      links: [{ kind: "function", title_template: "", body_template: "{body}", instructions: "" }] } }), { code: "workflows.unavailable", message: new RegExp(stops) });
+      links: [{ kind: "function", title_template: "", body_template: "{body}", instructions: "" }] } }),
+      { code: "workflows.unavailable", text_key: "workflows.error.action-delete", text_args: { action: view.action.title } });
     const asWorkflow: ActionCallContext = { ...user, audience: "workflow", principal: simulatedPrincipal("workflow") };
-    assert.deepEqual((await client.discover(asWorkflow)).find(row => row.capability_id === ref.capability_id)?.availability, { available: false, code: "actions.unavailable", reason: stops });
-    await assert.rejects(client.invoke(asWorkflow, ref, { note: "工作流交来的标题" }), { code: "actions.unavailable", message: stops });
+    const blocked = (await client.discover(asWorkflow)).find(row => row.capability_id === ref.capability_id)?.availability;
+    assert.ok(blocked && !blocked.available);
+    const { reason, ...refusal } = blocked;
+    assert.ok(reason);
+    assert.deepEqual(refusal, { available: false, code: "actions.unavailable", text_key: "workbench.kernel.error.workflow-delete" });
+    await assert.rejects(client.invoke(asWorkflow, ref, { note: "工作流交来的标题" }), { code: "actions.unavailable", text_key: "workbench.kernel.error.workflow-delete" });
     assert.deepEqual(await notes(), ["直接调用"], "the workflow never reached the server");
 
     // 3. An external MCP client of Molis calls it only with an exact grant, under its own identity.
@@ -137,7 +142,7 @@ test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool
     assert.ok((await client.discover(assistant)).some(row => row.capability_id === ref.capability_id));
     await assert.rejects(client.invoke({ ...assistant, project_id: "another-project" }, ref, { note: "跨项目拒绝" }), { code: "actions.scope_mismatch" });
     directoryAllowed = false;
-    await assert.rejects(client.invoke(assistant, ref, { note: "撤销目录授权" }), /取消授权/);
+    await assert.rejects(client.invoke(assistant, ref, { note: "撤销目录授权" }), { code: "agent.mcp_refused", text_key: "workbench.agent-host.error.service-folder-revoked" });
     assert.equal((await library.list(owner))[0]?.health, "disconnected", "a revoked directory never starts a process");
     directoryAllowed = true;
     assert.deepEqual(await client.invoke(assistant, ref, { note: "重启后" }), { text: "Saved one note: 重启后", truncated: false });

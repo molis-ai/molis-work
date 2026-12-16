@@ -50,7 +50,7 @@ export function attentionCollection(projectId: string, declaration: PluginAttent
         let parts: unknown;
         try { parts = JSON.parse(key); } catch { return invalid(); }
         if (!Array.isArray(parts) || parts.length !== 3 || typeof parts[0] !== "string" || parts[1] !== "attention" || !isAttentionId(parts[2])) invalid();
-        if (parts[0] !== projectId) throw errors.attention_sync_scope("注意事项同步标识不属于这个位置");
+        if (parts[0] !== projectId) throw errors.attention_sync_scope("Attention sync identity mismatch", { key: "common.error.forbidden" });
         return parts[2] as string;
       };
       const row = (entryId: string) => db.prepare(`SELECT ${COLUMNS.join(", ")} FROM ${ATTENTION_ENTRIES_TABLE} WHERE entry_id = ?`).get(entryId);
@@ -92,7 +92,7 @@ export function attentionCollection(projectId: string, declaration: PluginAttent
  */
 function wire(value: unknown, entryId: string, spaceId: string, declaration: PluginAttentionDeclaration): AttentionOwnedEntry {
   if (!isPlainRecord(value) || !isPlainRecord(value.entry)) invalid();
-  if (value.spaceId !== spaceId) throw errors.attention_sync_scope("同步空间不匹配");
+  if (value.spaceId !== spaceId) throw errors.attention_sync_scope("Attention sync space mismatch", { key: "common.error.forbidden" });
   const entry = value.entry;
   const checked = checkAttentionEntry(Object.fromEntries(COLUMNS.filter(column => Object.hasOwn(entry, column)).map(column => [column, entry[column]])), declaration);
   if ("problem" in checked || checked.entry.entry_id !== entryId) invalid();
@@ -114,5 +114,5 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function invalid(): never {
-  throw errors.attention_sync_invalid("注意事项同步数据不合法");
+  throw errors.attention_sync_invalid("Invalid attention sync data", { key: "common.error.invalid" });
 }

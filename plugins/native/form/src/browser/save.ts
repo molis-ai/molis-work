@@ -1,11 +1,38 @@
 import { itemsForSave } from "@molis-ai/molis-work-plugin-sdk/merge";
-import { remember } from "./list.js";
-import type { FormAnswer, FormPage } from "./page.js";
+import { loadResults } from "./results.js";
+import { fillEditor, loadList, remember } from "./list.js";
+import { type FormAnswer, type FormPage, hasUnsaved } from "./page.js";
 import { applySavedQuestions, editedQuestions, questionsFromDom } from "./questions.js";
-import { paintStatus, showNote } from "./status.js";
+import { ask, paintStatus, setBusy, showFailure, showNote } from "./status.js";
 import type { FormFailure } from "./types.js";
 
 const uiText = globalThis.t;
+
+/**
+ * Reads the open form again, asking first when there are edits not saved; false when the person kept their edits instead. Also how
+ * a write whose outcome is not known is checked.
+ */
+export const rereadForm = async (page: FormPage): Promise<boolean> => {
+  clearTimeout(page.saveTimer);
+  if (page.savePromise) await page.savePromise.catch(() => {});
+  if (hasUnsaved(page) && !await ask(page, uiText.text("form.dialog.reload-confirm"), uiText.text("form.action.reload"))) return false;
+  const payload = await page.request<FormAnswer>("GET", "/" + encodeURIComponent(page.sel!.id));
+  fillEditor(page, payload.form);
+  await loadList(page);
+  if (page.tab === "results") await loadResults(page);
+  return true;
+};
+
+export const showSaveFailure = (page: FormPage, error: unknown) => {
+  const seq = page.editorSeq;
+  showFailure(page, error, { scope: "save", fallback: uiText.text("form.save.failed"), steps: {
+    check_result: () => {
+      if (page.busy || !page.sel || page.editorSeq !== seq) return;
+      setBusy(page, true);
+      void rereadForm(page).catch(next => showFailure(page, next, { scope: "save" })).finally(() => setBusy(page, false));
+    },
+  } });
+};
 
 /** Saving the editor: every edit bumps a revision; one save at a time sends the newest, until the Host has them all. */
 const draftFromDom = (page: FormPage) => ({ title: page.titleInput.value, description: page.descriptionInput.value, questions: questionsFromDom(page) });
@@ -66,7 +93,7 @@ export const queueSave = (page: FormPage) => {
   page.saveTimer = setTimeout(() => {
     if (page.editorSeq !== seq) return;
     void save(page).catch((error: Error) => {
-      if (page.editorSeq === seq) showNote(page, error.message || uiText.text("form.save.failed"), true, "save");
+      if (page.editorSeq === seq) showSaveFailure(page, error);
     });
   }, 400);
 };

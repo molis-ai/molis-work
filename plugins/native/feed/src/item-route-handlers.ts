@@ -10,9 +10,9 @@ export function createFeedItemRouteHandlers(options: FeedRouteHandlerPorts): Rec
   return {
     // The route only translates the URL; every caller runs the same registered Feed item actions.
     "feed.item.action": async ({ params }) => {
-      const itemId = requireParam(params.item_id, "Feed Item 不存在");
+      const itemId = requireParam(params.item_id, "item_id");
       const action = params.action ?? "";
-      if (!ITEM_ACTIONS.has(action)) throw feedErrors.request_invalid("Feed 动作不存在");
+      if (!ITEM_ACTIONS.has(action)) throw feedErrors.request_invalid("Unknown Feed item action", { key: "common.error.invalid" });
       if (action === "read") return { status: 200, body: await options.actions.invoke(feedItemActions.read, { item_id: itemId }) };
       const at = { item_id: itemId };
       if (action === "promote") {

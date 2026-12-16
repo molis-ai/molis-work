@@ -1,4 +1,3 @@
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { isAbort, required, textCard } from "./dom.js";
 import type { ConversationPayload, LingguangPage, Message, Spark } from "./types.js";
@@ -105,6 +104,9 @@ export function installChat(page: LingguangPage): void {
    * Stop closes the request, which stops the call: nothing is saved and the words stay in the box.
    */
   let controller: AbortController | null = null;
+  // The same words sent again to the same conversation are the same request: one key until it is saved, so a reply the Host already
+  // saved (its answer lost on the way) is never asked for and saved a second time.
+  let attempt: { readonly fingerprint: string; readonly key: string } | null = null;
   const stop = required<HTMLElement>(el.chatForm, "[data-lingguang-chat-stop]");
   stop.addEventListener("click", () => controller?.abort());
   el.chatForm.addEventListener("submit", async (event) => {
@@ -125,12 +127,15 @@ export function installChat(page: LingguangPage): void {
     el.messagesEl.append(draft);
     controller = new AbortController();
     stop.hidden = false;
+    const fingerprint = JSON.stringify([conversationId, body]);
+    if (attempt?.fingerprint !== fingerprint) attempt = { fingerprint, key: crypto.randomUUID() };
     try {
       const payload = await molisWorkRequest.stream<ConversationPayload | null>(host.pluginRoute(`${api}/conversations/${encodeURIComponent(conversationId)}/messages`), {
-        body: { body }, signal: controller.signal, scope: page.life,
+        body: { body }, key: attempt.key, signal: controller.signal, scope: page.life,
         onProgress: (progress) => { if (typeof progress.text_delta === "string") draftBody.textContent += progress.text_delta; },
       });
       if (!payload) throw new Error(uiText.text("lingguang.chat.not-saved"));
+      attempt = null;
       if (s.conversation?.id !== conversationId) return;
       s.conversation = payload.conversation;
       renderContext(payload.sparks);
@@ -138,7 +143,17 @@ export function installChat(page: LingguangPage): void {
       if (el.chatInput.value === body) { el.chatInput.value = ""; window.molisFit?.(el.chatInput); }
     } catch (error) {
       draft.remove();
-      if (s.conversation?.id === conversationId) page.showNote(isAbort(error) ? uiText.text("lingguang.chat.stopped") : messageOf(error) || uiText.text("lingguang.error.request"), !isAbort(error));
+      if (s.conversation?.id !== conversationId) return;
+      if (isAbort(error)) page.showNote(uiText.text("lingguang.chat.stopped"));
+      // Whether the reply was saved is not known: reading the conversation again shows it, and the words stay in the box either way.
+      // Once the person has looked, the next send is a new one. A reply the model left empty is asked for again by the same send.
+      else page.showFailure(error, undefined, {
+        check_result: () => {
+          attempt = null;
+          void page.refreshConversation(page.life.signal).then(() => page.showNote(""), (next: unknown) => page.showFailure(next));
+        },
+        retry: () => el.chatForm.requestSubmit(),
+      });
     } finally {
       s.sending = false;
       controller = null;

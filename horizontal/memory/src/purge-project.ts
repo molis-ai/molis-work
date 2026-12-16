@@ -31,7 +31,7 @@ function projectScopes(ledger: MemoryLedgerPort, projectId: string): Array<{ sco
  */
 export async function purgeProjectMemories(ports: { backend: MemoryBackendPort | null; ledger: MemoryLedgerPort; caller?: MemoryCaller }, projectId: string): Promise<{ removed: number }> {
   const { backend, ledger } = ports;
-  if (!ports.caller?.operation_id) throw memoryErrors.forbidden("删除项目记忆必须由宿主提供当前本人授权和稳定操作号");
+  if (!ports.caller?.operation_id) throw memoryErrors.forbidden("Project memory deletion requires owner authority and an operation ID", { key: "common.error.forbidden" });
   const caller = ports.caller, now = () => new Date(), operations = new MemoryOperations(ledger, randomUUID, now);
   const scopeKey = `memory-project-clear:${caller.operation_id}`;
   const scopePlan = ledger.marker(caller.actor_id, scopeKey)?.body as { scopes: Array<{ scope: MemoryScope; owner: string }>; complete?: boolean } | undefined;
@@ -43,7 +43,7 @@ export async function purgeProjectMemories(ports: { backend: MemoryBackendPort |
   }
   const assertCurrent = () => {
     if (projectScopes(ledger, projectId).some(one => !scopes!.some(old => isDeepStrictEqual(old, one))))
-      throw memoryErrors.conflict("项目记忆范围在固定选择后已变化，请核对原删除回执");
+      throw memoryErrors.conflict("Project memory scope changed after selection", { key: "workbench.memory.error.project-cleanup-changed" });
   };
   const forgetting = new MemoryForgetting({ backend, ledger, operations, promotions: memoryPromotionSources(ledger, now), assertCurrent });
   const forgotten = new Set<string>();
@@ -77,7 +77,7 @@ export async function purgeProjectMemories(ports: { backend: MemoryBackendPort |
     unchanged = await bound.observeWrites();
     for (const target of scopes) {
       if ((await bound.list(target.scope, target.owner)).length || (await bound.candidates.list(target.scope, target.owner)).length)
-        throw memoryErrors.conflict("固定选择清理后出现其它记忆身份，不能按旧回执清空新记录");
+        throw memoryErrors.conflict("New project memories appeared after cleanup", { key: "workbench.memory.error.project-cleanup-changed" });
     }
   }
   caller.signal?.throwIfAborted();
@@ -118,7 +118,7 @@ async function purgeScope(backend: MemoryBackendPort, ledger: MemoryLedgerPort, 
   for (const item of result.items) if (item.outcome === "completed" || item.outcome === "already-absent") forgotten.add(item.memory_id);
   ledger.transaction(() => { for (const id of forgotten) ledger.forget(id, "related"); });
   if (result.items.some(item => item.outcome !== "completed" && item.outcome !== "already-absent")) {
-    throw memoryErrors.conflict("项目记忆只完成了部分清理；保留原操作号与预览后重试，未知结果需要对账");
+    throw memoryErrors.conflict("Project memory cleanup only partially completed", { key: "workbench.memory.error.project-cleanup-incomplete" });
   }
   for (const one of accepted) forgotten.add(one.memory_id);
 }

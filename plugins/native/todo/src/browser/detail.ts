@@ -84,10 +84,15 @@ export function installDetail(page: TodoPage): void {
     listNote(text, options);
     clearTimeout(toastTimer);
     toast.hidden = !text || el.workspace.hidden;
-    page.$("[data-todo-toast-text]").textContent = text;
-    toast.firstElementChild?.classList.toggle("is-error", Boolean(options.error));
+    const words = page.$("[data-todo-toast-text]");
+    toast.firstElementChild?.classList.toggle("is-error", Boolean(options.failure));
     page.$("[data-todo-toast] [data-todo-undo]").hidden = !options.undo;
-    if (text) toastTimer = window.setTimeout(() => { toast.hidden = true; }, options.undo ? 12000 : options.error ? 8000 : 4000);
+    if (options.failure) {
+      if (!toast.hidden) molisWorkRequest.toast(words, options.failure.error, text, { ms: 8000, steps: options.failure.steps });
+      return;
+    }
+    words.textContent = text;
+    if (text) toastTimer = window.setTimeout(() => { toast.hidden = true; }, options.undo ? 12000 : 4000);
   };
 
   const fillEditor = (item: TodoItem) => {
@@ -192,7 +197,7 @@ export function installDetail(page: TodoPage): void {
     catch (error) {
       if (!current()) return;
       if (statusOf(error) !== 404 && statusOf(error) !== 403) throw error;
-      if (state.dirtyKeys.size || state.saving) page.detailHint((error as Error).message, true);
+      if (state.dirtyKeys.size || state.saving) page.detailFailure(error);
       else hideDetail();
       return;
     }
@@ -234,7 +239,7 @@ export function installDetail(page: TodoPage): void {
       } catch (error) {
         for (const name of sent) state.dirtyKeys.add(name);
         const conflict = (error as { code?: string }).code === "todo.conflict";
-        page.detailHint(conflict ? uiText.text("todo.error.conflict") : (error as Error).message, true, conflict);
+        page.detailFailure(error, conflict);
         throw error;
       }
       if (!state.selected || state.selected.id !== target.id) return;

@@ -38,7 +38,7 @@ export interface RoundSkillReaders {
 /** A round's own catalog call: `skill_round` is written only here, so nothing a plugin or a model sends can carry it. */
 function skillReading(caller: ActionCallContext, consumer: NonNullable<ActionSkillRound["consumer"]>, named: readonly SkillSelection[], assembled?: readonly SkillRef[]): ActionCallContext {
   if (caller.audience === "plugin" && !caller.permissions.includes(SKILLS_READ_PERMISSION)) {
-    throw new ActionError("actions.forbidden", "这个插件没有获准读技能目录（skills:read），这一轮只能用它自己的技能");
+    throw new ActionError("actions.forbidden", "Plugin lacks skill catalog access", { text_key: "workbench.skill-catalog.error.plugin-scope" });
   }
   return { ...caller, skill_round: { consumer, named: structuredClone(named), ...(assembled ? { assembled: structuredClone(assembled) } : {}) },
     allowed_actions: [skillCatalogActions.list, skillCatalogActions.readBodies].map(action => ({ capability_id: action.capability_id, provider_id: SKILLS_PROVIDER_ID })) };

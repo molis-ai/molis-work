@@ -68,15 +68,15 @@ export async function runLocalPluginDevelopment(input: {
       try {
         existing = JSON.parse(await readFile(join(directory, markerName), "utf8"));
       } catch {
-        throw developmentErrors.plugin_development_directory_unsupported("不是受支持的 Plugin 开发状态目录", { state_directory: directory });
+        throw developmentErrors.plugin_development_directory_unsupported("Unsupported plugin development directory", { key: "workbench.local.error.development-unsupported" }, { state_directory: directory });
       }
       if (!existing || typeof existing !== "object" || Array.isArray(existing)
         || (existing as Record<string, unknown>).kind !== marker.kind
         || (existing as Record<string, unknown>).schema_version !== marker.schema_version) {
-        throw developmentErrors.plugin_development_directory_unsupported("不是受支持的 Plugin 开发状态目录", { state_directory: directory });
+        throw developmentErrors.plugin_development_directory_unsupported("Unsupported plugin development directory", { key: "workbench.local.error.development-unsupported" }, { state_directory: directory });
       }
     } else if (existingNames.length) {
-      throw developmentErrors.plugin_development_directory_occupied("Plugin 开发不能使用非空的普通目录或用户项目目录", { state_directory: directory });
+      throw developmentErrors.plugin_development_directory_occupied("Development directory is occupied", { key: "workbench.local.error.development-occupied" }, { state_directory: directory });
     }
   }
   // An existing state directory is opened before the language check too: a Home that already holds unadopted files is refused
@@ -107,14 +107,14 @@ export async function runLocalPluginDevelopment(input: {
 
 /** Host function for the isolated developer door; it is never a plugin capability. */
 export async function developInPrivateHost(host: MolisWorkLocalHost, reference: LocalHostProjectReference, input: PluginDevelopmentInput): Promise<PluginDevelopmentResult> {
-  if (!developmentHosts.has(host)) throw new ActionError("actions.forbidden", "Plugin 开发只在为开发建的隔离宿主里运行，不在普通或真实 Home 的宿主里运行");
+  if (!developmentHosts.has(host)) throw new ActionError("actions.forbidden", "Plugin development requires an isolated development host", { text_key: "workbench.local.error.development-isolated" });
   // The plugin's `t` reads the process's text context; this door has no web server to have installed it.
   installHostUiText();
   const request = structuredClone(input);
-  if (request.project_id !== reference.project_id.trim()) throw new ActionError("actions.scope_mismatch", "Plugin 开发不属于已打开的项目");
+  if (request.project_id !== reference.project_id.trim()) throw new ActionError("actions.scope_mismatch", "Development project is not open", { text_key: "common.error.forbidden" });
   refusePayloadIdentity(request, ["audit_actor_id"]);
   return host.withProject(reference, async runtime => {
-    if (request.project_id !== runtime.project_id) throw new ActionError("actions.scope_mismatch", "Plugin 开发不属于已打开的项目");
+    if (request.project_id !== runtime.project_id) throw new ActionError("actions.scope_mismatch", "Development project is not open", { text_key: "common.error.forbidden" });
     // The development project has no catalog to give it a root row, so it is made here; any plugin initializes its own tables when started.
     writeProjectRoot(runtime.store.db, runtime.project_id, new Date().toISOString());
     const devHome = developmentHosts.get(host) ?? null;

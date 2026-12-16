@@ -72,7 +72,7 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
   const clientFor = (caller: ActionCallContext): HostActionClient => {
     if (!caller.project_id) return ports.homeClient();
     const reference = ports.project(caller.project_id);
-    if (!reference) throw new ActionError("actions.scope_mismatch", "搜索缺少当前项目运行环境");
+    if (!reference) throw new ActionError("actions.scope_mismatch", "Missing project runtime for search", { text_key: "common.error.forbidden" });
     return ports.projectClient(reference);
   };
   const searchClient = (client: HostActionClient): ActionClient => selectedActionClient(client, ({ action }) => isSearchEntriesSource(action) || isSubjectReader(action));
@@ -92,7 +92,7 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
       // null is Home-level content (Shelf and the other Home modules), read through the Home itself; every partition, the personal space included, opens below.
       if (projectId === null) return { client: searchClient(ports.homeClient()), caller: await ports.ownerContext(undefined) };
       const reference = ports.project(projectId) ?? (projectId === PERSONAL_SPACE_PROJECT_ID ? await ports.openPersonalSpace?.() : undefined);
-      if (!reference) throw new ActionError("search.project_closed", "项目未打开，稍后在该项目里搜索时再更新");
+      if (!reference) throw new ActionError("search.project_closed", "Cannot update search while project is closed", { text_key: "workbench.search.error.project-closed" });
       return { client: searchClient(ports.projectClient(reference)), caller: await ports.ownerContext(reference) };
     },
     knownProjects: () => ports.knownProjects(),
@@ -113,7 +113,7 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
   // Project knowledge reads through this search, so it is registered and withdrawn with it (specs/project-knowledge).
   const ownerContext = async (projectId: string) => {
     const reference = ports.project(projectId);
-    if (!reference) throw new ActionError("actions.scope_mismatch", "项目资料缺少当前项目运行环境");
+    if (!reference) throw new ActionError("actions.scope_mismatch", "Missing project runtime for material search", { text_key: "common.error.forbidden" });
     return ports.ownerContext(reference);
   };
   const knowledge = createKnowledgeHost({ homeDirectory: ports.homeDirectory, index, clientFor, ownerContext, backgroundReady: projectId => Boolean(backgroundProject(projectId)), sessionLifecycle: ports.sessionLifecycle,

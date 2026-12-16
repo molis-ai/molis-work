@@ -77,7 +77,9 @@ test('local project connection requires operator token and catalog identity with
     im.stop();im.close();im=createLocalImServer(home,async id=>{if(id==='broken-project')throw Object.assign(new Error('database disk image is malformed'),{code:'ERR_SQLITE_CORRUPT'});return id==='actual-project'?{id,title:'Actual project'}:null;});
     const broken=await connect(nextCookie,'broken-project',token);
     assert.equal(broken.status,500);
-    assert.equal(((await broken.json()) as {code:string}).code,'im.server.catalog_unavailable');
+    const failure = await broken.json() as { code: string; text_key: string };
+    assert.equal(failure.code, 'im.server.catalog_unavailable');
+    assert.equal(failure.text_key, 'common.error.internal');
     assert.equal((await connect(nextCookie,'forged-project',token)).status,403);
     assert.equal((await connect(nextCookie,'actual-project',token)).status,200);
 

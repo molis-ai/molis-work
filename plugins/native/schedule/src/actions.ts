@@ -141,8 +141,8 @@ function oneOffAt(value: string | undefined, now: number): Date {
   if (!raw || !Number.isFinite(at) || !/(?:Z|[+-]\d{2}:?\d{2})$/.test(raw)) {
     throw missingTimeZone("task_invalid");
   }
-  if (at <= now) throw scheduleErrors.task_invalid("一次性任务的时间已经过去了", undefined, { key: "schedule.error.reschedule-past" });
-  if (at > now + 366 * 86_400_000) throw scheduleErrors.task_invalid("一次性任务最多设在一年以内", undefined, { key: "schedule.error.reschedule-far" });
+  if (at <= now) throw scheduleErrors.task_invalid("One-time task is not in the future", { key: "schedule.error.reschedule-past" });
+  if (at > now + 366 * 86_400_000) throw scheduleErrors.task_invalid("One-time task is more than a year away", { key: "schedule.error.reschedule-far" });
   return new Date(at);
 }
 
@@ -158,7 +158,7 @@ const stageKey = (row: StageRow) => [row.kind, ...row.kind === "task" ? taskPage
 function listPage(ports: ScheduleActionPorts, request: SchedulePageRequest): ScheduleListPage {
   const size = pageSize(request), cursor = cursorKey(request);
   const section = cursor ? ["task", "job", "operation"].indexOf(cursor[0]!) : 0, after = cursor?.slice(1) ?? null;
-  if (section < 0 || (section === 0 && after && !/^[01]$/.test(after[0] ?? ""))) throw scheduleErrors.task_invalid("分页位置无效", undefined, { key: "schedule.error.page-invalid" });
+  if (section < 0 || (section === 0 && after && !/^[01]$/.test(after[0] ?? ""))) throw scheduleErrors.task_invalid("Invalid schedule list cursor", { key: "common.error.invalid" });
   // An operation's alarm is shown as the operation, not a second time as an alarm. Both are counted for the fold whatever the page.
   const operations = [...ports.listOperations?.() ?? []].sort((a, b) => compareKeys(operationKey(a), operationKey(b)));
   const operationJobs = new Set(operations.map(item => item.jobId));
@@ -177,7 +177,7 @@ function listPage(ports: ScheduleActionPorts, request: SchedulePageRequest): Sch
 export type ScheduleActionWrite = <T>(caller: ActionExecutionContext, operation: () => T) => Promise<T>;
 export function createScheduleActionHandlers(projectId: string, ports: ScheduleActionPorts, write?: ScheduleActionWrite): ActionHandlerBinding[] {
   const project = (caller: ActionCallContext) => {
-    if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "请求项目与定时任务所在项目不一致");
+    if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Schedule request targets a different project", { text_key: "common.error.forbidden" });
   };
   const bind = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>) =>
     bindActionHandler(definition, async (input, caller) => {
@@ -218,13 +218,13 @@ export function createScheduleActionHandlers(projectId: string, ports: ScheduleA
         next_due_at: job.next_due_at, enabled: job.enabled, skipped: job.reminder!.skipped })), next_cursor: page.next_cursor };
     }),
     bind(scheduleActions.readiness, () => {
-      if (!ports.readiness) throw new ActionError("actions.unredeemed", "当前宿主未提供定时任务就绪检查");
+      if (!ports.readiness) throw new ActionError("actions.unredeemed", "Schedule readiness check is unavailable", { text_key: "common.error.unavailable" });
       return ports.readiness();
     }),
     bind(scheduleActions.createTask, input => ({ task: ports.createTask(editable(input)) })),
     bind(scheduleActions.updateTask, input => {
       const current = ports.getTask(input.task_id);
-      if (!current) throw scheduleErrors.task_not_found("定时任务不存在", undefined, { key: "schedule.error.task-missing" });
+      if (!current) throw scheduleErrors.task_not_found("Scheduled task not found", { key: "schedule.error.task-missing" });
       return { task: ports.updateTask(input.task_id, editable(input, current)) };
     }),
     bind(scheduleActions.deleteTask, input => { ports.deleteTask(input.task_id); return { deleted: true as const }; }),
@@ -232,15 +232,15 @@ export function createScheduleActionHandlers(projectId: string, ports: ScheduleA
     bind(scheduleActions.openTask, input => ({ task: ports.openTask(input.task_id) })),
     bind(scheduleActions.setJobEnabled, input => ({ job: ports.setEnabled(input.job_id, input.enabled) })),
     bind(scheduleActions.rescheduleReminder, input => {
-      if (!ports.rescheduleReminder) throw new ActionError("actions.unredeemed", "当前宿主未提供提醒重新定时入口");
+      if (!ports.rescheduleReminder) throw new ActionError("actions.unredeemed", "Reminder rescheduling is unavailable", { text_key: "common.error.unavailable" });
       return { job: ports.rescheduleReminder(input) };
     }),
     bind(scheduleActions.deleteReminder, input => {
-      if (!ports.deleteReminder) throw new ActionError("actions.unredeemed", "当前宿主未提供提醒删除入口");
+      if (!ports.deleteReminder) throw new ActionError("actions.unredeemed", "Reminder deletion is unavailable", { text_key: "common.error.unavailable" });
       return ports.deleteReminder(input);
     }),
     bind(scheduleActions.recoverOperation, input => {
-      if (!ports.recoverOperation) throw new ActionError("actions.unredeemed", "当前宿主未提供定时操作恢复入口");
+      if (!ports.recoverOperation) throw new ActionError("actions.unredeemed", "Scheduled operation recovery is unavailable", { text_key: "common.error.unavailable" });
       return { operation: ports.recoverOperation(input) };
     }),
     ...createScheduleSearchHandlers(projectId, () => ports.listTasks()),

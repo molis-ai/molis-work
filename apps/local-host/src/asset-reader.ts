@@ -18,17 +18,17 @@ export function openAssetBlob(ports: AssetReaderPorts, caller: ActionCallContext
   const store = openAssetBlobStore(ports.homeDirectory), here = caller.project_id;
   const assertReadable = (assetPartition: string) => {
     const permissions = ports.permissions();
-    if (!permissions) throw new ActionError("actions.service_unavailable", "权限服务不可用，不能读取这份内容", { kind: "unavailable" });
+    if (!permissions) throw new ActionError("actions.service_unavailable", "Asset permission service unavailable", { text_key: "common.error.unavailable", kind: "unavailable" });
     // A caller in no space is asked in the Home scope, where only the person acting directly passes.
     const decision = permissions.check({
       scope: here === null ? { kind: "home" } : { kind: "partition", partitionId: here }, subject: permissionSubjectOf(caller.principal), caller,
       capability: capability.assetRead(assetUuid), assetPartition, effect: "read",
     });
-    if (decision.verdict !== "allow") throw new ActionError("actions.forbidden", "当前空间不能读取这份内容；它没有发布到这里，或已被撤回", { kind: "forbidden" });
+    if (decision.verdict !== "allow") throw new ActionError("actions.forbidden", "Asset not published in this space", { text_key: "workbench.assets.error.unpublished", kind: "forbidden" });
   };
   const admitted = () => {
     const record = store.record(assetUuid);
-    if (!record) throw assetBlobErrors.not_found("找不到这份资产");
+    if (!record) throw assetBlobErrors.not_found("Asset not found", { key: "common.error.not-found" });
     assertReadable(record.partition_id);
     return record;
   };

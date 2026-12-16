@@ -12,13 +12,13 @@ import { positionCorrection, positionRecovery } from "../surface-position-correc
 import { readLocalWebBody, sendLocalWebJson } from "../web-http.js";
 
 const key = (object: ActionSubject) => JSON.stringify([object.kind, object.id]);
-const changed = () => new ActionError("actions.provider_changed", "对话引用已变化，请重新读取");
+const changed = () => new ActionError("actions.provider_changed", "Conversation reference changed", { text_key: "workbench.assistant.error.conversation-changed" });
 
 function conversationSource(store: AssistantStore, workId: string, projectId: string) {
   const workHere = () => {
     const work = store.get(LOCAL_PERSON_ACTOR_ID, workId);
     if (work.scope.project_id !== projectId)
-      throw new ActionError("actions.scope_mismatch", "在工作所属项目打开它的对象");
+      throw new ActionError("actions.scope_mismatch", "Object must be opened in its work partition", { text_key: "workbench.assistant.error.object-scope" });
     return work;
   };
   const read = (expanded: boolean, capture = false) => {
@@ -64,8 +64,8 @@ export function handleAssistantSurfaceHttp(request: IncomingMessage, response: S
     const workId = match[1]!, body = await readLocalWebBody(request, 16_000);
     if (Object.keys(body).some(key => !["expanded", "click", "offer", "correct", "recovery"].includes(key)) || body.expanded !== undefined && body.expanded !== true
       || [body.click, body.offer, body.correct, body.recovery].filter(value => value !== undefined).length > 1 || body.offer !== undefined && body.expanded !== undefined)
-      throw new ActionError("actions.input_invalid", "对话对象请求无效");
-    if (!reference) throw new ActionError("actions.scope_mismatch", "在工作所属项目打开它的对象");
+      throw new ActionError("actions.input_invalid", "Invalid conversation object request", { text_key: "common.error.invalid" });
+    if (!reference) throw new ActionError("actions.scope_mismatch", "Object must be opened in its work partition", { text_key: "workbench.assistant.error.object-scope" });
     const source = conversationSource(openStore(), workId, reference.project_id), click = surfaceClick(body.click);
     const intent = positionOfferIntent(body.offer), correction = positionCorrection(body.correct), recovery = positionRecovery(body.recovery);
     const scope = positionOfferScope(reference.project_id, "conversation", workId);

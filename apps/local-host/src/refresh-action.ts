@@ -13,7 +13,7 @@ const running = new WeakMap<AbortSignal, Map<string, Call[]>>();
 export async function runRefreshAction(lifetime: AbortSignal, request: PageActionRequest, invoke: Call["invoke"]): Promise<unknown> {
   const input = request.input as PluginRefreshInput | undefined;
   if (!input || !["manual", "event", "interval", "focus", "visible"].includes(input.trigger) || !Array.isArray(input.topics))
-    throw new ActionError("actions.input_invalid", "刷新请求无效");
+    throw new ActionError("actions.input_invalid", "Invalid refresh request", { text_key: "common.error.invalid" });
   invalidationTarget(input);
   const signal = AbortSignal.any([lifetime, request.signal]);
   signal.throwIfAborted();
@@ -74,15 +74,15 @@ async function dispatchGroup(group: Call[]): Promise<void> {
         try { entry.request.signal.throwIfAborted(); entry.request.assertCurrent(); }
         catch (error) { exclude(entry, error); }
       }
-      if (personOwner && !live.has(personOwner)) throw new ActionError("actions.forbidden", "刷新调用方授权已失效");
-      if (!live.size) throw shared.signal.reason ?? new ActionError("actions.forbidden", "刷新调用方授权已失效");
+      if (personOwner && !live.has(personOwner)) throw new ActionError("actions.forbidden", "Refresh caller grant revoked", { text_key: "common.error.forbidden" });
+      if (!live.size) throw shared.signal.reason ?? new ActionError("actions.forbidden", "Refresh caller grant revoked", { text_key: "common.error.forbidden" });
       const merged = [...live].map(entry => entry.input).reduce((a, b) => {
         const { subjects } = mergeInvalidateTargets(a, b);
         return { trigger: b.trigger, topics: b.topics, ...(subjects ? { subjects } : {}) };
       });
       // Once the action has taken its input, a guard cannot narrow that copy. Refuse a stale effect.
       if (dispatched && !isDeepStrictEqual(dispatched, merged))
-        throw new ActionError("actions.forbidden", "刷新范围已变化");
+        throw new ActionError("actions.forbidden", "Refresh scope changed", { text_key: "common.error.forbidden" });
       return merged;
     };
     const sharedBeforeEffect = async () => {
@@ -102,7 +102,7 @@ async function dispatchGroup(group: Call[]): Promise<void> {
       ...(next.request.person ? { person: async () => {
         currentInput();
         personOwner = [...live].at(-1)!;
-        if (!personOwner.request.person) throw new ActionError("actions.forbidden", "刷新调用方身份已失效");
+        if (!personOwner.request.person) throw new ActionError("actions.forbidden", "Refresh caller identity expired", { text_key: "common.error.forbidden" });
         return personOwner.request.person();
       } } : {}),
       get origin_page() { currentInput(); return (personOwner ?? [...live].at(-1)!).request.origin_page; },

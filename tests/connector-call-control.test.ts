@@ -28,7 +28,14 @@ function barrier() {
   };
 }
 const PERMISSIONS = ["connections:use", "sources:pull_connector"];
-const refused = /cancel|abort|withdrawn|ended|stopped|forbidden|取消|已结束|授权|撤权|撤销|停止|当前|调用|失效|改变/iu;
+/** The call's own caller withdrew it: the abort reason the test gave is what ends the call. */
+const cancelled = /call withdrawn/u;
+/**
+ * What ends a plugin's call when the Host withdraws what it stood on arrives with the Host's code and kind: the plugin's refusal door passes
+ * only words the plugin may name, so the Host's own dictionary key (which the Host attached) does not reach the plugin's caller.
+ */
+const revoked = { code: "plugin.grant_denied", kind: "invalid" };
+const bindingChanged = { code: "connector.request.changed", kind: "conflict" };
 const profile = () => Response.json({ historyId: "1001", emailAddress: "account@example.test", messagesTotal: 0, threadsTotal: 0 });
 const emptyList = () => Response.json({ messages: [], resultSizeEstimate: 0 });
 
@@ -110,7 +117,7 @@ test("S-97 FI-C-02: cancellation and grant withdrawal stop Gmail after its real 
       if (fault === "cancel") abort.abort(new Error("call withdrawn"));
       else await f.setService("sources:pull_connector", false);
     } finally { gate.release(); }
-    await assert.rejects(old, refused);
+    await assert.rejects(old, fault === "cancel" ? cancelled : revoked);
     await f.settled();
     assert.deepEqual(calls, ["/gmail/v1/users/me/profile"], "no list/history/detail request after authority ended");
     assert.equal(signals[0]!.aborted, true);
@@ -139,7 +146,7 @@ test("S-97 FI-C-01/02: a Gmail binding ABA stops the old HTTP continuation and l
     f.bind(b.connection_id, "source-a", a.connection_id);
     f.bind(a.connection_id, "source-a", b.connection_id);
   } finally { first.release(); other.release(); }
-  await assert.rejects(old, refused);
+  await assert.rejects(old, bindingChanged);
   await f.settled();
   assert.equal((await kept).result.ok, true, "the already-running other slot was not invalidated");
   assert.equal(f.delivered(), 1);
@@ -169,7 +176,7 @@ test("S-97 FI-C-02: a withdrawn connection-scoped Gmail refresh cannot persist a
   });
   const abort = new AbortController(), old = f.pull("source-a", abort.signal);
   try { await gate.reachedDuring(old); abort.abort(new Error("call withdrawn")); } finally { gate.release(); }
-  await assert.rejects(old, refused);
+  await assert.rejects(old, cancelled);
   await f.settled();
   assert.deepEqual(Object.fromEntries(keys.map(key => [key, secrets.get(key)])), values);
   assert.deepEqual(requests, ["oauth2.googleapis.com/token"]);

@@ -3,8 +3,8 @@ export { WORKFLOW_PAYLOAD_FIELDS, type WorkflowPayloadField } from "./template-f
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { ActionProvider, ActionAvailability, ActionResultPresentation, DeclaredUndo, WorkflowContentBinding, WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
-import { workflowsErrors } from "./error.js";
+import { actionErrorFromAvailability, type ActionError, type ActionProvider, type ActionAvailability, type ActionResultPresentation, type DeclaredUndo, type WorkflowContentBinding, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
+import { refusalReason, workflowsErrors } from "./error.js";
 import { compareCodeUnits, localDate } from "@molis-ai/molis-work-plugin-sdk";
 export type { WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 /**
@@ -135,9 +135,13 @@ export interface WorkflowVerdict {
 export type WorkflowStepStatus = "pending" | "current" | "done";
 
 /** Why a judgment held this step's content back. The step keeps it, so the run reads the same after a reload. */
+/** Why a step holds the run: a judgment kept the content back (its `verdict` says how), the person stopped the run while a dispatched
+ * station's result was unconfirmed, or after the station had returned a real result. The page words it; no sentence is stored. */
+export type WorkflowHoldReason = "judgment" | "unconfirmed" | "returned";
+
 export interface WorkflowHold {
   readonly at: string;
-  readonly reason: string;
+  readonly reason: WorkflowHoldReason;
   readonly verdict?: WorkflowVerdict;
 }
 
@@ -235,8 +239,8 @@ export function stoppedOf(status: WorkflowInstanceStatus, steps: readonly Workfl
 
 /** A judgment held step `from`'s content back: the run stops at that step and keeps why. */
 export function holdInstance(instance: WorkflowInstance, from: number, held: WorkflowHold): WorkflowInstance {
-  if (instance.status !== "active") throw workflowsErrors.invalid("这一次已经结束");
-  if (from !== instance.current) throw workflowsErrors.conflict("这一步已经交过了，请刷新后再看");
+  if (instance.status !== "active") throw workflowsErrors.invalid("Workflow run is no longer active", { key: "workflows.error.run-ended" });
+  if (from !== instance.current) throw workflowsErrors.conflict("Step already handed off", { key: "workflows.error.already-handed-off" });
   const steps = instance.steps.map((step, index) => index === from ? { ...step, held } : step);
   return { ...instance, status: "stopped", steps, stopped: stoppedOf("stopped", steps), updated_at: held.at };
 }
@@ -249,7 +253,7 @@ export function holdInstance(instance: WorkflowInstance, from: number, held: Wor
 export function reopenHeldInstance(instance: WorkflowInstance, at: string): WorkflowInstance {
   const from = instance.current, step = instance.steps[from];
   if (instance.status !== "stopped" || !step?.held || step.pending || instance.chain.links[from]?.kind !== "judgment")
-    throw workflowsErrors.invalid("这一次不是被判断规则拦下的，没有可以重试的一站", undefined, { key: "workflows.error.retry-none" });
+    throw workflowsErrors.invalid("No step held by a judgment to retry", { key: "workflows.error.retry-none" });
   const { held: _held, ...open } = step;
   const { stopped: _stopped, ...run } = instance;
   return { ...run, status: "active", steps: instance.steps.map((item, index) => index === from ? open : item), updated_at: at };
@@ -275,7 +279,7 @@ export interface WorkflowInstance {
   readonly chain: WorkflowChain;
   readonly steps: readonly WorkflowStep[];
   /** Why a run stopped before its last station, when a judgment held the content back. Read from the held step, never stored apart from it. */
-  readonly stopped?: { readonly at: string; readonly from: number; readonly reason: string; readonly verdict?: WorkflowVerdict };
+  readonly stopped?: { readonly at: string; readonly from: number; readonly reason: WorkflowHoldReason; readonly verdict?: WorkflowVerdict };
   readonly created_at: string;
   readonly updated_at: string;
 }
@@ -293,21 +297,26 @@ export function newStation(plugin: string): WorkflowStation {
   return { station_id: crypto.randomUUID(), plugin };
 }
 
-/** Whether a link can actually hand over. `textModel` is the Host's answer about the text model, with its reason when there is none. */
-export function linkReadiness(link: WorkflowLink, textModel: ActionAvailability): { ready: boolean; reason: string } {
-  if (link.kind === "manual") return { ready: true, reason: "" };
+/** Preview and continuation check the same link. Only an AI handoff needs the model service's own availability. */
+export function linkRefusal(link: WorkflowLink, textModel: ActionAvailability): ActionError | undefined {
+  if (link.kind === "manual") return;
   if (link.kind === "judgment") {
-    if (!link.judgment) return { ready: false, reason: "还没选判断规则" };
-    return link.pass?.length ? { ready: true, reason: "" } : { ready: false, reason: "还没选哪些结果可以交过去" };
+    if (!link.judgment) return workflowsErrors.not_ready("Handoff has no judgment rule", { key: "workflows.ready.no-judgment" });
+    if (!link.pass?.length) return workflowsErrors.not_ready("Judgment has no passing outcomes", { key: "workflows.ready.no-pass" });
+    return;
   }
   if (link.kind === "function") {
-    return link.body_template.trim()
-      ? { ready: true, reason: "" }
-      : { ready: false, reason: "还没写交接规则" };
+    if (!link.body_template.trim()) return workflowsErrors.not_ready("Handoff body template is empty", { key: "workflows.ready.no-template" });
+    return;
   }
-  if (!usesBriefPreset(link) && !link.instructions.trim()) return { ready: false, reason: "还没写 AI 要整理成什么" };
-  if (!textModel.available) return { ready: false, reason: textModel.reason };
-  return { ready: true, reason: "" };
+  if (!usesBriefPreset(link) && !link.instructions.trim()) return workflowsErrors.not_ready("AI handoff has no instructions", { key: "workflows.ready.no-instructions" });
+  if (!textModel.available) return actionErrorFromAvailability(textModel);
+}
+
+export function linkReadiness(link: WorkflowLink, textModel: ActionAvailability): { ready: boolean; reason: string } {
+  const refusal = linkRefusal(link, textModel);
+  if (!refusal) return { ready: true, reason: "" };
+  return { ready: false, reason: refusalReason(refusal, refusal.code === "actions.model_required" ? "workflows.ready.no-model" : "common.error.unavailable") };
 }
 
 /** Normalise a chain from untrusted input. Unknown plugins are refused by the caller, not silently dropped. */
@@ -322,23 +331,23 @@ export function parseChain(value: unknown): WorkflowChain {
 function parseStation(value: unknown): WorkflowStation {
   const raw = (value && typeof value === "object" ? value : {}) as { station_id?: unknown; plugin?: unknown; content?: unknown; action?: unknown };
   const plugin = typeof raw.plugin === "string" ? raw.plugin.trim() : "";
-  if (!isUuid(plugin) && !/^[a-z][a-z0-9-]{1,40}$/.test(plugin)) throw workflowsErrors.invalid("站点插件无效");
+  if (!isUuid(plugin) && !/^[a-z][a-z0-9-]{1,40}$/.test(plugin)) throw workflowsErrors.invalid("Invalid station plugin identifier", { key: "common.error.invalid" });
   const stationId = typeof raw.station_id === "string" && /^[a-zA-Z0-9-]{8,64}$/.test(raw.station_id)
     ? raw.station_id : crypto.randomUUID();
   if (raw.action !== undefined) {
-    if (plugin !== "action" || raw.content !== undefined) throw workflowsErrors.invalid("动作步骤只能引用一个动作");
+    if (plugin !== "action" || raw.content !== undefined) throw workflowsErrors.invalid("Action step also declares a content station", { key: "workflows.error.action-only" });
     return { station_id: stationId, plugin, action: parseActionStep(raw.action) };
   }
   if (raw.content !== undefined) {
     const content = raw.content as WorkflowContentBinding;
     if (!content || typeof content.provider_id !== "string" || !content.provider_id.trim()
       || !content.actions || typeof content.actions !== "object" || Array.isArray(content.actions)) {
-      throw workflowsErrors.invalid("站点能力引用无效");
+      throw workflowsErrors.invalid("Invalid station content binding", { key: "common.error.invalid" });
     }
     for (const [role, ref] of Object.entries(content.actions)) {
       if (!["list", "read", "receive", "create"].includes(role) || !ref || typeof ref.capability_id !== "string"
         || !ref.capability_id.trim()) {
-        throw workflowsErrors.invalid("站点能力无效");
+        throw workflowsErrors.invalid("Invalid station role or capability reference", { key: "common.error.invalid" });
       }
     }
     return { station_id: stationId, plugin, content };
@@ -350,19 +359,19 @@ function parseActionStep(value: unknown): WorkflowActionStep {
   const raw = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
   const ref = (raw.ref && typeof raw.ref === "object" ? raw.ref : {}) as Record<string, unknown>;
   if (typeof ref.capability_id !== "string" || !/^[a-z0-9][a-z0-9_.-]*$/i.test(ref.capability_id)
-    || typeof ref.provider_id !== "string" || !ref.provider_id.trim()) throw workflowsErrors.invalid("动作步骤引用无效");
+    || typeof ref.provider_id !== "string" || !ref.provider_id.trim()) throw workflowsErrors.invalid("Invalid action step reference", { key: "common.error.invalid" });
   const mappingRaw = (raw.mapping && typeof raw.mapping === "object" && !Array.isArray(raw.mapping) ? raw.mapping : {}) as Record<string, unknown>;
   const entries = Object.entries(mappingRaw);
   const mapping: Record<string, WorkflowFieldSource> = Object.create(null);
   for (const [name, source] of entries) {
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || !source || typeof source !== "object") throw workflowsErrors.invalid("字段映射无效");
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || !source || typeof source !== "object") throw workflowsErrors.invalid("Malformed field mapping", { key: "common.error.invalid" });
     const entry = source as Record<string, unknown>;
     if ("from" in entry) {
-      if (!WORKFLOW_PAYLOAD_FIELDS.includes(entry.from as WorkflowPayloadField)) throw workflowsErrors.invalid(`字段 ${name} 的来源无效`);
+      if (!WORKFLOW_PAYLOAD_FIELDS.includes(entry.from as WorkflowPayloadField)) throw workflowsErrors.invalid("Unknown handoff field source", { key: "workflows.error.field-source", args: { field: name } });
       mapping[name] = { from: entry.from as WorkflowPayloadField };
     } else if ("value" in entry && ["string", "number", "boolean"].includes(typeof entry.value)) {
       mapping[name] = { value: entry.value as string | number | boolean };
-    } else throw workflowsErrors.invalid(`字段 ${name} 的映射无效`);
+    } else throw workflowsErrors.invalid("Invalid action field mapping", { key: "workflows.error.field-mapping", args: { field: name } });
   }
   return { ref: { capability_id: ref.capability_id, provider_id: ref.provider_id },
     title: typeof raw.title === "string" && raw.title.trim() ? raw.title.trim() : ref.capability_id,
@@ -393,7 +402,7 @@ function parseJudgmentRef(value: unknown): WorkflowLink["judgment"] | undefined 
   const raw = value as Record<string, unknown>;
   if (typeof raw.capability_id !== "string" || !/^functions\.rule\.[a-z0-9][a-z0-9_.-]{0,120}$/.test(raw.capability_id)
     || typeof raw.provider_id !== "string" || !raw.provider_id.trim()) {
-    throw workflowsErrors.invalid("判断规则引用无效");
+    throw workflowsErrors.invalid("Invalid judgment rule reference", { key: "common.error.invalid" });
   }
   return { capability_id: raw.capability_id, provider_id: raw.provider_id,
     ...(typeof raw.title === "string" ? { title: raw.title } : {}) };
@@ -508,9 +517,9 @@ export function advanceInstance(
   at: string,
   arrival: WorkflowArrival = {},
 ): WorkflowInstance {
-  if (instance.status !== "active") throw workflowsErrors.invalid("这一次已经结束");
-  if (from !== instance.current) throw workflowsErrors.conflict("这一步已经交过了，请刷新后再看");
-  if (from >= instance.steps.length - 1) throw workflowsErrors.invalid("已经是最后一站");
+  if (instance.status !== "active") throw workflowsErrors.invalid("Workflow run is no longer active", { key: "workflows.error.run-ended" });
+  if (from !== instance.current) throw workflowsErrors.conflict("Step already handed off", { key: "workflows.error.already-handed-off" });
+  if (from >= instance.steps.length - 1) throw workflowsErrors.invalid("Step has no successor", { key: "workflows.error.no-next-step" });
   const next = from + 1;
   const steps = instance.steps.map((step, index): WorkflowStep => {
     if (index === from) { const { pending: _pending, ...rest } = step; return { ...rest, status: "done", handoff }; }

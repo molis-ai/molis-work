@@ -74,7 +74,7 @@ export class WorkflowsStore {
 
   assertExecutableInstance(instanceId: string): void {
     if (this.db.get("SELECT 1 FROM workflow_imported_instances WHERE instance_id=?", [instanceId]))
-      throw workflowsErrors.invalid("这次运行由另一台设备创建，在本机仅可查看历史；请在原设备继续");
+      throw workflowsErrors.invalid("Imported workflow runs are read-only", { key: "workflows.error.run-other-device" });
   }
 
   close(): void {
@@ -108,7 +108,7 @@ export class WorkflowsStore {
 
   get(workflowId: string): Workflow {
     const row = this.rows<WorkflowRow>("SELECT * FROM workflows WHERE workflow_id = ? AND deleted = 0", [workflowId])[0];
-    if (!row) throw workflowsErrors.not_found("找不到这条流程");
+    if (!row) throw workflowsErrors.not_found("Workflow not found", { key: "workflows.error.not-found" });
     return fromWorkflowRow(row, this.partition);
   }
 
@@ -169,7 +169,7 @@ export class WorkflowsStore {
 
   instance(instanceId: string): WorkflowInstance {
     const row = this.rows<InstanceRow>("SELECT * FROM instances WHERE instance_id = ?", [instanceId])[0];
-    if (!row) throw workflowsErrors.not_found("找不到这一次");
+    if (!row) throw workflowsErrors.not_found("Workflow run not found", { key: "workflows.error.run-not-found" });
     return fromInstanceRow(row, this.partition);
   }
 
@@ -214,7 +214,7 @@ export class WorkflowsStore {
         updatedAt = this.#writeInstance(base, next);
       }
     }
-    if (!updatedAt) throw workflowsErrors.conflict("这一次刚被推进过，请刷新后再看");
+    if (!updatedAt) throw workflowsErrors.conflict("Workflow run changed before save", { key: "workflows.error.run-changed" });
     const { stopped: _derived, ...saved } = next;
     const stopped = stoppedOf(next.status, next.steps);
     return { ...saved, updated_at: updatedAt, ...(stopped ? { stopped } : {}) };
@@ -235,7 +235,7 @@ export class WorkflowsStore {
     const at = new Date().toISOString();
     const pending = current.steps[current.current]?.pending;
     const next = pending?.attempted_at ? holdInstance(current, current.current, { at,
-      reason: "流程已停止；已派出步骤的结果尚未确认，请到目标核对，不会自动重派。" }) : { ...current, status: "stopped" as const, updated_at: at };
+      reason: "unconfirmed" }) : { ...current, status: "stopped" as const, updated_at: at };
     return this.saveInstance(current, next);
   }
 }
@@ -253,7 +253,7 @@ export function recordStoppedDelivery(store: WorkflowsStore, expected: WorkflowI
   const at = nextUpdatedAt(latest.updated_at);
   const next = advanceInstance({ ...latest, status: "active" }, from, handoff, arrived, at, arrival);
   return store.saveInstance(latest, { ...next, status: "stopped", steps: next.steps.map((step, index) => index === from
-    ? { ...step, held: { at, reason: "流程已停止；这一项已经返回真实结果，内容保留，不会继续下一站。" } } : step) });
+    ? { ...step, held: { at, reason: "returned" } } : step) });
 }
 
 function chainJson(chain: WorkflowChain): string {

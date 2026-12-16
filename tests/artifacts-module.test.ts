@@ -260,6 +260,12 @@ test("Artifacts Module owns exact id + version, opaque content, scope and produc
 test("SUP-11 artifact registration keeps the producer's full title on the stored version", t => {
   const { db, module } = createHarness();
   t.after(() => db.close());
+  assert.throws(() => module.commands.registerVersion(registration({ title: " " })), {
+    code: "artifacts.artifact.input_invalid", text_key: "workbench.artifacts.error.title-required", details: { path: "title" },
+  });
+  assert.throws(() => module.commands.registerVersion(registration({ origin: { kind: "imported", file_name: "x".repeat(256) } })), {
+    code: "artifacts.artifact.input_invalid", text_key: "workbench.artifacts.error.filename-limit", text_args: { max: 255 }, details: { path: "origin.file_name" },
+  });
   const title = "Project history 📚 / ".repeat(32) + "Final review";
   const saved = module.commands.registerVersion(registration({ title }));
   assert.equal(saved.artifact.title, title);
@@ -335,6 +341,13 @@ test("Artifact reference digest mismatch is rollback-safe, and the owner schema 
       "artifacts.artifact.hash_mismatch",
     );
     assert.equal(module.query.listArtifactVersions("board-artifacts", "artifact-blob").length, 0);
+    const { artifact } = module.commands.registerVersion(registration({
+      artifact_id: "artifact-blob",
+      content: { kind: "reference", content_ref: "unavailable://report", digest: `sha256:${"1".repeat(64)}`, size_bytes: 4096, available: false },
+    }));
+    const saved = module.query.getArtifactVersion("board-artifacts", artifact);
+    assert.equal(saved?.availability, "unavailable");
+    assert.equal(saved?.unavailable_reason, null);
   } finally {
     db.close();
   }

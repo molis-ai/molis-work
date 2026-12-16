@@ -1,4 +1,4 @@
-import { readWorkbenchText } from "./ui-error-words.js";
+import { readWorkbenchText, resolveActionErrorText } from "./ui-error-words.js";
 import { installedAuthPins } from "./connectors/install-auth.js";
 import { projectDirectoryWords } from '@molis-ai/molis-work-ui-host';
 import { isPluginSceneName } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
@@ -171,20 +171,20 @@ export function assertInstallAuthority(caller?: InstallAuthority): void {
   const signal = caller?.signal;
   if (signal?.aborted) {
     const reason: unknown = signal.reason;
-    throw reason instanceof ActionError ? reason : new ActionError('actions.cancelled', '这次插件操作已取消');
+    throw reason instanceof ActionError ? reason : new ActionError('actions.cancelled', "Plugin operation cancelled", { text_key: "common.error.cancelled" });
   }
   requireSynchronous(caller?.assert_authority_current?.());
 }
 
 function requireHeldPreview(held: Held | undefined, who: PreviewOwner): Held {
-  if (!held || held.project_id !== who.project_id || held.actor_id !== who.actor_id) throw pluginErrors.preview_unknown('没有这次安装的预览，或它已用过；请重新预览');
+  if (!held || held.project_id !== who.project_id || held.actor_id !== who.actor_id) throw pluginErrors.preview_unknown("Install preview unavailable for this caller or already used", { key: "workbench.plugin-install.error.preview-expired" });
   return held;
 }
 
 const scopeOf = (manifest: KeptPackage['manifest']): 'home' | 'project' => manifest.runtime?.scope === 'home' ? 'home' : 'project';
 
 function assertCleanupFinished(record: PluginInstanceRecord | null | undefined): void {
-  if (record && isPendingUninstall(record)) throw pluginErrors.uninstall_cleanup_pending('上次卸载还没清理完，请先重试卸载');
+  if (record && isPendingUninstall(record)) throw pluginErrors.uninstall_cleanup_pending("Previous uninstall cleanup is incomplete", { key: "workbench.plugin-install.error.uninstall-pending" });
 }
 
 export class PluginInstallService {
@@ -203,7 +203,8 @@ export class PluginInstallService {
     };
     return {
       plugins: packages.map(({ manifest, localePacks, bundle }) => view(manifest, localePacks, pluginPackageDigest(bundle.payload))),
-      refused: refused.map(({ file, error }) => ({ file, code: error.code, message: error.message })),
+      refused: refused.map(({ file, error }) => ({ file, code: error.code,
+        message: resolveActionErrorText(error, locale) ?? readWorkbenchText("workbench.plugin-install.error.bundled-unreadable", locale) })),
     };
   }
 
@@ -212,11 +213,11 @@ export class PluginInstallService {
    * raises. It is then previewed as any package is, with the same structural and resource checks.
    */
   private async bundledBundle(reference: { plugin_id: string; package_digest: string }): Promise<unknown> {
-    if (!this.ports.bundledDirectory) throw pluginErrors.definition_missing('这个安装包没有随包带上的插件');
+    if (!this.ports.bundledDirectory) throw pluginErrors.definition_missing("Release has no bundled plugins", { key: "workbench.plugin-install.error.none-bundled" });
     const { packages, refused } = await readBundledPackages(this.ports.bundledDirectory);
     const found = packages.find(item => item.manifest.plugin_uuid === reference.plugin_id);
-    if (!found) throw refused.find(item => item.file === reference.plugin_id + '.json')?.error ?? pluginErrors.definition_missing('找不到这个随包插件');
-    if (pluginPackageDigest(found.bundle.payload) !== reference.package_digest) throw pluginErrors.definition_missing('随包内容已变化，请重新打开列表');
+    if (!found) throw refused.find(item => item.file === reference.plugin_id + '.json')?.error ?? pluginErrors.definition_missing("Bundled plugin not found", { key: "workbench.plugin-install.error.bundled-missing" });
+    if (pluginPackageDigest(found.bundle.payload) !== reference.package_digest) throw pluginErrors.definition_missing("Bundled plugin digest changed", { key: "workbench.plugin-install.error.bundled-changed" });
     return found.bundle;
   }
 
@@ -248,7 +249,7 @@ export class PluginInstallService {
     const digest = pluginPackageDigest(bundle.payload);
     const shipped = releasePackagesFor(this.ports.bundledDirectory);
     if (!prior && shipped.has(manifest.plugin_uuid) && !shipped.matches(manifest.plugin_uuid, digest)) {
-      throw pluginErrors.id_namespace_conflict('首次安装这个随包插件需要使用应用附带的内容');
+      throw pluginErrors.id_namespace_conflict("First install requires the bundled plugin contents", { key: "workbench.plugin-install.error.bundled-first" });
     }
     if (manifest.presentation !== undefined) assertSurfacePresentation(manifest, await this.presentationCatalog(who.project_id));
     const current = here;
@@ -350,13 +351,13 @@ export class PluginInstallService {
   }
 
   private offers(projectId: string, reference: { capability_id: string }): boolean {
-    if (!this.ports.offers) throw pluginErrors.state_invalid('这个宿主核对不了插件依赖的动作，装不了写了 requires 的包');
+    if (!this.ports.offers) throw pluginErrors.state_invalid("Cannot validate required plugin actions without an offer catalog", { key: "common.error.invalid" });
     return this.ports.offers(projectId, reference);
   }
 
   private async assertIntegrationsFree(manifest: KeptPackage['manifest']): Promise<void> {
     if (!hasIntegrationDeclarations(manifest)) return;
-    if (!this.ports.assertIntegrationsFree) throw pluginErrors.home_scope_unavailable('这里没有可登记服务和集成的 Home');
+    if (!this.ports.assertIntegrationsFree) throw pluginErrors.home_scope_unavailable("No Home available to register plugin integrations", { key: "common.error.invalid" });
     await this.ports.assertIntegrationsFree(manifest);
   }
 
@@ -374,14 +375,15 @@ export class PluginInstallService {
     for (const method of manifest.methods ?? []) {
       const preserved = installed?.manifest.methods?.some(old => old.skill_id === method.skill_id && old.applies_to === method.applies_to) ?? false;
       if (!preserved && !skillAudienceActive(method.applies_to, activeScenes, manifest.memory_scene)) {
-        throw pluginErrors.declaration_invalid(`方法 ${method.skill_id} 的 applies_to「${method.applies_to}」不是这里有的场景：只能是 assistant、both，或这个插件或当前已启用插件申报的场景名`);
+        throw pluginErrors.declaration_invalid(`Skill ${method.skill_id} targets an unavailable scene: ${method.applies_to}`,
+          { key: "workbench.plugin-install.error.scene-unavailable", args: { skill: method.name } });
       }
     }
   }
 
   private async presentationCatalog(projectId: string | null): Promise<SurfaceInstallCatalog> {
     const catalog = await this.ports.presentationCatalog?.(projectId);
-    if (!catalog || catalog.projectId !== projectId) throw pluginErrors.declaration_invalid('这个宿主核对不了完整的呈现动作目录');
+    if (!catalog || catalog.projectId !== projectId) throw pluginErrors.declaration_invalid("Presentation action catalog unavailable for this project", { key: "common.error.invalid" });
     return catalog;
   }
 
@@ -392,7 +394,7 @@ export class PluginInstallService {
    */
   async confirm(input: PluginInstallConfirmInput, who: PreviewOwner, caller?: ActionExecutionContext, complete?: () => void): Promise<PluginInstallConfirmResult> {
     const held = requireHeldPreview(this.held.get(input.preview_id), who);
-    if (input.consent !== true && !held.view.already_installed) throw pluginErrors.consent_required('安装前请确认插件要使用的权限');
+    if (input.consent !== true && !held.view.already_installed) throw pluginErrors.consent_required("Plugin permissions were not confirmed", { key: "workbench.plugin-install.error.confirm-permissions" });
     this.held.delete(input.preview_id);
     // The agreement covers every permission the preview listed (install means grant, user decision 2026-11-28): there is no choice per permission.
     return this.ports.packages.withInstallation(held.pkg.manifest.plugin_uuid, () => this.confirmHeld(held, caller, undefined, complete, input.inherit_predecessor_grants === true));
@@ -401,7 +403,7 @@ export class PluginInstallService {
   private async confirmHeld(held: Held, caller?: ActionExecutionContext, assertOpen?: () => void, complete?: () => void, inheritPredecessorGrants = false): Promise<PluginInstallConfirmResult> {
     const { runtime_scope } = held.view;
     // The range the person saw is the range of the package: checked again, as another preview may have been confirmed since.
-    if (scopeOf(held.pkg.manifest) !== runtime_scope) throw pluginErrors.preview_unknown('预览之后这个包的运行范围变了，请重新预览');
+    if (scopeOf(held.pkg.manifest) !== runtime_scope) throw pluginErrors.preview_unknown("Plugin scope changed after preview", { key: "workbench.plugin-install.error.preview-changed" });
     // Another package may have taken one of its ids since the preview.
     await this.assertIntegrationsFree(held.pkg.manifest);
     // Both personal Skill packs and external personal-space code packages (`runtime.scope: "home"`, user A5-1 / #74) install
@@ -422,7 +424,7 @@ export class PluginInstallService {
       complete?.();
       return result;
     }
-    if (prior?.package_digest !== held.priorDigest) throw pluginErrors.preview_unknown('当前安装已经变化，请重新预览');
+    if (prior?.package_digest !== held.priorDigest) throw pluginErrors.preview_unknown("Installed package changed after preview", { key: "workbench.plugin-install.error.preview-changed" });
     const currentInstalled = prior?.package_digest ? this.ports.packages.load(id, prior.package_digest).packaged : undefined;
     if ((held.pkg.manifest.methods?.length ?? 0) > 0) {
       // A scene plugin active at preview may have been disabled, uninstalled, or revoked before confirmation.
@@ -476,7 +478,7 @@ export class PluginInstallService {
   }
 
   async repair(input: InstalledPackageRepair, caller: ActionExecutionContext): Promise<{ plugin_id: string }> {
-    if (!this.ports.repair) throw pluginErrors.state_invalid('这个宿主没有插件包恢复入口');
+    if (!this.ports.repair) throw pluginErrors.state_invalid("Plugin package repair is not configured", { key: "common.error.invalid" });
     return this.ports.repair(input, caller);
   }
 

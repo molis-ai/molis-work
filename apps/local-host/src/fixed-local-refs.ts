@@ -52,7 +52,7 @@ export function portableContent(content: unknown, declarations: readonly PushLoc
   let context: ReturnType<typeof owners> | undefined;
   const json = declarations.reduce((data, ref) => at(data, ref.path.slice(1).split("/"), items => {
     if (ref.on_push === "strip") return undefined;
-    if (!Array.isArray(items) || !items.every(subject)) throw new ActionError("actions.input_invalid", "Expected related subjects at " + ref.path);
+    if (!Array.isArray(items) || !items.every(subject)) throw new ActionError("actions.input_invalid", "Expected related subjects at " + ref.path, { text_key: "common.error.invalid" });
     context ??= owners();
     const { spaceId, manifests } = context;
     const lineages = items.map(({ kind, id }) => {

@@ -1,3 +1,4 @@
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import { browserExport } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
@@ -71,7 +72,7 @@ test("file entries page by kind and id with a revision over every entry; preview
   assert.deepEqual(second.entries.map(item => item.subject.id), ["c"]);
   assert.equal(second.next_cursor, null);
   assert.notEqual(fileEntriesPage([entry("a", "2")], { cursor: null, limit: 5 }, "fixture").collection_revision, fileEntriesPage([entry("a", "1")], { cursor: null, limit: 5 }, "fixture").collection_revision);
-  assert.throws(() => fileEntriesPage([entry("a"), entry("a")], { cursor: null, limit: 5 }, "fixture"), /重复/u);
+  assert.throws(() => fileEntriesPage([entry("a"), entry("a")], { cursor: null, limit: 5 }, "fixture"), { code: "files.entry_duplicate", text_key: "common.error.invalid" });
   const long = fileContentOf({ subject: { kind: "memo", id: "a" }, revision: "1", title: "a", media_type: "text/plain", text: "x".repeat(8 * 1024 * 1024) + "😀" });
   assert.equal(long.truncated, false);
   assert.equal(long.data, "x".repeat(8 * 1024 * 1024) + "😀");
@@ -91,7 +92,7 @@ test("PAS-08: the side slot places a plugin's tab only while the plugin is enabl
   assert.deepEqual(new UiViewRegistry([{ manifest: manifest as never, enabled: true }]).slot("side").map(view => view.view_id), ["notes"]);
   assert.deepEqual(new UiViewRegistry([{ manifest: manifest as never, enabled: false }]).slot("side"), [], "a disabled plugin leaves no tab behind");
   assert.equal(new UiViewRegistry([{ manifest: manifest as never, enabled: true }]).slot("side")[0]!.context_binding, "focused-object");
-  assert.throws(() => parsePluginManifest({ ...manifest, ui: { ...manifest.ui, views: [{ ...manifest.ui.views[0], slot: "stage" }] } }), /context_binding/);
+  assert.throws(() => parsePluginManifest({ ...manifest, ui: { ...manifest.ui, views: [{ ...manifest.ui.views[0], slot: "stage" }] } }), declarationRefusal(/context_binding/));
   const primitives = { readText: t.text, escapeHtml: (value: unknown) => String(value), icon: (name: string) => `<svg data-icon="${name}"></svg>` };
   const tabs = [pluginSideTab({ ...manifest.ui.views[0], plugin_id: manifest.plugin_uuid }, `/projects/p1/side/${manifest.plugin_uuid}/notes`)];
   // The tabs sit at the right end of the title bar (07-S1), the views they show in the panel; the two share ids.
@@ -416,7 +417,7 @@ test("RAC-2200 a download's file name is cut in whole characters, and its extens
 // only its own match on the names it lists compares lowercased copies. The shipped factory runs on a small page port.
 function sideFilesPage() {
   const asked: string[] = [], timers: Array<() => void> = [], typed: Record<string, (event?: unknown) => void> = {};
-  const fake = (own: Record<string, unknown> = {}): Record<string, unknown> => new Proxy({ dataset: {}, hidden: false, innerHTML: "", textContent: "", value: "", ...own }, {
+  const fake = (own: Record<string, unknown> = {}): Record<string, unknown> => new Proxy({ dataset: {}, hidden: false, innerHTML: "", textContent: "", value: "", querySelectorAll: () => [], ...own }, {
     get: (target, key) => key in target ? target[key as string] : typeof key === "symbol" ? undefined : () => fake(),
   });
   const filter = fake({ addEventListener: (type: string, fn: (event?: unknown) => void) => { typed[type] = fn; } });
@@ -578,6 +579,9 @@ test("S-side-panel-file-url-xss (C-05/C-10): Host strips untrusted plugin url/ra
 
     const rawPdf = await fetch(`${origin}/projects/${project.project_id}/api/side/files/raw?source=${encodeURIComponent(evilSource.id)}&kind=evil-doc&id=pdf-xss`);
     assert.equal(rawPdf.status, 415, "non-base64 plugin PDF is refused by /api/side/files/raw");
+    const unsupported = await rawPdf.json() as { code: string; text_key: string };
+    assert.equal(unsupported.code, "actions.subject_incompatible");
+    assert.equal(unsupported.text_key, "workbench.side-files.error.unsupported");
   } finally {
     await new Promise<void>(resolve => server.listening ? server.close(() => resolve()) : resolve());
     await host.close();
@@ -590,7 +594,7 @@ test("S-side-panel-file-url-xss (C-05/C-10): Host strips untrusted plugin url/ra
   const makeNode = (own: Record<string, unknown> = {}): Record<string, unknown> => {
     const base: Record<string, unknown> = {
       dataset: {}, hidden: false, innerHTML: "", textContent: "", value: "", classList: { add() {}, remove() {} },
-      replaceChildren() {}, append() {}, querySelector: () => null, addEventListener() {}, setAttribute() {}, ...own,
+      replaceChildren() {}, append() {}, querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, setAttribute() {}, ...own,
     };
     return new Proxy(base, {
       get: (target, key) => typeof key === "symbol" ? undefined : key in target ? target[key] : () => makeNode(),
@@ -729,7 +733,7 @@ test("P1-22: side-panel knowledge card save failure preserves Save/Cancel button
   const shownErrors: Array<{ target: string; error: unknown }> = [];
   const timers: Array<() => void> = [];
   const filterListeners: Record<string, () => void> = {};
-  const listNode = { innerHTML: "", setAttribute() {} };
+  const listNode = { innerHTML: "", setAttribute() {}, querySelectorAll: () => [] };
   const filterNode = { value: "", addEventListener(type: string, fn: () => void) { filterListeners[type] = fn; } };
   const actionsNode = { tag: "actions", innerHTML: "<button type='submit'>Save</button><button data-side-card='cancel'>Cancel</button>" };
   const errorNode = { tag: "error", hidden: true, replaceChildren() {} };
@@ -741,7 +745,7 @@ test("P1-22: side-panel knowledge card save failure preserves Save/Cancel button
     addEventListener(type: string, fn: (event: unknown) => Promise<void>) { if (type === "submit") submitHandler = fn; },
   };
   const fakeNode = (): Record<string, unknown> => {
-    const base: Record<string, unknown> = { dataset: {}, hidden: false, innerHTML: "", textContent: "", value: "", classList: { add() {}, remove() {} } };
+    const base: Record<string, unknown> = { dataset: {}, hidden: false, innerHTML: "", textContent: "", value: "", classList: { add() {}, remove() {} }, querySelectorAll: () => [] };
     return new Proxy(base, {
       get: (target, key) => typeof key === "symbol" ? undefined : key in target ? target[key] : () => fakeNode(),
     });

@@ -123,7 +123,7 @@ test("OUTT-01 a Host call leaves output sizing to the provider default unless th
     await complete("window", { maxOutputTokens: "model-window" });
     const maxOutputTokens = 237;
     await complete("custom", { maxOutputTokens });
-    await assert.rejects(complete("invalid", { maxOutputTokens: 0 }), { message: "模型调用限制无效" });
+    await assert.rejects(complete("invalid", { maxOutputTokens: 0 }), { code: "actions.input_invalid", text_key: "common.error.invalid" });
     assert.deepEqual(budgets.splice(0), [undefined, undefined, maxOutputTokens]);
   }
   // User-configured per-model max_output_tokens wins over provider default, and explicit caller budget wins over both.
@@ -280,7 +280,8 @@ test("configured image input goes to an unmarked or vision model and is refused 
   await complete("Describe the original.", options); assert.equal(f.requests.length, 1);
   assert.ok(JSON.stringify(f.requests[0]!.body).includes(UNMARKED_IMAGES.body), "an unmarked model is told to say so rather than guess");
   setVision(false);
-  await assert.rejects(complete("Describe the original.", options), /标为不能看图/); assert.equal(f.requests.length, 1, "nothing was sent to a model marked as not seeing");
+  await assert.rejects(complete("Describe the original.", options),
+    { code: "actions.model_required", text_key: "workbench.host-complete-text.model-cannot-read-images", recovery: "open_model_settings" }); assert.equal(f.requests.length, 1, "nothing was sent to a model marked as not seeing");
   setVision(true);
   await complete("Describe the original.", options);
   assert.ok(!JSON.stringify(f.requests.at(-1)!.body).includes(UNMARKED_IMAGES.body), "a model marked as seeing images is not told");
@@ -377,7 +378,7 @@ test("SLIM-20-L1q the configured-model entrance delivers the full long prompt an
   assert.ok(seen.length === 1 && seen[0] === sent, "the model got the prompt as written");
   const longer = "a".repeat(limit + 1);
   assert.equal(await complete(longer), "ok");
-  await assert.rejects(complete(" \n"), { message: "写作输入为空" });
+  await assert.rejects(complete(" \n"), { code: "actions.input_invalid", text_key: "workbench.host-complete-text.error.prompt-required" });
   assert.deepEqual(seen, [sent, longer]);
 }));
 
@@ -424,7 +425,7 @@ test("production settings HTTP -> shared connection -> Lingguang action actually
     await http(`/api/settings/connectors/connections/${connection.connection_id}`, undefined, 200, "DELETE");
     const directory = await host.actionClient(ref).discover(caller);
     assert.equal(directory.find(row => row.capability_id === lingguangActions.message.capability_id)!.availability.available, false);
-    // W3-02-D: a deleted connection is `actions.connection_required`, whose kind (unavailable) is 503 at every plugin; 灵光 answered 400 through its own mapper.
+    // W3-02-D: a deleted connection is `actions.model_required` (it offers the model settings), whose kind (unavailable) is 503 at every plugin; 灵光 answered 400 through its own mapper.
     await http(`${path}/conversations/${conversation.id}/messages`, { body: "已经断开" }, 503);
     assert.equal(f.requests.length, 1);
     assert.equal((await typedActionClient(host.actionClient(ref)).invoke(caller, lingguangActions.getConversation, { id: conversation.id })).messages.length, 2);
@@ -437,7 +438,7 @@ test("a saved model takes precedence over a MiniMax environment credential, incl
   const pending = hostCompleteText(options);
   assert.ok(pending);
   configure(f);
-  await assert.rejects(pending("request"), { code: "actions.connection_required" });
+  await assert.rejects(pending("request"), { code: "actions.model_required" });
   assert.equal(f.requests.length, 0);
   const chosen = hostCompleteText(options);
   assert.ok(chosen);
@@ -481,7 +482,7 @@ test("discovery never decrypts; an explicit selection stays invalid rather than 
   withConnectorConnections(f.home, store => store.disconnect(first.connection_id));
   process.env.MOLIS_WORK_TEXT_API_KEY = "legacy-environment-must-not-override-selection";
   assert.equal(hostCompleteText({ homeDirectory: f.home, selection }), undefined);
-  await assert.rejects(closure("must not switch to b"), { code: "actions.connection_required" });
+  await assert.rejects(closure("must not switch to b"), { code: "actions.model_required" });
   assert.equal(f.requests.length, 0);
   withConnectorConnections(f.home, store => store.replaceToken(first.connection_id, "restored-fixture-key"));
   assert.equal(await closure("restored"), "模型读取到了全局配置。");
@@ -737,7 +738,7 @@ test("a saved connection cannot send its credential to a changed provider origin
   const secrets = runWithMolisWorkHome(f.home, () => createFileSecretStore());
   const read = t.mock.method(secrets, "get", () => { throw new Error("must not decrypt mismatched connection"); });
   assert.equal(hostCompleteText({ homeDirectory: f.home }), undefined);
-  await assert.rejects(complete("must not send"), { code: "actions.connection_required" });
+  await assert.rejects(complete("must not send"), { code: "actions.model_required" });
   assert.equal(read.mock.callCount(), 0);
   assert.equal(f.requests.length, 0);
   read.mock.restore();

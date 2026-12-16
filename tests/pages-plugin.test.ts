@@ -728,11 +728,11 @@ test("文档按项目隔离，缺项目拒绝，跨项目找不到", async () =>
     const pageB = other.create({ title: "项目乙" });
     assert.deepEqual(store.list().map((item) => item.title), ["项目甲"]);
     assert.deepEqual(other.list().map((item) => item.title), ["项目乙"]);
-    assert.throws(() => other.get(pageA.id), { code: "pages.not_found" });
+    assert.throws(() => other.get(pageA.id), { code: "pages.not_found", text_key: "pages.error.not-found" });
     // The project a caller works in is the bound one: it reads its own page and gets the other project's page as missing.
     const { actions } = pagesTestPorts(store, PROJECT);
     assert.deepEqual((await actions.invoke(pagesActions.list, {})).items.map((item) => item.title), ["项目甲"]);
-    await assert.rejects(() => actions.invoke(pagesActions.get, { id: pageB.id }), { code: "pages.not_found" });
+    await assert.rejects(() => actions.invoke(pagesActions.get, { id: pageB.id }), { code: "pages.not_found", text_key: "pages.error.not-found" });
     store.close();
     other.close();
   });
@@ -758,7 +758,7 @@ test("文件夹删了之后文档回到未分类，收藏和模板会落库", as
     const after = store.get(created.id);
     assert.equal(after.folder_id, "");
     assert.equal(after.starred, true);
-    assert.throws(() => store.create({ template_id: "no-such" }), { code: "pages.invalid" });
+    assert.throws(() => store.create({ template_id: "no-such" }), { code: "pages.invalid", text_key: "pages.error.template-not-found" });
     const templateIds = [
       "meeting-notes", "weekly-report", "project-plan", "prd", "sprint-retro",
       "user-interview", "okr", "postmortem", "tech-design", "competitor",
@@ -4368,7 +4368,7 @@ test("F-pm3-15: heading level is clamped safely in toDOM/to-markdown and malform
     assert.match(markdown, /^#{1,3} Heading$/u);
     assert.throws(
       () => parsePagesBody({ type: "doc", content: [{ type: "heading", attrs: { level }, content: [{ type: "text", text: "Heading" }] }] }),
-      { code: "pages.invalid" },
+      { code: "pages.invalid", text_key: "pages.error.heading-level" },
     );
   }
   assert.doesNotThrow(() => parsePagesBody({ type: "doc", content: [{ type: "heading", attrs: { level: 3 }, content: [{ type: "text", text: "Ok" }] }] }));
@@ -5226,7 +5226,7 @@ test("写作助手只依据原文：提示词约束事实与长度；BP pages �
 });
 
 test("BSH-01 AI 缺模型拒绝，配置模型返回候选，Promote 经统一动作发出 Artifact", async t => {
-  await assert.rejects(runPagesAi({ command: "summarize", text: "第一句。第二句。" }), { code: "actions.connection_required" });
+  await assert.rejects(runPagesAi({ command: "summarize", text: "第一句。第二句。" }), { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
   const runtime = await openTestHome(t, { host: { completeText: async () => "先写目标，再写范围。" } });
   const project = await runtime.createProject("Pages fixed revisions", [builtinPluginUuid("pages")]), caller = await runtime.host.localPersonContext(project.reference);
   const actions = bindActionClient(runtime.host.actionClient(project.reference), () => caller);
@@ -5263,7 +5263,7 @@ test("BSH-01 AI 缺模型拒绝，配置模型返回候选，Promote 经统一�
     const store = openPagesStore(home, PROJECT);
     const page = store.create({ title: "只挂" });
     const { actions } = pagesTestPorts(store, PROJECT);
-    await assert.rejects(actions.invoke(pagesActions.promote, { id: page.id, goal_id: "GOAL-ONLY" }), { code: "pages.unavailable" });
+    await assert.rejects(actions.invoke(pagesActions.promote, { id: page.id, goal_id: "GOAL-ONLY" }), { code: "pages.unavailable", text_key: "pages.error.publish-unavailable" });
 
     assert.notEqual(store.get(page.id).goal_id, "GOAL-ONLY");
     store.close();

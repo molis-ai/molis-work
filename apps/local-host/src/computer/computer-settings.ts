@@ -1,3 +1,4 @@
+import { computerErrors } from "./computer-errors.js";
 import fs from "node:fs";
 import { capability, subjectKeyOf, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { homePermissionServiceFor } from "../permission-host.js";
@@ -80,7 +81,7 @@ export class ComputerSettings {
   }
 
   forbid(app: { readonly bundle_id: string; readonly name: string }): readonly ComputerForbiddenApp[] {
-    if (!BUNDLE_ID_PATTERN.test(app.bundle_id)) throw new Error("应用标识不对");
+    if (!BUNDLE_ID_PATTERN.test(app.bundle_id)) throw computerErrors.invalid("Invalid app bundle id", { key: "common.error.invalid" });
     const name = app.name.slice(0, 120);
     // C-07/C-09: storing explicit deny atomically removes any lasting allow for this desktop app and fires onRevoked.
     this.service().applySync(PERSON_CALLER, [{

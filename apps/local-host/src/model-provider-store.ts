@@ -1,4 +1,5 @@
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { readWorkbenchText } from "./ui-error-words.js";
 import { KeychainUnavailableError } from "@molis-ai/molis-work-storage";
 import type {
   ModelApiFormat,
@@ -199,17 +200,17 @@ export class ModelProviderStore {
   /** The record `upsert` would write, without its credential; throws what `upsert` would refuse. Writes nothing. */
   check(input: ModelProviderInput): ModelProviderRecord {
     if (!PROVIDER_ID.test(input.provider_id)) {
-      throw modelProviderErrors.invalid(`供应商 id 不合法：${input.provider_id}`);
+      throw modelProviderErrors.invalid("Invalid provider ID", { key: "common.error.invalid" });
     }
     if (!API_FORMATS.includes(input.api_format)) {
-      throw modelProviderErrors.invalid(`不认识的 API 格式：${input.api_format}`);
+      throw modelProviderErrors.invalid("Unknown provider API format", { key: "common.error.invalid" });
     }
     let endpoint: URL;
     try { endpoint = new URL(input.base_url); }
-    catch { throw modelProviderErrors.invalid("Base URL 必须是完整地址"); }
+    catch { throw modelProviderErrors.invalid("Incomplete provider URL", { key: "workbench.model-provider-list.base-url-must-be-full-address" }); }
     const localHttp = isLoopbackHttpUrl(endpoint);
     if ((!localHttp && endpoint.protocol !== "https:") || endpoint.username || endpoint.password || endpoint.hash || endpoint.search) {
-      throw modelProviderErrors.invalid("Base URL 必须使用 HTTPS 或本机 HTTP，不能包含密码、查询参数或片段");
+      throw modelProviderErrors.invalid("Invalid provider origin or URL components", { key: "workbench.model-provider-list.base-url-must-use-https-http-machine-no" });
     }
     if (input.models !== undefined && (input.models.some((model) =>
       typeof model.model_id !== "string" || !model.model_id.trim()
@@ -218,13 +219,13 @@ export class ModelProviderStore {
       || (model.max_output_tokens !== undefined && (!Number.isSafeInteger(model.max_output_tokens) || model.max_output_tokens <= 0))
       || (model.compact_at_percent !== undefined && !isCompactAtPercent(model.compact_at_percent)))
       || new Set(input.models.map((model) => model.model_id)).size !== input.models.length)) {
-      throw modelProviderErrors.invalid(`模型 ID 必须非空且不重复，最大窗口与最大输出必须是正整数，压缩率必须是 ${COMPACT_AT_PERCENT.minimum} 到 ${COMPACT_AT_PERCENT.maximum} 的整数`);
+      throw modelProviderErrors.invalid("Invalid model name, limits or compaction threshold", { key: "workbench.model-provider-setup.error.model-fields", args: { minimum: COMPACT_AT_PERCENT.minimum, maximum: COMPACT_AT_PERCENT.maximum } });
     }
     const at = this.#now().toISOString();
     const existing = this.get(input.provider_id);
     const promptCache = input.prompt_cache ?? existing?.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE;
     if (!PROMPT_CACHE_MODES.includes(promptCache)) {
-      throw modelProviderErrors.invalid(`不认识的缓存档位：${promptCache}`);
+      throw modelProviderErrors.invalid("Invalid prompt cache mode", { key: "common.error.invalid" });
     }
     // Refused here, while the user is looking at the field they just changed —
     // not at the first Run, days later, on a different screen.
@@ -233,14 +234,14 @@ export class ModelProviderStore {
       prompt_cache: promptCache,
     });
     if (cacheProblem !== null) {
-      throw modelProviderErrors.invalid(cacheProblem);
+      throw modelProviderErrors.invalid("Provider cannot require prompt caching", { key: "workbench.model-provider-setup.error.cache-unsupported" });
     }
     const thinking = input.thinking ?? existing?.thinking ?? "off";
-    if (!isModelThinkingMode(thinking)) throw modelProviderErrors.invalid(`不认识的思考档：${JSON.stringify(thinking)}`);
+    if (!isModelThinkingMode(thinking)) throw modelProviderErrors.invalid("Invalid thinking mode", { key: "common.error.invalid" });
     const thinkingProblem = inspectThinkingChoice({ api_format: input.api_format, thinking });
-    if (thinkingProblem !== null) throw modelProviderErrors.invalid(thinkingProblem);
+    if (thinkingProblem !== null) throw modelProviderErrors.invalid("Provider does not support thinking", { key: "workbench.model-provider-setup.error.thinking-unsupported" });
     const authMode = input.auth_mode ?? existing?.auth_mode ?? "key";
-    if (!AUTH_MODES.includes(authMode)) throw modelProviderErrors.invalid(`不认识的鉴权方式：${authMode}`);
+    if (!AUTH_MODES.includes(authMode)) throw modelProviderErrors.invalid("Invalid provider authentication mode", { key: "common.error.invalid" });
     const record: ModelProviderRecord = {
       provider_id: input.provider_id,
       display_name: input.display_name.trim() === "" ? input.provider_id : input.display_name.trim(),
@@ -283,8 +284,8 @@ export class ModelProviderStore {
         return { provider_id: provider.provider_id, status: "credential-unavailable" as const,
           credential_status: "unavailable" as const,
           detail: error instanceof KeychainUnavailableError
-            ? "钥匙串访问失败，已停止自动重试。请恢复本机钥匙串访问后重启 Molis Work；MCP 连接需重新启动。已保存的密钥没有被替换。"
-            : "密钥库暂不可用，请恢复本机密钥库访问后重试。已保存的密钥没有被替换。" };
+            ? readWorkbenchText("workbench.model-provider-setup.error.keychain-stopped")
+            : readWorkbenchText("workbench.model-provider-setup.error.keychain-unavailable") };
       }
     });
   }

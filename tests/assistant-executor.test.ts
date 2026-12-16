@@ -304,14 +304,14 @@ test("RC-14: while a question waits, the person's choice decides where the words
 test("only a plugin work has a mode, and only a mode the executor knows: it refuses in its own words", async () => {
   const { store, service, caller, plugin, project } = fixture();
   const own = store.create({ actor_id: "web-user", title: "整理周报", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
-  await assert.rejects(service.dispatcher.setExecutorMode(own.work_id, "execute"), /不由执行方插件承担/);
+  await assert.rejects(service.dispatcher.setExecutorMode(own.work_id, "execute"), { code: "assistant.invalid", text_key: "workbench.assistant.error.not-plugin" });
   const carried = await service.send({ executor: plugin, scope: project, text: "修测试", request_id: randomUUID() }, caller);
-  await assert.rejects(service.dispatcher.setExecutorMode(carried.work.work_id, "yolo"), /不认识的方式/);
+  await assert.rejects(service.dispatcher.setExecutorMode(carried.work.work_id, "yolo"), { code: "fixture.mode_unknown" });
   // A new plugin work can start in the mode chosen before its first Send; an existing one keeps the session's setting.
   const planned = await service.send({ executor: plugin, mode: "plan", scope: project, text: "先出个方案", request_id: randomUUID() }, caller);
   assert.equal(((await service.read(planned.work.work_id)).work.executor as { mode?: string }).mode, "plan");
-  await assert.rejects(service.send({ work_id: planned.work.work_id, mode: "execute", text: "开始吧", request_id: randomUUID() }, caller), /只有交给执行方插件的新工作/);
-  await assert.rejects(service.send({ executor: plugin, mode: "yolo", scope: project, text: "乱来", request_id: randomUUID() }, caller), /不认识的方式/);
+  await assert.rejects(service.send({ work_id: planned.work.work_id, mode: "execute", text: "开始吧", request_id: randomUUID() }, caller), { code: "assistant.invalid", text_key: "common.error.invalid" });
+  await assert.rejects(service.send({ executor: plugin, mode: "yolo", scope: project, text: "乱来", request_id: randomUUID() }, caller), { code: "fixture.mode_unknown" });
   // A personal work asked for on a project page chooses its executor in the personal space.
   const ownPlugin = await service.send({ executor: plugin, scope: personalPartition.project_id, text: "写代码", request_id: randomUUID() }, caller);
   assert.deepEqual(ownPlugin.work.scope, { kind: "project", project_id: personalPartition.project_id });
@@ -327,8 +327,8 @@ test("a new plugin work can continue the session the person started on the plugi
   assert.equal(exec.calls.filter(call => call.role === "session.open").length, before, "no second session");
   // The relation keeps the kind the provider's session.open declares, not a name the Assistant knows.
   assert.deepEqual((await service.reads.related("project", { kind: KIND, id: started.session_id })).map(row => [row.work_id, row.relation]), [[sent.work.work_id, "session"]]);
-  await assert.rejects(service.send({ executor: plugin, executor_session_id: started.session_id, scope: project, text: "再开一个", request_id: randomUUID() }, caller), /已属于工作/);
-  await assert.rejects(service.send({ work_id: sent.work.work_id, executor_session_id: "other", text: "换会话", request_id: randomUUID() }, caller), /只有交给执行方插件的新工作/);
+  await assert.rejects(service.send({ executor: plugin, executor_session_id: started.session_id, scope: project, text: "再开一个", request_id: randomUUID() }, caller), { code: "assistant.conflict", text_key: "workbench.assistant.error.session-taken", text_args: { title: sent.work.title } });
+  await assert.rejects(service.send({ work_id: sent.work.work_id, executor_session_id: "other", text: "换会话", request_id: randomUUID() }, caller), { code: "assistant.invalid", text_key: "workbench.assistant.error.new-session-only" });
 });
 
 test("Home and the personal-space page discover the same executor and cannot both adopt its session", async () => {
@@ -405,7 +405,7 @@ test("B36F-02 an Assistant work handed to a plugin stays one work and needs an A
 
   let view = await service.read(work.work_id);
   assert.deepEqual(view.rounds.map(round => round.executor), ["plugin", "plugin"]);
-  await assert.rejects(service.dispatcher.handover(work.work_id, { to: plugin }), /已经由执行方插件承担/);
+  await assert.rejects(service.dispatcher.handover(work.work_id, { to: plugin }), { code: "assistant.invalid", text_key: "workbench.assistant.error.return-first" });
 
   // Back to the Assistant: the plugin's rounds still belong to the work.
   view = await service.dispatcher.handover(work.work_id, { to: { kind: "assistant" } });
@@ -746,11 +746,11 @@ test("CHO-04 an executor that cannot be found says why: a version short of the p
     exec.actions.invoke = (async (definition: ActionDefinition<unknown, unknown>, input: unknown) => definition.capability_id === "projects.plugins.get"
       ? { plugins, revision: 1 } : await invoke(definition, input)) as BoundActionClient["invoke"];
     await assert.rejects(inAssistantPage("zh", () => service.send({ work_id: sent.work.work_id, text: "再加 multiply", request_id: randomUUID() }, caller)),
-      (error: unknown) => { reasons.push((error as Error).message); return (error as { code?: string }).code === "assistant.executor_unavailable"; });
+      (error: unknown) => { assert.ok(error instanceof ActionError && error.text_key); reasons.push(error.text_key); return error.code === "assistant.executor_unavailable"; });
   }
-  assert.match(reasons[0]!, /没有全套执行方动作/, "the plugin is there but this version lacks a role");
-  assert.match(reasons[1]!, /不在这个项目里/, "the plugin is not in the project");
-  assert.match(reasons[2]!, /没有运行/, "the plugin is in the project and not running");
+  assert.equal(reasons[0], "workbench.assistant-executor.executor-incomplete", "the plugin is there but this version lacks a role");
+  assert.equal(reasons[1], "workbench.assistant-executor.executor-not-in-project", "the plugin is not in the project");
+  assert.equal(reasons[2], "workbench.assistant-executor.executor-not-running", "the plugin is in the project and not running");
   assert.equal(new Set(reasons).size, 3, "three causes, three different sentences");
 });
 

@@ -13,7 +13,7 @@ export async function developmentFileReader(directory: string) {
     assertPluginPackagePath(name);
     const target = relative(root, await realpath(join(root, name)));
     if (isAbsolute(target) || target === ".." || target.startsWith(".." + sep)) {
-      throw pluginErrors.package_invalid(`Development file leaves the project: ${name}`);
+      throw pluginErrors.package_invalid("Development file resolves outside the project", { key: "workbench.plugin-cli.error.outside-project", args: { file: name } });
     }
     return read(target.split(sep).join("/"));
   };
@@ -25,7 +25,7 @@ export async function packageFileReader(directory: string) {
   let bytesRead = 0;
   return async (name: string, limit: number = SKILL_LIMITS.packageBytes): Promise<Buffer> => {
     const bytes = await readWithinLimit(root, name, Math.min(limit, SKILL_LIMITS.packageBytes - bytesRead));
-    if (!bytes) throw pluginErrors.package_invalid("Plugin 文件或总量超过大小限制：" + name);
+    if (!bytes) throw pluginErrors.package_invalid("Plugin file or package exceeds the size limit", { key: "workbench.plugin-cli.error.file-limit", args: { file: name } });
     bytesRead += bytes.length;
     return bytes;
   };
@@ -40,17 +40,17 @@ export async function readWithinLimit(root: string, name: string, remaining: num
     location = join(location, part);
     const stat = await lstat(location);
     if (stat.isSymbolicLink() || (index === parts.length - 1 ? !stat.isFile() : !stat.isDirectory())) {
-      throw pluginErrors.package_invalid("打包不接受 symlink 或非普通文件");
+      throw pluginErrors.package_invalid("Package path contains a symlink or unexpected file type", { key: "workbench.plugin-cli.error.regular-file", args: { file: name } });
     }
     if (stat.isFile() && stat.size > remaining) return null;
   }
   const handle = await open(location, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
     const stat = await handle.stat();
-    if (!stat.isFile()) throw pluginErrors.package_invalid("Expected a regular file.");
+    if (!stat.isFile()) throw pluginErrors.package_invalid("Opened package file is not regular", { key: "workbench.plugin-cli.error.regular-file", args: { file: name } });
     if (stat.size > remaining) return null;
     const buffer = Buffer.alloc(stat.size + 1), { bytesRead: length } = await handle.read(buffer, 0, buffer.length, 0);
-    if (length !== stat.size) throw pluginErrors.package_invalid("Plugin 文件在读取时改变");
+    if (length !== stat.size) throw pluginErrors.package_invalid("Plugin file changed while being read", { key: "workbench.plugin-cli.error.file-changed", args: { file: name } });
     return buffer.subarray(0, length);
   } finally { await handle.close(); }
 }

@@ -43,4 +43,4 @@ export function validateGovernanceReplication(rows: ProjectReplicaRows): void {
   }
 }
 
-function invalid(): never { throw errors.replica_governance_invalid('同步提案或决定的出处无效'); }
+function invalid(): never { throw errors.replica_governance_invalid("Invalid provenance in a synced proposal or decision", { key: "common.error.invalid" }); }

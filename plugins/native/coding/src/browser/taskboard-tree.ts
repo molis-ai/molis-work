@@ -70,7 +70,7 @@ function childRow({ translate: readText, words, ports }: TreeInput, run: BoardRu
   return {
     key: "child-" + child.subagent_id, label: uiText.text("coding.board.subtask"), title: oneLine(task), hint: task, state, progress: null,
     note: own ? uiText.text("coding.board.own-directory", { path: own }) : "",
-    executor: { name: role, detail: uiText.text("coding.board.by-role", { role }) + (child.error ? " · " + child.error : "") },
+    executor: { name: role, detail: uiText.text("coding.board.by-role", { role }) },
     time: Number.isFinite(at) ? when(at) : null, target: { kind: "child", run_id, child_id: child.subagent_id }, children: [],
   };
 }

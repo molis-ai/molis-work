@@ -108,6 +108,6 @@ test("MEM-15 unclassified direct writes, unknown scenes and unclassified current
   await assert.rejects(f.raw().write({ scope: "project", owner: "project-a", operation_id: "raw", text: "No class", origin: "person", meta: { kind: "convention", source: "manual", approved_by: { by: "person" } } }), { code: "MEMORY_META_INVALID" });
   await assert.rejects(f.service.write(caller("unknown", { current_scene: "unknown" }), { scope: "project", text: "Unknown scene" }), { code: "MEMORY_SCOPE_DENIED" });
   await assert.rejects(f.service.importScope(caller("import"), "project", { format: "molis.memory", version: 1, exported_at: new Date().toISOString(), scope: "project", redactions: [],
-    entries: [{ text: "An older unclassified convention", kind: "convention", source: "manual", basis: "explicit", applies: {}, origin: "person", expires_at: null }] }), /缺少明确分类/);
+    entries: [{ text: "An older unclassified convention", kind: "convention", source: "manual", basis: "explicit", applies: {}, origin: "person", expires_at: null }] }), { code: "memory.invalid", text_key: "workbench.memory.error.import-classification", text_args: { position: 1 } });
   assert.deepEqual(await f.raw().list("project", "project-a"), []);
 });

@@ -228,7 +228,10 @@ test("json_invalid keeps the whole reply in the Shelf result, including prose su
 test("original images require the selected vision model; folder and PDF contents keep their source identity", async () => fixture(async f => {
   const bytes = readFileSync(new URL("./fixtures/shelf-ocr-text.png", import.meta.url));
   const image = (await f.actions.invoke(a.admit, { filename: "original.png", mime: "image/png", bytes_base64: bytes.toString("base64") })).item;
-  await assert.rejects(f.actions.invoke(a.generate, { recipe: "summarize", item_id: image.item_id }), /标为不能看图，原图未发送/);
+  await assert.rejects(f.actions.invoke(a.generate, { recipe: "summarize", item_id: image.item_id }),
+    { code: "actions.model_required", recovery: "open_model_settings" });
+  const blocked = JSON.parse(readFileSync(join(f.home, "plugin-files", "system.shelf", "catalog.json"), "utf8"));
+  assert.deepEqual(blocked.jobs[0].error, { code: "actions.model_required", text_key: "workbench.host-complete-text.model-cannot-read-images" });
   assert.equal(f.requests.length, 0);
   await f.setPreference("shelf.model", { provider_id: "fixture", model_id: "vision" });
   const out = await f.actions.invoke(a.generate, { recipe: "summarize", item_id: image.item_id });
@@ -245,7 +248,7 @@ test("original images require the selected vision model; folder and PDF contents
   const provider = f.catalog.models.get("fixture")!;
   f.catalog.models.upsert({ ...provider, models: provider.models.filter(model => model.model_id !== "vision") });
   const count = f.requests.length;
-  await assert.rejects(f.actions.invoke(a.generate, { recipe: "summarize", item_id: folder.item_id }), { code: "actions.connection_required" });
+  await assert.rejects(f.actions.invoke(a.generate, { recipe: "summarize", item_id: folder.item_id }), { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
   assert.equal(f.requests.length, count);
   const directory = await f.host.homeActionClient().discover({ actor_id: "reader", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "reader" }, permissions: SHELF_ACTION_PERMISSIONS });
   assert.equal(directory.find(row => row.capability_id === a.generate.capability_id)?.availability.available, false);
@@ -285,7 +288,7 @@ test("a model switched off while it answers is a withdrawal: the Host withholds 
   const provider = f.catalog.models.list()[0]!;
   f.catalog.models.upsert({ ...provider, models: provider.models.map(model => ({ ...model, enabled: true })) });
   switchOff(() => true);
-  await assert.rejects(f.actions.invoke(a.generate, { recipe: "summarize", item_id: item.item_id }), { code: "actions.connection_required" });
+  await assert.rejects(f.actions.invoke(a.generate, { recipe: "summarize", item_id: item.item_id }), { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
   assert.equal(f.requests.length, 2); assert.equal((await f.actions.invoke(a.snapshot, {})).results.length, 0); assert.ok(unchanged());
 }));
 
@@ -298,6 +301,21 @@ function fixtureModel(f: { requests: Request[] }, answer: (request?: PluginModel
       return { ...answer(request), validateResult: () => {} };
     } };
 }
+
+test("Shelf retains the model service's refusal and arguments when planning a job", async t => {
+  const home = await mkdtemp(join(tmpdir(), "shelf-availability-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const unavailable = { available: false, code: "actions.model_required", reason: "No configured model",
+    text_key: "workbench.host-complete-text.connect-text-model-settings-models-first-then-purpose",
+    text_args: { page: "Models", purpose: "summarize the selected material" } } as const;
+  const model = fixtureModel({ requests: [] }, () => assert.fail("no request without a model"));
+  const store = openTestShelfStore(home, {}, shelfAiPorts({ ...model, availability: () => unavailable }, {}));
+  const item = await store.admit({ filename: "note.md", bytes: Buffer.from("A note") });
+  await assert.rejects(store.runJob({ recipe: "summarize", item_id: item.item_id }),
+    { code: unavailable.code, text_key: unavailable.text_key, text_args: unavailable.text_args, recovery: "open_model_settings" });
+  assert.deepEqual(store.snapshot().running_jobs, []);
+  assert.deepEqual(store.snapshot().results, []);
+});
 
 test("the schema value drives the extracted file, partial coverage stays visible, and unsupported files stop the job", async () => fixture(async f => {
   const materials = { extract: (source: Parameters<typeof extractMaterial>[0], options: Parameters<typeof extractMaterial>[1]) => extractMaterial(source, { ...options, limits: { ...options?.limits, maxCharacters: 5 } }) };
@@ -323,7 +341,10 @@ test("the schema value drives the extracted file, partial coverage stays visible
     { relative: "valid.md", bytes: Buffer.from("facts") }, { relative: "binary.bin", bytes: Buffer.from([0, 1, 2, 3]) },
   ] });
   const count = f.requests.length;
-  await assert.rejects(store.runJob({ recipe: "summarize", item_id: folder.item_id }), /二进制/);
+  await assert.rejects(store.runJob({ recipe: "summarize", item_id: folder.item_id }),
+    { code: "shelf.job_failed", text_key: "shelf.panes.the-job-failed" });
+  const failed = JSON.parse(readFileSync(join(f.home, "plugin-files", "system.shelf", "catalog.json"), "utf8"));
+  assert.equal(failed.jobs.find((job: { status: string }) => job.status === "failed").error.code, "material.encoding");
   assert.equal(f.requests.length, count);
 }));
 

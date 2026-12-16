@@ -78,6 +78,9 @@ export function createStage(
             if (keep[i]) node.scrollTop = keep[i];
           });
       }
+      const modelError = app.querySelector("[data-ob-model-failure]");
+      if (modelError && model.modelFailure)
+        molisWorkRequest.show(modelError, model.modelFailure.error, globalThis.t.text("workbench.onboarding-model-slide.model-settings-operation-failed"));
       if (page.error && typeof page.error === "object")
         app.querySelectorAll(".cx-error").forEach((node) => molisWorkRequest.show(node, page.error));
       if (!selection.journey && page.loadError && typeof page.loadError === "object")

@@ -449,7 +449,8 @@ test("a Plugin whose event validators disagree with its Manifest never runs", as
 
   assert.deepEqual(report.running, []);
   assert.equal(report.failed[0]?.code, "plugin.event_type_missing");
-  assert.match(report.failed[0]?.message ?? "", /没有对应的类型校验器/u);
+  assert.equal(report.failed[0]?.plugin_id, CODING);
+  assert.equal(report.failed[0]?.text_key, "common.error.invalid");
 });
 
 test("revoking a Plugin drops what was queued for its old enablement", async () => {

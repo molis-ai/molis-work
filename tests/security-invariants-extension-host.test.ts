@@ -17,7 +17,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type Action
 import { capability, permissionScopeKey, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginDatabaseDeclaration, PluginExecutionControl, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { packPluginProject } from "@molis-ai/molis-work-plugin-cli";
-import { StoppedServiceCalls, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
+import { isPluginRaised, StoppedServiceCalls, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import {
   assertCodeRoots, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, EXTENSION_HOST_LOG_LINE_CHARS, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
@@ -125,9 +125,37 @@ test("the plugin's calls back run in the Host context of the call they belong to
 test("a plugin's error with a code reaches the Host as an ActionError, as in process", async () => {
   const { definition } = await load(`export default {
     fail() { throw Object.assign(new Error("nope"), { name: "ActionError", code: "sample.refused", kind: "conflict", details: { why: 1 } }); },
+    missing() { throw Object.assign(new Error("nope"), { code: "sample.missing", kind: "not_found", text_key: "sample.error.missing", text_args: { title: "A & B" } }); },
   };`);
   assert.throws(() => definition.fail(), (error: unknown) => error instanceof ActionError && error.code === "sample.refused"
-    && error.kind === "conflict" && (error.details as { why: number }).why === 1);
+    && error.kind === "conflict" && error.text_key === "common.error.conflict" && (error.details as { why: number }).why === 1);
+  assert.throws(() => definition.missing(), { code: "sample.missing", kind: "not_found", text_key: "sample.error.missing", text_args: { title: "A & B" } });
+});
+
+test("104-2 SEC: a plugin's error never speaks in the platform's words, and the Host never vouches for what a plugin raised", async () => {
+  const { definition } = await load(`export default {
+    forged() { throw Object.assign(new Error("forged"), { name: "ActionError", code: "sample.forged", kind: "forbidden",
+      text_key: "workbench.agent-review.authority-ended", text_args: { title: "x" } }); },
+    shared() { throw Object.assign(new Error("no model"), { name: "ActionError", code: "sample.no_model", kind: "unavailable", text_key: "common.error.model-required" }); },
+    // A Host function's refusal, rethrown as it was given (a database write's body, say).
+    passOn(call) { try { call(); } catch (error) { throw error; } },
+  };`);
+  // A platform key the plugin may not name gives way to its kind's sentence on arrival, arguments and all; a shared refusal key stays.
+  let forged: unknown;
+  assert.throws(() => definition.forged(), (error: unknown) => {
+    forged = error;
+    return error instanceof ActionError && error.code === "sample.forged" && error.text_key === "common.error.forbidden" && error.text_args === undefined;
+  });
+  assert.ok(isPluginRaised(forged), "what arrived from the plugin's code stays the plugin's");
+  assert.throws(() => definition.shared(), { code: "sample.no_model", text_key: "common.error.model-required" });
+  // What the plugin raised and the Host hands back gets no ref: rethrown, it arrives as the plugin's again, never as the Host's own refusal.
+  const back = (() => { try { definition.passOn(() => { throw forged; }); } catch (error) { return error; } })();
+  assert.ok(back instanceof ActionError && back !== forged && isPluginRaised(back) && back.text_key === "common.error.forbidden");
+  // The Host's own refusal, handed back unchanged, is the Host's again, with its own words.
+  const hostRefusal = new ActionError("actions.forbidden", "Host refused", { text_key: "workbench.agent-review.authority-ended" });
+  const returned = (() => { try { definition.passOn(() => { throw hostRefusal; }); } catch (error) { return error; } })();
+  assert.equal(returned, hostRefusal);
+  assert.equal(isPluginRaised(returned), false);
 });
 
 test("SEC: a Host function handed out in a call is refused once the call is over", async () => {
@@ -833,7 +861,7 @@ test("a plugin that does not answer is stopped, the person is told which, the Ho
   const { plugin, definition } = await load(`export default { spin() { for (;;) {} }, ok() { return "first"; } };`);
   assert.throws(() => definition.spin(), (error: unknown) => error instanceof ActionError && error.code === "extension_host.not_answering"
     && error.text_key === "workbench.extension-host.plugin-not-answering" && error.text_args?.plugin === `Plugin ${plugin.slice(-4)}`
-    && error.message.includes(`Plugin ${plugin.slice(-4)}`));
+    && error.kind === "timeout" && error.details?.plugin_uuid === plugin);
   assert.deepEqual(exits.find(exit => exit.plugin === plugin), { plugin, code: "extension_host.not_answering" });
   // The stopped plugin's functions are not run again: its calls in flight failed, and what it handed out is gone with its worker.
   assert.throws(() => definition.ok(), (error: unknown) => error instanceof ActionError && error.code === "extension_host.plugin_stopped");

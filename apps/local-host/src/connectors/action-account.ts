@@ -17,14 +17,14 @@ import { CONNECTOR_RECORDS_READ_CAPABILITY_ID } from "./directory.js";
 import { connectionAccess, connectionSettingsPath, connectorBindingUseId, lastConnectorCheck, pluginBindingScope, shownState,
   withConnectorConnections } from "./store.js";
 
-const failures = defineErrorCodes("service", {
+const serviceAccountErrors = defineErrorCodes("service", {
   account_required: "unavailable", account_choice: "conflict", account_unavailable: "unavailable", reauth_required: "forbidden",
   method_unsupported: "invalid", scope_required: "forbidden", review_required: "forbidden", forbidden: "forbidden", upstream: "upstream",
 });
 
-function refuse(reason: keyof typeof failures, service: string, details?: Record<string, unknown>): never {
-  throw failures[reason]("Service account: " + reason, { service_id: service, settings: connectionSettingsPath(service), ...details },
-    { key: SERVICE_REFUSAL_KEYS[reason] });
+function refuse(reason: keyof typeof serviceAccountErrors, service: string, details?: Record<string, unknown>): never {
+  throw serviceAccountErrors[reason]("Service account: " + reason, { key: SERVICE_REFUSAL_KEYS[reason] },
+    { service_id: service, settings: connectionSettingsPath(service), ...details });
 }
 
 type Permissions = Pick<UnifiedPermissionService, "check"> | undefined;

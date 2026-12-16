@@ -1,5 +1,7 @@
 import { readTextOrNull, statOrNull } from "../file-reads.js";
-import { installerErrors } from "./errors.js";
+import { readErrorWord, readWorkbenchText, resolveActionErrorText } from "../ui-error-words.js";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installerErrors, installerFailure, type InstallerFailure } from "./errors.js";
 import { promises as fs, type Stats } from "node:fs";
 import { INTEGRATION_OWNER, integrationResult } from "./runtime-integration-contract.js";
 import type { IntegrationReceipt, PreparedPlan, RuntimeIntegrationPlan, RuntimeIntegrationResult } from "./runtime-integration-contract.js";
@@ -25,7 +27,7 @@ interface ApplyPorts {
   validate(): Promise<boolean>;
   writeBackup(contents: string, mode: number | undefined): Promise<void>;
   writeReceipt(receipt: IntegrationReceipt, mode?: number): Promise<{identity: Stats; contents: string}>;
-  writeAttempt(plan: RuntimeIntegrationPlan, status: "rolled_back" | "conflict", message: string): Promise<void>;
+  writeAttempt(plan: RuntimeIntegrationPlan, status: "rolled_back" | "conflict", error: InstallerFailure): Promise<void>;
 }
 
 export async function applyRuntimeIntegration(prepared: PreparedPlan, ports: ApplyPorts): Promise<RuntimeIntegrationResult> {
@@ -48,7 +50,7 @@ export async function applyRuntimeIntegration(prepared: PreparedPlan, ports: App
         await ports.writeBackup(prepared.beforeConfigText, mode === undefined ? undefined : mode & 0o777); current();
       }
       if (!await textWriteMatches(configPath, prepared.beforeConfigText, originalConfigIdentity)) {
-        throw installerErrors["installer.service.conflict"]("Runtime 配置在写入前发生了变化");
+        throw installerErrors["installer.service.conflict"]("Runtime configuration changed before write", { key: "workbench.installer.error.config-changed" });
       }
       current();
       const mode = (await statOrNull(configPath))?.mode; current();
@@ -57,16 +59,16 @@ export async function applyRuntimeIntegration(prepared: PreparedPlan, ports: App
     } else if (prepared.nextConfigText != null) { configIdentity = await fs.lstat(configPath); current(); }
     current();
     credentialChange = changeMcpClientCredential(ports.homeDirectory, `runtime:${plan.runtime_id}`, plan.action, current);
-    if (!await ports.validate()) throw installerErrors["installer.installation_invalid"]("Runtime 接入验证未通过");
+    if (!await ports.validate()) throw installerErrors["installer.installation_invalid"]("Runtime connection validation failed", { key: "workbench.installer.error.validation-failed" });
     current();
-    if (!await textWriteMatches(configPath, prepared.nextConfigText, configIdentity)) throw installerErrors["installer.service.conflict"]("Runtime 配置在验证期间发生了变化");
+    if (!await textWriteMatches(configPath, prepared.nextConfigText, configIdentity)) throw installerErrors["installer.service.conflict"]("Runtime configuration changed during validation", { key: "workbench.installer.error.config-changed" });
     current();
     if (plan.action === "connect") {
-      if (!prepared.artifacts) throw installerErrors["installer.installation_invalid"]("Molis Work 安装不可用");
+      if (!prepared.artifacts) throw installerErrors["installer.installation_invalid"]("Installation missing during validation", { key: "workbench.installer.error.repair-installation" });
       const inspection = prepared.adapter.inspectConfig(prepared.nextConfigText,
         prepared.adapter.desiredConnection(prepared.artifacts, ports.homeDirectory));
-      if (!inspection.entryFingerprint) throw installerErrors["installer.config_invalid"]("无法生成 Molis Work 配置所有权指纹");
-      if (!await textWriteMatches(ports.receiptPath, receiptBefore, originalReceiptIdentity)) throw installerErrors["installer.service.conflict"]("Runtime 收据在写入前发生了变化");
+      if (!inspection.entryFingerprint) throw installerErrors["installer.config_invalid"]("Missing configuration ownership fingerprint", { key: "common.error.invalid" });
+      if (!await textWriteMatches(ports.receiptPath, receiptBefore, originalReceiptIdentity)) throw installerErrors["installer.service.conflict"]("Integration receipt changed before write", { key: "workbench.installer.error.config-changed" });
       current();
       const writtenReceipt = await ports.writeReceipt({ schema_version: 1, owner: INTEGRATION_OWNER, runtime_id: plan.runtime_id,
         config_path: configPath, config_entry_fingerprint: inspection.entryFingerprint, connected_at: new Date().toISOString() }, originalReceiptIdentity?.mode);
@@ -74,7 +76,7 @@ export async function applyRuntimeIntegration(prepared: PreparedPlan, ports: App
       return integrationResult("connected", plan.runtime_id, plan.plan_id, plan.backup_path, ports.receiptPath,
         `${plan.display_name} 已接入 Molis Work。${plan.restart_instructions.join(" ")}`);
     }
-    if (!await textWriteMatches(ports.receiptPath, receiptBefore, originalReceiptIdentity)) throw installerErrors["installer.service.conflict"]("Runtime 收据在删除前发生了变化");
+    if (!await textWriteMatches(ports.receiptPath, receiptBefore, originalReceiptIdentity)) throw installerErrors["installer.service.conflict"]("Integration receipt changed before removal", { key: "workbench.installer.error.config-changed" });
     current();
     await fs.rm(ports.receiptPath, { force: true });
     receiptMutated = true; current();
@@ -92,11 +94,15 @@ export async function applyRuntimeIntegration(prepared: PreparedPlan, ports: App
     if (withdrawn || !stillCurrent()) throw error;
     const credentialRestored = credentialChange?.rollback() ?? true;
     const status = configRestored && receiptRestored && credentialRestored ? "rolled_back" : "conflict";
-    const message = error instanceof Error ? error.message : String(error);
+    const failure = installerFailure(error);
     current();
-    await ports.writeAttempt(plan, status, message);
-    return integrationResult(status, plan.runtime_id, plan.plan_id, plan.backup_path, null,
-      status === "rolled_back" ? `验证失败，已恢复原配置：${message}`
-        : `验证失败；验证期间改过的配置已保留，本次未完整回滚。原配置备份：${plan.backup_path ?? "无"}。${message}`);
+    await ports.writeAttempt(plan, status, failure);
+    const reason = resolveActionErrorText(failure) ?? readErrorWord("common.error.internal");
+    const message = status === "rolled_back"
+      ? readWorkbenchText("workbench.installer.error.rolled-back", undefined, textArgs({ reason }))
+      : plan.backup_path
+        ? readWorkbenchText("workbench.installer.error.rollback-backup", undefined, textArgs({ reason, path: plan.backup_path }))
+        : readWorkbenchText("workbench.installer.error.rollback-incomplete", undefined, textArgs({ reason }));
+    return integrationResult(status, plan.runtime_id, plan.plan_id, plan.backup_path, null, message);
   }
 }

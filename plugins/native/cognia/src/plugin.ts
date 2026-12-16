@@ -18,18 +18,18 @@ export function createCogniaPlugin(): PluginDefinition {
     prompt_bodies: promptBodies, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const database = context.services?.database, actions = context.services?.actions;
-    if (!database) throw new ActionError("actions.unredeemed", "宿主未提供知识库");
-    if (!actions) throw new ActionError("actions.unredeemed", "宿主未提供动作服务");
+    if (!database) throw new ActionError("actions.unredeemed", "Cognia needs its plugin database", { text_key: "common.error.unavailable" });
+    if (!actions) throw new ActionError("actions.unredeemed", "Cognia needs the action service", { text_key: "common.error.unavailable" });
     const stores: CogniaStores = {
       read: run => run(new CogniaStore({ get: (sql, parameters) => database.get(sql, parameters), all: (sql, parameters) => database.all(sql, parameters),
-        run: () => { throw new ActionError("actions.execution_failed", "知识库的读取不写入"); } })),
+        run: () => { throw new ActionError("actions.execution_failed", "Write attempted through a read-only Cognia store", { text_key: "common.error.internal" }); } })),
       write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new CogniaStore(transaction))),
     };
     const model = (): CogniaAiPorts => {
-      const service = context.services?.model, state = service?.availability();
-      return state?.available ? { runtimeLabel: state.runtime_label,
+      const service = context.services?.model, availability = service?.availability();
+      return availability?.available ? { availability,
         complete: (prompt, request) => service!.complete(prompt, { ...request, system: "cognia-evidence" }),
-      } : { unavailableReason: state && !state.available ? state.reason : "请先在「模型设置」里连接文字模型" };
+      } : { availability };
     };
     return { views: [cogniaUiContribution], routes: cogniaRoutes(context),
       actions: createCogniaActionHandlers({ ...stores, fixedVersions: context.services.fixedVersions!, model, ai: caller => ({ ...model(), retrieval: context.services?.retrieval, signal: caller.signal }), actions,

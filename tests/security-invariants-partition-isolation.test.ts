@@ -274,9 +274,9 @@ test("UPP-06 S-partition-isolation the per-partition starter runs the plugin on 
         "and the partition's library has no install table");
     } finally { await instance.stop(); }
     const otherInstall = partitionPluginScope(home, a, PLUGIN, "another-install");
-    await assert.rejects(startPartitionPluginInstance(ports, otherInstall, [{ definition }], installs.db), /不一致/u, "a scope for another installation is refused before any start");
+    await assert.rejects(startPartitionPluginInstance(ports, otherInstall, [{ definition }], installs.db), /Plugin, installation or partition does not match the entry/u, "a scope for another installation is refused before any start");
     const inB = partitionPluginScope(home, b, PLUGIN, installIdentity(definition.manifest));
-    await assert.rejects(startPartitionPluginInstance(ports, inB, [{ definition }], installs.db), /不一致/u, "and one for another partition than the library it is given");
+    await assert.rejects(startPartitionPluginInstance(ports, inB, [{ definition }], installs.db), /Plugin partition does not match the entry/u, "and one for another partition than the library it is given");
   } finally { installs.db.close(); store.close(); }
 }));
 

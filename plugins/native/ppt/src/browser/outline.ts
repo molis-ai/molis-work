@@ -27,6 +27,27 @@ export function installOutline(page: PptPage): void {
     attempt.submit.textContent = attempt.label;
   };
 
+  // The same outline asked for again (the same deck version, source and words) is the same request: one key until slides come back.
+  let asked: { readonly fingerprint: string; readonly key: string } | null = null;
+  /** A failure as the platform shows one: its words, its diagnostic ID, and checking when whether slides were added is not known. */
+  const showOutlineFailure = (error: unknown, reply?: string) => {
+    const errorBox = q<HTMLElement>("[data-ppt-outline-error]");
+    if (!errorBox) return;
+    errorBox.hidden = false;
+    // Checking reads the open deck again (its slides and version), as a manual refresh does; once read, the next ask is a new one.
+    molisWorkRequest.show(errorBox, error, uiText.text("ppt.error.request"), { check_result: () => {
+      endOutline();
+      void page.refresh({ trigger: "manual", signal: page.host.scope.signal })
+        .then(() => { asked = null; box?.close(); }, (next: unknown) => showOutlineFailure(next));
+    } });
+    if (reply !== undefined) {
+      const original = document.createElement("span");
+      original.className = "ppt-outline-reply";
+      original.textContent = reply;
+      errorBox.append(original);
+      errorBox.scrollIntoView({ block: "nearest" });
+    }
+  };
   const showOutlineError = (text: string, reply?: string) => {
     const errorBox = q<HTMLElement>("[data-ppt-outline-error]");
     if (!errorBox) return;
@@ -178,8 +199,12 @@ export function installOutline(page: PptPage): void {
       await page.save();
       if (s.outline !== attempt || !box.open || s.selected?.id !== attempt.id || s.editRev !== attempt.revision) return;
       const record = page.open();
+      const body = { ...(chosen ? { page_id: chosen.id, page_source: chosen.page_source } : { text }), replace, read_version: record.version };
+      const fingerprint = JSON.stringify([record.id, attempt.mode, body]);
+      if (asked?.fingerprint !== fingerprint) asked = { fingerprint, key: crypto.randomUUID() };
       const payload = await page.request<OutlineReply>("POST", page.api + "/" + encodeURIComponent(record.id) + (attempt.mode === "ai" ? "/outline-ai" : "/outline"),
-        { ...(chosen ? { page_id: chosen.id, page_source: chosen.page_source } : { text }), replace, read_version: record.version }, attempt.controller.signal);
+        body, attempt.controller.signal, asked.key);
+      asked = null;
       if (s.outline !== attempt || !box.open || s.selected?.id !== record.id || s.editRev !== attempt.revision) return;
       // The first new slide; a replace that fell back to adding (the deck changed meanwhile) lands after the kept pages too.
       s.slideKey = payload.presentation.slides[Math.max(0, payload.presentation.slides.length - payload.slide_count)]?.id || s.slideKey;
@@ -196,7 +221,8 @@ export function installOutline(page: PptPage): void {
         const details = failure?.code === "ppt.invalid" ? failure.body?.details : undefined;
         const truncated = details?.truncated === true;
         const reply = (truncated || details?.json_invalid === true) && typeof details?.text === "string" ? details.text : undefined;
-        showOutlineError(truncated ? uiText.text("common.model.answer-truncated") : messageOf(error) || uiText.text("ppt.error.request"), reply);
+        if (truncated) showOutlineError(uiText.text("common.model.answer-truncated"), reply);
+        else showOutlineFailure(error, reply);
       }
     } finally {
       if (s.outline === attempt) endOutline();

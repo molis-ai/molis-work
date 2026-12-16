@@ -24,13 +24,13 @@ export async function probeMcpResidentReport(home: string, address: string, sign
     const req = request(`${origin}/health?challenge=${challenge}`, { signal, maxHeaderSize: 8192, agent: false, headers:{"x-molis-work-home-id":actionGatewayHomeId(home)} }, response => {
       const length = response.headers["content-length"];
       if (response.headers["transfer-encoding"] !== undefined || typeof length !== "string" || !/^\d+$/.test(length) || Number(length) > 4096) {
-        req.destroy(new ActionError("actions.transport_invalid", "Invalid length of the resident service health response")); return;
+        req.destroy(new ActionError("actions.transport_invalid", "Invalid length of the resident service health response", { text_key: "common.error.invalid" })); return;
       }
       const chunks: Buffer[] = [];
       let bytes = 0;
       response.on("data", (chunk: Buffer) => {
         bytes += chunk.length;
-        if (bytes > 4096) { req.destroy(new ActionError("actions.transport_invalid", "The resident service health response is too large")); return; }
+        if (bytes > 4096) { req.destroy(new ActionError("actions.transport_invalid", "The resident service health response is too large", { text_key: "common.error.invalid" })); return; }
         chunks.push(chunk);
       });
       response.once("error", reject);
@@ -44,7 +44,7 @@ export async function probeMcpResidentReport(home: string, address: string, sign
       if (signal.aborted) reject(signal.reason);
       else if (error.code === "ECONNREFUSED") resolve(null);
       else if (error instanceof ActionError) reject(error);
-      else reject(new ActionError("actions.transport_invalid", "The resident service health response is incomplete or invalid"));
+      else reject(new ActionError("actions.transport_invalid", "The resident service health response is incomplete or invalid", { text_key: "common.error.invalid" }));
     });
     req.end();
   });
@@ -56,16 +56,16 @@ export async function probeMcpResidentReport(home: string, address: string, sign
   catch { signal.throwIfAborted(); /* Missing Home key means this listener cannot be authenticated. */ }
   signal.throwIfAborted();
   if (!token || token.length < 32 || token.length > 512 || /[\r\n\0]/.test(token) || !result.proof || !/^[A-Za-z0-9_-]{43}$/.test(result.proof)) {
-    throw new ActionError("actions.transport_invalid", "The listening service failed this Home's health authentication");
+    throw new ActionError("actions.transport_invalid", "The listening service failed this Home's health authentication", { text_key: "common.error.invalid" });
   }
   const expected = webHealthProof(token, challenge, result.body);
   const supplied = Buffer.from(result.proof, "base64url");
   if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
-    throw new ActionError("actions.transport_invalid", "The listening service's Home health signature is invalid");
+    throw new ActionError("actions.transport_invalid", "The listening service's Home health signature is invalid", { text_key: "common.error.invalid" });
   }
   let body: unknown;
   try { body = JSON.parse(result.body.toString("utf8")); }
-  catch { throw new ActionError("actions.transport_invalid", "Invalid resident service health content"); }
+  catch { throw new ActionError("actions.transport_invalid", "Invalid resident service health content", { text_key: "common.error.invalid" }); }
   if (body && typeof body === "object" && "status" in body) {
     const spaceTransitioning = "space_transitioning" in body && body.space_transitioning === true;
     if (result.status === 200 && body.status === "ok" && "desktop_tui" in body && body.desktop_tui === true) {
@@ -73,7 +73,7 @@ export async function probeMcpResidentReport(home: string, address: string, sign
     }
     if (result.status === 503 && body.status === "starting") return { status: "starting", spaceTransitioning };
   }
-  throw new ActionError("actions.transport_invalid", "Invalid resident service health state");
+  throw new ActionError("actions.transport_invalid", "Invalid resident service health state", { text_key: "common.error.invalid" });
 }
 
 /** Read-only challenge probe. A listener that cannot prove this Home is never a reason to spawn or send credentials. */

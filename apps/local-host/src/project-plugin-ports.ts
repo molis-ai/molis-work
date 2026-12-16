@@ -220,7 +220,7 @@ async function resolveProjectInstallReference(source: ProjectPluginHost, project
 /** Installs a release read from a package in the project the person is in; the project's installed plugins are the ones that run it. */
 export async function installPackageInProject(source: ProjectPluginHost, projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void): Promise<void> {
   const reference = await resolveProjectInstallReference(source, projectId);
-  if (!reference || !source.options.homeDirectory) throw new ActionError("actions.scope_mismatch", "安装需要一个打开的项目");
+  if (!reference || !source.options.homeDirectory) throw new ActionError("actions.scope_mismatch", "Installation requires an open project", { text_key: "workbench.project.error.open-first" });
   const access = await readCatalogAccess(source.options.homeDirectory);
   const assertInstallCurrent = () => {
     assertCurrent?.();
@@ -256,7 +256,7 @@ export async function reloadInstalledPackageInProject(source: ProjectPluginHost,
  */
 export async function controlPackageInProject(source: ProjectPluginHost, projectId: string, input: ProjectPackageControl): Promise<PackageControlOutcome> {
   const reference = source.host.projects().find(row => row.project_id === projectId);
-  if (!reference || !source.options.homeDirectory) throw new ActionError("actions.scope_mismatch", "需要一个打开的项目");
+  if (!reference || !source.options.homeDirectory) throw new ActionError("actions.scope_mismatch", "An open project is required", { text_key: "workbench.project.error.open-first" });
   return await source.host.withRuntime(reference, async runtime => {
     const installed = await installedPluginsOf(source, reference, runtime), { plugin_id: pluginId, action } = input;
     const read = () => installed.records().find(item => item.plugin_id === pluginId);
@@ -266,27 +266,27 @@ export async function controlPackageInProject(source: ProjectPluginHost, project
       const current = () => {
         caller.signal?.throwIfAborted();
         requireSynchronous(caller.assert_authority_current?.());
-        if (!projectScopeOpen(source, projectId)) throw new ActionError("actions.host_closed", "项目运行环境已关闭");
+        if (!projectScopeOpen(source, projectId)) throw new ActionError("actions.host_closed", "Project runtime closed", { text_key: "workbench.project.error.reopen" });
         const record = read();
         // A retired row the 插件 list still shows (its clean-up to retry, BL-915) is no installation to switch on: say so, not that the row changed.
         if (!record && expected.scope === "project" && installed.platform.runtime.list().some(item => item.plugin_id === pluginId
           && item.install_id === expected.install_id && item.installation_generation === expected.installation_generation && item.state === "uninstalled"))
-          throw pluginErrors.state_invalid("这个插件已经卸载，不能再启用；可以重新安装");
+          throw pluginErrors.state_invalid("Cannot enable an uninstalled plugin", { key: "workbench.project.error.plugin-uninstalled" });
         if (expected.scope !== "project" || !record || !hasStoredPackage(record) || record.install_id !== expected.install_id
           || record.installation_generation !== expected.installation_generation
           || record.manifest_digest !== expected.manifest_digest)
-          throw new ActionError("actions.provider_replaced", "原项目插件安装已变化，请重新查看");
+          throw new ActionError("actions.provider_replaced", "Project plugin installation changed", { text_key: "workbench.project.error.plugin-changed" });
         return record;
       };
       await caller.beforeEffect();
       const installation = current(), release = installed.packageOf(pluginId);
-      if (!release) throw pluginErrors.state_invalid("这个项目里没有从包装进来的这个插件");
+      if (!release) throw pluginErrors.state_invalid("Packaged plugin is not installed in this project", { key: "workbench.plugin-slots.error.plugin-not-installed" });
       await installed.lifecycle(action, release, { enable: { installation, beforeEffect: caller.beforeEffect, assertCurrent: current }, onEnabled: async () => {
         await caller.beforeEffect();
         const assertRunning = () => {
           const running = current();
           if (running.state !== "running" || !holdsInstalledEdition(running, installation))
-            throw new ActionError("actions.provider_replaced", "原插件已退出运行，请重新查看");
+            throw new ActionError("actions.provider_replaced", "Original plugin instance stopped", { text_key: "workbench.project.error.plugin-changed" });
         };
         assertRunning();
         // Running again here: the person's 「停用」 no longer holds it off after a restart.
@@ -307,7 +307,7 @@ export async function controlPackageInProject(source: ProjectPluginHost, project
       return controlOutcome(read()?.state ?? "uninstalled", retained);
     }
     const release = installed.packageOf(pluginId);
-    if (!release) throw pluginErrors.state_invalid("这个项目里没有从包装进来的这个插件");
+    if (!release) throw pluginErrors.state_invalid("Packaged plugin is not installed in this project", { key: "workbench.plugin-slots.error.plugin-not-installed" });
     if (remember && source.options.homeDirectory) {
       const membership = await readPartitionMembership(source.options.homeDirectory,
         catalog => catalog.projectPluginMembership(projectId).plugins.includes(pluginId));
@@ -333,15 +333,15 @@ export async function repairInstalledPackage(source: ProjectPluginHost, input: I
     requireSynchronous(caller.assert_authority_current?.());
   };
   // A package runs in a partition (batch 109-3): there is no Home installation to repair.
-  if (input.expected_installation.scope === "home") throw new ActionError("actions.scope_mismatch", "插件包只装在空间里");
+  if (input.expected_installation.scope === "home") throw new ActionError("actions.scope_mismatch", "A plugin package requires a space", { text_key: "common.error.forbidden" });
   const reference = source.host.projects().find(row => row.project_id === caller.project_id);
-  if (!reference || !source.options.homeDirectory) throw new ActionError("actions.scope_mismatch", "需要一个打开的项目");
+  if (!reference || !source.options.homeDirectory) throw new ActionError("actions.scope_mismatch", "An open project is required", { text_key: "workbench.project.error.open-first" });
   return source.host.withRuntime(reference, async runtime => {
     const installed = await installedPluginsOf(source, reference, runtime);
     await caller.beforeEffect();
     return installed.recovery.repair(input, () => {
       check();
-      if (!projectScopeOpen(source, reference.project_id)) throw new ActionError("actions.host_closed", "项目运行环境已关闭");
+      if (!projectScopeOpen(source, reference.project_id)) throw new ActionError("actions.host_closed", "Project runtime closed", { text_key: "workbench.project.error.reopen" });
     });
   });
 }
@@ -353,7 +353,7 @@ export async function installationPresentationCatalog(source: ProjectPluginHost,
   const catalog = reference && await source.host.withExistingRuntime(reference, runtime => ({
     projectId: runtime.project_id, home: source.options.homeDirectory, db: runtime.store.db, registry: source.host.actionRegistry(reference),
   }));
-  if (!catalog) throw pluginErrors.declaration_invalid("呈现声明的安装范围不可读");
+  if (!catalog) throw pluginErrors.declaration_invalid("Cannot read presentation installation scope", { key: "common.error.invalid" });
   return catalog;
 }
 
@@ -370,7 +370,7 @@ export function projectActionInstallationsIn({ store, project_id }: MolisWorkPro
 /** The plugins installed in a project, each with the Manifest it was installed with; the project's built-in plugins are started first so they are listed too. */
 export async function installedPluginsInProject(source: ProjectPluginHost, projectId: string, keptFor?: string): Promise<InstalledPluginEntry[]> {
   const reference = await resolveProjectInstallReference(source, projectId);
-  if (!reference) throw new ActionError("actions.scope_mismatch", "需要一个打开的项目");
+  if (!reference) throw new ActionError("actions.scope_mismatch", "An open project is required", { text_key: "workbench.project.error.open-first" });
   await ensureProjectPluginActions(source, reference);
   const entries = await source.host.withRuntime(reference, async runtime => {
     const installed = source.options.homeDirectory ? await installedPluginsOf(source, reference, runtime, true) : undefined;

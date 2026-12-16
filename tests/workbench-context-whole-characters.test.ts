@@ -532,7 +532,7 @@ test("U-LIM a card with more passages than one Send carries, or an empty one, is
   await assert.rejects(place({ ...body, card: { ...card, materials: many } }), (error: unknown) => (error as { code?: string }).code === "assistant.invalid");
   const { card: placed } = await place({ ...body, card: { ...card, materials: many.slice(0, most) } }) as PlacedCard;
   assert.equal(placed.materials?.length, most, "exactly one Send's worth is placed");
-  await assert.rejects(place({ ...body, card: { ...card, materials: [{ title: "空", text: " \n\t " }] } }), (error: unknown) => (error as { code?: string }).code === "assistant.invalid" && /选中的内容是空的/.test(String((error as Error).message)));
+  await assert.rejects(place({ ...body, card: { ...card, materials: [{ title: "空", text: " \n\t " }] } }), { code: "assistant.invalid", text_key: "workbench.assistant.error.card-selection" });
 });
 
 /** The composer's upload with a stub Host. */

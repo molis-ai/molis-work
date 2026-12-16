@@ -220,7 +220,9 @@ test("purge needs a second exact home and user-project-count confirmation", asyn
         purge_confirmation: { home_directory: item.home, user_project_count: 0 },
       }),
       (error: unknown) => (error instanceof ActionError && ["installer.uninstall.plan_missing","installer.uninstall.plan_stale","installer.uninstall.conflict","installer.uninstall.purge_confirmation_required","installer.uninstall.step_failed"].includes(error.code))
-        && error.code === "installer.uninstall.purge_confirmation_required",
+        && error.code === "installer.uninstall.purge_confirmation_required"
+        && error.text_key === "workbench.installer.error.purge-confirmation"
+        && error.text_args?.path === item.home && error.text_args?.count === plan.user_project_count,
     );
     assert.equal((await stat(item.userProject.database_path)).isFile(), true);
     assert.equal((await stat(discussionDatabase)).isFile(), true, "a refused purge keeps the discussion database");
@@ -302,11 +304,14 @@ test("changed owned files block uninstall and a failed service step leaves a rec
     const plan = await service.prepare();
     await assert.rejects(
       () => service.confirm({ plan_id: plan.plan_id, decision: "confirmed" }),
-      (error: unknown) => (error instanceof ActionError && ["installer.uninstall.plan_missing","installer.uninstall.plan_stale","installer.uninstall.conflict","installer.uninstall.purge_confirmation_required","installer.uninstall.step_failed"].includes(error.code)) && error.code === "installer.uninstall.step_failed",
+      (error: unknown) => (error instanceof ActionError && ["installer.uninstall.plan_missing","installer.uninstall.plan_stale","installer.uninstall.conflict","installer.uninstall.purge_confirmation_required","installer.uninstall.step_failed"].includes(error.code)) && error.code === "installer.uninstall.step_failed"
+        && error.text_key === "workbench.installer.error.uninstall-progress-saved",
     );
-    const receipt = JSON.parse(await readFile(service.receiptPath, "utf8")) as { state: string; error: string };
+    const receipt = JSON.parse(await readFile(service.receiptPath, "utf8")) as { state: string; error: unknown };
     assert.equal(receipt.state, "failed");
-    assert.match(receipt.error, /injected stop failure/);
+    assert.deepEqual(receipt.error, {
+      code: "installer.service.command_failed", text_key: "workbench.installer.error.service-stop-failed", text_args: { code: 5 },
+    });
     assert.equal((await stat(failed.userProject.database_path)).isFile(), true);
   } finally {
     await rm(failed.directory, { recursive: true, force: true });

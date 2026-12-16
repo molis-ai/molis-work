@@ -1,5 +1,6 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
+import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
 import test from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { connectorAccountActionProvider, ensureSystemAgentService, connectorPluginSlotUsages, connectorUsagesAction, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
@@ -82,10 +83,10 @@ test("ASC-10 ASC-21: real model and image bindings are reported without keys, an
   assert.ok(!(await read(client, first!.connection_id)).usages.some(usage => usage.usage_id === connection.id), "the Home runs no Images, so it reports none");
   const noGenerate = await read(projectClient, first!.connection_id, { ...scoped, permissions: scoped.permissions.filter(permission => permission !== "images:generate") });
   assert.equal(noGenerate.usages[0]?.actions[0]?.available, false);
-  assert.match(noGenerate.usages[0]?.actions[0]?.reason ?? "", /作用域/);
+  assert.equal(noGenerate.usages[0]?.actions[0]?.reason, readWorkbenchText("workbench.connectors.error.action-missing"));
   const noModel = await read(projectClient, first!.connection_id, { ...scoped, permissions: scoped.permissions.filter(permission => permission !== "model:invoke") });
   assert.equal(noModel.usages[0]?.actions[0]?.available, false, "Images v2 also requires model invocation authority");
-  assert.match(noModel.usages[0]?.actions[0]?.reason ?? "", /作用域/);
+  assert.equal(noModel.usages[0]?.actions[0]?.reason, readWorkbenchText("workbench.connectors.error.action-missing"));
   const noRead = await read(projectClient, first!.connection_id, { ...scoped, permissions: ["connectors:management:read"] });
   assert.equal(noRead.usages.length, 0); assert.deepEqual(noRead.issues, [], "a reporter outside the caller's visible directory is not disclosed as an error");
   await assert.rejects(projectClient.invoke({ ...scoped, permissions: ["connectors:management:read"] }, imagesActions.connectionUsages, { connection_id: first!.connection_id }), { code: "actions.forbidden" });

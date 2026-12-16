@@ -1,12 +1,11 @@
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { codeOf, isAbort, statusOf } from "./dom.js";
+import { codeOf, isAbort, statusOf, stepOf } from "./dom.js";
 import { invalidNamingNote, issueNote, type IssueNote } from "./note.js";
 import type { CreatedIssue, Issue, IssuesHost, IssuesPage, PageReport, Pending, QuestionResult, SavedResult, TitledResult } from "./types.js";
 
 const t = globalThis.t;
 
 const UNSENT = "molis:issue-unsent";
-const MODEL_DOWN = ["actions.connection_required", "plugin.model_failed"];
 const NO_WORDS_OF_OURS = ["actions.execution_failed"];
 
 type Stored = Omit<Pending, "images"> & { shots?: number };
@@ -31,7 +30,8 @@ const stored = (): Stored[] => {
 // words. The editor also shows the model's whole reply when naming failed.
 const failureText = (error: unknown) => {
   const code = codeOf(error);
-  if (code && MODEL_DOWN.includes(code)) return issueNote("issues.capture.model-down", { models: true });
+  // The model settings are the fix the failure names (no model, a key or an account the provider refused).
+  if (stepOf(error) === "open_model_settings") return issueNote("issues.capture.model-down", { models: true });
   if (code === "actions.timeout") return issueNote("issues.capture.timed-out");
   if (code === "issues.model_reply_invalid") return invalidNamingNote(error);
   return code && !NO_WORDS_OF_OURS.includes(code) ? messageOf(error) : issueNote("issues.capture.failed");
@@ -98,13 +98,14 @@ export function installCapture(page: IssuesPage): void {
       return null;
     }
   };
-  const organize = async (item: Pending) => {
+  const organize = async (item: Pending, prepared?: () => Promise<unknown>) => {
     item.state = "organizing";
     delete item.note;
     page.render();
     const live = () => scope.alive && item.state === "organizing" && state.pending.includes(item);
     try {
       await page.api("prepare", { draft_id: item.id, description: item.text, images: item.images, ...(item.page ? { page: item.page } : {}) });
+      await prepared?.();
       const result = await page.api<SavedResult | QuestionResult | TitledResult>("name-draft", { draft_id: item.id });
       if (!live()) return;
       if (result.status === "saved") saved(item, result.issue);
@@ -123,8 +124,18 @@ export function installCapture(page: IssuesPage): void {
   page.submit = async () => {
     if (state.importing || state.restoring || (!el.desc.value.trim() && !state.images.length)) return;
     const item: Pending = { id: crypto.randomUUID(), text: el.desc.value, images: state.images, page: where(host) };
-    // The shared draft may have acquired more images in another window since this view read it.
-    const cleared = page.pictures(items => {
+    // The words are kept with their row before the box empties, so closing the page now loses nothing.
+    state.pending.unshift(item);
+    page.remember();
+    el.desc.value = "";
+    state.images = [];
+    void page.composerDraft.clear();
+    page.paint();
+    page.fit(el.desc);
+    el.desc.focus();
+    // The pictures leave the shared draft only once Issue holds them with the row's draft. The shared draft may have acquired more
+    // images in another window since this view read it: only the ones sent are taken out.
+    const handedOver = () => page.pictures(items => {
       const left = items.slice();
       for (const sent of item.images) {
         const index = left.findIndex(image => image.name === sent.name && image.data_url === sent.data_url);
@@ -132,14 +143,7 @@ export function installCapture(page: IssuesPage): void {
       }
       return left;
     });
-    state.pending.unshift(item);
-    el.desc.value = "";
-    state.images = [];
-    void page.composerDraft.clear();
-    page.paint();
-    page.fit(el.desc);
-    el.desc.focus();
-    try { await cleared; await organize(item); } catch (error) { attention(item, messageOf(error)); }
+    try { await organize(item, handedOver); } catch (error) { attention(item, failureText(error)); }
   };
   const settled = async (item: Pending, created: CreatedIssue, original?: Pending) => {
     const { record, token } = splitToken(created);

@@ -15,7 +15,7 @@ export const ownerOf = (work: StoredWork) => workPartition(work);
 export function sentOriginal(input: AssistantSendInput, offered: Omit<HostOfferedOriginalInput, "action"> | undefined, writtenBy?: string) {
   if (!offered || writtenBy || input.written_by || input.reask !== undefined) return undefined;
   if (offered.install_id !== ASSISTANT_INSTALL_ID || offered.input_id !== input.request_id || offered.text !== input.text || offered.written_by !== "person")
-    throw assistantErrors.invalid("发送原件与受理的本人输入不一致");
+    throw assistantErrors.invalid("Original input differs from accepted send", { key: "common.error.invalid" });
   return Object.freeze({ ...offered });
 }
 

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { isIrreversible, isSubjectReader, takesSelectedText, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isIrreversible, isSubjectReader, takesSelectedText, type ActionAvailability, type ActionView, type EffectClass } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ContextualCandidate, SurfaceFocus, SurfaceLanding, SurfacePlace } from "@molis-ai/molis-work-contracts/services/contextual";
 
 /**
@@ -21,13 +21,21 @@ function destinationKey(kind: "intake" | "attach", view: ActionView, id: string)
 const placeOf = (focus: SurfaceFocus): SurfacePlace => focus.place ?? "main";
 const ownerOf = (view: ActionView) => view.provider.plugin_id ?? view.provider.provider_id;
 
+/** Keep a refusal's words with the candidate, without copying arbitrary provider fields onto it. */
+export function candidateAvailability(state: ActionAvailability, effect: EffectClass): ActionAvailability {
+  if (!state.available) {
+    return { available: false, code: state.code, reason: state.reason, ...(state.kind && { kind: state.kind }),
+      ...(state.text_key && { text_key: state.text_key }), ...(state.text_args && { text_args: state.text_args }) };
+  }
+  return isIrreversible(effect)
+    ? { available: false, code: "actions.unavailable", reason: "Irreversible actions cannot be suggested", text_key: "workbench.kernel.error.irreversible" }
+    : { available: true };
+}
+
 function candidateOf(kind: "intake" | "attach", view: ActionView, declared: { title: string; verb: string; describe: string; effect?: "creates" | "proposes"; multiple?: boolean }, id: string, own: boolean, position?: SurfaceLanding["position"]): ContextualCandidate {
   const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
-  // Irreversible commands cannot be declared (the plugin SDK refuses them), but a directory is only a snapshot: never offer one.
-  const unavailable = !view.availability.available ? view.availability.reason
-    : isIrreversible(view.action.effect) ? "不可撤回的动作不在情境推荐里提供" : undefined;
   return { key: destinationKey(kind, view, id), offer_id: id, title: declared.verb, intent: "capture", apply: "record", hint: declared.describe,
-    source: reference, action: reference, provider_title: view.provider.title, available: unavailable === undefined, ...(unavailable ? { reason: unavailable } : {}),
+    source: reference, action: reference, provider_title: view.provider.title, ...candidateAvailability(view.availability, view.action.effect),
     origin: kind, ...(position ? { position } : {}), ...(declared.effect === "proposes" || declared.multiple ? { always_card: true as const } : {}), ...(own ? { own: true as const } : {}) };
 }
 

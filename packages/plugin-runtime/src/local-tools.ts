@@ -1,3 +1,4 @@
+import { platformRefusal } from "./plugin-refusal-door.js";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   PLUGIN_LOCAL_TOOLS_PERMISSION,
@@ -33,7 +34,7 @@ export function createPluginLocalToolsClient(manifest: PluginManifest, port: Plu
   const declared = manifest.permissions.some(entry => entry.permission === PLUGIN_LOCAL_TOOLS_PERMISSION);
   const permit = () => {
     gate.assertActive();
-    if (!declared) throw errors.local_tools_permission_undeclared("清单未声明本机工具服务需要的权限");
+    if (!declared) throw errors.local_tools_permission_undeclared("Plugin does not declare local tool access", { key: "common.error.forbidden" });
     gate.requireGrant(PLUGIN_LOCAL_TOOLS_PERMISSION);
   };
   const frozen = Object.freeze({ ...declaration });
@@ -48,9 +49,9 @@ export function createPluginLocalToolsClient(manifest: PluginManifest, port: Plu
     },
     async isExecutable(path: string, options: { readonly signal?: AbortSignal } = {}) {
       permit();
-      if (declaration.custom_executables !== true) throw errors.local_tools_custom_undeclared("清单没有声明可以查自己选的路径（custom_executables）");
+      if (declaration.custom_executables !== true) throw errors.local_tools_custom_undeclared("Plugin does not declare custom executables", { key: "common.error.forbidden" });
       if (typeof path !== "string" || path.length === 0 || path.length > PATH_LIMIT || path.includes("\0") || !path.startsWith("/")) {
-        throw errors.local_tools_input_invalid("只能查一个绝对路径");
+        throw platformRefusal(errors.local_tools_input_invalid("Executable lookup requires an absolute path", { key: "workbench.plugin-runtime.error.absolute-path" }));
       }
       options.signal?.throwIfAborted();
       const runnable = await port.isExecutable(path, options.signal ? { signal: options.signal } : {});

@@ -7,15 +7,24 @@ export function requiredElement(root: ParentNode, selector: string): HTMLElement
   if (!element) throw new Error('Missing account element: ' + selector);
   return element;
 }
-function createAccountToast(): (text: string) => void {
+function createAccountToast(): (text: string, failure?: unknown) => void {
   const toast = document.createElement('div');
   toast.className = 'mw-toast mw-account-toast'; toast.hidden = true;
   toast.setAttribute('role', 'status'); toast.setAttribute('aria-live', 'polite');
   document.body.append(toast);
   let toastTimer: ReturnType<typeof setTimeout> | undefined, pendingToast = '';
+  let pendingFailure: unknown;
   const showToast = () => {
     if (!pendingToast || document.hidden) return;
     clearTimeout(toastTimer);
+    if (pendingFailure !== undefined) {
+      toast.hidden = false;
+      molisWorkRequest.toast(toast, pendingFailure, pendingToast);
+      pendingToast = '';
+      pendingFailure = undefined;
+      return;
+    }
+    toast.classList.remove('is-error');
     toast.textContent = pendingToast;
     pendingToast = '';
     toast.hidden = false;
@@ -29,7 +38,8 @@ function createAccountToast(): (text: string) => void {
     showToast();
   } catch { /* Storage may be unavailable; a toast is presentation only. */ }
   // An empty text drops a toast still waiting for the page to be seen (the thing it was about is over).
-  return text => {
+  return (text, failure) => {
+    pendingFailure = failure;
     pendingToast = text;
     showToast();
   };
@@ -38,7 +48,7 @@ function createAccountMenu() {
   const style = document.createElement('style');
   style.textContent = '.mw-account-popover{position:fixed;z-index:10000;width:264px;max-width:calc(100vw - 24px);box-sizing:border-box;padding:8px;border:0;border-radius:12px;background:var(--popover);color:var(--ink);box-shadow:var(--lift-2);font:13px/1.5 var(--font)}.mw-account-popover[hidden]{display:none}.mw-account-popover :is(button:not(.mw-btn),.mw-account-sync){display:flex;align-items:center;width:100%;box-sizing:border-box;min-height:40px;padding:8px 10px;border:0;border-radius:6px;background:transparent;color:inherit;text-decoration:none;font:inherit;cursor:pointer;text-align:left}.mw-account-popover .mw-account-sync[hidden]{display:none}.mw-account-popover .mw-account-sync{gap:6px;font-size:12px;color:var(--muted)}.mw-account-popover .mw-account-sync:is([data-sync-phase=conflict],[data-sync-phase=failed]){color:var(--red)}.mw-account-popover :is(button:not(.mw-btn),.mw-account-sync):hover{background:var(--nav-hover)}.mw-account-popover :is(button:not(.mw-btn),.mw-account-sync):focus-visible{outline:var(--focus-stroke);outline-offset:-2px}@media (pointer:coarse),(max-width:760px){.mw-account-popover :is(button:not(.mw-btn),.mw-account-sync),.mw-account-popover .mw-account-renew .mw-btn{min-height:44px}}.mw-account-popover button:disabled{opacity:.5;cursor:wait}.mw-account-summary{padding:8px 10px 12px;margin-bottom:4px;border-bottom:1px solid var(--line)}.mw-account-summary strong,.mw-account-summary small{display:block;overflow-wrap:anywhere}.mw-account-summary small{color:var(--muted);font-size:12px}.mw-account-note{margin:0;color:var(--muted);font-size:12px;overflow-wrap:anywhere}.mw-account-note[hidden]{display:none}.mw-account-renew[data-expired]{display:grid;gap:10px;padding:4px 10px 12px;margin-bottom:4px;border-bottom:1px solid var(--line)}.mw-account-renew .mw-btn{width:100%;justify-content:center}.mw-account-popover[data-expired] .mw-account-sync{display:none}.mw-account-feedback{margin:8px 10px;font-size:12px;overflow-wrap:anywhere}.mw-account-feedback:empty{display:none}.mw-account-feedback[role=alert]{color:var(--red)}.project-directory-topbar [data-account-link]{max-width:240px;gap:8px}.project-directory-topbar [data-personal-name]{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.project-directory-topbar [data-personal-status]{color:var(--muted);font-size:12px;white-space:nowrap}';
   document.head.append(style);
-  style.textContent += '.mw-account-toast{position:fixed;z-index:10001;inset-inline:0;bottom:28px;margin-inline:auto;pointer-events:none}';
+  style.textContent += '.mw-account-toast.is-error:not(.is-visible){display:none}.mw-account-toast{position:fixed;z-index:10001;inset-inline:0;bottom:28px;margin-inline:auto;pointer-events:none}';
   const announce = createAccountToast();
   style.textContent += '@media(max-width:480px){.project-directory-topbar [data-personal-status]{display:none}.project-directory-topbar [data-account-link]{flex-shrink:0;max-width:120px}.project-directory-topbar .brand{white-space:nowrap}}';
   const menu = document.createElement('div');
@@ -89,10 +99,14 @@ export function createAccountMenuController(state: () => AccountMenuState, refre
   const links = [...document.querySelectorAll<HTMLElement>('[data-account-link]')];
   const {menu,notice,announce} = createAccountMenu();
   let trigger: HTMLElement | null = null, showingLoading = false;
-  const feedback = (text: string, error = false) => {
+  const feedback = (text: string, error = false, failure?: unknown) => {
+    const write = (target: HTMLElement) => {
+      if (failure !== undefined) molisWorkRequest.show(target, failure, text);
+      else target.textContent = text;
+    };
     if (!error) showingLoading = false;
-    requiredElement(menu, '[role="' + (error ? 'alert' : 'status') + '"]').textContent = text;
-    if (state().preparing && error && text) requiredElement(notice, '[data-account-transition-message]').textContent = text;
+    write(requiredElement(menu, '[role="' + (error ? 'alert' : 'status') + '"]'));
+    if (state().preparing && error && text) write(requiredElement(notice, '[data-account-transition-message]'));
   };
   const close = (focus = false) => {
     menu.hidden = true; links.forEach(a => a.setAttribute('aria-expanded', 'false'));

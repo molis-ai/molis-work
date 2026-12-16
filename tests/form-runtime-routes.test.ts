@@ -8,6 +8,7 @@ import type { FormRecord, FormSubmissionRecord } from "@molis-ai/molis-work-plug
 import { FORM_ANSWER_FORMAT } from "@molis-ai/molis-work-plugin-form";
 import { openFormStore } from "./fixtures/plugin-home-stores.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { pageText } from "./fixtures/page-text.js";
 
 /**
  * Forms runs as a Plugin Runtime plugin in each project (W4-04): its page reaches it under the
@@ -28,7 +29,11 @@ test("W4-04-03 the page reaches Forms through the project's Runtime routes: edit
   form = (await home.web.post<{ form: FormRecord }>(`${forms}/${form.id}/generate-questions`, { prompt: "还想要什么" })).form;
   assert.deepEqual(form.questions.map(question => question.title), ["用得最多的工具", "还想要什么"]);
   form = (await home.web.post<{ form: FormRecord }>(`${forms}/${form.id}/publish`, {})).form;
-  await assert.rejects(home.web.post(`${forms}/${form.id}/submit`, { answers: {} }), { message: /请回答/u });
+  const refused = await fetch(`${home.origin}${forms}/${form.id}/submit`, { method: "POST", body: JSON.stringify({ answers: {} }),
+    headers: { "content-type": "application/json", origin: home.origin, "x-molis-work-control-token": home.controlToken, "x-molis-work-idempotency-key": crypto.randomUUID() } });
+  const failure = await refused.json(), key = "form.fill.missing-required-title", args = { title: form.questions[0]!.title };
+  assert.deepEqual([refused.status, failure.code, failure.text_key, failure.text_args, failure.error],
+    [400, "form.invalid", key, args, pageText("zh", "form")(key, args)]);
   const { submission } = await home.web.post<{ submission: FormSubmissionRecord }>(`${forms}/${form.id}/submit`, { answers: { [form.questions[0]!.id]: "编辑器" } });
   assert.equal(submission.source, "preview", "the page is the person; without a claim it is the trial fill");
   const results = await home.web.get<{ analysis: { submission_count: number } }>(`${forms}/${form.id}/results`);

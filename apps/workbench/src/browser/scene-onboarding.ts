@@ -21,7 +21,7 @@ export function sceneOnboarding(request: UiRequest, readStream: typeof readEvent
   let undo: { operation: "remove" | "revert"; request_id: string } | undefined;
   const applied = new Map<string, BlueprintApplyStep>(), undone = new Map<string, UndoStep>();
 
-  function report(e: unknown) { error.hidden = false; error.textContent = request.text(e, words("workbench.scene.load-error")); }
+  function report(e: unknown) { error.hidden = false; request.show(error, e, words("workbench.scene.load-error")); }
   async function action(run: () => Promise<void> | void) {
     if (busy) return;
     busy = true; error.hidden = true; frame.setAttribute("aria-busy", "true");

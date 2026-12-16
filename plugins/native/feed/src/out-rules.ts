@@ -73,7 +73,7 @@ export class FeedOutRuleStore {
 
   get(projectId: string, ruleId: string): FeedOutRuleRecord {
     const row = this.db.get("SELECT * FROM feed_out_rules WHERE rule_id = ?", ruleId) as Row | undefined;
-    if (!row) throw feedErrors.out_rule_not_found("找不到这条捕捉规则");
+    if (!row) throw feedErrors.out_rule_not_found("Capture rule not found", { key: "feed.factory.original-capture-rule-doesn-t-exist-may-have" });
     return mapOutRule(row, projectId);
   }
 
@@ -135,7 +135,7 @@ export class FeedOutRuleStore {
     `,
     next.name, next.enabled ? 1 : 0, JSON.stringify(next.match), next.updated_at, next.admission, next.judgment ? JSON.stringify(next.judgment) : null, next.revision,
     next.rule_id, expectedRevision ?? null, expectedRevision ?? null);
-    if (!result.changes) throw feedErrors.revision_conflict("规则已变化，请刷新后再保存");
+    if (!result.changes) throw feedErrors.revision_conflict("Capture rule changed before save", { key: "feed.error.rule-changed" });
     if (formerSource && formerSource !== next.match.source_id) this.db.changed?.("source", formerSource, ["self"]);
     this.changed(next);
     return next;
@@ -286,13 +286,13 @@ export function parseFeedOutRulePatch(body: Readonly<Record<string, unknown>>): 
 function normalizeAdmission(value: unknown): "suggest" | "inbox" {
   if (value === undefined || value === "suggest") return "suggest";
   if (value === "inbox") return "inbox";
-  throw feedErrors.out_rule_invalid("请选择仅建议或自动加入 Inbox");
+  throw feedErrors.out_rule_invalid("Invalid capture rule admission mode", { key: "feed.error.rule-admission" });
 }
 
 function normalizeName(value: string): string {
   const name = value.trim();
   if (!name) {
-    throw feedErrors.out_rule_invalid("请填写规则名称");
+    throw feedErrors.out_rule_invalid("Capture rule needs a name", { key: "feed.error.rule-name-required" });
   }
   return name;
 }
@@ -302,7 +302,7 @@ function normalizeMatch(match: FeedOutRuleMatch): FeedOutRuleMatch {
   const sourceId = match.source_id?.trim() ?? "";
   const sourceKind = match.source_kind?.trim() ?? "";
   if (!contains && !sourceId && !sourceKind) {
-    throw feedErrors.out_rule_invalid("请填写包含关键字，或选择来源过滤");
+    throw feedErrors.out_rule_invalid("Capture rule needs a keyword or source filter", { key: "feed.error.rule-filter-required" });
   }
   return {
     ...(contains ? { contains } : {}),

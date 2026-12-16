@@ -45,17 +45,17 @@ export function assertOwnPartitionFile(home: string, partitionId: string, candid
     normalized = path.join(realHome, path.relative(rawHome, normalized));
   }
   if (normalized !== root && !normalized.startsWith(root + path.sep)) {
-    throw new ActionError("actions.forbidden", "插件只能读写它所在分区的库和文件");
+    throw new ActionError("actions.forbidden", "Plugin storage access outside its partition", { text_key: "common.error.forbidden" });
   }
   const relative = path.relative(realHome, normalized);
   if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
-    throw new ActionError("actions.forbidden", "插件只能读写它所在分区的库和文件");
+    throw new ActionError("actions.forbidden", "Plugin storage access outside its partition", { text_key: "common.error.forbidden" });
   }
   let current = realHome;
   for (const segment of relative.split(path.sep)) {
     current = path.join(current, segment);
     try {
-      if (lstatSync(current).isSymbolicLink()) throw new ActionError("actions.forbidden", "插件只能读写它所在分区的库和文件");
+      if (lstatSync(current).isSymbolicLink()) throw new ActionError("actions.forbidden", "Plugin storage access outside its partition", { text_key: "common.error.forbidden" });
     } catch (error) {
       if (error instanceof ActionError) throw error;
       if ((error as NodeJS.ErrnoException).code === "ENOENT") break;
@@ -78,7 +78,7 @@ export function assertOwnPartitionFile(home: string, partitionId: string, candid
     }
   }
   if (resolved !== root && !resolved.startsWith(root + path.sep)) {
-    throw new ActionError("actions.forbidden", "插件只能读写它所在分区的库和文件");
+    throw new ActionError("actions.forbidden", "Plugin storage access outside its partition", { text_key: "common.error.forbidden" });
   }
   return resolved;
 }
@@ -353,7 +353,7 @@ export class PartitionPlatformServices {
   async overviewRow(library: OverviewLibrary, kind: string, rowId: string) {
     if (this.overview.stale(library)) {
       this.overviewIndex.derive(library);
-      if (await this.overviewIndex.settled(library) === "failed") throw new ActionError("actions.plugin_unavailable", "暂时无法读取提醒");
+      if (await this.overviewIndex.settled(library) === "failed") throw new ActionError("actions.plugin_unavailable", "Reminder read unavailable", { text_key: "workbench.partition.error.reminders-unavailable" });
     }
     return this.overview.row(library, kind, rowId);
   }

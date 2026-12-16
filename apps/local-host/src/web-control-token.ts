@@ -14,7 +14,7 @@ export function resolveWebControlToken(options: {
   const injected = options.controlToken?.trim();
   if (injected) {
     if (injected.length < 32 || injected.length > 512) {
-      throw new Error("Web control token 长度无效");
+      throw new Error("Invalid web control token length");
     }
     return injected;
   }

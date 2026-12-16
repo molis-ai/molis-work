@@ -854,7 +854,8 @@ export const createPlacement = (host: PlacementHost) => {
         append(held!.items);
         const more = () => {
           if (!held!.next && held!.error === null) return;
-          const reason = node("p", held!.error || "");
+          const reason = node("p", "");
+          if (held!.error) molisWorkRequest.show(reason, held!.error.cause, readText("workbench.placement.couldn-t-read-project-s-items"));
           const button = node(
             "button",
             source.title + " · " + readText(held!.error === null ? "workbench.side-panel-files.load-more" : "common.control.retry"),
@@ -875,7 +876,7 @@ export const createPlacement = (host: PlacementHost) => {
               held!.next = page.next_cursor;
               held!.error = null;
             } catch (error) {
-              held!.error = (error as Error).message || readText("workbench.placement.couldn-t-read-project-s-items");
+              held!.error = { cause: error };
             }
             reason.remove();
             button.remove();

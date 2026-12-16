@@ -11,13 +11,13 @@ import type { AgentStartAuthority } from "./index.js";
 export async function attachedImages(request: Pick<AgentStartRequest, "image_materials">, authority: Pick<AgentStartAuthority, "attachmentImage">): Promise<Array<{ material_id: string; bytes: Uint8Array }>> {
   const wanted = request.image_materials ?? [];
   if (!wanted.length) return [];
-  if (new Set(wanted.map(item => item.material_id)).size !== wanted.length) throw agentErrors.capability_unavailable("一轮里有重复的图片");
+  if (new Set(wanted.map(item => item.material_id)).size !== wanted.length) throw agentErrors.capability_unavailable("Duplicate image in this run", { key: "workbench.agent-host.error.images-duplicate" });
   const read = authority.attachmentImage;
-  if (!read) throw agentErrors.capability_unavailable("这个调用方还不能把图片交给模型");
+  if (!read) throw agentErrors.capability_unavailable("Caller cannot send images to the model", { key: "workbench.agent-host.error.images-unsupported" });
   return Promise.all(wanted.map(async item => {
-    if (item.attachment?.subject?.kind !== CONVERSATION_ATTACHMENT_SUBJECT_KIND) throw agentErrors.capability_unavailable(`「${item.title}」不是这里添加的图片`);
+    if (item.attachment?.subject?.kind !== CONVERSATION_ATTACHMENT_SUBJECT_KIND) throw agentErrors.capability_unavailable("Image is not a conversation attachment", { key: "workbench.agent-host.error.image-source", args: { title: item.title } });
     const image = await read(item.attachment);
-    if (!(CONVERSATION_ATTACHMENT_IMAGE_TYPES as readonly string[]).includes(image.media_type) || image.media_type !== item.media_type) throw agentErrors.capability_unavailable(`「${item.title}」不是能给模型看的图片`);
+    if (!(CONVERSATION_ATTACHMENT_IMAGE_TYPES as readonly string[]).includes(image.media_type) || image.media_type !== item.media_type) throw agentErrors.capability_unavailable("Attachment is not a supported model image", { key: "workbench.agent-host.error.image-type", args: { title: item.title } });
     return { material_id: item.material_id, bytes: image.bytes };
   }));
 }

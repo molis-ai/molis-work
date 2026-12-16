@@ -1,5 +1,5 @@
 import { editConnection, loadConnections, openConnections, paintConn, paintConnections, syncParameters, usePreset } from "./connections.js";
-import { messageOf, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { loadJobs, readJob, rememberJob } from "./jobs.js";
 import { paintList, showCompose } from "./list.js";
 import { paintResult } from "./result.js";
@@ -187,7 +187,7 @@ async function click(page: ImagesPage, event: Event): Promise<void> {
   const command = COMMANDS.find(({ attr }) => target.hasAttribute(attr));
   if (!command) return;
   try { await command.run(page, target, target.getAttribute(command.attr) ?? ""); }
-  catch (error) { page.say(messageOf(error) || uiText.text("images.error.request"), true); }
+  catch (error) { page.showFailure(error); }
 }
 
 export function installCommands(page: ImagesPage): void {
@@ -196,6 +196,6 @@ export function installCommands(page: ImagesPage): void {
     const detail = (event as CustomEvent<{ itemId?: unknown; quiet?: boolean }>).detail;
     if (typeof detail?.itemId !== "string" || !detail.itemId) return;
     event.preventDefault();
-    void openJob(page, detail.itemId, detail.quiet).catch(error => page.say(messageOf(error) || uiText.text("images.error.history"), true));
+    void openJob(page, detail.itemId, detail.quiet).catch(error => page.showFailure(error, uiText.text("images.error.history")));
   });
 }

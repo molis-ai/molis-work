@@ -1,5 +1,6 @@
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
+import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { MolisWorkLocalHost, assistantServiceFor, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
@@ -126,7 +127,7 @@ for (const { boundary, action } of scenarios) {
       const withdrawnId = action === "withdraw" ? inputId! : unrelatedId!;
       // The SDK cannot retract text already sent to the model. The validated
       // withdrawal request still cancels an in-flight use before its commit.
-      await assert.rejects(home.web.post<AssistantWorkView>(`/api/assistant/works/${sent.work.work_id}/control`, { kind: "withdraw", run_id: sent.run_id!, input_id: withdrawnId }), /这条补充已经放进上下文，撤不回了/);
+      await assert.rejects(home.web.post<AssistantWorkView>(`/api/assistant/works/${sent.work.work_id}/control`, { kind: "withdraw", run_id: sent.run_id!, input_id: withdrawnId }), { status: 409, code: "agent.input_applied", message: readWorkbenchText("workbench.agent-host.error.input-applied", "zh") });
       const afterRequest = await adapter.inputs!.read!({ session_id: sent.work.session_id!, input_id: withdrawnId });
       assert.ok(afterRequest?.state === "run" && ["applied", "read"].includes(afterRequest.receipt.state));
       assert.equal(captured?.[0].signal?.aborted, action === "withdraw");

@@ -54,13 +54,13 @@ export function createFeedContentHandlers(feed: FeedApplication, board: string, 
     return [...items, ...sources];
   }), bindActionHandler(feedSubjectAction, async (input, caller) => {
     const item = await hydrate(feed.getFeedItem(board, input.subject_id));
-    if (item.disposition === "archived") throw new ActionError("actions.subject_unavailable", "材料已归档，请回到原记录查看");
+    if (item.disposition === "archived") throw new ActionError("actions.subject_unavailable", "Feed material is archived", { text_key: "feed.error.material-archived" });
     return subjectContextPage({ subject: { kind: "feed_item", id: item.item_id }, revision: String(item.revision), title: feedDisplayTitle(item),
       content: feedItemBody(item),
       ...(item.linked_goal_id ? { attached_to: [{ kind: "goal", id: item.linked_goal_id }] } : {}), open: { surface: FEED_PLUGIN_ID, id: item.item_id } }, input, caller);
   }), bindActionHandler(feedSourceSubjectAction, (input, caller) => {
     const source = feed.sources.list(board).find(source => source.source_id === input.subject_id);
-    if (!source) throw new ActionError("actions.subject_unavailable", "来源已不存在");
+    if (!source) throw new ActionError("actions.subject_unavailable", "Source not found", { text_key: "feed.error.source-not-found" });
     return subjectContextPage({ subject: { kind: "source", id: source.source_id }, revision: source.updated_at,
       title: source.name, content: [source.description, `状态：${source.status}`, source.last_error_code].filter(Boolean).join("\n"),
       open: { surface: "source-workbench", id: source.source_id } }, input, caller);

@@ -100,7 +100,7 @@ export function createComposer({
   document.addEventListener("molis:discussion-return-bottom", (event) => {
     enterDiscussion((event as CustomEvent<{threadId?: string}>).detail?.threadId || "");
     input.focus();
-  });
+  }, { signal: session.signal });
   document.addEventListener("molis:discussion-state", (event) => {
     const detail = (event as CustomEvent<{target?: {threadId: string}; showUnreadDot?: boolean}>).detail || {};
     if (display.discussionMode) {
@@ -110,7 +110,7 @@ export function createComposer({
     }
     if (detail.showUnreadDot) host.lineConversation?.({ unread: true });
     if (sendToOpen()) paintSendTo();
-  });
+  }, { signal: session.signal });
   /** Who the next Send goes to: the work in front, a discussion topic, or a new work — 助理 by default (POLISH-11: this page's own place is never said); a place is named first only when it is not this page's (#1919), so words typed here are not filed elsewhere unseen. */
   const receiverNow = () => {
     const work = getWork();
@@ -194,7 +194,11 @@ export function createComposer({
   };
   function askAssistant() { const page = globalThis.molisBarReceivers?.front() || null; if (page && editorState.declined !== page) { editorState.declined = page; syncComposer(); heading.drawHead(); } }
   // Closing the Assistant hands the bar back to the page in front, even one the person had chosen the Assistant over.
-  if (panel) new MutationObserver(() => { if (panel.hidden) editorState.declined = null; syncComposer(); }).observe(panel, { attributes: true, attributeFilter: ["hidden"] });
+  if (panel) {
+    const observer = new MutationObserver(() => { if (panel.hidden) editorState.declined = null; syncComposer(); });
+    observer.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
+    session.signal.addEventListener("abort", () => observer.disconnect(), { once: true });
+  }
 
   /** One Send from the composer: the work it is for is the one in front now, whatever the person opens while it is on its way. */
   const sendNow = async (sent: ComposerSubmission): Promise<ComposerOutcome> => {
@@ -289,7 +293,14 @@ export function createComposer({
     // The SDK keys retained attachments and unconfirmed sends by adapter identity.
     // It awaits write() for persistence. Only prepare() consumes the work's revision.
     composer = window.molisComposer!(compose, { kind: "ai", entry: "assistant", labels: words, draft: { adapter: draftHere as ComposerDraftAdapter },
-      notice: display.discussionMode ? undefined : sender.previousReceipt(() => composer?.refresh("lines")),
+      notice: display.discussionMode ? undefined : sender.previousReceipt(() => composer?.refresh("lines"), (edit, id) => {
+        // Only the original, unedited opening can be put away after reload.
+        // Even retyping the same words or adding a single file keeps the new draft.
+        if (session.signal.aborted || editorState.boundPage || display.discussionMode || draftHere?.savedEdit !== edit ||
+          composer?.files().length || composer?.materials().length || materials.sendMaterials().length) return;
+        void draftHere.sent?.();
+        void switchTo(id);
+      }),
       newDraftOnSend: display.discussionMode ? undefined : { checking: readText("workbench.assistant-send.checking"), restore: readText("workbench.assistant-send.recover"), returnToDraft: readText("workbench.assistant-send.return-to-draft") },
       receiver: receiverNow, delivery: deliveryNow, get controls() { return controlsNow(); }, get commands() { return display.discussionMode ? [] : catalog.commands(); },
       attachments: upload, onMaterials: () => materials.paintMats(),
@@ -306,7 +317,7 @@ export function createComposer({
   };
   /** Keeps the composer on the receiver in front; redrawn only when what it shows changed, so a poll never closes its menu. */
   function syncComposer() {
-    if (!window.molisComposer) return;
+    if (session.signal.aborted || !window.molisComposer) return;
     const page = display.discussionMode ? null : pageInFront();
     const desiredMount = composerKey();
     // Once the first message has a work, its editor is still the very same draft.
@@ -344,7 +355,7 @@ export function createComposer({
     if (fill) return Promise.resolve(before).then(revision => fill(into.draft_from_composer!, text, revision)).then(() => { host.showToast?.(readText("workbench.assistant-send.written-into-form-goes-back-only-when-press")); return { state: "sent" }; }, (error) => ({ state: "failed", message: error.message }));
     const { materials, over, positions } = upload.take(sent.materials);
     if (over.length) return { state: "failed", message: over[0].reason, unreadable: over };
-    const asked = { projectOnce, request_id: sent.request_id, delivery: sent.delivery, materials, ...(before ? { before } : {}) };
+    const asked = { projectOnce, edit: draftHere?.savedEdit, request_id: sent.request_id, delivery: sent.delivery, materials, ...(before ? { before } : {}) };
     const outcome = (error: SendError): ComposerOutcome => ["ui_host.outcome_unknown", "assistant.pending_request"].includes(error.code!) ? { state: "unknown", check: () => { editorState.sending += 1;
       return error.checkSend().finally(() => { editorState.sending -= 1; setTimeout(syncComposer, 0); }); } }
       : { state: "failed", message: error.message, ...recoveryOf(error),
@@ -361,7 +372,10 @@ export function createComposer({
     if (editorState.boundPage) { host.showToast?.(readText("workbench.side-panel-browser.files-were-not-given-page"), true); return; }
     composer?.attach(chosen);
   }
-  globalThis.molisBarReceiverChanged = () => syncComposer();
+  globalThis.molisBarReceiverChanged = syncComposer;
+  session.signal.addEventListener("abort", () => {
+    if (globalThis.molisBarReceiverChanged === syncComposer) globalThis.molisBarReceiverChanged = undefined;
+  }, { once: true });
   const stripPending = () => (composer && !editorState.boundPage ? composer.materials() : []).map((one) => ({ kind: one.kind === "attachment" ? upload.material(one.ref)?.kind || "file" : "object", title: one.title }));
   const externalMentions = () => (composer && !editorState.boundPage ? composer.materials() : []).flatMap(one => one.kind === "material" && one.ref?.subject?.kind === "external_session" ? [{ id: one.ref.subject.id, title: one.title }] : []);
   function pickFile() { compose.querySelector<HTMLElement>("[data-composer-add]")?.click(); }
@@ -385,7 +399,7 @@ export function createComposer({
     const t = event.target as Node;
     if (!island.isConnected || t?.nodeType !== 1) return;
     for (const [pop, close, ...btns] of popovers()) if (pop && !pop.hidden && !pop.contains(t) && !btns.some((b) => b?.contains(t))) close(false);
-  });
+  }, { signal: session.signal });
   document.addEventListener("keydown", (event) => {
     if (!island.isConnected || event.key !== "Escape" || event.defaultPrevented || (event.target as Element)?.closest?.("dialog[data-position-dialog][open], .mw-presentation__more[open]")) return;
     const stop = () => { event.preventDefault(); event.stopPropagation(); }, put = ([pop, close, btnEl]: Popover) => pop && !pop.hidden && (stop(), close(false), (materials.visible(btnEl) ? btnEl : input)?.focus(), true);
@@ -398,7 +412,7 @@ export function createComposer({
     stop();
     if (display.presentation?.on) { display.presentation.set(false); island.querySelector<HTMLElement>("[data-assistant-expand]")?.focus(); }
     else { setPanel(false); input.focus(); }
-  });
+  }, { signal: session.signal });
   const rememberChoice = (event: Event) => {
     if (!editorState.boundPage && !display.discussionMode) receipts.edit(Boolean(input.value), event.type === "molis-work:composer-draft-restored");
   };

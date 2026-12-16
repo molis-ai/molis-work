@@ -22,7 +22,7 @@ test("the Assistant module exports one factory and tolerates a page without a do
 test("the browser hand-back, re-ask and skill redo are page sends, while the input preserves its author", async () => {
   const sent: Array<{ written_by?: string; text?: string; submission_id?: string }> = [];
   const work = { ...assistantWorkFixture, session_id: "held" };
-  const session = { works: [work], curId: work.work_id, view: { work, rounds: [] } };
+  const session = { signal: new AbortController().signal, works: [work], curId: work.work_id, view: { work, rounds: [] } };
   const api = async (path: string, method: string, body: typeof sent[number]) => {
     assert.deepEqual([path, method], ["/send", "POST"]);
     sent.push(body);
@@ -49,7 +49,7 @@ test("the browser hand-back, re-ask and skill redo are page sends, while the inp
 test("a page handover sends directly with stable keys without touching the person's input", async () => {
   const sent: Array<[string, { named: string; written_by: string }]> = [];
   const { delegate } = assistantModule("page-messages", { document: listener, window: listener, crypto, TextEncoder }).createPageMessages({
-    tray: { files: [], materialRevision: 0 }, editorState: { sending: 0 }, choices: { ensureExecutors: async () => {} }, heading: { aboutObject: async () => {} },
+    session: { signal: new AbortController().signal }, tray: { files: [], materialRevision: 0 }, editorState: { sending: 0 }, choices: { ensureExecutors: async () => {} }, heading: { aboutObject: async () => {} },
     composer: { say: (...args: typeof sent[number]) => sent.push(args) }, materials: { paintMats: noop }, targeting: {},
   });
   const text = "from the page", long = "page-message-".repeat(8);
@@ -110,7 +110,7 @@ test("S-plugin-connection-card B1 the mounted card checks every address before e
     const globals = { URL, t, clearTimeout, document: listener, window: { ...listener, open: () => ({ close: noop, location: { replace: open } }) },
       molisWorkRequest: Object.assign(async () => ({ authorization_url: url }), { show: showFailureWords }),
       molisWorkOpenExternalUrl: external ? open : undefined };
-    const card = assistantModule("connection", globals).createConnection({ thread: listener, api: async () => ({ state: "ask", html: "login", setup: {} }) });
+    const card = assistantModule("connection", globals).createConnection({ session: { signal: new AbortController().signal }, thread: listener, api: async () => ({ state: "ask", html: "login", setup: {} }) });
     const note = { set textContent(value: string) { denied.push(value); }, classList: { add: noop } };
     const root = { dataset: {}, isConnected: true, contains: () => false, setAttribute: noop, removeAttribute: noop,
       querySelector: (selector: string) => selector === ".connection-need-area__note" ? note : null,
@@ -129,9 +129,10 @@ test("D0007 D0337 actual list script rejects late A/B/A responses and preserves 
   const pending: Array<{ route: string; resolve(value: { items: Array<{ work_id: string; draft: string; draft_revision?: number }>; next_cursor?: string | null }): void }> = [];
   let route = "A";
   const session = { works: [] as typeof assistantWorkFixture[], curId: null as string | null };
+  const removed: string[] = [];
   const { loadWorks } = assistantModule("works", { document: new EventTarget(), CustomEvent }).createWorks({
     host: { route: () => route }, api: (_path: string, _method: string, _body: unknown, at: string) => new Promise(resolve => pending.push({ route: at, resolve })),
-    session, island: { isConnected: true }, paintList: noop, paintAim: noop, info: { paintSum: noop }, heading: { drawHead: noop },
+    session, removed: (id: string) => removed.push(id), island: { isConnected: true }, paintList: noop, paintAim: noop, info: { paintSum: noop }, heading: { drawHead: noop },
   });
   const list = { loadWorks, read: () => structuredClone(session.works), edit: (id: string, draft: string, draft_revision: number) => {
     session.curId = id;
@@ -153,6 +154,17 @@ test("D0007 D0337 actual list script rejects late A/B/A responses and preserves 
   pending[4]!.resolve({ items: [{ ...work, draft: "older server text", draft_revision: 2 }] }); await refresh;
   assert.equal(list.read()[0].draft, "new local text", "refresh preserves the person's current draft");
   assert.equal(list.read()[0].draft_revision, 7, "the draft and its revision remain one observation");
+  const old = list.loadWorks();
+  session.curId = "just-receipted";
+  pending[5]!.resolve({ items: [] }); await old;
+  assert.deepEqual(removed, [], "an older listing cannot revoke a just-opened work");
+  await new Promise<void>(resolve => setImmediate(resolve));
+  pending[6]!.resolve({ items: [{ ...work, work_id: "just-receipted" }] });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(list.read()[0].work_id, "just-receipted");
+  const closed = list.loadWorks();
+  pending[7]!.resolve({ items: [] }); await closed;
+  assert.deepEqual(removed, ["just-receipted"], "confirmed removal uses the stream's own teardown");
 });
 
 test("a work in front takes the new conversation's starting points out of its details, so they never show its state as it was", () => {
@@ -231,7 +243,7 @@ test("the recipient uses a clone of the named page glyph from its own sprite", (
 test("files from the side pane explain why a page receiver cannot accept them", () => {
   const notes: string[] = [];
   const composer = assistantModule("composer", { document: listener, navigator: { platform: "Mac" } }).createComposer({
-    readText: t.text, compose: listener, editorState: { boundPage: {} }, host: { showToast: (text: string) => notes.push(text) },
+    session: { signal: new AbortController().signal }, readText: t.text, input: listener, compose: listener, editorState: { boundPage: {} }, host: { showToast: (text: string) => notes.push(text) },
   });
   composer.addFiles([new File(["draft"], "draft.txt")]);
   assert.deepEqual(notes, [t.text("workbench.side-panel-browser.files-were-not-given-page")]);

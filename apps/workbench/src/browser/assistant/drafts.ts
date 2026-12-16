@@ -6,6 +6,7 @@ type Change = { value: string | null; typedBase?: string; expected?: string };
 type Saved = { value: string | null; swapped?: boolean };
 export interface Draft extends Omit<ComposerDraftAdapter, "write"> {
   write(text: string): Promise<unknown>;
+  savedEdit?: string;
   capture?(text: string, before?: string): Promise<unknown>;
   prepare?(text: string): Promise<number>;
   settle?(revision: number): Promise<void>;
@@ -62,12 +63,16 @@ export function createDrafts({ newDraftKey, store, host, api, session, getDraft,
         return {
           async read() {
             saved = store.get(key);
-            return saved ? JSON.parse(saved).text : "";
+            const value = saved && JSON.parse(saved);
+            this.savedEdit = value?.edit;
+            return value?.text ?? "";
           },
           async write(text) {
-            saved = text ? JSON.stringify({ edit: crypto.randomUUID(), text }) : null;
+            const edit = text ? crypto.randomUUID() : undefined;
+            saved = text ? JSON.stringify({ edit, text }) : null;
             store.set(key, saved);
             if (store.get(key) !== saved) throw new Error("Assistant draft storage rejected the edit");
+            this.savedEdit = edit;
           },
           async sent() { if (saved && saved === store.get(key)) store.set(key, null); },
         };
@@ -151,7 +156,10 @@ export function createDrafts({ newDraftKey, store, host, api, session, getDraft,
         if (editing) later.set(id, text);
         unsaved = true;
         if (work) work.draft = text;
-        const run = (pending?.promise || Promise.resolve()).catch(() => undefined).then(() => api("", "POST", { draft: text }, route)).then(({ work: saved }) => {
+        // An account transition locks new requests immediately after draft-flush.
+        // Start the first write in that dispatch, serialising only behind a real edit.
+        const save = () => api("", "POST", { draft: text }, route);
+        const run = (pending ? pending.promise.then(save, save) : save()).then(({ work: saved }) => {
           const cached = session.works.find(row => row.work_id === id);
           if (writing.get(id)?.promise === run) { unsaved = false; if (cached && cached.draft_revision <= saved.draft_revision) { cached.draft = saved.draft; cached.draft_revision = saved.draft_revision; cached.revision = Math.max(cached.revision, saved.revision); } }
           return saved.draft_revision;
@@ -170,7 +178,9 @@ export function createDrafts({ newDraftKey, store, host, api, session, getDraft,
   input.addEventListener("input", event => {
     const base = event.isTrusted && beforeEdit?.draft === getDraft() ? beforeEdit?.value : undefined;
     beforeEdit = undefined;
-    void getDraft()?.capture?.(input.value, base).catch(() => undefined);
+    const owner = getDraft();
+    if (owner) delete owner.savedEdit;
+    void owner?.capture?.(input.value, base).catch(() => undefined);
   });
 
   // Keep the editor, its selection and its file references alive across the first receipt.
@@ -182,6 +192,7 @@ export function createDrafts({ newDraftKey, store, host, api, session, getDraft,
     const saved = adapter.sent;
     draftAdapters.delete(key);
     delete adapter.capture;
+    delete adapter.savedEdit;
     Object.assign(adapter, makeDraft(id));
     draftAdapters.set(id, adapter);
     // Keep the local recovery copy if the destination cannot save the newer text.

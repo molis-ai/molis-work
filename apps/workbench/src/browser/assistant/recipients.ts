@@ -155,8 +155,8 @@ export function createRecipients({
   });
   document.addEventListener("pointerdown", (event) => {
     if (sendToOpen() && event.target instanceof Element && !sendTo.contains(event.target) && !sendToTag()?.contains(event.target)) closeSendTo(false);
-  }, true);
-  window.addEventListener("resize", () => closeSendTo(false));
+  }, { capture: true, signal: session.signal });
+  window.addEventListener("resize", () => closeSendTo(false), { signal: session.signal });
 
   return { sendToOpen, paintSendTo, openSendTo, closeSendTo };
 }

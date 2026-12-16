@@ -237,7 +237,7 @@ export function createConversation({
     const detail = (event as CustomEvent<{ reply: string; named?: Round["skills"] }>).detail || {}, round = session.view && session.view.rounds.find(one => "assistant:" + one.run_id === detail.reply), work = getWork();
     if (!round || !work) return;
     redoWithSkills(work, round, detail.named || []);
-  });
+  }, { signal: session.signal });
   const displayed = new WeakMap<HTMLElement, string>();
   let lastBubble: { id: string; node: HTMLElement } | undefined;
   const drawReply = (bubble: HTMLElement, round: Round, turn: Round["turns"][number], live: boolean, stable?: import("./types.js").StableReply) => {
@@ -416,7 +416,7 @@ export function createConversation({
     return node;
   };
 
-  const reset = () => { sources.reset(); lastBubble = undefined; fills.clear(); folds.reset(); session.justSent = undefined; };
+  const reset = () => { connection.reset(); sources.reset(); lastBubble = undefined; fills.clear(); folds.reset(); session.justSent = undefined; };
   const dispose = () => { reset(); pending.clear(); sources.dispose(); scrollOwner()?.dispose(); };
   return { reset, dispose, pending, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, renderReview, openOnItsPage, materialTitle, sidePanelHere, readBack, EXPIRED_IMAGE, fills, drawn, bindText };
 }

@@ -9,6 +9,7 @@ interface Options {
   island: HTMLElement;
   input: HTMLTextAreaElement;
   remember: () => void;
+  removed(id: string): void;
   session: Session;
   reload: () => Promise<void>;
   poll: () => void;
@@ -20,7 +21,7 @@ interface Options {
 }
 
 export function createWorks({
-  api, host, island, input, remember, session, reload, poll, streaming, paintList, paintAim, info, heading,
+  api, host, island, input, remember, removed, session, reload, poll, streaming, paintList, paintAim, info, heading,
 }: Options) {
   // Reads asked while one is in flight share it: the start, the panel opening, coming back to the page and a change the Home said
   // ask for the same list. A caller after a change of its own (fresh) waits for one read that starts after it, shared by every such caller.
@@ -39,6 +40,7 @@ export function createWorks({
   };
   const readWorks = async (at: string, generation: number) => {
     try {
+      const current = session.curId;
       const found = new Map<string, AssistantWork>();
       let cursor: string | null = null;
       do {
@@ -48,12 +50,17 @@ export function createWorks({
         cursor = page.next_cursor;
       } while (cursor);
       if (generation !== worksGeneration || at !== worksAt || at !== host.route("/api/assistant/works") || !island.isConnected) return;
+      // A first receipt can open a work while this older listing is in flight.
+      if (session.curId && session.curId !== current && !found.has(session.curId)) {
+        void loadWorks(true);
+        return;
+      }
       const drafts = new Map(session.works.map((work) => [work.work_id, { draft: work.draft, draft_revision: work.draft_revision }]));
       const states = (list: AssistantWork[]) => list.map((work) => work.work_id + ":" + work.state).join(" "), was = states(session.works);
       session.works = [...found.values()].map((work) => ({ ...work, ...(work.work_id === session.curId ? drafts.get(work.work_id) : undefined) }));
       // A work began, ended or came to wait: the line and the task panel paint from the page's one attention read, asked again now.
       if (was && was !== states(session.works)) document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
-      if (session.curId && !session.works.some((work) => work.work_id === session.curId)) { session.curId = null; remember(); session.view = null; poll(); }
+      if (session.curId && !found.has(session.curId)) { removed(session.curId); return; }
       // An event in front takes the conversation about it once there is one (said elsewhere), unless words are being written here.
       const about = !session.curId && session.curEvent && !String(input.value || "").trim() ? heading.aboutEvent(heading.eventOf()!.subject) : null;
       if (about) { session.curId = about.work_id; remember(); queueMicrotask(() => { if (session.curId === about.work_id && !session.view) reload().then(poll); }); }

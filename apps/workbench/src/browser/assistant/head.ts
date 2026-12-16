@@ -141,7 +141,7 @@ export function createHead({
     const items = [...moreMenu.querySelectorAll<HTMLElement>("[role=menuitem]")], at = items.indexOf(document.activeElement as HTMLElement);
     event.preventDefault(); items[(at + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
   });
-  document.addEventListener("pointerdown", (event) => { if (moreMenu && !moreMenu.hidden && event.target instanceof Element && !moreMenu.contains(event.target) && !moreKey.contains(event.target)) setMore(false); }, true);
+  document.addEventListener("pointerdown", (event) => { if (moreMenu && !moreMenu.hidden && event.target instanceof Element && !moreMenu.contains(event.target) && !moreKey.contains(event.target)) setMore(false); }, { capture: true, signal: session.signal });
   island.querySelector<HTMLElement>("[data-assistant-ask-assistant]")?.addEventListener("click", () => { leaveDiscussion(); askAssistant(); input.focus(); });
   discDockRightBtn?.addEventListener("click", () => {
     leaveDiscussion();

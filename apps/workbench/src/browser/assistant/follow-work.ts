@@ -4,7 +4,6 @@ import { followPersonalWork } from "./work-stream.js";
 import type { Problem, View } from "./types.js";
 
 interface WorkReader extends Omit<Parameters<typeof followPersonalWork>[1], "removed"> {
-  thread: HTMLElement;
   get(): AssistantWork | null;
   live(state: string): boolean;
   removed(id: string): void;
@@ -60,12 +59,6 @@ export function followWork(reader: WorkReader) {
       else reader.failed(error);
     }
   };
-  const account = globalThis.molisWorkAccountTransition?.page(reader.thread, async () => {}, () => {
-    disposed = true;
-    stop();
-    session.view = null; session.works = []; session.curId = null;
-    reader.thread.replaceChildren();
-  }, sync);
   return { sync, reload, stop, retry: () => personal?.readAgain(), streaming: () => !!personal && personal.id === session.curId,
-    dispose() { disposed = true; stop(); account?.(); } };
+    dispose() { disposed = true; stop(); } };
 }

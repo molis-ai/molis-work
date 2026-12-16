@@ -188,7 +188,7 @@ export function createPageMessages({
     materials.paintMats();
     if (detail.open !== false) setPanel(true);
     if (!info.detailsPane || info.detailsPane.hidden || !info.detailsPane.contains(document.activeElement)) input.focus();
-  });
+  }, { signal: session.signal });
   window.addEventListener("molis:assistant-message", (event) => {
     const message = tidyMessage((event as CustomEvent<Incoming>).detail);
     if (!message || heard.has(message.message_id)) return;
@@ -214,7 +214,7 @@ export function createPageMessages({
         .then((res) => { if (session.curId === message.work_id) { session.view = res; renderer.render(); } })
         .catch((error) => showError(error));
     }
-  });
+  }, { signal: session.signal });
 
   return { tidyMessage, bring, bringRound, delegate };
 }

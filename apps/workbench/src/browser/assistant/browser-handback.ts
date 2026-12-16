@@ -37,14 +37,14 @@ export function createBrowserHandback({ paintSum, session, api, host, getWork, r
         await reload(); poll();
       } catch (error) { host.showToast?.(error); }
     })();
-  });
+  }, { signal: session.signal });
   // A surface says the person changed something there that this work may show: read the work again.
   window.addEventListener("molis:assistant-surface-changed", (event) => {
     const detail = (event as CustomEvent<{ object?: { id: string } }>).detail || {}, work = getWork();
     const id = detail.object && detail.object.id;
     if (!work || !id || !(work.executor?.kind === "plugin" && work.executor.session_id === id)) return;
     void reload().then(poll).catch(() => {});
-  });
+  }, { signal: session.signal });
 
   return { browserHeld };
 }

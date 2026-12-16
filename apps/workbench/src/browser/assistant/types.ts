@@ -73,6 +73,7 @@ export interface Problem extends Error {
   body?: { recovery?: string; details?: { errors?: Record<string, string>; action?: string; work?: AssistantWork; unreadable?: { material_id: string; reason: string }[] } };
 }
 export interface Session {
+  readonly signal: AbortSignal;
   board?: import("@molis-ai/molis-work-plugin-sdk/ui").ConversationBoardState;
   project: Project | null;
   works: AssistantWork[];

@@ -13,7 +13,7 @@ interface Landing extends Pick<AssistantLanding, "plugin_id" | "position" | "obj
   targets?: { text: string }[]; surroundings?: { heading_path?: string[]; before?: string };
 }
 
-export const createContextStrip = (input: { strip: HTMLElement; el: typeof el; readText: ReadText; items(): StripItem[]; open(): boolean; focused(): boolean; go(work: AssistantRelatedWork): void; add(item: StripItem): void; drop(item: StripItem): void }) => {
+export const createContextStrip = (input: { signal: AbortSignal; strip: HTMLElement; el: typeof el; readText: ReadText; items(): StripItem[]; open(): boolean; focused(): boolean; go(work: AssistantRelatedWork): void; add(item: StripItem): void; drop(item: StripItem): void }) => {
   const { strip, readText, el } = input;
   let signature = "";
   const row = el("div", "assistant-strip-row");
@@ -61,7 +61,7 @@ export const createContextStrip = (input: { strip: HTMLElement; el: typeof el; r
   document.addEventListener("molis:surface-landing", (event) => {
     if ((event as CustomEvent<Landing>).detail && (event as CustomEvent<Landing>).detail.object) { landing = (event as CustomEvent<Landing>).detail; from = event.target; } else if (from === event.target) landing = null;
     paint();
-  });
+  }, { signal: input.signal });
   const WHERE: Record<string, string> = { cursor: "workbench.assistant-context-strip.cursor", selection: "workbench.assistant-context-strip.selection", end: "workbench.assistant-context-strip.end" };
   const kept = (items: StripItem[]) => landing && WHERE[landing.position] && left !== landing.object.id
     && items.some((item) => item.key === "object" && !item.optional && item.object && item.object.id === landing!.object.id) ? landing : null;

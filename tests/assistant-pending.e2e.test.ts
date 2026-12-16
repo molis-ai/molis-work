@@ -175,3 +175,45 @@ test("CUI-18: a page selection is retained only by its originating draft", { tim
   await browser.waitFor(`${field}.value === '汇总这份表' && ${context}?.includes('只有甲能看见的材料')`);
   assert.doesNotMatch(await browser.evaluate<string>(context), /乙的材料/);
 });
+
+for (const edited of [false, true]) test(`CUI-18: a confirmed opening after reload clears only its exact edit (retyped: ${edited})`, { timeout: 90_000 }, async t => {
+  const browser = await sendBrowser(t, true, [], {}, chrome);
+  if (!browser) return;
+  const { waitFor, evaluate } = browser;
+  let barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Response" }]);
+  try {
+    await putInput(browser, a);
+    await browser.click(send);
+    const response = await barrier.next();
+    assert.equal(response.responseStatusCode, 200);
+    await barrier.drop(response);
+    await waitFor(`document.querySelector('${check}')`);
+    await barrier.close();
+    await browser.reloadPage();
+    const notice = "[data-assistant-composer] [data-composer-notice]";
+    await waitFor(`document.querySelector('${notice}') && ${field}.value === ${JSON.stringify(a)}`);
+    barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/requests/*", requestStage: "Response" }]);
+    await browser.click(notice);
+    const asked = await barrier.next();
+    if (edited) {
+      await putInput(browser, "");
+      await putInput(browser, a);
+      await evaluate(`${field}.focus(); ${field}.setSelectionRange(1, 4)`);
+    }
+    await barrier.release(asked);
+    await waitFor("!document.querySelector('[data-assistant-composer] .mw-composer__notice')");
+    if (edited) {
+      assert.deepEqual(await evaluate(`[${field}.value, document.activeElement === ${field}, ${field}.selectionStart, ${field}.selectionEnd]`), [a, true, 1, 4]);
+      await evaluate("document.dispatchEvent(new CustomEvent('molis-work:draft-flush'))");
+      await browser.reloadPage();
+      await waitFor(`${field}?.value === ${JSON.stringify(a)}`);
+    } else {
+      await waitFor(`${CURRENT_WORK} && ${field}.value === ''`);
+      assert.equal(await evaluate(`document.querySelector('${send}').disabled`), true);
+      const id = await evaluate<string>(CURRENT_WORK);
+      const view = await waitWork(browser, id, v => v.work.state === "completed");
+      assert.deepEqual(view.rounds.map(round => round.text), [a]);
+    }
+    assert.equal(browser.model!.requests.length, 1);
+  } finally { await barrier.close(); }
+});

@@ -40,6 +40,7 @@ export function createNotices({
   const attentionRead = (body: unknown, signal: AbortSignal) => host.positionRead!("/api/host/surface-attention", body, signal);
   const attentionObjects = noticePop && host.positions?.mount(objectList, attentionRead, { source: () => ({}), onNavigate: () => setNotices(false) });
   let attentionObjectsCount = 0, attentionSubjects: Subject[] = [], canRestoreAttention = false, badgeRead: AbortController | null = null, badgeAt: string | null | undefined = null;
+  session.signal.addEventListener("abort", () => badgeRead?.abort(), { once: true });
   const readBadge = (cursor?: string) => {
     if (!attentionObjects || document.hidden || cursor !== undefined && cursor === badgeAt) return;
     badgeAt = cursor; badgeRead?.abort();
@@ -178,7 +179,9 @@ export function createNotices({
     for (const row of objectList.querySelectorAll<HTMLElement>("[data-home-row]")) row.hidden = noticeWhat === "objects" && lookOnly !== null && !lookOnly.has(row.dataset.homeSubjectKind + ":" + row.dataset.homeSubjectId);
     for (const group of objectList.querySelectorAll<HTMLElement>("[data-home-group]")) group.hidden = [...group.querySelectorAll<HTMLElement>("[data-home-row]")].length > 0 && ![...group.querySelectorAll<HTMLElement>("[data-home-row]")].some(row => !row.hidden);
   };
-  new MutationObserver(paintLook).observe(objectList, { childList: true, subtree: true });
+  const observer = new MutationObserver(paintLook);
+  observer.observe(objectList, { childList: true, subtree: true });
+  session.signal.addEventListener("abort", () => observer.disconnect(), { once: true });
   const setNotices = (open: boolean, what?: string, trigger?: HTMLElement) => {
     if (!noticePop) return;
     if (open) {
@@ -231,7 +234,7 @@ export function createNotices({
     }
     paintAttention();
     onProjectAttention?.(detail.board_cursor);
-  });
+  }, { signal: session.signal });
   const settleNotice = async (target: { notice_id?: string; work_id?: string }, state: "seen" | "dismissed", auto = false) => {
     if (auto) {
       if (autoSeenPending || Date.now() < autoSeenRetryAfter) return;
@@ -259,7 +262,7 @@ export function createNotices({
       looking = true;
       lastLookAt = Date.now();
       try {
-        const result = await molisWorkRequest<{offered: boolean}>(host.route("/api/automation/recommendations/offer"), { method: "POST", body: {} });
+        const result = await molisWorkRequest<{offered: boolean}>(host.route("/api/automation/recommendations/offer"), { method: "POST", body: {}, signal: session.signal });
         if (result?.offered) loadNotices();
       } catch { /* The next look can retry without interrupting the project. */ }
       finally { looking = false; }
@@ -274,11 +277,12 @@ export function createNotices({
       if (lastLookAt > 0) void look();
     };
     document.addEventListener("visibilitychange", onVisible);
-    window.addEventListener("pagehide", stopOfferWatch, { once: true });
+    session.signal.addEventListener("abort", stopOfferWatch, { once: true });
+    window.addEventListener("pagehide", stopOfferWatch, { once: true, signal: session.signal });
   }
-  document.addEventListener("molis-work:attention-refresh", () => readBadge());
-  document.addEventListener("molis-work:model-ready", () => { if (session.problem && session.problem.recovery === "open_model_settings") { session.problem = null; renderer.render(); } });
-  document.addEventListener("molis-work:plugin-events", (event) => { pluginHeldSince = performance.now(); pluginWaiting = Number((event as CustomEvent<{ pending?: number }>).detail?.pending) || 0; paintAttention(); });
+  document.addEventListener("molis-work:attention-refresh", () => readBadge(), { signal: session.signal });
+  document.addEventListener("molis-work:model-ready", () => { if (session.problem && session.problem.recovery === "open_model_settings") { session.problem = null; renderer.render(); } }, { signal: session.signal });
+  document.addEventListener("molis-work:plugin-events", (event) => { pluginHeldSince = performance.now(); pluginWaiting = Number((event as CustomEvent<{ pending?: number }>).detail?.pending) || 0; paintAttention(); }, { signal: session.signal });
   const openAttention = (from: HTMLElement, only?: Subject[]) => {
     lookOnly = new Set((only || []).map(one => one.kind + ":" + one.id));
     setNotices(true, "objects", from);

@@ -55,11 +55,13 @@ export function createMaterials({
   const bindDraft = (draft: Draft) => {
     if (active === draft) return;
     if (active) {
-      picks.set(active, { files: tray.files, joined: tray.joined, removed: tray.removed });
+      picks.set(active, { files: tray.files, joined: new Set(tray.joined), removed: tray.removed });
       const kept = picks.get(draft);
       picks.delete(draft);
       tray.files = kept?.files ?? [];
-      tray.joined = kept?.joined ?? new Set();
+      // Work object membership reads this same set.
+      tray.joined.clear();
+      for (const key of kept?.joined ?? []) tray.joined.add(key);
       tray.removed = kept?.removed ?? new Set();
       tray.sel = null;
       lastSurface = null;
@@ -79,8 +81,8 @@ export function createMaterials({
     const surf = target.closest<HTMLElement>("[data-assistant-context]");
     if (surf) lastSurface = surf;
   };
-  document.addEventListener("focusin", (event) => noteSurface(event.target), true);
-  document.addEventListener("pointerdown", (event) => noteSurface(event.target), true);
+  document.addEventListener("focusin", (event) => noteSurface(event.target), { capture: true, signal: session.signal });
+  document.addEventListener("pointerdown", (event) => noteSurface(event.target), { capture: true, signal: session.signal });
   document.addEventListener("selectionchange", () => {
     const cur = getSelection();
     const node = cur && cur.anchorNode;
@@ -93,7 +95,7 @@ export function createMaterials({
     if (extSurf) tray.joined.delete("selection");
     tray.removed.delete("selection");
     paintMats();
-  });
+  }, { signal: session.signal });
   // Which object a surface's tab item is, and each kind's icon, as plugins declare their searchable objects (kind, the surface it
   // opens in, glyph; M8): the shell keeps no list of its own.
   const declaredKinds: Record<string, string> = {};
@@ -120,7 +122,7 @@ export function createMaterials({
      the current work (opened from it, produced by it) or the person adds it with +; then the model sees it and the work
      is linked under it, otherwise neither (spec §21.5). What a page hands over brings its object along. */
 
-  const { objectKey, belongsToWork, holds, relatedWorks, pickable, forgetRelated } = createWorkObjects({ api, joined: tray.joined, open: () => Boolean(panel && !panel.hidden),
+  const { objectKey, belongsToWork, holds, relatedWorks, pickable, forgetRelated } = createWorkObjects({ api, signal: session.signal, joined: tray.joined, open: () => Boolean(panel && !panel.hidden),
     current: () => (session.view && session.view.work.work_id === session.curId ? session.view : null), repaint: () => paintMats() });
   /** The page's session of the plugin a new work aims at, which it continues instead of starting another. */
   const executorSession = (id: string) => { const offer = id === "assistant" ? null : choices.executorOffer(id), ctx = pageCtx(); return choices.selectedPartition() === session.project?.id && offer && ctx && ctx.object && ctx.object.kind === offer.session_kind ? ctx.object.id : null; };
@@ -184,7 +186,7 @@ export function createMaterials({
     current: () => (session.view && session.view.work.work_id === session.curId ? session.view : null), pickFile, expired: conversation.EXPIRED_IMAGE, block: () => blocks.materials,
     pending: () => materialsNow().filter((item) => !item.optional && !item.infoOnly).map((item): Pick<AssistantMaterial, "kind" | "title"> => ({ kind: item.key === "draft" ? "text" : item.key === "selection" ? "selection" : item.key.startsWith("file:") ? tray.files.find((file) => "file:" + file.material_id === item.key)?.kind || "file" : "object", title: item.label })).concat(stripPending()) });
   const surroundings = createSurroundings({
-    el,
+    signal: session.signal, el,
     card: kit.card,
     group: kit.group,
     stack: kit.stack,
@@ -199,7 +201,7 @@ export function createMaterials({
     box: () => usageBox,
     current: () => (session.view && session.view.work.work_id === session.curId ? session.view : null),
   });
-  contextStrip = stripNode && createContextStrip({ strip: stripNode, readText, el, items: materialsNow, open: () => Boolean(panel && !panel.hidden), focused: () => document.activeElement === input,
+  contextStrip = stripNode && createContextStrip({ signal: session.signal, strip: stripNode, readText, el, items: materialsNow, open: () => Boolean(panel && !panel.hidden), focused: () => document.activeElement === input,
     add: (item) => { if (item && item.addDisabled) return; if (item && item.key === "selection") tray.joined.add("selection"); else { const page = pageObject(); if (page) tray.joined.add(objectKey(page.object)); } paintMats(); },
     drop: (item) => { dropMaterial(item); paintMats(); },
     go: (work) => { void switchTo(work.work_id); input.focus(); } });

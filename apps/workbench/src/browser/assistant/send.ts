@@ -14,10 +14,10 @@ import type {
 } from "./types.js";
 
 type Body = AssistantSendInput & { materials: AssistantMaterial[] };
-type Stored = { page: string; id: string; target: string; route: string; work: string | null };
+type Stored = { edit?: string; page: string; id: string; target: string; route: string; work: string | null };
 export type ProjectOnce = WorkItem | false | null;
 export interface Extra {
-  named?: string; request_id?: string; written_by?: "page"; projectOnce?: ProjectOnce;
+  edit?: string; named?: string; request_id?: string; written_by?: "page"; projectOnce?: ProjectOnce;
   before?: Promise<number>; materials?: AssistantMaterial[]; delivery?: AssistantSendInput["delivery"];
 }
 export interface Intent {
@@ -154,7 +154,7 @@ export function createSend({
   }
   // A refresh can lose the in-memory Check button even for an empty box.
   // Read the original receipt in place, without submitting or clearing the new draft.
-  function previousReceipt(repaint: () => void) {
+  function previousReceipt(repaint: () => void, received: (edit: string, work: string) => void) {
     const key = unsentSlot(), stored = unsent(key);
     if (!stored.id || stored.page === page) return;
     let checking = false;
@@ -169,6 +169,7 @@ export function createSend({
         if (key === unsentSlot() && stored.target === sendTarget()) {
           host.showToast?.(sent ? readText("workbench.assistant-send.received") : readText("workbench.composer.checked-it-did-not-arrive-your-text-is"));
           if (sent && stored.work) await reload().catch(showError);
+          if (sent && !stored.work && stored.edit && landed?.place === stored.target) received(stored.edit, landed.work_id);
         }
       } catch { if (current()) host.showToast?.(readText("workbench.assistant-send.check-first"), true); }
       finally { checking = false; repaint(); }
@@ -243,13 +244,17 @@ export function createSend({
         throw new Error((error as Error).message);
       }
     }
+    session.signal.throwIfAborted();
     retryable.delete(intent.body.request_id);
-    store.set(intent.unsentKey, JSON.stringify({ page, work: intent.work || null, id: intent.body.request_id, target: intent.target, route: intent.route }));
+    store.set(intent.unsentKey, JSON.stringify({ page, edit: extra.edit, work: intent.work || null, id: intent.body.request_id, target: intent.target, route: intent.route }));
     try {
       const res = await api<AssistantSendResult>("/send", "POST", intent.body, intent.route);
+      session.signal.throwIfAborted();
       if (!ownsReceipt(res, intent)) { conversation.pending.settle(intent.body.submission_id!); forgetIntent(intent); recoveredWork(res.work); return { consumed: false }; }
       return { ...await acceptSent(res, intent), consumed };
      } catch (cause) {
+      // An aborted transport cannot prove non-delivery. Leave its key for a read-only check.
+      if (session.signal.aborted) throw cause;
       const error = cause as SendError;
       error.checkSend = () => checkSent(intent, consumed);
       if ([UI_HOST_CLIENT_CODES.outcomeUnknown, "assistant.pending_request"].includes(error.code!)) conversation.pending.settle(intent.body.submission_id!, "unknown");

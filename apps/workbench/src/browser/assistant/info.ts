@@ -77,7 +77,11 @@ export function createInfo({
   island.querySelector<HTMLElement>("[data-info-details-open]")?.addEventListener("click", () => setDetails(true)); detailsPane?.querySelector<HTMLElement>("[data-info-details-close]")?.addEventListener("click", () => setDetails(false, true));
   detailsPane?.addEventListener("keydown", (event) => { if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); setDetails(false, true); } });
   // The column was asked for something else (a tab, a list's key in the input, an event opened): the details give way.
-  if (infoColumn && "MutationObserver" in window) new MutationObserver(() => setDetails(false)).observe(infoColumn, { attributes: true, attributeFilter: ["data-info"] });
+  if (infoColumn && "MutationObserver" in window) {
+    const observer = new MutationObserver(() => setDetails(false));
+    observer.observe(infoColumn, { attributes: true, attributeFilter: ["data-info"] });
+    session.signal.addEventListener("abort", () => observer.disconnect(), { once: true });
+  }
   const metaRow = (label: string, ...content: (string | Node)[]) => { const term = el("dt", "", label), detail = el("dd"); detail.append(...content); return [term, detail]; };
   // 上下文, the last card of 信息: who the words go to, how it works, what the next words carry, where the work is kept.
   // Read from what the input is set to; a row with nothing to say is left out.

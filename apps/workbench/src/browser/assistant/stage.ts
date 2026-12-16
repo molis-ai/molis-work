@@ -1,4 +1,4 @@
-export const createPresentation = ({island,panel}: { island: HTMLElement; panel: HTMLElement })=>{
+export const createPresentation = ({island,panel,signal}: { island: HTMLElement; panel: HTMLElement; signal: AbortSignal })=>{
   const expand=island.querySelector<HTMLElement>('[data-assistant-expand]'),retract=island.querySelector<HTMLElement>('[data-assistant-retract]');
   let on=false;
   const set=(next: boolean)=>{
@@ -6,8 +6,9 @@ export const createPresentation = ({island,panel}: { island: HTMLElement; panel:
     on=next;panel.toggleAttribute('data-max',next);document.body.toggleAttribute('data-assistant-max',next);
     if(expand)expand.hidden=next;if(retract)retract.hidden=!next;
   };
-  expand?.addEventListener('click',()=>{set(true);retract?.focus();});
-  retract?.addEventListener('click',()=>{set(false);expand?.focus();});
+  expand?.addEventListener('click',()=>{set(true);retract?.focus();},{signal});
+  retract?.addEventListener('click',()=>{set(false);expand?.focus();},{signal});
+  signal.addEventListener('abort', () => set(false), { once: true });
   return {set,get on(){return on;}};
 };
 

@@ -13,7 +13,6 @@ import { changeProjectDirectories, directoriesWebOf, setProjectDefaultFolder } f
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { GIT_CLIENT_FACTORY_SCRIPT, prepareGitIndex } from "@molis-ai/molis-work-plugin-git";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pageText } from "./fixtures/page-text.js";
 import { workspaceContext } from "./fixtures/test-vcs.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 const exec = promisify(execFile);

@@ -4,7 +4,6 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 // RAC-2812: complete Artifact HTTP error-model regression after the platform route rename.
 import assert from "node:assert/strict";
-import { pageText } from "./fixtures/page-text.js";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
@@ -541,10 +540,11 @@ test("the Host edge tells the generic failure and a contract mismatch by the key
       assert.deepEqual([whole.status, whole.body.code, whole.body.text_key], [400, "actions.input_invalid", "common.error.invalid"], locale);
       assert.notEqual(whole.body.error, raw, `${locale}: the kernel's sentence is not shown, its key is`);
     }
-    // The same words without the key: in Chinese they are the owner's sentence and are kept; in en/ja they are only the wrong language.
-    assert.equal((await server.post("/owner-generic-words?locale=zh", "{}")).body.error, "能力执行失败");
-    assert.equal((await server.post("/owner-contract-words?locale=zh", "{}")).body.error, "输入不符合能力合同：标题还没写");
-    assert.doesNotMatch(String((await server.post("/owner-contract-words?locale=en", "{}")).body.error), /\p{Script=Han}/u);
+    // 104-2 (decision 97): the same words without the key are only a message, never shown: every language reads the code's sentence.
+    for (const locale of ["zh", "en", "ja"] as const) {
+      assert.equal((await server.post(`/owner-generic-words?locale=${locale}`, "{}")).body.error, pageText(locale)("common.error.internal"), locale);
+      assert.equal((await server.post(`/owner-contract-words?locale=${locale}`, "{}")).body.error, pageText(locale)("common.error.invalid"), locale);
+    }
   } finally {
     await server.close();
   }

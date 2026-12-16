@@ -1,10 +1,10 @@
 import type { ServerResponse } from "node:http";
-import { ActionError, type ActionProgressEvent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, isActionRecovery, type ActionProgressEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRouteResponse, PluginRouteStreamLine } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { recordedCallIdField } from "./call-id-response.js";
 import { withPluginInteraction } from "./plugin-interaction-answer.js";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import { localizeActionErrorResponse, localizeWebErrorBody, readErrorWord, withPluginRefusalWords } from "./ui-error-words.js";
+import { localizeActionErrorResponse, localizeWebErrorBody, readErrorWord } from "./ui-error-words.js";
 import { markMutationResponseFailed } from "./web-http.js";
 
 /**
@@ -12,7 +12,7 @@ import { markMutationResponseFailed } from "./web-http.js";
  * with the fields an event has (whatever else it carried is dropped), honoring socket back-pressure with no artificial line or
  * byte caps (decision 70), and ends with the one `result` or `error` line, which nothing else writes.
  * Nothing is written once the response has closed. An `error` line names the call the way a JSON refusal does (`call_id`).
- * `words` is the reader of the plugin whose route the Host called, when it is one: its refusal may name its own words (`withPluginRefusalWords`).
+ * `words` is the reader of the plugin whose route the Host called, when it is one: its refusal may name its own words.
  */
 export async function answerPluginRouteStream(response: ServerResponse,
   dispatch: (emit: (event: ActionProgressEvent) => void) => Promise<PluginRouteResponse | null>, _stop?: () => void,
@@ -78,8 +78,7 @@ export async function answerPluginRouteStream(response: ServerResponse,
       write({ type: "result", result: withPluginInteraction(result.body) });
     } else {
       markMutationResponseFailed(response);
-      const resolved = withPluginRefusalWords(result.status, result.body, words?.());
-      write(resolved !== result.body ? formatStreamErrorLine(result.status, resolved) : refusalLine(result));
+      write(refusalLine(result, words?.()));
     }
     await waitDrained();
   } catch (error) {
@@ -98,9 +97,10 @@ export async function answerPluginRouteStream(response: ServerResponse,
 }
 
 function formatStreamErrorLine(status: number, localized: unknown): PluginRouteStreamLine {
-  const body = (localized ?? {}) as { code?: unknown; error?: unknown; details?: unknown };
+  const body = (localized ?? {}) as { code?: unknown; error?: unknown; details?: unknown; recovery?: unknown };
   return { type: "error", status, code: typeof body.code === "string" ? body.code : "actions.execution_failed",
     error: typeof body.error === "string" ? body.error : readErrorWord("common.error.internal"), ...recordedCallIdField(),
+    ...(isActionRecovery(body.recovery) ? { recovery: body.recovery } : {}),
     ...(body.details && typeof body.details === "object" ? { details: body.details as Readonly<Record<string, unknown>> } : {}) };
 }
 
@@ -110,6 +110,6 @@ function errorLine(error: unknown): PluginRouteStreamLine {
 }
 
 /** The same fields a JSON route's refusal carries, as one line. Its `call_id` is the Host's recorded number, never one the plugin's body names. */
-function refusalLine(result: Pick<PluginRouteResponse, "status" | "body">): PluginRouteStreamLine {
-  return formatStreamErrorLine(result.status, localizeWebErrorBody(result.status, result.body));
+function refusalLine(result: Pick<PluginRouteResponse, "status" | "body">, reader?: PluginTextReader | null): PluginRouteStreamLine {
+  return formatStreamErrorLine(result.status, localizeWebErrorBody(result.status, result.body, undefined, reader));
 }

@@ -24,7 +24,6 @@ import type { NativeHttpAnswer } from "./fixtures/native-http.js";
 import { pagesTestPorts } from "./fixtures/pages-actions.js";
 import { pptTestPorts } from "./fixtures/ppt-actions.js";
 import { openTestHome } from "./fixtures/test-home.js";
-import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 // specs/archive/repository-anti-corruption W3-02-D: the document plugins (Pages, PPT, Dataset, Form, Lingguang, Workflows) lose their route-error mappers and

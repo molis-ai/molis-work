@@ -16,7 +16,7 @@ import { answerPluginRouteStream } from "./plugin-route-stream.js";
 import { hostErrors } from "./host-errors.js";
 import { readLocalWebJson, respondLocalWebRefusal, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { runningPluginText } from "./running-plugin-text.js";
-import { withPluginRefusalWords } from "./ui-error-words.js";
+import { localizeWebErrorBody } from "./ui-error-words.js";
 
 /** Host lifecycle entries are never provided by a plugin page, even if its Manifest reuses one of these paths. */
 export const PLUGIN_MANAGEMENT_OPERATIONS = new Set(["retry", "enable", "disable", "uninstall", "restart", "release-quarantine", "upgrade"]);
@@ -247,7 +247,8 @@ export async function answerPluginRoute(target: RoutedInstallation, pluginId: st
       "content-disposition": disposition + "; filename*=UTF-8''" + encodeURIComponent(result.filename ?? "material"),
       "x-content-type-options": "nosniff", "content-security-policy": "sandbox", "cache-control": "no-store" });
     response.end(bytes);
-  } else sendLocalWebJson(response, result.status, withPluginInteraction(withPluginRefusalWords(result.status, result.body, words())));
+  // A failure reads with the dictionary of the plugin that answered: its own words, or the platform's for its code; never its message.
+  } else writeLocalJson(response, result.status, withPluginInteraction(localizeWebErrorBody(result.status, result.body, undefined, words())));
   return true;
 }
 

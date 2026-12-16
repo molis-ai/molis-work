@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
@@ -627,13 +628,13 @@ test("Host error edge localizes account.*, technical leaks, and opposite-languag
       }
     }
 
-    // Opposite-language domain errors are mapped cleanly by status/code; same-language domain errors are preserved.
-    const zhDomainInZh = await server.post("/todo-missing?locale=zh", "{}");
-    assert.equal(zhDomainInZh.body.error, "找不到这件待办，可能已被删除");
-    const zhDomainInEn = await server.post("/todo-missing?locale=en", "{}");
-    assert.doesNotMatch(String(zhDomainInEn.body.error), /\p{Script=Han}/u);
-    const zhDomainInJa = await server.post("/todo-missing?locale=ja", "{}");
-    assert.match(String(zhDomainInJa.body.error), /[\p{Script=Hiragana}\p{Script=Katakana}]/u);
+    // 104-2 (decision 97): a body that names no words reads as its code's sentence in every language, even one written in the
+    // reader's language: what a raise site wrote is for developers, never shown.
+    for (const locale of ["zh", "en", "ja"] as const) {
+      const answer = await server.post(`/todo-missing?locale=${locale}`, "{}");
+      assert.equal(answer.body.code, "todo.not_found");
+      assert.equal(answer.body.error, pageText(locale)("common.error.not-found"), locale);
+    }
   } finally {
     await server.close();
   }
@@ -946,21 +947,22 @@ test("GET /api/agent/reviews guarantees stable structured field.key on tool-oper
   }
 });
 
-test("F-hc2-27 Host error edge localizes pure English prose errors in zh locale", async () => {
+test("F-hc2-27 104-2 an English diagnostic never reaches the person: the Host edge reads the code's words in every language", async () => {
   const server = await serveNativeHttp(async (_request, response, url) => {
     if (url.pathname !== "/en-in-zh") return false;
-    runWithLocale("zh", () => sendLocalWebJson(response, 500, {
+    runWithLocale((url.searchParams.get("locale") ?? "zh") as never, () => sendLocalWebJson(response, 500, {
       error: "Unexpected failure while loading workspace resource",
       code: "actions.execution_failed",
     }));
     return true;
   });
   try {
-    const answer = await server.post("/en-in-zh", "{}");
-    assert.equal(answer.status, 500);
-    assert.equal(answer.body.code, "actions.execution_failed");
-    assert.notEqual(answer.body.error, "Unexpected failure while loading workspace resource");
-    assert.match(String(answer.body.error), /\p{Script=Han}/u, "zh locale replaces raw English prose with Chinese wording");
+    for (const locale of ["zh", "en", "ja"] as const) {
+      const answer = await server.post(`/en-in-zh?locale=${locale}`, "{}");
+      assert.equal(answer.status, 500);
+      assert.equal(answer.body.code, "actions.execution_failed");
+      assert.equal(answer.body.error, pageText(locale)("common.error.internal"), locale);
+    }
   } finally {
     await server.close();
   }

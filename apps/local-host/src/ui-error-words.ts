@@ -257,6 +257,11 @@ export function pluginModelFailure(body: { readonly code?: unknown; readonly det
   return { error: readErrorWord(MODEL_FAILURE_TEXT_KEYS[reason], localeOverride), ...(recovery ? { recovery } : {}) };
 }
 
+/** Whether a body names no key, or only one of the kinds' shared sentences (what a refusal with nothing more to say carries). */
+function kindSentenceOnly(body: { readonly text_key?: unknown }): boolean {
+  return typeof body.text_key !== "string" || (Object.values(ACTION_ERROR_TEXT_KEYS) as string[]).includes(body.text_key);
+}
+
 function keyForError(code: string | undefined, details: unknown, status: number): CommonErrorKey {
   if (code) {
     const modelKey = modelFailureKey(code, details);
@@ -307,9 +312,13 @@ export function readSyncReason(code: string, options: {
 function bodyWords(record: Record<string, unknown>, status: number, locale: string | null | undefined, reader?: PluginTextReader | null): Pick<ActionErrorBody, "error" | "recovery"> & { keyed: boolean } {
   const own = reader ? pluginRefusalWords(record, reader, locale) : null;
   if (own !== null) return { error: own, keyed: true };
-  const named = syncRefusalWords(record, locale) ?? sharedRefusalWords(record, locale);
-  if (named !== null) return { error: named, keyed: true };
+  const sync = syncRefusalWords(record, locale);
+  if (sync !== null) return { error: sync, keyed: true };
+  // A model failure whose key is only its kind's sentence reads its reason, which says more; any other shared key reads as named.
   const modelFailure = pluginModelFailure(record, locale);
+  if (modelFailure !== null && kindSentenceOnly(record)) return { ...modelFailure, keyed: false };
+  const shared = sharedRefusalWords(record, locale);
+  if (shared !== null) return { error: shared, keyed: true };
   if (modelFailure !== null) return { ...modelFailure, keyed: false };
   return { error: readErrorWord(keyForError(typeof record.code === "string" ? record.code : undefined, record.details, status), locale), keyed: false };
 }
@@ -443,6 +452,9 @@ export function gatewayActionErrorResponse(
 /** Only the original refusal carries its trusted owner: its own key reads with that owner's dictionary. A plugin's refusal with no key
  * of its own reads as its sync reason or its code's sentence; any other failure goes on to the body's words (`bodyWords`). */
 function webRefusalWords(error: unknown, { status, body }: ReturnType<typeof actionErrorResponse>, locale?: string | null): string | null {
+  // The Host's model failure names only its kind's sentence (decision 97); its reason says more, and is read first.
+  const modelFailure = !refusingActivation(error) && kindSentenceOnly(body) ? pluginModelFailure(body, locale) : null;
+  if (modelFailure !== null) return modelFailure.error;
   const keyed = resolveActionErrorText(error, locale);
   if (keyed !== null || !refusingActivation(error)) return keyed;
   return syncRefusalWords(body, locale) ?? readErrorWord(keyForError(body.code, body.details, status), locale);

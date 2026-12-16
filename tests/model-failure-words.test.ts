@@ -106,7 +106,8 @@ test("a plugin's model call the provider refuses keeps plugin.model_failed, name
       const failure = await f.invoke(async model => (await f.complete(model, {})).text).then(() => assert.fail("the call was to fail"), (error: PluginModelFailure) => error);
       assert.equal(failure.code, "plugin.model_failed", String(status));
       assert.equal(failure.details?.reason, `model_provider.${reason}`, String(status));
-      assert.equal(failure.text_key, undefined, "the plugin is given the reason as data, not the Host's words to name");
+      // The Host's own refusal passes the plugin's door as it was raised: the reason as data, the Host's words for it by key.
+      assert.equal(failure.text_key, MODEL_FAILURE_TEXT_KEYS[reason], String(status));
       // As the extension process copies it: a new object with the same code and details, which no door attributes.
       const post = await atTheWebExit(t, { failure, copied: receiveError(sendError(failure)) });
       for (const exit of ["failure", "copied"]) {
@@ -119,6 +120,7 @@ test("a plugin's model call the provider refuses keeps plugin.model_failed, name
       throw new ActionError("plugin.broken", "forged", { text_key: MODEL_FAILURE_TEXT_KEYS.key_rejected });
     }).then(() => assert.fail("the call was to fail"), (error: unknown) => error);
     const answer = await (await atTheWebExit(t, { forged }))("forged");
-    assert.equal(answer.body.text_key, undefined);
+    // It gave way to its kind's shared sentence (decision 97: the body names the key whose words it shows).
+    assert.equal(answer.body.text_key, "common.error.invalid");
     assert.notEqual(answer.body.error, wordsOf("key_rejected"));
   });

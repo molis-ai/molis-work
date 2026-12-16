@@ -417,7 +417,7 @@ test("RAC-2200 a download's file name is cut in whole characters, and its extens
 // only its own match on the names it lists compares lowercased copies. The shipped factory runs on a small page port.
 function sideFilesPage() {
   const asked: string[] = [], timers: Array<() => void> = [], typed: Record<string, (event?: unknown) => void> = {};
-  const fake = (own: Record<string, unknown> = {}): Record<string, unknown> => new Proxy({ dataset: {}, hidden: false, innerHTML: "", textContent: "", value: "", ...own }, {
+  const fake = (own: Record<string, unknown> = {}): Record<string, unknown> => new Proxy({ dataset: {}, hidden: false, innerHTML: "", textContent: "", value: "", querySelectorAll: () => [], ...own }, {
     get: (target, key) => key in target ? target[key as string] : typeof key === "symbol" ? undefined : () => fake(),
   });
   const filter = fake({ addEventListener: (type: string, fn: (event?: unknown) => void) => { typed[type] = fn; } });
@@ -594,7 +594,7 @@ test("S-side-panel-file-url-xss (C-05/C-10): Host strips untrusted plugin url/ra
   const makeNode = (own: Record<string, unknown> = {}): Record<string, unknown> => {
     const base: Record<string, unknown> = {
       dataset: {}, hidden: false, innerHTML: "", textContent: "", value: "", classList: { add() {}, remove() {} },
-      replaceChildren() {}, append() {}, querySelector: () => null, addEventListener() {}, setAttribute() {}, ...own,
+      replaceChildren() {}, append() {}, querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, setAttribute() {}, ...own,
     };
     return new Proxy(base, {
       get: (target, key) => typeof key === "symbol" ? undefined : key in target ? target[key] : () => makeNode(),
@@ -733,7 +733,7 @@ test("P1-22: side-panel knowledge card save failure preserves Save/Cancel button
   const shownErrors: Array<{ target: string; error: unknown }> = [];
   const timers: Array<() => void> = [];
   const filterListeners: Record<string, () => void> = {};
-  const listNode = { innerHTML: "", setAttribute() {} };
+  const listNode = { innerHTML: "", setAttribute() {}, querySelectorAll: () => [] };
   const filterNode = { value: "", addEventListener(type: string, fn: () => void) { filterListeners[type] = fn; } };
   const actionsNode = { tag: "actions", innerHTML: "<button type='submit'>Save</button><button data-side-card='cancel'>Cancel</button>" };
   const errorNode = { tag: "error", hidden: true, replaceChildren() {} };
@@ -745,7 +745,7 @@ test("P1-22: side-panel knowledge card save failure preserves Save/Cancel button
     addEventListener(type: string, fn: (event: unknown) => Promise<void>) { if (type === "submit") submitHandler = fn; },
   };
   const fakeNode = (): Record<string, unknown> => {
-    const base: Record<string, unknown> = { dataset: {}, hidden: false, innerHTML: "", textContent: "", value: "", classList: { add() {}, remove() {} } };
+    const base: Record<string, unknown> = { dataset: {}, hidden: false, innerHTML: "", textContent: "", value: "", classList: { add() {}, remove() {} }, querySelectorAll: () => [] };
     return new Proxy(base, {
       get: (target, key) => typeof key === "symbol" ? undefined : key in target ? target[key] : () => fakeNode(),
     });

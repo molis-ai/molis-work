@@ -211,7 +211,8 @@ test("客户端使用当前插件路径", () => {
   // The bundled page carries the shared request: it builds the path with `pluginRoute` and is handed "/pages" + tail.
   const sharedRoute = /\?\w+\.route\(\w+\):\w+\.pluginRoute\(\w+\)/;
   assert.match(PAGES_CLIENT_FACTORY_SCRIPT, sharedRoute);
-  assert.match(PAGES_CLIENT_FACTORY_SCRIPT, /\w+\(\w+,"\/pages"\+\w+,\w+,\w+\)/);
+  // 104-2: Pages hands it the write's own request id as the one-time key, so a retried save is the same save.
+  assert.match(PAGES_CLIENT_FACTORY_SCRIPT, /\w+\(\w+,"\/pages"\+\w+,\w+,\w+,/);
   assert.ok(pagesManifest.routes?.some(route => route.method === "GET" && route.path === "/pages"), "and the Manifest declares that collection route");
   // RAC-132: Forms uses the Manifest route supplied by the shared client host (W4-04).
   assert.match(FORM_CLIENT_FACTORY_SCRIPT, sharedRoute);

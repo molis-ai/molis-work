@@ -3,7 +3,7 @@ import { MODEL_FAILURE_TEXT_KEYS, type ModelProviderCheckReason } from "@molis-a
 import type { PromptCall, PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginDefinition, PluginModelClient, PluginModelSelection, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentSkillRegistration } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { createPluginModelClient, pluginModelErrors, type PluginModelDispatch, type PluginModelPort } from "@molis-ai/molis-work-plugin-runtime";
+import { createPluginModelClient, platformRefusal, pluginModelErrors, type PluginModelDispatch, type PluginModelPort } from "@molis-ai/molis-work-plugin-runtime";
 import { checkPrologueLocalStructure, PrologueInferenceError, reportedTokenTotal } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
@@ -137,9 +137,11 @@ export function createPluginModelPort(
           const provider = error instanceof ActionError && error.code.startsWith("model_provider.") ? error : undefined;
           const reason = provider?.code.slice("model_provider.".length);
           const key = reason && Object.hasOwn(MODEL_FAILURE_TEXT_KEYS, reason) ? MODEL_FAILURE_TEXT_KEYS[reason as ModelProviderCheckReason] : "common.error.upstream";
-          const failure = error instanceof ActionError && !isModelCallFailureCode(error.code) ? error : pluginModelErrors.model_failed(
+          // The failure the Host builds is its own refusal: the plugin's door passes it with its words (`platformRefusal`). One passed on
+          // unchanged may be the plugin's own (its `validateResult`), so only the door decides what it may say.
+          const failure = error instanceof ActionError && !isModelCallFailureCode(error.code) ? error : platformRefusal(pluginModelErrors.model_failed(
             empty ? "Model returned no text" : "Plugin model request failed", { key },
-            empty ? { reason: error.code } : provider ? { reason: provider.code } : undefined);
+            empty ? { reason: error.code } : provider ? { reason: provider.code } : undefined));
           if (source?.execution) Object.defineProperty(failure, "execution", { value: structuredClone(source.execution), configurable: true });
           if (source?.validateResult) Object.defineProperty(failure, "validateResult", { value: source.validateResult, configurable: true });
           throw failure;

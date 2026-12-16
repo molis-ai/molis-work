@@ -114,7 +114,9 @@ test("a settings refusal uses only the actual plugin's words or the shared words
         assert.ok(body.call_id);
         if (response === read) assert.ok(body.diagnostic_id);
         else assert.equal(f.host.callLog!.find(body.call_id).find(row => row.capability_id === id("settings.write"))?.message, diagnostic);
-        assert.equal(body.text_key, key === own ? own : undefined);
+        // Decision 97: a body names the key whose words it shows; a key the plugin may not name gave way to its kind's shared one, and a
+        // plugin's JavaScript that named none still reads in the shared words for its kind.
+        assert.equal(body.text_key, key === own ? own : key === undefined ? undefined : "common.error.invalid");
         assert.equal(body.error, key === own ? specific : shared, `${locale} ${key}`);
       }
     }

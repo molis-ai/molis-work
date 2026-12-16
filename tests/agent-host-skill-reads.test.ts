@@ -124,7 +124,7 @@ test("SKP-07, SKC-08: a Skill the catalog no longer serves refuses the round bef
     const { catalog, calls } = countingCatalog(undefined, skill => skill.skill_id === "skill-2" ? { ok: false, ref: skill, reason: refused } : body(skill));
     await assert.rejects(host.start("probe", startRequest([ref(1), ref(2)]), { manifest, authorizedDirectories: [DIRECTORY], skillCatalog: catalog }),
       { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.skills-refused",
-        text_args: { skills: uiText.text(reasons[refused], { name: "skill-2" }) } });
+        text_args: { skills: { kind: "list", items: [uiText.text(reasons[refused], { name: "skill-2" })] } } });
     assert.equal(seen.length, 0, `${refused}: the Runtime never starts`);
     assert.deepEqual(calls, { list: 1, readBodies: 1, refs: [2] }, `${refused}: nothing is read again`);
   }

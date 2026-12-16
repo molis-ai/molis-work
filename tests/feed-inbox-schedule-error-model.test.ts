@@ -137,7 +137,8 @@ test("every owner code answers, through the Host's real edge, the status its del
     try {
       for (const [reason, status] of Object.entries(spec.status)) {
         const answer = await edge.fail(declared[reason]!(`${owner} ${reason}`));
-        assert.deepEqual([answer.status, answer.body], [status, { error: `${owner} ${reason}`, code: `${spec.prefix}.${reason}` }], `${owner}.${reason}`);
+        const recovery = owner === "feed" && reason === "connector_needs_auth" ? { recovery: "reconnect" } : {};
+        assert.deepEqual([answer.status, answer.body], [status, { error: `${owner} ${reason}`, code: `${spec.prefix}.${reason}`, ...recovery }], `${owner}.${reason}`);
       }
     } finally { await edge.close(); }
   }
@@ -192,8 +193,10 @@ test("owner details travel in details and nowhere else", async () => {
   try {
     const declared = declarationsOf("feed");
     assert.ok(declared, "feedErrors is exported");
-    const answer = await edge.fail(declared.connector_failed!("授权已失效", undefined, { error_code: "connector.needs_auth" }));
-    assert.deepEqual(answer, { status: 400, body: { error: "授权已失效", code: "feed.connector_failed", details: { error_code: "connector.needs_auth" } } });
+    const { messages } = JSON.parse(readFileSync(join(REPOSITORY, "apps/workbench/resources/locales/zh.json"), "utf8"));
+    const answer = await edge.fail(declared.connector_failed!("Source authorization expired", { key: "common.error.connection-required" }, { error_code: "connector.needs_auth" }));
+    assert.deepEqual(answer, { status: 400, body: { error: messages["common.error.connection-required"], code: "feed.connector_failed",
+      text_key: "common.error.connection-required", details: { error_code: "connector.needs_auth" } } });
   } finally { await edge.close(); }
 });
 
@@ -216,12 +219,12 @@ test("the Feed classifies a thrown failure by its new code, and a connector fail
 
 test("FAS-01: Attention maps only its current declared refusals at the Feed edge", () => {
   const cases = [
-    [attentionContracts.attentionErrors.revision_conflict("版本已变化"), "feed.revision_conflict", 409],
-    [attentionContracts.attentionErrors.invalid_reference("无效引用"), "feed.invalid_transition", 400],
-    [attentionContracts.attentionErrors.invalid_transition("无效状态"), "feed.invalid_transition", 400],
+    [attentionContracts.attentionErrors.revision_conflict("版本已变化"), "feed.revision_conflict", "common.error.conflict", 409],
+    [attentionContracts.attentionErrors.invalid_reference("无效引用"), "feed.invalid_transition", "common.error.invalid", 400],
+    [attentionContracts.attentionErrors.invalid_transition("无效状态"), "feed.invalid_transition", "common.error.invalid", 400],
   ] as const;
-  for (const [failure, code, status] of cases) assert.throws(() => feedPlugin.callAttention(() => { throw failure; }), (error: unknown) =>
-    error instanceof ActionError && error.code === code && error.message === failure.message && actionHttpStatus(error) === status);
+  for (const [failure, code, key, status] of cases) assert.throws(() => feedPlugin.callAttention(() => { throw failure; }), (error: unknown) =>
+    error instanceof ActionError && error.code === code && error.text_key === key && error.message !== failure.message && actionHttpStatus(error) === status);
   for (const failure of [new ActionError("attention.unlisted", "外部原因"), new ActionError("actions.forbidden", "外部拒绝")]) {
     assert.throws(() => feedPlugin.callAttention(() => { throw failure; }), (error: unknown) => error === failure);
   }

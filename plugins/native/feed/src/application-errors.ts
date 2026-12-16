@@ -10,9 +10,9 @@ export function callAttention<T>(operation: () => T): T {
     return operation();
   } catch (error) {
     if (error instanceof ActionError && error.code.startsWith("attention.") && Object.hasOwn(attentionErrors, error.code.slice("attention.".length))) {
-      throw error.code === "attention.entry_not_found" ? feedErrors.entry_not_found(error.message)
-        : error.code === "attention.revision_conflict" ? feedErrors.revision_conflict(error.message)
-          : feedErrors.invalid_transition(error.message);
+      throw error.code === "attention.entry_not_found" ? feedErrors.entry_not_found("Inbox entry not found", { key: "feed.error.entry-not-found" })
+        : error.code === "attention.revision_conflict" ? feedErrors.revision_conflict("Attention entry revision changed", { key: "common.error.conflict" })
+          : feedErrors.invalid_transition(`Attention rejected the update (${error.code})`, { key: "common.error.invalid" });
     }
     throw error;
   }
@@ -20,7 +20,7 @@ export function callAttention<T>(operation: () => T): T {
 
 export function assertSourceHistoryDecision(value: unknown): asserts value is SourceHistoryDecision {
   if (value !== "retain_history" && value !== "delete_local_history") {
-    throw feedErrors.contract_source_history_decision_required("feed.contract_source_history_decision_required");
+    throw feedErrors.contract_source_history_decision_required("Missing source history decision at deletion", { key: "common.error.internal" });
   }
 }
 
@@ -52,7 +52,7 @@ export function toFeedPublicError(error: unknown): FeedPublicError {
   const code = typeof reported === "string" && reported ? reported : typeof value.code === "string" && value.code ? value.code : "feed.unknown";
   const message = typeof value.message === "string" && value.message
     ? cutHead(value.message, 400)
-    : "信息流操作失败";
+    : "Feed operation failed";
   if (code === "feed.source_connection_changed" || code.includes("needs_auth") || code.includes("credential")) {
     return { code, category: "auth", retryable: false, user_action: "reconnect", safe_message: message };
   }

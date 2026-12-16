@@ -8,7 +8,7 @@ export const pageFields = { cursor: cursorSchema, page_size: { type: "integer", 
 
 export function pageSize(request: PageRequest): number {
   const size = request.page_size ?? FEED_PAGE_SIZE;
-  if (!Number.isSafeInteger(size) || size < 1) throw feedErrors.invalid_transition("分页大小无效");
+  if (!Number.isSafeInteger(size) || size < 1) throw feedErrors.invalid_transition("Invalid Feed page size", { key: "common.error.invalid" });
   return Math.min(size, Number.MAX_SAFE_INTEGER - 1);
 }
 
@@ -20,7 +20,7 @@ export function cursorPair(cursor: string): [string, string] {
   let pair: unknown;
   try { pair = JSON.parse(cursor); } catch { /* Report the same input error for a malformed tuple. */ }
   if (!Array.isArray(pair) || pair.length !== 2 || typeof pair[0] !== "string" || typeof pair[1] !== "string")
-    throw feedErrors.invalid_transition("分页位置无效");
+    throw feedErrors.invalid_transition("Invalid Feed page cursor", { key: "common.error.invalid" });
   return [pair[0], pair[1]];
 }
 

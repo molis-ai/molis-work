@@ -79,7 +79,7 @@ export class FeedCapture {
   recordJudgment(item: FeedItemRecord, rule: FeedOutRuleRecord, judgment: JudgmentRecord, admit = true): string | undefined {
     let createdEntry: string | undefined;
     if (judgment.subject.kind !== "feed_item" || judgment.subject.id !== item.item_id || judgment.subject.project_id !== item.project_id) {
-      throw feedErrors.invalid_transition("判断结果与当前 Feed 消息不符");
+      throw feedErrors.invalid_transition("Judgment does not match the Feed item", { key: "common.error.invalid" });
     }
     // The judgment arrives after a model wait; the person may have ignored the item meanwhile, and a rule does not overrule that.
     if (admit && rule.admission === "inbox" && (judgment.outcome === "needs_review" || judgment.suggested_behavior_ids.includes("inbox.admit"))

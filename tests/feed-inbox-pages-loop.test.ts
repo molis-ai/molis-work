@@ -339,6 +339,30 @@ test("BL-b44-information-plan-to-feed: an open Inbox entry gets its own item's t
   assert.equal(checkedFeedInformationPlan({ message: "m", action: { kind: "configure_filter", source_id: "s1", sample_item_id: "new", name: "名".repeat(81), instructions: "i" } }, context).action?.kind, "configure_filter");
 }));
 
+test("Feed planning reports the same model refusal before and during a call, before reading any material", async t => {
+  const home = mkdtempSync(join(tmpdir(), "molis-plan-refusal-"));
+  const dbPath = join(home, "project.db"); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
+  t.after(() => { store.close(); rmSync(home, { recursive: true, force: true }); });
+  const feed = createLocalFeedApplication(store.db);
+  const caller = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} } as const;
+  const inboxEntries = async () => assert.fail("a refused plan must not read the inbox");
+  const missing = createFeedInformationPlanHandler(feed, DEMO_PROJECT_ID, { model: undefined, inboxEntries });
+  const state = missing.availability!(caller);
+  assert.ok(!state.available);
+  assert.deepEqual([state.code, state.text_key], ["actions.model_required", "common.error.model-required"]);
+  await assert.rejects(async () => missing.handle(caller, { prompt: "Filter updates" }),
+    { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
+
+  const blocked = { available: false, code: "actions.input_too_large", kind: "too_large", reason: "Model input too large",
+    text_key: "common.input-mismatch.too_long", text_args: { field: "prompt", limit: 20 } } as const;
+  const plan = createFeedInformationPlanHandler(feed, DEMO_PROJECT_ID, { inboxEntries, model: {
+    choices: () => [], availability: () => blocked, complete: async () => assert.fail("the model is unavailable"),
+  } });
+  assert.deepEqual(plan.availability!(caller), blocked);
+  await assert.rejects(async () => plan.handle(caller, { prompt: "Filter updates" }),
+    { code: blocked.code, kind: blocked.kind, text_key: blocked.text_key, text_args: blocked.text_args });
+});
+
 test("a writing proposal is offered to run only if Inbox's generation takes its input; one it would refuse keeps what the model said and offers nothing to run", () => feedText(async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-plan-target-"));
   const dbPath = join(home, "project.db"); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
@@ -367,6 +391,8 @@ test("a writing proposal is offered to run only if Inbox's generation takes its 
       },
     });
     const caller = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} } as const;
+    await assert.rejects(async () => handler.handle(caller, { prompt: "  " }), { code: "actions.input_invalid", text_key: "feed.information-plan.prompt-required" });
+    assert.equal(lastPrompt, "");
     reply = { message: "可以整理", action: { kind: "draft_pages", entry_keys: [attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: "e1" })], title: "周报", instructions: "按事实整理" } };
     const offered = await handler.handle(caller, { prompt: "整理" }) as FeedInformationPlan;
     assert.equal(offered.message, "可以整理");

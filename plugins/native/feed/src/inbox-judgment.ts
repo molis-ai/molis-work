@@ -21,7 +21,7 @@ export interface FeedInboxJudgmentOptions {
  */
 export function feedInboxJudgmentTrigger(options: FeedInboxJudgmentOptions) {
   return async (entry: { project_id: string; owner_plugin_uuid: string; entry_id: string }, caller?: ActionCallContext): Promise<void> => {
-    if (entry.project_id !== options.projectId) throw new ActionError("actions.scope_mismatch", "入箱事件不属于当前项目");
+    if (entry.project_id !== options.projectId) throw new ActionError("actions.scope_mismatch", "Inbox event belongs to another project", { text_key: "common.error.forbidden" });
     const directory = options.directory(caller);
     const available = async () => (await directory.discover()).some(view => view.capability_id === INBOX_JUDGMENT_EVALUATE.capability_id
       && view.availability.available);

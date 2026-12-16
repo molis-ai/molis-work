@@ -41,7 +41,7 @@ export class FeedSources {
       return this.record(this.ports.sources.query.get(projectId, sourceId));
     } catch (error) {
       if (error instanceof ActionError && error.code === "sources.not_found") {
-        throw feedErrors.source_not_found("找不到这个来源");
+        throw feedErrors.source_not_found("Source not found", { key: "feed.error.source-not-found" });
       }
       throw error;
     }
@@ -85,7 +85,7 @@ export class FeedSources {
       return this.record(this.ports.sources.commands.setEnabled(projectId, sourceId, enabled));
     } catch (error) {
       if (error instanceof ActionError && error.code === "sources.not_found") {
-        throw feedErrors.source_not_found("找不到这个来源");
+        throw feedErrors.source_not_found("Source not found", { key: "feed.error.source-not-found" });
       }
       throw error;
     }

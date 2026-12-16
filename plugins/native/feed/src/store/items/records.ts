@@ -38,7 +38,7 @@ export class FeedRecords {
 
   get(projectId: string, itemId: string, page?: { cursor?: string | null; limit: number }): FeedItemRecord {
     const row = this.db.get("SELECT * FROM feed_items WHERE item_id = ?", itemId) as Row | undefined;
-    if (!row) throw feedErrors.item_not_found("找不到这个 Feed Item");
+    if (!row) throw feedErrors.item_not_found("Feed item not found", { key: "feed.error.item-not-found" });
     const materials: FeedMaterialRecord[] = [];
     // Complete-content callers retain all materials, but every SQL read is bounded.
     // Readers supply a page and never hydrate the remaining materials.

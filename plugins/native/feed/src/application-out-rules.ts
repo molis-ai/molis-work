@@ -55,7 +55,7 @@ export class FeedOutRules {
 
   private store() {
     if (!this.ports.outRules) {
-      throw feedErrors.out_rule_not_found("捕捉规则尚未初始化");
+      throw feedErrors.out_rule_not_found("Capture rule store is not initialized", { key: "common.error.not-found" });
     }
     return this.ports.outRules;
   }

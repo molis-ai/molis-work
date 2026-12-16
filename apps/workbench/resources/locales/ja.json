@@ -4281,6 +4281,7 @@
     "common.artifact.result-type": "成果種別",
     "common.artifact.scope": "スコープ",
     "common.artifact.shared-team-project": "Team Projectに共有済み",
+    "common.artifact.source-plugin": "提供元プラグイン",
     "workbench.browser-ui.use-as-input": "参考入力として使う",
     "workbench.browser-ui.version-archived-its-history-retained-but-not-offered": "このバージョンはアーカイブ済みです。履歴は保持されますが、新しい成果候補としては表示されません。",
     "workbench.browser-ui.version-number": "第 {version} 版",

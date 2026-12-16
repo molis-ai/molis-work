@@ -4479,6 +4479,7 @@
     "common.artifact.result-type": "Result type",
     "common.artifact.scope": "Scope",
     "common.artifact.shared-team-project": "Shared with Team Project",
+    "common.artifact.source-plugin": "Source plugin",
     "workbench.browser-ui.use-as-input": "Use as an input",
     "workbench.browser-ui.version-archived-its-history-retained-but-not-offered": "This version is archived. Its history is retained, but it is not offered as a consumable new result.",
     "workbench.browser-ui.version-number": "Version {version}",

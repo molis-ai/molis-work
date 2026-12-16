@@ -17,6 +17,7 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
   assert.ok(browser);
   try {
     const page = await browser.page();
+    await page.viewport(780, 493);
     await page.command("Network.enable");
     await page.command("Network.setExtraHTTPHeaders", { headers: { "Accept-Language": "ja" } });
     await page.command("Emulation.setTimezoneOverride", { timezoneId: "America/Los_Angeles" });
@@ -106,6 +107,7 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
     await child.waitFor("document.querySelector('[data-reload-notes]').textContent === 'Cliff'");
     await page.click("[data-directory-toggle]");
     await page.wait("document.querySelector('[data-directory-list] .mw-text-dir')?.checkVisibility()");
+    assert.equal(await page.evaluate("document.querySelector('[data-workspace]').dataset.directory"), "over");
     assert.equal(await page.evaluate("!!document.querySelector('[data-directory-list] iframe, [data-note-key], [data-log-key]')"), false, "the package's page stays inside its frame");
     assert.equal(await page.evaluate("window.beforeInstall === document"), true);
     await page.evaluate(openGlobalSearch);
@@ -124,6 +126,7 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
     // A detail query takes its object from the chosen row, even after opening a filtered list by a different object id.
     await page.command("Page.navigate", { url: project + "field-notebook/landing?tab=current" });
     await child.waitFor("document.querySelector('[data-first-note=landing]')");
+    assert.equal(await page.evaluate("document.querySelector('[data-plugin-stage]').inert"), false);
     await child.click("[data-reload-notes]");
     await child.waitFor("document.querySelector('[data-reload-notes]').textContent === 'Cliff'");
 

@@ -66,7 +66,8 @@ export function createDocuments(
       treeWidth:
         parseFloat(page.workspace.style.getPropertyValue("--tree-width")) ||
         (page.treePane.getBoundingClientRect().width > 44 ? page.treePane.getBoundingClientRect().width : 240),
-      mobileView: page.workspace.dataset.mobileView || "tree",
+      // The workbench remembers the docked directory per space. A floating list belongs only to this page.
+      mobileView: page.immersiveNavigation ? "document" : page.workspace.dataset.mobileView || "tree",
       navigatorView: page.navigatorView,
       navigationVersion: DESKTOP_NAVIGATION_STATE,
       directory: page.treePane?.dataset.desktopDirectory || "root",

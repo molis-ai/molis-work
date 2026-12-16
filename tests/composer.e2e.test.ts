@@ -607,6 +607,7 @@ test("§3.1: a sandboxed plugin frame fetches the program only once its page mou
   const lingguang = async () => {
     await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
     await browser.waitFor("document.body.dataset.desktopSurface === 'home'");
+    await browser.click("[data-bar-menu=plugins]");
     await browser.click(`[data-bar-panel=plugins] [data-work-surface-open="${builtinPluginUuid("lingguang")}"]`);
     await child.waitFor(`typeof window.molisComposer === 'function' && !document.querySelector('[data-work-surface="${builtinPluginUuid("lingguang")}"]').hidden`);
   };
@@ -812,6 +813,7 @@ test("UIV-18 UIV-21 UIV-22 UIV-23 S-composer-source-call item 5: a framed page's
   const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("lingguang"));
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
   await browser.waitFor("document.body.dataset.desktopSurface === 'home'");
+  await browser.click("[data-bar-menu=plugins]");
   await browser.click(`[data-bar-panel=plugins] [data-work-surface-open="${builtinPluginUuid("lingguang")}"]`);
   await child.waitFor(`typeof window.molisComposer === 'function' && !document.querySelector('[data-work-surface="${builtinPluginUuid("lingguang")}"]').hidden`);
   await child.evaluate(barReceiverProbe());
@@ -932,6 +934,7 @@ test("S-composer-source-call item 5: a framed page's markup in an icon is never 
   const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("lingguang"));
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
   await browser.waitFor("document.body.dataset.desktopSurface === 'home'");
+  await browser.click("[data-bar-menu=plugins]");
   await browser.click(`[data-bar-panel=plugins] [data-work-surface-open="${builtinPluginUuid("lingguang")}"]`);
   await child.waitFor(`typeof window.molisComposer === 'function' && !document.querySelector('[data-work-surface="${builtinPluginUuid("lingguang")}"]').hidden`);
   const EVIL = 'x"></use></svg><img data-injected src=x onerror="globalThis.pwned=1"><svg><use href="#';

@@ -148,7 +148,7 @@ export function installWorkLineGallery(board: HTMLElement): void {
     if (data.workStackOpen === "talk") reveal("wl-reply", 0, "[data-task-control=retry]");
     if (button.hasAttribute("data-work-stack-next")) reveal("wl-stack", 2, "[data-work-stack-look]");
     if (button.hasAttribute("data-work-stack-look")) reveal("wl-event-card", 2, ".work-card-actions button");
-    if (section.dataset.navSpecimen === "wl-hand") {
+    if (section.dataset.wlSpecimen === "wl-hand") {
       const restore = section.querySelector<HTMLButtonElement>("[data-wl-restore]")!;
       const chips = [...section.querySelectorAll<HTMLElement>(".assistant-strip-chip")];
       if (button.matches(".assistant-strip-act")) {

@@ -122,7 +122,7 @@ ${PAGE} .settings-directory .mw-dir-row:is([aria-current],.is-selected){font-wei
 ${PAGE} .settings-directory .mw-dir-row:is([aria-current],.is-selected)::before{content:"";position:absolute;inset-inline-start:-12px;top:50%;width:5px;height:5px;margin-top:-2.5px;border-radius:50%;background:var(--accent)}
 /* Where it does not fit it floats over the page, which blurs and waits; its lines come clear one after another. */
 ${PAGE} [data-directory="over"]>.workbench-directory{display:flex;position:absolute;grid-column:1/-1;z-index:33;top:0;bottom:0;left:var(--frame-gap);width:min(280px,calc(100% - 20px))}
-${PAGE} [data-directory="over"] ${SHEET_BODY}>*{filter:blur(14px);opacity:.22;pointer-events:none;transition:filter var(--dur-move) ease-out,opacity var(--dur-move) ease-out}
+${PAGE} [data-directory="over"] :is(${SHEET_BODY}>*,.mw-side-column){filter:blur(14px);opacity:.22;pointer-events:none;transition:filter var(--dur-move) ease-out,opacity var(--dur-move) ease-out}
 ${PAGE} [data-directory="over"]>.workbench-directory :is(button,p,a){animation:directory-clear var(--dur-arrive) var(--ease-quint) backwards}
 @keyframes directory-clear{from{filter:blur(6px);opacity:0;transform:translateY(5px)}}
 ${PAGE} .immersive-sidebar-scrim{position:absolute;z-index:32;grid-area:2/1/3/-1;inset:0;display:block;width:auto;height:auto;padding:0;border:0;background:none;cursor:default}

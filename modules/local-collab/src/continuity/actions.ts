@@ -33,7 +33,7 @@ export class ContinuityActions {
   }
   async invoke<T>(resolved: ResolvedContinuityActions, role: ContinuityRole, input: unknown): Promise<T> {
     const entry = resolved.roles[role];
-    if (!entry) throw new ImError("im.continuity.progress_unavailable", "此项目尚未启用可用的工作进展插件", 503);
+    if (!entry) throw new ImError("im.continuity.progress_unavailable", "No progress provider enabled for this project", 503, { text_key: "workbench.local-collab.error.progress-unavailable" });
     const { bound } = resolved;
     const { reference } = entry;
     await bound.caller.validate_authority?.(reference);

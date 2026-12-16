@@ -100,8 +100,8 @@ export class AttentionDispositions {
   }
 
   record(projectId: string, owner: string, entryId: string, disposition: AttentionDisposition): void {
-    if (!Number.isSafeInteger(disposition.seen_revision) || disposition.seen_revision < 1) throw attentionErrors.revision_conflict("处理所对应的修订号无效");
-    if (!isAttentionId(disposition.seen_incarnation)) throw attentionErrors.revision_conflict("处理所对应的条目创建号无效");
+    if (!Number.isSafeInteger(disposition.seen_revision) || disposition.seen_revision < 1) throw attentionErrors.revision_conflict("Invalid attention disposition revision", { key: "common.error.conflict" });
+    if (!isAttentionId(disposition.seen_incarnation)) throw attentionErrors.revision_conflict("Invalid attention entry incarnation", { key: "common.error.conflict" });
     this.db.prepare(`INSERT INTO attention_dispositions (project_id, owner_plugin_uuid, entry_id, status, seen_revision, seen_incarnation,
       content_digest, by_actor, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (project_id, owner_plugin_uuid, entry_id) DO UPDATE SET
       status = excluded.status, seen_revision = excluded.seen_revision, seen_incarnation = excluded.seen_incarnation,

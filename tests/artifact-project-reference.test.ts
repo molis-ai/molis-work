@@ -25,5 +25,6 @@ test("project result references are read from the project's workspace through th
 test("a project without a known workspace opens no reference", () => {
   const ports = { readProjectReference: () => assert.fail("Nothing is read without a workspace") };
   assert.throws(() => openArtifactProjectReference(ports, { reference: "project://result.txt" }),
-    (error: unknown) => error instanceof ActionError && error.code === "artifacts.workspace_unconfirmed" && actionHttpStatus(error) === 409);
+    (error: unknown) => error instanceof ActionError && error.code === "artifacts.workspace_unconfirmed"
+      && error.text_key === "workbench.artifacts.error.workspace-missing" && actionHttpStatus(error) === 409);
 });

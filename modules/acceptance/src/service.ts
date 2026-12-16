@@ -68,12 +68,12 @@ export class AcceptanceService {
 
   /** The caller's project is the library's: a call made in one project never reads or writes another's record. */
   private scoped(caller: AcceptanceCaller): void {
-    if (caller.project_id !== this.store.projectId) throw acceptanceErrors.scope("要求与认可记在调用所在的项目里");
+    if (caller.project_id !== this.store.projectId) throw acceptanceErrors.scope("Acceptance project does not match the caller", { key: "common.error.invalid" });
   }
 
   private subject(input: AcceptanceSubject): AcceptanceSubject {
     const subject = { provider_id: input.provider_id.trim(), subject: { kind: input.subject.kind.trim(), id: input.subject.id.trim() } };
-    if (!subject.provider_id || !subject.subject.kind || !subject.subject.id) throw acceptanceErrors.scope("要写明是谁的哪一个对象");
+    if (!subject.provider_id || !subject.subject.kind || !subject.subject.id) throw acceptanceErrors.scope("Missing acceptance provider or subject identity", { key: "common.error.invalid" });
     return subject;
   }
   private view(caller: AcceptanceCaller, subject: AcceptanceSubject): AcceptanceView {
@@ -84,7 +84,7 @@ export class AcceptanceService {
   private known(caller: AcceptanceCaller, subject: AcceptanceSubject): number {
     this.scoped(caller);
     const subjectNo = this.store.subjectNo(subject, null);
-    if (subjectNo === null) throw acceptanceErrors.subject_unknown("这个对象上还没有挂要求");
+    if (subjectNo === null) throw acceptanceErrors.subject_unknown("No requirements recorded for this subject", { key: "workbench.acceptance.error.no-requirements" });
     return subjectNo;
   }
 
@@ -99,14 +99,14 @@ export class AcceptanceService {
   set(caller: AcceptanceCaller, request: AcceptanceSetRequest, assertCurrent?: () => void): AcceptanceView {
     const subject = this.subject(request.subject), at = this.now();
     const listed = request.requirements.map(item => ({ requirement_id: item.id.trim(), statement: item.statement.trim(), expected: clean(item.expected), part: clean(item.part), requires_person: item.requires_person === true }));
-    if (listed.some(item => !item.requirement_id || !item.statement) || new Set(listed.map(item => item.requirement_id)).size !== listed.length) throw acceptanceErrors.invalid("每项要求要有不重复的编号和一句说明");
+    if (listed.some(item => !item.requirement_id || !item.statement) || new Set(listed.map(item => item.requirement_id)).size !== listed.length) throw acceptanceErrors.invalid("Each requirement needs a unique identifier and a statement", { key: "workbench.acceptance.error.requirements-invalid" });
     this.store.write(() => {
       assertCurrent?.();
       this.scoped(caller);
       const subjectNo = this.store.subjectNo(subject, { at })!, rows = this.store.rows(subjectNo);
       // The initial set commits as a unit. Any history (including withdrawals) means it already happened.
       if (request.initialize_only && rows.requirements.length) return;
-      if (rows.deliveries.length && !caller.person) throw acceptanceErrors.requirements_fixed("已经交付过，之后只有用户本人能改要求");
+      if (rows.deliveries.length && !caller.person) throw acceptanceErrors.requirements_fixed("Only the person may edit requirements after delivery", { key: "workbench.acceptance.error.requirements-fixed" });
       const latest = new Map(rows.requirements.map(row => [row.requirement_id, row]));
       let nextPosition = rows.requirements.reduce((n, row) => Math.max(n, row.position + 1), 0);
       listed.forEach((item, offset) => {
@@ -129,7 +129,7 @@ export class AcceptanceService {
    */
   async deliver(caller: AcceptanceCaller, request: AcceptanceDeliverRequest, ports: AcceptanceEvidencePorts): Promise<AcceptanceView> {
     const subject = this.subject(request.subject), version = request.version.trim(), at = this.now();
-    if (!version) throw acceptanceErrors.invalid("要写明交付的确切版本");
+    if (!version) throw acceptanceErrors.invalid("Missing delivery version", { key: "workbench.acceptance.error.version-required" });
     let madeIn: string | null = null;
     if (request.made_in && caller.session) {
       try { if (await ports.checkRun(request.made_in.run_id, []) !== "none") madeIn = request.made_in.run_id; } catch (error) {
@@ -138,20 +138,20 @@ export class AcceptanceService {
       }
     }
     if (ports.beforeCommit) await ports.beforeCommit();
-    if (ports.stopped()) throw new ActionError("actions.cancelled", "请求已取消");
+    if (ports.stopped()) throw new ActionError("actions.cancelled", "Delivery cancelled", { text_key: "common.error.cancelled" });
     ports.assertCurrent?.();
     this.store.write(() => {
-      if (ports.stopped()) throw new ActionError("actions.cancelled", "请求已取消");
+      if (ports.stopped()) throw new ActionError("actions.cancelled", "Delivery cancelled", { text_key: "common.error.cancelled" });
       ports.assertCurrent?.();
       const subjectNo = this.known(caller, subject), rows = this.store.rows(subjectNo), last = rows.deliveries.at(-1);
-      if (rows.deliveries.some(item => item.version === version)) throw acceptanceErrors.invalid("这个版本已经记过交付；返工后的版本要有自己的版本号");
+      if (rows.deliveries.some(item => item.version === version)) throw acceptanceErrors.invalid("Version already delivered", { key: "workbench.acceptance.error.already-delivered" });
       const ids = new Set(currentRequirements(rows.requirements).map(row => row.requirement_id));
       let touches: string[] = [...ids];
       if (last) {
-        if (!request.touches) throw acceptanceErrors.invalid("再次交付要写明这一版动了哪几项要求");
+        if (!request.touches) throw acceptanceErrors.invalid("Redelivery lacks the list of affected requirements", { key: "workbench.acceptance.error.changes-required" });
         touches = [...new Set(request.touches.map(id => id.trim()))];
         const unknown = touches.find(id => !ids.has(id));
-        if (unknown !== undefined) throw acceptanceErrors.requirement_unknown("这一版写明动到的要求不在清单里", undefined, { requirement_id: unknown });
+        if (unknown !== undefined) throw acceptanceErrors.requirement_unknown("Delivery refers to an unknown requirement", { key: "workbench.acceptance.error.requirement-missing" }, { requirement_id: unknown });
       }
       this.store.addDelivery(subjectNo, { round: (last?.round ?? 0) + 1, version, summary: clean(request.summary), touches, made_in_session: madeIn ? caller.session : null, made_in_run: madeIn, delivered_at: at }, caller.actor_id);
     });
@@ -168,17 +168,17 @@ export class AcceptanceService {
     const subject = this.subject(request.subject), at = this.now();
     const reports = request.reports.map(report => {
       if (!report.checked.version.trim() || !report.method.trim() || !report.observed.trim()) {
-        throw acceptanceErrors.invalid("核查版本、方法与观察结果不能为空");
+        throw acceptanceErrors.invalid("Missing checked version, method or observations", { key: "workbench.acceptance.error.report-incomplete" });
       }
       const evidence = (report.evidence ?? []).map((ref): AcceptanceEvidenceRef => {
         if (ref.kind !== "artifact_version") return ref;
-        if (!isUuid(ref.version_uuid)) throw acceptanceErrors.invalid("成果证据缺少有效的版本编号");
+        if (!isUuid(ref.version_uuid)) throw acceptanceErrors.invalid("Invalid artifact version UUID in evidence", { key: "common.error.invalid" });
         return { kind: ref.kind, version_uuid: ref.version_uuid };
       });
       return { ...report, evidence };
     });
     const before = this.store.rows(this.known(caller, subject));
-    if (!before.deliveries.length) throw acceptanceErrors.version_unknown("还没有记过交付，没有可核对的版本");
+    if (!before.deliveries.length) throw acceptanceErrors.version_unknown("No delivery to check", { key: "workbench.acceptance.error.no-delivery" });
     // `undefined`: not this object, or not a version that was ever delivered — recorded as `wrong_object`.
     const assessed = currentRequirements(before.requirements);
     const citedGaps: Array<AcceptanceGap | null | undefined> = [];
@@ -198,15 +198,15 @@ export class AcceptanceService {
       citedGaps.push(!delivery || (report.checked.subject && !sameSubject(report.checked.subject, subject.subject)) ? undefined : await checkCitedEvidence(report, delivery, caller, asked));
     }
     if (ports.beforeCommit) await ports.beforeCommit();
-    if (ports.stopped()) throw new ActionError("actions.cancelled", "请求已取消");
+    if (ports.stopped()) throw new ActionError("actions.cancelled", "Acceptance report cancelled", { text_key: "common.error.cancelled" });
     ports.assertCurrent?.();
     this.store.write(() => {
-      if (ports.stopped()) throw new ActionError("actions.cancelled", "请求已取消");
+      if (ports.stopped()) throw new ActionError("actions.cancelled", "Acceptance report cancelled", { text_key: "common.error.cancelled" });
       ports.assertCurrent?.();
       const subjectNo = this.known(caller, subject), rows = this.store.rows(subjectNo);
       reports.forEach((report, index) => {
         const requirement = assessed.find(row => row.requirement_id === report.requirement_id.trim());
-        if (!requirement) throw acceptanceErrors.requirement_unknown("报告的要求不在清单里", undefined, { requirement_id: report.requirement_id });
+        if (!requirement) throw acceptanceErrors.requirement_unknown("Report refers to an unknown requirement", { key: "workbench.acceptance.error.requirement-missing" }, { requirement_id: report.requirement_id });
         const stands = standsOn(rows.deliveries, requirement.requirement_id)!, checked = report.checked.version.trim(), cited = citedGaps[index];
         // Evidence of a delivered version the requirement does not stand on is marked stale rather than applied to the current delivery.
         const gap: AcceptanceGap | null = cited === undefined ? "wrong_object" : checked !== stands.version ? "evidence_stale" : cited;
@@ -225,10 +225,10 @@ export class AcceptanceService {
    * stands on, under one decision id; requirements not listed are untouched. Only the person's own call reaches here.
    */
   decide(caller: AcceptanceCaller, request: AcceptanceDecideRequest, decisionId: string = randomUUID(), beforeCommit?: () => void): AcceptanceView {
-    if (!caller.person) throw acceptanceErrors.scope("只有用户本人能认可或退回");
+    if (!caller.person) throw acceptanceErrors.scope("Only the person can accept or return work", { key: "workbench.acceptance.error.person-only" });
     const subject = this.subject(request.subject), at = this.now();
     const items = [...request.accepts.map(item => ({ ...item, decision: "accepted" as const, note: null as string | null })), ...request.returns.map(item => ({ ...item, decision: "returned" as const, note: clean(item.note) }))];
-    if (!items.length || new Set(items.map(item => item.id)).size !== items.length) throw acceptanceErrors.invalid("要列出认可或退回的要求，同一项只能出现一次");
+    if (!items.length || new Set(items.map(item => item.id)).size !== items.length) throw acceptanceErrors.invalid("Acceptance requires a nonempty selection without duplicates", { key: "workbench.acceptance.error.selection-invalid" });
     return this.store.write(() => {
       const subjectNo = this.known(caller, subject), rows = this.store.rows(subjectNo), current = currentRequirements(rows.requirements), latest = rows.deliveries.at(-1);
       const prior = rows.decisions.filter(row => row.decision_id === decisionId);
@@ -237,13 +237,13 @@ export class AcceptanceService {
         const actual = prior.map(row => `${row.requirement_id}\u0000${row.requirement_version}\u0000${row.decision}\u0000${row.note ?? ""}`).sort();
         const same = prior.length === items.length && prior.every(row => row.actor_id === caller.actor_id)
           && expected.every((entry, index) => entry === actual[index]);
-        if (!same) throw acceptanceErrors.invalid("决定编号已经被别的决定使用");
+        if (!same) throw acceptanceErrors.invalid("Decision ID already in use", { key: "common.error.invalid" });
       } else {
-        if (!latest) throw acceptanceErrors.version_unknown("还没有记过交付，没有可认可的版本");
-        if (latest.version !== request.version.trim()) throw acceptanceErrors.selection_changed("交付的版本在你看过之后变了，请按现在的版本再看一遍", undefined, { version: latest.version });
+        if (!latest) throw acceptanceErrors.version_unknown("No delivery to accept", { key: "workbench.acceptance.error.no-delivery" });
+        if (latest.version !== request.version.trim()) throw acceptanceErrors.selection_changed("Delivery changed after review", { key: "workbench.acceptance.error.version-changed" }, { version: latest.version });
         for (const item of items) {
           const requirement = current.find(row => row.requirement_id === item.id);
-          if (!requirement || requirement.version !== item.version) throw acceptanceErrors.selection_changed("有一项要求在你看过之后变了，请按现在的内容再看一遍", undefined, { requirement_id: item.id });
+          if (!requirement || requirement.version !== item.version) throw acceptanceErrors.selection_changed("Requirement changed after review", { key: "workbench.acceptance.error.requirement-changed" }, { requirement_id: item.id });
           const stands = standsOn(rows.deliveries, requirement.requirement_id)!;
           this.store.addDecision(subjectNo, { decision_id: decisionId, requirement_id: requirement.requirement_id, requirement_version: requirement.version, stands_round: stands.round, version: stands.version,
             decision: item.decision, note: item.note, actor_id: caller.actor_id, decided_at: at });

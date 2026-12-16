@@ -63,12 +63,12 @@ function validate(rows: ProjectReplicaRows, projectId: string, portable?: (value
 }
 
 function invalid(): never {
-  throw attentionErrors.invalid_reference("注意事项同步的身份、状态、引用或历史无效");
+  throw attentionErrors.invalid_reference("Invalid replicated attention disposition", { key: "common.error.invalid" });
 }
 
 /** An entry shape check: an owner, a reference and a reason, never a copy of the object. */
 export function assertAttentionEntryShape(entry: AttentionEntryRecord): void {
-  if (!isAttentionId(entry.owner_plugin_uuid)) throw attentionErrors.invalid_reference("Attention 对象必须有明确的主人");
+  if (!isAttentionId(entry.owner_plugin_uuid)) throw attentionErrors.invalid_reference("Missing or invalid attention entry owner", { key: "common.error.invalid" });
   const checked = checkAttentionEntry(entry, selfDeclared(entry));
-  if ("problem" in checked) throw attentionErrors.invalid_reference(`条目不合格：${checked.problem}`, { key: "common.error.invalid" });
+  if ("problem" in checked) throw attentionErrors.invalid_reference("Invalid attention entry", { key: "common.error.invalid" });
 }

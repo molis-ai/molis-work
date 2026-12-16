@@ -36,7 +36,7 @@ export interface FunctionsServiceOptions {
 
 const missingProvider: TypeSafeProvider = {
   async evaluate() {
-    throw functionsErrors.provider_not_configured("还没有配置 TypeSafe API Key");
+    throw functionsErrors.provider_not_configured("TypeSafe credential is not configured", { key: "common.error.conflict" });
   },
 };
 
@@ -91,7 +91,7 @@ export class FunctionsService {
 
   private active(record: JudgmentRuleRecord, projectId?: string): JudgmentRuleRecord {
     const rule = this.view(projectId)(record);
-    if (!rule) throw functionsErrors.provider_failed("这个项目的场景指令不可用");
+    if (!rule) throw functionsErrors.provider_failed("Project scene instructions unavailable", { key: "common.error.upstream" });
     return rule;
   }
 
@@ -101,9 +101,9 @@ export class FunctionsService {
 
   private effectiveRule(functionKey: string, projectId?: string): JudgmentRuleRecord {
     const stored = this.store.getByKey(functionKey);
-    if (!stored) throw functionsErrors.not_found("函数不存在");
+    if (!stored) throw functionsErrors.not_found("Function not found", { key: "common.error.not-found" });
     const record = this.active(stored, projectId);
-    if (!isReadyToEvaluate(record)) throw functionsErrors.not_found("函数不存在");
+    if (!isReadyToEvaluate(record)) throw functionsErrors.not_found("Function is not ready for evaluation", { key: "common.error.not-found" });
     return record;
   }
 
@@ -193,7 +193,7 @@ export class FunctionsService {
     before_evaluate?: (record: JudgmentRuleRecord) => void | Promise<void>; before_result?: (record: JudgmentRuleRecord) => void | Promise<void> } = {}): Promise<JudgmentRuleInvokeResult> {
     const current = this.effectiveRule(functionKey, context.project_id);
     if (context.config_hash !== undefined && context.config_hash !== current.config_hash) {
-      throw functionsErrors.version_conflict("判断规则版本已变化，请重新确认绑定");
+      throw functionsErrors.version_conflict("Bound rule version changed", { key: "common.error.conflict" });
     }
     await context.before_evaluate?.(current);
     const result = await this.evaluate(current, input, context.signal, context.project_id);
@@ -260,10 +260,10 @@ export class FunctionsService {
   private async evaluate(record: JudgmentRuleRecord, input: string, signal?: AbortSignal, projectId?: string) {
     signal?.throwIfAborted();
     const state = input.trim();
-    if (!state) throw functionsErrors.invalid("试跑输入不能为空");
+    if (!state) throw functionsErrors.invalid("Trial input is empty", { key: "common.error.invalid" });
     assertReadyToEvaluate(record);
     const key = this.credential()?.trim();
-    if (!key) throw functionsErrors.provider_not_configured("还没有配置 TypeSafe API Key");
+    if (!key) throw functionsErrors.provider_not_configured("TypeSafe credential is not configured", { key: "common.error.conflict" });
     const result = await this.provider.evaluate(key, record, state, signal, projectId);
     signal?.throwIfAborted();
     return result;

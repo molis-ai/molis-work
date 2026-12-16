@@ -68,12 +68,12 @@ const checkedPart = (record: JudgmentRuleRecord) => [record.scene_id, record.cri
  * a rule, the person deletes it.
  */
 const keepsEvaluating = (current: JudgmentRuleRecord, next: JudgmentRuleRecord): void => {
-  if (isReadyToEvaluate(current) && !isReadyToEvaluate(next)) throw functionsErrors.would_become_incomplete("还没填完，先不保存，生效的仍是上次保存的内容");
+  if (isReadyToEvaluate(current) && !isReadyToEvaluate(next)) throw functionsErrors.would_become_incomplete("Edit would leave an active rule incomplete", { key: "common.error.invalid" });
 };
 
 /** Read again inside the write: another save that landed while this one was checked means this one was not checked as it would land. */
 const stillChecked = (checked: JudgmentRuleRecord | undefined) => (current: JudgmentRuleRecord, next: JudgmentRuleRecord): void => {
-  if (checked && !isDeepStrictEqual(checkedPart(checked), checkedPart(next))) throw functionsErrors.conflict("规则刚被别处改过，请刷新后再保存");
+  if (checked && !isDeepStrictEqual(checkedPart(checked), checkedPart(next))) throw functionsErrors.conflict("Rule changed during validation", { key: "common.error.conflict" });
   keepsEvaluating(current, next);
 };
 
@@ -81,7 +81,7 @@ export function functionAuthoringHandlers(ports: FunctionsActionPorts): ActionHa
   /** Refuses a caller who may not edit this rule; the check it returns is asked again by a handler that waits before it writes. */
   const mayEdit = (id: string, caller: ActionExecutionContext) => {
     const held = ports.holdEdit(id, caller);
-    const assertHeld = () => { if (!held()) throw functionsErrors.edit_not_allowed("没有修改这条判断规则的许可，这次没有改动"); };
+    const assertHeld = () => { if (!held()) throw functionsErrors.edit_not_allowed("Caller may not edit this rule", { key: "common.error.forbidden" }); };
     assertHeld();
     return assertHeld;
   };
@@ -111,13 +111,13 @@ export function functionAuthoringHandlers(ports: FunctionsActionPorts): ActionHa
       const unchanged = stillChecked(checked && next);
       return ports.read(service => ({ function: service.update(args.id, { ...args.patch, ...pinned(checked) }, (stored, saved) => {
         // Inside the write, after everything that waits (C-09): this call is still current, and so is the permission it was let in on.
-        caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.());
+        caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.(), "Final authorization check must be synchronous");
         assertMayEdit();
         unchanged(stored, saved);
       }) }));
     }),
     bindActionHandler(functionAuthoringActions.preview, (args, caller) => ports.run(async service => ({ function: await service.preview(args.id, args.input, caller.signal, caller.beforeEffect, caller.project_id ?? undefined) })),
-      { availability: () => ports.credentialAvailable() ? { available: true } : { available: false, code: "actions.connection_required", reason: "请先连接判断服务" } }),
+      { availability: () => ports.credentialAvailable() ? { available: true } : { available: false, code: "actions.connection_required", reason: "Judgment service connection required", text_key: "common.error.unavailable" } }),
     bindActionHandler(functionAuthoringActions.delete, (args, caller) => { mayChange(args.id, caller); return ports.read(service => ({ function: service.delete(args.id) })); }),
     bindActionHandler(functionAuthoringActions.addSample, (args, caller) => { mayEdit(args.id, caller);
       return ports.read(service => ({ function: service.addSample(args.id, { input: args.input, label: args.label }, caller.project_id ?? undefined) })); }),

@@ -104,9 +104,9 @@ const bareHome = (t: TestContext) => {
   return home;
 };
 const types = () => declaredArtifactTypes().map(type => type.artifact_type_id);
-const undeclared = { code: "artifacts.artifact.type_undeclared" };
-const deniedType = (producer_plugin_id: string, artifact_type_id: string) => ({
-  ...undeclared, kind: "invalid", details: { producer_plugin_id, artifact_type_id },
+const undeclared = { code: "artifacts.artifact.type_undeclared", kind: "invalid", text_key: "common.error.invalid" };
+const refusedType = (producer_plugin_id: string, artifact_type_id: string) => ({
+  ...undeclared, details: { artifact_type_id, producer_plugin_id },
 });
 const twoProjects = async (t: TestContext) => {
   const testHome = await openTestHome(t), [a, b] = [await testHome.createProject("项目 A"), await testHome.createProject("项目 B")];
@@ -172,7 +172,7 @@ for (const disabled of [false, true]) test(`RAC-416-R1 S-81 production restore c
   const before = r.state();
   const historical = r.asset(OTHER, "example.old", "first-in-transaction"), forbidden = r.asset(PRODUCER, "example.secret", "forbidden");
   await assert.rejects(() => restoreWorkAssets({ ...r.bundle, artifacts: [historical, forbidden] }, r.home),
-    deniedType(PRODUCER, "example.secret"));
+    refusedType(PRODUCER, "example.secret"));
   assert.deepEqual(r.state(), before, "new connection observes zero new versions or business events after the refusal");
   assert.equal(starts, startsBeforeRestore, "persisted declarations suffice without activating any plugin");
   // RAC-416-R2: restoring declared fixed history is not an ordinary plugin write, including for a disabled producer.
@@ -196,7 +196,10 @@ test("RAC-416-R2 S-81 production restore preserves genuinely uninstalled history
   assert.deepEqual(r.state(), before, "replay appends no version or event");
   assert.throws(() => r.p.write(OTHER, "example.old", "ordinary-after-restore"), undeclared);
   const changed = { ...asset, content: { kind: "inline", payload: { changed: true } } };
-  await assert.rejects(() => restoreWorkAssets({ ...r.bundle, artifacts: [changed] }, r.home), /内容|版本|摘要/);
+  await assert.rejects(() => restoreWorkAssets({ ...r.bundle, artifacts: [changed] }, r.home), {
+    code: "artifacts.artifact.version_conflict", kind: "invalid", text_key: "workbench.artifacts.error.version-conflict",
+    details: { artifact_id: asset.artifact_id, version: asset.version },
+  });
   await assert.rejects(() => restoreWorkAssets({ ...r.bundle, artifacts: [r.asset(OTHER, "example.old", "outside")] }, r.home), { code: "actions.input_invalid" });
   assert.deepEqual(r.state(), before);
 });
@@ -207,13 +210,13 @@ test("RAC-416-R2 S-81 production restore refuses a missing exact release and an 
   // Simulate a persisted install whose stored manifest_json was wiped (unreadable declaration).
   installDatabaseFor(r.p.store.db).prepare("UPDATE plugin_runtime_installs SET manifest_json = NULL WHERE install_id = ?").run(install.install_id);
   const before = r.state(), asset = r.asset(PRODUCER, "example.note", "unreadable-release");
-  await assert.rejects(() => restoreWorkAssets({ ...r.bundle, artifacts: [asset] }, r.home), deniedType(PRODUCER, "example.note"));
+  await assert.rejects(() => restoreWorkAssets({ ...r.bundle, artifacts: [asset] }, r.home), refusedType(PRODUCER, "example.note"));
   assert.deepEqual(r.state(), before);
   // Corrupt a row in the Home's install table; the restore's new connection must observe the refusal without writing.
   installDatabaseFor(r.p.store.db).prepare("INSERT INTO plugin_runtime_installs (install_id, record_json) VALUES (?, ?)").run("corrupt-install", "{not-json");
   try {
     await assert.rejects(() => restoreWorkAssets({ ...r.bundle, artifacts: [r.asset(OTHER, "example.old", "unreadable-installs")] }, r.home),
-      deniedType(OTHER, "example.old"));
+      refusedType(OTHER, "example.old"));
     assert.deepEqual(r.state(), before);
   } finally { installDatabaseFor(r.p.store.db).prepare("DELETE FROM plugin_runtime_installs WHERE install_id = ?").run("corrupt-install"); }
 });
@@ -313,19 +316,19 @@ test("RAC-416 S-81 a project's writes are judged by its own installation: undecl
   assert.equal(homeRows().length, 1, "both projects run the Home's one installation");
   let declaredUuid!: string;
   assert.doesNotThrow(() => { declaredUuid = pa.write(PRODUCER, "example.note", "declared").artifact.version_uuid; }, "a declared type is written");
-  assert.throws(() => pa.write(PRODUCER, "example.secret", "undeclared"), deniedType(PRODUCER, "example.secret"));
+  assert.throws(() => pa.write(PRODUCER, "example.secret", "undeclared"), refusedType(PRODUCER, "example.secret"));
 
   const installed = homeRows();
   pa.supervisor.revoke(PRODUCER);
-  assert.equal(artifactProducerSources(pa.projectId, pa.home).some(item => item.plugin_id === PRODUCER), false);
-  assert.throws(() => pa.write(PRODUCER, "example.note", "disabled-in-a"), deniedType(PRODUCER, "example.note"), "disabled in A though B has it enabled");
+  assert.equal(pa.supervisor.state(PRODUCER)?.code, "plugin.revoked");
+  assert.throws(() => pa.write(PRODUCER, "example.note", "disabled-in-a"), refusedType(PRODUCER, "example.note"), "disabled in A though B has it enabled");
   assert.doesNotThrow(() => pb.write(PRODUCER, "example.note", "enabled-in-b"), "A's disable does not refuse B's writes");
   assert.deepEqual(homeRows(), installed, "a project's disable leaves the Home's installation row as it was");
   await pa.supervisor.enable(PRODUCER);
   assert.doesNotThrow(() => pa.write(PRODUCER, "example.note", "enabled-again"));
   pb.supervisor.revoke(PRODUCER);
-  assert.equal(artifactProducerSources(pb.projectId, pb.home).some(item => item.plugin_id === PRODUCER), false);
-  assert.throws(() => pb.write(PRODUCER, "example.note", "disabled-in-b"), deniedType(PRODUCER, "example.note"), "disabled in B");
+  assert.equal(pb.supervisor.state(PRODUCER)?.code, "plugin.revoked");
+  assert.throws(() => pb.write(PRODUCER, "example.note", "disabled-in-b"), refusedType(PRODUCER, "example.note"), "disabled in B");
   assert.doesNotThrow(() => pa.write(PRODUCER, "example.note", "still-enabled-in-a"), "B's disable does not refuse A's writes");
   assert.deepEqual(homeRows(), installed, "B's disable leaves the Home's installation row as it was");
   await pb.supervisor.enable(PRODUCER);
@@ -339,29 +342,29 @@ test("RAC-416 S-81 a project's writes are judged by its own installation: undecl
 
   // An uninstall is the Home's one installation's as well: it is out of effect in every project.
   await pb.runtime.uninstall(pb.supervisor.installation(PRODUCER)!.install_id, { retain_private_data: false });
-  assert.equal(homeRows()[0]?.state, "uninstalled");
-  assert.throws(() => pb.write(PRODUCER, "example.note", "uninstalled-in-b"), deniedType(PRODUCER, "example.note"), "uninstalled");
-  assert.throws(() => pa.write(PRODUCER, "example.note", "uninstalled-in-a"), deniedType(PRODUCER, "example.note"), "uninstalled from the Home, so from A too");
+  assert.equal(homeRows().some(row => row.state !== "uninstalled"), false);
+  assert.throws(() => pb.write(PRODUCER, "example.note", "uninstalled-in-b"), refusedType(PRODUCER, "example.note"), "uninstalled");
+  assert.throws(() => pa.write(PRODUCER, "example.note", "uninstalled-in-a"), refusedType(PRODUCER, "example.note"), "uninstalled from the Home, so from A too");
   assert.ok(pa.versions.artifacts.query.getArtifactVersion(pa.projectId, { version_uuid: declaredUuid }), "what it wrote while it was in effect stays readable");
 });
 
 test("RAC-416 S-81 a producer the project cannot be asked about is refused, never passed", t => {
   const p = project(t, bareHome(t));
-  assert.equal(p.runtime.list().some(item => item.plugin_id === OTHER), false);
-  assert.throws(() => p.write(OTHER, "example.note", "no-installation"), deniedType(OTHER, "example.note"), "not installed in this project");
+  assert.equal(p.runtime.list().some(row => row.plugin_id === OTHER), false);
+  assert.throws(() => p.write(OTHER, "example.note", "no-installation"), refusedType(OTHER, "example.note"), "not installed in this project");
   assert.throws(() => p.write(pagesManifest.plugin_uuid, "987af777-03f4-45aa-b1ad-b601c5d6ef14", "shipped-undeclared"), undeclared, "a shipped plugin is held to its Manifest");
 
   const file = join(bareHome(t), "alone.db");
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file), alone = openProjectVersionStores(store);
   t.after(() => store.close());
-  assert.throws(() => write(alone, DEMO_PROJECT_ID, OTHER, "example.note", "x"), deniedType(OTHER, "example.note"), "a project with no supervisor");
-  let asked = 0;
-  const unbind = bindProjectArtifacts(store.db, { alive: () => true, effectiveManifests: () => { asked++; throw new Error("cannot ask"); }, knownPluginIds: () => [] });
+  assert.throws(() => write(alone, DEMO_PROJECT_ID, OTHER, "example.note", "x"), refusedType(OTHER, "example.note"), "a project with no supervisor");
+  let lookups = 0;
+  const unbind = bindProjectArtifacts(store.db, { alive: () => true, effectiveManifests: () => { lookups++; throw new Error("cannot ask"); }, knownPluginIds: () => [] });
   t.after(unbind);
-  assert.throws(() => write(alone, DEMO_PROJECT_ID, OTHER, "example.note", "y"), deniedType(OTHER, "example.note"), "a supervisor that cannot answer");
-  assert.equal(asked, 1, "the failing supervisor was consulted");
-  for (const id of ["x", "y"]) assert.deepEqual(alone.artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, id), []);
+  assert.throws(() => write(alone, DEMO_PROJECT_ID, OTHER, "example.note", "y"), refusedType(OTHER, "example.note"), "a supervisor that cannot answer");
+  assert.equal(lookups, 1, "the write consulted the failing supervisor");
+  assert.deepEqual(alone.artifacts.query.listArtifacts(DEMO_PROJECT_ID), []);
 });
 
 test("RAC-416 S-81 a project rebuilt from a bundle takes a producer it has not installed, and still holds an installed one to its Manifest", { timeout: 180_000 }, async t => {
@@ -435,7 +438,7 @@ test("RAC-417 S-82 artifact types and link kinds are scoped by (plugin_uuid, id)
   const bVer = pa.write(OTHER, "example.note", "note-b").artifact;
   assert.equal(projectArtifactDeclaration(pa.store.db, aVer)?.plugin_id, PRODUCER);
   assert.equal(projectArtifactDeclaration(pa.store.db, bVer)?.plugin_id, OTHER);
-  assert.throws(() => pa.write(THIRD, "example.note", "note-c"), deniedType(THIRD, "example.note"));
+  assert.throws(() => pa.write(THIRD, "example.note", "note-c"), refusedType(THIRD, "example.note"));
 
   // Disabling PRODUCER drops only (PRODUCER, ...) entries; (OTHER, ...) remains active and writable.
   pa.supervisor.revoke(PRODUCER);
@@ -445,7 +448,7 @@ test("RAC-417 S-82 artifact types and link kinds are scoped by (plugin_uuid, id)
   assert.equal(afterDisableDecls.get(artifactTypeDeclarationKey(OTHER, "example.note"))?.plugin_id, OTHER);
   assert.equal(afterDisableKinds.has(artifactLinkKindKey(PRODUCER, "example.note.ref")), false);
   assert.equal(afterDisableKinds.get(artifactLinkKindKey(OTHER, "example.note.ref"))?.plugin_id, OTHER);
-  assert.throws(() => pa.write(PRODUCER, "example.note", "note-a-disabled"), deniedType(PRODUCER, "example.note"));
+  assert.throws(() => pa.write(PRODUCER, "example.note", "note-a-disabled"), refusedType(PRODUCER, "example.note"));
   assert.doesNotThrow(() => pa.write(OTHER, "example.note", "note-b-still-enabled"));
   assert.equal((await pa.supervisor.enable(PRODUCER)).status, "running", "re-enabling PRODUCER alongside OTHER succeeds");
 });

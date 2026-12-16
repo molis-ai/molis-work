@@ -40,7 +40,8 @@ async function fixture(t: test.TestContext) {
 test("a built-in plugin writes only the types its Manifest declares, each to the store it declares it for", async t => {
   const { store, library } = await fixture(t);
   // Without a supervisor bound to this project, even a built-in plugin is refused identically to an external plugin.
-  assert.throws(() => library.processItems.commands.registerVersion(write("changeset-unsupervised", "coding.changeset.v1", coding, "变更集")), { code: "artifacts.artifact.type_undeclared", kind: "invalid", details: { producer_plugin_id: coding.plugin_id, artifact_type_id: "coding.changeset.v1" } });
+  assert.throws(() => library.processItems.commands.registerVersion(write("changeset-unsupervised", "coding.changeset.v1", coding, "变更集")), { code: "artifacts.artifact.type_undeclared", kind: "invalid", text_key: "common.error.invalid",
+      details: { artifact_type_id: "coding.changeset.v1", producer_plugin_id: coding.plugin_id } });
   const codingManifest = createCodingPlugin().manifest;
   const unbind = bindProjectArtifacts(store.db, {
     alive: () => true,

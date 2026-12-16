@@ -1,4 +1,5 @@
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ArtifactOrigin, ArtifactReference, ArtifactVersionRecord, RegisterArtifactVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
 
 import { normalizeArtifactMetadata } from "./content.js";
@@ -9,7 +10,7 @@ export function normalizedMetadata(value: unknown): ArtifactVersionRecord["metad
   try {
     return normalizeArtifactMetadata(value);
   } catch (cause) {
-    throw artifactErrors["artifacts.artifact.metadata_invalid"]("成果 metadata 必须是可往返的 JSON 对象", undefined, {
+    throw artifactErrors.metadata_invalid("Artifact metadata is not a JSON object", { key: "common.error.invalid" }, {
       cause: cause instanceof Error ? cause.message : String(cause),
     });
   }
@@ -18,15 +19,16 @@ export function normalizedMetadata(value: unknown): ArtifactVersionRecord["metad
 export function requiredText(
   value: unknown,
   path: string,
+  words: ActionErrorText = { key: "common.error.invalid" },
 ): string {
   const normalized = typeof value === "string" ? value.trim() : "";
-  if (!normalized) throw artifactErrors["artifacts.artifact.input_invalid"](`${path} 不能为空`, undefined, { path });
+  if (!normalized) throw artifactErrors.input_invalid(`Missing required artifact field: ${path}`, words, { path });
   return normalized;
 }
 
 export function libraryFields(value: unknown): Pick<ArtifactVersionRecord, "origin" | "title" | "media_type" | "trace"> {
   const input = value as Partial<RegisterArtifactVersionInput>;
-  return { origin: originOf(input.origin), title: requiredText(input.title, "title"),
+  return { origin: originOf(input.origin), title: requiredText(input.title, "title", { key: "workbench.artifacts.error.title-required" }),
     media_type: mediaType(input.media_type), trace: traceOf(input.trace) };
 }
 
@@ -41,21 +43,24 @@ function originOf(value: unknown): ArtifactOrigin {
   if (origin?.kind === "imported") {
     return { kind: "imported", file_name: boundedText((origin as { file_name?: unknown }).file_name, "origin.file_name", 255) };
   }
-  throw artifactErrors["artifacts.artifact.origin_invalid"]("成果必须写明来源：固定下来的工作对象，或导入的文件");
+  throw artifactErrors.origin_invalid("Artifact lacks a pinned or imported origin", { key: "common.error.invalid" });
 }
 
 function traceOf(value: unknown): ArtifactReference[] {
   if (value === undefined) return [];
-  if (!Array.isArray(value)) throw artifactErrors["artifacts.artifact.input_invalid"]("trace 必须是过程项引用的列表", undefined, { path: "trace" });
+  if (!Array.isArray(value)) throw artifactErrors.input_invalid("Artifact trace must be an array", { key: "common.error.invalid" }, { path: "trace" });
   return value.map((item: { version_uuid?: unknown } | null, index) => {
-    if (!isUuid(item?.version_uuid)) throw artifactErrors["artifacts.artifact.input_invalid"](`trace[${index}] 要写过程项的版本编号`, undefined, { path: `trace[${index}].version_uuid` });
+    if (!isUuid(item?.version_uuid)) throw artifactErrors.input_invalid(`Invalid process item version UUID at trace[${index}]`, { key: "common.error.invalid" }, { path: `trace[${index}].version_uuid` });
     return { version_uuid: item.version_uuid };
   });
 }
 
-function boundedText(value: unknown, path: string, limit: number): string {
-  const text = requiredText(value, path);
-  if (text.length > limit) throw artifactErrors["artifacts.artifact.input_invalid"](`${path} 不能超过 ${limit} 个字符`, undefined, { path });
+function boundedText(value: unknown, path: "origin.file_name" | "origin.revision", limit: number): string {
+  const words = path === "origin.file_name"
+    ? { key: "workbench.artifacts.error.filename-limit", args: { max: limit } }
+    : { key: "common.error.invalid" };
+  const text = requiredText(value, path, words);
+  if (text.length > limit) throw artifactErrors.input_invalid(`Artifact field ${path} exceeds ${limit} characters`, words, { path });
   return text;
 }
 
@@ -63,21 +68,21 @@ function boundedText(value: unknown, path: string, limit: number): string {
 function mediaType(value: unknown): string {
   const text = requiredText(value, "media_type").toLowerCase();
   if (!/^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/u.test(text)) {
-    throw artifactErrors["artifacts.artifact.input_invalid"]("media_type 必须是 类型/子类型，例如 text/markdown", undefined, { path: "media_type" });
+    throw artifactErrors.input_invalid("Invalid artifact media type", { key: "common.error.invalid" }, { path: "media_type" });
   }
   return text;
 }
 
 export function positiveInteger(value: unknown, path: string): number {
   if (!Number.isSafeInteger(value) || Number(value) <= 0) {
-    throw artifactErrors["artifacts.artifact.input_invalid"](`${path} 必须是正整数`, undefined, { path });
+    throw artifactErrors.input_invalid(`Expected a positive integer at ${path}`, { key: "common.error.invalid" }, { path });
   }
   return Number(value);
 }
 
 export function nonNegativeInteger(value: unknown, path: string): number {
   if (!Number.isSafeInteger(value) || Number(value) < 0) {
-    throw artifactErrors["artifacts.artifact.input_invalid"](`${path} 必须是非负整数`, undefined, { path });
+    throw artifactErrors.input_invalid(`Expected a nonnegative integer at ${path}`, { key: "common.error.invalid" }, { path });
   }
   return Number(value);
 }
@@ -85,7 +90,7 @@ export function nonNegativeInteger(value: unknown, path: string): number {
 export function normalizedDigest(value: unknown, path: string): string {
   const digest = requiredText(value, path).toLowerCase();
   if (!/^sha256:[0-9a-f]{64}$/u.test(digest)) {
-    throw artifactErrors["artifacts.artifact.digest_invalid"](`${path} 必须是 sha256 digest`, undefined, { path });
+    throw artifactErrors.digest_invalid(`Expected a SHA-256 digest at ${path}`, { key: "common.error.invalid" }, { path });
   }
   return digest;
 }

@@ -111,7 +111,7 @@ export interface FunctionsActionPorts {
 }
 const provider = { provider_id: FUNCTIONS_PROVIDER_ID, title: "判断规则", kind: "system" as const };
 const credentialAvailability = (ports: Pick<FunctionsActionPorts, "credentialAvailable">) => ports.credentialAvailable()
-  ? { available: true as const } : { available: false as const, code: "actions.connection_required", reason: "请先连接判断服务" };
+  ? { available: true as const } : { available: false as const, code: "actions.connection_required", reason: "Judgment service connection required", text_key: "common.error.unavailable" };
 
 export function functionsActionProvider(ports: FunctionsActionPorts): ActionProviderRegistration {
   return { provider, definitions: [...Object.values(functionsActions), ...Object.values(functionAuthoringActions)], handlers: [

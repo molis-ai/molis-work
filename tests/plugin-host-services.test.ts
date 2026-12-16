@@ -431,8 +431,7 @@ test("a 成果 port carries a pinned version by selection: exact identity, no co
     rig.artifacts.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, actor_id: "tester", ...fixed });
     // The person reads why in words; the reason stays machine-readable in the details.
     assert.throws(() => outputs.select({ port: "report", reference: fixed, expected_reference: null }),
-      (error: { code?: string; message?: string; details?: { reason?: string } }) => error.code === "artifacts.plugin_incompatible"
-        && error.details?.reason === "artifact_archived" && /已归档/u.test(error.message ?? ""));
+      { code: "artifacts.plugin_incompatible", kind: "invalid", text_key: "workbench.artifacts.error.archived", details: { reason: "artifact_archived" } });
   } finally { rig.close(); }
 });
 
@@ -456,7 +455,7 @@ test("W4-04-01 a plugin reads the head of its own line of 成果; another produc
     assert.deepEqual(own.head("report-a"), { version_uuid: second.artifact.version_uuid, version: 2, source_revision: 7 });
     pin(other, "report-b", 1, "1");
     assert.throws(() => own.head("report-b"), (error: { code?: string }) => error.code === "artifacts.plugin_denied", "another producer's line");
-    assert.throws(() => other.head("report-b"), /未声明/u, "a plugin that does not declare artifact:read");
+    assert.throws(() => other.head("report-b"), { code: "artifacts.plugin_denied", kind: "forbidden", text_key: "common.error.forbidden" }, "a plugin that does not declare artifact:read");
   } finally { rig.close(); }
 });
 
@@ -483,7 +482,7 @@ test("W4-04-02 a plugin reads back a version it pinned itself, archived and not 
     assert.throws(() => own.read({ version_uuid: reportA.version_uuid }), (error: { code?: string }) => error.code === "artifacts.plugin_incompatible",
       "read answers only what the plugin consumes and can still use");
     assert.throws(() => own.readOwn({ artifact_id: "report-b", version: 1 }), (error: { code?: string }) => error.code === "artifacts.plugin_denied", "another producer's version");
-    assert.throws(() => other.readOwn({ artifact_id: "report-b", version: 1 }), /未声明/u, "a plugin that does not declare artifact:read");
+    assert.throws(() => other.readOwn({ artifact_id: "report-b", version: 1 }), { code: "artifacts.plugin_denied", kind: "forbidden", text_key: "common.error.forbidden" }, "a plugin that does not declare artifact:read");
   } finally { rig.close(); }
 });
 

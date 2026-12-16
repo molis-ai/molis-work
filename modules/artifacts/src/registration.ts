@@ -36,10 +36,10 @@ export function normalizeRegistration<R extends FixedVersionRecord>(
   );
   const scope = input.scope ?? "personal";
   if (scope !== "personal" && scope !== "team_project") {
-    throw artifactErrors["artifacts.artifact.scope_invalid"]("成果 scope 无效");
+    throw artifactErrors.scope_invalid("Invalid artifact scope", { key: "common.error.invalid" });
   }
   if (scope === "team_project" && input.team_share_authorized !== true) {
-    throw artifactErrors["artifacts.artifact.team_share_not_authorized"]("共享到 Team Project 需要用户或 Team 的明确授权");
+    throw artifactErrors.team_share_not_authorized("Team project sharing lacks explicit authorization", { key: "workbench.artifacts.error.team-permission-required" });
   }
 
   const ownerActorId = ownerOf(input, scope, actorId, readOwner);
@@ -49,12 +49,11 @@ export function normalizeRegistration<R extends FixedVersionRecord>(
   let digest: string;
   let sizeBytes: number;
   let availability: FixedVersionRecord["availability"] = "available";
-  let unavailableReason: string | null = null;
   if (input.content.kind === "inline") {
     try {
       payload = normalizeArtifactPayload(input.content.payload);
     } catch (failure) {
-      throw artifactErrors["artifacts.artifact.payload_invalid"]("成果 inline payload 不是可往返的 JSON", undefined, {
+      throw artifactErrors.payload_invalid("Inline artifact payload is not JSON-serializable", { key: "common.error.invalid" }, {
         cause: failure instanceof Error ? failure.message : String(failure),
       });
     }
@@ -68,27 +67,26 @@ export function normalizeRegistration<R extends FixedVersionRecord>(
     if (input.content.observed_digest) {
       const observed = normalizedDigest(input.content.observed_digest, "content.observed_digest");
       if (observed !== digest) {
-        throw artifactErrors["artifacts.artifact.hash_mismatch"]("Storage 返回的内容摘要与 成果 Envelope 不一致");
+        throw artifactErrors.hash_mismatch("Observed artifact digest differs from the declared digest", { key: "common.error.invalid" });
       }
     }
     if (input.content.available === false) {
       availability = "unavailable";
-      unavailableReason = "Content reference 在注册时不可读取";
     }
   } else {
-    throw artifactErrors["artifacts.artifact.content_invalid"]("成果 content kind 无效");
+    throw artifactErrors.content_invalid("Invalid artifact content kind", { key: "common.error.invalid" });
   }
   if (input.expected_digest) {
     const expected = normalizedDigest(input.expected_digest, "expected_digest");
     if (expected !== digest) {
-      throw artifactErrors["artifacts.artifact.hash_mismatch"]("成果内容摘要与 expected_digest 不一致");
+      throw artifactErrors.hash_mismatch("Artifact digest differs from the expected digest", { key: "common.error.invalid" });
     }
   }
 
   // A version its owner keeps is the owner's version: the 成果库 indexes it under the owner's UUID and never makes up another. Content that
   // was not there when it was registered (a restored bundle's `unavailable://` placeholder) points at no one's version.
   if (input.content.kind === "reference" && input.content.available !== false && input.version_uuid !== undefined && input.version_uuid !== contentRef) {
-    throw artifactErrors["artifacts.artifact.content_invalid"]("主人自存的版本要用主人的版本编号");
+    throw artifactErrors.content_invalid("Owner-kept artifact version UUID mismatch", { key: "common.error.invalid" });
   }
   // A version the 成果库 stores itself is named by what it is: the same line, version and content give the same UUID on every device, so
   // two devices that registered it apart agree without a second step. Different content under the same version is refused anyway.
@@ -111,7 +109,8 @@ export function normalizeRegistration<R extends FixedVersionRecord>(
     metadata: normalizedMetadata(input.metadata),
     scope,
     availability,
-    unavailable_reason: unavailableReason,
+    // The reader explains an unavailable reference from its availability. There is no additional reason from the owner.
+    unavailable_reason: null,
     lifecycle_state: "active",
     supersedes_version: input.supersedes_version == null
       ? null
@@ -133,13 +132,13 @@ function ownerOf(input: Pick<RecordFixedVersionInput, "owner_actor_id">, scope: 
   const named = input.owner_actor_id === undefined ? undefined : requiredText(input.owner_actor_id, "owner_actor_id");
   const owner = readOwner(named ?? actorId, scope);
   if (named !== undefined && owner !== named) {
-    throw artifactErrors["artifacts.artifact.owner_invalid"]("这个 Home 里的个人成果属于本机的人", undefined, { owner_actor_id: named, home_owner: owner });
+    throw artifactErrors.owner_invalid("Personal artifact owner does not match the local owner", { key: "common.error.invalid" }, { owner_actor_id: named, home_owner: owner });
   }
   return owner;
 }
 
 function assetUuidOf(value: unknown): string {
-  if (!isAssetUuid(value)) throw artifactErrors["artifacts.artifact.content_invalid"]("版本编号无效");
+  if (!isAssetUuid(value)) throw artifactErrors.content_invalid("Invalid artifact version UUID", { key: "common.error.invalid" });
   return value;
 }
 

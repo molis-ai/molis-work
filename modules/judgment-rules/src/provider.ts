@@ -34,17 +34,17 @@ export function createTypeSafeProvider(execute: TypeSafeExecution,
       let body: unknown, declared: DeclaredQuestion | undefined;
       try {
         declared = record.declared_by ? resolve?.(record, state, projectId) : undefined;
-        if (record.declared_by && (!declared || declared.system !== record.instructions)) throw functionsErrors.provider_failed("找不到已登记的场景指令");
+        if (record.declared_by && (!declared || declared.system !== record.instructions)) throw functionsErrors.provider_failed("Declared scene instructions not found", { key: "common.error.upstream" });
         const question = questionBody(record, declared);
         body = await execute({ model: record.model, state: declared?.state ?? state,
           questions: { [record.function_key]: question }, api_key: apiKey, signal }, declared);
       } catch (error) {
         signal?.throwIfAborted();
         if (error instanceof ActionError && error.code.startsWith("functions.")) throw error;
-        if (isAbortError(error)) throw functionsErrors.provider_timeout("TypeSafe 超时，没有自动重试");
+        if (isAbortError(error)) throw functionsErrors.provider_timeout("TypeSafe request timed out", { key: "common.error.timeout" });
         const status = typeof error === "object" && error !== null && "status" in error ? error.status : undefined;
-        if (status === 401 || status === 403) throw functionsErrors.provider_unauthorized("TypeSafe Key 无效");
-        throw functionsErrors.provider_failed("TypeSafe 请求失败");
+        if (status === 401 || status === 403) throw functionsErrors.provider_unauthorized("TypeSafe rejected the credential", { key: "common.error.upstream" });
+        throw functionsErrors.provider_failed("TypeSafe request failed", { key: "common.error.upstream" });
       }
       signal?.throwIfAborted();
       const answer = readAnswer(body, record);
@@ -52,7 +52,7 @@ export function createTypeSafeProvider(execute: TypeSafeExecution,
       const check = declared.assertCurrent;
       return { ...answer, assertCurrent() {
         try { check(); }
-        catch { throw functionsErrors.provider_failed("场景指令已变化，请重新试跑"); }
+        catch { throw functionsErrors.provider_failed("Scene instructions changed during evaluation", { key: "common.error.upstream" }); }
       } };
     },
   };
@@ -71,7 +71,7 @@ export function readAnswer(
     : {};
   if (record.primitive === "noul") {
     if (typeof answer.noul !== "number" || !Number.isFinite(answer.noul) || answer.noul < 0 || answer.noul > 1) {
-      throw functionsErrors.provider_failed("TypeSafe 没有返回成立概率");
+      throw functionsErrors.provider_failed("TypeSafe returned no probability", { key: "common.error.upstream" });
     }
     return {
       primitive: "noul",
@@ -86,7 +86,7 @@ export function readAnswer(
   }
   if (record.primitive === "score") {
     if (typeof answer.score !== "number" || !Number.isInteger(answer.score) || answer.score < 0 || answer.score >= record.criteria.length) {
-      throw functionsErrors.provider_failed("TypeSafe 没有返回评分");
+      throw functionsErrors.provider_failed("TypeSafe returned no score", { key: "common.error.upstream" });
     }
     return {
       primitive: "score",
@@ -101,7 +101,7 @@ export function readAnswer(
   }
   const choice = typeof answer.choice === "string" && answer.choice ? answer.choice : null;
   if (choice !== null && !(record.criteria as readonly ChoiceCriterion[]).some(item => item.key === choice)) {
-    throw functionsErrors.provider_failed("TypeSafe 返回了这条规则未声明的选项");
+    throw functionsErrors.provider_failed("TypeSafe returned an undeclared option", { key: "common.error.upstream" });
   }
   return {
     primitive: "choice",

@@ -38,7 +38,7 @@ test("personal Characters survive reopening, isolate actors and do not expose mu
     // CHAR-01: another actor still cannot see or modify this draft.
     assert.ok(error instanceof ActionError);
     assert.equal(error.code, "characters.not_found");
-    assert.equal(error.message, "找不到本人的角色");
+    assert.equal(error.text_key, "workbench.characters.error.not-found");
     assert.equal(error.kind, "invalid");
     assert.equal(actionHttpStatus(error), 400);
     return true;

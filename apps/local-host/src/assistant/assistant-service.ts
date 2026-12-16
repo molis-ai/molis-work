@@ -290,6 +290,11 @@ export class AssistantService {
       const assertLifetime = existing && existing.executor.kind === "assistant" && !existing.reply_target && input.delivery !== "after-run"
         ? await holdExistingWorkLifetime(this.ports, existing) : undefined;
       const partition = existing ? workReference(existing) : await this.partitionOf(caller.project_ref, input.scope);
+      if (input.workspace_id !== undefined && (!caller.holdFolder || !original_input || author || caller.thread_context || input.subtask
+        || input.target || input.delivery || input.about || choice?.kind === "plugin" || existing?.reply_target || existing?.delegated_by
+        || existing?.executor.kind === "plugin" || caller.project_ref?.project_id !== partition.project_id))
+        throw assistantErrors.scope("A project folder requires a personal Assistant send in this project");
+      const folder = input.workspace_id !== undefined ? caller.holdFolder!(partition.project_id, input.workspace_id) : undefined;
       materials = await this.materialAccess.documentInputs(materials);
       materials = await readComposerMaterials(materials, { project_ref: partition }, this.ports);
       if (caller.thread_context) materials = [...materials, caller.thread_context];
@@ -351,7 +356,7 @@ export class AssistantService {
       assertInput();
       const beforeStart = async () => { await caller.beforeStart?.(); if (input.subtask && !accepted) await this.workSubtasks.assert(input.subtask.binding, input.subtask.operation); };
       const assertBeforeStart = () => { assertInput!(); if (input.subtask) assertSubtaskWork(this.store, this.actorId, input.subtask.binding); };
-      const result = await this.dispatcher.dispatch(work, text, methods.chosen, context, input.work_id ? undefined : input.mode, author, stillCurrent, beforeStart, assertBeforeStart, { id: input.request_id, ...(writtenBy === "host" && caller.schedule_label ? { schedule_label: caller.schedule_label } : {}), ...(input.reask !== undefined ? { reask: true as const } : {}), subtask: input.subtask, handed: () => { handed = true; }, answer_to: input.answer_to, delivery: input.delivery, byHost: Boolean(author) || !original_input, about: input.about, original_input, reply_locale: caller.reply_locale, draftCurrent, connector_categories: methods.categories, bindings: methods.bindings, roles: methods.roles, ...(input.auto_skills === false ? { auto_skills: false as const } : {}) }, { assertCurrent: methods.handoff.assertCurrent, accepted: runId => { accepted = true; methods.handoff.accepted(runId); } });
+      const result = await this.dispatcher.dispatch(work, text, methods.chosen, context, input.work_id ? undefined : input.mode, author, stillCurrent, beforeStart, assertBeforeStart, { id: input.request_id, folder, ...(writtenBy === "host" && caller.schedule_label ? { schedule_label: caller.schedule_label } : {}), ...(input.reask !== undefined ? { reask: true as const } : {}), subtask: input.subtask, handed: () => { handed = true; }, answer_to: input.answer_to, delivery: input.delivery, byHost: Boolean(author) || !original_input, about: input.about, original_input, reply_locale: caller.reply_locale, draftCurrent, connector_categories: methods.categories, bindings: methods.bindings, roles: methods.roles, ...(input.auto_skills === false ? { auto_skills: false as const } : {}) }, { assertCurrent: methods.handoff.assertCurrent, accepted: runId => { accepted = true; methods.handoff.accepted(runId); } });
       assertInput();
       linkSentMaterials(this.store.relations, work, methods.chosen);
       if (inputHold) { inputHold.accept(); const current = this.store.get(this.actorId, work.work_id); result.work = this.reads.publicWork(current, await this.reads.stateSafely(current)); }

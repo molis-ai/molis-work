@@ -1,3 +1,5 @@
+import { holdRoundFolder } from "../apps/local-host/dist/assistant/assistant-round-start.js";
+import { ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
@@ -6,7 +8,7 @@ import test from "node:test";
 // The Assistant words every round's materials in the language it runs in (`format.date`): the process needs the
 // Host's text context installed, as a running Host has it.
 installHostUiText();
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, realpath, writeFile, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -494,4 +496,68 @@ test("AssistantOutcomes.decide surfaces delivery_error instead of returning 200 
   } finally {
     service.continuations.close();
   }
+});
+
+test("a person brings a project folder by Send or by answering ask-user, for that round alone", { timeout: 60_000 }, async t => {
+  const home = await realpath(await mkdtemp(join(tmpdir(), "molis-folder-")));
+  const root = join(home, "Venue");
+  await mkdir(root);
+  await writeFile(join(root, "seats.txt"), "available-seat-83");
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
+  const project = { project_id: "board", storage_key: "memory:project" };
+  const requests: any[] = [];
+  const read = () => reply({ name: "read", input: { path: "seats.txt" } });
+  const done = () => reply(undefined, "已核对。");
+  const script = [read, done, done, () => reply({ name: "ask-user", input: { why: "需要核对座位", questions: [
+    { id: "project-folder", type: "text", required: false, prompt: "从哪个文件夹读取？" }] } }), done, read, done];
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
+    const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+    requests.push(body);
+    return (script[requests.length - 1] ?? (() => reply(undefined, "再说一次。")))();
+  });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ questionTypes: ["text", "choice"], permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-folder-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+  host.register(adapter);
+  const store = new AssistantStore(new DatabaseSync(":memory:"));
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
+  const caller = { project_ref: project, holdFolder: (partition: string, id: string) => holdRoundFolder(p => p === project.project_id ?
+    [{ workspace_id: "venue", name: "Venue", access: "read", canonical_path: root }] : [], partition, id) };
+  const text = "核对  场次 🟢";
+  function send(request_id: string, workspace_id: string) {
+    return service.send({ text, request_id, workspace_id }, { ...caller, original_input: {
+      input_id: request_id, text, written_by: "person", occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID } });
+  }
+  const completed = (id: string) => until(async () => {
+    const view = await service.read(id);
+    if (view.work.state === "failed") throw new Error(JSON.stringify(view.problem ?? view.rounds.at(-1)?.stop_reason));
+    return view.work.state === "completed" ? view : undefined;
+  }, "completion");
+  try {
+    await assert.rejects(send("req-folder-1", "other-project"), { code: "assistant.scope" });
+    await assert.rejects(service.send({ text, workspace_id: "venue", request_id: "req-folder-page", written_by: "page" }, caller), { code: "assistant.scope" });
+    assert.equal(requests.length, 0);
+    const sent = await send("req-folder-2", "venue"), id = sent.work.work_id;
+    const first = await completed(id);
+    assert.equal(first.rounds[0]?.folder?.access, "read");
+    assert.ok(JSON.stringify(requests[1].messages).includes("available-seat-83"));
+    await service.send({ work_id: id, text: "下一轮", request_id: "req-folder-3" }, caller);
+    const next = await completed(id);
+    assert.equal(next.rounds.at(-1)?.folder, undefined);
+    assert.equal(requests[2].tools.some((tool: { name: string }) => tool.name === "read"), false);
+    const ask = await service.send({ text, request_id: "req-folder-4" }, caller);
+    const round = await until(async () => {
+      const view = await service.read(ask.work.work_id);
+      if (view.work.state === "completed" || view.work.state === "failed") throw new Error("Folder question was not accepted by the runtime");
+      return view.work.state === "waiting-input" ? view.rounds[0] : undefined;
+    }, "folder question");
+    const [question] = round.awaiting_input;
+    const answer = { run_id: round.run_id, pending_id: question!.pending_id, pending_revision: question!.pending_revision };
+    await assert.rejects(service.outcomes.answer(ask.work.work_id, { ...answer, workspace_id: "unlinked" }, caller), { code: "assistant.scope" });
+    await service.outcomes.answer(ask.work.work_id, { ...answer, workspace_id: "venue" }, caller);
+    const result = await completed(ask.work.work_id);
+    assert.equal(result.rounds.at(-1)?.folder?.name, "Venue");
+    assert.ok(JSON.stringify(requests[6].messages).includes("available-seat-83"));
+    await assert.rejects(service.outcomes.answer(ask.work.work_id, { ...answer, workspace_id: "venue" }, caller), { code: "assistant.stale" });
+  } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });

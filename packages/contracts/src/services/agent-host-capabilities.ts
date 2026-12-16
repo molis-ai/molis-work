@@ -210,7 +210,7 @@ const mcpServerOutput = { type: "object", required: ["id", "version", "label", "
   id: { type: "string" }, version: { type: "integer" }, label: { type: "string" }, enabled: { type: "boolean" }, transport: { enum: ["stdio", "http"] }, timeout_ms: { type: "integer" },
   directory: object, executable: { type: "string" }, argv: strings, endpoint: { type: "string" }, credential: { enum: ["none", "present"] }, auth_connection_id: { type: "string" },
   health: { enum: ["connected", "disconnected", "unavailable", "not-reattached"] }, busy: { type: "string" }, error: { type: "string" }, tools: objects, resources: strings } } as const;
-const directoryInput = { type: "object", required: ["canonical_path", "realpath_verified"], properties: { canonical_path: { type: "string", minLength: 1, maxLength: 4096 }, realpath_verified: { type: "boolean" } } } as const;
+const directoryInput = { type: "object", required: ["canonical_path", "realpath_verified"], properties: { canonical_path: { type: "string", minLength: 1, maxLength: 4096 }, realpath_verified: { type: "boolean" }, read_only: { enum: [true] } } } as const;
 const artifactInput = ARTIFACT_REFERENCE_SCHEMA;
 /** What a plugin creates a session with: no owner, the Host takes it from the call (§9.3②). */
 const createSessionInput = { type: "object", required: ["title"], properties: { title: string, role_id: entryId } } as const;

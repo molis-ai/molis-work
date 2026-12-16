@@ -395,7 +395,7 @@ export class AssistantWorkReads {
     // Keep the opening separate from SDK envelopes. Later supplements and receipts retain their own authors.
     const first = turns.findIndex(turn => turn.kind === "user" && !turn.steer);
     if (first >= 0 && (round.handover || round.opening || round.written_by === "host")) turns[first] = { ...turns[first]!, text };
-    return { run_id: round.run_id, text, context: round.context, started_at: round.started_at, ...(character ? { character } : {}), ...(round.written_by === "host" ? { written_by: "host" as const } : {}),
+    return { run_id: round.run_id, ...(round.folder ? { folder: round.folder } : {}), text, context: round.context, started_at: round.started_at, ...(character ? { character } : {}), ...(round.written_by === "host" ? { written_by: "host" as const } : {}),
       materials: round.materials.map(({ text: _text, ...rest }) => {
         if (rest.kind === "image" && rest.image && !this.link.holdsImage(rest.image)) return { ...rest, expired: true };
         const name = rest.method && labels?.get(methodKey(rest.method));
@@ -432,6 +432,7 @@ function openingText(round: StoredRound): string {
     case "scheduled": return readWorkbenchRef(scheduledMessage({ label: event.label, text: round.text }));
     case "report": return event.tasks.map(task => [readWorkbenchRef(reportedTask(task)), task.detail].filter(Boolean).join("\n")).join("\n");
     case "handback": return event.results.map(from => readWorkbenchRef(assistantWords("workbench.assistant-notice.result", { from, title: event.title }))).join("\n");
+    case "folder-answer": return "";
     case "parked-answer": return readWorkbenchText("workbench.assistant-parked-answer.resume");
     case "reask": return readWorkbenchText("workbench.agent-question-card.ask-again");
     default: return round.text;

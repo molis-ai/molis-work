@@ -2,6 +2,11 @@
   "owner": "workbench",
   "locale": "zh",
   "messages": {
+    "workbench.composer.folder-receipt": "{name} · {access}",
+    "workbench.composer.folder-unavailable": "项目未授权或文件夹不可用",
+    "workbench.composer.bring": "带上",
+    "workbench.composer.folder-skip": "不带文件夹",
+    "workbench.composer.folder-send": "仅本轮带上",
     "workbench.mcp.trust": "信任它标的只读工具",
     "workbench.mcp.permissions": "工具与授权",
     "workbench.mcp.reads": "它标为只读的工具",

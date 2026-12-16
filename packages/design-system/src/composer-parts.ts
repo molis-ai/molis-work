@@ -107,10 +107,16 @@ export function renderComposerPick(labels: MwComposerLabels, source: ComposerMen
  * page's own `mentions` (Coding's files), each with where it is. `found` undefined while it looks, a string when it failed. The
  * words are typed in the text itself, so no query field.
  */
-export function renderComposerMention(labels: MwComposerLabels, found: readonly { title: string; hint?: string }[] | string | undefined, iconName: Parameters<typeof icon>[0] = "package"): string {
-  const rows = found === undefined ? line(labels.searching) : typeof found === "string" ? line(found) : found.length === 0 ? line(labels.nothing)
-    : found.map((item, index) => renderMenuItem({ label: item.title, iconName, ...(item.hint ? { description: item.hint } : {}), id: `mw-composer-mention-${index}`, attrs: { "data-composer-mention": String(index) } })).join("");
-  return renderMenu({ items: renderMenuGroup({ items: rows }) });
+export function renderComposerMention(labels: MwComposerLabels, found: readonly { title: string; hint?: string; group?: string; icon?: PluginIconName; disabled?: boolean }[] | string | undefined, iconName: Parameters<typeof icon>[0] = "package"): string {
+  if (!found || typeof found === "string" || !found.length)
+    return renderMenu({ items: renderMenuGroup({ items: line(found === undefined ? labels.searching : typeof found === "string" ? found : labels.nothing) }) });
+  const groups = new Map<string | undefined, string>();
+  found.forEach((item, index) => {
+    const row = renderMenuItem({ label: item.title, iconName: item.icon ?? iconName, disabled: item.disabled, description: item.hint,
+      id: `mw-composer-mention-${index}`, attrs: { "data-composer-mention": String(index) } });
+    groups.set(item.group, (groups.get(item.group) ?? "") + row);
+  });
+  return renderMenu({ items: Array.from(groups, ([label, items]) => renderMenuGroup({ label, items })).join("") });
 }
 
 const line = (text: string, live = true) => `<p class="mw-composer__line"${live ? ` role="status"` : ""}>${escapeHtml(text)}</p>`;

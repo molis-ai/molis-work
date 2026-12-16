@@ -7,6 +7,21 @@ import type { AssistantSendInput } from "@molis-ai/molis-work-contracts/services
 import { assistantErrors } from "./assistant-errors.js";
 import type { StoredWork } from "./assistant-store.js";
 
+/** The caller holds this exact membership for one send. Recheck before starting and before each runtime dispatch. */
+export function holdRoundFolder(read: (project: string, selected: string) => (import("@molis-ai/molis-work-contracts/services/assistant").AssistantFolder & { canonical_path?: string })[], project: string, id: string) {
+  const current = () => {
+    const row = typeof id === "string" && id && read(project, id).find(item => item.workspace_id === id);
+    if (!row || !row.access || !row.canonical_path) throw assistantErrors.scope("Folder unavailable for this project", undefined, { key: "workbench.composer.folder-unavailable" });
+    return { ...row, canonical_path: row.canonical_path };
+  };
+  const { canonical_path, ...folder } = current();
+  return { folder, directory: { canonical_path, realpath_verified: true, read_only: true as const },
+    assertCurrent() {
+      const latest = current();
+      if (latest.canonical_path !== canonical_path || latest.access !== folder.access) throw assistantErrors.stale("Project folder changed");
+    } };
+}
+
 /** Whose a work's rounds are on the Host: its project's, or the person's own when it belongs to none. */
 /** A work's sessions are owned by the partition it runs in (spec R15); personal work by the personal space. */
 export const ownerOf = (work: StoredWork) => workPartition(work);
@@ -35,6 +50,7 @@ export function roundStartInput(work: StoredWork, round: {
   original_input?: Omit<HostOfferedOriginalInput, "action">; continued_from?: AgentRunRef;
   resume_answer?: AgentStartRequest["resume_answer"];
   queued?: AgentStartRequest["queued"];
+  directory?: AgentStartRequest["directory"];
   /** A round that only reports. */
   report_only?: true;
   /** The person asked for this round to run without automatic Skills. */
@@ -46,6 +62,7 @@ export function roundStartInput(work: StoredWork, round: {
     session: round.session, role_id: round.role_id, task: round.task.text,
     ...(round.task.material_notice_offsets ? { material_notice_offsets: round.task.material_notice_offsets } : {}),
     action_gateway: !work.reply_target,
+    ...(round.directory ? { directory: round.directory } : {}),
     text_materials: round.text_materials,
     ...(round.reask ? { reask: true } : {}),
     ...(round.original_input ? { original_input: { input_id: round.original_input.input_id, text: round.original_input.text, written_by: round.original_input.written_by, occurred_at: round.original_input.occurred_at } } : {}),

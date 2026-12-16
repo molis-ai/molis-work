@@ -2,6 +2,7 @@ import { hostWorkTitler } from "./assistant-work-title.js";
 import { ASSISTANT_ATTACHMENT_OWNER, assistantAttachmentImage, assistantAttachments } from "./assistant-attachments.js";
 import type { AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { holdRoundFolder } from "./assistant-round-start.js";
 import { pluginPageRequest } from "../plugin-page-authority.js";
 import { pluginInstallRecords } from "../plugin-install-records.js";
 import { scopedRoles } from "../plugin-role-offers.js";
@@ -358,12 +359,16 @@ const panel = <const S extends ActionSchema, Output>(name: string, effect: Effec
     async (entry, input, caller) => { const output = await handle(entry, input, caller); recordAssistantWorkStep(entry.ports.homeDirectory, of(entry).store, name, input, output); return output; });
 const of = (entry: AssistantPageEntry) => assistantServiceFor(entry.ports);
 
+const folderAccess = (entry: AssistantPageEntry) => entry.page ? {} : {
+  holdFolder: (project: string, id: string) => holdRoundFolder((partition, selected) => entry.ports.localHost.assistantFolders(partition, selected), project, id),
+};
+
 /** The Assistant panel's writes (CALL-CHAINS §10.1.1): each the same call of its owner the route made before, now an action only this panel's door reaches. */
 export const assistantPanelActions = {
   send: panel("send", "local_write", "发送一条输入", ofPanel, async (entry, { body }, caller) => {
     checkSendRequest(body);
     const control = assistantPermissionCaller(caller, entry.page);
-    return of(entry).service.send(pageBody<AssistantSendInput>(body), { ...entry.language(), project_ref: await pagePartition(entry),
+    return of(entry).service.send(pageBody<AssistantSendInput>(body), { ...folderAccess(entry), ...entry.language(), project_ref: await pagePartition(entry),
       beforeStart: async () => { await control.beforeEffect(); }, assertBeforeStart: control.assertCurrent,
       ...(!body.written_by && body.reask === undefined && typeof body.text === "string" && typeof body.request_id === "string" ? { original_input: {
         input_id: body.request_id, text: body.text, written_by: "person" as const, occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID,
@@ -554,6 +559,12 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
         if (method === "POST") return { status: 200, body: await client.invoke<unknown, SettingsValues>({ ...assistantSettingActions.write, provider_id: assistantSettingOwner.provider_id }, body) };
       }
       // The places the person may grant the assistant's cross-project overview reads in (设置 › 个人助理, overview-readers): every partition now.
+      if (method === "GET" && pathname === "/api/assistant/folders") {
+        if (pluginPageRequest(request)) throw assistantErrors.scope("Only the workbench can choose a folder");
+        const project = await pagePartition();
+        policyControl.assertCurrent();
+        return { status: 200, body: ports.localHost.assistantFolders(project.project_id) };
+      }
       if (method === "GET" && parts.length === 1 && parts[0] === "overview-places") {
         policyControl.assertCurrent();
         return { status: 200, body: { places: (await ports.localHost.partitions()).map(place => ({ project_id: place.project_id, display_name: place.display_name })) } };
@@ -766,13 +777,14 @@ async function answerQuestion(entry: AssistantPageEntry, workId: string, body: R
   const { service, store } = assistantServiceFor(entry.ports);
   const answer = body.values === undefined ? {} : questionAnswer(body.values);
   if (!answer) throw assistantErrors.invalid("请先回答再提交");
-  const input = { run_id: String(body.run_id ?? ""), pending_id: String(body.pending_id ?? ""),
+  if (body.workspace_id !== undefined && (body.subtask !== undefined || typeof body.workspace_id !== "string")) throw assistantErrors.scope("Invalid folder answer");
+  const input = { ...(body.workspace_id !== undefined ? { workspace_id: body.workspace_id } : {}), run_id: String(body.run_id ?? ""), pending_id: String(body.pending_id ?? ""),
     ...(body.pending_revision !== undefined ? { pending_revision: Number(body.pending_revision) } : {}), ...(typeof body.text === "string" ? { text: body.text } : {}),
     ...(Array.isArray(body.answers) ? { answers: pageBody<Pick<Parameters<typeof service.outcomes.answer>[1], "answers">>(body).answers } : {}), ...answer };
   // Capture the draft before any await. A finished answer must not clear another window's later save.
   const draft = questionDrafts(store).read(workId)[input.pending_id];
   const authority = { ...entry.language(), project_ref: await service.partitionOf(entry.ports.projectRef),
-    beforeStart: async () => { await control.beforeEffect(); }, assertBeforeStart: control.assertCurrent, allowConnectionChoice: !entry.page };
+    beforeStart: async () => { await control.beforeEffect(); }, assertBeforeStart: control.assertCurrent, ...folderAccess(entry), allowConnectionChoice: !entry.page };
   const submittedDraft = draft && isDeepStrictEqual(questionAnswer(draft), { ...(input.text === undefined ? {} : { text: input.text }), ...(input.answers === undefined ? {} : { answers: input.answers }) }) ? draft : undefined;
   const view = await (body.subtask === undefined ? service.outcomes.answer(workId, input, authority) : service.workSubtasks.answer(workId, {
     ...input, pending_revision: Number(body.pending_revision), request_id: String(body.request_id ?? ""),

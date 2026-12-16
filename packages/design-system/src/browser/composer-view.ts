@@ -1,6 +1,6 @@
 import { motionCurve, motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderCommandChip, renderCommandPrompt, renderComposer, type MwComposerOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { renderComposerNotice, renderComposerRestore, renderComposerStrip } from "../composer-parts.js";
+import { renderComposerFolderChip, renderComposerNotice, renderComposerRestore, renderComposerStrip } from "../composer-parts.js";
 import { composerDeliveries } from "../composer-rules.js";
 import { busy, sendable, type Composer, type ComposerBasics, type Status } from "./composer-state.js";
 
@@ -166,7 +166,8 @@ function chip(c: Composer) {
   const had = c.box.querySelector<HTMLElement>(":scope > [data-composer-chip]"), shown = c.box.querySelector<HTMLElement>(":scope > [data-composer-prompt]");
   if (!now) { had?.remove(); shown?.remove(); return; }
   const fresh = document.createElement("template");
-  fresh.innerHTML = renderCommandChip({ name: now.name, source: now.source, removeLabel: now.remove.label, attrs: { "data-composer-chip": "" } });
+  fresh.innerHTML = now.kind === "folder" ? renderComposerFolderChip(now.name, now.source, now.remove.label)
+    : renderCommandChip({ name: now.name, source: now.source, removeLabel: now.remove.label, attrs: { "data-composer-chip": "" } });
   const next = fresh.content.firstElementChild as HTMLElement;
   if (!had) c.box.querySelector(".mw-composer__text")!.before(next); else same(had, next);
   if (!now.prompt) return shown?.remove();

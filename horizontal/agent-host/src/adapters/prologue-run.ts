@@ -1018,7 +1018,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     // A read-only round's directory is read-only in the runtime itself: a write, an edit or a command there is refused by the
     // directory, whatever tools the round holds (a coordinator holds the writing tools only to hand them to children in their own trees).
     const root = input.root_path === undefined ? undefined : await runtime.workspace.authorize({ path: input.root_path,
-      ...(input.provenance.frozen.execution === "read-only" ? { posture: "read-only" as const } : {}) });
+      ...(input.provenance.frozen.execution === "read-only" || input.provenance.frozen.directory?.read_only ? { posture: "read-only" as const } : {}) });
     const resolveHostTool = (tool: string) => toolOverrides.get(tool) ?? prologueToolName(tool);
     const methods = inlineMethods(runtime, state.registeredMethods, input.skills ?? [],
       hostSystemTools(input).filter(tool => !excludedHostTools.has(tool) || toolOverrides.has(tool)), resolveHostTool);

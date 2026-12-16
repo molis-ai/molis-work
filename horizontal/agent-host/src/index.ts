@@ -242,6 +242,8 @@ export interface AgentStartAuthority {
    * read-write folders (batch 113 D-10, SSC-15). A folder the person set read-only is never among them; the Host's worktrees are read by `worktrees`.
    */
   authorizedDirectories: readonly string[];
+  /** A single Host-checked read root for this start only. Never counts as an execution or stdio directory. */
+  readFolder?: { canonical_path: string; workspace_id: string };
   /** The project's folders as the Host read them for this call: what a round freezes as `RunDirectories`, and which folders are read-only. */
   directories?: {
     revision: string;

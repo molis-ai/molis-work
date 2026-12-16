@@ -904,6 +904,13 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-field-code .assistant-code { margin: 0; }
   ${ASSIST} .assistant-problem .assistant-card-kicker { margin-bottom: -2px; }
   /* What a message carried: chips with their kind; an object opens where it lives. */
+  ${ASSIST} .assistant-folder-form, ${ASSIST} .assistant-folder-list { display: grid; gap: 8px; min-width: 0; }
+  ${ASSIST} .assistant-folder-list label { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+  ${ASSIST} .assistant-folder-list label:has(:checked) { background: var(--nav-active); }
+  ${ASSIST} .assistant-folder-list label:has(:disabled) { color: var(--muted); cursor: default; }
+  ${ASSIST} .assistant-folder-list span { flex: 1; overflow-wrap: anywhere; }
+  ${ASSIST} .assistant-folder-list small, ${ASSIST} .assistant-folder-receipt { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  ${ASSIST} .assistant-folder-actions { display: flex; gap: 8px; justify-content: flex-end; }
   ${ASSIST} .assistant-attachments { align-self: flex-end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 85%; margin-top: -4px; }
   ${ASSIST} .assistant-attachment { display: inline-flex; align-items: center; gap: 5px; max-width: 220px; height: 24px; padding: 0 8px; border: 0; border-radius: 7px; background: var(--wash); color: var(--ink-soft); font: inherit; font-size: 11px; }
   ${ASSIST} button.assistant-attachment { cursor: pointer; transition: background-color var(--dur-hover) var(--ease-quint); }

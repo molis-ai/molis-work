@@ -2,6 +2,11 @@
   "owner": "workbench",
   "locale": "en",
   "messages": {
+    "workbench.composer.folder-receipt": "{name} · {access}",
+    "workbench.composer.folder-unavailable": "No project access or unavailable",
+    "workbench.composer.bring": "Bring along",
+    "workbench.composer.folder-skip": "Skip folder",
+    "workbench.composer.folder-send": "Use this round",
     "workbench.mcp.trust": "Trust its read-only labels",
     "workbench.mcp.permissions": "Tools and permissions",
     "workbench.mcp.reads": "Marked read only",

@@ -329,6 +329,7 @@ export interface AssistantCharacter { ref: AssistantCharacterRef; title: string;
 
 /** One round the person started, with the run's own facts. */
 export interface AssistantRound {
+  folder?: AssistantFolder;
   run_id: string;
   /** Who ran it: the Assistant, or the plugin's Agent the work was handed to. */
   executor?: "assistant" | "plugin";
@@ -509,7 +510,21 @@ export type AssistantProblemActionKind = "open_model_settings";
 
 export type { AssistantRecovery } from "./assistant-recovery.js";
 
+/** Project membership and access are read at send. No path is accepted from the composer. */
+export interface AssistantFolder {
+  workspace_id: string;
+  name: string;
+  access: "read" | "read_write" | null;
+}
+
+/** Reserved structured ask-user id, declared by the Assistant work prompt (62-1A). */
+export function folderQuestion(questions?: readonly import("./agent-interaction.js").AgentQuestion[]) {
+  const one = questions?.length === 1 ? questions[0] : undefined;
+  return one?.id === "project-folder" && one.type === "text" && !one.required ? one : undefined;
+}
+
 export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
+  workspace_id?: string;
   /** The child conversation never silently redirects to a newer execution or starts from a plain supplement. */
   subtask?: { binding: AssistantSubtaskBinding; operation: "send" | "continue" };
   /** Omitted starts a new work. */

@@ -2,6 +2,11 @@
   "owner": "workbench",
   "locale": "ja",
   "messages": {
+    "workbench.composer.folder-receipt": "{name} · {access}",
+    "workbench.composer.folder-unavailable": "プロジェクトの権限がないか利用できません",
+    "workbench.composer.bring": "添える",
+    "workbench.composer.folder-skip": "フォルダなし",
+    "workbench.composer.folder-send": "今回だけ使う",
     "workbench.mcp.trust": "読み取り専用の表示を信頼する",
     "workbench.mcp.permissions": "ツールと権限",
     "workbench.mcp.reads": "読み取り専用のツール",

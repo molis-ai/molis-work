@@ -2,7 +2,7 @@ import { promptHash, replyLanguageLine } from "@molis-ai/molis-work-service-prom
 import { agentErrors } from "./errors.js";
 import { directoryReadOnly, type RunDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { assertChildRoleTools, childRoleToolsFit, type ChildParent } from "./child-role-tools.js";
-import { isAgentTool, runtimeCapabilitiesFor, worksInFolder } from "./tool-catalog.js";
+import { agentTool, isAgentTool, runtimeCapabilitiesFor, worksInFolder } from "./tool-catalog.js";
 import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionViewFor, exactBoundActionView, requireSynchronous, type ActionReference, type ActionSkillRound, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
@@ -230,6 +230,11 @@ export function checkStartRole(adapter: AgentRuntimeAdapter, runtimeId: string, 
   }
   if (request.directory === undefined) return { role, execution, place: undefined };
   if (!roleWorksInFolder(role)) throw agentErrors.role_execution_exceeded(`角色 ${role.role_id} 不在目录里工作，不能为它选择目录`);
+  if (request.directory.read_only && request.directory.realpath_verified && authority.readFolder?.canonical_path === request.directory.canonical_path) {
+    if (role.host_tools?.some(tool => worksInFolder(tool) && agentTool(tool)?.writes))
+      throw directoryReadOnly(authority.readFolder.workspace_id);
+    return { role, execution, place: { kind: "folder" as const, workspace_id: authority.readFolder.workspace_id } };
+  }
   return { role, execution, place: placeOf(request.directory, authority, worktrees, "这个目录没有被授权给当前插件") };
 }
 
